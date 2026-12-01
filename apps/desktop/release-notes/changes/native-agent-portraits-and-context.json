@@ -1,0 +1,8 @@
+{
+  "id": "native-agent-portraits-and-context",
+  "category": "improvements",
+  "text": {
+    "en": "Agents use stable Humation portraits with animated running indicators. Task management groups related work, context injections share an expandable panel, and long process messages show details on expansion.",
+    "zh-CN": "子代理使用稳定搭配的 Humation 头像和运行动画；任务管理分组呈现相关工作，上下文注入合并为可折叠面板，长过程消息展开后查看详情。"
+  }
+}

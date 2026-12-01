@@ -222,6 +222,25 @@ Types: [CommandId](commands.md) · [SessionSeq](session.md)
 
 Source: [`packages/compaction/compaction/src/index.ts`](../../packages/compaction/compaction/src/index.ts)
 
+<a id="ctxinputimageoffload--inputimageoffload"></a>
+
+### `ctx.inputImageOffload` — `InputImageOffload`
+
+Model-facing image retention for workflows that supply fresh visual evidence with each prompt.
+
+```ts cordis-catalog
+/**
+ * Omit previous input images from later model requests and retain their original Session events.
+ * @param session Session whose next prompt supplies all required visual evidence.
+ * @returns Whether the Session contained any input images to omit.
+ */
+omitPreviousInputs(session: Session): boolean
+```
+
+Types: [Session](session.md)
+
+Source: [`packages/compaction/compaction-image-offload/src/index.ts`](../../packages/compaction/compaction-image-offload/src/index.ts)
+
 <a id="ctxtoolresultpruner--toolresultpruner"></a>
 
 ### `ctx.toolResultPruner` — `ToolResultPruner`

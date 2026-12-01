@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-partial-portrait-frame-contact",
+  "category": "fixes",
+  "text": {
+    "en": "Partial portraits retain their original frame cuts, and wallpaper review independently measures those edges before accepting the output.",
+    "zh-CN": "修复半身人物下缘被放进画面形成断口的问题；复审将独立测量原图触边部位，避免仅凭全图判断误放行。"
+  }
+}

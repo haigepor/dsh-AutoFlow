@@ -1,0 +1,8 @@
+{
+  "id": "startup-ready-without-animation-wait",
+  "category": "improvements",
+  "text": {
+    "en": "The startup animation fades out as soon as the workspace is ready, and theme settings avoid repeated initialization work while preserving live appearance changes.",
+    "zh-CN": "工作区就绪后立即淡出启动动画，无需等待视频播完；减少主题设置的重复初始化计算，并保留外观实时更新。"
+  }
+}

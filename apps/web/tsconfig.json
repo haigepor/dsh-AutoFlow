@@ -236,6 +236,7 @@
     "tests/sidebar-terminal.e2e.ts",
     "tests/startup-auto-selection.e2e.ts",
     "tests/startup-animation.e2e.ts",
+    "tests/lazy-workbenches.e2e.ts",
     "tests/changed-files-turn.e2e.ts",
     "tests/produced-file-mentions.e2e.ts",
     "tests/goal-bar.e2e.ts",

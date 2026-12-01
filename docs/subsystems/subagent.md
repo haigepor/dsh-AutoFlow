@@ -139,6 +139,8 @@ Spawn alone supports an independent `agentPreset`; omission and fork inherit the
 
 A local child has a durable Session and at most one live activation. The manager reserves identity and capacity, prepares the child through its backend, and owns input admission, cold resume, and child-first disposal. The activation result settles after resource release and completion notification. Disposal reports cleanup failure separately without replacing a captured result. Structured capture closes input for that activation; a later cold resume does not inherit the output schema.
 
+`SubagentCapacity` reports a tree's current admission limits and occupied slots. `globalLimit` is the host-configured limit for each tree; optional `rootLimit` is the minimum registered root limit, and `effectiveLimit` is their minimum. `activeCount` includes published activations and startup reservations until resource release completes. Reading capacity does not reserve a slot.
+
 ```ts type-equiv
 /**
  * What the continuation manager asks a provider for while materializing one
@@ -469,6 +471,26 @@ startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>
  * @throws when the caller or its runtime owner is unavailable.
  */
 rootOf(caller: Agent): Agent
+
+/**
+ * Contribute an admission limit for one exact live subagent tree root.
+ * Registrations combine by minimum with the host limit. Lowering a limit never
+ * cancels occupied slots. Contributions are process-local; a restored root must
+ * register again, and a replacement Agent with the same Session id does not inherit them.
+ * @param root - exact live tree root owning this contribution.
+ * @param limit - positive safe integer.
+ * @returns an idempotent disposer; own it through the contributing plugin's effect.
+ * @throws {@link SubagentError} for a non-root or unavailable Agent, or an invalid limit.
+ */
+registerRootCapacity(root: Agent, limit: number): () => void
+
+/**
+ * Read capacity for the exact caller's live subagent tree.
+ * @param caller - exact live root or resident tree member.
+ * @returns global, registered and effective limits plus occupied slots, including startup reservations.
+ * @throws {@link SubagentError} when the caller or its runtime owner is unavailable.
+ */
+capacityOf(caller: Agent): SubagentCapacity
 
 /**
  * Report the model-facing names of a live tree member and its direct creator.

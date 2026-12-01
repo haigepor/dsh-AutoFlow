@@ -1,0 +1,8 @@
+{
+  "id": "subagent-sidebar-groups",
+  "category": "improvements",
+  "text": {
+    "en": "The subagent sidebar shows status groups, agent portraits, and recent activity. Child conversation tabs use the subagent's display name, and the batch's agents remain available from the list.",
+    "zh-CN": "子智能体侧边栏显示状态分组、子代理头像和最近活动。子会话标签使用子智能体名称，列表可查看同批子智能体。"
+  }
+}

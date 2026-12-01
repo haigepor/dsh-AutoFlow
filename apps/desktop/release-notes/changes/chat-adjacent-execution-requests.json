@@ -1,0 +1,8 @@
+{
+  "id": "chat-adjacent-execution-requests",
+  "category": "fixes",
+  "text": {
+    "en": "Consecutive execution requests share one expandable row, including older requests without a source label and requests separated by an empty completed response.",
+    "zh-CN": "连续执行请求合并为一条可展开记录，兼容没有来源标签的旧记录，也可跨过无内容的已完成回复进行合并。"
+  }
+}

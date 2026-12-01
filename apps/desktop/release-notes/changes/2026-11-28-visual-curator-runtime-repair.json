@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-runtime-repair-20261128",
+  "category": "fixes",
+  "text": {
+    "en": "S/A automation can select an API key or Codex image account. Image previews use their saved source Session and renew access, large crop references use lossless compression, review failures identify invalid fields, and sidebar Session references remain valid until their views unmount.",
+    "zh-CN": "S/A 自动化可选择 API Key 或 Codex 生图账号；图片预览按原图归属会话授权并自动续期，大幅裁剪参考图使用无损压缩，复核错误明确无效字段，右侧栏会话引用保留至视图卸载。"
+  }
+}

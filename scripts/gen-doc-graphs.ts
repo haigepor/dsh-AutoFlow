@@ -348,6 +348,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Owns isolated per-session replay folds; pressure consumers share immutable revisioned measurements.',
   },
   {
+    key: 'inputImageOffload',
+    pkg: 'compaction-image-offload',
+    title: 'Explicit input image retention',
+    mode: 'service',
+    note: 'Records omitted input-image occurrences in the Session while preserving their original events for replay and inspection.',
+  },
+  {
     key: 'toolResultPruner',
     pkg: 'compaction-tool-result-pruner',
     title: 'Model-free tool-result pruning',

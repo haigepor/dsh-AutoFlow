@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-sa-card-pagination",
+  "category": "improvements",
+  "text": {
+    "en": "Automation cards show longer task names with clearer progress. Image results fill the available width and load the next page automatically near the bottom.",
+    "zh-CN": "优化自动化卡片的长标题、状态和进度层级。图片结果铺满可用宽度，接近列表底部时自动加载下一页。"
+  }
+}

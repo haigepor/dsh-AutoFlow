@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-manual-sidebar",
+  "category": "improvements",
+  "text": {
+    "en": "Search and crop canvases keep the right sidebar closed until you open a conversation or worker explicitly.",
+    "zh-CN": "找图与裁剪画布默认不自动展开右侧栏，点击会话或子智能体后才打开。"
+  }
+}

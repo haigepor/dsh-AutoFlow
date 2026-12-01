@@ -1,0 +1,8 @@
+{
+  "id": "model-picker-sticky-provider-heading",
+  "category": "fixes",
+  "text": {
+    "en": "Pinned provider headings in the composer model picker use square edges and a solid background that covers scrolling model names.",
+    "zh-CN": "对话模型菜单的吸顶分组标题改为实底直角，滚动时遮住下方的模型名称。"
+  }
+}

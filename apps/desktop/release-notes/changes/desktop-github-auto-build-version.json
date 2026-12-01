@@ -1,0 +1,8 @@
+{
+  "id": "desktop-github-auto-build-version",
+  "category": "fixes",
+  "text": {
+    "en": "Local desktop packaging can automatically select a build version when GitHub updates are configured, without requiring COS upload settings.",
+    "zh-CN": "修复配置 GitHub 更新时本地桌面打包无法自动选择版本号的问题，不再要求 COS 上传配置。"
+  }
+}

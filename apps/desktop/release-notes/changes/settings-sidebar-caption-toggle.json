@@ -1,0 +1,8 @@
+{
+  "id": "settings-sidebar-caption-toggle",
+  "category": "improvements",
+  "text": {
+    "en": "The settings sidebar toggle sits in the Windows title bar, matching the conversation sidebar and staying available when navigation is collapsed.",
+    "zh-CN": "设置页侧栏折叠按钮移至 Windows 标题栏，与会话侧栏保持一致，收起后仍可在上方展开。"
+  }
+}

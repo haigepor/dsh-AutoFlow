@@ -292,6 +292,27 @@ Durable task set changed; clients refetch global task and Session-active catalog
 
 Source: [`packages/schedule/schedule/src/types.ts`](../../packages/schedule/schedule/src/types.ts)
 
+<a id="scheduleprepare-message--parallel"></a>
+
+#### `schedule/prepare-message` — parallel
+
+Prepare a native automation message before waking its receiving Agent. A failure leaves the task undelivered and stored; handlers must not enqueue the message.
+
+```ts cordis-catalog
+/**
+ * Prepare a native automation message before waking its receiving Agent.
+ * A failure leaves the task undelivered and stored; handlers must not enqueue the message.
+ * @mode parallel
+ * @param agent - Agent that will receive the reminder.
+ * @param message - Exact solo or batched reminder about to be durably enqueued.
+ */
+'schedule/prepare-message'(agent: Agent, message: UserMessage): Promise<void>
+```
+
+Types: [Agent](core.zh.md) · [UserMessage](session.zh.md)
+
+Source: [`packages/schedule/schedule/src/index.ts`](../../packages/schedule/schedule/src/index.ts)
+
 <a id="scheduleresolve-agent--waterfall"></a>
 
 #### `schedule/resolve-agent` — waterfall

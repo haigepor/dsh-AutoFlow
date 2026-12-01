@@ -87,6 +87,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   cuaAccess: 'computer-use.md',
   commands: 'commands.md',
   compaction: 'compaction.md',
+  inputImageOffload: 'compaction.md',
   cordisInspect: 'extensions.md',
   authorization: 'credentials.md',
   deepseekAccount: 'credentials.md',
@@ -186,6 +187,7 @@ export const SERVICE_PAGE: Record<string, string> = {
  * to a model as `cordis_runtime_inspect what:"client"`).
  */
 export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
+  scheduleActivity: 'client-side interface-typed automation activity registry — packages/client/ui-schedule/README.md owns the API',
   contextMenus: 'client-side interface-typed menu registry — packages/client/ui-context-menu/README.md owns the API',
   fileActions: 'client-side interface-typed file actions — packages/client/ui-file-actions/README.md owns the API',
   invocation: 'not a service: per-call accessor (RemoteInvocation | undefined) the Gateway derives for each Remote call — packages/api/gateway/README.md owns the contract',
@@ -812,6 +814,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ContinuableCreateSpec: 'subagent.md',
   SubagentActivation: 'subagent.md',
   SubagentActivationSpec: 'subagent.md',
+  SubagentCapacity: 'subagent.md',
   AgentMessageSource: 'subagent.md',
   SubagentCatalogEntry: 'subagent.md',
   SubagentCatalogState: 'subagent.md',

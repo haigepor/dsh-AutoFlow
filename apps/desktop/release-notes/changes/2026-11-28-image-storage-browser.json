@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-image-storage-browser",
+  "category": "improvements",
+  "text": {
+    "en": "Image storage is accessible throughout the visual workbench. A separate image manager adds thumbnails, full previews, page and library selection, and confirmed deletion.",
+    "zh-CN": "图片工作台各区域均可打开图片存储。独立图片管理窗口支持缩略图、大图预览、分页与全库选择，以及二次确认删除。"
+  }
+}

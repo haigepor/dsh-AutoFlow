@@ -1,0 +1,8 @@
+{
+  "id": "chat-progress-details",
+  "category": "improvements",
+  "text": {
+    "en": "Folded chat activity flags tool failures and keeps turn warnings visible. Trace search reports matches in loaded history. Subagent history and approval submissions offer recovery when loading or sending fails.",
+    "zh-CN": "会话折叠后仍能看到工具调用失败和轮次警告。轨迹搜索显示已加载历史中的匹配结果。子会话历史加载和授权提交失败时提供恢复入口。"
+  }
+}

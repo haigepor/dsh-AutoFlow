@@ -1,0 +1,8 @@
+{
+  "id": "workspace-hover-motion-speed",
+  "category": "fixes",
+  "text": {
+    "en": "Workspace hover highlights follow the animation speed selected in Appearance, matching the sidebar navigation.",
+    "zh-CN": "工作区悬浮背景的跟随动画使用外观设置中的动画速度，与侧栏导航保持一致。"
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "version": "0.2.2-rc.3.20261126.1",
+  "items": [
+    {
+      "id": "chat-adjacent-execution-requests",
+      "category": "fixes",
+      "text": {
+        "en": "Consecutive execution requests share one expandable row, including older requests without a source label and requests separated by an empty completed response.",
+        "zh-CN": "连续执行请求合并为一条可展开记录，兼容没有来源标签的旧记录，也可跨过无内容的已完成回复进行合并。"
+      }
+    },
+    {
+      "id": "chat-hide-short-empty-completions",
+      "category": "improvements",
+      "text": {
+        "en": "Chat hides one-second completion rows when there are no process details to expand.",
+        "zh-CN": "聊天中没有过程详情可展开的“已完成，用时 1秒”记录不再显示。"
+      }
+    },
+    {
+      "id": "settings-sidebar-caption-toggle",
+      "category": "improvements",
+      "text": {
+        "en": "The settings sidebar toggle sits in the Windows title bar, matching the conversation sidebar and staying available when navigation is collapsed.",
+        "zh-CN": "设置页侧栏折叠按钮移至 Windows 标题栏，与会话侧栏保持一致，收起后仍可在上方展开。"
+      }
+    },
+    {
+      "id": "startup-ready-without-animation-wait",
+      "category": "improvements",
+      "text": {
+        "en": "The startup animation fades out as soon as the workspace is ready, and theme settings avoid repeated initialization work while preserving live appearance changes.",
+        "zh-CN": "工作区就绪后立即淡出启动动画，无需等待视频播完；减少主题设置的重复初始化计算，并保留外观实时更新。"
+      }
+    },
+    {
+      "id": "tasks-default-tree",
+      "category": "improvements",
+      "text": {
+        "en": "Task management opens in the tree view by default and respects the selected default view; the workflow graph remains available from the view switcher.",
+        "zh-CN": "任务管理默认以树状图打开，并遵循设置中选择的默认视图；仍可通过视图切换器查看工作流图。"
+      }
+    },
+    {
+      "id": "visual-curator-find-preview-stop",
+      "category": "fixes",
+      "text": {
+        "en": "Image search can stop at expansion previews, retain source evidence and show preview progress separately from quality approval.",
+        "zh-CN": "找图流程支持在扩图预览后停止，保留原图证据，并分别显示预览进度与质量合格状态。"
+      }
+    },
+    {
+      "id": "visual-curator-import-workspace",
+      "category": "improvements",
+      "text": {
+        "en": "Image imports use the default workspace and let you select another workspace in the import dialog. Retries retain the selected workspace.",
+        "zh-CN": "图片导入默认使用默认工作区，可在导入弹窗中选择其他工作区，重试时沿用所选工作区。"
+      }
+    },
+    {
+      "id": "visual-curator-parallel-batches",
+      "category": "improvements",
+      "text": {
+        "en": "Keep importing images while earlier imports are in progress. Imported batches stay in the list and batches with different main conversations can run together.",
+        "zh-CN": "导入过程中可继续导入图片，导入成功后停留在批次列表；不同主会话的批次可同时运行。"
+      }
+    },
+    {
+      "id": "visual-curator-planning-validation-feedback",
+      "category": "fixes",
+      "text": {
+        "en": "Report invalid object roles and incorrect focal membership together so a planning correction can fix both without exhausting its recovery allowance one field at a time.",
+        "zh-CN": "主体规划会同时反馈角色值和主角成员错误，避免逐次暴露错误而耗尽纠错次数。"
+      }
+    },
+    {
+      "id": "visual-curator-workspace-import-error",
+      "category": "fixes",
+      "text": {
+        "en": "Direct image imports and crop tests report a missing workspace with recovery instructions instead of claiming that the selected originals are unreadable. Selected originals remain available for retry.",
+        "zh-CN": "直接导入和裁剪测试缺少工作区时，会明确提示添加工作区并保留原图供重试，不再误报原图不存在或无法读取。"
+      }
+    },
+    {
+      "id": "workspace-hover-motion-speed",
+      "category": "fixes",
+      "text": {
+        "en": "Workspace hover highlights follow the animation speed selected in Appearance, matching the sidebar navigation.",
+        "zh-CN": "工作区悬浮背景的跟随动画使用外观设置中的动画速度，与侧栏导航保持一致。"
+      }
+    }
+  ]
+}

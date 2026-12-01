@@ -1,0 +1,8 @@
+{
+  "id": "embedded-chat-reasoning-disclosure",
+  "category": "fixes",
+  "text": {
+    "en": "The read-only conversation in the Visual Curator canvas now shows expandable recorded reasoning and uses a narrower margin. Drag the panel edge to resize it.",
+    "zh-CN": "Visual Curator 画布内的只读会话可以展开查看已记录的思考过程，正文左侧留白更小。拖动面板边缘可调整宽度。"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "id": "storage-recovery",
+  "category": "fixes",
+  "text": {
+    "en": "Image storage applies saved capacity changes immediately and supports confirmed saved-image deletion and full clearing. S/A pipelines retain incomplete work for retry and report completion only after processing and upload succeed. Batch navigation and progress share a compact two-row header.",
+    "zh-CN": "图片存储额度即时生效，支持二次确认后删除已保存图片或清空图库。S/A 未完成任务可继续处理，仅在处理及上传成功后标记完成；批次导航与进度合并为两行。"
+  }
+}

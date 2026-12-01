@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-sa-ui-failed-retry",
+  "category": "fixes",
+  "text": {
+    "en": "S/A task cards fill the available height. Light-mode tabs and image-storage actions are aligned; completed migration notices and test shortcuts are hidden. Automation menus confirm deletion and resume only failed items while retaining accepted results and history.",
+    "zh-CN": "S/A 任务卡默认展开并占满可用高度，优化亮色标签与图片存储按钮，隐藏测试入口和已完成迁移提示。自动化菜单支持确认删除及仅恢复失败项，保留合格结果和历史记录。"
+  }
+}

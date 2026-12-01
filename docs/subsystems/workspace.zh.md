@@ -557,6 +557,13 @@ initializeDefault(resolveDirectory: () => Promise<string>): Promise<Workspace | 
 get(id: WorkspaceId): Workspace | undefined
 
 /**
+ * Select an existing registration as the default without creating or moving directories or Sessions.
+ * @param id - Registered Workspace to reuse for default task admission.
+ * @returns After its default identity is durably saved.
+ */
+setDefault(id: WorkspaceId): Promise<void>
+
+/**
  * Synchronous workspace projection in durable registry order. Every
  * entity's `sessionIds` getter is already filtered by the startup/live
  * canonical-cwd header index; this method performs no persistence reads.

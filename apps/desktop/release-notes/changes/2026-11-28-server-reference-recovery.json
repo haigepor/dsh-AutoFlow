@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-server-reference-recovery",
+  "category": "fixes",
+  "text": {
+    "en": "Missing server-reference files are reimported before task reuse. Deleting saved images invalidates their import availability, and failed pipelines retain the underlying diagnostic when retried. Historical image and task records remain.",
+    "zh-CN": "修复服务器参考图片删除后仍复用失效记录的问题。重试前自动恢复缺失文件，删除后更新导入可用状态，任务保留底层失败原因及历史记录。"
+  }
+}

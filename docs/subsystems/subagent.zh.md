@@ -139,6 +139,8 @@ interface ResolvedSubagentStartRequest extends SubagentStartRequest {
 
 本地子代理拥有持久 Session，最多有一个在线 activation。Manager 预留身份和容量，通过后端准备子代理，并管理输入准入、冷恢复以及先子后父的释放顺序。activation 结果在资源释放和完成通知之后结算。释放操作单独报告清理失败，不会覆盖已捕获的结果。结构化结果提交会关闭该 activation 的输入；之后的冷恢复不会继承输出 schema。
 
+`SubagentCapacity` 报告一棵子代理树当前的准入限制和已占用槽位。`globalLimit` 是宿主为每棵树配置的上限；可选的 `rootLimit` 是根代理已注册上限的最小值，`effectiveLimit` 取二者的最小值。`activeCount` 包括已发布的 activation 和启动预留，直到资源释放完成。读取容量不会预留槽位。
+
 ```ts type-equiv
 /**
  * What the continuation manager asks a provider for while materializing one
@@ -471,6 +473,26 @@ startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>
  * @throws when the caller or its runtime owner is unavailable.
  */
 rootOf(caller: Agent): Agent
+
+/**
+ * Contribute an admission limit for one exact live subagent tree root.
+ * Registrations combine by minimum with the host limit. Lowering a limit never
+ * cancels occupied slots. Contributions are process-local; a restored root must
+ * register again, and a replacement Agent with the same Session id does not inherit them.
+ * @param root - exact live tree root owning this contribution.
+ * @param limit - positive safe integer.
+ * @returns an idempotent disposer; own it through the contributing plugin's effect.
+ * @throws {@link SubagentError} for a non-root or unavailable Agent, or an invalid limit.
+ */
+registerRootCapacity(root: Agent, limit: number): () => void
+
+/**
+ * Read capacity for the exact caller's live subagent tree.
+ * @param caller - exact live root or resident tree member.
+ * @returns global, registered and effective limits plus occupied slots, including startup reservations.
+ * @throws {@link SubagentError} when the caller or its runtime owner is unavailable.
+ */
+capacityOf(caller: Agent): SubagentCapacity
 
 /**
  * Report the model-facing names of a live tree member and its direct creator.

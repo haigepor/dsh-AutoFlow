@@ -1,0 +1,214 @@
+{
+  "schemaVersion": 1,
+  "version": "0.2.2-rc.3.20261124.1",
+  "items": [
+    {
+      "id": "chat-progress-details",
+      "category": "improvements",
+      "text": {
+        "en": "Folded chat activity flags tool failures and keeps turn warnings visible. Trace search reports matches in loaded history. Subagent history and approval submissions offer recovery when loading or sending fails.",
+        "zh-CN": "会话折叠后仍能看到工具调用失败和轮次警告。轨迹搜索显示已加载历史中的匹配结果。子会话历史加载和授权提交失败时提供恢复入口。"
+      }
+    },
+    {
+      "id": "conversation-automatic-width",
+      "category": "improvements",
+      "text": {
+        "en": "Conversation text and the composer now adjust to the available space as the window or sidebars change.",
+        "zh-CN": "调整窗口大小或打开侧栏时，对话正文和输入框会自动适配可用宽度。"
+      }
+    },
+    {
+      "id": "desktop-github-auto-build-version",
+      "category": "fixes",
+      "text": {
+        "en": "Local desktop packaging can automatically select a build version when GitHub updates are configured, without requiring COS upload settings.",
+        "zh-CN": "修复配置 GitHub 更新时本地桌面打包无法自动选择版本号的问题，不再要求 COS 上传配置。"
+      }
+    },
+    {
+      "id": "desktop-whole-app-zoom",
+      "category": "improvements",
+      "text": {
+        "en": "Ctrl or Command plus and minus now scale the whole application, including canvases and sidebars. Ctrl or Command zero restores the original size; Appearance font settings remain independent.",
+        "zh-CN": "Ctrl 或 Command 加号、减号现在缩放整个应用，包括画布与侧栏；配合数字 0 恢复原始大小，外观中的字号设置仍可单独调整。"
+      }
+    },
+    {
+      "id": "embedded-chat-reasoning-disclosure",
+      "category": "fixes",
+      "text": {
+        "en": "The read-only conversation in the Visual Curator canvas now shows expandable recorded reasoning and uses a narrower margin. Drag the panel edge to resize it.",
+        "zh-CN": "Visual Curator 画布内的只读会话可以展开查看已记录的思考过程，正文左侧留白更小。拖动面板边缘可调整宽度。"
+      }
+    },
+    {
+      "id": "model-picker-sticky-provider-heading",
+      "category": "fixes",
+      "text": {
+        "en": "Pinned provider headings in the composer model picker use square edges and a solid background that covers scrolling model names.",
+        "zh-CN": "对话模型菜单的吸顶分组标题改为实底直角，滚动时遮住下方的模型名称。"
+      }
+    },
+    {
+      "id": "native-agent-portraits-and-context",
+      "category": "improvements",
+      "text": {
+        "en": "Agents use stable Humation portraits with animated running indicators. Task management groups related work, context injections share an expandable panel, and long process messages show details on expansion.",
+        "zh-CN": "子代理使用稳定搭配的 Humation 头像和运行动画；任务管理分组呈现相关工作，上下文注入合并为可折叠面板，长过程消息展开后查看详情。"
+      }
+    },
+    {
+      "id": "open-in-app-vscode-launch",
+      "category": "fixes",
+      "text": {
+        "en": "Opening a conversation folder in VS Code from the desktop app now launches the editor correctly.",
+        "zh-CN": "修复桌面端通过「在应用中打开」用 VS Code 打开会话目录失败的问题。"
+      }
+    },
+    {
+      "id": "sidebar-subagent-catalog-and-task-rail",
+      "category": "features",
+      "text": {
+        "en": "Open the subagent list from its count and return to the same position after viewing a history. Conversation task cards share space beside the right-edge scrollbar.",
+        "zh-CN": "点击子智能体数量可在右侧栏查看列表，查看详情后返回原位置。对话滚动条贴右，两种任务卡片可同时显示。"
+      }
+    },
+    {
+      "id": "subagent-sidebar-groups",
+      "category": "improvements",
+      "text": {
+        "en": "The subagent sidebar shows status groups, agent portraits, and recent activity. Child conversation tabs use the subagent's display name, and the batch's agents remain available from the list.",
+        "zh-CN": "子智能体侧边栏显示状态分组、子代理头像和最近活动。子会话标签使用子智能体名称，列表可查看同批子智能体。"
+      }
+    },
+    {
+      "id": "visual-curator-chat-stage-details",
+      "category": "improvements",
+      "text": {
+        "en": "Visual Curator has one entry in the agent picker. Each image in a conversation has an inline original preview and stage summaries with expandable evidence.",
+        "zh-CN": "智能体选择器只显示一个 Visual Curator。会话按图片展示阶段结论，可以就地展开原图和证据。"
+      }
+    },
+    {
+      "id": "visual-curator-crop-test",
+      "category": "features",
+      "text": {
+        "en": "Visual Curator crop tests check exact source-pixel windows and distinguish a subject cut off in the original from a scene that needs background expansion.",
+        "zh-CN": "Visual Curator 裁剪测试核验原图像素窗口，并区分原图主体已截断和需要补背景的构图。"
+      }
+    },
+    {
+      "id": "visual-curator-expansion-test",
+      "category": "features",
+      "text": {
+        "en": "Visual Curator crop and expansion tests open their native conversation in the canvas. Saved previews can enter an independent quality review with subject, safety and seam evidence.",
+        "zh-CN": "Visual Curator 的裁剪和扩图测试可以在画布打开原生会话。已保存的预览可独立复审，查看主体、安全区和拼接证据。"
+      }
+    },
+    {
+      "id": "visual-curator-focal-subject",
+      "category": "improvements",
+      "text": {
+        "en": "Multi-object wallpaper planning selects one dominant subject or natural subject group, keeps other objects as styling props and verifies the selected subjects before cropping and expansion.",
+        "zh-CN": "多物件壁纸先确定唯一视觉主角或自然主角组合，其他物件作为陪衬；裁剪与扩图沿用已选主角，并完整核验其可见范围。"
+      }
+    },
+    {
+      "id": "visual-curator-full-workflow",
+      "category": "fixes",
+      "text": {
+        "en": "Wallpaper outpainting reuses confirmed subject placement and original detail references. Boundary rechecks use actual local pixels before requesting rework, and optional resolution recovery follows native-image review.",
+        "zh-CN": "壁纸扩图复用已确认主体位置和原图细节参考；边界疑点先核对实际局部像素再决定返工，并在最终复审前按需恢复分辨率。"
+      }
+    },
+    {
+      "id": "visual-curator-historical-review-prompts",
+      "category": "fixes",
+      "text": {
+        "en": "Visual Curator resumes saved wallpaper jobs with their original review instructions and measures whole-subject placements using the planned outline.",
+        "zh-CN": "视觉策展恢复历史壁纸任务时沿用原有复审提示词。按完整主体定位的历史任务会按同一轮廓核对中心。"
+      }
+    },
+    {
+      "id": "visual-curator-native-batch-agent",
+      "category": "improvements",
+      "text": {
+        "en": "Wallpaper batches share an interactive AI conversation that delegates tasks across images, with native subagent status and details in both canvases. Batch records can be stopped and removed together while originals and history remain available.",
+        "zh-CN": "壁纸批次共用可对话的主智能体，统一调度多图任务，并在两种画布中显示原生子代理状态与详情。批次记录支持批量停止并删除，原图和历史仍保留。"
+      }
+    },
+    {
+      "id": "visual-curator-native-evidence-recovery",
+      "category": "fixes",
+      "text": {
+        "en": "Wallpaper tasks can correct malformed evidence submissions without repeating image generation. Scheduling waits for new work instead of polling an empty board, source checks reuse verified sides, and conversation details omit duplicate context and child-count headers.",
+        "zh-CN": "壁纸任务支持有界纠正证据提交格式，无需重复生图；调度等待新任务，减少空任务板轮询，并复用已核验边缘。会话详情移除重复的上下文分组和子代理数量标题。"
+      }
+    },
+    {
+      "id": "visual-curator-paused-batch-repair",
+      "category": "fixes",
+      "text": {
+        "en": "Wallpaper batches restore the subagent shortcut, hide setup notices and group repeated request notices. Compatible workers can continue tasks for the same original. Background expansion no longer stops solely because a supporting object's rough box differs from its observed frame cut. Task management follows native team data and ownership, and distinguishes successful completion from stopped or failed work.",
+        "zh-CN": "壁纸批次恢复子代理入口，隐藏启动通知并合并重复请求；相容代理可继续处理同一原图的后续任务。陪衬粗框与整图裁边观察的差异不再单独阻断背景扩图。任务管理同步原生团队数据与任务归属，区分正常完成、停止和失败。"
+      }
+    },
+    {
+      "id": "visual-curator-planning-efficiency",
+      "category": "fixes",
+      "text": {
+        "en": "Source safety planning uses bounded parallel native subagents, shares identical image inputs, shows actual group progress and stops repeated checks when required evidence or frame contacts block the image.",
+        "zh-CN": "优化主体安全区规划：独立核验使用原生子代理并行处理，减少重复图片输入，显示实际组数与耗时，必要证据不明或画框冲突确认后停止重复核验。"
+      }
+    },
+    {
+      "id": "visual-curator-preparation-preview",
+      "category": "features",
+      "text": {
+        "en": "Visual Curator uses one batch conversation for cropping and expansion previews. Each image has one disclosure for its current step, tool activity and receipts, with a summary after processing ends.",
+        "zh-CN": "Visual Curator 在一个批次会话中处理裁剪和扩图预览，每张图的步骤、工具调用和回执收在同一个折叠面板，处理结束后显示小结。"
+      }
+    },
+    {
+      "id": "visual-curator-reference-refresh",
+      "category": "fixes",
+      "text": {
+        "en": "References imported from the task canvas now update the visible thumbnails and counts immediately, without showing an extra empty page.",
+        "zh-CN": "从任务画布导入参考图后，缩略图与数量会及时更新，完整列表不再显示多余的空分页。"
+      }
+    },
+    {
+      "id": "visual-curator-returned-image-recovery",
+      "category": "fixes",
+      "text": {
+        "en": "Returned wallpaper images can enter pixel review without another generation. Reusing the same image request no longer consumes a correction attempt, and step details keep the preview, issue and recovery controls together.",
+        "zh-CN": "已返回的壁纸图片可直接进入像素复审，不再重复查询回执；复用同一生图请求不占用返工次数，步骤详情统一展示预览、问题和恢复操作。"
+      }
+    },
+    {
+      "id": "visual-curator-risk-guided-source-planning",
+      "category": "improvements",
+      "text": {
+        "en": "New wallpaper batches reuse the full-image assessment for targeted edge checks and continue confirmed supporting-object cuts without an extra decision step. Native conversations remain available after batch completion, with compact notices and a stable subagent menu.",
+        "zh-CN": "新壁纸批次复用全图分析，按风险核验端点，已确认的陪衬断口可继续补全，不再增加决策步骤。批次结束后主会话仍可输入，通知显示更紧凑，并修复子代理菜单的滚动抖动。"
+      }
+    },
+    {
+      "id": "visual-curator-visible-size-review",
+      "category": "fixes",
+      "text": {
+        "en": "Wallpaper reviews compare visible source and output subjects without treating conservative protection boxes as exact size targets. Unconfirmed measurements retain the candidate instead of requesting another image.",
+        "zh-CN": "壁纸复审按原图与成品的实际可见主体比较尺寸，避免将保守保护框当作精确尺寸而误退回；测量未确认时保留候选，不因此重复生图。"
+      }
+    },
+    {
+      "id": "visual-curator-worker-pool",
+      "category": "improvements",
+      "text": {
+        "en": "Wallpaper batches can reuse compatible subagents across images and review stages. New batches support 1–10 concurrent subagents, respect stricter global limits and update worker titles as their tasks change.",
+        "zh-CN": "壁纸批次可跨图片和复审阶段复用兼容子代理；新批次支持 1–10 个并发子代理并遵守更严格的全局限制，任务切换时同步更新名称。"
+      }
+    }
+  ]
+}

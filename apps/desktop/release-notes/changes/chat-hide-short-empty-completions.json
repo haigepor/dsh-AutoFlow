@@ -1,0 +1,8 @@
+{
+  "id": "chat-hide-short-empty-completions",
+  "category": "improvements",
+  "text": {
+    "en": "Chat hides one-second completion rows when there are no process details to expand.",
+    "zh-CN": "聊天中没有过程详情可展开的“已完成，用时 1秒”记录不再显示。"
+  }
+}

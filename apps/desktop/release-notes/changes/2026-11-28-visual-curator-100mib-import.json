@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-100mib-original-import",
+  "category": "improvements",
+  "text": {
+    "en": "Original image imports default to 100 MiB per file, preserve the original bytes, and apply saved import limits to the media reader immediately.",
+    "zh-CN": "原图导入默认上限提高至单张 100 MiB，保留原始文件；调整上限后立即应用到后端文件读取器。"
+  }
+}

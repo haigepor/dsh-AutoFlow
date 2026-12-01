@@ -1,0 +1,8 @@
+{
+  "id": "tasks-default-tree",
+  "category": "improvements",
+  "text": {
+    "en": "Task management opens in the tree view by default and respects the selected default view; the workflow graph remains available from the view switcher.",
+    "zh-CN": "任务管理默认以树状图打开，并遵循设置中选择的默认视图；仍可通过视图切换器查看工作流图。"
+  }
+}

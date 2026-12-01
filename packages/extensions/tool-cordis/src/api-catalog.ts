@@ -1979,6 +1979,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'inputImageOffload',
+    summary: 'Model-facing image retention for workflows that supply fresh visual evidence with each prompt.',
+    description: 'Model-facing image retention for workflows that supply fresh visual evidence with each prompt.',
+    methods: [
+      {
+        signature: 'omitPreviousInputs(session: Session): boolean',
+        description: 'Omit previous input images from later model requests and retain their original Session events.',
+        parameters: [{ name: 'session', description: 'Session whose next prompt supplies all required visual evidence.' }],
+        returns: 'Whether the Session contained any input images to omit.',
+      },
+    ],
+  },
+  {
     key: 'inspector',
     summary: 'Shared Host/Client service façade over the realm\'s source publisher.',
     description: 'Shared Host/Client service façade over the realm\'s source publisher.',
@@ -4353,6 +4366,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when the caller or its runtime owner is unavailable.'],
       },
       {
+        signature: 'registerRootCapacity(root: Agent, limit: number): () => void',
+        description: 'Contribute an admission limit for one exact live subagent tree root. Registrations combine by minimum with the host limit. Lowering a limit never cancels occupied slots. Contributions are process-local; a restored root must register again, and a replacement Agent with the same Session id does not inherit them.',
+        parameters: [{ name: 'root', description: 'exact live tree root owning this contribution.' }, { name: 'limit', description: 'positive safe integer.' }],
+        returns: 'an idempotent disposer; own it through the contributing plugin\'s effect.',
+        throws: ['{@link SubagentError} for a non-root or unavailable Agent, or an invalid limit.'],
+      },
+      {
+        signature: 'capacityOf(caller: Agent): SubagentCapacity',
+        description: 'Read capacity for the exact caller\'s live subagent tree.',
+        parameters: [{ name: 'caller', description: 'exact live root or resident tree member.' }],
+        returns: 'global, registered and effective limits plus occupied slots, including startup reservations.',
+        throws: ['{@link SubagentError} when the caller or its runtime owner is unavailable.'],
+      },
+      {
         signature: 'namesOf(agent: Agent): SubagentMemberNames',
         description: 'Report the model-facing names of a live tree member and its direct creator. The root is `lead`; a descendant is the slash-separated path of names from the root, or its Session id when it or a creator below the root has no name.',
         parameters: [{ name: 'agent', description: 'exact live root or resident tree member.' }],
@@ -5335,6 +5362,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the workspace, or `undefined` when unknown.',
       },
       {
+        signature: 'setDefault(id: WorkspaceId): Promise<void>',
+        description: 'Select an existing registration as the default without creating or moving directories or Sessions.',
+        parameters: [{ name: 'id', description: 'Registered Workspace to reuse for default task admission.' }],
+        returns: 'After its default identity is durably saved.',
+      },
+      {
         signature: 'list(): Workspace[]',
         description: 'Synchronous workspace projection in durable registry order. Every entity\'s `sessionIds` getter is already filtered by the startup/live canonical-cwd header index; this method performs no persistence reads.',
         parameters: [],
@@ -5918,6 +5951,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [],
   },
   {
+    name: 'schedule/prepare-message',
+    mode: 'parallel',
+    signature: '\'schedule/prepare-message\'(agent: Agent, message: UserMessage): Promise<void>',
+    summary: 'Prepare a native automation message before waking its receiving Agent.',
+    description: 'Prepare a native automation message before waking its receiving Agent. A failure leaves the task undelivered and stored; handlers must not enqueue the message.',
+    parameters: [{ name: 'agent', description: 'Agent that will receive the reminder.' }, { name: 'message', description: 'Exact solo or batched reminder about to be durably enqueued.' }],
+  },
+  {
     name: 'schedule/resolve-agent',
     mode: 'waterfall',
     signature: '\'schedule/resolve-agent\'(sessionId: SessionId, next: () => Promise<Agent>): Promise<Agent>',
@@ -6351,7 +6392,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AgentPresetRow',
-    declaration: 'export interface AgentPresetRow {\n    readonly id: string;\n    readonly isDefault: boolean;\n    readonly name?: string;\n    readonly description?: string;\n    readonly broken?: string;\n}',
+    declaration: 'export interface AgentPresetRow {\n    readonly id: string;\n    readonly isDefault: boolean;\n    readonly name?: string;\n    readonly description?: string;\n    readonly inCatalog?: boolean;\n    readonly broken?: string;\n}',
   },
   {
     name: 'AgentResolver',
@@ -7699,7 +7740,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImageGenerationRequest',
-    declaration: 'export interface ImageGenerationRequest {\n    readonly id: ImageGenerationId;\n    readonly provider: string;\n    readonly model: string;\n    readonly sourceId?: string;\n    readonly prompt: string;\n    readonly references: readonly ImageAttachmentRef[];\n    readonly mask?: FileAttachmentRef;\n    readonly size: string;\n    readonly quality: \'auto\' | \'low\' | \'medium\' | \'high\';\n    readonly signal: AbortSignal;\n}',
+    declaration: 'export interface ImageGenerationRequest {\n    readonly id: ImageGenerationId;\n    readonly provider: string;\n    readonly model: string;\n    readonly sourceId?: string;\n    readonly prompt: string;\n    readonly references: readonly ImageAttachmentRef[];\n    readonly mask?: FileAttachmentRef;\n    readonly size: string;\n    readonly quality: \'auto\' | \'low\' | \'medium\' | \'high\';\n    readonly background?: \'auto\' | \'opaque\' | \'transparent\';\n    readonly signal: AbortSignal;\n}',
   },
   {
     name: 'ImageGenerationSource',
@@ -8799,7 +8840,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PresetDefinition',
-    declaration: 'export interface PresetDefinition {\n    readonly id: string;\n    readonly name?: string;\n    readonly description?: string;\n    readonly order?: number;\n    readonly plugins: readonly (Omit<EntryOptions, \'id\' | \'disabled\'> & {\n        id?: string;\n        disabled?: EntryOptions[\'disabled\'] | JsExpr;\n    })[];\n}',
+    declaration: 'export interface PresetDefinition {\n    readonly id: string;\n    readonly name?: string;\n    readonly description?: string;\n    readonly order?: number;\n    readonly inCatalog?: boolean;\n    readonly plugins: readonly (Omit<EntryOptions, \'id\' | \'disabled\'> & {\n        id?: string;\n        disabled?: EntryOptions[\'disabled\'] | JsExpr;\n    })[];\n}',
   },
   {
     name: 'PresetOption',
@@ -10458,6 +10499,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SubagentCapabilities {\n    readonly agentOptions: boolean;\n    readonly agentPreset: boolean;\n    readonly outputSchema: boolean;\n    readonly depthLimit: boolean;\n}',
   },
   {
+    name: 'SubagentCapacity',
+    declaration: 'export interface SubagentCapacity {\n    readonly globalLimit: number;\n    readonly rootLimit?: number;\n    readonly effectiveLimit: number;\n    readonly activeCount: number;\n}',
+  },
+  {
     name: 'SubagentCatalogRow',
     declaration: 'export type SubagentCatalogRow = {\n    readonly id: SessionId;\n    readonly activity: \'running\' | \'inactive\';\n} & KnownSubagentCatalogFields;',
   },
@@ -10523,7 +10568,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SubagentRuntime',
-    declaration: 'export class SubagentRuntime extends TypertRemoteService {\n    static Config;\n    static inject;\n    constructor(ctx: Context, private config: Config);\n    resolveMaxDepth(configured?: number | \'provider-managed\'): number | undefined;\n    startActivation(spec: SubagentActivationSpec & {\n        readonly childId: SessionId;\n    }): Promise<SubagentActivation & {\n        readonly messageId: MessageId;\n    }>;\n    startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>;\n    rootOf(caller: Agent): Agent;\n    namesOf(agent: Agent): SubagentMemberNames;\n    async resolveName(caller: Agent, name: string, signal: AbortSignal): Promise<SessionId>;\n    async waitForTreeWork(root: Agent): Promise<boolean>;\n    async sendMessage(sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions): Promise<MessageId>;\n    interrupt(targetSessionId: SessionId, authority: SubagentInterruptAuthority): void;\n    async drainDescendants(parents: readonly Agent[]): Promise<void>;\n    listDescendants(rootSessionId: SessionId, signal?: AbortSignal): Promise<SubagentDescendantListEntry[]>;\n    @Remote({ name: \'prompt\', resources: { session: request => request.childSessionId } })\n    async prompt(request: SubagentPromptRequest, signal: AbortSignal): Promise<SubagentPromptReceipt>;\n    @Remote({ name: \'interruptByUser\', resources: { session: childSessionId => childSessionId } })\n    interruptByUser(childSessionId: SessionId): SubagentInterruptReceipt;\n  /* …truncated — full shape in source */',
+    declaration: 'export class SubagentRuntime extends TypertRemoteService {\n    static Config;\n    static inject;\n    constructor(ctx: Context, private config: Config);\n    resolveMaxDepth(configured?: number | \'provider-managed\'): number | undefined;\n    startActivation(spec: SubagentActivationSpec & {\n        readonly childId: SessionId;\n    }): Promise<SubagentActivation & {\n        readonly messageId: MessageId;\n    }>;\n    startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>;\n    rootOf(caller: Agent): Agent;\n    registerRootCapacity(root: Agent, limit: number): () => void;\n    capacityOf(caller: Agent): SubagentCapacity;\n    namesOf(agent: Agent): SubagentMemberNames;\n    async resolveName(caller: Agent, name: string, signal: AbortSignal): Promise<SessionId>;\n    async waitForTreeWork(root: Agent): Promise<boolean>;\n    async sendMessage(sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions): Promise<MessageId>;\n    interrupt(targetSessionId: SessionId, authority: SubagentInterruptAuthority): void;\n    async drainDescendants(parents: readonly Agent[]): Promise<void>;\n    listDescendants(rootSessionId: SessionId, signal?: AbortSignal): Promise<SubagentDescendantListEntry[]>;\n    @Remote({ name: \'prompt\', resources: { session: request => request.childSessionId } })\n    async prompt(request: SubagentPromptRequest, signal: AbortSignal): Promise<SubagentPromptReceipt>;\n    @Remote({ name: \'interruptByUser\', resources: { session /* …truncated — full shape in source */',
   },
   {
     name: 'SubagentSendMessageOptions',
@@ -10863,7 +10908,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolDispatchExecution',
-    declaration: 'export interface ToolDispatchExecution extends Omit<ToolExecution, \'signal\'> {\n    signal: AbortSignal;\n}',
+    declaration: 'export interface ToolDispatchExecution extends Omit<ToolExecution, \'signal\'>, Pick<ToolRunContext, \'concludeTurn\'> {\n    signal: AbortSignal;\n}',
   },
   {
     name: 'ToolErrorInfo',

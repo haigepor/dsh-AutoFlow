@@ -1,0 +1,8 @@
+{
+  "id": "automation-cards-ratings",
+  "category": "improvements",
+  "text": {
+    "en": "Automation cards offer a context menu and clear stale running badges after a pipeline stops. S/A templates show server image counts with loading placeholders and a read-only image gallery.",
+    "zh-CN": "自动化任务卡片支持右键菜单，流水线停止后不再误显示执行中。S/A 模板新增服务器图片数量、加载骨架屏及图片预览弹窗。"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "id": "startup-lazy-workbenches",
+  "category": "improvements",
+  "text": {
+    "en": "Desktop shows the startup page while its background service starts. Visual Curator and Style Prompt load their workbenches when opened, and Visual Curator loads browser automation when first used, keeping startup focused on the workspace.",
+    "zh-CN": "桌面端在后台服务启动时提前显示启动页；视觉策展与风格提示词工作台改为打开时加载，视觉策展的浏览器自动化依赖在首次使用时加载，减少启动阶段的工作。"
+  }
+}
