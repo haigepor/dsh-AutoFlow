@@ -31,7 +31,7 @@ export function imageLlmProvider(images: ImagesFacade, attachments: Pick<Attachm
       mask = `data:image/png;base64,${bytes.toString('base64')}`
     }
     request.signal.throwIfAborted()
-    const input = { model: request.model, prompt: request.prompt, size: request.size, quality: request.quality, n: 1, referenceImages, ...(mask ? { mask } : {}) }
+    const input = { model: request.model, prompt: request.prompt, size: request.size, quality: request.quality, ...(request.background === undefined ? {} : { background: request.background }), n: 1, referenceImages, ...(mask ? { mask } : {}) }
     const digest = createHash('sha256').update(JSON.stringify({ ...input, sourceId: request.sourceId ?? null })).digest('hex')
     const task = await images.submit(input, owner(request.id), { id: request.id, digest }, request.signal, request.sourceId)
     return project({ id: request.id, provider: request.provider, model: request.model }, task)

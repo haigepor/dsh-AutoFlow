@@ -4,7 +4,7 @@
 
 ## Summary
 
-Codex 订阅 0.2.10 在生图响应中断时显示可用的网络错误、HTTP 状态和请求编号。
+Codex 订阅 0.2.11 将可选的不透明背景要求传递到原生生图请求，并在图片回执中保留请求值及服务返回的背景设置。
 
 本包是随 AutoFlow 分发的独立 Host 插件，显示在已安装插件分区，保留已有启用选择。[release.config.json](../release.config.json) 负责稳定的 `codex-subscription-v<version>` 标签族和 `codex-subscription-update.json` 资产；AFP 与应用使用独立版本族。
 

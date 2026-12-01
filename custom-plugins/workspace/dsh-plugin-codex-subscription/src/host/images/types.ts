@@ -24,8 +24,8 @@ const requestId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)
 const size = z.string().regex(/^(auto|[1-9]\d{0,4}x[1-9]\d{0,4}|[1-9]\d{0,2}:[1-9]\d{0,2})$/)
 /** Only explicit request options and bounded response labels/identifiers are durable; absent fields are unrecorded, not defaults or measured pixel facts. */
 export const imageTaskEvidenceSchema = z.strictObject({
-  requested: z.strictObject({ size: size.optional(), quality: z.enum(['auto', 'low', 'medium', 'high']).optional(), outputFormat: z.enum(['png', 'jpeg', 'webp']).optional(), imagegenRequestId: requestId.optional(), imageTurnId: requestId.optional() }),
-  reported: z.strictObject({ size: size.optional(), quality: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,31}$/).optional(), outputFormat: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,15}$/).optional(), imagegenRequestId: requestId.optional(), oaiRequestId: requestId.optional(), requestId: requestId.optional() }).optional(),
+  requested: z.strictObject({ size: size.optional(), quality: z.enum(['auto', 'low', 'medium', 'high']).optional(), background: z.enum(['auto', 'opaque', 'transparent']).optional(), outputFormat: z.enum(['png', 'jpeg', 'webp']).optional(), imagegenRequestId: requestId.optional(), imageTurnId: requestId.optional() }),
+  reported: z.strictObject({ size: size.optional(), quality: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,31}$/).optional(), background: z.enum(['auto', 'opaque', 'transparent']).optional(), outputFormat: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,15}$/).optional(), imagegenRequestId: requestId.optional(), oaiRequestId: requestId.optional(), requestId: requestId.optional() }).optional(),
 })
 /** Requested settings, safe correlation IDs and provider-reported labels never establish actual image quality or dimensions. */
 export type ImageTaskEvidence = z.infer<typeof imageTaskEvidenceSchema>

@@ -38,6 +38,8 @@ export interface ImageGenerationRequest {
   readonly mask?: FileAttachmentRef
   readonly size: string
   readonly quality: 'auto' | 'low' | 'medium' | 'high'
+  /** Explicit output background mode; omission retains the provider default. Providers honor a selected mode or reject it. */
+  readonly background?: 'auto' | 'opaque' | 'transparent'
   readonly signal: AbortSignal
 }
 

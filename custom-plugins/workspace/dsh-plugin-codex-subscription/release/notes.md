@@ -1,3 +1,11 @@
+## Codex Subscription 0.2.11
+
+Codex Subscription 0.2.11 forwards optional opaque-background requests through native image generation and preserves requested and provider-reported background settings in saved image receipts.
+
+## Codex Subscription 0.2.11 更新说明
+
+Codex 订阅 0.2.11 将可选的不透明背景要求传递到原生生图请求，并在图片回执中保留请求值及服务返回的背景设置。
+
 ## Codex Subscription 0.2.10
 
 - Image tasks retain available network failure and response details when a stream ends unexpectedly.

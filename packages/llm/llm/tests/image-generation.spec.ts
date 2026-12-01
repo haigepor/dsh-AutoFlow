@@ -12,12 +12,12 @@ const request = (): ImageGenerationRequest => ({ id: brandString<ImageGeneration
 describe('auxiliary image generation', () => {
   it('accepts an image-only provider and exposes selectable source labels', async () => {
     const ctx = new Context(), llm = new LlmRuntime(ctx)
-    const provider: ImageGenerationProvider = { listModels: async () => [{ id: 'image-model', name: 'Images' }], listSources: async () => [{ id: 'account-a', name: 'Account A', available: true }], generate: async (request) => { expect(request.sourceId).toBe('account-a'); return [] } }
+    const provider: ImageGenerationProvider = { listModels: async () => [{ id: 'image-model', name: 'Images' }], listSources: async () => [{ id: 'account-a', name: 'Account A', available: true }], generate: async (request) => { expect(request.sourceId).toBe('account-a'); expect(request.background).toBe('opaque'); return [] } }
     const dispose = llm.registerImageProvider('image-route', provider)
     try {
       expect(await llm.listImageModels('image-route')).toHaveLength(1)
       expect(await llm.listImageSources('image-route')).toEqual([{ id: 'account-a', name: 'Account A', available: true }])
-      await llm.generateImages({ ...request(), sourceId: 'account-a' })
+      await llm.generateImages({ ...request(), sourceId: 'account-a', background: 'opaque' })
     } finally { dispose(); await ctx.fiber.dispose() }
   })
   it('publishes models only after registration and removes the provider with its effect', async () => {

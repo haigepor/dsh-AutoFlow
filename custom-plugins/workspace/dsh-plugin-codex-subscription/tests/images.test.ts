@@ -70,19 +70,19 @@ test('image receipts separate requested settings, provider reports and saved pix
   const f = await fixture({ fetch: async (_url, init) => {
     calls++
     sentHeaders = new Headers(init?.headers)
-    return Response.json({ size: '941x1672', quality: 'low', output_format: 'png', data: [
+    return Response.json({ size: '941x1672', quality: 'low', background: 'transparent', output_format: 'png', data: [
       { b64_json: png.toString('base64'), generation_id: 'generation-one', url: 'https://images.example/result?signature=private-signed-query' },
       { b64_json: png.toString('base64'), generation_id: 'generation-two' },
     ], privateBody: 'private-response-body' }, { headers: { 'x-codex-imagegen-request-id': 'image-response-one', 'x-oai-request-id': 'oai-response-one', 'x-request-id': 'response-one', authorization: 'Bearer private-response-token', 'set-cookie': 'private-cookie' } })
   }, saveAssets: async images => { savedBytes.push(...images.map(image => image.data)); return [{ ...asset, id: parseImageAssetId(`asset-${++saves}`) }] } })
   try {
-    const accepted = await f.service.submit({ prompt: 'Keep requested and actual facts separate', size: '1872x3328', quality: 'high', outputFormat: 'webp', n: 2 }, owner)
+    const accepted = await f.service.submit({ prompt: 'Keep requested and actual facts separate', size: '1872x3328', quality: 'high', background: 'opaque', outputFormat: 'webp', n: 2 }, owner)
     const done = await f.service.getResult(accepted.id, owner, { waitMs: 1000 })
     const headers = sentHeaders
-    const requested = { size: '1872x3328', quality: 'high', outputFormat: 'webp', imagegenRequestId: headers.get('x-codex-imagegen-request-id'), imageTurnId: headers.get('x-codex-image-turn-id') }
+    const requested = { size: '1872x3328', quality: 'high', background: 'opaque', outputFormat: 'webp', imagegenRequestId: headers.get('x-codex-imagegen-request-id'), imageTurnId: headers.get('x-codex-image-turn-id') }
     assert.equal(done.state, 'succeeded')
     assert.equal(calls, 1)
-    assert.deepEqual(done.evidence, { requested, reported: { size: '941x1672', quality: 'low', outputFormat: 'png', imagegenRequestId: 'image-response-one', oaiRequestId: 'oai-response-one', requestId: 'response-one' } })
+    assert.deepEqual(done.evidence, { requested, reported: { size: '941x1672', quality: 'low', background: 'transparent', outputFormat: 'png', imagegenRequestId: 'image-response-one', oaiRequestId: 'oai-response-one', requestId: 'response-one' } })
     assert.deepEqual(f.writes.find(task => task.state === 'sent')?.evidence?.requested, requested)
     assert.deepEqual(done.assets.map(image => image.generationId), ['generation-one', 'generation-two'])
     assert.deepEqual(done.assets.map(image => [image.preview.width, image.preview.height]), [[1, 1], [1, 1]])
@@ -263,18 +263,42 @@ test('restart never resends dispatched or queued tasks', async () => {
   } finally { await f.service.dispose() }
 })
 
-test('new settings apply only to new tasks and bounded history requires explicit cleanup', async () => {
+test('new settings apply only to new tasks and bounded history auto-prunes oldest completed tasks', async () => {
   const f = await fixture()
   try {
-    const first = await f.service.submit({ prompt: 'Old settings' }, owner)
+    const first = await f.service.submit({ prompt: 'Old settings' }, owner, { id: 'op-first', digest: 'digest-first' })
+    await f.service.getResult(first.id, owner, { waitMs: 1000 })
     f.service.updateSettings({ ...f.options, defaultModel: 'new-image-model', baseUrl: 'https://new.example/codex', maxHistoryTasks: 2 })
     const second = await f.service.submit({ prompt: 'New settings' }, owner)
     await f.service.getResult(second.id, owner, { waitMs: 1000 })
     assert.equal((await f.service.getResult(first.id, owner)).model, 'gpt-image-2')
     assert.equal(f.requests[0]?.url, 'https://chatgpt.com/backend-api/codex/images/generations')
     assert.equal(f.requests[1]?.url, 'https://new.example/codex/images/generations')
-    await assert.rejects(f.service.submit({ prompt: 'History is full' }, owner), /history is full/)
+    const third = await f.service.submit({ prompt: 'Auto-prunes oldest completed task' }, owner)
+    await f.service.getResult(third.id, owner, { waitMs: 1000 })
+    const active = await f.service.listAll()
+    assert.deepEqual(active.map(task => task.id).sort(), [second.id, third.id].sort())
+    // Pruned task with an operation ID keeps its idempotency receipt so it will never be resent.
+    const replayed = await f.service.submit({ prompt: 'Old settings' }, owner, { id: 'op-first', digest: 'digest-first' })
+    assert.equal(replayed.id, first.id)
+    assert.equal(replayed.pruned, true)
+    assert.equal(f.requests.length, 3)
     assert.equal(await f.service.pruneCompleted(Date.now() + 1), 2)
+  } finally { await f.service.dispose() }
+})
+
+test('bounded history still rejects when all slots are occupied by in-progress tasks', async () => {
+  let release!: () => void
+  const blocker = new Promise<void>(resolve => { release = resolve })
+  const f = await fixture({ maxConcurrent: 2, maxQueued: 2, maxHistoryTasks: 2, fetch: async () => {
+    await blocker
+    return Response.json({ data: [{ b64_json: png.toString('base64') }] })
+  } })
+  try {
+    await f.service.submit({ prompt: 'In-flight 1' }, owner)
+    await f.service.submit({ prompt: 'In-flight 2' }, owner)
+    await assert.rejects(f.service.submit({ prompt: 'No terminal task to prune' }, owner), /history is full/)
+    release()
   } finally { await f.service.dispose() }
 })
 

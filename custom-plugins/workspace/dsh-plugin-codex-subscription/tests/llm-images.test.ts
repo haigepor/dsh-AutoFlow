@@ -26,8 +26,9 @@ function fixture() {
 
 test('fixed Codex account reaches the accepted image task', async () => {
   const f = fixture()
-  await f.provider.start!({ ...f.request, sourceId: 'account-a' })
+  await f.provider.start!({ ...f.request, sourceId: 'account-a', background: 'opaque' })
   assert.equal(f.selectedAccount, 'account-a')
+  assert.equal(f.captured?.background, 'opaque')
   await assert.rejects(f.provider.start!({ ...f.request, sourceId: 'missing' }), { code: 'UNSUPPORTED_OPTION' })
   assert.equal(f.submitted, 1)
 })
@@ -36,6 +37,7 @@ test('LLM image calls preserve original attachments and resolve references throu
   const f = fixture(), images = await f.provider.generate(f.request)
   assert.deepEqual(images, [{ original: f.original, preview: f.preview }]); assert.equal(f.submitted, 1)
   assert.equal(f.captured?.referenceImages?.[0], 'data:image/png;base64,AQID'); assert.equal(f.captured?.quality, 'high')
+  assert.equal(f.captured?.background, undefined)
 })
 
 test('aborting an accepted image wait cancels its existing task without resubmission', async () => {

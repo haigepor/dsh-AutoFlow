@@ -12,12 +12,12 @@ interface RunningTask { input: ImageInput; settings: ImageServiceSettings; contr
 
 const wireResponse = z.object({ data: z.array(z.unknown()).min(1).max(4) })
 const wireImage = z.object({ b64_json: z.string().optional(), url: z.string().optional(), generation_id: imageGenerationIdSchema.optional().catch(undefined) })
-const wireReport = z.object({ size: z.unknown().optional(), quality: z.unknown().optional(), output_format: z.unknown().optional() })
+const wireReport = z.object({ size: z.unknown().optional(), quality: z.unknown().optional(), background: z.unknown().optional(), output_format: z.unknown().optional() })
 const reportedFields = imageTaskEvidenceSchema.shape.reported.unwrap().shape
 const terminal = (task: ImageTask) => task.state !== 'queued' && task.state !== 'sent'
 
 function requestedEvidence(input: ImageInput): ImageTaskEvidence['requested'] {
-  return { ...(input.size === undefined ? {} : { size: input.size }), ...(input.quality === undefined ? {} : { quality: input.quality }), ...(input.outputFormat === undefined ? {} : { outputFormat: input.outputFormat }) }
+  return { ...(input.size === undefined ? {} : { size: input.size }), ...(input.quality === undefined ? {} : { quality: input.quality }), ...(input.background === undefined ? {} : { background: input.background }), ...(input.outputFormat === undefined ? {} : { outputFormat: input.outputFormat }) }
 }
 
 function evidenceValue<T>(schema: z.ZodType<T>, value: unknown): T | undefined {
@@ -29,11 +29,12 @@ function reportedEvidence(response: Response, raw?: unknown): NonNullable<ImageT
   const parsed = wireReport.safeParse(raw)
   const size = evidenceValue(reportedFields.size, parsed.success ? parsed.data.size : undefined)
   const quality = evidenceValue(reportedFields.quality, parsed.success ? parsed.data.quality : undefined)
+  const background = evidenceValue(reportedFields.background, parsed.success ? parsed.data.background : undefined)
   const outputFormat = evidenceValue(reportedFields.outputFormat, parsed.success ? parsed.data.output_format : undefined)
   const imagegenRequestId = evidenceValue(reportedFields.imagegenRequestId, response.headers.get('x-codex-imagegen-request-id'))
   const oaiRequestId = evidenceValue(reportedFields.oaiRequestId, response.headers.get('x-oai-request-id'))
   const requestId = evidenceValue(reportedFields.requestId, response.headers.get('x-request-id'))
-  return { ...(size === undefined ? {} : { size }), ...(quality === undefined ? {} : { quality }), ...(outputFormat === undefined ? {} : { outputFormat }), ...(imagegenRequestId === undefined ? {} : { imagegenRequestId }), ...(oaiRequestId === undefined ? {} : { oaiRequestId }), ...(requestId === undefined ? {} : { requestId }) }
+  return { ...(size === undefined ? {} : { size }), ...(quality === undefined ? {} : { quality }), ...(background === undefined ? {} : { background }), ...(outputFormat === undefined ? {} : { outputFormat }), ...(imagegenRequestId === undefined ? {} : { imagegenRequestId }), ...(oaiRequestId === undefined ? {} : { oaiRequestId }), ...(requestId === undefined ? {} : { requestId }) }
 }
 
 /** One initialized service owns admission, task transitions, cancellation and drain order. */
@@ -102,15 +103,29 @@ export class ImageService implements ImagesFacade {
       this.assertOpen()
       const settings = structuredClone(this.settings)
       const resolved = this.validate(input, settings)
+      const allTasks = await this.options.repository.list()
       if (operation) {
-        const existing = (await this.options.repository.list()).find(task => task.operation?.id === operation.id && task.owner.kind === owner.kind && (task.owner.kind === 'gateway' && owner.kind === 'gateway' ? task.owner.keyId === owner.keyId : task.owner.kind === 'session' && owner.kind === 'session' && task.owner.sessionId === owner.sessionId))
+        const existing = allTasks.find(task => task.operation?.id === operation.id && task.owner.kind === owner.kind && (task.owner.kind === 'gateway' && owner.kind === 'gateway' ? task.owner.keyId === owner.keyId : task.owner.kind === 'session' && owner.kind === 'session' && task.owner.sessionId === owner.sessionId))
         if (existing) {
           if (existing.operation?.digest !== operation.digest) throw new ImageServiceError('image-operation-conflict', 'The image operation identity was used with different input.')
           return structuredClone(existing)
         }
       }
       if (this.operations.size >= settings.maxQueued + settings.maxConcurrent) throw new ImageServiceError('image-queue-full', 'The image task queue is full. Wait for an existing task to finish.')
-      if ((await this.options.repository.list()).filter(task => !task.pruned).length >= settings.maxHistoryTasks) throw new ImageServiceError('image-history-full', 'Image task history is full. Remove completed tasks from settings before starting a new task.')
+      const activeHistory = allTasks.filter(task => !task.pruned)
+      if (activeHistory.length >= settings.maxHistoryTasks) {
+        const overflow = activeHistory.length - settings.maxHistoryTasks + 1
+        const prunable = activeHistory.filter(terminal).sort((a, b) => a.createdAt - b.createdAt || a.updatedAt - b.updatedAt || a.id.localeCompare(b.id, 'en'))
+        let pruned = 0
+        for (const old of prunable) {
+          if (pruned >= overflow) break
+          await this.pruneTask(old)
+          pruned++
+        }
+        if (activeHistory.length - pruned >= settings.maxHistoryTasks) {
+          throw new ImageServiceError('image-history-full', 'Image task history is full of in-progress tasks. Wait for running tasks to finish before starting a new task.')
+        }
+      }
       const now = this.now()
       const task: ImageTaskRecord = { id: parseImageTaskId(this.id()), owner: structuredClone(owner), state: 'queued', prompt: resolved.prompt,
         model: resolved.model!, createdAt: now, updatedAt: now, deadlineAt: now + settings.timeoutMs, assets: [], evidence: { requested: requestedEvidence(resolved) }, ...(operation ? { operation: { ...operation } } : {}), ...((accountKey ?? probe?.accountKey) ? { accountKey: accountKey ?? probe!.accountKey } : {}) }
@@ -201,13 +216,17 @@ export class ImageService implements ImagesFacade {
       let removed = 0
       for (const task of await this.options.repository.list()) {
         if (!task.pruned && terminal(task) && task.createdAt < before) {
-          if (task.operation) await this.options.repository.put({ ...task, prompt: '', assets: [], pruned: true, error: { code: 'image-operation-pruned', message: 'The image history was cleared. Its operation receipt is retained; generation will not be repeated.' } })
-          else await this.options.repository.delete(task.id)
+          await this.pruneTask(task)
           removed++
         }
       }
       return removed
     })
+  }
+
+  private async pruneTask(task: ImageTaskRecord): Promise<void> {
+    if (task.operation) await this.options.repository.put({ ...task, prompt: '', assets: [], pruned: true, error: { code: 'image-operation-pruned', message: 'The image history was cleared. Its operation receipt is retained; generation will not be repeated.' } })
+    else await this.options.repository.delete(task.id)
   }
 
   /** Read an original image after both task and asset authorization.
