@@ -36,7 +36,7 @@ import {
   IconLoadingOutlineRegular, IconTreeCornerRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TasksAgentNode, TasksFoldNode, TasksNode, TasksWorkflowNode } from './tasks-model.ts'
-import { tasksEdges } from './tasks-model.ts'
+import { tasksEdges, workflowNodeState } from './tasks-model.ts'
 import {
   GRAPH_FIT_MIN_SCALE, GRAPH_NODE_H, GRAPH_NODE_W, GRAPH_PAD, layoutTasksGraphForWidth,
   textTailLines, type GraphBox,
@@ -141,20 +141,19 @@ export interface TasksGraphProps {
   loading?: boolean
 }
 
-/** The shared view-mode toggle (glyph + label) both modes render in their
- *  bottom-right control cluster. */
+/** Shows the current view; the accessible action and tooltip name the alternate view. */
 export function ViewModeToggle(props: {
   mode: 'graph' | 'tree'
   onModeChange(mode: 'graph' | 'tree'): void
 }): ReactNode {
   const { mode, onModeChange } = props
   const toTree = mode === 'graph'
-  const label = toTree ? t('tasksViewTree') : t('tasksViewGraph')
+  const label = toTree ? t('tasksViewGraph') : t('tasksViewTree')
   return (
     <Button
       variant="ghost"
       size="sm"
-      icon={toTree ? <IconTreeCornerRegular /> : <WorkflowGlyph size={13} />}
+      icon={toTree ? <WorkflowGlyph size={13} /> : <IconTreeCornerRegular />}
       aria-label={t(toTree ? 'tasksViewSwitchToTree' : 'tasksViewSwitchToGraph')}
       title={t(toTree ? 'tasksViewSwitchToTree' : 'tasksViewSwitchToGraph')}
       onClick={() => { onModeChange(toTree ? 'tree' : 'graph') }}
@@ -805,7 +804,8 @@ function renderWorkflowNode(
   onWorkflowInfo: (node: TasksWorkflowNode, anchor: HTMLElement) => void,
   clickAllowed: () => boolean,
 ): ReactNode {
-  const running = node.run.status === 'running'
+  const state = workflowNodeState(node.run.status)
+  const running = state === 'running'
   return (
     <div
       key={node.id}
@@ -828,7 +828,7 @@ function renderWorkflowNode(
         meta={workflowMeta(node)}
       />
       <CardBar
-        state={running ? 'running' : 'done'}
+        state={state}
         running={running}
         stateWord={false}
         activity={t('workflowMembers', { done: doneMembers(node), total: totalMembers(node) })}

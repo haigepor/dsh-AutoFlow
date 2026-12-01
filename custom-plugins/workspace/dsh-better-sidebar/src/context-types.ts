@@ -161,6 +161,10 @@ export interface SidebarSessionSummary {
   id: string
   cwd?: string
   displayTitle: string
+  /** Latest durable title; displayTitle may instead contain a project or id fallback. */
+  title?: string
+  /** Source of the current title; only `user` denotes an explicit user or worker rename. */
+  projectionValues?: { titleSource?: 'fallback' | 'provider' | 'user' | null }
   /** Coarse durable origin for navigation filtering (subagent children). */
   origin?: 'subagent'
   /** Durable direct parent session id (present on subagent children). */
@@ -370,26 +374,12 @@ export interface SidebarAgentPresetsService {
 }
 
 /**
- * The experimental Agent Teams service face (`ctx.agentTeams`, mounted only
- * when the deployment loads `dsh-experimental-agent-team-profile`; absent →
- * `ctx.get` returns undefined and the Teams block hides).
- *
- * Only the WRITE half is mirrored here. DSH 0.1.7 deleted the 0.1.6
- * `remoteView` / `remoteCreateTask` / `remoteUpdateTask` trio (the browser UI
- * that consumed it went away with `ctx.remote`) and moved the board's READ
- * path onto the Lead Session's `agentTeam` projection — which the client
- * already receives in `SessionListState.projectionsBySession`. So the reads
- * never touch this service any more; the two remaining calls each need the
- * exact live Lead Agent as their authority credential, hence the host routes.
- *
- * Rejections are THROWN now, not returned: `createTask` / `updateTask` hand
- * back the committed view, and a stale revision throws a `TeamError`
- * (`HarnessError` subclass, `code === 'TEAM_TASK_STALE_REVISION'`) instead of
- * resolving the 0.1.6 `TeamTaskMutationResult` union.
+ * Current Team mode and task-mutation service face. Host routes supply the exact live root.
+ * Reads use Session projections; stale task revisions throw TEAM_TASK_STALE_REVISION.
  */
 export interface SidebarAgentTeamsService {
-  /** The agent's team membership, or undefined for a non-team/stale agent. */
-  tryMembership(agent: unknown): unknown
+  /** Whether Team mode is enabled for the exact live agent's tree. */
+  isEnabled(agent: unknown): boolean
   /** Create one shared task (CAS-free; ids are server-issued). */
   createTask(agent: unknown, req: SidebarCreateTeamTaskRequest): Promise<SidebarTeamTaskView>
   /** Compare-and-set mutation of one shared task (stale revision → throws). */
@@ -416,29 +406,9 @@ export interface SidebarTeamMemberView {
   diagnostics: string[]
 }
 
-/**
- * One durable roster row of the Lead Session's `agentTeam` projection. Phase
- * is the DURABLE lifecycle (the Lead row is always `active`); turn activity is
- * overlaid from the session's own status (see ./client/team-projection.ts).
- */
-export interface SidebarTeamMemberProjection {
-  /** The member's session id (the teammate's child session under the lead). */
-  id: string
-  name: string
-  role: 'lead' | 'teammate'
-  phase: 'provisioning' | 'active' | 'failed'
-  /** The provisioning failure, when the durable row records one. */
-  error?: string
-}
-
-/**
- * The Lead Session's published team state: durable roster identities and
- * phases, member errors, the non-deleted task views (0.1.6's `TeamView` shape,
- * enriched per task exactly like the service's own views), and the first
- * rejected Team record when the board had to stop at its last valid state.
- */
+/** The root Session's current Team selection and shared task board. */
 export interface SidebarTeamProjection {
-  members: readonly SidebarTeamMemberProjection[]
+  enabled: boolean
   tasks: readonly SidebarTeamTaskView[]
   failure?: string
 }
@@ -450,6 +420,7 @@ export interface SidebarTeamTaskView {
   subject: string
   description: string
   status: 'pending' | 'in_progress' | 'completed' | 'deleted'
+  ownerId?: string
   ownerName?: string
   blockedBy: string[]
   writeScopes: string[]
@@ -594,6 +565,8 @@ export interface SidebarSubagentTiming {
   settledMs: number
   /** The open turn: `since` = its `turn/start` time, `through` = the newest folded event. */
   active?: { since: number; through: number }
+  /** Latest closed turn completed normally; absent while open or before the first turn closes. */
+  lastTurnCompleted?: boolean
 }
 
 /** One direct-child row of the host's `subagentCatalog` projection. */
@@ -604,6 +577,8 @@ export interface SidebarSubagentCatalogEntry {
   createdAt: number
   /** `unknown` keeps a child visible without claiming continuation support. */
   mode: 'one-shot' | 'continuable' | 'unknown'
+  /** Stable local agent name; absent for historical unnamed children. */
+  name?: string
   /** Mode-specific label; continuable children always carry one. */
   label?: string
 }

@@ -58,7 +58,7 @@ function member(over: Partial<TeamMemberRow> = {}): TeamMemberRow {
   return { id: 'x', name: 'n', role: 'teammate', phase: 'active', status: 'running', diagnostics: [], ...over }
 }
 
-/** A base input; override per test. */
+/** A settled-child fixture with explicit successful turn evidence; outcome-specific cases override metrics. */
 function input(over: Partial<TasksModelInput> = {}): TasksModelInput {
   return {
     byId: { root: summary('root', { displayTitle: 'Root', running: true }) },
@@ -69,6 +69,8 @@ function input(over: Partial<TasksModelInput> = {}): TasksModelInput {
     runs: [],
     teamMembers: [],
     folded: true,
+    metrics: Object.fromEntries(Object.values(over.catalogs ?? {}).flatMap(view => view === undefined ? [] : view.entries)
+      .map(entry => [entry.id, { timing: { settledMs: 1, lastTurnCompleted: true } }])),
     ...over,
   }
 }
@@ -79,6 +81,77 @@ function agents(nodes: readonly TasksNode[]): TasksAgentNode[] {
 }
 
 describe('buildTasksModel', () => {
+  it('displays the explicitly renamed worker title while preserving its canonical native name and address', () => {
+    const model = buildTasksModel(input({
+      catalogs: { root: catalog([child('w', { mode: 'continuable', name: 'worker-7', label: 'Frozen evidence role' })]) },
+      byId: { root: summary('root'), w: summary('w', { title: '主体规划 · 图片 1、4、7', displayTitle: '主体规划 · 图片 1、4、7', projectionValues: { titleSource: 'user' } }) },
+      folded: false,
+    }))
+    expect(agents(model).find(node => node.id === 'w')).toMatchObject({
+      label: '主体规划 · 图片 1、4、7', canonicalName: 'worker-7',
+      childAddress: { parentSessionId: 'root', childSessionId: 'w', mode: 'continuable' },
+    })
+  })
+
+  it('keeps the business task name instead of an automatic child prompt summary', () => {
+    const model = buildTasksModel(input({
+      catalogs: { root: catalog([child('w', { mode: 'continuable', name: 'worker-7', label: '图片 20 · 质量复审' })]) },
+      byId: { root: summary('root'), w: summary('w', { title: '你是壁纸批量处理批次中的单', displayTitle: '你是壁纸批量处理批次中的单', projectionValues: { titleSource: 'fallback' } }) },
+      folded: false,
+    }))
+    expect(agents(model).find(node => node.id === 'w')?.label).toBe('图片 20 · 质量复审')
+  })
+
+  it('counts 63 completed native turns separately from 6 stopped turns after a paused batch', () => {
+    const completed = Array.from({ length: 63 }, (_, index) => `completed-${index}`)
+    const stopped = Array.from({ length: 6 }, (_, index) => `stopped-${index}`)
+    const ids = [...completed, ...stopped]
+    const model = buildTasksModel(input({
+      catalogs: { root: catalog(ids.map(id => child(id, { mode: 'continuable' }))), ...Object.fromEntries(ids.map(id => [id, catalog([])])) },
+      byId: { root: summary('root'), ...Object.fromEntries(ids.map(id => [id, summary(id, { running: false })])) },
+      metrics: Object.fromEntries(ids.map(id => [id, { timing: { settledMs: 1, lastTurnCompleted: completed.includes(id) } }])),
+    }))
+    expect(model.find(node => node.kind === 'fold')).toMatchObject({ doneCount: 63, errorCount: 0, memberIds: completed })
+    expect(agents(model).filter(node => node.id !== 'root').map(node => [node.id, node.state])).toEqual(stopped.map(id => [id, 'idle']))
+  })
+
+  it.each([undefined, false, true])('requires positive turn completion evidence: %s', completed => {
+    const model = buildTasksModel(input({
+      catalogs: { root: catalog([child('w')]), w: catalog([]) },
+      byId: { root: summary('root'), w: summary('w', { running: false }) },
+      metrics: completed === undefined ? {} : { w: { timing: { settledMs: 1, lastTurnCompleted: completed } } },
+      folded: false,
+    }))
+    expect(agents(model).find(node => node.id === 'w')?.state).toBe(completed === true ? 'done' : 'idle')
+  })
+
+  it.each([
+    { outcome: 'completed', state: 'done' },
+    { outcome: 'failed', state: 'error' },
+    { outcome: 'cancelled', state: 'idle' },
+  ] as const)('retains workflow $outcome for existing and synthesized native nodes', ({ outcome, state }) => {
+    for (const existing of [false, true]) {
+      const model = buildTasksModel(input({
+        catalogs: { root: catalog(existing ? [child('w')] : []), w: catalog([]) },
+        byId: { root: summary('root'), w: summary('w', { running: false }) },
+        metrics: {},
+        runs: [run({ status: outcome, phases: [{ title: 'work', members: [{ seq: 1, label: 'worker', childId: 'w', outcome }] }] })],
+        folded: false,
+      }))
+      expect(agents(model).find(node => node.id === 'w')?.state).toBe(state)
+    }
+  })
+
+  it('keeps a newer native turn running despite a previous workflow completion', () => {
+    const model = buildTasksModel(input({
+      catalogs: { root: catalog([child('w')]), w: catalog([]) },
+      byId: { root: summary('root'), w: summary('w', { running: true }) },
+      runs: [run({ status: 'completed', phases: [{ title: 'old', members: [{ seq: 1, label: 'worker', childId: 'w', outcome: 'completed' }] }] })],
+      folded: false,
+    }))
+    expect(agents(model).find(node => node.id === 'w')?.state).toBe('running')
+  })
+
   it('walks the catalogs in pre-order and marks the current session', () => {
     const model = buildTasksModel(input({
       catalogs: {
@@ -147,6 +220,22 @@ describe('buildTasksModel', () => {
     expect(agents(model).find(node => node.id === 'root')?.team?.role).toBe('lead')
     const w = agents(model).find(node => node.id === 'w')
     expect(w?.team).toMatchObject({ role: 'teammate', name: 'writer', phase: 'active', status: 'idle' })
+  })
+
+  it.each([{ ownerId: 'w' }, { ownerName: 'writer' }])('attaches tasks to the native owner %j', owner => {
+    const model = buildTasksModel(input({
+      catalogs: { root: catalog([child('w', { mode: 'continuable', name: 'writer' })]) },
+      byId: { root: summary('root'), w: summary('w') },
+      teamMembers: [member({ id: 'w', name: 'writer' })],
+      teamTasks: [{
+        id: 'task-1', revision: 1, subject: 'Assigned work', description: '', status: 'in_progress',
+        blockedBy: [], writeScopes: [], ready: false, writeScopeWarnings: [], ...owner,
+      }],
+      folded: false,
+    }))
+    expect(agents(model).find(node => node.id === 'w')?.tasks).toEqual([
+      { id: 'task-1', subject: 'Assigned work', status: 'in_progress', ready: false },
+    ])
   })
 
   it('gives a provisioning teammate the running node state', () => {

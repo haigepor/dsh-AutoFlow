@@ -1,3 +1,4 @@
+import type { TeamMemberRow } from '../src/client/team-projection.ts'
 import { fromAny } from '@total-typescript/shoehorn'
 /**
  * Tasks page interaction tests (jsdom): the jobs drawer's auto-collapse at
@@ -28,7 +29,6 @@ import type {
   SidebarSessionSummary,
   SidebarSubagentAddress,
   SidebarSubagentCatalogEntry,
-  SidebarTeamMemberProjection,
   SidebarTeamProjection,
   SidebarTeamTaskView,
 } from '../src/context-types.ts'
@@ -175,7 +175,9 @@ function jsonError(status: number, code: string, message: string): Response {
 }
 
 /** The Lead Session's `agentTeam` projection the board reads (undefined = none). */
+type TeamMemberFixture = Pick<TeamMemberRow, 'id' | 'name' | 'role' | 'phase'>
 let teamProjection: SidebarTeamProjection | undefined
+let teamMembersFixture: TeamMemberFixture[] = []
 const teamMutations: Array<{ method: string; body: Record<string, unknown> }> = []
 const fetchedMethods: string[] = []
 /** The `subagents.live` payload the stub answers with (session id → live view). */
@@ -225,6 +227,7 @@ function attachChatLocale(): void {
 
 beforeEach(() => {
   teamProjection = undefined
+  teamMembersFixture = []
   livePayload = {}
   runsPayload = []
   writeRejection = undefined
@@ -271,8 +274,8 @@ afterEach(() => {
 /**
  * A snapshot with N direct children of root (all settled one-shots). The rows
  * come from the host's `subagentCatalog` projection and each child carries a
- * loaded EMPTY catalog of its own — DSH 0.1.7 rows have no `hasChildren`, so
- * that is what makes them known leaves (and therefore fold candidates).
+ * loaded empty catalog and positive closed-turn evidence, so settled leaves
+ * are eligible for the completed fold group.
  */
 function snapshotWithChildren(count: number): SidebarSessionList {
   const byId: Record<string, SidebarSessionSummary> = {
@@ -283,8 +286,9 @@ function snapshotWithChildren(count: number): SidebarSessionList {
   for (let index = 0; index < count; index += 1) {
     const id = `child-${index}`
     byId[id] = { id, displayTitle: id, origin: 'subagent', parentId: 'root', running: false }
-    entries.push({ id, createdAt: 1_000 + index, mode: 'one-shot', label: `子代理 ${index}` })
-    projectionsBySession[id] = { values: { subagentCatalog: [] }, state: 'ready', error: null }
+    const member = teamMembersFixture.find(candidate => candidate.id === id)
+    entries.push({ id, createdAt: 1_000 + index, mode: member === undefined ? 'one-shot' : 'continuable', label: `子代理 ${index}`, ...(member === undefined ? {} : { name: member.name }) })
+    projectionsBySession[id] = { values: { subagentCatalog: [], subagentTiming: { settledMs: 1, lastTurnCompleted: true } }, state: 'ready', error: null }
   }
   projectionsBySession.root = {
     values: { subagentCatalog: entries, ...(teamProjection === undefined ? {} : { agentTeam: teamProjection }) },
@@ -321,6 +325,13 @@ function snapshotWithRun(): SidebarSessionList {
 }
 
 
+/** Sidebar preferences for tests that exercise graph interactions. */
+function createGraphSidebarStore() {
+  const store = createSidebarStore()
+  store.setPrefs({ ...store.getPrefs(), tasksViewMode: 'graph', mobileDefaultTree: false })
+  return store
+}
+
 async function flushJobs(): Promise<void> {
   for (let tick = 0; tick < 4; tick++) {
     await act(async () => { await Promise.resolve() })
@@ -331,7 +342,7 @@ describe('Tasks page interactions', () => {
   it('keeps the jobs drawer open below the agent threshold', async () => {
     const store = makeStore(snapshotWithChildren(2))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     // 3 agents (root + 2 children) < 8: the drawer renders its rows open.
@@ -343,7 +354,7 @@ describe('Tasks page interactions', () => {
   it('auto-collapses the jobs drawer at 8+ agents, expandable by the bar', async () => {
     const store = makeStore(snapshotWithChildren(8))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     // 9 agents ≥ 8: collapsed, the auto note explains, no rows rendered.
@@ -402,7 +413,7 @@ describe('Tasks page interactions', () => {
     unmount()
   })
 
-  it('opens in the TREE by default on a narrow viewport when the mobile switch is on', async () => {
+  it('opens the tree on a narrow viewport and allows a manual graph switch', async () => {
     // jsdom's window is the plugin's mobile bracket here (767 < 768).
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 420 })
     try {
@@ -415,10 +426,7 @@ describe('Tasks page interactions', () => {
         }),
       )
       await flushJobs()
-      // The mobile adaptation wins over the wide-viewport default…
       expect(first.container.querySelector('[role="tree"]')).not.toBeNull()
-      expect(first.container.querySelector('[role="group"]')).toBeNull()
-      // …but the in-page toggle still switches this session's page ad hoc.
       const toGraph = first.container.querySelector('button[aria-label="切换为工作流图"]') as HTMLButtonElement
       await act(async () => { toGraph.click() })
       expect(first.container.querySelector('[role="group"]')).not.toBeNull()
@@ -445,20 +453,48 @@ describe('Tasks page interactions', () => {
   it('toggles between graph and tree with the cluster visible in BOTH modes', async () => {
     const store = makeStore(snapshotWithChildren(2))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     // Default graph: the toggle offers the tree switch.
     const toTree = container.querySelector('button[aria-label="切换为树状图"]') as HTMLButtonElement
     expect(toTree).not.toBeNull()
+    expect(toTree.textContent).toBe('工作流图')
     expect(container.querySelector('[role="group"]')).not.toBeNull()
     await act(async () => { toTree.click() })
     // Tree mode: the toggle stays (the mockup's hidden-toggle bug is guarded).
     const toGraph = container.querySelector('button[aria-label="切换为工作流图"]') as HTMLButtonElement
     expect(toGraph).not.toBeNull()
+    expect(toGraph.textContent).toBe('树状图')
     expect(container.querySelector('[role="tree"]')).not.toBeNull()
     await act(async () => { toGraph.click() })
     expect(container.querySelector('[role="group"]')).not.toBeNull()
     unmount()
+  })
+
+  it.each([420, 1024])('opens and reopens the default tree after a manual graph switch at %ipx', async width => {
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    try {
+      const sidebar = createSidebarStore()
+      const props = { sessionId: 'root', active: true, ctx: makeCtx(makeStore(snapshotWithChildren(2))), store: sidebar }
+      const first = renderRoot(createElement(SubagentView, props))
+      await flushJobs()
+      expect(first.container.querySelector('[role="tree"]')).not.toBeNull()
+      const toGraph = first.container.querySelector('button[aria-label="切换为工作流图"]') as HTMLButtonElement
+      expect(toGraph.textContent).toBe('树状图')
+      await act(async () => { toGraph.click() })
+      expect(first.container.querySelector('[aria-label="工作流图"]')).not.toBeNull()
+      first.unmount()
+
+      const reopened = renderRoot(createElement(SubagentView, props))
+      await flushJobs()
+      expect(reopened.container.querySelector('[aria-label="工作流图"]')).toBeNull()
+      expect(reopened.container.querySelector('[role="tree"]')).not.toBeNull()
+      expect(reopened.container.querySelector('button[aria-label="切换为工作流图"]')?.textContent).toBe('树状图')
+      reopened.unmount()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
   })
 
   it('opens the node detail window on card click; the jump button goes to the transcript', async () => {
@@ -466,7 +502,7 @@ describe('Tasks page interactions', () => {
     const store = makeStore(snapshotWithChildren(1))
     const ctx = makeCtx(store, navigation)
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx }),
     )
     // Folded by default: unfold so the settled child is visible.
     const foldToggle = container.querySelector('button[aria-label="展开已完成的节点"]') as HTMLButtonElement
@@ -490,7 +526,7 @@ describe('Tasks page interactions', () => {
   it('folds settled leaves into an aggregate that expands on click', async () => {
     const store = makeStore(snapshotWithChildren(3))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     // Folded: one aggregate node, no individual children.
     expect(container.textContent).toContain('✓ 3 已完成')
@@ -505,7 +541,7 @@ describe('Tasks page interactions', () => {
   it('ships no per-card detail button any more (the card itself is the affordance)', async () => {
     const store = makeStore(snapshotWithChildren(1))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     const root = container.querySelector('[data-graph-node="root"]') as HTMLElement
     expect(root).not.toBeNull()
@@ -519,25 +555,23 @@ describe('Tasks page interactions', () => {
 })
 
 /**
- * The Lead Session's projection for one test run: members + tasks, or absent
- * (`withTeam(null)`) when the tree leads no team. A task omitted from `tasks`
- * is not on the board at all.
+ * Enable the root board and install native catalog identities for one test.
+ * `withTeam(null)` removes the Team view; omitted tasks are absent from its board.
  */
 function withTeam(input: {
-  members?: SidebarTeamMemberProjection[]
+  members?: TeamMemberFixture[]
   tasks?: SidebarTeamTaskView[]
 } | null = {}): void {
   if (input === null) {
     teamProjection = undefined
+    teamMembersFixture = []
     return
   }
-  teamProjection = {
-    members: input.members ?? [
-      { id: 'root', name: 'lead', role: 'lead', phase: 'active' },
-      { id: 'child-0', name: 'writer', role: 'teammate', phase: 'active' },
-    ],
-    tasks: input.tasks ?? [],
-  }
+  teamMembersFixture = input.members ?? [
+    { id: 'root', name: 'lead', role: 'lead', phase: 'active' },
+    { id: 'child-0', name: 'writer', role: 'teammate', phase: 'active' },
+  ]
+  teamProjection = { enabled: true, tasks: input.tasks ?? [] }
 }
 
 /** One shared task row. */
@@ -549,10 +583,80 @@ function teamTask(over: Partial<SidebarTeamTaskView> = {}): SidebarTeamTaskView 
 }
 
 describe('Tasks page graph interactions and team board', () => {
+  it.each([
+    { status: 'failed', marker: 'error' },
+    { status: 'cancelled', marker: 'idle' },
+    { status: 'completed', marker: 'done' },
+  ] as const)('keeps the actual workflow $status marker in graph mode', async ({ status, marker }) => {
+    runsPayload = [{ runId: 'status-marker', name: 'Workflow status', originSessionId: 'root', status,
+      phases: [{ title: 'Phase', members: [{ seq: 1, label: 'worker', childId: 'child-0', outcome: status }] }], startedSeq: 1, startedAt: 1 }]
+    const { container, unmount } = renderRoot(createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(makeStore(snapshotWithChildren(1))) }))
+    await flushJobs()
+    const bar = container.querySelector('[data-graph-node="run:status-marker"] [data-card-bar]')
+    expect(bar?.querySelector(`[data-state="${marker}"]`)).toBeTruthy()
+    if (marker !== 'done') expect(bar?.querySelector('[data-state="done"]')).toBeNull()
+    unmount()
+  })
+
+  it('shows the overview and real phase cards with distinct running, done, idle and error counts', async () => {
+    const snapshot = snapshotWithChildren(4)
+    snapshot.byId['child-0'] = { id: 'child-0', displayTitle: '子代理 0', running: true }
+    snapshot.projectionsBySession = {
+      ...snapshot.projectionsBySession,
+      'child-2': { values: { subagentCatalog: [], subagentTiming: { settledMs: 1, lastTurnCompleted: false } }, state: 'ready', error: null },
+    }
+    runsPayload = [{ runId: 'states', name: '真实质量阶段', originSessionId: 'root', status: 'failed',
+      phases: [{ title: '独立检查', members: [{ seq: 1, label: '子代理 3', childId: 'child-3', outcome: 'failed' }] }], startedSeq: 1, startedAt: 1 }]
+    const sidebar = createSidebarStore()
+    sidebar.setPrefs({ ...sidebar.getPrefs(), tasksViewMode: 'tree', mobileDefaultTree: false, tasksAutoFoldSettled: false })
+    const { container, unmount } = renderRoot(createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(makeStore(snapshot)), store: sidebar }))
+    await flushJobs()
+    expect(container.textContent).toContain('主会话概览')
+    for (const state of ['running', 'done', 'idle', 'error']) {
+      expect(container.querySelector(`[data-overview-state="${state}"] strong`)?.textContent).toBe('1')
+    }
+    expect(container.querySelector('[data-task-phase]')?.textContent).toBe('独立检查')
+    expect(container.querySelector('[data-tree-node="child-0"] [data-agent-avatar]')?.getAttribute('data-busy')).toBe('true')
+    expect(container.querySelector('[data-tree-node="child-2"] [data-agent-avatar]')?.getAttribute('data-busy')).toBeNull()
+    unmount()
+  })
+
+  it.each([false, undefined])('shows stopped or unreported native completion as idle: %s', completed => {
+    const snapshot = snapshotWithChildren(1)
+    snapshot.projectionsBySession = {
+      ...snapshot.projectionsBySession,
+      'child-0': { values: { subagentCatalog: [], subagentTiming: { settledMs: 1, ...(completed === undefined ? {} : { lastTurnCompleted: completed }) } }, state: 'ready', error: null },
+    }
+    const { container, unmount } = renderRoot(createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(makeStore(snapshot)) }))
+    expect(container.querySelector('[data-graph-node="child-0"] [data-card-bar]')?.textContent).toContain('空闲')
+    expect(container.textContent).not.toContain('✓ 1 已完成')
+    unmount()
+  })
+
+  it('keeps an unnamed native owner assigned by Session id', async () => {
+    withTeam({ members: [{ id: 'root', name: 'lead', role: 'lead', phase: 'active' }], tasks: [teamTask({ ownerId: 'child-0' })] })
+    const snapshot = snapshotWithChildren(1)
+    snapshot.projectionsBySession = {
+      ...snapshot.projectionsBySession,
+      root: { values: { agentTeam: teamProjection, subagentCatalog: [{ id: 'child-0', createdAt: 1, mode: 'continuable', label: 'Unnamed worker' }] }, state: 'ready', error: null },
+    }
+    const { container, unmount } = renderRoot(
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(makeStore(snapshot)) }),
+    )
+    await flushJobs()
+    expect(container.querySelector('[data-team-board]')?.textContent).toContain('child-0')
+    const row = container.querySelector('button[aria-label^="任务详情"]') as HTMLButtonElement
+    await act(async () => { row.click() })
+    const dialog = document.querySelector('[data-floating-window]') as HTMLElement
+    expect(dialog.textContent).toContain('child-0')
+    expect(dialog.textContent).not.toContain('未分配')
+    unmount()
+  })
+
   it('expands an aggregate and opens its agent after separate background pans', async () => {
     const store = makeStore(snapshotWithChildren(2))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     const canvas = container.querySelector('[role="group"]') as HTMLElement
     const pan = (): void => {
@@ -578,7 +682,7 @@ describe('Tasks page graph interactions and team board', () => {
   it('coalesces background pans into one update per animation frame and flushes on release', async () => {
     const store = makeStore(snapshotWithChildren(2))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     const canvas = container.querySelector('[role="group"]') as HTMLElement
     const inner = canvas.querySelector('div[style*="transform"]') as HTMLElement
@@ -618,7 +722,7 @@ describe('Tasks page graph interactions and team board', () => {
   it('coalesces wheel zooms into one update per animation frame without losing steps', async () => {
     const store = makeStore(snapshotWithChildren(2))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     const canvas = container.querySelector('[role="group"]') as HTMLElement
     const inner = canvas.querySelector('div[style*="transform"]') as HTMLElement
@@ -668,7 +772,7 @@ describe('Tasks page graph interactions and team board', () => {
     }
     const mount = (): { canvas: HTMLElement; inner: HTMLElement; unmount: () => void } => {
       const rendered = renderRoot(
-        createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+        createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
       )
       const canvas = rendered.container.querySelector('[role="group"]') as HTMLElement
       const inner = canvas.querySelector('div[style*="transform"]') as HTMLElement
@@ -705,7 +809,7 @@ describe('Tasks page graph interactions and team board', () => {
   it('lets a background pan own the gesture: a wheel mid-drag is ignored', async () => {
     const store = makeStore(snapshotWithChildren(2))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     const canvas = container.querySelector('[role="group"]') as HTMLElement
     const inner = canvas.querySelector('div[style*="transform"]') as HTMLElement
@@ -736,7 +840,7 @@ describe('Tasks page graph interactions and team board', () => {
     const store = makeStore(snapshotWithChildren(1))
     const ctx = makeCtx(store, navigation)
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx }),
     )
     // Unfold so the settled child is visible, then simulate the real gesture
     // order on the canvas background before clicking the node.
@@ -759,7 +863,7 @@ describe('Tasks page graph interactions and team board', () => {
   it('never starts a pan from a node (the gesture belongs to the node)', async () => {
     const store = makeStore(snapshotWithChildren(1))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     const foldToggle = container.querySelector('[data-graph-controls] button:nth-child(2)') as HTMLButtonElement
     await act(async () => { foldToggle.click() })
@@ -779,7 +883,7 @@ describe('Tasks page graph interactions and team board', () => {
     withTeam({ tasks: [teamTask()] })
     const store = makeStore(snapshotWithChildren(1))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await act(async () => { await Promise.resolve() })
     // Visible by default: header, members and the task row (no chip to click).
@@ -795,7 +899,7 @@ describe('Tasks page graph interactions and team board', () => {
     withTeam(null)
     const store = makeStore(snapshotWithChildren(1))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await act(async () => { await Promise.resolve() })
     expect(container.querySelector('[data-team-board]')).toBeNull()
@@ -822,7 +926,7 @@ describe('Tasks page: owned tasks, host-primitive controls, draggable output', (
     teamWithOwnedTask()
     const store = makeStore(snapshotWithChildren(1))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await act(async () => { await Promise.resolve() })
     const node = container.querySelector('[data-graph-node="child-0"]') as HTMLElement
@@ -838,7 +942,7 @@ describe('Tasks page: owned tasks, host-primitive controls, draggable output', (
     teamWithOwnedTask()
     const store = makeStore(snapshotWithChildren(1))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await act(async () => { await Promise.resolve() })
     expect(container.querySelectorAll('select')).toHaveLength(0)
@@ -864,7 +968,7 @@ describe('Tasks page: owned tasks, host-primitive controls, draggable output', (
     teamWithOwnedTask()
     const store = makeStore(snapshotWithChildren(1))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await act(async () => { await Promise.resolve() })
     const create = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('新建任务'))
@@ -894,7 +998,7 @@ describe('Tasks page: owned tasks, host-primitive controls, draggable output', (
   it('opens the job output in the persistent floating window and drags it by its title bar', async () => {
     const store = makeStore(snapshotWithChildren(1))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     const row = container.querySelector('button[aria-label*="sleep 300"]') as HTMLButtonElement
@@ -937,7 +1041,7 @@ describe('Tasks page: the shared task window', () => {
     })
     const store = makeStore(snapshotWithChildren(1))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await act(async () => { await Promise.resolve() })
     const node = container.querySelector('[data-graph-node="child-0"]') as HTMLElement
@@ -979,7 +1083,7 @@ describe('Tasks page: the shared task window', () => {
     })
     const store = makeStore(snapshotWithChildren(2))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await act(async () => { await Promise.resolve() })
     const row = container.querySelector('button[aria-label^="任务详情"]') as HTMLButtonElement
@@ -998,7 +1102,7 @@ describe('Tasks page: the shared task window', () => {
     withTeam({ tasks: [teamTask({ revision: 4, subject: '收窄卡片', description: '', status: 'pending' })] })
     const store = makeStore(snapshotWithChildren(1))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await act(async () => { await Promise.resolve() })
     const row = container.querySelector('button[aria-label^="任务详情"]') as HTMLButtonElement
@@ -1039,7 +1143,7 @@ describe('Tasks page: the shared task window', () => {
     withTeam({ tasks: [teamTask({ revision: 2, ready: false, status: 'pending' })] })
     const store = makeStore(snapshotWithChildren(1))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await act(async () => { await Promise.resolve() })
     const row = container.querySelector('button[aria-label^="任务详情"]') as HTMLButtonElement
@@ -1056,7 +1160,7 @@ describe('Tasks page: the shared task window', () => {
     withTeam({ tasks: [teamTask({ subject: '长描述', description: '第一行\n\n第二行' })] })
     const store = makeStore(snapshotWithChildren(1))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await act(async () => { await Promise.resolve() })
     const row = container.querySelector('button[aria-label^="任务详情"]') as HTMLButtonElement
@@ -1085,7 +1189,7 @@ describe('Tasks page: the shared task window', () => {
     withTeam({ tasks: [teamTask()] })
     const store = makeStore(snapshotWithChildren(1))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await act(async () => { await Promise.resolve() })
     const row = container.querySelector('button[aria-label^="任务详情"]') as HTMLButtonElement
@@ -1106,7 +1210,7 @@ describe('Tasks page: the shared task window', () => {
   it('draws the two-segment card: kind badge + name on top, state bar below', async () => {
     const store = makeStore(snapshotWithChildren(2))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     // The tree is folded by default: unfold so the settled children are cards.
@@ -1141,7 +1245,7 @@ describe('Tasks page: the shared task window', () => {
     snapshot.byId['child-0']!.running = true
     const store = makeStore(snapshot)
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     // The global fold is ON by default: unfold so the settled sibling is a card
@@ -1167,19 +1271,24 @@ describe('Tasks page: the shared task window', () => {
     // the summary; the old reading showed 运行中 (with a live preview line) for a
     // subagent nothing was driving.
     livePayload = { 'child-0': { running: true, text: 'half-finished line' } }
-    const store = makeStore(snapshotWithChildren(2))
+    const snapshot = snapshotWithChildren(2)
+    snapshot.projectionsBySession = {
+      ...snapshot.projectionsBySession,
+      'child-0': { values: { subagentCatalog: [], subagentTiming: { settledMs: 1, lastTurnCompleted: false } }, state: 'ready', error: null },
+    }
+    const store = makeStore(snapshot)
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
-    // Both children are settled now, so the global fold holds them: unfold.
+    // The normally completed sibling folds; the interrupted child stays idle.
     const foldToggle = container.querySelector('button[aria-label="展开已完成的节点"]') as HTMLButtonElement
     await act(async () => { foldToggle.click() })
     const child = container.querySelector('[data-graph-node="child-0"]') as HTMLElement
     expect(child).not.toBeNull()
     const bar = child.querySelector('[data-card-bar]') as HTMLElement
     expect(bar.getAttribute('data-running')).toBeNull()
-    expect(bar.textContent).toContain('已完成')
+    expect(bar.textContent).toContain('空闲')
     unmount()
   })
 
@@ -1191,7 +1300,7 @@ describe('Tasks page: the shared task window', () => {
     delete snapshot.byId['child-0']!.running
     const store = makeStore(snapshot)
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     const bar = container.querySelector('[data-graph-node="child-0"] [data-card-bar]') as HTMLElement
@@ -1202,7 +1311,7 @@ describe('Tasks page: the shared task window', () => {
   it('folds one settled card into the aggregate from its bar, and expands it back', async () => {
     const store = makeStore(snapshotWithChildren(3))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     // The global fold is ON by default, so the settled children are already
@@ -1237,13 +1346,13 @@ describe('Tasks page: the shared task window', () => {
     // of their OWN: the finished work keeps its "✓ N 已完成" badge and the
     // waiting members count themselves on the badge, instead of hiding inside
     // a ✓ count.
-    const mate = (index: number): SidebarTeamMemberProjection => ({
+    const mate = (index: number): TeamMemberFixture => ({
       id: `child-${index}`, name: `mate-${index}`, role: 'teammate', phase: 'active',
     })
     withTeam({ members: [{ id: 'root', name: 'lead', role: 'lead', phase: 'active' }, ...[0, 1, 2].map(mate)] })
     const store = makeStore(snapshotWithChildren(3))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     const aggregate = container.querySelector('[data-graph-node="fold:root:idle"]') as HTMLElement
@@ -1261,13 +1370,13 @@ describe('Tasks page: the shared task window', () => {
   it('offers a WAITING card its own fold chevron (idle is foldable by hand)', async () => {
     // Below the idle head count nothing folds automatically; each waiting card
     // still carries the chevron, which is what "点击没反应" was about.
-    const mate = (index: number): SidebarTeamMemberProjection => ({
+    const mate = (index: number): TeamMemberFixture => ({
       id: `child-${index}`, name: `mate-${index}`, role: 'teammate', phase: 'active',
     })
     withTeam({ members: [{ id: 'root', name: 'lead', role: 'lead', phase: 'active' }, ...[0, 1].map(mate)] })
     const store = makeStore(snapshotWithChildren(2))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     expect(container.querySelector('[data-graph-node="fold:root:idle"]')).toBeNull()
@@ -1288,7 +1397,7 @@ describe('Tasks page: the shared task window', () => {
   it('draws COLLAPSE and EXPAND with different glyphs (cluster, card, aggregate)', async () => {
     const store = makeStore(snapshotWithChildren(2))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     /** The icon markup of one control (the glyph is what the reader compares). */
@@ -1322,7 +1431,7 @@ describe('Tasks page: the shared task window', () => {
     snapshot.byId['child-0']!.running = true
     const store = makeStore(snapshot)
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     const running = container.querySelector('[data-graph-node="child-0"]') as HTMLElement
@@ -1342,7 +1451,7 @@ describe('Tasks page: the shared task window', () => {
     snapshot.byId['root']!.running = false
     const store = makeStore(snapshot)
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'child-0', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'child-0', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     const root = container.querySelector('[data-graph-node="root"]') as HTMLElement
@@ -1385,7 +1494,7 @@ describe('Tasks page: the shared task window', () => {
     snapshot.byId['m1c'] = { id: 'm1c', displayTitle: 'm1c', origin: 'subagent', parentId: 'm1', running: true }
     const store = makeStore(snapshot)
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     // The branching member keeps its card; its settled LEAF sibling still folds
@@ -1410,7 +1519,7 @@ describe('Tasks page: the shared task window', () => {
     }]
     const store = makeStore(snapshotWithRun())
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     // The run's members are settled, so the global fold has already gathered
@@ -1447,7 +1556,7 @@ describe('Tasks page: the node status line and per-group expansion', () => {
   }> {
     const store = makeStore(snapshot)
     const rendered = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     const foldToggle = rendered.container.querySelector(
@@ -1556,7 +1665,7 @@ describe('Tasks page: the node status line and per-group expansion', () => {
     // Two settled subagents (the `done` group) plus three waiting teammates
     // (the `idle` group): both aggregates exist at once, which is exactly what
     // makes "one click unfolded everything" observable.
-    const mate = (index: number): SidebarTeamMemberProjection => ({
+    const mate = (index: number): TeamMemberFixture => ({
       id: `child-${index}`, name: `mate-${index}`, role: 'teammate', phase: 'active',
     })
     withTeam({
@@ -1564,7 +1673,7 @@ describe('Tasks page: the node status line and per-group expansion', () => {
     })
     const store = makeStore(snapshotWithChildren(5))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     expect(container.querySelector('[data-graph-node="fold:root"]')).not.toBeNull()
@@ -1603,7 +1712,7 @@ describe('Tasks page: the node status line and per-group expansion', () => {
     // while every sibling folds around it.
     const store = makeStore(snapshotWithChildren(3))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     // Unfold the page, fold ONE card back in, then open that aggregate.
@@ -1638,7 +1747,7 @@ describe('Tasks page: the node status line and per-group expansion', () => {
     // while its siblings stay visible.
     const store = makeStore(snapshotWithChildren(3))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     await act(async () => {
@@ -1689,7 +1798,7 @@ describe('Tasks page: node metrics and the sidebar transcript jump', () => {
   /** Render, unfold the page and open the first child's detail window. */
   async function openDetail(ctx: Context): Promise<{ unmount(): void, dialog: HTMLElement }> {
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx }),
     )
     await flushJobs()
     await act(async () => {
@@ -1713,7 +1822,12 @@ describe('Tasks page: node metrics and the sidebar transcript jump', () => {
   })
 
   it('hides both rows when the host published no measurements', async () => {
-    const { unmount, dialog } = await openDetail(makeCtx(makeStore(snapshotWithChildren(1))))
+    const snapshot = snapshotWithChildren(1)
+    snapshot.projectionsBySession = {
+      ...snapshot.projectionsBySession,
+      'child-0': { values: { subagentCatalog: [] }, state: 'ready', error: null },
+    }
+    const { unmount, dialog } = await openDetail(makeCtx(makeStore(snapshot)))
     expect(dialog.textContent).not.toContain('Token 用量')
     expect(dialog.textContent).not.toContain('耗时')
     unmount()
@@ -1767,7 +1881,7 @@ describe('Tasks page: node metrics and the sidebar transcript jump', () => {
 
   it('rides the node mode on the badge row instead of a mono meta line', async () => {
     const { unmount, container } = (() => {
-      const rendered = renderRoot(createElement(SubagentView, {
+      const rendered = renderRoot(createElement(SubagentView, { store: createGraphSidebarStore(),
         sessionId: 'root', active: true, ctx: makeCtx(makeStore(snapshotWithChildren(1))),
       }))
       return rendered
@@ -1801,7 +1915,7 @@ describe('Tasks page: the card text tail and the tree chip', () => {
     snapshot.byId['child-0']!.running = true
     const store = makeStore(snapshot)
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     await act(async () => {
@@ -1824,7 +1938,7 @@ describe('Tasks page: the card text tail and the tree chip', () => {
   it('draws the mode chip on a tree row and stops repeating it in the mono line', async () => {
     const store = makeStore(snapshotWithChildren(2))
     const { container, unmount } = renderRoot(
-      createElement(SubagentView, { sessionId: 'root', active: true, ctx: makeCtx(store) }),
+      createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx: makeCtx(store) }),
     )
     await flushJobs()
     await act(async () => {
@@ -1874,7 +1988,7 @@ describe('Tasks page: the tree disclosure', () => {
 
   /** Render the page in TREE mode with the page-level fold unfolded. */
   async function renderTree(snapshot: SidebarSessionList): Promise<{ container: HTMLElement, unmount(): void }> {
-    const rendered = renderRoot(createElement(SubagentView, {
+    const rendered = renderRoot(createElement(SubagentView, { store: createGraphSidebarStore(),
       sessionId: 'root', active: true, ctx: makeCtx(makeStore(snapshot)),
     }))
     await flushJobs()
@@ -1969,7 +2083,7 @@ describe('Tasks page: the context diagnostics entry points', () => {
 
   /** The page element for one context. */
   function page(ctx: Context): ReactElement {
-    return createElement(SubagentView, { sessionId: 'root', active: true, ctx })
+    return createElement(SubagentView, { store: createGraphSidebarStore(), sessionId: 'root', active: true, ctx })
   }
 
   it('offers NO entry point on a page without a controller', async () => {

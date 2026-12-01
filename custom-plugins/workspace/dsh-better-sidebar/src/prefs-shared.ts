@@ -151,7 +151,7 @@ export const EXPLORER_EXCLUDE_DEFAULTS: readonly string[] = ['.DS_Store', 'Thumb
 export const SIDEBAR_PREFS_DEFAULTS: SidebarPrefs = {
   autoOpenSubagent: true,
   autoOpenJobs: true,
-  tasksViewMode: 'graph',
+  tasksViewMode: 'tree',
   tasksAutoFoldSettled: true,
   tasksAutoFoldBranches: true,
   tasksAutoFoldIdle: true,

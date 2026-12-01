@@ -310,7 +310,7 @@ export function LiveLine(props: { live: SidebarChildLiveView | undefined }): Rea
       {activity !== undefined && (
         <span className={css.live}>
           <span className={css.liveGlyph} aria-hidden="true">
-            {activityGlyph(live?.summary?.running)(9)}
+            {activityGlyph(live?.summary?.running)(14)}
           </span>
           <span className={css.liveTool} title={activity}>{activity}</span>
         </span>

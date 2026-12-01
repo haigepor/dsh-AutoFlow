@@ -17,6 +17,7 @@
 import z from '@deepseek-ai/schemastery'
 import {
   EXPLORER_EXCLUDE_DEFAULTS,
+  SIDEBAR_PREFS_DEFAULTS,
   type SidebarPrefs,
 } from './prefs-shared.ts'
 
@@ -86,7 +87,7 @@ export function resolveSidebarConfig(config: SidebarConfig | undefined): Resolve
 export const PrefsSchema: z<SidebarPrefs> = z.object({
   autoOpenSubagent: z.boolean().default(true),
   autoOpenJobs: z.boolean().default(true),
-  tasksViewMode: z.union([z.const('graph'), z.const('tree')]).default('graph'),
+  tasksViewMode: z.union([z.const('graph'), z.const('tree')]).default(SIDEBAR_PREFS_DEFAULTS.tasksViewMode),
   tasksAutoFoldSettled: z.boolean().default(true),
   tasksAutoFoldBranches: z.boolean().default(true),
   tasksAutoFoldIdle: z.boolean().default(true),

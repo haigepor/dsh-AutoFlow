@@ -1,135 +1,112 @@
-/**
- * Unit tests for the `agentTeam` projection adapter: reading the Lead
- * Session's board off the client snapshot, and overlaying runtime activity
- * onto the durable roster.
- *
- * The shape under test is DSH 0.1.7's `TeamProjection` (see the experimental
- * package's `lib/types/types.d.ts`): `{ members: {id,name,role,phase,error?},
- * tasks: TeamTaskView[], failure? }`. There is no `available` flag and no
- * `model` field — a projection that is absent means "this session leads no
- * team" (or the deployment never mounted the layer), which is the same silent
- * degradation either way.
- */
+/** Current agentTeam wire data and native catalog membership share one Tasks view. */
 import { describe, expect, it } from 'vitest'
 import { teamMembersOf, teamProjectionOf } from '../src/client/team-projection.ts'
+import type { SubagentCatalogView } from '../src/client/subagent-catalog.ts'
 import type {
   SidebarChildLiveView,
   SidebarSessionList,
   SidebarSessionSummary,
-  SidebarTeamMemberProjection,
+  SidebarSubagentCatalogEntry,
   SidebarTeamProjection,
 } from '../src/context-types.ts'
 
-/** One durable roster row. */
-function member(over: Partial<SidebarTeamMemberProjection> = {}): SidebarTeamMemberProjection {
-  return { id: 'w', name: 'writer', role: 'teammate', phase: 'active', ...over }
-}
-
-/** One Lead Session projection. */
 function team(over: Partial<SidebarTeamProjection> = {}): SidebarTeamProjection {
-  return { members: [member()], tasks: [], ...over }
+  return { enabled: true, tasks: [], ...over }
 }
 
-/** The snapshot's projection map with one session's team installed. */
-function projections(
-  rootId: string,
-  teamValue: SidebarTeamProjection,
-): SidebarSessionList['projectionsBySession'] {
-  return { [rootId]: { values: { agentTeam: teamValue }, state: 'ready', error: null } }
+function projections(value: SidebarTeamProjection): SidebarSessionList['projectionsBySession'] {
+  return { root: { values: { agentTeam: value }, state: 'ready', error: null } }
 }
 
-/** A summary row. */
 function summary(id: string, over: Partial<SidebarSessionSummary> = {}): SidebarSessionSummary {
   return { id, displayTitle: id, ...over }
 }
 
+function catalog(entries: SidebarSubagentCatalogEntry[]): SubagentCatalogView {
+  return { entries, state: 'ready', error: null }
+}
+
+function child(id: string, name?: string, mode: SidebarSubagentCatalogEntry['mode'] = 'continuable'): SidebarSubagentCatalogEntry {
+  return { id, createdAt: 1, mode, label: `description for ${id}`, ...(name === undefined ? {} : { name }) }
+}
+
+const nativeCatalogs = { root: catalog([child('w', 'writer')]) }
+const noLive: Record<string, SidebarChildLiveView | undefined> = {}
+
+function members(live = noLive, byId: Record<string, SidebarSessionSummary | undefined> = {}) {
+  return teamMembersOf(team(), live, byId, nativeCatalogs, 'root')
+}
+
 describe('teamProjectionOf', () => {
-  it('reads the root session own projection', () => {
-    const value = team()
-    expect(teamProjectionOf(projections('root', value), 'root')).toBe(value)
+  it('reads an enabled board by reference without requiring a removed roster field', () => {
+    const value = team({ failure: 'invalid historical task' })
+    expect(teamProjectionOf(projections(value), 'root')).toBe(value)
+    expect(teamProjectionOf(projections(value), 'root')?.failure).toBe('invalid historical task')
+    expect(members().map(row => row.id)).toEqual(['root', 'w'])
   })
 
-  it('answers undefined without a root, without a snapshot, or without a team', () => {
-    expect(teamProjectionOf(projections('root', team()), undefined)).toBeUndefined()
+  it('hides a disabled board and handles absent projection snapshots', () => {
+    expect(teamProjectionOf(projections(team({ enabled: false })), 'root')).toBeUndefined()
+    expect(teamProjectionOf(projections(team()), undefined)).toBeUndefined()
     expect(teamProjectionOf(undefined, 'root')).toBeUndefined()
-    // A session the projection store knows, but which leads no team (the
-    // deployment without the experimental layer, or a plain subagent tree).
-    const other: SidebarSessionList['projectionsBySession'] = {
-      root: { values: {}, state: 'ready', error: null },
-    }
-    expect(teamProjectionOf(other, 'root')).toBeUndefined()
-    expect(teamProjectionOf(projections('root', team()), 'someone-else')).toBeUndefined()
+    expect(teamProjectionOf({ root: { values: {}, state: 'ready', error: null } }, 'root')).toBeUndefined()
+    expect(teamProjectionOf(projections(team()), 'someone-else')).toBeUndefined()
   })
 })
 
 describe('teamMembersOf', () => {
-  const noLive: Record<string, SidebarChildLiveView | undefined> = {}
-
-  it('answers an empty roster without a team', () => {
-    expect(teamMembersOf(undefined, noLive, {})).toEqual([])
+  it('returns no members when the tree has no enabled Team or selected root', () => {
+    expect(teamMembersOf(undefined, noLive, {}, nativeCatalogs, 'root')).toEqual([])
+    expect(teamMembersOf(team(), noLive, {}, nativeCatalogs, undefined)).toEqual([])
   })
 
-  it('carries the durable phase and the member identity through', () => {
-    const rows = teamMembersOf(
-      team({ members: [member({ id: 'lead', name: 'lead', role: 'lead' }), member({ id: 'w' })] }),
-      noLive,
-      {},
-    )
-    expect(rows).toEqual([
-      { id: 'lead', name: 'lead', role: 'lead', phase: 'active', status: 'idle', diagnostics: [] },
+  it('derives the lead and continuable descendants from current native catalogs', () => {
+    expect(members()).toEqual([
+      { id: 'root', name: 'lead', role: 'lead', phase: 'active', status: 'idle', diagnostics: [] },
       { id: 'w', name: 'writer', role: 'teammate', phase: 'active', status: 'idle', diagnostics: [] },
     ])
   })
 
-  it('reads an active member activity from the live channel', () => {
-    const live: Record<string, SidebarChildLiveView | undefined> = { w: { running: true } }
-    expect(teamMembersOf(team(), live, {})[0]?.status).toBe('running')
+  it('uses complete native name paths and Session ids for unnamed ancestry', () => {
+    const catalogs = {
+      root: catalog([child('writer-id', 'writer'), child('old-id'), child('one', undefined, 'one-shot'), child('opaque', undefined, 'unknown')]),
+      'writer-id': catalog([child('check-id', 'check'), child('unnamed')]),
+      'old-id': catalog([child('named-under-old', 'check')]),
+      one: catalog([child('after-one', 'child')]),
+    }
+    expect(teamMembersOf(team(), noLive, {}, catalogs, 'root').map(row => [row.id, row.name])).toEqual([
+      ['root', 'lead'], ['writer-id', 'writer'], ['check-id', 'writer/check'], ['unnamed', 'unnamed'],
+      ['old-id', 'old-id'], ['named-under-old', 'named-under-old'], ['after-one', 'after-one'],
+    ])
   })
 
-  it('falls back to the session list running flag (the Lead is no live child)', () => {
-    const byId = { lead: summary('lead', { running: true }) }
-    const rows = teamMembersOf(
-      team({ members: [member({ id: 'lead', name: 'lead', role: 'lead' })] }),
-      noLive,
-      byId,
-    )
-    expect(rows[0]?.status).toBe('running')
+  it('keeps Side Chat separate and visits duplicate catalog identities once', () => {
+    const catalogs = {
+      root: catalog([child('w', 'writer'), child('side', 'side')]),
+      w: catalog([child('root', 'cycle'), child('w', 'duplicate')]),
+    }
+    const byId = { side: summary('side', { origin: 'subagent', displayTitle: 'Side: note' }) }
+    expect(teamMembersOf(team(), noLive, byId, catalogs, 'root').map(row => row.id)).toEqual(['root', 'w'])
   })
 
-  it('never claims a running turn while the durable phase disagrees', () => {
-    const live: Record<string, SidebarChildLiveView | undefined> = { w: { running: true } }
-    const provisioning = teamMembersOf(team({ members: [member({ phase: 'provisioning' })] }), live, {})
-    expect(provisioning[0]?.status).toBe('provisioning')
-    const failed = teamMembersOf(team({ members: [member({ phase: 'failed' })] }), live, {})
-    expect(failed[0]?.status).toBe('failed')
+  it('reads activity from the live channel when no summary flag exists', () => {
+    expect(members({ w: { running: true } })[1]?.status).toBe('running')
   })
 
-  it('ignores the live channel residency when the summary says the agent is not running (issue #800)', () => {
-    // The live flag is the catalog's SESSION RESIDENCY: a retained session
-    // whose agent died in a crash-restart reads `running` there while the
-    // authoritative summary stays false. The summary wins.
-    const live: Record<string, SidebarChildLiveView | undefined> = { w: { running: true } }
-    const byId = { w: summary('w', { running: false }) }
-    expect(teamMembersOf(team(), live, byId)[0]?.status).toBe('idle')
+  it('uses the root summary when the lead is not a live child', () => {
+    expect(members(noLive, { root: summary('root', { running: true }) })[0]?.status).toBe('running')
   })
 
-  it('takes the Summary running bit even when the live channel says otherwise', () => {
-    const live: Record<string, SidebarChildLiveView | undefined> = { w: { running: false } }
-    const byId = { w: summary('w', { running: true }) }
-    expect(teamMembersOf(team(), live, byId)[0]?.status).toBe('running')
+  it('ignores retained live residency when the summary says settled (issue #800)', () => {
+    expect(members({ w: { running: true } }, { w: summary('w', { running: false }) })[1]?.status).toBe('idle')
   })
 
-  it('exposes the durable member error as the diagnostics list', () => {
-    const rows = teamMembersOf(
-      team({ members: [member({ phase: 'failed', error: 'spawn rejected' })] }),
-      noLive,
-      {},
-    )
-    expect(rows[0]?.diagnostics).toEqual(['spawn rejected'])
+  it('takes an active summary even if the live channel says otherwise', () => {
+    expect(members({ w: { running: false } }, { w: summary('w', { running: true }) })[1]?.status).toBe('running')
   })
 
-  it('treats a member the live channel has not mentioned as idle', () => {
-    const live: Record<string, SidebarChildLiveView | undefined> = { other: { running: true } }
-    expect(teamMembersOf(team(), live, {})[0]?.status).toBe('idle')
+  it('does not invent a running turn or provisioning failure without native evidence', () => {
+    expect(members({ other: { running: true } })[1]?.status).toBe('idle')
+    expect(members()[1]?.diagnostics).toEqual([])
   })
 })

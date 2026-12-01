@@ -318,16 +318,14 @@ export function SubagentView(props: {
   const rootSummary = rootId === undefined ? undefined : byId[rootId]
   const live = useSubagentLive(rootId, active)
   const runs = useWorkflowRuns(rootId, active)
-  // The root-led team, straight off the SAME snapshot the catalogs come from
-  // (see team-projection.ts): undefined = no team here (no experimental layer,
-  // or the root is not a Lead), which is exactly the "hide the strip" state.
+  // Team mode and the task board share the snapshot with native member catalogs.
   const team = useMemo(
     () => teamProjectionOf(list.projectionsBySession, rootId),
     [list.projectionsBySession, rootId],
   )
   const teamMembers = useMemo(
-    () => teamMembersOf(team, live, byId),
-    [team, live, byId],
+    () => teamMembersOf(team, live, byId, catalogs, rootId),
+    [team, live, byId, catalogs, rootId],
   )
 
   // The default view mode comes from the side card prefs (settings select);

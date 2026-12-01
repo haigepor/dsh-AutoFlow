@@ -245,6 +245,21 @@ async function renderPage(
 }
 
 describe('SubagentView topology (projectionsBySession)', () => {
+  it.each([false, true])('renders current Team enabled=%s alongside real jobs data without a roster field', async enabled => {
+    const snapshot = baseSnapshot()
+    snapshot.projectionsBySession = {
+      root: { ...ready([entry('child', 'continuable')]), values: { subagentCatalog: [entry('child', 'continuable')], agentTeam: { enabled, tasks: [] } } },
+      child: ready([]),
+    }
+    const { container, unmount } = await renderPage(makeStore(snapshot))
+    expect(container.textContent).toContain('sleep 300')
+    expect(container.textContent).toContain('2 个后台任务')
+    expect(container.querySelector('[data-team-board]') !== null).toBe(enabled)
+    expect(jobsFake.watches).toContain('root')
+    expect(jobsFake.watches).toContain('child')
+    unmount()
+  })
+
   it("expands a branch inferred from the child's own catalog", async () => {
     const store = makeStore({
       byId: {

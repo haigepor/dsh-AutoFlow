@@ -34,7 +34,7 @@ describe('side card preferences', () => {
       .toEqual({
         autoOpenSubagent: false,
         autoOpenJobs: true,
-        tasksViewMode: 'graph',
+        tasksViewMode: 'tree',
         tasksAutoFoldSettled: true,
         tasksAutoFoldBranches: true,
         tasksAutoFoldIdle: true,
@@ -59,7 +59,7 @@ describe('side card preferences', () => {
       .toEqual({
         autoOpenSubagent: true,
         autoOpenJobs: true,
-        tasksViewMode: 'graph',
+        tasksViewMode: 'tree',
         tasksAutoFoldSettled: true,
         tasksAutoFoldBranches: true,
         tasksAutoFoldIdle: true,
@@ -84,7 +84,7 @@ describe('side card preferences', () => {
       .toEqual({
         autoOpenSubagent: true,
         autoOpenJobs: true,
-        tasksViewMode: 'graph',
+        tasksViewMode: 'tree',
         tasksAutoFoldSettled: true,
         tasksAutoFoldBranches: true,
         tasksAutoFoldIdle: true,

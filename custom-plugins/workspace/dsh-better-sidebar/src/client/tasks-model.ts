@@ -26,11 +26,11 @@ import type {
   SidebarSessionSummary,
   SidebarSubagentAddress,
   SidebarSubagentCatalogEntry,
-  SidebarTeamMemberProjection,
   SidebarTeamTaskView,
 } from '../context-types.ts'
 import type { SidebarChildLiveView } from '../context-types.ts'
 import type { WorkflowRunView } from '../workflow-runs.ts'
+import { subagentDisplayTitle } from '@deepseek-ai/dsh-api-session-controller/client'
 import { isSideThreadSummary } from './subagent-detect.ts'
 import { childLive, isKnownLeaf, type SubagentCatalogView } from './subagent-catalog.ts'
 import type { SessionMetrics } from './session-metrics.ts'
@@ -53,8 +53,10 @@ export interface TasksAgentNode {
   kind: 'agent'
   id: string
   parentId?: string
-  /** Card line 1: durable label, else summary title, else the id. */
+  /** Card line 1: durable Session title, creation label, then the display fallback. */
   label: string
+  /** Immutable native assignment name, retained beside human-facing titles. */
+  canonicalName?: string
   /** The summary's display title when it differs from the label. */
   title?: string
   /** The catalog row's mode; `unknown` claims neither and renders nothing. */
@@ -72,8 +74,8 @@ export interface TasksAgentNode {
   team?: {
     role: 'lead' | 'teammate'
     name: string
-    /** Durable lifecycle of the roster row (`provisioning | active | failed`). */
-    phase: SidebarTeamMemberProjection['phase']
+    /** Member presentation phase (see team-projection.ts). */
+    phase: TeamMemberRow['phase']
     /** The member's derived display status (see ./team-projection.ts). */
     status: TeamMemberRow['status']
     diagnostics: string[]
@@ -190,7 +192,7 @@ function childLabel(
   entry: SidebarSubagentCatalogEntry,
   summary: SidebarSessionSummary | undefined,
 ): string {
-  return entry.label ?? summary?.displayTitle ?? entry.id
+  return subagentDisplayTitle(summary, entry.label) ?? entry.id
 }
 
 /** Manual folds preserve the existing per-node running/current guards. */
@@ -298,9 +300,18 @@ function memberOutcomeState(outcome: 'completed' | 'failed' | 'cancelled' | unde
   switch (outcome) {
     case undefined: return 'running'
     case 'completed': return 'done'
-    case 'cancelled': return 'done'
+    case 'cancelled': return 'idle'
     case 'failed': return 'error'
   }
+}
+
+/**
+ * Resolve one workflow's recorded status for both task presentations.
+ * @param status - actual workflow status from the shared run view.
+ * @returns running, successful, stopped or failed presentation state.
+ */
+export function workflowNodeState(status: WorkflowRunView['status']): TasksNodeState {
+  return status === 'running' ? 'running' : memberOutcomeState(status)
 }
 
 /**
@@ -322,8 +333,8 @@ export function buildTasksModel(input: TasksModelInput): TasksNode[] {
   for (const member of teamMembers) nodeByOwner.set(member.name, member.id)
   const tasksByNode = new Map<string, TasksNodeTask[]>()
   for (const task of teamTasks) {
-    if (task.status === 'deleted' || task.ownerName === undefined) continue
-    const nodeId = nodeByOwner.get(task.ownerName)
+    if (task.status === 'deleted') continue
+    const nodeId = task.ownerId ?? (task.ownerName === undefined ? undefined : nodeByOwner.get(task.ownerName))
     if (nodeId === undefined) continue
     const list = tasksByNode.get(nodeId)
     const entry: TasksNodeTask = {
@@ -398,13 +409,15 @@ export function buildTasksModel(input: TasksModelInput): TasksNode[] {
       const activity: 'running' | 'inactive' = running ? 'running' : 'inactive'
       const state: TasksNodeState = activity === 'running'
         ? 'running'
-        : team !== undefined ? teamState(team.status) : 'done'
+        : team !== undefined ? teamState(team.status)
+          : metrics?.[entry.id]?.timing?.lastTurnCompleted === true ? 'done' : 'idle'
       agentChildren.push({
         kind: 'agent',
         id: entry.id,
         parentId,
         depth: depth + 1,
         label: childLabel(entry, summary),
+        canonicalName: team?.name ?? entry.name ?? entry.id,
         ...(summary?.displayTitle !== undefined && summary.displayTitle !== entry.label
           ? { title: summary.displayTitle } : {}),
         mode: entry.mode,
@@ -447,6 +460,10 @@ export function buildTasksModel(input: TasksModelInput): TasksNode[] {
             existing.parentId = runNode.id
             existing.depth = runNode.depth + 1
             existing.phase = phaseRef
+            // A newer running turn takes precedence over a previous workflow activation's result.
+            if (member.outcome !== undefined && existing.state !== 'running') {
+              existing.state = memberOutcomeState(member.outcome)
+            }
             if (tasksByNode.get(existing.id) !== undefined) existing.tasks = tasksByNode.get(existing.id)
             members.push(existing)
           } else if (member.childId !== '' && (knownAgentIds.has(member.childId) || seen.has(member.childId))) {

@@ -1,29 +1,14 @@
-/**
- * The tree mode of the Tasks page: the SAME unified model rendered as the
- * classic indentation tree — nested children on a hairline thread, the plugin's
- * row metrics (12px title / 11px mono meta), the left accent bar on the current
- * session, dashed fold rows, and the shared bottom-right control cluster (view
- * toggle + fold toggle) so switching back is always possible.
- *
- * Behaviour contract: `role="tree"` / `role="treeitem"` + `aria-level`, a
- * `[data-tasks-row]` focus order, ArrowUp / ArrowDown / Home / End focus moves,
- * Enter / Space activation, and the fold rows (a fold row reveals its OWN
- * group; the control cluster keeps the page-level switch).
- *
- * Readability: rows sit on the page's 32px rhythm (a 2px accent bar marks the
- * current session, hover is the native fill, settled rows recede), and every
- * line that can be ellipsised carries its full text as `title` — the label, the
- * workflow name and the fold previews.
- */
+/** Real task state presented as a main-chat overview, phase sections and keyboard-accessible child cards. */
 import { useCallback, useMemo, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
-  Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular,
+  AgentAvatar, Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular,
   IconLoadingOutlineRegular, StateDot,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TasksAgentNode, TasksFoldNode, TasksNode, TasksWorkflowNode } from './tasks-model.ts'
+import { workflowNodeState } from './tasks-model.ts'
 import {
-  AgentGlyph, agentChip, agentMeta, FoldGlyph, foldPreviews, foldTally, LiveLine, nodeDotState,
+  agentChip, agentMeta, foldPreviews, foldTally, LiveLine, nodeDotState,
   stateLabel, TaskLine, WorkflowGlyph, workflowMeta,
 } from './tasks-shared.tsx'
 import { FoldToggleButton, ViewModeToggle } from './TasksGraph.tsx'
@@ -103,6 +88,19 @@ export function TasksTree(props: TasksTreeProps): ReactNode {
     return map
   }, [nodes])
 
+  const counts = useMemo(() => {
+    const result = { running: 0, done: 0, idle: 0, error: 0 }
+    for (const node of nodes) {
+      if (node.kind === 'agent' && node.parentId !== undefined) result[node.state] += 1
+      if (node.kind === 'fold') {
+        result.done += node.doneCount
+        result.idle += node.idleCount
+        result.error += node.errorCount
+      }
+    }
+    return result
+  }, [nodes])
+
   /** Arrow-key navigation over the visible rows (official catalog recipe). */
   const focusAt = useCallback((index: number): void => {
     const items = bodyRef.current?.querySelectorAll<HTMLElement>('[data-tasks-row]') ?? []
@@ -177,9 +175,16 @@ export function TasksTree(props: TasksTreeProps): ReactNode {
       >
         {body}
         {children.length > 0 && !collapsed && (
-          <TreeLevel
-            items={children.map(child => renderNode(child, depth + 1, child === children[children.length - 1]))}
-          />
+          <TreeLevel items={children.flatMap((child, index) => {
+            const phase = child.kind === 'agent' ? child.phase : undefined
+            const previous = children[index - 1]
+            const previousPhase = previous?.kind === 'agent' ? previous.phase : undefined
+            const heading = phase !== undefined && phase.key !== previousPhase?.key
+              ? <div key={`phase-${phase.key}`} className={css.treeSectionHeading} data-task-phase={phase.key} title={phase.title ?? t('workflowPhaseUnnamed')}>{phase.title ?? t('workflowPhaseUnnamed')}</div>
+              : index === 0 && node.kind === 'agent' && node.parentId === undefined
+                ? <div key="subtasks" className={css.treeSectionHeading}>{t('tasksSubtasks')}</div> : null
+            return [heading, renderNode(child, depth + 1, child === children[children.length - 1])]
+          })} />
         )}
       </div>
     )
@@ -224,10 +229,12 @@ export function TasksTree(props: TasksTreeProps): ReactNode {
           onClick={() => { onExpandGroup(node) }}
           onKeyDown={(event) => { activateOnKey(event, () => { onExpandGroup(node) }) }}
         >
-          <span className={css.treeGlyph} aria-hidden="true"><FoldGlyph /></span>
+          <span className={css.treeAvatarStack} aria-hidden="true">
+            {node.memberIds.slice(0, 3).map(id => <AgentAvatar key={id} seed={id} size={24} />)}
+          </span>
           <span className={css.treeContent}>
             <span className={css.treeTitle}>
-              {foldTally(node)}
+              <span className={css.treeName} title={foldTally(node)}>{foldTally(node)}</span>
               {/* The row only EXISTS while its group is folded, so its action is
                   always "expand" — the old reading followed the page-level
                   `folded` flag, which said "collapse" on a row that offers to do
@@ -259,10 +266,10 @@ export function TasksTree(props: TasksTreeProps): ReactNode {
               activateOnKey(event, () => { onWorkflowInfo(node, event.currentTarget as HTMLElement) })
             }}
           >
-            <StateDot className={css.treeDot} state={node.run.status === 'running' ? 'ongoing' : 'done'} size={6} />
+            <StateDot className={css.treeDot} state={nodeDotState(workflowNodeState(node.run.status))} size={8} />
             <span className={css.treeGlyph} aria-hidden="true"><WorkflowGlyph /></span>
             <span className={css.treeContent}>
-              <span className={css.treeTitle} title={node.run.name}>{node.run.name}</span>
+              <span className={css.treeTitle} title={node.run.name}><span className={css.treeName}>{node.run.name}</span></span>
               <span className={css.treeMeta}>{workflowMeta(node)}</span>
             </span>
             {disclosure}
@@ -282,6 +289,7 @@ export function TasksTree(props: TasksTreeProps): ReactNode {
             aria-current={node.current ? 'true' : undefined}
             className={clsx(
               css.treeRow,
+              node.parentId === undefined && css.treeOverview,
               node.current && css.treeRowActive,
               (node.state === 'done' || node.state === 'error') && !node.current && css.treeRowSettled,
             )}
@@ -290,24 +298,30 @@ export function TasksTree(props: TasksTreeProps): ReactNode {
               activateOnKey(event, () => { onNodeInfo(node, event.currentTarget as HTMLElement) })
             }}
           >
-            <StateDot className={css.treeDot} state={nodeDotState(node.state)} size={6} />
-            <span className={css.treeGlyph} aria-hidden="true"><AgentGlyph node={node} /></span>
+            <AgentAvatar seed={node.id} size={node.parentId === undefined ? 40 : 30} busy={node.state === 'running'} />
             <span className={css.treeContent}>
-              <span className={css.treeTitle} title={node.label}>
-                {node.label}
+              {node.parentId === undefined && <span className={css.treeEyebrow}>{t('tasksOverview')}</span>}
+              <span className={css.treeTitle} title={node.canonicalName === undefined ? node.label : `${node.label}\n${node.canonicalName}`}>
+                <span className={css.treeName}>{node.label}</span>
                 {/*
                   The mode word rides the title row, exactly as it rides the
                   badge row on a canvas card — one word per kind of node, next to
                   the name, instead of a mono line that repeated it on every row.
                 */}
                 {chip !== undefined && <span className={css.treeChip}>{chip}</span>}
+                {node.parentId !== undefined && <span className={css.treeState} data-state={node.state}><StateDot state={nodeDotState(node.state)} size={7} />{stateLabel(node.state)}</span>}
               </span>
-              {/* With the chip carrying the mode, the mono line holds what is
-                  left: the node's own state (and, for the root, its identity). */}
-              <span className={css.treeMeta}>{chip === undefined ? agentMeta(node) : stateLabel(node.state)}</span>
               {node.state === 'running' && <LiveLine live={node.live} />}
               <TaskLine tasks={node.tasks} onOpenTask={onOpenTask} />
+              {node.parentId === undefined && (
+                <span className={css.treeSummary} data-task-overview>
+                  {(['running', 'done', 'idle', 'error'] as const).map(state => (
+                    <span key={state} data-overview-state={state}><strong>{counts[state]}</strong><span>{stateLabel(state)}</span></span>
+                  ))}
+                </span>
+              )}
             </span>
+            {node.parentId === undefined && <span className={css.treeState} data-state={node.state}><StateDot state={nodeDotState(node.state)} size={7} />{stateLabel(node.state)}</span>}
             {disclosure}
           </div>
         )

@@ -1,127 +1,80 @@
-/**
- * The plugin's view of DSH 0.1.7's `agentTeam` Session projection — the Lead
- * Session's team board, read straight off the client snapshot.
- *
- * 0.1.6 exposed the board through the experimental service's Remote vocabulary
- * (`agentTeams.remoteView`, reached over the wire) and the page had to poll it
- * every 5s. 0.1.7 deleted that trio and publishes the same state as a Session
- * projection instead: `SessionListState.projectionsBySession[leadId].values
- * .agentTeam`, loaded once per connection like every other projection. This
- * module is therefore a pure adapter — no request, no poller, no observer —
- * exactly like ./subagent-catalog.ts for the catalog.
- *
- * Two facts the durable projection does not carry are DERIVED, not invented:
- *
- * - TURN ACTIVITY. A projection row is `{ id, name, role, phase, error? }`
- *   where `phase` is the durable lifecycle (`provisioning | active | failed`,
- *   the Lead row always `active`). Whether a member is running right now comes
- *   from the session's own status — upstream's own web UI "reads the shared
- *   Session projections and overlays activity from Session status" — and this
- *   plugin already has that overlay: `subagents.live` reports EVERY tree child
- *   with an explicit `running` flag (see ./subagent-catalog.ts's `childLive`),
- *   with the session list's own coarse `running` as the fallback for the Lead.
- * - `diagnostics`, the 0.1.6 view's array of provisioning notes, collapses to
- *   the projection's single durable `error` string.
- *
- * What is genuinely gone is the member's `model` (and `description` /
- * `provider` / `context`): the wire view never carried them, so the node
- * detail no longer has a model row to show. See the design note
- * docs/plans/2026-09-27-agent-teams-dsh-0.1.7-adaptation.md.
- */
+/** Team selection and tasks come from agentTeam; membership comes from native subagent catalogs. */
 import type {
   SidebarChildLiveView,
   SidebarSessionList,
   SidebarSessionSummary,
-  SidebarTeamMemberProjection,
   SidebarTeamProjection,
 } from '../context-types.ts'
+import type { SubagentCatalogView } from './subagent-catalog.ts'
+import { isSideThreadSummary } from './subagent-detect.ts'
 
-/**
- * One roster row as this page consumes it: the projection's durable half plus
- * the derived runtime status. A THIRD type next to the host service's
- * `SidebarTeamMemberView` on purpose — that one is the 0.1.6 `listMembers`
- * shape (status/description/provider/model) this plugin no longer reads, and
- * conflating the two is exactly how the field drift that broke the board went
- * unnoticed.
- */
+/** One displayed Team member, with current activity resolved from its Session. */
 export interface TeamMemberRow {
-  /** The member's session id (the teammate's child session under the lead). */
   id: string
+  /** Native assignment name, or the Session id when the ancestry is unnamed. */
   name: string
   role: 'lead' | 'teammate'
-  /** Durable lifecycle, as the projection publishes it. */
-  phase: SidebarTeamMemberProjection['phase']
-  /** Derived display status: durable phase wins, else the live activity flag. */
+  /** Presentation states; current native catalog members are active. */
+  phase: 'provisioning' | 'active' | 'failed'
   status: 'running' | 'idle' | 'provisioning' | 'failed'
-  /** The durable provisioning error as a one-item list (see the header). */
   diagnostics: string[]
 }
 
 /**
- * The team board led by `rootId`, or undefined when that session leads none.
- *
- * ABSENT MEANS NO TEAM, and there are three ways to get there: the deployment
- * never mounted the experimental layer (no projection key at all), the root is
- * a teammate rather than the Lead, or the session simply has no team. All
- * three collapse into "the page draws no Teams block" — the same silent
- * degradation the 0.1.6 route expressed as `{available:false}` (layer absent)
- * and `{team:null}` (root leads none), with one lookup instead of two states
- * the page had to distinguish and never did.
- *
- * @param projections - `SessionListState.projectionsBySession`.
- * @param rootId - the tree's root session (the only session that can be Lead).
+ * Read the enabled board of the requested tree root.
+ * @param projections - shared Session projection snapshots.
+ * @param rootId - root Session identity, if selected.
+ * @returns the enabled Team board, otherwise undefined.
  */
 export function teamProjectionOf(
   projections: SidebarSessionList['projectionsBySession'],
   rootId: string | undefined,
 ): SidebarTeamProjection | undefined {
   if (rootId === undefined) return undefined
-  return projections?.[rootId]?.values.agentTeam
+  const team = projections?.[rootId]?.values.agentTeam
+  return team?.enabled === true ? team : undefined
 }
 
 /**
- * Overlay runtime activity onto the durable roster.
- *
- * Status precedence is deliberately narrow: the durable phase wins for the two
- * states it owns (`failed` never becomes "running" because a retry is in
- * flight, `provisioning` is not yet a turn), and only an `active` member asks
- * the live channel whether it is running right now. A member the channel does
- * not mention yet (the first poll of a freshly rooted tree) reads as `idle`,
- * which is the safe direction: it never claims work that is not happening.
- *
- * @param team - the Lead's projection ({@link teamProjectionOf}).
- * @param live - the `subagents.live` map (`session id → live view`).
- * @param byId - the session list by id (the Lead's own running flag lives here).
+ * Derive Team members from the native tree, including continuable descendants at any depth.
+ * @param team - enabled root Team board.
+ * @param live - per-Session live activity when no authoritative summary flag exists.
+ * @param byId - Session summaries carrying authoritative running flags.
+ * @param catalogs - published direct-child catalogs for the tree.
+ * @param rootId - tree root identity.
+ * @returns the lead and reachable continuable descendants in catalog order.
  */
 export function teamMembersOf(
   team: SidebarTeamProjection | undefined,
   live: Readonly<Record<string, SidebarChildLiveView | undefined>>,
   byId: Readonly<Record<string, SidebarSessionSummary | undefined>>,
+  catalogs: Readonly<Record<string, SubagentCatalogView>>,
+  rootId: string | undefined,
 ): TeamMemberRow[] {
-  if (team === undefined) return []
-  return team.members.map(member => ({
-    id: member.id,
-    name: member.name,
-    role: member.role,
-    phase: member.phase,
-    status: memberStatus(member, live, byId),
-    diagnostics: member.error === undefined ? [] : [member.error],
-  }))
-}
-
-/** One member's runtime status (see {@link teamMembersOf} for the rule). */
-function memberStatus(
-  member: SidebarTeamMemberProjection,
-  live: Readonly<Record<string, SidebarChildLiveView | undefined>>,
-  byId: Readonly<Record<string, SidebarSessionSummary | undefined>>,
-): TeamMemberRow['status'] {
-  if (member.phase === 'failed') return 'failed'
-  if (member.phase === 'provisioning') return 'provisioning'
-  // The summary's `running` is the authoritative run bit; the live channel's
-  // flag is the catalog's RESIDENCY, which reads `running` for a retained
-  // session that no agent is driving (a crash-restart — issue #800). Same rule
-  // as the task tree: authoritative wins, the live flag only stands in when the
-  // host's summaries do not carry the field.
-  const running = byId[member.id]?.running ?? live[member.id]?.running
-  return running === true ? 'running' : 'idle'
+  if (team === undefined || rootId === undefined) return []
+  const rows: TeamMemberRow[] = []
+  const seen = new Set<string>([rootId])
+  const add = (id: string, name: string, role: TeamMemberRow['role']): void => {
+    // A retained Session's live residency does not override a settled turn (#800).
+    const running = byId[id]?.running ?? live[id]?.running
+    rows.push({ id, name, role, phase: 'active', status: running === true ? 'running' : 'idle', diagnostics: [] })
+  }
+  const visit = (parentId: string, parentPath: string | undefined): void => {
+    const catalog = catalogs[parentId]
+    if (catalog === undefined) return
+    for (const entry of catalog.entries) {
+      if (seen.has(entry.id)) continue
+      seen.add(entry.id)
+      const summary = byId[entry.id]
+      if (summary !== undefined && isSideThreadSummary(summary)) continue
+      const path = parentPath === undefined || entry.name === undefined
+        ? undefined
+        : parentPath === '' ? entry.name : `${parentPath}/${entry.name}`
+      if (entry.mode === 'continuable') add(entry.id, path ?? entry.id, 'teammate')
+      visit(entry.id, path)
+    }
+  }
+  add(rootId, 'lead', 'lead')
+  visit(rootId, '')
+  return rows
 }
