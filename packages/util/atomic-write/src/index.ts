@@ -27,8 +27,13 @@ function isTransientWindowsRenameError(error: unknown): boolean {
   return WINDOWS_TRANSIENT_RENAME_ERRORS.has((error as NodeJS.ErrnoException | null)?.code ?? '')
 }
 
-/** Replace the target after bounded retries for transient Windows interference. */
-async function renameAtomicTemp(temp: string, filename: string): Promise<void> {
+/** Publish a prepared temporary file, retrying transient Windows replacement failures for a bounded interval.
+ * The caller owns temporary-file cleanup and any required file or directory fsync.
+ * @param temp Complete temporary file on the target filesystem.
+ * @param filename File atomically replaced by the temporary file.
+ * @returns Completion after replacement; persistent failures retain their filesystem error.
+ */
+export async function renameAtomicTemp(temp: string, filename: string): Promise<void> {
   let delay = WINDOWS_RENAME_RETRY_INITIAL_MS
   for (let retries = 0;; retries += 1) {
     try {
@@ -138,8 +143,61 @@ async function readLockRecord(lockPath: string): Promise<string | undefined> {
 }
 
 /**
+ * Delay before an empty or partial takeover claim is considered abandoned by a crashed claimant.
+ * Allows an active contender to finish writing its PID line immediately after exclusive creation.
+ */
+const STALE_INCOMPLETE_CLAIM_MS = 5_000
+
+/** Whether an existing takeover claim was left by an exited claimant or crashed before writing a PID. */
+async function claimAbandoned(claim: string): Promise<boolean> {
+  const record = await readLockRecord(claim)
+  if (record === undefined) return false
+  if (holderExited(record)) return true
+  if (/^\d+\n$/.test(record)) return false
+  try {
+    const info = await lstat(claim)
+    return Date.now() - info.mtimeMs >= STALE_INCOMPLETE_CLAIM_MS
+  } catch (error) {
+    // Disappearance or transient access error proves nothing; let the next attempt re-probe.
+    void error
+    return false
+  }
+}
+
+/**
+ * Exclusively create the takeover claim file for one exited-holder record, reclaiming
+ * a stale claim left by a claimant that died or crashed before releasing it.
+ */
+async function acquireTakeoverClaim(claim: string): Promise<boolean> {
+  const writeClaim = () => writeFile(claim, `${process.pid}\n`, { mode: 0o600, flag: 'wx' })
+  try {
+    await writeClaim()
+    return true
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== 'EEXIST' && code !== 'EPERM') throw error
+    if (code !== 'EEXIST' || !await claimAbandoned(claim)) return false
+    try {
+      await rm(claim, { force: true })
+    } catch (rmError) {
+      void rmError
+      return false
+    }
+    try {
+      await writeClaim()
+      return true
+    } catch (retryError) {
+      const retryCode = (retryError as NodeJS.ErrnoException).code
+      if (retryCode === 'EEXIST' || retryCode === 'EPERM') return false
+      throw retryError
+    }
+  }
+}
+
+/**
  * Remove the lock when its recorded holder exited. Contenders that read the
- * same record serialize on a claim file named after it. Under the claim, the
+ * same record serialize on a claim file named after it (reclaiming abandoned
+ * claims whose claimant exited or crashed mid-write). Under the claim, the
  * claimant re-reads the lock and probes its PID again, and removes it only
  * when it still holds that record and that PID is still gone: the record's
  * holder can no longer release it, and no other contender can remove it
@@ -151,14 +209,7 @@ async function takeOverExitedLock(lockPath: string): Promise<boolean> {
   const record = await readLockRecord(lockPath)
   if (record === undefined || !holderExited(record)) return false
   const claim = `${lockPath}.takeover-${createHash('sha256').update(record).digest('hex').slice(0, 16)}`
-  try {
-    await writeFile(claim, `${process.pid}\n`, { mode: 0o600, flag: 'wx' })
-  } catch (error) {
-    // Another contender owns the claim for this record, or Windows still deletes the claim it released.
-    const code = (error as NodeJS.ErrnoException).code
-    if (code === 'EEXIST' || code === 'EPERM') return false
-    throw error
-  }
+  if (!await acquireTakeoverClaim(claim)) return false
   try {
     if (await readLockRecord(lockPath) !== record || !holderExited(record)) return false
     try {
@@ -171,7 +222,7 @@ async function takeOverExitedLock(lockPath: string): Promise<boolean> {
     return true
   } finally {
     await rm(claim, { force: true }).catch((error: unknown) => {
-      // A claim left behind names a record that is no longer the lock, so it blocks no later takeover.
+      // Remove our claim file even if lock removal failed so later contenders do not stall on it.
       void error
     })
   }

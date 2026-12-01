@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -424,7 +424,7 @@ describe('withFileLock', () => {
     const held = record(EXITED_PID)
     await writeFile(`${target}.lock`, held)
     const claim = `${target}.lock.takeover-${createHash('sha256').update(held).digest('hex').slice(0, 16)}`
-    await writeFile(claim, '1\n')
+    await writeFile(claim, record(process.ppid))
 
     await expect(withFileLock(target, async () => {}, { waitMs: 50 })).rejects.toThrow(/timed out waiting for the writer lock/)
     expect(await readFile(`${target}.lock`, 'utf8')).toBe(held)
@@ -506,5 +506,64 @@ describe('withFileLock', () => {
     release()
     await holder
     expect(await patient).toBe('patient')
+  })
+
+  it('reclaims a stale takeover claim whose claimant exited', async () => {
+    const dir = await scratch()
+    const target = join(dir, 'document')
+    const staleClaimant = EXITED_PID + 1
+    probeExited([EXITED_PID, staleClaimant])
+    const held = record(EXITED_PID)
+    await writeFile(`${target}.lock`, held)
+    const claim = `${target}.lock.takeover-${createHash('sha256').update(held).digest('hex').slice(0, 16)}`
+    await writeFile(claim, record(staleClaimant))
+
+    await expect(withFileLock(target, async () => 'acquired', { waitMs: 0 })).resolves.toBe('acquired')
+    expect(await readdir(dir)).toEqual([])
+  })
+
+  it('reclaims an abandoned 0-byte takeover claim past the grace period', async () => {
+    const dir = await scratch()
+    const target = join(dir, 'document')
+    probeExited()
+    const held = record(EXITED_PID)
+    await writeFile(`${target}.lock`, held)
+    const claim = `${target}.lock.takeover-${createHash('sha256').update(held).digest('hex').slice(0, 16)}`
+    await writeFile(claim, '')
+    const staleTime = new Date(Date.now() - 10_000)
+    await utimes(claim, staleTime, staleTime)
+
+    await expect(withFileLock(target, async () => 'acquired', { waitMs: 0 })).resolves.toBe('acquired')
+    expect(await readdir(dir)).toEqual([])
+  })
+
+  it('preserves a freshly created empty takeover claim during the grace period', async () => {
+    const dir = await scratch()
+    const target = join(dir, 'document')
+    probeExited()
+    const held = record(EXITED_PID)
+    await writeFile(`${target}.lock`, held)
+    const claim = `${target}.lock.takeover-${createHash('sha256').update(held).digest('hex').slice(0, 16)}`
+    await writeFile(claim, '')
+
+    await expect(withFileLock(target, async () => {}, { waitMs: 50 })).rejects.toThrow(/timed out waiting for the writer lock/)
+    expect(await readFile(`${target}.lock`, 'utf8')).toBe(held)
+    expect(await readFile(claim, 'utf8')).toBe('')
+  })
+
+  it('waits cleanly when removing a stale takeover claim fails', async () => {
+    const dir = await scratch()
+    const target = join(dir, 'document')
+    const staleClaimant = EXITED_PID + 1
+    probeExited([EXITED_PID, staleClaimant])
+    const held = record(EXITED_PID)
+    await writeFile(`${target}.lock`, held)
+    const claim = `${target}.lock.takeover-${createHash('sha256').update(held).digest('hex').slice(0, 16)}`
+    await writeFile(claim, record(staleClaimant))
+    state.claimRemovalFails = true
+    const operation = vi.fn(async () => {})
+
+    await expect(withFileLock(target, operation, { waitMs: 50 })).rejects.toThrow(/timed out waiting for the writer lock/)
+    expect(operation).not.toHaveBeenCalled()
   })
 })
