@@ -117,6 +117,12 @@ export class SqliteKvUnit implements KvUnit {
     return this.settle(() => (this.statementsFor(table).selectKeys.all() as Array<{ key: string }>).map(row => row.key))
   }
 
+  readRecordSync(table: string, key: string): unknown {
+    this.ensureOpen()
+    const row = this.statementsFor(table).selectOne.get(key) as { value: string } | undefined
+    return row === undefined ? undefined : this.parseValue(row.value, `table '${table}' key '${key}'`)
+  }
+
   /** Parse one stored value column, mapping bad JSON to `malformed-medium`. */
   private parseValue(text: string, slot: string): unknown {
     try {

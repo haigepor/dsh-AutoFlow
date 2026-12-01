@@ -5,6 +5,7 @@ import { setImmediate } from 'node:timers/promises'
 import { runInThisContext } from 'node:vm'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import * as React from 'react'
 import { serviceFixture } from './helpers/service-fixture.ts'
 
 let bundledEntry
@@ -59,12 +60,15 @@ test('only mounted workbenches read and poll, and reopening or reconnecting refr
   context.mock.timers.enable({ apis: ['setTimeout'] })
   try {
     runInThisContext(source)
-    definition.factory(() => ({})).apply(scope(effects))
+    definition.factory(name => name === 'react' ? React : {}).apply(scope(effects))
     await flush()
     assert.equal(registered.filter(item => item.name === 'main').length, 1)
-    assert.deepEqual(registered.filter(item => item.name === 'conversation.chat.node').map(item => item.key), ['visual-curator-wallpaper-request', 'visual-curator-wallpaper-receipt'], 'only the two owned native event kinds receive custom cards')
+    assert.deepEqual(registered.filter(item => item.name === 'conversation.chat.node').map(item => item.key), ['visual-curator-wallpaper-request', 'visual-curator-wallpaper-receipt', 'visual-curator-task'], 'only owned native event kinds receive custom cards')
     await advance(60)
     assert.deepEqual(counts, {}, 'registering an unopened entry must not read owner data')
+    events.get('connection/reset')(); await flush()
+    await advance(60)
+    assert.deepEqual(counts, {}, 'initial connection and reconnect leave an unopened workbench idle')
 
     const face = registered.find(item => item.name === 'main').inject()
     const first = observe(face.hooks.workbench), second = observe(face.hooks.workbench)
@@ -87,6 +91,8 @@ test('only mounted workbenches read and poll, and reopening or reconnecting refr
     const closed = { ...counts }
     await advance(60)
     assert.deepEqual(counts, closed, 'the last consumer stops every directory polling loop')
+    events.get('connection/reset')(); await flush()
+    assert.deepEqual(counts, closed, 'reconnecting a closed workbench invalidates its view without preloading')
 
     const reopened = observe(face.hooks.workbench), reopenedLaunches = observe(face.hooks.launches)
     await flush()

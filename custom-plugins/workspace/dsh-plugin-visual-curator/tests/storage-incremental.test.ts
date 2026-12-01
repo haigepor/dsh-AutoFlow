@@ -69,7 +69,7 @@ test('a legacy writer changing the frozen base is rejected instead of mixing inc
   } finally { await f.cleanup() }
 })
 
-test('only current incremental pointers hydrate on reopen and old content hashes are reused without rewriting files', async () => {
+test('incremental record bodies wait for first use after reopen and old content hashes are reused without rewriting files', async () => {
   const f = await fixture(), hydrated: string[] = []
   let recordWrites = 0
   const openUnit = f.backend.kv.open
@@ -94,7 +94,7 @@ test('only current incremental pointers hydrate on reopen and old content hashes
     const directory = join(f.root, `${f.source.name}_delta_v1`, 'records'), oldPath = join(directory, `${recordKey(first)}.json`), original = await readFile(oldPath, 'utf8'), originalStat = await stat(oldPath)
     hydrated.length = 0; recordWrites = 0
     opened = await f.open()
-    assert.deepEqual(hydrated, [recordKey(second)]); assert.equal(recordWrites, 0)
+    assert.deepEqual(hydrated, []); assert.equal(recordWrites, 0)
     assert.equal(opened.repository.get('suggestion', first.id)?.text, 'Second revision')
     await opened.repository.commit({ aggregateId: 'history', expectedRevision: 2, operationId: 'reuse-first', request: {}, records: [first], state: {} })
     assert.equal(recordWrites, 0, 'An unloaded historical content key is hydrated and verified, not overwritten')
@@ -106,7 +106,7 @@ test('only current incremental pointers hydrate on reopen and old content hashes
   } finally { await f.cleanup() }
 })
 
-test('a corrupt orphan is not read on open but is rejected before reusing its old hash; current digest failures remain loud', async () => {
+test('a corrupt orphan is rejected before reusing its old hash and a changed current record fails on first use', async () => {
   const f = await fixture()
   try {
     let opened = await f.open()
@@ -118,10 +118,57 @@ test('a corrupt orphan is not read on open but is rejected before reusing its ol
     opened = await f.open(); assert.equal(opened.repository.get('suggestion', first.id)?.text, 'Current')
     await assert.rejects(opened.repository.commit({ aggregateId: 'history', expectedRevision: 2, operationId: 'reuse-corrupt', request: {}, records: [first], state: {} }), { code: 'storage-commit-failed' })
     assert.equal(opened.repository.get('suggestion', first.id)?.text, 'Current'); assert.equal(await readFile(orphan, 'utf8'), broken)
+    const changed = `${JSON.stringify({ version: 1, record: { ...first, text: 'Valid schema with a mismatched content hash' } })}\n`
+    await writeFile(orphan, changed, 'utf8')
+    await assert.rejects(opened.repository.commit({ aggregateId: 'history', expectedRevision: 2, operationId: 'reuse-changed', request: {}, records: [first], state: {} }), { code: 'storage-commit-failed' })
+    assert.equal(opened.repository.get('suggestion', first.id)?.text, 'Current'); assert.equal(await readFile(orphan, 'utf8'), changed)
     await opened.close()
     const path = join(directory, `${recordKey(second)}.json`), document = JSON.parse(await readFile(path, 'utf8'))
     document.record.text = 'Externally changed current record'; await writeFile(path, `${JSON.stringify(document)}\n`, 'utf8')
-    await assert.rejects(f.open(), { code: 'reference-unavailable' })
+    opened = await f.open()
+    assert.throws(() => opened.repository.get('suggestion', second.id), { code: 'reference-unavailable' })
+    await opened.close()
+  } finally { await f.cleanup() }
+})
+
+test('reopen and record identities read no bodies while each first access loads and verifies only its own record', async () => {
+  const f = await fixture(), readKeys: string[] = []
+  const openUnit = f.backend.kv.open
+  f.backend.kv.open = async descriptor => {
+    const unit = await openUnit(descriptor)
+    if (!descriptor.name.endsWith('_delta_v1')) return unit
+    const all = unit.loadAll.bind(unit), selected = unit.loadSelected?.bind(unit), read = unit.readRecordSync?.bind(unit)
+    assert.ok(selected); assert.ok(read)
+    unit.loadAll = async () => { readKeys.push('all'); return all() }
+    unit.loadSelected = async selection => {
+      if (selection.records === 'all') readKeys.push('all')
+      if (Array.isArray(selection.records)) readKeys.push(...selection.records)
+      return selected(selection)
+    }
+    unit.readRecordSync = (table, key) => { if (table === 'records') readKeys.push(key); return read(table, key) }
+    return unit
+  }
+  try {
+    let opened = await f.open()
+    const healthy = suggestion(f.profileId, 'Healthy record', 'a'), damaged = suggestion(f.profileId, 'Original record', 'b')
+    await opened.repository.commit({ aggregateId: 'healthy', expectedRevision: 0, operationId: 'healthy', request: {}, records: [healthy], state: {} })
+    await opened.repository.commit({ aggregateId: 'damaged', expectedRevision: 0, operationId: 'damaged', request: {}, records: [damaged], state: {} })
+    await opened.close()
+    const path = join(f.root, `${f.source.name}_delta_v1`, 'records', `${recordKey(damaged)}.json`), document = JSON.parse(await readFile(path, 'utf8'))
+    document.record.text = 'Changed without updating the committed digest'
+    await writeFile(path, `${JSON.stringify(document)}\n`, 'utf8')
+    readKeys.length = 0
+    opened = await f.open()
+    assert.deepEqual(readKeys, [])
+    assert.deepEqual(opened.repository.recordIds('suggestion'), ['a', 'b'])
+    assert.deepEqual(readKeys, [])
+    assert.equal(opened.repository.get('suggestion', healthy.id)?.text, healthy.text)
+    assert.deepEqual(readKeys, [recordKey(healthy)])
+    assert.throws(() => opened.repository.get('suggestion', damaged.id), { code: 'reference-unavailable' })
+    assert.deepEqual(readKeys, [recordKey(healthy), recordKey(damaged)])
+    assert.equal(opened.repository.get('suggestion', healthy.id)?.text, healthy.text)
+    assert.deepEqual(readKeys, [recordKey(healthy), recordKey(damaged)])
+    await opened.close()
   } finally { await f.cleanup() }
 })
 
@@ -164,8 +211,8 @@ test('repository commit serialization restores a released old hash after the pre
   f.backend.kv.open = async descriptor => {
     const unit = await openUnit(descriptor)
     if (descriptor.name.endsWith('_delta_v1')) {
-      const put = unit.putRecord.bind(unit), selected = unit.loadSelected?.bind(unit)
-      assert.ok(selected)
+      const put = unit.putRecord.bind(unit), selected = unit.loadSelected?.bind(unit), read = unit.readRecordSync?.bind(unit)
+      assert.ok(selected); assert.ok(read)
       unit.putRecord = async (table, key, value) => {
         if (hold && table === 'records' && key === recordKey(second)) { started.resolve(); await release.promise }
         const result = await put(table, key, value)
@@ -173,6 +220,7 @@ test('repository commit serialization restores a released old hash after the pre
         return result
       }
       unit.loadSelected = async selection => { if (hold && Array.isArray(selection.records) && selection.records.includes(recordKey(first))) events.push('hydrate-first'); return selected(selection) }
+      unit.readRecordSync = (table, key) => { if (hold && table === 'records' && key === recordKey(first)) events.push('hydrate-first'); return read(table, key) }
     }
     return unit
   }

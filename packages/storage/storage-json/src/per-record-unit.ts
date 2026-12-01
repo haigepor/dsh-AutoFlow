@@ -30,6 +30,7 @@
 import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { Dirent } from 'node:fs'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { StorageError } from '@deepseek-ai/dsh-storage'
 import type { KvUnit, KvUnitDescriptor } from '@deepseek-ai/dsh-storage'
 import { fsyncDirectory, writeAtomic } from './atomic.ts'
@@ -216,6 +217,7 @@ async function readRecord(path: string, versions: readonly number[]): Promise<un
  */
 export class PerRecordJsonUnit implements KvUnit {
   private closed = false
+  private syncReadReady = false
   /** Set when a failed batch could not restore its staged documents. */
   private unusable: StorageError | undefined
   /** In-flight durable writes; close() drains them before releasing the unit. */
@@ -267,6 +269,30 @@ export class PerRecordJsonUnit implements KvUnit {
       return (await readdir(directory)).filter(file => file.endsWith('.json') && SAFE_KEY_RE.test(file.slice(0, -5))).map(file => file.slice(0, -5))
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw error
+    }
+  }
+
+  readRecordSync(table: string, key: string): unknown {
+    this.assertOpen()
+    const directory = this.tableDir(table)
+    assertSafeKey(this.descriptor.name, key)
+    if (!this.syncReadReady) {
+      let entries: Dirent[] = []
+      try { entries = readdirSync(this.dir, { withFileTypes: true }) }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+      if (!entries.some(entry => entry.isDirectory() && this.descriptor.tables.includes(entry.name) || entry.name === 'global.json' && this.descriptor.hasGlobal)) {
+        try {
+          statSync(join(dirname(this.dir), `${this.descriptor.name}.json`))
+          throw new StorageError('legacy-bootstrap-required', `unit '${this.descriptor.name}' requires its existing eager legacy bootstrap before selective reads`)
+        } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+      }
+      this.syncReadReady = true
+    }
+    try {
+      return parseRecord(readFileSync(join(directory, `${key}.json`), 'utf8'), acceptedStamps(this.descriptor))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
       throw error
     }
   }

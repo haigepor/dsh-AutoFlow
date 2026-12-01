@@ -140,15 +140,19 @@ interface Domain<S extends DomainSpec> {
 }
 ```
 
-Reads are synchronous from authoritative in-memory state: `KvTable` exposes `get`/`entries`/`keys`/`size` (snapshot iterators that stay stable while queued writes land), and the global handle's `get()` serves the spec's `initial` until the first `set` materializes the slot on the medium. Every write — `put`, `delete`, `deleteMany`, `update`, `global.set` — queues on one per-domain chain and reaches backend durability first, then mutates memory, then emits `domain/changed`; a rejected backend write does not publish a domain change; an unknown durable outcome requires reopening before further use of that snapshot; a backend that reports `unknown-state` instead quarantines the domain, and its reads and later writes reject until `close()` releases it. `update(key, fn)` is an atomic read-modify-write at its chain slot (a missing key rejects `missing-key`); `delete` of an absent key resolves `false` with no write and no event. `deleteMany(keys)` removes the present keys as one backend batch in one chain slot, resolves the removed count, and emits one `domain/changed` per removed key; a rejected backend write leaves every record in place and emits nothing; an `unknown-state` rejection quarantines the domain. Returned records are the stored objects themselves, not copies — replace via `put`/`update`, never mutate in place.
+Reads are synchronous: `KvTable` exposes `get`/`entries`/`keys`/`size` (snapshot iterators that stay stable while queued writes land), and the global handle's `get()` serves the spec's `initial` until the first `set` materializes the slot on the medium. Every write — `put`, `delete`, `deleteMany`, `update`, `global.set` — queues on one per-domain chain and reaches backend durability first, then mutates memory, then emits `domain/changed`; a rejected backend write does not publish a domain change; an unknown durable outcome requires reopening before further use of that snapshot; a backend that reports `unknown-state` instead quarantines the domain, and its reads and later writes reject until `close()` releases it. `update(key, fn)` is an atomic read-modify-write at its chain slot (a missing key rejects `missing-key`); `delete` of an absent key resolves `false` with no write and no event. `deleteMany(keys)` removes the present keys as one backend batch in one chain slot, resolves the removed count, and emits one `domain/changed` per removed key; a rejected backend write leaves every record in place and emits nothing; an `unknown-state` rejection quarantines the domain. Returned records are the stored objects themselves, not copies — replace via `put`/`update`, never mutate in place.
 
 ## Manual table loading
 
-A table declaration with `loading: 'manual'` retains only its physical key inventory at open; the global and other tables remain eager. `open` requires both provider methods `loadSelected` and `listKeys`, otherwise rejects `facet-unsupported`. The default declaration still loads and validates every stored value. Loading policy is excluded from the durable descriptor, record format, and database version.
+A table declaration with `loading: 'manual'` retains only its physical key inventory at open; the global and eager tables still load in full. `open` requires both provider methods `loadSelected` and `listKeys`, otherwise rejects `facet-unsupported`. The default declaration still loads and validates every stored value. Loading policy is excluded from the durable descriptor, record format, and database version.
 
-`hydrate(keys)` reads only previously unconfirmed keys on the domain write chain and validates the entire batch before publishing any value or confirmed absence. Missing keys become `isLoaded(key) === true` with `get(key) === undefined`. Invalid values reject the whole batch with `invalid-record`, leaving its cache unchanged; manual loading cannot combine with `invalidRecords: 'backup-and-skip'` because hydration never writes. `release(keys)` forgets only those cache entries and confirmations, without changing held objects, physical inventory, durable bytes, or change events. It is serialized with writes and obeys the same close and unknown-state quarantine rules; eager tables reject release with `not-manual`.
+`hydrate(keys)` reads only previously unconfirmed keys on the domain write chain and validates the entire batch before publishing any value or confirmed absence. Missing keys become `isLoaded(key) === true` with `get(key) === undefined`. Invalid values reject the whole batch with `invalid-record`, leaving its cache unchanged; manual and lazy loading cannot combine with `invalidRecords: 'backup-and-skip'` because hydration never writes. `release(keys)` forgets only those cache entries and confirmations, without changing held objects, physical inventory, durable bytes, or change events. It is serialized with writes and obeys the same close and unknown-state quarantine rules; eager tables reject release with `not-manual`.
 
-`keys` and `size` enumerate physical candidates, not validated records. Reading or mutating an existing physical key before hydration rejects `unloaded-key`; `entries()` rejects while any physical candidate remains unhydrated. This prevents an unseen historical value from being treated as missing and overwritten. A new key can still be written. A per-record legacy unit requiring eager bootstrap rejects selective startup with `legacy-bootstrap-required` before writing; [JSON backend behavior](../../packages/storage/storage-json/README.md#use-this-package) defines that bootstrap.
+`keys` and `size` enumerate physical candidates, not validated records. For manual tables, reading or mutating an existing physical key before hydration rejects `unloaded-key`; `entries()` rejects while any physical candidate remains unhydrated. This prevents an unseen historical value from being treated as missing and overwritten. A new key can still be written. A per-record legacy unit requiring eager bootstrap rejects selective startup with `legacy-bootstrap-required` before writing; [JSON backend behavior](../../packages/storage/storage-json/README.md#use-this-package) defines that bootstrap.
+
+### Lazy table loading
+
+A declaration with `loading: 'lazy'` shares the key-only inventory, asynchronous `hydrate(keys)`, and cache-only `release(keys)` of manual tables. It also requires the provider's `readRecordSync`; a missing capability rejects `open` with `facet-unsupported`. The first `get(key)` reads and schema-validates that physical record before caching it; schema-invalid values reject `invalid-record` without confirming the key. Subsequent reads reuse the cached immutable value until release. Mutations load any existing value they need; `entries()` loads all remaining physical candidates. JSON and SQLite support synchronous reads. Single-file JSON still reads its whole document when the backend opens; use the per-record layout for sparse physical reads.
 
 ```ts type-equiv
 /**
@@ -159,8 +163,11 @@ A table declaration with `loading: 'manual'` retains only its physical key inven
 interface DomainTableSpec<K extends string = string, V = unknown> {
   /** Validates every stored record at the durable boundary. */
   readonly valueSchema: ZodType<V>
-  /** Key-only startup; hydrate values explicitly. In-memory only, incompatible with backup-and-skip. */
-  readonly loading?: 'manual'
+  /**
+   * Key-only startup: manual requires hydration; lazy also reads and validates
+   * on first synchronous access. Incompatible with backup-and-skip.
+   */
+  readonly loading?: 'manual' | 'lazy'
   /** Phantom carrier for the key type; never present at runtime. */
   readonly __key?: K
 }
@@ -192,11 +199,12 @@ interface KvTable<K extends string, V> {
    * Physical inventory and durable data remain unchanged; no change event occurs.
    * Released keys become unconfirmed, including previously confirmed absences.
    * @param keys - Exact cached keys to release.
-   * @returns completion after cache release; eager tables reject not-manual.
+   * @returns completion after cache release; manual and lazy tables support release, eager tables reject not-manual.
    */
   release(keys: readonly K[]): Promise<void>
   /**
-   * Read one record, synchronously from memory.
+   * Read one record synchronously. A lazy table reads and validates an unloaded
+   * physical record before caching it; later calls reuse that immutable value.
    * @param key - Record key.
    * @returns the record, or `undefined` when absent. A manual table rejects unloaded-key for an unhydrated physical key.
    */
@@ -205,7 +213,8 @@ interface KvTable<K extends string, V> {
   /**
    * Snapshot iterator over `[key, record]` pairs. A snapshot, not a live
    * view: iteration stays stable while queued writes land.
-   * @returns the pair iterator. A manual table with any unhydrated physical keys rejects unloaded-key.
+   * @returns the pair iterator. A manual table with unhydrated physical keys
+   * rejects unloaded-key; a lazy table first loads every remaining value.
    */
   entries(): IterableIterator<[K, V]>
 
@@ -340,9 +349,10 @@ The mounted domain facility. Opens declared domains over routed backends; one fa
  * with the offending table and key — unless the spec declares
  * `invalidRecords: 'backup-and-skip'` and the unit can move documents aside, in
  * which case the failing record is backed up, logged, and skipped);
- * construct the domain. Manual tables require selective provider reads
+ * construct the domain. Manual and lazy tables require selective provider reads
  * (`facet-unsupported` when unavailable) and start with physical keys only;
- * their values validate during explicit hydration.
+ * their values validate during hydration. Lazy tables also require synchronous
+ * provider reads and hydrate individual values on their first access.
  *
  * Lifecycle: the CALLER owns the returned handle and closes it via
  * `Domain.close()` (typically as its own `ctx.effect` disposer) — the

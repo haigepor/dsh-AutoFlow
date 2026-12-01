@@ -18,11 +18,14 @@
   en: 37e40cc29f3bb898
   zh: bbd55e732bd4b83b
 /storage/the-open-domain:
-  en: c0787f6a496b4c46
-  zh: 898b33c51a73023e
+  en: 090a5c4c0c90b980
+  zh: e04afc71fa3207db
 /storage/manual-table-loading:
-  en: 07ee88c409b95fff
-  zh: 9ce92950122916cc
+  en: fc1159211237ec74
+  zh: f39ff57dd9c7f6c0
+/storage/manual-table-loading/lazy-table-loading:
+  en: a21e35dbe6bd66bc
+  zh: 65e589ff56e74e13
 /storage/the-domain-facility-ctx-storagedomain:
   en: de3f472d9102d12f
   zh: 8e3e6e5d2dc2e989

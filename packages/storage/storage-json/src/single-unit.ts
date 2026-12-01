@@ -91,6 +91,11 @@ class SingleJsonUnit implements KvUnit {
     return [...this.records(table).keys()]
   }
 
+  readRecordSync(table: string, key: string): unknown {
+    this.assertOpen()
+    return this.records(table).get(key)
+  }
+
   async putRecord(table: string, key: string, value: unknown): Promise<void> {
     this.assertOpen()
     const records = this.records(table)

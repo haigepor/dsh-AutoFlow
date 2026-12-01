@@ -36,11 +36,11 @@ export function curatorDomainSpecFor(profileId: string) {
 /** Default declaration for consumers whose host already isolates storage by profile. */
 export const curatorDomainSpec = curatorDomainSpecFor('default')
 type StorageHandle = Domain<ReturnType<typeof curatorDomainSpecFor>>
-function incrementalDomainSpecFor(profileId: string, loading: 'manual' | 'eager' = 'manual') {
+function incrementalDomainSpecFor(profileId: string, loading: 'lazy' | 'eager' = 'lazy') {
   const base = curatorDomainSpecFor(profileId)
   return defineDomain({ name: `${base.name}_delta_v1`, version: 1, layout: 'per-record',
     global: { schema: z.strictObject({ profileId: z.literal(profileId), baseDigest: z.string().nullable() }), initial: { profileId, baseDigest: null as string | null } },
-    tables: { ...base.tables, records: loading === 'manual' ? { ...base.tables.records, loading: 'manual' } : base.tables.records } })
+    tables: { ...base.tables, records: loading === 'lazy' ? { ...base.tables.records, loading: 'lazy' } : base.tables.records } })
 }
 type IncrementalHandle = Domain<ReturnType<typeof incrementalDomainSpecFor>>
 const manifestStorageKey = (id: string) => createHash('sha256').update(id).digest('hex')
@@ -49,8 +49,12 @@ const manifestStorageKey = (id: string) => createHash('sha256').update(id).diges
 export interface DomainAdapter {
   /** Whether objects returned by readRecord are owned exclusively by storage and never mutated in place. */
   readonly immutableReads?: boolean
+  /** Whether records validate at first access instead of repository construction. */
+  readonly lazyReads?: boolean
   /** @param key Immutable physical key. @returns Stored dependency, including uncommitted objects. */
   readRecord(key: string): CuratorRecord | undefined
+  /** @param keys Immutable dependencies to prefetch without blocking synchronous reads. @returns Completion after schema validation. */
+  hydrateRecords?(keys: readonly string[]): Promise<void>
   /** @returns Current aggregate manifests. */
   manifests(): AggregateManifest[]
   /** @param key Immutable physical key. @param record Validated dependency. */
@@ -67,18 +71,18 @@ export interface DomainAdapter {
 /** Production persistence over ctx.storageDomain. */
 export class StorageDomainAdapter implements DomainAdapter {
   readonly immutableReads = true
-  /** @param domain Validated base domain. @param incremental Optional authoritative per-record writes over the frozen base. */
-  constructor(private readonly domain: StorageHandle, private readonly incremental?: IncrementalHandle) {
+  /** @param domain Validated base domain. @param incremental Optional authoritative per-record writes over the frozen base. @param lazyReads Whether the incremental table loads and validates records on first access; defaults to the existing explicit-hydration behavior. */
+  constructor(private readonly domain: StorageHandle, private readonly incremental?: IncrementalHandle, readonly lazyReads = false) {
     for (const [key, manifest] of incremental?.table('manifests').entries() ?? []) if (key !== manifestStorageKey(manifest.aggregateId)) throw new CuratorError('reference-unavailable', 'storage-open', 'An incremental manifest has a mismatched physical key.')
   }
-  /** Unloaded incremental keys stay absent for asynchronous write admission and never fall back to the base.
-   * @param key Immutable dependency key. @returns Materialized record; current manifest dependencies must already be hydrated.
+  /** @param key Immutable dependency key. @returns A schema-validated record; explicit-hydration adapters leave unloaded keys absent, while lazy adapters read them on first access.
    */
   readRecord(key: string): CuratorRecord | undefined {
     const incremental = this.incremental?.table('records')
-    if (incremental && !incremental.isLoaded(key)) return undefined
+    if (incremental && !this.lazyReads && !incremental.isLoaded(key)) return undefined
     return incremental?.get(key) ?? this.domain.table('records').get(key)
   }
+  async hydrateRecords(keys: readonly string[]): Promise<void> { await this.incremental?.table('records').hydrate(keys) }
   manifests(): AggregateManifest[] {
     const manifests = new Map(this.domain.table('manifests').entries())
     for (const [, manifest] of this.incremental?.table('manifests').entries() ?? []) {
@@ -196,6 +200,7 @@ export class DomainRepository {
     for (const manifest of adapter.manifests()) {
       manifestSchema.parse(manifest)
       this.assertProfile(manifest.profileId)
+      if (adapter.lazyReads) continue
       for (const pointer of manifest.records) {
         const record = adapter.readRecord(pointer.key)
         if (!record || contentDigest(record) !== pointer.digest) throw new CuratorError('reference-unavailable', 'storage-open', 'Committed data is missing or has changed.')
@@ -305,10 +310,20 @@ export class DomainRepository {
     const value = this.verifiedRecord(kind, id)
     return value ? structuredClone(value) : undefined
   }
+  /** Prefetch only the record kinds needed by asynchronous task recovery.
+   * @param kinds Record tags used by the recovering controller.
+   * @returns Completion after the selected durable records validate; other records stay unloaded.
+   */
+  async hydrate(kinds: readonly RecordKind[]): Promise<void> {
+    if (!this.adapter.hydrateRecords) return
+    const keys = this.adapter.manifests().flatMap(manifest => manifest.records.filter(pointer => kinds.some(kind => kind === pointer.kind)).map(pointer => pointer.key))
+    await this.adapter.hydrateRecords([...new Set(keys)])
+  }
   private assertVerifiedRecord(value: CuratorRecord | undefined, expectedDigest: string): CuratorRecord {
     if (!value) throw new CuratorError('reference-unavailable', 'storage-read', 'Committed data is missing or has changed.')
     if (this.adapter.immutableReads && this.verifiedObjects.get(value) === expectedDigest) return value
     if (contentDigest(value) !== expectedDigest) throw new CuratorError('reference-unavailable', 'storage-read', 'Committed data is missing or has changed.')
+    this.assertProfile(value.profileId)
     if (this.adapter.immutableReads) this.verifiedObjects.set(value, expectedDigest)
     return value
   }
@@ -408,7 +423,11 @@ export class DomainRepository {
     for (let i = 0; i < parsed.length; i++) {
       const record = parsed[i]!
       const pointer = pointers.find(p => p.kind === record.kind && p.id === record.id)!
-      if (!this.adapter.readRecord(pointer.key)) await this.writeCommitted('record', () => this.adapter.writeRecord(pointer.key, record))
+      await this.writeCommitted('record', async () => {
+        const saved = this.adapter.readRecord(pointer.key)
+        if (saved) { this.assertVerifiedRecord(saved, pointer.digest); return }
+        await this.adapter.writeRecord(pointer.key, record)
+      })
       if (this.adapter.immutableReads) {
         const stored = this.adapter.readRecord(pointer.key)
         if (stored) this.verifiedObjects.set(stored, pointer.digest)
@@ -502,8 +521,7 @@ export async function openCuratorRepository(options: { profileId: string; facili
     if (marker.baseDigest !== null && marker.baseDigest !== baseDigest) throw new CuratorError('reference-unavailable', 'storage-open', 'The frozen curator base changed after incremental storage was enabled.', { suggestedAction: 'Restore the matching base and incremental directory from the same backup; do not merge files manually.' })
     if (marker.baseDigest === null && (incremental.table('records').size || incremental.table('manifests').size)) throw new CuratorError('reference-unavailable', 'storage-open', 'Incremental records have no confirmed base identity.', { suggestedAction: 'Restore a complete curator storage backup.' })
     // 不搬迁或覆盖旧单文件；新记录仍按“依赖先落盘、清单后可见”的顺序提交。
-    const adapter = new StorageDomainAdapter(handle, incremental)
-    await incremental.table('records').hydrate([...new Set(adapter.manifests().flatMap(manifest => manifest.records.map(pointer => pointer.key)))])
+    const adapter = new StorageDomainAdapter(handle, incremental, true)
     const repository = new DomainRepository(options.profileId, adapter, options.commitRetry)
     if (marker.baseDigest === null) await incremental.global.set({ ...marker, baseDigest })
     return { repository, close: async () => { try { await repository.close() } finally { await release() } } }

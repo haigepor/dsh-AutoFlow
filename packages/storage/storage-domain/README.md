@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to declare schema-validated key-value domains and open them through `ctx.storageDomain` over a configured storage backend. Reads return synchronously from validated in-memory state, while each write becomes durable before it resolves and emits `domain/changed` in order. Product packages use domain handles instead of accessing storage backends directly. This host-side state does not add tools, prompts, or session events, so it remains invisible to the model and agent loop.
+Use this package to declare schema-validated key-value domains and open them through `ctx.storageDomain` over a configured storage backend. Reads return synchronously, while each write becomes durable before it resolves and emits `domain/changed` in order. Product packages use domain handles instead of accessing storage backends directly. This host-side state does not add tools, prompts, or session events, so it remains invisible to the model and agent loop.
 
 ## Table of Contents
 
@@ -58,6 +58,8 @@ domain.table('workspaces').update(id, (r) => ({ ...r, path: newPath }))
 The caller owns the handle's lifecycle and releases it with `domain.close()` when the feature shuts down (typically its own `ctx.effect` disposer); domains still open when the plugin unmounts are closed by the facility.
 
 Manual tables opt in with `loading: 'manual'` on their table declaration; default domains still load and validate every value at open. The [manual loading reference](../../../docs/subsystems/storage.md#manual-table-loading) defines hydration, physical-key inventory, unloaded-key errors, and cache-only release. This policy never changes the durable descriptor or format.
+
+Choose `loading: 'lazy'` to retain synchronous queries while loading records on first access. The [lazy loading reference](../../../docs/subsystems/storage.md#lazy-table-loading) defines validation, prefetch, backend requirements, and remaining single-file costs.
 
 ### Routing domains to backends
 

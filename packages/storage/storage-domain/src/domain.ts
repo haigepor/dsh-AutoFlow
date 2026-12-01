@@ -1,7 +1,8 @@
 /**
  * Runtime of one open domain: authoritative in-memory state, the single
- * per-domain write chain, and change-event emission. Reads are synchronous
- * from memory; every write queues on the chain, awaits backend durability
+ * per-domain write chain, and change-event emission. Reads are synchronous;
+ * lazy tables validate and retain individual values on first access. Every
+ * write queues on the chain, awaits backend durability
  * FIRST, then mutates memory, then emits `domain/changed` — a rejected
  * backend write leaves memory untouched (no divergence between reads and the
  * medium) unless the backend reports `unknown-state`, which quarantines the
@@ -61,11 +62,12 @@ export interface KvTable<K extends string, V> {
    * Physical inventory and durable data remain unchanged; no change event occurs.
    * Released keys become unconfirmed, including previously confirmed absences.
    * @param keys - Exact cached keys to release.
-   * @returns completion after cache release; eager tables reject not-manual.
+   * @returns completion after cache release; manual and lazy tables support release, eager tables reject not-manual.
    */
   release(keys: readonly K[]): Promise<void>
   /**
-   * Read one record, synchronously from memory.
+   * Read one record synchronously. A lazy table reads and validates an unloaded
+   * physical record before caching it; later calls reuse that immutable value.
    * @param key - Record key.
    * @returns the record, or `undefined` when absent. A manual table rejects unloaded-key for an unhydrated physical key.
    */
@@ -74,7 +76,8 @@ export interface KvTable<K extends string, V> {
   /**
    * Snapshot iterator over `[key, record]` pairs. A snapshot, not a live
    * view: iteration stays stable while queued writes land.
-   * @returns the pair iterator. A manual table with any unhydrated physical keys rejects unloaded-key.
+   * @returns the pair iterator. A manual table with unhydrated physical keys
+   * rejects unloaded-key; a lazy table first loads every remaining value.
    */
   entries(): IterableIterator<[K, V]>
 
@@ -207,7 +210,8 @@ export class DomainImpl {
    * when the medium held none; `undefined` when the spec declares no global.
    * @param onClosed - Facility hook run once after teardown completes; frees
    * the domain name for a later open.
-   * @param inventory - Physical key candidates for manual tables; omitted tables load eagerly.
+   * @param inventory - Physical key candidates for manual or lazy tables; omitted tables load eagerly.
+   * @param readRecordSync - Bound provider read used only by lazy tables; required when the spec declares one.
    */
   constructor(
     private readonly ctx: Context,
@@ -217,6 +221,7 @@ export class DomainImpl {
     globalValue: unknown,
     private readonly onClosed: () => void,
     inventory: Map<string, Set<string>> = new Map(),
+    readRecordSync?: (table: string, key: string) => unknown,
   ) {
     this.name = spec.name
     const host: TableHost = {
@@ -229,7 +234,10 @@ export class DomainImpl {
     for (const [table, tableRecords] of records) {
       const tableSpec = spec.tables[table]
       if (tableSpec === undefined) throw new Error(`domain '${spec.name}' snapshot contains undeclared table '${table}'`)
-      this.tables.set(table, new KvTableImpl(host, table, tableRecords, tableSpec, inventory.get(table)))
+      const readLazy = tableSpec.loading === 'lazy' ? readRecordSync : undefined
+      this.tables.set(table, new KvTableImpl(
+        host, table, tableRecords, tableSpec, inventory.get(table), readLazy && (key => readLazy(table, key)),
+      ))
     }
     if (spec.global !== undefined) {
       this.globalValue = globalValue
@@ -345,6 +353,7 @@ class KvTableImpl<K extends string, V> implements KvTable<K, V> {
     private readonly records: Map<string, unknown>,
     private readonly spec: DomainTableSpec,
     private readonly inventory?: Set<string>,
+    private readonly readOnDemand?: (key: string) => unknown,
   ) { this.loaded = inventory === undefined ? undefined : new Set(records.keys()) }
 
   isLoaded(key: K): boolean {
@@ -384,7 +393,14 @@ class KvTableImpl<K extends string, V> implements KvTable<K, V> {
   }
 
   private assertLoaded(key: string): void {
-    if (this.inventory?.has(key) && !this.loaded?.has(key)) throw new DomainError('unloaded-key', `domain '${this.host.domainName}' table '${this.tableName}' key '${key}' requires hydration`)
+    if (!this.inventory?.has(key) || this.loaded?.has(key)) return
+    if (this.readOnDemand === undefined) throw new DomainError('unloaded-key', `domain '${this.host.domainName}' table '${this.tableName}' key '${key}' requires hydration`)
+    const raw = this.readOnDemand(key)
+    if (raw !== undefined) {
+      const parsed = parseRecord(this.host.domainName, this.tableName, key, () => this.spec.valueSchema.parse(raw))
+      this.records.set(key, parsed)
+    }
+    this.loaded?.add(key)
   }
 
   get(key: K): V | undefined {

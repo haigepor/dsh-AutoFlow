@@ -92,9 +92,10 @@ export class DomainFacility {
    * with the offending table and key — unless the spec declares
    * `invalidRecords: 'backup-and-skip'` and the unit can move documents aside, in
    * which case the failing record is backed up, logged, and skipped);
-   * construct the domain. Manual tables require selective provider reads
+   * construct the domain. Manual and lazy tables require selective provider reads
    * (`facet-unsupported` when unavailable) and start with physical keys only;
-   * their values validate during explicit hydration.
+   * their values validate during hydration. Lazy tables also require synchronous
+   * provider reads and hydrate individual values on their first access.
    *
    * Lifecycle: the CALLER owns the returned handle and closes it via
    * `Domain.close()` (typically as its own `ctx.effect` disposer) — the
@@ -119,7 +120,10 @@ export class DomainFacility {
       }
       const unit = await backend.kv.open(descriptorOf(spec))
       try {
-        const manual = Object.entries(spec.tables).filter(([, table]) => table.loading === 'manual').map(([name]) => name)
+        const manual = Object.entries(spec.tables).filter(([, table]) => table.loading !== undefined).map(([name]) => name)
+        const lazy = Object.values(spec.tables).some(table => table.loading === 'lazy')
+        const readRecordSync = unit.readRecordSync?.bind(unit)
+        if (lazy && readRecordSync === undefined) throw new DomainError('facet-unsupported', `backend '${backendName}' cannot read lazy table values synchronously`)
         const inventory = new Map<string, Set<string>>()
         let snapshot: Awaited<ReturnType<typeof unit.loadAll>>
         if (manual.length) {
@@ -167,7 +171,7 @@ export class DomainFacility {
         const domain: DomainImpl = new DomainImpl(this.ctx, spec, unit, tables, globalValue, () => {
           this.domains.delete(spec.name)
           this.reserved.delete(spec.name)
-        }, inventory)
+        }, inventory, readRecordSync)
         this.domains.set(spec.name, domain)
         // The single type-erasure point: DomainImpl is the untyped runtime,
         // Domain<S> the spec-typed view; the unknown hop is required because

@@ -24,6 +24,22 @@ async function fixture(readConcurrency?: number) {
   return { root, backend, descriptor, async put(table: string, key: string, record: unknown) { await writeFile(join(root, 'reads', table, key + '.json'), JSON.stringify({ version: 1, record }), 'utf8') } }
 }
 
+it('reads individual records synchronously with selective format and lifecycle rules', async () => {
+  const f = await fixture()
+  await f.put('alpha', 'current', { value: 'current' })
+  await writeFile(join(f.root, 'reads', 'alpha', 'stale.json'), JSON.stringify({ version: 99, record: 'old' }), 'utf8')
+  await writeFile(join(f.root, 'reads', 'alpha', 'malformed.json'), 'not-json', 'utf8')
+  const unit = await f.backend.kv.open(f.descriptor)
+  expect(unit.readRecordSync?.('alpha', 'current')).toEqual({ value: 'current' })
+  expect(unit.readRecordSync?.('alpha', 'stale')).toBeUndefined()
+  expect(unit.readRecordSync?.('alpha', 'malformed')).toBeUndefined()
+  expect(unit.readRecordSync?.('alpha', 'absent')).toBeUndefined()
+  expect(() => unit.readRecordSync?.('alpha', '../outside')).toThrow(/path-safe/)
+  expect(() => unit.readRecordSync?.('undeclared', 'current')).toThrow(/does not declare/)
+  await unit.close()
+  expect(() => unit.readRecordSync?.('alpha', 'current')).toThrow(expect.objectContaining({ code: 'closed' }))
+})
+
 it('loads every record across large tables without exceeding the configured read concurrency', async () => {
   const f = await fixture(4)
   for (const table of f.descriptor.tables) for (let index = 0; index < 160; index++) await f.put(table, `record_${index}`, { index })
@@ -79,9 +95,11 @@ it('refuses selective legacy bootstrap without writing and leaves eager bootstra
   const unit = await f.backend.kv.open(f.descriptor)
   await expect(unit.loadSelected!({ alpha: [] })).rejects.toMatchObject({ code: 'legacy-bootstrap-required' })
   await expect(unit.listKeys!('alpha')).rejects.toMatchObject({ code: 'legacy-bootstrap-required' })
+  expect(() => unit.readRecordSync?.('alpha', 'saved')).toThrow(expect.objectContaining({ code: 'legacy-bootstrap-required' }))
   expect(await readdir(f.root)).toEqual(['reads.json'])
   expect(await readFile(join(f.root, 'reads.json'), 'utf8')).toBe(legacy)
   expect(await unit.loadAll()).toMatchObject({ tables: { alpha: { saved: { id: 1 } } }, global: marker })
+  expect(unit.readRecordSync?.('alpha', 'saved')).toEqual({ id: 1 })
   await unit.close()
   const reopened = await f.backend.kv.open(f.descriptor)
   expect(await reopened.loadSelected!({ alpha: ['saved'] })).toMatchObject({ tables: { alpha: { saved: { id: 1 } } }, global: marker })

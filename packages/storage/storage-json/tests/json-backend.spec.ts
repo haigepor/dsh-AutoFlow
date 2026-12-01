@@ -39,8 +39,12 @@ describe('json backend specifics', () => {
     await unit.putRecord('t', 'current', { n: 1 })
     expect(await unit.listKeys!('t')).toEqual(['history', 'current'])
     expect((await unit.loadSelected!({ t: ['current', 'absent'] })).tables['t']).toEqual({ current: { n: 1 } })
+    expect(unit.readRecordSync?.('t', 'current')).toEqual({ n: 1 })
+    expect(unit.readRecordSync?.('t', 'absent')).toBeUndefined()
     await unit.putRecord('t', 'current', { n: 2 })
     expect((await unit.loadAll()).tables['t']).toEqual({ history: { keep: 'unchanged' }, current: { n: 2 } })
+    await unit.close()
+    expect(() => unit.readRecordSync?.('t', 'current')).toThrow(expect.objectContaining({ code: 'closed' }))
   })
 
   it('publishes a human-readable pretty-printed file', async () => {

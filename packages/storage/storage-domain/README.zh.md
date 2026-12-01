@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-使用本包声明经过 schema 校验的键值领域，并通过 `ctx.storageDomain` 在已配置的存储后端上打开它们。读取同步返回经过校验的内存状态；每次写入在完成前都已达到持久状态，并按顺序发出 `domain/changed`。产品包使用领域句柄，而不直接访问存储后端。这些宿主侧状态不会添加工具、提示词或会话事件，因此模型与 agent loop（智能体循环）无法看到它们。
+使用本包声明经过 schema 校验的键值领域，并通过 `ctx.storageDomain` 在已配置的存储后端上打开它们。读取同步返回；每次写入在完成前都已达到持久状态，并按顺序发出 `domain/changed`。产品包使用领域句柄，而不直接访问存储后端。这些宿主侧状态不会添加工具、提示词或会话事件，因此模型与 agent loop（智能体循环）无法看到它们。
 
 ## 目录
 
@@ -58,6 +58,8 @@ domain.table('workspaces').update(id, (r) => ({ ...r, path: newPath }))
 调用方拥有句柄的生命周期，并在功能关闭时用 `domain.close()` 释放它（通常作为其自身的 `ctx.effect` 资源释放函数）；插件卸载时，设施会关闭仍处于打开状态的领域。
 
 表声明可通过 `loading: 'manual'` 显式选择手动加载；默认领域仍在打开时加载并验证所有值。[手动加载参考](../../../docs/subsystems/storage.zh.md#manual-table-loading)定义了预载、物理键清单、未加载键错误和仅释放内存缓存的语义。此策略不改变持久描述符或格式。
+
+选择 `loading: 'lazy'`，可保留同步查询，同时在首次访问时才加载记录。[懒加载参考](../../../docs/subsystems/storage.zh.md#lazy-table-loading)定义了验证、预取、后端要求以及单文件布局仍然存在的开销。
 
 ### 把领域路由到后端
 

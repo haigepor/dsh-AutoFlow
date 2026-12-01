@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-startup-lazy-records",
+  "category": "improvements",
+  "text": {
+    "en": "Chat can open while Visual Curator restores saved tasks. Historical records load and validate when needed instead of all being loaded before the main interface is ready.",
+    "zh-CN": "视觉策展恢复已有任务时可先进入聊天主界面；历史记录改为按需加载和校验，减少启动时的全量读取等待。"
+  }
+}

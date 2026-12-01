@@ -207,6 +207,30 @@ test('connection reset suppresses an old response without cancelling durable Hos
   store.dispose()
 })
 
+test('an idle reset rejects old responses without preloading, and the next workbench read loads fresh data', async () => {
+  const stale = deferred<CuratorSnapshot>()
+  let reads = 0
+  const store = createCuratorStore({ invoke: async operation => {
+    assert.equal(operation, 'snapshot')
+    if (++reads === 2) return stale.promise
+    return { ...snapshot(), configuration: { ...snapshot().configuration, revision: reads === 1 ? 'first-host' : 'new-host' } }
+  } })
+  try {
+    await store.reload()
+    const oldRead = store.reload()
+    store.reset(false)
+    assert.equal(reads, 2)
+    assert.equal(store.getSnapshot().snapshot, null)
+    assert.equal(store.getSnapshot().loading, false)
+    stale.resolve({ ...snapshot(), configuration: { ...snapshot().configuration, revision: 'stale-host' } })
+    await oldRead
+    assert.equal(store.getSnapshot().snapshot, null)
+    await store.ensureLoaded()
+    assert.equal(reads, 3)
+    assert.equal(store.getSnapshot().snapshot?.configuration.revision, 'new-host')
+  } finally { stale.resolve(snapshot()); store.dispose() }
+})
+
 test('duplicate mutation gestures share the in-flight guard; failures retain user selection', async () => {
   const action = deferred<unknown>()
   let mutations = 0

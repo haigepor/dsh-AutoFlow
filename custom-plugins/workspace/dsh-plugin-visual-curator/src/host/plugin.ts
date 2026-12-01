@@ -17,6 +17,7 @@ import type {} from '@deepseek-ai/dsh-skill'
 import { searchAgentSkills } from '../shared/search-agent.ts'
 import { analysisAgentSkills } from '../shared/analysis-agent.ts'
 import type {} from '@deepseek-ai/dsh-subagent'
+import type { JobOutcome } from '@deepseek-ai/dsh-jobs'
 
 export { Config }
 export const name = 'dsh-plugin-visual-curator'
@@ -44,7 +45,7 @@ export function safeFailure(error: unknown) {
 /** Mount the provider and authenticated private resources; no built-in profile is changed.
  * @param ctx Profile-launched Cordis context.
  * @param input Deployment configuration, validated by the shared service.
- * @returns Settles after the durable repository and registrations are available.
+ * @returns Settles after registrations; Curator operations wait for its owned recovery job.
  */
 export async function apply(ctx: Context, input: unknown = {}): Promise<void> {
   configureSharpLimits()
@@ -56,13 +57,25 @@ export async function apply(ctx: Context, input: unknown = {}): Promise<void> {
   }
   const service = new CuratorService(scope, read())
   ctx.on('loader/volatile-update', () => service.updateConfiguration(read()))
-  await mountCurator(scope, service)
+  await mountCurator(scope, service, true)
   mountScheduledSearch(scope)
-  ctx.inject(['sessionController', 'workspaceRegistry', 'fileUploads', 'sessionTitle', 'tools'], () => service.restoreSearchLaunches())
-  ctx.inject(['sessionController', 'sessionPersistence', 'workspaceRegistry', 'fileUploads', 'agents', 'agentPresets', 'sessionProjections', 'tools'], () => service.restoreCropTestSessions(scope))
-  ctx.inject(['sessionController', 'sessionPersistence', 'sessionQuery', 'sessionTitle', 'workspaceRegistry', 'agents', 'agentPresets', 'sessionProjections', 'tools', 'subagents', 'skills'], () => service.restoreWallpaperPreparationSessions(scope))
-  ctx.inject(['sessionController', 'sessionPersistence', 'workspaceRegistry', 'agents', 'agentPresets', 'sessions', 'llm', 'subagents', 'attachments'], () => service.restoreWallpaperInspectionSessions(scope))
-  ctx.inject(['sessionController', 'sessionPersistence', 'sessionQuery', 'sessionTitle', 'workspaceRegistry', 'agents', 'agentPresets', 'sessionProjections', 'sessions', 'llm', 'subagents', 'attachments'], () => service.restoreWallpaperBatchAgents(scope))
+  ctx.inject(['sessionController', 'workspaceRegistry', 'fileUploads', 'sessionTitle', 'tools'], owner => afterCuratorReady(owner, service, signal => service.restoreSearchLaunches(signal)))
+  ctx.inject(['sessionController', 'sessionPersistence', 'workspaceRegistry', 'fileUploads', 'agents', 'agentPresets', 'sessionProjections', 'tools'], owner => afterCuratorReady(owner, service, signal => service.restoreCropTestSessions(scope, signal)))
+  ctx.inject(['sessionController', 'sessionPersistence', 'sessionQuery', 'sessionTitle', 'workspaceRegistry', 'agents', 'agentPresets', 'sessionProjections', 'tools', 'subagents', 'skills'], owner => afterCuratorReady(owner, service, signal => service.restoreWallpaperPreparationSessions(scope, signal)))
+  ctx.inject(['sessionController', 'sessionPersistence', 'workspaceRegistry', 'agents', 'agentPresets', 'sessions', 'llm', 'subagents', 'attachments'], owner => afterCuratorReady(owner, service, signal => service.restoreWallpaperInspectionSessions(scope, signal)))
+  ctx.inject(['sessionController', 'sessionPersistence', 'sessionQuery', 'sessionTitle', 'workspaceRegistry', 'agents', 'agentPresets', 'sessionProjections', 'sessions', 'llm', 'subagents', 'attachments'], owner => afterCuratorReady(owner, service, signal => service.restoreWallpaperBatchAgents(scope, signal)))
+}
+
+function afterCuratorReady(ctx: Context, service: CuratorService, mount: (signal: AbortSignal) => void | Promise<void>): void {
+  ctx.effect(() => {
+    const lifetime = new AbortController()
+    const ready = service.whenInitialized(lifetime.signal).then(() => {
+      if (!lifetime.signal.aborted) return mount(lifetime.signal)
+    }, () => { /* The initialization job reports failures; disposal cancels only this registration. */ })
+    const unregister = service.registerReadiness(ready)
+    void ready.catch(error => { if (!lifetime.signal.aborted) ctx.logger.error('Visual Curator registration failed: %s', safeFailure(error).code) })
+    return async () => { unregister(); lifetime.abort(); await Promise.allSettled([ready]) }
+  }, 'Visual Curator ready registration')
 }
 
 /**
@@ -83,20 +96,34 @@ export async function nativeContextScope(ctx: Context, config?: BasicCompactionC
 /** Mount an existing provider through the production registration path.
  * @param ctx Owner fiber for registrations and task drain.
  * @param service Uninitialized provider; test fixtures may inject its external HTTP adapters.
- * @returns Settles when storage and all profile entry points are ready.
+ * @param background Whether profile startup runs recovery as a controlled job; omission waits for recovery before returning.
+ * @returns Settles after entry-point registration, and after recovery when background is false.
  */
-export async function mountCurator(ctx: Context, service: CuratorService): Promise<void> {
+export async function mountCurator(ctx: Context, service: CuratorService, background = false): Promise<void> {
   const executionArtwork = createExecutionArtwork()
   // 初始化可能立即恢复任务，必须先注册可控制这些任务的能力。
   ctx.effect(() => ctx.jobs.attachController('visual-curator'), 'Visual Curator profile jobs')
-  try { await service.initialize() } catch (error) { await service.dispose(); throw error }
   ctx.effect(() => () => service.dispose(), 'Visual Curator task drain')
+  if (background) {
+    ctx.jobs.start({ kind: 'visual-curator', label: 'Visual curator: restore saved tasks', run: () => {
+      let cancelled = false
+      let stopping: Promise<void> | undefined
+      const done = service.initialize().then<JobOutcome, JobOutcome>(
+        async () => { if (stopping) await stopping; return { status: cancelled ? 'killed' : 'completed' } },
+        async error => { await (stopping ?? service.dispose()); return { status: cancelled ? 'killed' : 'failed', detail: safeFailure(error).code } },
+      )
+      return { cancel: () => { cancelled = true; stopping = service.dispose() }, done }
+    } })
+  }
+  if (!background) {
+    try { await service.initialize() } catch (error) { await service.dispose(); throw error }
+  }
   ctx.provide('visualCurator', service)
   ctx.inject(['skills'], owner => owner.effect(() => {
     const disposers = [...searchAgentSkills, ...analysisAgentSkills].map(skill => owner.skills.register({ ...skill, source: 'bundled', provider: 'dsh-plugin-visual-curator' }))
     return () => { for (const dispose of disposers) dispose() }
   }, 'Visual Curator native search Skills'))
-  ctx.inject(['skills'], owner => owner.effect(() => {
+  ctx.inject(['skills'], owner => afterCuratorReady(owner, service, () => { owner.effect(() => {
     let current = service.wallpaperSkill(), dispose = owner.skills.register({ name: 'visual-wallpaper-composition', source: 'bundled', provider: 'dsh-plugin-visual-curator', description: 'Identify arbitrary visual subjects, plan lock-screen wallpaper layouts, preserve originals and inspect actual final pixels.', content: current.content })
     const stop = service.subscribeWallpaperSkill(() => {
       const next = service.wallpaperSkill()
@@ -105,7 +132,7 @@ export async function mountCurator(ctx: Context, service: CuratorService): Promi
       dispose = owner.skills.register({ name: 'visual-wallpaper-composition', source: 'bundled', provider: 'dsh-plugin-visual-curator', description: 'Source-grounded wallpaper composition with profile-private evaluated case guidance.', content: current.content })
     })
     return () => { stop(); dispose() }
-  }, 'Visual Curator profile wallpaper Skill'))
+  }, 'Visual Curator profile wallpaper Skill') }))
   bindSessionCancellation(ctx, service)
   ctx.effect(() => ctx.pluginManager.registerAction(name, 'workbench', async (input, signal) => {
     try {

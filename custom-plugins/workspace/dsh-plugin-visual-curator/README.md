@@ -11,6 +11,8 @@ English | [中文](README.zh.md)
 
 Build a visual style from selected reference dimensions, publish immutable versions, and use one fixed standard for image search and actual-image crop review. Human corrections remain auditable and affect future standards only after explicit publication. DSH carries this independent bundle with its installation and enables its nine Agent tools in newly initialized Web and Desktop profiles. Existing profiles retain their choices. Local records remain available without search or vision configuration, while operations that need those services fail visibly until configured.
 
+Desktop chat can open while Visual Curator restores saved tasks in a controlled background job. Curator operations wait for storage recovery and native registrations; stopping a Session during recovery prevents its automatic tasks from restarting. Historical record bodies load and validate on first access, while task recovery prefetches the records it needs. Stored formats and existing image files remain unchanged.
+
 ## Table of Contents
 
 - [Use this package](#use-this-package)

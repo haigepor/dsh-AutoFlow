@@ -23,6 +23,7 @@ import type {} from '@deepseek-ai/dsh-config-editor'
 import type {} from '@deepseek-ai/dsh-app-boot'
 import type {} from '@deepseek-ai/dsh-credentials'
 import { createHash, randomUUID } from 'node:crypto'
+import { addAbortListener } from 'node:events'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
 import { openCuratorDomain, type CuratorDomain } from '../domain/curator.ts'
@@ -169,6 +170,10 @@ export class CuratorService {
   private officialImages: { close(): Promise<void> } | undefined
   private officialImageRegistration: (() => void) | undefined
   private stopping = false
+  private initialization: Promise<void> | undefined
+  private disposal: Promise<void> | undefined
+  private readonly registrations = new Set<Promise<void>>()
+  private readonly recoveryStops = new Set<SessionId>()
   private selectingLocalFiles = false
   private cleaningStorage = false
   private readonly storageMigration: ImageStorageMigration
@@ -198,11 +203,51 @@ export class CuratorService {
     } })
     this.providers = dependencies.providers ?? new ProviderFactory(ctx.credentials, ctx.llm && ctx.attachments ? { llm: ctx.llm, attachments: ctx.attachments } : undefined)
   }
-  /** Acquire exclusive persistence before accepting Client or Agent operations. */
-  async initialize(): Promise<void> {
+  /** Acquire persistence and recover accepted tasks once; concurrent callers share initialization.
+   * @returns Completion of storage and task recovery; native registrations may still be pending.
+   */
+  initialize(): Promise<void> {
+    if (this.stopping) return Promise.reject(new CuratorError('capability-unavailable', 'initialize', 'The provider is stopping.'))
+    this.initialization ??= this.initializeNow()
+    return this.initialization
+  }
+  /** @param work Native registration owned by a profile dependency scope. @returns Disposer removing that scope from operation readiness. */
+  registerReadiness(work: Promise<void>): () => void {
+    this.registrations.add(work)
+    return () => { this.registrations.delete(work) }
+  }
+  /** Wait for this provider without delaying unrelated Host plugins.
+   * @param signal Cancels only this wait; the provider owns recovery.
+   * @returns Completion of recovery and registered native capabilities, or their original failure.
+   */
+  async whenReady(signal: AbortSignal): Promise<void> {
+    await this.whenInitialized(signal)
+    await this.waitFor(Promise.all([...this.registrations]), signal)
+  }
+  /** Wait only for storage and recovery so native registrations never await themselves.
+   * @param signal Cancels this dependency scope's wait.
+   * @returns Completion before post-initialization native registrations run.
+   */
+  whenInitialized(signal: AbortSignal): Promise<void> {
+    if (!this.initialization) throw new CuratorError('capability-unavailable', 'initialize', 'The provider has not started.')
+    return this.waitFor(this.initialization, signal)
+  }
+  private async waitFor(work: Promise<unknown>, signal: AbortSignal): Promise<void> {
+    const lifetime = AbortSignal.any([signal, this.lifetime.signal])
+    lifetime.throwIfAborted()
+    const cancelled = Promise.withResolvers<never>()
+    const listener = addAbortListener(lifetime, () => cancelled.reject(lifetime.reason))
+    try { await Promise.race([work, cancelled.promise]); lifetime.throwIfAborted() }
+    finally { listener[Symbol.dispose]() }
+  }
+  private async initializeNow(): Promise<void> {
     if (this.domainValue || this.stopping) throw new CuratorError('capability-unavailable', 'initialize', 'The provider is already initialized or stopping.')
     this.domainValue = this.dependencies.openDomain ? await this.dependencies.openDomain(this.files) : await openCuratorDomain({ profileId: this.profileId, facility: this.ctx.storageDomain, lockPath: join(this.files.root, 'writer.lock'), commitRetry: () => ({ attempts: this.config.limits.maxRetryAttempts, delayMs: this.config.limits.retryDelayMs }), verifyImage: async image => { await this.files.verifyReference(image.blob) } })
+    this.lifetime.signal.throwIfAborted()
+    await this.domainValue.repository.hydrate(['run'])
+    this.lifetime.signal.throwIfAborted()
     const recoveringStorage = await this.storageMigration.initialize()
+    this.lifetime.signal.throwIfAborted()
     // An injected in-memory workflow domain has no matching profile storage for image receipts.
     if (!this.dependencies.openDomain && this.ctx.llm && this.ctx.attachments) {
       const official = await openOfficialImageProvider({ storage: this.ctx.storageDomain, domainName: `visual_curator_openai_images_${this.profileId.slice(0, 24)}`, attachments: this.ctx.attachments, credentials: this.ctx.credentials, config: () => this.config, report: () => { /* Durable task errors are exposed through saved receipts. */ } })
@@ -242,6 +287,7 @@ export class CuratorService {
       catch (error) { await this.engine.addWarning(run.id, { kind: 'human', id: 'profile-owner', profileId: this.profileId, ...(run.owner.kind === 'session' ? { sessionId: run.owner.sessionId } : {}) }, `Automatic organization requires attention: ${safeFailure(error).code}.`) }
     }, run => this.launchesValue?.presentationChanged(run))
     await this.engineValue.recover()
+    this.lifetime.signal.throwIfAborted()
     this.experienceValue = new WallpaperExperienceStore({ domain: this.domain, engine: this.engine, config: () => this.config, vision: config => this.providers.vision(config), evaluate: (ctx, sample, content, variant) => this.wallpaperValue!.evaluate(ctx, sample, content, variant) })
     this.cropTests = new CropTests(this.domain, this.files, () => this.cropTestSessions)
     this.wallpaperValue = new WallpaperWorkflows({ domain: this.domain, files: this.files, engine: this.engine, cropTests: this.cropTests, cropTestSessions: () => this.cropTestSessions, inspectionSessions: () => this.dependencies.inspectionSessions ?? this.wallpaperInspectionSessions, batchAgents: () => this.dependencies.batchAgents ?? this.wallpaperBatchAgents, wallpaperPreparations: new WallpaperPreparations(() => this.wallpaperPreparationSessions, () => this.dependencies.batchAgents ?? this.wallpaperBatchAgents), preparationSessions: () => this.wallpaperPreparationSessions, config: () => this.config, vision: config => this.providers.vision(config), source: config => this.providers.source(config), media: config => this.providers.media(config), ...(this.ctx.llm ? { llm: this.ctx.llm } : {}), ...(this.ctx.attachments ? { attachments: this.ctx.attachments } : {}), skill: () => this.experienceValue!.skill() })
@@ -327,9 +373,10 @@ export class CuratorService {
         if (agents) await agents.release(wallpaperBatchAgentBindingSchema.parse(binding), signal, { summarize: false })
       },
       onWorkSettled: () => this.scheduleOrphanPrune(),
-      startAnalysis: async ({ visionModel, sharedAnalysisBinding, ...rest }, actor, signal) => z.object({ runId: z.string() }).parse(
-        await this.action({ operation: 'reference-analyze', args: { ...rest, ...(visionModel ? { visionModel: toJson(visionModel) } : {}), ...(sharedAnalysisBinding ? { sharedAnalysisBinding } : {}), buildDataset: true, analysisMode: 'pending', analysisScope: 'all' } }, actor, signal),
-      ),
+      startAnalysis: async ({ visionModel, sharedAnalysisBinding, ...rest }, actor, signal) => {
+        this.assertRecoveryAllowed(actor)
+        return z.object({ runId: z.string() }).parse(await this.admitAction({ operation: 'reference-analyze', args: { ...rest, ...(visionModel ? { visionModel: toJson(visionModel) } : {}), ...(sharedAnalysisBinding ? { sharedAnalysisBinding } : {}), buildDataset: true, analysisMode: 'pending', analysisScope: 'all' } }, actor, signal))
+      },
       stopDirectCrop: async (run, actor) => {
         await this.cancelWallpaper(run, actor, current => wallpaperCanvasState(this.domain, current).status === 'paused', true)
       },
@@ -347,27 +394,37 @@ export class CuratorService {
       tokenUsageForSessions: sessionIds => this.subagentScheduler.usageForScopes(sessionIds),
     })
     this.organizationValue = new ReferenceOrganization(this.domain, async intent => {
+      this.assertRecoveryAllowed(intent.actor)
       const draft = this.domain.require('draft', intent.draftId)
       if (draft.revision !== intent.revision || this.domain.require('style', intent.styleId).draftId !== intent.draftId) throw new CuratorError('revision-conflict', 'reference-organization', 'The collection changed before automatic analysis; organize its current revision again.')
       const plan = planReferenceAnalysis(this.domain, intent.styleId, intent.actor, this.recipe(undefined))
-      return this.action({ operation: 'reference-analyze', args: { styleId: intent.styleId, operationId: `automatic-reference:${intent.styleId}:${intent.draftId}:${intent.revision}`, automaticOrganizationRevision: intent.revision, buildDataset: true, analysisMode: 'pending', analysisScope: 'all', planDigest: plan.view.digest } }, intent.actor, this.lifetime.signal)
+      return this.admitAction({ operation: 'reference-analyze', args: { styleId: intent.styleId, operationId: `automatic-reference:${intent.styleId}:${intent.draftId}:${intent.revision}`, automaticOrganizationRevision: intent.revision, buildDataset: true, analysisMode: 'pending', analysisScope: 'all', planDigest: plan.view.digest } }, intent.actor, this.lifetime.signal)
     })
     await this.galleryTasks.initialize()
+    this.lifetime.signal.throwIfAborted()
+    await this.stopRecoverySessions()
     const organization = this.organizationValue, launches = this.launchesValue, serverQueue = this.serverQueueValue, pipelines = this.pipelinesValue
     const recovery = async () => {
-      await this.engine.resumeAnalyses(this.worker('analyze'), run => specOf(run).fixed.analysisAgentBatch === undefined || !!(this.dependencies.batchAgents ?? this.wallpaperBatchAgents))
+      this.lifetime.signal.throwIfAborted()
+      await this.engine.resumeAnalyses(this.worker('analyze'), run => this.sessionAllowsRecovery(run) && (specOf(run).fixed.analysisAgentBatch === undefined || !!(this.dependencies.batchAgents ?? this.wallpaperBatchAgents)))
+      this.lifetime.signal.throwIfAborted()
       const interrupted = this.domain.repository.list('run').filter(run => run.status === 'interrupted' && dataOf(run).autoResume === true
         && specOf(run).fixed.cropTest === undefined && specOf(run).fixed.expansionSession === undefined && specOf(run).fixed.wallpaperPreparation === undefined && specOf(run).fixed.wallpaperBatchAgent === undefined
         && !(isWallpaperRun(run) && wallpaperSettingsSchema.parse(specOf(run).fixed.wallpaper).processing?.sourceInspectionExecution === 'native-subagents-v1')
         && (isWallpaperRun(run) ? wallpaperAcceptsWork(this.domain, run) : specOf(run).fixed.wallpaperLearning === true))
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
       for (const run of interrupted) {
+        this.lifetime.signal.throwIfAborted()
+        if (!this.sessionAllowsRecovery(run)) continue
         if (!readRunContinuation(run, this.domain.repository).allowed) continue
         await this.engine.control(run.id, 'resume', { kind: 'human', id: 'profile-owner', profileId: this.profileId }, this.worker(specOf(run).kind), false)
       }
       await this.wallpaperValue!.recoverRetries(this.lifetime.signal)
+      this.lifetime.signal.throwIfAborted()
       await this.recoverCropTests()
-      await organization.recover()
+      await this.stopRecoverySessions()
+      await organization.recover(this.lifetime.signal)
+      await this.stopRecoverySessions()
       launches.recover()
       await serverQueue.recover()
       pipelines.recover()
@@ -408,42 +465,55 @@ export class CuratorService {
     this.files.limits.maxFileBytes = this.configValue.limits.maxImportBytes
     this.files.limits.maxStorageBytes = this.configValue.limits.maxStorageBytes
   }
-  /** Restore accepted native admission when optional GUI services become available after provider startup. */
-  restoreSearchLaunches(): void { if (!this.stopping) this.launchesValue?.recover() }
-  /** @param ctx Profile scope with the native Session, Agent and upload providers. @returns After native crop recovery is scheduled. */
-  async restoreCropTestSessions(ctx: Context): Promise<void> {
+  /** @param signal Dependency-scope cancellation, defaulting to the provider lifetime. @returns After accepted native admission is restored. */
+  async restoreSearchLaunches(signal: AbortSignal = this.lifetime.signal): Promise<void> { if (!this.stopping) { await this.stopRecoverySessions(); signal.throwIfAborted(); this.launchesValue?.recover() } }
+  /** @param ctx Profile scope with native providers. @param signal Dependency-scope cancellation; omission uses the provider lifetime. @returns After native crop recovery is scheduled. */
+  async restoreCropTestSessions(ctx: Context, signal: AbortSignal = this.lifetime.signal): Promise<void> {
     if (this.stopping || this.cropTestSessions || !this.cropTests) return
     const crops = this.cropTests
     this.cropTestSessions = await createCropTestSessions(ctx, call => crops.accept(call))
-    if (!this.storageMigration.active) await this.recoverCropTests()
+    signal.throwIfAborted()
+    this.lifetime.signal.throwIfAborted()
+    if (!this.storageMigration.active) await this.recoverCropTests(signal)
   }
-  /** @param ctx Profile with native child delegation and attachment services. @returns After registration and durable batch recovery. */
-  async restoreWallpaperPreparationSessions(ctx: Context): Promise<void> {
+  /** @param ctx Profile with native child delegation. @param signal Dependency-scope cancellation; omission uses the provider lifetime. @returns After registration and durable batch recovery. */
+  async restoreWallpaperPreparationSessions(ctx: Context, signal: AbortSignal = this.lifetime.signal): Promise<void> {
     if (this.stopping || this.wallpaperPreparationSessions) return
     this.wallpaperPreparationSessions = await createWallpaperPreparationSessions(ctx)
-    if (!this.storageMigration.active) await this.recoverCropTests()
+    signal.throwIfAborted()
+    this.lifetime.signal.throwIfAborted()
+    if (!this.storageMigration.active) await this.recoverCropTests(signal)
   }
-  /** @param ctx Profile services owning native source-inspection subagents. @returns After registering the bounded inspection coordinator. */
-  async restoreWallpaperInspectionSessions(ctx: Context): Promise<void> {
+  /** @param ctx Profile owning native source-inspection subagents. @param signal Dependency-scope cancellation; omission uses the provider lifetime. @returns After registering the inspection coordinator. */
+  async restoreWallpaperInspectionSessions(ctx: Context, signal: AbortSignal = this.lifetime.signal): Promise<void> {
     if (this.stopping || this.wallpaperInspectionSessions) return
     this.wallpaperInspectionSessions = await createWallpaperInspectionSessions(ctx)
-    if (!this.storageMigration.active) await this.recoverCropTests()
+    signal.throwIfAborted()
+    this.lifetime.signal.throwIfAborted()
+    if (!this.storageMigration.active) await this.recoverCropTests(signal)
   }
-  /** @param ctx Native profile owning batch conversations and their subagents. @returns After registering the batch agent and resuming eligible work. */
-  async restoreWallpaperBatchAgents(ctx: Context): Promise<void> {
+  /** @param ctx Profile owning batch conversations. @param signal Dependency-scope cancellation; omission uses the provider lifetime. @returns After registering the batch agent and resuming eligible work. */
+  async restoreWallpaperBatchAgents(ctx: Context, signal: AbortSignal = this.lifetime.signal): Promise<void> {
     if (this.stopping || this.wallpaperBatchAgents) return
     this.wallpaperBatchAgents = await createNativeWallpaperBatchAgent(ctx, this.subagentScheduler)
+    signal.throwIfAborted()
+    this.lifetime.signal.throwIfAborted()
     if (!this.storageMigration.active) {
-      await this.engine.resumeAnalyses(this.worker('analyze'))
-      await this.organizationValue?.recover()
+      await this.stopRecoverySessions()
+      signal.throwIfAborted()
+      await this.engine.resumeAnalyses(this.worker('analyze'), run => !signal.aborted && this.sessionAllowsRecovery(run))
+      signal.throwIfAborted()
+      await this.organizationValue?.recover(signal)
     }
     this.launchesValue?.recover()
     this.pipelinesValue?.recover()
-    if (!this.storageMigration.active) await this.recoverCropTests()
+    if (!this.storageMigration.active) await this.recoverCropTests(signal)
   }
-  private async recoverCropTests(): Promise<void> {
+  private async recoverCropTests(signal: AbortSignal = this.lifetime.signal): Promise<void> {
     if (this.stopping) return
     for (const run of this.domain.repository.list('run')) {
+      signal.throwIfAborted()
+      if (!this.sessionAllowsRecovery(run)) continue
       const fixed = specOf(run).fixed
       const sourceInspection = isWallpaperRun(run) && wallpaperSettingsSchema.parse(fixed.wallpaper).processing?.sourceInspectionExecution === 'native-subagents-v1'
       const batch = fixed.wallpaperBatchAgent !== undefined
@@ -580,6 +650,20 @@ export class CuratorService {
    * @returns After captured jobs settle and its native search launch is stopped; saved results remain available.
    */
   async stopSessionTasks(sessionId: SessionId): Promise<void> {
+    this.recoveryStops.add(sessionId)
+    if (this.engineValue) await this.stopSessionTasksNow(sessionId)
+    await this.whenReady(this.lifetime.signal)
+    await this.stopSessionTasksNow(sessionId)
+    this.recoveryStops.delete(sessionId)
+  }
+  private sessionAllowsRecovery(run: RunRecord): boolean { return run.owner.kind !== 'session' || !this.recoveryStops.has(brandString<SessionId>(run.owner.sessionId)) }
+  private assertRecoveryAllowed(actor: DomainActor): void {
+    if (actor.sessionId && this.recoveryStops.has(brandString<SessionId>(actor.sessionId))) throw new CuratorError('cancelled', 'task-recovery', 'The owning Session stopped automatic recovery.')
+  }
+  private async stopRecoverySessions(): Promise<void> {
+    for (const sessionId of this.recoveryStops) await this.stopSessionTasksNow(sessionId)
+  }
+  private async stopSessionTasksNow(sessionId: SessionId): Promise<void> {
     const actor: DomainActor = { kind: 'agent', id: sessionId, sessionId, profileId: this.profileId }
     const pending = [...this.sessionAdmissions.get(sessionId) ?? []]
     const ids = new Set(this.domain.repository.list('run').filter(run => run.owner.kind === 'session' && run.owner.sessionId === sessionId).map(run => run.id))
@@ -592,6 +676,7 @@ export class CuratorService {
       ...[...ids].map(cancel),
       ...(launch ? [this.launchesValue!.stop(launch.id, false).then(() => {})] : []),
       ...(this.pipelinesValue ? [this.pipelinesValue.stopForSession(sessionId)] : []),
+      ...(this.organizationValue ? [this.organizationValue.stopForSession(sessionId)] : []),
     ])
     const admitted = await Promise.allSettled(pending)
     const late = await Promise.allSettled(admitted.flatMap(item => item.status === 'fulfilled' && !ids.has(item.value.id) ? [cancel(item.value.id)] : []))
@@ -634,6 +719,10 @@ export class CuratorService {
    * @param input Client or tool JSON envelope. @param actor Identity created by the Host adapter. @param signal Request lifetime; disconnecting does not cancel accepted jobs. Explicit Session cancellation is handled by stopSessionTasks. @returns Safe JSON result or typed rejection.
    */
   action(input: ClientActionInput, actor: DomainActor, signal: AbortSignal): Promise<Json> {
+    const lifetime = AbortSignal.any([signal, this.lifetime.signal])
+    return this.whenReady(lifetime).then(() => this.admitAction(input, actor, lifetime))
+  }
+  private admitAction(input: ClientActionInput, actor: DomainActor, signal: AbortSignal): Promise<Json> {
     if (this.cleaningStorage) return Promise.reject(new CuratorError('constraint-conflict', 'image-storage', 'Wait for image storage maintenance to finish.'))
     const migrationRead = sessionReadOperations.has(input.operation) || ['image-storage-read', 'image-storage-files', 'direct-crop-list', 'wallpaper-read', 'wallpaper-options', 'server-queue-read', 'scheduled-pipeline-progress', 'config-read', 'vision-models', 'gallery-reference-tasks'].includes(input.operation)
     if (this.storageMigration.active && !migrationRead && !['image-storage-migrate', 'image-storage-migration-resume'].includes(input.operation)) return Promise.reject(new CuratorError('constraint-conflict', 'storage-migration', 'Wait for image storage migration to finish.'))
@@ -1719,6 +1808,7 @@ export class CuratorService {
     try {
       if (this.stopping) throw new CuratorError('capability-unavailable', 'resource', 'The plugin is stopping.')
       const resourceSignal = AbortSignal.any([request.signal, this.lifetime.signal])
+      await this.whenReady(resourceSignal)
       const url = new URL(request.url)
       const storageFileId = url.searchParams.get('storageFileId')
       if (storageFileId !== null) {
@@ -1812,6 +1902,7 @@ export class CuratorService {
   async followAnalysis(request: Request): Promise<Response> {
     try {
       if (this.stopping) throw new CuratorError('capability-unavailable', 'analysis-follow', 'The plugin is stopping.')
+      await this.whenReady(AbortSignal.any([request.signal, this.lifetime.signal]))
       const input = await this.requestInput(request)
       if (input.operation !== 'analysis-follow') throw new CuratorError('owner-denied', 'analysis-follow', 'This route accepts analysis subscriptions only.')
       const args = z.strictObject({ runId: z.string().min(1), sessionToken: z.string().optional() }).parse(input.args)
@@ -1826,6 +1917,7 @@ export class CuratorService {
   async followWallpaperModel(request: Request): Promise<Response> {
     try {
       if (this.stopping) throw new CuratorError('capability-unavailable', 'wallpaper-model-follow', 'The plugin is stopping.')
+      await this.whenReady(AbortSignal.any([request.signal, this.lifetime.signal]))
       const input = await this.requestInput(request)
       if (input.operation !== 'wallpaper-model-follow') throw new CuratorError('owner-denied', 'wallpaper-model-follow', 'This route accepts wallpaper model subscriptions only.')
       const id = z.string().min(1).max(256)
@@ -1864,8 +1956,14 @@ export class CuratorService {
     } catch (error) { return Response.json({ ok: false, error: safeFailure(error) }, { status: 400, headers: { 'cache-control': 'no-store' } }) }
   }
   /** Stop admitting work, drain jobs, then release the sole profile writer. */
-  async dispose(): Promise<void> {
+  dispose(): Promise<void> {
+    this.disposal ??= this.disposeNow()
+    return this.disposal
+  }
+  private async disposeNow(): Promise<void> {
     this.stopping = true
+    this.lifetime.abort()
+    await Promise.allSettled([this.initialization, ...this.registrations])
     this.searchOriginals.clear()
     this.subagentScheduler.dispose()
     this.datasetReads.dispose()
@@ -1873,7 +1971,6 @@ export class CuratorService {
     const references = this.galleryTasks?.dispose() ?? Promise.resolve()
     const removals = this.workflowHistoryValue?.dispose() ?? Promise.resolve()
     const jobs = removals.then(() => Promise.allSettled([this.storageMigration.dispose(), references, this.previewReads.dispose(), this.engineValue?.dispose(), this.serverQueueValue?.drain(), this.pipelinesValue?.drain(), this.launchesValue?.drain(), this.organizationValue?.drain(), this.logins?.dispose(), this.providers.dispose?.(), this.galleryProviders?.dispose(), references.catch(() => {}).then(() => this.galleryValue?.dispose()), this.orphanPruneWork?.catch(() => {})]))
-    this.lifetime.abort()
     try {
       await Promise.allSettled([...this.foreground])
       const settled = await jobs
@@ -1881,6 +1978,8 @@ export class CuratorService {
       if (rejected) throw rejected.reason
     } finally {
       this.sessionGrants.clear()
+      this.registrations.clear()
+      this.recoveryStops.clear()
       this.officialImageRegistration?.()
       await this.officialImages?.close()
       await this.domainValue?.close()

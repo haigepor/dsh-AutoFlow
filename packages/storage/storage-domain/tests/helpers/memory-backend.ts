@@ -94,6 +94,11 @@ class MemoryKvUnit implements KvUnit {
     return [...this.medium.tables.get(table)?.keys() ?? []]
   }
 
+  readRecordSync(table: string, key: string): unknown {
+    this.assertOpen()
+    return this.medium.tables.get(table)?.get(key)
+  }
+
   async putRecord(table: string, key: string, value: unknown): Promise<void> {
     this.assertOpen()
     this.pool.consumeInjectedFailure()

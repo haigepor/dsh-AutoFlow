@@ -31,6 +31,11 @@ const manualSpec = defineDomain({
   tables: { items: { ...domainTable<string, Item>(itemSchema), loading: 'manual' as const } },
 })
 
+const lazySpec = defineDomain({
+  ...spec,
+  tables: { items: { ...domainTable<string, Item>(itemSchema), loading: 'lazy' as const } },
+})
+
 /** Boot a context with the storage hub, one KV backend, and a facility over it. */
 async function harness(options?: { pool?: MemoryMediaPool; config?: Partial<Config>; backend?: StorageBackend }) {
   const ctx = new Context()
@@ -43,6 +48,75 @@ async function harness(options?: { pool?: MemoryMediaPool; config?: Partial<Conf
   ctx.on('domain/changed', (change) => { changes.push(change) })
   return { ctx, backend, facility, changes }
 }
+
+describe('lazy table reads', () => {
+  async function seeded() {
+    const pool = new MemoryMediaPool()
+    const seed = await harness({ pool })
+    const eager = await seed.facility.open(spec)
+    await eager.table('items').put('a', { label: 'first', count: 1 })
+    await eager.table('items').put('b', { label: 'second', count: 2 })
+    await eager.close()
+    const opened = await harness({ pool })
+    return { ...opened, pool, domain: await opened.facility.open(lazySpec) }
+  }
+
+  it('loads and validates only the accessed value, then reuses it until release', async () => {
+    const { domain, pool, changes } = await seeded()
+    const table = domain.table('items')
+    const medium = pool.media.get('demo')!.tables.get('items')!
+    medium.set('b', { label: 'invalid', count: 'not-a-number' })
+    expect([...table.keys()]).toEqual(['a', 'b'])
+    expect(table.size).toBe(2)
+    expect(table.isLoaded('a')).toBe(false)
+    expect(table.get('a')).toEqual({ label: 'first', count: 1 })
+    expect(table.isLoaded('a')).toBe(true)
+    expect(table.isLoaded('b')).toBe(false)
+    medium.set('a', { label: 'changed', count: 3 })
+    expect(table.get('a')?.label).toBe('first')
+    await table.release(['a'])
+    expect(table.get('a')).toEqual({ label: 'changed', count: 3 })
+    expect(() => table.get('b')).toThrow(expect.objectContaining({ code: 'invalid-record' }))
+    expect(table.isLoaded('b')).toBe(false)
+    medium.set('b', { label: 'repaired', count: 4 })
+    expect([...table.entries()]).toEqual([['a', { label: 'changed', count: 3 }], ['b', { label: 'repaired', count: 4 }]])
+    expect(table.get('absent')).toBeUndefined()
+    expect(changes).toEqual([])
+    await domain.close()
+    expect(() => table.get('a')).toThrow(/closed/)
+  })
+
+  it('supports asynchronous prefetch and mutations without an explicit hydration prerequisite', async () => {
+    const { domain, changes } = await seeded()
+    const table = domain.table('items')
+    await table.hydrate(['a'])
+    expect(table.isLoaded('b')).toBe(false)
+    expect(await table.update('b', item => ({ ...item, count: item.count + 1 }))).toEqual({ label: 'second', count: 3 })
+    await table.release(['a', 'b'])
+    await table.put('a', { label: 'replacement', count: 8 })
+    expect(await table.deleteMany(['b', 'absent'])).toBe(1)
+    expect([...table.entries()]).toEqual([['a', { label: 'replacement', count: 8 }]])
+    expect(changes.map(change => change.operation)).toEqual(['put', 'put', 'deleted'])
+    await domain.close()
+  })
+
+  it('keeps the durable descriptor and rejects a provider without synchronous reads only for lazy tables', async () => {
+    expect(descriptorOf(lazySpec)).toEqual(descriptorOf(spec))
+    expect(() => defineDomain({ ...lazySpec, invalidRecords: 'backup-and-skip' })).toThrow(/lazy loading cannot use backup-and-skip/)
+    const backend = new MemoryStorageBackend()
+    const open = backend.kv.open.bind(backend.kv)
+    vi.spyOn(backend.kv, 'open').mockImplementation(async (descriptor) => {
+      const unit = await open(descriptor)
+      Object.defineProperty(unit, 'readRecordSync', { value: undefined })
+      return unit
+    })
+    const { facility } = await harness({ backend })
+    await expect(facility.open(lazySpec)).rejects.toMatchObject({ code: 'facet-unsupported' })
+    const manual = await facility.open(manualSpec)
+    expect(manual.table('items').get('absent')).toBeUndefined()
+    await manual.close()
+  })
+})
 
 describe('manual table hydration', () => {
   async function seeded() {

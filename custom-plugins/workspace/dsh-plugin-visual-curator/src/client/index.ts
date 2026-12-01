@@ -353,7 +353,7 @@ function createEntry() {
         ctx.effect(() => {
           const changed = ctx.remote.$on('plugin-manager/changed', () => { void sync() })
           const reset = ctx.on('connection/reset', () => {
-            ++sequence; feedback.reset(); batches.reset(); store.reset(); modelDirectory.reset(); pipelineOptionsCache.invalidate()
+            ++sequence; feedback.reset(); batches.reset(); store.reset(workbenchObservers > 0); modelDirectory.reset(); pipelineOptionsCache.invalidate()
             for (const page of [...registrations.keys()]) remove(page)
             void sync()
           })

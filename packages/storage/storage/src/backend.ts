@@ -105,6 +105,16 @@ export interface KvUnit {
   loadSelected?(tables: Readonly<Record<string, 'all' | readonly string[]>>): Promise<{ tables: Record<string, Record<string, unknown>>; global: unknown }>
 
   /**
+   * Read one record synchronously for a lazy domain table. Missing records return
+   * `undefined`; stored formats and versions follow {@link loadSelected}. This
+   * optional capability does not publish writes or mutate the durable medium.
+   * @param table - Declared table name.
+   * @param key - Record key.
+   * @returns The stored value, or absence; failures throw synchronously.
+   */
+  readRecordSync?(table: string, key: string): unknown
+
+  /**
    * Enumerate physical key candidates without parsing their values; this does not establish record validity.
    * @param table Declared table name.
    * @returns An independent key snapshot; absent tables yield an empty list.

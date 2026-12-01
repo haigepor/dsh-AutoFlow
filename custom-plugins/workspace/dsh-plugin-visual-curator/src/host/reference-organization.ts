@@ -1,5 +1,6 @@
 /** Import completion records one organization intent; concurrent imports share the active analysis and queue the newest revision. */
 import { z } from 'zod'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { CuratorDomain } from '../domain/curator.ts'
 import type { DomainActor, Json, RunRecord } from '../shared/model.ts'
 import { CuratorError } from '../shared/errors.ts'
@@ -68,14 +69,25 @@ export class ReferenceOrganization {
       return null
     })
   }
-  /** @returns Recovery of recorded import intents; failed analyses remain available for explicit continuation. */
-  async recover(): Promise<void> {
+  /** @param signal Stops further recovery admission when supplied; omission restores all eligible intents. @returns Recovery of recorded imports; failed analyses remain available for explicit continuation. */
+  async recover(signal?: AbortSignal): Promise<void> {
     for (const saved of this.domain.repository.manifests().filter(item => item.aggregateId.startsWith('reference-organization:'))) {
+      signal?.throwIfAborted()
       const value = stateSchema.parse(saved.state)
       if (!value.pending) continue
       try { await this.serialize(() => this.advance(value)) }
       catch (error) { /* advance persists the actionable preparation failure; initialization keeps imported data available. */ }
     }
+  }
+  /** @param sessionId Session whose pending automatic analysis must not start after cancellation. @returns After matching durable intents are stopped. */
+  async stopForSession(sessionId: SessionId): Promise<void> {
+    await this.serialize(async () => {
+      for (const saved of this.domain.repository.manifests('reference-organization:')) {
+        const value = stateSchema.parse(saved.state)
+        if (value.actor.sessionId === sessionId && value.pending) await this.save({ ...value, pending: false })
+      }
+      return null
+    })
   }
   /** @returns Settlement before the profile storage closes. */
   async drain(): Promise<void> { await this.tail }

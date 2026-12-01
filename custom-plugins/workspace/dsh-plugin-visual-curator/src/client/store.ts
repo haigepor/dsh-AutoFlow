@@ -799,7 +799,8 @@ export function createCuratorStore(transport: ClientTransport) {
     },
     clearSelection() { publish({ selectedImageIds: [] }) },
     dismissToast() { publish({ toast: null }) },
-    reset() {
+    /** @param reloadSnapshot Whether to reload immediately; omission preserves eager reset, while false waits for the next workbench read. */
+    reset(reloadSnapshot = true) {
       ++ownerScopeSequence; ownerView = undefined; analysisControlVersions.clear(); runCache.clear()
       analysisCache.invalidate()
       taskWorkspaceRevision = undefined
@@ -809,7 +810,7 @@ export function createCuratorStore(transport: ClientTransport) {
       stopFollow(); detailController?.abort(); detailRead = undefined; abortInputs()
       publish({ ...analysisInitial, ...clearCrop(), galleryTasks: [], galleryTaskError: null, referencePages: {}, snapshot: null, taskTarget: null, loading: false, error: null, runLoading: false, runError: null,
         ...(state.sessionToken || state.scopeSessionId ? { sessionToken: '', scopeSessionId: '', runId: '', selectedImageIds: [], previewId: '' } : {}) })
-      void reload()
+      if (reloadSnapshot) void reload()
     },
     dispose() { stopFollow(); detailController?.abort(); abortInputs(); analysisCache.invalidate(); ownerView = undefined; analysisControlVersions.clear(); runCache.clear(); disposed = true; ++readSequence; ++scopeSequence; ++ownerScopeSequence; sessionReadController?.abort(); stopRunReads(); listeners.clear() },
   }
