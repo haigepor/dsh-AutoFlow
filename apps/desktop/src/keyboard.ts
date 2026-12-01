@@ -1,6 +1,6 @@
 /** Product-window preference IPC and native menu interception during physical-key dispatch/recording. */
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent, type Input, type MenuItemConstructorOptions, type WebContents } from 'electron'
-import { bindingKey, effectiveShortcuts, presentBinding, parseShortcutDefinitions, parseShortcutEdit } from '@deepseek-ai/dsh-client-shortcuts/protocol'
+import { bindingKey, effectiveShortcuts, presentBinding, parseShortcutDefinitions, parseShortcutEdit, normalizeBinding, DESKTOP_ZOOM_SHORTCUTS } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import type { NormalizedBinding, ShortcutConfigSnapshot, ShortcutDefinition, ShortcutPlatform, ShortcutRevision } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import type { DesktopBrowserLeaseId } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import { desktopKeybindings } from './keybindings.ts'
@@ -45,6 +45,8 @@ export function installDesktopShortcuts(
   const scopedDesktop = platform === 'windows' || platform === 'macos'
   const disposers = new Set<() => void>()
   const guestInputs = new Map<WebContents, { window: BrowserWindow; reset(): void }>()
+  const zoomBindings = new Map(DESKTOP_ZOOM_SHORTCUTS.flatMap(command => command.bindings.map(binding =>
+    [bindingKey(normalizeBinding(binding, platform)), command.delta] as const)))
   const closeAccelerator = (): string | undefined => presentBinding(closeBinding, platform).aria
     ?.replace('Meta+', 'Command+').replace(/Arrow(Up|Down|Left|Right)$/u, '$1')
   const sendMenuClose = (): void => {
@@ -152,6 +154,14 @@ export function installDesktopShortcuts(
       const frame = contents.focusedFrame
       const composing = input.isComposing || input.key === 'Dead' || deadKey || input.modifiers.includes('altgr')
       if (input.type === 'keyDown') deadKey = input.key === 'Dead'
+      const zoom = zoomBindings.get(key)
+      if (!recording && !composing && zoom !== undefined) {
+        event.preventDefault()
+        held.clear(); consumed.clear()
+        contents.setIgnoreMenuShortcuts(true)
+        if (input.type === 'keyDown') window.webContents.setZoomLevel(zoom === 0 ? 0 : window.webContents.getZoomLevel() + zoom)
+        return
+      }
       if (recording || composing || frame === null) { held.clear(); consumed.clear(); return }
       let binding: NormalizedBinding = { code: input.code, modifiers }
       let priority = false

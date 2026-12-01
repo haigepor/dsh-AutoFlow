@@ -41,17 +41,30 @@ it('starts before application mount and keeps the underlying mount point availab
   expect(play).toHaveBeenCalledOnce()
 })
 
-it('plays to the end when mount and the initial data arrive first', async () => {
+it('releases the mounted application when its initial data is ready without waiting for playback to finish', async () => {
   const video = start()
   document.documentElement.setAttribute('data-dsh-startup-state', 'ready')
   animation!.mounted()
   await Promise.resolve()
-  expect(document.querySelector('[data-dsh-startup-animation="playing"]')).not.toBeNull()
-  video.dispatchEvent(new Event('ended'))
+  expect(document.querySelector('[data-dsh-startup-animation="leaving"]')).not.toBeNull()
+  expect(document.getElementById('root')?.inert).toBe(false)
   await vi.advanceTimersByTimeAsync(500)
   expect(document.querySelector('[data-dsh-startup-animation]')).toBeNull()
   expect(document.getElementById('root')?.inert).toBe(false)
   expect(video.hasAttribute('src')).toBe(false)
+})
+
+it('releases mounted content when data becomes ready without a media completion event', async () => {
+  start()
+  document.documentElement.setAttribute('data-dsh-startup-state', 'loading')
+  animation!.mounted()
+  expect(document.getElementById('root')?.inert).toBe(true)
+  document.documentElement.setAttribute('data-dsh-startup-state', 'ready')
+  await Promise.resolve()
+  expect(document.getElementById('root')?.inert).toBe(false)
+  await vi.advanceTimersByTimeAsync(500)
+  expect(document.querySelector('[data-dsh-startup-animation]')).toBeNull()
+  expect(vi.getTimerCount()).toBe(0)
 })
 
 it('holds the final frame until both mount and initial-data readiness arrive', async () => {

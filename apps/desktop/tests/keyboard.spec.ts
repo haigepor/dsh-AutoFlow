@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
-import type { BrowserWindow, WebContents, WebFrameMain } from 'electron'
+import type { BrowserWindow, WebContents, WebFrameMain, Input } from 'electron'
 import type { DesktopShortcutInput, ShortcutBinding, ShortcutCommandId, ShortcutConfigSnapshot,
   ShortcutDefinition, ShortcutSaveResult } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import { ShortcutRegistry } from '@deepseek-ai/dsh-client-shortcuts/src/client/registry.ts'
@@ -85,7 +85,9 @@ async function fixture(platform: 'macos' | 'windows' | 'linux' = 'macos') {
   const root = await mkdtemp(join(tmpdir(), 'dsh-keyboard-'))
   onTestFinished(async () => { await rm(root, { recursive: true, force: true }) })
   const frame: FrameFixture = { url: 'dsh-app://app/', name: '', parent: null }
+  let zoomLevel = 0
   const contents = Object.assign(new EventEmitter(), { mainFrame: frame, focusedFrame: frame,
+    getZoomLevel: () => zoomLevel, setZoomLevel: vi.fn((value: number) => { zoomLevel = value }),
     isDestroyed: () => false, isFocused: () => true, send: vi.fn(),
     setIgnoreMenuShortcuts: vi.fn(), focus: vi.fn(), sendInputEvent: vi.fn() })
   const window = Object.assign(new EventEmitter(), { webContents: contents, isDestroyed: vi.fn(() => false),
@@ -827,4 +829,81 @@ it('delivers Windows Edit actions to the focused browser guest without invoking 
   dispose()
   f.keyboard.sendEditingKey('C', ['control'])
   expect(f.contents.sendInputEvent).toHaveBeenCalledTimes(2)
+})
+
+it.each(['windows', 'macos', 'linux'] as const)('zooms the whole product on %s and consumes both key events', async (platform) => {
+  const f = await fixture(platform)
+  await f.call(DESKTOP_IPC.shortcutsGet, f.definitions)
+  f.contents.send.mockClear()
+  const press = (code: string, shift = false, type: Input['type'] = 'keyDown') => {
+    const event = { preventDefault: vi.fn() }
+    f.contents.emit('before-input-event', event, { code, key: code, type, modifiers: [],
+      control: platform !== 'macos', meta: platform === 'macos', alt: false, shift, isAutoRepeat: false, isComposing: false })
+    expect(event.preventDefault).toHaveBeenCalledOnce()
+  }
+  press('Equal')
+  press('Equal', false, 'keyUp')
+  press('Equal', true)
+  press('Minus')
+  press('NumpadAdd')
+  press('NumpadSubtract')
+  press('Digit0')
+  press('Equal')
+  press('Numpad0')
+  expect(f.contents.setZoomLevel.mock.calls.map(([level]) => level)).toMatchInlineSnapshot(`
+    [
+      1,
+      2,
+      1,
+      2,
+      1,
+      0,
+      1,
+      0,
+    ]
+  `)
+  expect(f.contents.send).not.toHaveBeenCalled()
+})
+
+it('targets the product zoom when an iframe or browser guest has focus', async () => {
+  const f = await fixture('windows')
+  await f.call(DESKTOP_IPC.shortcutsGet, f.definitions)
+  f.contents.focusedFrame = { url: 'https://example.test/', name: 'preview', parent: f.frame }
+  const input: Input = { type: 'keyDown', code: 'Equal', key: '+', location: 0, modifiers: ['control'],
+    control: true, meta: false, alt: false, shift: false, isAutoRepeat: false, isComposing: false }
+  f.contents.emit('before-input-event', { preventDefault: vi.fn() }, input)
+  expect(f.contents.getZoomLevel()).toBe(1)
+  const frame: FrameFixture = { url: 'https://example.test/', name: '', parent: null }
+  const guest = Object.assign(new EventEmitter(), { mainFrame: frame, focusedFrame: frame,
+    isDestroyed: () => false, isFocused: () => true, setIgnoreMenuShortcuts: vi.fn(),
+    send: vi.fn(), focus: vi.fn(), sendInputEvent: vi.fn(), setZoomLevel: vi.fn() })
+  const dispose = f.keyboard.attachGuest(f.window, guest, 'zoom-guest' as DesktopBrowserLeaseId)
+  onTestFinished(dispose)
+  guest.emit('before-input-event', { preventDefault: vi.fn() }, input)
+  expect(f.contents.getZoomLevel()).toBe(2)
+  expect(guest.setZoomLevel).not.toHaveBeenCalled()
+  expect(guest.send).not.toHaveBeenCalled()
+})
+
+it('leaves zoom inactive while recording, composing, blocked or using unrelated modifiers', async () => {
+  const f = await fixture('windows')
+  await f.call(DESKTOP_IPC.shortcutsGet, f.definitions)
+  const press = (changes: Partial<Input> = {}) => f.contents.emit('before-input-event', { preventDefault: vi.fn() }, {
+    type: 'keyDown', code: 'Equal', key: '=', modifiers: [], control: true, meta: false, alt: false, shift: false,
+    isAutoRepeat: false, isComposing: false, ...changes,
+  })
+  press({ alt: true })
+  press({ meta: true })
+  press({ control: false })
+  press({ isComposing: true })
+  await f.call(DESKTOP_IPC.shortcutsRecording, true)
+  press()
+  await f.call(DESKTOP_IPC.shortcutsRecording, false)
+  f.window.isFocused.mockReturnValue(false)
+  press()
+  f.window.isFocused.mockReturnValue(true)
+  const overlay = updateOverlayFixture(f)()
+  press()
+  overlay.destroy()
+  expect(f.contents.setZoomLevel).not.toHaveBeenCalled()
 })

@@ -14,6 +14,7 @@ import {
   writeSync,
 } from 'node:fs'
 import { join, resolve } from 'node:path'
+import type { NativeTheme } from 'electron'
 import {
   DESKTOP_HOST_PACKAGE,
   desktopCorePackageOverrides,
@@ -97,19 +98,27 @@ export class DesktopProjectManager {
   }
 
   /**
-   * Read the effective startup row before loading the application document.
-   * @returns Whether the prepared profile permits startup animation, including feature and home overrides.
+   * Read presentation hints from the effective profile before loading the application document.
+   * Theme expressions remain Host-owned; only a literal preference supplies an early hint.
+   * @returns Animation enablement including feature/home overrides, and an optional literal theme preference.
    */
-  startupAnimationEnabled(): boolean {
+  startupPresentation(): { animationEnabled: boolean; themePreference: NativeTheme['themeSource'] | undefined } {
     const installAnchor = join(this.runtime.dsh, 'node_modules', '@deepseek-ai/dsh/package.json')
-    const profile = loadProfileDirectory('dsh', this.paths.profile, installAnchor)
+    const runtimeVersion = readProfileManifest('dsh', join(this.runtime.dsh, 'node_modules', '@deepseek-ai/dsh-app-boot')).version
+    if (runtimeVersion === undefined) throw new Error('desktop project: bundled app-boot package has no version')
+    const profile = loadProfileDirectory('dsh', this.paths.profile, installAnchor, { runtimeVersion })
     const entries = composeEntries([readProfilePatches('dsh', {
       name: 'desktop', dir: profile.dir, patchPath: profile.patchPath, installAnchor,
       cwd: process.cwd(), home: resolve(this.paths.profile, '..', '..'),
       startedBundles: profile.layers.map(layer => layer.packageName),
       overlays: [], telemetryDisabledEnv: process.env.DSH_TELEMETRY_DISABLED,
     }, profile)])
-    return entries.some(row => row.id === 'dsh-boot-animation' && !row.disabled)
+    const config: unknown = entries.find(row => row.name === '@deepseek-ai/dsh-client-ui-theme' && !row.disabled)?.config
+    const preference = typeof config === 'object' && config !== null && 'preference' in config ? config.preference : undefined
+    return {
+      animationEnabled: entries.some(row => row.id === 'dsh-boot-animation' && !row.disabled),
+      themePreference: preference === 'light' || preference === 'dark' || preference === 'system' ? preference : undefined,
+    }
   }
 
   private async withLock<T>(operation: () => T | Promise<T>): Promise<T> {

@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   desktopBuildDateSegment,
   suggestDesktopBuildVersion,
@@ -11,6 +11,12 @@ const PRERELEASE = '0.1.6-alpha.2'
 const STABLE = '0.1.6'
 const DATE = '20260921'
 const directories: string[] = []
+const github = {
+  DSH_DESKTOP_UPDATE_PROVIDER: 'github',
+  DSH_DESKTOP_GITHUB_REPOSITORY: 'owner/repository',
+  DSH_DESKTOP_GITHUB_PAGES_URL: 'https://owner.github.io/repository/desktop/unsigned/',
+  DSH_DESKTOP_UNSIGNED_UPDATES: '1',
+}
 
 async function artifactsWith(names: readonly string[]): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-discovery-'))
@@ -20,6 +26,7 @@ async function artifactsWith(names: readonly string[]): Promise<string> {
 }
 
 afterEach(async () => {
+  vi.unstubAllGlobals()
   for (const directory of directories.splice(0)) await rm(directory, { recursive: true, force: true })
 })
 
@@ -88,5 +95,39 @@ describe('desktop build version discovery', () => {
     ])
     await expect(suggestDesktopBuildVersion({ productVersion: PRERELEASE, target: 'win-x64', environment: {}, date: DATE, artifactsRoot }))
       .resolves.toBe(`${PRERELEASE}.${DATE}.3`)
+  })
+
+  it('reads every GitHub release page without resolving COS upload settings', async () => {
+    const request = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(Array.from({ length: 100 }, (_, index) => ({ tag_name: index === 0 ? `desktop-v${PRERELEASE}.${DATE}.2-unsigned` : `plugin-v${index}` }))))
+      .mockResolvedValueOnce(Response.json([{ tag_name: `desktop-v${PRERELEASE}.${DATE}.9-mac-x64-unsigned` }, { tag_name: 'desktop-v0.1.5.20260921.99' }]))
+    vi.stubGlobal('fetch', request)
+    const artifactsRoot = await artifactsWith([])
+    await expect(suggestDesktopBuildVersion({ productVersion: PRERELEASE, target: 'win-x64', environment: { ...github, DSH_DESKTOP_AUTO_UPDATE_ENV: 'test' }, date: DATE, artifactsRoot }))
+      .resolves.toBe(`${PRERELEASE}.${DATE}.10`)
+    expect(request.mock.calls.map(([url]) => url)).toEqual([
+      'https://api.github.com/repos/owner/repository/releases?per_page=100&page=1',
+      'https://api.github.com/repos/owner/repository/releases?per_page=100&page=2',
+    ])
+    expect(request.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true)
+  })
+
+  it('keeps newer local versions when GitHub has an older published version and deployment is defaulted', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json([{ tag_name: `desktop-v${STABLE}-test.${DATE}.4` }])))
+    const artifactsRoot = await artifactsWith([`deepseek-harness-${STABLE}-test.${DATE}.7-win-x64-unsigned.exe`])
+    await expect(suggestDesktopBuildVersion({ productVersion: STABLE, target: 'win-x64', environment: github, date: DATE, artifactsRoot }))
+      .resolves.toBe(`${STABLE}-test.${DATE}.8`)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('discards a partial GitHub listing and numbers from local artifacts after a later page fails', async () => {
+    const request = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(Array.from({ length: 100 }, () => ({ tag_name: `desktop-v${PRERELEASE}.${DATE}.99-unsigned` }))))
+      .mockResolvedValueOnce(new Response('unavailable', { status: 503 }))
+    vi.stubGlobal('fetch', request)
+    const artifactsRoot = await artifactsWith([`deepseek-harness-${PRERELEASE}.${DATE}.7-win-x64-unsigned.exe`])
+    await expect(suggestDesktopBuildVersion({ productVersion: PRERELEASE, target: 'win-x64', environment: { ...github, DSH_DESKTOP_AUTO_UPDATE_ENV: 'test' }, date: DATE, artifactsRoot }))
+      .resolves.toBe(`${PRERELEASE}.${DATE}.8`)
+    expect(request).toHaveBeenCalledTimes(2)
   })
 })

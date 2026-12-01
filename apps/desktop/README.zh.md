@@ -59,6 +59,8 @@ Desktop Host 的 Platform API 请求与更新策略请求用相同的 Platform �
 
 按 F12（多媒体功能键键盘上为 Fn+F12）、macOS 的 Command+Option+I 或 Windows 的 Ctrl+Shift+I，可切换当前获得焦点的应用页面的 DevTools，打包版本同样支持。应用菜单在隐藏和退出命令之前的独立分组中显示本地化的“开发者工具”命令。Windows 在标题栏的应用弹出菜单中显示开关，通过隐藏的原生应用菜单注册快捷键；macOS 和 Linux 的应用菜单保留隐藏的 F12 快捷键别名。更新遮罩和打包版本的内嵌浏览器禁用 DevTools。
 
+Windows/Linux 使用 Ctrl 加减号、macOS 使用 Command 加减号缩放整个应用窗口，包括侧栏和画布。等号也可放大，数字键盘的加号、减号和 0 同样支持；Ctrl/Command 配合数字 0 恢复 100%。焦点位于内嵌预览或浏览器时仍作用于应用主窗口；录制快捷键、输入法组字及更新遮罩期间暂停这组操作。外观中的字号设置保持独立。
+
 <a id="terminal-command"></a>
 
 ## 终端命令

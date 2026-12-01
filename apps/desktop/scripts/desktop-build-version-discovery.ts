@@ -5,13 +5,13 @@
  * `apps/desktop/packaging/README.md#release-versions` gives the form as `<product version>.<date>.<index>`
  * for a prerelease base and `<product version>-test.<date>.<index>` for a
  * stable one. What makes an index correct is which ones are taken, and that is
- * recorded where the builds went: the update bucket for an uploaded build, the
- * local output directory for one that was only handed over. Asking the bucket
- * first is what keeps a test feed's numbering unique across machines, and a
+ * recorded where the builds went: GitHub Releases or the update bucket for an
+ * uploaded build, and the local output directory for one handed over directly.
+ * Reading published versions keeps numbering unique across machines, and a
  * fresh CI checkout has no local artifacts to fall back on.
  *
  * Reusing an index would overwrite a published installer and invalidate the
- * checksum in the feed that already points at it, so a bucket that answers
+ * checksum in the feed that already points at it, so a remote listing
  * must answer completely: the listing follows its pages, and a query that
  * cannot finish within the deadline falls back to the local scan rather than
  * numbering against a partial answer.
@@ -19,8 +19,9 @@
 
 import { readdir } from 'node:fs/promises'
 import { parse } from 'semver'
+import { z } from 'zod'
 import { desktopBuildVersionPrefix, validateDesktopBuildVersion } from './desktop-build-version.mjs'
-import { DESKTOP_AUTO_UPDATE_ENV, resolveDesktopUploadConfig } from './desktop-auto-update-environment.mjs'
+import { DESKTOP_AUTO_UPDATE_ENV, resolveDesktopAutoUpdateConfig, resolveDesktopUploadConfig, type DesktopAutoUpdateConfig } from './desktop-auto-update-environment.mjs'
 import { createDesktopCos, DESKTOP_COS_REGION } from './desktop-cos.ts'
 import type { DesktopPackageTargetName } from './package-target.ts'
 
@@ -32,6 +33,7 @@ const LISTING_PAGE_SIZE = 1000
 
 /** Artifact name electron-builder writes for one build, on either platform; unsigned and unnotarized builds add a suffix. */
 const ARTIFACT = /(?:^|\/)deepseek-harness-(?<version>.+)-(?:mac|win)-(?:arm64|x64)(?:-unsigned|-unnotarized)?\.(?:exe|dmg|zip)$/u
+const GITHUB_RELEASE = /^desktop-v(?<version>.+?)(?:-(?:mac-(?:arm64|x64)-)?unsigned)?$/u
 
 /** Inputs that decide which versions are already taken. */
 export interface DesktopBuildVersionSuggestionOptions {
@@ -82,16 +84,47 @@ async function localVersions(artifactsRoot: string): Promise<string[]> {
 }
 
 /**
- * Read every version one update bucket publishes for a target.
- * @param options - Product version, target, and environment naming the bucket.
- * @returns Versions parsed from object names, or undefined when the bucket cannot be listed completely in time.
+ * Read a complete GitHub release listing, including platform-specific unsigned tags.
+ * @param update Validated GitHub updater settings.
+ * @returns Published desktop versions, or undefined if the listing cannot finish.
+ */
+async function githubVersions(update: DesktopAutoUpdateConfig): Promise<string[] | undefined> {
+  const signal = AbortSignal.timeout(LISTING_DEADLINE_MS)
+  const versions: string[] = []
+  try {
+    for (let page = 1; ; page++) {
+      const response = await fetch(`https://api.github.com/repos/${update.repository}/releases?per_page=100&page=${page}`, {
+        method: 'GET', headers: { accept: 'application/vnd.github+json', 'user-agent': 'DeepSeek-Harness-Desktop-Packaging' }, signal,
+      })
+      if (!response.ok) throw new Error(`GitHub release listing returned HTTP ${response.status}`)
+      const releases = z.array(z.object({ tag_name: z.string() })).parse(await response.json())
+      for (const release of releases) {
+        const version = GITHUB_RELEASE.exec(release.tag_name)?.groups?.version
+        if (version !== undefined && parse(version) !== null) versions.push(version)
+      }
+      if (releases.length < 100) return versions
+    }
+  } catch (unfinished) {
+    process.stdout.write(`desktop package: GitHub Releases did not answer completely (${
+      unfinished instanceof Error ? unfinished.message : String(unfinished)}); numbering from local artifacts\n`)
+    return undefined
+  }
+}
+
+/**
+ * Read every version from the configured publication provider.
+ * @param options - Product version, target, and publication settings.
+ * @returns Published versions, or undefined when the provider cannot be listed completely in time.
  */
 async function remoteVersions(options: DesktopBuildVersionSuggestionOptions): Promise<string[] | undefined> {
   const platform = options.target === 'win-x64' ? 'win32' as const : 'darwin' as const
   const arch = options.target === 'mac-arm64' ? 'arm64' : 'x64'
   // An unconfigured destination has nothing to be unique against; an invalid one must not be mistaken for it.
   if (options.environment[DESKTOP_AUTO_UPDATE_ENV] === undefined
-    && options.environment.DOWNLOAD_TEST_ORIGIN === undefined) return undefined
+    && options.environment.DOWNLOAD_TEST_ORIGIN === undefined
+    && options.environment.DSH_DESKTOP_UPDATE_PROVIDER === undefined) return undefined
+  const destination = resolveDesktopAutoUpdateConfig(options.environment, platform, arch)
+  if (destination.provider === 'github') return githubVersions(destination)
   const update = resolveDesktopUploadConfig(options.environment, platform, arch)
   const secretId = options.environment[update.secretIdEnvName]?.trim()
   const secretKey = options.environment[update.secretKeyEnvName]?.trim()
@@ -146,11 +179,11 @@ async function remoteVersions(options: DesktopBuildVersionSuggestionOptions): Pr
 export async function suggestDesktopBuildVersion(options: DesktopBuildVersionSuggestionOptions): Promise<string> {
   const prefix = `${desktopBuildVersionPrefix(options.productVersion)}${options.date ?? desktopBuildDateSegment()}.`
   const published = await remoteVersions(options)
-  const taken = published ?? await localVersions(options.artifactsRoot)
+  const taken = new Set([...(published ?? []), ...await localVersions(options.artifactsRoot)])
   const used = sequenceNumbers(taken, prefix)
   const next = used.length === 0 ? 1 : Math.max(...used) + 1
   const suggestion = validateDesktopBuildVersion(`${prefix}${String(next)}`, options.productVersion)
   process.stdout.write(`desktop package: numbering ${suggestion} after ${String(used.length)} ${
-    published === undefined ? 'local artifact' : 'published build'}${used.length === 1 ? '' : 's'} for ${prefix}*\n`)
+    published === undefined ? 'local artifact' : 'published/local build'}${used.length === 1 ? '' : 's'} for ${prefix}*\n`)
   return suggestion
 }

@@ -410,6 +410,7 @@ async function main(): Promise<void> {
   let startup: Promise<void> | undefined
   let workspaceRecovery: Promise<void> | undefined
   let mainWindow: BrowserWindow | undefined
+  let startupPageWindow: BrowserWindow | undefined
   let welcomeWindow: BrowserWindow | undefined
   const installFileDrag = (): (() => Promise<void>) => installDesktopFileDrag(
     event => assertProductSender(event),
@@ -684,11 +685,21 @@ async function main(): Promise<void> {
   const reconcileBackend = (): Promise<void> => {
     startup ??= (async () => {
       await manager.applyRelease()
-      await navigateMain(applicationUrl)
-      await backend.start(async () => {
-        await prepareHostEnvironment()
-      })
-      if (backend.host !== undefined) await openInitialWindow()
+      // Media can delay the document's load event; the prepared Host does not depend on it.
+      const [document, host] = await Promise.allSettled([
+        navigateMain(applicationUrl).catch(async (error: unknown) => {
+          try { await backend.stop() }
+          catch (cleanupError) { throw new AggregateError([error, cleanupError], 'Desktop document load and Host cleanup failed') }
+          throw error
+        }),
+        backend.start(prepareHostEnvironment),
+      ])
+      if (document.status === 'rejected') throw document.reason
+      if (host.status === 'rejected') throw host.reason
+      if (backend.host !== undefined) {
+        // Startup completion must not restore a loading window the user hid or minimized.
+        await openInitialWindow({ preservePresentation: mainWindow !== undefined && mainWindow === startupPageWindow })
+      }
       if (backend.host !== undefined) updateJournal?.action('workspace-ready')
       // The existing Web document resumes through the boot IPC response.
     })().catch((error: unknown) => {
@@ -854,11 +865,14 @@ async function main(): Promise<void> {
       url.pathname === '/design-platform.css' ? 'lib/welcome'
         : ['/download-controls.js', '/download-controls.css'].includes(url.pathname) ? 'lib/shell' : 'renderer'))
     if (url.hostname === 'app') {
-      if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
-        || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) {
-        return serveWebDocument(request, join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist'),
-          (url.pathname === '/' || url.pathname === '/index.html') && manager.startupAnimationEnabled())
+      const webRoot = join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist')
+      if (url.pathname === '/' || url.pathname === '/index.html') {
+        const presentation = manager.startupPresentation()
+        if (presentation.themePreference !== undefined) nativeTheme.themeSource = presentation.themePreference
+        // Show the lightweight boot page first; Host bootstrap starts the video when the Host is available.
+        return serveWebDocument(request, webRoot, presentation.animationEnabled && backend.host !== undefined, nativeTheme.themeSource)
       }
+      if (url.pathname.startsWith('/assets/') || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) return serveWebDocument(request, webRoot)
       if (backend.host === undefined || hostUrl === undefined || hostCookie === undefined) {
         return Promise.resolve(new Response(null, { status: 503 }))
       }
@@ -1400,12 +1414,28 @@ async function main(): Promise<void> {
       window.hide()
     }
   }
+  const revealMainWindow = (window: BrowserWindow, activate: boolean): void => {
+    if (activate && window.isMinimized()) window.restore()
+    if (activate) window.show()
+    if (!activate) window.showInactive()
+    if (!raiseAfterUpdate) return
+    raiseAfterUpdate = false
+    window.moveTop()
+    window.focus()
+  }
   const createMainWindow = (): BrowserWindow => {
     const window = createWindow(appPreload, false, true)
     mainWindow = window
     browserGuests.bind(window, (guest, name) => shortcuts.attachGuest(window, guest, name))
     shortcuts.attach(window)
     window.on('focus', automaticCheck)
+    window.once('ready-to-show', () => {
+      if (quitting || shellInstallerOwnsQuit || sessionEnding || recovery.active || isMandatory() || window.isDestroyed()
+        || mainWindow !== window || startup === undefined || enteredWorkspace
+        || welcomeWindow !== undefined || openingWelcome !== undefined) return
+      startupPageWindow = window
+      revealMainWindow(window, true)
+    })
     // Closing hides: the page and the Host keep running, and the next show resumes the same document.
     window.on('close', (event) => {
       if (quitting || shellInstallerOwnsQuit || sessionEnding) return
@@ -1427,7 +1457,10 @@ async function main(): Promise<void> {
       window.on('focus', () => { sessionEnding = false })
       window.on('show', () => { sessionEnding = false })
     }
-    window.on('closed', () => { if (mainWindow === window) mainWindow = undefined })
+    window.on('closed', () => {
+      if (mainWindow === window) mainWindow = undefined
+      if (startupPageWindow === window) startupPageWindow = undefined
+    })
     window.webContents.on('console-message', (details) => {
       if (details.level !== 'error') return
       rendererConsole.push(`${details.sourceId}:${String(details.lineNumber)} ${details.message}`)
@@ -1448,25 +1481,19 @@ async function main(): Promise<void> {
     })
     return window
   }
-  const enterWorkspace = async ({ activate = true }: { activate?: boolean } = {}): Promise<void> => {
+  const enterWorkspace = async ({ activate = true, reveal = true }: { activate?: boolean; reveal?: boolean } = {}): Promise<void> => {
     if (quitting) return
     const window = mainWindow ?? createMainWindow()
     await navigateMain(applicationUrl)
     if (isQuitting() || recovery.active || window.isDestroyed()) return
     if (process.platform === 'win32') window.setBackgroundColor(chromeFallbackFill())
-    if (activate) window.show()
-    else window.showInactive()
+    if (reveal) revealMainWindow(window, activate)
     enteredWorkspace = true
     if (welcomeWindow !== undefined) {
       welcomeWindow.close()
       window.webContents.send(DESKTOP_IPC.enterWorkspace)
     }
     welcomeWindow = undefined
-    if (raiseAfterUpdate) {
-      raiseAfterUpdate = false
-      window.moveTop()
-      window.focus()
-    }
     if (activate && development && process.env.DSH_DESKTOP_OPEN_DEVTOOLS !== '0') {
       window.webContents.openDevTools({ mode: 'detach' })
     }
@@ -1533,7 +1560,7 @@ async function main(): Promise<void> {
     })().finally(() => { openingWelcome = undefined })
     return openingWelcome
   }
-  const openInitialWindow = async (): Promise<void> => {
+  const openInitialWindow = async ({ preservePresentation = false }: { preservePresentation?: boolean } = {}): Promise<void> => {
     if (quitting || recovery.active) return
     const state = await readWelcomeState()
     if (isQuitting() || backend.state.phase !== 'ready') return
@@ -1546,9 +1573,10 @@ async function main(): Promise<void> {
     if (!enteredWorkspace && needsWelcome({ loggedIn: state.loggedIn, hasApiKey: state.hasApiKey })) {
       // A later login must retain its own activation policy instead of replaying startup focus.
       raiseAfterUpdate = false
+      if (preservePresentation && (mainWindow === undefined || !mainWindow.isVisible() || mainWindow.isMinimized())) return
       await showWelcome()
     } else {
-      await enterWorkspace()
+      await enterWorkspace({ reveal: !preservePresentation })
     }
   }
   focusPrimaryWindow = () => {
@@ -1560,8 +1588,13 @@ async function main(): Promise<void> {
       void (backend.state.phase === 'ready' ? openInitialWindow() : navigateMain(applicationUrl)).catch((error: unknown) => { reportFatal(error, 'main') })
       return
     }
-    // Startup and sign-out select the visible window before activation may reveal the workspace.
-    if (window === mainWindow && !enteredWorkspace) return
+    if (window === mainWindow && !enteredWorkspace) {
+      if (backend.state.phase === 'ready' && startup === undefined) {
+        void openInitialWindow().catch((error: unknown) => { reportFatal(error, 'main') })
+        return
+      }
+      if (startupPageWindow !== window || openingWelcome !== undefined) return
+    }
     if (window.isMinimized()) window.restore()
     window.show()
     window.focus()

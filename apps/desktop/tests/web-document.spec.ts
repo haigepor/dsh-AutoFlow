@@ -22,6 +22,7 @@ it('serves the Web entry and assets without starting or contacting a Host', asyn
   const response = await serveWebDocument(new Request('dsh-app://app/'), root)
   const html = await response.text()
   expect(html).toContain('globalThis.__DSH_STARTUP_ANIMATION__=false')
+  expect(html).not.toContain('data-dsh-desktop-startup-theme')
   const enabled = await (await serveWebDocument(new Request('dsh-app://app/'), root, true)).text()
   expect(enabled).toContain('globalThis.__DSH_STARTUP_ANIMATION__=true')
   expect(enabled.indexOf('__DSH_STARTUP_ANIMATION__')).toBeLessThan(enabled.indexOf('assets/entry.js'))
@@ -33,6 +34,21 @@ it('serves the Web entry and assets without starting or contacting a Host', asyn
   expect(new Uint8Array(await media.arrayBuffer())).toEqual(new Uint8Array([0, 0, 0, 24]))
   expect((await serveWebDocument(new Request('dsh-app://app/%2e%2e%2fprivate'), root)).status).toBe(403)
   expect((await serveWebDocument(new Request('dsh-app://app/missing.js'), root)).status).toBe(404)
+})
+
+it.each(['light', 'dark', 'system'] as const)('delivers an early %s palette that yields to the Host theme', async (source) => {
+  const root = await mkdtemp(join(tmpdir(), 'desktop-theme-'))
+  roots.push(root)
+  await writeFile(join(root, 'index.html'), '<html><head><link href="assets/app.css" rel="stylesheet"></head><body></body></html>')
+  const html = await (await serveWebDocument(new Request('dsh-app://app/'), root, false, source)).text()
+  expect(html).toContain(`color-scheme: ${source === 'system' ? 'light dark' : source};`)
+  expect(html).toContain(':root:not([data-ds-theme-source])')
+  expect(html).toContain('--dsw-alias-bg-base: Canvas;')
+  expect(html).toContain('--dsw-alias-label-primary: CanvasText;')
+  expect(html).toContain('--dsw-alias-label-tertiary: GrayText;')
+  expect(html).toContain('--dsw-alias-brand-primary: CanvasText;')
+  expect(html.indexOf('data-dsh-desktop-startup-theme')).toBeLessThan(html.indexOf('assets/app.css'))
+  expect(html).not.toContain('dataset.dsThemeSource')
 })
 
 it('requires the Host authentication exchange and retains only its cookie value', async () => {

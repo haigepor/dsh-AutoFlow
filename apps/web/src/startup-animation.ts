@@ -25,6 +25,7 @@ const STARTUP_TIMEOUT_MS = 30_000
 /**
  * Play the packaged clip when the Host or Desktop profile explicitly permits it.
  * Application initialization continues independently; disabled documents create no media.
+ * The overlay releases input when the renderer and initial data are ready.
  * @param doc - Application document; its plugin publishes data-dsh-startup-state.
  * @param source - Packaged media URL, available before the Desktop Host starts.
  * @returns Presentation lifecycle; failures and explicit skipping never block boot.
@@ -65,7 +66,6 @@ export function startStartupAnimation(doc: Document, source: string): StartupAni
   if (app !== null) app.inert = true
 
   let mounted = false
-  let ended = false
   let closing = false
   let disposed = false
   let handoff: number | undefined
@@ -113,10 +113,9 @@ export function startStartupAnimation(doc: Document, source: string): StartupAni
     if (closing || !mounted) return
     const state = doc.documentElement.getAttribute('data-dsh-startup-state')
     if (state === null || state === 'error') { finish(); return }
-    if (ended && state === 'ready') finish()
+    if (state === 'ready') finish()
   }
   function onEnded(): void {
-    ended = true
     overlay.dataset.dshStartupAnimation = 'waiting'
     reconcile()
   }

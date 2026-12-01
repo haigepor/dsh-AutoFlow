@@ -387,7 +387,7 @@ describe('loadProfile', () => {
       .toThrow('profile "custom" does not exist')
     expect(PROFILE_TEMPLATES.web?.bundles).toContain('@deepseek-ai/dsh-base')
     expect(PROFILE_TEMPLATES.web?.bundles).toEqual([
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-plugin-afp',
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp',
       'dsh-plugin-visual-curator',
       'dsh-plugin-style-prompt',
       'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater',
@@ -569,6 +569,21 @@ describe('loadProfile', () => {
     expect(loadProfileDirectory('t', dir, anchor, { userLayer: false }).layers).toEqual([])
     writeFileSync(join(dir, 'package.json'), '{')
     expect(() => loadProfileDirectory('t', dir, anchor)).toThrow()
+  })
+
+  it('uses an explicit product version for bundle compatibility instead of the containing application build version', () => {
+    const anchor = stageInstallation({ guarded: { patch: '- insert: [{ id: a, name: pkg-a }]\n' } })
+    const manifestPath = join(anchor, '..', 'node_modules', 'guarded', 'package.json')
+    writeFileSync(manifestPath, JSON.stringify({
+      ...JSON.parse(readFileSync(manifestPath, 'utf8')) as object, engines: { dsh: '0.2.2-rc.3' },
+    }))
+    const dir = resolveProfileDir('desktop', tmp())
+    initProfile(dir, ['guarded'])
+    expect(loadProfileDirectory('dsh', dir, anchor, { runtimeVersion: '0.2.2-rc.3.20261126.2' }).skippedBundles)
+      .toEqual([{ packageName: 'guarded', reason: expect.stringContaining('incompatible with dsh 0.2.2-rc.3.20261126.2') as string }])
+    const profile = loadProfileDirectory('dsh', dir, anchor, { runtimeVersion: '0.2.2-rc.3' })
+    expect(profile.skippedBundles).toEqual([])
+    expect(composeEntries(profile.layers.map(layer => layer.patches))).toEqual([{ id: 'a', name: 'pkg-a' }])
   })
 })
 

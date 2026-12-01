@@ -49,11 +49,14 @@ export function syncWindowsAppearance(): void {
     observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'style'] })
     observer.observe(document.head, { childList: true, subtree: true, characterData: true })
     document.head.addEventListener('load', send, true)
+    const systemAppearance = matchMedia('(prefers-color-scheme: dark)')
+    systemAppearance.addEventListener('change', send)
     window.addEventListener('pagehide', () => {
       observer.disconnect()
       menu.dispose()
       probe.remove()
       document.head.removeEventListener('load', send, true)
+      systemAppearance.removeEventListener('change', send)
     }, { once: true })
     send()
   }

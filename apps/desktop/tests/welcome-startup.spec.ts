@@ -10,6 +10,7 @@ import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { WelcomeOperations } from '../src/welcome-api.ts'
 import { DESKTOP_IPC } from '../src/ipc.ts'
 
+const { EventEmitter } = await vi.hoisted(async () => import('node:events'))
 const state = vi.hoisted(() => ({
   appListeners: new Map<string, (...args: unknown[]) => void>(),
   dialogLocale: undefined as (() => DesktopLocale) | undefined,
@@ -31,6 +32,8 @@ const state = vi.hoisted(() => ({
   moveTopWorkspace: vi.fn(),
   openDevTools: vi.fn(),
   closeWelcome: vi.fn(),
+  hideWorkspace: vi.fn(),
+  window: undefined as { close(): void } | undefined,
   welcomeLocale: undefined as DesktopLocale | undefined,
   preference: 'zh',
   themePreference: 'system',
@@ -69,24 +72,24 @@ vi.mock('electron', () => ({
     exit: vi.fn(),
   },
   powerMonitor: { on: vi.fn(), off: vi.fn() },
-  BrowserWindow: class {
-    constructor(options: BrowserWindowConstructorOptions) { state.windowOptions = options }
-    private ready: (() => void) | undefined
+  BrowserWindow: class extends EventEmitter {
+    constructor(options: BrowserWindowConstructorOptions) { super(); state.windowOptions = options; state.window = this }
+    private visible = false
     webContents = { mainFrame: { url: 'dsh-app://app/' }, setWindowOpenHandler: vi.fn(),
       on: vi.fn(), once: vi.fn(), send: vi.fn(), openDevTools: state.openDevTools }
     static getAllWindows() { return [] }
-    once(name: string, callback: () => void) { if (name === 'ready-to-show') this.ready = callback; return this }
-    on() { return this }
     isDestroyed() { return false }
     isMinimized() { return false }
+    isVisible() { return this.visible }
     restore = vi.fn()
     focus = state.focusWorkspace
     moveTop = state.moveTopWorkspace
-    hide = vi.fn()
+    hide = () => { this.visible = false; state.hideWorkspace() }
     setBackgroundColor = vi.fn()
-    show = state.showWorkspace
-    showInactive = state.showInactiveWorkspace
-    async loadURL(url: string) { state.contents = this.webContents; await state.loadWorkspace(url); this.ready?.() }
+    show = () => { this.visible = true; state.showWorkspace() }
+    showInactive = () => { this.visible = true; state.showInactiveWorkspace() }
+    close() { this.emit('close', { preventDefault: vi.fn() }) }
+    async loadURL(url: string) { state.contents = this.webContents; await state.loadWorkspace(url); this.emit('ready-to-show') }
   },
   nativeTheme: state.nativeTheme,
   session: { defaultSession: {
@@ -104,6 +107,10 @@ vi.mock('electron', () => ({
 }))
 // The Windows tray relabels through Menu as well; keep the menu call counts below platform-neutral.
 vi.mock('../src/tray.ts', () => ({ DesktopTray: class { relabel() {} dispose() {} } }))
+vi.mock('../src/background-notice.ts', () => ({ DesktopBackgroundNotice: class {
+  close(hide: () => void) { hide() }
+  dispose() {}
+} }))
 
 vi.mock('../src/paths.ts', () => ({ resolveDesktopPaths: () => ({ profile: '/profile' }) }))
 vi.mock('../src/settings.ts', () => ({ readDesktopSettings: () => ({ updates: { allowTestAuthPopupWindow: false } }) }))
@@ -119,6 +126,7 @@ vi.mock('../src/host-process.ts', () => ({
   DesktopHostProcess: class {
     start = state.startHost
     stop = state.stopHost
+    bootInjections = async () => []
     fetch() {
       return Promise.resolve(Response.json({
         loggedIn: false, hasApiKey: state.hasApiKey, writable: true, localePreference: state.preference,
@@ -214,11 +222,11 @@ it.each([false, true])('starts welcome onboarding without carrying update focus 
   await vi.waitFor(() => { expect(state.beforeRead).toHaveBeenCalledOnce() })
   try {
     activate()
-    expect(state.showWorkspace).not.toHaveBeenCalled()
+    expect(state.showWorkspace).toHaveBeenCalledTimes(3)
     reading.resolve(undefined)
     await vi.waitFor(() => { expect(state.beforeWelcome).toHaveBeenCalledOnce() })
     activate()
-    expect(state.showWorkspace).not.toHaveBeenCalled()
+    expect(state.showWorkspace).toHaveBeenCalledTimes(3)
   } finally {
     reading.resolve(undefined)
     loading.resolve(undefined)
@@ -226,7 +234,12 @@ it.each([false, true])('starts welcome onboarding without carrying update focus 
   await vi.waitFor(() => { expect(state.operations).toBeDefined() })
   expect(state.startHost).toHaveBeenCalledOnce()
   expect(state.loadWorkspace).toHaveBeenCalledExactlyOnceWith('dsh-app://app/')
-  expect(state.showWorkspace).not.toHaveBeenCalled()
+  expect(state.showWorkspace).toHaveBeenCalledTimes(3)
+  await vi.waitFor(() => { expect(state.hideWorkspace).toHaveBeenCalledOnce() })
+  expect(state.moveTopWorkspace).toHaveBeenCalledTimes(updated ? 1 : 0)
+  state.showWorkspace.mockClear()
+  state.moveTopWorkspace.mockClear()
+  state.focusWorkspace.mockClear()
   state.loadWorkspace.mockClear()
   expect(state.welcomeLocale).toMatchObject({ id: 'zh-CN' })
   expect(await state.operations!.takeNotice()).toBeUndefined()
@@ -310,4 +323,38 @@ it.each([false, true])('starts welcome onboarding without carrying update focus 
   expect(state.showWorkspace).toHaveBeenCalledOnce()
   expect(state.focusWorkspace).toHaveBeenCalledOnce()
 
+})
+
+it('keeps a dismissed startup page hidden and resumes onboarding on explicit activation', async () => {
+  vi.resetModules()
+  vi.clearAllMocks()
+  state.beforeRead.mockReset().mockResolvedValue(undefined)
+  state.beforeWelcome.mockReset().mockResolvedValue(undefined)
+  state.hasApiKey = false
+  state.operations = undefined
+  vi.useFakeTimers()
+  vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3')
+  vi.stubEnv('DSH_DESKTOP_DEV_PROJECT_DIR', '/development-profile')
+  vi.stubEnv('DSH_DESKTOP_NODE_BINARY', '/runtime/node')
+  vi.stubEnv('DSH_DESKTOP_PNPM_ENTRY', '/runtime/pnpm')
+  vi.stubEnv('DSH_DESKTOP_DSH_DIR', '/runtime/dsh')
+  vi.stubEnv('DSH_DESKTOP_PRIMARY_RUNTIME_DIR', '/runtime/primary-runtime')
+  vi.stubEnv('DSH_DESKTOP_HOST_INSPECT_PORT', undefined)
+  vi.stubEnv('DSH_DESKTOP_OPEN_DEVTOOLS', '0')
+  vi.stubEnv('DSH_DESKTOP_MANDATORY_UPDATE_CONFIG', undefined)
+  vi.stubEnv('DSH_DESKTOP_UPDATE_JOURNAL_DIR', undefined)
+  const host = Promise.withResolvers<{ url: string; injections: readonly unknown[] }>()
+  state.startHost.mockReturnValueOnce(host.promise)
+  await import('../src/main.ts')
+  await vi.waitFor(() => { expect(state.showWorkspace).toHaveBeenCalledOnce() })
+  state.window!.close()
+  expect(state.hideWorkspace).toHaveBeenCalledOnce()
+  host.resolve({ url: 'http://127.0.0.1:3080/?token=test', injections: [] })
+  const contents = state.contents!
+  await state.handlers.get(DESKTOP_IPC.boot)!({ sender: contents, senderFrame: contents.mainFrame })
+  expect(state.beforeWelcome).not.toHaveBeenCalled()
+  expect(state.showWorkspace).toHaveBeenCalledOnce()
+  state.appListeners.get('second-instance')!()
+  await vi.waitFor(() => { expect(state.beforeWelcome).toHaveBeenCalledOnce() })
+  expect(state.showWorkspace).toHaveBeenCalledOnce()
 })

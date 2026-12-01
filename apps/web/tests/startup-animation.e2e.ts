@@ -74,6 +74,47 @@ it('plays before plugin activation and reveals the mounted app only after its da
   `)
 }, 60_000)
 
+it('reveals the ready application without waiting for looping startup media', async () => {
+  const current = await browser.newPage({ locale: 'en-US', reducedMotion: 'no-preference' })
+  try {
+    await current.addInitScript(() => {
+      const gate = Promise.withResolvers<undefined>()
+      Object.defineProperty(window, '__DSH_BOOT_READY__', {
+        configurable: true,
+        value: { promise: gate.promise, resolve() {}, reject: gate.reject },
+      })
+      window.addEventListener('test:release-boot', () => { gate.resolve(undefined) }, { once: true })
+    })
+    await current.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await current.waitForFunction(() => {
+      const video = document.querySelector('video')
+      return video !== null && video.readyState >= 2 && !video.paused
+    }, undefined, { timeout: 20_000 })
+    await current.$eval('video', (video) => {
+      video.loop = true
+      video.addEventListener('ended', () => { document.documentElement.dataset.testStartupVideoEnded = 'true' })
+    })
+    await current.evaluate(() => { window.dispatchEvent(new Event('test:release-boot')) })
+    await current.waitForSelector('html[data-dsh-startup-state="ready"]', { timeout: 30_000 })
+    await current.waitForSelector('[data-dsh-startup-animation]', { state: 'detached', timeout: 10_000 })
+    expect(await current.evaluate(() => ({
+      dataReady: document.documentElement.getAttribute('data-dsh-startup-state'),
+      applicationBlocked: document.getElementById('root')?.inert,
+      sidebarMounted: document.querySelector('[data-slot="sidebar"]') !== null,
+      playbackEnded: document.documentElement.dataset.testStartupVideoEnded === 'true',
+      videoReleased: document.querySelector('video') === null,
+    }))).toMatchInlineSnapshot(`
+      {
+        "applicationBlocked": false,
+        "dataReady": "ready",
+        "playbackEnded": false,
+        "sidebarMounted": true,
+        "videoReleased": true,
+      }
+    `)
+  } finally { await current.close() }
+}, 60_000)
+
 it('uses native sidebar glyphs, enlarged detail artwork and title-based introductions at desktop and mobile widths', async () => {
   await page.setViewportSize({ width: 1440, height: 960 })
   const navigation = page.getByRole('navigation', { name: 'Global panels' })

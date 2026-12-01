@@ -1,6 +1,7 @@
 /** Local Web document and authenticated HTTP forwarding for the application window. */
 import { readFile } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
+import type { NativeTheme } from 'electron'
 
 const MIME: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -15,9 +16,12 @@ const BOOT = '<script>globalThis.__DSH_BOOT_READY__ = Promise.withResolvers()</s
  * @param request - Local application request.
  * @param root - Packaged Web dist directory.
  * @param startupAnimation - Effective Desktop profile permits early startup media.
+ * @param startupTheme - Pre-Host native theme hint; omission retains the Web document's defaults.
  * @returns Static response, or a missing/invalid path response.
  */
-export async function serveWebDocument(request: Request, root: string, startupAnimation = false): Promise<Response> {
+export async function serveWebDocument(
+  request: Request, root: string, startupAnimation = false, startupTheme?: NativeTheme['themeSource'],
+): Promise<Response> {
   if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 })
   const url = new URL(request.url)
   let pathname: string
@@ -30,8 +34,21 @@ export async function serveWebDocument(request: Request, root: string, startupAn
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Response(null, { status: 404 })
     throw error
   }
+  // The Host's theme bootstrap sets this attribute and takes over the palette before plugins activate.
+  const theme = startupTheme === undefined ? '' : `<style data-dsh-desktop-startup-theme>
+:root:not([data-ds-theme-source]) {
+  color-scheme: ${startupTheme === 'system' ? 'light dark' : startupTheme};
+  --dsw-alias-bg-base: Canvas;
+  --dsw-specific-sidebar-fill: Canvas;
+  --dsw-alias-label-primary: CanvasText;
+  --dsw-alias-label-secondary: GrayText;
+  --dsw-alias-label-tertiary: GrayText;
+  --dsw-alias-brand-primary: CanvasText;
+  --dsw-alias-border-l2: color-mix(in srgb, CanvasText 9%, transparent);
+}
+</style>`
   const content = pathname === '/' || pathname === '/index.html'
-    ? body.toString().replace('<head>', '<head>' + BOOT + `<script>globalThis.__DSH_STARTUP_ANIMATION__=${String(startupAnimation)}</script>`) : new Uint8Array(body)
+    ? body.toString().replace('<head>', '<head>' + theme + BOOT + `<script>globalThis.__DSH_STARTUP_ANIMATION__=${String(startupAnimation)}</script>`) : new Uint8Array(body)
   return new Response(request.method === 'HEAD' ? null : content, {
     headers: { 'content-type': MIME[extname(target)] ?? 'application/octet-stream' },
   })

@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { load } from 'js-yaml'
 
 const { verifyDesktopRuntime } = vi.hoisted(() => ({
   verifyDesktopRuntime: vi.fn<(root: string, expected: string) => Promise<void>>(async () => undefined),
 }))
 // The hook imports the built tree, which a clean checkout has not produced; this is the path it resolves.
-vi.mock('/apps/desktop/lib/types/runtime-tree.js', () => ({ verifyDesktopRuntime }))
+vi.mock('../lib/types/runtime-tree.js', () => ({ verifyDesktopRuntime }))
 vi.mock('../scripts/windows-asar-unpack.mjs', async importOriginal => ({
   ...await importOriginal<typeof import('../scripts/windows-asar-unpack.mjs')>(),
   verifyWindowsAsarUnpack: async () => undefined,
@@ -36,6 +40,25 @@ async function requiredRuntimeVersion(preparedRuntime?: string, preparedRuntimeV
 }
 
 describe('packaged runtime verification', () => {
+  it('writes the configured updater feed for an unsigned Windows directory build', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-update-config-'))
+    try {
+      const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
+      const config = createElectronBuilderConfig({ ...ENVIRONMENT, DSH_DESKTOP_APP_ID: 'com.example.installer.unsigned',
+        DSH_DESKTOP_UNSIGNED_UPDATES: '1', DSH_DESKTOP_UPDATE_PROVIDER: 'github',
+        DSH_DESKTOP_GITHUB_REPOSITORY: 'owner/repository', DSH_DESKTOP_GITHUB_PAGES_URL: 'https://owner.github.io/repository/desktop/unsigned/',
+        DSH_DESKTOP_MANDATORY_UPDATE_SOURCE: 'static-json', DSH_DESKTOP_MANDATORY_UPDATE_URL: 'https://owner.github.io/repository/desktop/unsigned/policy.json',
+        DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: '{}',
+      }, 'win32', 'x64')
+      const packager = { getResourcesDir: () => directory, config, appInfo: { updaterCacheDirName: 'fixture-updater' } }
+      await config.afterPack({ appOutDir: directory, packager } as never)
+      expect(load(await readFile(join(directory, 'app-update.yml'), 'utf8'))).toMatchObject({
+        provider: 'generic', url: 'https://owner.github.io/repository/desktop/unsigned/feeds/win-x64/',
+        channel: 'nightly', updaterCacheDirName: 'fixture-updater', useMultipleRangeRequest: false,
+      })
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  })
+
   it('requires the product version when the target tree supplies the runtime', async () => {
     const productVersion = (JSON.parse(
       await import('node:fs/promises').then(async fs => fs.readFile(new URL('../package.json', import.meta.url), 'utf8')),

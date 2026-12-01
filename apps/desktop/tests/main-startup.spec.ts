@@ -3,7 +3,7 @@ import type { DesktopHostProcess } from '../src/host-process.ts'
 import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from '../src/windows-layout.ts'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import type { IpcMainInvokeEvent } from 'electron'
+import type { IpcMainInvokeEvent, NativeTheme } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -99,8 +99,8 @@ const harness = await vi.hoisted(async () => {
       }),
     })
     readonly shown = deferred()
-    readonly show = vi.fn(() => { this.shown.resolve() })
-    readonly hide = vi.fn()
+    readonly show = vi.fn(() => { this.visible = true; this.shown.resolve() })
+    readonly hide = vi.fn(() => { this.visible = false })
     readonly focus = vi.fn()
     readonly moveTop = vi.fn()
     readonly setAlwaysOnTop = vi.fn()
@@ -220,10 +220,13 @@ const harness = await vi.hoisted(async () => {
   }
   const backgroundNotice = { close: vi.fn((hide: () => void) => { hide() }), dispose: vi.fn(), markerPath: undefined as string | undefined }
   const shellDialog = { isOpen: false, focus: vi.fn() }
+  const startupPresentation = vi.fn<() => { animationEnabled: boolean; themePreference: NativeTheme['themeSource'] | undefined }>(
+    () => ({ animationEnabled: false, themePreference: undefined }),
+  )
   return {
     failWindow(error: Error) { windowFailure = error },
     windows, views, hosts, handlers, app, FakeWindow, FakeView, FakeHost, powerMonitor, nativeTheme, analytics,
-    trays, FakeTray, backgroundNotice, shellDialog,
+    trays, FakeTray, backgroundNotice, shellDialog, startupPresentation,
     menu, popup, socketHeaders: vi.fn(), connectWelcome: vi.fn(), removeLegacyHostCookies: vi.fn(async () => {}), hostCookies: {},
     loginShell, readLoginShell, updateCheck, updateDownload, updateInstall,
     platformDispose,
@@ -276,6 +279,7 @@ const harness = await vi.hoisted(async () => {
       trays.length = 0
       backgroundNotice.markerPath = undefined
       shellDialog.isOpen = false
+      startupPresentation.mockReset().mockReturnValue({ animationEnabled: false, themePreference: undefined })
       powerMonitor.removeAllListeners()
       app.isPackaged = true
       windowFailure = undefined
@@ -360,6 +364,7 @@ vi.mock('../src/project-manager.ts', () => ({
   DesktopProjectManager: class {
     readonly applyRelease = harness.applyRelease
     disableAllPlugins = harness.disableAllPlugins
+    startupPresentation = harness.startupPresentation
 
   },
 }))
@@ -521,6 +526,172 @@ afterEach(async () => {
 })
 
 describe('desktop main startup', () => {
+  it('starts the prepared Host before the startup document finishes loading and keeps boot IPC pending', async () => {
+    const loaded = Promise.withResolvers<undefined>()
+    onTestFinished(() => { loaded.resolve(undefined) })
+    const loadURL = harness.FakeWindow.prototype.loadURL
+    vi.spyOn(harness.FakeWindow.prototype, 'loadURL').mockImplementation(async function (this: InstanceType<typeof harness.FakeWindow>, url) {
+      await loadURL.call(this, url)
+      await loaded.promise
+    })
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    expect(harness.hosts).toHaveLength(0)
+    harness.prepared.resolve()
+    const window = await applicationDocument()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(harness.hosts).toHaveLength(1)
+    const host = harness.hosts[0]!
+    const boot = Promise.resolve(invoke(DESKTOP_IPC.boot))
+    const delivered = vi.fn()
+    void boot.then(delivered)
+    host.ready.resolve()
+    window.emit('ready-to-show')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(window.show).toHaveBeenCalledOnce()
+    expect(delivered).not.toHaveBeenCalled()
+    expect(host.bootInjections).not.toHaveBeenCalled()
+    loaded.resolve(undefined)
+    await expect(boot).resolves.toEqual({ injections: [], streamBaseUrl: 'http://127.0.0.1:3080' })
+    expect(window.show).toHaveBeenCalledOnce()
+  })
+
+  it('stops a parallel starting Host after document failure and reports the document error after child exit', async () => {
+    const loaded = Promise.withResolvers<undefined>()
+    onTestFinished(() => { loaded.resolve(undefined) })
+    const loadURL = harness.FakeWindow.prototype.loadURL
+    vi.spyOn(harness.FakeWindow.prototype, 'loadURL').mockImplementation(async function (this: InstanceType<typeof harness.FakeWindow>, url) {
+      await loadURL.call(this, url)
+      await loaded.promise
+    })
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    harness.prepared.resolve()
+    await applicationDocument()
+    await harness.hostStarted.promise
+    const host = harness.hosts[0]!
+    loaded.reject(new Error('startup media document failed'))
+    await host.stopping.promise
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+    host.exited.resolve()
+    await harness.dialogShown.promise
+    expect(host.stop).toHaveBeenCalledOnce()
+    expect((harness.dialog.showMessageBox.mock.calls[0]![0] as MessageBoxOptions).detail).toContain('startup media document failed')
+    expect(harness.windows[0]!.urls).toEqual(['dsh-app://app/'])
+  })
+
+  it.each([['dark', false], ['light', true], ['system', true]] as const)(
+    'delivers the saved %s startup preference before showing a window with system dark=%s', async (source, systemDark) => {
+      harness.nativeTheme.systemDark = systemDark
+      harness.startupPresentation.mockReturnValue({ animationEnabled: true, themePreference: source })
+      await import('../src/main.ts')
+      await harness.preparing.promise
+      harness.prepared.resolve()
+      const window = await applicationDocument()
+      const { serveWebDocument } = await import('../src/web-document.ts')
+      const handler = harness.protocolHandle.mock.calls[0]![1]
+      const request = new Request('dsh-app://app/')
+      await handler(request)
+      expect(harness.nativeTheme.themeSource).toBe(source)
+      expect(serveWebDocument).toHaveBeenLastCalledWith(request,
+        join('desktop-test-app', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist'), false, source)
+      window.emit('ready-to-show')
+      expect(window.show).toHaveBeenCalledOnce()
+      await harness.hostStarted.promise
+      const host = harness.hosts[0]!
+      host.fetch.mockResolvedValue(Response.json({ hasApiKey: true, writable: true, localePreference: null, themePreference: source }))
+      host.ready.resolve()
+      await Promise.resolve(invoke(DESKTOP_IPC.boot))
+      await handler(request)
+      expect(serveWebDocument).toHaveBeenLastCalledWith(request,
+        join('desktop-test-app', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist'), true, source)
+    },
+  )
+
+  it('shows the startup document before Host readiness without revealing it again when ready', async () => {
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    harness.prepared.resolve()
+    const window = await applicationDocument()
+    await harness.hostStarted.promise
+    const boot = Promise.resolve(invoke(DESKTOP_IPC.boot))
+    const ready = vi.fn()
+    void boot.then(ready)
+    window.emit('ready-to-show')
+    expect(window.show).toHaveBeenCalledOnce()
+    expect(window.focus).not.toHaveBeenCalled()
+    expect(ready).not.toHaveBeenCalled()
+    harness.hosts[0]!.ready.resolve()
+    await boot
+    expect(window.show).toHaveBeenCalledOnce()
+    expect(ready).toHaveBeenCalledOnce()
+  })
+
+  it.each(['close', 'minimize'] as const)('preserves a startup window the user chose to %s', async (action) => {
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    harness.prepared.resolve()
+    const window = await applicationDocument()
+    await harness.hostStarted.promise
+    window.emit('ready-to-show')
+    if (action === 'close') window.close()
+    if (action === 'minimize') window.minimized = true
+    harness.hosts[0]!.ready.resolve()
+    await Promise.resolve(invoke(DESKTOP_IPC.boot))
+    expect(window.show).toHaveBeenCalledOnce()
+    expect(window.restore).not.toHaveBeenCalled()
+    expect(harness.hosts[0]!.stop).not.toHaveBeenCalled()
+    harness.app.emit('second-instance')
+    expect(window.show).toHaveBeenCalledTimes(2)
+    expect(window.restore).toHaveBeenCalledTimes(action === 'minimize' ? 1 : 0)
+  })
+
+  it('raises an installer startup page once instead of stealing focus again after Host readiness', async () => {
+    vi.stubGlobal('process', { ...process, argv: ['desktop', '--updated'] })
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    harness.prepared.resolve()
+    const window = await applicationDocument()
+    await harness.hostStarted.promise
+    window.emit('ready-to-show')
+    expect(window.show).toHaveBeenCalledOnce()
+    expect(window.moveTop).toHaveBeenCalledOnce()
+    expect(window.focus).toHaveBeenCalledOnce()
+    harness.hosts[0]!.ready.resolve()
+    await Promise.resolve(invoke(DESKTOP_IPC.boot))
+    expect(window.show).toHaveBeenCalledOnce()
+    expect(window.moveTop).toHaveBeenCalledOnce()
+    expect(window.focus).toHaveBeenCalledOnce()
+  })
+
+  it('does not reveal the startup page after quit begins', async () => {
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    harness.prepared.resolve()
+    const window = await applicationDocument()
+    await harness.hostStarted.promise
+    const host = harness.hosts[0]!
+    harness.app.quit()
+    await host.stopping.promise
+    window.emit('ready-to-show')
+    expect(window.show).not.toHaveBeenCalled()
+    host.exited.resolve()
+    await harness.quitCompleted.promise
+  })
+
+  it('does not raise the startup page over a mandatory update', async () => {
+    harness.embeddedPolicy = { origin: 'https://policy.example.com', allowedPageOrigins: ['https://downloads.example.com'] }
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ code: 40005, data: {
+      show_content: { title: 'Update required', detail: 'Please update' }, desktop_app_link: 'https://downloads.example.com/',
+    } })))
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    const window = harness.windows[0]!
+    await harness.policyBlocked.promise
+    window.emit('ready-to-show')
+    expect(window.show).not.toHaveBeenCalled()
+  })
+
   it.each([true, false])('selects the package manager before Host startup (packaged=%s)', async (packaged) => {
     harness.app.isPackaged = packaged
     await readyForUpdate()

@@ -59,6 +59,8 @@ Desktop microphone access is restricted to audio requests from the primary `dsh-
 
 Press F12 (Fn+F12 on media-key keyboards), Command+Option+I on macOS, or Ctrl+Shift+I on Windows to toggle DevTools for the focused application page, including in packaged builds. The application menu shows a localized “Developer tools” command in a separate group before Hide and Quit (before Exit on Windows). Windows exposes it in the titlebar application popup; its hidden native application menu registers the shortcuts. macOS and Linux keep a hidden F12 shortcut alias in their application menus. Update overlays and packaged embedded browser guests disable DevTools.
 
+Ctrl plus and minus on Windows/Linux, or Command plus and minus on macOS, scale the entire application window, including the sidebar and canvases. The equals key also zooms in, and numeric-keypad plus, minus and zero are supported. Ctrl/Command zero restores 100%. These keys target the product window even when an embedded preview or browser guest has focus; recording shortcuts, input-method composition and update overlays suspend them. Appearance font settings remain independent.
+
 <a id="terminal-command"></a>
 
 ## Terminal command

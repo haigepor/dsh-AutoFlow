@@ -1,6 +1,7 @@
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import fs, { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveDesktopPaths } from '../src/paths.ts'
 import { DesktopProjectManager } from '../src/project-manager.ts'
@@ -36,6 +37,7 @@ function setup(): { root: string; manager: DesktopProjectManager } {
   const root = temporaryRoot()
   const dsh = join(root, 'resources', 'dsh')
   runtimeFixture(dsh)
+  writePackage(join(dsh, 'node_modules'), '@deepseek-ai/dsh-app-boot')
   return { root, manager: new DesktopProjectManager(resolveDesktopPaths(join(root, '.dsh')), { dsh }) }
 }
 afterEach(() => {
@@ -43,6 +45,77 @@ afterEach(() => {
 })
 
 describe('desktop external plugin profile', () => {
+  it('retains shipped theme and animation rows when the Desktop build version differs from its runtime product version', async () => {
+    const { manager } = setup()
+    const productVersion = '0.2.2-rc.3'
+    const shellVersion = '0.2.2-rc.3.20261126.2'
+    writePackage(join(manager.runtime.dsh, 'node_modules'), '@deepseek-ai/dsh-app-boot', { version: productVersion })
+    for (const source of [new URL('../../../packages/bundle/web-app/', import.meta.url), new URL('../../../custom-plugins/workspace/dsh-boot-animation/', import.meta.url)]) {
+      const manifest = JSON.parse(readFileSync(new URL('package.json', source), 'utf8')) as {
+        name: string
+        dsh: { bundle: { patch: string | string[] } }
+        peerDependencies: Record<string, string>
+      }
+      const directory = writePackage(join(manager.runtime.dsh, 'node_modules'), manifest.name, {
+        ...manifest, peerDependencies: Object.fromEntries(Object.entries(manifest.peerDependencies).map(([name, range]) =>
+          [name, range.startsWith('workspace:') ? productVersion : range])),
+      })
+      for (const patch of typeof manifest.dsh.bundle.patch === 'string' ? [manifest.dsh.bundle.patch] : manifest.dsh.bundle.patch) {
+        const target = join(directory, patch)
+        mkdirSync(dirname(target), { recursive: true })
+        cpSync(fileURLToPath(new URL(patch, source)), target)
+      }
+    }
+    await manager.applyRelease()
+    writeFileSync(join(manager.paths.profile, 'cordis.patch.yml'), '- id: ui-theme\n  config:\n    preference: dark\n', 'utf8')
+    const appBootManifest = fileURLToPath(new URL('../../../packages/boot/app-boot/package.json', import.meta.url))
+    const reader = vi.spyOn(fs, 'readFileSync').mockImplementation(new Proxy(fs.readFileSync, {
+      apply(target, receiver: unknown, args: unknown[]): unknown {
+        if (String(args[0]) === appBootManifest) return JSON.stringify({ version: shellVersion })
+        return Reflect.apply(target, receiver, args)
+      },
+    }))
+    try {
+      const installAnchor = join(manager.runtime.dsh, 'node_modules/@deepseek-ai/dsh/package.json')
+      const incompatible = loadProfileDirectory('dsh', manager.paths.profile, installAnchor)
+      expect(incompatible.skippedBundles.map(bundle => bundle.packageName)).toEqual(expect.arrayContaining([
+        '@deepseek-ai/dsh-web-app', 'dsh-boot-animation',
+      ]))
+      expect(manager.startupPresentation()).toEqual({ animationEnabled: true, themePreference: 'dark' })
+    } finally {
+      reader.mockRestore()
+    }
+  })
+
+  it('reports a missing bundled runtime product version before composing startup hints', async () => {
+    const { manager } = setup()
+    await manager.applyRelease()
+    writeFileSync(join(manager.runtime.dsh, 'node_modules/@deepseek-ai/dsh-app-boot/package.json'), '{}', 'utf8')
+    expect(() => manager.startupPresentation()).toThrow('bundled app-boot package has no version')
+  })
+
+  it('reads a literal startup theme from the same effective profile as the animation row', async () => {
+    const { manager } = setup()
+    writeFileSync(join(manager.runtime.dsh, 'node_modules/@deepseek-ai/dsh-web-app/bundle.yml'),
+      '- insert:\n    - id: ui-theme\n      name: "@deepseek-ai/dsh-client-ui-theme"\n      config:\n        preference: dark\n', 'utf8')
+    await manager.applyRelease()
+    expect(manager.startupPresentation().themePreference).toBe('dark')
+    writeFileSync(join(manager.paths.profile, 'cordis.patch.yml'), '- id: ui-theme\n  config:\n    preference: light\n', 'utf8')
+    expect(manager.startupPresentation().themePreference).toBe('light')
+    writeFileSync(join(manager.paths.profile, '..', '..', 'cordis.patch.yml'), '- id: ui-theme\n  config:\n    preference: system\n', 'utf8')
+    expect(manager.startupPresentation().themePreference).toBe('system')
+  })
+
+  it('leaves computed and disabled theme preferences for the Host instead of evaluating them in the shell', async () => {
+    const { manager } = setup()
+    writeFileSync(join(manager.runtime.dsh, 'node_modules/@deepseek-ai/dsh-web-app/bundle.yml'),
+      '- insert:\n    - id: ui-theme\n      name: "@deepseek-ai/dsh-client-ui-theme"\n      config:\n        preference: !!js "(() => { throw new Error(\'Host-only theme expression\') })()"\n', 'utf8')
+    await manager.applyRelease()
+    expect(manager.startupPresentation().themePreference).toBeUndefined()
+    writeFileSync(join(manager.paths.profile, 'cordis.patch.yml'), '- id: ui-theme\n  disabled: true\n  config:\n    preference: dark\n', 'utf8')
+    expect(manager.startupPresentation().themePreference).toBeUndefined()
+  })
+
   it('reads startup animation enablement from the selected bundle, profile row and home override', async () => {
     const { manager } = setup()
     const directory = writePackage(join(manager.runtime.dsh, 'node_modules'), 'dsh-boot-animation', {
@@ -50,24 +123,24 @@ describe('desktop external plugin profile', () => {
     })
     writeFileSync(join(directory, 'cordis.patch.yml'), '- insert:\n    - id: dsh-boot-animation\n      name: dsh-boot-animation\n', 'utf8')
     await manager.applyRelease()
-    expect(manager.startupAnimationEnabled()).toBe(true)
+    expect(manager.startupPresentation().animationEnabled).toBe(true)
     const path = join(manager.paths.profile, 'package.json')
     const manifest = JSON.parse(readFileSync(path, 'utf8')) as { dsh: { profile: { bundles: string[] } } }
     const bundles = manifest.dsh.profile.bundles
     manifest.dsh.profile.bundles = bundles.filter(name => name !== 'dsh-boot-animation')
     writeFileSync(path, JSON.stringify(manifest), 'utf8')
-    expect(manager.startupAnimationEnabled()).toBe(false)
+    expect(manager.startupPresentation().animationEnabled).toBe(false)
     await manager.applyRelease()
-    expect(manager.startupAnimationEnabled()).toBe(false)
+    expect(manager.startupPresentation().animationEnabled).toBe(false)
     manifest.dsh.profile.bundles = bundles
     writeFileSync(path, JSON.stringify(manifest), 'utf8')
     const patch = join(manager.paths.profile, 'cordis.patch.yml')
     writeFileSync(patch, '- id: dsh-boot-animation\n  disabled: true\n', 'utf8')
-    expect(manager.startupAnimationEnabled()).toBe(false)
+    expect(manager.startupPresentation().animationEnabled).toBe(false)
     writeFileSync(patch, '- id: dsh-boot-animation\n  disabled: false\n', 'utf8')
-    expect(manager.startupAnimationEnabled()).toBe(true)
+    expect(manager.startupPresentation().animationEnabled).toBe(true)
     writeFileSync(join(manager.paths.profile, '..', '..', 'cordis.patch.yml'), '- id: dsh-boot-animation\n  disabled: true\n', 'utf8')
-    expect(manager.startupAnimationEnabled()).toBe(false)
+    expect(manager.startupPresentation().animationEnabled).toBe(false)
   })
 
   it('enables the shipped Git, curation, sidebar and startup bundles when initializing a new profile', async () => {
