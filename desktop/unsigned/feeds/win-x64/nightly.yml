@@ -1,256 +1,27 @@
-version: 0.2.2-rc.3.20261201.1
+version: 0.2.2-rc.3.20261201025700.1
 files:
-  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.2-rc.3.20261201.1-unsigned/deepseek-harness-0.2.2-rc.3.20261201.1-win-x64-unsigned.exe
-    sha512: 0Zq0R+Dv9fb37//acN3vJjoKcmjjHYYLxN/VTAjhtyQzFH0ecU1KRPau/mgNnPV2gGOhmCSOSd2IOSfmZ8I36w==
-    size: 472354237
-path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.2-rc.3.20261201.1-unsigned/deepseek-harness-0.2.2-rc.3.20261201.1-win-x64-unsigned.exe
-sha512: 0Zq0R+Dv9fb37//acN3vJjoKcmjjHYYLxN/VTAjhtyQzFH0ecU1KRPau/mgNnPV2gGOhmCSOSd2IOSfmZ8I36w==
-releaseDate: '2026-12-01T01:29:39.938Z'
+  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.2-rc.3.20261201025700.1-unsigned/deepseek-harness-0.2.2-rc.3.20261201025700.1-win-x64-unsigned.exe
+    sha512: KxzHFa9SjhIAJNxGT/Gc6a5M4TvwNI8TD8Qoe8YqxXPDIB5HrePejHdG34aHuqvqv963qdsyThuhTp1ikT6XPw==
+    size: 472354046
+path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.2-rc.3.20261201025700.1-unsigned/deepseek-harness-0.2.2-rc.3.20261201025700.1-win-x64-unsigned.exe
+sha512: KxzHFa9SjhIAJNxGT/Gc6a5M4TvwNI8TD8Qoe8YqxXPDIB5HrePejHdG34aHuqvqv963qdsyThuhTp1ikT6XPw==
+releaseDate: '2026-12-01T03:21:32.205Z'
 dshReleaseNotes:
   schemaVersion: 1
-  version: 0.2.2-rc.3.20261201.1
+  version: 0.2.2-rc.3.20261201025700.1
   items:
-    - id: sidebar-subagent-catalog-and-task-rail
-      category: features
-      text:
-        en: Open the subagent list from its count and return to the same position after viewing a history. Conversation task cards share space beside the right-edge scrollbar.
-        zh-CN: 点击子智能体数量可在右侧栏查看列表，查看详情后返回原位置。对话滚动条贴右，两种任务卡片可同时显示。
-    - id: native-agent-portraits-and-context
-      category: improvements
-      text:
-        en: Agents use stable Humation portraits with animated running indicators. Task management groups related work, context injections share an expandable panel, and long process messages show details on expansion.
-        zh-CN: 子代理使用稳定搭配的 Humation 头像和运行动画；任务管理分组呈现相关工作，上下文注入合并为可折叠面板，长过程消息展开后查看详情。
-    - id: chat-progress-details
-      category: improvements
-      text:
-        en: Folded chat activity flags tool failures and keeps turn warnings visible. Trace search reports matches in loaded history. Subagent history and approval submissions offer recovery when loading or sending fails.
-        zh-CN: 会话折叠后仍能看到工具调用失败和轮次警告。轨迹搜索显示已加载历史中的匹配结果。子会话历史加载和授权提交失败时提供恢复入口。
-    - id: chat-adjacent-execution-requests
+    - id: windows-timestamp-update-order
       category: fixes
       text:
-        en: Consecutive execution requests share one expandable row, including older requests without a source label and requests separated by an empty completed response.
-        zh-CN: 连续执行请求合并为一条可展开记录，兼容没有来源标签的旧记录，也可跨过无内容的已完成回复进行合并。
-    - id: conversation-automatic-width
-      category: improvements
-      text:
-        en: Conversation text and the composer now adjust to the available space as the window or sidebars change.
-        zh-CN: 调整窗口大小或打开侧栏时，对话正文和输入框会自动适配可用宽度。
-    - id: desktop-whole-app-zoom
-      category: improvements
-      text:
-        en: Ctrl or Command plus and minus now scale the whole application, including canvases and sidebars. Ctrl or Command zero restores the original size; Appearance font settings remain independent.
-        zh-CN: Ctrl 或 Command 加号、减号现在缩放整个应用，包括画布与侧栏；配合数字 0 恢复原始大小，外观中的字号设置仍可单独调整。
-    - id: settings-sidebar-caption-toggle
-      category: improvements
-      text:
-        en: The settings sidebar toggle sits in the Windows title bar, matching the conversation sidebar and staying available when navigation is collapsed.
-        zh-CN: 设置页侧栏折叠按钮移至 Windows 标题栏，与会话侧栏保持一致，收起后仍可在上方展开。
-    - id: tasks-default-tree
-      category: improvements
-      text:
-        en: Task management opens in the tree view by default and respects the selected default view; the workflow graph remains available from the view switcher.
-        zh-CN: 任务管理默认以树状图打开，并遵循设置中选择的默认视图；仍可通过视图切换器查看工作流图。
-    - id: workspace-hover-motion-speed
-      category: fixes
-      text:
-        en: Workspace hover highlights follow the animation speed selected in Appearance, matching the sidebar navigation.
-        zh-CN: 工作区悬浮背景的跟随动画使用外观设置中的动画速度，与侧栏导航保持一致。
-    - id: startup-lazy-workbenches
-      category: improvements
-      text:
-        en: Desktop shows the startup page while its background service starts. Visual Curator and Style Prompt load their workbenches when opened, and Visual Curator loads browser automation when first used, keeping startup focused on the workspace.
-        zh-CN: 桌面端在后台服务启动时提前显示启动页；视觉策展与风格提示词工作台改为打开时加载，视觉策展的浏览器自动化依赖在首次使用时加载，减少启动阶段的工作。
-    - id: startup-ready-without-animation-wait
-      category: improvements
-      text:
-        en: The startup animation fades out as soon as the workspace is ready, and theme settings avoid repeated initialization work while preserving live appearance changes.
-        zh-CN: 工作区就绪后立即淡出启动动画，无需等待视频播完；减少主题设置的重复初始化计算，并保留外观实时更新。
-    - id: desktop-github-auto-build-version
-      category: fixes
-      text:
-        en: Local desktop packaging can automatically select a build version when GitHub updates are configured, without requiring COS upload settings.
-        zh-CN: 修复配置 GitHub 更新时本地桌面打包无法自动选择版本号的问题，不再要求 COS 上传配置。
-    - id: open-in-app-vscode-launch
-      category: fixes
-      text:
-        en: Opening a conversation folder in VS Code from the desktop app now launches the editor correctly.
-        zh-CN: 修复桌面端通过「在应用中打开」用 VS Code 打开会话目录失败的问题。
-    - id: automation-cards-ratings
-      category: improvements
-      text:
-        en: Automation cards offer a context menu and clear stale running badges after a pipeline stops. S/A templates show server image counts with loading placeholders and a read-only image gallery.
-        zh-CN: 自动化任务卡片支持右键菜单，流水线停止后不再误显示执行中。S/A 模板新增服务器图片数量、加载骨架屏及图片预览弹窗。
-    - id: visual-curator-complete-rule-catalog
-      category: improvements
-      text:
-        en: The style profile shows all analyzed rules and observations with subject, visual-style and selected-rule filters. Selected subject preferences guide image search first, and export settings move into a compact menu.
-        zh-CN: 风格档案展示全部分析规则与逐图观察，支持按主体题材、画面风格和已选规则筛选；选中的主体偏好优先引导找图，导出设置收进菜单。
-    - id: visual-curator-subject-crop-potential
-      category: fixes
-      text:
-        en: Separate subject dominance from preferred clothing, pose and position. Keep crop-potential candidates distinct from qualified outputs, with original-image measurement and independent final review before acceptance.
-        zh-CN: 主体主导性与衣装、动作、位置偏好分开判断；单独保留裁剪潜力候选，核验原图并通过独立成品复审后才计为合格。
-    - id: visual-curator-native-execution
-      category: improvements
-      text:
-        en: Find-and-crop batch conversations show real worker-session reasoning and tool calls directly, including saved history after restart. Switch workers from the existing subagent menu without extra model calls.
-        zh-CN: 找图与裁图批次会话直接显示真实子会话的原生思考与工具调用，重启后保留执行历史；可通过原生子代理入口切换，不增加模型调用。
-    - id: visual-curator-native-batch-agent
-      category: improvements
-      text:
-        en: Wallpaper batches share an interactive AI conversation that delegates tasks across images, with native subagent status and details in both canvases. Batch records can be stopped and removed together while originals and history remain available.
-        zh-CN: 壁纸批次共用可对话的主智能体，统一调度多图任务，并在两种画布中显示原生子代理状态与详情。批次记录支持批量停止并删除，原图和历史仍保留。
-    - id: visual-curator-worker-pool
-      category: improvements
-      text:
-        en: Wallpaper batches can reuse compatible subagents across images and review stages. New batches support 1–10 concurrent subagents, respect stricter global limits and update worker titles as their tasks change.
-        zh-CN: 壁纸批次可跨图片和复审阶段复用兼容子代理；新批次支持 1–10 个并发子代理并遵守更严格的全局限制，任务切换时同步更新名称。
-    - id: visual-curator-paired-hand-calibration
-      category: fixes
-      text:
-        en: Wallpaper review calibrates matching hand and held-object measurements in original and output detail views before requesting another edit. Unclear measurements remain pending confirmation.
-        zh-CN: 壁纸复审先用原图与成品的局部证据统一手部和所持物的测量范围，再决定是否返工；测量不清时保留待确认。
-    - id: visual-curator-source-visibility
-      category: fixes
-      text:
-        en: Wallpaper source checks distinguish ordinary occlusion from frame cuts, correct stale framing labels and require concrete evidence for unknown endpoints. Confirmed native endpoints can be reused after independent framing review, while image-search screening and full review share the existing request slots.
-        zh-CN: 壁纸原图核验区分正常遮挡与画框裁断，纠正旧取景标记，并要求未知端点说明具体障碍。独立取景复核确认的原生端点可复用，找图粗筛与精审共用现有请求槽位。
-    - id: visual-curator-visible-size-review
-      category: fixes
-      text:
-        en: Wallpaper reviews compare visible source and output subjects without treating conservative protection boxes as exact size targets. Unconfirmed measurements retain the candidate instead of requesting another image.
-        zh-CN: 壁纸复审按原图与成品的实际可见主体比较尺寸，避免将保守保护框当作精确尺寸而误退回；测量未确认时保留候选，不因此重复生图。
-    - id: visual-curator-returned-image-recovery
-      category: fixes
-      text:
-        en: Returned wallpaper images can enter pixel review without another generation. Reusing the same image request no longer consumes a correction attempt, and step details keep the preview, issue and recovery controls together.
-        zh-CN: 已返回的壁纸图片可直接进入像素复审，不再重复查询回执；复用同一生图请求不占用返工次数，步骤详情统一展示预览、问题和恢复操作。
-    - id: visual-curator-focal-subject
-      category: improvements
-      text:
-        en: Multi-object wallpaper planning selects one dominant subject or natural subject group, keeps other objects as styling props and verifies the selected subjects before cropping and expansion.
-        zh-CN: 多物件壁纸先确定唯一视觉主角或自然主角组合，其他物件作为陪衬；裁剪与扩图沿用已选主角，并完整核验其可见范围。
-    - id: visual-curator-find-preview-stop
-      category: fixes
-      text:
-        en: Image search can stop at expansion previews, retain source evidence and show preview progress separately from quality approval.
-        zh-CN: 找图流程支持在扩图预览后停止，保留原图证据，并分别显示预览进度与质量合格状态。
-    - id: visual-curator-compact-single-flow
-      category: improvements
-      text:
-        en: Single-image flows use a compact navigation bar, with batch metrics in a dialog and secondary canvas actions in the menu.
-        zh-CN: 单图流程改用紧凑导航栏，批次统计移入弹窗，画布次要操作收进菜单。
-    - id: visual-curator-image-storage-browser
-      category: improvements
-      text:
-        en: Image storage is accessible throughout the visual workbench. A separate image manager adds thumbnails, full previews, page and library selection, and confirmed deletion.
-        zh-CN: 图片工作台各区域均可打开图片存储。独立图片管理窗口支持缩略图、大图预览、分页与全库选择，以及二次确认删除。
-    - id: visual-curator-server-reference-recovery
-      category: fixes
-      text:
-        en: Missing server-reference files are reimported before task reuse. Deleting saved images invalidates their import availability, and failed pipelines retain the underlying diagnostic when retried. Historical image and task records remain.
-        zh-CN: 修复服务器参考图片删除后仍复用失效记录的问题。重试前自动恢复缺失文件，删除后更新导入可用状态，任务保留底层失败原因及历史记录。
-    - id: visual-curator-100mib-original-import
-      category: improvements
-      text:
-        en: Original image imports default to 100 MiB per file, preserve the original bytes, and apply saved import limits to the media reader immediately.
-        zh-CN: 原图导入默认上限提高至单张 100 MiB，保留原始文件；调整上限后立即应用到后端文件读取器。
-    - id: visual-curator-import-workspace
-      category: improvements
-      text:
-        en: Image imports use the default workspace and let you select another workspace in the import dialog. Retries retain the selected workspace.
-        zh-CN: 图片导入默认使用默认工作区，可在导入弹窗中选择其他工作区，重试时沿用所选工作区。
-    - id: visual-curator-parallel-batches
-      category: improvements
-      text:
-        en: Keep importing images while earlier imports are in progress. Imported batches stay in the list and batches with different main conversations can run together.
-        zh-CN: 导入过程中可继续导入图片，导入成功后停留在批次列表；不同主会话的批次可同时运行。
-    - id: visual-curator-runtime-repair-20261128
-      category: fixes
-      text:
-        en: S/A automation can select an API key or Codex image account. Image previews use their saved source Session and renew access, large crop references use lossless compression, review failures identify invalid fields, and sidebar Session references remain valid until their views unmount.
-        zh-CN: S/A 自动化可选择 API Key 或 Codex 生图账号；图片预览按原图归属会话授权并自动续期，大幅裁剪参考图使用无损压缩，复核错误明确无效字段，右侧栏会话引用保留至视图卸载。
+        en: Windows test builds preserve timestamp version ordering so earlier timestamp-version installations can detect newer updates.
+        zh-CN: Windows 测试版保留时间戳版本的递增顺序，使此前安装的时间戳版本能够检测到新更新。
 releaseNotes: |-
-  ## 新增功能
-
-  - 点击子智能体数量可在右侧栏查看列表，查看详情后返回原位置。对话滚动条贴右，两种任务卡片可同时显示。
-
-  ## 体验优化
-
-  - 子代理使用稳定搭配的 Humation 头像和运行动画；任务管理分组呈现相关工作，上下文注入合并为可折叠面板，长过程消息展开后查看详情。
-  - 会话折叠后仍能看到工具调用失败和轮次警告。轨迹搜索显示已加载历史中的匹配结果。子会话历史加载和授权提交失败时提供恢复入口。
-  - 调整窗口大小或打开侧栏时，对话正文和输入框会自动适配可用宽度。
-  - Ctrl 或 Command 加号、减号现在缩放整个应用，包括画布与侧栏；配合数字 0 恢复原始大小，外观中的字号设置仍可单独调整。
-  - 设置页侧栏折叠按钮移至 Windows 标题栏，与会话侧栏保持一致，收起后仍可在上方展开。
-  - 任务管理默认以树状图打开，并遵循设置中选择的默认视图；仍可通过视图切换器查看工作流图。
-  - 桌面端在后台服务启动时提前显示启动页；视觉策展与风格提示词工作台改为打开时加载，视觉策展的浏览器自动化依赖在首次使用时加载，减少启动阶段的工作。
-  - 工作区就绪后立即淡出启动动画，无需等待视频播完；减少主题设置的重复初始化计算，并保留外观实时更新。
-  - 自动化任务卡片支持右键菜单，流水线停止后不再误显示执行中。S/A 模板新增服务器图片数量、加载骨架屏及图片预览弹窗。
-  - 风格档案展示全部分析规则与逐图观察，支持按主体题材、画面风格和已选规则筛选；选中的主体偏好优先引导找图，导出设置收进菜单。
-  - 找图与裁图批次会话直接显示真实子会话的原生思考与工具调用，重启后保留执行历史；可通过原生子代理入口切换，不增加模型调用。
-  - 壁纸批次共用可对话的主智能体，统一调度多图任务，并在两种画布中显示原生子代理状态与详情。批次记录支持批量停止并删除，原图和历史仍保留。
-  - 壁纸批次可跨图片和复审阶段复用兼容子代理；新批次支持 1–10 个并发子代理并遵守更严格的全局限制，任务切换时同步更新名称。
-  - 多物件壁纸先确定唯一视觉主角或自然主角组合，其他物件作为陪衬；裁剪与扩图沿用已选主角，并完整核验其可见范围。
-  - 单图流程改用紧凑导航栏，批次统计移入弹窗，画布次要操作收进菜单。
-  - 图片工作台各区域均可打开图片存储。独立图片管理窗口支持缩略图、大图预览、分页与全库选择，以及二次确认删除。
-  - 原图导入默认上限提高至单张 100 MiB，保留原始文件；调整上限后立即应用到后端文件读取器。
-  - 图片导入默认使用默认工作区，可在导入弹窗中选择其他工作区，重试时沿用所选工作区。
-  - 导入过程中可继续导入图片，导入成功后停留在批次列表；不同主会话的批次可同时运行。
-
   ## 问题修复
 
-  - 连续执行请求合并为一条可展开记录，兼容没有来源标签的旧记录，也可跨过无内容的已完成回复进行合并。
-  - 工作区悬浮背景的跟随动画使用外观设置中的动画速度，与侧栏导航保持一致。
-  - 修复配置 GitHub 更新时本地桌面打包无法自动选择版本号的问题，不再要求 COS 上传配置。
-  - 修复桌面端通过「在应用中打开」用 VS Code 打开会话目录失败的问题。
-  - 主体主导性与衣装、动作、位置偏好分开判断；单独保留裁剪潜力候选，核验原图并通过独立成品复审后才计为合格。
-  - 壁纸复审先用原图与成品的局部证据统一手部和所持物的测量范围，再决定是否返工；测量不清时保留待确认。
-  - 壁纸原图核验区分正常遮挡与画框裁断，纠正旧取景标记，并要求未知端点说明具体障碍。独立取景复核确认的原生端点可复用，找图粗筛与精审共用现有请求槽位。
-  - 壁纸复审按原图与成品的实际可见主体比较尺寸，避免将保守保护框当作精确尺寸而误退回；测量未确认时保留候选，不因此重复生图。
-  - 已返回的壁纸图片可直接进入像素复审，不再重复查询回执；复用同一生图请求不占用返工次数，步骤详情统一展示预览、问题和恢复操作。
-  - 找图流程支持在扩图预览后停止，保留原图证据，并分别显示预览进度与质量合格状态。
-  - 修复服务器参考图片删除后仍复用失效记录的问题。重试前自动恢复缺失文件，删除后更新导入可用状态，任务保留底层失败原因及历史记录。
-  - S/A 自动化可选择 API Key 或 Codex 生图账号；图片预览按原图归属会话授权并自动续期，大幅裁剪参考图使用无损压缩，复核错误明确无效字段，右侧栏会话引用保留至视图卸载。
+  - Windows 测试版保留时间戳版本的递增顺序，使此前安装的时间戳版本能够检测到新更新。
 
   ---
 
-  ## New features
-
-  - Open the subagent list from its count and return to the same position after viewing a history. Conversation task cards share space beside the right-edge scrollbar.
-
-  ## Improvements
-
-  - Agents use stable Humation portraits with animated running indicators. Task management groups related work, context injections share an expandable panel, and long process messages show details on expansion.
-  - Folded chat activity flags tool failures and keeps turn warnings visible. Trace search reports matches in loaded history. Subagent history and approval submissions offer recovery when loading or sending fails.
-  - Conversation text and the composer now adjust to the available space as the window or sidebars change.
-  - Ctrl or Command plus and minus now scale the whole application, including canvases and sidebars. Ctrl or Command zero restores the original size; Appearance font settings remain independent.
-  - The settings sidebar toggle sits in the Windows title bar, matching the conversation sidebar and staying available when navigation is collapsed.
-  - Task management opens in the tree view by default and respects the selected default view; the workflow graph remains available from the view switcher.
-  - Desktop shows the startup page while its background service starts. Visual Curator and Style Prompt load their workbenches when opened, and Visual Curator loads browser automation when first used, keeping startup focused on the workspace.
-  - The startup animation fades out as soon as the workspace is ready, and theme settings avoid repeated initialization work while preserving live appearance changes.
-  - Automation cards offer a context menu and clear stale running badges after a pipeline stops. S/A templates show server image counts with loading placeholders and a read-only image gallery.
-  - The style profile shows all analyzed rules and observations with subject, visual-style and selected-rule filters. Selected subject preferences guide image search first, and export settings move into a compact menu.
-  - Find-and-crop batch conversations show real worker-session reasoning and tool calls directly, including saved history after restart. Switch workers from the existing subagent menu without extra model calls.
-  - Wallpaper batches share an interactive AI conversation that delegates tasks across images, with native subagent status and details in both canvases. Batch records can be stopped and removed together while originals and history remain available.
-  - Wallpaper batches can reuse compatible subagents across images and review stages. New batches support 1–10 concurrent subagents, respect stricter global limits and update worker titles as their tasks change.
-  - Multi-object wallpaper planning selects one dominant subject or natural subject group, keeps other objects as styling props and verifies the selected subjects before cropping and expansion.
-  - Single-image flows use a compact navigation bar, with batch metrics in a dialog and secondary canvas actions in the menu.
-  - Image storage is accessible throughout the visual workbench. A separate image manager adds thumbnails, full previews, page and library selection, and confirmed deletion.
-  - Original image imports default to 100 MiB per file, preserve the original bytes, and apply saved import limits to the media reader immediately.
-  - Image imports use the default workspace and let you select another workspace in the import dialog. Retries retain the selected workspace.
-  - Keep importing images while earlier imports are in progress. Imported batches stay in the list and batches with different main conversations can run together.
-
   ## Bug fixes
 
-  - Consecutive execution requests share one expandable row, including older requests without a source label and requests separated by an empty completed response.
-  - Workspace hover highlights follow the animation speed selected in Appearance, matching the sidebar navigation.
-  - Local desktop packaging can automatically select a build version when GitHub updates are configured, without requiring COS upload settings.
-  - Opening a conversation folder in VS Code from the desktop app now launches the editor correctly.
-  - Separate subject dominance from preferred clothing, pose and position. Keep crop-potential candidates distinct from qualified outputs, with original-image measurement and independent final review before acceptance.
-  - Wallpaper review calibrates matching hand and held-object measurements in original and output detail views before requesting another edit. Unclear measurements remain pending confirmation.
-  - Wallpaper source checks distinguish ordinary occlusion from frame cuts, correct stale framing labels and require concrete evidence for unknown endpoints. Confirmed native endpoints can be reused after independent framing review, while image-search screening and full review share the existing request slots.
-  - Wallpaper reviews compare visible source and output subjects without treating conservative protection boxes as exact size targets. Unconfirmed measurements retain the candidate instead of requesting another image.
-  - Returned wallpaper images can enter pixel review without another generation. Reusing the same image request no longer consumes a correction attempt, and step details keep the preview, issue and recovery controls together.
-  - Image search can stop at expansion previews, retain source evidence and show preview progress separately from quality approval.
-  - Missing server-reference files are reimported before task reuse. Deleting saved images invalidates their import availability, and failed pipelines retain the underlying diagnostic when retried. Historical image and task records remain.
-  - S/A automation can select an API key or Codex image account. Image previews use their saved source Session and renew access, large crop references use lossless compression, review failures identify invalid fields, and sidebar Session references remain valid until their views unmount.
+  - Windows test builds preserve timestamp version ordering so earlier timestamp-version installations can detect newer updates.
