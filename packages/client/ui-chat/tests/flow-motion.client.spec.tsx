@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Chat row motion with instance-owned geometry and a controlled transition clock. */
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { StrictMode, useRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import {
@@ -78,6 +78,7 @@ interface HiddenRowProps {
   readonly motion: FlowMotionRows
   readonly hidden: boolean
   readonly onReveal: () => void
+  readonly animateDisclosure?: boolean
 }
 
 function PlainHiddenRow({ hidden, motion }: HiddenRowProps) {
@@ -92,8 +93,8 @@ function UnboundHiddenRow({ motion }: { motion: FlowMotionRows }) {
   return null
 }
 
-function SearchableHiddenRow({ hidden, onReveal, motion }: HiddenRowProps) {
-  const ref = useFlowHidden(hidden, onReveal, motion)
+function SearchableHiddenRow({ hidden, onReveal, motion, animateDisclosure }: HiddenRowProps) {
+  const ref = useFlowHidden(hidden, onReveal, motion, animateDisclosure)
   return <div ref={ref} data-testid="motion-row">Process details</div>
 }
 
@@ -106,6 +107,23 @@ describe('flow motion', () => {
     expect(motionEnabled(row)).toBe(true)
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })))
     expect(motionEnabled(row)).toBe(false)
+  })
+
+  it('keeps a searchable disclosure available without motion under the reduced-motion preference', async () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })))
+    const onReveal = vi.fn()
+    const view = render(<SearchableHiddenRow motion={motion} hidden onReveal={onReveal} animateDisclosure />)
+    const row = view.getByTestId('motion-row')
+    Object.defineProperty(row, 'offsetHeight', { value: 80 })
+    fireEvent(row, new Event('beforematch'))
+    expect(onReveal).toHaveBeenCalledOnce()
+    view.rerender(<SearchableHiddenRow motion={motion} hidden={false} onReveal={onReveal} animateDisclosure />)
+    expect(row.hasAttribute('hidden')).toBe(false)
+    expectCleared(row)
+    view.rerender(<SearchableHiddenRow motion={motion} hidden onReveal={onReveal} animateDisclosure />)
+    await act(async () => { await Promise.resolve() })
+    expect(row.getAttribute('hidden')).toBe('until-found')
+    expectCleared(row)
   })
 
   it('finishes a zero-size collapse synchronously without a timer or reservation', async () => {

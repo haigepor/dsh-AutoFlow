@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
+import './control-row-dom.ts'
 import { apply as applyMenus, inject as injectMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client'
-import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, waitFor } from '@testing-library/react'
+import type { HocShare, SlotMap, PropsRuntime, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import type { ISession } from '@deepseek-ai/dsh-api-session-controller/client'
 import {
   SlotTestRuntime, stubConfigForm, usePinnedBrowserLanguages,
 } from '@deepseek-ai/dsh-client-test-runtime'
@@ -10,6 +14,12 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { apply, inject, type ViewTab } from '@deepseek-ai/dsh-client-ui-conversation/client'
 
 usePinnedBrowserLanguages('zh-CN')
+
+declare module '@deepseek-ai/dsh-client-ui-slots' {
+  interface SlotMap {
+    'spec.embedded-parent': { kind: 'single'; scope: 'session' }
+  }
+}
 
 const SID = 'session-1' as SessionId
 
@@ -120,6 +130,98 @@ describe('target-neutral Conversation apply wiring', () => {
     expect(b.runtime.ctx.get('uiConversation')).toBeDefined()
     expect(b.runtime.slots.entries('conversation.view')).toHaveLength(0)
     await b.runtime.dispose()
+  })
+
+  it('binds an addressed child Session from its parent scope without a composer or owner-prop overlap', async () => {
+    const b = await bench({ declareConversation: false })
+    await b.runtime.sessions.add({ id: SID })
+    const parent = await b.runtime.sessions.add({ id: 'parent-session' })
+    const parentReference = b.runtime.sessions.retain(parent)
+    const retain = vi.spyOn(b.runtime.sessions, 'retain')
+    await b.runtime.root.declare({
+      'main': { kind: 'keyed', scope: 'root' },
+      'spec.embedded-parent': { kind: 'single', scope: 'session' },
+    }, ({ renderFactorySlot, SessionProvider }) => <SessionProvider session={parentReference}>{renderFactorySlot('conversation.embedded-session', { targetSessionId: SID, parent: { sessionId: parent, mode: 'continuable' }, turn: 4, expandProcess: true })}</SessionProvider>)
+    b.runtime.slots.register({ name: 'conversation.view', id: 'chat', label: 'Chat' },
+      ({ sessionId, readOnly }) => <span>{`${sessionId} / ${readOnly?.turn} / ${String(readOnly?.expandProcess)}`}</span>)
+    const view = b.runtime.renderRoot()
+    expect(await view.findByText(`${SID} / 4 / true`)).toBeDefined()
+    expect(view.container.querySelector('[data-composer-seat]')).toBeNull()
+    expect(retain).toHaveBeenCalledWith(
+      { childSessionId: SID, parentSessionId: parent, mode: 'continuable' },
+      { source: 'embeddedConversation' },
+    )
+    expect(b.runtime.sessions.retainInfo(SID).getSnapshot().retainedBy).toEqual({ embeddedConversation: 1 })
+    view.unmount()
+    expect(b.runtime.sessions.retainInfo(SID).getSnapshot().retainedBy).toEqual({})
+    await b.runtime.dispose()
+  })
+
+  it.each([false, true])('embeds a different Session inside native Conversation content while rejecting same-Session recursion (%s)', async (sameSession) => {
+    const b = await bench({ declareConversation: false })
+    onTestFinished(() => b.runtime.dispose())
+    await b.runtime.sessions.add({ id: SID })
+    const parent = await b.runtime.sessions.add({ id: 'parent-session' })
+    const reference = b.runtime.sessions.retain(parent)
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => errors.mockRestore())
+    await b.runtime.root.declare({
+      'main': { kind: 'keyed', scope: 'root' },
+      'spec.embedded-parent': { kind: 'single', scope: 'session' },
+    }, ({ renderFactorySlot, SessionProvider }) => <SessionProvider session={reference}>{renderFactorySlot('conversation.content', { variant: 'embedded', phase: 'active', hero: false, readOnly: {} })}</SessionProvider>)
+    b.runtime.slots.register({ name: 'conversation.view', id: 'chat' }, ({ sessionId }) => <span>{sessionId} native history</span>)
+    b.runtime.slots.register({ name: 'conversation.view.frame', id: 'nested-worker' }, ({ sessionId, children, renderFactorySlot }: PropsRuntime<'conversation.view.frame'> & HocShare<SlotMap['conversation.view.frame']> & PropsRenderFactories) => sessionId !== parent ? children : renderFactorySlot('conversation.embedded-session', {
+      targetSessionId: sameSession ? parent : SID, interactive: false, expandProcess: true,
+    }))
+    const view = b.runtime.renderRoot()
+    if (sameSession) await waitFor(() => expect(errors.mock.calls.flat().some(value => String(value).includes('recursive render of factory'))).toBe(true))
+    if (!sameSession) {
+      expect(await view.findByText(`${SID} native history`)).toBeDefined()
+      expect(view.container.querySelector('[data-slot-error]')).toBeNull()
+      expect(errors).not.toHaveBeenCalled()
+    }
+  })
+
+  it('addresses native composer actions and contributions to the explicitly embedded Session', async () => {
+    // The draft editor scrolls the selection into view, which jsdom's Range omits.
+    Range.prototype.getBoundingClientRect = () => new DOMRect()
+    onTestFinished(() => { Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect') })
+    const b = await bench({ declareConversation: false })
+    onTestFinished(() => b.runtime.dispose())
+    b.runtime.ctx.locale.setLocale('en')
+    const prompt = vi.fn<ISession['prompt']>(async () => ({ ok: true, value: { accepted: true } }))
+    const cancel = vi.fn<ISession['cancel']>(async () => ({ ok: true, value: { accepted: true } }))
+    await b.runtime.sessions.add({ id: SID, session: { prompt, cancel } })
+    const mainId = await b.runtime.sessions.add({ id: 'main-session' })
+    const main = b.runtime.sessions.retain(mainId, { source: 'mainView' })
+    onTestFinished(() => main.release())
+    await b.runtime.root.declare({
+      'main': { kind: 'keyed', scope: 'root' },
+    }, ({ renderFactorySlot }) => renderFactorySlot('conversation.embedded-session', { targetSessionId: SID, turn: 4, interactive: true }))
+    b.runtime.slots.register({ name: 'conversation.view', id: 'chat', label: 'Chat' },
+      ({ sessionId, focus, readOnly, inputActions }) => (
+        <button onClick={() => inputActions.setDraft('Refine this crop')}>
+          {`${sessionId} / ${focus?.turn} / ${readOnly === undefined ? 'editable' : 'read-only'}`}
+        </button>
+      ))
+    b.runtime.slots.register({ name: 'conversation.input.model' },
+      ({ sessionId }) => <span>{`Model: ${sessionId}`}</span>)
+    b.runtime.slots.register({ name: 'conversation.input.attachments' },
+      ({ sessionId }) => <span>{`Attachments: ${sessionId}`}</span>)
+    const view = b.runtime.renderRoot()
+    const draft = await view.findByRole('button', { name: `${SID} / 4 / editable` })
+    expect(view.getByText(`Model: ${SID}`)).toBeDefined()
+    expect(view.getByText(`Attachments: ${SID}`)).toBeDefined()
+    fireEvent.click(draft)
+    fireEvent.click(view.getByRole('button', { name: 'Send message' }))
+    await vi.waitFor(() => { expect(prompt).toHaveBeenCalledTimes(1) })
+    expect(prompt.mock.calls[0]?.[0]).toEqual([{ type: 'text', text: 'Refine this crop' }])
+
+    await b.runtime.sessions.updateSessionSnapshot(SID, (session) => { session.running = true })
+    fireEvent.click(await view.findByRole('button', { name: 'Stop generating' }))
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(b.runtime.sessions.calls).toEqual([])
+    expect(b.runtime.ctx.uiWorkspace.openSession).not.toHaveBeenCalled()
   })
 
   it('owns shell slots and shares only the Conversation store', async () => {

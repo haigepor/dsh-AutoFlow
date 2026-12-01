@@ -1,5 +1,7 @@
 /** Recorded Turn triggers and compact manual-continuation receipts. */
 import { useId, useState, type ComponentType } from 'react'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
   AnimatedCollapse, IconAgentPresetOutlineRegular, IconClockOutlineRegular, IconBranchOutlineRegular,
   IconChevronDownOutlineRegular, IconContextInjectionOutlineRegular, IconCordisPluginOutlineRegular,
@@ -26,11 +28,13 @@ const TRIGGER_ICONS: Record<TurnTriggerIcon, ComponentType<IconProps>> = {
   plugin: IconCordisPluginOutlineRegular,
 }
 
-/** Render recorded trigger attribution above the whole-Turn disclosure. */
-export function TurnTriggerNodeView({ node, t }: Pick<ChatNodeViewProps<'turn-trigger'>, 'node' | 't'>) {
+/** Render an expandable separator at the recorded trigger's original transcript position. */
+export function TurnTriggerNodeView({ node, t, useSessions, inputNotifications }: Pick<ChatNodeViewProps<'turn-trigger'>, 'node' | 't' | 'useSessions' | 'inputNotifications'>) {
   const [open, setOpen] = useState(false)
   const bodyId = useId()
   const details = turnTriggerDetails(node.data)
+  const senderTitle = useSessions(snapshot => details.senderSessionId === undefined
+    ? undefined : snapshot.byId[brandString<SessionId>(details.senderSessionId)]?.displayTitle)
   const TriggerIcon = TRIGGER_ICONS[details.icon]
   if (details.compact) return (
     <div className={css.continuation} data-generation-continuation>
@@ -42,16 +46,23 @@ export function TurnTriggerNodeView({ node, t }: Pick<ChatNodeViewProps<'turn-tr
   const time = formatMessageClock(node.data.time, t)
   return (
     <section className={css.root} data-turn-trigger>
-      <button className={css.header} type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => { setOpen(!open) }}>
+      <button className={css.header} data-turn-trigger-separator type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => { setOpen(!open) }}>
         <span className={css.icon} aria-hidden><TriggerIcon size={14} /></span>
-        <span className={css.title}>{t(details.title)}</span>
+        <span className={css.title}>{senderTitle === undefined || inputNotifications && inputNotifications.length > 1 ? null : <>{senderTitle}<span aria-hidden> · </span></>}{inputNotifications !== undefined && inputNotifications.length > 1 ? t(inputNotifications.some(notice => turnTriggerDetails(notice.data).title !== 'message.trigger.request') ? 'message.contextInjection.group' : 'message.trigger.requests', { count: inputNotifications.length }) : t(details.title)}</span>
         <time className={css.time} dateTime={date.toISOString()}>{time}</time>
         <IconChevronDownOutlineRegular size={12} className={open ? css.openChevron : css.chevron} />
       </button>
       <AnimatedCollapse open={open} id={bodyId}>
         <div className={css.body}>
           <p className={css.explanation}>{t('message.trigger.explanation')}</p>
-          <div className={css.content}><NoticeBody content={node.data.content} source={node.data.source} t={t} /></div>
+          {senderTitle !== undefined && <p className={css.fullTitle}>{senderTitle}</p>}
+          <div className={css.content}>{inputNotifications === undefined
+            ? <NoticeBody content={node.data.content} source={node.data.source} t={t} />
+            : inputNotifications.map(notice => <section key={notice.key} className={css.detail} data-turn-trigger-detail={notice.data.seq}
+              {...notice.key === node.key ? {} : { 'data-chat-node-key': notice.key, 'data-chat-anchor-key': notice.key }}>
+              <time dateTime={new Date(notice.data.time).toISOString()}>{formatMessageClock(notice.data.time, t)}</time>
+              <NoticeBody content={notice.data.content} source={notice.data.source} t={t} />
+            </section>)}</div>
         </div>
       </AnimatedCollapse>
     </section>

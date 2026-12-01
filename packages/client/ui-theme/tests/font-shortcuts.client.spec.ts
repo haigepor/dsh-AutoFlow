@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Role typography shortcuts retain independent sizes and settle durable writes together. */
+/** Whole-window zoom references never mutate the independent typography preferences. */
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
@@ -43,10 +43,10 @@ function fontKeyboard(ctx: Context, runtime: Shortcuts['runtime'] = 'desktop', p
 }
 
 /** Isolate theme write outcomes behind the same registered keyboard input. */
-async function keyboardTheme(host = stubConfigForm<ThemeSettings>()) {
+async function keyboardTheme(host = stubConfigForm<ThemeSettings>(), platform: ShortcutPlatform = 'macos', runtime: Shortcuts['runtime'] = 'desktop') {
   const ctx = new Context()
   ctx.provide('locale', new LocaleRuntime(ctx))
-  const keyboard = fontKeyboard(ctx)
+  const keyboard = fontKeyboard(ctx, runtime, platform)
   const events: ThemeSnapshot[] = []
   ctx.on('theme/change', (snapshot) => { events.push(snapshot) })
   await ctx.plugin({ apply: (scope) => {
@@ -55,54 +55,36 @@ async function keyboardTheme(host = stubConfigForm<ThemeSettings>()) {
   return { theme: ctx.get('theme') as ThemeRuntime, keyboard, events, host }
 }
 
-describe('ui-theme apply', () => {
-  it('steps all font sizes in one settings mutation and one snapshot', async () => {
-    const { theme, keyboard, events, host } = await keyboardTheme()
-    keyboard.press()
-    expect(theme.getTheme().fontSizes).toEqual({ text: 15, code: 12, terminal: 14 })
-    expect(host.mutate).toHaveBeenCalledExactlyOnceWith([
-      { op: 'set', path: ['fontSize'], value: 15 },
-      { op: 'set', path: ['codeFontSize'], value: 12 },
-      { op: 'set', path: ['terminalFontSize'], value: 14 },
-    ])
+describe('native application zoom ownership', () => {
+  it.each(['macos', 'windows', 'linux'] as const)('leaves native zoom keys on %s without changing font preferences', async (platform) => {
+    const { theme, keyboard, events, host } = await keyboardTheme(undefined, platform)
+    const before = theme.getTheme().fontSizes
+    for (const code of ['Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0']) keyboard.press({ code })
+    keyboard.press({ code: 'Equal', shift: true })
+    expect(keyboard.registry.fixedCatalog.getSnapshot()).toEqual([])
+    expect(theme.getTheme().fontSizes).toEqual(before)
+    expect(host.mutate).not.toHaveBeenCalled()
     expect(host.set).not.toHaveBeenCalled()
-    expect(events).toHaveLength(1)
-    expect(events[0]?.fontSizes).toEqual({ text: 15, code: 12, terminal: 14 })
+    expect(events).toEqual([])
   })
 
-  it('continues stepping other font roles when one has reached its own limit', async () => {
-    const { theme, keyboard, host } = await keyboardTheme()
+  it('keeps manual font controls independent and does not reserve browser zoom', async () => {
+    const { theme, keyboard, host } = await keyboardTheme(undefined, 'windows', 'web')
     theme.setFontSize('text', 22)
     theme.setFontSize('code', 10)
     theme.setFontSize('terminal', 20)
-    keyboard.press()
-    expect(theme.getTheme().fontSizes).toEqual({ text: 22, code: 11, terminal: 20 })
-    expect(host.mutate).toHaveBeenCalledExactlyOnceWith([
-      { op: 'set', path: ['codeFontSize'], value: 11 },
-    ])
-    keyboard.press({ code: 'Minus' })
-    expect(theme.getTheme().fontSizes).toEqual({ text: 21, code: 10, terminal: 19 })
-    keyboard.press({ code: 'Minus' })
-    expect(theme.getTheme().fontSizes).toEqual({ text: 20, code: 10, terminal: 18 })
-    expect(host.mutate).toHaveBeenLastCalledWith([
-      { op: 'set', path: ['fontSize'], value: 20 },
-      { op: 'set', path: ['terminalFontSize'], value: 18 },
-    ])
+    expect(theme.getTheme().fontSizes).toEqual({ text: 22, code: 10, terminal: 20 })
+    expect(host.set).toHaveBeenCalledTimes(3)
+    expect(keyboard.registry.fixedCatalog.getSnapshot()).toEqual([])
   })
 
-  it('adopts all durable font sizes together after a refused batch settles', async () => {
-    const host = stubConfigForm<ThemeSettings>()
-    const section: ThemeSettings = { accent: 'iris', themeSet: 'official', glideDuration: 220, fontFamily: 'system', corners: 'standard', preference: 'system', fontSize: 14, codeFontSize: 11, terminalFontSize: 13,
-      textFontFamily: '', codeFontFamily: '', terminalFontFamily: '' }
-    host.publish({ status: 'ready', value: section, revision: 1, writable: true })
-    const { theme, keyboard } = await keyboardTheme(host)
-    const write = Promise.withResolvers<boolean>()
-    host.mutate.mockReturnValue(write.promise)
-    keyboard.press()
-    host.publish({ value: section, revision: 2 })
-    expect(theme.getTheme().fontSizes).toEqual({ text: 15, code: 12, terminal: 14 })
-    write.resolve(false)
-    await vi.waitFor(() => { expect(theme.getTheme().fontSizes).toEqual({ text: 14, code: 11, terminal: 13 }) })
+  it('does not take ownership of native shortcuts during theme creation or disposal', async () => {
+    const ctx = new Context()
+    ctx.provide('locale', new LocaleRuntime(ctx))
+    const keyboard = fontKeyboard(ctx)
+    await ctx.plugin({ apply: (scope) => { scope.provide('theme', new ThemeRuntime(scope, stubConfigForm<ThemeSettings>().scope)) } }).await()
+    expect(keyboard.registry.fixedCatalog.getSnapshot()).toEqual([])
+    await ctx.fiber.dispose()
+    expect(keyboard.registry.fixedCatalog.getSnapshot()).toEqual([])
   })
-
 })

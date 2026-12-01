@@ -25,6 +25,7 @@ import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
 import type { DraftInitializationOptions } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { RowToast } from './contract/slots.ts'
 import { pinOrderAccounts, pinOrderSource } from './pin-order.ts'
+import { sessionEmbeddedOnly } from './session-presentation.ts'
 import type { WorkspaceViewStoreActions } from './stores.ts'
 
 interface MainSelection {
@@ -266,6 +267,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       const summary = sessions.byId[id]
       const listed = summary?.projectionValues?.agentPreset
       return summary !== undefined && summary.blank && summary.cwd === workspace.path
+        && !sessionEmbeddedOnly(summary)
         && workspace.sessionIds.includes(id) && !archived.includes(id)
         && (options.agentPreset === undefined || typeof listed !== 'string' || listed === options.agentPreset)
     })
@@ -526,7 +528,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       this.replaceMain(saved.subagentAddress, this.lifetime.signal, 'preserve')
       return
     }
-    const summary = saved.sessionId === undefined ? undefined : sessions.byId[saved.sessionId]
+    const savedSession = saved.sessionId === undefined ? undefined : sessions.byId[saved.sessionId]
+    const summary = savedSession === undefined || sessionEmbeddedOnly(savedSession) ? undefined : savedSession
     const workspace = summary === undefined ? undefined
       : workspaces.items.find(item => item.sessionIds.includes(summary.id))
     if (summary !== undefined && (!summary.blank || workspace === undefined)) {
@@ -642,7 +645,7 @@ function recentWorkspace(
     let latest = Number.NEGATIVE_INFINITY
     for (const sessionId of workspace.sessionIds) {
       const session = sessions[sessionId]
-      if (session !== undefined) latest = Math.max(latest, session.updatedAt)
+      if (session !== undefined && !sessionEmbeddedOnly(session)) latest = Math.max(latest, session.updatedAt)
     }
     if (latest === Number.NEGATIVE_INFINITY) latest = Date.parse(workspace.createdAt)
     if (selected === undefined || latest > selectedTime) {

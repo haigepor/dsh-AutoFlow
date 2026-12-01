@@ -7,8 +7,8 @@
  * runtime mints it, so the controller reaches any session's store by id and
  * syncs the Tab domain from that store's commits, on screen or not.
  *
- * The plugin also names the Session on screen — the selected Session while the
- * Conversation fills the main column — from the selection and the main panel,
+ * The plugin names the Session on screen from the current panel binding or
+ * the selected Conversation while the main column has no global panel,
  * before React renders either change, and publishes it as `mounted`. Every
  * command on the public face acts on that Session through its adopted store; a
  * command with no Session on screen, or with one whose store the runtime has not
@@ -40,6 +40,7 @@ import type { FloatRect, LayoutState, PaneId, TabId, TabRecord } from '@deepseek
 import { activeDockPaneId, canSplit, findContentTab, findPaneContentTab, dockPaneIds, findTabPane, getPane } from '@deepseek-ai/dsh-client-ui-dockkit'
 import type { BoundActions } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SidebarRightNavigationParams, SidebarRightResourceParams, SidebarRightTabParamsFor } from './contract/params.ts'
 import { pageAddress } from './contract/seed.ts'
 import type { SidebarRightDestination } from './contract/slots.ts'
@@ -76,6 +77,7 @@ interface SidebarRightSessions {
   readonly rooms: ReadonlyMap<SessionId, RoomRule>
   /** The Session the plugin names as on screen. */
   readonly onScreen: ObservableSnapshot<SessionId | undefined>
+  readonly ready: ObservableSnapshot<SessionId | undefined>
   /** Open tab metadata across saved and adopted Sessions. */
   readonly openTabs: SidebarTabInventory['source']
   /** Each Session's flash source, created on first use and released when the Session is forgotten. */
@@ -100,9 +102,15 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
   const adopted = new Map<SessionId, Adoption>()
   const rooms = new Map<SessionId, RoomRule>()
   const onScreen = createSnapshotStore<SessionId | undefined>(undefined)
+  const ready = createSnapshotStore<SessionId | undefined>(undefined)
   const inventory = new SidebarTabInventory()
   const flashes = new Map<SessionId, SnapshotStore<SidebarRightFlash | undefined>>()
-  const controller = new SidebarRightController(tabs, pin, host, { adopted, rooms, onScreen, openTabs: inventory.source, flashes })
+  const controller = new SidebarRightController(tabs, pin, host, { adopted, rooms, onScreen, ready, openTabs: inventory.source, flashes })
+  const publishReady = (): void => {
+    const selected = onScreen.getSnapshot()
+    const sessionId = selected !== undefined && adopted.has(selected) ? selected : undefined
+    if (ready.getSnapshot() !== sessionId) ready.set(sessionId)
+  }
   return {
     controller,
     forget: (sessionId) => {
@@ -110,7 +118,7 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
       rooms.delete(sessionId)
       flashes.delete(sessionId)
     },
-    show: (sessionId) => { if (onScreen.getSnapshot() !== sessionId) onScreen.set(sessionId) },
+    show: (sessionId) => { if (onScreen.getSnapshot() !== sessionId) onScreen.set(sessionId); publishReady() },
     measure: (sessionId, canSplitPane) => { rooms.set(sessionId, canSplitPane) },
     adopt(sessionId, store) {
       adopted.get(sessionId)?.unsubscribe()
@@ -122,9 +130,11 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
       const adoption: Adoption = { store, unsubscribe: store.subscribe(sync) }
       adopted.set(sessionId, adoption)
       sync()
+      publishReady()
       return () => {
         adoption.unsubscribe()
         if (adopted.get(sessionId) === adoption) adopted.delete(sessionId)
+        publishReady()
       }
     },
   }
@@ -215,8 +225,22 @@ export type SidebarRightCloseHandler = (sessionId: SessionId, tab: TabRecord) =>
 /** The outward right-Sidebar face (`ctx.sidebarRight`). */
 export interface ISidebarRight {
   /**
-   * The Session on screen, or `undefined` while none is (a global panel fills
-   * the main column, or no Session is selected). It changes before React
+   * Bind the official Sidebar to a global panel's real Session while that panel is visible.
+   * @param input - panel owner and its current Session; null addresses a Conversation-hosted view.
+   * @returns releases this binding without removing a newer binding for the same panel.
+   */
+  bindPanelSession(input: { panelId: MainPanelId | null; sessionId: SessionId }): () => void
+  /**
+   * Run navigation after the selected Session has an adopted Sidebar store.
+   * @param sessionId - the panel-bound target that must be on screen.
+   * @param signal - cancels pending navigation when its requesting view leaves.
+   * @param open - synchronous navigation, executed with the ready target still selected.
+   * @returns settles after navigation, or rejects on cancellation or navigation failure.
+   */
+  withReadySession(sessionId: SessionId, signal: AbortSignal, open: () => void): Promise<void>
+  /**
+   * The panel-bound Session, otherwise the selected Conversation, or `undefined`
+   * for an unbound global panel or absent selection. It changes before React
    * renders the selection or panel change that causes it, so every component
    * rendered in that commit reads the arriving Session, and the commands act on
    * it from that commit's effects: its seat mints its store in the same render.
@@ -299,14 +323,50 @@ export interface ISidebarRight {
 
 /** Cross-plugin right-Sidebar face (ctx.sidebarRight). */
 export class SidebarRightController implements ISidebarRight {
+  /** Panel-owned Session selections consumed by the official Sidebar host. */
+  readonly panelSessions = createSnapshotStore<ReadonlyMap<MainPanelId | null, SessionId>>(new Map())
+  private readonly panelBindings = new Map<MainPanelId | null, { sessionId: SessionId; token: object }>()
   /** Open tab metadata across saved and adopted Sessions, independent of visible seats. */
   readonly openTabs: SidebarTabInventory['source']
   /** The on-screen Session; see {@link ISidebarRight.mounted}. */
   readonly mounted: ObservableSnapshot<SessionId | undefined>
   private readonly adopted: ReadonlyMap<SessionId, Adoption>
+  private readonly ready: ObservableSnapshot<SessionId | undefined>
   private readonly rooms: ReadonlyMap<SessionId, RoomRule>
   private readonly closeHandlers = new Map<string, SidebarRightCloseHandler>()
   private readonly flashes: Map<SessionId, SnapshotStore<SidebarRightFlash | undefined>>
+
+  /** @inheritdoc */
+  bindPanelSession(input: { panelId: MainPanelId | null; sessionId: SessionId }): () => void {
+    const { panelId, sessionId } = input
+    const token = {}
+    this.panelBindings.set(panelId, { sessionId, token })
+    this.panelSessions.set(new Map([...this.panelBindings].map(([id, value]) => [id, value.sessionId])))
+    return () => {
+      if (this.panelBindings.get(panelId)?.token !== token) return
+      this.panelBindings.delete(panelId)
+      this.panelSessions.set(new Map([...this.panelBindings].map(([id, value]) => [id, value.sessionId])))
+    }
+  }
+
+  /** @inheritdoc */
+  async withReadySession(sessionId: SessionId, signal: AbortSignal, open: () => void): Promise<void> {
+    signal.throwIfAborted()
+    while (this.mounted.getSnapshot() !== sessionId || this.actionsFor(sessionId) === undefined) {
+      await new Promise<void>((resolve, reject) => {
+        const unsubscribe = this.ready.subscribe(() => {
+          if (this.ready.getSnapshot() !== sessionId) return
+          unsubscribe()
+          signal.removeEventListener('abort', abort)
+          resolve()
+        })
+        const abort = (): void => { unsubscribe(); reject(signal.reason) }
+        signal.addEventListener('abort', abort, { once: true })
+      })
+      signal.throwIfAborted()
+    }
+    open()
+  }
 
   /**
    * Register resource cleanup before explicit removal. Failure preserves the tab.
@@ -339,6 +399,7 @@ export class SidebarRightController implements ISidebarRight {
     sessions: SidebarRightSessions,
   ) {
     this.adopted = sessions.adopted
+    this.ready = sessions.ready
     this.rooms = sessions.rooms
     this.mounted = sessions.onScreen
     this.openTabs = sessions.openTabs

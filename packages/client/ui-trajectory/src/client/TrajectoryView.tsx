@@ -149,7 +149,7 @@ export function TrajectoryView({
   const [searchIndex] = useState(() => new TrajectorySearchIndex())
   const [searchIndexRevision, setSearchIndexRevision] = useState(0)
   const searchIndexTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const searchIndexInitialized = useRef(false)
+  const indexedHistoryStart = useRef<number>()
   const [selectedTimelineIndex, setSelectedTimelineIndex] = useState<number | null>(null)
   const [timelineRecordSelection, setTimelineRecordSelection] = useState<{
     readonly index: number
@@ -362,8 +362,12 @@ export function TrajectoryView({
   const latestSearchLayouts = useRef(searchLayouts)
   latestSearchLayouts.current = searchLayouts
   useEffect(() => {
-    if (!searchIndexInitialized.current) {
-      searchIndexInitialized.current = true
+    if (indexedHistoryStart.current !== historyBaseSeq) {
+      indexedHistoryStart.current = historyBaseSeq
+      if (searchIndexTimer.current !== null) {
+        clearTimeout(searchIndexTimer.current)
+        searchIndexTimer.current = null
+      }
       if (searchIndex.update(searchLayouts)) {
         setSearchIndexRevision(revision => revision + 1)
       }
@@ -376,7 +380,7 @@ export function TrajectoryView({
         setSearchIndexRevision(revision => revision + 1)
       }
     }, SEARCH_INDEX_THROTTLE_MS)
-  }, [searchIndex, searchLayouts])
+  }, [historyBaseSeq, searchIndex, searchLayouts])
   useEffect(() => () => {
     if (searchIndexTimer.current !== null) clearTimeout(searchIndexTimer.current)
   }, [])
@@ -561,6 +565,7 @@ export function TrajectoryView({
         allSubCallsCollapsed={allSubCallsCollapsed}
         onToggleAllSubCalls={toggleAllSubCalls}
         searchQuery={searchQuery}
+        searchMatchCount={historyLoading ? null : searchMatchIndexes?.size ?? null}
         onSearchQueryChange={setSearchQuery}
         t={t}
       />

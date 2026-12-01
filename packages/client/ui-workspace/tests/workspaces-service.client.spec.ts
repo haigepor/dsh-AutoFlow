@@ -729,13 +729,14 @@ describe('UiWorkspaceService', () => {
     await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledWith(sid('blank'), expect.anything()) })
   })
 
-  it('reuses any blank without a requested preset and only a matching blank with one', async () => {
+  it('reuses ordinary blanks and matches requested presets', async () => {
     const b = bench({
       sessions: sessionState([
+        summary('crop-test', { blank: true, cwd: '/w/a', projectionValues: { agentPreset: 'visual-curator-crop-test' } }),
         summary('creator', { blank: true, cwd: '/w/a', projectionValues: { agentPreset: 'cordis' } }),
         summary('plain', { blank: true, cwd: '/w/a', projectionValues: { agentPreset: 'standard' } }),
       ], 'pending'),
-      workspaces: workspaceState([workspace('a', [sid('creator'), sid('plain')])]),
+      workspaces: workspaceState([workspace('a', [sid('crop-test'), sid('creator'), sid('plain')])]),
     })
     await expect(b.uiWorkspace.connectWorkspace(wid('a'))).resolves.toBe(sid('creator'))
     await expect(b.uiWorkspace.connectWorkspace(wid('a'), { agentPreset: 'standard' })).resolves.toBe(sid('plain'))

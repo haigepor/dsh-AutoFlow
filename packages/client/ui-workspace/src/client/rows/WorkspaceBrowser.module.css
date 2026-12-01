@@ -519,12 +519,15 @@
 }
 
 .sessionOverflowButton {
+  box-sizing: border-box;
   width: 100%;
   height: 28px;
   border: none;
+  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
   border-radius: var(--dsw-radius-sm);
-  padding: 0 var(--dsh-sidebar-row-padding) 0 calc(var(--dsh-sidebar-row-padding) + 16px + var(--dsh-sidebar-label-gap) + var(--dsh-workspace-indent, 0px));
+  padding: 0 calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset)) 0 calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + 16px + var(--dsh-sidebar-label-gap) + var(--dsh-workspace-indent, 0px));
   background: transparent;
+  background-clip: padding-box;
   cursor: pointer;
   text-align: left;
   font-size: 12px;
@@ -539,6 +542,162 @@
 
 @media (hover: hover) {
   .sessionOverflowButton:hover {
+    background: transparent;
+    color: var(--dsw-alias-label-secondary);
+  }
+}
+
+.taskGroup {
+  display: flex;
+  flex-direction: column;
+}
+
+.taskGroupToggle {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  border: none;
+  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
+  border-radius: var(--dsw-radius-sm);
+  padding: 0 8px;
+  padding-inline-start: calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + var(--dsh-workspace-indent, 0px));
+  background: transparent;
+  background-clip: padding-box;
+  cursor: pointer;
+  text-align: left;
+  color: var(--dsw-alias-label-secondary);
+  position: relative;
+  z-index: 1;
+  transition:
+    background-color 150ms var(--ds-ease-in-out),
+    color 150ms var(--ds-ease-in-out);
+}
+
+.taskGroupToggle[data-active],
+.taskGroupToggle[data-expanded] {
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .taskGroupToggle:hover {
+    background: var(--dsw-specific-sidebar-nav-item-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+
+  :global([data-glide-active='true']) .taskGroupToggle:hover {
+    background: transparent;
+  }
+}
+
+.taskGroupToggle:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.taskGroupSlot {
+  flex: none;
+  width: 16px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.taskGroupChevron {
+  flex: none;
+  color: var(--dsw-alias-label-caption);
+  transition: transform 150ms var(--ds-ease-in-out);
+}
+
+.taskGroupToggle[data-expanded] .taskGroupChevron {
+  transform: rotate(90deg);
+}
+
+.taskGroupLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0 6px 0 var(--dsh-sidebar-label-gap);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.taskGroupMeta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.taskGroupRunning {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 16px;
+  color: var(--dsw-alias-state-business-primary);
+  white-space: nowrap;
+}
+
+.taskGroupCount {
+  flex: none;
+  margin-inline-end: -1px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.taskGroupList {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  --dsh-workspace-indent: 14px;
+}
+
+.taskGroupList::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 6px;
+  left: calc(var(--dsh-sidebar-row-padding) + 7px);
+  width: 1px;
+  background: var(--dsw-alias-border-l2);
+  pointer-events: none;
+}
+
+.taskGroupOverflow {
+  box-sizing: border-box;
+  width: 100%;
+  height: 28px;
+  border: none;
+  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
+  border-radius: var(--dsw-radius-sm);
+  padding: 0 calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset)) 0 calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + 16px + var(--dsh-sidebar-label-gap) + var(--dsh-workspace-indent, 0px));
+  background: transparent;
+  background-clip: padding-box;
+  cursor: pointer;
+  text-align: left;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+  position: relative;
+  z-index: 1;
+}
+
+@media (hover: hover) {
+  .taskGroupOverflow:hover {
     background: transparent;
     color: var(--dsw-alias-label-secondary);
   }
@@ -649,7 +808,11 @@
   .sectionLabel,
   .searchSlot,
   .searchInput,
-  .headerActions {
+  .headerActions,
+  .taskGroup,
+  .taskGroupToggle,
+  .taskGroupChevron,
+  .taskGroupOverflow {
     transition: none;
   }
   .glideHighlight {
@@ -689,10 +852,10 @@
 }
 
 .glideHighlight[data-glide-placed='true'] {
-  transition: top 220ms cubic-bezier(0.23, 1, 0.32, 1),
-    height 220ms cubic-bezier(0.23, 1, 0.32, 1),
-    left 220ms cubic-bezier(0.23, 1, 0.32, 1),
-    width 220ms cubic-bezier(0.23, 1, 0.32, 1),
+  transition: top var(--dsh-glide-duration, 220ms) cubic-bezier(0.23, 1, 0.32, 1),
+    height var(--dsh-glide-duration, 220ms) cubic-bezier(0.23, 1, 0.32, 1),
+    left var(--dsh-glide-duration, 220ms) cubic-bezier(0.23, 1, 0.32, 1),
+    width var(--dsh-glide-duration, 220ms) cubic-bezier(0.23, 1, 0.32, 1),
     opacity 150ms ease;
 }
 

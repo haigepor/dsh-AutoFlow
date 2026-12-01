@@ -427,13 +427,21 @@
 }
 
 /* New session fills the row; the session-action HOC layer renders it, then the occupant's controls. */
+.navBody {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .newSessionRow {
   position: relative;
   flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 0 calc(var(--dsh-sidebar-paint-inset) + 1px);
+  margin: 0 var(--dsh-sidebar-paint-inset);
 }
 
 /* New Session: 38px bar, 12px radius (figma 133:7634 geometry, squared-off
@@ -452,7 +460,7 @@
   height: 32px;
   padding: 6px 8px;
   padding-inline-start: calc(var(--dsh-sidebar-content-inset) - var(--dsh-sidebar-inline-padding) - 2px);
-  margin: 0 2px 2px;
+  margin: 0;
   box-sizing: border-box;
   border: none;
   border-radius: var(--dsw-radius-sm);
@@ -565,8 +573,9 @@
 }
 
 .scrollRegion {
-  margin-top: 4px;
+  margin-top: 0;
   position: relative;
+  z-index: 1;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -586,7 +595,7 @@
   min-height: 0;
   display: grid;
   grid-template-columns: 4px minmax(0, 1fr) calc(var(--dsh-sidebar-inline-padding) - 2px);
-  grid-template-rows: 8px max-content 2px max-content;
+  grid-template-rows: 2px max-content 2px max-content;
   align-content: start;
   margin-left: -4px;
   margin-right: calc(2px - var(--dsh-sidebar-inline-padding));
@@ -651,7 +660,7 @@
   position: relative;
   display: flex;
   border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--dsw-radius-sm);
   background-clip: padding-box;
 }
 
@@ -740,6 +749,12 @@
   font-weight: 500;
   line-height: 20px;
   transition: background-color 150ms var(--ds-ease-in-out), color 150ms var(--ds-ease-in-out);
+}
+
+:where(.root:not(.collapsed)) .panelRow {
+  margin-inline: var(--dsh-sidebar-paint-inset);
+  width: calc(100% - 2 * var(--dsh-sidebar-paint-inset));
+  border-inline: 0;
 }
 
 @media (hover: hover) {
@@ -956,20 +971,27 @@
 
 @media (hover: hover) {
 
-.panelList[data-glide-active='true'] .panelRow:hover:not(.panelActive) {
+.navBody[data-glide-active='true'] .panelEntry:hover:not(.panelEntryActive),
+.navBody[data-glide-active='true'] .panelEntry:has(:focus-visible):not(.panelEntryActive),
+.navBody[data-glide-active='true'] .panelRow:hover:not(.panelActive),
+.navBody[data-glide-active='true'] .panelRow[aria-expanded='true']:hover {
   background: transparent;
 }
 }
 
 @media (hover: hover) {
 
-.newSessionRow[data-glide-active='true'] .newSession:is(:hover, :focus-visible) {
+.navBody[data-glide-active='true'] .newSession:is(:hover, :focus-visible) {
   background: transparent;
 }
 }
 
-.panelList[data-glide-active='true'] .panelRow.panelActive {
+.navBody[data-glide-active='true'] .panelRow.panelActive {
   background: var(--dsw-specific-sidebar-nav-item-hover);
+}
+
+.navBody[data-glide-active='true'] .panelEntryActive .panelRow.panelActive {
+  background: transparent;
 }
 
 .moreChevron {

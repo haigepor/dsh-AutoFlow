@@ -1,11 +1,12 @@
 import { Context } from '@deepseek-ai/cordis'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { IndexInjection, WebServer } from '@deepseek-ai/dsh-host-webserver'
 import * as HostPlugin from '../src/index.ts'
 import { liveConfig, omitsGeneratedPage } from '../../../settings/settings/tests/live-config.ts'
+import { configurationFixture } from '../../../settings/settings/tests/configuration-fixture.ts'
 import { plainConfig } from '../../../settings/settings/src/schema.ts'
 import {
-  DEFAULT_PREFERENCE, Config, apply,
+  DEFAULT_PREFERENCE, Config, apply, THEME_SETTINGS_NAMESPACE,
 } from '@deepseek-ai/dsh-client-ui-theme'
 
 /** The Peer an index render speaks for; this listener reads no field of it. */
@@ -80,6 +81,29 @@ describe('ui-theme host', () => {
     const ctx = new Context()
     await ctx.plugin({ Config, apply }).await()
     expect(rowText(collect(ctx)[1])).toContain('const preference = "system"')
+  })
+
+  it('refreshes its saved palette only for theme updates and preserves live appearance changes', async () => {
+    const { ctx } = await configurationFixture({ hmr: false })
+    ctx.loader.builtins.theme = HostPlugin
+    await ctx.configEditor.insert({ id: THEME_SETTINGS_NAMESPACE, name: 'cordis:theme' }, () => {})
+    const namespaces = ctx.settings.describe()
+    const read = vi.spyOn(ctx.settings, 'describe')
+    onTestFinished(() => { read.mockRestore() })
+
+    for (const row of namespaces.filter(row => row.ns !== THEME_SETTINGS_NAMESPACE)) {
+      ctx.emit('settings/document-updated', row.ns, row.revision)
+    }
+    expect(read).not.toHaveBeenCalled()
+    for (const row of namespaces.filter(row => row.ns === THEME_SETTINGS_NAMESPACE)) {
+      ctx.emit('settings/document-updated', row.ns, row.revision)
+    }
+    expect(read).toHaveBeenCalledOnce()
+
+    await ctx.settings.update(THEME_SETTINGS_NAMESPACE, { themeSet: 'current', preference: 'dark', accent: 'ocean' })
+    expect(rowText(collect(ctx)[0])).toContain('color-scheme:dark')
+    expect(rowText(collect(ctx)[1])).toContain('document.body.dataset.dsPalette = "current"')
+    expect(rowText(collect(ctx)[1])).toContain('document.body.dataset.dsLegacyAccent = "false"')
   })
 
 

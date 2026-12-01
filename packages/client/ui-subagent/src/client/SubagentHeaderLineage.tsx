@@ -1,14 +1,15 @@
 import { useMemo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  subagentDisplayTitle,
   type SessionProjectionMap, type SessionSummary,
   type SessionProjectionSnapshot,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
-  IconChevronRightOutlineRegular, IconRefreshOutlineRegular, IconUsersOutlineRegular,
-  IconCheckOutlineRegular, MenuSurface, StateDot, Tooltip,
+  AgentAvatar, Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconRefreshOutlineRegular, IconUsersOutlineRegular,
+  IconCheckOutlineRegular, MenuSurface, relativeTime, StateDot, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { HostObservable, InjectFace, FactoryComponentPropsOf, PropsLocale, PropsRenderFactories, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 import { NS } from './locales.ts'
@@ -43,6 +44,14 @@ export type SubagentCatalogActionInjected = SubagentCatalogInjected & {
   }
 }
 
+/** Native Sidebar navigation supplied to the reusable catalog control. */
+export type SubagentCatalogControlInjected = SubagentCatalogActionInjected & {
+  /** @param address Real direct-parent address. @param readOnly Transcript-only presentation. */
+  openSidebarChild(address: SubagentAddress, readOnly: boolean): void
+  /** @param readOnly Keep child detail transcripts read-only. */
+  openSidebarCatalog(readOnly: boolean): void
+}
+
 /** Full props for the session-header lineage renderer. */
 export type SubagentHeaderLineageProps =
   PropsRuntime<'conversation.session.header.lineage'> & InjectFace<SubagentCatalogInjected> & PropsLocale<typeof NS>
@@ -55,6 +64,7 @@ interface CatalogRowsProps {
   summaries: Readonly<Record<SessionId, SessionSummary>>
   expanded: ReadonlySet<SessionId>
   level: number
+  sidebar?: true
   openChild: (address: SubagentAddress, origin: HTMLElement) => void
   openChildAside?: (address: SubagentAddress) => void
   refreshProjection: (parentSessionId: SessionId) => void
@@ -244,18 +254,24 @@ function catalogProgress(entries: SubagentCatalogSnapshot['entries'], summaries:
   ].join('\u2002·\u2002')
 }
 
+function activityTime(at: number, now: number, t: TranslateNS<typeof NS>) {
+  const { unit, n } = relativeTime(at, now)
+  return unit === 'now' ? t('time.now') : t(`time.${unit}`, { n })
+}
+
 /** Render one catalog level and recurse only through explicitly expanded rows. */
 function CatalogRows({
-  parentSessionId, currentSessionId, catalog, catalogs, summaries, expanded, level,
+  parentSessionId, currentSessionId, catalog, catalogs, summaries, expanded, level, sidebar,
   openChild, openChildAside, refreshProjection, toggleBranch, t,
 }: CatalogRowsProps & { t: TranslateNS<typeof NS> }) {
   const [now, setNow] = useState(() => Date.now())
   const running = catalog.entries.some(entry => entry.activity === 'running')
+  const dated = sidebar && catalog.entries.some(entry => (summaries[entry.id]?.updatedAt ?? 0) > 0)
   useEffect(() => {
-    if (!running) return
-    const timer = setInterval(() => { setNow(Date.now()) }, 1_000)
+    if (!running && !dated) return
+    const timer = setInterval(() => { setNow(Date.now()) }, running ? 1_000 : 30_000)
     return () => { clearInterval(timer) }
-  }, [running])
+  }, [running, dated])
   const emptyLoading = catalog.state === 'loading' && catalog.entries.length === 0
   const reserveDisclosure = catalog.entries.some(entry => canExpandCatalog(entry, catalogs, summaries))
   return (
@@ -288,10 +304,10 @@ function CatalogRows({
         const canExpand = canExpandCatalog(entry, catalogs, summaries)
         const isExpanded = canExpand && expanded.has(entry.id)
         const summary = summaries[entry.id]
-        const description = entry.label || summary?.title
+        const description = subagentDisplayTitle(summary, entry.label, entryName(entry))
         const name = entryName(entry)
         const primaryLabel = description || name
-        const secondaryLabel = description ? name : undefined
+        const secondaryLabel = description && description !== name && !sidebar ? name : undefined
         const mode = external ? t('mode.external') : entry.mode === 'unknown' ? t('mode.unknown')
           : entry.mode === 'one-shot' ? t('mode.oneShot') : t('mode.continuable')
         const completed = completedEntry(entry, summary)
@@ -318,7 +334,9 @@ function CatalogRows({
             compact: formatDuration(durationMs, t),
             exact: formatExactDuration(durationMs, t),
           }
-        const metrics = [tokenMetric, durationMetric?.exact]
+        const updatedAt = sidebar && entry.activity === 'inactive' ? summary?.updatedAt : undefined
+        const lastActivity = updatedAt !== undefined && updatedAt > 0 ? activityTime(updatedAt, now, t) : undefined
+        const metrics = [lastActivity, tokenMetric, durationMetric?.exact]
           .filter(value => value !== undefined)
           .join(' · ')
 
@@ -359,7 +377,9 @@ function CatalogRows({
               aria-level={level}
               aria-current={isCurrent || undefined}
               aria-label={[primaryLabel, secondary, metrics].filter(value => value !== '').join(' ')}
+              title={[primaryLabel, name].join('\n')}
               {...canExpand ? { 'aria-expanded': isExpanded } : {}}
+              data-subagent-catalog-id={sidebar ? entry.id : undefined}
               className={css.row}
               onClick={(event) => { open(event.currentTarget) }}
               onKeyDown={handleKey}
@@ -378,8 +398,10 @@ function CatalogRows({
                   </button>
                 )}
               <div className={css.clickarea}>
-                <span className={css.rowActivitySlot}>
-                  <StateDot state={entry.activity === 'running' ? 'ongoing' : completed ? 'done' : 'idle'} />
+                <span className={css.catalogAvatar} aria-hidden="true">
+                  <AgentAvatar seed={entry.id} size={sidebar ? 32 : 24} busy={entry.activity === 'running'} />
+                  <StateDot className={css.catalogAvatarStatus}
+                    state={entry.activity === 'running' ? 'ongoing' : completed ? 'done' : 'idle'} size={10} />
                 </span>
                 <span className={css.content}>
                   <span className={`${css.label} ${isCurrent ? css.currentLabel : ''}`}>{primaryLabel}</span>
@@ -388,6 +410,7 @@ function CatalogRows({
                   )}
                 </span>
                 <span className={css.metrics}>
+                  {lastActivity !== undefined && <span className={css.metricAge}>{lastActivity}</span>}
                   {tokenMetric !== undefined && <span className={css.metricToken}>{tokenMetric}</span>}
                   {durationMetric !== undefined && (
                     <span
@@ -447,6 +470,7 @@ function CatalogRows({
                   summaries={summaries}
                   expanded={expanded}
                   level={level + 1}
+                  {...sidebar === undefined ? {} : { sidebar }}
                   openChild={openChild}
                   {...openChildAside === undefined ? {} : { openChildAside }}
                   refreshProjection={refreshProjection}
@@ -600,7 +624,7 @@ function CatalogDropdown(props: CatalogDropdownProps) {
     ? undefined
     : catalog?.entries.find(entry => entry.id === currentSessionId)
   const switcherDisplayTitle = currentEntry !== undefined
-    ? currentEntry.label || entryName(currentEntry)
+    ? subagentDisplayTitle(summaries[currentEntry.id], currentEntry.label, entryName(currentEntry)) || entryName(currentEntry)
     : displayTitle
   const directChildren = catalog?.entries ?? []
   const directCount = directChildren.length
@@ -855,6 +879,101 @@ export function SubagentCatalogFooter({ renderSlot }: FactoryComponentPropsOf<'s
   return renderSlot('conversation.session.header.actions.subagent.footer', {})
 }
 
+/**
+ * Label the catalog tab with its existing subagent icon.
+ * @param props - Catalog locale.
+ * @returns Icon and tab label.
+ */
+export function SubagentCatalogTitle({ t }: PropsLocale<typeof NS>) {
+  return (
+    <>
+      <IconUsersOutlineRegular size={16} className={css.sidebarTabIcon} aria-hidden />
+      <span className={css.sidebarTabLabel}>{t('section.title')}</span>
+    </>
+  )
+}
+
+const completedPageSize = 10
+const sidebarGroupOrder = ['active', 'completed', 'inactive', 'external'] as const
+
+function SidebarCatalogSections(props: Omit<CatalogRowsProps, 'level' | 'sidebar'> & { t: TranslateNS<typeof NS> }) {
+  const { catalog, currentSessionId, summaries, t } = props
+  const [completedLimit, setCompletedLimit] = useState(completedPageSize)
+  const completedTree = useRef<HTMLDivElement>(null)
+  const headingId = useId()
+  if (catalog.entries.length === 0) {
+    return catalog.state === 'ready'
+      ? <p className={css.catalogEmpty}>{t('section.empty')}</p>
+      : <CatalogRows {...props} level={1} sidebar />
+  }
+  const groups: Record<(typeof sidebarGroupOrder)[number], SubagentCatalogSnapshot['entries']> = {
+    active: [], completed: [], inactive: [], external: [],
+  }
+  for (const entry of catalog.entries) {
+    const group = entry.mode === 'external' ? 'external'
+      : entry.activity === 'running' ? 'active'
+        : completedEntry(entry, summaries[entry.id]) ? 'completed' : 'inactive'
+    groups[group].push(entry)
+  }
+  groups.completed.sort((left, right) => (summaries[right.id]?.updatedAt ?? 0) - (summaries[left.id]?.updatedAt ?? 0))
+  const currentIndex = groups.completed.findIndex(entry => entry.id === currentSessionId)
+  const completedShown = Math.max(completedLimit, currentIndex + 1)
+
+  return (
+    <>
+      {catalog.state === 'error' && (
+        <CatalogRows {...props} level={1} catalog={{ ...catalog, entries: [] }} sidebar />
+      )}
+      {sidebarGroupOrder.map((group) => {
+        const entries = groups[group]
+        if (group !== 'active' && entries.length === 0) return null
+        const currentHeading = `${headingId}-${group}`
+        const visible = group === 'completed' ? entries.slice(0, completedShown) : entries
+        const remaining = entries.length - visible.length
+        return (
+          <section key={group} className={css.catalogGroup} aria-labelledby={currentHeading}>
+            <h3 id={currentHeading} className={css.catalogGroupHeading}>
+              {t(`sidebar.group.${group}`)}{' '}
+              <span className={css.catalogCount}>{entries.length}</span>
+            </h3>
+            {visible.length === 0
+              ? <p className={css.catalogEmpty}>{t('sidebar.emptyActive')}</p>
+              : (
+                <div
+                  id={`${currentHeading}-rows`}
+                  ref={group === 'completed' ? completedTree : undefined}
+                  role="tree"
+                  aria-labelledby={currentHeading}
+                  onKeyDown={(event) => { navigateCatalog(event, event.currentTarget) }}
+                >
+                  <CatalogRows {...props} catalog={{ ...catalog, state: 'ready', entries: visible }} level={1} sidebar />
+                </div>
+              )}
+            {remaining > 0 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className={css.revealCompleted}
+                aria-controls={`${currentHeading}-rows`}
+                onClick={() => {
+                  setCompletedLimit(completedShown + completedPageSize)
+                  requestAnimationFrame(() => {
+                    const added = completedTree.current?.querySelectorAll<HTMLElement>('[role="treeitem"][aria-level="1"]')
+                    added?.[visible.length]?.focus()
+                  })
+                }}
+              >
+                {t('sidebar.showMore', { count: Math.min(remaining, completedPageSize) })}
+                <IconChevronDownOutlineRegular size={14} aria-hidden />
+              </Button>
+            )}
+          </section>
+        )
+      })}
+    </>
+  )
+}
+
 /** Props supplied to the parent-Session catalog sidebar. */
 export type SubagentCatalogSidebarProps = PropsRuntime<'sidebar.right.pane.tab'> & PropsLocale<typeof NS>
   & PropsRenderFactories & Pick<SubagentCatalogInjected, 'prepareCatalog'>
@@ -870,46 +989,52 @@ export function SubagentCatalogSidebar({
   const { panel, tab } = useTabInfo()
   const { catalogs, summaries } = useCatalogs(useSessions, useSessionStatus)
   const { expanded, toggleBranch } = useCatalogBranches(catalogs, prepareCatalog)
-  const showFooter = useSession(snapshot => snapshot.subagent === null) && summaries[sessionId]?.origin !== 'subagent'
-  const catalog: SubagentCatalogSnapshot = catalogs[sessionId] ?? { entries: [], state: 'idle', error: null }
+  const parentSessionId = useSession(snapshot => snapshot.subagent?.address.parentSessionId)
+  const rootSessionId = parentSessionId ?? sessionId
+  const showFooter = parentSessionId === undefined && summaries[sessionId]?.origin !== 'subagent'
+  const catalog: SubagentCatalogSnapshot = catalogs[rootSessionId] ?? { entries: [], state: 'idle', error: null }
   const scroller = useRef<HTMLDivElement>(null)
-  const tree = useRef<HTMLDivElement>(null)
-  const position = useRef<{ scrollTop: number; origin: HTMLElement } | null>(null)
-  useEffect(() => { prepareLevel(prepareCatalog, sessionId) }, [prepareCatalog, sessionId])
+  const position = useRef<{ scrollTop: number; childSessionId: SessionId } | null>(null)
+  useEffect(() => { prepareLevel(prepareCatalog, rootSessionId) }, [prepareCatalog, rootSessionId])
   useLayoutEffect(() => {
-    if (!tab.visible || position.current === null || scroller.current === null) return
-    const { scrollTop, origin } = position.current
-    scroller.current.scrollTop = scrollTop
+    const list = scroller.current
+    if (!tab.visible || position.current === null || list === null) return
+    const { scrollTop, childSessionId } = position.current
+    list.scrollTop = scrollTop
     position.current = null
     // The tab host clears inert in its own layout effect.
-    queueMicrotask(() => { origin.focus({ preventScroll: true }) })
+    queueMicrotask(() => {
+      const items = treeItems(list)
+      const current = items.find(row => row.dataset.subagentCatalogId === childSessionId)
+      const target = current ?? list.querySelector<HTMLButtonElement>(`.${css.revealCompleted}`) ?? items[0]
+      target?.focus()
+    })
   }, [tab.visible])
 
-  const openChild = (address: SubagentAddress, origin: HTMLElement): void => {
-    if (scroller.current !== null) position.current = { scrollTop: scroller.current.scrollTop, origin }
-    tab.actions.openResource(subagentChatAddress(address), { params: { catalogPaneId: panel.id } })
+  const openChild = (address: SubagentAddress): void => {
+    if (scroller.current !== null) {
+      position.current = { scrollTop: scroller.current.scrollTop, childSessionId: address.childSessionId }
+    }
+    const params = tab.navigation.params
+    const readOnly = params !== undefined && 'childReadOnly' in params && params.childReadOnly === true
+    tab.actions.openResource(subagentChatAddress(address), { params: { catalogPaneId: panel.id, ...(readOnly ? { readOnly: true } : {}) } })
   }
 
   return (
     <div ref={scroller} className={css.sidebarCatalog} data-subagent-sidebar-list="">
-      {catalog.state === 'ready' && catalog.entries.length === 0 && (
-        <p className={css.sectionEmpty}>{t('section.empty')}</p>
-      )}
-      <div ref={tree} role="tree" aria-label={t('tree.aria')} onKeyDown={(event) => { navigateCatalog(event, tree.current) }}>
-        <CatalogRows
-          parentSessionId={sessionId}
-          currentSessionId={undefined}
-          catalog={catalog}
-          catalogs={catalogs}
-          summaries={summaries}
-          expanded={expanded}
-          level={1}
-          openChild={openChild}
-          refreshProjection={(id) => { prepareLevel(prepareCatalog, id) }}
-          toggleBranch={toggleBranch}
-          t={t}
-        />
-      </div>
+      <SidebarCatalogSections
+        key={rootSessionId}
+        parentSessionId={rootSessionId}
+        currentSessionId={parentSessionId === undefined ? undefined : sessionId}
+        catalog={catalog}
+        catalogs={catalogs}
+        summaries={summaries}
+        expanded={expanded}
+        openChild={openChild}
+        refreshProjection={(id) => { prepareLevel(prepareCatalog, id) }}
+        toggleBranch={toggleBranch}
+        t={t}
+      />
       {showFooter && renderFactorySlot('subagent.catalog.footer', {})}
     </div>
   )
@@ -932,6 +1057,19 @@ export function SubagentCatalogAction(props: SubagentCatalogActionProps) {
   const listedChild = props.useSessions(state => state.byId[props.sessionId]?.origin === 'subagent')
   if (addressedChild || listedChild) return null
   return <RootCatalogAction {...props} />
+}
+
+/**
+ * Present the existing native count control without navigating away from its Sidebar host.
+ * @param props Session-scoped native catalog sources and child presentation.
+ * @returns The standard catalog control and native list navigation.
+ */
+export function SubagentCatalogControl(props: FactoryComponentPropsOf<'subagent.catalog.control'>) {
+  const readOnly = props.childReadOnly === true
+  return <SubagentCatalogAction {...props}
+    openChild={address => props.openSidebarChild(address, readOnly)}
+    openChildAside={address => props.openSidebarChild(address, readOnly)}
+    openCatalogSidebar={() => props.openSidebarCatalog(readOnly)} />
 }
 
 /** Bind task-board visibility only in root conversations. */

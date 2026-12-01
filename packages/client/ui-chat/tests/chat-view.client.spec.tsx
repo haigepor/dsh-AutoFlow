@@ -11,7 +11,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useEffect, useMemo } from 'react'
 import { useMarkdownDelegate, type MarkdownDelegateFenceInfo, type MarkdownMenuTarget } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {
-  AssistantMessageNode, ChatFlowHookContext, ChatFlowOwnerProps, ChatFlowSlotProps,
+  AssistantMessageNode, ChatConversationViewNode, ChatFlowHookContext, ChatFlowOwnerProps, ChatFlowSlotProps,
   ChatNode, ChatNodeHookContext, ChatNodeOwnerProps, ChatProcessStatusOwnerProps, ChatSnapshot, UserBeforeOwnerProps,
   ChatViewSlotProps, CommandNode, CompactionSummaryNode, ContextMessageNode, ConversationNode,
   LegacyConversationSlice, ModelRetryNode, StartedToolCall, SteeringMessageNode,
@@ -27,7 +27,7 @@ import type {
   MessageImagesOwnerProps, NodeKey, TurnLocation,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
-import { SessionSeq, type SessionId } from '@deepseek-ai/dsh-session/types'
+import { SessionSeq, type SessionId, type TurnEndReason } from '@deepseek-ai/dsh-session/types'
 import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session/client'
 import type { KeyedSnapshotSelectorHook, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
 import { allowAllAccess, bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
@@ -50,6 +50,7 @@ import {
   TurnMaxTokensNodeView, UnknownNodeView, UserMessageNodeView,
 } from '../src/client/chat/MessageItem.tsx'
 import { TurnTailNodeView } from '../src/client/chat/TurnTailNodeView.tsx'
+import { TurnTriggerNodeView } from '../src/client/chat/TurnTriggerNodeView.tsx'
 import { TurnProcessNodeView } from '../src/client/chat/TurnProcessNodeView.tsx'
 import { SystemPromptNodeView } from '../src/client/chat/SystemPromptRow.tsx'
 import { formatRunDuration as durationParts } from '../src/client/chat/message-chrome.ts'
@@ -288,6 +289,7 @@ type ToolOwner = Pick<ChatNodeOwnerProps, 'openFile' | 'inspectCall'> & {
 const renderCommandSlot: React.ComponentProps<typeof CommandNodeView>['renderSlot'] =
   (_key, _owner, opts) => opts?.fallback ?? null
 const renderTurnTailSlot: React.ComponentProps<typeof TurnTailNodeView>['renderSlot'] = () => null
+const renderNativeChatInput: ChatFlowSlotProps['renderSlotChain'] = (_key, _owner, options) => options?.fallback ?? null
 
 function HarnessChatFlow({ standard, owner, hookContext, renderSlot, useConnectionState }: {
   readonly standard: HarnessStandardProps
@@ -300,8 +302,9 @@ function HarnessChatFlow({ standard, owner, hookContext, renderSlot, useConnecti
     useGroupAction: CHAT_FLOW_INJECT.hooks.groupAction(standard, hookContext),
     useGroupHeaderAction: CHAT_FLOW_INJECT.hooks.groupHeaderAction(standard, hookContext),
   }), [standard, hookContext])
-  const { renderSlot: _rootRenderSlot, __renders: _rootRenders, ...shared } = standard
+  const { renderSlot: _rootRenderSlot, __renders: _rootRenders, readOnly: _conversationFocus, ...shared } = standard
   return <ChatFlow {...shared} {...owner} {...hooks} renderSlot={renderSlot}
+    renderSlotChain={renderNativeChatInput}
     useConnectionState={useConnectionState} />
 }
 
@@ -331,7 +334,7 @@ function HarnessChatNode({
     useDisclosure: CHAT_NODE_INJECT.hooks.disclosure(standard, hookContext),
     useGroupAction: CHAT_NODE_INJECT.hooks.groupAction(standard, hookContext),
   }), [standard, hookContext])
-  const { renderSlot: _rootRenderSlot, __renders: _rootRenders, ...shared } = standard
+  const { renderSlot: _rootRenderSlot, __renders: _rootRenders, readOnly: _conversationFocus, ...shared } = standard
   const nodeProps = { ...shared, ...owner, ...hooks }
   switch (owner.node.kind) {
     case 'user':
@@ -340,6 +343,8 @@ function HarnessChatNode({
       return <UserMessageNodeView {...nodeProps} node={owner.node} renderSlotChain={() => null} />
     case 'context':
       return <ContextMessageNodeView {...nodeProps} node={owner.node} />
+    case 'turn-trigger':
+      return <TurnTriggerNodeView {...nodeProps} node={owner.node} />
     case 'assistant-step':
       return <AssistantNodeView {...nodeProps} node={owner.node} renderSlot={renderAssistantSlot} />
     case 'command':
@@ -866,6 +871,185 @@ describe('Chat node rendering', () => {
 })
 
 describe('ChatView', () => {
+  it.each(['timeline', 'process-group'] as const)('combines consecutive runtime Context rows into one native panel in %s', (placement) => {
+    const sources = [{ kind: 'visual-curator-batch' }, { kind: 'subagent-settled', stopReason: 'completed' }, { kind: 'runtime-context' }]
+    const nodes = sources.map((source, index) => ({ ...context(index + 2, `Original context ${index + 1}.`, placement === 'process-group' ? 1 : undefined),
+      source, producer: { role: 'inject' as const, label: source.kind } }))
+    const raw = chatSnapshotFixture({ nodes: placement === 'process-group' ? [userInTurn(1, 'Keep the original image.', 1), ...nodes] : nodes,
+      turnTimings: new Map([[1, { startTime: 0 }]]) })
+    const builder = new ChatSnapshotBuilder(), state = new ProcessState(), groups = new ConversationGroupStore<ProcessGroupData>()
+    const snapshot = installGroupedSnapshot(builder, state, groups, raw), h = makeHarness({ chat: snapshot }, { running: true })
+    h.setGrouped(groups)
+    h.setTranscriptView('verbose')
+    const view = render(<h.ChatView {...h.props} />)
+    const headers = view.getAllByRole('button', { name: /^上下文注入/ })
+    expect(headers).toHaveLength(1)
+    const header = view.getByRole('button', { name: /^上下文注入/ })
+    expect(header.getAttribute('aria-expanded')).toBe('false')
+    expect(view.container.querySelectorAll('[data-context-notification-detail]')).toHaveLength(0)
+    expect(snapshot.nodes.values().filter(node => node.kind === 'context')).toHaveLength(3)
+    fireEvent.click(header)
+    const details = [...view.container.querySelectorAll('[data-context-notification-detail]')]
+    expect(details).toHaveLength(3)
+    expect(details.map(detail => detail.querySelector('[data-context-source]')?.textContent)).toEqual(sources.map(source => source.kind))
+    expect(details.map(detail => detail.querySelector('time')?.dateTime)).toEqual([2, 3, 4].map(seq => new Date(seq * 1_000).toISOString()))
+    for (const index of [1, 2, 3]) expect(view.getByText(`Original context ${index}.`)).toBeDefined()
+    expect(view.container.querySelectorAll('[data-process-activity]')).toHaveLength(0)
+  })
+
+  it('keeps an opened native Context panel and its details mounted when another input arrives', () => {
+    const builder = new ChatSnapshotBuilder(), state = new ProcessState(), groups = new ConversationGroupStore<ProcessGroupData>()
+    const project = (count: number) => installGroupedSnapshot(builder, state, groups, chatSnapshotFixture({
+      nodes: [userInTurn(1, 'Preserve this source.', 1), ...Array.from({ length: count }, (_, index) => ({ ...context(index + 2, `Original context ${index + 2}.`, 1),
+        source: { kind: 'runtime-context' }, producer: { role: 'inject' as const, label: 'runtime-context' } }))],
+      turnTimings: new Map([[1, { startTime: 0 }]]),
+    }))
+    const snapshot = project(2), h = makeHarness({ chat: snapshot }, { running: true })
+    h.setGrouped(groups)
+    h.setTranscriptView('verbose')
+    const view = render(<h.ChatView {...h.props} />), header = view.getByRole('button', { name: '上下文注入 · 2 条' })
+    fireEvent.click(header)
+    const body = view.container.querySelector('[data-context-injection-body]'), original = view.getByText('Original context 2.')
+    act(() => { h.set({ chat: project(3) }) })
+    expect(view.getByRole('button', { name: '上下文注入 · 3 条' })).toBe(header)
+    expect(header.getAttribute('aria-expanded')).toBe('true')
+    expect(view.container.querySelector('[data-context-injection-body]')).toBe(body)
+    expect(view.getByText('Original context 2.')).toBe(original)
+    expect(view.container.querySelectorAll('[data-context-notification-detail]')).toHaveLength(3)
+  })
+
+  it('separates Context panels at replies, tools, users and explicit or unconfirmed failures', () => {
+    const injected = (seq: number, source: Record<string, unknown> & { kind: string }, turn = 1) => ({ ...context(seq, `Original context ${seq}.`, turn),
+      source, producer: { role: 'inject' as const, label: source.kind } })
+    const raw = chatSnapshotFixture({ nodes: [userInTurn(1, 'First user boundary.', 1),
+      injected(2, { kind: 'runtime-context' }), injected(3, { kind: 'visual-curator-batch' }), assistant(4, 'Visible assistant boundary.', 1, 1),
+      injected(5, { kind: 'runtime-context' }), injected(6, { kind: 'visual-curator-batch' }), reasoningAssistant(7, 'Inspect the current source.', 1, 2), toolResult(8, 'context-boundary'),
+      injected(9, { kind: 'runtime-context' }), injected(10, { kind: 'visual-curator-batch' }),
+      { ...injected(11, { kind: 'runtime-context', error: 'Runtime failed.', summary: 'Runtime failed.' }), form: 'notice' },
+      { ...injected(12, { kind: 'subagent-settled', stopReason: 'error', summary: 'Child failed.' }), form: 'notice' },
+      { ...injected(13, { kind: 'subagent-settled', summary: 'Historical child outcome.' }), form: 'notice' },
+      userInTurn(14, 'Second user boundary.', 2), injected(15, { kind: 'runtime-context' }, 2), injected(16, { kind: 'visual-curator-batch' }, 2)],
+    turnTimings: new Map([[1, { startTime: 0 }], [2, { startTime: 14_000 }]]),
+    })
+    const builder = new ChatSnapshotBuilder(), state = new ProcessState(), groups = new ConversationGroupStore<ProcessGroupData>()
+    const snapshot = installGroupedSnapshot(builder, state, groups, raw), h = makeHarness({ chat: snapshot }, { running: true })
+    h.setGrouped(groups)
+    h.setTranscriptView('verbose')
+    const view = render(<h.ChatView {...h.props} />)
+    expect({ panels: view.getAllByRole('button', { name: /^上下文注入/ }).length,
+      combinedPanels: view.getAllByRole('button', { name: '上下文注入 · 2 条' }).length,
+      originalContexts: snapshot.nodes.values().filter(node => node.kind === 'context').length,
+      runtimeFailureVisible: !!view.queryByText('Runtime failed.'), childFailureVisible: !!view.queryByText('Child failed.'),
+      unknownOutcomeVisible: !!view.queryByText('Historical child outcome.'),
+    }).toMatchInlineSnapshot(`
+      {
+        "childFailureVisible": true,
+        "combinedPanels": 4,
+        "originalContexts": 11,
+        "panels": 7,
+        "runtimeFailureVisible": true,
+        "unknownOutcomeVisible": true,
+      }
+    `)
+    expect(view.getByText('Visible assistant boundary.')).toBeDefined()
+    expect(view.getByText('First user boundary.')).toBeDefined()
+    expect(view.getByText('Second user boundary.')).toBeDefined()
+    expect(view.getByTestId('tool-seat-context-boundary')).toBeDefined()
+    const first = view.getAllByRole('button', { name: '上下文注入 · 2 条' }).find(button => button.closest('[data-chat-turn="1"]'))
+    if (first === undefined) throw new Error('missing first Context panel')
+    fireEvent.click(first)
+    expect([...view.container.querySelectorAll('[data-context-notification-detail]')].map(detail => detail.getAttribute('data-context-notification-detail'))).toEqual(['2', '3'])
+  })
+
+  it('compacts adjacent execution notices without merging replies, explicit errors or subagent results', () => {
+    const request = (seq: number, text: string, source = { kind: 'workflow-request' }) => ({ ...context(seq, text), source })
+    const raw = chatSnapshotFixture({ nodes: [request(1, 'First request.'), request(2, 'Second request.'), request(3, 'Third request.'),
+      assistant(4, 'Visible assistant boundary.'), request(5, 'Fourth request.'), request(6, 'Fifth request.'),
+      { ...context(7, 'Explicit failure diagnostic.'), source: { kind: 'workflow-request', update: { error: 'Inspection failed.' } } },
+      { ...context(8, 'Original child failure.'), source: { kind: 'subagent-settled', stopReason: 'error', senderSessionId: SID } }, user(9, 'Keep my request visible.')],
+    })
+    const builder = new ChatSnapshotBuilder()
+    const snapshot = builder.replace({ nodes: raw.nodes.values().map<ChatConversationViewNode>(node => node.kind === 'context'
+      ? { ...node, kind: 'turn-trigger', groupTree: 'input' } : node), timeline: raw.timeline })
+    builder.publish()
+    const h = makeHarness({ chat: snapshot }), view = render(<h.ChatView {...h.props} />)
+    expect({ headers: [...view.container.querySelectorAll('[data-turn-trigger-separator]')].map(header => header.querySelector('span:nth-child(2)')?.textContent),
+      collapsedDetails: view.container.querySelectorAll('[data-turn-trigger-detail]').length,
+      originalTriggers: snapshot.nodes.values().filter(node => node.kind === 'turn-trigger').length,
+      assistantVisible: !!view.queryByText('Visible assistant boundary.'), userVisible: !!view.queryByText('Keep my request visible.'),
+    }).toMatchInlineSnapshot(`
+      {
+        "assistantVisible": true,
+        "collapsedDetails": 0,
+        "headers": [
+          "收到 3 条执行请求",
+          "收到 2 条执行请求",
+          "收到执行请求",
+          "子智能体执行失败",
+        ],
+        "originalTriggers": 7,
+        "userVisible": true,
+      }
+    `)
+    fireEvent.click(view.getByRole('button', { name: /收到 3 条执行请求/ }))
+    expect(view.container.querySelectorAll('[data-turn-trigger-detail]')).toHaveLength(3)
+    expect(view.getByText('First request.')).toBeDefined()
+    expect(view.getByText('Second request.')).toBeDefined()
+    expect(view.getByText('Third request.')).toBeDefined()
+    fireEvent.click(view.getByRole('button', { name: /收到 2 条执行请求/ }))
+    expect(view.container.querySelectorAll('[data-turn-trigger-detail]')).toHaveLength(5)
+    fireEvent.click(view.getByRole('button', { name: /^收到执行请求/ }))
+    expect(view.getByText('Explicit failure diagnostic.')).toBeDefined()
+    expect(snapshot.nodes.values().filter(node => node.kind === 'turn-trigger')).toHaveLength(7)
+  })
+
+  it.each([null, {}, { kind: 'workflow-request' }])('combines adjacent execution requests across empty settled Turns with source %j', (source) => {
+    const raw = chatSnapshotFixture({ nodes: [
+      { ...context(1, 'First recorded request.', 1), source },
+      { ...assistant(2, '', 1), blocks: [] },
+      { ...context(4, 'Second recorded request.', 2), source },
+      { ...assistant(5, '', 2), blocks: [] },
+      user(7, 'Next human message.'),
+    ], turnTimings: new Map([[1, { startTime: 0, endTime: 1000 }], [2, { startTime: 2000, endTime: 3000 }]]),
+    turnEnds: new Map([[1, 3], [2, 6]]) })
+    const builder = new ChatSnapshotBuilder()
+    const snapshot = builder.replace({ nodes: raw.nodes.values().map<ChatConversationViewNode>(node => node.kind === 'context'
+      ? { ...node, kind: 'turn-trigger', groupTree: 'input' } : node), timeline: raw.timeline })
+    builder.publish()
+    const h = makeHarness({ chat: snapshot }), view = render(<h.ChatView {...h.props} />)
+    const headers = view.container.querySelectorAll('[data-turn-trigger-separator]')
+    expect(headers).toHaveLength(1)
+    expect(headers[0]?.textContent).toContain('收到 2 条执行请求')
+    fireEvent.click(view.getByRole('button', { name: /收到 2 条执行请求/ }))
+    expect(view.getByText('First recorded request.')).toBeDefined()
+    expect(view.getByText('Second recorded request.')).toBeDefined()
+    expect(view.getByText('Next human message.')).toBeDefined()
+    expect(snapshot.nodes.values().filter(node => node.kind === 'turn-trigger')).toHaveLength(2)
+  })
+
+  it('combines simultaneous successful child returns and requests while retaining their original details', () => {
+    const raw = chatSnapshotFixture({ nodes: [
+      { ...context(1, 'Original successful child receipt.'), source: { kind: 'subagent-settled', stopReason: 'completed', senderSessionId: SID } },
+      { ...context(2, 'Original execution request.'), source: { kind: 'visual-curator-batch' } },
+      { ...context(3, 'Next minute request.'), time: 120_000, source: { kind: 'visual-curator-batch' } },
+      { ...context(4, 'Original failed child receipt.'), time: 120_001, source: { kind: 'subagent-settled', stopReason: 'error', senderSessionId: SID } },
+    ] })
+    const builder = new ChatSnapshotBuilder()
+    const snapshot = builder.replace({ nodes: raw.nodes.values().map<ChatConversationViewNode>(node => node.kind === 'context'
+      ? { ...node, kind: 'turn-trigger', groupTree: 'input' } : node), timeline: raw.timeline })
+    builder.publish()
+    const h = makeHarness({ chat: snapshot }), view = render(<h.ChatView {...h.props} />)
+    const headers = view.container.querySelectorAll('[data-turn-trigger-separator]')
+    expect(headers).toHaveLength(3)
+    const first = headers[0]
+    if (!first) throw new Error('Missing grouped notification control')
+    fireEvent.click(first)
+    expect(view.getByText('Original successful child receipt.')).toBeDefined()
+    expect(view.getByText('Original execution request.')).toBeDefined()
+    expect(snapshot.nodes.values().filter(node => node.kind === 'turn-trigger')).toHaveLength(4)
+    expect(headers[2]?.textContent).toContain('执行失败')
+  })
+
   it('renders only referenced Nodes without deleting unreferenced Node data', () => {
     const snapshot = chatSnapshotFixture({ nodes: [user(1, 'included'), user(2, 'omitted')] })
     const h = makeHarness({}, {}, snapshot)
@@ -943,6 +1127,74 @@ describe('ChatView', () => {
     expect(view.queryByRole('textbox', { name: outside.key })).toBeNull()
   })
 
+  it.each(['compact', 'standard', 'detailed', 'verbose'] as const)('uses only native disclosures for an all-Context process in %s mode', (mode) => {
+    const builder = new ChatSnapshotBuilder(), state = new ProcessState(), groups = new ConversationGroupStore<ProcessGroupData>()
+    const source = chatSnapshotFixture({ nodes: [userInTurn(1, 'inspect this image', 1),
+      { ...context(2, 'Original source instructions.', 1), producer: { role: 'inject', label: 'source-policy' } },
+      { ...context(3, 'Original boundary evidence.', 1), producer: { role: 'inject', label: 'edge-evidence' } }],
+    turnTimings: new Map([[1, { startTime: 0 }]]) })
+    const h = makeHarness({ chat: installGroupedSnapshot(builder, state, groups, source) }, { running: true })
+    h.setGrouped(groups)
+    h.setTranscriptView(mode)
+    const view = render(<h.ChatView {...h.props} />)
+    const group = view.container.querySelector<HTMLElement>('[data-chat-group-key]')
+    if (group === null) throw new Error('missing Context process group')
+    expect(group.querySelector('[data-process-activity]')).toBeNull()
+    expect(group.querySelector('[data-step-process-body]')?.closest('[hidden]')).toBeNull()
+    expect(group.hasAttribute('data-chat-anchor-key')).toBe(true)
+    const nativeRows = within(group).getAllByRole('button', { name: /^上下文注入/ })
+    expect(nativeRows).toHaveLength(2)
+    const first = within(group).getByRole('button', { name: /source-policy/ }), second = within(group).getByRole('button', { name: /edge-evidence/ })
+    expect(view.queryByText('Original source instructions.')).toBeNull()
+    fireEvent.click(first)
+    expect(view.getByText('Original source instructions.')).toBeDefined()
+    expect(view.queryByText('Original boundary evidence.')).toBeNull()
+    fireEvent.click(second)
+    expect(view.getByText('Original boundary evidence.')).toBeDefined()
+    fireEvent.click(first)
+    expect(view.queryByText('Original source instructions.')).toBeNull()
+    expect(view.getByText('Original boundary evidence.')).toBeDefined()
+  })
+
+  it('preserves native Context details and group anchors when a failed tool joins the process', () => {
+    const builder = new ChatSnapshotBuilder(), state = new ProcessState(), groups = new ConversationGroupStore<ProcessGroupData>()
+    const input = userInTurn(1, 'inspect this image', 1), instructions = context(2, 'Original source instructions.', 1)
+    const project = (nodes: ConversationNode[], closed = false) => installGroupedSnapshot(builder, state, groups, chatSnapshotFixture({
+      nodes,
+      turnTimings: new Map([[1, { startTime: 0, ...(closed ? { endTime: 6_000 } : {}) }]]),
+      ...(closed ? { turnEnds: new Map([[1, 7]]), turnEndReasons: new Map([[1, { kind: 'error', error: { code: 'UNKNOWN', message: 'plugin exploded' } } satisfies TurnEndReason]]) } : {}),
+    }))
+    const h = makeHarness({ chat: project([input, instructions]) }, { running: true })
+    h.setGrouped(groups)
+    h.setTranscriptView('compact')
+    const view = render(<h.ChatView {...h.props} />)
+    const group = view.container.querySelector<HTMLElement>('[data-chat-group-key]')
+    if (group === null) throw new Error('missing Context process group')
+    const anchor = group.getAttribute('data-chat-anchor-key')
+    fireEvent.click(within(group).getByRole('button', { name: '上下文注入' }))
+    const originalBody = group.querySelector('[data-context-injection-body]')
+    expect(originalBody?.textContent).toContain('Original source instructions.')
+    act(() => { h.set({ chat: project([input, instructions, context(3, 'Additional source evidence.', 1)]) }) })
+    expect(view.container.querySelector('[data-chat-group-key]')).toBe(group)
+    expect(group.querySelector('[data-context-injection-body]')).toBe(originalBody)
+    expect(group.querySelector('[data-process-activity]')).toBeNull()
+    act(() => {
+      h.set({ chat: project([input, instructions, context(3, 'Additional source evidence.', 1), reasoningAssistant(4, 'Check the source boundaries.', 1, 1),
+        { ...toolResult(5, 'failed-inspection'), isError: true }, turnError(6)], true) })
+      h.setSession({ running: false })
+    })
+    expect(view.container.querySelector('[data-chat-group-key]')).toBe(group)
+    expect(group.getAttribute('data-chat-anchor-key')).toBe(anchor)
+    const header = group.querySelector<HTMLButtonElement>('[data-process-activity]')
+    if (header === null) throw new Error('missing mixed-process disclosure')
+    expect(header.textContent).toContain(zh['message.toolError'])
+    expect(view.getByText('plugin exploded')).toBeDefined()
+    expect(group.querySelector('[data-context-injection-body]')).toBe(originalBody)
+    fireEvent.click(header)
+    expect(originalBody?.closest('[hidden]')).toBeNull()
+    expect(view.getByTestId('tool-seat-failed-inspection').closest('[hidden]')).toBeNull()
+  })
+
   it.each(['compact', 'standard', 'detailed', 'verbose'] as const)('keeps the feature-owned status visible with expandable real details in %s mode', (mode) => {
     const builder = new ChatSnapshotBuilder(), state = new ProcessState(), groups = new ConversationGroupStore<ProcessGroupData>()
     const source = chatSnapshotFixture({
@@ -967,6 +1219,268 @@ describe('ChatView', () => {
     expect(body.textContent).toContain('codex_image_generate:image')
     fireEvent.click(header)
     expect(body.hasAttribute('hidden')).toBe(true)
+  })
+
+  it.each([false, true])('shows a recorded tool failure (nested: %s) in closed disclosures without hiding the reply', (nested) => {
+    const builder = new ChatSnapshotBuilder(), state = new ProcessState(), groups = new ConversationGroupStore<ProcessGroupData>()
+    const tool = { ...toolResult(3, 'failed-tool'), turn: 1, isError: !nested,
+      subCalls: nested ? [{ ...toolResult(3, 'nested-read', 'read'), isError: true }] : [] }
+    const snapshot = installGroupedSnapshot(builder, state, groups, chatSnapshotFixture({
+      nodes: [userInTurn(1, 'try the command', 1), tool,
+        assistant(4, 'Retried with a different route.', 1, 2)],
+      turnTimings: new Map([[1, { startTime: 0 }]]),
+      turnEnds: new Map([[1, 5]]),
+    }))
+    const h = makeHarness({ chat: snapshot })
+    h.setGrouped(groups)
+    h.setTranscriptView('compact')
+    const view = render(<h.ChatView {...h.props} />)
+    const control = turnProcessControl(view.container)!
+    const failureLabel = h.props.t('message.toolError')
+    expect(control.getAttribute('aria-expanded')).toBe('false')
+    expect(control.textContent).toContain(failureLabel)
+    expect(view.getByText('Retried with a different route.').closest('[hidden]')).toBeNull()
+    fireEvent.click(control)
+    const header = view.getByRole('button', { name: new RegExp(failureLabel) })
+    expect(header).not.toBe(control)
+    expect(header.querySelector('[data-step-process-chevron]')).not.toBeNull()
+    expect(view.getByTestId('tool-seat-failed-tool').closest('[hidden]')).not.toBeNull()
+    fireEvent.click(header)
+    expect(view.getByTestId('tool-seat-failed-tool').closest('[hidden]')).toBeNull()
+  })
+
+  it.each(['compact', 'verbose'] as const)('uses only the step disclosure for a compact Turn in %s mode', (mode) => {
+    const builder = new ChatSnapshotBuilder(), state = new ProcessState(), groups = new ConversationGroupStore<ProcessGroupData>()
+    const source = chatSnapshotFixture({
+      nodes: [userInTurn(1, 'manual input', 1), reasoningAssistant(2, 'manual analysis', 1, 1),
+        assistant(3, 'manual answer', 1), userInTurn(5, 'workflow input', 2),
+        reasoningAssistant(6, 'workflow analysis', 2, 1), assistant(7, 'workflow result', 2, 2)],
+      turnTimings: new Map([[1, { startTime: 0 }], [2, { startTime: 4_000 }],
+        [3, { startTime: 8_000, endTime: 10_000 }], [4, { startTime: 10_000, endTime: 12_000 }]]),
+      turnEnds: new Map([[1, 4], [2, 8], [3, 9], [4, 10]]),
+    })
+    const snapshot = installGroupedSnapshot(builder, state, groups, source)
+    const h = makeHarness({ chat: snapshot })
+    h.setGrouped(groups)
+    h.setTranscriptView(mode)
+    const view = render(<h.ChatView {...h.props} />)
+    const owner = snapshot.nodes.values().find(node => node.kind === 'user' && node.anchorSeq === 5)
+    if (owner === undefined) throw new Error('missing workflow input Node')
+    expect(view.container.querySelector('[data-turn-process="2"]')).not.toBeNull()
+    expect(view.container.querySelector('[data-turn-process="3"]')).not.toBeNull()
+    act(() => {
+      builder.apply({ upserts: [{ ...owner, compactTurnProcess: true }], timeline: snapshot.timeline })
+      builder.publish()
+    })
+    expect(view.container.querySelector('[data-turn-process="1"]')).not.toBeNull()
+    expect(view.container.querySelector('[data-turn-process="2"]')).toBeNull()
+    expect(view.container.querySelector('[data-turn-process="3"]')).toBeNull()
+    expect(view.container.querySelector('[data-turn-process="4"]')).not.toBeNull()
+    expect(view.getByText('workflow result').closest('[hidden]')).toBeNull()
+    const group = view.container.querySelector<HTMLElement>('[data-step-process][data-chat-turn="2"]')!
+    const header = within(group).getByRole('button')
+    const body = group.querySelector('[data-step-process-body]')!
+    expect(header.getAttribute('aria-expanded')).toBe('false')
+    expect(body.hasAttribute('hidden')).toBe(true)
+    fireEvent.click(header)
+    expect(header.getAttribute('aria-expanded')).toBe('true')
+    expect(body.hasAttribute('hidden')).toBe(false)
+    expect(body.textContent).toContain('workflow analysis')
+  })
+
+  it.each(['compact', 'verbose'] as const)('keeps one disclosure and an outside summary for noncontiguous marked Turns in %s mode', (mode) => {
+    const builder = new ChatSnapshotBuilder(), state = new ProcessState(), groups = new ConversationGroupStore<ProcessGroupData>()
+    const source = chatSnapshotFixture({
+      nodes: [userInTurn(1, 'first workflow request', 1), reasoningAssistant(2, 'first workflow reasoning', 1, 1),
+        turnError(2.25), turnMaxTokens(2.5),
+        userInTurn(4, 'manual input', 2), assistant(5, 'manual answer', 2),
+        userInTurn(7, 'last workflow request', 3), assistant(8, 'last workflow answer', 3)],
+      turnTimings: new Map([[1, { startTime: 0 }], [2, { startTime: 3_000 }], [3, { startTime: 6_000 }]]),
+      turnEnds: new Map([[1, 3], [2, 6], [3, 9]]),
+    })
+    const snapshot = installGroupedSnapshot(builder, state, groups, source)
+    const h = makeHarness({ chat: snapshot })
+    h.setGrouped(groups)
+    h.setTranscriptView(mode)
+    h.setNodeRenderer((_slot, owner) => {
+      if (owner.groupPart === 'logical-process-heading') return <span>Workflow progress {owner.node.anchorSeq}</span>
+      if (owner.groupPart === 'logical-process-summary') return <p>Workflow summary {owner.node.anchorSeq}</p>
+      if (owner.node.kind === 'assistant-step') {
+        return <span>{owner.node.data.blocks.map(block => 'text' in block ? block.text : '').join('')}</span>
+      }
+      return null
+    })
+    const markTurn = (seq: number) => {
+      const marker = snapshot.nodes.values().find(node => node.kind === 'user' && node.anchorSeq === seq)
+      if (marker === undefined) throw new Error(`missing workflow request ${seq}`)
+      builder.apply({
+        upserts: [{ ...marker, compactTurnProcess: true, turnProcessGroup: { key: 'image-1' } }], timeline: snapshot.timeline,
+      })
+      const input = builder.groupInput()
+      state.accept(input)
+      const update = state.output()
+      if (update !== null) groups.prepareAndInstall(update, input.readNode)
+      builder.publish()
+      groups.publish()
+    }
+    markTurn(1)
+    const view = render(<h.ChatView {...h.props} />)
+    const header = view.getByRole('button', { name: 'Workflow progress 1' })
+    const logical = header.closest('[data-chat-logical-process]')!
+    const body = logical.querySelector('[data-step-process-body]')!
+    expect(header.getAttribute('aria-controls')).toBe(body.id)
+    expect(header.getAttribute('aria-expanded')).toBe('false')
+    expect(body.hasAttribute('hidden')).toBe(true)
+    fireEvent.click(header)
+    expect(header.getAttribute('aria-expanded')).toBe('true')
+    expect(body.hasAttribute('hidden')).toBe(false)
+    act(() => { markTurn(7) })
+    expect(view.getByRole('button', { name: 'Workflow progress 7' })).toBe(header)
+    expect(view.container.querySelectorAll('[data-chat-logical-process]')).toHaveLength(1)
+    expect(body.textContent).toContain('first workflow reasoning')
+    expect(body.textContent).toContain('last workflow answer')
+    expect(view.getByText('manual answer').closest('[data-chat-logical-process]')).toBeNull()
+    fireEvent.click(header)
+    expect(body.hasAttribute('hidden')).toBe(true)
+    expect(view.getByText('Workflow summary 7').closest('[hidden]')).toBeNull()
+    expect(view.queryByText('Workflow summary 1')).toBeNull()
+    for (const kind of ['turn-error', 'turn-max-tokens']) {
+      const warning = view.container.querySelector(`[data-chat-flow-kind="${kind}"]`)!
+      expect(warning.closest('[data-chat-logical-process], [hidden]')).toBeNull()
+    }
+  })
+
+  it('folds original workflow Turns into sections and reveals an incrementally failed tool from browser find', () => {
+    const builder = new ChatSnapshotBuilder(), state = new ProcessState(), groups = new ConversationGroupStore<ProcessGroupData>()
+    const originalTool = { ...toolResult(2, 'workflow-tool'), turn: 1 }
+    const snapshot = installGroupedSnapshot(builder, state, groups, chatSnapshotFixture({
+      nodes: [userInTurn(1, 'first request', 1), originalTool,
+        userInTurn(4, 'native input', 2), assistant(5, 'Native reply.', 2),
+        userInTurn(7, 'first receipt', 3), assistant(7.5, 'First stage commentary.', 3),
+        userInTurn(9, 'second request', 4)],
+      turnTimings: new Map([[1, { startTime: 0 }], [2, { startTime: 3000 }], [3, { startTime: 6000 }], [4, { startTime: 8000 }]]),
+      turnEnds: new Map([[1, 3], [2, 6], [3, 8], [4, 10]]),
+    }))
+    const publish = (upserts: readonly ChatConversationViewNode[]) => {
+      builder.apply({ upserts, timeline: snapshot.timeline })
+      const input = builder.groupInput()
+      state.accept(input)
+      const update = state.output()
+      if (update !== null) groups.prepareAndInstall(update, input.readNode)
+      builder.publish()
+      groups.publish()
+    }
+    publish(snapshot.nodes.values().flatMap((node) => {
+      if (node.kind !== 'user' || node.anchorSeq === 4) return []
+      return [{ ...node, compactTurnProcess: true, turnProcessGroup: {
+        key: 'image', sectionKey: node.anchorSeq === 9 ? 'edges' : 'subject',
+        ...node.anchorSeq === 7 ? { sectionMember: 'evidence' as const } : {},
+      } }]
+    }))
+    const h = makeHarness({ chat: snapshot })
+    h.setGrouped(groups)
+    h.setNodeRenderer((_slot, owner) => {
+      if (owner.groupPart === 'logical-process-heading') return <span>Image</span>
+      if (owner.groupPart === 'logical-process-actions') return <button type="button">Original image</button>
+      if (owner.groupPart === 'logical-section-heading') return <span>{owner.node.turnProcessGroup?.sectionKey}</span>
+      if (owner.groupPart === 'logical-section-summary') return owner.node.anchorSeq === 7 ? <span>Subject confirmed.</span> : null
+      if (owner.node.kind === 'tool-call') return <span>Original tool detail</span>
+      if (owner.node.kind === 'user') return <span>Workflow entry {owner.node.anchorSeq}</span>
+      if (owner.node.kind === 'assistant-step') return <span>{owner.node.anchorSeq === 5 ? 'Native reply.' : 'First stage commentary.'}</span>
+      return null
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    const photo = view.getByRole('button', { name: 'Image' })
+    expect(view.getByText('Native reply.').closest('[data-chat-logical-process]')).toBeNull()
+    fireEvent.click(photo)
+    const subject = view.getByRole('button', { name: 'subject' })
+    const edges = view.getByRole('button', { name: 'edges' })
+    expect(subject.getAttribute('aria-expanded')).toBe('false')
+    expect(view.getByRole('button', { name: 'Original image' }).closest('[data-chat-logical-section]')).toBeNull()
+    const summary = within(subject).getByText('Subject confirmed.')
+    expect(summary.parentElement?.id).toBe(subject.getAttribute('aria-describedby'))
+    expect(within(subject).getByText('·').getAttribute('aria-hidden')).toBe('true')
+    expect(view.container.ownerDocument.getElementById(edges.getAttribute('aria-describedby')!)?.textContent).toBe('')
+    const detail = view.getByText('Original tool detail')
+    expect(detail.closest('[hidden]')).not.toBeNull()
+    fireEvent.click(subject)
+    const stage = within(subject.closest('section')!)
+    const execution = stage.getByRole('button', { name: h.props.t('message.logicalSection.details') })
+    const receipt = stage.getByText('Workflow entry 7')
+    const request = stage.getByText('Workflow entry 1')
+    const commentary = stage.getByText('First stage commentary.')
+    expect(receipt.closest('[hidden]')).toBeNull()
+    expect(execution.getAttribute('aria-expanded')).toBe('false')
+    expect(request.closest('[hidden]')).toBe(detail.closest('[hidden]'))
+    expect(commentary.closest('[hidden]')).toBe(detail.closest('[hidden]'))
+    expect(request.compareDocumentPosition(detail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(detail.compareDocumentPosition(commentary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(subject)
+
+    const tool = snapshot.nodes.values().find(node => node.kind === 'tool-call')
+    if (tool?.kind !== 'tool-call') throw new Error('workflow tool fixture is missing')
+    const failedChild = { ...toolResult(2, 'nested-read', 'read'), isError: true }
+    act(() => publish([{ ...tool, data: { root: { ...originalTool, subCalls: [failedChild] } } }]))
+    const failure = h.props.t('message.toolError')
+    expect(photo.textContent).toContain(failure)
+    expect(view.getByRole('button', { name: `subject ${failure}` })).toBe(subject)
+    expect(edges.textContent).not.toContain(failure)
+
+    fireEvent.click(photo)
+    const hiddenDetails = detail.closest('[hidden]')!
+    fireEvent(hiddenDetails, new Event('beforematch', { bubbles: true }))
+    expect(photo.getAttribute('aria-expanded')).toBe('true')
+    expect(subject.getAttribute('aria-expanded')).toBe('true')
+    expect(edges.getAttribute('aria-expanded')).toBe('false')
+    expect(execution.getAttribute('aria-expanded')).toBe('true')
+    expect(request.closest('[hidden]')).toBeNull()
+    expect(detail.closest('[hidden]')).toBeNull()
+    expect(receipt.closest('[hidden]')).toBeNull()
+
+    for (const toggle of [execution, subject, photo]) {
+      const controlled = view.container.ownerDocument.getElementById(toggle.getAttribute('aria-controls')!)!
+      Object.defineProperty(controlled, 'offsetHeight', { value: 120 })
+      const finish = () => {
+        const event = new Event('transitionend')
+        Object.defineProperty(event, 'propertyName', { value: 'height' })
+        fireEvent(controlled, event)
+      }
+      fireEvent.click(toggle)
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      expect(controlled.dataset.chatMotion).toBe('collapse')
+      finish()
+      expect(controlled.getAttribute('hidden')).toBe('until-found')
+      fireEvent.click(toggle)
+      expect(toggle.getAttribute('aria-expanded')).toBe('true')
+      expect(controlled.dataset.chatMotion).toBe('reveal')
+      finish()
+      expect(controlled.hasAttribute('data-chat-motion')).toBe(false)
+      expect(controlled.hasAttribute('hidden')).toBe(false)
+    }
+  })
+
+  it.each([
+    { name: 'manual input', nodes: [userInTurn(5, 'follow-up', 2)] },
+    { name: 'visible work', nodes: [assistant(5, 'a real reply', 2)] },
+    { name: 'failure', nodes: [], reason: { kind: 'error', error: { code: 'UNKNOWN', message: 'failure' } } satisfies TurnEndReason },
+  ])('keeps the native control for $name immediately after a compact Turn', ({ nodes, reason }) => {
+    const builder = new ChatSnapshotBuilder(), state = new ProcessState(), groups = new ConversationGroupStore<ProcessGroupData>()
+    const source = chatSnapshotFixture({
+      nodes: [userInTurn(1, 'workflow input', 1), assistant(2, 'workflow result', 1), ...nodes],
+      turnTimings: new Map([[1, { startTime: 0 }], [2, { startTime: 4_000 }]]),
+      turnEnds: new Map([[1, 4], [2, 7]]),
+      ...(reason ? { turnEndReasons: new Map([[2, reason]]) } : {}),
+    })
+    const snapshot = installGroupedSnapshot(builder, state, groups, source)
+    const owner = snapshot.nodes.values().find(node => node.kind === 'user' && node.anchorSeq === 1)
+    if (owner === undefined) throw new Error('missing workflow input Node')
+    builder.apply({ upserts: [{ ...owner, compactTurnProcess: true }], timeline: snapshot.timeline })
+    builder.publish()
+    const h = makeHarness({ chat: snapshot })
+    h.setGrouped(groups)
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.container.querySelector('[data-turn-process="1"]')).toBeNull()
+    expect(view.container.querySelector('[data-turn-process="2"]')).not.toBeNull()
   })
 
   it.each(['compact', 'standard', 'detailed', 'verbose'] as const)('keeps a public composition above the image status without inventing reasoning in %s mode', (mode) => {
@@ -2174,6 +2688,58 @@ describe('ChatView', () => {
     expect(h.forkAt).toHaveBeenCalledWith(3)
   }))
 
+  it('shows native process rows in an expanded reader without changing the ordinary transcript policy', () => {
+    const h = makeCompletionHarness('standard')
+    const view = render(<h.ChatView {...h.props} readOnly={{ expandProcess: true }} />)
+    act(() => { h.complete() })
+    const think = view.getAllByRole('button', { name: /^思考/ }).at(-1)
+    expect(think).toBeDefined()
+    expect(think?.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(think!)
+    expect(view.getByText('current analysis')).toBeDefined()
+    expect(view.queryByRole('button', { name: '执行过程' })).toBeNull()
+    view.rerender(<h.ChatView {...h.props} readOnly={{}} />)
+    expect(turnProcessControl(view.container)?.getAttribute('aria-expanded')).toBe('false')
+    expect(view.queryByRole('button', { name: /^思考/ })).toBeNull()
+  })
+
+  it.each(['read-only', 'interactive'])('jumps to the requested earlier turn in a %s transcript', async (mode) => {
+    const closing = assistant(6, 'Public crop rationale', 2, 1)
+    const h = makeHarness({
+      nodes: [userInTurn(5, 'Current image', 2), {
+        ...closing, blocks: [{ kind: 'reasoning', text: 'Saved analysis\n\nCheck the crop edge.' }, ...closing.blocks],
+      }],
+      turnEnds: new Map([[2, 7]]),
+    }, { hasMore: true })
+    h.setOutline([{ turn: 1, seq: 1, prompt: 'Previous image', response: '' }])
+    const focus = { turn: 1 }
+    const view = render(<h.ChatView {...h.props} {...(mode === 'read-only' ? { readOnly: focus } : { focus })} />)
+    expect(view.getByText('Public crop rationale')).toBeDefined()
+    const work = turnProcessControl(view.container)!
+    const reasoning = view.container.querySelector<HTMLElement>('[data-turn-process-inline]')!
+    expect(work.getAttribute('aria-expanded')).toBe('false')
+    expect(reasoning.getAttribute('hidden')).toBe('until-found')
+    fireEvent.click(work)
+    const think = within(reasoning).getByRole('button', { name: /^思考/ })
+    expect(think.getAttribute('aria-expanded')).toBe('false')
+    expect(view.queryByText('Check the crop edge.')).toBeNull()
+    fireEvent.click(think)
+    expect(think.getAttribute('aria-expanded')).toBe('true')
+    expect(view.getByText('Check the crop edge.')).toBeDefined()
+    fireEvent.click(think)
+    expect(think.getAttribute('aria-expanded')).toBe('false')
+    expect(view.queryByText('Check the crop edge.')).toBeNull()
+    fireEvent.click(work)
+    expect(reasoning.getAttribute('hidden')).toBe('until-found')
+    if (mode === 'read-only') {
+      expect(view.queryByRole('button', { name: '在新对话中分支' })).toBeNull()
+      expect(h.forkAt).not.toHaveBeenCalled()
+    } else {
+      expect(view.getByRole('button', { name: '在新对话中分支' })).toBeDefined()
+    }
+    await waitFor(() => { expect(h.loadThrough).toHaveBeenCalledWith(1) })
+  })
+
   it('keeps pending file mentions non-interactive until admission enables the reference injector', () => {
     const pending: InboxState['next-step'][number] = {
       id: MessageId('pending-file-mention'), role: 'user', source: { kind: 'user' },
@@ -3097,6 +3663,55 @@ describe('ChatView', () => {
       expect(visibleOrder()).toEqual(order)
     },
   )
+
+  it.each([0, 999, 1000, 1999])('hides a one-second completion without process details after %ims', (elapsedMs) => {
+    const h = makeHarness({
+      nodes: [user(1, 'question'), assistant(2, 'answer', 1)],
+      turnEnds: new Map([[1, 3]]),
+      turnTimings: new Map([[1, { startTime: 0, endTime: elapsedMs }]]),
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    expect(turnProcessControl(view.container)).toBeNull()
+    expect(view.getByText('answer').closest('[hidden]')).toBeNull()
+    expect(view.container.querySelector('[data-chat-flow-kind="turn-process"]')?.childElementCount).toBe(0)
+  })
+
+  it.each([2000, 14000])('keeps a longer completion without process details after %ims', (elapsedMs) => {
+    const h = makeHarness({
+      nodes: [user(1, 'question'), assistant(2, 'answer', 1)],
+      turnEnds: new Map([[1, 3]]),
+      turnTimings: new Map([[1, { startTime: 0, endTime: elapsedMs }]]),
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    expect(turnProcessControl(view.container)?.textContent).toBe(`已完成，用时 ${elapsedMs / 1000}秒`)
+  })
+
+  it('keeps a one-second completion with expandable process details', () => {
+    const h = makeHarness({
+      nodes: [user(1, 'question'), reasoningAssistant(2, 'inspect', 1, 1), assistant(4, 'answer', 1, 2)],
+      turnEnds: new Map([[1, 5]]),
+      turnTimings: new Map([[1, { startTime: 0, endTime: 1000 }]]),
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    const toggle = view.getByRole('button', { name: '已完成，用时 1秒' })
+    fireEvent.click(toggle)
+    expect(view.getByText('inspect').closest('[hidden]')).toBeNull()
+  })
+
+  it.each([
+    { kind: 'aborted', reason: { kind: 'legacy' } },
+    { kind: 'interrupted' },
+    { kind: 'error', error: { code: 'UNKNOWN', message: 'failure' } },
+  ] satisfies TurnEndReason[])('keeps a short $kind status without process details', (reason) => {
+    const h = makeHarness({ chat: chatSnapshotFixture({
+      nodes: [user(1, 'question'), assistant(2, 'answer', 1)],
+      turnEnds: new Map([[1, 3]]),
+      turnEndReasons: new Map([[1, reason]]),
+      turnTimings: new Map([[1, { startTime: 0, endTime: 1000 }]]),
+    }) })
+    const view = render(<h.ChatView {...h.props} />)
+    expect(turnProcessControl(view.container)?.textContent).toBe(reason.kind === 'error' ? '处理失败' : '已停止')
+  })
 
   it('keeps a live Turn expanded and folds it once at turn/end', withClock(3_000, () => {
     const process = reasoningAssistant(2, 'inspect', 1, 1)

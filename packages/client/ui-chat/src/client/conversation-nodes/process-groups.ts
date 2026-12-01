@@ -5,7 +5,8 @@ import type {
   GroupUpdate, NodeKey, NodeReference, RenderEntry,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ChatConversationViewNode, ChatNode } from '../contract/chat-nodes.ts'
-import type { ProcessActivitySummary, ProcessGroupData } from '../contract/process-groups.ts'
+import { hasFailedToolResult } from '../contract/chat-nodes.ts'
+import type { LogicalProcessSection, ProcessActivitySummary, ProcessGroupData } from '../contract/process-groups.ts'
 import { hasAssistantReplyContent } from '../contract/assistant-content.ts'
 import { isVisibleChatNode } from '../contract/chat-visibility.ts'
 import { isAtOrOutside } from '../contract/group-tree.ts'
@@ -29,7 +30,7 @@ function reply(node: ChatNode): boolean {
 
 function sameSummary(left: ProcessActivitySummary, right: ProcessActivitySummary): boolean {
   return left.running === right.running && left.runningDetail === right.runningDetail
-    && left.preparing === right.preparing
+    && left.preparing === right.preparing && left.hasToolError === right.hasToolError
     && left.counts.length === right.counts.length && left.counts.every((value, index) =>
     value.kind === right.counts[index]?.kind && value.count === right.counts[index].count)
 }
@@ -39,12 +40,29 @@ function sameMembers(left: readonly NodeReference[], right: readonly NodeReferen
     value.key === right[index]?.key && value.groupPart === right[index].groupPart)
 }
 
+function sameSections(left: readonly LogicalProcessSection[] | undefined, right: readonly LogicalProcessSection[] | undefined): boolean {
+  if (left === undefined || right === undefined) return left === right
+  return left.length === right.length && left.every((section, index) => {
+    const other = right[index]
+    return other !== undefined && section.key === other.key && section.marker === other.marker
+      && section.hasToolError === other.hasToolError && sameMembers(section.members, other.members)
+      && section.directMembers.size === other.directMembers.size && [...section.directMembers].every(key => other.directMembers.has(key))
+  })
+}
+
+function toolFailed(node: ChatNode | undefined): boolean {
+  return node?.kind === 'tool-call' && hasFailedToolResult(node.data.root)
+}
+
 function structureChanged(previous: ChatNode | undefined, current: ChatNode): boolean {
   if (!isVisibleChatNode(current) && (previous === undefined || !isVisibleChatNode(previous))) return false
   return previous === undefined || previous.kind !== current.kind
     || turnOf(previous) !== turnOf(current)
     || isVisibleChatNode(previous) !== isVisibleChatNode(current)
     || previous.groupTree !== current.groupTree
+    || previous.turnProcessGroup?.key !== current.turnProcessGroup?.key
+    || previous.turnProcessGroup?.sectionKey !== current.turnProcessGroup?.sectionKey
+    || previous.turnProcessGroup?.sectionMember !== current.turnProcessGroup?.sectionMember
     || reasoning(previous) !== reasoning(current) || reply(previous) !== reply(current)
 }
 
@@ -68,7 +86,8 @@ class ProcessGroup {
     const unchanged = nodes.length === this.nodes.length && nodes.every((node, index) => node === this.nodes[index])
     const previous = this.snapshot.data
     const activity = unchanged && previous.closed === closed ? previous.summary : processActivity(nodes)
-    const summary = closed ? { counts: activity.counts, running: undefined, runningDetail: '' } : activity
+    const summary = closed ? { counts: activity.counts, running: undefined, runningDetail: '',
+      ...activity.hasToolError ? { hasToolError: activity.hasToolError } : {} } : activity
     const lastTool = nodes.findLast(node => node.kind === 'tool-call')?.data.root
     this.nodes = nodes
     if (previous.closed !== closed || previous.lastTool !== lastTool || !sameSummary(previous.summary, summary)) {
@@ -85,6 +104,7 @@ class TurnGroups {
   private groups = new Map<GroupKey, ProcessGroup>()
   private membership = new Map<NodeKey, GroupKey>()
   private roots = new Map<NodeKey, readonly RenderEntry[]>()
+  logicalProcess: { readonly key: string; readonly marker: NodeKey; readonly sectionKey?: string } | undefined
 
   constructor(readonly turn: number) {}
 
@@ -92,8 +112,10 @@ class TurnGroups {
     return this.roots.get(key) ?? []
   }
 
-  snapshots(): GroupSnapshot<ProcessGroupData>[] {
-    return [...this.groups.values()].map(group => group.snapshot)
+  snapshot(key: GroupKey): GroupSnapshot<ProcessGroupData> {
+    const group = this.groups.get(key)
+    if (group === undefined) throw new Error(`Chat grouping references missing group ${key}`)
+    return group.snapshot
   }
 
   refresh(input: ProcessInput, changed: ReadonlySet<NodeKey>): GroupSnapshot<ProcessGroupData>[] {
@@ -118,12 +140,11 @@ class TurnGroups {
     return upserts
   }
 
-  rebuild(input: ProcessInput, added: ReadonlySet<NodeKey>): { upserts: GroupSnapshot<ProcessGroupData>[]; removes: GroupKey[] } {
+  rebuild(input: ProcessInput, added: ReadonlySet<NodeKey>): void {
     const roots = new Map<NodeKey, readonly RenderEntry[]>()
     const groups = new Map<GroupKey, ProcessGroup>()
     const membership = new Map<NodeKey, GroupKey>()
     let pending: NodeReference[] = []
-    const upserts: GroupSnapshot<ProcessGroupData>[] = []
     const emit = (key: NodeKey, entry: RenderEntry): void => {
       roots.set(key, [...roots.get(key) ?? [], entry])
     }
@@ -133,24 +154,31 @@ class TurnGroups {
       const retained = this.extendedGroup(pending, added)
       const key = retained?.key ?? brandString<GroupKey>(JSON.stringify(['process', first.key, first.groupPart ?? null]))
       const previous = this.groups.get(key)
-      const before = previous?.snapshot
       const group = previous !== undefined && sameMembers(previous.members, pending)
         ? previous : new ProcessGroup(key, this.turn, pending)
       group.refresh(input, closed || input.timeline.turns.get(this.turn)?.status === 'closed')
       groups.set(group.key, group)
       emit(first.key, { kind: 'group', key: group.key })
       for (const member of pending) membership.set(member.key, group.key)
-      if (group.snapshot !== before) upserts.push(group.snapshot)
       pending = []
     }
     let previous: NodeKey | undefined
     let followed = false
+    let logicalProcess: TurnGroups['logicalProcess']
+    let conflictingMarkers = false
     for (const key of input.readTurn(this.turn)) {
       const position = readPosition(input, key)
       if (previous !== undefined && position.previous !== previous) flush(true)
       previous = key
       followed = position.next !== undefined
       const node = readNode(input, key)
+      if (node.turnProcessGroup !== undefined) {
+        const group = node.turnProcessGroup
+        if (logicalProcess !== undefined && (group.key !== logicalProcess.key || group.sectionKey !== logicalProcess.sectionKey)) {
+          conflictingMarkers = true
+        }
+        logicalProcess = { ...group, marker: key }
+      }
       if (isAtOrOutside(node, 'process')) {
         // Turn-owned outputs can appear while their tools are still running.
         // Input and process separators close the preceding work; a Turn output does not.
@@ -166,11 +194,10 @@ class TurnGroups {
       } else pending.push({ kind: 'node', key })
     }
     flush(followed)
-    const removes = [...this.groups.keys()].filter(key => !groups.has(key))
     this.groups = groups
     this.membership = membership
     this.roots = roots
-    return { upserts, removes }
+    this.logicalProcess = conflictingMarkers ? undefined : logicalProcess
   }
 
   private extendedGroup(members: readonly NodeReference[], added: ReadonlySet<NodeKey>): ProcessGroup | undefined {
@@ -199,10 +226,22 @@ function readPosition(input: ProcessInput, key: NodeKey) {
   return position
 }
 
+interface LogicalProcess {
+  readonly key: GroupKey
+  readonly turn: number
+  readonly members: NodeReference[]
+  readonly sections: Map<string, { marker: NodeKey; directMembers: Set<NodeKey>; members: NodeReference[]; hasToolError: boolean }>
+  marker: NodeKey
+  closed: boolean
+  unsectioned: boolean
+  hasToolError: boolean
+}
+
 /** Session-local Turn results; ordinary updates never read other Turns' Node contents. */
 export class ProcessState {
   private turns = new Map<number, TurnGroups>()
   private order: readonly NodeKey[] = []
+  private published = new Map<GroupKey, GroupSnapshot<ProcessGroupData>>()
   private pending: GroupUpdate<ProcessGroupData> | null = null
 
   /**
@@ -223,9 +262,11 @@ export class ProcessState {
       }
       this.turns = turns
       this.order = input.order
+      const { entries, groups } = this.rootEntries(input)
+      this.published = groups
       this.pending = {
-        entries: this.rootEntries(input),
-        groups: { kind: 'replace', snapshots: [...turns.values()].flatMap(turn => turn.snapshots()) },
+        entries,
+        groups: { kind: 'replace', snapshots: [...groups.values()] },
       }
       return
     }
@@ -233,6 +274,7 @@ export class ProcessState {
     const regroup = new Set(input.changedTurnOrders)
     const added = new Set<NodeKey>()
     const changed = new Map<number, Set<NodeKey>>()
+    let logicalToolFailureChanged = false
     const touch = (turn: number): Set<NodeKey> => {
       let keys = changed.get(turn)
       if (keys === undefined) {
@@ -251,42 +293,126 @@ export class ProcessState {
         if (previousTurn !== undefined) regroup.add(previousTurn)
         if (turn !== undefined) regroup.add(turn)
       }
-      if (turn !== undefined) touch(turn).add(after.key as NodeKey)
+      if (turn !== undefined) {
+        touch(turn).add(after.key as NodeKey)
+        if (this.turns.get(turn)?.logicalProcess !== undefined && toolFailed(before) !== toolFailed(after)) {
+          logicalToolFailureChanged = true
+        }
+      }
     }
     for (const turn of input.changedTurns) touch(turn)
 
     const upserts: GroupSnapshot<ProcessGroupData>[] = []
-    const removes: GroupKey[] = []
     for (const turn of regroup) {
       const groups = this.turns.get(turn) ?? new TurnGroups(turn)
-      const update = groups.rebuild(input, added)
-      upserts.push(...update.upserts)
-      removes.push(...update.removes)
+      groups.rebuild(input, added)
       if (input.readTurn(turn).length === 0) this.turns.delete(turn)
       else this.turns.set(turn, groups)
     }
     for (const [turn, keys] of changed) {
       if (!regroup.has(turn)) upserts.push(...this.turns.get(turn)?.refresh(input, keys) ?? [])
     }
-    const reordered = input.order !== this.order || regroup.size > 0
+    const reordered = input.order !== this.order || regroup.size > 0 || logicalToolFailureChanged
+      || input.changedTurns.some(turn => this.turns.get(turn)?.logicalProcess !== undefined)
     this.order = input.order
-    const installed = new Set(upserts.map(group => group.key))
-    this.pending = reordered || upserts.length > 0 || removes.length > 0
-      ? {
-        ...reordered ? { entries: this.rootEntries(input) } : {},
-        groups: { kind: 'apply', upserts, removes: removes.filter(key => !installed.has(key)) },
-      }
-      : null
+    if (reordered) {
+      const { entries, groups } = this.rootEntries(input)
+      const visible = [...groups.values()].filter(group => this.published.get(group.key) !== group)
+      const removes = [...this.published.keys()].filter(key => !groups.has(key))
+      this.published = groups
+      this.pending = { entries, groups: { kind: 'apply', upserts: visible, removes } }
+      return
+    }
+    const visible = upserts.filter(group => this.published.has(group.key))
+    for (const group of visible) this.published.set(group.key, group)
+    this.pending = visible.length > 0 ? { groups: { kind: 'apply', upserts: visible, removes: [] } } : null
   }
 
-  private rootEntries(input: ProcessInput): RenderEntry[] {
-    return input.order.flatMap<RenderEntry>((key) => {
+  private rootEntries(input: ProcessInput) {
+    const entries: RenderEntry[] = []
+    const groups = new Map<GroupKey, GroupSnapshot<ProcessGroupData>>()
+    const logical = new Map<string, LogicalProcess>()
+    for (const key of input.order) {
       const turn = readPosition(input, key).turn
-      if (turn === undefined) return [{ kind: 'node', key }]
-      const groups = this.turns.get(turn)
-      if (groups === undefined) throw new Error(`Chat grouping order is missing Turn ${turn}`)
-      return groups.references(key)
-    })
+      if (turn === undefined) {
+        entries.push({ kind: 'node', key })
+        continue
+      }
+      const turnGroups = this.turns.get(turn)
+      if (turnGroups === undefined) throw new Error(`Chat grouping order is missing Turn ${turn}`)
+      const references = turnGroups.references(key)
+      const marker = turnGroups.logicalProcess
+      if (marker === undefined) {
+        for (const entry of references) {
+          entries.push(entry)
+          if (entry.kind === 'group') groups.set(entry.key, turnGroups.snapshot(entry.key))
+        }
+        continue
+      }
+      let process = logical.get(marker.key)
+      if (process === undefined) {
+        const groupKey = brandString<GroupKey>(JSON.stringify(['logical-process', marker.key]))
+        process = { key: groupKey, turn, marker: marker.marker, closed: true, members: [], sections: new Map(),
+          unsectioned: false, hasToolError: false }
+        logical.set(marker.key, process)
+        entries.push({ kind: 'group', key: groupKey })
+      }
+      if (key === marker.marker) process.marker = key
+      process.closed &&= input.timeline.turns.get(turn)?.status === 'closed'
+      let section = marker.sectionKey === undefined ? undefined : process.sections.get(marker.sectionKey)
+      if (marker.sectionKey === undefined) process.unsectioned = true
+      else if (section === undefined) {
+        section = { marker: marker.marker, directMembers: new Set(), members: [], hasToolError: false }
+        process.sections.set(marker.sectionKey, section)
+      }
+      if (section !== undefined && key === marker.marker) section.marker = key
+      if (section !== undefined) {
+        const node = readNode(input, key)
+        if (node.turnProcessGroup?.sectionMember === 'evidence' || node.kind === 'turn-process' || node.kind === 'turn-tail') {
+          section.directMembers.add(key)
+        }
+      }
+      for (const entry of references) {
+        let members: readonly NodeReference[]
+        let failed: boolean
+        if (entry.kind === 'group') {
+          const group = turnGroups.snapshot(entry.key)
+          members = group.members
+          failed = group.data.summary.hasToolError === true
+        } else {
+          const node = readNode(input, entry.key)
+          // A workflow disclosure must leave native recovery and limit messages visible.
+          if (node.kind === 'turn-error' || node.kind === 'turn-max-tokens') {
+            entries.push(entry)
+            continue
+          }
+          members = [entry]
+          failed = toolFailed(node)
+        }
+        process.members.push(...members)
+        process.hasToolError ||= failed
+        if (section !== undefined) {
+          section.members.push(...members)
+          section.hasToolError ||= failed
+        }
+      }
+    }
+    for (const { key, turn, marker, closed, members, sections, unsectioned, hasToolError } of logical.values()) {
+      const previous = this.published.get(key)
+      const unchangedMembers = previous !== undefined && sameMembers(previous.members, members)
+      const logicalSections = unsectioned ? undefined : [...sections].map(([sectionKey, section]) => ({ key: sectionKey, ...section }))
+      const unchangedSections = sameSections(previous?.data.logicalSections, logicalSections)
+      const retainedSections = unchangedSections ? previous?.data.logicalSections : logicalSections
+      groups.set(key, unchangedMembers && previous.data.turn === turn
+        && previous.data.closed === closed && previous.data.logicalMarker === marker && unchangedSections
+        && (previous.data.summary.hasToolError === true) === hasToolError ? previous : {
+          key, members: unchangedMembers ? previous.members : members,
+          data: { turn, closed, logicalMarker: marker,
+            ...retainedSections === undefined ? {} : { logicalSections: retainedSections },
+            summary: { counts: [], running: undefined, runningDetail: '', ...hasToolError ? { hasToolError: true } : {} } },
+        })
+    }
+    return { entries, groups }
   }
 
   /**

@@ -75,6 +75,7 @@ it('retires only unselected Views without retained bodies and rejects released r
   expect(views.source.getSnapshot().map(view => [view.sessionId, view.selected])).toEqual([[A, false], [B, true]])
   lifetime.abort()
   expect(views.source.getSnapshot().map(view => view.sessionId)).toEqual([B])
+  views.commit(views.source.getSnapshot().map(view => view.reference))
   expect(release).not.toHaveBeenCalled()
   unmount()
   expect(release).toHaveBeenCalledOnce()
@@ -85,6 +86,27 @@ it('retires only unselected Views without retained bodies and rejects released r
   views.select(A)
   views.mount(a.reference)()
   expect(views.source.getSnapshot()).toEqual([])
+})
+
+it('keeps withdrawn references usable until a root commits their removal, including a stale in-progress render', async () => {
+  const r = await runtime()
+  const views = new SidebarSessionViews(r.sessions)
+  owners.push(views)
+  views.select(A)
+  const first = views.source.getSnapshot()[0]
+  expect(first).toBeDefined()
+  if (first === undefined) throw new Error('Expected the first Session view')
+  const release = vi.spyOn(first.reference, 'release')
+  views.select(B)
+  expect(() => first.reference.binding).not.toThrow()
+  const finishStaleMount = views.mount(first.reference)
+  views.commit([first.reference])
+  expect(release).not.toHaveBeenCalled()
+  views.commit(views.source.getSnapshot().map(view => view.reference))
+  expect(release).not.toHaveBeenCalled()
+  finishStaleMount()
+  expect(release).toHaveBeenCalledOnce()
+  expect(() => first.reference.binding).toThrow('released')
 })
 
 it('reports opening failure and releases Views even when committed roots are still present', async () => {

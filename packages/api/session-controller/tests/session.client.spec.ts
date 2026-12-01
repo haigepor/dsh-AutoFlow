@@ -951,10 +951,17 @@ describe('rename', () => {
     expect(result).toMatchObject({ ok: true, value: { title: '正名', seq: 7 } })
     expect(mock.log.requests('session/rename')).toMatchObject([{ sessionId: SID, title: '  正名  ' }])
     expect(session.projections.faceOf('title').getSnapshot()).toBe('正名')
+    expect(session.projections.faceOf('titleSource').getSnapshot()).toBe('user')
     // A stale lower-seq apply (the push-frame path routes into this same
     // store) must not roll the settled value back.
     session.projections.apply('title', '旧名', SessionSeq(3))
+    session.projections.apply('titleSource', 'fallback', SessionSeq(3))
     expect(session.projections.faceOf('title').getSnapshot()).toBe('正名')
+    expect(session.projections.faceOf('titleSource').getSnapshot()).toBe('user')
+    mock.remote.session.regenerateTitle.mockResolvedValue(ok({ title: 'Generated title', seq: 9 }))
+    await session.regenerateTitle()
+    expect(session.projections.faceOf('title').getSnapshot()).toBe('Generated title')
+    expect(session.projections.faceOf('titleSource').getSnapshot()).toBe('provider')
   })
 
   it('returns the business error untouched and a carrier throw as the client\'s gateway/internal fold', async ({ mock, start }) => {
@@ -963,6 +970,7 @@ describe('rename', () => {
     const rejected = await session.rename('   ')
     expect(rejected).toMatchObject({ ok: false, error: { code: 'session/title-invalid' } })
     expect(session.projections.faceOf('title').getSnapshot()).toBeUndefined()
+    expect(session.projections.faceOf('titleSource').getSnapshot()).toBeUndefined()
     mock.remote.session.rename.mockImplementation(() => Promise.reject(new Error('rename transport down')))
     const folded = await session.rename('x')
     expect(folded).toMatchObject({ ok: false, error: { code: 'gateway/internal', message: 'client api: session/rename failed: rename transport down' } })

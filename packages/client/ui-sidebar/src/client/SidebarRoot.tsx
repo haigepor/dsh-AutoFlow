@@ -82,6 +82,7 @@ function PanelRow({
           type="button"
           className={clsx(css.panelRow, active && css.panelActive)}
           data-glide-row
+          data-sidebar-nav-row
           aria-label={label}
           aria-current={active ? 'page' : undefined}
           onClick={() => {
@@ -104,7 +105,7 @@ function PanelRow({
         <button type="button" className={css.panelUnpin} aria-label={unpinLabel} onClick={(event) => {
           // Unpin is rendered only while this navigation also renders More.
           const navigation = event.currentTarget.closest('nav') as HTMLElement
-          const more = navigation.querySelector('button[aria-haspopup="menu"]') as HTMLButtonElement
+          const more = navigation.querySelector('button[aria-haspopup="menu"], button[aria-expanded]') as HTMLButtonElement
           focusWithoutRing(more)
           setPinned(id, false)
         }}>
@@ -152,7 +153,7 @@ function PanelMoreMenu({ wide, label, entries, onOpen, onPinnedChange, trackEntr
   }
   const anchor = (
     <Tooltip label={label} delayMs={500} disabled={wide}>
-      <button ref={trigger} type="button" data-glide-row className={css.panelRow} aria-label={label}
+      <button ref={trigger} type="button" data-glide-row data-sidebar-nav-row className={css.panelRow} aria-label={label}
         aria-haspopup={wide ? undefined : 'menu'} aria-expanded={open} aria-controls={wide ? panelId : undefined}
         onClick={() => {
           trackEntryClick({ menu_name: 'more', position: 'sidebar' })
@@ -416,89 +417,97 @@ export function SidebarRoot({
         {!darwinDesktop && toggle}
       </div>
 
-      {/* The label fades before the hover/focus shortcut, including on translucent backgrounds. */}
-      {canStartSession && (
-        <div className={css.newSessionRow}>
-          {(!windowsTitlebar || wide) && <GlideHighlight className={css.glideHighlight} rowSelector="[data-glide-row]" />}
-          {renderSlot('sidebar.session.action', { wide }, {
-            children: (
-              <Tooltip label={t('session.new.label')} shortcutKeys={newShortcut?.keys} delayMs={500} side={captionTooltipSide} disabled={wide}>
-                <button
-                  type="button"
-                  className={css.newSession}
-                  data-glide-row
-                  aria-label={t('session.new.label')}
-                  aria-keyshortcuts={newShortcut?.aria}
-                  onClick={openNewSession}
-                >
-                  <span className={css.newSessionLabelMask}><span className={css.newSessionContent}>
-                    {wide
-                      ? <IconNewChatOutlineMedium size={18} />
-                      : <IconNewChatOutlineRegular size={windowsTitlebar ? 16 : 18} />}
-                    {wide && <span className={clsx(css.newSessionLabel, css.wide)}>{t('session.new')}</span>}
-                  </span></span>
-                  {wide && newShortcut !== undefined && newShortcut.keys.length > 0 && <span className={css.newSessionShortcut} aria-hidden="true">
-                    <ShortcutKeys keys={newShortcut.keys} />
-                  </span>}
-                </button>
-              </Tooltip>
-            ),
-          })}
-        </div>
-      )}
-
-      <div className={css.scrollRegion}>
-        <div
-          ref={scrollHandoff.bindViewportRef}
-          className={css.scrollArea}
-          data-sidebar-scrollport={wide ? '' : undefined}
-        >
-          {panels.length > 0 && (
-            <nav className={css.panelList} aria-label={t('panels.label')}>
-              {(!windowsTitlebar || wide) && <GlideHighlight className={css.glideHighlight} rowSelector="[data-glide-row]" />}
-              {panels.filter(({ id }) => id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id)).map(({ id, label }) => (
-                <PanelRow
-                  key={id}
-                  id={id}
-                  label={label}
-                  wide={wide}
-                  unpinLabel={t('panels.unpin', { name: label })}
-                  unpinTooltip={t('panels.unpinTooltip')}
-                  canUnpin={hasEntryActions && id !== FIXED_PANEL_ID}
-                  setPinned={setPinned}
-                  usePanelInfo={usePanelInfo}
-                  selectPanel={selectPanel}
-                  trackEntryClick={trackEntryClick}
-                  renderFactorySlot={renderFactorySlot}
-                />
-              ))}
-              {hasEntryActions && (
-                <PanelMoreMenu
-                  wide={wide}
-                  label={t('panels.more')}
-                  entries={panels.filter(({ id }) => id !== FIXED_PANEL_ID)
-                    .map(({ id, label }) => ({ id, label, pinned: !unpinned.includes(id), active: id === activePanelId }))}
-                  onOpen={(id) => {
-                    const entry = officialEntry(id)
-                    if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar_more' })
-                    const panel = panels.find(candidate => candidate.id === id)
-                    if (panel !== undefined) selectPanel(panel.id)
-                  }}
-                  onPinnedChange={setPinned}
-                  trackEntryClick={trackEntryClick}
-                  renderSlot={renderSlot}
-                />
-              )}
-            </nav>
-          )}
-          <div className={css.regionArea}>
-            {renderSlot('sidebar.workspaces', {
-              wide,
-              expandSidebar: () => { if (collapsed) toggleSidebar() },
-            }, { hookContext: sectionHookContext })}
+      <div className={css.navBody}>
+        {(!windowsTitlebar || wide) && (
+          <GlideHighlight
+            className={css.glideHighlight}
+            rowSelector="[data-sidebar-nav-row]"
+            clearOnSelector="[data-sidebar-region], [role='menu']"
+          />
+        )}
+        {/* The label fades before the hover/focus shortcut, including on translucent backgrounds. */}
+        {canStartSession && (
+          <div className={css.newSessionRow}>
+            {renderSlot('sidebar.session.action', { wide }, {
+              children: (
+                <Tooltip label={t('session.new.label')} shortcutKeys={newShortcut?.keys} delayMs={500} side={captionTooltipSide} disabled={wide}>
+                  <button
+                    type="button"
+                    className={css.newSession}
+                    data-glide-row
+                    data-sidebar-nav-row
+                    aria-label={t('session.new.label')}
+                    aria-keyshortcuts={newShortcut?.aria}
+                    onClick={openNewSession}
+                  >
+                    <span className={css.newSessionLabelMask}><span className={css.newSessionContent}>
+                      {wide
+                        ? <IconNewChatOutlineMedium size={18} />
+                        : <IconNewChatOutlineRegular size={windowsTitlebar ? 16 : 18} />}
+                      {wide && <span className={clsx(css.newSessionLabel, css.wide)}>{t('session.new')}</span>}
+                    </span></span>
+                    {wide && newShortcut !== undefined && newShortcut.keys.length > 0 && <span className={css.newSessionShortcut} aria-hidden="true">
+                      <ShortcutKeys keys={newShortcut.keys} />
+                    </span>}
+                  </button>
+                </Tooltip>
+              ),
+            })}
           </div>
+        )}
+
+        <div className={css.scrollRegion}>
+          <div
+            ref={scrollHandoff.bindViewportRef}
+            className={css.scrollArea}
+            data-sidebar-scrollport={wide ? '' : undefined}
+          >
+            {panels.length > 0 && (
+              <nav className={css.panelList} aria-label={t('panels.label')}>
+                {panels.filter(({ id }) => id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id)).map(({ id, label }) => (
+                  <PanelRow
+                    key={id}
+                    id={id}
+                    label={label}
+                    wide={wide}
+                    unpinLabel={t('panels.unpin', { name: label })}
+                    unpinTooltip={t('panels.unpinTooltip')}
+                    canUnpin={hasEntryActions && id !== FIXED_PANEL_ID}
+                    setPinned={setPinned}
+                    usePanelInfo={usePanelInfo}
+                    selectPanel={selectPanel}
+                    trackEntryClick={trackEntryClick}
+                    renderFactorySlot={renderFactorySlot}
+                  />
+                ))}
+                {hasEntryActions && (
+                  <PanelMoreMenu
+                    wide={wide}
+                    label={t('panels.more')}
+                    entries={panels.filter(({ id }) => id !== FIXED_PANEL_ID)
+                      .map(({ id, label }) => ({ id, label, pinned: !unpinned.includes(id), active: id === activePanelId }))}
+                    onOpen={(id) => {
+                      const entry = officialEntry(id)
+                      if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar_more' })
+                      const panel = panels.find(candidate => candidate.id === id)
+                      if (panel !== undefined) selectPanel(panel.id)
+                    }}
+                    onPinnedChange={setPinned}
+                    trackEntryClick={trackEntryClick}
+                    renderSlot={renderSlot}
+                  />
+                )}
+              </nav>
+            )}
+            <div className={css.regionArea} data-sidebar-region>
+              {renderSlot('sidebar.workspaces', {
+                wide,
+                expandSidebar: () => { if (collapsed) toggleSidebar() },
+              }, { hookContext: sectionHookContext })}
+            </div>
+          </div>
+          <span className={css.scrollFade} aria-hidden="true" />
         </div>
-        <span className={css.scrollFade} aria-hidden="true" />
       </div>
 
       {copiedToast !== null && (

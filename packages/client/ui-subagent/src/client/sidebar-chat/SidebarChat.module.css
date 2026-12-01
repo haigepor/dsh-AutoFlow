@@ -12,3 +12,21 @@
   padding: 6px 8px;
   border-bottom: 1px solid var(--dsw-alias-border-l3);
 }
+
+.recovery {
+  flex: none;
+  padding: 6px 8px;
+}
+
+.initialNotice,
+.notice {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+}
+
+.initialNotice {
+  margin-block: auto;
+  text-align: center;
+}

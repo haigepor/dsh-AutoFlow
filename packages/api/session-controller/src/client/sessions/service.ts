@@ -6,6 +6,7 @@ import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { SESSION_SEARCH_RESULT_LIMIT } from '../../types.ts'
 import type { SessionProjectionSummaryValues } from '@deepseek-ai/dsh-session-projection/types'
+import type { SessionTitleSource } from '@deepseek-ai/dsh-session-title/client'
 import {
   createSnapshotStore, notifySubscribers, type ObservableSnapshot, type SnapshotStore,
 } from '@deepseek-ai/dsh-client-store'
@@ -28,7 +29,7 @@ export interface SessionSummary {
   id: SessionId
   /** Latest durable log-backed title, absent until the host projects one. */
   title?: string
-  /** Human-facing label: durable title, project basename, then session id. */
+  /** Human-facing title; subagents prefer explicit renames, then their catalog label, before automatic titles. */
   displayTitle: string
   cwd?: string
   parentId?: SessionId
@@ -67,6 +68,26 @@ export interface SessionListState {
   phase: SessionListPhase
   /** Shared projection values and explicit-read state, including unopened Sessions. */
   projectionsBySession: Readonly<Record<SessionId, SessionProjectionSnapshot>>
+}
+
+/**
+ * Choose a subagent name without treating an automatic prompt summary as a rename.
+ * @param summary - current title and its source projected from the same Session log.
+ * @param label - the native catalog or identity label assigned to this subagent.
+ * @param name - native agent name used before an inferred Session display fallback.
+ * @returns the explicit rename, business label, automatic title, agent name or Session display fallback.
+ */
+export function subagentDisplayTitle(
+  summary: {
+    readonly title?: string
+    readonly displayTitle?: string
+    readonly projectionValues?: { readonly titleSource?: SessionTitleSource['kind'] | null }
+  } | undefined,
+  label: string | undefined,
+  name?: string,
+): string | undefined {
+  return (summary?.projectionValues?.titleSource === 'user' ? summary.title : undefined)
+    ?? label ?? summary?.title ?? name ?? summary?.displayTitle
 }
 
 /** Structured session-create failure. */
@@ -669,7 +690,10 @@ export class ClientSessions implements ISessions {
         const projectionValues = summary?.projectionValues ?? this.manager.projectionValues(childId)
         const projectedTitle = projectionValues?.title
         const title = typeof projectedTitle === 'string' && projectedTitle !== '' ? projectedTitle : undefined
-        const displayTitle = title ?? child.label ?? childId
+        const displayTitle = subagentDisplayTitle({
+          ...(title === undefined ? {} : { title }),
+          ...(projectionValues === undefined ? {} : { projectionValues }),
+        }, child.label) ?? childId
         if (summary === undefined) {
           byId[childId] = {
             id: childId, displayTitle, parentId: parentId as SessionId,

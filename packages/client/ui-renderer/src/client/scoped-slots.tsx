@@ -1030,9 +1030,12 @@ function FactoryOutlet({ name, inputProps, slots: selected = EMPTY_FACTORY_SELEC
     () => host.getFactoryVersion(name),
   )
   const definition = host.factoryOf(name)
-  const nextAncestors = useMemo(() => new Set(ancestors).add(name), [ancestors, name])
+  const ancestryKey = definition?.scope !== 'root' && binding.key !== undefined
+    ? `${name}:session:${sessionGenerationKeyOf(binding as ScopedStandardSourceBinding)}`
+    : name
+  const nextAncestors = useMemo(() => new Set(ancestors).add(ancestryKey), [ancestors, ancestryKey])
   if (definition === undefined) return <>{fallback ?? null}</>
-  if (ancestors.has(name)) throw new SlotOwnershipError(`recursive render of factory '${name}'`)
+  if (ancestors.has(ancestryKey)) throw new SlotOwnershipError(`recursive render of factory '${name}'`)
   for (const localName of Object.keys(selected)) {
     if (definition.slots?.[localName] === undefined) {
       throw new SlotOwnershipError(`local slot '${localName}' is not declared by factory '${name}'`)

@@ -385,8 +385,9 @@ function mount(fixture: Awaited<ReturnType<typeof bench>>) {
   // Minimal outlet twin: resolve the ring entry by the `only` filter and
   // render it with the session standard kit (what SlotOutlet does for a
   // list-kind session slot, minus machinery).
-  const renderSlot: ConversationSessionProps['renderSlot'] = (key, owner, opts): ReactNode => {
-    const entry = slots.entries('conversation.view').find(e => e.options.id === opts?.only)
+  const renderSlot: ConversationSessionProps['renderSlot'] = (key: 'conversation.view' | 'conversation.view.frame', owner: object, opts?: Parameters<PropsRenderSlots<'conversation.view'>['renderSlot']>[2] | Parameters<PropsRenderSlots<'conversation.view.frame'>['renderSlot']>[2]): ReactNode => {
+    if (key === 'conversation.view.frame') return opts && 'children' in opts ? opts.children : null
+    const entry = slots.entries('conversation.view').find(e => e.options.id === (opts && 'only' in opts ? opts.only : undefined))
     if (entry === undefined) return null
     if (!isConvViewOwner(owner)) throw new Error('trajectory fixture expected Conversation view owner props')
     const View = entry.component as FC<ConvViewProps>
@@ -1473,6 +1474,35 @@ describe('TrajectoryView state', () => {
     expect(within(screen.getByRole('tabpanel')).getByText(status)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '助手消息' }))
     expect(within(screen.getByRole('tabpanel')).getByText(status)).toBeTruthy()
+  })
+
+  it('reports matches in the loaded window and leaves older history reachable', async () => {
+    const nodes: LegacyConversationSlice['nodes'] = Array.from({ length: 51 }, (_, index) => ({
+      kind: 'user' as const,
+      seq: index + 1,
+      time: index + 1,
+      content: [{ type: 'text' as const, text: index === 0 ? 'archive recipe' : 'recent work' }],
+      source: null,
+    }))
+    render(
+      <TrajectoryView
+        {...standaloneProps(nodes)}
+        {...standaloneHistory(historySnapshot(nodes))}
+        {...standaloneDuration()}
+      />,
+    )
+    const search = screen.getByRole('searchbox', { name: '搜索轨迹' })
+    const toolbar = within(screen.getByRole('toolbar', { name: '轨迹工具栏' }))
+    fireEvent.change(search, { target: { value: 'archive recipe' } })
+    expect(toolbar.getByText('已载入的轨迹中没有匹配项').getAttribute('aria-live')).toBe('polite')
+    expect(screen.queryByRole('row', { name: /archive recipe/ })).toBeNull()
+    fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: '加载更早的历史' }))
+    await waitFor(() => {
+      expect(toolbar.getByText('已载入轨迹中的匹配项（1 条）')).toBeTruthy()
+      expect(screen.getByRole('row', { name: /archive recipe/ })).toBeTruthy()
+    })
+    fireEvent.change(search, { target: { value: '' } })
+    expect(toolbar.queryByText('已载入轨迹中的匹配项（1 条）')).toBeNull()
   })
 
   it('reveals resident history one bounded page at a time', async () => {

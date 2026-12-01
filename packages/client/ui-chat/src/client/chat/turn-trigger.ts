@@ -13,6 +13,38 @@ function field(source: Record<string, unknown>, key: string): string {
   return typeof source[key] === 'string' ? source[key] : ''
 }
 
+function hasFailure(source: Record<string, unknown>): boolean {
+  const update = record(source['update'])
+  return 'error' in source || 'error' in update || 'errorCode' in source || 'errorCode' in update
+    || ('stopReason' in source && source['stopReason'] !== 'completed')
+    || [field(source, 'status'), field(update, 'status')].some(status => status === 'error' || status === 'failed' || status === 'exhausted' || status === 'cancelled')
+}
+
+/**
+ * Admit native Context rows for a shared disclosure without hiding failures or changing tool/relay presentation.
+ * @param node - original injected input and its producer-projected form.
+ * @returns whether this row may join consecutive Context details.
+ */
+export function canGroupContextNotification(node: ContextMessageNode): boolean {
+  const source = record(node.source), kind = field(source, 'kind')
+  return kind !== '' && !hasFailure(source) && node.producer.role !== 'recall' && node.form !== 'relay'
+    && (kind !== 'subagent-settled' || source['stopReason'] === 'completed')
+    && !node.content.some(block => block.type === 'tool-addition' || block.type === 'tool-removal')
+}
+
+/**
+ * Identify generic execution notices eligible for adjacent display compaction.
+ * @param node - original recorded input; explicit errors and retries remain independent.
+ * @returns the recorded source family (empty for unlabeled requests), or undefined for other notifications.
+ */
+export function executionRequestKind(node: ContextMessageNode): string | undefined {
+  const source = record(node.source)
+  const kind = field(source, 'kind')
+  if (kind === 'subagent-settled' && source['stopReason'] === 'completed' && !hasFailure(source)) return kind
+  if (kind === 'retry' || hasFailure(source) || 'stopReason' in source) return undefined
+  return turnTriggerDetails(node).title === 'message.trigger.request' ? kind : undefined
+}
+
 /** Missing or malformed historical reasons stay generic; unfamiliar reasons never imply success. */
 function subagentTitle(reason: unknown): ChatKey {
   if (typeof reason !== 'string' || reason === '') return 'message.trigger.subagent'
@@ -30,12 +62,13 @@ function subagentTitle(reason: unknown): ChatKey {
 /**
  * Describe a waking message using its recorded source.
  * @param node - durable context, including the original notification body.
- * @returns localized title, source-family icon, and compact presentation for continuation receipts.
+ * @returns localized status, recorded sender identity, source-family icon, and continuation presentation.
  */
 export function turnTriggerDetails(node: ContextMessageNode): {
   title: ChatKey
   icon: TurnTriggerIcon
   compact?: true
+  senderSessionId?: string
 } {
   const source = record(node.source)
   const kind = field(source, 'kind')
@@ -84,5 +117,6 @@ export function turnTriggerDetails(node: ContextMessageNode): {
       // Custom sources remain visible without attributing unrecorded identity or success.
       break
   }
-  return { title, icon }
+  const senderSessionId = kind === 'agent-message' || kind === 'subagent-settled' ? field(source, 'senderSessionId') : ''
+  return { title, icon, ...(senderSessionId === '' ? {} : { senderSessionId }) }
 }

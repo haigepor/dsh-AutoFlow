@@ -28,6 +28,8 @@ export interface TrajectoryToolbarProps {
   onToggleAllSubCalls: () => void
   /** Current live ledger search query. */
   searchQuery: string
+  /** Matches in the loaded window, or null when no search is active. */
+  searchMatchCount: number | null
   /** Update the live ledger search query. */
   onSearchQueryChange: (query: string) => void
   /** Translate a toolbar dictionary key. */
@@ -51,6 +53,7 @@ export function TrajectoryToolbar({
   allSubCallsCollapsed,
   onToggleAllSubCalls,
   searchQuery,
+  searchMatchCount,
   onSearchQueryChange,
   t,
 }: TrajectoryToolbarProps) {
@@ -130,16 +133,23 @@ export function TrajectoryToolbar({
             {t('toolbar.subCalls')}
           </button>
         </div>
-        <div className={css.search}>
-          <IconSearchOutlineRegular size={11} className={css.searchIcon} />
-          <input
-            type="search"
-            className={css.searchInput}
-            aria-label={t('toolbar.search')}
-            placeholder={t('toolbar.searchPlaceholder')}
-            value={searchQuery}
-            onChange={(event) => { onSearchQueryChange(event.currentTarget.value) }}
-          />
+        <div className={css.searchGroup}>
+          <div className={css.search}>
+            <IconSearchOutlineRegular size={11} className={css.searchIcon} />
+            <input
+              type="search"
+              className={css.searchInput}
+              aria-label={t('toolbar.search')}
+              placeholder={t('toolbar.searchPlaceholder')}
+              value={searchQuery}
+              onChange={(event) => { onSearchQueryChange(event.currentTarget.value) }}
+            />
+          </div>
+          <span className={css.searchStatus} aria-live="polite" aria-atomic="true">
+            {searchMatchCount === null ? null : searchMatchCount === 0
+              ? t('toolbar.searchNoMatches')
+              : t('toolbar.searchMatches', { count: searchMatchCount })}
+          </span>
         </div>
       </div>
     </div>

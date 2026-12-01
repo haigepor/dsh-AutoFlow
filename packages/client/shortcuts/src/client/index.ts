@@ -4,13 +4,15 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { ShortcutRegistry } from './registry.ts'
 import { detectEnvironment, installKeyboard } from './dom.ts'
-import { bindingIssue, initialShortcutConfig, normalizeBinding, overlappingBindings, presentBinding } from '../protocol.ts'
+import { bindingIssue, initialShortcutConfig, normalizeBinding, overlappingBindings, presentBinding, DESKTOP_ZOOM_SHORTCUTS } from '../protocol.ts'
 import type { DesktopKeyboardApi, DesktopShortcutsApi, ShortcutSaveResult } from '../protocol.ts'
 import { desktopShortcutStorage, webShortcutStorage } from './storage.ts'
 import type { Shortcuts } from './types.ts'
 import type { ShortcutFixedInput } from './types.ts'
 import { installNativeKeyboard } from './native.ts'
 import { Config } from '../config.ts'
+import { zoomLabels } from './locales.ts'
+import type { ShortcutCommandId } from '../binding.ts'
 
 export type { ShortcutCatalogEntry, ShortcutCommand, ShortcutContext, ShortcutGesture, Shortcuts } from './types.ts'
 export type { ShortcutFixedInput, ShortcutFixedCommand, ShortcutFixedCatalogEntry } from './types.ts'
@@ -59,6 +61,17 @@ export default class ShortcutsService extends Service implements Shortcuts {
     }
     const web = this.runtime === 'web' ? webShortcutStorage(window, this.platform, publish) : undefined
     this.adapter = web ?? desktopShortcutStorage(window)
+    if (this.runtime === 'desktop') {
+      ctx.effect(() => ctx.locale.register('shortcuts.zoom', zoomLabels), 'shortcuts: zoom labels')
+      const t = ctx.locale.bind('shortcuts.zoom')
+      for (const command of DESKTOP_ZOOM_SHORTCUTS) {
+        ctx.effect(() => this.registry.registerFixed({
+          id: `application.zoom.${command.direction}` as ShortcutCommandId, label: () => t(command.direction),
+          keys: presentBinding(normalizeBinding(command.bindings[0], this.platform), this.platform).keys,
+          bindings: command.bindings, group: 'application',
+        }), `shortcuts: ${command.direction} application zoom`)
+      }
+    }
     if (keyboard !== undefined) ctx.effect(() => installNativeKeyboard(window, keyboard, this.registry,
       () => this.config.getSnapshot(), () => { this.fixedInput({ type: 'reset' }) }), 'shortcuts: native keyboard')
     ctx.effect(() => {

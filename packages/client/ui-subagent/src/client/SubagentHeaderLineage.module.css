@@ -190,11 +190,14 @@
 }
 
 .menuBody {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   --dsh-scrollbar-track-margin: 6px;
@@ -209,13 +212,136 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding: 8px;
+  padding: 10px 8px;
+  container-type: inline-size;
 }
 
-/* Keep the shared WebKit scrollbar in the menu's right inset, not its content column. */
-@supports selector(::-webkit-scrollbar) {
-  .menuBody {
-    margin-right: calc(-1 * var(--dsh-scrollbar-width));
+.sidebarTabIcon {
+  flex: none;
+}
+
+.sidebarTabLabel {
+  /* Dockkit overlays the close control and its fade on the title's last 30px. */
+  flex: none;
+  padding-inline-end: 30px;
+}
+
+.catalogGroup + .catalogGroup {
+  margin-top: 16px;
+}
+
+.catalogGroupHeading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  padding: 5px 8px 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.catalogCount {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.catalogEmpty {
+  margin: 0;
+  padding: 5px 8px 8px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.revealCompleted {
+  margin: 4px 0 0 40px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.sidebarCatalog .row {
+  align-items: center;
+  min-height: 46px;
+  padding: 0 1px 0 5px;
+}
+
+.sidebarCatalog .clickarea {
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  margin: 0;
+  padding: 5px 4px 5px 3px;
+}
+
+.sidebarCatalog .row[aria-current="true"] > .clickarea {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.sidebarCatalog .row[aria-disabled="true"] {
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .sidebarCatalog .row[aria-disabled="true"] > .clickarea:hover {
+    background: transparent;
+  }
+}
+
+.sidebarCatalog .row:focus-visible > .clickarea {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.catalogAvatar {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.catalogAvatarStatus {
+  position: absolute;
+  inset-inline-end: -2px;
+  bottom: -2px;
+}
+
+.sidebarCatalog .metrics {
+  display: flex;
+  flex-direction: column;
+  flex-basis: auto;
+  max-width: 34%;
+}
+
+.metricAge {
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 17px;
+  text-overflow: ellipsis;
+}
+
+.sidebarCatalog .metrics:has(.metricAge) .metricDuration {
+  display: none;
+}
+
+.sidebarCatalog .sidebarSpace {
+  width: 18px;
+  height: 22px;
+  margin: 0;
+}
+
+.sidebarCatalog .children {
+  --branch-anchor-y: 23px;
+}
+
+@container (max-width: 280px) {
+  .sidebarCatalog .clickarea {
+    gap: 6px;
+  }
+
+  .sidebarCatalog .sidebarSpace {
+    width: 12px;
   }
 }
 
@@ -266,9 +392,6 @@
   position: relative;
   min-width: 0;
 }
-.menuBody > [role="tree"] > .node {
-  margin-left: -2px;
-}
 
 .row {
   position: relative;
@@ -278,7 +401,7 @@
   box-sizing: border-box;
   width: 100%;
   min-height: 40px;
-  padding: 4px 6px 4px 9px;
+  padding: 0 3px;
   border: 0;
   border-radius: var(--dsw-radius-lg);
   background: transparent;
@@ -308,18 +431,9 @@
   align-items: flex-start;
   gap: 7px;
   min-width: 0;
-  margin: -6px -7px -6px;
-  padding: 6px 7px;
+  margin: 0;
+  padding: 4px 6px;
   border-radius: var(--dsw-radius-lg);
-}
-
-.rowActivitySlot {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 17px;
 }
 
 .disclosure,
@@ -382,6 +496,10 @@
 }
 
 .label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
   color: inherit;
   font-size: 13px;
   font-weight: 400;
@@ -469,7 +587,7 @@
 }
 
 .children {
-  /* First-line marker center: row inset 4px + half of the 17px status column. */
+  /* First-line marker center: content inset 4px + half of the 17px status column. */
   --branch-anchor-y: 12.5px;
   position: relative;
   margin-left: 16px;

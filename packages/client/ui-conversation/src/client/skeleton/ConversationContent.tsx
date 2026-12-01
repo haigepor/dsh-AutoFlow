@@ -4,10 +4,11 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
 import type { ConversationContentProps, ConversationViewsProps, HeroSuggestionPrefillOutcome, InputZone } from '../contract/slots.ts'
 import { HeroShell, WorkspaceChip, workspaceLabel } from './EmptyHero.tsx'
+import { setTaskRailPresent, useTaskRailHidden } from './task-rail-state.ts'
 import css from './ConversationRoot.module.css'
 
-function ConversationSessionView({ renderSlot }: ConversationViewsProps) {
-  return renderSlot('conversation.session', {})
+function ConversationSessionView({ focus, renderSlot }: ConversationViewsProps) {
+  return renderSlot('conversation.session', { focus })
 }
 
 function NoConversationWidthControls() {
@@ -20,6 +21,21 @@ function NoConversationWidthControls() {
  * @returns the Conversation view, Composer, and optional width controls.
  */
 export function ConversationContent(props: ConversationContentProps) {
+  if (props.readOnly !== undefined) {
+    return (
+      <div className={css.contentContainer} data-conversation-readonly="">
+        <div className={clsx(css.body, css.embeddedBody)} data-content-phase="active">
+          <div className={css.scrollBody} data-conversation-scroll="">
+            {props.renderSlot('conversation.session', { view: 'chat', readOnly: props.readOnly })}
+          </div>
+        </div>
+      </div>
+    )
+  }
+  return <EditableConversationContent {...props} />
+}
+
+function EditableConversationContent(props: ConversationContentProps) {
   const {
     sessionId, phase, hero, useSession, useSessions, useSessionStatus,
     useWorkspaces, useInput, useComposerBlock, renderSlot, renderSlotChain,
@@ -30,19 +46,53 @@ export function ConversationContent(props: ConversationContentProps) {
   const WidthControls = useFactorySlot('widthControls', NoConversationWidthControls)
   const [body, setBody] = useState<HTMLDivElement | null>(null)
   const taskRail = useRef<HTMLDivElement>(null)
+  const railHidden = useTaskRailHidden()
   useLayoutEffect(() => {
     const rail = taskRail.current
     if (body === null || rail === null) return
-    const observer = new ResizeObserver((entries) => {
-      for (const { contentRect: { width } } of entries) {
-        body.style.setProperty('--dsh-conversation-rail-clearance', width > 0
-          ? `calc(${width}px + var(--dsh-conversation-rail-gap))`
-          : '0px')
+    const syncLayout = (): void => {
+      const stack = rail.firstElementChild
+      const cards = stack === null
+        ? []
+        : [...stack.querySelectorAll<HTMLElement>('[data-testid="todo-panel"], [data-conversation-task]')]
+      const hasAnyChild = stack !== null && (
+        cards.length > 0 || [...stack.children].some(child => child.childElementCount > 0)
+      )
+      setTaskRailPresent(sessionId, hasAnyChild)
+      const hasDockedCard = !railHidden && hasAnyChild && (
+        cards.length > 0
+          ? cards.some(card => (
+            card.dataset.testid === 'todo-panel'
+              ? card.hasAttribute('data-expanded')
+              : !card.hasAttribute('data-capsule')
+          ))
+          : rail.getBoundingClientRect().height > 56
+      )
+      const width = hasDockedCard ? Math.round(rail.getBoundingClientRect().width) : 0
+      if (width > 0) {
+        body.style.setProperty('--dsh-conversation-rail-clearance', `calc(${width}px + var(--dsh-conversation-rail-gap))`)
+        body.setAttribute('data-rail-docked', '')
+      } else {
+        body.style.setProperty('--dsh-conversation-rail-clearance', '0px')
+        body.removeAttribute('data-rail-docked')
       }
+    }
+    syncLayout()
+    const resizeObserver = new ResizeObserver(syncLayout)
+    resizeObserver.observe(rail)
+    const mutationObserver = new MutationObserver(syncLayout)
+    mutationObserver.observe(rail, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-expanded', 'data-capsule', 'hidden'],
     })
-    observer.observe(rail)
-    return () => { observer.disconnect() }
-  }, [body])
+    return () => {
+      resizeObserver.disconnect()
+      mutationObserver.disconnect()
+      setTaskRailPresent(sessionId, false)
+    }
+  }, [body, railHidden, sessionId])
   const pendingInteraction = useSessionStatus(snapshot =>
     sessionId === undefined ? undefined : snapshot.get(sessionId)?.pendingInteraction)
   const inputState = useInput(s => s)
@@ -240,12 +290,12 @@ export function ConversationContent(props: ConversationContentProps) {
         {renderSlot('conversation.hero.frame', { hero: hero && props.variant !== 'embedded' }, {
           children: (
             <div className={css.scrollBody} data-conversation-scroll="">
-              {sessionId === undefined ? null : <Views />}
+              {sessionId === undefined ? null : <Views focus={props.focus} />}
               {composerSeat}
             </div>
           ),
         })}
-        <div ref={taskRail} className={css.bodyOverlay} data-conversation-body-overlay="">
+        <div ref={taskRail} className={css.bodyOverlay} data-conversation-body-overlay="" data-rail-hidden={railHidden ? '' : undefined}>
           <div className={css.bodyOverlayStack}>
             {sessionId !== undefined && renderSlot('conversation.body.overlay', {})}
           </div>

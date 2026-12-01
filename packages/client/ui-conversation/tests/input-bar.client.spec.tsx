@@ -1176,8 +1176,6 @@ describe('running and lock semantics', () => {
     const { textarea, button, stop, sink, shell } = bench({ running: true })
     expect(textarea.getAttribute('aria-disabled')).not.toBe('true')
     expect(button.getAttribute('aria-label')).toBe('停止生成')
-    fireEvent.click(button)
-    expect(stop).toHaveBeenCalledTimes(1)
 
     writeDraft(shell, '排队消息')
     expect(button.getAttribute('aria-label')).toBe('排队发送')
@@ -1188,7 +1186,49 @@ describe('running and lock semantics', () => {
     fireEvent.click(button)
     expect(sink).toHaveBeenCalledWith('排队消息2', [], 'queue', expect.any(AbortSignal), expect.any(Function))
     await vi.waitFor(() => { expect(button.getAttribute('aria-label')).toBe('停止生成') })
+    fireEvent.click(button)
     expect(stop).toHaveBeenCalledTimes(1)
+    expect(button.getAttribute('aria-label')).toBe('正在停止生成')
+    expect(button.getAttribute('aria-busy')).toBe('true')
+    expect(button.hasAttribute('data-stopping')).toBe(true)
+    expect(button.disabled).toBe(true)
+  })
+
+  it('clicking Stop shows a loading state, prevents duplicate stops, and resets on idle or stop error', () => {
+    const { view, button, stop, session } = bench({ running: true })
+    expect(button.getAttribute('aria-label')).toBe('停止生成')
+    expect(button.getAttribute('aria-busy')).toBe('false')
+    expect(button.hasAttribute('data-stopping')).toBe(false)
+
+    fireEvent.click(button)
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(button.getAttribute('aria-label')).toBe('正在停止生成')
+    expect(button.getAttribute('aria-busy')).toBe('true')
+    expect(button.hasAttribute('data-stopping')).toBe(true)
+    expect(button.disabled).toBe(true)
+    // Duplicate clicks while stopping do not fire extra stop requests.
+    fireEvent.click(button)
+    expect(stop).toHaveBeenCalledTimes(1)
+
+    // A stop failure clears the loading state so the user can retry.
+    act(() => {
+      session.set({
+        ...session.getSnapshot(),
+        promptError: { op: 'stop', error: new RemoteError('gateway/internal', 'Cancel failed', {}) },
+      })
+    })
+    expect(button.getAttribute('aria-label')).toBe('停止生成')
+    expect(button.disabled).toBe(false)
+    expect(button.hasAttribute('data-stopping')).toBe(false)
+
+    // Clicking again enters loading and clears once running turns false.
+    fireEvent.click(button)
+    expect(stop).toHaveBeenCalledTimes(2)
+    expect(button.hasAttribute('data-stopping')).toBe(true)
+    act(() => {
+      session.set({ ...session.getSnapshot(), running: false })
+    })
+    expect(view.getByRole('button', { name: '发送消息' }).hasAttribute('data-stopping')).toBe(false)
   })
 
   it('running keeps Stop beside the sending control until the Host accepts the message', async () => {
@@ -1198,13 +1238,17 @@ describe('running and lock semantics', () => {
     fireEvent.keyDown(textarea, { key: 'Enter' })
     const sending = view.getByRole('button', { name: '正在发送消息' }) as HTMLButtonElement
     expect(sending.disabled).toBe(true)
-    fireEvent.click(view.getByRole('button', { name: '停止生成' }))
+    const interrupt = view.getByRole('button', { name: '停止生成' }) as HTMLButtonElement
+    fireEvent.click(interrupt)
     expect(stop).toHaveBeenCalledTimes(1)
+    expect(interrupt.getAttribute('aria-label')).toBe('正在停止生成')
+    expect(interrupt.disabled).toBe(true)
+    expect(interrupt.hasAttribute('data-stopping')).toBe(true)
 
     await act(async () => { settle({ kind: 'success' }) })
 
     expect(view.queryByRole('button', { name: '正在发送消息' })).toBeNull()
-    expect(view.getAllByRole('button', { name: '停止生成' })).toHaveLength(1)
+    expect(view.getAllByRole('button', { name: '正在停止生成' })).toHaveLength(1)
   })
 
   it('running Send follows the busy-state Steer preference and labels the delivery', () => {

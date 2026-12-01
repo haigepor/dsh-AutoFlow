@@ -3,7 +3,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import type { ISessions, SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { ISessions, SessionBinding, SessionTarget } from '@deepseek-ai/dsh-api-session-controller/client'
 import { IconPaperclipOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { createSnapshotStore, type BoundActions } from '@deepseek-ai/dsh-client-store'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
@@ -40,6 +40,7 @@ import { EnterBehaviorRow } from './settings/EnterBehaviorRow.tsx'
 import type { EnterBehaviorRowInjected } from './settings/EnterBehaviorRow.tsx'
 import { ConversationRoot } from './skeleton/ConversationRoot.tsx'
 import { ConversationContent } from './skeleton/ConversationContent.tsx'
+import { EmbeddedConversation, EmbeddedConversationBody } from './skeleton/EmbeddedConversation.tsx'
 import { ConversationPanel } from './skeleton/ConversationPanel.tsx'
 import { ConversationHeader } from './skeleton/ConversationHeader.tsx'
 import { ConversationSession, ConversationSessionHeader } from './skeleton/ConversationSession.tsx'
@@ -419,6 +420,7 @@ export function apply(ctx: Context, config: Config = Config({})): void {
     name: 'conversation.session',
     children: {
       'conversation.view': { kind: 'list', scope: 'session' },
+      'conversation.view.frame': { kind: 'hoc', scope: 'session' },
     },
     store: conversationStore,
     inject: (sessionId: SessionId, actions: BoundActions<typeof conversationStore>): ConversationSessionInjected => {
@@ -611,6 +613,16 @@ export function apply(ctx: Context, config: Config = Config({})): void {
     }, ConversationPanel)
     yield registerConversationRoot()
     yield registerConversationContent()
+    const retain = (target: SessionTarget) => sessions.retain(target, { source: 'embeddedConversation' })
+    yield slots.registerFactory({
+      name: 'conversation.embedded-session',
+      scope: 'root',
+      children: { 'conversation.embedded-session.body': { kind: 'single', scope: 'session' } },
+      inject: () => ({ retain }),
+    }, EmbeddedConversation)
+    yield slots.inject('conversation.embedded-session.body', () => slots.register({
+      name: 'conversation.embedded-session.body',
+    }, EmbeddedConversationBody))
     yield registerConversationSession()
     yield registerHeader()
     yield registerSessionHeader()

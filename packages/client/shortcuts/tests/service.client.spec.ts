@@ -15,6 +15,18 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 const snapshot = (sequence: number): ShortcutConfigSnapshot => ({ ...initialShortcutConfig(), sequence, status: 'ready' })
+const nativeZoomDefinitions = [
+  { id: 'application.zoom.in', defaults: {}, fixed: [
+    { code: 'Equal', modifiers: ['primary'] }, { code: 'Equal', modifiers: ['primary', 'shift'] },
+    { code: 'NumpadAdd', modifiers: ['primary'] },
+  ] },
+  { id: 'application.zoom.out', defaults: {}, fixed: [
+    { code: 'Minus', modifiers: ['primary'] }, { code: 'NumpadSubtract', modifiers: ['primary'] },
+  ] },
+  { id: 'application.zoom.reset', defaults: {}, fixed: [
+    { code: 'Digit0', modifiers: ['primary'] }, { code: 'Numpad0', modifiers: ['primary'] },
+  ] },
+]
 function deferred<T>() {
   let resolve!: (value: T) => void
   let reject!: (reason: Error) => void
@@ -101,7 +113,7 @@ it('waits for the Desktop handshake and ignores older get, edit, and broadcast r
   expect(service.config.getSnapshot().sequence).toBe(12)
   await service.recording(true); expect(f.api.recording).toHaveBeenCalledWith(true)
   off()
-  expect(f.api.get).toHaveBeenLastCalledWith([])
+  expect(f.api.get).toHaveBeenLastCalledWith(nativeZoomDefinitions)
 })
 
 it.each(['darwin', 'win32', 'linux'])('rejects %s Desktop startup without its native keyboard bridge', (platform) => {
@@ -178,13 +190,29 @@ it('publishes fixed reservations to Desktop and reports their conflicts while th
   const f = desktop(), { service } = mount()
   const off = service.registerFixed({ id: 'menu.close' as ShortcutCommandId, label: () => 'Close', keys: ['Esc'],
     bindings: [{ code: 'Escape', modifiers: [] }], group: 'menus' })
-  expect(f.api.get).toHaveBeenLastCalledWith([{ id: 'menu.close', defaults: {}, fixed: [{ code: 'Escape', modifiers: [] }] }])
+  expect(f.api.get).toHaveBeenLastCalledWith([...nativeZoomDefinitions, { id: 'menu.close', defaults: {}, fixed: [{ code: 'Escape', modifiers: [] }] }])
   expect(service.describeBinding({ code: 'Escape', modifiers: [] }).conflicts).toEqual(['menu.close'])
   expect(service.describeBinding({ code: 'KeyA', secondCode: 'Escape', modifiers: [] }).conflicts).toEqual(['menu.close'])
   expect(service.describeBinding({ code: 'Escape', modifiers: ['alt'] }).conflicts).toEqual([])
   off()
   expect(service.describeBinding({ code: 'Escape', modifiers: [] }).conflicts).toEqual([])
-  expect(f.api.get).toHaveBeenLastCalledWith([])
+  expect(f.api.get).toHaveBeenLastCalledWith(nativeZoomDefinitions)
+})
+
+it('owns localized application zoom references until the Desktop shortcut service closes', async () => {
+  const f = desktop(), { ctx, service, dispose } = mount()
+  expect(f.api.get).toHaveBeenLastCalledWith(nativeZoomDefinitions)
+  expect(service.describeBinding({ code: 'Equal', modifiers: ['primary', 'shift'] }).conflicts).toEqual(['application.zoom.in'])
+  expect(service.describeBinding({ code: 'NumpadAdd', modifiers: ['primary'] }).conflicts).toEqual(['application.zoom.in'])
+  expect(service.describeBinding({ code: 'Digit0', modifiers: ['primary'] }).conflicts).toEqual(['application.zoom.reset'])
+  ctx.locale.setLocale('en')
+  expect(service.fixedCatalog.getSnapshot().map(row => row.label)).toEqual([
+    'Zoom in application', 'Zoom out application', 'Reset application zoom',
+  ])
+  ctx.locale.setLocale('zh')
+  expect(service.fixedCatalog.getSnapshot().map(row => row.label)).toEqual(['放大整个应用', '缩小整个应用', '恢复应用原始大小'])
+  await dispose()
+  expect(service.fixedCatalog.getSnapshot()).toEqual([])
 })
 
 it('propagates catalog publication failures after a successful preference save', async () => {

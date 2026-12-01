@@ -325,6 +325,11 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
     await page.getByRole('tab', { name: 'Trajectory' }).click()
     const toolbar = page.getByRole('toolbar')
     const search = toolbar.getByRole('searchbox')
+    const searchStatus = toolbar.locator('[aria-live="polite"]')
+    await search.fill('unmatched navigation history query')
+    await expect.poll(() => searchStatus.textContent()).toBe('No matches in loaded history')
+    await search.fill('NAVIGATION_OK')
+    await expect.poll(() => searchStatus.textContent()).toMatch(/^Matches in loaded history \([1-9]\d*\)$/u)
     try {
       for (const locale of ['en', 'zh', 'ja', 'es', 'fr', 'de', 'ru', 'pt']) {
         await scaffold.ctx.settings.update('locale', { preference: locale })
@@ -336,7 +341,7 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
           const bounds = element.getBoundingClientRect()
           return {
             fits: element.scrollWidth <= element.clientWidth + 1,
-            controlsFit: [...element.querySelectorAll('button:not([hidden]), input')].every((control) => {
+            controlsFit: [...element.querySelectorAll('button:not([hidden]), input, [aria-live="polite"]')].every((control) => {
               const rect = control.getBoundingClientRect()
               return rect.width > 0 && rect.height > 0
                 && rect.left >= bounds.left && rect.right <= bounds.right

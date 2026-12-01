@@ -17,6 +17,71 @@ import { createSidebarRightStore } from '../src/client/stores.ts'
 import { controllerHarness as harness, SESSION } from './controller-harness.client.ts'
 
 describe('SidebarRightController — opening', () => {
+  it('waits for the selected Session adoption before running panel navigation', async () => {
+    const h = harness()
+    h.unadopt()
+    h.show(SESSION)
+    const signal = new AbortController()
+    const open = vi.fn(() => { h.controller.openTab('guide') })
+    const pending = h.controller.withReadySession(SESSION, signal.signal, open)
+    expect(open).not.toHaveBeenCalled()
+    const release = h.adopt(SESSION, h.instance)
+    await pending
+    expect(open).toHaveBeenCalledOnce()
+    expect(h.layout().expanded).toBe(true)
+    release()
+  })
+
+  it('cancels a pending panel opening without navigating into a later Session', async () => {
+    const h = harness()
+    h.unadopt()
+    h.show(SESSION)
+    const signal = new AbortController()
+    const open = vi.fn()
+    const pending = h.controller.withReadySession(SESSION, signal.signal, open)
+    const cancelled = expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    signal.abort()
+    await cancelled
+    const release = h.adopt(SESSION, h.instance)
+    expect(open).not.toHaveBeenCalled()
+    release()
+  })
+
+  it('rechecks selection after adoption and reports navigation failures to the caller', async () => {
+    const h = harness()
+    h.unadopt()
+    h.show(SESSION)
+    const signal = new AbortController()
+    const open = vi.fn()
+    const pending = h.controller.withReadySession(SESSION, signal.signal, open)
+    const release = h.adopt(SESSION, h.instance)
+    h.show(undefined)
+    await Promise.resolve()
+    expect(open).not.toHaveBeenCalled()
+    h.show(SESSION)
+    await pending
+    expect(open).toHaveBeenCalledOnce()
+    const error = new Error('navigation failed')
+    await expect(h.controller.withReadySession(SESSION, signal.signal, () => { throw error })).rejects.toBe(error)
+    const away = new AbortController()
+    const openingOnDeparture = new Promise<PromiseSettledResult<void>>((resolve) => {
+      const unsubscribe = h.controller.mounted.subscribe(() => {
+        unsubscribe()
+        void h.controller.withReadySession(SESSION, away.signal, open).then(
+          value => resolve({ status: 'fulfilled', value }),
+          reason => resolve({ status: 'rejected', reason }),
+        )
+      })
+    })
+    h.show(undefined)
+    away.abort()
+    expect((await openingOnDeparture).status).toBe('rejected')
+    signal.abort()
+    await expect(h.controller.withReadySession(SESSION, signal.signal, open)).rejects.toMatchObject({ name: 'AbortError' })
+    expect(open).toHaveBeenCalledOnce()
+    release()
+  })
+
   it('keeps independently opened instances distinct when they return to the same pane', () => {
     const h = harness()
     h.tabs.register({ id: 'test/terminal', kind: 'terminal', multiple: true, title: () => 'terminal' })

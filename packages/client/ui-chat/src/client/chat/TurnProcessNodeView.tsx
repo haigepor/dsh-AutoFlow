@@ -21,6 +21,7 @@ export const TurnProcessNodeView = memo(function TurnProcessNodeView({
   const stopped = reason === 'aborted' || reason === 'interrupted'
   const elapsedMs = turn.start === undefined || turn.end === undefined ? undefined
     : Math.max(1000, turn.end.time - turn.start.time)
+  if (reason === 'completed' && !turnProcess.hasContent && elapsedMs !== undefined && elapsedMs < 2000) return null
   const duration = elapsedMs === undefined || stopped || reason === 'error' ? undefined
     : formatRunDuration(elapsedMs, t)
   // Other end reasons retain elapsed time; only stops and failure replace it.
@@ -55,6 +56,7 @@ export const TurnProcessNodeView = memo(function TurnProcessNodeView({
             <span key={index} className={part.numeric ? css.durationNumber : undefined}>{part.text}</span>
           ))}
         </span>
+        {!open && turnProcess.hasToolError && <span className={css.errorStatus}>{t('message.toolError')}</span>}
         {canCollapse && <IconChevronDownOutlineRegular className={css.chevron} />}
       </button>
     </>

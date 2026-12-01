@@ -427,6 +427,7 @@ function processPresentationInputChanged(
 ): boolean {
   if (structural || previous === undefined) return true
   if (locationTurnStatus(previous.location) !== locationTurnStatus(next.location)) return true
+  if (previous.compactTurnProcess !== next.compactTurnProcess) return true
   if (previous.kind === 'turn-process' && next.kind === 'turn-process') {
     return previous.data !== next.data
   }

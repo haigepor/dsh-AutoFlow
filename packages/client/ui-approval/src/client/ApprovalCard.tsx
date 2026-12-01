@@ -18,7 +18,8 @@ export function ApprovalCard(props: FactoryComponentPropsOf<'conversation.approv
 function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card'>) {
   const { requestKey, title, description, subject, warning, allowLabel, canAnswer, onAllow, onReject, onAlways, t } = props
   const detail = props.callId === undefined ? null : props.renderSlot('conversation.approval.detail', { callId: props.callId })
-  const [answered, setAnswered] = useState(false)
+  const [submission, setSubmission] = useState<'waiting' | 'submitting' | 'failed'>('waiting')
+  const submitting = submission === 'submitting'
   const waiting = useRef(false)
   const active = useRef(true)
   const composing = useRef(false)
@@ -30,11 +31,11 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
   const answer = (send: () => Promise<void>): void => {
     if (waiting.current || !canAnswer()) return
     waiting.current = true
-    setAnswered(true)
+    setSubmission('submitting')
     void send().catch(() => {
       if (!active.current || !canAnswer()) return
       waiting.current = false
-      setAnswered(false)
+      setSubmission('failed')
     })
   }
   const keydown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -51,13 +52,18 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
     answer(event.key === 'Enter' ? onAllow : onReject)
   }
   return (
-    <div className={css.root} data-approval-key={requestKey} aria-busy={answered}
+    <div className={css.root} data-approval-key={requestKey} aria-busy={submitting}
       onKeyDown={keydown}
       onKeyUpCapture={() => { compositionEnded.current = false }}
       onCompositionStartCapture={() => { composing.current = true }}
       onCompositionEndCapture={() => { composing.current = false; compositionEnded.current = true }}>
       <div className={subject === undefined ? css.card : `${css.card} ${css.withSubject}`}>
-        <div className={css.strip}><Tag tone="warning" className={css.status}><StateDot state={answered ? 'ongoing' : 'warning'} />{t('waiting')}</Tag></div>
+        <div className={css.strip}>
+          <Tag tone={submitting ? 'outline' : 'warning'} className={css.status}>
+            <StateDot state={submitting ? 'ongoing' : 'warning'} />
+            {t(submitting ? 'submission.pending' : 'waiting')}
+          </Tag>
+        </div>
         <div
           className={css.body}
           data-approval-scroll=""
@@ -76,14 +82,15 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
           {description !== undefined && <p className={css.description}>{description}</p>}
           {detail !== null && <div className={css.command}>{detail}</div>}
         </div>
+        {submission === 'failed' && <p className={css.submissionFailure} role="alert">{t('submission.failed')}</p>}
         <div className={css.actionRow}>
-          <Button variant="outline" className={css.reject} disabled={answered} onClick={() => { answer(onReject) }}>
+          <Button variant="outline" className={css.reject} disabled={submitting} onClick={() => { answer(onReject) }}>
             {t('reject')}
           </Button>
-          <Button variant={onAlways === undefined ? 'primary' : 'outline'} disabled={answered} onClick={() => { answer(onAllow) }}>
+          <Button variant={onAlways === undefined ? 'primary' : 'outline'} disabled={submitting} onClick={() => { answer(onAllow) }}>
             {allowLabel ?? t('allowOnce')}
           </Button>
-          {onAlways !== undefined && <Button variant="primary" disabled={answered} onClick={() => { answer(onAlways) }}>
+          {onAlways !== undefined && <Button variant="primary" disabled={submitting} onClick={() => { answer(onAlways) }}>
             {t('allowAlways')}
           </Button>}
         </div>

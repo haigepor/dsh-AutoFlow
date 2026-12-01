@@ -122,9 +122,19 @@ export function SettingsPage({
     actions.select(entry.sectionId)
   }
 
+  const sidebarToggle = (
+    <Tooltip label={toggleLabel} side={windowsTitlebar ? 'bottom' : 'right'} portal={windowsTitlebar}>
+      <button type="button" className={css.toggle} aria-label={toggleLabel} aria-expanded={!collapsed}
+        aria-controls={navId} onClick={() => { setCollapsed(value => !value) }}>
+        <IconPanelLeftOutlineRegular size={collapsed && !windowsTitlebar ? 18 : 16} />
+      </button>
+    </Tooltip>
+  )
+
   return (
     <div className={clsx(css.page, collapsed && css.collapsed, !wide && css.rail, collapsed && wide && css.fading)}
       data-settings-page data-collapsed={collapsed}>
+      {windowsTitlebar && <div className={css.captionToggle} data-settings-sidebar-caption>{sidebarToggle}</div>}
       <div className={css.navViewport}>
         <nav className={clsx(css.nav, !pointerInside && css.quietBars)} aria-labelledby={titleId}
           onPointerEnter={() => { window.clearTimeout(quietTimer.current); setPointerInside(true) }}
@@ -135,13 +145,7 @@ export function SettingsPage({
               <IconChevronLeftOutlineMedium size={16} />
               <span key={wide ? 'wide' : 'rail'} className={clsx(css.backLabel, wide && css.wide)}>{renderSlot('settings.close', {})}</span>
             </button>
-            <Tooltip label={toggleLabel} side="right">
-              <button type="button" className={css.toggle} aria-label={toggleLabel} aria-expanded={!collapsed}
-                aria-controls={navId} onClick={() => { setCollapsed(value => !value) }}>
-                {/* 与主页侧栏一致：普通收起轨道用 18px，Windows 顶栏始终用 16px。 */}
-                <IconPanelLeftOutlineRegular size={collapsed && !windowsTitlebar ? 18 : 16} />
-              </button>
-            </Tooltip>
+            {!windowsTitlebar && sidebarToggle}
           </div>
           {wide ? <div className={clsx(css.searchBox, css.wide)}>
             <IconSearchOutlineRegular size={16} />

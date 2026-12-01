@@ -26,6 +26,7 @@ export interface NormalizedBinding {
 
 const keyNames: Readonly<Record<string, string>> = {
   Slash: '/', Comma: ',', Period: '.', Backslash: '\\', Backquote: '`', Minus: '-', Equal: '=',
+  NumpadAdd: '+', NumpadSubtract: '-', Numpad0: '0',
   BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Enter: 'Enter',
   Escape: 'Esc', Space: 'Space', Tab: 'Tab', Backspace: 'Backspace', Delete: 'Delete',
   ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',

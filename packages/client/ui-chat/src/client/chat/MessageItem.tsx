@@ -361,7 +361,7 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
 })
 
 /** Injected-context keyed Chat renderer. */
-export const ContextMessageNodeView = memo(function ContextMessageNodeView({ node, t }: ChatNodeViewProps<'context'>) {
+export const ContextMessageNodeView = memo(function ContextMessageNodeView({ node, t, inputNotifications }: ChatNodeViewProps<'context'>) {
   const data = node.data
   return (
     <ContextInjectionRow
@@ -369,6 +369,7 @@ export const ContextMessageNodeView = memo(function ContextMessageNodeView({ nod
       source={data.source}
       producer={data.producer}
       form={data.form}
+      {...inputNotifications === undefined ? {} : { notifications: inputNotifications }}
       t={t}
     />
   )

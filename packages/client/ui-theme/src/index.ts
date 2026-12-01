@@ -79,7 +79,9 @@ export function apply(ctx: Context, config: Config): void {
         userLayer = child.settings.describe().find(row => row.ns === THEME_SETTINGS_NAMESPACE)?.user
       }
       refresh()
-      child.on('settings/document-updated', refresh)
+      child.on('settings/document-updated', (namespace) => {
+        if (namespace === THEME_SETTINGS_NAMESPACE) refresh()
+      })
       return () => { userLayer = undefined }
     }, 'ui-theme: settings user layer')
   })

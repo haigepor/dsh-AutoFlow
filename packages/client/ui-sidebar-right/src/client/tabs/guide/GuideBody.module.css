@@ -1,82 +1,105 @@
 /* The guide body's own sheet: its domain owns these rules, so the shell's
    stylesheet does not carry them. Tokens only. */
 
-/* The capsules form one centred column at the column's own 14px gap, lifted
-   above the body's middle by the spacer below. The minimum height centres a
-   short guide while allowing a tall guide to grow into the pane's scroller. */
+/* Compact, top-weighted launcher layout: 2 cards per row, wrapping to 1 column
+   automatically when the right sidebar narrows below 340px. */
 .guide {
-  --dsl-guide-entry-radius: var(--dsw-radius-xl);
+  --dsl-guide-entry-radius: 12px;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 14px;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   box-sizing: border-box;
+  width: 100%;
   min-height: 100%;
-  padding: 0 24px;
+  padding: clamp(20px, 6vh, 48px) 16px 24px;
 }
 
-/* The lift, as a share of the pane's height (a column flex basis resolves
-   against it): the centred column rises 5% of the pane, and a short pane
-   gives it up before the capsules clip. */
-.guide::after {
-  content: '';
-  flex: 0 1 10%;
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+  max-width: 520px;
 }
 
-/* The guide tab's own compass above the capsules, at 56px on watermark ink —
-   not a control. The ink uses the pure-gray guide-hero token
-   because the label aliases all ride the bluish ramp, whose cast shows at
-   this size. Its margin over the column's gap holds the first capsule 30px
-   below it; the capsules keep the bare gap between them. */
+@container (max-width: 340px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Framed compass emblem above the launcher grid — subtle, compact, and quiet. */
 .hero {
   display: flex;
-  margin-bottom: 16px;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 4px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l3) 72%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 64%, transparent);
   color: var(--dsw-specific-guide-hero);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
 }
 
-/* A filled pill, 380px wide by default, its icon and text anchored at the
-   left inset; `max-width: 100%` shrinks it inside the column's own 24px
-   insets, so a narrow pane still keeps that gutter. The 56px minimum is the
-   title-only height; a capsule with a description grows on its vertical
-   padding. Long text ellipsizes inside rather than widening it. */
+/* Sleek compact launcher card with subtle hairline border and recessed icon tile. */
 .entry {
   display: flex;
-  gap: 14px;
+  gap: 9px;
   align-items: center;
   box-sizing: border-box;
-  width: 380px;
-  max-width: 100%;
-  min-height: 56px;
-  padding: 14px 20px;
+  width: 100%;
+  height: 100%;
+  min-height: 46px;
+  padding: 9px 11px;
   color: var(--dsw-alias-label-primary);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  background: var(--dsw-specific-menu);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 66%, transparent);
   backdrop-filter: var(--dsw-menu-backdrop-filter);
-  border: 0;
-  border-radius: 24px;
-  box-shadow: var(--dsw-elevation-panel);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l3) 58%, transparent);
+  border-radius: var(--dsl-guide-entry-radius);
+  box-shadow: none;
+  transition:
+    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (hover: hover) {
   .entry:hover {
     background: var(--dsw-alias-interactive-bg-hover);
+    border-color: color-mix(in srgb, var(--dsw-alias-border-l4) 85%, transparent);
+    transform: translateY(-1px);
   }
 }
 
-/* A fixed 26px box — the described glyph's size — so an entry's glyph sits
-   centred and every capsule's words start at the same left edge while glyph
-   sizes differ. */
+.entry:active {
+  transform: translateY(0);
+}
+
+/* Recessed 28px tile holding the entry glyph so titles align uniformly. */
 .entryIcon {
   display: flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-3) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l3) 42%, transparent);
   color: var(--dsw-alias-label-secondary);
+}
+
+.entryIcon > svg {
+  max-width: 17px;
+  max-height: 17px;
 }
 
 /* The capsule's placeholder cube on ink one step quieter than a registered
@@ -91,14 +114,15 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
 }
 
 .entryTitle {
   overflow: hidden;
-  font-size: 14px;
-  line-height: 1.4;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -108,7 +132,7 @@
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary);
   font-size: 11px;
-  line-height: 1.4;
+  line-height: 15px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -120,18 +144,54 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.entryCell { width: 380px; max-width: 100%; }
+.entryCell {
+  width: 100%;
+  min-width: 0;
+}
 
-/* The More card keeps the capsule width inside the menu's anchor wrapper. */
-.moreAnchor { display: flex; width: 380px; max-width: 100%; }
+/* The More card visually separates customization from primary tool entries. */
+.moreAnchor {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+}
 
-.moreAnchor .entry[aria-expanded='true'] { background: var(--dsw-alias-interactive-bg-hover); }
+.moreAnchor .entry {
+  background: transparent;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--dsw-alias-border-l3) 78%, transparent);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.moreAnchor .entryIcon {
+  background: transparent;
+  border-color: transparent;
+}
+
+.moreAnchor .entry[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--dsw-alias-border-l4) 85%, transparent);
+  color: var(--dsw-alias-label-primary);
+}
 
 .moreMenu { width: max-content; max-width: min(480px, calc(100vw - 24px)); }
 
 @media (hover: hover) {
-
-.entry:hover {
-  background: color-mix(in srgb, var(--dsw-specific-menu) 88%, var(--dsw-alias-interactive-bg-hover));
+  .moreAnchor .entry:hover {
+    background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 72%, transparent);
+    border-style: solid;
+    color: var(--dsw-alias-label-primary);
+  }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .entry {
+    transition: none;
+  }
+
+  .entry:hover,
+  .entry:active {
+    transform: none;
+  }
 }

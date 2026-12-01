@@ -345,6 +345,20 @@
   opacity: 0;
 }
 
+/* Keep the caption control outside the navigation's clipping and fold animation. */
+.captionToggle {
+  position: fixed;
+  top: calc((var(--dsh-windows-titlebar-height) - 28px) / 2);
+  left: 12px;
+  z-index: 30;
+  -webkit-app-region: no-drag;
+}
+
+.captionToggle .toggle {
+  width: 28px;
+  height: 28px;
+}
+
 .rail .navCell {
   justify-content: center;
   gap: 0;

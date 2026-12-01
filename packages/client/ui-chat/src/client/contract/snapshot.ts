@@ -88,9 +88,15 @@ export interface ChatLocationNodeIndex {
 export interface ChatTurnProcessPresentation {
   readonly turn: number
   readonly spec: TurnProcessSpec
+  /** An owning Chat Node requested compact step disclosures for this Turn. */
+  readonly compact?: true
+  /** The previous Turn was compact and this loaded completed Turn recorded no visible work. */
+  readonly quietCompletion?: true
   /** Whether the loaded window contains this Turn's `turn/start`; folding is decided per Turn on this fact. */
   readonly turnStarted: boolean
   readonly turnClosed: boolean
+  /** A loaded call in this completed Turn recorded a failed result. */
+  readonly hasToolError?: true
   readonly hasExternalProcess: boolean
   /** Like `hasExternalProcess`, but a reply from another Step counts only through its reasoning. */
   readonly hasNonReplyProcess: boolean

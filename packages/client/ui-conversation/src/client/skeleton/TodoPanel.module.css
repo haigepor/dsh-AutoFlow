@@ -4,14 +4,16 @@
   flex: none;
   overflow: hidden;
   margin: 0;
-  width: 300px;
-  max-width: 100%;
+  width: max-content;
+  min-width: 176px;
+  max-width: min(280px, 100%);
   border: 0;
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-xl);
   background: var(--dsw-specific-menu);
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   box-shadow: var(--dsw-elevation-panel);
+  transition: width 180ms var(--ds-ease-in-out), border-radius 180ms var(--ds-ease-in-out);
   /* The menu surface and the scrolling `.list` use the l2 scrollbar colors.
      Declared here because the custom properties inherit into `.list` (see
      ui-theme styles/scrollbar.css for the rebinding contract). */
@@ -19,7 +21,11 @@
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
-.root[data-expanded] { border-radius: var(--dsw-radius-lg); }
+.root[data-expanded] {
+  width: clamp(280px, 28cqi, 340px);
+  max-width: 100%;
+  border-radius: var(--dsw-radius-lg);
+}
 
 .body {
   display: flex;
@@ -82,7 +88,8 @@
   flex-direction: column;
   gap: 8px;
   margin: 0;
-  padding: 8px 12px 10px;
+  padding: 10px 12px 12px;
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
   list-style: none;
   max-height: min(320px, 60vh);
   overflow-y: auto;

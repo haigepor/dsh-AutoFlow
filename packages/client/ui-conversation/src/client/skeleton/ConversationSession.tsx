@@ -2,7 +2,7 @@
 
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { AnimatedCollapse, Button, IconChevronDownOutlineRegular, IconEllipsisOutlineRegular, Menu, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { AnimatedCollapse, Button, IconChecklistOutlineRegular, IconChevronDownOutlineRegular, IconEllipsisOutlineRegular, Menu, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
@@ -11,6 +11,7 @@ import type {
 import { resolveActiveView } from '../view-selection.ts'
 import { FIXED_VIEW_ID } from '../view-pins.ts'
 import { DefaultConversationViews } from './DefaultConversationViews.tsx'
+import { toggleTaskRailHidden, useTaskRailHidden, useTaskRailPresent } from './task-rail-state.ts'
 import css from './ConversationRoot.module.css'
 
 /** Full props composed from the strict session body contract. */
@@ -118,6 +119,9 @@ export function ConversationSessionHeader({
   const hasEntryActions = useEntryActions(registered => registered)
   const showTabs = !hideChrome && tabs.length > 1
   const [tabsExpanded, setTabsExpanded] = useState(true)
+  const railHidden = useTaskRailHidden()
+  const hasTaskCards = useTaskRailPresent(sessionId)
+  const railToggleLabel = t(railHidden ? 'header.showTaskCards' : 'header.hideTaskCards')
   const tabsId = useId()
   const toggleLabel = t(tabsExpanded ? 'session.collapseTabs' : 'session.expandTabs')
   const tabRow = useRef<HTMLDivElement>(null)
@@ -227,6 +231,19 @@ export function ConversationSessionHeader({
             </div>
             <div className={css.headerUtilities}>
               {renderSlot('conversation.session.header.utilities', {})}
+              {hasTaskCards && (
+                <Tooltip label={railToggleLabel} side="bottom" portal>
+                  <Button
+                    size="sm"
+                    className={clsx(css.headerMenuButton, !railHidden && css.headerUtilityActive)}
+                    aria-label={railToggleLabel}
+                    aria-pressed={!railHidden}
+                    onClick={toggleTaskRailHidden}
+                  >
+                    <IconChecklistOutlineRegular size={15} />
+                  </Button>
+                </Tooltip>
+              )}
               {renderFactorySlot('contextMenu.button', {
                 target: { kind: 'sessionHeader', value: { sessionId } },
                 label: t('header.more'), className: css.headerMenuButton, size: 'sm',

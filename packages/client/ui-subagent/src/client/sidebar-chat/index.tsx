@@ -1,14 +1,15 @@
 /** Right-Sidebar presentation of an existing subagent Conversation. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {
-  ISessions, SessionReference,
+  ISessions, SessionListState, SessionReference,
 } from '@deepseek-ai/dsh-api-session-controller/client'
+import { subagentDisplayTitle } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { ResourceProvider } from '@deepseek-ai/dsh-client-resources/client'
 import type { ConversationViewsProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SidebarRightTabDefinition, SidebarRightTabInfo } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { Button, IconChevronLeftOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {
-  PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, TranslateNS,
+  InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, TranslateNS,
 } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
@@ -37,7 +38,7 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
 declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
   interface SidebarRightResourceParamsMap {
     /** The originating catalog pane for an in-memory drill-down. */
-    subagentchat: { catalogPaneId: SidebarRightTabInfo['panel']['id'] }
+    subagentchat: { catalogPaneId?: SidebarRightTabInfo['panel']['id']; readOnly?: boolean }
   }
 }
 
@@ -48,7 +49,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 
   interface SlotMap {
     /** Session-scoped Conversation occurrence hosted by one Sidebar chat tab. */
-    'sidebar.chat.conversation': { kind: 'single'; scope: 'session' }
+    'sidebar.chat.conversation': { kind: 'single'; scope: 'session'; owner: { readOnly?: boolean } }
   }
 }
 
@@ -97,6 +98,20 @@ export function parseSubagentChatAddress(value: string): SubagentAddress | undef
   }
 }
 
+function sidebarChatTitle({ byId, projectionsBySession }: Readonly<SessionListState>, address: SubagentAddress): string | undefined {
+  const entry = projectionsBySession[address.parentSessionId]?.values.subagentCatalog
+    ?.find(row => row.id === address.childSessionId)
+  const child = byId[address.childSessionId]
+  return subagentDisplayTitle(child, entry?.label || child?.projectionValues?.subagent?.label)
+}
+
+/** Resolve the chip from live catalog and title metadata, including restored tabs. */
+function SidebarChatTitle({ useSessions, useTabInfo }: PropsRuntime<'sidebar.right.pane.tab.title'>) {
+  const { tab } = useTabInfo()
+  const address = parseSubagentChatAddress(tab.contentId)
+  return useSessions(state => address === undefined ? undefined : sidebarChatTitle(state, address)) ?? tab.title
+}
+
 function waitForAbort(signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.resolve()
   return new Promise((resolve) => {
@@ -133,10 +148,11 @@ export function FixedChatConversationView(props: ConversationViewsProps) {
 
 /** Props supplied to the child-Session Conversation host. */
 export type ConversationSlotPanelProps = PropsRuntime<'sidebar.chat.conversation'> & PropsRenderFactories
+  & PropsLocale<typeof NS> & InjectFace<{ retryHistory(sessionId: SessionId): void }>
 
 /** Render the shared Conversation content for one explicitly provided child Session. */
 export function ConversationSlotPanel({
-  sessionId, useSession, useConversation, useSessions, renderFactorySlot,
+  sessionId, useSession, useConversation, useSessions, renderFactorySlot, retryHistory, t, readOnly,
 }: ConversationSlotPanelProps) {
   const session = useSession(value => value)
   const conversation = useConversation(value => value)
@@ -148,9 +164,20 @@ export function ConversationSlotPanel({
   const settling = (shellPhase === 'blank' && session.openState === 'loading' && summaryBlank !== true)
   const hero = shellPhase === 'blank' && (session.openState === 'open' || summaryBlank === true)
   const phase = settling ? 'settling' : hero ? 'hero' : 'active'
-  return renderFactorySlot('conversation.content', { variant: 'embedded', phase, hero }, {
-    slots: { views: FixedChatConversationView },
-  })
+  return (
+    <>
+      {session.openState === 'error' && (
+        <div className={css.recovery}>
+          <Button size="sm" variant="ghost" onClick={() => { retryHistory(sessionId) }}>
+            {t('sidebar.chat.retryHistory')}
+          </Button>
+        </div>
+      )}
+      {renderFactorySlot('conversation.content', { variant: 'embedded', phase, hero, ...(readOnly ? { readOnly: {} } : {}) }, {
+        slots: { views: FixedChatConversationView },
+      })}
+    </>
+  )
 }
 
 /** Props supplied to the parent-Session Sidebar tab body. */
@@ -162,12 +189,14 @@ export function SidebarChatTab({ useResource, useTabInfo, SessionProvider, rende
   const { tab } = useTabInfo()
   const resource = useResource<'subagentchat'>(tab.contentId)
   const { params } = tab.navigation
+  const catalogPaneId = params !== undefined && 'catalogPaneId' in params ? params.catalogPaneId : undefined
+  const loading = resource.status === 'loading'
   return (
     <div className={css.root} data-sidebar-chat="">
-      {params !== undefined && 'catalogPaneId' in params && (
+      {catalogPaneId !== undefined && (
         <div className={css.navigation}>
           <Button size="sm" variant="ghost" onClick={() => {
-            tab.actions.openTab(SUBAGENT_CATALOG_KIND, { paneId: params.catalogPaneId })
+            tab.actions.openTab(SUBAGENT_CATALOG_KIND, { paneId: catalogPaneId, ...(params !== undefined && 'readOnly' in params && params.readOnly ? { params: { childReadOnly: true } } : {}) })
             tab.actions.close()
           }}>
             <IconChevronLeftOutlineRegular size={14} />
@@ -175,13 +204,16 @@ export function SidebarChatTab({ useResource, useTabInfo, SessionProvider, rende
           </Button>
         </div>
       )}
-      {resource.value === undefined
-        ? null
-        : (
-          <SessionProvider session={resource.value.reference}>
-            {renderSlot('sidebar.chat.conversation', {})}
-          </SessionProvider>
-        )}
+      {resource.status !== 'live' && (
+        <p className={resource.value === undefined ? css.initialNotice : css.notice} role={loading ? 'status' : 'alert'}>
+          {t(loading ? 'sidebar.chat.loading' : 'sidebar.chat.unavailable')}
+        </p>
+      )}
+      {resource.value !== undefined && (
+        <SessionProvider session={resource.value.reference}>
+          {renderSlot('sidebar.chat.conversation', { ...(params !== undefined && 'readOnly' in params && params.readOnly ? { readOnly: true } : {}) })}
+        </SessionProvider>
+      )}
     </div>
   )
 }
@@ -202,13 +234,17 @@ export function registerSidebarChat(ctx: Context, t: TranslateNS<typeof NS>): vo
     patterns: [`${SUBAGENT_CHAT_ADDRESS}**`],
     priority: 'builtin',
     canOpen: address => parseSubagentChatAddress(address) !== undefined,
-    title: (address) => {
-      const child = parseSubagentChatAddress(address)?.childSessionId
-      return child === undefined
+    title: (value) => {
+      const address = parseSubagentChatAddress(value)
+      return address === undefined
         ? t('sidebar.chat')
-        : ctx.sessions.list.getSnapshot().byId[child]?.projectionValues?.subagent?.label ?? child
+        : sidebarChatTitle(ctx.sessions.list.getSnapshot(), address) ?? address.childSessionId
     },
   } satisfies SidebarRightTabDefinition), 'ui-subagent: Sidebar chat type')
+  ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+    name: 'sidebar.right.pane.tab.title',
+    key: SUBAGENT_CHAT_ID,
+  }, SidebarChatTitle)), 'ui-subagent: Sidebar chat title')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab',
     key: SUBAGENT_CHAT_ID,
@@ -217,5 +253,13 @@ export function registerSidebarChat(ctx: Context, t: TranslateNS<typeof NS>): vo
   }, SidebarChatTab)), 'ui-subagent: Sidebar chat body')
   ctx.effect(() => ctx.slots.inject('sidebar.chat.conversation', () => ctx.slots.register({
     name: 'sidebar.chat.conversation',
+    locale: NS,
+    inject: () => ({
+      retryHistory(sessionId: SessionId) {
+        void ctx.sessions.using(sessionId, { source: 'sidebarChat' }, () => {}).catch((error: unknown) => {
+          console.error('[ui-subagent] history retry failed:', error)
+        })
+      },
+    }),
   }, ConversationSlotPanel)), 'ui-subagent: Sidebar Conversation')
 }

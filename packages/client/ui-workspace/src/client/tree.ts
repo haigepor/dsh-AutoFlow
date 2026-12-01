@@ -13,6 +13,7 @@ import type {
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
+import { sessionCuratorBatch, sessionEmbeddedOnly } from './session-presentation.ts'
 
 /** Group key for Sessions outside every Workspace. */
 export const UNGROUPED_KEY = ''
@@ -61,6 +62,8 @@ export interface SessionNode {
   updatedAt: number
   /** Session working directory; absent when the Host reports none or an empty path. */
   cwd?: string
+  /** Optional collapsible sidebar bucket for plugin-managed batch task Sessions. */
+  taskGroup?: 'visual-curator'
 }
 
 /** Session order selected by the Workspace browser. */
@@ -236,7 +239,7 @@ function sessionVisible(
   dismissed: ReadonlySet<string> = new Set(),
 ): boolean {
   if (dismissed.has(session.id)) return false
-  if (session.origin === 'subagent') return false
+  if (session.origin === 'subagent' || sessionEmbeddedOnly(session)) return false
   if (session.blank && session.id !== current) return false
   switch (archivedFilter) {
     case 'default':
@@ -413,6 +416,7 @@ function sessionNode(
     updatedAt: s.updatedAt,
     ...(s.cwd === undefined || s.cwd === '' ? {} : { cwd: s.cwd }),
     ...(pendingInteraction === undefined ? {} : { pendingInteraction }),
+    ...(sessionCuratorBatch(s) ? { taskGroup: 'visual-curator' as const } : {}),
   }
 }
 

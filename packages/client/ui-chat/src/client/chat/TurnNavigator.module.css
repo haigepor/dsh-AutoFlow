@@ -30,8 +30,8 @@
 
   position: absolute;
   top: calc(var(--turn-rail-band) / 2);
-  right: 12px;
-  width: 28px;
+  left: 12px;
+  width: 34px;
   /* Fixed-pitch marks never compress: a ladder taller than the band scrolls
      inside this frame instead of pushing marks under the composer or above
      the scrollport. */
@@ -97,26 +97,67 @@
 .mark::before {
   position: absolute;
   top: 50%;
-  right: 0;
-  width: 20px;
-  height: 2px;
-  border-radius: 2px;
+  left: 0;
+  width: 22px;
+  height: 1.5px;
+  border-radius: 999px;
   background: var(--dsw-alias-border-l4);
   content: '';
-  transform: translateY(-50%) scaleX(0.6);
-  transform-origin: right center;
-  transition: transform 140ms ease, background-color 140ms ease;
+  opacity: 0.72;
+  transform: translateY(-50%) scaleX(0.5);
+  transform-origin: left center;
+  will-change: transform, opacity;
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease-out;
 }
 
 /* Ordered before hover/active so those states keep their stronger tick. */
 .markUnloaded::before {
-  transform: translateY(-50%) scaleX(0.4);
-  opacity: 0.6;
+  transform: translateY(-50%) scaleX(0.36);
+  opacity: 0.45;
 }
 
-.markPreview::before {
-  transform: translateY(-50%) scaleX(0.9);
-  background: var(--dsw-alias-label-tertiary);
+.mark[data-wave='5']::before {
+  transform: translateY(-50%) scaleX(0.56);
+  opacity: 0.78;
+}
+
+.mark[data-wave='4']::before {
+  transform: translateY(-50%) scaleX(0.65);
+  opacity: 0.84;
+}
+
+.mark[data-wave='3']::before {
+  transform: translateY(-50%) scaleX(0.78);
+  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 75%, var(--dsw-alias-border-l4));
+  opacity: 0.9;
+}
+
+.mark[data-wave='2']::before {
+  height: 2px;
+  transform: translateY(-50%) scaleX(0.95);
+  background: var(--dsw-alias-label-secondary);
+  opacity: 0.96;
+}
+
+.mark[data-wave='1']::before {
+  height: 2px;
+  transform: translateY(-50%) scaleX(1.16);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 68%, var(--dsw-alias-label-primary));
+  opacity: 1;
+}
+
+.markPreview::before,
+.mark[data-wave='0']::before {
+  height: 2.5px;
+  transform: translateY(-50%) scaleX(1.4);
+  background: var(--dsw-alias-state-business-primary);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--dsw-alias-state-business-primary) 34%, transparent);
+  opacity: 1;
 }
 
 .markBusy::before {
@@ -124,15 +165,25 @@
 }
 
 .markActive::before {
-  transform: translateY(-50%) scaleX(1);
+  height: 2px;
+  transform: translateY(-50%) scaleX(1.04);
   background: var(--dsw-alias-label-primary);
+  opacity: 1;
+}
+
+.markActive[data-wave='0']::before {
+  height: 2.5px;
+  transform: translateY(-50%) scaleX(1.4);
+  background: var(--dsw-alias-state-business-primary);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--dsw-alias-state-business-primary) 34%, transparent);
+  opacity: 1;
 }
 
 /* Keyboard focus outranks both resting states: the tick takes the brand color
    the rest of the rail never uses, and a hairline ring keeps it legible
    against a busy transcript. */
 .mark:focus-visible::before {
-  transform: translateY(-50%) scaleX(1);
+  transform: translateY(-50%) scaleX(1.1);
   background: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
 }
 
@@ -142,11 +193,11 @@
 
 .mark:focus-visible::after {
   position: absolute;
-  inset: 0 0 0 auto;
-  width: 20px;
+  inset: 0 auto 0 0;
+  width: 24px;
   border-radius: inherit;
   outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  /* The scroller clips the right edge; keep the marker's ring inside it. */
+  /* The scroller clips the left edge; keep the marker's ring inside it. */
   outline-offset: -1px;
   content: '';
 }
@@ -160,7 +211,7 @@
     calc(var(--turn-preview-center) - var(--turn-preview-height) / 2),
     calc(100% - var(--turn-preview-height))
   );
-  right: calc(100% + 10px);
+  left: calc(100% + 12px);
   box-sizing: border-box;
   width: min(300px, calc(100cqw - 120px));
   max-height: var(--turn-preview-height);
@@ -173,8 +224,8 @@
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   box-shadow: var(--dsw-elevation-panel);
   pointer-events: none;
-  animation: dsh-turn-preview-enter 120ms ease-out;
-  transition: top 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: dsh-turn-preview-enter 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: top 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease-out;
 }
 
 .previewPrompt,
@@ -197,7 +248,7 @@
 }
 
 @keyframes dsh-turn-preview-enter {
-  from { opacity: 0; transform: translateX(4px); }
+  from { opacity: 0; transform: translateX(-6px); }
   to { opacity: 1; transform: translateX(0); }
 }
 

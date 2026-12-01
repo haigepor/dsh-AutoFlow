@@ -1,22 +1,24 @@
 // @vitest-environment jsdom
 import type { ReactNode } from 'react'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import type {
   ISessions, SessionListState, SessionReference, SessionSnapshot,
 } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { ResourceProvider } from '@deepseek-ai/dsh-client-resources/client'
-import { sessionSnapshot } from '@deepseek-ai/dsh-client-test-runtime'
+import type { ResourceProvider, ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
+import { makeTranslate, RemoteError, sessionSnapshot } from '@deepseek-ai/dsh-client-test-runtime'
 import type { ConversationViewsProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
-import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { PaneId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import { SessionSeq, type SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import {
   ConversationSlotPanel, FixedChatConversationView, parseSubagentChatAddress,
-  registerSidebarChat, subagentChatAddress, SUBAGENT_CHAT_ID, type SidebarChatTabProps,
+  registerSidebarChat, subagentChatAddress, SUBAGENT_CHAT_ID, type SidebarChatTabProps, type SubagentChatResource,
 } from '../src/client/sidebar-chat/index.tsx'
 import { SidebarChatTab } from '../src/client/sidebar-chat/index.tsx'
+import { en } from '../src/client/locales.ts'
 
 const PARENT = 'parent/a' as SessionId
 const CHILD = 'child#1' as SessionId
@@ -66,27 +68,24 @@ describe('Sidebar chat registration', () => {
       [Symbol.dispose]: release,
     } as unknown as SessionReference
     const retain = vi.fn(() => reference)
+    const using = vi.fn(() => Promise.resolve())
     const refreshProjections = vi.fn(() => Promise.resolve())
+    const child = {
+      id: CHILD, displayTitle: 'Projected title', running: false, retainedBy: {}, blank: false, updatedAt: 1,
+      projectionValues: { subagent: { mode: 'continuable', label: 'Worker', seq: SessionSeq(1) } },
+    } satisfies SessionListState['byId'][SessionId]
+    let listState: SessionListState = {
+      ids: [], byId: { [CHILD]: child }, phase: 'ready', projectionsBySession: {},
+    }
     const list = {
-      getSnapshot: () => ({
-        ids: [],
-        byId: {
-          [CHILD]: {
-            displayTitle: 'Projected title',
-            projectionValues: { subagent: { mode: 'continuable', label: 'Worker', seq: 1 } },
-          },
-        },
-        phase: 'ready',
-        projectionsBySession: {},
-        jobsBySession: {},
-      } as unknown as SessionListState),
+      getSnapshot: () => listState,
       subscribe: () => () => {},
     }
     let provider: ResourceProvider<'subagentchat'> | undefined
     let definition: SidebarRightTabDefinition | undefined
     const registrations: { options: Record<string, unknown>; component: unknown }[] = []
     const ctx = {
-      sessions: { retain, refreshProjections, list } as unknown as ISessions,
+      sessions: { retain, using, refreshProjections, list } as unknown as ISessions,
       resources: { register: (value: ResourceProvider<'subagentchat'>) => { provider = value; return () => {} } },
       sidebarRightTabs: { register: (value: SidebarRightTabDefinition) => { definition = value; return () => {} } },
       slots: {
@@ -106,12 +105,33 @@ describe('Sidebar chat registration', () => {
     expect(definition?.canOpen?.(subagentChatAddress(ADDRESS))).toBe(true)
     expect(definition?.canOpen?.('dsh-resource://subagentchat/invalid')).toBe(false)
     expect(definition?.title(subagentChatAddress(ADDRESS))).toBe('Worker')
+    listState = { ...listState, byId: { [CHILD]: { ...child, title: 'Automatic prompt title', projectionValues: { ...child.projectionValues, titleSource: 'fallback' } } } }
+    expect(definition?.title(subagentChatAddress(ADDRESS))).toBe('Worker')
+    listState = { ...listState, byId: { [CHILD]: { ...child, title: 'Persisted title', projectionValues: { ...child.projectionValues, titleSource: 'user' } } } }
+    expect(definition?.title(subagentChatAddress(ADDRESS))).toBe('Persisted title')
+    listState = {
+      ...listState,
+      projectionsBySession: {
+        [PARENT]: {
+          state: 'ready', error: null,
+          values: { subagentCatalog: [{ id: CHILD, mode: 'continuable', createdAt: 1, label: 'Crop and edge check' }] },
+        },
+      },
+    }
+    expect(definition?.title(subagentChatAddress(ADDRESS))).toBe('Persisted title')
+    listState = { ...listState, byId: {} }
+    expect(definition?.title(subagentChatAddress(ADDRESS))).toBe('Crop and edge check')
     expect(definition?.title(subagentChatAddress({ ...ADDRESS, childSessionId: 'unknown' as SessionId }))).toBe('unknown')
     expect(definition?.title('invalid')).toBe('Chat')
     expect(registrations.map(entry => entry.options.name)).toEqual([
+      'sidebar.right.pane.tab.title',
       'sidebar.right.pane.tab',
       'sidebar.chat.conversation',
     ])
+    const inject = registrations.at(-1)?.options.inject
+    if (typeof inject !== 'function') throw new Error('Missing child history recovery action')
+    inject().retryHistory(CHILD)
+    expect(using).toHaveBeenCalledWith(CHILD, { source: 'sidebarChat' }, expect.any(Function))
 
     const controller = new AbortController()
     const stream = provider!.open(subagentChatAddress(ADDRESS), { signal: controller.signal })[Symbol.asyncIterator]()
@@ -144,25 +164,48 @@ describe('Sidebar chat registration', () => {
 })
 
 describe('Sidebar chat components', () => {
-  it('binds a live resource reference around the child Session slot', () => {
+  it('reports missing chat resources and keeps the child conversation through a later failure', () => {
     const reference = { sessionId: CHILD } as SessionReference
-    let snapshot = { status: 'loading', value: undefined, failure: undefined } as const
+    let snapshot: ResourceSnapshot<SubagentChatResource> = { status: 'loading', value: undefined, failure: undefined }
     const SessionProvider = vi.fn(({ children }: { children: ReactNode }) => <>{children}</>)
     const renderSlot = vi.fn(() => <span>child conversation</span>)
+    const openTab = vi.fn(), close = vi.fn()
+    let params: { catalogPaneId?: PaneId; readOnly?: boolean } | undefined = undefined
     const props = {
-      useTabInfo: () => ({ tab: { contentId: subagentChatAddress(ADDRESS), navigation: { params: undefined } } }),
+      useTabInfo: () => ({ tab: { contentId: subagentChatAddress(ADDRESS), navigation: { params }, actions: { openTab, close } } }),
       useResource: () => snapshot,
       SessionProvider,
       renderSlot,
+      t: makeTranslate(en),
     } as unknown as SidebarChatTabProps
     const view = render(<SidebarChatTab {...props} />)
-    expect(view.container.textContent).toBe('')
+    expect(view.getByRole('status').textContent).toBe('Loading subagent conversation…')
+    expect(renderSlot).not.toHaveBeenCalled()
 
-    snapshot = { status: 'live', value: { address: ADDRESS, reference }, failure: undefined } as never
+    snapshot = { status: 'none', value: undefined, failure: undefined }
     view.rerender(<SidebarChatTab {...props} />)
+    expect(view.getByRole('alert').textContent).toBe('The subagent conversation is unavailable')
+
+    snapshot = { status: 'live', value: { address: ADDRESS, reference }, failure: undefined }
+    view.rerender(<SidebarChatTab {...props} />)
+    expect(view.queryByRole('alert')).toBeNull()
     expect(view.getByText('child conversation')).toBeTruthy()
     expect(SessionProvider).toHaveBeenCalledWith(expect.objectContaining({ session: reference }), {})
     expect(renderSlot).toHaveBeenCalledWith('sidebar.chat.conversation', {})
+
+    snapshot = {
+      status: 'failed', value: { address: ADDRESS, reference },
+      failure: new RemoteError('gateway/internal', 'temporary connection failure', {}),
+    }
+    view.rerender(<SidebarChatTab {...props} />)
+    expect(view.getByRole('alert').textContent).toBe('The subagent conversation is unavailable')
+    expect(view.getByText('child conversation')).toBeTruthy()
+    params = { catalogPaneId: 'catalog' as PaneId, readOnly: true }
+    view.rerender(<SidebarChatTab {...props} />)
+    expect(renderSlot).toHaveBeenLastCalledWith('sidebar.chat.conversation', { readOnly: true })
+    fireEvent.click(view.getByRole('button', { name: 'back' }))
+    expect(openTab).toHaveBeenCalledWith('subagentcatalog', { paneId: 'catalog', params: { childReadOnly: true } })
+    expect(close).toHaveBeenCalledOnce()
   })
 
   it.each([
@@ -191,6 +234,12 @@ describe('Sidebar chat components', () => {
       expected: { phase: 'settling', hero: false },
     },
     {
+      name: 'history failure',
+      session: { blank: true, awaitingFirstTurn: true, running: false, openState: 'error' },
+      summaryBlank: false,
+      expected: { phase: 'active', hero: false },
+    },
+    {
       name: 'continuable child without parent availability',
       session: {
         blank: false,
@@ -201,10 +250,15 @@ describe('Sidebar chat components', () => {
       summaryBlank: false,
       expected: { phase: 'active', hero: false },
     },
-  ])('derives the $name embedded phase and fixes the local view to Chat', ({ session: patch, summaryBlank, expected }) => {
+    {
+      name: 'read-only continuable child', session: { blank: false, running: false }, summaryBlank: false,
+      readOnly: true, expected: { phase: 'active', hero: false },
+    },
+  ])('derives the $name embedded phase and fixes the local view to Chat', ({ session: patch, summaryBlank, expected, readOnly }) => {
     const snapshot = { ...sessionSnapshot(CHILD), ...patch } as SessionSnapshot
-    const renderFactorySlot = vi.fn(() => null)
-    render(<ConversationSlotPanel {...({
+    const renderFactorySlot = vi.fn(() => <span>embedded conversation</span>)
+    const retryHistory = vi.fn()
+    const view = render(<ConversationSlotPanel {...({
       sessionId: CHILD,
       useSession: (select: (value: SessionSnapshot) => unknown) => select(snapshot),
       useConversation: (select: (value: { activeTargets: ReadonlySet<string> }) => unknown) => select({ activeTargets: new Set() }),
@@ -212,12 +266,24 @@ describe('Sidebar chat components', () => {
         ids: [], byId: { [CHILD]: { blank: summaryBlank } }, phase: 'ready', projectionsBySession: {}, jobsBySession: {},
       } as unknown as SessionListState),
       renderFactorySlot,
+      ...(readOnly ? { readOnly } : {}),
+      retryHistory,
+      t: makeTranslate(en),
     } as unknown as Parameters<typeof ConversationSlotPanel>[0])} />)
     expect(renderFactorySlot).toHaveBeenCalledWith(
       'conversation.content',
-      { variant: 'embedded', ...expected },
+      { variant: 'embedded', ...expected, ...(readOnly ? { readOnly: {} } : {}) },
       { slots: { views: FixedChatConversationView } },
     )
+    const retry = view.queryByRole('button', { name: 'Retry loading history' })
+    if (snapshot.openState === 'error') {
+      expect(retry).not.toBeNull()
+      fireEvent.click(retry!)
+      expect(retryHistory).toHaveBeenCalledWith(CHILD)
+      expect(view.getByText('embedded conversation')).toBeTruthy()
+    } else {
+      expect(retry).toBeNull()
+    }
   })
 
   it('routes the fixed local view through the ordinary Conversation Session slot', () => {

@@ -385,6 +385,23 @@ it('navigates by Node identity while retaining a distinct visible part anchor', 
     .toBe(192)
 })
 
+it('navigates to the disclosure of a folded logical process that contains a later Turn', () => {
+  const h = fixture()
+  const group = h.group()
+  group.dataset.chatAnchorKey = 'group:workflow'
+  group.dataset.chatLogicalProcess = 'true'
+  const body = document.createElement('div')
+  group.append(body)
+  const row = h.row(body, 'workflow-result', 160)
+  row.dataset.chatTurn = '3'
+  h.viewport.updateTurns([{ turn: 3, anchorKey: 'workflow-result', prompt: '', response: '' }])
+
+  body.setAttribute('hidden', 'until-found')
+  expect(h.viewport.scrollToTurn(3)?.position?.anchorKey).toBe('group:workflow')
+  body.removeAttribute('hidden')
+  expect(h.viewport.scrollToTurn(3)?.position?.anchorKey).toBe('workflow-result')
+})
+
 it('excludes empty rows, hidden ancestors, and transparent group shells from fallback sampling', () => {
   const h = fixture()
   const hidden = h.group()

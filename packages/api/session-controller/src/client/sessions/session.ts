@@ -391,7 +391,7 @@ export class Session implements SessionFace {
    * @returns accepted title and event position, or the business error.
    */
   async regenerateTitle(): Promise<RemoteResult<{ title: string; seq: SessionSeq }>> {
-    return this.settleTitle(await this.remote.session.regenerateTitle({ sessionId: this.sessionId }))
+    return this.settleTitle(await this.remote.session.regenerateTitle({ sessionId: this.sessionId }), 'provider')
   }
 
   /**
@@ -400,13 +400,14 @@ export class Session implements SessionFace {
    * @returns accepted title and event position, or the business error.
    */
   async rename(title: string): Promise<RemoteResult<{ title: string; seq: SessionSeq }>> {
-    return this.settleTitle(await this.remote.session.rename({ sessionId: this.sessionId, title }))
+    return this.settleTitle(await this.remote.session.rename({ sessionId: this.sessionId, title }), 'user')
   }
 
-  private settleTitle(result: RemoteResult<{ title: string; seq: number }>): RemoteResult<{ title: string; seq: SessionSeq }> {
+  private settleTitle(result: RemoteResult<{ title: string; seq: number }>, source: 'provider' | 'user'): RemoteResult<{ title: string; seq: SessionSeq }> {
     if (!result.ok) return result
     const seq = SessionSeq(result.value.seq)
     this.projections.apply('title', result.value.title, seq)
+    this.projections.apply('titleSource', source, seq)
     return { ok: true, value: { title: result.value.title, seq } }
   }
 

@@ -606,6 +606,53 @@ describe('deriveFlat', () => {
     expect(visibleSessionIds(list(kept, gone), archived('gone'), 'default')).toEqual([kept.id])
   })
 
+  it('excludes embedded crop-test sessions from grouped, flat, and search results', () => {
+    const ordinary = summary('crop discussion', 1)
+    const cropTest = { ...summary('crop test', 2), projectionValues: projectionValues({
+      agentPreset: 'visual-curator-crop-test',
+    }) }
+    const sessions = list(ordinary, cropTest)
+    const workspaces = [workspace('first', ['crop discussion', 'crop test'])]
+    expect(visibleSessionIds(sessions, noArchive, 'show')).toEqual([ordinary.id])
+    expect(deriveGroups(sessions, workspaces, noRows, noAttention, view(['first']))[0]?.sessions
+      .map(row => row.id)).toEqual([ordinary.id])
+    expect(deriveSearchResults(sessions, workspaces, 'crop', noArchive, 'show', noAttention, {
+      items: [{ sessionId: cropTest.id, snippet: 'matching crop text' }], hasMore: false,
+    }, 10).items.map(item => item.id)).toEqual([ordinary.id])
+    expect(sessions.byId[cropTest.id]).toBe(cropTest)
+  })
+
+  it('tags Visual Curator batch-main sessions with the collapsible visual-curator taskGroup', () => {
+    const ordinary = summary('ordinary chat', 1)
+    const batch = { ...summary('[找图] [S] Sports · 902936', 2), projectionValues: projectionValues({
+      agentPreset: 'visual-curator-batch-main-v1',
+    }) }
+    const sessions = list(ordinary, batch)
+    const workspaces = [workspace('first', ['ordinary chat', '[找图] [S] Sports · 902936'])]
+    const rows = deriveGroups(sessions, workspaces, noRows, noAttention, view(['first']))[0]?.sessions ?? []
+    expect(rows.find(row => row.id === ordinary.id)?.taskGroup).toBeUndefined()
+    expect(rows.find(row => row.id === batch.id)?.taskGroup).toBe('visual-curator')
+  })
+
+  it('lists only the preparation batch in the Workspace and keeps its live specialist count', () => {
+    const parent = { ...summary('Wallpapers batch', 1), projectionValues: projectionValues({
+      agentPreset: 'visual-curator-wallpaper-preparation',
+    }) }
+    const child = { ...summary('Crop specialist', 2), parentId: parent.id, origin: 'subagent' as const, running: true }
+    const sessions = { ...list(parent, child), projectionsBySession: { [parent.id]: catalog('Crop specialist') } }
+    const workspaces = [workspace('first', ['Wallpapers batch', 'Crop specialist'])]
+    const parents = [parent.id]
+    const groups = deriveGroups(sessions, workspaces, noRows, noAttention, view(['first']))
+    expect(groups[0]?.sessionCount).toBe(1)
+    expect(groups[0]?.sessions).toMatchObject([{ id: parent.id, runningSubagentCount: 1 }])
+    expect(visibleSessionIds(sessions, noArchive, 'show')).toEqual(parents)
+    expect(deriveFlat(sessions, parents, noRows, noAttention)).toMatchObject([{ id: parent.id, runningSubagentCount: 1 }])
+    expect(deriveSearchResults(sessions, workspaces, 'specialist', noArchive, 'show', noAttention, {
+      items: [{ sessionId: child.id, snippet: 'matching specialist text' }], hasMore: false,
+    }, 10).items).toEqual([])
+    expect(sessions.projectionsBySession[parent.id]?.values.subagentCatalog?.map(item => item.id)).toEqual([child.id])
+  })
+
   it('keeps archived sessions visible while the view shows them', () => {
     const kept = summary('kept', 1)
     const gone = summary('gone', 2)

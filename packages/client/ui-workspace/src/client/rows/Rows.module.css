@@ -521,9 +521,20 @@
 @media (hover: hover) {
 
 :global([data-glide-active='true']) .projectRow:hover:not(.menuOpen),
-:global([data-glide-active='true']) .sessionRow:hover:not(.selected):not(.menuOpen) {
+:global([data-glide-active='true']) .sessionRow:hover:not(.menuOpen) {
   background: transparent;
 }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :global([data-glide-active='true']) .projectRow,
+  :global([data-glide-active='true']) .sessionRow {
+    transition: color 150ms var(--ds-ease-in-out);
+  }
+
+  :global([data-glide-active='true']) .searchResultRow {
+    transition: none;
+  }
 }
 
 @media (hover: hover) {
@@ -535,7 +546,7 @@
 
 @media (hover: hover) {
 
-:global([data-glide-active='true']) .searchResultRow:hover:not(.selected) {
+:global([data-glide-active='true']) .searchResultRow:hover {
   background: transparent;
 }
 }

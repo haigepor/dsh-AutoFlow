@@ -1,20 +1,29 @@
 /** Reusable user contents inside a caller-owned message row. */
-import { Fragment } from 'react'
+import { Fragment, useState } from 'react'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots'
-import { Button, fileExtension, FileTypeIcon, fileSizeText, JsonBlock, Tooltip, UserMessageBubble } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, fileExtension, FileTypeIcon, fileSizeText, JsonBlock, Modal, Tooltip, UserMessageBubble } from '@deepseek-ai/dsh-client-ui-primitives'
+import { LongMessageText } from './LongMessageReader.tsx'
+import readerCss from './LongMessageReader.module.css'
 import css from './MessageItem.module.css'
 
 const EMPTY_LABELS: readonly string[] = []
 
 /**
  * Render prepared text, ordered attachments, and references without message chrome.
- * Long text uses a compact card when the Session supplies a sidebar reader.
+ * Long text uses a compact card when the Session supplies a sidebar reader;
+ * cards inside a modal open a modal-scoped reader instead of the page sidebar.
  * The caller owns row identity, pending/echo state, time, and message actions.
  * @param props - prepared content, facts, authorized image loader, and framework Factory/locale seats.
  * @returns the content stack using the existing user-message layout.
  */
 export function UserContent(props: FactoryComponentPropsOf<'conversation.chat.user.content'>) {
-  return renderContent(props, true)
+  const [reading, setReading] = useState(false)
+  return <>
+    {renderContent(props, true, () => setReading(true))}
+    <Modal open={reading} onClose={() => setReading(false)} title={props.t('message.longText.full')} headless backdropBlur={false} className={`${readerCss.drawer}`}>
+      <LongMessageText text={props.content.text} revision={0} t={props.t} onClose={() => setReading(false)} />
+    </Modal>
+  </>
 }
 
 /**
@@ -27,7 +36,7 @@ export function UserPreview(props: FactoryComponentPropsOf<'conversation.chat.us
 }
 
 function renderContent(props: FactoryComponentPropsOf<'conversation.chat.user.content'>
-  | FactoryComponentPropsOf<'conversation.chat.user.preview'>, sessionImages: boolean) {
+  | FactoryComponentPropsOf<'conversation.chat.user.preview'>, sessionImages: boolean, openModalReader?: () => void) {
   const { content, loadImage, renderFactorySlot, t } = props
   const { text, attachments, extraBlocks, referenceLabels = EMPTY_LABELS } = content
   const compactImages = attachments.length > 1
@@ -66,7 +75,11 @@ function renderContent(props: FactoryComponentPropsOf<'conversation.chat.user.co
         </div>
       )}
       {compactText && <Tooltip label={t('message.longText.open')} side="top">
-        <Button className={css.longTextCard} aria-label={t('message.longText.open')} onClick={() =>{  openLongText(text) }}>
+        <Button className={css.longTextCard} aria-label={t('message.longText.open')} onClick={(event) => {
+          // A page sidebar is outside a modal's visible and focusable surface.
+          if (openModalReader !== undefined && event.currentTarget.closest('[aria-modal="true"]') !== null) openModalReader()
+          else openLongText(text)
+        }}>
           <FileTypeIcon path="message.txt" size={16} className={css.longTextCardIcon} />
           <span className={css.longTextCardLabel}>{text.trimStart().slice(0, 240).replace(/\s+/gu, ' ') || t('message.longText.title')}</span>
           <span className={css.longTextCardAction}>{t('message.longText.read')}</span>

@@ -3,6 +3,8 @@
 /** Simplified Chinese dictionary and key-set source of truth. */
 export const zh = {
   waiting: '等待审批',
+  'submission.pending': '正在提交决定…',
+  'submission.failed': '未能确认收到你的决定，请重新选择',
   'detail.aria': '审批详情',
   escalation: '工具 {toolName} 请求越权执行',
   reject: '拒绝',
@@ -17,6 +19,8 @@ export type ApprovalKey = keyof typeof zh
 /** English dictionary, checked against the Chinese key set. */
 export const en = {
   waiting: 'Waiting for approval',
+  'submission.pending': 'Submitting decision…',
+  'submission.failed': 'Your decision wasn’t confirmed. Choose again to retry.',
   'detail.aria': 'Approval details',
   escalation: 'Tool {toolName} requests privileged execution',
   reject: 'Reject',
@@ -28,6 +32,8 @@ export const en = {
 /** Japanese copy, checked against the English keys. */
 export const ja = {
   'waiting': '承認待ち',
+  'submission.pending': '承認結果を送信中…',
+  'submission.failed': '承認結果の送信を確認できませんでした。もう一度選択してください。',
   'detail.aria': '承認の詳細',
   'escalation': 'ツール {toolName} が特権実行を要求しています',
   'reject': '拒否',
@@ -39,6 +45,8 @@ export const ja = {
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
   waiting: 'Esperando aprobación',
+  'submission.pending': 'Enviando decisión…',
+  'submission.failed': 'No se confirmó la recepción de tu decisión. Vuelve a elegir para reintentar.',
   'detail.aria': 'Detalles de aprobación',
   escalation: 'La herramienta {toolName} solicita ejecución privilegiada',
   reject: 'Rechazar',
@@ -50,6 +58,8 @@ export const es = {
 /** French dictionary, checked against the English keys. */
 export const fr = {
   waiting: "En attente d'approbation",
+  'submission.pending': 'Envoi de la décision…',
+  'submission.failed': 'La réception de votre décision n’a pas été confirmée. Choisissez de nouveau pour réessayer.',
   'detail.aria': "Détails de l'approbation",
   escalation: "L'outil {toolName} demande une exécution privilégiée",
   reject: 'Rejeter',
@@ -61,6 +71,8 @@ export const fr = {
 /** German dictionary, checked against the English keys. */
 export const de = {
   waiting: 'Warten auf Genehmigung',
+  'submission.pending': 'Entscheidung wird gesendet…',
+  'submission.failed': 'Der Empfang Ihrer Entscheidung wurde nicht bestätigt. Wählen Sie erneut, um es noch einmal zu versuchen.',
   'detail.aria': 'Einzelheiten zur Genehmigung',
   escalation: 'Tool {toolName} fordert privilegierte Ausführung an',
   reject: 'Ablehnen',
@@ -72,6 +84,8 @@ export const de = {
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   waiting: 'Ожидание одобрения',
+  'submission.pending': 'Отправка решения…',
+  'submission.failed': 'Получение решения не подтверждено. Повторите выбор.',
   'detail.aria': 'Детали утверждения',
   escalation: 'Инструмент {toolName} запрашивает привилегированное выполнение',
   reject: 'Отклонить',
@@ -83,6 +97,8 @@ export const ru = {
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
   waiting: 'Aguardando aprovação',
+  'submission.pending': 'Enviando decisão…',
+  'submission.failed': 'O recebimento da sua decisão não foi confirmado. Selecione novamente para tentar de novo.',
   'detail.aria': 'Detalhes de aprovação',
   escalation: 'A ferramenta {toolName} solicita execução privilegiada',
   reject: 'Rejeitar',

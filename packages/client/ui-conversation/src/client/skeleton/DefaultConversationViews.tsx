@@ -12,7 +12,7 @@ import css from './ConversationRoot.module.css'
  * @returns the active view area, or null while the Session remains blank.
  */
 export function DefaultConversationViews({
-  view, useSession, useConversation, useConversationViews, inputActions, useStore, actions,
+  view, focus, readOnly, useSession, useConversation, useConversationViews, inputActions, useStore, actions,
   renderSlot, bindDraftPersistence, openView, useInspectCall,
 }: ConversationSessionSlotProps) {
   const tabs = useConversationViews(value => value)
@@ -22,24 +22,28 @@ export function DefaultConversationViews({
   const session = useSession(s => s)
   const conversation = useConversation(s => s)
   const viewRequest = useStore(s => s.viewRequest ?? null)
+  const editable = readOnly === undefined
 
   useEffect(() => {
+    if (!editable) return
     const unbindDraftPersistence = bindDraftPersistence(actions.setDraft)
     inputActions.persistDraft()
     return () => { unbindDraftPersistence() }
     // The Session input owns content before this persistence writer is attached.
-  }, [inputActions])
+  }, [inputActions, editable])
 
-  if (session.blank && conversationPhase(session, conversation) === 'blank') return null
+  if (editable && session.blank && conversationPhase(session, conversation) === 'blank') return null
   const viewId = view ?? active?.id
   return (
     <div className={css.viewArea} data-conversation-active-view={viewId}>
-      {viewId !== undefined && renderSlot('conversation.view', {
-        inspectCall,
-        viewRequest,
+      {viewId !== undefined && renderSlot('conversation.view.frame', { view: viewId, readOnly: !editable }, { children: renderSlot('conversation.view', {
+        inspectCall: editable ? inspectCall : undefined,
+        viewRequest: editable ? viewRequest : null,
+        focus,
+        readOnly,
         openView,
         completeViewRequest: actions.completeViewRequest,
-      }, { only: viewId })}
+      }, { only: viewId }) })}
     </div>
   )
 }

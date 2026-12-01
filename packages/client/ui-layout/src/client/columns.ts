@@ -28,7 +28,18 @@ export const RIGHTBAR_MIN = 300
 /** Maximum normal right panel width as a fraction of the frame. */
 export const RIGHTBAR_MAX_RATIO = 0.7
 /** First-open right panel preference as a fraction of the frame. */
-export const RIGHTBAR_DEFAULT_RATIO = 0.45
+export const RIGHTBAR_DEFAULT_RATIO = 0.3
+/** Maximum automatic first-open right panel width before any user drag. */
+export const RIGHTBAR_DEFAULT_MAX = 460
+
+/**
+ * Compute the default first-open right panel width for a frame width.
+ * @param viewport - available frame width in px.
+ * @returns a balanced default width clamped between {@link RIGHTBAR_MIN} and {@link RIGHTBAR_DEFAULT_MAX}.
+ */
+export function defaultRightbarWidth(viewport: number): number {
+  return clampWidth(viewport * RIGHTBAR_DEFAULT_RATIO, RIGHTBAR_MIN, RIGHTBAR_DEFAULT_MAX)
+}
 
 /**
  * Clamp a panel width into its contract range.

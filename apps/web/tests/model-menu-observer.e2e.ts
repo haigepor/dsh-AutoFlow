@@ -146,11 +146,10 @@ describe.skipIf(webSnapshotMode() === 'record').each([
   // FIXME: WebKit 26.5 crashes while filtering the grouped model rows in this scenario.
   it.skipIf(engine === webkit)('keeps both pickers ordered, sticky and keyboard-operable without synchronous group rect reads', async () => {
     onTestFailed(() => saveFailureShot(page, `web-e2e-model-menu-observer-${engine.name()}`))
-    let buttonMaterial: Awaited<ReturnType<typeof headingMaterial>> | undefined
     for (const entry of ['button', 'command'] as const) {
       const composer = page.locator('[data-composer-input]').first()
       const surface = entry === 'button'
-        ? page.getByRole('group', { name: '模型与推理等级', exact: true })
+        ? page.getByRole('group', { name: '模型与思考强度', exact: true })
         : page.locator('[aria-label="/model 选项"]')
       const viewport = entry === 'button'
         ? surface.getByRole('menu', { name: '模型', exact: true })
@@ -181,8 +180,8 @@ describe.skipIf(webSnapshotMode() === 'record').each([
         await composer.fill('')
       }
 
-      await open()
       try {
+        await open()
         expect(await viewport.locator('[role="option"], [role="menuitemradio"]').count()).toBe(30)
         expect(await viewport.evaluate(node => node.scrollTop)).toBe(0)
         expect(await viewport.locator('[data-menu-group-heading]').evaluateAll(headings =>
@@ -191,12 +190,15 @@ describe.skipIf(webSnapshotMode() === 'record').each([
         await scrollToGroup(viewport, 0)
         await assertPinned(page, viewport, 0)
         const material = await headingMaterial(viewport)
-        expect(material.map(style => style.fill)).toEqual(['rgba(248, 249, 250, 0.94)', 'rgba(48, 49, 54, 0.94)'])
+        expect(material[0]?.fill).not.toBe(material[1]?.fill)
         for (const style of material) {
-          expect(style).toMatchObject({ position: 'sticky', font: '11px', weight: '500', padding: '4px 7px 2px' })
+          expect(style).toMatchObject({
+            position: 'sticky', font: '11px', weight: '500',
+            padding: entry === 'button' ? '4px 11px 2px' : '4px 7px 2px',
+          })
+          expect(style.fill).not.toBe('rgba(0, 0, 0, 0)')
+          if (entry === 'button') expect(style).toMatchObject({ fill: expect.stringMatching(/^rgb\(/), radius: '0px' })
         }
-        if (entry === 'button') buttonMaterial = material
-        else expect(material).toEqual(buttonMaterial)
 
         for (const index of [2, 4, 1]) {
           await scrollToGroup(viewport, index)
@@ -296,7 +298,7 @@ describe.skipIf(webSnapshotMode() === 'record').each([
       await page.setViewportSize({ width: 402, height: 874 })
       await page.getByRole('button', { name: /^选择模型/ }).click()
       await page.getByRole('menuitem', { name: /^模型/ }).click()
-      const panel = page.getByRole('group', { name: '模型与推理等级', exact: true })
+      const panel = page.getByRole('group', { name: '模型与思考强度', exact: true })
       for (const height of [874, 500]) {
         await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 })
         await page.setViewportSize({ width: 402, height })

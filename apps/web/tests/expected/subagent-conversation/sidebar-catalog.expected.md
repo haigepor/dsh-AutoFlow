@@ -1,0 +1,8 @@
+- region "Completed 1":
+  - heading "Completed 1" [level=3]
+  - tree "Completed 1":
+    - treeitem "Inspect the selected work one-shot · completed Just now · 0 tok · {{duration}}" [expanded] [level=1]:
+      - button "Collapse Inspect the selected work descendants"
+      - text: Inspect the selected work Just now 0 tok
+    - group:
+      - treeitem "Nested task reference with a longer description External task" [disabled] [level=2]: Nested task reference with a longer description

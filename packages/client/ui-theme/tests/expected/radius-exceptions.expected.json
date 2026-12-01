@@ -1,7 +1,4 @@
 {
-  "ui-agent-preset/src/client/AgentPresetSection.module.css": [
-    ".pageIcon: border-radius: 16px"
-  ],
   "ui-attachment/src/FileCard.module.css": [
     ".card: border-radius: 16px"
   ],

@@ -70,6 +70,19 @@ export const InputBar = memo(function InputBar({
   useEffect(() => { setActivity(false) }, [sessionId])
   const promptError = useSession(s => s.promptError) ?? null
   const running = useSession(s => s.running) ?? false
+  const [stopping, setStopping] = useState(false)
+  useEffect(() => { setStopping(false) }, [sessionId])
+  useEffect(() => {
+    if (!running) setStopping(false)
+  }, [running])
+  useEffect(() => {
+    if (promptError?.op === 'stop') setStopping(false)
+  }, [promptError])
+  const onStop = useCallback((): void => {
+    if (stopAction === undefined || stopping) return
+    setStopping(true)
+    stopAction()
+  }, [stopAction, stopping])
   const retryableFailure = useProjection('conversationContinuation') ?? undefined
   const pendingHumanInput = useProjection('inbox', inbox =>
     inbox?.['next-step'].some(message =>
@@ -382,13 +395,13 @@ export const InputBar = memo(function InputBar({
     && !pendingHumanInput && historyOpen && !submissionPending && !disabled && input.queue.length === 0
     && input.phase === 'plain' && retry !== undefined
   // Disabled native buttons may omit mouseleave; their tooltip must close from state.
-  const primaryDisabled = primaryStops ? stopAction === undefined
+  const primaryDisabled = primaryStops ? (stopAction === undefined || stopping)
     : (!primaryRetries && empty) || disabled || machineBusy || uploadsPending
   const interruptible = running && (continuable || (sending && subagent === null))
   const primarySubmitMode = resolveSubmitMode(busyEnter, running, 'enter', steeringAvailable)
   const plainMessageDraft = !empty && input?.phase === 'plain' && !draft.trimStart().startsWith('/')
   const primaryLabel = primaryStops
-    ? t('input.stop')
+    ? (stopping ? t('input.stopping') : t('input.stop'))
     : sending
       ? t('input.sending')
       : primaryRetries
@@ -398,7 +411,7 @@ export const InputBar = memo(function InputBar({
           : t('input.send')
   const onPrimary = (): void => {
     if (primaryStops) {
-      stopAction?.()
+      onStop()
       return
     }
     if (primaryRetries) {
@@ -556,37 +569,54 @@ export const InputBar = memo(function InputBar({
               {renderSlot('conversation.input.activity', { locked, onActiveChange: setActivity })}
             </div>}
             {interruptible && !cancelDenied && (
-              <Tooltip label={t('input.stop')} shortcutKeys={stopKeys} side="top" delayMs={500} disabled={stopAction === undefined} portal>
+              <Tooltip label={stopping ? t('input.stopping') : t('input.stop')} shortcutKeys={stopping ? undefined : stopKeys} side="top" delayMs={500} disabled={stopAction === undefined || stopping} portal>
                 <button
                   type="button"
                   className={css.primary}
-                  aria-label={t('input.stop')}
-                  disabled={stopAction === undefined}
+                  aria-label={stopping ? t('input.stopping') : t('input.stop')}
+                  aria-busy={stopping}
+                  data-stopping={stopping ? '' : undefined}
+                  disabled={stopAction === undefined || stopping}
                   onMouseDown={keepFocus}
-                  onClick={stopAction}
+                  onClick={onStop}
                 >
-                  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
-                    <rect x="3" y="3" width="10" height="10" rx="3" fill="currentColor" />
-                  </svg>
+                  {stopping ? (
+                    <svg className={css.sendingSpinner} viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+                      <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.35" strokeWidth="2" />
+                      <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+                      <rect x="3" y="3" width="10" height="10" rx="3" fill="currentColor" />
+                    </svg>
+                  )}
                 </button>
               </Tooltip>
             )}
             {(primaryStops ? cancelDenied : promptDenied) ? null : (
-              <Tooltip label={primaryStops ? t('input.stop') : primaryLabel} shortcutKeys={primaryStops ? stopKeys : undefined} side="top" delayMs={500} disabled={primaryDisabled} portal>
+              <Tooltip label={primaryLabel} shortcutKeys={primaryStops && !stopping ? stopKeys : undefined} side="top" delayMs={500} disabled={primaryDisabled} portal>
                 <button
                   type="button"
                   className={css.primary}
                   aria-label={primaryLabel}
-                  aria-busy={sending}
+                  aria-busy={sending || (primaryStops && stopping)}
                   data-sending={sending ? '' : undefined}
+                  data-stopping={primaryStops && stopping ? '' : undefined}
                   disabled={primaryDisabled}
                   onMouseDown={keepFocus}
                   onClick={onPrimary}
                 >
                   {primaryStops ? (
-                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
-                      <rect x="3" y="3" width="10" height="10" rx="3" fill="currentColor" />
-                    </svg>
+                    stopping ? (
+                      <svg className={css.sendingSpinner} viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+                        <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.35" strokeWidth="2" />
+                        <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                      </svg>
+                    ) : (
+                      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+                        <rect x="3" y="3" width="10" height="10" rx="3" fill="currentColor" />
+                      </svg>
+                    )
                   ) : sending ? (
                     <svg className={css.sendingSpinner} viewBox="0 0 16 16" width="16" height="16" aria-hidden>
                       <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.35" strokeWidth="2" />

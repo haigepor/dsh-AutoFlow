@@ -8,6 +8,7 @@ import { ChatGroupSeat } from './ChatGroupSeat.tsx'
 import { PendingSteeringBubble, PendingSubmissionBubble } from './MessageItem.tsx'
 import { chatRenderKey } from './render-entry.ts'
 import { RunningStatus } from './RunningStatus.tsx'
+import { inputNotificationGroups } from './notification-groups.ts'
 
 /** A local submission echo, or a Host-pending steering item without a local submission. */
 type PendingInput = ChatFlowSlotProps['pendingInputs'][number]
@@ -22,17 +23,22 @@ function isTranscriptEcho(item: PendingInput): boolean {
   return isLocalSubmission(item) && item.placement === 'transcript'
 }
 
-/** Render the flow without adding a DOM parent or changing keyed row positions. */
+/** Render native keyed rows while compacting adjacent generic execution notices. */
 export const ChatFlow = memo(function ChatFlow({
   entries, pendingInputs, lastInputTurn, deferCollapse,
-  useSession, useChat, useChatNode, useChatNodeBottom,
+  sessionId, useSession, useSessions, useChat, useChatNode, useChatNodeBottom,
   useChatNodeProcess, useChatGroup, useChatProcessStatus, usePresentation,
   useConnectionState,
-  useStore, actions, renderSlot, renderFactorySlot, t, useGroupAction, useGroupHeaderAction,
-  cwd, openFile, inspectCall, forkAt, loadImage,
+  useStore, actions, renderSlot, renderSlotChain, renderFactorySlot, t, useGroupAction, useGroupHeaderAction,
+  cwd, openFile, inspectCall, forkAt, loadImage, readOnly, expandProcess,
 }: ChatFlowSlotProps) {
   const nodeStore = useChat(snapshot => snapshot.nodes)
   const running = useSession(snapshot => snapshot.running)
+  const parentSessionId = useSession(snapshot => snapshot.subagent?.address.parentSessionId)
+  const agentPreset = useSessions((snapshot) => {
+    const preset = snapshot.byId[sessionId]?.projectionValues?.agentPreset
+    return typeof preset === 'string' ? preset : undefined
+  })
   const disconnected = useConnectionState(state => state === 'disconnected' || state === 'connecting')
   const latestTurnAnchor = useChat(snapshot => snapshot.navigation.items().at(-1)?.anchorKey)
   const runningStartTime = useChatNode(latestTurnAnchor ?? '', (node) => {
@@ -48,14 +54,18 @@ export const ChatFlow = memo(function ChatFlow({
   const holding = !running && latestTurnOpen
   const seatProps = {
     nodeStore, useChatNode, useChatNodeBottom, useChatNodeProcess, usePresentation,
-    useStore, actions, renderSlot, t, useGroupAction, deferCollapse,
-    cwd, openFile, inspectCall, forkAt, loadImage,
+    useStore, actions, renderSlot, renderSlotChain, t, useGroupAction, deferCollapse, agentPreset, parentSessionId,
+    cwd, openFile, inspectCall, forkAt, loadImage, readOnly, expandProcess,
   }
+  const notifications = inputNotificationGroups(entries, key => nodeStore.get(key))
   const rows = entries.map((entry) => {
     switch (entry.kind) {
-      case 'node':
+      case 'node': {
+        const details = notifications.get(entry.key)
         return <ChatNodeSeat {...seatProps} key={chatRenderKey(entry)} nodeKey={entry.key}
+          {...details === undefined ? {} : { inputNotifications: details }}
           {...entry.groupPart === undefined ? {} : { groupPart: entry.groupPart }} />
+      }
       case 'group':
         return <ChatGroupSeat {...seatProps} key={chatRenderKey(entry)} groupKey={entry.key}
           useChatGroup={useChatGroup} useChatProcessStatus={useChatProcessStatus} useGroupHeaderAction={useGroupHeaderAction} />

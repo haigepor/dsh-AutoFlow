@@ -1,5 +1,5 @@
 /** Read original user text in the existing Session right sidebar. */
-import { FileTypeIcon } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, FileTypeIcon, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { MessageIconActions } from './MessageIconActions.tsx'
 import css from './LongMessageReader.module.css'
@@ -29,13 +29,25 @@ export function LongMessageReader({ useTabInfo, t }: ReaderProps) {
   const params = tab.navigation.params
   const text = params !== undefined && 'messageText' in params ? params.messageText : undefined
   if (text === undefined) return <div className={css.empty}>{t('message.longText.reopen')}</div>
+  return <LongMessageText text={text} revision={tab.navigation.revision} t={t} />
+}
+
+/**
+ * Share exact-text rendering and copying between a Session sidebar and a modal reader.
+ * @param props - original message, navigation revision, locale, and optional modal close command.
+ * @returns the scrollable native message reader.
+ */
+export function LongMessageText({ text, revision, t, onClose }: PropsLocale<'chat'> & { text: string; revision: number; onClose?: () => void }) {
   return <section className={css.reader} aria-label={t('message.longText.full')}>
     <header className={css.header}>
       <span>{t('message.longText.full')}</span>
-      <MessageIconActions text={text} clock="end" t={t} />
+      <div className={css.actions}>
+        <MessageIconActions text={text} clock="end" t={t} />
+        {onClose !== undefined && <Button variant="ghost" size="sm" aria-label={t('close')} onClick={onClose} data-modal-autofocus><IconCloseOutlineRegular size={16} /></Button>}
+      </div>
     </header>
     {/* Each navigation starts at the top, including reopening the same message. */}
-    <div key={tab.navigation.revision} className={css.scroll} tabIndex={0} role="document" aria-label={t('message.longText.full')}>
+    <div key={revision} className={css.scroll} tabIndex={0} role="document" aria-label={t('message.longText.full')}>
       <pre className={css.text}>{text}</pre>
     </div>
   </section>

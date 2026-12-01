@@ -566,6 +566,7 @@ export class SessionManager {
     const result = await this.remote.session.rename({ sessionId, title })
     if (result.ok) {
       this.projectionStore(sessionId).apply('title', result.value.title, SessionSeq(result.value.seq))
+      this.projectionStore(sessionId).apply('titleSource', 'user', SessionSeq(result.value.seq))
     }
     return result
   }

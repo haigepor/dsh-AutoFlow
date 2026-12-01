@@ -1,7 +1,8 @@
 /** Target-neutral Conversation slot declarations and composed component props. */
 import type { ReactNode, RefObject } from 'react'
 import type { FileAttachmentRef, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
-import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionReference, SessionSnapshot, SessionTarget } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { FileUploadReceiptId } from '@deepseek-ai/dsh-client-file-upload/client'
 import type { ImageLightboxLabels } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -235,7 +236,13 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'conversation.session': {
       kind: 'single'
       scope: 'session'
-      owner: { view?: string }
+      owner: { view?: string; focus?: EmbeddedConversationFocus | undefined; readOnly?: EmbeddedConversationFocus | undefined }
+    }
+    /** Binds an explicitly retained Session to the Conversation body. */
+    'conversation.embedded-session.body': {
+      kind: 'single'
+      scope: 'session'
+      owner: Omit<EmbeddedConversationSessionInput, 'targetSessionId' | 'parent'>
     }
     /** Resident navigation container, including when no Session is selected. */
     'conversation.header': { kind: 'single'; scope: 'session-maybe' }
@@ -287,6 +294,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'conversation.session.header.views.actions': { kind: 'list'; scope: 'root'; owner: ConversationViewActionsOwnerProps }
     /** Registered Conversation target Views, rendered one at a time. */
     'conversation.view': { kind: 'list'; scope: 'session'; owner: ConvViewOwnerProps }
+    /** Session-owned layers around the selected native View. */
+    'conversation.view.frame': { kind: 'hoc'; scope: 'session'; owner: { view: string; readOnly: boolean } }
     /**
      * Selector-routed replacements for the current Session's resident composer; fixed overlays must
      * portal to the document body because the docked composer contains them.
@@ -373,6 +382,13 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
   }
 
   interface SlotFactoryMap {
+    /** Live native Conversation for an explicit Session, read-only by default. */
+    'conversation.embedded-session': {
+      scope: 'root'
+      props: EmbeddedConversationSessionInput
+      children: { 'conversation.embedded-session.body': { kind: 'single'; scope: 'session' } }
+      inject: { retain: (target: SessionTarget) => SessionReference }
+    }
     /** Reusable Conversation content instantiated by presentation hosts. */
     'conversation.content': {
       scope: 'session-maybe'
@@ -394,7 +410,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
       inject: ConversationInjected
       locale: 'conversation'
       slots: {
-        views: { scope: 'session' }
+        views: { scope: 'session'; props: { focus?: EmbeddedConversationFocus | undefined } }
         widthControls: { scope: 'root'; props: ConversationWidthControlsInputProps }
       }
     }
@@ -482,6 +498,10 @@ export interface InputZone {
 
 /** Conversation View entries obtain their data from registered standard hooks. */
 export interface ConvViewOwnerProps {
+  /** Initial history location for an interactive embedded View. */
+  focus?: EmbeddedConversationFocus | undefined
+  /** Transcript-only presentation, optionally focused on an individual Turn. */
+  readOnly?: EmbeddedConversationFocus | undefined
   /** Open a tool call's inspector when an inspection target is available. */
   inspectCall: ((callId: string) => void) | undefined
   /** Focus request addressed to the selected View. */
@@ -717,6 +737,29 @@ export interface ConversationContentInputProps {
   variant: 'main' | 'embedded'
   phase: 'settling' | 'hero' | 'active'
   hero: boolean
+  /** Initial history location for an interactive embedded Conversation. */
+  focus?: EmbeddedConversationFocus | undefined
+  /** Omit the composer and other Session controls to display the native Chat transcript. */
+  readOnly?: EmbeddedConversationFocus | undefined
+}
+
+/** Initial history location for an embedded Conversation. */
+export interface EmbeddedConversationFocus {
+  /** Keep process rows visible in this reader without changing saved display preferences. */
+  readonly expandProcess?: boolean
+  /** Native Turn number, including Turns outside the initially loaded history. */
+  readonly turn?: number
+  /** The RPC prompt identity when its Turn number has yet to be recorded. */
+  readonly requestId?: SessionRequestId
+}
+
+/** Session identity and presentation options for an embedded Conversation. */
+export interface EmbeddedConversationSessionInput extends EmbeddedConversationFocus {
+  readonly targetSessionId: SessionId
+  /** Direct-parent routing facts for an addressed native child Session. */
+  readonly parent?: { readonly sessionId: SessionId; readonly mode: Exclude<SessionTarget, SessionId>['mode'] }
+  /** Mount the standard Session composer and actions. Defaults to transcript-only. */
+  readonly interactive?: boolean
 }
 
 /** Values passed from shared content to its occurrence-selected width controls. */
@@ -743,7 +786,7 @@ export type ConversationWidthControlsProps =
 /** Full props of the strict Session body. */
 export type ConversationSessionSlotProps =
   PropsRuntime<'conversation.session'>
-  & PropsRenderSlots<'conversation.view'>
+  & PropsRenderSlots<'conversation.view' | 'conversation.view.frame'>
   & PropsStore<ConversationStore>
   & InjectFace<ConversationSessionInjected>
 

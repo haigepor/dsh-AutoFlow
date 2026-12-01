@@ -36,17 +36,18 @@ function openFailureMessage(error: unknown, fallback: string): string {
 function observedInputs(
   order: readonly string[],
   nodes: ChatSnapshot['nodes'],
-): { readonly rpcIds: ReadonlySet<string>; readonly lastInputTurn: number | undefined } {
-  const observed = new Set<string>()
+): { readonly rpcIds: ReadonlyMap<string, number | undefined>; readonly lastInputTurn: number | undefined } {
+  const observed = new Map<string, number | undefined>()
   let lastInputTurn: number | undefined
   for (const key of order) {
     const node = nodes.get(key)
     if (node === undefined || !isAtOrOutside(node, 'input')) continue
-    if (node.location.kind === 'turn' || node.location.kind === 'step') lastInputTurn = node.location.turn.turn
+    const turn = node.location.kind === 'turn' || node.location.kind === 'step' ? node.location.turn.turn : undefined
+    if (turn !== undefined) lastInputTurn = turn
     const data: unknown = node.data
     const source = typeof data === 'object' && data !== null && 'source' in data ? data.source : undefined
     if (typeof source === 'object' && source !== null && 'kind' in source && source.kind === 'user'
-      && 'rpcId' in source && typeof source.rpcId === 'string') observed.add(source.rpcId)
+      && 'rpcId' in source && typeof source.rpcId === 'string') observed.set(source.rpcId, turn)
   }
   return { rpcIds: observed, lastInputTurn }
 }
@@ -56,6 +57,9 @@ type PendingInput = PendingSubmission | InboxState['next-step'][number]
 /** How long fold transitions stay enabled after a Turn stops running. */
 const MOTION_TAIL_MS = 800
 
+const READ_ONLY_SCROLL: ChatViewSlotProps['chatScroll'] = { read: () => null, save: () => {} }
+const NO_TEXT_INTERACTION = (): null => null
+
 /**
  * The chat view slot entry: pure component over the composed props; each
  * ordered business Node crosses the keyed renderer seat.
@@ -63,7 +67,7 @@ const MOTION_TAIL_MS = 800
 export function ChatView({
   useSession, useChat, useConversation, useSessions, renderSlot,
   sessionId, openFile, openSkill, describeSkill, openExternalLink, resolveFilePath, useContextMenu,
-  loadOlder, consumeOlder, loadThrough, loadImage, inspectCall, chatScroll, forkAt,
+  loadOlder, consumeOlder, loadThrough, loadImage, inspectCall, chatScroll, forkAt, focus, readOnly,
   usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag,
 }: ChatViewSlotProps) {
   const { getTriggerProps } = useContextMenu()
@@ -182,13 +186,18 @@ export function ChatView({
   // Submission echoes still awaiting their durable counterpart. `order` is the
   // recompute trigger: durable user material always arrives as an append, and
   // every append replaces the order array.
-  const [visibleSubmissions, lastInputTurn] = useMemo(() => {
-    if (pendingSubmissions.length === 0) return [pendingSubmissions, undefined] as const
-    const observed = observedInputs(order, nodeStore)
-    return [pendingSubmissions.filter(submission => (
+  const historyFocus = focus ?? readOnly
+  const focusRequestId = historyFocus?.requestId
+  const needsInputIndex = pendingSubmissions.length > 0 || focusRequestId !== undefined
+  const observed = useMemo(() => needsInputIndex ? observedInputs(order, nodeStore) : undefined,
+    [needsInputIndex, order, nodeStore])
+  const visibleSubmissions = useMemo(() => {
+    if (pendingSubmissions.length === 0 || observed === undefined) return pendingSubmissions
+    return pendingSubmissions.filter(submission => (
       submission.placement !== 'queued' && !observed.rpcIds.has(submission.requestId)
-    )), observed.lastInputTurn] as const
-  }, [pendingSubmissions, order, nodeStore])
+    ))
+  }, [pendingSubmissions, observed])
+  const lastInputTurn = pendingSubmissions.length > 0 ? observed?.lastInputTurn : undefined
   const pendingInputs = useMemo(() => {
     const local = new Map(visibleSubmissions.map(submission => [submission.requestId, submission]))
     // Admitted local identities outlive their bubbles until the Inbox claim watermark.
@@ -215,7 +224,8 @@ export function ChatView({
     ? latestSteering.source.rpcId : latestSteering?.id ?? null
   const scroll = useChatScroll({
     isOpen: openState === 'open',
-    order, firstSeq, lastKey, running, loadingOlder, historyLoadStatus, hasMore, chatScroll,
+    order, firstSeq, lastKey, running, loadingOlder, historyLoadStatus, hasMore,
+    chatScroll: readOnly === undefined ? chatScroll : READ_ONLY_SCROLL,
     loadOlder, consumeOlder, loadThrough, deferCompletedTurns,
     lastIsUser: lastKey !== null && nodeStore.get(lastKey)?.kind === 'user',
     steeringId,
@@ -224,9 +234,20 @@ export function ChatView({
     loadedTurns: turnNavigationItems,
     transcriptView,
   })
+  const focusTurn = historyFocus?.turn ?? (focusRequestId === undefined ? undefined : observed?.rpcIds.get(focusRequestId))
+  const focusedTurn = useRef<number>()
+  const { initialized, navigateToTurn } = scroll
+  useEffect(() => {
+    if (focusTurn === undefined || !initialized || focusedTurn.current === focusTurn) return
+    const target = railItems.find(item => item.turn === focusTurn)
+    if (target === undefined) return
+    focusedTurn.current = focusTurn
+    navigateToTurn(target)
+  }, [focusTurn, initialized, navigateToTurn, railItems])
   const interactionSurfaceRef = useRef<HTMLDivElement>(null)
   const interactionIds = useInteractionIds(ids => ids)
-  const textInteraction = useTextInteraction(scroll.columnRef, interactionSurfaceRef, dispatchInteraction, interactionIds)
+  const textInteraction = useTextInteraction(scroll.columnRef, interactionSurfaceRef,
+    readOnly === undefined ? dispatchInteraction : NO_TEXT_INTERACTION, interactionIds)
   const flowContext = useMemo<ChatFlowHookContext>(() => ({ motion: scroll.motion }), [scroll.motion])
 
   return (
@@ -279,7 +300,10 @@ export function ChatView({
             >
               {renderSlot('conversation.chat.flow', {
                 entries, pendingInputs, lastInputTurn, deferCollapse,
-                cwd, openFile: requestOpenFile, inspectCall, forkAt, loadImage,
+                cwd, openFile: requestOpenFile, inspectCall, loadImage,
+                forkAt: readOnly === undefined ? forkAt : undefined,
+                readOnly: readOnly !== undefined,
+                expandProcess: readOnly?.expandProcess === true,
               }, { hookContext: flowContext })}
             </MarkdownDelegateProvider>
             <div ref={interactionSurfaceRef} className={css.textInteraction} data-text-interaction-surface=""

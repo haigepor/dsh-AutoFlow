@@ -19,6 +19,7 @@ export class SidebarSessionViews {
   readonly source = createSnapshotStore<readonly SidebarSessionViewSnapshot[]>([])
   private readonly views = new Map<SessionId, SidebarSessionView>()
   private readonly viewsByReference = new Map<SessionReference, SidebarSessionView>()
+  private readonly withdrawn = new Set<SidebarSessionView>()
   private selected: SessionId | undefined
   private closed = false
 
@@ -56,10 +57,23 @@ export class SidebarSessionViews {
     return view.mount()
   }
 
+  /**
+   * Release withdrawn targets only after React has committed their removal.
+   * @param references - targets present in the committed root snapshot.
+   */
+  commit(references: readonly SessionReference[]): void {
+    for (const view of this.withdrawn) {
+      if (references.includes(view.reference)) continue
+      this.withdrawn.delete(view)
+      view.retire()
+    }
+  }
+
   /** Plugin shutdown releases every view, including any awaiting a React unmount. */
   dispose(): void {
     this.closed = true
     this.views.clear()
+    this.withdrawn.clear()
     this.source.set([])
     for (const view of this.viewsByReference.values()) view.dispose()
   }
@@ -67,9 +81,9 @@ export class SidebarSessionViews {
   private prune(view: SidebarSessionView): void {
     if (view.sessionId === this.selected || view.hasRetainedTabs || this.views.get(view.sessionId) !== view) return
     this.views.delete(view.sessionId)
-    // Render targets must be withdrawn before an unmounted view can release its reference.
+    // A published reference can still be used by an in-progress React render.
+    this.withdrawn.add(view)
     this.publish()
-    view.retire()
   }
 
   private publish(): void {

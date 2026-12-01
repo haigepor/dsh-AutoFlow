@@ -18,6 +18,18 @@ export interface ChatConversationViewNode extends ConversationViewNode {
    * opening Turn, or at the first loaded Turn when none is loaded.
    */
   readonly groupTree?: ChatGroupTree | undefined
+  /** Use the owning Turn's step disclosure as its process control. */
+  readonly compactTurnProcess?: true
+  /**
+   * Group marked Turns sharing this session-local key under one process disclosure.
+   * The latest marker's renderer supplies `logical-process-heading` and
+   * `logical-process-summary` parts. The heading renders inside the native button.
+   * When all marked Turns supply a `sectionKey`, Turns sharing it form a section
+   * with inline `logical-section-heading` and `logical-section-summary` from its latest marker.
+   * The latest process marker may render `logical-process-actions` above the sections.
+   * A `sectionMember` of `evidence` places the marker above the section's execution details.
+   */
+  readonly turnProcessGroup?: { readonly key: string; readonly sectionKey?: string; readonly sectionMember?: 'evidence' }
 }
 
 /** Merge-extensible payload registry keyed by final Chat renderer kind. */
@@ -132,4 +144,13 @@ export function isSettledTool(block: ToolCallBlock): block is Extract<ToolCallBl
  */
 export function isRunningTool(block: ToolCallBlock): block is RunningToolCall {
   return !isSettledTool(block)
+}
+
+/**
+ * Check a call's own result and the results of its nested calls.
+ * @param block - Call tree in the loaded history.
+ * @returns Whether at least one result failed.
+ */
+export function hasFailedToolResult(block: ToolCallBlock): boolean {
+  return (isSettledTool(block) && block.isError) || block.subCalls.some(hasFailedToolResult)
 }

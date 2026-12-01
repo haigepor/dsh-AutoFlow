@@ -167,6 +167,15 @@
   overflow-wrap: anywhere;
 }
 
+.submissionFailure {
+  margin: 0;
+  padding: 0 16px 12px;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
 .actionRow {
   display: flex;
   justify-content: flex-end;

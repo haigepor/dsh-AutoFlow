@@ -2,7 +2,8 @@ import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
 // @vitest-environment jsdom
 import { useState, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { act, cleanup, fireEvent, type RenderResult, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, type RenderResult, waitFor, within } from '@testing-library/react'
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import { AttachmentId, type FileAttachmentRef, type ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
@@ -41,7 +42,7 @@ const filePart: UserContentAttachment = { type: 'file', file }
 const empty: UserContentData = { text: '', attachments: [], extraBlocks: [] }
 type RenderSeats = PropsRenderSlots<'conversation.approval.detail'> & PropsRenderFactories
 
-async function bench() {
+async function bench(openLongText?: (text: string) => void) {
   const runtime = await SlotTestRuntime.create()
   onTestFinished(() => runtime.dispose())
   const locale = new LocaleRuntime(runtime.ctx)
@@ -91,7 +92,7 @@ async function bench() {
   } })
   const mountContent = () => runtime.mount({ inject: ['slots'], apply: (ctx) => {
     ctx.slots.registerFactory({
-      name: 'conversation.chat.user.content', scope: 'session', locale: NS, inject: () => ({}),
+      name: 'conversation.chat.user.content', scope: 'session', locale: NS, inject: () => openLongText === undefined ? {} : { openLongText },
       children: { 'conversation.chat.user.images': { kind: 'single', scope: 'session' } },
     }, UserContent)
   } })
@@ -124,6 +125,52 @@ async function bench() {
 }
 
 describe('user Content Factory', () => {
+  const longText = Array.from({ length: 15 }, (_, index) => `Line ${index + 1}: exact  spacing`).join('\n')
+
+  it('opens a page message in the existing Session sidebar', async () => {
+    const open = vi.fn()
+    const b = await bench(open)
+    const view = b.render(b.factory({ content: { ...empty, text: longText }, facts: {}, loadImage: b.loadImage }))
+    fireEvent.click(view.getByRole('button', { name: 'Read the full message in the sidebar' }))
+    expect(open).toHaveBeenCalledWith(longText)
+    expect(within(document.body).queryByRole('dialog', { name: 'Full message' })).toBeNull()
+  })
+
+  it('reads a modal message without invoking the page sidebar and restores the conversation on Escape', async () => {
+    const open = vi.fn(), close = vi.fn()
+    const b = await bench(open)
+    b.render(<Modal open onClose={close} title="Analysis" closeLabel="Close analysis">
+      {b.factory({ content: { ...empty, text: longText }, facts: {}, loadImage: b.loadImage })}
+    </Modal>)
+    const body = within(document.body)
+    const card = body.getByRole('button', { name: 'Read the full message in the sidebar' })
+    card.focus()
+    fireEvent.click(card)
+    const reader = body.getByRole('dialog', { name: 'Full message' })
+    expect(within(reader).getByRole('document').textContent).toBe(longText)
+    expect(within(reader).getByRole('button', { name: 'Copy' })).toBeTruthy()
+    expect({
+      title: reader.getAttribute('aria-label'),
+      document: within(reader).getByRole('document').getAttribute('aria-label'),
+      actions: within(reader).getAllByRole('button').map(button => button.getAttribute('aria-label')),
+    }).toMatchInlineSnapshot(`
+      {
+        "actions": [
+          "Copy",
+          "Close",
+        ],
+        "document": "Full message",
+        "title": "Full message",
+      }
+    `)
+    expect(open).not.toHaveBeenCalled()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(body.queryByRole('dialog', { name: 'Full message' })).toBeNull())
+    expect(body.getByRole('dialog', { name: 'Analysis' })).toBeTruthy()
+    expect(close).not.toHaveBeenCalled()
+    await waitFor(() => expect(document.activeElement).toBe(card))
+  })
+
   it('renders prepared text directly without a row, admission markers, time, or copy controls', async () => {
     const b = await bench()
     const text = '**literal user text**\nsecond line'

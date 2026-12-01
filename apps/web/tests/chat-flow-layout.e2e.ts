@@ -79,3 +79,48 @@ it.each(['turn-tail-actions', 'goal-multi-turn-actions', 'present'] as const)(
     expect(console.pageErrors).toEqual([])
   },
 )
+
+it.each([
+  { scenario: 'ptc-round', finalReply: 'DONE', title: 'Ran code, ran commands, read files Tool call failed', elapsedSeconds: 4 },
+  { scenario: 'present', finalReply: 'PRESENT_DONE', title: 'Called tools, ran code, ran commands Tool call failed', elapsedSeconds: 1 },
+])('keeps elapsed time and tool errors visible in folded $scenario history', async ({ scenario, finalReply, title, elapsedSeconds }) => {
+  const scaffold = await launchWebScaffold({})
+  onTestFinished(() => scaffold.close())
+  const fixture = await selectedSessionFixture(fileURLToPath(
+    new URL(`../../../snapshots/web/${scenario}/session.v3.jsonl`, import.meta.url),
+  ))
+  await seedSession(scaffold, await readFile(fixture, 'utf8'), `flow-layout-failed-tool-${scenario}`)
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser)
+  const console = watchConsole(page)
+  await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+  await page.locator('[role="treeitem"]').first().click()
+  await page.locator('[role="treeitem"]').nth(1).click()
+  const process = page.locator('button[data-turn-process="1"]')
+  const answer = page.getByText(finalReply, { exact: true })
+  const error = process.getByText('Tool call failed', { exact: true })
+  await error.waitFor()
+  await process.getByText(`Completed in ${elapsedSeconds}s`, { exact: true }).waitFor()
+  expect(await process.getAttribute('aria-expanded')).toBe('false')
+  await answer.waitFor()
+
+  await page.setViewportSize({ width: 390, height: 840 })
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    await error.waitFor()
+    expect(await error.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(
+      await error.evaluate(element => element.clientWidth),
+    )
+  }
+  await process.click()
+  const group = page.getByRole('button', { name: title, exact: true })
+  await group.waitFor()
+  expect(await group.getAttribute('aria-expanded')).toBe('false')
+  expect(await group.locator('[data-step-process-chevron]').isVisible()).toBe(true)
+  await group.click()
+  expect(await group.getAttribute('aria-expanded')).toBe('true')
+  await group.locator('xpath=ancestor::*[@data-step-process][1]').locator('[data-state="error"]').first().waitFor()
+  await answer.waitFor()
+  expect(console.pageErrors).toEqual([])
+})

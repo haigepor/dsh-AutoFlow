@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import type { ChatViewSlotProps } from '../contract/slots.ts'
+import type { ChatNodeOwnerProps, ChatViewSlotProps } from '../contract/slots.ts'
 import { DisclosureRow, IconBrowseOutlineRegular, IconContextInjectionOutlineRegular, ReferenceIconRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ContextMessageNode } from '../contract/snapshot.ts'
 import { contextBody } from './ContextBody.tsx'
+import { formatMessageClock } from './message-chrome.ts'
 import css from './ContextInjectionRow.module.css'
 
 /** Props for the logged non-user message presentation. */
@@ -13,6 +14,8 @@ export interface ContextInjectionRowProps {
   producer: ContextMessageNode['producer']
   /** Producer-declared information form; null renders the opaque body. */
   form: ContextMessageNode['form']
+  /** Original consecutive inputs owned by this single native disclosure. */
+  notifications?: NonNullable<ChatNodeOwnerProps['inputNotifications']>
   /** The owning view's locale seat, passed down as a plain prop. */
   t: ChatViewSlotProps['t']
 }
@@ -28,7 +31,7 @@ export interface ContextInjectionRowProps {
  * @param props - Durable content, its projected producer role/name and form, and the locale seat.
  * @returns A collapsed context row with a bounded, form-specific body.
  */
-export function ContextInjectionRow({ content, source, producer, form, t }: ContextInjectionRowProps) {
+export function ContextInjectionRow({ content, source, producer, form, notifications, t }: ContextInjectionRowProps) {
   const [open, setOpen] = useState(false)
   // Resolved rather than declared: a form whose fields are unreadable renders
   // the opaque body, and the marker must say what the row actually shows.
@@ -54,8 +57,8 @@ export function ContextInjectionRow({ content, source, producer, form, t }: Cont
         ? <span data-context-recall-icon><ReferenceIconRegular kind="session" /></span>
         : <IconContextInjectionOutlineRegular size={14} />}
       chevronClassName={css.chevron}
-      title={single !== undefined ? t(single.type === 'tool-addition' ? 'message.toolAdded' : 'message.toolRemoved', { name: single.toolName }) : t(toolBlocks !== undefined ? 'message.toolsUpdated' : producer.role === 'recall' ? 'message.contextRecall' : 'message.contextInjection')}
-      collapsedContent={toolSummary !== null ? (
+      title={notifications !== undefined ? t('message.contextInjection.group', { count: notifications.length }) : single !== undefined ? t(single.type === 'tool-addition' ? 'message.toolAdded' : 'message.toolRemoved', { name: single.toolName }) : t(toolBlocks !== undefined ? 'message.toolsUpdated' : producer.role === 'recall' ? 'message.contextRecall' : 'message.contextInjection')}
+      collapsedContent={notifications !== undefined ? undefined : toolSummary !== null ? (
         <>
           <span className={css.sep} aria-hidden />
           <span className={css.summary}>{toolSummary}</span>
@@ -76,13 +79,25 @@ export function ContextInjectionRow({ content, source, producer, form, t }: Cont
         </>
       )}
       keepContentWhenOpen
-      open={open && single === undefined}
-      expandable={single === undefined}
+      open={open && (notifications !== undefined || single === undefined)}
+      expandable={notifications !== undefined || single === undefined}
       expandOnRowClick
       onToggle={() => { setOpen(value => !value) }}
     >
-      <div className={css.body} data-context-injection-body data-context-form={rendered ?? undefined}>
-        {toolBlocks === undefined ? body : (
+      <div className={css.body} data-context-injection-body
+        data-context-form={notifications === undefined ? rendered ?? undefined : undefined}>
+        {notifications !== undefined ? notifications.map((notice, index) => {
+          const resolved = contextBody(notice.data.form, { content: notice.data.content, source: notice.data.source, t })
+          return <section key={notice.key} className={css.detail} data-context-notification-detail={notice.data.seq}
+            data-context-form={resolved.rendered ?? undefined}
+            {...index === 0 ? {} : { 'data-chat-node-key': notice.key, 'data-chat-anchor-key': notice.key }}>
+            <header className={css.detailHeading}>
+              <span data-context-source>{notice.data.producer.label ?? t('message.contextInjection')}</span>
+              <time dateTime={new Date(notice.data.time).toISOString()}>{formatMessageClock(notice.data.time, t)}</time>
+            </header>
+            {resolved.body}
+          </section>
+        }) : toolBlocks === undefined ? body : (
           <div className={css.toolChanges}>
             {added.length > 0 && <div>{t('message.toolsAdded', { names: added.join(', ') })}</div>}
             {removed.length > 0 && <div>{t('message.toolsRemoved', { names: removed.join(', ') })}</div>}

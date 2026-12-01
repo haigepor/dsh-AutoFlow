@@ -37,7 +37,7 @@ The shared Modal entry uses a 180 ms decelerating curve through the theme tokens
 
 Web and Desktop default to Blue Gray (`themeSet: official`), including user layers without an explicit palette choice. Explicitly saved palettes remain selected; legacy accents apply only to an explicitly selected current-project palette. A new installation and Reset appearance select the official palette, system mode, system font, the standard corner scale, and 220 ms motion. Legacy Inter and Noto Sans SC values remain readable until a user picks a new font.
 
-Text, code, and terminal have independent sizes and font lists under More font settings on this Appearance page. Text ranges from 10–22 px, code from 10–16 px, and terminal from 10–20 px. An explicit role font list takes precedence over the interface preset; clearing it restores that role’s default stack. Cmd/Ctrl plus and minus adjust all three sizes within their own ranges. General does not duplicate these controls.
+Text, code, and terminal have independent sizes and font lists under More font settings on this Appearance page. Text ranges from 10–22 px, code from 10–16 px, and terminal from 10–20 px. An explicit role font list takes precedence over the interface preset; clearing it restores that role’s default stack. On Desktop, Cmd/Ctrl plus and minus scale the entire application, and Cmd/Ctrl zero restores its original size. These native keys leave the saved font sizes unchanged. General does not duplicate these controls.
 
 ### Registering a theme
 
@@ -45,7 +45,7 @@ A composition can register a third-party theme id with alias-token overrides thr
 
 ### Pre-plugin palette
 
-When the host composition includes an HTTP server, the host embeds the `ui-theme` settings or defaults into index responses. Head CSS resolves system mode before scripts run; a body script synchronously applies the dark marker, accent, font preset, corners, text/code/terminal sizes, and non-empty role font lists. First paint and `ThemeRuntime` therefore use the same saved values.
+When the host composition includes an HTTP server, the host embeds the `ui-theme` settings or defaults into index responses. Head CSS resolves system mode before scripts run; a body script synchronously applies the dark marker, accent, font preset, corners, text/code/terminal sizes, and non-empty role font lists. First paint and `ThemeRuntime` therefore use the same saved values. The Host refreshes its saved theme layer only for `ui-theme` document updates; other namespaces do not trigger another full settings description.
 
 -----
 

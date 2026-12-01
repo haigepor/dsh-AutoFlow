@@ -38,6 +38,9 @@ const FORK_EXPECTED = fileURLToPath(new URL('../../../snapshots/web/subagent-con
 const MIGRATING_CHILD_EXPECTED = fileURLToPath(new URL(
   './expected/subagent-conversation/migration-required-child.expected.md', import.meta.url,
 ))
+const SIDEBAR_CATALOG_EXPECTED = fileURLToPath(new URL(
+  './expected/subagent-conversation/sidebar-catalog.expected.md', import.meta.url,
+))
 const MODE = webSnapshotMode()
 const LABEL = 'event-sourcing researcher'
 /** The live child's catalog name; it is the parent's first named child. */
@@ -62,6 +65,8 @@ describe('web e2e: right-sidebar subagent catalog', () => {
   })
 
   it('opens a child history and returns to the same list position and expanded branch', async () => {
+    const hostClock = pinHostClock()
+    onTestFinished(() => { hostClock.mockRestore() })
     scaffold = await launchWebScaffold({})
     const parentId = await seedSession(scaffold, await readFile(BASE_FIXTURE, 'utf8'), 'catalog-sidebar-parent')
     const childId = sessionId('catalog-sidebar-child')
@@ -91,7 +96,7 @@ describe('web e2e: right-sidebar subagent catalog', () => {
           type: 'subagent/catalog', seq: SessionSeq(3), time: createdAt + 3,
           data: {
             version: 2, childId: sessionId('catalog-sidebar-nested'), childCreatedAt: createdAt + 3,
-            mode: 'external', label: 'Nested task reference',
+            mode: 'external', label: 'Nested task reference with a longer description',
           },
         },
         { type: 'turn/end', seq: SessionSeq(4), time: createdAt + 4, data: { turn: 1, reason: { kind: 'completed' } } },
@@ -115,6 +120,7 @@ describe('web e2e: right-sidebar subagent catalog', () => {
     }
     browser = await chromium.launch()
     const page = await newEnglishPage(browser)
+    await pinBrowserClock(page)
     onTestFailed(() => saveFailureShot(page, 'web-e2e-subagent-catalog-sidebar'))
     const tripwire = watchConsole(page)
     await page.setViewportSize({ width: 1440, height: 630 })
@@ -150,10 +156,30 @@ describe('web e2e: right-sidebar subagent catalog', () => {
     await count.click()
     await preview.waitFor({ state: 'detached' })
     const list = page.locator('[data-subagent-sidebar-list]')
+    await list.getByRole('heading', { name: 'In progress 0' }).waitFor()
+    await list.getByRole('heading', { name: 'Completed 1' }).waitFor()
+    await list.getByRole('heading', { name: 'External tasks 23' }).waitFor()
+    const tabTitle = page.getByRole('tab', { name: /^Subagents\b/ }).locator('[data-dockkit-tab-title]')
+    const titleClearance = await tabTitle.getByText('Subagents', { exact: true }).evaluate((label) => {
+      const title = label.closest('[data-dockkit-tab-title]')
+      if (title === null) throw new Error('Missing tab title container')
+      const text = document.createRange()
+      text.selectNodeContents(label)
+      return title.getBoundingClientRect().right - text.getBoundingClientRect().right
+    })
+    expect(titleClearance).toBeGreaterThanOrEqual(29)
     const row = list.getByRole('treeitem', { name: new RegExp(childTitle) })
+    const avatar = row.locator('img')
+    await expect.poll(() => avatar.evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight])).toEqual([32, 32])
+    expect(await avatar.evaluate((image: HTMLImageElement) => image.src)).toMatch(
+      /\/plugins\/.+\/assets\/.*subagent-default-pixel.*\.webp$/,
+    )
     const expand = row.getByRole('button', { name: `Expand ${childTitle} descendants`, exact: true })
     await expand.click()
-    await row.evaluate((node) => { node.scrollIntoView({ block: 'center', behavior: 'instant' }) })
+    await compareOrRefreshGolden(SIDEBAR_CATALOG_EXPECTED, await captureStableAria(
+      page, '[data-subagent-sidebar-list] section[aria-labelledby$="-completed"]', scaffold.workspaceCwd,
+    ), MODE)
+    await list.evaluate((node) => { node.scrollTop = 60 })
     const scrollTop = await list.evaluate(node => node.scrollTop)
     expect(scrollTop).toBeGreaterThan(0)
     await row.click()
@@ -561,7 +587,7 @@ describe('web e2e: persisted subagent conversation and human continuation', () =
     const trigger = page.getByRole('button', { name: '2 subagents', exact: true })
     const panel = page.locator('[data-subagent-panel]')
     const list = page.locator('[data-subagent-sidebar-list]')
-    const catalogTab = page.getByRole('tab', { name: 'Subagents', exact: true })
+    const catalogTab = page.getByRole('tab', { name: /^Subagents\b/ })
     try {
       for (const activation of ['click', 'Enter', 'Space']) {
         if (activation === 'click') await trigger.click()

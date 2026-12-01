@@ -58,7 +58,7 @@ it('animates More in both directions and glides onto New Session in both themes'
     await more.hover()
     await newSession.hover()
     await expect.poll(() => newSession.evaluate((button) => {
-      const layer = button.parentElement!.querySelector<HTMLElement>('[data-glide-placed]')!
+      const layer = button.closest('[data-glide-active]')!.querySelector<HTMLElement>('[data-glide-placed]')!
       const style = getComputedStyle(layer)
       const target = button.getBoundingClientRect()
       const rect = layer.getBoundingClientRect()

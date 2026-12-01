@@ -4,7 +4,7 @@ import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
-  SubagentCatalogAction, SubagentCatalogFooter, SubagentCatalogSidebar, SubagentHeaderLineage,
+  SubagentCatalogAction, SubagentCatalogControl, SubagentCatalogFooter, SubagentCatalogSidebar, SubagentCatalogTitle, SubagentHeaderLineage,
   type SubagentCatalogInjected, type SubagentCatalogActionInjected,
 } from './SubagentHeaderLineage.tsx'
 import {
@@ -20,6 +20,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type SubagentKey } from './locales.ts'
 export type * from './slots.ts'
+export type { SubagentChatResource } from './sidebar-chat/index.tsx'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -88,6 +89,20 @@ export function apply(ctx: ClientContext): void {
     subscribe: (listener: () => void) => ctx.slots.subscribe('conversation.session.header.actions.subagent.footer', listener),
   }
   ctx.effect(() => ctx.slots.registerFactory({
+    name: 'subagent.catalog.control',
+    scope: 'session',
+    locale: NS,
+    inject: sessionId => ({
+      ...catalogActions(sessionId), hooks: { footerAvailable },
+      openSidebarChild(address: SubagentAddress, readOnly: boolean) {
+        ctx.sidebarRight.openResource(subagentChatAddress(address), { kind: 'subagentchat', params: { readOnly } })
+      },
+      openSidebarCatalog(readOnly: boolean) {
+        ctx.sidebarRight.openTab(SUBAGENT_CATALOG_KIND, { params: { childReadOnly: readOnly } })
+      },
+    }),
+  }, SubagentCatalogControl), 'ui-subagent: hosted catalog control')
+  ctx.effect(() => ctx.slots.registerFactory({
     name: 'subagent.catalog.footer',
     scope: 'session',
     children: { 'conversation.session.header.actions.subagent.footer': { kind: 'list', scope: 'session' } },
@@ -109,6 +124,11 @@ export function apply(ctx: ClientContext): void {
       locale: NS,
       inject: sessionId => ({ prepareCatalog: catalogActions(sessionId).prepareCatalog }),
     }, SubagentCatalogSidebar)), 'ui-subagent: sidebar catalog body')
+    scope.effect(() => scope.slots.inject('sidebar.right.pane.tab.title', () => scope.slots.register({
+      name: 'sidebar.right.pane.tab.title',
+      key: id,
+      locale: NS,
+    }, SubagentCatalogTitle)), 'ui-subagent: sidebar catalog title')
   })
   ctx.slots.inject(
     'conversation.session.header.lineage',

@@ -1,8 +1,8 @@
 /**
  * Fold transitions owned by one Chat viewport. Every batch containing a closing row moves its boxes and
- * the scrollport on one frame clock; a batch that only reveals rows, or a viewport without a reading
- * policy, uses CSS transitions. Motion is opt-in under `[data-chat-motion]`, respects reduced motion,
- * and clears temporary styles.
+ * the scrollport on one frame clock. A batch that only reveals rows, or a viewport without a reading
+ * policy, uses CSS transitions. Reader-controlled disclosures can animate in an idle flow. Motion
+ * respects reduced motion and clears temporary styles.
  */
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react'
 import { useSearchableHidden, type HiddenTransition } from './searchable-hidden.ts'
@@ -89,12 +89,13 @@ export interface FlowMotion extends FlowMotionRows {
 }
 
 /**
- * Decide whether a row may animate: inside a live scope and not under reduced motion.
+ * Decide whether a row may animate with the system's motion setting.
  * @param element - row about to be hidden.
+ * @param animateDisclosure - allow a reader-controlled disclosure to animate in an idle flow.
  * @returns whether the fade-then-close transition applies.
  */
-export function motionEnabled(element: HTMLElement): boolean {
-  if (element.closest(MOTION_SCOPE) === null) return false
+export function motionEnabled(element: HTMLElement, animateDisclosure = false): boolean {
+  if (!animateDisclosure && element.closest(MOTION_SCOPE) === null) return false
   return typeof matchMedia !== 'function' || !matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
@@ -501,7 +502,7 @@ export function createFlowMotion(
   }
 }
 
-function useFlowTransition(motion: FlowMotionRows | undefined, grow: boolean): HiddenTransition | undefined {
+function useFlowTransition(motion: FlowMotionRows | undefined, grow?: 'scoped' | 'disclosure'): HiddenTransition | undefined {
   const current = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => () => {
     if (current.current !== null) motion?.cancelMotion(current.current)
@@ -509,11 +510,12 @@ function useFlowTransition(motion: FlowMotionRows | undefined, grow: boolean): H
   }, [motion])
   const transition = useCallback<HiddenTransition>((element, hidden, commit) => {
     const mounted = current.current === element
-    const animate = mounted && motionEnabled(element)
+    const animateDisclosure = grow === 'disclosure'
+    const animate = mounted && grow !== undefined && motionEnabled(element, animateDisclosure)
     current.current = element
     if (hidden) {
       if (hiddenOrCollapsing(element)) return
-      if (mounted && element.closest(MOTION_SCOPE) !== null && motion !== undefined) motion.collapse(element, commit)
+      if (mounted && (animateDisclosure || element.closest(MOTION_SCOPE) !== null) && motion !== undefined) motion.collapse(element, commit)
       else if (mounted && motion?.hideNow !== undefined) motion.hideNow(element, commit)
       else commit()
       return
@@ -521,7 +523,7 @@ function useFlowTransition(motion: FlowMotionRows | undefined, grow: boolean): H
     motion?.cancelMotion(element)
     const wasHidden = element.hasAttribute('hidden')
     commit()
-    if (wasHidden && animate && grow) motion?.reveal(element)
+    if (wasHidden && animate) motion?.reveal(element)
   }, [motion, grow])
   return motion === undefined ? undefined : transition
 }
@@ -531,10 +533,13 @@ function useFlowTransition(motion: FlowMotionRows | undefined, grow: boolean): H
  * @param hidden - desired visibility.
  * @param reveal - browser-find and focus-protection callback.
  * @param motion - owning viewport's row callbacks; undefined applies visibility synchronously.
+ * @param animateDisclosure - animate both directions for a reader-controlled disclosure.
  * @returns the stable subtree ref.
  */
-export function useFlowHidden(hidden: boolean, reveal: () => void, motion: FlowMotionRows | undefined): RefObject<HTMLDivElement> {
-  return useSearchableHidden(hidden, reveal, useFlowTransition(motion, false))
+export function useFlowHidden(
+  hidden: boolean, reveal: () => void, motion: FlowMotionRows | undefined, animateDisclosure = false,
+): RefObject<HTMLDivElement> {
+  return useSearchableHidden(hidden, reveal, useFlowTransition(motion, animateDisclosure ? 'disclosure' : undefined))
 }
 
 /**
@@ -544,7 +549,7 @@ export function useFlowHidden(hidden: boolean, reveal: () => void, motion: FlowM
  * @param motion - containing viewport's row callbacks.
  */
 export function useMotionHidden(ref: RefObject<HTMLElement | null>, hidden: boolean, motion: FlowMotionRows): void {
-  const transition = useFlowTransition(motion, true)
+  const transition = useFlowTransition(motion, 'scoped')
   useLayoutEffect(() => {
     const element = ref.current
     if (element === null) return

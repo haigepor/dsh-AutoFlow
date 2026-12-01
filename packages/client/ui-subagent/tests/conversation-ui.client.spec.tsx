@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { allowAllAccess, makeTranslate, RemoteError, sessionSnapshot } from '@deepseek-ai/dsh-client-test-runtime'
@@ -10,9 +11,10 @@ import type { SubagentAddress, SubagentCatalogEntry } from '@deepseek-ai/dsh-sub
 import type { TeamProjection, TeamTaskId, TeamTaskView } from '@deepseek-ai/dsh-agent-team/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session/client'
+import type { PaneId, SidebarRightTabInfo, TabId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import {
-  SubagentCatalogAction, SubagentHeaderLineage,
-  type SubagentCatalogActionProps, type SubagentHeaderLineageProps,
+  SubagentCatalogAction, SubagentCatalogSidebar, SubagentHeaderLineage,
+  type SubagentCatalogActionProps, type SubagentCatalogSidebarProps, type SubagentHeaderLineageProps,
 } from '../src/client/SubagentHeaderLineage.tsx'
 import { SubagentReadOnlyComposer } from '../src/client/SubagentReadOnlyComposer.tsx'
 import { en, zh } from '../src/client/locales.ts'
@@ -82,7 +84,6 @@ function props(
     }]))),
     [CHILD]: {
       id: CHILD,
-      title: '正在扫描项目文件',
       displayTitle: 'worker',
       running: Object.values(catalogs).some(catalog => catalog.entries.some(entry => entry.id === CHILD && entry.activity === 'running')),
       retainedBy: {},
@@ -217,6 +218,172 @@ function HeaderCatalog(props: HeaderCatalogProps) {
     </>
   )
 }
+
+describe('SubagentCatalogSidebar', () => {
+  function sidebarProps(input: ReturnType<typeof props>, sessionId: SessionId) {
+    const openResource = vi.fn()
+    const tabInfo: SidebarRightTabInfo = {
+      sidebar: { expanded: true, fullscreen: false },
+      panel: { id: 'catalog' as PaneId, isFloating: false },
+      tab: {
+        id: 'catalog-tab' as TabId,
+        kind: 'subagentcatalog',
+        contentId: 'subagentcatalog',
+        title: 'Subagents',
+        visible: true,
+        navigation: { address: 'subagentcatalog', params: undefined, revision: 0 },
+        signal: new AbortController().signal,
+        actions: { bindCommands: () => () => {}, openResource, openTab: vi.fn(), close: vi.fn() },
+      },
+    }
+    return {
+      ...input, sessionId, renderFactorySlot: input.renderSlot,
+      useTabInfo: () => tabInfo, openResource,
+    } satisfies SubagentCatalogSidebarProps & { openResource: typeof openResource }
+  }
+
+  it('keeps the native task label when an automatic prompt title is present', () => {
+    const current = catalog({ entries: [{ id: CHILD, mode: 'continuable', name: 'review', label: '图片 20 · 质量复审', activity: 'inactive' }] })
+    const automatic = sidebarProps(props(current, {}, { [CHILD]: {
+      ...summary(CHILD, 1), title: '你是壁纸批量处理批次中的单', projectionValues: { titleSource: 'fallback' },
+    } }), PARENT)
+    render(<SubagentCatalogSidebar {...automatic} />)
+    expect(screen.getByRole('treeitem', { name: /图片 20 · 质量复审/ })).toBeTruthy()
+    expect(screen.queryByText('你是壁纸批量处理批次中的单')).toBeNull()
+  })
+
+  it('uses an explicitly renamed worker title without changing its avatar or native address', () => {
+    const current = catalog({ entries: [{ id: CHILD, mode: 'continuable', name: 'crop', label: 'Frozen role', activity: 'running' }] })
+    const first = sidebarProps(props(current, {}, { [CHILD]: { ...summary(CHILD, 1), title: '主体规划 · 图片 1', projectionValues: { titleSource: 'user' } } }), PARENT)
+    const { rerender } = render(<SubagentCatalogSidebar {...first} />)
+    const row = screen.getByRole('treeitem', { name: /主体规划 · 图片 1/ })
+    const selections = row.querySelector('[data-agent-avatar]')?.getAttribute('data-avatar-parts')
+    expect(row.getAttribute('title')).toContain('crop')
+    const next = sidebarProps(props(current, {}, { [CHILD]: { ...summary(CHILD, 2), title: '主体规划 · 图片 1、4、7', projectionValues: { titleSource: 'user' } } }), PARENT)
+    rerender(<SubagentCatalogSidebar {...next} />)
+    const renamed = screen.getByRole('treeitem', { name: /主体规划 · 图片 1、4、7/ })
+    expect(renamed.querySelector('[data-agent-avatar]')?.getAttribute('data-avatar-parts')).toBe(selections)
+    fireEvent.click(renamed)
+    expect(next.openResource).toHaveBeenCalled()
+  })
+
+  it('presents active and settled work separately and reveals more completed sessions in recency order', () => {
+    const now = Date.now()
+    const finished = Array.from({ length: 12 }, (_, index) => ({
+      id: `completed-${index}` as SessionId, mode: 'one-shot' as const,
+      label: `已完成任务 ${index}`, activity: 'inactive' as const,
+    }))
+    const summaries = Object.fromEntries(finished.map((entry, index) => [entry.id, {
+      ...summary(entry.id, now - (15 - index) * 60_000),
+      projectionValues: { subagentTiming: { settledMs: 4_000, lastTurnCompleted: true } },
+    }]))
+    const input = sidebarProps(props(catalog({
+      entries: [
+        ...finished,
+        { id: CHILD, mode: 'continuable', name: 'crop', label: '主体与边缘核对', activity: 'running' },
+        { id: 'expansion' as SessionId, mode: 'continuable', name: 'expansion', label: '扩图规划', activity: 'inactive' },
+        { id: 'review' as SessionId, mode: 'continuable', name: 'reviewer', label: '质量核对', activity: 'inactive' },
+        { id: 'inactive' as SessionId, mode: 'one-shot', label: '停止的任务', activity: 'inactive' },
+        { id: 'external' as SessionId, mode: 'external', label: '外部引用', activity: 'inactive' },
+      ],
+    }), {}, summaries), PARENT)
+    render(<SubagentCatalogSidebar {...input} />)
+
+    const active = screen.getByRole('tree', { name: '进行中 1' })
+    const activeRow = within(active).getByRole('treeitem', { name: /主体与边缘核对/ })
+    const avatar = activeRow.querySelector('[data-agent-avatar]')
+    expect(avatar?.getAttribute('data-agent-avatar')).toBe(CHILD)
+    expect(avatar?.getAttribute('data-busy')).toBe('true')
+    expect(avatar?.getAttribute('aria-hidden')).toBe('true')
+    expect(avatar?.getAttribute('data-avatar-parts')?.split(' ')).toHaveLength(5)
+    expect(within(activeRow).queryByText('crop')).toBeNull()
+    const completed = screen.getByRole('tree', { name: '已完成 12' })
+    const firstPage = within(completed).getAllByRole('treeitem')
+    expect(firstPage).toHaveLength(10)
+    expect(firstPage[0]?.getAttribute('aria-label')).toContain('已完成任务 11')
+    expect(within(firstPage[0]!).getByText('4 分钟前')).toBeTruthy()
+    const inactive = within(screen.getByRole('tree', { name: '未运行 3' }))
+    for (const [name, source] of [['扩图规划', 'expansion'], ['质量核对', 'review'], ['停止的任务', 'default']] as const) {
+      const row = inactive.getByRole('treeitem', { name: new RegExp(name) })
+      const avatar = row.querySelector('[data-agent-avatar]')
+      expect(avatar?.getAttribute('data-busy')).toBeNull()
+      expect(avatar?.getAttribute('data-agent-avatar')).toBe(source === 'default' ? 'inactive' : source)
+    }
+    expect(within(screen.getByRole('tree', { name: '外部任务 1' })).getByRole('treeitem').getAttribute('aria-disabled')).toBe('true')
+
+    fireEvent.click(screen.getByRole('button', { name: '再显示 2 个' }))
+    expect(within(completed).getAllByRole('treeitem')).toHaveLength(12)
+    expect(screen.queryByRole('button', { name: '再显示 2 个' })).toBeNull()
+    fireEvent.keyDown(activeRow, { key: 'Enter' })
+    expect(input.openResource).toHaveBeenCalledWith('dsh-resource://subagentchat/session/child?parent=parent&mode=continuable', {
+      params: { catalogPaneId: 'catalog' },
+    })
+  })
+
+  it('opens a hosted catalog child read-only with its actual direct-parent address', () => {
+    const input = sidebarProps(props(catalog()), PARENT)
+    const info = input.useTabInfo()
+    render(<SubagentCatalogSidebar {...input} useTabInfo={() => ({
+      ...info, tab: { ...info.tab, navigation: { ...info.tab.navigation, params: { childReadOnly: true } } },
+    })} />)
+    fireEvent.click(screen.getByRole('treeitem', { name: /worker/ }))
+    expect(input.openResource).toHaveBeenCalledWith(
+      'dsh-resource://subagentchat/session/child?parent=parent&mode=continuable',
+      { params: { catalogPaneId: info.panel.id, readOnly: true } },
+    )
+  })
+
+  it('uses the direct parent catalog and identifies the selected child', () => {
+    const input = sidebarProps(props(catalog(), {}, {}, {
+      parentSessionId: PARENT, childSessionId: CHILD, mode: 'continuable',
+    }), CHILD)
+    render(<SubagentCatalogSidebar {...input} />)
+    expect(input.prepareCatalog).toHaveBeenCalledWith(PARENT)
+    expect(screen.getByRole('treeitem', { name: /worker/ }).getAttribute('aria-current')).toBe('true')
+    expect(screen.getByRole('treeitem', { name: /reviewer/ })).toBeTruthy()
+    expect(input.renderSlot).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])('restores focus after the opened agent completes (below the fold: %s)', async (belowFold) => {
+    const now = Date.now()
+    const earlier = Array.from({ length: belowFold ? 10 : 0 }, (_, index) => ({
+      id: `completed-${index}` as SessionId, mode: 'one-shot' as const,
+      label: `Completed ${index}`, activity: 'inactive' as const,
+    }))
+    const settlement = { subagentTiming: { settledMs: 4_000, lastTurnCompleted: true } }
+    const before = sidebarProps(props(catalog({ entries: [
+      { id: CHILD, mode: 'continuable', label: 'worker', activity: 'running' },
+      ...earlier,
+    ] }), {}, Object.fromEntries(earlier.map(entry => [entry.id, {
+      ...summary(entry.id, now - 1), projectionValues: settlement,
+    }]))), PARENT)
+    const view = render(<SubagentCatalogSidebar {...before} />)
+    const row = screen.getByRole('treeitem', { name: /worker/ })
+    row.focus()
+    fireEvent.keyDown(row, { key: 'Enter' })
+    expect(before.openResource).toHaveBeenCalledOnce()
+
+    const tabInfo = before.useTabInfo()
+    view.rerender(<SubagentCatalogSidebar {...before}
+      useTabInfo={() => ({ ...tabInfo, tab: { ...tabInfo.tab, visible: false } })} />)
+    const after = sidebarProps(props(catalog({ entries: [
+      { id: CHILD, mode: 'continuable', label: 'worker', activity: 'inactive' },
+      ...earlier,
+    ] }), {}, Object.fromEntries([...earlier.map(entry => entry.id), CHILD].map(id => [id, {
+      ...summary(id, id === CHILD ? now - 2 : now - 1), projectionValues: settlement,
+    }]))), PARENT)
+    await act(async () => { view.rerender(<SubagentCatalogSidebar {...after} />) })
+
+    expect(row.isConnected).toBe(false)
+    if (belowFold) {
+      expect(screen.queryByRole('treeitem', { name: /worker/ })).toBeNull()
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: '再显示 1 个' }))
+    } else {
+      const completed = screen.getByRole('tree', { name: '已完成 1' })
+      expect(document.activeElement).toBe(within(completed).getByRole('treeitem', { name: /worker/ }))
+    }
+  })
+})
 
 describe('SubagentHeaderLineage', () => {
   it.each([
@@ -903,6 +1070,27 @@ describe('SubagentHeaderLineage', () => {
     expect(screen.getByRole('tree')).toBeTruthy()
   })
 
+  it.each([1, 10, 11])('keeps %i catalog rows reachable across hover and keyboard entry', (count) => {
+    const entries: CatalogFixtureEntry[] = Array.from({ length: count }, (_, index) => ({
+      id: brandString<SessionId>(`${CHILD}-${index}`), mode: 'continuable', activity: 'running',
+      label: `Image ${index + 1} · source-boundary inspection with a long descriptive task name`,
+    }))
+    const input = props(catalog({ entries }))
+    render(<HeaderCatalog {...input} />)
+    const trigger = screen.getByRole('button', { name: /\d+ 个子智能体$/ })
+    hoverCatalog(trigger)
+    const dialog = screen.getByRole('dialog'), tree = within(dialog).getByRole('tree')
+    expect(within(tree).getAllByRole('treeitem')).toHaveLength(count)
+    expect(within(tree).getByText(`Image ${count} · source-boundary inspection with a long descriptive task name`)).toBeDefined()
+    fireEvent.pointerLeave(trigger.parentElement!)
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+    act(() => { vi.advanceTimersByTime(120) })
+    expect(screen.getByRole('dialog')).toBe(dialog)
+    const last = within(tree).getByRole('treeitem', { name: new RegExp(`^Image ${count} ·`) })
+    fireEvent.keyDown(last, { key: 'Enter' })
+    expect(input.openChild).toHaveBeenCalledWith({ parentSessionId: PARENT, childSessionId: brandString<SessionId>(`${CHILD}-${count - 1}`), mode: 'continuable' })
+  })
+
   it('keeps the open catalog linked to its CSS anchor without layout reads', () => {
     const view = render(<HeaderCatalog {...props(catalog())} />)
     const trigger = screen.getByRole('button', { name: /\d+ 个子智能体$/ })
@@ -1088,7 +1276,7 @@ describe('SubagentHeaderLineage', () => {
     const interruptedRow = screen.getByRole('treeitem', { name: /interrupted.*当前未运行.*123M tok · 6秒/ })
     expect(interruptedRow.querySelector('[data-state="idle"]')).not.toBeNull()
     for (const row of [runningRow, finishedRow, interruptedRow]) {
-      expect(row.querySelector('[data-state]')?.parentElement?.className).toContain('rowActivitySlot')
+      expect(row.querySelector('[data-state]')?.parentElement?.querySelector('[data-agent-avatar]')).toBeTruthy()
     }
     expect(screen.getByRole('treeitem', { name: /days.*12天05小时06分07秒/ })).toBeTruthy()
     expect(screen.getByText('12天5小时').getAttribute('title'))

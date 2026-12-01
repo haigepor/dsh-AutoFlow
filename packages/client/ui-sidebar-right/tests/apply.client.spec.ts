@@ -15,6 +15,8 @@ import { IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { Shortcuts, ShortcutCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { TabMenuContent } from '../src/client/shell/TabMenuContent.tsx'
 import { apply, inject } from '../src/client/index.ts'
@@ -100,6 +102,40 @@ async function boot(shortcuts: Partial<Shortcuts> = {}) {
 }
 
 describe('ui-sidebar-right apply', () => {
+  it('keeps the latest foreground when retaining a Session synchronously changes the selection', async () => {
+    const { ctx, current } = await boot()
+    const second = brandString<SessionId>('second')
+    vi.spyOn(ctx.sessions, 'retain').mockImplementationOnce(() => {
+      current.set({ key: second })
+      return { ready: Promise.resolve(), release: vi.fn() } as never
+    })
+    current.set({ key: SESSION })
+    expect(ctx.sidebarRight.mounted.getSnapshot()).toBe(second)
+  })
+  it('binds a global panel to its real Session and a stale release cannot remove its replacement', async () => {
+    const { ctx, current, layout, seat } = await boot()
+    const panelId = brandString<MainPanelId>('visual-curator-page')
+    const first = brandString<SessionId>('batch-first'), second = brandString<SessionId>('batch-second')
+    current.set({ key: SESSION })
+    const releaseFirst = ctx.sidebarRight.bindPanelSession({ panelId, sessionId: first })
+    expect(ctx.sidebarRight.mounted.getSnapshot()).toBe(SESSION)
+    layout.panelInfo.set({ activePanelId: panelId })
+    expect(ctx.sidebarRight.mounted.getSnapshot()).toBe(first)
+    const handle = seat('rightbar.session').store as ReturnType<typeof createSidebarRightStore>
+    const instance = handle.create(first)
+    vi.stubGlobal('document', { activeElement: null, querySelectorAll: () => [] })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    ctx.sidebarRight.openTab('guide')
+    expect(instance.getSnapshot().bySession[first]?.layout.expanded).toBe(true)
+    const releaseSecond = ctx.sidebarRight.bindPanelSession({ panelId, sessionId: second })
+    releaseFirst()
+    expect(ctx.sidebarRight.mounted.getSnapshot()).toBe(second)
+    releaseSecond()
+    expect(ctx.sidebarRight.mounted.getSnapshot()).toBeUndefined()
+    layout.panelInfo.set({ activePanelId: null })
+    expect(ctx.sidebarRight.mounted.getSnapshot()).toBe(SESSION)
+  })
+
   it('keeps the host Loader entry inert', () => {
     expect(hostApply).not.toThrow()
   })

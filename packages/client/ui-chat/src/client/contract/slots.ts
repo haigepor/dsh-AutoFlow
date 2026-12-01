@@ -29,7 +29,7 @@ import type { FlowMotionRows } from '../chat/flow-motion.ts'
 import type { ToolCallId } from './store.ts'
 import type { ChatConversationViewNode, ChatNode, ChatNodeKind } from './chat-nodes.ts'
 import type {
-  ChatNodeProcessSource, ChatNodeSource, ChatSnapshot, ChatTurnProcessPresentation, ToolCallBlock,
+  ChatNodeProcessSource, ChatNodeSource, ChatSnapshot, ChatTurnProcessPresentation, ContextMessageNode, ToolCallBlock,
 } from './snapshot.ts'
 import type { TurnProcessSpec } from './turn-process.ts'
 import type { PerformanceUsageMode } from '../../chat-settings.ts'
@@ -185,6 +185,15 @@ export type UseDisclosure = () => {
 export type UseGroupAction = (hidden: boolean, reveal: () => void) => RefObject<HTMLDivElement>
 
 /**
+ * Searchable process hiding for flow groups that can animate reader-controlled disclosure.
+ * @param hidden - desired hidden state.
+ * @param reveal - browser-find and focus-protection callback.
+ * @param animateDisclosure - animate both directions even when the transcript is idle.
+ * @returns the stable process-container ref.
+ */
+type UseFlowGroupAction = (hidden: boolean, reveal: () => void, animateDisclosure?: boolean) => RefObject<HTMLDivElement>
+
+/**
  * Plain header visibility bound to the flow's viewport, including growth on reveal.
  * @param ref - stable header element.
  * @param hidden - desired hidden state.
@@ -199,7 +208,7 @@ export interface ChatFlowHookContext {
 /** Flow-wide behavior hooks bound to one viewport, independently of Session identity. */
 export interface ChatFlowInjected {
   hooks: {
-    groupAction: SlotHookFactory<'conversation.chat.flow', UseGroupAction>
+    groupAction: SlotHookFactory<'conversation.chat.flow', UseFlowGroupAction>
     groupHeaderAction: SlotHookFactory<'conversation.chat.flow', UseGroupHeaderAction>
   }
 }
@@ -236,12 +245,16 @@ export interface UserBeforeOwnerProps {
 
 /** Stable owner currency delivered to a keyed Chat renderer. */
 export interface ChatNodeOwnerProps {
+  /** Adjacent input notifications represented by this row; an empty list suppresses a repeated row. Session data is unchanged. */
+  readonly inputNotifications?: readonly { readonly key: ChatNode['key']; readonly data: ContextMessageNode }[]
+  /** Transcript-only occurrence omits agent actions and private reasoning. */
+  readOnly?: boolean | undefined
   /** Renderer-owned Node portion selected by the grouping Definition. */
   groupPart?: string
   cwd?: string | undefined
   openFile: (path: string, options?: OpenFileOptions) => void
   inspectCall: ((callId: ToolCallId) => void) | undefined
-  forkAt: (seq: number) => void
+  forkAt: ((seq: number) => void) | undefined
   /** Session-authorized image loader supplied by the Chat view. */
   loadImage: MessageImageLoader
   /** Turn-process state when this Node belongs to a projected Turn. */
@@ -288,6 +301,7 @@ export interface AssistantContentInput {
 export interface TurnProcessOwnerProps {
   /** Process content eligible to share one Turn-level disclosure. */
   readonly hasContent: boolean
+  readonly hasToolError?: true
   readonly spec: TurnProcessSpec
   readonly foldable: boolean
   readonly open: boolean
@@ -390,7 +404,9 @@ export type ChatFlowDataInjected = Pick<ChatViewInjected, 'keyedHooks'> & {
 
 /** Ordered rows and reconciled local echoes rendered inside one Chat viewport. */
 export interface ChatFlowOwnerProps extends Pick<ChatNodeOwnerProps,
-  'cwd' | 'openFile' | 'inspectCall' | 'forkAt' | 'loadImage'> {
+  'cwd' | 'openFile' | 'inspectCall' | 'forkAt' | 'loadImage' | 'readOnly'> {
+  /** Reader-local process expansion; never updates the accepted display mode. */
+  readonly expandProcess?: boolean
   readonly entries: readonly RenderEntry[]
   readonly pendingInputs: readonly (PendingSubmission | InboxState['next-step'][number])[]
   readonly lastInputTurn: number | undefined
@@ -400,11 +416,18 @@ export interface ChatFlowOwnerProps extends Pick<ChatNodeOwnerProps,
 /** Full props of the Chat-owned flow renderer. */
 export type ChatFlowSlotProps =
   PropsRuntime<'conversation.chat.flow'>
-  & PropsRenderSlots<'conversation.chat.node' | 'conversation.chat.process.status'>
+  & PropsRenderSlots<'conversation.chat.node' | 'conversation.chat.process.status' | 'conversation.chat.input.presentation'>
   & PropsRenderFactories
   & PropsStore<ChatStore>
   & InjectFace<ChatFlowDataInjected>
   & PropsLocale<'chat'>
+
+/** Recorded input and session identity for an optional domain-specific Chat presentation. */
+export interface ChatInputPresentationOwnerProps extends Pick<ChatNodeOwnerProps, 'loadImage'> {
+  readonly input: ChatNode<'user' | 'steering' | 'turn-trigger' | 'context'>['data']
+  readonly agentPreset: string | undefined
+  readonly parentSessionId: SessionId | undefined
+}
 
 /** Inline process status; the surrounding button retains disclosure and keyboard ownership. */
 export interface ChatProcessStatusOwnerProps {
@@ -469,6 +492,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
   }
 
   interface SlotMap {
+    /** Present a recognized persisted input in place of the standard Chat row body. */
+    'conversation.chat.input.presentation': { kind: 'chain'; scope: 'session'; owner: ChatInputPresentationOwnerProps }
     /** Inline process label keyed by the latest tool name; original rows remain in the disclosure. */
     'conversation.chat.process.status': { kind: 'keyed'; scope: 'session'; owner: ChatProcessStatusOwnerProps }
     /** Area-local text gestures and surfaces; each consumer registers its own synchronous admission. */

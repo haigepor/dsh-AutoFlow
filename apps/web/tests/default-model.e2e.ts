@@ -296,7 +296,7 @@ describe('web e2e: the composer model switch is the default for later sessions',
     }
   })
 
-  it('shares provider order, fuzzy result order and sticky header material between both model pickers', async () => {
+  it('shares provider order, fuzzy result order and sticky behavior between both model pickers', async () => {
     const readGroups = (surface: Locator, role: 'option' | 'menuitemradio') => surface.locator('[data-menu-group]')
       .evaluateAll((groups, rowRole) => groups.map(group => ({
         label: group.querySelector('[data-menu-group-heading]')!.textContent,
@@ -336,10 +336,9 @@ describe('web e2e: the composer model switch is the default for later sessions',
       await popup.getByRole('option').first().waitFor()
       expect(await readGroups(popup, 'option')).toEqual(order)
       const popupSticky = await checkSticky(popup, popup.getByRole('listbox'))
-      // 两个入口共用吸顶材质，保留各自已有的内边距。
-      expect({ ...popupSticky, padding: sticky.padding }).toEqual(sticky)
-      expect(sticky.padding).toBe('4px 11px 2px')
-      expect(popupSticky.padding).toBe('4px 7px 2px')
+      expect(sticky).toMatchObject({ radius: '0px', padding: '4px 11px 2px' })
+      expect(popupSticky).toMatchObject({ font: sticky.font, padding: '4px 7px 2px' })
+      expect(popupSticky.fill).not.toBe('rgba(0, 0, 0, 0)')
       const popupSearch = page.getByRole('textbox', { name: '筛选选项', exact: true })
       await popupSearch.fill('  ACMLG  ')
       expect(await readGroups(popup, 'option')).toEqual(filtered)
@@ -433,16 +432,30 @@ describe('web e2e: the composer model switch is the default for later sessions',
             return Math.ceil(second.getBoundingClientRect().top - node.getBoundingClientRect().top) + 1
           })
           expect(await scroller.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThanOrEqual(secondTop)
-          await scroller.evaluate((node) => { node.scrollTop = 10 })
+          await scroller.evaluate((node) => { node.scrollTop = 16 })
           await expect.poll(readPinned).toEqual([true, false, false])
           const tokenFill = await surface.evaluate((node) => {
             const probe = node.ownerDocument.createElement('span')
-            probe.style.backgroundColor = 'var(--dsw-alias-menu-group-header-fill)'
+            probe.style.backgroundColor = 'var(--dsw-alias-bg-layer-3)'
             node.append(probe)
             try { return getComputedStyle(probe).backgroundColor } finally { probe.remove() }
           })
-          expect(tokenFill).not.toBe('rgba(0, 0, 0, 0)')
-          expect(await headings.first().evaluate(node => getComputedStyle(node).backgroundColor)).toBe(tokenFill)
+          expect(tokenFill).toMatch(/^rgb\(/)
+          const pinned = await scroller.evaluate((node) => {
+            const heading = node.querySelector('[data-menu-group-heading][data-stuck]')!
+            const option = node.querySelector('[role="menuitemradio"]')!
+            const style = getComputedStyle(heading)
+            const bar = heading.getBoundingClientRect()
+            const row = option.getBoundingClientRect()
+            const top = Math.max(bar.top, row.top)
+            const bottom = Math.min(bar.bottom, row.bottom)
+            return {
+              fill: style.backgroundColor,
+              radius: style.borderRadius,
+              covers: bottom > top && heading.contains(document.elementFromPoint(row.left + 12, (top + bottom) / 2)),
+            }
+          })
+          expect(pinned).toEqual({ fill: tokenFill, radius: '0px', covers: true })
           await scroller.evaluate((node, top) => { node.scrollTop = top }, secondTop)
           await expect.poll(readPinned).toEqual([false, true, false])
           await scroller.evaluate((node) => { node.scrollTop = 10 })
@@ -587,7 +600,8 @@ describe('web e2e: the composer model switch is the default for later sessions',
       expect(palette.menuFill).toBe(palette.localFill)
       expect(palette.searchBorder).toBe('rgba(0, 0, 0, 0)')
       expect(palette.positions).toEqual(['sticky'])
-      expect(palette.headingRadii).toEqual([palette.platform === 'darwin' ? '0px' : palette.optionRadius])
+      expect(palette.headingRadii).toEqual(['0px'])
+      expect(Number.parseFloat(palette.optionRadius)).toBeGreaterThan(0)
     }
     await search.fill('zzzz')
     await page.getByText('没有匹配的模型。', { exact: true }).waitFor()

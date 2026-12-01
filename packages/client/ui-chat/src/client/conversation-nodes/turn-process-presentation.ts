@@ -1,9 +1,10 @@
 import { isVisibleChatNode } from '../contract/chat-visibility.ts'
-import type { ChatNode } from '../contract/chat-nodes.ts'
+import { hasFailedToolResult, type ChatNode } from '../contract/chat-nodes.ts'
 import type {
   ChatLocationNodeIndex, ChatNodeStore, ChatTurnProcessPresentation,
 } from '../contract/snapshot.ts'
 import { isAtOrOutside } from '../contract/group-tree.ts'
+import { executionRequestKind, canGroupContextNotification } from '../chat/turn-trigger.ts'
 
 function nodeTurn(node: ChatNode | undefined): number | undefined {
   const location = node?.location
@@ -17,8 +18,11 @@ function samePresentation(
   return left === right || (left !== undefined && right !== undefined
     && left.spec === right.spec
     && left.turn === right.turn
+    && left.compact === right.compact
+    && left.quietCompletion === right.quietCompletion
     && left.turnStarted === right.turnStarted
     && left.turnClosed === right.turnClosed
+    && left.hasToolError === right.hasToolError
     && left.hasExternalProcess === right.hasExternalProcess
     && left.hasNonReplyProcess === right.hasNonReplyProcess
     && left.hasInterleavedInput === right.hasInterleavedInput)
@@ -28,6 +32,7 @@ function derivePresentation(
   turn: number,
   locations: ChatLocationNodeIndex,
   nodes: ChatNodeStore,
+  previousCompact: boolean,
 ): ChatTurnProcessPresentation | undefined {
   const keys = locations.getTurn(turn)
   const control = keys
@@ -50,9 +55,21 @@ function derivePresentation(
   let hasExternalProcess = false
   let hasNonReplyProcess = false
   let hasInterleavedInput = false
+  let hasToolError = false
+  let compact = false
+  let hasVisibleWork = false
+  let hasExecution = false
+  let hasNotification = false
+  const turnClosed = location.turn.status === 'closed'
   for (const key of keys) {
     const node = nodes.get(key) as ChatNode | undefined
     if (node === undefined || !isVisibleChatNode(node) || node.kind === 'turn-process') continue
+    compact ||= node.compactTurnProcess === true
+    hasToolError ||= turnClosed && node.kind === 'tool-call' && hasFailedToolResult(node.data.root)
+    hasVisibleWork ||= node.kind !== 'turn-tail' || node.data.closing !== null
+    hasExecution ||= node.kind !== 'turn-trigger' && node.kind !== 'context' && (node.kind !== 'turn-tail' || node.data.closing !== null)
+    hasNotification ||= node.kind === 'turn-trigger' && executionRequestKind(node.data) !== undefined
+      || node.kind === 'context' && canGroupContextNotification(node.data)
     if (isAtOrOutside(node, 'input')
       && (openingHumanAnchor === undefined || node.anchorSeq > openingHumanAnchor)) {
       hasInterleavedInput = true
@@ -69,11 +86,17 @@ function derivePresentation(
       }
     }
   }
+  const quietCompletion = (previousCompact && !hasVisibleWork || hasNotification && !hasExecution) && location.turn.start !== undefined
+    && location.turn.end?.data.reason.kind === 'completed'
+    && spec.toolCallCount === 0 && spec.messageCount === 0 && spec.subagentCount === 0
   return {
     turn,
     spec,
+    ...(compact ? { compact: true } : {}),
+    ...(quietCompletion ? { quietCompletion: true } : {}),
     turnStarted: location.turn.start !== undefined,
-    turnClosed: location.turn.status === 'closed',
+    turnClosed,
+    ...(hasToolError ? { hasToolError: true } : {}),
     hasExternalProcess,
     hasNonReplyProcess,
     hasInterleavedInput,
@@ -112,8 +135,10 @@ export class ChatTurnProcessProjector {
       if (turn !== undefined) turns.add(turn)
     }
     const changed = new Set<number>()
-    for (const turn of new Set([...this.presentations.keys(), ...turns])) {
-      if (this.set(turn, turns.has(turn) ? derivePresentation(turn, locations, nodes) : undefined)) {
+    const previousAndCurrent = [...new Set([...this.presentations.keys(), ...turns])].sort((left, right) => left - right)
+    for (const turn of previousAndCurrent) {
+      const previousCompact = this.presentations.get(turn - 1)?.compact === true
+      if (this.set(turn, turns.has(turn) ? derivePresentation(turn, locations, nodes, previousCompact) : undefined)) {
         changed.add(turn)
       }
     }
@@ -133,8 +158,17 @@ export class ChatTurnProcessProjector {
     nodes: ChatNodeStore,
   ): ReadonlySet<number> {
     const changed = new Set<number>()
-    for (const turn of turns) {
-      if (this.set(turn, derivePresentation(turn, locations, nodes))) changed.add(turn)
+    for (const turn of [...turns].sort((left, right) => left - right)) {
+      const wasCompact = this.presentations.get(turn)?.compact === true
+      const previousCompact = this.presentations.get(turn - 1)?.compact === true
+      const next = derivePresentation(turn, locations, nodes, previousCompact)
+      if (this.set(turn, next)) changed.add(turn)
+      const isCompact = next?.compact === true
+      // A neighboring empty completion reacts to the marker, not to model progress.
+      if (wasCompact !== isCompact && !turns.has(turn + 1)
+        && this.set(turn + 1, derivePresentation(turn + 1, locations, nodes, isCompact))) {
+        changed.add(turn + 1)
+      }
     }
     return changed
   }

@@ -119,8 +119,8 @@ function GuideMoreMenu({ label, entries, onOpen, onPinnedChange, renderSlot }: G
 function ShippedGuide({ children }: { children: ReactNode }): ReactNode {
   return (
     <div className={css.guide} data-sidebar-right-guide>
-      <span className={css.hero} aria-hidden="true"><CompassGlyph size={56} /></span>
-      {children}
+      <span className={css.hero} aria-hidden="true"><CompassGlyph size={24} /></span>
+      <div className={css.grid}>{children}</div>
     </div>
   )
 }

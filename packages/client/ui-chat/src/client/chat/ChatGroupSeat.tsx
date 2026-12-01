@@ -2,21 +2,22 @@
 import { memo, useCallback, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import {
   IconAgentPresetOutlineRegular, IconApiOutlineRegular, IconBrowseOutlineRegular, IconChevronDownOutlineRegular,
-  IconChevronUpOutlineRegular, IconCodeOutlineRegular, IconContextInjectionOutlineRegular, IconEditOutlineRegular,
+  IconChevronRightOutlineRegular, IconCodeOutlineRegular, IconContextInjectionOutlineRegular, IconEditOutlineRegular,
   IconGlobeOutlineRegular, IconPlanOutlineRegular, IconQuestionOutlineRegular, IconSearchOutlineRegular, IconSparkleRegular,
   IconThinkOutlineRegular, TextShimmer,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { GroupKey, NodeReference } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { ProcessActivity, RunningProcessActivity } from '../contract/process-groups.ts'
+import type { LogicalProcessSection, ProcessActivity, RunningProcessActivity } from '../contract/process-groups.ts'
 import type { ChatStoreState } from '../contract/store.ts'
 import type { ChatFlowSlotProps } from '../contract/slots.ts'
 import { turnProcessOpen } from '../stores.ts'
-import { ChatNodeSeat } from './ChatNodeSeat.tsx'
+import { ChatLogicalGroupNode, ChatNodeSeat } from './ChatNodeSeat.tsx'
 import { hiddenOrCollapsing } from './flow-motion.ts'
 import { chatRenderKey } from './render-entry.ts'
 import { processTitle } from './step-process.ts'
 import { useDisclosure } from './use-disclosure.ts'
 import { useProcessScroll } from './use-process-scroll.ts'
+import { inputNotificationGroups } from './notification-groups.ts'
 import css from './ChatGroupSeat.module.css'
 
 type SeatProps = Omit<ComponentProps<typeof ChatNodeSeat>, 'nodeKey' | 'groupPart'>
@@ -84,11 +85,78 @@ function useStableLiveProcessTitle(desired: LiveProcessTitle, active: boolean): 
 }
 
 
-const GroupMembers = memo(function GroupMembers({ members, ...props }: SeatProps & {
+const GroupMembers = memo(function GroupMembers({ members, compactNotifications, ...props }: SeatProps & {
+  readonly members: readonly NodeReference[]
+  readonly compactNotifications: boolean
+}) {
+  // Logical sections separate owner rows from execution, so their remaining adjacency is not transcript adjacency.
+  const notifications = compactNotifications ? inputNotificationGroups(members, key => props.nodeStore.get(key)) : undefined
+  return members.map((member) => {
+    const details = notifications?.get(member.key)
+    return <ChatNodeSeat {...props} key={chatRenderKey(member)} nodeKey={member.key}
+      {...details === undefined ? {} : { inputNotifications: details }}
+      {...member.groupPart === undefined ? {} : { groupPart: member.groupPart }} />
+  })
+})
+
+const LogicalExecutionRows = memo(function LogicalExecutionRows({ members, ...props }: SeatProps & {
   readonly members: readonly NodeReference[]
 }) {
-  return members.map(member => <ChatNodeSeat {...props} key={chatRenderKey(member)} nodeKey={member.key}
-    {...member.groupPart === undefined ? {} : { groupPart: member.groupPart }} />)
+  const { expanded, setExpanded, toggle } = useDisclosure()
+  const id = useId()
+  const reveal = useCallback(() => setExpanded(true), [setExpanded])
+  const ref = props.useGroupAction(!expanded, reveal, true)
+  return <div data-chat-logical-details>
+    <button type="button" className={`${css.title} ${css.logicalDetailsTitle}`} aria-expanded={expanded} aria-controls={id}
+      onClick={(event) => { event.currentTarget.focus(); toggle() }}>
+      <span className={css.leading} aria-hidden="true"><IconCodeOutlineRegular size={14} /></span>
+      {props.t('message.logicalSection.details')}
+      <span className={css.logicalChevron} aria-hidden="true"><IconChevronRightOutlineRegular size={12} /></span>
+    </button>
+    <div ref={ref} id={id} className={css.content}>
+      <GroupMembers {...props} members={members} compactNotifications={false} />
+    </div>
+  </div>
+})
+
+const LogicalSection = memo(function LogicalSection({ section, ...props }: SeatProps & {
+  readonly section: LogicalProcessSection
+}) {
+  const { expanded, setExpanded, toggle } = useDisclosure()
+  const id = useId()
+  const reveal = useCallback(() => setExpanded(true), [setExpanded])
+  const ref = props.useGroupAction(!expanded, reveal, true)
+  const evidence: NodeReference[] = []
+  const execution: NodeReference[] = []
+  for (const member of section.members) {
+    const rows = section.directMembers.has(member.key) ? evidence : execution
+    rows.push(member)
+  }
+  return <section className={css.logicalSection} data-chat-logical-section
+    data-chat-logical-section-error={section.hasToolError || undefined}>
+    <button type="button" className={`${css.title} ${css.logicalSectionTitle}`} aria-expanded={expanded} aria-controls={id}
+      aria-labelledby={`${id}-label${section.hasToolError ? ` ${id}-error` : ''}`} aria-describedby={`${id}-summary`}
+      onClick={(event) => { event.currentTarget.focus(); toggle() }}>
+      <span className={`${css.leading} ${css.logicalChevron}`} aria-hidden="true">
+        <IconChevronRightOutlineRegular size={14} />
+      </span>
+      <span className={css.logicalSectionText}>
+        <span id={`${id}-label`}>
+          <ChatLogicalGroupNode {...props} nodeKey={section.marker} groupPart="logical-section-heading"
+            fallback={props.t('message.logicalSection.details')} />
+        </span>
+        <span className={css.logicalSectionSeparator} aria-hidden="true">·</span>
+        <span id={`${id}-summary`} className={css.logicalSectionSummary}>
+          <ChatLogicalGroupNode {...props} nodeKey={section.marker} groupPart="logical-section-summary" />
+        </span>
+      </span>
+      {section.hasToolError && <span id={`${id}-error`} className={css.errorStatus} data-chat-logical-section-error-label>{props.t('message.toolError')}</span>}
+    </button>
+    <div ref={ref} id={id} className={`${css.content} ${css.logicalSectionContent}`} data-chat-logical-section-body>
+      <GroupMembers {...props} members={evidence} compactNotifications={false} />
+      {execution.length > 0 && <LogicalExecutionRows {...props} members={execution} />}
+    </div>
+  </section>
 })
 
 const ProcessGroupHeader = memo(function ProcessGroupHeader({
@@ -118,12 +186,7 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({
   const title = detail === '' ? label : `${label}${t('message.turnProcess.separator')}${detail}`
   const activity = data.closed ? data.summary.counts[0]?.kind ?? 'thinking' : live.activity
   const renderLeadingIcon = (icon: ReactNode) => (
-    <span className={css.leading} aria-hidden="true">
-      <span className={css.activityIcon} data-step-process-icon>{icon}</span>
-      <span className={css.chevron} data-step-process-chevron>
-        {open ? <IconChevronUpOutlineRegular /> : <IconChevronDownOutlineRegular />}
-      </span>
-    </span>
+    <span className={css.leading} aria-hidden="true" data-step-process-icon>{icon}</span>
   )
   const fallback = <>
     {renderLeadingIcon(PROCESS_ICONS[activity])}
@@ -139,6 +202,8 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({
       {tool !== undefined && toolName != null ? renderSlot('conversation.chat.process.status', {
         turn: data.turn, tool, closed: data.closed, fallback, renderLeadingIcon,
       }, { entryKey: toolName, fallback }) : fallback}
+      {data.closed && data.summary.hasToolError && <span className={css.errorStatus}>{t('message.toolError')}</span>}
+      <span className={css.chevron} aria-hidden="true" data-step-process-chevron><IconChevronDownOutlineRegular size={14} /></span>
     </button>
   )
 })
@@ -148,12 +213,16 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGrou
   const members = useChatGroup(groupKey, group => group?.members)
   const turn = useChatGroup(groupKey, group => group?.data.turn)
   const closed = useChatGroup(groupKey, group => group?.data.closed)
+  const logicalMarker = useChatGroup(groupKey, group => group?.data.logicalMarker)
+  const contextOnly = useChatGroup(groupKey, group => group?.data.summary.counts[0]?.kind === 'context') && logicalMarker === undefined
+  const logicalSections = useChatGroup(groupKey, group => group?.data.logicalSections)
+  const hasToolError = useChatGroup(groupKey, group => group?.data.summary.hasToolError === true)
   const toolName = useChatGroup(groupKey, (group) => {
     const tool = group?.data.lastTool
     return tool === undefined ? undefined : 'phase' in tool ? tool.name : tool.call?.name ?? tool.name
   })
   const featureStatus = props.useChatProcessStatus(toolName ?? '') && toolName !== undefined
-  const foldCompleted = props.usePresentation(policy => policy.foldCompletedTurns)
+  const foldCompleted = props.usePresentation(policy => policy.foldCompletedTurns) && !props.expandProcess
   const { expanded: open, setExpanded: setOpen } = useDisclosure()
   const firstKey = members?.[0]?.key ?? ''
   const bottom = props.useChatNodeBottom(firstKey)
@@ -165,8 +234,8 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGrou
   })
   // Detailed keeps the latest completed Turn flat, like a running one, until the next input.
   // 生图等功能摘要在平铺模式也保留入口，真实过程仍由同一个分组展开。
-  const grouped = props.usePresentation(policy => featureStatus || policy.stepGrouping === 'collapsed'
-    || (policy.stepGrouping === 'history' && turnLocation?.status !== 'open' && !deferCollapse))
+  const grouped = props.usePresentation(policy => !props.expandProcess && !contextOnly && (logicalMarker !== undefined || presentation?.compact === true || featureStatus || policy.stepGrouping === 'collapsed'
+    || (policy.stepGrouping === 'history' && turnLocation?.status !== 'open' && !deferCollapse)))
   const reason = turnLocation?.end?.data.reason.kind
   const alwaysOpen = presentation?.turnClosed === false || presentation?.hasInterleavedInput === true
     || reason === 'aborted' || reason === 'interrupted' || reason === 'error'
@@ -175,7 +244,7 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGrou
     && turnProcessOpen(state, spec, deferCollapse), [spec, deferCollapse])
   const storedOpen = props.useStore(selectOpen)
   const outerHidden = foldCompleted && presentation?.turnClosed === true && spec !== undefined
-    && !alwaysOpen && !storedOpen
+    && logicalMarker === undefined && presentation.compact !== true && !alwaysOpen && !storedOpen
   const revealOuter = useCallback(() => {
     if (spec !== undefined && !alwaysOpen) props.actions.setTurnProcessOpen(spec.turn, spec.answerStep ?? 0, true)
   }, [props.actions, spec, alwaysOpen])
@@ -189,7 +258,7 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGrou
     if (outerHidden && rootRef.current !== null && hiddenOrCollapsing(rootRef.current)) setOpen(false)
   }, [outerHidden, rootRef, setOpen])
   const reveal = useCallback(() => { setOpen(true) }, [setOpen])
-  const bodyRef = props.useGroupAction(grouped && !open, reveal)
+  const bodyRef = props.useGroupAction(grouped && !open, reveal, logicalMarker !== undefined)
   const contentRef = useRef<HTMLDivElement>(null)
   const bodyId = useId()
   const { edges, events, initialize } = useProcessScroll(bodyRef, contentRef, open, grouped)
@@ -205,24 +274,41 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGrou
   if (shownCap !== undefined && shownCap !== closingCap) setClosingCap(shownCap)
   if (members === undefined) return null
   const capped = grouped && (!deferCompletedTurns || (shownCap ?? closingCap))
-  const classes = [css.body, !capped ? css.expandedBody : '',
+  const classes = [css.body, !capped ? css.expandedBody : '', logicalMarker !== undefined ? css.logicalBody : '',
     capped && edges.canScrollUp ? css.fadeTop : '', capped && edges.canScrollDown ? css.fadeBottom : '']
   return (
     <div ref={rootRef} className={css.root} data-chat-group-key={groupKey}
       data-chat-flow-key={groupKey} data-chat-anchor-key={`group:${groupKey}`} data-chat-turn={turn}
       data-chat-paging-anchor={grouped && !open || undefined}
-      data-step-process data-group-expanded-mode={!grouped || undefined}>
-      <div ref={headerRef}>
-        <ProcessGroupHeader groupKey={groupKey} useChatGroup={useChatGroup}
-          usePresentation={props.usePresentation} renderSlot={props.renderSlot} t={props.t} open={open} bodyId={bodyId} toggle={toggle} />
-      </div>
+      data-step-process data-chat-logical-process={logicalMarker !== undefined || undefined}
+      data-group-expanded-mode={!grouped || undefined}>
+      {!contextOnly && <div ref={headerRef}>
+        {logicalMarker === undefined ? (
+          <ProcessGroupHeader groupKey={groupKey} useChatGroup={useChatGroup}
+            usePresentation={props.usePresentation} renderSlot={props.renderSlot} t={props.t} open={open} bodyId={bodyId} toggle={toggle} />
+        ) : (
+          <button type="button" className={css.title} aria-expanded={open} aria-controls={bodyId}
+            onClick={(event) => { event.currentTarget.focus(); toggle() }}>
+            <span className={`${css.leading} ${css.logicalChevron}`} aria-hidden="true">
+              <IconChevronRightOutlineRegular />
+            </span>
+            <ChatLogicalGroupNode {...props} nodeKey={logicalMarker} groupPart="logical-process-heading"
+              fallback={props.t(closed ? 'message.stepProcess.done.thinking' : 'message.stepProcess.thinking')} />
+            {hasToolError && <span className={css.errorStatus}>{props.t('message.toolError')}</span>}
+          </button>
+        )}
+      </div>}
       <div ref={bodyRef} id={bodyId} className={classes.join(' ')} data-step-process-body
         data-scroll-up={edges.canScrollUp || undefined} data-scroll-down={edges.canScrollDown || undefined}
         {...events}>
         <div ref={contentRef} className={css.content} data-step-process-content data-chat-flow="">
-          <GroupMembers {...props} members={members} />
+          {logicalMarker !== undefined && logicalSections !== undefined &&
+            <ChatLogicalGroupNode {...props} nodeKey={logicalMarker} groupPart="logical-process-actions" />}
+          {logicalSections === undefined ? <GroupMembers {...props} members={members} compactNotifications={logicalMarker === undefined} />
+            : logicalSections.map(section => <LogicalSection {...props} key={section.key} section={section} />)}
         </div>
       </div>
+      {logicalMarker !== undefined && <ChatLogicalGroupNode {...props} nodeKey={logicalMarker} groupPart="logical-process-summary" />}
     </div>
   )
 })

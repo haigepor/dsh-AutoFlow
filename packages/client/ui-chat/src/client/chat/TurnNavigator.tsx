@@ -43,6 +43,7 @@ interface TurnMarkProps extends Pick<TurnNavigatorProps, 'onNavigate' | 't'> {
   readonly index: number
   readonly active: boolean
   readonly busy: boolean
+  readonly waveLevel: 0 | 1 | 2 | 3 | 4 | 5 | undefined
   readonly previewId: string | undefined
   readonly registerElement: (element: HTMLButtonElement | null) => void
   readonly onPreview: (turn: number | null) => void
@@ -50,7 +51,7 @@ interface TurnMarkProps extends Pick<TurnNavigatorProps, 'onNavigate' | 't'> {
 }
 
 const TurnMark = memo(function TurnMark({
-  item, index, active, busy, previewId, registerElement, onNavigate, onPreview, onFocusChange, t,
+  item, index, active, busy, waveLevel, previewId, registerElement, onNavigate, onPreview, onFocusChange, t,
 }: TurnMarkProps) {
   const classes = [css.mark]
   if (item.anchor.kind === 'unloaded') classes.push(css.markUnloaded)
@@ -61,6 +62,7 @@ const TurnMark = memo(function TurnMark({
     <button
       ref={registerElement}
       data-index={index}
+      data-wave={waveLevel === undefined ? undefined : String(waveLevel)}
       type="button"
       className={classes.join(' ')}
       aria-label={t(
@@ -246,6 +248,8 @@ function TurnNavigatorRail(
             {virtualItems.map(({ index, key }) => {
               const item = items[index]
               if (item === undefined) return null
+              const dist = previewIndex === undefined ? undefined : Math.abs(index - previewIndex)
+              const waveLevel = dist !== undefined && dist <= 5 ? (dist as 0 | 1 | 2 | 3 | 4 | 5) : undefined
               return (
                 <TurnMark
                   key={key}
@@ -253,6 +257,7 @@ function TurnNavigatorRail(
                   index={index}
                   active={item.turn === activeTurn}
                   busy={item.turn === busyTurn}
+                  waveLevel={waveLevel}
                   previewId={item.turn === previewTurn ? previewId : undefined}
                   registerElement={virtualizer.measureElement}
                   onNavigate={onNavigate}

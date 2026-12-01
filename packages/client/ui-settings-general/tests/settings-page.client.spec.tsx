@@ -11,7 +11,7 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })))
   HTMLElement.prototype.scrollIntoView = vi.fn()
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); document.documentElement.removeAttribute('data-windows-titlebar') })
 
 function mount(rows: readonly SettingsSectionRow[] = [
   { id: 'general', order: 0, label: 'General' },
@@ -87,11 +87,16 @@ describe('SettingsPage', () => {
     expect(closeSettings).not.toHaveBeenCalled()
   })
 
-  it('collapses navigation without changing the selected section or losing accessible labels', async () => {
+  it.each([false, true])('collapses navigation without changing the selected section or losing accessible labels with Windows caption %s', async (windowsTitlebar) => {
+    if (windowsTitlebar) document.documentElement.setAttribute('data-windows-titlebar', '')
     const { closeSettings } = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse settings sidebar' }))
+    const toggle = screen.getByRole('button', { name: 'Collapse settings sidebar' })
+    expect(toggle.closest('[data-settings-sidebar-caption]') !== null).toBe(windowsTitlebar)
+    expect(toggle.closest('nav') !== null).toBe(!windowsTitlebar)
+    fireEvent.click(toggle)
     expect(document.querySelector('[data-settings-page]')?.getAttribute('data-collapsed')).toBe('true')
     expect(screen.getByRole('button', { name: 'Expand settings sidebar' }).getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByRole('button', { name: 'Expand settings sidebar' })).toBe(toggle)
     fireEvent.click(screen.getByRole('button', { name: 'Models' }))
     expect(await screen.findByTestId('section-models')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Expand settings sidebar' }))

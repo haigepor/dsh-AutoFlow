@@ -23,7 +23,7 @@ import {
   IconChevronsUpDownOutlineRegular, IconClockOutlineRegular, IconCloseFillRegular,
   IconFlatListOutlineRegular, IconFolderCloseRegular, IconProjectAddOutlineRegular,
   IconQueueOutlineRegular, IconSearchOutlineRegular, IconSlidersTwoOutlineRegular,
-  IconWorkspaceTreeOutlineRegular, GlideHighlight, Menu, Modal, Tooltip,
+  IconTriangleRightFillRegular, IconWorkspaceTreeOutlineRegular, GlideHighlight, Menu, Modal, TextShimmer, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {
   SessionListState, SessionSearchResultItem,
@@ -339,6 +339,10 @@ function SessionTree({
     : owningGroupKey(workspaces, revealSessionId)
   // Per-group raised watermarks; an absent key means the base watermark.
   const [storedWatermarks, setStoredWatermarks] = useState<Readonly<Record<string, number>>>({})
+  // Per-group expansion state for folded Visual Curator batch task rows (collapsed by default).
+  const [expandedTaskGroups, setExpandedTaskGroups] = useState<Readonly<Record<string, boolean>>>({})
+  // Per-group raised row watermarks inside the folded Visual Curator task list.
+  const [taskGroupWatermarks, setTaskGroupWatermarks] = useState<Readonly<Record<string, number>>>({})
   // Advances on user-driven watermark changes so AnimatedRows settles them; automatic raises animate.
   const [watermarkMotionKey, setWatermarkMotionKey] = useState(0)
   // Transient drag marker state; the selected mode owns the resulting order.
@@ -390,8 +394,15 @@ function SessionTree({
       }
     }
   }, [groupExpansion, parents, revealGroup, setGroupExpanded])
+  useEffect(() => {
+    if (revealSessionId === undefined || revealGroup === undefined) return
+    const group = groups.find(candidate => candidate.key === revealGroup)
+    if (group?.sessions.some(node => node.id === revealSessionId && node.taskGroup === 'visual-curator')) {
+      setExpandedTaskGroups(currentMap => currentMap[revealGroup] === true ? currentMap : { ...currentMap, [revealGroup]: true })
+    }
+  }, [groups, revealGroup, revealSessionId])
   const baselines = new Map(groups.map(group => [group.key, Math.max(SESSION_WATERMARK_BASE, requiredWatermark(
-    group.sessions,
+    group.sessions.filter(node => node.taskGroup !== 'visual-curator'),
     current,
     group.key === revealGroup ? revealSessionId : undefined,
   ))]))
@@ -430,7 +441,10 @@ function SessionTree({
       ? ungroupedSessionIds
       : workspaces.find(workspace => workspace.workspaceId === activeDrag.accountKey)?.sessionIds
     if (accountSessionIds === undefined) return
-    const renderedSessions = watermarkRows(group.sessions, sessionWatermarks[group.key] ?? SESSION_WATERMARK_BASE).rows
+    const renderedSessions = watermarkRows(
+      group.sessions.filter(node => node.taskGroup !== 'visual-curator'),
+      sessionWatermarks[group.key] ?? SESSION_WATERMARK_BASE,
+    ).rows
     const nextOrder = sessionDragOrder(accountSessionIds, renderedSessions, activeDrag, over)
     if (nextOrder !== undefined) setSessionOrder(activeDrag.accountKey, nextOrder)
   }
@@ -480,15 +494,46 @@ function SessionTree({
     const workspaceId = group.workspaceId
     const children = childrenByParent.get(group.key) ?? []
     const compatibleDrag = workspaceDrag !== null && parents.get(workspaceDrag.workspaceId) === parents.get(group.key)
+    const regularSessions = group.sessions.filter(node => node.taskGroup !== 'visual-curator')
+    const curatorSessions = group.sessions.filter(node => node.taskGroup === 'visual-curator')
+    const curatorContainsActive = curatorSessions.some(node => node.id === current
+      || (group.key === revealGroup && node.id === revealSessionId))
+    const curatorExpanded = expandedTaskGroups[group.key] ?? curatorContainsActive
+    const curatorRunningCount = curatorSessions.filter(node => node.running || node.runningSubagentCount > 0).length
+    const curatorRequired = (() => {
+      let index = 0
+      let required = 0
+      for (const node of curatorSessions) {
+        if (node.blank) continue
+        index += 1
+        const urgent = index <= SESSION_WATERMARK_AUTO_MAX && (
+          node.running || node.runningSubagentCount > 0 || node.pendingInteraction !== undefined || node.id === current
+        )
+        if (urgent || (group.key === revealGroup && node.id === revealSessionId)) required = index
+      }
+      return required
+    })()
+    const curatorBaseLimit = Math.max(SESSION_WATERMARK_BASE, curatorRequired)
+    const curatorLimit = Math.max(curatorBaseLimit, taskGroupWatermarks[group.key] ?? SESSION_WATERMARK_BASE)
+    const curatorCollapsed = watermarkRows(curatorSessions, curatorBaseLimit)
+    const curatorVisible = watermarkRows(curatorSessions, curatorLimit)
+    const curatorAllVisible = curatorVisible.hiddenCount === 0
     const watermark = sessionWatermarks[group.key] ?? SESSION_WATERMARK_BASE
-    const collapsed = watermarkRows(group.sessions, baselines.get(group.key) ?? SESSION_WATERMARK_BASE)
-    const visible = watermarkRows(group.sessions, watermark)
+    const collapsed = watermarkRows(regularSessions, baselines.get(group.key) ?? SESSION_WATERMARK_BASE)
+    const visible = watermarkRows(regularSessions, watermark)
     const sessionsExpanded = visible.hiddenCount === 0
     rowKeys.push(`workspace:${group.key}`)
     const childRows = group.expanded ? children.map(child => renderGroup(child, depth + 1)) : []
     const sessions = visible.rows
     for (const node of sessions) rowKeys.push(`session:${node.id}`)
     if (collapsed.hiddenCount > 0) rowKeys.push(`overflow:${group.key}`)
+    if (group.expanded && curatorSessions.length > 0) {
+      rowKeys.push(`task-group:${group.key}`)
+      if (curatorExpanded) {
+        for (const node of curatorVisible.rows) rowKeys.push(`session:${node.id}`)
+        if (curatorCollapsed.hiddenCount > 0) rowKeys.push(`task-group-overflow:${group.key}`)
+      }
+    }
     const workspaceMarker = workspaceId !== undefined && workspaceDrag?.over?.id === workspaceId
       ? workspaceDrag.over.half
       : null
@@ -662,6 +707,88 @@ function SessionTree({
               ? t('sessions.collapse')
               : t('sessions.expand', { n: visible.hiddenCount })}
           </button>
+        )}
+        {group.expanded && curatorSessions.length > 0 && (
+          <div className={css.taskGroup} data-expanded={curatorExpanded || undefined}>
+            <button
+              type="button"
+              className={css.taskGroupToggle}
+              data-glide-row
+              data-row-key={`task-group:${group.key}`}
+              data-expanded={curatorExpanded || undefined}
+              data-active={curatorContainsActive || undefined}
+              aria-expanded={curatorExpanded}
+              onClick={() => {
+                setExpandedTaskGroups(marks => ({ ...marks, [group.key]: !curatorExpanded }))
+                setWatermarkMotionKey(key => key + 1)
+              }}
+            >
+              <span className={css.taskGroupSlot} aria-hidden="true">
+                <IconTriangleRightFillRegular className={css.taskGroupChevron} size={10} />
+              </span>
+              <span className={css.taskGroupLabel}>
+                <TextShimmer active={curatorRunningCount > 0}>
+                  {t('taskGroup.visualCurator')}
+                </TextShimmer>
+              </span>
+              <span className={css.taskGroupMeta}>
+                {curatorRunningCount > 0 && (
+                  <span className={css.taskGroupRunning}>
+                    {t('taskGroup.running', { n: curatorRunningCount })}
+                  </span>
+                )}
+                <span className={css.taskGroupCount}>{curatorSessions.length}</span>
+              </span>
+            </button>
+            {curatorExpanded && (
+              <div role="group" className={css.taskGroupList}>
+                {curatorVisible.rows.map(node => (
+                  <SessionNodeItem
+                    key={node.id}
+                    node={node}
+                    currentId={current}
+                    now={now}
+                    onOpen={open}
+                    onRenameRequest={onSessionRenameRequest}
+                    renderSlot={renderSlot}
+                    renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu}
+                    useContextMenuTarget={useContextMenuTarget}
+                    onReveal={node.id === revealSessionId && group.key === revealGroup
+                      ? () => { onSessionRevealed(node.id) }
+                      : undefined}
+                    home={home}
+                    useSessionAccess={useSessionAccess}
+                    t={t}
+                  />
+                ))}
+                {curatorCollapsed.hiddenCount > 0 && (
+                  <button
+                    type="button"
+                    className={css.taskGroupOverflow}
+                    data-glide-row
+                    data-row-key={`task-group-overflow:${group.key}`}
+                    aria-expanded={curatorAllVisible}
+                    onClick={() => {
+                      if (curatorAllVisible) {
+                        setTaskGroupWatermarks(marks => Object.fromEntries(Object.entries(marks).filter(([key]) => key !== group.key)))
+                      } else {
+                        setTaskGroupWatermarks(marks => ({
+                          ...marks,
+                          [group.key]: curatorVisible.hiddenCount <= SESSION_WATERMARK_BASE
+                            ? Infinity : curatorLimit + SESSION_WATERMARK_BASE,
+                        }))
+                      }
+                      setWatermarkMotionKey(key => key + 1)
+                    }}
+                  >
+                    {curatorAllVisible
+                      ? t('sessions.collapse')
+                      : t('sessions.expand', { n: curatorVisible.hiddenCount })}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         )}
       </div>
     )

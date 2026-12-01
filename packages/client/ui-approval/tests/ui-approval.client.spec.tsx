@@ -332,6 +332,8 @@ function panelProps(
 ): ApprovalComposerProps {
   const messages: Record<string, string> = {
     waiting: 'Waiting',
+    'submission.pending': 'Submitting decision…',
+    'submission.failed': 'Your decision wasn’t confirmed. Choose again to retry.',
     'detail.aria': 'Approval details',
     escalation: `Tool ${pending.toolName} asks`,
     reject: 'Reject',
@@ -549,19 +551,27 @@ describe('ApprovalPanel', () => {
     expect(answer).not.toHaveBeenCalled()
   })
 
-  it('re-enables actions when answering fails', async () => {
+  it('announces a failed submission and accepts a new decision on the same pending request', async () => {
     const pending = new PendingApproval(id('s1'), { toolName: 'bash' })
-    vi.spyOn(pending, 'answer').mockRejectedValue(new Error('transport closed'))
+    const gate = Promise.withResolvers<undefined>()
+    const answer = vi.spyOn(pending, 'answer').mockImplementationOnce(() => gate.promise)
     render(<ApprovalPanel {...panelProps(pending)} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Allow once' }))
+    expect(screen.getByText('Submitting decision…')).toBeTruthy()
+    expect(screen.queryByText('Waiting')).toBeNull()
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Allow once' }).disabled).toBe(true)
-    await waitFor(() => {
-      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Allow once' }).disabled).toBe(false)
-    })
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
+    expect(answer).toHaveBeenCalledExactlyOnceWith('allowed-once')
+
+    await act(async () => { gate.reject(new Error('transport closed')); await gate.promise.catch(() => {}) })
+    expect(screen.getByRole('alert').textContent).toBe('Your decision wasn’t confirmed. Choose again to retry.')
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Allow once' }).disabled).toBe(false)
     expect(document.querySelector('[data-approval-key]')?.getAttribute('aria-busy')).toBe('false')
-    pending.abort(new Error('test cleanup'))
-    await pending.result.catch(() => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
+    await expect(pending.result).resolves.toBe('rejected')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(answer.mock.calls).toEqual([['allowed-once'], ['rejected']])
   })
 })
 

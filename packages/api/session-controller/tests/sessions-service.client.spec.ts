@@ -122,6 +122,26 @@ describe('list store projection', () => {
     expect(state.byId[sid('s2')]?.title).toBeUndefined()
   }, COLD_BOOT_TIMEOUT_MS)
 
+  it.for([undefined, 'fallback', 'provider', 'user'] as const)('uses title source %s to choose subagent names without changing ordinary titles', async (source, { bench }) => {
+    const b = bench()
+    await feedList(b, [
+      { id: 'root', projections: { title: 'Ordinary automatic title', titleSource: 'fallback', subagentCatalog: [{
+        id: sid('child'), createdAt: 1, mode: 'continuable', label: 'Quality review · Image 20',
+      }] } },
+      { id: 'child', parentId: 'root', origin: 'subagent', projections: { title: 'Automatic prompt summary', ...source === undefined ? {} : { titleSource: source } } },
+    ])
+    expect(b.svc.list.getSnapshot().byId[sid('child')]).toMatchObject({
+      title: 'Automatic prompt summary', displayTitle: source === 'user' ? 'Automatic prompt summary' : 'Quality review · Image 20',
+    })
+    expect(b.svc.list.getSnapshot().byId[sid('root')]?.displayTitle).toBe('Ordinary automatic title')
+
+    b.svc.handleControlFrame({ type: 'projection', sessionId: sid('child'), changes: [
+      { key: 'title', val: 'Worker · Images 1, 4, 7' }, { key: 'titleSource', val: 'user' },
+    ], seq: 3 })
+    await Promise.resolve()
+    expect(b.svc.list.getSnapshot().byId[sid('child')]?.displayTitle).toBe('Worker · Images 1, 4, 7')
+  })
+
   it('reprojects a blank session from the generic agent-preset projection', async ({ bench }) => {
     const b = bench()
     await feedList(b, [{ id: 's1', blank: true, projections: { agentPreset: 'standard' } }])
@@ -834,7 +854,7 @@ describe('catalog-addressed navigation', () => {
 
     expect(b.svc.list.getSnapshot().byId[sid('child')]).toMatchObject({
       title: 'Child session title',
-      displayTitle: 'Child session title',
+      displayTitle: 'Child',
       projectionValues: { title: 'Child session title' },
     })
     expect(b.svc.list.getSnapshot().byId[sid('grandchild')]?.displayTitle).toBe('Grandchild')

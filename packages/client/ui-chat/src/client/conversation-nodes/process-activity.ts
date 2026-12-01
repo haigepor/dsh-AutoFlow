@@ -140,13 +140,16 @@ export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySumm
   let runningDetail = ''
   let runningTime = -Infinity
   let preparing: boolean | undefined
+  let hasToolError = false
   const visit = (tool: ToolCallBlock): void => {
     if (seen.has(tool.callId)) return
     seen.add(tool.callId)
-    const call = isRunningTool(tool) ? tool : tool.call
+    const runningTool = isRunningTool(tool)
+    hasToolError ||= !runningTool && tool.isError
+    const call = runningTool ? tool : tool.call
     if (call !== null) {
       const kind = activity(call.name)
-      if (isRunningTool(tool) && tool.time >= runningTime) {
+      if (runningTool && tool.time >= runningTime) {
         running = kind
         preparing = tool.phase === 'preparing'
         runningDetail = liveToolDetail(tool.name, tool.args)
@@ -165,6 +168,7 @@ export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySumm
     counts: [...counts].map(([kind, count]) => ({ kind, count })).sort((a, b) => b.count - a.count),
     running,
     runningDetail,
+    ...hasToolError ? { hasToolError: true } : {},
     ...preparing ? { preparing: true } : {},
   }
 }

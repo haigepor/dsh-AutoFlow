@@ -1,8 +1,8 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { JsonBlock } from '@deepseek-ai/dsh-client-ui-primitives'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ConversationLocationDataStore, ConversationTurnDataMap } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { ChatNodeHookContext, ChatNodeOwnerProps, ChatFlowSlotProps, UsePresentation } from '../contract/slots.ts'
+import type { ChatInputPresentationOwnerProps, ChatNodeHookContext, ChatNodeOwnerProps, ChatFlowSlotProps, UsePresentation } from '../contract/slots.ts'
 import { hasAssistantReplyContent } from '../contract/assistant-content.ts'
 import type { ChatNode } from '../contract/chat-nodes.ts'
 import type { ChatNodeStore } from '../contract/snapshot.ts'
@@ -12,7 +12,8 @@ import { turnProcessOpen } from '../stores.ts'
 import { hiddenOrCollapsing } from './flow-motion.ts'
 import css from './ChatView.module.css'
 
-interface ChatNodeSeatProps extends ChatNodeOwnerProps {
+interface ChatNodeSeatProps extends ChatNodeOwnerProps, Pick<ChatInputPresentationOwnerProps, 'agentPreset' | 'parentSessionId'> {
+  readonly expandProcess?: boolean | undefined
   readonly nodeKey: string
   /** A replaced Builder must rebind keyed hooks even when references and keys survive. */
   readonly nodeStore: ChatNodeStore
@@ -22,6 +23,7 @@ interface ChatNodeSeatProps extends ChatNodeOwnerProps {
   readonly useStore: ChatFlowSlotProps['useStore']
   readonly actions: ChatFlowSlotProps['actions']
   readonly renderSlot: ChatFlowSlotProps['renderSlot']
+  readonly renderSlotChain: ChatFlowSlotProps['renderSlotChain']
   readonly t: ChatFlowSlotProps['t']
   readonly useChatNodeBottom: ChatFlowSlotProps['useChatNodeBottom']
   readonly deferCollapse: boolean
@@ -42,6 +44,29 @@ function turnOf(node: ChatNode | undefined): number | undefined {
   return location?.kind === 'turn' || location?.kind === 'step' ? location.turn.turn : undefined
 }
 
+type LogicalGroupNodeProps = Pick<ChatNodeSeatProps, 'cwd' | 'openFile' | 'inspectCall' | 'forkAt' | 'readOnly'
+  | 'loadImage' | 'useChatNode' | 'useGroupAction' | 'renderSlot'> & {
+    readonly nodeKey: string
+    readonly groupPart: 'logical-process-heading' | 'logical-process-summary' | 'logical-process-actions'
+    | 'logical-section-heading' | 'logical-section-summary'
+    readonly fallback?: ReactNode
+  }
+
+/** Render owner-defined group copy without duplicating the marker's transcript row. */
+export const ChatLogicalGroupNode = memo(function ChatLogicalGroupNode({
+  nodeKey, groupPart, fallback, cwd, openFile, inspectCall, forkAt, readOnly, loadImage, useChatNode, useGroupAction, renderSlot,
+}: LogicalGroupNodeProps) {
+  const node = useChatNode(nodeKey) as ChatNode | undefined
+  const [disclosureReset] = useState(() => createSnapshotStore(0))
+  const turnData = turnDataOf(node)
+  const hookContext = useMemo<ChatNodeHookContext>(
+    () => ({ turnData, disclosureReset, useGroupAction }), [turnData, disclosureReset, useGroupAction],
+  )
+  if (node === undefined) return fallback
+  const owner = { node, groupPart, cwd, openFile, inspectCall, forkAt, readOnly, loadImage } as RoutedChatNodeOwner
+  return renderSlot('conversation.chat.node', owner, { entryKey: node.kind, hookContext, fallback })
+})
+
 /**
  * Subscribe, apply Turn-process visibility, and dispatch one stable Context key.
  * Policy reads select this seat's own conclusion, so a mode change re-renders
@@ -49,8 +74,9 @@ function turnOf(node: ChatNode | undefined): number | undefined {
  */
 export const ChatNodeSeat = memo(function ChatNodeSeat({
   nodeKey, groupPart, useChatNode, useChatNodeProcess, usePresentation,
-  cwd, openFile, inspectCall, forkAt,
-  loadImage, useStore, actions, renderSlot, t, useChatNodeBottom, deferCollapse, useGroupAction,
+  cwd, openFile, inspectCall, forkAt, readOnly,
+  loadImage, useStore, actions, renderSlot, renderSlotChain, t, useChatNodeBottom, deferCollapse, useGroupAction,
+  agentPreset, parentSessionId, inputNotifications, expandProcess,
 }: ChatNodeSeatProps) {
   const bottom = useChatNodeBottom(nodeKey)
   const node = useChatNode(nodeKey)
@@ -69,7 +95,7 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       actions.setTurnProcessOpen(processSpec.turn, processSpec.answerStep ?? 0, open)
     }
   }, [actions, processSpec, alwaysOpen])
-  const foldCompleted = usePresentation(policy => policy.foldCompletedTurns)
+  const foldCompleted = usePresentation(policy => policy.foldCompletedTurns) && !expandProcess && processPresentation?.compact !== true
   const keepReplies = usePresentation(policy => policy.foldedReplies === 'all')
   // A loaded end makes a partial historical Turn eligible without its start.
   const processWindowReady = processSpec !== undefined
@@ -106,11 +132,12 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       hasContent: !interleavedInput && (processSpec.inlineReasoning || (keepReplies
         ? processPresentation?.hasNonReplyProcess === true
         : processPresentation?.hasExternalProcess === true)),
+      ...processPresentation?.hasToolError ? { hasToolError: processPresentation.hasToolError } : {},
       open: processOpen,
       setOpen,
     }, [
     foldable, interleavedInput, keepReplies, processOpen, processSpec,
-    processPresentation?.hasExternalProcess, processPresentation?.hasNonReplyProcess, setOpen,
+    processPresentation?.hasExternalProcess, processPresentation?.hasNonReplyProcess, processPresentation?.hasToolError, setOpen,
   ])
   const controllerInactive = routedNode?.kind === 'turn-process'
     && foldCompleted && !foldable
@@ -137,18 +164,35 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       openFile,
       inspectCall,
       forkAt,
+      readOnly,
       loadImage,
       turnProcess,
+      ...(inputNotifications === undefined ? {} : { inputNotifications }),
     }, [
-    node, groupPart, cwd, openFile, inspectCall, forkAt,
-    loadImage, turnProcess,
+    node, groupPart, cwd, openFile, inspectCall, forkAt, readOnly,
+    loadImage, turnProcess, inputNotifications,
   ])
-  if (routedNode === undefined || owner === null) return null
+  if (routedNode === undefined || owner === null || inputNotifications?.length === 0
+    || (routedNode.kind === 'turn-process'
+      && (processPresentation?.compact === true || processPresentation?.quietCompletion === true))) return null
   // Runtime dispatch owns the correlation: every Node's discriminant is the
   // keyed-slot entry passed alongside that same Node. TypeScript does not
   // distribute an object containing a union into a union of objects itself.
   const routedOwner = { ...owner, node: routedNode } as RoutedChatNodeOwner
   const flowKey = groupPart === undefined || groupPart === 'response' ? routedNode.key : JSON.stringify([routedNode.key, groupPart])
+  const content = renderSlot('conversation.chat.node', routedOwner, {
+    entryKey: routedNode.kind,
+    hookContext,
+    fallback: (
+      <JsonBlock
+        label={t('message.unknownSurface', { type: routedNode.kind })}
+        payload={routedNode.data}
+        truncatedLabel={total => t('json.truncated', { total })}
+      />
+    ),
+  })
+  const input = routedNode.kind === 'user' || routedNode.kind === 'steering'
+    || routedNode.kind === 'turn-trigger' || routedNode.kind === 'context'
   return (
     <div
       ref={wrapperRef}
@@ -163,17 +207,9 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       data-turn-process-member={processMember || undefined}
       data-turn-process-hidden={processHidden || undefined}
     >
-      {renderSlot('conversation.chat.node', routedOwner, {
-        entryKey: routedNode.kind,
-        hookContext,
-        fallback: (
-          <JsonBlock
-            label={t('message.unknownSurface', { type: routedNode.kind })}
-            payload={routedNode.data}
-            truncatedLabel={total => t('json.truncated', { total })}
-          />
-        ),
-      })}
+      {input ? renderSlotChain('conversation.chat.input.presentation', {
+        input: routedNode.data, loadImage, agentPreset, parentSessionId,
+      }, { fallback: content }) : content}
     </div>
   )
 })

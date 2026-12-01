@@ -760,7 +760,7 @@ export class ChatViewport {
 
   /**
    * Align a known loaded turn and return its actual clamped position.
-   * A split Node anchor selects its first visible part.
+   * A split Node anchor selects its first visible part. A collapsed logical process lands on its disclosure.
    * @param turn - loaded turn to align below the scrollport's top edge.
    * @returns the actual landing, or null when its anchor is unavailable.
    */
@@ -768,7 +768,9 @@ export class ChatViewport {
     const item = this.turns.find(candidate => candidate.turn === turn)
     if (item === undefined) return null
     const row = this.anchor(item.anchorKey, 'node')
-    return row === null ? null : this.align(row, 24, turn)
+      ?? this.elements?.list.querySelector(`[data-chat-logical-process] [data-chat-turn="${turn}"]`)
+        ?.closest<HTMLElement>('[data-chat-logical-process]')
+    return row == null ? null : this.align(row, 24, turn)
   }
 
   /**

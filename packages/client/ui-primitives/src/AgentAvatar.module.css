@@ -1,0 +1,43 @@
+.avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  isolation: isolate;
+}
+
+.avatar > svg {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+.plate {
+  d: var(--avatar-rest);
+  transform-origin: 50px 50px;
+  transition: d 1s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.avatar[data-busy] .plate {
+  d: var(--avatar-burst);
+  transition-duration: 1.4s;
+  animation: avatar-star-turn 10s linear infinite, avatar-plate-morph 4.8s ease-in-out infinite;
+}
+
+@keyframes avatar-star-turn {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes avatar-plate-morph {
+  0%, 100% { d: var(--avatar-rest); }
+  50% { d: var(--avatar-burst); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plate,
+  .avatar[data-busy] .plate {
+    animation: none;
+    transition: none;
+  }
+}

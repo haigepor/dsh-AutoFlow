@@ -518,6 +518,19 @@ describe('list lifecycle', () => {
     }
   })
 
+  it('settles explicit rename ownership together with its title before push frames arrive', async ({ mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    try {
+      remote.session.rename.mockResolvedValue(ok({ title: 'Worker · Images 1, 4', seq: 7 }))
+      await manager.rename(S1, 'Worker · Images 1, 4')
+      expect(manager.projectionValues(S1)).toMatchObject({ title: 'Worker · Images 1, 4', titleSource: 'user' })
+      manager.handleControlFrame({ type: 'projection', sessionId: S1, changes: [{ key: 'titleSource', val: 'fallback' }], seq: 3 })
+      expect(manager.projectionValues(S1)?.titleSource).toBe('user')
+    } finally {
+      await manager.dispose()
+    }
+  })
+
   it('projects a cold Session addition as cached until an empty-cut control baseline replaces it', async ({ mock, remote }) => {
     const manager = makeManager(mock, remote)
     try {

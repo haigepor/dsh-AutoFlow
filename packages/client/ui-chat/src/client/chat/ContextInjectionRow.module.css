@@ -66,3 +66,29 @@
 .toolChanges {
   white-space: nowrap;
 }
+
+.detail + .detail {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--dsw-alias-border-l3);
+}
+
+.detailHeading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.detailHeading > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.detailHeading > time {
+  flex: none;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-tertiary);
+}
