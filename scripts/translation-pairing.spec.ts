@@ -253,6 +253,19 @@ describe('translation pairing records', () => {
       .toEqual(record(`${en}\nSee [bar](bar.zh.md).\n`, `${zh}\nSee [bar](bar.md).\n`))
   })
 
+  it('keeps CRLF worktree frontmatter and multiline blocks consistent with LF index records', () => {
+    const english = '---\nkind: guide\n---\n# Guide\n\nSee [bar](bar.md).\nNext line.\n\n## Tail\n\n- One\n- Two\n'
+    const chinese = '---\nkind: 指南\n---\n# 指南\n\n参见 [bar](bar.zh.md)。\n下一行。\n\n## 尾部\n\n- 一\n- 二\n'
+    const crlfEn = english.replace(/\n/g, '\r\n')
+    const crlfZh = chinese.replace(/\n/g, '\r\n')
+    const expected = record(english, chinese)
+    expect(record(crlfEn, crlfZh)).toEqual(expected)
+    expect(computeTranslationPairingRecord(paths, crlfEn, crlfZh, context, {
+      en: parseTranslationMarkdown(crlfEn), zh: parseTranslationMarkdown(crlfZh),
+    })).toEqual(expected)
+    expect([...expected.keys()]).toEqual(['/', '/guide', '/guide/tail'])
+  })
+
   it('retains section hashes after normalized links move later heading offsets', () => {
     const english = '# Guide\n\n[Reference](bar.md?x=1&amp;y=2#tail)\n\n## Tail\n\nTail body.\n'
     const chinese = '# 指南\n\n[参考](bar.zh.md?x=1&amp;y=2#tail)\n\n## 尾部\n\n尾部正文。\n'

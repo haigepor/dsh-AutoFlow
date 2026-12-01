@@ -16,6 +16,7 @@ export async function buildClient({ root, output }) {
     absWorkingDir: root, bundle: true, write: false, format: 'cjs', platform: 'browser', target: 'es2022',
     external: ['react', 'react-dom', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'],
     loader: { '.css': 'text', '.webp': 'dataurl', '.png': 'dataurl' }, minify: true, legalComments: 'none',
+    supported: { 'template-literal': false },
     plugins: [{
       name: 'workbench-chunk',
       setup(builder) {

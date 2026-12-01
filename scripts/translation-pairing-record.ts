@@ -150,7 +150,7 @@ export function normalizedTopLevelBlocks(
  * be identical on both sides, are left out of each section's blocks.
  */
 function sections(markdown: string, blocks: readonly TopLevelBlock[]): Section[] {
-  const frontmatter = /^---\n[\s\S]*?\n---(?:\n|$)/.exec(markdown)?.[0].length ?? 0
+  const frontmatter = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(markdown)?.[0].length ?? 0
   const result: Section[] = [{ blocks: frontmatter > 0 ? [markdown.slice(0, frontmatter)] : [] }]
   const regionLines = generatedRegions(markdown).map(region => [region.begin + 1, region.end + 1] as const)
   for (const { node, start, end, line } of blocks) {
@@ -174,7 +174,7 @@ function slug(text: string): string {
 }
 
 function sectionHash(blocks: string[]): string {
-  return createHash('sha256').update(blocks.join('\n')).digest('hex').slice(0, 16)
+  return createHash('sha256').update(blocks.join('\n').replace(/\r\n/g, '\n')).digest('hex').slice(0, 16)
 }
 
 /**
