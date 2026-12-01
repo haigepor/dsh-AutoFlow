@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "version": "0.2.2-rc.3.20261201025700.1",
+  "items": [
+    {
+      "id": "windows-timestamp-update-order",
+      "category": "fixes",
+      "text": {
+        "en": "Windows test builds preserve timestamp version ordering so earlier timestamp-version installations can detect newer updates.",
+        "zh-CN": "Windows 测试版保留时间戳版本的递增顺序，使此前安装的时间戳版本能够检测到新更新。"
+      }
+    }
+  ]
+}

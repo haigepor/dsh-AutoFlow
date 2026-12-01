@@ -2,7 +2,7 @@
  * Suggest the next build version for a product version, so the sequence number
  * is derived rather than remembered.
  *
- * `apps/desktop/packaging/README.md#release-versions` gives the form as `<product version>.<date>.<index>`
+ * `apps/desktop/packaging/README.md#release-versions` gives the form as `<product version>.<time segment>.<index>`
  * for a prerelease base and `<product version>-test.<date>.<index>` for a
  * stable one. What makes an index correct is which ones are taken, and that is
  * recorded where the builds went: GitHub Releases or the update bucket for an
@@ -40,7 +40,7 @@ export interface DesktopBuildVersionSuggestionOptions {
   readonly productVersion: string
   readonly target: DesktopPackageTargetName
   readonly environment: NodeJS.ProcessEnv
-  /** Date segment to number within; defaults to today where the build runs. */
+  /** Time segment override; defaults to UTC YYYYMMDDHHmmss on Windows and host-local YYYYMMDD on macOS. */
   readonly date?: string
   /** Directory electron-builder writes installers into for this build. */
   readonly artifactsRoot: string
@@ -172,12 +172,16 @@ async function remoteVersions(options: DesktopBuildVersionSuggestionOptions): Pr
 }
 
 /**
- * Suggest the next build version for today, numbering after what is already taken.
+ * Suggest the next build version for the current time segment, numbering after what is already taken.
  * @param options - Product version, target, and environment to search.
  * @returns A validated build version whose index is free.
  */
 export async function suggestDesktopBuildVersion(options: DesktopBuildVersionSuggestionOptions): Promise<string> {
-  const prefix = `${desktopBuildVersionPrefix(options.productVersion)}${options.date ?? desktopBuildDateSegment()}.`
+  // Windows must outrank the UTC timestamps already installed by the one-step build script.
+  const segment = options.date ?? (options.target === 'win-x64'
+    ? new Date().toISOString().replace(/\D/gu, '').slice(0, 14)
+    : desktopBuildDateSegment())
+  const prefix = `${desktopBuildVersionPrefix(options.productVersion)}${segment}.`
   const published = await remoteVersions(options)
   const taken = new Set([...(published ?? []), ...await localVersions(options.artifactsRoot)])
   const used = sequenceNumbers(taken, prefix)
