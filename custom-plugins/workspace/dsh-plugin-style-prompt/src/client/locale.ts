@@ -2,6 +2,7 @@
 import { enCanvas, zhCanvas } from './canvas-locale.ts'
 export const en = {
   ...enCanvas,
+  workbenchLoadFailed: 'The workspace could not load. Check the connection and try again.', retryLoad: 'Retry loading',
   workbench: 'Style workspace', referenceTab: 'References and style', promptTab: 'Prompts and export', analysisSettings: 'Style analysis', modelSelected: 'Model selected', analysisEmpty: 'Import references and analyze them to choose the style rules for your new scene.',
   title: 'Style Prompt', subtitle: 'Understand a reference. Keep its visual language. Create something new.',
   reference: 'Reference images', upload: 'Choose images', uploadHint: 'Images stay local until you start analysis.',
@@ -43,6 +44,7 @@ export const en = {
 export type TextKey = keyof typeof en
 export type Text = (key: TextKey) => string
 export const zh: Record<TextKey, string> = {
+  workbenchLoadFailed: '工作台加载失败，请检查连接后重试', retryLoad: '重新加载',
   ...zhCanvas,
   workbench: '风格工作区', referenceTab: '参考与风格', promptTab: '提示词与导出', analysisSettings: '风格分析', modelSelected: '已选择模型', analysisEmpty: '导入参考图并运行分析后，在这里选择用于新画面的风格规则',
   title: '风格提示词', subtitle: '读懂参考图的视觉语言，保留风格，创作新的画面',

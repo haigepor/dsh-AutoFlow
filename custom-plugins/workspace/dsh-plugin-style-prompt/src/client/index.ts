@@ -2,9 +2,8 @@
 import type { ComponentType } from 'react'
 import * as React from 'react'
 import * as ui from '@deepseek-ai/dsh-client-ui-primitives'
-import flowCss from '@xyflow/react/dist/style.css'
-import css from './canvas.css'
-import { createCanvasWorkbench } from './canvas-workbench.tsx'
+import type { CanvasWorkbenchProps } from './canvas-workbench.tsx'
+import { createCanvasNotice } from './canvas-notice.tsx'
 import { createCanvasTransport, createCanvasWorkspace } from './canvas-workspace.ts'
 import { en, zh } from './locale.ts'
 
@@ -27,7 +26,29 @@ interface EntryContext {
   }
   layout: { panelInfo: { getSnapshot(): { activePanelId: string | null } }; selectPanel(id: string | null, options?: { fullWindow?: boolean }): void }
 }
-const { Workbench, Notice } = createCanvasWorkbench(React, ui)
+const Notice = createCanvasNotice(React, ui)
+type WorkbenchLoad = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; component: ComponentType<CanvasWorkbenchProps> }
+function Workbench(props: CanvasWorkbenchProps) {
+  const [attempt, retry] = React.useReducer(value => value + 1, 0)
+  const [loaded, setLoaded] = React.useState<WorkbenchLoad>({ status: 'loading' })
+  React.useEffect(() => {
+    let active = true
+    setLoaded({ status: 'loading' })
+    void import('./lazy-workbench.tsx').then(module => {
+      if (active) setLoaded({ status: 'ready', component: module.Workbench })
+    }, error => {
+      if (!active) return
+      console.error('Style Prompt workbench could not load:', error)
+      setLoaded({ status: 'failed' })
+    })
+    return () => { active = false }
+  }, [attempt])
+  if (loaded.status === 'ready') return React.createElement(loaded.component, props)
+  return React.createElement('div', { style: { display: 'grid', placeItems: 'center', height: '100%' }, role: loaded.status === 'failed' ? 'alert' : 'status', 'aria-label': props.t(loaded.status === 'failed' ? 'workbenchLoadFailed' : 'loading') },
+    loaded.status === 'failed'
+      ? React.createElement('div', null, React.createElement('p', null, props.t('workbenchLoadFailed')), React.createElement(ui.Button, { onClick: retry }, props.t('retryLoad')))
+      : React.createElement(ui.StateDot, { state: 'ongoing' }))
+}
 function Icon({ size = 18 }: { size?: number }) { return React.createElement(ui.IconListPenOutlineRegular, { size }) }
 function OpenEntry({ open, label }: { open(): void; label: string }) { return React.createElement(ui.Button, { onClick: open }, label) }
 export const inject = ['slots', 'locale', 'remote', 'remote.pluginManager', 'layout']
@@ -71,10 +92,6 @@ export function apply(ctx: EntryContext) {
       if (!stopped && current === sequence) unmount()
     }
   }
-  ctx.effect(() => {
-    const style = document.createElement('style'); style.textContent = flowCss + '\n' + css; document.head.append(style)
-    return () => style.remove()
-  }, 'Style Prompt scoped styles')
   ctx.effect(() => {
     const changed = ctx.remote.$on('plugin-manager/changed', () => { void sync() })
     const models = ctx.remote.$on('llm/adapters-updated', () => { if (child) void workspace.refresh() })

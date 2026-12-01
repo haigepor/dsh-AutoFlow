@@ -57,7 +57,7 @@ Canvas edits, node sizes and the viewport autosave with revision checks. A faile
 
 The additive canvas domain uses the existing profile writer lease. Legacy task records and their format version stay unchanged. Restarted active runs become interrupted without dispatch. Canvas results retain the exact submitted image prompt and reference metadata. Client teardown stops subscriptions; Host teardown drains graph work before closing legacy storage.
 
-The Client bundles React Flow privately and resolves React, ReactDOM, the JSX runtime and UI primitives from the Host module table. Controls use the project's Menu, Input, Button, TextArea, Checkbox, Tooltip, ZoomControls, StateDot, AnimatedCollapse and Toast. CSS inherits application typography, radii, surfaces and semantic state colors. Third-party notices are distributed with the bundle.
+The Client loads its private React Flow workbench and styles when the page opens; feature state and background notices remain active without opening it. A failed page load offers **Retry loading** and keeps the workspace. React, ReactDOM, the JSX runtime and UI primitives resolve from the Host module table. Controls use the project's Menu, Input, Button, TextArea, Checkbox, Tooltip, ZoomControls, StateDot, AnimatedCollapse and Toast. CSS inherits application typography, radii, surfaces and semantic state colors. Third-party notices are distributed with the bundle.
 
 </details>
 

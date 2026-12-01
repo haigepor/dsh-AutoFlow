@@ -57,7 +57,7 @@ kind: "package-bundle"
 
 新增画布存储域复用现有 profile 写入租约。旧任务记录及格式版本保持原状。重启后的活跃运行会标记为中断，不重新派发。画布结果保存实际提交的生图提示词和参考图元数据。Client 卸载停止订阅；Host 卸载先排空图执行，再关闭原任务存储。
 
-Client 私有打包 React Flow，从 Host 模块表取得 React、ReactDOM、JSX runtime 和 UI 基础组件。控件复用项目 Menu、Input、Button、TextArea、Checkbox、Tooltip、ZoomControls、StateDot、AnimatedCollapse 和 Toast。CSS 继承应用字体、圆角、背景和语义状态颜色。组合包附带第三方许可说明。
+Client 在打开页面时加载私有 React Flow 工作台及其样式；功能状态与后台提示在未打开页面时仍保持运行。页面加载失败可**重新加载**，已有工作区保持不变。React、ReactDOM、JSX runtime 和 UI 基础组件从 Host 模块表取得。控件复用项目 Menu、Input、Button、TextArea、Checkbox、Tooltip、ZoomControls、StateDot、AnimatedCollapse 和 Toast。CSS 继承应用字体、圆角、背景和语义状态颜色。组合包附带第三方许可说明。
 
 </details>
 

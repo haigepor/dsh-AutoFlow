@@ -9,6 +9,7 @@ import { acceptedImageTypes } from './import.ts'
 import type { CanvasWorkspace, CanvasState } from './canvas-workspace.ts'
 import type { Text, TextKey } from './locale.ts'
 import type { CanvasField } from '../shared/canvas-validation.ts'
+import { createCanvasNotice } from './canvas-notice.tsx'
 
 export interface CanvasWorkbenchProps { useWorkspace(): CanvasState; actions: CanvasWorkspace; t: Text; referenceUrl(analysisId: string, referenceId: string): string; openModelSettings(): void }
 type PendingConnection = { nodeId: NodeId; handle: string; side: 'source' | 'target' }
@@ -46,7 +47,7 @@ function historyGeneration(state: CanvasState, graph: CanvasDocument, id: NodeId
 
 /** @param React Host React runtime. @param ui Host controls. @returns Stable page and app-wide operation notices. */
 export function createCanvasWorkbench(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
-  const { Button, Input, TextArea, Checkbox, StateDot, Toast, AnimatedCollapse, Menu, MenuItemButton, Tooltip, ZoomControls, Modal } = ui
+  const { Button, Input, TextArea, Checkbox, StateDot, AnimatedCollapse, Menu, MenuItemButton, Tooltip, ZoomControls, Modal } = ui
   function Wire(props: EdgeProps<FlowEdge>) {
     const [path] = getBezierPath(props)
     return <><BaseEdge id={props.id} path={path} className="sp-wire-base" />{props.data?.running && <path d={path} className="sp-wire-flow" fill="none" pointerEvents="none" />}</>
@@ -261,13 +262,5 @@ export function createCanvasWorkbench(React: typeof import('react'), ui: typeof 
     const [open, setOpen] = React.useState(false)
     return <Menu open={open} portal compact autoFocus onClose={() => setOpen(false)} anchor={<Button size="sm" aria-expanded={open} onClick={() => setOpen(value => !value)}>{t('canvas.backgroundRuns').replace('{count}', String(runs.length))}</Button>}>{runs.map(run => <MenuItemButton key={run.id} onSelect={() => { setOpen(false); void actions.open(run.canvasId) }}>{run.document.name}</MenuItemButton>)}</Menu>
   }
-  function Notice({ useWorkspace, actions, t }: Pick<CanvasWorkbenchProps, 'useWorkspace' | 'actions' | 't'>) {
-    const state = useWorkspace(), notice = state.notice
-    if (!notice) return null
-    const values = { count: String(state.history?.limits.maxImages ?? ''), size: String((state.history?.limits.maxImageBytes ?? 0) / 1024 ** 2), total: String((state.history?.limits.maxUploadBytes ?? 0) / 1024 ** 2), ...notice.values }
-    const text = Object.entries(values).reduce((message, [key, value]) => message.replaceAll(`{${key}}`, value), t(notice.key))
-    const action = notice.action
-    return <Toast key={notice.sequence} text={text} {...(notice.success ? { tone: 'success' as const } : {})} {...(action ? { actions: [{ label: t(action.kind === 'node' ? 'canvas.locate' : 'canvas.openCanvas'), onClick: () => { void actions.noticeAction(action) } }] } : {})} onDone={actions.clearNotice} />
-  }
-  return { Workbench, Notice }
+  return { Workbench, Notice: createCanvasNotice(React, ui) }
 }
