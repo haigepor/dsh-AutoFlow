@@ -1,4 +1,4 @@
-/** Detached launch settlement with controlled process events and watch time. */
+/** Detached application launch environment and settlement. */
 import { ChildProcess, spawn } from 'node:child_process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { launchDetachedApp } from '../src/resolver.ts'
@@ -12,6 +12,25 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.mocked(spawn).mockReset()
   vi.useRealTimers()
+  vi.unstubAllEnvs()
+})
+
+it.each([
+  { name: 'drops inherited Electron Node mode for a GUI launch', inherited: 'ELECTRON_RUN_AS_NODE', env: undefined },
+  { name: 'allows explicit Electron Node mode', inherited: 'electron_run_as_node', env: { ELECTRON_RUN_AS_NODE: '1' } },
+])('$name', async ({ inherited, env }) => {
+  vi.stubEnv(inherited, '1')
+  const child = new ChildProcess()
+  vi.mocked(spawn).mockReturnValueOnce(child)
+
+  const launched = launchDetachedApp('fixture-app', [], { watchMs: 100, env })
+  child.emit('exit', 0, null)
+  await launched
+
+  const childEnvironment = vi.mocked(spawn).mock.lastCall?.[2]?.env
+  expect(childEnvironment).toBeDefined()
+  expect(childEnvironment).not.toHaveProperty('electron_run_as_node')
+  expect(childEnvironment?.ELECTRON_RUN_AS_NODE).toBe(env?.ELECTRON_RUN_AS_NODE)
 })
 
 describe('launchDetachedApp watch window', () => {

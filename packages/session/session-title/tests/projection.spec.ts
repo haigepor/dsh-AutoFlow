@@ -5,7 +5,7 @@ import SessionStore, { SessionId, SessionLogOffset, SessionSeq } from '@deepseek
 import type { Session, SessionSeq as SessionSeqType } from '@deepseek-ai/dsh-session'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import SessionTitleService from '@deepseek-ai/dsh-session-title'
+import SessionTitleService, { SessionTitleProviderId } from '@deepseek-ai/dsh-session-title'
 
 const CONFIG = { fallbackMaxWords: 8, fallbackMaxBytes: 64, maxTitleBytes: 256 }
 
@@ -35,6 +35,7 @@ describe('title projection unit', () => {
     const { ctx, session } = await harness(true)
     const snapshot = ctx.sessionProjections.snapshot(session)
     expect(snapshot.values.title).toBeNull()
+    expect(snapshot.values.titleSource).toBeNull()
     expect(ctx.sessionProjections.checkpoint(session).title).toEqual({ ver: 1, seq: -1, val: null })
   })
 
@@ -49,6 +50,7 @@ describe('title projection unit', () => {
     session.append('turn/start', { turn: 1 })
     expect(changes).toEqual([
       { key: 'title', value: 'First title', seq: firstSeq },
+      { key: 'titleSource', value: 'fallback', seq: firstSeq },
       { key: 'title', value: 'Second title', seq: secondSeq },
     ])
     const snapshot = ctx.sessionProjections.snapshot(session)
@@ -69,16 +71,40 @@ describe('title projection unit', () => {
     appendTitle(session, 'Pre-mount title')
     await ctx.plugin(SessionTitleService, CONFIG)
     expect(ctx.sessionProjections.snapshot(session).values.title).toBe('Pre-mount title')
+    expect(ctx.sessionProjections.snapshot(session).values.titleSource).toBe('fallback')
+  })
+
+  it('rebuilds explicit rename ownership from an old string-only checkpoint and replays an unpin', async () => {
+    const { ctx, session } = await harness(true)
+    const first = appendTitle(session, 'Automatic first prompt')
+    ctx.sessionTitle.rename(session, 'Quality review · Image 20')
+    const oldCheckpoint = { title: { ver: 1, seq: first, val: 'Automatic first prompt' } }
+    const rebuilt = ctx.sessionProjections.restore(
+      oldCheckpoint, session.snapshotEvents(), SessionLogOffset(0), session.header, session.inheritedEventCount,
+    )
+    expect(rebuilt.snapshot.values).toMatchObject({ title: 'Quality review · Image 20', titleSource: 'user' })
+    expect(ctx.sessionProjections.summaryKeys().has('titleSource')).toBe(true)
+
+    const event = session.append('session/title', {
+      title: 'Automatic provider title', messageSeqs: [], source: { kind: 'provider', provider: SessionTitleProviderId('provider') },
+    })
+    const suffix = ctx.sessionProjections.restore(
+      rebuilt.checkpoint, [event], SessionLogOffset(event.seq), session.header, session.inheritedEventCount,
+    )
+    expect(suffix.snapshot.values).toMatchObject({ title: 'Automatic provider title', titleSource: 'provider' })
+    expect(suffix.snapshot.values).toEqual(ctx.sessionProjections.snapshot(session).values)
   })
 
   it('has no title key without the title service, and drops it when the service unloads (HMR safety)', async () => {
     const { ctx, session } = await harness(false)
     expect('title' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+    expect('titleSource' in ctx.sessionProjections.snapshot(session).values).toBe(false)
     const fiber = await ctx.plugin(SessionTitleService, CONFIG)
     appendTitle(session, 'Ephemeral')
     expect(ctx.sessionProjections.snapshot(session).values.title).toBe('Ephemeral')
     await fiber.dispose()
     expect('title' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+    expect('titleSource' in ctx.sessionProjections.snapshot(session).values).toBe(false)
   })
 
   it('keeps thousands of title inputs as a bounded aggregate and checkpoints it', async () => {

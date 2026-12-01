@@ -1416,6 +1416,25 @@ describe('first-use Workspace preparation', () => {
     expect(h.open).not.toHaveBeenCalled()
   })
 
+  it('retains an explicitly selected default independently of title, order and restart', async () => {
+    const h = await firstUse()
+    const preferred = await h.registry.create(await makeDir('selected-default'))
+    const newer = await h.registry.create(await makeDir('newer-workspace'))
+    expect(h.registry.defaultWorkspace).toBeUndefined()
+    await h.registry.setDefault(preferred.id)
+    await preferred.setTitle('Renamed default')
+    expect(h.registry.list()[0]).toBe(newer)
+    expect(h.registry.defaultWorkspace).toBe(preferred)
+    await h.ctx.fiber.dispose()
+    const restored = await firstUse({ pool: h.pool })
+    expect(restored.registry.defaultWorkspace?.id).toBe(preferred.id)
+    expect(restored.registry.defaultWorkspace?.title).toBe('Renamed default')
+    await restored.registry.delete(preferred.id)
+    expect(restored.registry.defaultWorkspace).toBeUndefined()
+    await expect(restored.registry.setDefault(preferred.id)).rejects.toThrow('unknown default workspace')
+    expect(storedState(restored.pool).defaultWorkspaceId).toBe(preferred.id)
+  })
+
   it('reuses an existing directory without changing its contents', async () => {
     const h = await firstUse()
     const directory = join(h.directoryRoot, 'nested', 'Workspace')

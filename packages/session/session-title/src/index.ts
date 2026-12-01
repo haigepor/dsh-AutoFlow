@@ -280,6 +280,23 @@ export const titleProjectionDefinition = {
   },
 } satisfies ProjectionDefinition<'title', string | null>
 
+const titleSourceViewSchema = zod.enum(['fallback', 'provider', 'user']).nullable()
+
+/** Title ownership accompanies the existing string projection without changing its cache generation. */
+const titleSourceProjectionDefinition = {
+  key: 'titleSource',
+  stateVersion: 1,
+  stateSchema: titleSourceViewSchema,
+  init: () => null,
+  apply: (state, event) => (event.type === 'session/title'
+    ? event.data.source.kind
+    : state),
+  wire: {
+    viewSchema: titleSourceViewSchema,
+    view: state => state,
+  },
+} satisfies ProjectionDefinition<'titleSource', SessionTitleSource['kind'] | null>
+
 /**
  * Fold the latest logged title without consulting mutable metadata.
  * @param events - live or persisted session log.
@@ -369,6 +386,7 @@ export class SessionTitleService extends Service {
     })
 
     await ctx.sessionProjections.register(titleProjectionDefinition)
+    await ctx.sessionProjections.register(titleSourceProjectionDefinition)
 
     this.titleInputProjectionHandle = await ctx.sessionProjections.register<'titleInput', TitleInputState>({
       key: 'titleInput',

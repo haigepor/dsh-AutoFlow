@@ -84,5 +84,7 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
      * plain string: the shape the client list rows consume.
      */
     title: string | null
+    /** Origin of the current title, or null before the first title event; only `user` denotes an explicit rename. */
+    titleSource: SessionTitleSource['kind'] | null
   }
 }

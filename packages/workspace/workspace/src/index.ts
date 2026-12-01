@@ -299,6 +299,27 @@ export class WorkspaceRegistry extends Service {
     return this.entities.get(id)
   }
 
+  /** Read the registered default independently of display order and title.
+   * @returns The default Workspace, absent after its registration is deleted.
+   */
+  get defaultWorkspace(): Workspace | undefined {
+    const id = this.requireState().defaultWorkspaceId
+    return id === undefined ? undefined : this.entities.get(id)
+  }
+
+  /**
+   * Select an existing registration as the default without creating or moving directories or Sessions.
+   * @param id - Registered Workspace to reuse for default task admission.
+   * @returns After its default identity is durably saved.
+   */
+  setDefault(id: WorkspaceId): Promise<void> {
+    return this.enqueueOperation(async () => {
+      if (!this.entities.has(id)) throw new RangeError(`cannot select unknown default workspace '${id}'`)
+      const state = this.requireState()
+      if (state.defaultWorkspaceId !== id) await this.setState({ ...state, defaultWorkspaceId: id })
+    })
+  }
+
   /**
    * Synchronous workspace projection in durable registry order. Every
    * entity's `sessionIds` getter is already filtered by the startup/live
