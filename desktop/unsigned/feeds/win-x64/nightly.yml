@@ -1,27 +1,27 @@
-version: 0.2.2-rc.3.20261201025700.1
+version: 0.2.2-rc.3.20261201033701.1
 files:
-  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.2-rc.3.20261201025700.1-unsigned/deepseek-harness-0.2.2-rc.3.20261201025700.1-win-x64-unsigned.exe
-    sha512: KxzHFa9SjhIAJNxGT/Gc6a5M4TvwNI8TD8Qoe8YqxXPDIB5HrePejHdG34aHuqvqv963qdsyThuhTp1ikT6XPw==
-    size: 472354046
-path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.2-rc.3.20261201025700.1-unsigned/deepseek-harness-0.2.2-rc.3.20261201025700.1-win-x64-unsigned.exe
-sha512: KxzHFa9SjhIAJNxGT/Gc6a5M4TvwNI8TD8Qoe8YqxXPDIB5HrePejHdG34aHuqvqv963qdsyThuhTp1ikT6XPw==
-releaseDate: '2026-12-01T03:21:32.205Z'
+  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.2-rc.3.20261201033701.1-unsigned/deepseek-harness-0.2.2-rc.3.20261201033701.1-win-x64-unsigned.exe
+    sha512: qKMKwkzhpVKI/DW+ivV9rFnpxORafC7jVYJ/NkwaMTU5E2wM3szNTpV5KYdSxVjpxgvkmhh1a0tT/Hm1Tr0mnQ==
+    size: 472354063
+path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.2-rc.3.20261201033701.1-unsigned/deepseek-harness-0.2.2-rc.3.20261201033701.1-win-x64-unsigned.exe
+sha512: qKMKwkzhpVKI/DW+ivV9rFnpxORafC7jVYJ/NkwaMTU5E2wM3szNTpV5KYdSxVjpxgvkmhh1a0tT/Hm1Tr0mnQ==
+releaseDate: '2026-12-01T05:38:08.555Z'
 dshReleaseNotes:
   schemaVersion: 1
-  version: 0.2.2-rc.3.20261201025700.1
+  version: 0.2.2-rc.3.20261201033701.1
   items:
-    - id: windows-timestamp-update-order
-      category: fixes
+    - id: visual-curator-startup-lazy-records
+      category: improvements
       text:
-        en: Windows test builds preserve timestamp version ordering so earlier timestamp-version installations can detect newer updates.
-        zh-CN: Windows 测试版保留时间戳版本的递增顺序，使此前安装的时间戳版本能够检测到新更新。
+        en: Chat can open while Visual Curator restores saved tasks. Historical records load and validate when needed instead of all being loaded before the main interface is ready.
+        zh-CN: 视觉策展恢复已有任务时可先进入聊天主界面；历史记录改为按需加载和校验，减少启动时的全量读取等待。
 releaseNotes: |-
-  ## 问题修复
+  ## 体验优化
 
-  - Windows 测试版保留时间戳版本的递增顺序，使此前安装的时间戳版本能够检测到新更新。
+  - 视觉策展恢复已有任务时可先进入聊天主界面；历史记录改为按需加载和校验，减少启动时的全量读取等待。
 
   ---
 
-  ## Bug fixes
+  ## Improvements
 
-  - Windows test builds preserve timestamp version ordering so earlier timestamp-version installations can detect newer updates.
+  - Chat can open while Visual Curator restores saved tasks. Historical records load and validate when needed instead of all being loaded before the main interface is ready.
