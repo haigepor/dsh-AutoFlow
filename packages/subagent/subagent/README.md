@@ -54,6 +54,8 @@ Set `maxActiveSubagents` on the host plugin to limit live and materializing chil
 
 The current `maxActiveSubagents` value is sampled before every new or cold-resumed Activation. Raising it admits more children in existing trees; lowering it leaves resident children running and refuses further admissions until usage is below the limit.
 
+Hosts may register a narrower task limit with `registerRootCapacity(root, limit)` and own its disposer through a plugin effect. Registration requires the exact live tree root and a positive safe integer. Admission uses the minimum of the current global setting and every active registration for that root; other trees are unchanged. `capacityOf(caller)` returns `{ globalLimit, rootLimit?, effectiveLimit, activeCount }` for any exact live member, counting unpublished reservations and cleanup alongside published activations. Removing a registration restores the remaining limits without cancelling work. Registrations are process-local: restored roots must register again, and same-id Agent replacements inherit no contribution.
+
 At capacity, creation or cold resume rejects with `ACTIVATION_LIMIT_REACHED` (browser prompts receive `subagent/delivery-unavailable`): wait for a child to finish or continue using the existing agents. Admission does not queue, because a parent waiting for descendants must not wait for its own occupied slot. Slots are process-local and do not constrain cumulative Session history or token usage.
 
 ### Local and external children

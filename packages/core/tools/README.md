@@ -91,6 +91,8 @@ Agent-step concurrency uses the [agent-loop configuration](../agent-loop/README.
 
 `ctx.tools.guard(guard)` registers a monotonic synchronous guard after the extensible `tools/pre-execute` waterfall: a returned reason denies the call, and no later listener can turn that denial back into permission. The pipeline's events give plugins more control — `tools/pre-execute` decides allow/deny/ask, `tools/execute` wraps dispatch for timeout or retry, `tools/post-execute` inspects or replaces the result, and `tools/result` observes the frozen final outcome.
 
+An around-dispatch wrapper can call `exec.concludeTurn()` before delegating to mark its successful result terminal for the current turn; rejected or failed results retain the normal error path.
+
 A tool’s `projectContent` installs execution-prepared content before post-execute policies. Policies may still replace or block it; `finalizeContent` remains the final content transform after those policies.
 
 ### Host presentation descriptors

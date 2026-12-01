@@ -40,7 +40,7 @@ import { SubagentRunId } from './types.ts'
 import type {
   ContinuableCreateRequest, ContinuableCreateSpec, SubagentInterruptAuthority,
   SubagentActivationSpec, SubagentActivation, SubagentMemberNames, SubagentStartRequest, SubagentRun,
-  SubagentSendMessageOptions, SubagentResult, SubagentRunInfo, ResolvedSubagentStartRequest,
+  SubagentSendMessageOptions, SubagentResult, SubagentRunInfo, ResolvedSubagentStartRequest, SubagentCapacity,
 } from './types.ts'
 import { attachStructuredRuntime } from './structured.ts'
 import type { StructuredAttachment } from './structured.ts'
@@ -184,6 +184,31 @@ export class SubagentManager {
       yield scope.dispose
       yield () => this.drain()
     }.bind(this), 'subagents.manager()')
+  }
+
+  /**
+   * Restrict admission for one exact live root without changing in-flight activations.
+   * @param root - exact live subagent tree root owning the registration.
+   * @param limit - positive safe integer, combined with other registrations and the global limit by minimum.
+   * @returns an idempotent disposer removing only this registration.
+   */
+  registerRootCapacity(root: Agent, limit: number): () => void {
+    if (this.rootOf(root) !== root) {
+      throw new SubagentError('capacity registration requires an exact live subagent tree root', 'UNAUTHORIZED')
+    }
+    if (!Number.isSafeInteger(limit) || limit < 1) {
+      throw new SubagentError('subagent root capacity must be a positive safe integer', 'INVALID_CAPACITY')
+    }
+    return this.rootPool(root).registerCapacity(limit)
+  }
+
+  /**
+   * Report the caller's tree limits from its reservation pool.
+   * @param caller - exact live root or resident tree member.
+   * @returns current effective limits and occupied slots, including pending materialization.
+   */
+  capacityOf(caller: Agent): SubagentCapacity {
+    return this.rootPool(this.rootOf(caller)).capacity(this.maxActiveSubagents())
   }
 
   /**

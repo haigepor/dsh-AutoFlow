@@ -228,8 +228,9 @@ export interface ToolExecution extends ToolExecutionInput {
  * Around-dispatch view of a {@link ToolExecution}. A `tools/execute` wrapper
  * may replace the signal for its delegated lifetime, but it cannot remove it.
  * The executor fuses every replacement with the captured caller signal.
+ * Call {@link ToolRunContext.concludeTurn} before delegation to mark its successful result terminal.
  */
-export interface ToolDispatchExecution extends Omit<ToolExecution, 'signal'> {
+export interface ToolDispatchExecution extends Omit<ToolExecution, 'signal'>, Pick<ToolRunContext, 'concludeTurn'> {
   /** Cancellation signal visible to the next wrapper or tool body. */
   signal: AbortSignal
 }

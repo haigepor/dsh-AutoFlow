@@ -696,6 +696,23 @@ describe('ToolRuntime', () => {
     expect(nested.isError ? undefined : nested.value).toBe('')
   })
 
+  it('retains an around-dispatch conclusion on success and removes it when final policy rejects the result', async () => {
+    const ctx = await setup()
+    ctx.tools.register(echoTool)
+    ctx.on('tools/execute', async (exec, next) => {
+      exec.concludeTurn()
+      return next()
+    })
+    const success = await executeToolFixture(ctx, { signal: testToolSignal, callId: ToolCallId('wrapper-terminal'), name: 'echo', arguments: { text: 'retained' } })
+    expect(success.isError).toBe(false)
+    expect(success.concludesTurn).toBe(true)
+    const veto = ctx.on('tools/post-execute', async (_exec, _result, _next): Promise<PostToolDecision> => ({ kind: 'block', feedback: [{ type: 'text', text: 'Rejected by final policy.' }] }))
+    const failure = await executeToolFixture(ctx, { signal: testToolSignal, callId: ToolCallId('wrapper-rejected'), name: 'echo', arguments: { text: 'rejected' } })
+    expect(failure.isError).toBe(true)
+    expect(failure.concludesTurn).toBeUndefined()
+    veto()
+  })
+
   it('carries a nested conclusion on the nested result for its composite to forward', async () => {
     const ctx = await setup()
     ctx.tools.register({

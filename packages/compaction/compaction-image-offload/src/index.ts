@@ -8,9 +8,10 @@
  * @module @deepseek-ai/dsh-compaction-image-offload
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import { Service, type Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-compaction'
 import type { RequestErrorAction } from '@deepseek-ai/dsh-agent'
+import type { Session } from '@deepseek-ai/dsh-session'
 import { IMAGE_OFFLOAD_REQUIRED_CODE, LlmError } from '@deepseek-ai/dsh-llm'
 import { offloadOldestImages } from './image-offload.ts'
 import { imageOffloadProjection } from './projection.ts'
@@ -18,12 +19,33 @@ import { imageOffloadProjection } from './projection.ts'
 export const name = 'compaction-image-offload'
 export const inject = ['agents', 'sessions']
 
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    inputImageOffload: InputImageOffload
+  }
+}
+
+/** Model-facing image retention for workflows that supply fresh visual evidence with each prompt. */
+export class InputImageOffload extends Service {
+  constructor(ctx: Context) { super(ctx, 'inputImageOffload') }
+
+  /**
+   * Omit previous input images from later model requests and retain their original Session events.
+   * @param session Session whose next prompt supplies all required visual evidence.
+   * @returns Whether the Session contained any input images to omit.
+   */
+  omitPreviousInputs(session: Session): boolean {
+    return offloadOldestImages(session, session.surface.nodes, Number.POSITIVE_INFINITY)
+  }
+}
+
 /**
  * Mount agent and summary recovery listeners without configuration.
  * @param ctx - the plugin context.
  */
 export function apply(ctx: Context): void {
   ctx.sessions.registerMessageProjection(imageOffloadProjection)
+  ctx.plugin(InputImageOffload)
   ctx.on('agent/request-error', ({ agent, failure, signal }, next): Promise<RequestErrorAction> => {
     if (failure.code !== IMAGE_OFFLOAD_REQUIRED_CODE || failure.offloadImages === undefined || signal.aborted) return next()
     // A durable surface repair, not a provider retry: it spends no retry budget and logs no retry event.

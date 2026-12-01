@@ -9,21 +9,49 @@ import { finalAssistantOutput } from './assistant-output.ts'
 import { epochStopReason } from './lifecycle.ts'
 import { SubagentError } from './error.ts'
 import type { StructuredAttachment } from './structured.ts'
-import type { SubagentResult, SubagentRun, SubagentRunId } from './types.ts'
+import type { SubagentCapacity, SubagentResult, SubagentRun, SubagentRunId } from './types.ts'
 
 /** Process-local capacity shared by every member of a subagent tree. */
 export class ActivationPool {
   private readonly slots = new Set<symbol>()
+  private readonly capacities = new Map<symbol, number>()
+
+  /**
+   * Contribute one root-owned admission limit without cancelling occupied slots.
+   * @param limit - positive safe integer validated at the service registration entry.
+   * @returns an idempotent contribution disposer.
+   */
+  registerCapacity(limit: number): () => void {
+    const registration = Symbol()
+    this.capacities.set(registration, limit)
+    return () => { this.capacities.delete(registration) }
+  }
+
+  /**
+   * Read admission and occupancy from the same pool that reserves slots.
+   * @param globalLimit - current host-configured upper bound.
+   * @returns registered limits and all occupied slots, including unpublished startup.
+   */
+  capacity(globalLimit: number): SubagentCapacity {
+    const rootLimit = this.capacities.size ? Math.min(...this.capacities.values()) : undefined
+    return {
+      globalLimit,
+      ...(rootLimit === undefined ? {} : { rootLimit }),
+      effectiveLimit: rootLimit === undefined ? globalLimit : Math.min(globalLimit, rootLimit),
+      activeCount: this.slots.size,
+    }
+  }
 
   /**
    * Reserve before reconstruction; release also tolerates unpublished rollback.
-   * @param capacity - the maximum simultaneous activations in this pool.
+   * @param globalLimit - current host-configured upper bound; root registrations can only lower it.
    * @returns an idempotent slot release.
    */
-  reserve(capacity: number): () => void {
-    if (this.slots.size >= capacity) {
+  reserve(globalLimit: number): () => void {
+    const { effectiveLimit, activeCount } = this.capacity(globalLimit)
+    if (activeCount >= effectiveLimit) {
       throw new SubagentError(
-        `subagent limit reached (active child limit: ${capacity}); wait for an existing child to finish `
+        `subagent limit reached (active child limit: ${effectiveLimit}); wait for an existing child to finish `
         + 'or complete this work with the current agents',
         'ACTIVATION_LIMIT_REACHED',
       )

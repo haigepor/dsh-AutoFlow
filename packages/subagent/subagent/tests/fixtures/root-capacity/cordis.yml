@@ -1,0 +1,12 @@
+- id: capacity-loop
+  name: cordis:capacityLoop
+  config:
+    agents: []
+- id: capacity-runtime
+  name: cordis:capacityRuntime
+  config:
+    maxActiveSubagents: 8
+- id: capacity-spawn
+  name: cordis:capacitySpawn
+  config:
+    providerName: spawn

@@ -73,6 +73,18 @@ export interface SubagentMemberNames {
   readonly parent?: string
 }
 
+/** Process-local admission limits and occupied slots for one live subagent tree. */
+export interface SubagentCapacity {
+  /** Current host-configured upper bound for each tree. */
+  readonly globalLimit: number
+  /** Minimum of the tree root's active registrations; absent when none were registered. */
+  readonly rootLimit?: number
+  /** Minimum of the global and registered root limits. */
+  readonly effectiveLimit: number
+  /** Published activations and startup reservations that have not finished releasing their resources. */
+  readonly activeCount: number
+}
+
 /**
  * Authority under which one interrupt request is admitted. `user` is a trusted
  * host operation; Remote callers need permission on the target Session before

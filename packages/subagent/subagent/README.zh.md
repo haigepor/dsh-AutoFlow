@@ -54,6 +54,8 @@ kind: "package-reference"
 
 每次新建或冷恢复 Activation 前都会读取当前 `maxActiveSubagents`。调高后已有树可接纳更多子代理；调低后驻留子代理继续运行，使用量降至上限以下前拒绝新接纳。
 
+Host 可通过 `registerRootCapacity(root, limit)` 注册更小的任务上限，并用插件 effect 持有其 disposer。注册要求确切存活的树根实例和正安全整数。接纳取当前全局设置与该树根全部有效注册的最小值，不影响其他树。`capacityOf(caller)` 为确切存活的树成员返回 `{ globalLimit, rootLimit?, effectiveLimit, activeCount }`，占用数同时包含未发布的预留、已发布 activation 和尚未完成的清理。移除注册会恢复其余限制，不取消在途工作。注册仅存在于当前进程：恢复树根后必须重新注册，同 id 的替代 Agent 不继承贡献。
+
 容量耗尽时，新建或冷恢复以 `ACTIVATION_LIMIT_REACHED` 拒绝（浏览器消息返回 `subagent/delivery-unavailable`）：等待子代理完成，或继续使用现有代理。接纳不会排队，避免等待后代的父代理又等待自己占用的名额。名额仅存在于当前进程，不限制累计 Session 历史或 token 用量。
 
 ### 本地与外部子级

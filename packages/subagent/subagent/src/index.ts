@@ -53,6 +53,7 @@ import type {
 } from './control-types.ts'
 import type {
   SubagentCapabilities,
+  SubagentCapacity,
   SubagentActivation,
   SubagentActivationSpec,
   SubagentInterruptAuthority,
@@ -84,6 +85,7 @@ export type {
   ContinuableCreateRequest,
   ContinuableCreateSpec,
   SubagentCapabilities,
+  SubagentCapacity,
   SubagentActivation,
   SubagentActivationSpec,
   SubagentInterruptAuthority,
@@ -299,6 +301,30 @@ export class SubagentRuntime extends TypertRemoteService {
    */
   rootOf(caller: Agent): Agent {
     return this.requireManager().rootOf(caller)
+  }
+
+  /**
+   * Contribute an admission limit for one exact live subagent tree root.
+   * Registrations combine by minimum with the host limit. Lowering a limit never
+   * cancels occupied slots. Contributions are process-local; a restored root must
+   * register again, and a replacement Agent with the same Session id does not inherit them.
+   * @param root - exact live tree root owning this contribution.
+   * @param limit - positive safe integer.
+   * @returns an idempotent disposer; own it through the contributing plugin's effect.
+   * @throws {@link SubagentError} for a non-root or unavailable Agent, or an invalid limit.
+   */
+  registerRootCapacity(root: Agent, limit: number): () => void {
+    return this.requireManager().registerRootCapacity(root, limit)
+  }
+
+  /**
+   * Read capacity for the exact caller's live subagent tree.
+   * @param caller - exact live root or resident tree member.
+   * @returns global, registered and effective limits plus occupied slots, including startup reservations.
+   * @throws {@link SubagentError} when the caller or its runtime owner is unavailable.
+   */
+  capacityOf(caller: Agent): SubagentCapacity {
+    return this.requireManager().capacityOf(caller)
   }
 
   /**
