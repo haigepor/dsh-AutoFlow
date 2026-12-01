@@ -41,6 +41,7 @@ export const en = {
   'host.executionActive': 'This task is queued or running. Manage it in the session.',
   'host.sessionAfterFirstRun': 'Pending creation',
   'status.paused': 'Paused',
+  'status.running': 'Running',
   'status.ended': 'Ended',
   'host.openDeliverySession': 'Open session',
   'host.frequency.monthly': 'Every month',
@@ -207,6 +208,7 @@ export const zh: Record<TaskManagerKey, string> = {
   'host.executionActive': '此任务已排队或执行中，请在会话中管理任务',
   'host.sessionAfterFirstRun': '待创建',
   'status.paused': '已暂停',
+  'status.running': '执行中',
   'status.ended': '已结束',
   'host.openDeliverySession': '查看会话',
   'host.frequency.monthly': '每月',
@@ -369,6 +371,7 @@ export const ja = {
   'host.executionActive': 'このタスクはキューに入っているか実行中です。会話内で管理してください。',
   'host.sessionAfterFirstRun': '作成待ち',
   'status.paused': '一時停止中',
+  'status.running': '実行中',
   'status.ended': '終了',
   'host.openDeliverySession': '会話を開く',
   'host.frequency.monthly': '毎月',
@@ -646,6 +649,7 @@ export const es = {
   'list.emptyActive': 'No hay tareas de automatización activas',
   'list.emptyPaused': 'No hay tareas de automatización pausadas',
   'status.ended': 'Finalizada',
+  'status.running': 'En ejecución',
   'status.paused': 'Pausada',
 } satisfies Record<keyof typeof en, string>
 
@@ -807,6 +811,7 @@ export const fr = {
   'list.emptyActive': 'Aucune tâche d’automatisation active',
   'list.emptyPaused': 'Aucune tâche d’automatisation suspendue',
   'status.ended': 'Terminée',
+  'status.running': 'En cours',
   'status.paused': 'Suspendue',
 } satisfies Record<keyof typeof en, string>
 
@@ -968,6 +973,7 @@ export const de = {
   'list.emptyActive': 'Keine aktiven Automatisierungsaufgaben',
   'list.emptyPaused': 'Keine pausierten Automatisierungsaufgaben',
   'status.ended': 'Beendet',
+  'status.running': 'Wird ausgeführt',
   'status.paused': 'Pausiert',
 } satisfies Record<keyof typeof en, string>
 
@@ -1129,6 +1135,7 @@ export const ru = {
   'list.emptyActive': 'Нет активных задач автоматизации',
   'list.emptyPaused': 'Нет приостановленных задач автоматизации',
   'status.ended': 'Завершена',
+  'status.running': 'Выполняется',
   'status.paused': 'Приостановлена',
 } satisfies Record<keyof typeof en, string>
 
@@ -1290,5 +1297,6 @@ export const pt = {
   'list.emptyActive': 'Nenhuma tarefa de automação ativa',
   'list.emptyPaused': 'Nenhuma tarefa de automação pausada',
   'status.ended': 'Concluída',
+  'status.running': 'Em execução',
   'status.paused': 'Pausada',
 } satisfies Record<keyof typeof en, string>

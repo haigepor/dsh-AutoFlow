@@ -16,8 +16,14 @@ import type { CatalogSnapshot } from './catalog-source.ts'
 /** Selector hook the renderer binds from a slot's `hooks.catalog` observable. */
 export type SessionScheduleCatalogHook = SnapshotSelectorHook<CatalogSnapshot<ScheduleCatalogEntry>>
 
+/** Selector hook the renderer binds from a slot's `hooks.activity` observable. */
+export type SessionScheduleActivityHook = SnapshotSelectorHook<ReadonlySet<string>>
+
 /** Shared Host catalog observable an ambient surface injects through its slot. */
 export type SessionScheduleCatalogObservable = HostObservable<CatalogSnapshot<ScheduleCatalogEntry>>
+
+/** Shared Host activity observable listing actively executing schedule IDs. */
+export type SessionScheduleActivityObservable = HostObservable<ReadonlySet<string>>
 
 /** One Session's active scheduled tasks as projected from the shared Host catalog. */
 export interface SessionScheduleFacts {
@@ -28,6 +34,30 @@ export interface SessionScheduleFacts {
 }
 
 const NO_RECORDS: readonly ScheduleCatalogEntry[] = []
+const NO_IDS: readonly string[] = []
+const EMPTY_ACTIVE_IDS: ReadonlySet<string> = new Set()
+const useNoActivity: SessionScheduleActivityHook = select => select(EMPTY_ACTIVE_IDS)
+
+/**
+ * Project the shared Host catalog onto all schedule IDs involving one Session,
+ * regardless of catalog status (e.g. an ended one-shot task whose background execution continues).
+ * @param snapshot - shared Host catalog snapshot.
+ * @param sessionId - Session whose schedule IDs are selected.
+ * @returns schedule IDs involving the Session in catalog order; empty unless settled.
+ */
+export function selectSessionScheduleIds(
+  snapshot: CatalogSnapshot<ScheduleCatalogEntry>,
+  sessionId: SessionId,
+): readonly string[] {
+  if (!snapshot.settled) return NO_IDS
+  return snapshot.records
+    .filter(record => taskInvolvesSession(record, sessionId))
+    .map(record => record.id)
+}
+
+function sameStringArray(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index])
+}
 
 /**
  * Project the shared Host catalog onto one Session's active tasks.
@@ -81,4 +111,25 @@ export function useSessionScheduleFacts(
     snapshot => selectSessionScheduleFacts(snapshot, sessionId),
     sameSessionScheduleFacts,
   )
+}
+
+/**
+ * Determine whether any scheduled task involving one Session currently reports active execution.
+ * Matches across all catalog statuses so ended one-shot tasks stay marked while background runs continue.
+ * @param useCatalog - selector hook bound to the shared Host catalog observable.
+ * @param sessionId - Session whose row is observed.
+ * @param useActivity - optional selector hook bound to active schedule IDs.
+ * @returns whether any task involving the Session is actively executing.
+ */
+export function useSessionScheduleRunning(
+  useCatalog: SessionScheduleCatalogHook,
+  sessionId: SessionId,
+  useActivity?: SessionScheduleActivityHook,
+): boolean {
+  const scheduleIds = useCatalog(
+    snapshot => selectSessionScheduleIds(snapshot, sessionId),
+    sameStringArray,
+  )
+  const selectActivity = useActivity ?? useNoActivity
+  return selectActivity(activeIds => scheduleIds.some(id => activeIds.has(id)))
 }

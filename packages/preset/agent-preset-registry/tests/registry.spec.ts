@@ -80,6 +80,20 @@ describe('declarative preset revisions', () => {
     expect(roster.presets.find(row => row.id === 'standard')?.isDefault).toBe(true)
   })
 
+  it('publishes internal preset metadata and mounts the preset by its saved identity', async () => {
+    const ctx = await setup()
+    await declare(ctx, contribution('standard'))
+    await declare(ctx, { ...contribution('specialist'), name: 'Specialist', inCatalog: false })
+    expect((await ctx.agentPresets.remoteExportList()).presets).toEqual([
+      { id: 'specialist', name: 'Specialist', inCatalog: false, isDefault: false },
+      { id: 'standard', isDefault: true },
+    ])
+    expect(await ctx.agentPresets.resolve('specialist')).toEqual({ id: 'specialist' })
+    expect(await ctx.agentPresets.readDocument('specialist')).toMatchObject({ name: 'Specialist' })
+    const agent = await agentOn(ctx, 'saved-session', 'specialist')
+    expect(ctx.tools.schemas(agent).map(tool => tool.name)).toEqual(['specialist'])
+  })
+
   it('rejects duplicate IDs without disposing the first definition', async () => {
     const ctx = await setup()
     await declare(ctx, contribution('standard'))

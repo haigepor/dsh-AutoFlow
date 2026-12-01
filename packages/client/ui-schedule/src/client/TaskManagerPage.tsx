@@ -1,12 +1,13 @@
 /** Cross-session retained reminders with local search and selection. */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconClockOutlineRegular, IconCloseOutlineRegular, IconEllipsisOutlineRegular, IconPlusOutlineRegular,
   IconSearchOutlineRegular, IconTrashOutlineRegular, IconChevronDownOutlineRegular, IconEditOutlineRegular,
   Input, Menu, MenuItemButton, Modal, ReferenceIconRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable, InjectFace, PropsLocale, PropsRuntime, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
+import { newTaskDraft } from './TaskEditorFields.tsx'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { ScheduleId, ScheduleCatalogEntry, ScheduleCreateRequest } from '@deepseek-ai/dsh-schedule/client'
 import type { TaskCreateOutcome } from './TaskDetail.tsx'
@@ -14,7 +15,8 @@ import type { TaskEditorStoreProps } from './editor-store.ts'
 import { taskNextRunAt, taskSessionId } from './task-record.ts'
 import type { CatalogSnapshot } from './catalog-source.ts'
 import { CatalogFeedback } from './CatalogFeedback.tsx'
-import { TaskDetail, useTaskDetail, type TaskDetailInjected } from './TaskDetail.tsx'
+import { TaskDetail, useTaskDetail, type TaskDetailInjected, type TaskDetailTab } from './TaskDetail.tsx'
+import { sessionLinkState } from './session-link.ts'
 import { useRelativeClock } from './relative-clock.ts'
 import { formatScheduleFrequency, nextRunParts, taskName, zoneLabel } from './schedule-format.ts'
 import type { FrequencyZone } from './schedule-format.ts'
@@ -25,6 +27,8 @@ import css from './TaskManagerPage.module.css'
 export interface TaskManagerInjected extends TaskDetailInjected {
   /** Host task catalog with its query and deletion state. */
   readonly hooks: { readonly catalog: HostObservable<CatalogSnapshot<ScheduleCatalogEntry>> }
+  /** Optional observable set of ScheduleIds with active plugin-owned background tasks. */
+  readonly activity?: HostObservable<ReadonlySet<string>>
   /**
    * Start a new Session, where a reminder is created by asking the model to
    * schedule it, using the existing new-conversation action.
@@ -46,11 +50,15 @@ export interface TaskManagerInjected extends TaskDetailInjected {
 
 /** Root-scoped task catalog props derived from the framework and injected actions. */
 export type TaskManagerPageProps = PropsRuntime<'main'>
+  & PropsRenderFactories
   & InjectFace<TaskManagerInjected>
   & TaskEditorStoreProps
   & PropsLocale<'schedule.manager'>
 
 type StatusFilter = 'all' | ScheduleCatalogEntry['status']
+
+const EMPTY_ACTIVITY: ReadonlySet<string> = new Set()
+const NOOP_SUBSCRIBE = () => () => {}
 
 /**
  * Render retained tasks with manual creation, inline editing, and authoritative deletion.
@@ -58,14 +66,33 @@ type StatusFilter = 'all' | ScheduleCatalogEntry['status']
  * @returns the searchable task list beside the selected task's detail.
  */
 export function TaskManagerPage(props: TaskManagerPageProps) {
-  const { useCatalog, onNewTask, onClearEnded, onRetry, onCreateTask, t } = props
+  const { useCatalog, useSessions, useSessionStatus, activity, onNewTask, onClearEnded, onRetry, onCreateTask, t } = props
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
   const [manualOpen, setManualOpen] = useState(false)
   const catalog = useCatalog(snapshot => snapshot)
+  const sessions = useSessions(snapshot => snapshot)
+  const sessionStatuses = useSessionStatus(snapshot => snapshot)
+  const workspaces = props.useWorkspaces(snapshot => snapshot)
+  const activePluginIds = useSyncExternalStore(
+    activity ? activity.subscribe : NOOP_SUBSCRIBE,
+    activity ? activity.getSnapshot : () => EMPTY_ACTIVITY,
+    () => EMPTY_ACTIVITY,
+  )
   const { records, status } = catalog
+  const isTaskRunning = (record: ScheduleCatalogEntry): boolean => {
+    if (record.executionActive === true) return true
+    const linkedId = taskSessionId(record)
+    if (linkedId !== undefined && (sessionStatuses.get(linkedId)?.running ?? sessions.byId[linkedId]?.running) === true) return true
+    return activePluginIds.has(record.id)
+  }
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('active')
   const [selectedId, setSelectedId] = useState<ScheduleId | null>(null)
+  const [selectedTab, setSelectedTab] = useState<TaskDetailTab>('rule')
+  const [context, setContext] = useState<{ id: ScheduleId; x: number; y: number } | null>(null)
+  const contextTrigger = useRef<HTMLButtonElement | null>(null)
+  const contextTask = records.find(record => record.id === context?.id)
+  const contextSessionId = contextTask === undefined ? undefined : taskSessionId(contextTask)
   const [clearConfirm, setClearConfirm] = useState(false)
   const [clearMenu, setClearMenu] = useState(false)
   const [clearing, setClearing] = useState(false)
@@ -73,7 +100,7 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
   // rather than a value sampled at mount: a catalog refresh can move the target
   // this text describes.
   const now = useRelativeClock()
-  const detail = useTaskDetail(props, catalog, selectedId ?? undefined)
+  const detail = useTaskDetail(props, catalog, selectedId ?? undefined, selectedTab)
   const { record: catalogRecord, task: selected,
     props: { id: detailId, confirmId, onConfirm: setConfirmId, onTabChange: setTab } } = detail
   const rowRef = useRef<HTMLButtonElement | null>(null)
@@ -90,19 +117,22 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
   // The bulk action's target and count come from the complete catalog, not from
   // the filtered rows: it removes every ended task, whatever the view shows.
   const endedCount = useMemo(
-    () => records.filter(record => record.status === 'ended').length,
-    [records],
+    () => records.filter(record => record.status === 'ended' && !isTaskRunning(record)).length,
+    [records, sessions, sessionStatuses, activePluginIds],
   )
   const rows = useMemo(() => {
     const query = search.trim().toLowerCase()
-    return records.filter(record => (
-      (statusFilter === 'all' || record.status === statusFilter)
-      && (record.prompt.toLowerCase().includes(query)
-        || (taskSessionId(record) ?? '').toLowerCase().includes(query)
-        || taskName(record).toLowerCase().includes(query))
-    )).toSorted((left, right) =>
+    return records.filter((record) => {
+      const running = isTaskRunning(record)
+      const matchesFilter = statusFilter === 'all'
+        || (statusFilter === 'active' ? (record.status === 'active' || running) : (record.status === statusFilter && !running))
+      return matchesFilter
+        && (record.prompt.toLowerCase().includes(query)
+          || (taskSessionId(record) ?? '').toLowerCase().includes(query)
+          || taskName(record).toLowerCase().includes(query))
+    }).toSorted((left, right) =>
       Date.parse(taskNextRunAt(left)) - Date.parse(taskNextRunAt(right)))
-  }, [records, search, statusFilter])
+  }, [records, search, statusFilter, sessions, sessionStatuses, activePluginIds])
 
   const emptyTitle = search.trim() !== '' ? 'list.noMatches'
     : statusFilter === 'paused' ? 'list.emptyPaused'
@@ -135,8 +165,19 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
     setSelectedId(null)
     setManualOpen(false)
   }
+
+  const openContextDetail = (tab: TaskDetailTab): void => {
+    if (contextTask === undefined) return
+    rowRef.current = contextTrigger.current
+    setManualOpen(false)
+    setSelectedTab(tab)
+    setSelectedId(contextTask.id)
+    setTab(tab)
+    setContext(null)
+  }
   const createManually = (trigger: HTMLButtonElement | null): void => {
     rowRef.current = trigger
+    setSelectedTab('rule')
     setSelectedId(null); setManualOpen(true); setTab('rule')
   }
 
@@ -200,6 +241,11 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
             <div className={css.pageHeading}>
               <h1 ref={headingRef} tabIndex={-1}>{t('title')}</h1>
               <div className={css.creationActions}>
+                {props.renderFactorySlot('schedule.task.templates', { onSelect: (template) => {
+                  const initial = newTaskDraft()
+                  props.actions.setDraft('new', { base: undefined, initial, draft: { ...initial, ...template, target: 'new' } })
+                  createManually(null)
+                } })}
                 <span className={css.createGroup} role="group" aria-label={t('host.create')}>
                   <Button variant="primary" size="sm" className={clsx(css.headerAction, css.createPrimary)} icon={<IconPlusOutlineRegular size={13} />}
                     onClick={onNewTask}>{t('new.action')}</Button>
@@ -294,11 +340,13 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
                   // both halves, from one formatting call.
                   const nextRunAt = taskNextRunAt(record)
                   const nextRun = nextRunParts(nextRunAt, t('time.locale'), now, t)
+                  const running = isTaskRunning(record)
+                  const displayStatus = running ? 'running' : record.status
                   return (
                     <li key={record.id}>
                       <Button
                         className={clsx(css.row, selectedId === record.id && css.selectedRow,
-                          record.status !== 'active' && css.endedRow)}
+                          !running && record.status !== 'active' && css.endedRow)}
                         aria-label={taskName(record)}
                         aria-describedby={`${detailId}-metadata-${record.id}`}
                         aria-expanded={selectedId === record.id}
@@ -306,23 +354,37 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
                         onClick={(event) => {
                           rowRef.current = event.currentTarget
                           setManualOpen(false)
+                          setSelectedTab('rule')
                           setSelectedId(record.id)
                           setTab('rule')
+                        }}
+                        onContextMenu={(event) => {
+                          event.preventDefault()
+                          contextTrigger.current = event.currentTarget
+                          setContext({ id: record.id, x: event.clientX, y: event.clientY })
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+                          event.preventDefault()
+                          const rect = event.currentTarget.getBoundingClientRect()
+                          contextTrigger.current = event.currentTarget
+                          setContext({ id: record.id, x: rect.left, y: rect.bottom })
                         }}
                       >
                         <IconClockOutlineRegular className={css.rowGlyph} />
                         <span className={css.rowContent}>
-                          <span className={css.rowTitle}>{taskName(record)}</span>
+                          <span className={css.rowTitle} title={taskName(record)}>{taskName(record)}</span>
+                          <span className={css.rowBusinessSummary}>{props.renderFactorySlot('schedule.task.summary', { task: record })}</span>
                           <span className={css.rowSummary} id={`${detailId}-metadata-${record.id}`}>
-                            {record.status !== 'active'
-                              && <span className={css.metadata}>{t(`status.${record.status}`)}</span>}
-                            <span className={css.metadata}>{formatScheduleFrequency(record, t, frequencyZone)}</span>
-                            {record.status === 'active' && <span className={css.metadata}>
-                              {t('list.nextPrefix')}<time dateTime={nextRunAt}>
-                                {nextRun.absolute}
-                              </time>
-                              {' '}<span className={css.nextRunRelative}>{nextRun.relative}</span>
-                            </span>}
+                            <span className={clsx(css.rowState, css[`rowState_${displayStatus}`])}>{t(`status.${displayStatus}`)}</span>{' '}
+                            <span className={css.rowTiming}>
+                              <span className={css.metadata}>{formatScheduleFrequency(record, t, frequencyZone)}</span>
+                              {record.status === 'active' && <span className={css.metadata}>
+                                {t('list.nextPrefix')}<time dateTime={nextRunAt}>
+                                  {nextRun.absolute}
+                                </time>
+                                {' '}<span className={css.nextRunRelative}>{nextRun.relative}</span>
+                              </span>}</span>
                           </span>
                         </span>
                       </Button>
@@ -344,6 +406,29 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
         onDeleted={closeDetails}
         onClose={closeDetails}
       />}
+      <Menu open={contextTask !== undefined} anchor={null} anchorPoint={context ?? undefined} anchorRef={contextTrigger}
+        onClose={() => { setContext(null) }} portal autoFocus contextual>
+        <MenuItemButton icon={<IconEditOutlineRegular size={14} />} onSelect={() => { openContextDetail('rule') }}>{t('detail.rule')}</MenuItemButton>
+        <MenuItemButton icon={<IconClockOutlineRegular size={14} />} onSelect={() => { openContextDetail('records') }}>{t('detail.records')}</MenuItemButton>
+        <MenuItemButton icon={<ReferenceIconRegular kind="session" size={14} />}
+          disabled={contextSessionId === undefined || sessionLinkState(contextSessionId, sessions, workspaces) !== 'available'}
+          onSelect={() => {
+            if (contextSessionId === undefined) return
+            setContext(null)
+            props.onOpenSession(contextSessionId)
+          }}>{t('host.openDeliverySession')}</MenuItemButton>
+        {contextTask && props.renderFactorySlot('schedule.task.context-actions', {
+          task: contextTask,
+          disabled: isTaskRunning(contextTask) || catalog.deleting.includes(contextTask.id),
+          onClose: () => { setContext(null) },
+        })}
+        <MenuItemButton icon={<IconTrashOutlineRegular size={14} />} danger
+          disabled={contextTask === undefined || isTaskRunning(contextTask) || catalog.deleting.includes(contextTask.id)} onSelect={() => {
+            if (!contextTask) return
+            openContextDetail('rule')
+            setConfirmId(contextTask.id)
+          }}>{t('delete.action')}</MenuItemButton>
+      </Menu>
       <Modal
         className={css.confirmDialog as string}
         contentClassName={css.confirmContent as string}

@@ -27,6 +27,7 @@ export type AgentPresetSettingsKey =
   | 'presetAfpName'
   | 'presetAfpDescription'
   | 'inUse'
+  | 'defaultBadge'
   | 'noDescription'
   | 'brokenBadge'
   | 'switchRefused'
@@ -34,6 +35,10 @@ export type AgentPresetSettingsKey =
   | 'sessionUnavailable'
   | 'close'
   | 'creatorDraft'
+  | 'creatorDraftHint'
+  | 'enterCreatorMode'
+  | 'loadingConfig'
+  | 'detailTabs'
   | 'createPlugin'
   | 'createPluginDescription'
   | 'createPluginChecking'
@@ -72,6 +77,7 @@ export const en: Record<AgentPresetSettingsKey, string> = {
     'Customize DSH through conversation. Let the agent write plugins that add features or UI, or combine tools and prompts to create your own mode.',
 
   inUse: 'New task default',
+  defaultBadge: 'Default',
 
   noDescription: 'No description.',
   brokenBadge: 'Failed to load',
@@ -83,6 +89,10 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   close: 'Close',
 
   creatorDraft: 'Let the agent help me create a preset',
+  creatorDraftHint: 'Customize DSH with plugins, or combine tools and prompts',
+  enterCreatorMode: 'Open in Creator mode',
+  loadingConfig: 'Loading configuration…',
+  detailTabs: 'Preset details',
   createPlugin: 'Let the agent create a plugin',
   createPluginDescription: 'Enter Creator mode and make your own DSH plugin',
   createPluginChecking: 'Checking whether Creator mode is available',
@@ -119,6 +129,7 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   presetCordisDescription: '用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。',
 
   inUse: '新任务默认',
+  defaultBadge: '默认',
 
   noDescription: '暂无描述。',
   brokenBadge: '加载失败',
@@ -130,6 +141,10 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   close: '关闭',
 
   creatorDraft: '让 Agent 帮我创建预设模式',
+  creatorDraftHint: '用对话编写插件，或组合工具与提示词创建新模式',
+  enterCreatorMode: '进入创造模式对话',
+  loadingConfig: '正在加载配置…',
+  detailTabs: '预设详情',
   createPlugin: '让 Agent 创建插件',
   createPluginDescription: '进入创造模式，制作属于你的 DSH 插件',
   createPluginChecking: '正在确认创造模式是否可用',
@@ -166,6 +181,7 @@ export const ja = {
   'presetCordisName': 'クリエイターモード',
   'presetCordisDescription': '会話を通じて DSH をカスタマイズします。機能や UI を追加するプラグインをエージェントに書かせたり、ツールとプロンプトを組み合わせて独自のモードを作成したりできます。',
   'inUse': '新しいタスクの既定',
+  'defaultBadge': '既定',
   'noDescription': '説明はありません。',
   'brokenBadge': '読み込みに失敗',
   'switchRefused': '{name} に切り替えられませんでした: {reason}',
@@ -173,6 +189,10 @@ export const ja = {
   sessionUnavailable: 'この会話を開き直してからエージェントプリセットを切り替えてください。',
   'close': '閉じる',
   'creatorDraft': 'エージェントにプリセット作成を手伝ってもらう',
+  'creatorDraftHint': 'プラグインを作成したり、ツールとプロンプトを組み合わせたりします',
+  'enterCreatorMode': 'クリエイターモードを開く',
+  'loadingConfig': '設定を読み込み中…',
+  'detailTabs': 'プリセットの詳細',
   'createPlugin': 'エージェントにプラグインを作成してもらう',
   'createPluginDescription': 'クリエイターモードに入り、独自の DSH プラグインを作成',
   'createPluginChecking': 'クリエイターモードが利用可能か確認中',
@@ -214,6 +234,7 @@ export const es = {
     'Personaliza DSH a través de la conversación. Deje que el agente escriba complementos que agreguen funciones o interfaz de usuario, o combine herramientas e indicaciones para crear su propio modo.',
 
   inUse: 'Nueva tarea predeterminada',
+  defaultBadge: 'Predeterminado',
 
   noDescription: 'Sin descripción.',
   brokenBadge: 'No se pudo cargar',
@@ -225,6 +246,10 @@ export const es = {
   close: 'Cerrar',
 
   creatorDraft: 'Deja que el agente me ayude a crear un preset',
+  creatorDraftHint: 'Personaliza DSH con complementos o combina herramientas e indicaciones',
+  enterCreatorMode: 'Abrir en modo Creador',
+  loadingConfig: 'Cargando configuración…',
+  detailTabs: 'Detalles del preajuste',
   createPlugin: 'Deje que el agente cree un complemento',
   createPluginDescription: 'Ingrese al modo Creador y cree su propio complemento DSH',
   createPluginChecking: 'Comprobando si el modo Creador está disponible',
@@ -267,6 +292,7 @@ export const fr = {
     "Personnalisez DSH via la conversation. Laissez l'agent écrire des plugins qui ajoutent des fonctionnalités ou une interface utilisateur, ou combinez des outils et des invites pour créer votre propre mode.",
 
   inUse: 'Nouvelle tâche par défaut',
+  defaultBadge: 'Par défaut',
 
   noDescription: 'Aucune description.',
   brokenBadge: 'Échec du chargement',
@@ -278,6 +304,10 @@ export const fr = {
   close: 'Fermer',
 
   creatorDraft: "Laissez l'agent m'aider à créer un préréglage",
+  creatorDraftHint: 'Personnalisez DSH avec des plugins ou combinez outils et invites',
+  enterCreatorMode: 'Ouvrir en mode Créateur',
+  loadingConfig: 'Chargement de la configuration…',
+  detailTabs: 'Détails du préréglage',
   createPlugin: "Laissez l'agent créer un plugin",
   createPluginDescription: 'Entrez en mode Créateur et créez votre propre plugin DSH',
   createPluginChecking: 'Vérifier si le mode Créateur est disponible',
@@ -320,6 +350,7 @@ export const de = {
     'Passen Sie DSH durch Gespräche an. Lassen Sie den Agenten Plugins schreiben, die Funktionen oder Benutzeroberflächen hinzufügen, oder kombinieren Sie Tools und Eingabeaufforderungen, um Ihren eigenen Modus zu erstellen.',
 
   inUse: 'Neuer Aufgabenstandard',
+  defaultBadge: 'Standard',
 
   noDescription: 'Keine Beschreibung.',
   brokenBadge: 'Laden fehlgeschlagen',
@@ -331,6 +362,10 @@ export const de = {
   close: 'Schließen',
 
   creatorDraft: 'Lassen Sie sich vom Agenten beim Erstellen einer Voreinstellung helfen',
+  creatorDraftHint: 'Erweitern Sie DSH mit Plugins oder kombinieren Sie Tools und Prompts',
+  enterCreatorMode: 'Im Erstellermodus öffnen',
+  loadingConfig: 'Konfiguration wird geladen…',
+  detailTabs: 'Voreinstellungsdetails',
   createPlugin: 'Lassen Sie den Agenten ein Plugin erstellen',
   createPluginDescription: 'Wechseln Sie in den Erstellermodus und erstellen Sie Ihr eigenes DSH-Plugin',
   createPluginChecking: 'Prüfen, ob der Creator-Modus verfügbar ist',
@@ -373,6 +408,7 @@ export const ru = {
     'Настройте DSH через разговор. Позвольте агенту писать плагины, которые добавляют функции или пользовательский интерфейс, или комбинируйте инструменты и подсказки для создания собственного режима.',
 
   inUse: 'Новая задача по умолчанию',
+  defaultBadge: 'По умолчанию',
 
   noDescription: 'Нет описания.',
   brokenBadge: 'Не удалось загрузить',
@@ -384,6 +420,10 @@ export const ru = {
   close: 'Закрыть',
 
   creatorDraft: 'Позвольте агенту помочь мне создать пресет',
+  creatorDraftHint: 'Создавайте плагины или объединяйте инструменты и подсказки',
+  enterCreatorMode: 'Открыть в режиме автора',
+  loadingConfig: 'Загрузка конфигурации…',
+  detailTabs: 'Сведения о пресете',
   createPlugin: 'Позвольте агенту создать плагин',
   createPluginDescription: 'Войдите в режим Creator и создайте свой собственный плагин DSH.',
   createPluginChecking: 'Проверка доступности режима Creator',
@@ -426,6 +466,7 @@ export const pt = {
     'Personalize DSH por meio de conversa. Deixe o agente escrever plug-ins que adicionem recursos ou UI, ou combine ferramentas e prompts para criar seu próprio modo.',
 
   inUse: 'Novo padrão de tarefa',
+  defaultBadge: 'Padrão',
 
   noDescription: 'Nenhuma descrição.',
   brokenBadge: 'Falha ao carregar',
@@ -437,6 +478,10 @@ export const pt = {
   close: 'Fechar',
 
   creatorDraft: 'Deixe o agente me ajudar a criar uma predefinição',
+  creatorDraftHint: 'Crie plug-ins ou combine ferramentas e prompts',
+  enterCreatorMode: 'Abrir no modo Criador',
+  loadingConfig: 'Carregando configuração…',
+  detailTabs: 'Detalhes da predefinição',
   createPlugin: 'Deixe o agente criar um plugin',
   createPluginDescription: 'Entre no modo Criador e crie seu próprio plug-in DSH',
   createPluginChecking: 'Verificando se o modo Criador está disponível',

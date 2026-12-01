@@ -17,7 +17,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { IconClockOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable, InjectFace, PropsLocale, PropsRuntime, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ScheduleCatalogEntry } from '@deepseek-ai/dsh-schedule/client'
 import type { CatalogSnapshot } from './catalog-source.ts'
 import { CatalogFeedback } from './CatalogFeedback.tsx'
@@ -44,6 +44,7 @@ export interface ScheduleTaskTabInjected extends TaskDetailInjected, ScheduleTas
 
 /** Props of the task tab's body: the tab it draws, localized copy, and its catalog face. */
 export type ScheduleTaskTabProps = PropsRuntime<'sidebar.right.pane.tab'>
+  & PropsRenderFactories
   & TaskEditorStoreProps
   & PropsLocale<'schedule.manager'>
   & InjectFace<ScheduleTaskTabInjected>

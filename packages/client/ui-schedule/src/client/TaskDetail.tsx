@@ -2,7 +2,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsRuntime, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ScheduleCatalogEntry, ScheduleCreateRequest, ScheduleEditRequest, ScheduleId } from '@deepseek-ai/dsh-schedule/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -82,6 +82,7 @@ export interface TaskDetailInjected extends DeliveryHistoryInjected {
 
 /** One task's detail, as the Tasks page and the task tab both compose it. */
 type TaskDetailCommonProps = TaskDetailInjected
+  & PropsRenderFactories
   & TaskEditorStoreProps
   & PropsLocale<'schedule.manager'>
   & Pick<PropsRuntime<'main'>, 'useSessions' | 'useWorkspaces'>
@@ -145,12 +146,14 @@ export interface TaskDetailController {
  * @param injected - detail actions, localized copy, and framework readers.
  * @param catalog - the owner's authoritative task catalog snapshot.
  * @param taskId - task the owner selected, or undefined when it selected none.
+ * @param initialTab - detail view requested by the selecting control.
  * @returns the shown task and catalog row, its element id, its confirmation, and the detail props.
  */
 export function useTaskDetail(
-  injected: TaskDetailInjected & TaskEditorStoreProps & PropsLocale<'schedule.manager'> & Pick<PropsRuntime<'main'>, 'useSessions' | 'useWorkspaces'>,
+  injected: TaskDetailInjected & TaskEditorStoreProps & PropsLocale<'schedule.manager'> & PropsRenderFactories & Pick<PropsRuntime<'main'>, 'useSessions' | 'useWorkspaces'>,
   catalog: CatalogSnapshot<ScheduleCatalogEntry>,
   taskId: ScheduleId | undefined,
+  initialTab: TaskDetailTab = 'rule',
 ): TaskDetailController {
   const [retained, setRetained] = useState<ScheduleCatalogEntry | null>(null)
   const [tab, setTab] = useState<TaskDetailTab>('rule')
@@ -159,9 +162,9 @@ export function useTaskDetail(
   const savedDraft = injected.useStore(state => taskId === undefined ? undefined : state.drafts[`task:${taskId}`])
   useEffect(() => {
     setRetained(null)
-    setTab('rule')
-    setConfirmId(null)
-  }, [taskId])
+    setTab(initialTab)
+    setConfirmId(current => current === taskId ? current : null)
+  }, [taskId, initialTab])
   const record = taskId === undefined ? undefined : catalog.records.find(item => item.id === taskId)
   const edited = record === undefined && savedDraft?.base !== undefined
     && Object.keys(taskDraftPatch(savedDraft.draft, savedDraft.base)).length > 0
@@ -388,6 +391,7 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
           </div> : failure === 'host.executionPending' ? <p className={css.detailNotice} role="status">{t(failure)}</p>
             : failure !== null && <p className={css.saveFailure} role="alert">{t(failure)}</p>}
           <TaskEditorFields draft={draft} onChange={setDraft}
+            instructions={props.renderFactorySlot('schedule.task.instructions', { value: draft.prompt, onChange: prompt => setDraft({ ...draft, prompt }), disabled: pending || executionActive || deletingTask, task })}
             disabled={pending || executionActive || deletingTask} held={actionHold}
             projects={projects} original={base} t={t} />
           {draft.target === 'new'

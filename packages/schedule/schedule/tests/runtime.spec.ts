@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { MessageId } from '@deepseek-ai/dsh-llm/brand'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
@@ -38,6 +39,29 @@ async function setup(tasks: ScheduleTask[], options: Parameters<typeof harness>[
 function task(rule: ScheduleRecord): ScheduleTask {
   return boundTask(ORIGINAL, rule)
 }
+
+it('prepares the exact reminder before waking its Agent', async () => {
+  const tasks = [task(createAfterScheduleRecord(ScheduleId('prepared'), 'run saved workflow', 1, Date.now() - 1000, 'Prepared workflow'))]
+  const current = await setup(tasks)
+  const prepared = vi.fn(async (agent: Agent, message: UserMessage) => {
+    expect(agent).toBe(current.agent)
+    expect(message.source.kind).toBe('schedule')
+    expect(message.content.filter(part => part.type === 'text').map(part => part.text).join('\n')).toContain('run saved workflow')
+    expect(current.followup).not.toHaveBeenCalled()
+  })
+  current.ctx.on('schedule/prepare-message', prepared)
+  current.runtime.requestDrive(); await vi.advanceTimersByTimeAsync(0)
+  expect(prepared).toHaveBeenCalledOnce(); expect(current.followup).toHaveBeenCalledOnce()
+  expect(tasks[0]?.status).toBe('ended')
+})
+
+it('retains a task without a delivery receipt when its preparation fails', async () => {
+  const tasks = [task(createAfterScheduleRecord(ScheduleId('blocked-prepare'), 'run saved workflow', 1, Date.now() - 1000, 'Blocked workflow'))]
+  const current = await setup(tasks)
+  current.ctx.on('schedule/prepare-message', async () => { throw new Error('Selected provider unavailable') })
+  current.runtime.requestDrive(); await vi.advanceTimersByTimeAsync(0)
+  expect(current.followup).not.toHaveBeenCalled(); expect(tasks[0]?.status).toBe('active'); expect(tasks[0]?.lastDelivery).toBeUndefined()
+})
 type Delivery = Pick<ScheduleDeliveryReceipt, 'scheduledAt' | 'deliveredAt' | 'messageId'>
 /** Stored task after deliveries to the original Session; its history keeps each delivery with the rule's prompt. */
 function delivered(rule: ScheduleRecord, status: ScheduleTask['status'], deliveries: readonly Delivery[]): ScheduleTask {

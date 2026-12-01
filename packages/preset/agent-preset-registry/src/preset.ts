@@ -6,6 +6,8 @@ export interface AgentPreset {
   readonly name?: string
   readonly description?: string
   readonly order?: number
+  /** False omits the preset from catalogs while retaining its identity and metadata. */
+  readonly inCatalog?: boolean
   readonly broken?: string
 }
 

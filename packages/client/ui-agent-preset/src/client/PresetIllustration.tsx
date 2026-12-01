@@ -1,20 +1,63 @@
-/** Shared decorative illustrations for built-in and custom preset cards. */
+/** Fixed Humation character badges for built-in and custom presets, distinct from random-seed Subagent plates. */
 import type { ReactNode } from 'react'
-import standard from './assets/standard-whale-maid-v6.webp'
-import ptc from './assets/ptc-whale-maid-v6.webp'
-import minimal from './assets/minimal-whale-maid-v6.webp'
-import cordis from './assets/cordis-whale-maid-v6.webp'
-import afp from './assets/afp-whale-maid-v1.webp'
+import { AgentAvatar, type AgentAvatarRecipe } from '@deepseek-ai/dsh-client-ui-primitives'
 import css from './AgentPresetSection.module.css'
 
-const illustrations = { standard, ptc, minimal, cordis, 'afp-curator': afp }
+type PresetArtKind = 'standard' | 'ptc' | 'minimal' | 'cordis' | 'afp-curator' | 'custom'
 
-/** Render a transparent preset illustration without adding to the card's accessible name.
- * @param props Preset identity; custom presets share the workshop illustration.
- * @returns A fixed-size decorative image with asynchronous decoding.
+const PRESET_AVATAR_RECIPES: Readonly<Record<PresetArtKind, AgentAvatarRecipe>> = {
+  standard: {
+    selections: { head: 'side-swept-lob', body: 'shirt', bottom: 'wide-pants', glasses: 'round', item: 'halo' },
+    colors: { hair: '2E344E', skin: 'F8E6D0', clothes: '6B74B8', bottom: '3A4166', stroke: '1E1E1C' },
+    background: 'DFE5F5',
+    plate: 'rounded-square',
+  },
+  ptc: {
+    selections: { head: 'ponytail', body: 'hoodie', bottom: 'tapered-pants', glasses: 'none', item: 'goggles' },
+    colors: { hair: '1F3D36', skin: 'F8E6D0', clothes: '43A882', bottom: '285245', stroke: '1E1E1C' },
+    background: 'D4EDE3',
+    plate: 'rounded-square',
+  },
+  minimal: {
+    selections: { head: 'short', body: 'tee', bottom: 'cropped-pants', glasses: 'none', item: 'antennae' },
+    colors: { hair: '334155', skin: 'F8E6D0', clothes: '94A3B8', bottom: '475569', stroke: '1E1E1C' },
+    background: 'E3E8F0',
+    plate: 'rounded-square',
+  },
+  cordis: {
+    selections: { head: 'bun', body: 'jacket', bottom: 'culottes', glasses: 'round', item: 'sprout' },
+    colors: { hair: '593820', skin: 'F8E6D0', clothes: 'DF9A38', bottom: '6E4D2B', stroke: '1E1E1C' },
+    background: 'F5E7CC',
+    plate: 'rounded-square',
+  },
+  'afp-curator': {
+    selections: { head: 'wavy-medium', body: 'polo', bottom: 'long-skirt', glasses: 'none', item: 'camera' },
+    colors: { hair: '1E3A5F', skin: 'F8E6D0', clothes: '4C84D9', bottom: '2C4C7E', stroke: '1E1E1C' },
+    background: 'D6E5FA',
+    plate: 'rounded-square',
+  },
+  custom: {
+    selections: { head: 'braids', body: 'drape-tee', bottom: 'midi-skirt', glasses: 'tiny', item: 'calico-cat' },
+    colors: { hair: '493264', skin: 'F8E6D0', clothes: '9A82D4', bottom: '4E3D73', stroke: '1E1E1C' },
+    background: 'E6DCF5',
+    plate: 'rounded-square',
+  },
+}
+
+function presetArtKind(id: string): PresetArtKind {
+  return id === 'standard' || id === 'ptc' || id === 'minimal' || id === 'cordis' || id === 'afp-curator' ? id : 'custom'
+}
+
+/**
+ * Render a fixed rounded-square Humation character avatar without adding to the card's accessible name.
+ * @param props Preset identity and rendered square size in CSS pixels.
+ * @returns An aria-hidden fixed Humation SVG portrait.
  */
-export function PresetIllustration({ id }: { id: string }): ReactNode {
-  const kind = id === 'standard' || id === 'ptc' || id === 'minimal' || id === 'afp-curator' ? id : 'cordis'
-  return <img className={css.illustration} data-preset-art={kind} src={illustrations[kind]}
-    width={112} height={112} alt="" aria-hidden="true" draggable={false} decoding="async" />
+export function PresetIllustration({ id, size = 48 }: { id: string; size?: number }): ReactNode {
+  const kind = presetArtKind(id)
+  return (
+    <span className={css.illustration} data-preset-art={kind} aria-hidden="true">
+      <AgentAvatar seed={id} size={size} recipe={PRESET_AVATAR_RECIPES[kind]} />
+    </span>
+  )
 }

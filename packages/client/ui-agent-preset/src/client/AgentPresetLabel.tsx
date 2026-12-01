@@ -11,8 +11,8 @@ import { IconAgentPresetOutlineRegular, IconChevronDownOutlineRegular, Menu, Toa
 // Type-only: pulls the ui-conversation SlotMap merge (the header actions).
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
-import type { AgentPresetSeatInjected } from './AgentPresetSeat.tsx'
-import { requiresCodingTools } from './settings-store.ts'
+import { presetMenuItems, type AgentPresetSeatInjected } from './AgentPresetSeat.tsx'
+import { showsPresetInCatalog } from './settings-store.ts'
 import { presetDisplayText } from './locales.ts'
 import css from './AgentPresetLabel.module.css'
 import pickerCss from './AgentPresetSeat.module.css'
@@ -40,7 +40,7 @@ export function AgentPresetLabel({
   })
   const state = useAgentPresetSeat(value => value)
   const developerTools = useDeveloperTools(value => value)
-  const options = state.options.filter(option => developerTools || !requiresCodingTools(option))
+  const options = state.options.filter(option => showsPresetInCatalog(option, developerTools))
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
@@ -57,13 +57,7 @@ export function AgentPresetLabel({
     <>
       <Menu open={open} onClose={() => { setOpen(false) }} selectedId={preset} align="start" portal
         className={pickerCss.menuAnchor}
-        items={options.map((option) => {
-          const display = presetDisplayText(option, t)
-          return { id: option.id, label: <span className={pickerCss.item}>
-            <span className={pickerCss.itemName}>{display.name}</span>
-            <span className={pickerCss.itemDesc}>{display.description ?? t('noDescription')}</span>
-          </span> }
-        })}
+        items={presetMenuItems(options, t)}
         onSelect={(id) => { setOpen(false); void select(id) }}
         anchor={<button type="button" className={css.label} title={t('headerHint')}
           aria-haspopup="menu" aria-expanded={open} disabled={state.busy || options.length === 0}

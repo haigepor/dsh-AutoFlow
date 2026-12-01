@@ -17,13 +17,42 @@ import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import {
   IconAgentPresetOutlineRegular, IconChevronDownOutlineRegular, IconWarningOutlineRegular, Menu, Toast,
+  type MenuItem,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 // Type-only: pulls the ui-conversation SlotMap merge (the hero seat).
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { AgentPresetSeatState } from './seat-store.ts'
 import { presetDisplayText } from './locales.ts'
-import { requiresCodingTools } from './settings-store.ts'
+import { PresetIllustration } from './PresetIllustration.tsx'
+import { showsPresetInCatalog } from './settings-store.ts'
 import css from './AgentPresetSeat.module.css'
+
+/**
+ * Build compact avatar-and-title menu items shared by preset dropdown pickers.
+ * @param options - catalog-visible preset entries.
+ * @param t - scoped settings.agentPreset translator.
+ * @returns Menu item descriptors showing each preset's fixed avatar and localized name.
+ */
+export function presetMenuItems(
+  options: AgentPresetSeatState['options'],
+  t: AgentPresetSeatProps['t'],
+): MenuItem[] {
+  return options.map((option) => {
+    const display = presetDisplayText(option, t)
+    return {
+      id: option.id,
+      label: (
+        <span className={css.item}>
+          <PresetIllustration id={option.id} size={34} />
+          <span className={css.itemText}>
+            <span className={css.itemName}>{display.name}</span>
+            <span className={css.itemDesc}>{display.description ?? t('noDescription')}</span>
+          </span>
+        </span>
+      ),
+    }
+  })
+}
 
 /** Registration-side business face for the hero chip. */
 export interface AgentPresetSeatInjected {
@@ -103,7 +132,7 @@ export function AgentPresetSeat({
   }, [load])
 
   const options = useMemo(
-    () => state.options.filter(option => developerTools || !requiresCodingTools(option)),
+    () => state.options.filter(option => showsPresetInCatalog(option, developerTools)),
     [state.options, developerTools],
   )
 
@@ -164,20 +193,7 @@ export function AgentPresetSeat({
       {ready && <Menu
         open={open && options.length > 0}
         onClose={() => { setOpen(false) }}
-        items={options.map((option) => {
-          const text = presetDisplayText(option, t)
-          return {
-            id: option.id,
-            // Name and description together: the id alone never says what a
-            // preset does, which is why the roster carries display copy.
-            label: (
-              <span className={css.item}>
-                <span className={css.itemName}>{text.name}</span>
-                <span className={css.itemDesc}>{text.description ?? t('noDescription')}</span>
-              </span>
-            ),
-          }
-        })}
+        items={presetMenuItems(options, t)}
         selectedId={state.current}
         onSelect={(id) => {
           setOpen(false)

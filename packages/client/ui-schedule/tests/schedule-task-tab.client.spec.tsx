@@ -100,6 +100,7 @@ function mount(
   }
   const info = params === RESTORED ? tabInfo(undefined, 0) : tabInfo(params)
   const props = {
+    renderFactorySlot: () => null,
     useStore: bindSnapshotSelector(editor), actions: editor.actions,
     sessionId: SESSION,
     useTabInfo: () => info,

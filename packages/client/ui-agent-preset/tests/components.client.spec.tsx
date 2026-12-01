@@ -14,7 +14,6 @@ import { AgentPresetLabel } from '../src/client/AgentPresetLabel.tsx'
 import type { AgentPresetLabelProps } from '../src/client/AgentPresetLabel.tsx'
 import { AgentPresetSeat } from '../src/client/AgentPresetSeat.tsx'
 import type { AgentPresetSeatProps } from '../src/client/AgentPresetSeat.tsx'
-import type { AgentPresetSettingsState } from '../src/client/settings-store.ts'
 import type { AgentPresetSeatState } from '../src/client/seat-store.ts'
 import { en } from '../src/client/locales.ts'
 
@@ -73,7 +72,7 @@ function renderSeat(
 
 function renderLabel(
   summary: { blank: boolean; projectionValues?: { agentPreset?: string | null } } | undefined,
-  roster: Partial<AgentPresetSettingsState> = {},
+  roster: Partial<AgentPresetSeatState> = {},
   developerToolsEnabled = true,
 ) {
   // The chip and the label read the same roster, metadata included.
@@ -85,16 +84,17 @@ function renderLabel(
   const sessions = createSnapshotStore<SessionListState>({ ids: current ? [sessionId] : [], byId: current ? { [sessionId]: current } : {}, phase: 'ready', projectionsBySession: {} })
   const load = vi.fn(() => Promise.resolve())
   const select = vi.fn(async () => undefined)
+  const dismissRefusal = vi.fn()
   const developerTools = createSnapshotStore(developerToolsEnabled)
   const view = render(<AgentPresetLabel {...({
-    load, select, introduced: vi.fn(), dismissRefusal: vi.fn(),
+    load, select, introduced: vi.fn(), dismissRefusal,
     sessionId,
     useSessions: bindSnapshotSelector(sessions),
     useAgentPresetSeat: bindSnapshotSelector(store),
     useDeveloperTools: bindSnapshotSelector(developerTools),
-    t: (key: keyof typeof en) => en[key],
+    t: (key: keyof typeof en, params?: Record<string, unknown>) => translate(key, params),
   } as AgentPresetLabelProps)} />)
-  return { load, view, select }
+  return { load, view, select, dismissRefusal }
 }
 
 describe('the new-session chip', () => {
@@ -117,6 +117,13 @@ describe('the new-session chip', () => {
     renderSeat({ options: [{ id: 'ptc', name: 'My workflow' }] }, undefined, undefined, false)
     fireEvent.click(screen.getByRole('button'))
     expect(screen.getByRole('menuitem', { name: /^My workflow/ })).toBeTruthy()
+  })
+
+  it('omits internal presets from the new-session picker even when Developer tools are enabled', () => {
+    renderSeat({ options: [{ id: 'standard' }, { id: 'specialist', name: 'Specialist', inCatalog: false }] })
+    fireEvent.click(screen.getByRole('button'))
+    expect(screen.getByRole('menuitem', { name: /^Standard mode/ })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: /^Specialist/ })).toBeNull()
   })
 
   it('keeps the current mode visible without opening a picker when all options are hidden', () => {
@@ -165,27 +172,24 @@ describe('the new-session chip', () => {
     expect(screen.getByRole('button').getAttribute('title')).toBe(en.seatHint)
   })
 
-  it('offers each preset with what it is for', () => {
+  it('offers each preset with its fixed avatar and one-line description', () => {
     renderSeat()
 
     fireEvent.click(screen.getByRole('button'))
 
-    // The id alone never said what a preset does; the description is the
-    // whole reason a preset can publish metadata at all.
+    expect(screen.getByRole('menuitem', { name: /^Standard mode/ }).querySelector('[data-preset-art="standard"] svg')?.getAttribute('width')).toBe('34')
+    expect(screen.getByRole('menuitem', { name: /^mine/ }).querySelector('[data-preset-art="custom"]')).toBeTruthy()
     expect(screen.getByText(en.presetStandardDescription)).toBeTruthy()
-    // A preset that published none still reads as a row, with its id standing
-    // in for the name.
     expect(screen.getByText(en.noDescription)).toBeTruthy()
-    expect(screen.getByText('mine')).toBeTruthy()
   })
 
   it('closes the picker immediately when developer tools turn off without changing the staged preset', () => {
     const actions = renderSeat()
     fireEvent.click(screen.getByRole('button'))
-    expect(screen.getByText(en.presetStandardDescription)).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: /^Standard mode/ })).toBeTruthy()
     act(() => { actions.developerTools.set(false) })
     expect(screen.getByRole('button').getAttribute('aria-expanded')).toBe('false')
-    expect(screen.queryByText(en.presetStandardDescription)).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: /^Standard mode/ })).toBeNull()
     expect(actions.select).not.toHaveBeenCalled()
     act(() => { actions.developerTools.set(true) })
     expect(screen.getByRole('button').getAttribute('aria-expanded')).toBe('false')
@@ -380,6 +384,15 @@ describe('the chip introduce cue', () => {
 })
 
 describe('the session-header label', () => {
+  it('retains the original name of an internal preset while omitting it from the picker', () => {
+    renderLabel({ blank: false, projectionValues: { agentPreset: 'specialist' } }, {
+      options: [{ id: 'standard' }, { id: 'specialist', name: 'Specialist', inCatalog: false }],
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Specialist' }))
+    expect(screen.getByRole('menuitem', { name: /^Standard mode/ })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: /^Specialist/ })).toBeNull()
+  })
+
   it('retains a hidden coding preset’s display name while filtering its menu entry', async () => {
     renderLabel({ blank: false, projectionValues: { agentPreset: 'ptc' } }, { options: [{ id: 'standard' }, { id: 'ptc' }] }, false)
     fireEvent.click(screen.getByRole('button', { name: en.presetPtcName }))
@@ -396,9 +409,36 @@ describe('the session-header label', () => {
     await waitFor(() => { expect(load).toHaveBeenCalledTimes(1) })
     const button = screen.getByRole('button', { name: en.presetStandardName })
     fireEvent.click(button)
+    expect(screen.getByRole('menuitem', { name: /^Standard mode/ }).querySelector('[data-preset-art="standard"] svg')?.getAttribute('width')).toBe('34')
+    expect(screen.getByText(en.presetStandardDescription)).toBeTruthy()
     fireEvent.click(screen.getByRole('menuitem', { name: /^mine/ }))
     expect(select).toHaveBeenCalledWith('mine')
     expect(button.textContent).toBe(en.presetStandardName)
+  })
+
+  it('closes on Escape, shows busy state, and dismisses refusal toasts', () => {
+    vi.useFakeTimers()
+    try {
+      const { dismissRefusal } = renderLabel({ blank: false, projectionValues: { agentPreset: 'standard' } }, {
+        busy: true,
+        error: { preset: { id: 'ptc' }, reason: 'turn active' },
+      })
+      const trigger = screen.getByRole<HTMLButtonElement>('button', { name: en.switching })
+      expect(trigger.disabled).toBe(true)
+      expect(screen.getByRole('alert').textContent).toContain('turn active')
+      act(() => { vi.advanceTimersByTime(9001) })
+      expect(dismissRefusal).toHaveBeenCalledOnce()
+      cleanup()
+
+      renderLabel({ blank: false, projectionValues: { agentPreset: 'standard' } })
+      const openBtn = screen.getByRole('button', { name: en.presetStandardName })
+      fireEvent.click(openBtn)
+      expect(openBtn.getAttribute('aria-expanded')).toBe('true')
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(openBtn.getAttribute('aria-expanded')).toBe('false')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('falls back to the id, and to the generic hint, when metadata is absent', () => {

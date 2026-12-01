@@ -25,6 +25,7 @@ export const zh = {
   'frequency.every': '{value}{unit}一次',
   ...frequencyZh,
   'mark.aria': '{count} 个自动化任务',
+  'mark.running': '自动化任务运行中',
   'hover.more': '另有 {count} 个任务',
 } as const
 
@@ -46,6 +47,7 @@ export const en: Record<ScheduleCatalogKey, string> = {
   'frequency.every': 'Every {value} {unit}',
   ...frequencyEn,
   'mark.aria': '{count} automation tasks',
+  'mark.running': 'Automation task running',
   'hover.more': '{count} more',
 }
 
@@ -70,6 +72,7 @@ export const ja = {
   'frequency.once': '1回のみ',
   'frequency.every': '{value}{unit}ごと',
   'mark.aria': '自動化タスク {count}件',
+  'mark.running': '自動化タスク実行中',
   'hover.more': '他 {count}件',
 } satisfies Record<keyof typeof en, string>
 
@@ -91,6 +94,7 @@ export const es = {
   'frequency.every': 'Cada {value} {unit}',
   ...frequencyEs,
   'mark.aria': '{count} tareas de automatización',
+  'mark.running': 'Tarea de automatización en ejecución',
   'hover.more': '{count} más',
 } satisfies Record<keyof typeof en, string>
 
@@ -112,6 +116,7 @@ export const fr = {
   'frequency.every': 'Chaque {value} {unit}',
   ...frequencyFr,
   'mark.aria': '{count} tâches d\'automatisation',
+  'mark.running': 'Tâche d\'automatisation en cours',
   'hover.more': '{count} plus',
 } satisfies Record<keyof typeof en, string>
 
@@ -133,6 +138,7 @@ export const de = {
   'frequency.every': 'Jeder {value} {unit}',
   ...frequencyDe,
   'mark.aria': '{count} Automatisierungsaufgaben',
+  'mark.running': 'Automatisierungsaufgabe wird ausgeführt',
   'hover.more': '{count} mehr',
 } satisfies Record<keyof typeof en, string>
 
@@ -154,6 +160,7 @@ export const ru = {
   'frequency.every': 'Каждый {value} {unit}',
   ...frequencyRu,
   'mark.aria': '{count} задачи автоматизации',
+  'mark.running': 'Задача автоматизации выполняется',
   'hover.more': '{count} подробнее',
 } satisfies Record<keyof typeof en, string>
 
@@ -175,5 +182,6 @@ export const pt = {
   'frequency.every': 'A cada {value} {unit}',
   ...frequencyPt,
   'mark.aria': '{count} tarefas de automação',
+  'mark.running': 'Tarefa de automação em execução',
   'hover.more': '{count} mais',
 } satisfies Record<keyof typeof en, string>

@@ -121,17 +121,35 @@
   color: var(--dsw-alias-label-caption);
 }
 
-/* Menu rows carry the name over its description: the id alone never said what
-   a preset does, which is why the metadata exists. */
+/* Menu rows pair a fixed avatar on the left with title and one-line summary on the right. */
 .item {
   display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(272px, calc(100vw - 80px));
+  min-width: 0;
+  padding-block: 2px;
+}
+
+.itemText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
   flex-direction: column;
-  gap: 2px;
-  max-width: 280px;
+  gap: 1px;
+}
+
+.itemName,
+.itemDesc {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .itemName {
   font-size: 13px;
+  font-weight: 500;
   line-height: 20px;
   color: var(--dsw-alias-label-primary);
 }
@@ -139,6 +157,5 @@
 .itemDesc {
   font-size: 12px;
   line-height: 16px;
-  color: var(--dsw-alias-label-caption);
-  white-space: normal;
+  color: var(--dsw-alias-label-tertiary);
 }

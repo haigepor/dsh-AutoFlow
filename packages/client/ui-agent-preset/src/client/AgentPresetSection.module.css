@@ -9,6 +9,14 @@
   container: preset-settings / inline-size;
 }
 
+.pageHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
 .title {
   margin: 0;
   font-weight: 600;
@@ -17,385 +25,567 @@
   color: var(--dsw-alias-label-primary);
 }
 
-.intro {
-  margin: 6px 0 0;
-  max-width: 64ch;
-  font-size: 14px;
-  line-height: 22px;
-  color: var(--dsw-alias-label-secondary);
-}
-
-/* Cards, not rows: a preset is a thing you pick, and the description is the
-   part that tells them apart — a row would bury it beside the actions. */
+/* Groups */
 .group {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
-/* Group-to-group breathing room: the section's 12px gap plus 20px reads the
-   two rosters as separate blocks (32px total). */
 .group + .group {
   margin-top: 20px;
+  padding-top: 22px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.groupHeadRow {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
 }
 
 .groupHead {
   margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.groupCount {
   font-size: 12px;
-  font-weight: 600;
-  letter-spacing: .06em;
-  text-transform: uppercase;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-tertiary);
 }
 
-.cards {
+/* Two-column borderless list matching PluginManagerPage overhang alignment */
+.items {
   list-style: none;
-  margin: 0;
+  margin: 0 -10px;
   padding: 0;
   display: grid;
-  /* Match neighboring cards within a row, without stretching shorter rows. */
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  width: 100%;
-  max-width: 1280px;
-  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
 }
 
-.card {
-  display: flex;
-  flex-direction: column;
-  position: relative;
-  isolation: isolate;
-  z-index: 0;
-  border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+@container preset-settings (max-width: 620px) {
+  .items {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.item {
+  min-width: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
   background: transparent;
-  transition: border-color 160ms ease;
 }
 
+.itemButton {
+  appearance: none;
+  width: 100%;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  cursor: pointer;
+  transition: background-color 140ms var(--ds-ease-in-out);
+}
+
+.itemButton:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
 
 @media (hover: hover) {
-  .card:hover:not(.cardActive) {
+  .itemButton:hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
 }
 
-/* The default preset reads as selected exactly like the Appearance cubes:
-   platform fill + the selected border. */
-.cardActive {
-  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, var(--dsw-alias-border-l2));
-}
-
-/* Mode selection is off, not the preset itself: mute only the selectable
-   body while the independent view/copy/location actions stay fully usable. */
-/* A broken preset reads as damaged before anything else: the card cannot be
-   picked, so its border carries the warning the disabled body cannot. */
-.cardBroken {
-  border-color: var(--dsw-alias-state-error-primary);
-}
-
-@media (hover: hover) {
-  .cardBroken:hover {
-    border-color: var(--dsw-alias-state-error-primary);
-  }
-}
-
-.brokenBadge {
-  border-radius: 999px;
-  corner-shape: round;
-  padding: 1px 8px;
-  font-size: 11px;
-  line-height: 17px;
-  white-space: nowrap;
-  font-weight: 500;
-  background: var(--dsw-alias-state-error-primary);
-  color: var(--dsw-alias-bg-layer-3);
-}
-
-/* The discovery-reported reason, verbatim: it names the rows and the fix.
-   A real element rather than a generated tooltip, for two reasons: generated
-   content joins the card's accessible text, where this would repeat what the
-   alert already carries, and a tooltip is one `nowrap` line while this names
-   package specifiers one per line. */
-.brokenTip {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 1;
-  width: max-content;
-  max-width: 100%;
-  padding: 6px 8px;
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-label-primary);
-  color: var(--dsw-alias-bg-layer-3);
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 1.5;
-  text-align: left;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity .12s;
-}
-
-/* Focusing the card reveals it too: a broken card keeps its place in the tab
-   order (`aria-disabled`, not `disabled`), so this is the keyboard path to a
-   reason the card face no longer shows. */
-.cardMain:focus-visible .brokenTip {
-  opacity: 1;
-}
-
-@media (hover: hover) {
-  .brokenBadge:hover .brokenTip {
-    opacity: 1;
-  }
-}
-
-.cardMain[aria-disabled='true'] {
-  cursor: default;
-}
-
-.cardMain:focus-visible {
+.itemButton:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
 }
 
-/* The same reason, for a screen reader. A pointer reveals the badge's tooltip
-   and a keyboard reveals it by focusing the card, but neither announces it;
-   this node is what does. Keeping it out of the card face is what lets a
-   picker card show the preset's own description rather than a package
-   specifier. */
-.cardBrokenReason {
-  position: absolute;
-  width: 1px;
-  height: 1px;
+.itemAvatar,
+.detailAvatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
+  border-radius: var(--dsw-radius-md);
 }
 
-@media (hover: none) {
-  .cardBrokenReason {
-    position: static;
-    display: block;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip: auto;
-    white-space: normal;
+.itemAvatar {
+  width: 48px;
+  height: 48px;
+}
+
+.detailAvatar {
+  width: 64px;
+  height: 64px;
+  border-radius: var(--dsw-radius-lg);
+}
+
+.illustration {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 180ms var(--ds-ease-in-out);
+}
+
+@media (hover: hover) {
+  .itemButton:hover .illustration {
+    transform: translateY(-1px) scale(1.03);
   }
 }
 
-/* The card body is the control that picks the preset. */
-.cardMain {
-  flex: 1;
-  appearance: none;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: 0;
-  min-height: 0;
-  box-sizing: border-box;
-  border-radius: var(--dsw-radius-lg) var(--dsw-radius-lg) 0 0;
+.creatorAvatar {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 140ms var(--ds-ease-in-out), color 140ms var(--ds-ease-in-out);
 }
 
-.cardMain:disabled {
-  cursor: default;
+@media (hover: hover) {
+  .itemButton:hover .creatorAvatar {
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
-.cardMain:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: -2px;
-}
-
-.cardHead {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  /* Anchors the broken badge's tooltip: the badge itself stays unpositioned so
-     the tooltip resolves against the card's own width instead of against a
-     badge that sits partway across it. A tooltip grown from the badge would
-     run past the card, and past the section for a card in the last column. */
-  position: relative;
-  flex-wrap: wrap;
-}
-
-.cardIdentity {
+.itemMain {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.itemTitleRow {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  min-width: 0;
 }
 
-.cardName {
+.itemName {
   min-width: 0;
-  font-weight: 600;
-  line-height: 1.4;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 16px;
 }
 
-/* Bounded to four lines. A preset publishes its own description, so one long
-   one would otherwise stretch every card in its grid row. Clamping is CSS
-   alone: the whole text stays in the DOM for assistive
-   tech, and the card offers it on hover when it is actually cut off. The
-   description does not grow to fill the card — `-webkit-line-clamp` on a
-   flex-stretched box leaves the clamp height and the box height disagreeing,
-   so auto margins center the text between the header and footer instead. */
-.cardDesc {
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--dsw-alias-label-secondary);
+.itemId {
+  flex: none;
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 5px;
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-tertiary);
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.itemDesc {
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  /* A user-authored description may carry an unbreakable path or URL. */
   overflow-wrap: anywhere;
-  margin: 0;
 }
 
 @media (pointer: coarse) {
-  .cardDesc {
+  .itemDesc {
     -webkit-line-clamp: unset;
   }
 }
 
-.cardId {
-  flex-shrink: 0;
-  max-width: 35%;
-  font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 11px;
-  line-height: 21px;
-  color: var(--dsw-alias-label-tertiary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  position: absolute;
-  bottom: 10px;
-  right: 14px;
-}
-
-.cardFoot {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 2px;
-  padding: 4px 12px 12px;
-}
-
-.cardHelp {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-right: auto;
-}
-
-.helpButton {
-  padding: 5px 6px;
-  min-height: 28px;
+.itemBrokenDesc {
+  font-family: var(--ds-font-family-code);
   font-size: 12px;
-  font-weight: 400;
-  color: var(--dsw-alias-label-tertiary);
+  line-height: 17px;
+  color: var(--dsw-alias-state-error-primary);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
-.helpButton:focus-visible {
+.itemChevron {
+  flex: none;
+  display: inline-flex;
+  color: var(--dsw-alias-label-tertiary);
+  opacity: 0;
+  transform: translateX(-3px);
+  transition: opacity 140ms var(--ds-ease-in-out), transform 140ms var(--ds-ease-in-out);
+}
+
+@media (hover: hover) {
+  .itemButton:hover .itemChevron,
+  .itemButton:focus-visible .itemChevron {
+    opacity: 0.75;
+    transform: translateX(0);
+  }
+}
+
+/* In-page Detail View (PluginManagerPage .detail rhythm) */
+.detail {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 880px;
+  min-width: 0;
+}
+
+.detailCrumb {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 6px 10px 6px 4px;
+  margin-left: -4px;
+  border-radius: var(--dsw-radius-sm);
+  cursor: pointer;
+  transition: background-color 140ms var(--ds-ease-in-out), color 140ms var(--ds-ease-in-out);
+}
+
+@media (hover: hover) {
+  .detailCrumb:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.detailCrumb:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.detailHero {
+  margin-top: 20px;
+  padding-bottom: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px 24px;
+}
+
+.detailHeroMain {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  flex: 1;
+  min-width: 240px;
+}
+
+.detailMeta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.detailTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.detailTitle {
+  margin: 0;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
 }
 
-@media (hover: hover) {
-  .helpButton:hover {
-    color: var(--dsw-alias-label-primary);
-  }
+.detailDesc {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  line-height: 21px;
+  color: var(--dsw-alias-label-secondary);
+  max-width: 64ch;
 }
 
-/* Icon-only actions: the label rides `data-tip` so the row stays quiet until
-   someone reaches for it. */
-.iconButton {
-  position: relative;
-  appearance: none;
-  border: 0;
-  border-radius: var(--dsw-radius-sm);
-  padding: 6px;
-  background: none;
-  color: var(--dsw-alias-label-tertiary);
-  cursor: pointer;
+.detailActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.defaultDonePill {
   display: inline-flex;
   align-items: center;
-}
-
-@media (hover: hover) {
-  .iconButton:hover {
-    background: var(--dsw-alias-bg-layer-1);
-    color: var(--dsw-alias-label-primary);
-  }
-}
-
-.iconButton:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: -1px;
-}
-
-.iconButton::after {
-  content: attr(data-tip);
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 3px 8px;
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-label-primary);
-  color: var(--dsw-alias-bg-layer-3);
-  font-size: 11px;
-  line-height: 17px;
-  white-space: nowrap;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity .12s;
-}
-
-.iconButton:focus-visible::after {
-  opacity: 1;
-}
-
-@media (hover: hover) {
-  .iconButton:hover::after {
-    opacity: 1;
-  }
-}
-
-.dialog {
-  width: min(720px, 100%);
-}
-
-/* A declared composition can be long; the dialog scrolls it rather than grow. */
-.viewerCode {
-  margin: 0;
-  padding: 12px;
-  max-height: min(60vh, 560px);
-  overflow: auto;
-  border: 0.5px solid var(--dsw-alias-border-l4);
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-layer-2);
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
   color: var(--dsw-alias-label-secondary);
-  font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.detailBrokenBanner {
+  margin-top: 18px;
+  padding: 12px 14px;
+  border-radius: var(--dsw-radius-md);
+  border: 0.5px solid var(--dsw-alias-state-error-primary);
+  background: var(--dsw-alias-bg-layer-2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.detailBrokenTitle {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.detailBrokenReason {
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-error-primary);
+  overflow-wrap: anywhere;
+}
+
+.detailTabs {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 12px;
+  padding-inline-start: 0;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.detailPanel {
+  margin-top: 20px;
+  font-size: 13px;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+
+.detailPanelStandalone {
+  padding-top: 20px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.detailPanel:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.detailLoading {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.guideFlow {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.guideIntro {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+.guideIntroIcon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.guideIntroText {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  line-height: 21px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.guideSections {
+  display: flex;
+  flex-direction: column;
+}
+
+.guideSection {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px 32px;
+}
+
+@container preset-settings (max-width: 620px) {
+  .guideSection {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.guideSection + .guideSection {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.guideSectionHeading {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.guideSectionBody {
+  min-width: 0;
+}
+
+.guideSectionBody p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.guideSectionBody p + p {
+  margin-top: 10px;
+}
+
+.guideExamples {
+  display: flex;
+  flex-direction: column;
+}
+
+.guideExample + .guideExample {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.guideExampleHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.guideExampleTitleGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+.guideExampleHeader h3 {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.guideExampleTag {
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.guideExampleCopy {
+  flex-shrink: 0;
+  gap: 5px;
+}
+
+.guideExampleBody p {
+  margin: 10px 0 0;
   font-size: 12.5px;
-  line-height: 1.5;
-  white-space: pre;
-  tab-size: 2;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.guideExampleBody blockquote {
+  margin: 0;
+  padding: 13px 16px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+.guideExampleBody blockquote p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 21px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.yamlCodeBlock {
+  margin: 0;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+}
+
+.yamlCodeBlock pre {
+  max-height: min(60vh, 520px);
+  overflow: auto;
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+.loadError {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 .error {
@@ -404,181 +594,63 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
-/* The conversational authoring entry, after the card grid. Dashed like the
-   Models page's add affordances: it reads as a place a preset will appear,
-   not a command. */
-.creatorButton {
-  box-sizing: border-box;
-  align-self: stretch;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 44px;
-  border: 1px dashed var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-lg);
-  font: inherit;
-  font-size: 14px;
-  line-height: 22px;
-  background: transparent;
-  color: var(--dsw-alias-label-primary);
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  .creatorButton:hover:not(:disabled) {
-    background: var(--dsw-alias-interactive-bg-hover);
-  }
-}
-
-.creatorButton:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.srOnly { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.loadError { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.skeletonCard { pointer-events: none; }
-.skeletonArt { background: var(--dsw-alias-bg-layer-2); }
-.skeleton { display: block; flex: none; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-module-platform); animation: preset-skeleton-pulse 1600ms ease-in-out infinite; }
-.skeletonBadge { width: 64px; height: 20px; }
-.skeletonIllustration { width: 88px; height: 88px; border-radius: var(--dsw-radius-lg); }
-.skeletonName { width: 45%; height: 22px; }
-.skeletonLine { width: 100%; height: 16px; }
-.skeletonShort { width: 70%; height: 16px; }
-.skeletonFoot { min-height: 28px; }
-.skeletonActions { margin-right: auto; width: 110px; height: 16px; }
-@keyframes preset-skeleton-pulse { 50% { opacity: .55; } }
-@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; }
-  .card, .card::before { transition: none; }
-  @media (hover: hover) {
-  .card:is(:hover, :focus-within) .illustration[data-preset-art] { animation: none; }
-  } }
-
-.pageHeader {
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
-  margin-bottom: 20px;
-}
-
-.pageHeader > div {
-  min-width: 0;
-}
-
-.pageIcon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 52px;
-  height: 52px;
-  border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: 16px;
-  background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-secondary);
-}
-
-.card::before {
+.srOnly {
   position: absolute;
-  z-index: -1;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--dsw-alias-bg-layer-1);
-  content: '';
-  pointer-events: none;
-  transition: background .16s;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-.card:focus-within {
-  z-index: 1;
-}
-
-@media (hover: hover) {
-
-.card:hover {
-  z-index: 1;
-}
-}
-
-@media (hover: hover) {
-
-.card:hover:not(.cardActive):not(.cardSelectionDisabled)::before {
-  background: var(--dsw-alias-bg-layer-1);
-}
-}
-
-.card:focus-within { border-color: var(--dsw-alias-border-l3); }
-
-@media (hover: hover) {
-
-.card:hover:not(.cardSelectionDisabled) { border-color: var(--dsw-alias-border-l3); }
-}
-
-.cardActive::before { background: var(--dsw-alias-bg-layer-1); }
-.cardActive:focus-within { border-color: var(--dsw-alias-state-business-primary); }
-@media (hover: hover) {
-.cardActive:hover { border-color: var(--dsw-alias-state-business-primary); }
-}
-.card:not(.cardActive):not(.cardBroken) {
-  border-color: transparent;
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
-  box-shadow: var(--dsw-elevation-soft);
-}
-.card.cardPending {
-  border-color: var(--dsw-alias-state-business-primary);
-}
-.cardSelectionDisabled {
-  background: transparent;
-}
-
-.cardSelectionDisabled .cardMain {
-  opacity: 0.48;
-}
-
-.cardArt {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 144px;
+.skeleton {
+  display: block;
   flex: none;
-  border-radius: var(--dsw-radius-lg) var(--dsw-radius-lg) 0 0;
-  --dsh-preset-stage-color: var(--dsw-alias-state-business-primary);
-  background: color-mix(in srgb, var(--dsh-preset-stage-color) 6%, var(--dsw-alias-bg-layer-2));
-}
-.cardArt:has([data-preset-art='ptc']) { --dsh-preset-stage-color: var(--dsw-alias-state-success-primary); }
-.cardArt:has([data-preset-art='minimal']) { --dsh-preset-stage-color: var(--dsw-alias-label-secondary); }
-.cardArt:has([data-preset-art='cordis']) { --dsh-preset-stage-color: var(--dsw-alias-state-warn-primary); }
-.cardArt:has([data-preset-art='afp-curator']) { --dsh-preset-stage-color: var(--dsw-alias-state-business-primary); }
-.cardBadge { position: absolute; top: 10px; left: 10px; }
-.cardCopy { display: flex; flex-direction: column; flex: 1; gap: 10px; min-width: 0; width: 100%; box-sizing: border-box; padding: 18px 18px 10px; min-height: 148px; }
-.illustration { display: block; width: 112px; height: 112px; object-fit: contain; pointer-events: none; }
-@media (hover: hover) {
-.card:is(:hover, :focus-within) .illustration { animation: preset-illustration-float 1600ms ease-in-out infinite; }
-}
-@media (hover: hover) {
-.card:is(:hover, :focus-within) .illustration[data-preset-art='ptc'] { animation-name: preset-illustration-float-tools; }
-}
-@media (hover: hover) {
-.card:is(:hover, :focus-within) .illustration[data-preset-art='minimal'] { animation-name: preset-illustration-float-think; }
-}
-@media (hover: hover) {
-.card:is(:hover, :focus-within) .illustration[data-preset-art='cordis'] { animation-name: preset-illustration-float-build; }
-}
-@keyframes preset-illustration-float { 35% { transform: translateY(-4px) rotate(-3deg) scale(1.04); } 65% { transform: translateY(-4px) rotate(2deg) scale(1.04); } }
-@keyframes preset-illustration-float-tools { 30%, 70% { transform: translateY(-5px) scale(1.04); } 50% { transform: translateY(-2px) scale(1.02); } }
-@keyframes preset-illustration-float-think { 50% { transform: translateY(-3px) rotate(3deg) scale(1.03); } }
-@keyframes preset-illustration-float-build { 35% { transform: translateY(-4px) rotate(-3deg) scale(1.04); } 70% { transform: translateY(-2px) rotate(3deg) scale(1.02); } }
-@media (hover: hover) {
-:global(body:has([data-preset-guide])) .card:is(:hover, :focus-within) .illustration { animation: none; }
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-bg-module-platform);
+  animation: preset-skeleton-pulse 1600ms ease-in-out infinite;
 }
 
-@container preset-settings (max-width: 1040px) {
-  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 760px; }
+.skeletonAvatar {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--dsw-radius-md);
 }
 
-@container preset-settings (max-width: 560px) {
-  .cards { grid-template-columns: minmax(0, 1fr); max-width: 400px; }
-  .cardCopy { min-height: 124px; }
+.skeletonName {
+  width: 42%;
+  height: 16px;
+}
+
+.skeletonLine {
+  width: 92%;
+  height: 14px;
+}
+
+.skeletonShort {
+  width: 64%;
+  height: 14px;
+}
+
+@keyframes preset-skeleton-pulse {
+  50% { opacity: 0.55; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+  .illustration,
+  .itemButton,
+  .creatorAvatar,
+  .itemChevron,
+  .detailCrumb {
+    transition: none;
+  }
+  @media (hover: hover) {
+    .itemButton:hover .illustration {
+      transform: none;
+    }
+  }
 }

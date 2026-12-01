@@ -65,7 +65,7 @@ function mount(rows: readonly ScheduleCatalogEntry[] = [task], overrides: Partia
     useWorkspaces: select => select(workspaces), usePanelInfo: select => select({ activePanelId: null }),
     useSessionStatus: select => select(new Map()), useSessionRetainInfo: () => undefined,
     useResource: () => { throw new Error('Task editor loads no document resources') },
-    useContextMenu: contextMenuHook(),
+    useContextMenu: contextMenuHook(), renderFactorySlot: () => null,
     onNewTask: vi.fn(), onClearEnded: vi.fn(async () => {}),
     onCreateTask: vi.fn<TaskManagerPageProps['onCreateTask']>(async () => ({ created: task })),
     onDelete: vi.fn<TaskManagerPageProps['onDelete']>(async () => 'deleted'), onRetry: vi.fn(async () => {}), onOpenSession: vi.fn(),

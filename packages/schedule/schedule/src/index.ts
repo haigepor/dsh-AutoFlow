@@ -14,6 +14,7 @@ import type {} from '@deepseek-ai/dsh-api-session-controller'
 import { ScheduleRuntime, type ScheduleRuntimeLimits } from './runtime.ts'
 import { scheduleDomain, scheduleTaskSchema, type ScheduleTask } from './storage.ts'
 import { deliveryHistoryPage } from './delivery-history.ts'
+import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import { createScheduleRecord, updateScheduleRecord } from './update.ts'
 import {
   ScheduleInputError, ScheduleId, MIN_EVERY_INTERVAL_SECONDS,
@@ -62,6 +63,14 @@ export {
 
 declare module '@deepseek-ai/cordis' {
   interface Events {
+    /**
+     * Prepare a native automation message before waking its receiving Agent.
+     * A failure leaves the task undelivered and stored; handlers must not enqueue the message.
+     * @mode parallel
+     * @param agent - Agent that will receive the reminder.
+     * @param message - Exact solo or batched reminder about to be durably enqueued.
+     */
+    'schedule/prepare-message'(agent: Agent, message: UserMessage): Promise<void>
     /**
      * Restore a reminder's Session through its embedding's owning controller.
      * Call next() to use the Web Session controller.

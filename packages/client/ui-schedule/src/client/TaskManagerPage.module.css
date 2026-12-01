@@ -289,29 +289,42 @@
    with no box of their own. */
 .list {
   display: block;
+  container-type: inline-size;
 }
 
-/* The Plugins page's `.cards` column: 2px between rows. */
 .listRows {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* The row's hover surface spans the page column, flush with the search
-   field's edges; the 8px inset keeps the content inside it. */
-.row {
+.listRows > li {
   display: flex;
+  min-width: 0;
+}
+
+@container (max-width: 580px) {
+  .listRows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
   align-items: flex-start;
   justify-content: flex-start;
   gap: 12px;
   width: 100%;
-  height: auto;
-  padding: 8px;
-  border-radius: 12px;
+  height: 100%;
+  min-height: 0;
+  padding: 16px;
+  border: .5px solid var(--dsw-alias-border-l3);
+  border-radius: 16px;
+  background: var(--dsw-alias-bg-base);
   text-align: left;
   white-space: normal;
 }
@@ -324,44 +337,53 @@
 
 .rowGlyph {
   flex: none;
-  width: 16px;
-  height: 20px;
-  margin-top: 2px;
+  width: 20px;
+  height: 24px;
+  margin-top: 1px;
   color: var(--dsw-alias-label-tertiary);
 }
 
 .rowContent {
-  display: flex;
+  display: grid;
   flex: 1;
-  flex-direction: column;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
   min-width: 0;
 }
 
-/* The mock's `.rule-row h3`: the primary line at the 500 weight and the mock's
-   23px leading, on one line in place of the mock's wrapping heading. */
+.rowState { grid-column: 2; grid-row: 2; margin-block-start: 8px; justify-self: end; margin-inline-start: 10px; padding: 1px 8px; border-radius: 999px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-interactive-bg-hover); font-size: 12px; font-weight: 400; line-height: 20px; white-space: nowrap; }
+.rowState_active { color: var(--dsw-alias-label-primary); }
+.rowState_running { color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent); }
+.rowBusinessSummary { grid-column: 1 / -1; grid-row: 3; margin-top: 12px; padding-top: 10px; border-top: .5px solid var(--dsw-alias-border-l3); color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 20px; }
+.rowBusinessSummary:empty { display: none; }
 .rowTitle {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  display: -webkit-box;
+  min-width: 0;
   overflow: hidden;
   font-weight: 500;
+  font-size: 14px;
   line-height: 23px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
-/* The mock's `.rule-row .trigger-line`: one 13px summary line 2px under the
-   name. Status, frequency, and next time stay as separate inline spans. */
 .rowSummary {
-  display: block;
-  margin-top: 2px;
+  display: contents;
   color: var(--dsw-alias-label-tertiary);
-  font-size: 13px;
-  line-height: 21px;
+  font-size: 12px;
+  line-height: 20px;
   overflow-wrap: anywhere;
 }
+.rowTiming { grid-column: 1; grid-row: 2; margin-top: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .metadata {
   color: inherit;
-  font-size: 13px;
-  line-height: 21px;
+  font-size: 12px;
+  line-height: 20px;
   overflow-wrap: anywhere;
 }
 
@@ -371,14 +393,12 @@
 }
 
 .selectedRow {
+  border-color: var(--dsw-alias-border-main);
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-/* An ended task reads dimmer as a whole row — its status word is gone, so the
-   lighter ink is what marks it — and returns to the usual steps while hovered
-   or selected. */
 .endedRow .rowTitle {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-primary);
 }
 
 .endedRow .rowSummary {

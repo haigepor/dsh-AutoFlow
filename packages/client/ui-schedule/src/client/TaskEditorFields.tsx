@@ -126,7 +126,8 @@ export function draftTarget(draft: TaskEditorDraft, original?: ScheduleCatalogEn
  * @param props.disabled - whether the fields reject input.
  * @param props.held - whether a disabled state keeps the enabled look because it lasts only one brief request.
  */
-export function TaskEditorFields({ draft, onChange, projects, disabled, held, original, t }: {
+export function TaskEditorFields({ draft, onChange, projects, disabled, held, original, instructions, t }: {
+  readonly instructions?: ReactNode
   readonly draft: TaskEditorDraft
   readonly onChange: (draft: TaskEditorDraft) => void
   readonly projects: ProjectChoices
@@ -170,8 +171,8 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, held, or
   }}>
     <label className={css.editorField}>{t('detail.name')}<Input value={draft.title} maxLength={120} aria-required placeholder={t('detail.namePlaceholder')}
       onChange={(event) => { change({ title: event.target.value }) }} /></label>
-    <label className={css.editorField}>{t('detail.instruction')}<textarea className={css.instruction} aria-required placeholder={t('detail.instructionPlaceholder')}
-      value={draft.prompt} onChange={(event) => { change({ prompt: event.target.value }) }} /></label>
+    {instructions ?? <label className={css.editorField}>{t('detail.instruction')}<textarea className={css.instruction} aria-required placeholder={t('detail.instructionPlaceholder')}
+      value={draft.prompt} onChange={(event) => { change({ prompt: event.target.value }) }} /></label>}
     <div className={css.ruleRows}>
       <RuleSelectRow label={t('host.target')} value={draft.target} current={targetLabel(draft.target)} disabled={disabled}
         listClassName={css.targetMenu} items={[

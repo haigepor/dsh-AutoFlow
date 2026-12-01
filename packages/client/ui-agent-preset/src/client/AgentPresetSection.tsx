@@ -1,23 +1,23 @@
-/** Preset selection settings: the roster, its default, mode help, a read-only view of each composition, and the Creator-mode entry. */
+/** Preset selection settings: borderless two-column roster, fixed Humation avatars, Creator entry, and in-page details. */
 import type { ReactNode } from 'react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import {
-  Button, IconBrowseOutlineRegular, IconPlusOutlineRegular, Modal, Tag, Tooltip,
+  Button, IconChevronRightOutlineRegular, IconPlusOutlineRegular, Tag, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { AgentPresetSectionState } from './section-store.ts'
 import { isBuiltInPreset, presetDisplayText } from './locales.ts'
-import { requiresCodingTools } from './settings-store.ts'
-import { PresetGuideDialog, presetGuide, trapPresetReaderTab, type PresetGuidePage } from './PresetGuideDialog.tsx'
-import css from './AgentPresetSection.module.css'
+import { showsPresetInCatalog } from './settings-store.ts'
+import { PresetDetailView } from './PresetDetailView.tsx'
 import { PresetIllustration } from './PresetIllustration.tsx'
+import css from './AgentPresetSection.module.css'
 
 /** Settings actions and their shared controller state. */
 export interface AgentPresetSectionInjected {
   hooks: {
     agentPresetSection: SnapshotStore<AgentPresetSectionState>
-    /** Shared Coding Tools preference; off hides the built-in PTC and Minimal cards. */
+    /** Shared Coding Tools preference; off hides the built-in PTC and Minimal presets. */
     developerTools: ObservableSnapshot<boolean>
   }
   /** Stage the `cordis` preset and start a Creator-mode task; absent without a conversation flow. */
@@ -29,10 +29,11 @@ export interface AgentPresetSectionInjected {
   closeView: () => void
   makeDefault: (id: string) => Promise<void>
 }
+
 /** Props assembled by the settings renderer. */
 export type AgentPresetSectionProps = PropsRuntime<'settings.section'> & PropsLocale<'settings.agentPreset'> & InjectFace<AgentPresetSectionInjected>
 
-function CardDescription({ text }: { text: string }): ReactNode {
+function PresetDescription({ text }: { text: string }): ReactNode {
   const ref = useRef<HTMLSpanElement | null>(null)
   const [truncated, setTruncated] = useState(false)
   useLayoutEffect(() => {
@@ -41,24 +42,20 @@ function CardDescription({ text }: { text: string }): ReactNode {
     if (el === null) return
     const measure = () => { setTruncated(el.scrollHeight > el.clientHeight) }
     measure()
-    // Card width follows the settings pane, which resizes with the window.
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(measure)
     observer.observe(el)
     return () => { observer.disconnect() }
   }, [text])
   return (
-    // Capped near the card's own width: the default half-viewport bubble would
-    // spill a description out of the settings dialog and across the app behind it.
     <Tooltip label={text} side="bottom" delayMs={400} disabled={!truncated} maxWidth={360}>
-      {/* The empty title stops the card body's native tooltip from climbing to
-        this span: a cut-off description answers with one bubble, not two. */}
-      <span ref={ref} className={css.cardDesc} title="">{text}</span>
+      <span ref={ref} className={css.itemDesc} title="">{text}</span>
     </Tooltip>
   )
 }
 
-/** Render the roster with its default, mode help, composition viewer, and the guidance to Creator mode.
+/**
+ * Render the borderless two-column preset roster and its in-page detail view.
  * @param props Settings actions, snapshot hooks and localized text.
  * @returns The preset settings section.
  */
@@ -70,150 +67,192 @@ export function AgentPresetSection({
   const loading = state.status === 'idle' || state.status === 'loading'
   const initialLoading = loading && state.rows.length === 0
   const developerTools = useDeveloperTools(enabled => enabled)
-  const [guide, setGuide] = useState<{
-    content: NonNullable<ReturnType<typeof presetGuide>>
-    page: PresetGuidePage
-  } | null>(null)
-  const viewTrigger = useRef<HTMLButtonElement | null>(null)
+  const [detailId, setDetailId] = useState<string | null>(null)
+  const returnFocusId = useRef<string | null>(null)
   const closeViewOnUnmount = useRef(closeView)
+  const creatorTitleId = useId()
+  const creatorHintId = useId()
+
   useEffect(() => { void load() }, [load])
   useLayoutEffect(() => { closeViewOnUnmount.current = closeView }, [closeView])
   useEffect(() => () => { closeViewOnUnmount.current() }, [])
-  const closeViewer = () => { closeView(); viewTrigger.current?.focus() }
-  const viewed = state.view
-  const viewedRow = viewed === null ? undefined : state.rows.find(row => row.id === viewed.id)
-  const viewedTitle = viewed === null ? '' : viewedRow === undefined ? viewed.title : presetDisplayText(viewedRow, t).name
+
+  // Restore focus to the preset row after returning from its detail view.
+  useLayoutEffect(() => {
+    if (detailId !== null || returnFocusId.current === null) return
+    const id = returnFocusId.current
+    returnFocusId.current = null
+    /* v8 ignore next 4 -- the list row button is present when returning from detail view. */
+    const target = [...document.querySelectorAll<HTMLElement>('[data-agent-preset-id]')]
+      .find(node => node.dataset.agentPresetId === id)
+      ?.querySelector<HTMLButtonElement>('button') ?? null
+    if (target !== null) target.focus()
+  }, [detailId])
+
   // Creator mode authors presets in conversation; it needs the flow to land a
   // session in and the self-referential preset on the roster.
   const creator = startCreatorDraft !== undefined && state.rows.some(row => row.id === 'cordis') ? startCreatorDraft : undefined
-  /* The custom group is where a preset of one's own appears, so its entry
-     stays on screen even while the group is empty. */
-  const creatorButton = creator === undefined
+  const detailRow = detailId === null
+    ? undefined
+    : state.rows.find(row => row.id === detailId && showsPresetInCatalog(row, developerTools))
+
+  const closeDetail = (): void => {
+    returnFocusId.current = detailId
+    setDetailId(null)
+    closeView()
+  }
+
+  if (detailRow !== undefined) {
+    const builtIn = isBuiltInPreset(detailRow)
+    return (
+      <section className={css.section} aria-busy={loading || state.saving}>
+        <PresetDetailView
+          key={detailRow.id}
+          row={detailRow}
+          builtIn={builtIn}
+          saving={state.saving}
+          pending={state.pendingId === detailRow.id}
+          viewed={state.view}
+          error={state.error}
+          onBack={closeDetail}
+          onMakeDefault={() => { void makeDefault(detailRow.id) }}
+          onViewYaml={view}
+          {...creator === undefined ? {} : {
+            onEnterCreator: () => {
+              closeSettings()
+              creator()
+            },
+          }}
+          t={t}
+        />
+      </section>
+    )
+  }
+
+  const creatorItem = creator === undefined
     ? null
     : (
-      <button
-        type="button"
-        className={css.creatorButton}
-        disabled={state.saving}
-        onClick={() => {
-          // Closing Settings cancels pending navigation.
-          closeSettings()
-          creator()
-        }}
-      >
-        <IconPlusOutlineRegular size={14} />
-        {t('creatorDraft')}
-      </button>
+      <li className={css.item}>
+        <button
+          type="button"
+          className={css.itemButton}
+          aria-labelledby={creatorTitleId}
+          aria-describedby={creatorHintId}
+          disabled={state.saving}
+          onClick={() => {
+            closeSettings()
+            creator()
+          }}
+        >
+          <span className={css.creatorAvatar} aria-hidden="true">
+            <IconPlusOutlineRegular size={20} />
+          </span>
+          <span className={css.itemMain}>
+            <span className={css.itemTitleRow}>
+              <span id={creatorTitleId} className={css.itemName}>{t('creatorDraft')}</span>
+            </span>
+            <span id={creatorHintId} className={css.itemDesc}>{t('creatorDraftHint')}</span>
+          </span>
+          <span className={css.itemChevron} aria-hidden="true">
+            <IconChevronRightOutlineRegular size={14} />
+          </span>
+        </button>
+      </li>
     )
-  return <section className={css.section} aria-busy={loading || state.saving}>
-    <header className={css.pageHeader} data-settings-page-header>
-      <h1 className={css.title}>{t('nav')}</h1>
-    </header>
-    {state.error === null ? null : <div className={css.loadError}>
-      <p className={css.error} role="alert">{state.error}</p>
-      {state.status !== 'error' ? null : <Button variant="outline" onClick={() => { void load() }}>{t('retryLoad')}</Button>}
-    </div>}
-    {initialLoading ? <>
-      <span className={css.srOnly} role="status">{t('loading')}</span>
-      <section className={css.group} data-agent-presets-skeleton aria-hidden="true">
-        <h3 className={css.groupHead}>{t('builtInGroup')}</h3>
-        <div className={css.cards}>
-          {[0, 1, 2, 3].map(index => <div key={index} className={`${css.card} ${css.skeletonCard}`} data-preset-skeleton-card>
-            <div className={css.cardMain}>
-              <div className={`${css.cardArt} ${css.skeletonArt}`}>
-                <span className={`${css.skeleton} ${css.skeletonBadge} ${css.cardBadge}`} />
-                <span className={`${css.skeleton} ${css.skeletonIllustration}`} />
-              </div>
-              <div className={css.cardCopy}>
-                <span className={`${css.skeleton} ${css.skeletonName}`} />
-                <span className={`${css.skeleton} ${css.skeletonLine}`} />
-                <span className={`${css.skeleton} ${css.skeletonLine}`} />
-                <span className={`${css.skeleton} ${css.skeletonShort}`} />
-              </div>
-            </div>
-            <div className={`${css.cardFoot} ${css.skeletonFoot}`}><span className={`${css.skeleton} ${css.skeletonActions}`} /></div>
-          </div>)}
+
+  return (
+    <section className={css.section} aria-busy={loading || state.saving}>
+      <header className={css.pageHeader} data-settings-page-header>
+        <h1 className={css.title}>{t('nav')}</h1>
+      </header>
+      {state.error === null ? null : (
+        <div className={css.loadError}>
+          <p className={css.error} role="alert">{state.error}</p>
+          {state.status !== 'error' ? null : <Button variant="outline" onClick={() => { void load() }}>{t('retryLoad')}</Button>}
         </div>
-      </section>
-    </> : null}
-    {([true, false] as const).map((builtIn) => {
-      const rows = state.rows.filter(row => isBuiltInPreset(row) === builtIn
-        && (developerTools || !requiresCodingTools(row)))
-      const entry = builtIn ? null : creatorButton
-      if (rows.length === 0 && entry === null) return null
-      return <section key={String(builtIn)} className={css.group}>
-        <h3 className={css.groupHead}>{t(builtIn ? 'builtInGroup' : 'customGroup')}</h3>
-        {rows.length === 0 ? null : <ul className={css.cards}>
-          {rows.map((row) => {
-            const display = presetDisplayText(row, t)
-            const help = presetGuide(row.id, builtIn ? 'system' : 'user')
-            const pending = state.pendingId === row.id
-            const selectionAction = pending ? t('switching') : row.broken !== undefined ? t('brokenBadge')
-              : t(row.isDefault ? 'inUse' : 'setDefault')
-            return <li key={row.id} data-agent-preset-id={row.id} className={[
-              css.card, row.broken === undefined ? undefined : css.cardBroken,
-              row.isDefault ? css.cardActive : undefined,
-              pending ? css.cardPending : undefined,
-            ].filter(Boolean).join(' ')}>
-              <button type="button" className={css.cardMain} aria-pressed={row.isDefault}
-                disabled={row.isDefault || (row.broken === undefined && state.saving)}
-                aria-disabled={row.broken !== undefined} aria-label={`${selectionAction}: ${display.name}`} title={selectionAction}
-                onClick={() => { if (row.broken === undefined) void makeDefault(row.id) }}>
-                <span className={css.cardArt}>
-                  <span className={css.cardBadge}>
-                    <Tag tone={row.isDefault || pending ? 'info' : 'quiet'}>
-                      <span role={pending ? 'status' : undefined}>{pending ? t('switching') : row.isDefault ? t('inUse') : t(builtIn ? 'builtInGroup' : 'customGroup')}</span>
-                    </Tag>
-                  </span>
-                  <PresetIllustration id={row.id} />
-                  <code className={css.cardId} title={row.id}>{row.id}</code>
-                </span>
-                <span className={css.cardCopy}>
-                  <span className={css.cardHead}>
-                    <span className={css.cardIdentity}>
-                      <span className={css.cardName} title={display.name}>{display.name}</span>
-                      {row.broken === undefined ? null : <span className={css.brokenBadge}>
-                        {t('brokenBadge')}<span className={css.brokenTip} aria-hidden="true">{row.broken}</span>
-                      </span>}
+      )}
+      {initialLoading ? (
+        <>
+          <span className={css.srOnly} role="status">{t('loading')}</span>
+          <section className={css.group} data-agent-presets-skeleton aria-hidden="true">
+            <div className={css.groupHeadRow}>
+              <h3 className={css.groupHead}>{t('builtInGroup')}</h3>
+            </div>
+            <div className={css.items}>
+              {[0, 1, 2, 3].map(index => (
+                <div key={index} className={css.item} data-preset-skeleton-card>
+                  <div className={css.itemButton}>
+                    <span className={`${css.skeleton} ${css.skeletonAvatar}`} />
+                    <span className={css.itemMain}>
+                      <span className={`${css.skeleton} ${css.skeletonName}`} />
+                      <span className={`${css.skeleton} ${css.skeletonLine}`} />
+                      <span className={`${css.skeleton} ${css.skeletonShort}`} />
                     </span>
-                  </span>
-                  <CardDescription text={display.description ?? t('noDescription')} />
-                  {row.broken === undefined ? null : <span className={css.cardBrokenReason} role="alert">{row.broken}</span>}
-                </span>
-              </button>
-              <div className={css.cardFoot}>
-                {help === undefined ? null : <div className={css.cardHelp}>
-                  <Button variant="ghost" className={css.helpButton} aria-label={`${t('modeExplanation')}: ${display.name}`}
-                    onClick={() => { setGuide({ content: help, page: 'explanation' }) }}>{t('modeExplanation')}</Button>
-                  <Button variant="ghost" className={css.helpButton} aria-label={`${t('howToUse')}: ${display.name}`}
-                    onClick={() => { setGuide({ content: help, page: 'usage' }) }}>{t('howToUse')}</Button>
-                </div>}
-                {/* Reading the declaration is the one thing this page offers
-                  beyond choosing: a broken preset's YAML is also where its
-                  diagnostic points, so the viewer stays available for it. */}
-                <button type="button" className={css.iconButton} data-tip={t('view')} aria-label={`${t('view')}: ${display.name}`}
-                  onClick={(event) => { viewTrigger.current = event.currentTarget; void view(row.id) }}>
-                  <IconBrowseOutlineRegular />
-                </button>
-              </div>
-            </li>
-          })}
-        </ul>}
-        {entry}
-      </section>
-    })}
-    {guide === null ? null : <PresetGuideDialog guide={guide.content} initialPage={guide.page} t={t} onClose={() => { setGuide(null) }} />}
-    <Modal open={viewed !== null} onClose={closeViewer} closeLabel={t('close')}
-      onKeyDownCapture={(event) => {
-        if (event.key === 'Escape') {
-          event.preventDefault()
-          event.stopPropagation()
-          closeViewer()
-        } else trapPresetReaderTab(event)
-      }}
-      title={viewed === null ? '' : `${t('view')} · ${viewedTitle}`} className={css.dialog as string}
-      footer={<Button variant="outline" autoFocus onClick={closeViewer}>{t('close')}</Button>}>
-      {viewed === null ? null : <pre className={css.viewerCode}>{viewed.content}</pre>}
-    </Modal>
-  </section>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </>
+      ) : null}
+      {([true, false] as const).map((builtIn) => {
+        const rows = state.rows.filter(row => isBuiltInPreset(row) === builtIn
+          && showsPresetInCatalog(row, developerTools))
+        const entry = builtIn ? null : creatorItem
+        if (rows.length === 0 && entry === null) return null
+        return (
+          <section key={String(builtIn)} className={css.group}>
+            <div className={css.groupHeadRow}>
+              <h3 className={css.groupHead}>{t(builtIn ? 'builtInGroup' : 'customGroup')}</h3>
+              {rows.length > 0 ? <span className={css.groupCount} aria-hidden="true">{rows.length}</span> : null}
+            </div>
+            <ul className={css.items}>
+              {rows.map((row) => {
+                const display = presetDisplayText(row, t)
+                const pending = state.pendingId === row.id
+                return (
+                  <li key={row.id} data-agent-preset-id={row.id} className={css.item}>
+                    <button
+                      type="button"
+                      className={css.itemButton}
+                      onClick={() => {
+                        closeView()
+                        setDetailId(row.id)
+                      }}
+                    >
+                      <span className={css.itemAvatar}>
+                        <PresetIllustration id={row.id} size={48} />
+                      </span>
+                      <span className={css.itemMain}>
+                        <span className={css.itemTitleRow}>
+                          <span className={css.itemName} title={display.name}>{display.name}</span>
+                          <code className={css.itemId} title={row.id}>{row.id}</code>
+                          {pending ? (
+                            <Tag tone="info"><span role="status">{t('switching')}</span></Tag>
+                          ) : row.broken !== undefined ? (
+                            <Tag tone="danger">{t('brokenBadge')}</Tag>
+                          ) : row.isDefault ? (
+                            <Tag tone="neutral">{t('defaultBadge')}</Tag>
+                          ) : null}
+                        </span>
+                        {row.broken === undefined ? (
+                          <PresetDescription text={display.description ?? t('noDescription')} />
+                        ) : (
+                          <span className={css.itemBrokenDesc} role="alert">{row.broken}</span>
+                        )}
+                      </span>
+                      <span className={css.itemChevron} aria-hidden="true">
+                        <IconChevronRightOutlineRegular size={14} />
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+              {entry}
+            </ul>
+          </section>
+        )
+      })}
+    </section>
+  )
 }

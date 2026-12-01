@@ -2,7 +2,7 @@
 import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { act, cleanup, fireEvent, isInaccessible, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, isInaccessible, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { allowAllAccess, bindSnapshotSelector, makeTranslate, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
@@ -16,6 +16,7 @@ import { TaskManagerPage, type TaskManagerPageProps } from '../src/client/TaskMa
 import { createEditorStore } from '../src/client/editor-store.ts'
 import { TaskManagerIcon } from '../src/client/TaskManagerIcon.tsx'
 import type { HostTaskActions } from '../src/client/TaskDetail.tsx'
+import type { SlotFactoryMap } from '@deepseek-ai/dsh-client-ui-slots'
 import { createCatalogSource, type CatalogDeleteOutcome, type CatalogSnapshot } from '../src/client/catalog-source.ts'
 import {
   formatScheduleAbsolute, formatScheduleFrequency, formatScheduleNextRun, formatScheduleRelative, zoneLabel,
@@ -159,6 +160,7 @@ function mount(
     records, status: 'ready', deleting: [], settled: true, readRequest: 0, readSettled: 0, ...initial,
   }
   const props: TaskManagerPageProps = {
+    renderFactorySlot: () => null,
     useStore: bindSnapshotSelector(editor), actions: editor.actions,
     useCatalog: select => select(snapshot),
     useSessions: select => select(sessions),
@@ -593,7 +595,7 @@ describe('Task manager catalog', () => {
   it('describes row frequency and next time without exposing its Session', () => {
     const h = mount({ records: [every] })
     const row = screen.getByRole('button', {
-      name: 'Check metrics', description: /^Every 5 minutes.*Next scheduled time:/,
+      name: 'Check metrics', description: /Every 5 minutes.*Next scheduled time:/,
     })
     const descriptionId = row.getAttribute('aria-describedby')!
     const metadata = document.getElementById(descriptionId)!
@@ -606,19 +608,31 @@ describe('Task manager catalog', () => {
     expect(time.parentElement?.textContent)
       .toBe(`${en['list.nextPrefix']}${time.textContent} ${relativeNextRun(every.scheduledAt, en)}`)
     expect(metadata.textContent).not.toContain(gamma)
-    // Rows carry no Enabled word: every listed task is running unless the line
-    // says otherwise, so only the paused and ended states are named.
-    expect(metadata.textContent).not.toContain(en['status.active'])
+    expect(metadata.textContent).toContain(en['status.active'])
     row.focus()
     expect(document.activeElement).toBe(row)
     h.view.rerender(<TaskManagerPage {...h.props} t={makeTranslate(zh)} />)
     expect(screen.getByRole('button', {
-      name: 'Check metrics', description: /^每 5 分钟.*下次计划时间：/,
+      name: 'Check metrics', description: /每 5 分钟.*下次计划时间：/,
     })).toBe(row)
     expect(time.textContent).toBe(absoluteNextRun(every.scheduledAt, zh))
     expect(relativeText(metadata)).toBe(relativeNextRun(every.scheduledAt, zh))
     expect(time.parentElement?.textContent)
       .toBe(`${zh['list.nextPrefix']}${time.textContent} ${relativeNextRun(every.scheduledAt, zh)}`)
+  })
+
+  it('uses a plugin template with the native task timing and creation action', async () => {
+    const template = { title: 'Dataset search', prompt: 'Saved dataset configuration' }
+    const h = mount({ records: [] }, en, { renderFactorySlot: (name, input) => {
+      if (name !== 'schedule.task.templates') return null
+      const selection = input as SlotFactoryMap['schedule.task.templates']['props']
+      return <button onClick={() => selection.onSelect(template)}>Dataset automation</button>
+    } })
+    fireEvent.click(screen.getByRole('button', { name: 'Dataset automation' }))
+    expect(screen.getByDisplayValue(template.title)).toBeDefined()
+    expect(screen.getByDisplayValue(template.prompt)).toBeDefined()
+    await act(async () => { fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: en['host.create'] })) })
+    expect(h.props.onCreateTask).toHaveBeenCalledWith(expect.objectContaining({ ...template, target: expect.objectContaining({ kind: 'new' }) }))
   })
 
   it('shortens the stated time remaining as the clock advances', () => {
@@ -1925,33 +1939,35 @@ describe('Mock detail metrics shared with the task list', () => {
     expect(rule('searchClear')).toMatch(/margin-right:\s*-6px;/)
     expect(rule('searchClear')).toMatch(/color:\s*var\(--dsw-alias-label-tertiary\);/)
     expect(stylesheet).toMatch(/\.searchClear svg\s*\{[^}]*width:\s*14px;/)
-    // The 2px column gap, the hover surface flush with the page column, the
-    // 8px content inset, and no separator.
-    expect(rule('listRows')).toMatch(/gap:\s*2px;/)
+    // Cards retain the page column while separating the task heading, business summary and timing.
+    expect(rule('listRows')).toMatch(/gap:\s*10px;/)
     const row = rule('row')
     expect(row).toMatch(/gap:\s*12px;/)
+    expect(row).toMatch(/grid-template-columns:\s*24px minmax\(0, 1fr\);/)
     expect(row).toMatch(/align-items:\s*flex-start;/)
     expect(row).toMatch(/width:\s*100%;/)
     expect(row).not.toMatch(/margin:/)
-    expect(row).toMatch(/padding:\s*8px;/)
-    expect(row).toMatch(/border-radius:\s*12px;/)
-    expect(row).not.toMatch(/border(?:-(?!radius)|:)/)
+    expect(row).toMatch(/padding:\s*16px;/)
+    expect(row).toMatch(/border-radius:\s*16px;/)
+    expect(row).toMatch(/border:\s*\.5px solid var\(--dsw-alias-border-l3\);/)
     expect(stylesheet)
       .toMatch(/\.row:hover\s*\{[^}]*background:\s*var\(--dsw-alias-interactive-bg-hover\);/)
     expect(rule('selectedRow')).toMatch(/background:\s*var\(--dsw-alias-interactive-bg-hover\);/)
-    // The inline glyph on the title line, sized to the 20px leading.
+    // The clock aligns with the heading and stays separate from the text columns.
     const glyph = rule('rowGlyph')
-    expect(glyph).toMatch(/width:\s*16px;/)
-    expect(glyph).toMatch(/height:\s*20px;/)
-    expect(glyph).toMatch(/margin-top:\s*2px;/)
+    expect(glyph).toMatch(/width:\s*20px;/)
+    expect(glyph).toMatch(/height:\s*24px;/)
+    expect(glyph).toMatch(/margin-top:\s*1px;/)
     expect(glyph).toMatch(/color:\s*var\(--dsw-alias-label-tertiary\);/)
     const title = rule('rowTitle')
     expect(title).toMatch(/font-weight:\s*500;/)
     expect(title).toMatch(/line-height:\s*23px;/)
     const summary = rule('rowSummary')
-    expect(summary).toMatch(/margin-top:\s*2px;/)
-    expect(summary).toMatch(/font-size:\s*13px;/)
-    expect(summary).toMatch(/line-height:\s*21px;/)
+    expect(title).toMatch(/-webkit-line-clamp:\s*2;/)
+    expect(rule('rowState')).toMatch(/grid-row:\s*2;/)
+    expect(rule('rowTiming')).toMatch(/margin-top:\s*8px;/)
+    expect(summary).toMatch(/font-size:\s*12px;/)
+    expect(summary).toMatch(/line-height:\s*20px;/)
     expect(summary).toMatch(/color:\s*var\(--dsw-alias-label-tertiary\);/)
     // The title keeps one step at every width, so no breakpoint raises it past
     // the sibling first-level page's title.
@@ -2493,5 +2509,62 @@ describe('timing pickers', () => {
     expect(screen.getByRole('dialog', { name: dictionary['timing.date'] })).toBeDefined()
     expect(screen.getByRole('button', { name: dictionary['timing.prevMonth'] })).toBeDefined()
     expect(screen.getByRole('button', { name: dictionary['timing.nextMonth'] })).toBeDefined()
+  })
+})
+
+
+describe('task card context actions and live activity', () => {
+  it('confirms deletion from the card menu without opening or deleting its conversation', async () => {
+    const { props } = mount({ records: [ended] })
+    const row = screen.getByRole('button', { name: at.title })
+    fireEvent.contextMenu(row, { clientX: 200, clientY: 140 })
+    fireEvent.click(screen.getByRole('menuitem', { name: en['delete.action'] }))
+    expect(screen.getByRole('dialog', { name: en['delete.title'] })).toBeDefined()
+    expect(props.onDelete).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: en['delete.cancel'] }))
+    expect(props.onDelete).not.toHaveBeenCalled()
+    fireEvent.contextMenu(row, { clientX: 200, clientY: 140 })
+    fireEvent.click(screen.getByRole('menuitem', { name: en['delete.action'] }))
+    fireEvent.click(screen.getByRole('button', { name: en['delete.confirm'] }))
+    await waitFor(() => { expect(props.onDelete).toHaveBeenCalledWith(ended.id) })
+    expect(props.onOpenSession).not.toHaveBeenCalled()
+  })
+
+  it('passes live task availability to plugin menu actions and prevents deleting active work', () => {
+    const ids: ReadonlySet<string> = new Set([ended.id])
+    const renderFactorySlot = vi.fn<TaskManagerPageProps['renderFactorySlot']>(() => null)
+    mount({ records: [ended] }, en, { renderFactorySlot, activity: { getSnapshot: () => ids, subscribe: () => () => {} } })
+    fireEvent.contextMenu(screen.getByRole('button', { name: at.title }), { clientX: 200, clientY: 140 })
+    expect(screen.getByRole<HTMLButtonElement>('menuitem', { name: en['delete.action'] }).disabled).toBe(true)
+    expect(renderFactorySlot).toHaveBeenCalledWith('schedule.task.context-actions', expect.objectContaining({ task: ended, disabled: true, onClose: expect.any(Function) }))
+  })
+
+  it('opens records and the linked conversation from the card context menu', async () => {
+    const { props } = mount({ records: [ended] })
+    const row = screen.getByRole('button', { name: at.title })
+    fireEvent.contextMenu(row, { clientX: 200, clientY: 140 })
+    expect(screen.getByRole('menu')).toBeDefined()
+    fireEvent.click(screen.getByRole('menuitem', { name: en['detail.records'] }))
+    expect(screen.getByRole('tab', { name: en['detail.records'] }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.keyDown(row, { key: 'F10', shiftKey: true })
+    fireEvent.click(screen.getByRole('menuitem', { name: en['host.openDeliverySession'] }))
+    expect(props.onOpenSession).toHaveBeenCalledWith(alpha)
+    fireEvent.contextMenu(row, { clientX: 200, clientY: 140 })
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('clears the running badge when the plugin publishes terminal activity', async () => {
+    let ids: ReadonlySet<string> = new Set([ended.id])
+    const listeners = new Set<() => void>()
+    mount({ records: [ended] }, en, { activity: {
+      getSnapshot: () => ids,
+      subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    } })
+    const row = screen.getByRole('button', { name: at.title })
+    expect(within(row).getByText(en['status.running'])).toBeDefined()
+    await act(async () => { ids = new Set(); for (const listener of listeners) listener() })
+    expect(within(row).queryByText(en['status.running'])).toBeNull()
+    expect(within(row).getByText(en['status.ended'])).toBeDefined()
   })
 })

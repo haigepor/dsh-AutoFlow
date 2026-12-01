@@ -13,7 +13,7 @@ import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/cli
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
   AGENT_PRESET_SETTINGS_NS, AgentPresetSettingsController,
-  writeDefaultPreset,
+  writeDefaultPreset, type RosterPreset,
 } from '../src/client/settings-store.ts'
 
 /** The roster store over a scripted context. */
@@ -28,7 +28,7 @@ interface Recorded { ns: string; ops: unknown }
 
 /** A roster Remote answering a fixed set of rows, or refusing. */
 function fakeRoster(
-  presets: { id: string; isDefault: boolean }[],
+  presets: readonly RosterPreset[],
   options: {
     failList?: string
     failListCode?: RemoteErrorCode
@@ -97,6 +97,18 @@ describe('the agent-preset roster store', () => {
     expect(state.options).toEqual([
       { id: 'standard' },
       { id: 'mine' },
+    ])
+  })
+
+  it('keeps internal preset names and catalog metadata available for historical labels', async () => {
+    const controller = derivedController(fakeRoster([
+      { id: 'standard', isDefault: true },
+      { id: 'specialist', name: 'Specialist', inCatalog: false, isDefault: false },
+    ]))
+    await controller.load()
+    expect(controller.store.getSnapshot().options).toEqual([
+      { id: 'standard' },
+      { id: 'specialist', name: 'Specialist', inCatalog: false },
     ])
   })
 

@@ -9,6 +9,7 @@ import type {
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-ui-renderer/src/client/bind.ts'
 import { createCatalogSource, type CatalogInjected } from '../src/client/catalog-source.ts'
+import { createScheduleActivityRegistry } from '../src/client/schedule-activity.ts'
 import { SessionScheduleMark, type SessionScheduleMarkProps } from '../src/client/SessionScheduleMark.tsx'
 import { en } from '../src/client/locales.ts'
 
@@ -133,5 +134,33 @@ describe('Session schedule sidebar mark', () => {
     await settle()
     fireEvent.click(screen.getByText(en['mark.aria'].replace('{count}', '1')))
     expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it('shows a running spinner even for an ended one-shot task while activity is live, and clears when idle', async () => {
+    const source = sourceFor(async () => ({ ok: true, value: [entry('ended-task', SESSION, 'ended')] }))
+    const activity = createScheduleActivityRegistry()
+    const props = {
+      sessionId: SESSION,
+      useCatalog: bindSnapshotSelector(source.hooks.catalog),
+      useActivity: bindSnapshotSelector(activity.observable),
+      t: makeTranslate(en),
+    } as SessionScheduleMarkProps
+    render(<SessionScheduleMark {...props} />)
+    await settle()
+    expect(document.querySelector('[data-session-schedule-mark]')).toBeNull()
+
+    const unregister = activity.registry.register({
+      getSnapshot: () => new Set(['ended-task']),
+      subscribe: () => () => {},
+    })
+    await settle()
+    const runningMark = screen.getByText(en['mark.running']).parentElement as HTMLElement
+    expect(runningMark.getAttribute('data-session-schedule-mark')).toBe('running')
+    expect(runningMark.querySelector('[data-state="ongoing"]')).not.toBeNull()
+
+    unregister()
+    await settle()
+    expect(document.querySelector('[data-session-schedule-mark]')).toBeNull()
+    activity.dispose()
   })
 })

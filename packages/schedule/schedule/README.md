@@ -170,7 +170,10 @@ A compatible v3 uses `version: 3, compatibleVersions: [1, 2]`, extends this deco
 
 A v1 binary rejects a store after a v2 write. Invalid or ambiguous receipts reject rather than inventing their historical destination.
 
+<a id="dispatch-and-lifecycle"></a>
 ### Dispatch and lifecycle
+
+Timers run inside the Host; they do not wake a stopped application. After restart, the normal evaluator handles overdue tasks. Before enqueueing a reminder, Schedule awaits `schedule/prepare-message` handlers with the receiving Agent and exact solo or batched message. An adapter can select the task's saved model without changing the global default. Preparation failure leaves the task stored and undelivered; handlers must not enqueue the message themselves.
 
 All seven kinds use the normal evaluator. Shared [`Cron` and `RRule`](../../util/time/README.md) own pure parsing and bounded recurrence arithmetic; Schedule maps refusal reasons to its input errors and owns task policy, targets, and delivery floors. Existing Cron expression and zone stay authoritative. Reads and metadata edits preserve committed UTC occurrences and stored zone aliases.
 

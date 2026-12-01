@@ -36,7 +36,7 @@ export async function writeDefaultPreset(
   return response.ok ? undefined : response.error.message
 }
 
-/** One selectable preset. */
+/** One available preset for selection or historical labels. */
 export interface AgentPresetOption {
   /** Preset id, written to Settings and the label's fallback. */
   id: string
@@ -44,6 +44,8 @@ export interface AgentPresetOption {
   name?: string
   /** One sentence on what the preset is for. */
   description?: string
+  /** False hides this preset in catalogs while retaining its display copy. */
+  inCatalog?: boolean
 }
 
 /** Whether a shipped preset requires the Coding Tools preference.
@@ -52,6 +54,15 @@ export interface AgentPresetOption {
  */
 export function requiresCodingTools(preset: AgentPresetOption | undefined): boolean {
   return preset !== undefined && isBuiltInPreset(preset) && (preset.id === 'ptc' || preset.id === 'minimal')
+}
+
+/** Decide whether a preset belongs in the settings catalog and selection menus.
+ * @param preset Preset identity and optional catalog metadata.
+ * @param developerTools Whether the built-in coding presets are visible.
+ * @returns True when the preset belongs in the current catalog.
+ */
+export function showsPresetInCatalog(preset: AgentPresetOption, developerTools: boolean): boolean {
+  return preset.inCatalog !== false && (developerTools || !requiresCodingTools(preset))
 }
 
 /** One roster entry exactly as the host reports it. */
@@ -102,7 +113,7 @@ export async function beginRosterRead<S extends { status: string; error: string 
 }
 
 /**
- * The roster entries as the pickers render them: healthy presets only.
+ * The roster metadata for healthy presets, including internal entries used by session labels.
  *
  * The chip exists to choose the NEXT session's composition, and a broken
  * preset cannot compose one — offering it would defer the discovery of that
@@ -114,15 +125,16 @@ export async function beginRosterRead<S extends { status: string; error: string 
  * undefined" different shapes — so the spread dance belongs in one place rather than
  * once per store.
  * @param presets - the roster the host answered with.
- * @returns one option per selectable preset, in roster order.
+ * @returns one option per available preset, in roster order.
  */
 export function presetOptions(
-  presets: readonly { id: string; name?: string; description?: string; broken?: string }[],
+  presets: readonly RosterPreset[],
 ): AgentPresetOption[] {
   return presets.filter(preset => preset.broken === undefined).map(preset => ({
     id: preset.id,
     ...preset.name === undefined ? {} : { name: preset.name },
     ...preset.description === undefined ? {} : { description: preset.description },
+    ...preset.inCatalog === undefined ? {} : { inCatalog: preset.inCatalog },
   }))
 }
 

@@ -2,37 +2,27 @@
 - heading "内置" [level=3]
 - list:
   - listitem:
-    - 'button "新任务默认: 标准模式" [disabled] [pressed]':
-      - text: 新任务默认
+    - button "标准模式 standard 默认 处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。":
+      - text: 标准模式
       - code: standard
-      - text: 标准模式 处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。
-    - 'button "模式说明: 标准模式"': 模式说明
-    - 'button "如何使用: 标准模式"': 如何使用
-    - 'button "查看配置: 标准模式"': 查看配置
+      - text: 默认 处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。
   - listitem:
-    - 'button "设为新任务默认: PTC 模式"':
-      - text: 内置
+    - button "PTC 模式 ptc 包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。":
+      - text: PTC 模式
       - code: ptc
-      - text: PTC 模式 包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。
-    - 'button "模式说明: PTC 模式"': 模式说明
-    - 'button "如何使用: PTC 模式"': 如何使用
-    - 'button "查看配置: PTC 模式"': 查看配置
+      - text: 包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。
   - listitem:
-    - 'button "设为新任务默认: 极简模式"':
-      - text: 内置
+    - button "极简模式 minimal Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。":
+      - text: 极简模式
       - code: minimal
-      - text: 极简模式 Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。
-    - 'button "模式说明: 极简模式"': 模式说明
-    - 'button "如何使用: 极简模式"': 如何使用
-    - 'button "查看配置: 极简模式"': 查看配置
+      - text: Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。
   - listitem:
-    - 'button "设为新任务默认: 创造模式"':
-      - text: 内置
+    - button "创造模式 cordis 用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。":
+      - text: 创造模式
       - code: cordis
-      - text: 创造模式 用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。
-    - 'button "模式说明: 创造模式"': 模式说明
-    - 'button "如何使用: 创造模式"': 如何使用
-    - 'button "查看配置: 创造模式"': 查看配置
+      - text: 用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。
 - heading "自定义" [level=3]
-- button "让 Agent 帮我创建预设模式"
+- list:
+  - listitem:
+    - button "让 Agent 帮我创建预设模式": 让 Agent 帮我创建预设模式 用对话编写插件，或组合工具与提示词创建新模式
 - button "打开配置文件"

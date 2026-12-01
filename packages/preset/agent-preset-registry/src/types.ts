@@ -14,6 +14,8 @@ export interface AgentPresetRow {
   readonly name?: string
   /** One sentence on what this preset is for. */
   readonly description?: string
+  /** False omits the preset from catalogs while retaining its label for existing sessions. */
+  readonly inCatalog?: boolean
   /** Why this preset cannot compose a session; absent when it can. */
   readonly broken?: string
 }

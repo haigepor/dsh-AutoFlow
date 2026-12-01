@@ -29,6 +29,8 @@
  */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import { TaskTemplates, TaskInstructions, TaskSummary, TaskContextActions } from './TaskTemplates.tsx'
+export type { TaskInstructionsInput, TaskTemplateSelection } from './TaskTemplates.tsx'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -57,6 +59,8 @@ import { SessionScheduleMark } from './SessionScheduleMark.tsx'
 import { TaskTabBindings } from './task-tab-bindings.ts'
 import { createEditorStore } from './editor-store.ts'
 import { TaskManagerPage, type TaskManagerInjected } from './TaskManagerPage.tsx'
+import { createScheduleActivityRegistry, type ScheduleActivityRegistry } from './schedule-activity.ts'
+export type { ScheduleActivityRegistry } from './schedule-activity.ts'
 import type { TaskDetailInjected } from './TaskDetail.tsx'
 import { TaskManagerIcon } from './TaskManagerIcon.tsx'
 import { sessionLinkState } from './session-link.ts'
@@ -65,6 +69,13 @@ import { en as managerEn, ja as managerJa, es as managerEs, fr as managerFr, de 
 
 const MANAGER_NS = 'schedule.manager'
 const PANEL_ID = 'schedules' as MainPanelId
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Optional client registry allowing plugins to report active background execution bound to ScheduleIds. */
+    scheduleActivity: ScheduleActivityRegistry
+  }
+}
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -104,6 +115,13 @@ function inputCorrection(error: RemoteFailure): 'host.notFuture' | 'host.invalid
  * @param ctx - browser services used by these contributions.
  */
 export function apply(ctx: ClientContext): void {
+  const activity = createScheduleActivityRegistry()
+  ctx.provide('scheduleActivity', activity.registry)
+  ctx.effect(() => () => { activity.dispose() }, 'ui-schedule: activity registry')
+  ctx.slots.registerFactory({ name: 'schedule.task.templates', scope: 'root', children: { 'schedule.task.templates.actions': { kind: 'list', scope: 'root' } } }, TaskTemplates)
+  ctx.slots.registerFactory({ name: 'schedule.task.instructions', scope: 'root', locale: MANAGER_NS, children: { 'schedule.task.instructions.editor': { kind: 'chain', scope: 'root' } } }, TaskInstructions)
+  ctx.slots.registerFactory({ name: 'schedule.task.summary', scope: 'root', children: { 'schedule.task.summary.content': { kind: 'chain', scope: 'root' } } }, TaskSummary)
+  ctx.slots.registerFactory({ name: 'schedule.task.context-actions', scope: 'root', children: { 'schedule.task.context-actions.content': { kind: 'chain', scope: 'root' } } }, TaskContextActions)
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-schedule: dictionaries')
   const managerDictionaries = {
     zh: managerZh,
@@ -222,6 +240,7 @@ export function apply(ctx: ClientContext): void {
       store: createEditorStore(),
       inject: (): TaskManagerInjected => ({
         ...detail,
+        activity: activity.observable,
         onNewTask: () => { ctx.uiWorkspace.startSession(undefined, { prompt: t('host.createPrompt'), whenDraftExists: 'append' }) },
         onClearEnded: async () => {
           const outcome = await clearEnded()
@@ -281,7 +300,7 @@ export function apply(ctx: ClientContext): void {
       id: 'schedule-mark',
       order: 10,
       locale: NS,
-      inject: () => ({ hooks: { catalog: manager.hooks.catalog } }),
+      inject: () => ({ hooks: { catalog: manager.hooks.catalog, activity: activity.observable } }),
     }, SessionScheduleMark))
     yield ctx.slots.inject('sidebar.session.row.hover', () => ctx.slots.register({
       name: 'sidebar.session.row.hover',
