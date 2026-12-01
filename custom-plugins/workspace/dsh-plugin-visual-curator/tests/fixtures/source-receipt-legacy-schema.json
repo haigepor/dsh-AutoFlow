@@ -1,0 +1,255 @@
+{
+  "endpoint": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "measurements": {
+        "type": "object",
+        "properties": {
+          "m1": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "cropImageVersionId": {
+                    "type": "string",
+                    "const": "legacy-detail"
+                  },
+                  "edge": {
+                    "type": "string",
+                    "const": "bottom"
+                  },
+                  "status": {
+                    "type": "string",
+                    "const": "measured"
+                  },
+                  "coordinate": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "part": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240
+                  },
+                  "entityId": {
+                    "type": "string",
+                    "const": "mother"
+                  }
+                },
+                "required": [
+                  "cropImageVersionId",
+                  "edge",
+                  "status",
+                  "coordinate",
+                  "part",
+                  "entityId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "cropImageVersionId": {
+                    "type": "string",
+                    "const": "legacy-detail"
+                  },
+                  "edge": {
+                    "type": "string",
+                    "const": "bottom"
+                  },
+                  "status": {
+                    "type": "string",
+                    "const": "unknown"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240,
+                    "description": "Name the specific visible endpoint, obscuring pixels or unclear connection that prevents this measurement; do not submit a placeholder."
+                  },
+                  "entityId": {
+                    "type": "string",
+                    "const": "mother"
+                  }
+                },
+                "required": [
+                  "cropImageVersionId",
+                  "edge",
+                  "status",
+                  "reason",
+                  "entityId"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": [
+          "m1"
+        ],
+        "additionalProperties": false,
+        "description": "[{\"key\":\"m1\",\"entityId\":\"mother\",\"edge\":\"bottom\",\"cropImageVersionId\":\"legacy-detail\"}]"
+      }
+    },
+    "required": [
+      "measurements"
+    ],
+    "additionalProperties": false
+  },
+  "framing": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "string",
+        "const": "wallpaper-source-framing-v1"
+      },
+      "imageVersionId": {
+        "type": "string",
+        "const": "legacy-source"
+      },
+      "result": {
+        "type": "string",
+        "enum": [
+          "confirmed",
+          "corrected",
+          "uncertain"
+        ]
+      },
+      "reason": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      },
+      "findings": {
+        "minItems": 1,
+        "maxItems": 1,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "entityId": {
+              "type": "string",
+              "enum": [
+                "mother"
+              ]
+            },
+            "rect": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "width": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1
+                },
+                "height": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "width",
+                "height"
+              ],
+              "additionalProperties": false
+            },
+            "sourceEdges": {
+              "maxItems": 4,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "left",
+                  "top",
+                  "right",
+                  "bottom"
+                ]
+              }
+            },
+            "layoutFocus": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "width": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1
+                },
+                "height": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "width",
+                "height"
+              ],
+              "additionalProperties": false
+            },
+            "evidenceImageVersionIds": {
+              "minItems": 1,
+              "maxItems": 4,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "legacy-detail"
+                ]
+              }
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
+          },
+          "required": [
+            "entityId",
+            "rect",
+            "sourceEdges",
+            "evidenceImageVersionIds",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "version",
+      "imageVersionId",
+      "result",
+      "reason",
+      "findings"
+    ],
+    "additionalProperties": false
+  },
+  "local": "Measure coordinate only as a fraction within the bound crop: 0 is its left/top edge and 1 its right/bottom edge. cropBoundary uses that same local axis. Do not calculate source pixels, global fractions or placement. The Host performs all transforms. sourceFrameEdges lists which edges of each image are real original-frame edges; other image edges are crop boundaries. The original is an identity/connection reference, not a coordinate frame for these measurements. Preserve unknown when an endpoint is hidden or outside the supplied crop.",
+  "grid": "Measure coordinate only as a fraction within the bound crop: 0 is its left/top edge and 1 its right/bottom edge. cropBoundary uses that same local axis. Do not calculate source pixels, global fractions or placement. The Host performs all transforms. sourceFrameEdges lists which edges of each image are real original-frame edges; other image edges are crop boundaries. The original is an identity/connection reference, not a coordinate frame for these measurements. Preserve unknown when an endpoint is hidden or outside the supplied crop. Detail views have cyan 0.1-spaced coordinate guides and numeric ticks along the top/left. These guides are diagnostic overlays, not source objects. Read the actual endpoint against these ticks: 0.2 means 20%, while 0.02 means 2%. Keep the same image dimensions and crop-local frame; the unmarked original remains the identity and pixel reference."
+}

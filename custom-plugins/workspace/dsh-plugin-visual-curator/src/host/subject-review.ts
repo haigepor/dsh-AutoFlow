@@ -10,17 +10,19 @@ export function focusRuleVerdict(ruleIds: readonly string[], results: Results): 
   return states.includes('violated') ? 'not-matched' : states.some(state => state !== 'satisfied') ? 'unknown' : 'matched'
 }
 
-/** @param rules Exact reviewed rules. @param output Validated v3 response. @returns Consistent rule results and focal requirements; reference-only hints keep their original strength. */
-export function subjectReviewResults(rules: readonly Rule[], output: VisionReview): { ruleResults: VisionReview['ruleResults']; focusRuleIds: string[] } {
+/** @param rules Exact reviewed rules. @param output Validated v3 response. @param policy New tasks separate subject dominance from clothing, pose and other preferences. @returns Rule judgments and independently scoped focal evidence; legacy tasks retain whole-rule focal checks. */
+export function subjectReviewResults(rules: readonly Rule[], output: VisionReview, policy?: 'dominance-v2'): { ruleResults: VisionReview['ruleResults']; focusRuleIds: string[]; focusResults: { ruleId: string; result: string }[] } {
   const focus = (output.subjectFocus ?? []).filter(item => rules.some(rule => rule.ruleId === item.ruleId && rule.strength !== 'reference-only'))
+  const ruleResults = output.ruleResults.map(result => {
+    const evidence = focus.find(item => item.ruleId === result.ruleId)
+    if (!evidence || evidence.requirement === 'presence-or-exclusion') return result
+    const status = evidence.requirement === 'unknown' || evidence.observed === 'unknown' ? 'unknown' : evidence.observed === 'dominant' ? result.status : 'violated'
+    return status === result.status ? result : { ...result, status, reason: evidence.reason }
+  })
   return {
     focusRuleIds: focus.filter(item => item.requirement !== 'presence-or-exclusion').map(item => item.ruleId),
-    ruleResults: output.ruleResults.map(result => {
-      const evidence = focus.find(item => item.ruleId === result.ruleId)
-      if (!evidence || evidence.requirement === 'presence-or-exclusion') return result
-      const status = evidence.requirement === 'unknown' || evidence.observed === 'unknown' ? 'unknown' : evidence.observed === 'dominant' ? result.status : 'violated'
-      return status === result.status ? result : { ...result, status, reason: evidence.reason }
-    }),
+    ruleResults,
+    focusResults: policy ? focus.map(item => ({ ruleId: item.ruleId, result: item.requirement === 'unknown' || item.observed === 'unknown' ? 'unknown' : item.observed === 'dominant' ? 'satisfied' : 'violated' })) : ruleResults.map(item => ({ ruleId: item.ruleId, result: item.status })),
   }
 }
 

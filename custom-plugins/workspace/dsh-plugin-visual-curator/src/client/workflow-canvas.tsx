@@ -2,7 +2,10 @@
 /** @jsx React.createElement */
 /** @jsxFrag React.Fragment */
 /** Batch summaries and independent image workflows reuse saved task evidence and existing actions. */
-import { ReactFlow, Background, MiniMap, Handle, Position, Panel, NodeResizer, SelectionMode, MarkerType, useViewport, useReactFlow, useUpdateNodeInternals, type Node, type NodeProps, type ReactFlowInstance } from '@xyflow/react'
+import { createPortal } from 'react-dom'
+import { createWorkflowNodeHeader } from './workflow-node-header.tsx'
+import { createSearchAgentCard, searchCanvasStages, searchCanvasTitles, searchAgentPhase, type SearchCanvasStage } from './search-agent-canvas.tsx'
+import { ReactFlow, Background, MiniMap, Handle, Position, Panel, NodeResizer, SelectionMode, useViewport, useReactFlow, useUpdateNodeInternals, type Node, type NodeProps, type ReactFlowInstance } from '@xyflow/react'
 import type { ExecutionNavigation, WorkflowLocation } from './workbench-navigation.ts'
 import { z } from 'zod'
 import { wallpaperVerdict } from '../shared/wallpaper.ts'
@@ -21,23 +24,29 @@ import type { SearchLaunchDraft } from './search-launch-store.ts'
 import type { SearchLaunchView } from '../shared/search-launch.ts'
 import type { WorkflowHistoryTarget } from '../shared/workflow-history.ts'
 import { preferredWorkflowBatch, workflowWallpaperPhase, workflowBatchPhase, workflowReferencePhase, workflowLaunchPhase, workflowSearchStage } from './workflow-current-task.ts'
-import { createWorkflowEdge, type WorkflowEdge } from './workflow-edge.tsx'
-import { wallpaperStage, workflowPhase, workflowPhaseKeys, type WorkflowPhase, type WallpaperStep } from './workflow-node-state.ts'
+import { createWorkflowEdge, workflowReworkEdge, type WorkflowEdge } from './workflow-edge.tsx'
+import { wallpaperStage, workflowFocusStep, workflowPhase, workflowPhaseKeys, type WorkflowPhase, type WallpaperStep } from './workflow-node-state.ts'
 import { createCanvasStyleSidebar } from './canvas-style-sidebar.tsx'
 import type { WorkbenchText } from './workbench-locale.ts'
 import { safeResourcePath } from './store.ts'
 import { createImageGallery } from './image-gallery.tsx'
 import { createReferencePreview } from './reference-preview.tsx'
 import { createSelectField } from './select-field.tsx'
-import { workflowConnectionSpacing, createWorkflowCanvasLayout, workflowStaggeredPositions, type WorkflowNodeKind } from './workflow-canvas-layout.ts'
+import { createWorkflowCanvasLayout, imageWorkflowCardWidth, type WorkflowNodeKind } from './workflow-canvas-layout.ts'
+import { buildStageEdges, computeStageTrunkRatios, computeStaggeredDagLayout, EXPAND_BRANCH_STEP, MAX_EXPANDED_BRANCHES, partitionStageBranches, STACK_COLLAPSE_THRESHOLD } from './workflow-dag-layout.ts'
+import { createWorkflowStackedNode, type StackedDeckMeta } from './workflow-stacked-node.tsx'
 import { wallpaperImageWorkStatus } from '../shared/wallpaper.ts'
 import { createWallpaperCanvas, type WallpaperInvoke } from './wallpaper-canvas.tsx'
+import { createWallpaperStageReasoning, wallpaperStageModelActivity, type WallpaperWorkerSession } from './wallpaper-stage-reasoning.tsx'
+import { createWallpaperExecutionSession, wallpaperExecutionSessions, type WallpaperExecutionRole } from './wallpaper-execution-session.tsx'
 import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
-import { imageWorkflowWindow, imageWorkflowRework, imageWorkflowStageReached, fixedImageWorkflowNodeId, imageWorkflowPresentationStages, imageWorkflowConnections, type ImageWorkflowStage, planningImageLane, imageWorkflowPhase, imageWorkflowStagePhase } from './workflow-image-branches.ts'
+import { imageWorkflowWindow, imageWorkflowGroups, imageWorkflowRework, imageWorkflowStageReached, fixedImageWorkflowNodeId, imageWorkflowPresentationStages, imageWorkflowConnections, type ImageWorkflowStage, planningImageLane, imageWorkflowPhase, imageWorkflowStagePhase } from './workflow-image-branches.ts'
 type WallpaperController = ReturnType<ReturnType<typeof createWallpaperCanvas>['useWallpaper']>
 
 /** Current collection and task actions; historical nodes use the task's frozen source metadata. */
 export interface AutomaticWorkflowContext {
+  batchPickerId?: string | undefined
+  actionsTargetId?: string | undefined
   style: StyleView; referenceImages: ImageView[]; referencePage: Pick<ReferencePageView, 'total' | 'counts'> | undefined
   referenceTask: GalleryTaskView | undefined; analysis: AnalysisTask | StyleAnalysisView | undefined
   busy: boolean; canSearch: boolean; useDatasets: WorkbenchProps['useDatasets']
@@ -45,6 +54,7 @@ export interface AutomaticWorkflowContext {
   onDatasets(id?: string): void; onRefreshDatasets(): void; onGenerateDataset(): void; onOrganize(): void; onSearch(notes?: string): void
   onCrop(batch: SearchBatch, imageId: string): Promise<void>
   wallpaper?: WallpaperInvoke; onWallpaperSearch?(notes?: string): void; pollIntervalMs?: number
+  liveConversation?: WorkbenchProps['actions']['liveConversation']; batchSidebar?: WorkbenchProps['actions']['batchSidebar']; renderFactorySlot?: WorkbenchProps['renderFactorySlot']
   useLaunches: WorkbenchProps['useLaunches']; launches: WorkbenchProps['actions']['launches']
   profileActions: Pick<WorkbenchProps['actions'], 'execute' | 'reconcileProfile'>; onProfile(): void
 }
@@ -60,21 +70,31 @@ export interface AutomaticWorkflowProps {
   onOpen(runId: string, sessionId?: string): Promise<void>
 }
 
-const preparedSession = (launch: LaunchCard) => launch.sessionReady === false || ['preparing', 'creating-session', 'unknown', 'rejected'].includes(launch.stage) ? undefined : launch.sessionId
+const preparedSession = (launch: { stage: string; sessionId?: string | undefined; sessionReady?: boolean | undefined }) => launch.sessionReady === false || ['preparing', 'creating-session', 'unknown', 'rejected'].includes(launch.stage) ? undefined : launch.sessionId
 type LaunchCard = { id: string; input: SearchLaunchDraft; stage: SearchLaunchView['stage'] | 'unknown' | 'rejected'; status: string; sessionId?: string; sessionReady?: boolean; runIds?: string[]; runStatus?: string; stopping?: boolean; createdAt?: string; errorCode?: string }
 type Lane = { id: string; batch?: SearchBatch; launch?: LaunchCard }
 type Removal = { target: WorkflowHistoryTarget; label: string; active: boolean; operationId: string }
 type NodeData = {
+  searchStage?: SearchCanvasStage
+  searchOrdinal?: number
+  searchTaskId?: string | undefined
+  searchBranchSuffix?: string | undefined
+  stacked?: StackedDeckMeta | undefined
+  attemptBadge?: string | undefined
+  groupHeading?: string | undefined
   image?: { id: string; index: number; stage: ImageWorkflowStage; ordinal?: number; upcoming?: boolean; previousReview?: boolean }
+  modelActivity?: ReturnType<typeof wallpaperStageModelActivity>
   upcoming?: boolean; processing?: boolean; finals?: boolean
   kind: WorkflowNodeKind | 'decision'; phase: WorkflowPhase; size: { width: number; height?: number | undefined }; resize(value: { width: number; height: number }): void; beginResize(): void; endResize(): void; resetSize(): void; laneId: string; label: string; launch: LaunchCard | undefined; focused: boolean; collapsed: boolean; collapse(): void; focus(): void; settings(): void; context: AutomaticWorkflowContext; t: WorkbenchText; dataset: DatasetEntry | undefined
   datasets: DatasetClientState; batch: SearchBatch | undefined; loading: boolean; opening: boolean; refreshKey: number; pageSize: number
   preview(imageId: string): void; resume(): void; open(): void; crop(imageId: string): void; remove(): void; moreImages(): Promise<void>
   deleting: boolean; hasInput: boolean; hasOutput: boolean; wallpaper: WallpaperController
+  openExecution(role: WallpaperExecutionRole): void
+  openWorker(worker: WallpaperWorkerSession): void
   appearances: Set<string>
   receiving: boolean; ports?: { id: string; type: 'source' | 'target'; side: Position; phase: WorkflowPhase }[]
 }
-type FlowNode = Node<NodeData, 'workflow'>
+type FlowNode = Node<NodeData>
 
 const activeTask = (status: string) => ['created', 'running', 'pausing', 'cancelling'].includes(status)
 const removable = (status: string) => ['completed', 'failed', 'cancelled'].includes(status)
@@ -104,9 +124,33 @@ function nodePhase(data: Pick<NodeData, 'kind' | 'context' | 'batch' | 'dataset'
   const current = context.referenceTask && galleryTaskActive(context.referenceTask.status) ? 'running' : workflowPhase(context.analysis?.status)
   return workflowReferencePhase(current, launch?.input.modelProfileId, context.style.modelProfile?.id, dataset)
 }
-function connection(id: string, source: string, target: string, phase: WorkflowPhase, rework = false, label?: string, waitingForInput = false): WorkflowEdge {
+const portPhaseRank: Record<WorkflowPhase, number> = {
+  failed: 8,
+  attention: 7,
+  running: 6,
+  blocked: 5,
+  paused: 4,
+  queued: 3,
+  completed: 2,
+  cancelled: 1,
+  idle: 0,
+}
+
+function registerPort(node: FlowNode, type: 'source' | 'target', side: Position, phase: WorkflowPhase): string {
+  const id = `${type}-${side}`
+  const ports = node.data.ports ?? (node.data.ports = [])
+  const existing = ports.find(port => port.id === id)
+  if (existing) {
+    if (portPhaseRank[phase] > portPhaseRank[existing.phase]) existing.phase = phase
+    return id
+  }
+  ports.push({ id, type, side, phase })
+  return id
+}
+
+function connection(id: string, source: string, target: string, phase: WorkflowPhase, waitingForInput = false, trunkRatio?: number): WorkflowEdge {
   const flowing = phase === 'running' || waitingForInput
-  return { id, source, target, type: 'workflow', data: { phase, rework, flowing }, ...(rework ? { markerEnd: { type: MarkerType.ArrowClosed, color: 'var(--dsw-alias-state-warn-primary)' } } : {}), ...(label ? { label } : {}) }
+  return { id, source, target, type: 'workflow', data: { phase, flowing, ...(trunkRatio === undefined ? {} : { trunkRatio }) } }
 }
 
 function connectPorts(nodes: FlowNode[], edges: WorkflowEdge[], epoch: number) {
@@ -121,13 +165,14 @@ function connectPorts(nodes: FlowNode[], edges: WorkflowEdge[], epoch: number) {
     const dx = target.position.x + targetWidth / 2 - source.position.x - width / 2
     const dy = target.position.y + targetHeight / 2 - source.position.y - height / 2
     const horizontalGap = Math.abs(dx) - (width + targetWidth) / 2, verticalGap = Math.abs(dy) - (height + targetHeight) / 2
-    const vertical = verticalGap > Math.max(24, horizontalGap)
-    const from = vertical ? dy >= 0 ? Position.Bottom : Position.Top : dx >= 0 ? Position.Right : Position.Left
-    const to = vertical ? dy >= 0 ? Position.Top : Position.Bottom : dx >= 0 ? Position.Left : Position.Right
-    const phase = edge.data.flowing ? 'running' : edge.data.phase
-    edge.sourceHandle = edge.id + ':source'; edge.targetHandle = edge.id + ':target'
-    source.data.ports!.push({ id: edge.sourceHandle, type: 'source', side: from, phase })
-    target.data.ports!.push({ id: edge.targetHandle, type: 'target', side: to, phase })
+    const vertical = horizontalGap <= 0 && verticalGap > 24
+    const side = edge.data.returnCorridor?.side
+    const returnSide = side === 'top' ? Position.Top : side === 'left' ? Position.Left : side === 'right' ? Position.Right : undefined
+    const from = returnSide ?? (vertical ? dy >= 0 ? Position.Bottom : Position.Top : dx >= 0 ? Position.Right : Position.Left)
+    const to = returnSide ?? (vertical ? dy >= 0 ? Position.Top : Position.Bottom : dx >= 0 ? Position.Left : Position.Right)
+    const phase = edge.data.flowing ? 'running' : side && edge.data.phase === 'running' ? 'idle' : edge.data.phase
+    edge.sourceHandle = registerPort(source, 'source', from, phase)
+    edge.targetHandle = registerPort(target, 'target', to, phase)
   }
 }
 
@@ -136,7 +181,11 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
   const { Button, Tag, StateDot, ZoomControls, AnimatedCollapse, Modal } = ui
   const ReferencePreview = createReferencePreview(React, ui), ImageGallery = createImageGallery(React, ui), SelectField = createSelectField(React, ui)
   const useLayout = createWorkflowCanvasLayout(React), StyleSidebar = createCanvasStyleSidebar(React, ui)
-  const { useWallpaper, ImageNavigator, ImageStepCard, DecisionCard, UpcomingStepCard, StepHistory, Dialogs: WallpaperDialogs } = createWallpaperCanvas(React, ui)
+  const { useWallpaper, ImageNavigator, ImageStepCard, DecisionCard, UpcomingStepCard, StepHistory, TaskStatus, Dialogs: WallpaperDialogs } = createWallpaperCanvas(React, ui)
+  const StageReasoning = createWallpaperStageReasoning(React, ui)
+  const Execution = createWallpaperExecutionSession(React, ui)
+  const NodeHeader = createWorkflowNodeHeader(React, ui)
+  const SearchAgentCard = createSearchAgentCard(React, ui)
   const resource = (path: string) => { const safe = safeResourcePath(path); return safe ? new URL(safe.slice(1), document.baseURI).href : undefined }
 
   function ReferencesNode({ data }: { data: NodeData }) {
@@ -177,6 +226,7 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
       </> : <p className="vc-flow-muted" role="status">{t(generating ? 'workflowGeneratingDataset' : analyzing ? 'workflowWaitingDatasetInput' : frozen ? 'workflowDatasetUnavailable' : 'workflowWaitingDataset')}</p>}
       {generating && <div className="vc-flow-progress"><StateDot state="ongoing" /><span>{t('workflowGeneratingDataset')}</span></div>}
       <div className="vc-flow-node-actions">
+        {current && dataset && !batch && context.canSearch && <Button size="sm" variant="primary" disabled={generating || analyzing || context.busy} onClick={() => context.onSearch()}>{t('newTask')}</Button>}
         {dataset || !frozen ? <Button size="sm" variant="outline" onClick={() => context.onDatasets(dataset?.id)}>{t('workflowDatasetDetails')}</Button> : <Button size="sm" variant="outline" disabled={data.opening} onClick={data.open}>{t('taskRunInformation')}</Button>}
         {current && !dataset && context.style.modelProfile && <Button size="sm" variant="outline" disabled={generating || analyzing || context.busy || context.style.modelProfile.stale} onClick={context.onGenerateDataset}>{t('workflowCreateDataset')}</Button>}
         {current && <Button size="sm" variant="ghost" disabled={generating || analyzing || context.busy} onClick={context.onOrganize}>{t('workflowOrganizeAgain')}</Button>}
@@ -197,7 +247,7 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
       setPage({ runId: batch.runId, index: nextIndex })
     }
     return <div className="vc-flow-node-body vc-flow-results-body nodrag nopan nowheel">
-      <div className="vc-flow-result-heading"><div className="vc-flow-node-badges"><Tag tone="info">{t(batch.kind === 'crop' ? 'cropKind' : 'searchKind')}</Tag><Tag tone={batch.status === 'failed' ? 'danger' : batch.status === 'completed' ? 'success' : 'neutral'}>{t(batch.status)}</Tag></div><time dateTime={batch.createdAt}>{new Date(batch.createdAt).toLocaleString()}</time></div>
+      <div className="vc-flow-result-heading"><div className="vc-flow-node-badges"><Tag tone="info">{t(batch.kind === 'crop' ? 'cropKind' : 'searchKind')}</Tag><Tag tone={batch.status === 'failed' ? 'danger' : batch.status === 'completed' ? 'success' : batch.status === 'cancelling' ? 'warning' : 'neutral'}>{t(batch.status)}</Tag></div><time dateTime={batch.createdAt}>{new Date(batch.createdAt).toLocaleString()}</time></div>
       {batch.taskBrief && <p className="vc-flow-task-brief">{batch.taskBrief}</p>}<SearchProgress batch={batch} t={t} />
       <div className="vc-flow-metrics"><strong>{batch.matched}</strong>{batch.targetCount && <span>/ {batch.targetCount}</span>}<span>{t(batch.previewOnly ? 'taskPreviewMatched' : 'workflowMatchedResult')}</span></div>
       {batch.status === 'completed' && batch.targetCount && batch.matched < batch.targetCount && <Tag tone="warning">{t('workflowTargetUnmet')}</Tag>}
@@ -225,8 +275,9 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
     const stage = { preparing: 'searchLaunchBadgePreparing', 'creating-session': 'searchLaunchBadgePreparing', 'preparing-dataset': 'workflowGeneratingDataset', attaching: 'workflowAttaching', submitting: 'workflowSubmitting', accepted: launch.runIds?.length ? 'workflowReadingRun' : 'workflowConversationPreparation', stopped: 'searchLaunchBadgeStopped', unknown: 'searchLaunchBadgeUnknown', rejected: 'failed' } as const
     return <div className="vc-flow-node-body nodrag nopan nowheel">
       <div className="vc-flow-node-badges"><Tag tone={failure ? 'warning' : 'info'}>{t(stage[launch.stage])}</Tag><span className="vc-flow-muted">{t('targetCountLabel')} {launch.input.targetCount}</span></div>
-      <p className="vc-flow-task-brief">{launch.input.taskBrief}</p><p className="vc-flow-muted" role={launch.status === 'accepted' ? 'status' : undefined}>{t(launch.status === 'accepted' ? launch.runIds?.length ? 'workflowReadingRunHint' : 'workflowAwaitingRunHint' : 'workflowPreparationHint')}</p>
+      <p className="vc-flow-task-brief">{launch.input.taskBrief}</p>
       {launch.errorCode && <div className="vc-notice" role="alert">{t('searchLaunchTaskAttention')} <code>{launch.errorCode}</code></div>}
+      {sessionId && !failure && launch.status !== 'stopped' && context.renderFactorySlot && <StageReasoning key={launch.id} activity={{ requestId: launch.id, source: { kind: 'conversation', request: { kind: 'native-session', sessionId, requestId: launch.id } } }} liveConversation={context.liveConversation} renderFactorySlot={context.renderFactorySlot} t={t} />}
       <div className="vc-flow-node-actions">{sessionId && <Button size="sm" variant="outline" onClick={() => { context.launches.openSession(sessionId) }}>{t('workflowOpenSearchSession')}</Button>}{failure && <Button size="sm" variant="outline" onClick={() => { void context.launches.refresh() }}>{t('refresh')}</Button>}{['failed', 'unknown'].includes(launch.status) && <Button size="sm" variant="outline" disabled={launch.stopping} onClick={() => { void context.launches.start(launch.input) }}>{t('retry')}</Button>}{stoppableLaunch(launch) && <Button size="sm" variant="ghost" disabled={launch.stopping} onClick={() => { void context.launches.stop(launch.id) }}>{t(launch.stopping ? 'searchLaunchBadgeStopping' : 'searchLaunchStop')}</Button>}<Button size="sm" variant="ghost" className="vc-search-batch-delete" disabled={data.deleting} onClick={data.remove}><ui.IconTrashOutlineRegular size={14} />{t('workflowDeleteBatch')}</Button></div>
     </div>
   }
@@ -234,24 +285,28 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
   function SearchProgress({ batch, t }: { batch: SearchBatch; t: WorkbenchText }) {
     const label = workflowSearchStage(batch), progress = batch.progress
     if (!progress || batch.kind !== 'search') return null
-    return <div className="vc-flow-search-progress" role="status">{label && <Tag tone="info">{t(label)}</Tag>}<div className="vc-flow-facts"><span>{t('taskCandidates')} {progress.counts.candidates ?? 0}</span><span>{t('taskScreeningReviewed')} {progress.counts.screeningReviewed ?? 0}</span><span>{t('taskDeepReviewed')} {progress.counts.deepReviewed ?? 0}</span></div>{activeTask(batch.status) && !batch.matched && <p className="vc-flow-muted">{t('workflowSearchNoMatchesYet')}</p>}</div>
+    return <div className="vc-flow-search-progress" role="status">{label && <Tag tone="info">{t(label)}</Tag>}<div className="vc-flow-facts"><span>{t('taskCandidates')} {progress.counts.candidates ?? 0}</span><span>{t('taskScreeningReviewed')} {progress.counts.screeningReviewed ?? 0}</span><span>{t('taskDeepReviewed')} {progress.counts.deepReviewed ?? 0}</span></div></div>
   }
 
   function BatchResults({ data }: { data: NodeData }) {
     const { batch, t } = data
     if (!batch) return <ResultsNode data={data} />
-    return <div className="vc-flow-node-body nodrag nopan nowheel"><div className="vc-flow-metrics"><strong>{batch.matched}</strong><span>/ {batch.targetCount ?? batch.matched}</span><Tag tone={data.phase === 'completed' ? 'success' : 'neutral'}>{t(batch.previewOnly ? 'taskPreviewMatched' : 'workflowMatchedResult')}</Tag></div><p className="vc-planning-image-subject">{batch.taskBrief}</p><SearchProgress batch={batch} t={t} /><div className="vc-flow-node-actions"><Button size="sm" variant="outline" disabled={data.opening} onClick={data.open}>{t('taskRunInformation')}</Button>{batch.status === 'completed' && batch.matched > 0 && !batch.wallpaper && data.wallpaper.enabled && <Button size="sm" variant="outline" onClick={data.settings}>{t('wallpaperStartBatch')}</Button>}</div></div>
+    return <div className="vc-flow-node-body nodrag nopan nowheel"><div className="vc-flow-metrics"><strong>{batch.matched}</strong><span>/ {batch.targetCount ?? batch.matched}</span><Tag tone={batch.status === 'cancelling' ? 'warning' : data.phase === 'completed' ? 'success' : 'neutral'}>{t(batch.status === 'cancelling' ? 'cancelling' : batch.previewOnly ? 'taskPreviewMatched' : 'workflowMatchedResult')}</Tag></div><p className="vc-planning-image-subject">{batch.taskBrief}</p><SearchProgress batch={batch} t={t} />{data.phase === 'running' && batch.sessionId && !batch.agents && data.context.renderFactorySlot && <StageReasoning key={batch.runId} activity={{ requestId: batch.runId, source: { kind: 'conversation', request: { kind: 'native-session', sessionId: batch.sessionId, requestId: batch.runId } } }} liveConversation={data.context.liveConversation} renderFactorySlot={data.context.renderFactorySlot} t={t} />}<div className="vc-flow-node-actions"><Button size="sm" variant="outline" disabled={data.opening} onClick={data.open}>{t('taskRunInformation')}</Button>{batch.status === 'completed' && batch.matched > 0 && !batch.wallpaper && data.wallpaper.enabled && <Button size="sm" variant="outline" onClick={data.settings}>{t('wallpaperStartBatch')}</Button>}</div></div>
   }
 
   function DownstreamSummary({ data }: { data: NodeData }) {
     const { batch, t, kind } = data, detail = data.focused ? data.wallpaper.value : null
-    const summary = detail ? { ...batch?.wallpaper, status: detail.status, total: detail.total, planned: detail.counts.planned ?? 0, rendered: detail.counts.rendered ?? 0, reviewed: detail.counts.reviewed ?? 0, passed: detail.counts.passed ?? 0, counts: detail.counts, attention: (detail.counts['needs-review'] ?? 0) + (detail.counts['technical-failed'] ?? 0) + (detail.counts.rejected ?? 0), budgetStopped: detail.state.budgetStopped, errorCode: detail.errorCode } : batch?.wallpaper
-    const done = summary ? data.processing ? summary.rendered : data.finals ? summary.passed : kind === 'downloading' ? summary.counts?.downloaded ?? 0 : summary.reviewed : 0
+    const sessions = data.focused ? wallpaperExecutionSessions(data.wallpaper, data.batch?.sessionId) : undefined
+    const summary = detail ? { ...batch?.wallpaper, ...(detail.expansionTest ? { stopAfter: 'expansion-preview' as const, previewReady: detail.previewReady ?? 0 } : {}), status: detail.status, total: detail.total, planned: detail.counts.planned ?? 0, rendered: detail.counts.rendered ?? 0, reviewed: detail.counts.reviewed ?? 0, passed: detail.counts.passed ?? 0, counts: detail.counts, attention: (detail.counts['needs-review'] ?? 0) + (detail.counts['technical-failed'] ?? 0) + (detail.counts.rejected ?? 0), budgetStopped: detail.state.budgetStopped, errorCode: detail.errorCode } : batch?.wallpaper
+    const done = summary ? data.processing ? summary.stopAfter === 'expansion-preview' ? summary.previewReady ?? 0 : summary.rendered : data.finals ? summary.passed : kind === 'downloading' ? summary.counts?.downloaded ?? 0 : summary.reviewed : 0
     const ownsHandoff = kind === 'downloading' && !!batch?.postProcessingError
     const reason = !data.context.wallpaper ? 'wallpaperMissingCapability' : batch?.postProcessingError ? ownsHandoff ? 'workflowHandoffFailed' : 'workflowStepBlocked' : batch?.status === 'cancelled' ? 'workflowSearchCancelled' : batch?.outcome === 'budget-exhausted' ? 'taskBudgetExhausted' : !batch?.matched ? 'workflowNoQualified' : 'workflowAwaitingWallpaper'
     return <div className="vc-flow-node-body nodrag nopan nowheel">
-      {summary ? <><div className="vc-flow-metrics"><strong>{done}</strong><span>/ {summary.total}</span><Tag tone={data.phase === 'failed' ? 'danger' : data.phase === 'attention' ? 'warning' : 'neutral'}>{t(kind === 'downloading' && data.phase === 'attention' ? 'workflowDownloadPartial' : workflowPhaseKeys[data.phase])}</Tag></div>{kind === 'downloading' ? <div className="vc-flow-facts"><span>{t('workflowDownloadSaved')} {done}</span><span>{t('workflowDownloadRestricted')} {summary.counts?.downloadingRestricted ?? 0}</span><span>{t('workflowDownloadFailed')} {Math.max(0, (summary.counts?.downloadingFailed ?? 0) - (summary.counts?.downloadingRestricted ?? 0))}</span><span>{t('workflowDownloadPending')} {Math.max(0, summary.total - done - (summary.counts?.downloadingFailed ?? 0))}</span>{!!summary.counts?.downloadingReplaced && <span>{t('workflowDownloadReplaced')} {summary.counts.downloadingReplaced}</span>}</div> : <div className="vc-flow-facts"><span>{t('wallpaperFinalCount')} {summary.passed}</span><span>{t('wallpaperAttention')} {summary.attention}</span></div>}{summary.budgetStopped && <p className="vc-notice">{t('wallpaperBudget')}</p>}{summary.errorCode && <p className="vc-notice" role="alert"><code>{summary.errorCode}</code></p>}<Button size="sm" variant="outline" onClick={data.focus}>{t('wallpaperOpenImageFlow')}</Button></> : <><p className={ownsHandoff ? 'vc-notice' : 'vc-flow-muted'} role={ownsHandoff ? 'alert' : undefined}>{t(reason)}</p>{ownsHandoff && <code>{batch?.postProcessingError}</code>}{kind === 'downloading' && batch?.status === 'completed' && batch.matched > 0 && data.wallpaper.enabled && <Button size="sm" variant="outline" onClick={data.settings}>{t('wallpaperStartBatch')}</Button>}</>}
-      {data.processing && detail && <div className="vc-flow-node-actions">{activeTask(detail.status) ? <><Button size="sm" variant="outline" disabled={data.wallpaper.busy} onClick={() => data.wallpaper.control('pause')}>{t('wallpaperPause')}</Button><Button size="sm" variant="ghost" disabled={data.wallpaper.busy} onClick={() => data.wallpaper.control('cancel')}>{t('wallpaperCancel')}</Button></> : ['paused', 'interrupted'].includes(detail.status) ? <Button size="sm" variant="outline" disabled={data.wallpaper.busy} onClick={() => data.wallpaper.control('resume')}>{t('wallpaperResume')}</Button> : (detail.counts.queued ?? 0) + (detail.counts['technical-failed'] ?? 0) > 0 && <Button size="sm" variant="outline" disabled={data.wallpaper.busy} onClick={data.wallpaper.continue}>{t('wallpaperContinue')}</Button>}</div>}
+      {summary ? <><div className="vc-flow-metrics"><strong>{done}</strong><span>/ {summary.total}</span><Tag tone={data.phase === 'failed' ? 'danger' : data.phase === 'attention' ? 'warning' : 'neutral'}>{t(summary?.budgetStopped && done < summary.total ? 'workflowPhaseBlocked' : kind === 'downloading' && data.phase === 'attention' ? 'workflowDownloadPartial' : workflowPhaseKeys[data.phase])}</Tag></div>{kind === 'downloading' ? <div className="vc-flow-facts"><span>{t('workflowDownloadSaved')} {done}</span><span>{t('workflowDownloadRestricted')} {summary.counts?.downloadingRestricted ?? 0}</span><span>{t('workflowDownloadFailed')} {Math.max(0, (summary.counts?.downloadingFailed ?? 0) - (summary.counts?.downloadingRestricted ?? 0))}</span><span>{t('workflowDownloadPending')} {Math.max(0, summary.total - done - (summary.counts?.downloadingFailed ?? 0))}</span>{!!summary.counts?.downloadingReplaced && <span>{t('workflowDownloadReplaced')} {summary.counts.downloadingReplaced}</span>}</div> : <div className="vc-flow-facts"><span>{t(summary.stopAfter === 'expansion-preview' ? 'expansionTestResult' : 'wallpaperFinalCount')} {summary.stopAfter === 'expansion-preview' ? summary.previewReady ?? 0 : summary.passed}</span><span>{t('wallpaperAttention')} {summary.attention}</span></div>}{summary.budgetStopped && <p className="vc-notice">{t('wallpaperBudget')}</p>}{summary.errorCode && <p className="vc-notice" role="alert"><code>{summary.errorCode}</code></p>}<Button size="sm" variant="outline" onClick={data.focus}>{t('wallpaperOpenImageFlow')}</Button></> : <><p className={ownsHandoff ? 'vc-notice' : 'vc-flow-muted'} role={ownsHandoff ? 'alert' : undefined}>{t(reason)}</p>{ownsHandoff && <code>{batch?.postProcessingError}</code>}{kind === 'downloading' && batch?.status === 'completed' && batch.matched > 0 && data.wallpaper.enabled && <Button size="sm" variant="outline" onClick={data.settings}>{t('wallpaperStartBatch')}</Button>}</>}
+      {data.processing && (sessions?.crop || sessions?.expansion) && <div className="vc-flow-node-actions">
+        {sessions.crop && <Button size="sm" variant="outline" onClick={() => data.openExecution('crop')}>{t('preparationPreviewCropProcess')}</Button>}
+        {sessions.expansion && <Button size="sm" variant="outline" onClick={() => data.openExecution('expansion')}>{t('preparationPreviewExpansionProcess')}</Button>}
+      </div>}
     </div>
   }
 
@@ -264,24 +319,28 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
   function WorkflowNode({ data, selected }: NodeProps<FlowNode>) {
     const titles = { decision: 'wallpaperDecision', references: 'workflowReferences', dataset: 'workflowDataset', results: 'workflowResults', downloading: 'wallpaperDownloading', planning: 'wallpaperPlanning', rendering: 'wallpaperRendering', reviewing: 'wallpaperReviewing' } as const
     const contentId = React.useId()
-    const identity = data.image ? fixedImageWorkflowNodeId(data.laneId, data.image.stage) : `${data.laneId}:${data.kind}`, [entering, setEntering] = React.useState(() => !data.appearances.has(identity))
+    const identity = data.searchStage ? `${data.laneId}:search-${data.searchStage}${data.searchBranchSuffix ?? ''}` : data.image ? fixedImageWorkflowNodeId(data.laneId, data.image.stage) : `${data.laneId}:${data.kind}`, [entering, setEntering] = React.useState(() => !data.appearances.has(identity))
     React.useEffect(() => { data.appearances.add(identity) }, [data.appearances, identity])
-    const dot = data.phase === 'running' ? 'ongoing' : data.phase === 'completed' ? 'done' : data.phase === 'failed' ? 'error' : ['attention', 'paused'].includes(data.phase) ? 'warning' : 'idle'
-    return <article className="vc-flow-node" data-entering={entering || undefined} data-kind={data.kind} data-image-stage={data.image?.stage} data-selected={selected || undefined} data-phase={data.phase} data-upcoming={data.image?.upcoming || data.upcoming || undefined} data-image-id={data.image?.id} data-current-image={data.image && data.image.index === data.wallpaper.offset || undefined} data-search-batch={data.kind === 'results' ? data.batch?.runId : undefined} data-collapsed={data.collapsed} style={{ '--vc-node-body-height': data.size.height ? `${Math.max(90, data.size.height - (data.image ? 64 : 90))}px` : undefined } as import('react').CSSProperties} onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'vc-workflow-enter') setEntering(false) }}>
+    const reasoning = data.image && !data.collapsed && data.phase === 'running' && data.image.stage !== 'original' && data.image.stage !== 'geometry' && data.context.renderFactorySlot
+      ? <StageReasoning key={`${data.wallpaper.value?.runId}:${data.image.id}`} activity={data.modelActivity} liveConversation={data.context.liveConversation} renderFactorySlot={data.context.renderFactorySlot} t={data.t} onOpenWorker={data.openWorker} /> : undefined
+    const sessions = data.focused ? wallpaperExecutionSessions(data.wallpaper) : undefined
+    const executionRole = data.kind === 'planning' && (!data.image || data.image.stage === 'planning') && sessions?.crop ? 'crop'
+      : data.kind === 'rendering' && (!data.image || data.image.stage === 'rendering') && sessions?.expansion ? 'expansion' : undefined
+    const subtitleBase = data.image ? data.image.previousReview ? data.t('wallpaperPreviousReview') + ' · ' + data.wallpaper.attempt?.revision : data.image.upcoming ? data.t('wallpaperNextStep') : data.t(workflowPhaseKeys[data.phase]) : data.label
+    const subtitle = data.attemptBadge ? `${subtitleBase} · ${data.attemptBadge}` : subtitleBase
+    return <article className="vc-flow-node" data-entering={entering || undefined} data-kind={data.kind} data-image-stage={data.image?.stage} data-search-branch={data.searchStage && data.searchTaskId && !data.stacked ? 'true' : undefined} data-selected={selected || undefined} data-phase={data.phase} data-upcoming={data.image?.upcoming || data.upcoming || undefined} data-image-id={data.image?.id} data-current-image={data.image && data.image.index === data.wallpaper.offset || undefined} data-search-batch={data.kind === 'results' ? data.batch?.runId : undefined} data-collapsed={data.collapsed} style={{ '--vc-node-body-height': data.size.height ? `${Math.max(90, data.size.height - (data.image ? 64 : 90))}px` : undefined } as import('react').CSSProperties} onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'vc-workflow-enter') setEntering(false) }}>
       <NodeResizer isVisible={selected} minWidth={data.kind === 'results' ? 360 : 280} maxWidth={1200} minHeight={data.collapsed ? data.image ? 64 : 62 : 180} maxHeight={data.collapsed ? data.image ? 64 : 62 : 1200} handleClassName="vc-node-resize-handle" lineClassName="vc-node-resize-line" onResizeStart={data.beginResize} onResize={(_event, value) => data.resize(value)} onResizeEnd={data.endResize} />
       <WorkflowPorts id={identity} ports={data.ports ?? []} />
-      <header className="vc-flow-node-titlebar"><StateDot state={dot} /><div><strong>{data.image ? data.t(imageWorkflowPresentationStages.find(step => step.stage === data.image!.stage)!.title) : data.t(data.processing ? 'wallpaperProcessingGroup' : data.finals ? 'wallpaperFinalResults' : titles[data.kind])}</strong><small>{data.image ? data.image.previousReview ? data.t('wallpaperPreviousReview') + ' · ' + data.wallpaper.attempt?.revision : data.image.upcoming ? data.t(data.image.stage === 'reviewing' ? 'wallpaperReviewPending' : 'wallpaperNextStep') : data.t(workflowPhaseKeys[data.phase]) : data.upcoming ? data.t('wallpaperNextStep') : data.label}</small></div><span className="vc-flow-step-number">{data.image ? String(data.image.ordinal ?? imageWorkflowPresentationStages.findIndex(step => step.stage === data.image!.stage) + 1).padStart(2, '0') : String(['references', 'dataset', 'results', 'downloading', 'planning', 'rendering', 'reviewing'].indexOf(data.kind) + 1).padStart(2, '0')}</span>
-        <ui.Tooltip portal label={data.t('workflowResetSize')}><Button className="nodrag nopan vc-flow-reset" size="sm" variant="ghost" aria-label={data.t('workflowResetSize')} onPointerDown={event => event.stopPropagation()} onClick={data.resetSize}><ui.IconRefreshOutlineRegular size={13} /></Button></ui.Tooltip>
-        <ui.Tooltip portal label={data.t(data.collapsed ? 'taskExpand' : 'taskCollapse')}><Button className="nodrag nopan vc-flow-collapse" size="sm" variant="ghost" aria-expanded={!data.collapsed} aria-controls={contentId} aria-label={data.t(data.collapsed ? 'taskExpand' : 'taskCollapse')} onPointerDown={event => event.stopPropagation()} onClick={data.collapse}><ui.IconChevronDownOutlineRegular size={14} /></Button></ui.Tooltip>
-      </header>
+      <NodeHeader phase={data.phase} title={data.searchStage ? data.t(searchCanvasTitles[data.searchStage]) : data.image ? data.t(imageWorkflowPresentationStages.find(step => step.stage === data.image!.stage)!.title) : data.t(data.processing ? 'wallpaperProcessingGroup' : data.finals ? 'wallpaperFinalResults' : titles[data.kind])} subtitle={subtitle} ordinal={data.searchOrdinal ?? (data.image ? (data.image.ordinal ?? imageWorkflowPresentationStages.findIndex(step => step.stage === data.image!.stage) + 1) : ['references', 'dataset', 'results', 'downloading', 'planning', 'rendering', 'reviewing'].indexOf(data.kind) + 1)} collapsed={data.collapsed} onToggle={data.collapse} onReset={data.resetSize} contentId={contentId} t={data.t} />
       <AnimatedCollapse id={contentId} open={!data.collapsed} className="vc-flow-collapse-region">
-        {!data.image && <div className="vc-flow-status-strip" data-phase={data.phase}><span>{data.t(data.upcoming ? 'wallpaperNextStep' : data.kind === 'results' && !data.batch && data.launch?.status === 'accepted' ? data.launch.runIds?.length ? 'workflowReadingRun' : 'workflowConversationPreparation' : data.kind === 'downloading' && data.phase === 'attention' ? 'workflowDownloadPartial' : workflowPhaseKeys[data.phase])}</span><small>{data.kind === 'references' && data.batch?.workflowSource ? `${data.batch.workflowSource.references} ${data.t('datasetImagesUnit')} · v${data.batch.workflowSource.revision}` : data.kind === 'dataset' && data.dataset ? `v${data.dataset.profileRevision}` : ''}</small></div>}
-        {data.image ? data.kind === 'decision' ? <DecisionCard control={data.wallpaper} t={data.t} /> : data.image.upcoming ? <UpcomingStepCard control={data.wallpaper} t={data.t} waitingLabel={data.image.stage === 'final' ? data.t('wallpaperAwaitingApproval') : undefined} /> : <ImageStepCard stage={data.image.stage} kind={data.kind as WallpaperStep} control={data.wallpaper} t={data.t} /> : data.kind === 'references' ? <ReferencesNode data={data} /> : data.kind === 'dataset' ? <DatasetNode data={data} /> : data.kind === 'results' ? <BatchResults data={data} /> : <DownstreamSummary data={data} />}
+        {!data.image && !data.searchStage && <div className="vc-flow-status-strip" data-phase={data.phase}><span>{data.t(data.upcoming ? 'wallpaperNextStep' : data.batch?.status === 'cancelling' ? 'cancelling' : data.kind === 'results' && !data.batch && data.launch?.status === 'accepted' ? data.launch.runIds?.length ? 'workflowReadingRun' : 'workflowConversationPreparation' : data.kind === 'downloading' && data.phase === 'attention' ? 'workflowDownloadPartial' : workflowPhaseKeys[data.phase])}</span><small>{data.kind === 'references' && data.batch?.workflowSource ? `${data.batch.workflowSource.references} ${data.t('datasetImagesUnit')} · v${data.batch.workflowSource.revision}` : data.kind === 'dataset' && data.dataset ? `v${data.dataset.profileRevision}` : ''}</small></div>}
+        {data.searchStage && data.batch?.agents ? <SearchAgentCard state={data.batch.agents} stage={data.searchStage} taskId={data.searchTaskId} t={data.t} onWorker={data.openWorker} liveConversation={data.context.liveConversation} renderFactorySlot={data.context.renderFactorySlot} /> : data.image ? data.kind === 'decision' ? <DecisionCard control={data.wallpaper} t={data.t} reasoning={reasoning} /> : data.image.upcoming ? <UpcomingStepCard control={data.wallpaper} stage={data.image.stage} t={data.t} waitingLabel={data.image.stage === 'final' ? data.t('wallpaperAwaitingApproval') : undefined} /> : <ImageStepCard stage={data.image.stage} kind={data.kind as WallpaperStep} control={data.wallpaper} t={data.t} reasoning={reasoning} {...(executionRole ? { onExecution: () => data.openExecution(executionRole) } : {})} /> : data.kind === 'references' ? <ReferencesNode data={data} /> : data.kind === 'dataset' ? <DatasetNode data={data} /> : data.kind === 'results' ? <BatchResults data={data} /> : <DownstreamSummary data={data} />}
       </AnimatedCollapse>
     </article>
   }
 
-  const nodeTypes = { workflow: WorkflowNode }, edgeTypes = { workflow: createWorkflowEdge(React) }
+  const WorkflowStackedNode = createWorkflowStackedNode<NodeData>(React, ui, WorkflowNode)
+  const nodeTypes = { workflow: WorkflowNode, workflowStacked: WorkflowStackedNode }, edgeTypes = { workflow: createWorkflowEdge(React) }
   function Navigation({ t, fit, focus, navigate, focusLabel, arrange }: { t: WorkbenchText; fit(): void; focus(): void; navigate(): void; focusLabel?: string; arrange?(): void }) {
     const { zoom } = useViewport(), flow = useReactFlow<FlowNode, WorkflowEdge>()
     return <Panel position="bottom-left" className="vc-workflow-navigation"><ZoomControls visible zoom={zoom} labels={{ controls: t('workflowZoom'), menu: t('workflowZoomMenu'), out: t('workflowZoomOut'), into: t('workflowZoomIn'), value: percent => t('workflowZoomValue').replace('{percent}', String(percent)) }} fit={{ label: t('workflowFit'), selected: false, onSelect: fit }} onZoom={value => { navigate(); void flow.zoomTo(value) }} onActiveChange={() => {}} /><Button className="vc-flow-focus" size="sm" variant="outline" onClick={focus}>{focusLabel ?? t('workflowFocusBatch')}</Button>{arrange && <Button size="sm" variant="outline" onClick={arrange}>{t('workflowArrange')}</Button>}</Panel>
@@ -294,101 +353,76 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
     const [instance, setInstance] = React.useState<ReactFlowInstance<FlowNode, WorkflowEdge> | null>(null), [interacting, setInteracting] = React.useState(false)
     const [menu, setMenu] = React.useState<{ x: number; y: number; kind: WallpaperStep } | null>(null)
     const { collapsed, setCollapsed } = layout
-    const labelMeasure = React.useRef<HTMLSpanElement>(null), [labelWidth, setLabelWidth] = React.useState(0)
-    const container = React.useRef<HTMLDivElement>(null), cameraEpoch = React.useRef(0), motionEpoch = React.useRef(performance.now())
-    const navigated = React.useRef(!!layout.initialViewport), steps = imageWorkflowWindow(control.item, control.attempt, inspected)
+    const cameraEpoch = React.useRef(0), motionEpoch = React.useRef(performance.now())
+    const navigated = React.useRef(!!layout.initialViewport), steps = imageWorkflowGroups(imageWorkflowWindow(control.item, control.attempt, inspected, control.value?.expansionTest ? 'expansion-preview' : base.batch?.wallpaper?.stopAfter))
     const navigate = () => { navigated.current = true; cameraEpoch.current++ }
-    const automatic = workflowStaggeredPositions(steps.map(step => { const id = fixedImageWorkflowNodeId(base.laneId, step.stage); return { id, width: layout.measuredDimensions(id)?.width ?? layout.sizes[id]?.width ?? 380 } }))
-    const nodes: FlowNode[] = steps.map(({ kind, stage }, index) => {
+    const plannedConnections = imageWorkflowConnections(steps.map(step => step.stage), control.item, control.attempt)
+    const automatic = computeStaggeredDagLayout(
+      steps.map((step, slot) => { const id = fixedImageWorkflowNodeId(base.laneId, step.stage); return { id, width: layout.measuredDimensions(id)?.width ?? layout.sizes[id]?.width ?? imageWorkflowCardWidth, group: step.group, column: slot } }),
+      plannedConnections.map(({ source, target }) => ({ source: fixedImageWorkflowNodeId(base.laneId, source), target: fixedImageWorkflowNodeId(base.laneId, target) })),
+      { colSpacing: 100, groupSpacing: 136 },
+    )
+    const attemptIndex = control.attempt && control.item ? control.item.attempts.findIndex(item => item.revision === control.attempt!.revision) : -1
+    const attemptTotal = control.item?.attempts.length ?? 0
+    const nodes: FlowNode[] = steps.map(({ kind, stage, heading }, index) => {
       const nodeControl = control
-      const upcoming = stage !== 'decision' && !imageWorkflowStageReached(stage, control.item, control.attempt)
+      const modelActivity = control.value && control.item ? wallpaperStageModelActivity(control.value, control.item, stage, control.attempt) : undefined
+      const upcoming = !modelActivity && stage !== 'decision' && !imageWorkflowStageReached(stage, control.item, control.attempt)
       const id = fixedImageWorkflowNodeId(base.laneId, stage), position = layout.position(id, kind === 'decision' ? 'planning' : kind, base.laneId, automatic[id], index)
-      const observedPhase = control.value && control.item ? imageWorkflowStagePhase(stage, control.item, wallpaperImageWorkStatus(control.value, control.item.imageVersionId), nodeControl.attempt) : 'queued'
+      const observedPhase = modelActivity ? 'running' : control.value && control.item ? imageWorkflowStagePhase(stage, control.item, wallpaperImageWorkStatus(control.value, control.item.imageVersionId), nodeControl.attempt) : 'queued'
       const phase = stage === 'final' && observedPhase === 'completed' && (control.item?.status !== 'passed' || !control.attempt?.outputId || control.attempt !== control.item.attempts.at(-1)) ? 'blocked' : observedPhase
-      const size = layout.sizes[id] ?? { width: 380 }, measured = layout.measuredDimensions(id)
+      const size = layout.sizes[id] ?? { width: imageWorkflowCardWidth }, measured = layout.measuredDimensions(id)
+      const attemptBadge = attemptTotal > 1 && attemptIndex >= 0 && stage === 'rendering' ? t('workflowAttemptVersion').replace('{index}', String(attemptIndex + 1)).replace('{total}', String(attemptTotal)) : undefined
       return { id, type: 'workflow', position, ...(measured ? { measured } : {}), selected: selected === id, style: { width: size.width }, dragHandle: '.vc-flow-node-titlebar', data: {
-        ...base, wallpaper: nodeControl, kind, image: { id: imageId, index: control.offset, stage, ordinal: index + 1, upcoming, previousReview: false }, processing: false, finals: false, phase, size, collapsed: collapsed[id] ?? false, receiving: phase === 'running', hasInput: index > 0, hasOutput: index < steps.length - 1,
-        collapse: () => setCollapsed(value => ({ ...value, [id]: !value[id] })), focus: () => control.setDetails(stage === 'clarity' || stage === 'detail' ? stage : kind),
+        ...base, wallpaper: nodeControl, kind, groupHeading: heading && t(heading), attemptBadge, image: { id: imageId, index: control.offset, stage, ordinal: index + 1, upcoming, previousReview: false }, modelActivity, processing: false, finals: false, phase, size, collapsed: collapsed[id] ?? false, receiving: phase === 'running', hasInput: index > 0, hasOutput: index < steps.length - 1,
+        collapse: () => setCollapsed(value => ({ ...value, [id]: !value[id] })), focus: () => control.setDetails(stage === 'detail' ? stage : kind),
         resize: size => layout.resize(id, size, collapsed[id]), resetSize: () => layout.resetSize(id), beginResize: () => { navigate(); setInteracting(true) }, endResize: () => { setInteracting(false); layout.save(instance?.getViewport()) },
       } }
     })
     const imageNodeIds = nodes.map(node => node.id).join('|')
-    React.useEffect(() => { if (!interacting && nodes.every(node => layout.measuredDimensions(node.id))) layout.reconcile(instance?.getViewport(), nodes.map(node => node.id)) }, [imageNodeIds, layout.geometryRevision, interacting])
-    const edges = imageWorkflowConnections(steps.map(step => step.stage), control.item, control.attempt).map(({ source, target }) => {
+    React.useEffect(() => { if (!interacting && nodes.every(node => layout.measuredDimensions(node.id))) layout.reconcile(instance?.getViewport(), nodes.map(node => node.id), automatic) }, [imageNodeIds, layout.geometryRevision, interacting])
+    const edges = plannedConnections.map(({ source, target }) => {
       const from = fixedImageWorkflowNodeId(base.laneId, source), to = fixedImageWorkflowNodeId(base.laneId, target)
-      return connection(`${from}:${to}`, from, to, nodes.find(node => node.id === to)!.data.phase, false, undefined, false)
+      const destination = nodes.find(node => node.id === to)!.data
+      return connection(`${from}:${to}`, from, to, destination.image?.upcoming ? 'queued' : destination.phase)
     })
-    const latest = control.item?.attempts.at(-1)
     const rework = imageWorkflowRework(control.item, control.value && control.item ? wallpaperImageWorkStatus(control.value, control.item.imageVersionId) : 'created', control.attempt)
-    if (rework) {
-      const from = nodes.find(node => node.data.image?.stage === 'reviewing'), to = nodes.find(node => node.data.image?.stage === 'rendering')
-      const label = rework.stage === 'rendering' ? t(rework.phase === 'attention' ? 'directCropReworkStopped' : 'wallpaperReviewReturn') : rework.stage === 'passed' ? t('wallpaperPassed') : t('wallpaperStageReview') + ' · ' + t(workflowPhaseKeys[rework.phase])
-      const wire = from && to ? connection(`${base.laneId}:rework`, from.id, to.id, rework.phase, true, label, false) : undefined
-      if (wire) edges.push({ ...wire, data: { ...wire.data!, reworkStage: rework.stage, flowing: rework.flowing, returnY: Math.min(...nodes.map(node => node.position.y)) - 64 }, markerEnd: { type: MarkerType.ArrowClosed, color: rework.stage === 'rendering' ? 'var(--dsw-alias-state-error-primary)' : rework.stage === 'passed' ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-warn-primary)' }, ariaLabel: label })
-    } else if (latest?.retryFrom && latest.retryTarget && control.item?.status === latest.retryTarget && control.value && activeTask(control.value.status)) {
-      const from = nodes.find(node => node.data.kind === latest.retryFrom), to = nodes.find(node => node.data.kind === latest.retryTarget)
-      if (from && to) edges.push(connection(`${base.laneId}:rework`, from.id, to.id, 'running', true, `${t('wallpaperRound')} ${latest.revision}`, false))
-    }
-    const labeledRework = edges.find(edge => edge.data?.rework && typeof edge.label === 'string')
-    const spacingText = typeof labeledRework?.label === 'string' ? labeledRework.label : ''
-    if (labeledRework?.data && labelWidth) labeledRework.data.labelWidth = labelWidth
-    React.useLayoutEffect(() => {
-      const element = labelMeasure.current
-      if (!spacingText || !element) { setLabelWidth(0); return }
-      setLabelWidth(Math.ceil(element.getBoundingClientRect().width))
-    }, [spacingText])
-    React.useLayoutEffect(() => {
-      if (!labeledRework || !labelWidth || interacting) return
-      const rectangles = nodes.map(node => ({ id: node.id, position: node.position, width: node.measured?.width ?? node.data.size.width, height: node.measured?.height ?? node.data.size.height ?? 260 }))
-      const targets = workflowConnectionSpacing(rectangles, labeledRework.source, labeledRework.target, labelWidth + 64)
-      if (!Object.keys(targets).length) return
-      const origins = new Map(rectangles.map(node => [node.id, node.position]))
-      const durationText = container.current ? getComputedStyle(container.current).getPropertyValue('--ds-transition-duration-slow').trim() : ''
-      const duration = (parseFloat(durationText) || .32) * (durationText.endsWith('ms') ? 1 : 1000)
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { layout.place(targets); layout.save(); return }
-      const start = performance.now(); let frame = 0
-      const advance = () => {
-        const progress = Math.min(1, (performance.now() - start) / duration), eased = (1 - Math.cos(Math.PI * progress)) / 2
-        layout.place(Object.fromEntries(Object.entries(targets).map(([id, target]) => { const origin = origins.get(id)!; return [id, { x: origin.x + (target.x - origin.x) * eased, y: origin.y + (target.y - origin.y) * eased }] })))
-        if (progress < 1) frame = requestAnimationFrame(advance); else layout.save()
-      }
-      frame = requestAnimationFrame(advance)
-      return () => { cancelAnimationFrame(frame); layout.save() }
-    }, [labeledRework?.id, labelWidth, layout.geometryRevision, interacting])
+    const reviewNode = nodes.find(node => node.data.image?.stage === 'reviewing'), productionNode = nodes.find(node => node.data.image?.stage === 'rendering')
+    if (control.attempt && rework && reviewNode && productionNode) edges.push(workflowReworkEdge(`${base.laneId}:rework`, { source: reviewNode, target: productionNode, nodes }, rework, control.attempt.revision, t))
     connectPorts(nodes, edges, motionEpoch.current)
     const fit = () => { navigate(); void instance?.fitView({ padding: 0.12, maxZoom: 1 }) }
     React.useImperativeHandle(navigationRef, () => ({ fit, focus(stage) { const id = fixedImageWorkflowNodeId(base.laneId, stage); navigate(); setSelected(id); void instance?.fitView({ nodes: [{ id }], padding: 0.12, maxZoom: 1, duration: 220 }) } }))
-    const focusNodes = () => {
-      const count = nodes.length
-      const active = nodes.findIndex(node => ['running', 'failed', 'attention', 'paused'].includes(node.data.phase))
-      const start = Math.min(Math.max(0, active - 1), nodes.length - count)
-      return nodes.slice(start, start + count)
+    const focus = () => {
+      const target = workflowFocusStep(nodes.map(({ id, data }) => ({ id, phase: data.phase, upcoming: data.image?.upcoming, hasModelActivity: !!data.modelActivity })))
+      if (!target) return
+      navigate()
+      setSelected(target.id)
+      void instance?.fitView({ nodes: [target], padding: 0.12, maxZoom: 1, duration: 220 })
     }
-    const focus = () => { navigate(); void instance?.fitView({ nodes: focusNodes(), padding: 0.12, maxZoom: 1 }) }
     React.useEffect(() => {
-      if (!instance || navigated.current || !nodes.every(node => layout.measuredDimensions(node.id))) return
+      if (!instance || navigated.current || !nodes.length || !nodes.every(node => layout.measuredDimensions(node.id))) return
       let second = 0, cancelled = false
       const first = requestAnimationFrame(() => { second = requestAnimationFrame(() => {
         if (navigated.current) return
         navigated.current = true
-        const epoch = cameraEpoch.current, targets = focusNodes()
-        void instance.fitView({ nodes: targets, padding: 0.12, maxZoom: 1 }).then(() => {
+        const epoch = cameraEpoch.current
+        void instance.fitView({ nodes, padding: 0.12, maxZoom: 1 }).then(() => {
           if (cancelled || cameraEpoch.current !== epoch) return
-          const at = instance.getViewport(), top = Math.min(...targets.map(node => node.position.y))
+          const at = instance.getViewport(), top = Math.min(...nodes.map(node => node.position.y))
           void instance.setViewport({ ...at, y: 88 - top * at.zoom })
         })
       }) })
       return () => { cancelled = true; cancelAnimationFrame(first); cancelAnimationFrame(second) }
     }, [instance, layout.geometryRevision])
     React.useEffect(() => setMenu(null), [imageId])
-    return <div ref={container} className="vc-single-image-scope"><span ref={labelMeasure} aria-hidden="true" className="vc-workflow-rework-label vc-workflow-rework-measure">{spacingText}</span><ReactFlow<FlowNode, WorkflowEdge> className="vc-single-image-canvas" nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onInit={setInstance} {...(layout.initialViewport ? { defaultViewport: layout.initialViewport } : {})} proOptions={{ hideAttribution: true }} onlyRenderVisibleElements minZoom={0.15} maxZoom={2} nodesConnectable={false} edgesReconnectable={false} deleteKeyCode={null} zoomOnDoubleClick={false} panOnDrag={[0, 1]} panActivationKeyCode="Space"
+    return <div className="vc-single-image-scope"><ReactFlow<FlowNode, WorkflowEdge> className="vc-single-image-canvas" nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onInit={setInstance} {...(layout.initialViewport ? { defaultViewport: layout.initialViewport } : {})} proOptions={{ hideAttribution: true }} onlyRenderVisibleElements minZoom={0.15} maxZoom={2} nodesConnectable={false} edgesReconnectable={false} deleteKeyCode={null} zoomOnDoubleClick={false} panOnDrag={[0, 1]} panActivationKeyCode="Space"
       onNodesChange={changes => { for (const change of changes) { if (change.type === 'position' && change.position) layout.move(change.id, change.position); if (change.type === 'dimensions' && change.dimensions) layout.measure(change.id, change.dimensions) } }}
       onNodeClick={(_event, node) => setSelected(node.id)} onNodeDoubleClick={(_event, node) => { navigate(); void instance?.fitView({ nodes: [{ id: node.id }], padding: 0.2, maxZoom: 1 }) }}
       onNodeContextMenu={(event, node) => { event.preventDefault(); setSelected(node.id); if (node.data.image?.stage === 'detail' || node.data.kind === 'decision') { control.setDetails(node.data.image?.stage === 'detail' ? 'detail' : 'decision'); return }; setMenu({ x: event.clientX, y: event.clientY, kind: node.data.kind as WallpaperStep }) }} onPaneClick={() => { setSelected(''); setMenu(null) }}
       onNodeDragStart={() => { navigate(); setInteracting(true); setMenu(null) }} onNodeDragStop={() => { setInteracting(false); layout.reconcile(instance?.getViewport(), nodes.map(node => node.id)) }}
       onMoveStart={event => { setInteracting(true); if (event) navigate() }} onMoveEnd={(event, at) => { setInteracting(false); if (event || navigated.current) layout.save(at) }}
       ariaLabelConfig={{ 'node.a11yDescription.default': t('workflowHelp'), 'edge.a11yDescription.default': t('workflowAutomatic'), 'minimap.ariaLabel': t('workflowMinimap') }}>
-      <Background gap={24} size={1} /><Navigation t={t} fit={fit} focus={focus} focusLabel={t('wallpaperFitImage')} navigate={navigate} arrange={() => { navigate(); layout.place(workflowStaggeredPositions(nodes.map(node => ({ id: node.id, width: node.measured?.width ?? node.data.size.width }))), true); requestAnimationFrame(fit) }} />
+      <Background gap={24} size={1} /><Navigation t={t} fit={fit} focus={focus} focusLabel={t('wallpaperFitImage')} navigate={navigate} arrange={() => { navigate(); layout.place(automatic, true); requestAnimationFrame(fit) }} />
     </ReactFlow><ui.Menu listClassName="vc-menu" open={!!menu} anchor={null} portal autoFocus contextual anchorPoint={menu ?? undefined} items={[{ id: 'details', label: t('wallpaperStepDetails') }, { id: 'fit', label: t('wallpaperFitImage') }]} onClose={() => setMenu(null)} onSelect={id => { if (id === 'details' && menu) control.setDetails(menu.kind); else focus(); setMenu(null) }} /></div>
   }
 
@@ -403,6 +437,10 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
     const [imageHistory, setImageHistory] = React.useState<{ source: string; image: string; revision: number | undefined; stage: ImageWorkflowStage | undefined }>()
     const { collapsed, setCollapsed } = layout
     const [overview, setOverview] = React.useState(navigation?.sourceRunId === ''), [imageFlowSource, setImageFlowSource] = React.useState(navigation?.view === 'image' ? navigation.sourceRunId ?? '' : '')
+    const [expandedStacks, setExpandedStacks] = React.useState<Set<string>>(() => new Set())
+    const [stageBranchLimits, setStageBranchLimits] = React.useState<Record<string, number>>({})
+    const [allExpanded, setAllExpanded] = React.useState(true)
+    const taskBranchPriority = (status: string) => status === 'running' ? 0 : status === 'failed' ? 1 : status === 'paused' || status === 'interrupted' || status === 'queued' ? 2 : status === 'completed' ? 3 : 4
     const [contextMenu, setContextMenu] = React.useState<{ x: number; y: number; ids: string[]; origin: HTMLElement | null } | null>(null)
     const [pendingSettings, setPendingSettings] = React.useState(''), [styleOpen, setStyleOpen] = React.useState(false), [notes, setNotes] = React.useState(() => { try { return window.localStorage.getItem(`visual-curator:canvas-brief:${styleId}`) ?? '' } catch (error) { return '' } })
     const [notesSaved, setNotesSaved] = React.useState(true), styleToggle = React.useRef<HTMLButtonElement>(null)
@@ -423,13 +461,33 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
     const page = state.styleId === styleId ? state.page : null
     const batches = page?.batches ?? []
     const activeBatch = preferredWorkflowBatch(batches, pendingSettings || focused || state.batchId)
+    const activeLaunch = launches.entries.find(entry => entry.id === (pendingSettings || focused || state.batchId))
+    const fallbackMainSessionId = activeLaunch ? preparedSession(activeLaunch) : activeBatch?.sessionId ?? batches[0]?.sessionId ?? launches.entries.map(preparedSession).find((id): id is string => !!id)
+    const pane = Execution.usePane(fallbackMainSessionId ?? activeBatch?.runId ?? activeLaunch?.id ?? '')
+    const [executionRequest, setExecutionRequest] = React.useState<{ runId: string; worker?: WallpaperWorkerSession } | null>(null)
+    React.useEffect(() => {
+      if (!executionRequest || activeBatch?.runId !== executionRequest.runId) return
+      if (executionRequest.worker) pane.openWorker(executionRequest.worker)
+      else pane.open('root')
+      setExecutionRequest(null)
+    }, [executionRequest, activeBatch?.runId, fallbackMainSessionId])
+    const lastSelectedNavRef = React.useRef('')
     React.useLayoutEffect(() => {
-      if (!navigation) return
+      if (!navigation || navigation.view === 'results') return
+      const sourceChanged = navigation.sourceRunId !== undefined && (navigation.sourceRunId !== focused || (navigation.sourceRunId === '') !== overview)
       if (navigation.sourceRunId !== undefined) { setFocused(navigation.sourceRunId); setOverview(navigation.sourceRunId === '') }
-      setImageFlowSource(navigation.view === 'image' ? navigation.sourceRunId ?? '' : '')
-      if (navigation.sourceRunId !== undefined && state.styleId === styleId && state.batchId !== navigation.sourceRunId && (navigation.sourceRunId === '' || !batches.some(batch => batch.runId === navigation.sourceRunId))) actions.select(navigation.sourceRunId)
-      navigated.current = false
-    }, [navigation?.serial, navigation?.view, navigation?.sourceRunId, state.styleId, styleId, actions])
+      setImageFlowSource(navigation.view === 'image' ? navigation.sourceRunId ?? activeBatch?.runId ?? '' : '')
+      const isPendingLaunchId = !!navigation.sourceRunId && (
+        launches.submission?.input.operationId === navigation.sourceRunId ||
+        launches.entries.some(entry => entry.id === navigation.sourceRunId && !entry.runIds.includes(navigation.sourceRunId!))
+      )
+      const selectKey = navigation.sourceRunId !== undefined ? `${styleId}:${navigation.serial}:${navigation.sourceRunId}` : ''
+      if (navigation.sourceRunId !== undefined && selectKey && lastSelectedNavRef.current !== selectKey && !isPendingLaunchId && state.styleId === styleId && state.batchId !== navigation.sourceRunId && (navigation.sourceRunId === '' || !batches.some(batch => batch.runId === navigation.sourceRunId))) {
+        lastSelectedNavRef.current = selectKey
+        actions.select(navigation.sourceRunId)
+      }
+      if (sourceChanged) navigated.current = false
+    }, [navigation?.serial, navigation?.view, navigation?.sourceRunId, state.styleId, styleId, actions, activeBatch?.runId, launches.submission?.input.operationId, launches.entries])
     const preparingLaunch = launches.submission?.input.operationId ?? launches.entries.find(entry => entry.status === 'working')?.id
     React.useEffect(() => { if (preparingLaunch) { setFocused(preparingLaunch); setOverview(false); navigated.current = false } }, [preparingLaunch])
     const wallpaperInvoke: WallpaperInvoke | undefined = context.wallpaper ? async (operation, args, signal) => {
@@ -440,23 +498,38 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
       }
       return value
     } : undefined
-    const savedWallpaper = useWallpaper(activeBatch, wallpaperInvoke, context.pollIntervalMs ?? 2000, pageSize || 20, refreshKey, 1, navigation?.runId)
+    const pinnedWallpaperRunId = !navigation?.sourceRunId || activeBatch?.runId === navigation.sourceRunId ? navigation?.runId : undefined
+    const savedWallpaper = useWallpaper(activeBatch, wallpaperInvoke, context.pollIntervalMs ?? 2000, pageSize || 20, refreshKey, 1, pinnedWallpaperRunId, pane.mounted)
     const wallpaper = { ...savedWallpaper, page(index: number) {
       const imageVersionId = savedWallpaper.value?.itemIndex?.[index]?.imageVersionId
       if (activeBatch) onNavigate?.({ view: 'image', sourceRunId: activeBatch.runId, imageVersionId, runId: navigation?.runId })
       savedWallpaper.page(index)
     } }
+    const openWorker = React.useCallback((worker: WallpaperWorkerSession) => pane.openWorker({ ...worker, imageVersionId: wallpaper.item?.imageVersionId }), [pane.openWorker, wallpaper.item?.imageVersionId])
     const requestedImageIndex = navigation?.imageVersionId ? savedWallpaper.value?.itemIndex?.findIndex(item => item.imageVersionId === navigation.imageVersionId) : undefined
-    const routePending = !!navigation?.runId && !savedWallpaper.value || navigation?.view === 'image' && !!navigation.imageVersionId && (savedWallpaper.sourceId !== navigation.sourceRunId || requestedImageIndex === undefined || requestedImageIndex === -1 || savedWallpaper.value?.state.items[0]?.imageVersionId !== navigation.imageVersionId)
+    const routePending = (!!navigation?.runId && savedWallpaper.loading)
+      || (navigation?.view === 'image' && !!navigation.imageVersionId && (
+        savedWallpaper.loading
+        || (!!savedWallpaper.value && (
+          savedWallpaper.sourceId !== navigation.sourceRunId
+          || (requestedImageIndex !== undefined && requestedImageIndex >= 0 && savedWallpaper.value.state.items[0]?.imageVersionId !== navigation.imageVersionId)
+        ))
+      ))
     React.useEffect(() => {
       if (navigation?.view === 'image' && requestedImageIndex !== undefined && requestedImageIndex >= 0 && savedWallpaper.offset !== requestedImageIndex) savedWallpaper.page(requestedImageIndex)
     }, [navigation?.imageVersionId, navigation?.view, requestedImageIndex, savedWallpaper.offset, savedWallpaper.page])
     React.useEffect(() => {
       if (!activeBatch || navigation?.sourceRunId && activeBatch.runId !== navigation.sourceRunId) return
       const current = savedWallpaper.sourceId === activeBatch.runId ? savedWallpaper.value : undefined
-      onLocation?.({ sourceRunId: activeBatch.runId, runId: current?.runId ?? activeBatch.runId, sessionId: activeBatch.sessionId, imageVersionId: current?.state.items[0]?.imageVersionId, imageIndex: savedWallpaper.offset, imageCount: current?.total ?? activeBatch.wallpaper?.total ?? 0 })
-    }, [activeBatch?.runId, activeBatch?.sessionId, activeBatch?.wallpaper?.total, savedWallpaper.sourceId, savedWallpaper.value?.runId, savedWallpaper.value?.state.items[0]?.imageVersionId, savedWallpaper.offset, savedWallpaper.value?.total, navigation?.sourceRunId, onLocation])
-    React.useEffect(() => { if (wallpaper.value?.runId && !navigation?.runId) actions.refresh() }, [wallpaper.value?.runId, wallpaper.value?.status, navigation?.runId, actions])
+      onLocation?.({ sourceRunId: activeBatch.runId, runId: current?.runId ?? activeBatch.runId, sessionId: activeBatch.sessionId, imageVersionId: current?.state.items[0]?.imageVersionId, imageIndex: savedWallpaper.offset, imageCount: current?.total ?? activeBatch.wallpaper?.total ?? activeBatch.matched ?? 0 })
+    }, [activeBatch?.runId, activeBatch?.sessionId, activeBatch?.wallpaper?.total, activeBatch?.matched, savedWallpaper.sourceId, savedWallpaper.value?.runId, savedWallpaper.value?.state.items[0]?.imageVersionId, savedWallpaper.offset, savedWallpaper.value?.total, navigation?.sourceRunId, onLocation])
+    const lastWallpaperRefresh = React.useRef('')
+    React.useEffect(() => {
+      const key = wallpaper.value?.runId && !navigation?.runId ? `${wallpaper.value.runId}:${wallpaper.value.status}` : ''
+      if (!key || lastWallpaperRefresh.current === key) return
+      lastWallpaperRefresh.current = key
+      actions.refresh()
+    }, [wallpaper.value?.runId, wallpaper.value?.status, navigation?.runId, actions])
     React.useEffect(() => { if (pendingSettings && wallpaper.sourceId === pendingSettings) { setPendingSettings(''); wallpaper.openSettings() } }, [pendingSettings, wallpaper.sourceId])
     for (const batch of batches) if (batch.launchId) preparations.current.delete(batch.launchId)
     const pending: LaunchCard[] = state.batchId ? [] : launches.entries.filter(entry => !batches.some(batch => batch.launchId === entry.id || entry.runIds.includes(batch.runId)) && (preparations.current.has(entry.id) || entry.status !== 'accepted' || !entry.runIds.length || !!entry.runStatus && activeTask(entry.runStatus))).map(entry => ({ id: entry.id, input: entry.input, stage: entry.stage, status: entry.status, sessionId: entry.sessionId, ...(entry.sessionReady === undefined ? {} : { sessionReady: entry.sessionReady }), runIds: entry.runIds, ...(entry.runStatus ? { runStatus: entry.runStatus } : {}), ...(entry.stopping ? { stopping: true } : {}), createdAt: entry.createdAt, ...(entry.error ? { errorCode: entry.error.code } : {}) }))
@@ -467,7 +540,7 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
       const value = navigation?.runId && savedWallpaper.value?.runId === navigation.runId && savedWallpaper.value.sourceRunId === batch.runId ? savedWallpaper.value : undefined
       if (!value) return batch
       const counts = value.counts
-      return { ...batch, wallpaper: { runId: value.runId, status: value.status, total: value.total, planned: counts.planned ?? 0, rendered: counts.rendered ?? 0, reviewed: counts.reviewed ?? 0, passed: counts.passed ?? 0, attention: (counts.rejected ?? 0) + (counts['needs-review'] ?? 0) + (counts['technical-failed'] ?? 0), budgetStopped: value.state.budgetStopped, counts } }
+      return { ...batch, wallpaper: { runId: value.runId, status: value.status, total: value.total, ...(value.expansionTest ? { stopAfter: 'expansion-preview' as const, previewReady: value.previewReady ?? 0 } : {}), planned: counts.planned ?? 0, rendered: counts.rendered ?? 0, reviewed: counts.reviewed ?? 0, passed: counts.passed ?? 0, attention: (counts.rejected ?? 0) + (counts['needs-review'] ?? 0) + (counts['technical-failed'] ?? 0), budgetStopped: value.state.budgetStopped, errorCode: value.errorCode, counts } }
     })
     const lanes: Lane[] = displayedBatches.map(batch => { const id = layout.lane(batch.launchId, batch.runId, launches.entries.find(entry => entry.id === batch.launchId)?.runIds ?? []); seen.add(id); return { id, batch } })
     for (const launch of pending) if (!seen.has(launch.id)) lanes.push({ id: launch.id, launch })
@@ -475,13 +548,16 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
     const allLanes = [...lanes]
     const currentLane = lanes.find(lane => lane.batch?.runId === focused || lane.launch?.id === focused) ?? lanes.find(lane => lane.launch?.status === 'working') ?? lanes.find(lane => lane.batch?.runId === activeBatch?.runId) ?? lanes[0]!
     const currentPhase = currentLane.batch ? workflowBatchPhase(currentLane.batch) : currentLane.launch ? workflowLaunchPhase(currentLane.launch) : 'idle'
+    const mainSessionId = currentLane.batch?.sessionId ?? (currentLane.launch ? preparedSession(currentLane.launch) : undefined) ?? fallbackMainSessionId
+    const executionSessions = wallpaperExecutionSessions(wallpaper, mainSessionId)
+    const executionOpen = pane.phase === 'open', executionRole = executionSessions?.[pane.role] ? pane.role : 'root'
+    const openExecution = pane.open
     if (!overview) lanes.splice(0, lanes.length, currentLane)
-    const nodes: FlowNode[] = [], edges: WorkflowEdge[] = [], arrangement: { id: string; kind: WorkflowNodeKind; row: number; imageSlot?: number }[] = []
+    const nodes: FlowNode[] = [], edges: WorkflowEdge[] = []
     const imageView = !!wallpaper.sourceId && imageFlowSource === wallpaper.sourceId
     const imageId = wallpaper.item?.imageVersionId ?? wallpaper.itemIndex?.[wallpaper.offset]?.imageVersionId ?? String(wallpaper.offset)
     const inspected = imageHistory?.source === wallpaper.sourceId && imageHistory?.image === imageId && imageHistory?.revision === wallpaper.attempt?.revision ? imageHistory?.stage : undefined
     const imageUnavailable = requestedImageIndex === -1 && savedWallpaper.sourceId === navigation?.sourceRunId
-    const navigationLoading = !imageUnavailable && !wallpaper.error && !state.error && !openError && !launches.error && (routePending || state.loading && !page || wallpaper.loading)
     const runAction = async (work: () => Promise<void>) => {
       if (opening) return
       setOpening(true); setOpenError(false)
@@ -539,6 +615,11 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
         }
       } finally { deletingRef.current = false; if (alive.current) setDeleting(false) }
     }
+    let hasCollapsibleStacks = false
+    const allAutomaticPositions: Record<string, { x: number; y: number }> = {}
+    const defaultKindWidth = (kind: WorkflowNodeKind, folded: boolean) => kind === 'results' ? 440 : ['downloading', 'planning', 'rendering', 'reviewing'].includes(kind) ? 340 : folded ? 280 : 300
+    const defaultKindHeight = (kind: WorkflowNodeKind, folded: boolean) => folded ? 62 : kind === 'results' ? 360 : 220
+    const kindGroup = (kind: WorkflowNodeKind) => kind === 'references' || kind === 'dataset' ? 'prep' : kind === 'results' ? 'results' : 'crop'
     for (const lane of lanes) {
       if (lane.id !== 'current' && !rows.current.has(lane.id)) rows.current.set(lane.id, rows.current.size)
       const row = rows.current.get(lane.id) ?? 0, batch = lane.batch
@@ -550,7 +631,8 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
       const hasWallpaper = !!batch?.wallpaper || detailed && !!wallpaper.value
       const downstream = hasWallpaper || !!batch?.wallpaperRequested
 
-      const availableKinds: WorkflowNodeKind[] = ['references', ...(showDataset ? ['dataset' as const] : []), ...(batch || lane.launch ? ['results' as const] : []), ...(downstream ? ['downloading', 'planning', 'reviewing'] as const : [])]
+      const previewOnly = batch?.wallpaper?.stopAfter === 'expansion-preview' || detailed && wallpaper.value?.expansionTest || lane.launch?.input.wallpaperStopAfter === 'expansion-preview'
+      const availableKinds: WorkflowNodeKind[] = ['references', ...(showDataset ? ['dataset' as const] : []), ...(batch || lane.launch ? ['results' as const] : []), ...(downstream ? previewOnly ? ['downloading', 'planning'] as const : ['downloading', 'planning', 'reviewing'] as const : [])]
       const summary = detailed && wallpaper.value ? wallpaper.value : batch?.wallpaper, counts = summary?.counts ?? {}
       const reached = new Set<WorkflowNodeKind>(['references'])
       if (dataset || batch?.workflowSource || context.style.modelProfile || context.analysis || lane.launch?.stage === 'preparing-dataset') reached.add('dataset')
@@ -562,35 +644,208 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
       const kinds = availableKinds.slice(0, reachedIndex + 2)
       const label = batch || lane.launch ? `${t('workflowBatch')} ${lane.id.slice(0, 8)} · ${batch?.createdAt || lane.launch?.createdAt ? new Date(batch?.createdAt ?? lane.launch!.createdAt!).toLocaleString() : t('searchLaunchBadgePreparing')}` : t('workflowCurrent')
       const nodeId = (kind: WorkflowNodeKind) => `${lane.id}:${kind}`
-      for (const kind of kinds) {
-        const id = nodeId(kind), at = layout.position(id, kind, lane.id)
+
+      const resultsIndex = kinds.indexOf('results')
+      const beforeResults = batch?.agents && resultsIndex >= 0 ? kinds.slice(0, resultsIndex) : kinds
+      const afterResults = batch?.agents && resultsIndex >= 0 ? kinds.slice(resultsIndex) : []
+      const laneStageGroups: string[][] = []
+      const laneDagNodes: { id: string; width: number; height?: number; column: number; group?: string }[] = []
+      let columnCursor = 0
+
+      for (const kind of beforeResults) {
+        const id = nodeId(kind)
         const folded = collapsed[id] ?? (!!batch && (kind === 'references' || kind === 'dataset'))
-        const phase = !reached.has(kind) ? 'blocked' : kind === 'planning' && batch?.wallpaper ? workflowWallpaperPhase(batch.wallpaper) : nodePhase({ kind, batch, context, dataset, launch: lane.launch, focused: detailed, wallpaper }), size = layout.sizes[id] ?? { width: kind === 'results' ? 560 : ['downloading', 'planning', 'rendering', 'reviewing'].includes(kind) ? 380 : 340 }
-        arrangement.push({ id, kind, row })
+        const width = layout.sizes[id]?.width ?? defaultKindWidth(kind, folded)
+        const height = layout.measuredDimensions(id)?.height ?? layout.sizes[id]?.height ?? defaultKindHeight(kind, folded)
+        laneStageGroups.push([id])
+        laneDagNodes.push({ id, width, height, column: columnCursor++, group: kindGroup(kind) })
+      }
+
+      const stageSpecs: {
+        id: string
+        stage: SearchCanvasStage
+        taskId?: string | undefined
+        suffix?: string | undefined
+        phase: WorkflowPhase
+        stacked?: StackedDeckMeta | undefined
+        ordinal: number
+        column: number
+        width: number
+      }[] = []
+
+      if (batch?.agents) {
+        const contextCount = beforeResults.length
+        for (const [index, stage] of searchCanvasStages.entries()) {
+          const stageTasks = Object.values(batch.agents.tasks).filter(task => task.stage === stage)
+          if (stage === 'planning' || stageTasks.length <= 1) {
+            const id = `${lane.id}:search-${stage}`
+            const only = stageTasks[0]
+            const width = layout.sizes[id]?.width ?? 340
+            const height = layout.measuredDimensions(id)?.height ?? layout.sizes[id]?.height ?? 180
+            laneStageGroups.push([id])
+            laneDagNodes.push({ id, width, height, column: columnCursor, group: 'search' })
+            stageSpecs.push({ id, stage, ...(only ? { taskId: only.taskId } : {}), phase: searchAgentPhase(batch, stage, only?.taskId), ordinal: contextCount + index + 1, column: columnCursor++, width })
+            continue
+          }
+          if (stageTasks.length > STACK_COLLAPSE_THRESHOLD) hasCollapsibleStacks = true
+          const stackKey = `${lane.id}:${stage}`
+          const partition = partitionStageBranches(stageTasks, {
+            expanded: allExpanded || expandedStacks.has(stackKey),
+            maxExpanded: stageBranchLimits[stackKey] ?? MAX_EXPANDED_BRANCHES,
+            isPrimary: task => task.status === 'running' || task.status === 'failed',
+            comparePriority: (a, b) => taskBranchPriority(a.status) - taskBranchPriority(b.status),
+          })
+          if (partition.mode === 'stacked') {
+            const id = `${lane.id}:search-${stage}:stack`
+            const width = layout.sizes[id]?.width ?? 300
+            const height = layout.measuredDimensions(id)?.height ?? layout.sizes[id]?.height ?? 162
+            laneStageGroups.push([id])
+            laneDagNodes.push({ id, width, height, column: columnCursor, group: 'search' })
+            stageSpecs.push({
+              id,
+              stage,
+              taskId: partition.lead.taskId,
+              suffix: ':stack',
+              phase: searchAgentPhase(batch, stage),
+              stacked: {
+                total: partition.items.length,
+                hidden: partition.hidden,
+                onExpand: () => setExpandedStacks(current => new Set([...current, stackKey])),
+              },
+              ordinal: contextCount + index + 1,
+              column: columnCursor++,
+              width,
+            })
+          } else {
+            const ids: string[] = []
+            for (const [branchIndex, task] of partition.items.entries()) {
+              const suffix = `:branch-${branchIndex}`
+              const id = `${lane.id}:search-${stage}${suffix}`
+              const width = layout.sizes[id]?.width ?? 300
+              const height = layout.measuredDimensions(id)?.height ?? layout.sizes[id]?.height ?? 118
+              ids.push(id)
+              laneDagNodes.push({ id, width, height, column: columnCursor, group: 'search' })
+              stageSpecs.push({ id, stage, taskId: task.taskId, suffix, phase: searchAgentPhase(batch, stage, task.taskId), ordinal: contextCount + index + 1, column: columnCursor, width })
+            }
+            if (partition.overflow.length > 0) {
+              const overflowLead = partition.overflow[0]!
+              const overflowId = `${lane.id}:search-${stage}:overflow`
+              const width = layout.sizes[overflowId]?.width ?? 300
+              const height = layout.measuredDimensions(overflowId)?.height ?? layout.sizes[overflowId]?.height ?? 162
+              ids.push(overflowId)
+              laneDagNodes.push({ id: overflowId, width, height, column: columnCursor, group: 'search' })
+              stageSpecs.push({
+                id: overflowId,
+                stage,
+                taskId: overflowLead.taskId,
+                suffix: ':overflow',
+                phase: searchAgentPhase(batch, stage, overflowLead.taskId),
+                stacked: {
+                  total: partition.overflow.length,
+                  hidden: partition.overflow.length,
+                  actionLabel: t('workflowExpandMoreBranches').replace('{count}', String(Math.min(EXPAND_BRANCH_STEP, partition.overflow.length))),
+                  onExpand: () => setStageBranchLimits(current => ({ ...current, [stackKey]: (current[stackKey] ?? MAX_EXPANDED_BRANCHES) + EXPAND_BRANCH_STEP })),
+                },
+                ordinal: contextCount + index + 1,
+                column: columnCursor,
+                width,
+              })
+            }
+            laneStageGroups.push(ids)
+            columnCursor++
+          }
+        }
+        for (const kind of afterResults) {
+          const id = nodeId(kind)
+          const folded = collapsed[id] ?? false
+          const width = layout.sizes[id]?.width ?? defaultKindWidth(kind, folded)
+          const height = layout.measuredDimensions(id)?.height ?? layout.sizes[id]?.height ?? defaultKindHeight(kind, folded)
+          laneStageGroups.push([id])
+          laneDagNodes.push({ id, width, height, column: columnCursor++, group: kindGroup(kind) })
+        }
+      }
+
+      const laneDagEdges = buildStageEdges(laneStageGroups)
+      const laneTrunkRatios = computeStageTrunkRatios(laneStageGroups)
+      const lanePositions = computeStaggeredDagLayout(laneDagNodes, laneDagEdges, {
+        colSpacing: 124,
+        groupSpacing: 148,
+        rowGap: 24,
+        branchStaggerY: 0,
+        baseY: row * 720,
+      })
+      Object.assign(allAutomaticPositions, lanePositions)
+
+      for (const kind of kinds) {
+        const id = nodeId(kind)
+        const slot = kinds.indexOf(kind) + (batch?.agents && kinds.indexOf(kind) >= kinds.indexOf('results') ? searchCanvasStages.length : 0)
+        const folded = collapsed[id] ?? (!!batch && (kind === 'references' || kind === 'dataset'))
+        const defaultWidth = defaultKindWidth(kind, folded)
+        const at = layout.position(id, kind, lane.id, lanePositions[id] ?? { x: slot * (defaultWidth + 124), y: row * 720 })
+        const phase = !reached.has(kind) ? 'blocked' : kind === 'planning' && batch?.wallpaper ? workflowWallpaperPhase(batch.wallpaper) : nodePhase({ kind, batch, context, dataset, launch: lane.launch, focused: detailed, wallpaper })
+        const size = layout.sizes[id] ?? { width: defaultWidth }
         // Controlled replacements must retain observed dimensions so ReactFlow keeps measured handles visible.
         const measured = layout.measuredDimensions(id)
         nodes.push({ id, type: 'workflow', position: at, ...(measured ? { measured } : {}), selected: selected.has(id), style: { width: size.width }, dragHandle: '.vc-flow-node-titlebar', data: {
-          kind, upcoming: !reached.has(kind), processing: kind === 'planning', finals: kind === 'reviewing', phase, size, resize: value => layout.resize(id, value, folded), beginResize: () => { navigated.current = true; setInteracting(true) }, endResize: () => { setInteracting(false); layout.save(instance?.getViewport()) }, resetSize: () => layout.resetSize(id), laneId: lane.id, label, launch: lane.launch, focused: detailed, collapsed: folded, collapse: () => setCollapsed(value => ({ ...value, [id]: !folded })), focus: () => { if (batch) { setFocused(batch.runId); setImageFlowSource(batch.runId); onNavigate?.({ view: 'image', sourceRunId: batch.runId, imageVersionId: wallpaper.sourceId === batch.runId ? wallpaper.value?.state.items[0]?.imageVersionId : undefined, runId: navigation?.sourceRunId === batch.runId ? navigation.runId : undefined }); setSelected(new Set()); setContextMenu(null) } }, settings: () => { if (batch) { setFocused(batch.runId); setPendingSettings(batch.runId) } }, context: { ...context, onSearch: () => context.onSearch(notes) }, t, dataset, datasets, batch, wallpaper,
-          loading: state.loading, opening, refreshKey, pageSize: pageSize || 8, deleting: deleting || state.deleting.length > 0, appearances: appearances.current, receiving: false, hasInput: kind !== 'references', hasOutput: kind !== kinds.at(-1),
+          kind, ...(batch?.agents ? { searchOrdinal: slot + 1 } : {}), upcoming: !reached.has(kind), processing: kind === 'planning', finals: kind === 'reviewing', phase, size, resize: value => layout.resize(id, value, folded), beginResize: () => { navigated.current = true; setInteracting(true) }, endResize: () => { setInteracting(false); layout.save(instance?.getViewport()) }, resetSize: () => layout.resetSize(id), laneId: lane.id, label, launch: lane.launch, focused: detailed, collapsed: folded, collapse: () => setCollapsed(value => ({ ...value, [id]: !folded })), focus: () => { if (batch) { setFocused(batch.runId); setImageFlowSource(batch.runId); onNavigate?.({ view: 'image', sourceRunId: batch.runId, imageVersionId: wallpaper.sourceId === batch.runId ? wallpaper.value?.state.items[0]?.imageVersionId : undefined, runId: navigation?.sourceRunId === batch.runId ? navigation.runId : undefined }); setSelected(new Set()); setContextMenu(null) } }, settings: () => { if (batch) { setFocused(batch.runId); setPendingSettings(batch.runId) } }, context: { ...context, onSearch: () => context.onSearch(notes) }, t, dataset, datasets, batch, wallpaper,
+          loading: state.loading, opening, refreshKey, pageSize: pageSize || 8, deleting: deleting || state.deleting.length > 0, appearances: appearances.current, receiving: false, hasInput: kind !== 'references', hasOutput: kind !== kinds.at(-1), openExecution, openWorker,
           resume: () => { if (batch?.launchId) void runAction(async () => { await context.launches.retry(batch.launchId!); await actions.refresh() }) },
           preview: imageId => { if (batch) setPreview({ batchId: batch.runId, imageId }) }, open: () => { if (batch) void runAction(() => onOpen(batch.runId, batch.sessionId)) }, crop: imageId => { if (batch) void runAction(() => context.onCrop(batch, imageId)) },
           remove: () => requestDelete(nodes.filter(node => node.data.laneId === lane.id)), moreImages: () => batch ? actions.moreImages(batch.runId) : Promise.resolve(),
         } })
       }
+      if (batch?.agents) {
+        const template = nodes.find(node => node.id === nodeId('results'))!
+        const { measured: _templateMeasured, ...templateNode } = template
+        for (const spec of stageSpecs) {
+          const folded = collapsed[spec.id] ?? false
+          const size = layout.sizes[spec.id] ?? { width: spec.width }
+          const dagAt = lanePositions[spec.id] ?? { x: spec.column * (spec.width + 124), y: row * 720 }
+          nodes.push({
+            ...templateNode,
+            type: spec.stacked ? 'workflowStacked' : 'workflow',
+            id: spec.id,
+            selected: selected.has(spec.id),
+            position: layout.position(spec.id, 'results', lane.id, dagAt),
+            ...(layout.measuredDimensions(spec.id) ? { measured: layout.measuredDimensions(spec.id)! } : {}),
+            style: { width: size.width },
+            data: {
+              ...template.data,
+              openWorker: worker => { setFocused(batch.runId); setExecutionRequest({ runId: batch.runId, worker }) },
+              openExecution: () => { setFocused(batch.runId); setExecutionRequest({ runId: batch.runId }) },
+              searchStage: spec.stage,
+              searchOrdinal: spec.ordinal,
+              searchTaskId: spec.taskId,
+              searchBranchSuffix: spec.suffix,
+              stacked: spec.stacked,
+              phase: spec.phase,
+              size,
+              collapsed: folded,
+              collapse: () => setCollapsed(value => ({ ...value, [spec.id]: !folded })),
+              resize: value => layout.resize(spec.id, value, folded),
+              resetSize: () => layout.resetSize(spec.id),
+              hasInput: true,
+              hasOutput: true,
+            },
+          })
+        }
+      }
       const laneNodes = new Map(nodes.filter(node => node.data.laneId === lane.id).map(node => [node.id, node]))
-      for (let i = 1; i < kinds.length; i++) {
-        const source = kinds[i - 1]!, target = kinds[i]!
-        const destination = laneNodes.get(nodeId(target))!
-        const origin = laneNodes.get(nodeId(source))!
+      for (const edge of laneDagEdges) {
+        const destination = laneNodes.get(edge.target), origin = laneNodes.get(edge.source)
+        if (!destination || !origin) continue
         const waitingForInput = !destination.data.upcoming && origin.data.phase === 'running' && ['queued', 'idle'].includes(destination.data.phase)
         destination.data.receiving = waitingForInput || destination.data.phase === 'running'
-        edges.push(connection(`${lane.id}:${source}-${target}`, nodeId(source), nodeId(target), destination.data.phase, false, undefined, waitingForInput))
+        edges.push(connection(`${lane.id}:${edge.source}-${edge.target}`, edge.source, edge.target, destination.data.phase, waitingForInput, laneTrunkRatios.get(`${edge.source}->${edge.target}`)))
       }
 
     }
     connectPorts(nodes, edges, motionEpoch.current)
+    const imageWaiting = navigation?.view === 'image' && (!imageView || !nodes.some(node => node.data.kind === 'planning' && node.data.batch?.runId === wallpaper.sourceId))
+    const navigationLoading = !imageUnavailable && !imageWaiting && !wallpaper.error && !state.error && !openError && !launches.error && (routePending || state.loading && !page || wallpaper.loading)
     const focusNodes = (laneId: string) => {
       const laneNodes = nodes.filter(node => node.data.laneId === laneId)
+      if (currentLane.batch?.agents) return laneNodes
       const target = laneNodes.findIndex(node => ['failed', 'attention', 'running', 'paused'].includes(node.data.phase))
       const delivery = laneNodes.findIndex(node => node.data.kind === 'reviewing')
       const index = target >= 0 ? target : delivery >= 0 ? delivery : Math.max(0, laneNodes.findIndex(node => node.data.kind === 'results'))
@@ -602,25 +857,25 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
     React.useLayoutEffect(() => {
       if (interacting || reconciledGeometry.current === geometryKey) return
       reconciledGeometry.current = geometryKey
-      layout.reconcile(instance?.getViewport())
+      layout.reconcile(instance?.getViewport(), undefined, allAutomaticPositions)
     }, [geometryKey, interacting])
     const followedLaunches = React.useRef(new Set<string>())
     const preparingId = launches.submission?.input.operationId ?? launches.entries.find(entry => entry.status === 'working')?.id
     React.useEffect(() => {
-      if (!instance || navigated.current) return
+      if (!instance || navigated.current || navigation?.view === 'results' || imageView) return
       let second = 0
       const first = requestAnimationFrame(() => { second = requestAnimationFrame(() => {
         if (navigated.current) return
         if (preparingId && !followedLaunches.current.has(preparingId) && lanes.some(lane => lane.id === preparingId)) {
           followedLaunches.current.add(preparingId); setSelected(new Set([`${preparingId}:results`]))
         }
-        void instance.fitView({ nodes: overview ? nodes : focusNodes(currentLane.id), padding: 0.15, maxZoom: 1 })
+        void instance.fitView({ nodes: overview ? nodes : focusNodes(currentLane.id), padding: 0.12, maxZoom: 1 })
       }) })
       return () => { cancelAnimationFrame(first); cancelAnimationFrame(second) }
     }, [instance, preparingId, topology, focusTarget, overview])
     const previewBatch = batches.find(item => item.runId === preview?.batchId)
     const selectedTargets = removalTargets(nodes.filter(node => selected.has(node.id)))
-    const fit = (laneId?: string) => { navigated.current = true; void instance?.fitView({ ...(laneId ? { nodes: nodes.filter(node => node.data.laneId === laneId) } : {}), padding: 0.15, maxZoom: 1 }) }
+    const fit = (laneId?: string) => { navigated.current = true; void instance?.fitView({ ...(laneId ? { nodes: nodes.filter(node => node.data.laneId === laneId) } : {}), padding: 0.12, maxZoom: 1 }) }
     const selectedLane = nodes.find(node => selected.has(node.id))?.data.laneId
     const focusBatch = () => { const lane = lanes.find(item => item.id === selectedLane) ?? lanes.find(item => item.batch?.runId === activeBatch?.runId) ?? lanes.at(-1); if (lane) fit(lane.id) }
     const editNotes = (value: string) => { setNotes(value); try { window.localStorage.setItem(`visual-curator:canvas-brief:${styleId}`, value); setNotesSaved(true) } catch (error) { setNotesSaved(false) } }
@@ -635,6 +890,11 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
       const rect = origin?.getBoundingClientRect()
       setSelected(new Set(ids)); setContextMenu({ x: event.clientX || rect?.left || 0, y: event.clientY || rect?.top || 0, ids, origin })
       if (first.data.batch) setFocused(first.data.batch.runId)
+    }
+    const arrangeNodes = () => {
+      rows.current = new Map(lanes.map((lane, index) => [lane.id, index]))
+      layout.place(allAutomaticPositions, true)
+      requestAnimationFrame(() => fit())
     }
     const menuNodes = contextMenu ? nodes.filter(node => contextMenu.ids.includes(node.id)) : []
     const menuEntries: MenuEntry[] = [], menuActions = new Map<string, () => void>()
@@ -680,8 +940,43 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
       menuEntries.push({ type: 'separator', id: 'selection' })
       addMenuAction('clear', t('workflowClearSelection'), () => setSelected(new Set()))
     }
-    return <section ref={canvasRef} tabIndex={-1} className="vc-workflow-canvas vc-search-batches" aria-label={t('workflowCanvas')} data-interacting={interacting || undefined} data-route-pending={navigationLoading || imageUnavailable || undefined} onKeyDown={event => {
-      if (imageView) return
+    const [batchPickerTarget, setBatchPickerTarget] = React.useState<HTMLElement | null>(null)
+    const [actionsTarget, setActionsTarget] = React.useState<HTMLElement | null>(null)
+    React.useLayoutEffect(() => {
+      setBatchPickerTarget(context.batchPickerId ? document.getElementById(context.batchPickerId) : null)
+      setActionsTarget(context.actionsTargetId ? document.getElementById(context.actionsTargetId) : null)
+    }, [context.batchPickerId, context.actionsTargetId])
+    const hasBatchOrLaunch = allLanes.some(lane => lane.batch || lane.launch)
+    const batchPicker = hasBatchOrLaunch
+      ? <SelectField label={t('taskBatchFilter')} value={overview ? '__all' : currentLane.batch?.runId ?? currentLane.launch?.id ?? ''} options={[{ value: '__all', label: t('taskAllBatches') }, ...allLanes.filter(lane => lane.batch || lane.launch).map(lane => ({ value: lane.batch?.runId ?? lane.launch!.id, label: `${t('workflowBatch')} ${lane.id.slice(0, 8)} · ${lane.batch?.createdAt || lane.launch?.createdAt ? new Date(lane.batch?.createdAt ?? lane.launch!.createdAt!).toLocaleString() : t('searchLaunchBadgePreparing')}` }))]} disabled={state.deleting.length > 0} onChange={value => { setPreview(null); setSelected(new Set()); setOverview(value === '__all'); setImageFlowSource(''); if (value !== '__all') setFocused(value); onNavigate?.({ view: 'canvas', sourceRunId: value === '__all' ? '' : value }); navigated.current = false }} />
+      : <span className="vc-workflow-empty-batch">{t('workflowNoBatchesYet')}</span>
+    const batchHeading = <div className="vc-workflow-heading"><span>{allLanes.filter(lane => lane.batch || lane.launch).length} {t('workflowBatchUnit')}</span>{currentLane.batch && <><Tag tone={currentPhase === 'failed' ? 'danger' : currentPhase === 'completed' ? 'success' : currentLane.batch.status === 'cancelling' || ['attention', 'paused'].includes(currentPhase) ? 'warning' : ['running', 'queued'].includes(currentPhase) ? 'info' : 'neutral'}>{t(currentLane.batch.status === 'cancelling' ? 'cancelling' : currentPhase === 'failed' ? 'failed' : workflowPhaseKeys[currentPhase])}</Tag><small>{currentLane.batch.matched} / {currentLane.batch.targetCount ?? currentLane.batch.matched}{currentLane.batch.wallpaper ? ` · ${currentLane.batch.wallpaper.stopAfter === 'expansion-preview' ? currentLane.batch.wallpaper.previewReady ?? 0 : currentLane.batch.wallpaper.passed} / ${currentLane.batch.wallpaper.total}` : ''}</small></>}</div>
+    const isImageRoute = navigation?.view === 'image' || imageView
+    const planningNode = imageView ? nodes.find(node => node.data.kind === 'planning' && node.data.batch?.runId === wallpaper.sourceId) : undefined
+    const toolbarHidden = (isImageRoute && !planningNode) || (!!actionsTarget && !isImageRoute) || (!!batchPickerTarget && !!wallpaper.value && !isImageRoute)
+    const toggleExpandBranches = () => { setAllExpanded(value => !value); setExpandedStacks(new Set()); setStageBranchLimits({}) }
+    const expandAllButton = hasCollapsibleStacks && !isImageRoute ? <Button size="sm" variant="ghost" onClick={toggleExpandBranches}>{t(allExpanded ? 'workflowStackBranches' : 'workflowExpandBranches')}</Button> : null
+    const renderStyleButton = (attachRef: boolean) => <Button ref={attachRef ? styleToggle : undefined} size="sm" variant={styleOpen ? 'outline' : 'ghost'} aria-expanded={styleOpen} onClick={() => setStyleOpen(value => !value)}>{t('workflowStylePanel')}</Button>
+    const batchSelectionActions = <>
+      {page?.nextPageToken && <Button size="sm" variant="ghost" disabled={state.loading} onClick={() => { void actions.more() }}>{t('taskMoreBatches')}</Button>}
+      {selectedTargets.length > 0 && <ui.Tooltip portal label={t('workflowDeleteKeyHint')}><Button size="sm" variant="ghost" className="vc-search-batch-delete" disabled={deleting || state.deleting.length > 0} onClick={() => requestDelete(nodes.filter(node => selected.has(node.id)))}><ui.IconTrashOutlineRegular size={14} />{t('workflowDeleteSelected').replace('{count}', String(selectedTargets.length))}</Button></ui.Tooltip>}
+    </>
+    const compactBatchActions = !wallpaper.value && (hasCollapsibleStacks || page?.nextPageToken || selectedTargets.length > 0 || executionSessions || toolbarHidden) ? <>
+      {batchSelectionActions}
+      {expandAllButton}
+      {executionSessions && <Button ref={pane.toggle} size="sm" variant="outline" aria-expanded={executionOpen} aria-controls={executionOpen ? pane.id : undefined} onClick={() => executionOpen && executionRole === 'root' ? pane.close() : openExecution('root')}>{t('preparationPreviewRoot')}</Button>}
+      {renderStyleButton(toolbarHidden)}
+    </> : null
+    const firstBatchImageId = savedWallpaper.value?.itemIndex?.[0]?.imageVersionId
+    const returnToBatchCanvas = () => { setImageFlowSource(''); onNavigate?.({ view: 'canvas', sourceRunId: activeBatch?.runId ?? '' }); setSelected(new Set()); navigated.current = false }
+    const taskStatus = wallpaper.value && (!isImageRoute || !!planningNode) ? <TaskStatus control={wallpaper} t={t} matched={currentLane.batch?.matched} target={currentLane.batch?.targetCount} compact={isImageRoute} menuActions={isImageRoute ? [
+      { id: 'fit', label: t('workflowFit'), disabled: navigationLoading || imageUnavailable, onSelect: () => imageNavigation.current?.fit() },
+      { id: 'style', label: t('workflowStylePanel'), onSelect: () => setStyleOpen(value => !value) },
+    ] : []}>{isImageRoute && !navigationLoading && !imageUnavailable && <div className="vc-workflow-history"><StepHistory control={wallpaper} t={t} value={inspected} onChange={stage => { setImageHistory({ source: wallpaper.sourceId, image: imageId, revision: wallpaper.attempt?.revision, stage }); if (stage) requestAnimationFrame(() => imageNavigation.current?.focus(stage)) }} /></div>}{toolbarHidden && batchSelectionActions}{executionSessions && <Button ref={pane.toggle} size="sm" variant="outline" aria-expanded={wallpaper.value?.batchSession ? undefined : executionOpen} aria-controls={!wallpaper.value?.batchSession && executionOpen ? pane.id : undefined} onClick={() => executionOpen && executionRole === 'root' ? pane.close() : openExecution('root')}>{t('preparationPreviewRoot')}</Button>}{toolbarHidden && !isImageRoute && <>{expandAllButton}{renderStyleButton(true)}</>}</TaskStatus> : null
+    const imageEmptyTitle = !hasBatchOrLaunch ? t('workflowImageEmptyNoBatchTitle') : imageUnavailable ? t('workflowImageEmptyNotInBatchTitle') : t('workflowImageEmptyNoWallpaperTitle')
+    const imageEmptyHint = !hasBatchOrLaunch ? t('workflowImageEmptyNoBatchHint') : imageUnavailable ? t('workflowImageEmptyNotInBatchHint') : t('workflowImageEmptyNoWallpaperHint')
+    return <section ref={canvasRef} tabIndex={-1} className="vc-workflow-canvas vc-search-batches" aria-label={t('workflowCanvas')} data-interacting={interacting || undefined} data-route-pending={navigationLoading || undefined} onKeyDown={event => {
+      if (isImageRoute) return
       const target = event.target
       if (!(target instanceof Element) || !event.currentTarget.contains(target) || target.closest('input, textarea, select, button, a, [contenteditable="true"], [role="textbox"], [role="dialog"], [role="menu"], .vc-canvas-style-sidebar')) return
       if (event.key === 'Delete' || event.key === 'Backspace') {
@@ -695,42 +990,59 @@ export function createAutomaticWorkflowCanvas(React: typeof import('react'), ui:
       event.preventDefault(); const rect = element.getBoundingClientRect(), ids = selected.has(node.id) ? nodes.filter(row => selected.has(row.id)).map(row => row.id) : [node.id]
       setSelected(new Set(ids)); setContextMenu({ x: rect.left + Math.min(32, rect.width / 2), y: rect.top + 32, ids, origin: element }); if (node.data.batch) setFocused(node.data.batch.runId)
     }}>
-      <header className="vc-workflow-toolbar" data-level={imageView ? 'image' : 'batch'}><div className="vc-workflow-context">{!navigation && <Button size="sm" variant={imageView ? 'ghost' : 'outline'} onClick={() => { setImageFlowSource(''); onNavigate?.({ view: 'canvas', sourceRunId: activeBatch?.runId }); setSelected(new Set()); navigated.current = false }}>{t('wallpaperBatchOverview')}</Button>}{!navigation && imageView && <span className="vc-flow-muted">/ {t('wallpaperImageFlow')} · {t('wallpaperImage')} {wallpaper.offset + 1}</span>}{imageView ? <div className="vc-workflow-stage-links">{imageWorkflowWindow(wallpaper.item, wallpaper.attempt, inspected).map((step, ordinal) => <Button key={step.stage} size="sm" variant={imageSelected === fixedImageWorkflowNodeId(currentLane.id, step.stage) ? "outline" : "ghost"} disabled={navigationLoading || imageUnavailable} onClick={() => imageNavigation.current?.focus(step.stage)}>{`${ordinal + 1} · ${t(step.title)}`}</Button>)}<Button size="sm" variant="ghost" disabled={navigationLoading || imageUnavailable} onClick={() => imageNavigation.current?.fit()}>{t("workflowFit")}</Button></div> : <div className="vc-workflow-heading">{!imageView && <strong>{t('workflowCanvas')}</strong>}<span>{allLanes.length} {t('workflowBatchUnit')}</span>{!overview && currentLane.batch && <><Tag tone={currentPhase === 'failed' ? 'danger' : currentPhase === 'completed' ? 'success' : ['attention', 'paused'].includes(currentPhase) ? 'warning' : ['running', 'queued'].includes(currentPhase) ? 'info' : 'neutral'}>{t(currentPhase === 'failed' ? 'failed' : workflowPhaseKeys[currentPhase])}</Tag><small>{t(currentLane.batch.previewOnly ? 'taskPreviewMatched' : 'workflowMatchedResult')} {currentLane.batch.matched} / {currentLane.batch.targetCount ?? currentLane.batch.matched}{currentLane.batch.wallpaper ? ` · ${t('wallpaperFinalCount')} ${currentLane.batch.wallpaper.passed} / ${currentLane.batch.wallpaper.total} · ${t(workflowPhaseKeys[workflowWallpaperPhase(currentLane.batch.wallpaper)])}` : ''}</small></>}</div>}</div><div className="vc-workflow-actions">{imageView && !navigationLoading && !imageUnavailable && <div className="vc-workflow-history"><StepHistory control={wallpaper} t={t} value={inspected} onChange={stage => { setImageHistory({ source: wallpaper.sourceId, image: imageId, revision: wallpaper.attempt?.revision, stage }); if (stage) requestAnimationFrame(() => imageNavigation.current?.focus(stage)) }} /></div>}
-        <SelectField label={t('taskBatchFilter')} value={overview ? '__all' : currentLane.batch?.runId ?? currentLane.launch?.id ?? ''} options={[{ value: '__all', label: t('taskAllBatches') }, ...allLanes.filter(lane => lane.batch || lane.launch).map(lane => ({ value: lane.batch?.runId ?? lane.launch!.id, label: `${t('workflowBatch')} ${lane.id.slice(0, 8)} · ${lane.batch?.createdAt || lane.launch?.createdAt ? new Date(lane.batch?.createdAt ?? lane.launch!.createdAt!).toLocaleString() : t('searchLaunchBadgePreparing')}` }))]} disabled={state.deleting.length > 0} onChange={value => { setPreview(null); setSelected(new Set()); setOverview(value === '__all'); setImageFlowSource(''); if (value !== '__all') setFocused(value); onNavigate?.({ view: 'canvas', sourceRunId: value === '__all' ? '' : value }); navigated.current = false }} />
-        {page?.nextPageToken && <Button size="sm" variant="ghost" disabled={state.loading} onClick={() => { void actions.more() }}>{t('taskMoreBatches')}</Button>}
-        {context.onWallpaperSearch && <Button size="sm" variant="primary" disabled={!context.canSearch || context.busy} onClick={() => context.onWallpaperSearch?.(notes)}>{t('workflowNewSearch')}</Button>}
-        {!imageView && selectedTargets.length > 0 && <ui.Tooltip portal label={t('workflowDeleteKeyHint')}><Button size="sm" variant="ghost" className="vc-search-batch-delete" disabled={deleting || state.deleting.length > 0} onClick={() => requestDelete(nodes.filter(node => selected.has(node.id)))}><ui.IconTrashOutlineRegular size={14} />{t('workflowDeleteSelected').replace('{count}', String(selectedTargets.length))}</Button></ui.Tooltip>}
-        <Button ref={styleToggle} size="sm" variant={styleOpen ? 'outline' : 'ghost'} aria-expanded={styleOpen} onClick={() => setStyleOpen(value => !value)}>{t('workflowStylePanel')}</Button>
-        {wallpaper.enabled && <Button size="sm" variant="ghost" disabled={wallpaper.busy} onClick={wallpaper.showExperience}>{t('wallpaperExperience')}</Button>}
-        {!imageView && <Button size="sm" variant="ghost" onClick={() => { rows.current = new Map(lanes.map((lane, index) => [lane.id, index])); layout.arrange(arrangement.map(node => ({ ...node, row: rows.current.get(node.id.slice(0, node.id.lastIndexOf(':'))) ?? node.row }))); requestAnimationFrame(() => fit()) }}>{t('workflowArrange')}</Button>}
-        <Button size="sm" variant="ghost" disabled={state.loading || state.deleting.length > 0} onClick={() => { setRefreshKey(value => value + 1); actions.refresh(); void context.launches.refresh() }}><ui.IconRefreshOutlineRegular size={14} />{t('refresh')}</Button>
-      </div></header>
-      {imageUnavailable && <div className="vc-notice" role="alert">{t('workflowImageUnavailable')}</div>}
+      {batchPickerTarget && createPortal(batchPicker, batchPickerTarget)}
+      {actionsTarget && !isImageRoute && compactBatchActions && createPortal(compactBatchActions, actionsTarget)}
+      {!isImageRoute && <header className="vc-workflow-toolbar" hidden={toolbarHidden} data-level="batch"><div className="vc-workflow-context">{!navigation && <Button size="sm" variant="outline" onClick={returnToBatchCanvas}>{t('wallpaperBatchOverview')}</Button>}{batchHeading}</div><div className="vc-workflow-actions">
+        {!isImageRoute && !batchPickerTarget && batchPicker}
+        {expandAllButton}
+        {!isImageRoute && page?.nextPageToken && <Button size="sm" variant="ghost" disabled={state.loading} onClick={() => { void actions.more() }}>{t('taskMoreBatches')}</Button>}
+        {!isImageRoute && context.onWallpaperSearch && !batchPickerTarget && <Button size="sm" variant="primary" disabled={!context.canSearch || context.busy} onClick={() => context.onWallpaperSearch?.(notes)}>{t('workflowNewSearch')}</Button>}
+        {!isImageRoute && selectedTargets.length > 0 && <ui.Tooltip portal label={t('workflowDeleteKeyHint')}><Button size="sm" variant="ghost" className="vc-search-batch-delete" disabled={deleting || state.deleting.length > 0} onClick={() => requestDelete(nodes.filter(node => selected.has(node.id)))}><ui.IconTrashOutlineRegular size={14} />{t('workflowDeleteSelected').replace('{count}', String(selectedTargets.length))}</Button></ui.Tooltip>}
+        {!wallpaper.value && executionSessions && <Button ref={pane.toggle} size="sm" variant="outline" aria-expanded={executionOpen} aria-controls={executionOpen ? pane.id : undefined} onClick={() => executionOpen && executionRole === 'root' ? pane.close() : openExecution('root')}>{t('preparationPreviewRoot')}</Button>}
+        {renderStyleButton(!toolbarHidden)}
+        {!isImageRoute && !batchPickerTarget && <ui.Tooltip portal label={t('refresh')}><Button size="sm" variant="ghost" aria-label={t('refresh')} disabled={state.loading || state.deleting.length > 0} onClick={() => { setRefreshKey(value => value + 1); actions.refresh(); void context.launches.refresh() }}><ui.IconRefreshOutlineRegular size={14} /></Button></ui.Tooltip>}
+      </div></header>}
+      {isImageRoute && actionsTarget ? createPortal(taskStatus, actionsTarget) : taskStatus}
       {wallpaper.error && <div className="vc-notice" role="alert">{t('wallpaperFailed')}<Button size="sm" variant="ghost" onClick={() => { setFocused(activeBatch?.runId ?? ''); actions.refresh() }}>{t('refresh')}</Button></div>}
       {(state.error || openError || launches.error) && <div className="vc-notice" role="alert">{t(openError ? 'taskScopeFailed' : 'taskBatchReadFailed')}{!openError && (state.failure || launches.error) && <code>{state.failure?.stage ?? launches.failure?.stage} {state.failure?.code ?? launches.error}</code>}<Button size="sm" variant="ghost" onClick={() => { setOpenError(false); actions.refresh(); void context.launches.refresh() }}>{t('retry')}</Button></div>}
-      <div className="vc-workflow-surface" aria-busy={navigationLoading}><div className="vc-workflow-content" data-level={imageView ? 'image' : 'batch'} aria-hidden={navigationLoading || imageUnavailable || undefined}>
-        {imageView && <ImageNavigator control={wallpaper} t={t} onSelect={() => { setSelected(new Set()); setImageSelected('') }} />}<div className="vc-workflow-stage" data-workflow-node-count={imageView ? 2 : nodes.length}>
-        {imageView && nodes.find(node => node.data.kind === 'planning' && node.data.batch?.runId === wallpaper.sourceId) ? <ImageFlow key={wallpaper.sourceId} base={nodes.find(node => node.data.kind === 'planning' && node.data.batch?.runId === wallpaper.sourceId)!.data} inspected={inspected} selected={imageSelected} onSelect={setImageSelected} navigationRef={imageNavigation} /> : <ReactFlow<FlowNode, WorkflowEdge> nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onInit={setInstance} {...(layout.initialViewport ? { defaultViewport: layout.initialViewport } : {})} proOptions={{ hideAttribution: true }} onlyRenderVisibleElements minZoom={0.15} maxZoom={2} panOnDrag={[0, 1]} panActivationKeyCode="Space" selectionKeyCode={['Control', 'Meta', 'Shift']} multiSelectionKeyCode={['Control', 'Meta']} selectionMode={SelectionMode.Partial} nodeDragThreshold={6} nodeClickDistance={6} paneClickDistance={6} zoomOnDoubleClick={false} nodesConnectable={false} edgesReconnectable={false} deleteKeyCode={null}
-          onNodesChange={changes => {
-            for (const change of changes) if (change.type === 'position' && change.position) layout.move(change.id, change.position)
-            for (const change of changes) if (change.type === 'dimensions' && change.dimensions) layout.measure(change.id, change.dimensions)
-            const selections = changes.filter(change => change.type === 'select')
-            if (selections.length) setSelected(current => { const next = new Set(current); for (const change of selections) { if (change.selected) next.add(change.id); else next.delete(change.id) } return next })
-          }}
-          onNodeClick={(event, node) => { if (node.data.batch) setFocused(node.data.batch.runId); if (!(event.target instanceof Element) || !event.target.closest('button, input, textarea, a, select, [contenteditable="true"]')) { if (node.data.image) node.data.wallpaper.page(node.data.image.index); if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setSelected(new Set([node.id])); canvasRef.current?.focus({ preventScroll: true }) } }} onNodeDoubleClick={(event, node) => { if (!(event.target instanceof Element) || !event.target.closest('button, input, textarea, a, select')) fit(node.data.laneId) }} onPaneClick={() => { setSelected(new Set()); setContextMenu(null) }}
-          onNodeContextMenu={(event, node) => openMenu(event, [node])} onSelectionContextMenu={openMenu}
-          onSelectionStart={() => { setContextMenu(null); navigated.current = true; setInteracting(true) }} onSelectionEnd={() => { setInteracting(false); canvasRef.current?.focus({ preventScroll: true }) }} onSelectionDragStart={() => { setContextMenu(null); navigated.current = true; setInteracting(true) }} onSelectionDragStop={() => { setInteracting(false); layout.reconcile(instance?.getViewport()); canvasRef.current?.focus({ preventScroll: true }) }}
-          onNodeDragStart={() => { setContextMenu(null); navigated.current = true; setInteracting(true) }} onNodeDragStop={() => { setInteracting(false); layout.reconcile(instance?.getViewport()); canvasRef.current?.focus({ preventScroll: true }) }} onMoveStart={event => { setInteracting(true); if (event) { setContextMenu(null); navigated.current = true } }} onMoveEnd={(event, at) => { setInteracting(false); if (event || navigated.current) layout.save(at) }}
-          ariaLabelConfig={{ 'node.a11yDescription.default': t('workflowHelp'), 'node.a11yDescription.keyboardDisabled': t('workflowHelp'), 'edge.a11yDescription.default': t('workflowAutomatic'), 'handle.ariaLabel': t('workflowAutomatic'), 'minimap.ariaLabel': t('workflowMinimap') }}>
-          <Background gap={24} size={1} /><MiniMap pannable zoomable nodeClassName="vc-workflow-minimap-node" />
-          <Navigation t={t} fit={() => fit()} focus={focusBatch} navigate={() => { navigated.current = true }}  />
-        </ReactFlow>}<div className="vc-workflow-help"><span>{t('workflowHelp')}</span></div>
-      </div><StyleSidebar open={styleOpen} style={context.style} actions={context.profileActions} t={t} notes={notes} onNotes={editNotes} onClose={closeStyle} onProfile={() => { closeStyle(); context.onProfile() }} onReferences={context.onReferences} onSearch={value => context.onSearch(value)} /></div>{navigationLoading && <div className="vc-canvas-loading" role="status" aria-label={t('wallpaperLoadingImage')}><StateDot state="ongoing" size={18} /></div>}</div>
+      <div ref={pane.surface} className="vc-workflow-surface" aria-busy={navigationLoading}><div className="vc-workflow-content" data-level={isImageRoute ? 'image' : 'batch'} aria-hidden={navigationLoading || !wallpaper.value?.batchSession && pane.covered || undefined} {...!wallpaper.value?.batchSession && pane.covered ? { inert: '' } : {}}>
+        {imageView && !!planningNode && <ImageNavigator control={wallpaper} batch={activeBatch} t={t} onSelect={() => { setSelected(new Set()); setImageSelected('') }} />}<div className="vc-workflow-stage" data-workflow-node-count={isImageRoute ? (planningNode ? 2 : 0) : nodes.length}>
+          <div className="vc-workflow-flow-layer" hidden={!!planningNode || isImageRoute}><ReactFlow<FlowNode, WorkflowEdge> nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onInit={setInstance} {...(layout.initialViewport ? { defaultViewport: layout.initialViewport } : {})} proOptions={{ hideAttribution: true }} onlyRenderVisibleElements minZoom={0.15} maxZoom={2} panOnDrag={[0, 1]} panActivationKeyCode="Space" selectionKeyCode={['Control', 'Meta', 'Shift']} multiSelectionKeyCode={['Control', 'Meta']} selectionMode={SelectionMode.Partial} nodeDragThreshold={6} nodeClickDistance={6} paneClickDistance={6} zoomOnDoubleClick={false} nodesConnectable={false} edgesReconnectable={false} deleteKeyCode={null}
+            onNodesChange={changes => {
+              for (const change of changes) if (change.type === 'position' && change.position) layout.move(change.id, change.position)
+              for (const change of changes) if (change.type === 'dimensions' && change.dimensions) layout.measure(change.id, change.dimensions)
+              const selections = changes.filter(change => change.type === 'select')
+              if (selections.length) setSelected(current => { const next = new Set(current); for (const change of selections) { if (change.selected) next.add(change.id); else next.delete(change.id) } return next })
+            }}
+            onNodeClick={(event, node) => { if (node.data.batch) setFocused(node.data.batch.runId); if (!(event.target instanceof Element) || !event.target.closest('button, input, textarea, a, select, [contenteditable="true"]')) { if (node.data.image) node.data.wallpaper.page(node.data.image.index); if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setSelected(new Set([node.id])); canvasRef.current?.focus({ preventScroll: true }) } }} onNodeDoubleClick={(event, node) => { if (!(event.target instanceof Element) || !event.target.closest('button, input, textarea, a, select')) fit(node.data.laneId) }} onPaneClick={() => { setSelected(new Set()); setContextMenu(null) }}
+            onNodeContextMenu={(event, node) => openMenu(event, [node])} onSelectionContextMenu={openMenu}
+            onSelectionStart={() => { setContextMenu(null); navigated.current = true; setInteracting(true) }} onSelectionEnd={() => { setInteracting(false); canvasRef.current?.focus({ preventScroll: true }) }} onSelectionDragStart={() => { setContextMenu(null); navigated.current = true; setInteracting(true) }} onSelectionDragStop={() => { setInteracting(false); layout.reconcile(instance?.getViewport()); canvasRef.current?.focus({ preventScroll: true }) }}
+            onNodeDragStart={() => { setContextMenu(null); navigated.current = true; setInteracting(true) }} onNodeDragStop={() => { setInteracting(false); layout.reconcile(instance?.getViewport()); canvasRef.current?.focus({ preventScroll: true }) }} onMoveStart={event => { setInteracting(true); if (event) { setContextMenu(null); navigated.current = true } }} onMoveEnd={(event, at) => { setInteracting(false); if (event || navigated.current) layout.save(at) }}
+            ariaLabelConfig={{ 'node.a11yDescription.default': t('workflowHelp'), 'node.a11yDescription.keyboardDisabled': t('workflowHelp'), 'edge.a11yDescription.default': t('workflowAutomatic'), 'handle.ariaLabel': t('workflowAutomatic'), 'minimap.ariaLabel': t('workflowMinimap') }}>
+            <Background gap={24} size={1} /><MiniMap pannable zoomable nodeClassName="vc-workflow-minimap-node" />
+            <Navigation t={t} fit={() => fit()} focus={focusBatch} navigate={() => { navigated.current = true }} {...(!isImageRoute ? { arrange: arrangeNodes } : {})} />
+          </ReactFlow></div>
+          {planningNode && <div className="vc-workflow-flow-layer"><ImageFlow key={wallpaper.sourceId} base={planningNode.data} inspected={inspected} selected={imageSelected} onSelect={setImageSelected} navigationRef={imageNavigation} /></div>}
+          {isImageRoute && !planningNode && !navigationLoading && <div className="vc-image-flow-empty" role={imageUnavailable ? 'alert' : 'status'}>
+            <div className="vc-image-flow-empty-card">
+              <span className="vc-image-flow-empty-icon" aria-hidden="true"><ui.IconInspectOutlineRegular size={22} /></span>
+              <h3>{imageEmptyTitle}</h3>
+              <p>{imageEmptyHint}</p>
+              <div className="vc-image-flow-empty-actions">
+                <Button size="sm" variant="outline" onClick={returnToBatchCanvas}>{t('workflowBackToBatchCanvas')}</Button>
+                {!hasBatchOrLaunch && context.onWallpaperSearch && context.canSearch && <Button size="sm" variant="primary" disabled={context.busy} onClick={() => context.onWallpaperSearch?.(notes)}>{t('workflowNewSearch')}</Button>}
+                {hasBatchOrLaunch && imageUnavailable && firstBatchImageId && activeBatch && <Button size="sm" variant="primary" onClick={() => onNavigate?.({ view: 'image', sourceRunId: activeBatch.runId, runId: navigation?.runId, imageVersionId: firstBatchImageId })}>{t('workflowImageFirst')}</Button>}
+                {hasBatchOrLaunch && !imageUnavailable && activeBatch && wallpaper.enabled && !wallpaper.value && <Button size="sm" variant="primary" disabled={wallpaper.busy} onClick={wallpaper.openSettings}>{t('wallpaperStartBatch')}</Button>}
+              </div>
+            </div>
+          </div>}
+          {(!isImageRoute || !!planningNode) && <div className="vc-workflow-help"><span>{t('workflowHelp')}</span></div>}
+      </div><StyleSidebar open={styleOpen} style={context.style} actions={context.profileActions} t={t} notes={notes} onNotes={editNotes} onClose={closeStyle} onProfile={() => { closeStyle(); context.onProfile() }} onReferences={context.onReferences} onSearch={value => context.onSearch(value)} /></div><Execution.Pane pane={pane} sessions={executionSessions} control={wallpaper} t={t} liveConversation={context.liveConversation} batchSidebar={context.batchSidebar} renderFactorySlot={context.renderFactorySlot} />{navigationLoading && <div className="vc-canvas-loading" role="status" aria-label={t('wallpaperLoadingImage')}><StateDot state="ongoing" size={18} /></div>}</div>
       {!notesSaved && <p className="vc-notice" role="status">{t('workflowNotesUnsaved')}</p>}
       <ui.Menu listClassName="vc-menu" open={!!contextMenu && menuNodes.length > 0} anchor={null} portal autoFocus contextual returnFocus={() => contextMenu?.origin?.isConnected ? contextMenu.origin : null} anchorPoint={contextMenu ?? undefined} items={menuEntries} onClose={() => setContextMenu(null)} onSelect={id => { const action = menuActions.get(id); setContextMenu(null); action?.() }} />
-      <WallpaperDialogs control={wallpaper} t={t} />
+      <WallpaperDialogs control={wallpaper} t={t} liveConversation={context.liveConversation} renderFactorySlot={context.renderFactorySlot} />
       {notice && <ui.Toast key={notice.id} text={t(notice.success ? 'taskBatchDeleted' : 'taskBatchDeleteFailed')} {...(notice.success ? { tone: 'success' as const } : {})} onDone={() => setNotice(null)} />}
-      <Modal open={!!deleteTargets} onClose={closeDelete} title={t('workflowDeleteTitle')} closeLabel={t('close')} className="vc-delete-modal"
+      <Modal open={!!deleteTargets} onClose={closeDelete} title={t('workflowDeleteTitle')} closeLabel={t('close')} className="vc-dialog vc-delete-modal"
         footer={<div className="vc-flow-node-actions"><Button variant="outline" onClick={closeDelete}>{t(deleting ? 'close' : 'cancel')}</Button><Button variant="outline" className="vc-search-batch-delete" disabled={deleting || !deleteTargets?.length} onClick={() => { void confirmDelete() }}>{deleting ? <StateDot state="ongoing" /> : <ui.IconTrashOutlineRegular size={16} />}{t(deleting ? 'workflowDeleting' : deleteErrors.length ? 'retry' : deleteTargets?.some(item => item.active) ? 'workflowDeleteStoppingConfirm' : 'workflowDeleteConfirm')}</Button></div>}>
         <p>{t('workflowDeleteCount').replace('{count}', String(deleteTargets?.length ?? 0))}</p><p>{t('workflowDeleteScope')}</p><p>{t('workflowDeletePreserve')}</p><p>{t('workflowDeleteStopHint')}</p>
         <ul>{deleteTargets?.map(item => <li key={`${item.target.kind}:${item.target.id}`}>{item.label}{item.active && <Tag tone="warning">{t('workflowDeleteActive')}</Tag>}</li>)}</ul>

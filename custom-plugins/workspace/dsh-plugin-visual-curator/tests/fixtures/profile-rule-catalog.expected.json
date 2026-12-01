@@ -1,0 +1,22 @@
+{
+  "allSavedDimensionsExposed": true,
+  "observationDeduplication": true,
+  "newOptionsUnchecked": true,
+  "currentChoicesRetained": true,
+  "uncertainObservationSelectable": false,
+  "selectedSubjects": [
+    {
+      "statement": "Prefer outdoor musical activities.",
+      "strength": "preferred"
+    },
+    {
+      "statement": "Child playing violin outdoors.",
+      "strength": "preferred"
+    }
+  ],
+  "originalProfileUnchanged": true,
+  "additionalModelCalls": 0,
+  "additionalRuns": 0,
+  "recipeUnchanged": true,
+  "uncertainSubjectPreferenceSelectable": true
+}

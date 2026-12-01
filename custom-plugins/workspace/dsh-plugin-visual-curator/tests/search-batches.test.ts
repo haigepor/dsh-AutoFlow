@@ -7,6 +7,7 @@ import { readSearchBatches } from '../src/host/search-batches.ts'
 import { projectRun } from '../src/host/projection.ts'
 import { dataOf, specOf, toJson } from '../src/host/runtime.ts'
 import { searchBatchPageSchema } from '../src/shared/search-batches.ts'
+import { wallpaperSettingsSchema, wallpaperStateSchema, wallpaperViewSchema } from '../src/shared/wallpaper.ts'
 import { recordSchema, runSchema, selectionSchema } from '../src/shared/model.ts'
 import { SessionStore, type SessionId } from '@deepseek-ai/dsh-session'
 import { Context } from '@deepseek-ai/cordis'
@@ -231,5 +232,77 @@ test('filtered result pages keep rejected, unknown, technical, source and pendin
     assert.deepEqual(running.results.map(item => item.imageVersionId), ['pending-image'])
     assert.equal(running.resultSummary?.processing, 1)
     assert.equal(running.resultSummary?.pending, 0)
+  } finally { await f.cleanup() }
+})
+
+test('preview-only search batches report only referenced expansion artifacts without inflating final passes', async () => {
+  const f = await fixture()
+  try {
+    const selection = f.repository.list('selection').find(item => item.runId === f.original.id)
+    assert.ok(selection)
+    const image = f.domain.require('imageVersion', selection.imageVersionId)
+    const plan = { version: 1, imageVersionId: image.id, mode: 'single', subject: 'Landscape', evidence: 'Saved source pixels.', priorities: [], anchors: [], truncations: [], uncertainties: [], regions: [], placement: { scale: 1, left: 0, top: 0 }, reason: 'Keep the original subject.' }
+    const cases = [
+      { status: 'expansion-ready', expansionPreview: { imageVersionId: 'preview-a', kind: 'expansion' } },
+      { status: 'expansion-ready', expansionPreview: { imageVersionId: 'preview-b', kind: 'expansion' } },
+      { status: 'expansion-ready', expansionPreview: { imageVersionId: 'absent-preview', kind: 'expansion' } },
+      { status: 'expansion-ready', expansionPreview: { imageVersionId: 'crop-artifact', kind: 'crop' } },
+      { status: 'expansion-ready', outputId: 'preview-a' },
+      { status: 'rendering', expansionPreview: { imageVersionId: 'preview-a', kind: 'expansion' } },
+      { status: 'needs-review', expansionPreview: { imageVersionId: 'preview-a', kind: 'expansion' } },
+      { status: 'passed', expansionPreview: { imageVersionId: 'preview-a', kind: 'expansion' } },
+    ]
+    const artifacts = ['preview-a', 'preview-b', 'crop-artifact'].map(id => recordSchema.parse({ ...image, id, processing: { recipeDigest: 'summary-fixture', processorVersion: 'fixture', encoding: 'png', outputWidth: image.geometry.width, outputHeight: image.geometry.height, wallpaperArtifact: id === 'crop-artifact' ? 'analysis' : 'expansion-preview' } }))
+    const children = [f.original.id, 'session-batch'].map((sourceRunId, index) => runSchema.parse({
+      ...f.original, id: `wallpaper-summary-${index}`, status: 'completed',
+      spec: toJson({ ...specOf(f.original), kind: 'crop', input: { workflow: 'wallpaper-v1', sourceRunId }, fixed: { wallpaper: toJson(wallpaperSettingsSchema.parse({})), ...(index === 0 ? { expansionTest: true } : {}) } }),
+      data: toJson({ ...dataOf(f.original), checkpoint: { wallpaper: wallpaperStateSchema.parse({ version: 1, sourceRunId, skillVersion: 'summary-fixture', items: cases.map(({ status, ...artifact }, itemIndex) => ({ imageVersionId: `summary-source-${itemIndex}`, originalId: image.id, familyId: 'summary-family', status, attempts: [{ revision: 1, plan, checks: [], needsOutpaint: false, ...artifact }] })) }) } }),
+    }))
+    await f.repository.commit({ aggregateId: 'fixture:wallpaper-summaries', expectedRevision: 0, operationId: 'wallpaper-summaries', request: {}, state: {}, records: [...artifacts, ...cases.map((_, index) => recordSchema.parse({ ...image, id: `summary-source-${index}` })), ...children] })
+    const page = searchBatchPageSchema.parse(readSearchBatches(f.domain, f.actor, { styleId: f.styleId }, 20, f.read))
+    const preview = page.batches.find(batch => batch.runId === f.original.id)?.wallpaper
+    assert.ok(preview)
+    assert.equal(preview.stopAfter, 'expansion-preview')
+    assert.equal(preview.previewReady, 2)
+    assert.equal(preview.total, 8)
+    assert.equal(preview.passed, 1)
+    assert.equal(preview.attention, 1)
+    const legacy = page.batches.find(batch => batch.runId === 'session-batch')?.wallpaper
+    assert.ok(legacy)
+    assert.equal(Object.hasOwn(legacy, 'stopAfter'), false)
+    assert.equal(Object.hasOwn(legacy, 'previewReady'), false)
+    assert.equal(legacy.passed, 1)
+    const current = children[0]
+    assert.ok(current)
+    const first = wallpaperViewSchema.parse(await f.action('wallpaper-read', { sourceRunId: f.original.id, runId: current.id, offset: 0, limit: 1 }))
+    const second = wallpaperViewSchema.parse(await f.action('wallpaper-read', { sourceRunId: f.original.id, runId: current.id, offset: 1, limit: 1 }))
+    for (const view of [first, second]) {
+      assert.equal(view.state.items.length, 1)
+      assert.equal(view.total, 8)
+      assert.equal(view.previewReady, 2)
+      assert.equal(view.counts['expansion-ready'], 5)
+    }
+    const reportSchema = z.object({ wallpaper: z.object({ total: z.number(), previewReady: z.number(), passed: z.number(), complete: z.boolean(), outputs: z.array(z.object({ imageVersionId: z.string(), previewReady: z.boolean() })) }) })
+    const report = reportSchema.parse(await f.action('run-get', { runId: current.id, pageSize: 1 }))
+    assert.equal(report.wallpaper.previewReady, 2)
+    assert.equal(report.wallpaper.outputs.length, 1)
+    assert.equal(report.wallpaper.passed, 0)
+    assert.equal(report.wallpaper.complete, false)
+    const sessions = new SessionStore(new Context())
+    sessions.create(brandString<SessionId>('session-session-batch'), { meta: { cwd: f.root } })
+    f.host.sessions = sessions
+    const historical = wallpaperViewSchema.parse(await f.action('wallpaper-read', { sourceRunId: 'session-batch', runId: 'wallpaper-summary-1', offset: 0, limit: 1 }))
+    assert.equal(Object.hasOwn(historical, 'previewReady'), false)
+    const state = wallpaperStateSchema.parse(dataOf(current).checkpoint.wallpaper)
+    const zero = runSchema.parse({ ...current, id: 'wallpaper-summary-zero', data: toJson({ ...dataOf(current), checkpoint: { wallpaper: { ...state, items: state.items.slice(2) } } }) })
+    await f.repository.commit({ aggregateId: 'fixture:wallpaper-no-previews', expectedRevision: 0, operationId: 'wallpaper-no-previews', request: {}, state: {}, records: [zero] })
+    const empty = wallpaperViewSchema.parse(await f.action('wallpaper-read', { sourceRunId: f.original.id, runId: zero.id, offset: 1, limit: 1 }))
+    assert.equal(empty.previewReady, 0)
+    assert.equal(empty.counts['expansion-ready'], 3)
+    const emptyReport = reportSchema.parse(await f.action('run-get', { runId: zero.id, pageSize: 20 }))
+    assert.equal(emptyReport.wallpaper.previewReady, 0)
+    assert.equal(emptyReport.wallpaper.complete, false)
+    assert.equal(emptyReport.wallpaper.outputs.some(output => output.imageVersionId === 'absent-preview'), false)
+    assert.equal(searchBatchPageSchema.safeParse({ ...page, batches: [{ ...page.batches[0], wallpaper: { ...preview, previewReady: -1 } }] }).success, false)
   } finally { await f.cleanup() }
 })

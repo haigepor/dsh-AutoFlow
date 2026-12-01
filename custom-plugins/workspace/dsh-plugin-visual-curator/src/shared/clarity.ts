@@ -1,7 +1,7 @@
 /** A separate, bounded super-resolution version never changes the accepted source. */
 import { z } from 'zod'
 
-/** SHA-256 of the bundled ESPCN x3 weights used for every new inference. */
+/** SHA-256 of the bundled ESPCN x3 weights retained only to validate historical results. */
 export const espcnWeightsDigest = '85f36ff88cc504a24af5e0602148bc56a8aa09a58eca8c0da2756f3e8186035e'
 
 /** Deployment limits are frozen only for newly accepted wallpaper work. */
@@ -13,19 +13,10 @@ const legacyClaritySettingsSchema = z.strictObject({
 })
 /** Read-only settings retained for historical Real-ESRGAN task records. */
 export const realEsrganRuntimeSchema = z.strictObject({ executable: z.string().min(1).optional(), tileSize: z.number().int().min(32).max(512).default(128), gpuId: z.number().int().nonnegative().default(0) })
-/** Saved Real-ESRGAN settings remain readable; inference is resolved separately to ESPCN x3. */
+/** Saved Real-ESRGAN settings remain readable; no inference is performed. */
 export const claritySettingsSchema = z.union([legacyClaritySettingsSchema, legacyClaritySettingsSchema.extend({ version: z.literal('realesrgan-general-v1').default('realesrgan-general-v1'), maxSubjectPixels: z.number().int().min(4096).max(2_000_000).default(2_000_000), timeoutMs: z.number().int().min(1000).max(600_000).default(300_000), runtime: realEsrganRuntimeSchema.default(() => realEsrganRuntimeSchema.parse({})) })])
 /** Frozen enhancement policy, independent of image-generation edit budgets. */
 export type ClaritySettings = z.infer<typeof claritySettingsSchema>
-/** Select ESPCN while preserving saved enhancement limits within its worker deadline.
- * @param policy Parsed current or historical enhancement policy.
- * @returns CPU-only settings for the next inference; the saved policy is unchanged.
- */
-export function resolveEspcnClarity(policy: ClaritySettings): z.infer<typeof legacyClaritySettingsSchema> {
-  if (policy.version === 'espcn-luma-v1') return policy
-  const { runtime: _runtime, version: _version, ...limits } = policy
-  return legacyClaritySettingsSchema.parse({ ...limits, timeoutMs: Math.min(policy.timeoutMs, 120_000) })
-}
 /** Saved evidence for one optional, separately reviewed enhancement. Absence means no historical check. */
 export const clarityStateSchema = z.strictObject({
   status: z.enum(['pending', 'not-needed', 'enhancing', 'reviewing', 'passed', 'needs-review', 'failed']),

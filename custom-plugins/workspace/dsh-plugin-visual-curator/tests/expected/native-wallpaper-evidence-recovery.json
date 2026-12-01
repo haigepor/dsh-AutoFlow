@@ -1,0 +1,220 @@
+[
+  {
+    "group": "format-recovered",
+    "limit": 1,
+    "result": "completed",
+    "physicalModels": 3,
+    "claimed": 1,
+    "malformedAttempts": 1,
+    "submissions": 1,
+    "toolErrors": [],
+    "recovery": {
+      "status": "recovered",
+      "attempt": 1,
+      "limit": 1
+    },
+    "failure": null,
+    "notices": [
+      {
+        "status": "retrying",
+        "attempt": 1,
+        "limit": 1,
+        "text": "模型返回的工具参数不是合法JSON；该响应未执行submit_wallpaper_evidence。原子代理格式恢复 1/1：沿用同一taskId、claim、原图/裁片和冻结要求，只重新生成完整且合法的提交工具参数，遵守已公布的严格schema。不要修补旧JSON、补造证据、重领任务或调用生图；看不清的像素仍按原协议返回unknown并说明实际缺口。"
+      }
+    ]
+  },
+  {
+    "group": "format-exhausted",
+    "limit": 1,
+    "result": "failed",
+    "physicalModels": 3,
+    "claimed": 1,
+    "malformedAttempts": 2,
+    "submissions": 0,
+    "toolErrors": [],
+    "recovery": {
+      "status": "exhausted",
+      "attempt": 1,
+      "limit": 1
+    },
+    "failure": "MALFORMED_RESPONSE",
+    "notices": [
+      {
+        "status": "retrying",
+        "attempt": 1,
+        "limit": 1,
+        "text": "模型返回的工具参数不是合法JSON；该响应未执行submit_wallpaper_evidence。原子代理格式恢复 1/1：沿用同一taskId、claim、原图/裁片和冻结要求，只重新生成完整且合法的提交工具参数，遵守已公布的严格schema。不要修补旧JSON、补造证据、重领任务或调用生图；看不清的像素仍按原协议返回unknown并说明实际缺口。"
+      },
+      {
+        "status": "exhausted",
+        "attempt": 1,
+        "limit": 1,
+        "text": "模型工具参数再次不是合法JSON，格式恢复已达 1/1 上限；未执行本次提交，停止此任务并保留原始失败尝试、图片与回执。"
+      }
+    ]
+  },
+  {
+    "group": "format-exhausted-two",
+    "limit": 2,
+    "result": "failed",
+    "physicalModels": 4,
+    "claimed": 1,
+    "malformedAttempts": 3,
+    "submissions": 0,
+    "toolErrors": [],
+    "recovery": {
+      "status": "exhausted",
+      "attempt": 2,
+      "limit": 2
+    },
+    "failure": "MALFORMED_RESPONSE",
+    "notices": [
+      {
+        "status": "retrying",
+        "attempt": 1,
+        "limit": 2,
+        "text": "模型返回的工具参数不是合法JSON；该响应未执行submit_wallpaper_evidence。原子代理格式恢复 1/2：沿用同一taskId、claim、原图/裁片和冻结要求，只重新生成完整且合法的提交工具参数，遵守已公布的严格schema。不要修补旧JSON、补造证据、重领任务或调用生图；看不清的像素仍按原协议返回unknown并说明实际缺口。"
+      },
+      {
+        "status": "retrying",
+        "attempt": 2,
+        "limit": 2,
+        "text": "模型返回的工具参数不是合法JSON；该响应未执行submit_wallpaper_evidence。原子代理格式恢复 2/2：沿用同一taskId、claim、原图/裁片和冻结要求，只重新生成完整且合法的提交工具参数，遵守已公布的严格schema。不要修补旧JSON、补造证据、重领任务或调用生图；看不清的像素仍按原协议返回unknown并说明实际缺口。"
+      },
+      {
+        "status": "exhausted",
+        "attempt": 2,
+        "limit": 2,
+        "text": "模型工具参数再次不是合法JSON，格式恢复已达 2/2 上限；未执行本次提交，停止此任务并保留原始失败尝试、图片与回执。"
+      }
+    ]
+  },
+  {
+    "group": "format-disabled",
+    "limit": 0,
+    "result": "failed",
+    "physicalModels": 2,
+    "claimed": 1,
+    "malformedAttempts": 1,
+    "submissions": 0,
+    "toolErrors": [],
+    "recovery": null,
+    "failure": "MALFORMED_RESPONSE",
+    "notices": []
+  },
+  {
+    "group": "format-legacy",
+    "limit": null,
+    "result": "failed",
+    "physicalModels": 2,
+    "claimed": 1,
+    "malformedAttempts": 1,
+    "submissions": 0,
+    "toolErrors": [],
+    "recovery": null,
+    "failure": "MALFORMED_RESPONSE",
+    "notices": []
+  },
+  {
+    "group": "0",
+    "limit": 1,
+    "result": "completed",
+    "physicalModels": 3,
+    "claimed": 1,
+    "malformedAttempts": 0,
+    "submissions": 1,
+    "toolErrors": [
+      "UNKNOWN_TOOL"
+    ],
+    "recovery": null,
+    "failure": null,
+    "notices": []
+  },
+  {
+    "group": "format-unclaimed",
+    "limit": 1,
+    "result": "failed",
+    "physicalModels": 1,
+    "claimed": 0,
+    "malformedAttempts": 1,
+    "submissions": 0,
+    "toolErrors": [],
+    "recovery": null,
+    "failure": "MALFORMED_RESPONSE",
+    "notices": []
+  },
+  {
+    "group": "format-other-error",
+    "limit": 1,
+    "result": "failed",
+    "physicalModels": 2,
+    "claimed": 1,
+    "malformedAttempts": 0,
+    "submissions": 0,
+    "toolErrors": [],
+    "recovery": null,
+    "failure": "TIMEOUT",
+    "notices": []
+  },
+  {
+    "group": "format-operation",
+    "limit": 1,
+    "result": "failed",
+    "physicalModels": 2,
+    "claimed": 1,
+    "malformedAttempts": 1,
+    "submissions": 0,
+    "toolErrors": [],
+    "recovery": null,
+    "failure": "MALFORMED_RESPONSE",
+    "notices": []
+  },
+  {
+    "group": "format-cancelled",
+    "limit": 1,
+    "result": "cancelled",
+    "physicalModels": 2,
+    "claimed": 1,
+    "malformedAttempts": 1,
+    "submissions": 0,
+    "toolErrors": [],
+    "recovery": {
+      "status": "failed",
+      "attempt": 1,
+      "limit": 1
+    },
+    "failure": "cancelled",
+    "notices": [
+      {
+        "status": "retrying",
+        "attempt": 1,
+        "limit": 1,
+        "text": "模型返回的工具参数不是合法JSON；该响应未执行submit_wallpaper_evidence。原子代理格式恢复 1/1：沿用同一taskId、claim、原图/裁片和冻结要求，只重新生成完整且合法的提交工具参数，遵守已公布的严格schema。不要修补旧JSON、补造证据、重领任务或调用生图；看不清的像素仍按原协议返回unknown并说明实际缺口。"
+      }
+    ]
+  },
+  {
+    "group": "format-budget",
+    "limit": 1,
+    "result": "failed",
+    "physicalModels": 2,
+    "claimed": 1,
+    "malformedAttempts": 1,
+    "submissions": 0,
+    "toolErrors": [],
+    "recovery": {
+      "status": "failed",
+      "attempt": 1,
+      "limit": 1
+    },
+    "failure": "budget-exhausted",
+    "notices": [
+      {
+        "status": "retrying",
+        "attempt": 1,
+        "limit": 1,
+        "text": "模型返回的工具参数不是合法JSON；该响应未执行submit_wallpaper_evidence。原子代理格式恢复 1/1：沿用同一taskId、claim、原图/裁片和冻结要求，只重新生成完整且合法的提交工具参数，遵守已公布的严格schema。不要修补旧JSON、补造证据、重领任务或调用生图；看不清的像素仍按原协议返回unknown并说明实际缺口。"
+      }
+    ]
+  }
+]

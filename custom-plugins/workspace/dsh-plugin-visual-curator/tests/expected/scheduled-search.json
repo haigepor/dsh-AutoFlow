@@ -1,0 +1,42 @@
+{
+  "message": {
+    "id": "e562f6f8-13b2-4972-bf4c-441ca996bba3",
+    "role": "user",
+    "source": {
+      "kind": "schedule"
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "[SCHEDULE REMINDER]\nThis is a scheduled message from the user\nschedule_id_json: \"schedule-test\"\noccurrence_at: 2026-11-24T14:00:00.000Z\nreminder_prompt_json: \"[VISUAL_CURATOR_SCHEDULED_SEARCH_V1]\\n{\\\"version\\\":1,\\\"styleId\\\":\\\"collection\\\",\\\"datasetName\\\":\\\"Fixed dataset v2\\\",\\\"search\\\":{\\\"workspaceId\\\":\\\"workspace\\\",\\\"modelProfileId\\\":\\\"profile\\\",\\\"taskBrief\\\":\\\"Match the saved visual rules.\\\",\\\"targetCount\\\":10,\\\"includeNegativeDatasets\\\":true,\\\"datasetId\\\":\\\"saved-export-v2\\\",\\\"conversationModel\\\":{\\\"provider\\\":\\\"native\\\",\\\"model\\\":\\\"coordinator\\\"},\\\"visionModel\\\":{\\\"provider\\\":\\\"native\\\",\\\"model\\\":\\\"vision\\\"}}}\\nExecute this saved image-search configuration by calling visual_scheduled_search_run with the exact schedule_id supplied by this reminder. The tool reads the saved configuration itself. Report the returned native search task and do not create another schedule, change the dataset, or manually start cropping. The Host starts the existing direct-crop workflow only when directCrop is enabled in the saved configuration and the requested search count is complete. Acceptance is not search completion; the image workbench tracks the real Run.\""
+      }
+    ]
+  },
+  "search": {
+    "automation": {
+      "scheduleId": "schedule-test",
+      "deliveryMessageId": "e562f6f8-13b2-4972-bf4c-441ca996bba3",
+      "coordinatorSessionId": "scheduled-search-recording"
+    },
+    "operationId": "5e28379e-c2dc-8a2e-a62d-e5cc7662297d",
+    "workspaceId": "workspace",
+    "modelProfileId": "profile",
+    "taskBrief": "Match the saved visual rules.",
+    "targetCount": 10,
+    "output": {
+      "kind": "preview"
+    },
+    "datasetId": "saved-export-v2",
+    "includeNegativeDatasets": true,
+    "wallpaper": false,
+    "executionMode": "agent-batch",
+    "conversationModel": {
+      "provider": "native",
+      "model": "coordinator"
+    },
+    "visionModel": {
+      "provider": "native",
+      "model": "vision"
+    }
+  }
+}

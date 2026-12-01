@@ -1,0 +1,27 @@
+[
+  {
+    "overlayPhase": "initial",
+    "outcome": "target-met",
+    "selected": ["photo-1"],
+    "blocked": ["photo-0"],
+    "reviews": [
+      { "phase": "challenge", "evidenceVersion": 2 },
+      { "phase": "initial", "evidenceVersion": 2 },
+      { "phase": "initial", "evidenceVersion": 2 }
+    ],
+    "cropCount": 0
+  },
+  {
+    "overlayPhase": "challenge",
+    "outcome": "target-met",
+    "selected": ["photo-1"],
+    "blocked": ["photo-0"],
+    "reviews": [
+      { "phase": "challenge", "evidenceVersion": 2 },
+      { "phase": "challenge", "evidenceVersion": 2 },
+      { "phase": "initial", "evidenceVersion": 2 },
+      { "phase": "initial", "evidenceVersion": 2 }
+    ],
+    "cropCount": 0
+  }
+]

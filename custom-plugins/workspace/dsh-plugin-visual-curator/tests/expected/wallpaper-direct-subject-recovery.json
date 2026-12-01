@@ -1,0 +1,31 @@
+{
+  "foliageCompletion": {
+    "reservePixels": 128,
+    "editableAlpha": 0,
+    "healthyAlpha": 255
+  },
+  "lipstick": {
+    "top": 0.216,
+    "bottom": 0.55,
+    "accepted": "pass",
+    "shrunken": "reject"
+  },
+  "framingWorkflow": {
+    "verifiedCutRequests": 0,
+    "originalTop": 0,
+    "generated": false,
+    "positionedGeneration": {
+      "version": "wallpaper-edit-input-v10",
+      "masked": true,
+      "status": "passed"
+    }
+  },
+  "sourceCalibration": {
+    "confirmed": "passed",
+    "unresolved": "needs-review",
+    "requests": 1,
+    "generated": false,
+    "unknownRequests": 2,
+    "subpixelRequests": 0
+  }
+}

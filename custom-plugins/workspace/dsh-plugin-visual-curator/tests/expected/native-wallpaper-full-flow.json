@@ -1,0 +1,53 @@
+{
+  "full": {
+    "status": "passed",
+    "generations": 1,
+    "reviewed": true,
+    "qualified": true,
+    "expansionTest": false,
+    "budgetBalanced": true,
+    "coordinates": "crop-local-grid-v2",
+    "coverage": "full-strips-v1",
+    "schemaToolOnly": true,
+    "nativeAgentControls": {
+      "coordination": {
+        "maxTokens": 4096,
+        "temperature": 0,
+        "reasoningEffort": "low"
+      },
+      "operation": {
+        "maxTokens": 1024,
+        "temperature": 0,
+        "reasoningEffort": "low"
+      }
+    },
+    "explicitPositionedCoordinates": true
+  },
+  "budget": {
+    "generations": 0,
+    "edits": 0,
+    "frozenLimit": 14,
+    "exhausted": true
+  },
+  "received": {
+    "state": "succeeded",
+    "status": "needs-review",
+    "savedImage": true,
+    "unknown": false,
+    "generations": 1,
+    "qualified": false
+  },
+  "unknown": {
+    "state": "outcome-unknown",
+    "status": "technical-failed",
+    "savedImage": false,
+    "unknown": true,
+    "generations": 1,
+    "qualified": false
+  },
+  "recovery": {
+    "status": "passed",
+    "newGenerations": 0,
+    "preservedFrozenSpec": true
+  }
+}

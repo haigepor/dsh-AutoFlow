@@ -1,3 +1,4 @@
+import type { SearchOriginals } from './search-originals.ts'
 /** Cursor search keeps stable source identities; media URLs live only during an attempt. */
 import { executionStandard } from './style-execution.ts'
 import { randomUUID } from 'node:crypto'
@@ -8,7 +9,7 @@ import type { CuratorDomain } from '../domain/curator.ts'
 import type { AssetFiles, ImageSourceProvider, SourcePage, SourceItem, HttpClient, StructuredVisionProvider } from '../media/index.ts'
 import type { CuratorConfig } from './config.ts'
 import { dataOf, toJson, safeFailure, type Worker, type WorkContext } from './runtime.ts'
-import { requestBounds, sourceIdentity } from './providers.ts'
+import { originalRequestBounds, requestBounds, sourceIdentity } from './providers.ts'
 import { importedRecords } from './imports.ts'
 import { reviewImage, runActor } from './review.ts'
 import { CuratorError } from '../shared/errors.ts'
@@ -19,6 +20,8 @@ import { chooseSearchQuery } from './search-query-plan.ts'
 import { searchExclusionsSchema, searchExclusionReasonSchema, sourceExclusion, imageExclusion, exclusionCounts } from './search-exclusions.ts'
 import { createScreenedSearchWorker } from './search-screening.ts'
 import { planSearch } from './search-planning.ts'
+import { createSearchAgentBatch } from './search-agent-batch.ts'
+import type { WallpaperBatchAgents } from './native-wallpaper-batch-agent.ts'
 
 const queryPageFields = { cursor: z.string().nullable(), seenCursors: z.array(z.string()), pageIds: z.array(z.string()), pageDone: z.array(z.string()), nextCursor: z.string().nullable(), pageLoaded: z.boolean(), pageRestrictedIds: z.array(z.string()).default([]) }
 const queryRemainderSchema = z.strictObject({ queryIndex: z.number().int().nonnegative(), ...queryPageFields })
@@ -35,6 +38,8 @@ const searchStateSchema = z.strictObject({
 })
 const initialState = { queryIndex: 0, cursor: null, seenCursors: [], seenIds: [], seenDigests: [], pageIds: [], pageDone: [], nextCursor: null, pageLoaded: false, failedQueries: 0, successfulPages: 0, importedImages: {}, duplicateIds: [] }
 export interface SearchDependencies {
+  originals?: SearchOriginals | undefined
+  batchAgents?(): WallpaperBatchAgents | undefined
   domain: CuratorDomain
   files: AssetFiles
   source(config: CuratorConfig): Promise<ImageSourceProvider>
@@ -46,6 +51,7 @@ export interface SearchDependencies {
 /** @param deps Shared owner services and crop subflow. @returns Search worker using the parent's quotas and snapshots. */
 export function createSearchWorker(deps: SearchDependencies): Worker {
   return async ctx => {
+    if (ctx.spec.fixed.searchAgentBatch !== undefined) return createSearchAgentBatch({ domain: deps.domain, files: deps.files, agents: () => deps.batchAgents?.(), vision: deps.vision }, createScreenedSearchWorker(deps))(ctx)
     if (ctx.spec.fixed.workflowExecution === true) ctx = await planSearch(ctx, deps.domain, await deps.vision(ctx.spec.config))
     if (ctx.spec.fixed.searchScreening !== undefined) return createScreenedSearchWorker(deps)(ctx)
     const release = executionStandard(styleStandardSchema.parse(ctx.spec.fixed.release), ctx.spec.fixed.executionRecipe)
@@ -171,7 +177,7 @@ export function createSearchWorker(deps: SearchDependencies): Worker {
               if (reserved < 1) throw new CuratorError('budget-exhausted', 'download', 'The image byte budget is exhausted.')
               await ctx.ledger.reserve('download', reserved)
               await ctx.save('retrieving', {})
-              const result = await media.request(location.originalUrl!, { ...requestBounds(ctx.spec.config, ctx), maxBytes: reserved, signal, method: 'GET', headers: { accept: 'image/jpeg,image/png,image/webp' } })
+              const result = await media.request(location.originalUrl!, { ...originalRequestBounds(ctx.spec.config, ctx), maxBytes: reserved, signal, method: 'GET', headers: { accept: 'image/jpeg,image/png,image/webp' } })
               ctx.ledger.settleDownload(reserved, result.bytes.length)
               return result
             }, result => ({ status: result.status, byteLength: result.bytes.length }))

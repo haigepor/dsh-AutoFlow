@@ -271,3 +271,20 @@ test('a full unpaginated refresh removes batches and images absent from the auth
     assert.deepEqual(store.getSnapshot().page?.batches[0]?.images.map(row => row.imageVersionId), ['a-new'])
   } finally { stop(); store.dispose() }
 })
+
+test('selecting a missing batch falls back to all batches on owner-denied without looping or staying loading', async () => {
+  const seenBatchIds: unknown[] = []
+  const store = createSearchBatchesStore({ pollMs: () => 1000000, async invoke(_operation, args) {
+    seenBatchIds.push(args.batchId ?? null)
+    if (args.batchId === 'missing-batch') throw { code: 'owner-denied', stage: 'search-batches' }
+    return page('style', [batch('real-batch')])
+  } })
+  const stop = store.watch('style'); await settle()
+  try {
+    store.select('missing-batch'); await settle()
+    assert.deepEqual(seenBatchIds, [null, 'missing-batch', null])
+    assert.equal(store.getSnapshot().batchId, '')
+    assert.equal(store.getSnapshot().loading, false)
+    assert.deepEqual(store.getSnapshot().page?.batches.map(row => row.runId), ['real-batch'])
+  } finally { stop(); store.dispose() }
+})

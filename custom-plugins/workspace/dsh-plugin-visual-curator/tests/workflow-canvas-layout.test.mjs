@@ -39,7 +39,7 @@ test('generated images keep review before clarity after measured layout, resizin
     for (const id of ids) layout.measure(id, { width: 380, height: 420 })
     layout.reconcile(undefined, ids)
     const positions = env.read().positions
-    for (let index = 1; index < ids.length; index++) assert(positions[ids[index]].x >= positions[ids[index - 1]].x + 520)
+    for (let index = 1; index < ids.length; index++) assert(positions[ids[index]].x >= positions[ids[index - 1]].x + 480)
     layout.resize(ids[1], { width: 540, height: 420 }); layout.reconcile(undefined, ids)
     assert(env.read().positions[ids[2]].x >= env.read().positions[ids[1]].x + 640)
     const reopened = env.reopen()(); reopened.reconcile(undefined, ids)
@@ -55,7 +55,7 @@ test('visible image steps compact stale automatic gaps while keeping dragged coo
     layout.place({ [first]: { x: 0, y: 0 }, [second]: { x: 1800, y: 0 } })
     for (const id of visible) layout.measure(id, { width: 380, height: 420 })
     layout.reconcile(undefined, visible, automatic)
-    assert.deepEqual(env.read().positions[second], { x: 520, y: 0 })
+    assert.deepEqual(env.read().positions[second], { x: 480, y: 0 })
     layout.move(second, { x: 900, y: 40 }); layout.save()
     layout.reconcile(undefined, visible, automatic)
     assert.deepEqual(env.read().positions[second], { x: 900, y: 40 })
@@ -192,14 +192,14 @@ test('resizing fixed image slots pushes later presentation steps forward even wh
     const layout = env.render(), steps = [['original', 'downloading'], ['planning', 'planning'], ['geometry', 'planning'], ['rendering', 'rendering'], ['reviewing', 'reviewing'], ['final', 'reviewing']]
     const ids = steps.map(([stage, kind], index) => {
       const id = `batch:image-step:${stage}:${kind}`
-      layout.position(id, kind, 'batch', { x: index * 480, y: 0 }); layout.measure(id, { width: 380, height: 410 })
+      layout.position(id, kind, 'batch', { x: index * 540, y: 0 }); layout.measure(id, { width: 440, height: 410 })
       return id
     })
     layout.resize(ids[1], { width: 480, height: 410 }); layout.save()
     const saved = env.read()
     assert.equal(saved.sizes[ids[1]].width, 480)
     assert(saved.positions[ids[2]].x >= saved.positions[ids[1]].x + 580)
-    assert(saved.positions[ids[3]].x >= saved.positions[ids[2]].x + 480)
+    assert(saved.positions[ids[3]].x >= saved.positions[ids[2]].x + 540)
     assert.deepEqual(saved.positions[ids[0]], { x: 0, y: 0 })
   } finally { env.restore() }
 })

@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-paired-hand-calibration",
+  "category": "fixes",
+  "text": {
+    "en": "Wallpaper review calibrates matching hand and held-object measurements in original and output detail views before requesting another edit. Unclear measurements remain pending confirmation.",
+    "zh-CN": "壁纸复审先用原图与成品的局部证据统一手部和所持物的测量范围，再决定是否返工；测量不清时保留待确认。"
+  }
+}

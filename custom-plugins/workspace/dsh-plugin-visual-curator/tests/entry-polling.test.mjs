@@ -43,7 +43,7 @@ test('only mounted workbenches read and poll, and reopening or reconnecting refr
   const scope = disposers => ({
     effect(work) { const dispose = work(); if (dispose) disposers.push(dispose) },
     on(name, callback) { events.set(name, callback); return () => events.delete(name) },
-    get: () => ({ openSession() {} }),
+    get: name => name === 'uiWorkspace' ? { openSession() {} } : undefined,
     plugin(item) { const children = []; item.apply(scope(children)); return { async dispose() { for (const dispose of children.reverse()) await dispose() } } },
     slots: { inject(_name, register) { disposers.push(register()) }, register(options) { registered.push(options); return () => { const index = registered.indexOf(options); if (index >= 0) registered.splice(index, 1) } } },
     locale: { register: () => () => {}, bind: () => key => key },
@@ -62,7 +62,7 @@ test('only mounted workbenches read and poll, and reopening or reconnecting refr
     definition.factory(() => ({})).apply(scope(effects))
     await flush()
     assert.equal(registered.filter(item => item.name === 'main').length, 1)
-    assert.equal(registered.filter(item => item.name === 'conversation.chat.node').length, 0, 'task checkpoints must not replace native AI dialogue with a transcript card')
+    assert.deepEqual(registered.filter(item => item.name === 'conversation.chat.node').map(item => item.key), ['visual-curator-wallpaper-request', 'visual-curator-wallpaper-receipt'], 'only the two owned native event kinds receive custom cards')
     await advance(60)
     assert.deepEqual(counts, {}, 'registering an unopened entry must not read owner data')
 

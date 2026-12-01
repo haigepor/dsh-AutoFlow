@@ -24,11 +24,11 @@ class ObservedTarget extends EventTarget {
   get count() { return [...this.listeners.values()].reduce((sum, values) => sum + values.size, 0) }
 }
 function environment() {
-  const previous = Object.fromEntries(['window', 'document', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
+  const previous = Object.fromEntries(['window', 'document', 'ResizeObserver', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
   const preference = new ObservedTarget(), document = new ObservedTarget(), frames = new Map(), storage = new Map()
   let nextFrame = 0, styleReads = 0
   preference.matches = false; document.hidden = false; document.baseURI = 'https://fixture.invalid/'
-  Object.assign(globalThis, { document, window: { matchMedia: () => preference, localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) } }, getComputedStyle: () => { styleReads++; return { getPropertyValue: () => '0.3s' } }, requestAnimationFrame: callback => { const id = ++nextFrame; frames.set(id, callback); return id }, cancelAnimationFrame: id => frames.delete(id) })
+  Object.assign(globalThis, { document, ResizeObserver: class { observe() {} disconnect() {} }, window: { matchMedia: () => preference, localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) } }, getComputedStyle: () => { styleReads++; return { getPropertyValue: () => '0.3s' } }, requestAnimationFrame: callback => { const id = ++nextFrame; frames.set(id, callback); return id }, cancelAnimationFrame: id => frames.delete(id) })
   return { document, preference, get styleReads() { return styleReads }, frame() { const current = [...frames.values()]; frames.clear(); for (const callback of current) callback(0) }, restore() { for (const [key, descriptor] of Object.entries(previous)) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key] } } }
 }
 const animations = []
@@ -50,6 +50,12 @@ function componentFixture(create, initialProps, React = {
   const hooks = {
     useState(initial) { const index = cursor++; if (!(index in cells)) cells[index] = typeof initial === 'function' ? initial() : initial; return [cells[index], next => { const result = typeof next === 'function' ? next(cells[index]) : next; if (!Object.is(result, cells[index])) { cells[index] = result; dirty = true } }] },
     useRef(initial) { const index = cursor++; return cells[index] ??= { current: initial } },
+    useCallback(callback, dependencies) {
+      const index = cursor++, previous = cells[index]
+      if (previous && dependencies.every((dependency, at) => Object.is(dependency, previous.dependencies[at]))) return previous.callback
+      cells[index] = { callback, dependencies }
+      return callback
+    },
     useId() { return `motion-fixture-${cursor++}` }, useEffect: effect, useLayoutEffect: effect,
   }
   const Component = create(React)
@@ -287,5 +293,49 @@ test('stacked workflow nodes switch to bottom and top ports without moving the n
     assert.equal(source.data.ports.find(port=>port.id===edge.sourceHandle).side,'bottom')
     assert.equal(target.data.ports.find(port=>port.id===edge.targetHandle).side,'top')
     assert.deepEqual(source.position,{x:0,y:600});assert.deepEqual(target.position,{x:0,y:1200})
+  } finally { f.dispose() }
+})
+
+test('ordinary workflow edges share a smooth Bezier path with their flow decorations', () => {
+  const env = environment(), props = { id: 'curve', sourceX: 100, sourceY: 50, targetX: 224, targetY: 210, sourcePosition: 'right', targetPosition: 'left', data: { phase: 'completed', trunkRatio: 0.38 } }
+  const fixture = componentFixture(React => createWorkflowEdge(React), props)
+  try {
+    const path = 'M100,50 C162,50 162,210 224,210'
+    assert.equal(elements(fixture.value, element => element.props?.className === 'vc-workflow-wire-path')[0].props.path, path)
+    assert.equal(elements(fixture.value, element => element.props?.className === 'vc-workflow-glint')[0].props.d, path)
+    assert(elements(fixture.value, element => element.props?.className === 'vc-workflow-flow-accent').every(element => element.props.style.offsetPath === `path('${path}')`))
+    fixture.update({ ...props, targetY: -110 })
+    assert.equal(elements(fixture.value, element => element.props?.className === 'vc-workflow-wire-path')[0].props.path, 'M100,50 C162,50 162,-110 224,-110')
+  } finally { fixture.dispose(); env.restore() }
+})
+
+test('rework corridors retain their routed path, marker and label', () => {
+  const env = environment()
+  const fixture = componentFixture(React => createWorkflowEdge(React), { id: 'return', sourceX: 100, sourceY: 50, targetX: 224, targetY: 210, sourcePosition: 'right', targetPosition: 'left', markerEnd: 'saved-arrow', label: 'Rework v2', data: { phase: 'completed', rework: true, returnCorridor: { side: 'top', offset: 0 } } })
+  try {
+    const edge = elements(fixture.value, element => element.props?.className === 'vc-workflow-wire-path')[0]
+    assert.equal(edge.props.path, 'M100,50 L100,24 C100,0 100,0 124,0 L200,0 C224,0 224,0 224,24 L224,210')
+    assert.equal(edge.props.markerEnd, 'saved-arrow')
+    assert.equal(elements(fixture.value, element => element.props?.className === 'vc-workflow-wire-label')[0].props.children[0], 'Rework v2')
+  } finally { fixture.dispose(); env.restore() }
+})
+
+test('left-to-right columns keep right/left deduplicated ports', () => {
+  const f = canvasFixture()
+  try {
+    f.stage('completed'); f.batches.page.batches[0].workflowSource = { modelProfileId: 'profile', references: 5, revision: 1 }; f.fixture.update()
+    f.flow().props.onNodesChange([
+      { type: 'position', id: 'launch:dataset', position: { x: 0, y: 0 } },
+      { type: 'position', id: 'launch:results', position: { x: 420, y: 760 } },
+    ])
+    f.fixture.flush()
+    const flow = f.flow()
+    const edge = flow.props.edges.find(item => item.source === 'launch:dataset' && item.target === 'launch:results')
+    const source = flow.props.nodes.find(node => node.id === edge.source)
+    const target = flow.props.nodes.find(node => node.id === edge.target)
+    assert.equal(source.data.ports.find(port => port.id === edge.sourceHandle).side, 'right')
+    assert.equal(target.data.ports.find(port => port.id === edge.targetHandle).side, 'left')
+    assert.equal(source.data.ports.filter(port => port.type === 'source' && port.side === 'right').length, 1)
+    assert.equal(edge.data.trunkRatio, 0.5)
   } finally { f.dispose() }
 })

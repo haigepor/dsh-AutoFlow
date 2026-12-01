@@ -27,6 +27,13 @@ test('a matched v3 subject also requires relevant task evidence and preserves le
   assert.equal(chooseSearchQuery({ pages, nextQuery: 0, queryCount: 2, imageId: id => id, assessments: [assessment('first', 'unknown'), assessment('second', 'relevant', 'matched')], selections: [] }), 1)
 })
 
+test('quality feedback prefers proven matches while unseen directions still outrank low-yield results', () => {
+  const known = ['first', 'second', 'third', 'fourth'].map((id, index) => assessmentSchema.parse({ ...assessment(id, 'relevant', 'matched'), verdict: index < 3 ? 'pass' : 'reject' }))
+  const input = { pages: [{ index: 0, ids: known.map(item => item.imageVersionId), done: known.map(item => item.imageVersionId), empty: false }, { index: 1, ids: [], done: [], empty: false }], nextQuery: 1, queryCount: 2, imageId: (id: string) => id, assessments: known, selections: [], qualifiedImageIds: ['first', 'second', 'third'] }
+  assert.equal(chooseSearchQuery(input), 0)
+  assert.equal(chooseSearchQuery({ ...input, assessments: known.map(item => ({ ...item, verdict: 'reject' as const })), qualifiedImageIds: [] }), 1)
+})
+
 test('unseen directions outrank a fetched page with no new source identities', () => {
   assert.equal(chooseSearchQuery({ pages: [{ index: 0, ids: [], done: [], empty: true }, { index: 1, ids: [], done: [], empty: false }], nextQuery: 0, queryCount: 2, imageId: () => undefined, assessments: [], selections: [] }), 1)
 })

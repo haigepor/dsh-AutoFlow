@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-crop-test",
+  "category": "features",
+  "text": {
+    "en": "Visual Curator crop tests check exact source-pixel windows and distinguish a subject cut off in the original from a scene that needs background expansion.",
+    "zh-CN": "Visual Curator 裁剪测试核验原图像素窗口，并区分原图主体已截断和需要补背景的构图。"
+  }
+}

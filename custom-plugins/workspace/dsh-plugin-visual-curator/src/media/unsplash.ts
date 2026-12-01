@@ -7,13 +7,18 @@ import type { ImageSourceProvider, SourceItem, SourcePage, SourceQuery } from '.
 import type { RequestBounds } from './network.ts'
 import { invalidInput, MediaError } from './errors.ts'
 
-/** All transport requests are read-only and relative to the fixed Unsplash Web API origin. */
-export interface UnsplashTransport { request(path: string, params: Readonly<Record<string, string | number>>, bounds: RequestBounds): Promise<unknown> }
+/** All transport requests are relative to the fixed Unsplash Web API origin or a validated S3 visual-search upload target. */
+export interface UnsplashTransport {
+  request(path: string, params: Readonly<Record<string, string | number>>, bounds: RequestBounds): Promise<unknown>
+  postJson?(path: string, body: Readonly<Record<string, string>>, bounds: RequestBounds): Promise<unknown>
+  uploadPresigned?(url: string, fields: Readonly<Record<string, string>>, file: { bytes: Uint8Array; mime: string; filename: string }, bounds: RequestBounds): Promise<string>
+}
 
 const identity = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)
 const urls = z.object({ small: z.string(), regular: z.string().optional(), full: z.string().optional(), raw: z.string().optional() })
 const photoSchema = z.object({ id: identity, width: z.number().int().positive(), height: z.number().int().positive(), urls,
   alt_description: z.string().nullish(), description: z.string().nullish(), premium: z.boolean().optional(), plus: z.boolean().optional(),
+  promoted_at: z.string().nullish(), likes: z.number().int().nonnegative().optional(),
   user: z.object({ name: z.string().nullish(), username: identity }).optional() })
 const collectionSchema = z.object({ id: identity, title: z.string(), description: z.string().nullish(), private: z.boolean().default(false), total_photos: z.number().int().nonnegative(), cover_photo: z.object({ urls }).nullish() })
 const cursorSchema = z.strictObject({ v: z.literal(1), key: z.string(), page: z.number().int().positive(), offset: z.number().int().nonnegative(), digest: z.string().optional(), seen: z.number().int().nonnegative().optional(), priorDigest: z.string().optional() })
@@ -68,7 +73,8 @@ function photoView(raw: unknown): GalleryPhoto {
   const original = value.urls.raw ?? value.urls.full
   return { id: brandString<GalleryPhotoId>(value.id), title: value.alt_description || value.description || value.id, width: value.width, height: value.height,
     thumbnailUrl: unsplashMediaUrl(value.urls.small), referenceUrl: regular, ...(!premium && original ? { originalUrl: unsplashMediaUrl(original) } : {}),
-    pageUrl: `https://unsplash.com/photos/${encodeURIComponent(value.id)}`, photographer: value.user?.name ?? value.user?.username ?? '', photographerUrl: value.user ? `https://unsplash.com/@${encodeURIComponent(value.user.username)}` : 'https://unsplash.com', premium }
+    pageUrl: `https://unsplash.com/photos/${encodeURIComponent(value.id)}`, photographer: value.user?.name ?? value.user?.username ?? '', photographerUrl: value.user ? `https://unsplash.com/@${encodeURIComponent(value.user.username)}` : 'https://unsplash.com', premium,
+    ...(value.promoted_at ? { promoted: true } : {}), ...(value.likes !== undefined ? { likes: value.likes } : {}) }
 }
 
 /** Typed operations share one read transport; no API body or cookie jar is exposed to Client code. */
@@ -91,12 +97,47 @@ export class UnsplashApi {
     })
   }
 
-  /** @param scope Full-site search, ungrouped bookmarks or a named folder. @param cursor Saved page offset. @param pageSize Desired visible items. @param bounds Request limits. @returns Verified photo descriptors with exact continuations. */
+  /** @param scope Full-site search, visual search, related photos, ungrouped bookmarks or a named folder. @param cursor Saved page offset. @param pageSize Desired visible items. @param bounds Request limits. @returns Verified photo descriptors with exact continuations. */
   async photos(scope: GalleryPhotoScope, cursor: string | null, pageSize: number, bounds: RequestBounds): Promise<GalleryPage<GalleryPhoto>> {
     if (scope.kind === 'search' && (!scope.query.trim() || scope.query.length > 4096)) throw invalidInput('Enter a bounded image search query.')
     if (scope.kind === 'collection') identity.parse(scope.collectionId)
-    const endpoint = scope.kind === 'bookmarks' ? '/me/bookmarks' : scope.kind === 'collection' ? `/collections/${encodeURIComponent(scope.collectionId)}/photos` : '/search/photos'
-    return this.page(endpoint, scope.kind === 'search' ? { query: scope.query.trim() } : {}, cursor, pageSize, bounds, photoView)
+    if (scope.kind === 'related') identity.parse(scope.photoId)
+    if (scope.kind === 'visual') identity.parse(scope.visualSearchId)
+    const endpoint = scope.kind === 'bookmarks' ? '/me/bookmarks'
+      : scope.kind === 'collection' ? `/collections/${encodeURIComponent(scope.collectionId)}/photos`
+      : scope.kind === 'related' ? `/photos/${encodeURIComponent(scope.photoId)}/related`
+      : scope.kind === 'visual' ? `/search/by_image/${encodeURIComponent(scope.visualSearchId)}`
+      : '/search/photos'
+    const params: Record<string, string | number> = scope.kind === 'search'
+      ? { query: scope.query.trim(), ...(scope.orientation ? { orientation: scope.orientation } : {}), ...(scope.orderBy && scope.orderBy !== 'relevant' ? { order_by: scope.orderBy } : {}), ...(scope.plus ? { plus: scope.plus } : {}) }
+      : {}
+    return this.page(endpoint, params, cursor, pageSize, bounds, photoView)
+  }
+
+  /** Upload a resized reference thumbnail and open an Unsplash Visual Search session.
+   * @param file Resized JPEG/PNG/WebP bytes and MIME type.
+   * @param bounds Bounded request limits.
+   * @returns Stable visual search UUID for GET `/search/by_image/<uuid>`.
+   */
+  async createVisualSearch(file: { bytes: Uint8Array; mime: string }, bounds: RequestBounds): Promise<string> {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.mime) || file.bytes.byteLength === 0) throw invalidInput('Use a non-empty JPEG, PNG or WebP image for visual search.')
+    if (!this.transport.postJson || !this.transport.uploadPresigned) throw new MediaError('capability-unavailable', 'gallery', false, 'The configured Unsplash transport does not support visual search uploads.', 'Use keyword search or update the transport.')
+    const grant = z.object({
+      url: z.string().url(),
+      method: z.literal('POST'),
+      fields: z.record(z.string().min(1), z.string()),
+    }).parse(await this.transport.request('/search/by_image/upload', { content_type: file.mime }, bounds))
+    const target = new URL(grant.url)
+    if (target.origin !== 'https://searched-images.s3.us-west-2.amazonaws.com' || target.port || target.username || target.password || target.hash) throw failure()
+    const expectedKey = grant.fields.key
+    if (!expectedKey || /[\r\n\0]/.test(expectedKey)) throw failure()
+    const ext = file.mime === 'image/png' ? 'png' : file.mime === 'image/webp' ? 'webp' : 'jpg'
+    const xml = await this.transport.uploadPresigned(grant.url, grant.fields, { bytes: file.bytes, mime: file.mime, filename: `reference.${ext}` }, bounds)
+    const keyMatch = /<Key>([^<]+)<\/Key>/.exec(xml)
+    const uploadedKey = keyMatch?.[1]?.trim() || expectedKey
+    if (uploadedKey !== expectedKey) throw failure()
+    const created = z.object({ uuid: identity }).parse(await this.transport.postJson('/search/by_image', { upload: uploadedKey }, bounds))
+    return created.uuid
   }
 
   /** @param id Stable photo ID. @param bounds Request limits. @returns Fresh media locations with the same identity. */
@@ -142,11 +183,23 @@ export class UnsplashSourceProvider implements ImageSourceProvider {
   readonly config = { lookup: { endpoint: 'https://unsplash.com/napi/photos', method: 'GET' as const, idField: 'id', response: { id: '/id', previewUrl: '/urls/small' } } }
   /** @param api Frozen account-scoped API client. */
   constructor(private readonly api: UnsplashApi) {}
-  /** @param query Fixed keywords and size. @param cursor Saved continuation. @param bounds Reserved request limits. @returns Stable candidate identities. */
+  /** @param query Fixed keywords, filters and size. @param cursor Saved continuation. @param bounds Reserved request limits. @returns Stable candidate identities. */
   async search(query: SourceQuery, cursor: string | null, bounds: RequestBounds & { seenCursors?: readonly string[] }): Promise<SourcePage> {
     if (query.language || query.filter) throw invalidInput('This Unsplash source does not accept custom language or filter expressions.')
-    const page = await this.api.photos({ kind: 'search', query: query.query }, cursor, query.pageSize, bounds)
+    const page = await this.api.photos({ kind: 'search', query: query.query, ...(query.orientation ? { orientation: query.orientation } : {}), ...(query.orderBy ? { orderBy: query.orderBy } : {}), ...(query.plus ? { plus: query.plus } : {}) }, cursor, query.pageSize, bounds)
     if (page.nextCursor && (page.nextCursor === cursor || bounds.seenCursors?.includes(page.nextCursor))) throw failure(true)
+    return { items: page.items.map(item => this.item(item)), nextCursor: page.nextCursor }
+  }
+  /** @param photoId Seed photo identity. @param cursor Saved continuation. @param pageSize Page size. @param bounds Reserved request limits. @returns Visually related Unsplash candidates. */
+  async related(photoId: string, cursor: string | null, pageSize: number, bounds: RequestBounds & { seenCursors?: readonly string[] }): Promise<SourcePage> {
+    const page = await this.api.photos({ kind: 'related', photoId }, cursor, pageSize, bounds)
+    if (page.nextCursor && (page.nextCursor === cursor || bounds.seenCursors?.includes(page.nextCursor))) throw failure(true)
+    return { items: page.items.map(item => this.item(item)), nextCursor: page.nextCursor }
+  }
+  /** @param image Resized query image bytes and MIME. @param pageSize Requested page size. @param bounds Bounded request limits. @returns Visually similar Unsplash candidates. */
+  async searchByImage(image: { bytes: Uint8Array; mime: string }, pageSize: number, bounds: RequestBounds): Promise<SourcePage> {
+    const visualSearchId = await this.api.createVisualSearch(image, bounds)
+    const page = await this.api.photos({ kind: 'visual', visualSearchId }, null, pageSize, bounds)
     return { items: page.items.map(item => this.item(item)), nextCursor: page.nextCursor }
   }
   /** @param id Stable photo identity. @param bounds Request limits. @returns Refreshed original and preview locations. */
@@ -159,5 +212,5 @@ export class UnsplashSourceProvider implements ImageSourceProvider {
       throw error
     }
   }
-  private item(photo: GalleryPhoto): SourceItem { return { providerAssetId: photo.id, previewUrl: photo.referenceUrl, thumbnailUrl: photo.thumbnailUrl, ...(photo.originalUrl ? { originalUrl: photo.originalUrl } : {}), width: photo.width, height: photo.height } }
+  private item(photo: GalleryPhoto): SourceItem { return { providerAssetId: photo.id, previewUrl: photo.referenceUrl, thumbnailUrl: photo.thumbnailUrl, ...(photo.originalUrl ? { originalUrl: photo.originalUrl } : {}), width: photo.width, height: photo.height, ...(photo.promoted ? { promoted: true } : {}), ...(photo.likes !== undefined ? { likes: photo.likes } : {}), ...(photo.photographerUrl !== 'https://unsplash.com' ? { photographer: photo.photographerUrl } : {}) } }
 }

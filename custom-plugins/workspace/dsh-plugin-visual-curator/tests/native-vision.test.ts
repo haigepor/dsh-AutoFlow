@@ -45,6 +45,29 @@ class Adapter extends LlmAdapter {
   }
 }
 
+it('delegates prepared preview pixels and planning to a native task without a duplicate provider request', async () => {
+  const f = await fixture()
+  try {
+    let calls = 0
+    const bounds = { ...f.bounds, schemaLocation: 'submission-tool-v1' as const, askSession: async (descriptor: import('../src/media/vision.ts').VisionRequestDescriptor, images: readonly VisionImage[]) => {
+      calls++
+      const payload = JSON.parse(descriptor.inputText)
+      assert.equal(payload.outputSchema, undefined)
+      assert.equal(payload.schemaLocation, 'submission-tool-v1')
+      if (descriptor.operation === 'plan-search') { assert.equal(images.length, 0); return JSON.stringify({ queries: ['meadow portrait'], rationale: '冻结风格观察' }) }
+      assert.equal(images.length, 1)
+      assert.equal(images[0]?.remoteSource, undefined)
+      assert.ok(images[0]!.bytes.byteLength > 0)
+      return JSON.stringify({ observations: [{ imageVersionId: f.input.images[0]!.imageVersionId, dimensions: [{ dimension: 'color', observation: '绿色', uncertain: false }] }], suggestedRules: [] })
+    } }
+    await f.provider.analyze(f.input, bounds)
+    const plan = await f.provider.planSearch({ requestId: 'plan', images: [], rules: [], taskBrief: 'Outdoor style' }, bounds)
+    assert.equal(plan.queries[0], 'meadow portrait')
+    assert.equal(calls, 2)
+    assert.equal(f.adapter.calls.length, 0)
+  } finally { await f.cleanup() }
+})
+
 it('retains available native response text when a local output callback throws an unclassified error', async () => {
   const f = await fixture()
   f.adapter.stream = async function* (): AsyncGenerator<StreamChunk> {
@@ -71,6 +94,45 @@ it('defaults new work to native LLM while preserving frozen legacy and explicit 
   assert.equal(reviewerRevision(current), reviewerRevision(resolveConfig(JSON.parse(JSON.stringify(current)))))
   assert.equal(resolveConfig({ vision: { model: 'legacy' } }).vision.backend, undefined)
   assert.equal(resolveCurrentConfig({ vision: { backend: 'compatible', model: 'backup' } }).vision.backend, 'compatible')
+})
+
+it('native observation submissions reject missing or foreign images before committing a task receipt', async () => {
+  const f = await fixture()
+  try {
+    const result = await f.provider.analyze(f.input, { ...f.bounds, askSession: async (_descriptor, _images, _metadata, validate) => {
+      assert.ok(validate)
+      assert.throws(() => validate({ observations: [], suggestedRules: [] }))
+      assert.throws(() => validate({ observations: [{ imageVersionId: 'foreign', dimensions: [{ dimension: 'color', observation: 'Green', uncertain: false }] }], suggestedRules: [] }))
+      const output = { observations: [{ imageVersionId: f.input.images[0]!.imageVersionId, dimensions: [{ dimension: 'color', observation: 'Green', uncertain: false }] }], suggestedRules: [] }
+      validate(output)
+      return JSON.stringify(output)
+    } })
+    assert.equal(result.observations.length, 1)
+    assert.equal(f.adapter.calls.length, 0)
+  } finally { await f.cleanup() }
+})
+
+it('native summary submission validates canonical evidence and workflow requirements before its receipt', async () => {
+  const f = await fixture()
+  try {
+    const id = f.input.images[0]!.imageVersionId
+    const input = { ...f.input, taskBrief: JSON.stringify({ samples: [{ imageVersionId: id, role: 'positive', observation: { imageVersionId: id } }] }) }
+    let allowed = false, validated = 0
+    const result = await f.provider.summarize(input, [id], { ...f.bounds,
+      validateSummary(summary) { validated++; assert.deepEqual(summary.dimensions[0]!.supportImageVersionIds, [id]); if (!allowed) throw new Error('Workflow evidence is incomplete') },
+      askSession: async (_descriptor, _images, _metadata, validate) => {
+        assert.ok(validate)
+        const value = { name: 'Green', summary: 'Green tones', matchingPrompt: 'Prefer green', searchHints: [], avoidTerms: [], dimensions: [{ dimension: 'color', description: 'Green', consistency: 'consistent', supportImageVersionIds: ['r1'], counterImageVersionIds: [] }], conflicts: [], suggestedRules: [], negativeReasons: [], organization: { groups: [], selections: [] } }
+        assert.throws(() => validate({ ...value, organization: undefined }))
+        assert.throws(() => validate(value), /Workflow evidence is incomplete/)
+        allowed = true; validate(value)
+        return JSON.stringify(value)
+      },
+    })
+    assert.equal(validated, 2)
+    assert.deepEqual(result.dimensions[0]!.supportImageVersionIds, [id])
+    assert.equal(f.adapter.calls.length, 0)
+  } finally { await f.cleanup() }
 })
 
 it('retains an image admission failure without misreporting model configuration or exposing raw errors', async () => {
@@ -131,7 +193,7 @@ async function fixture(managed = false) {
   const metadata: Json[] = [], deltas: { content?: string; reasoning?: string }[] = []
   const bounds = { maxBytes: 100_000, maxRedirects: 0, timeoutMs: 5000, onOutput: (delta: { content?: string; reasoning?: string }) => { deltas.push(delta) }, onMetadata: async (data: Json) => { metadata.push(data) } }
   const input = { requestId: 'request-one', taskBrief: 'Observe supplied pixels.', rules: [], images: [image] }
-  return { provider, adapter, attachments, media, metadata, deltas, bounds, input, pixels, get downloads() { return downloads }, cleanup: async () => { registration(); await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) } }
+  return { provider, llm, adapter, attachments, media, metadata, deltas, bounds, input, pixels, get downloads() { return downloads }, cleanup: async () => { registration(); await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) } }
 }
 
 it('inherits the registered output and reasoning defaults and records its context capacity', async () => {
@@ -441,6 +503,27 @@ it('retains native adapter idle failures when analysis has no plugin time limit'
   } finally { await f.cleanup() }
 })
 
+it('applies explicit reasoningEffort alongside useModelDefaults without capping native maxTokens', async () => {
+  const f = await fixture(true)
+  f.adapter.resolveModel = async () => ({
+    provider: 'native-fixture', id: 'vision-model', name: 'Vision fixture', inputModalities: ['text', 'image'],
+    context: { contextWindow: 1_000_000 }, defaultMaxTokens: 65_536,
+    reasoning: { efforts: [{ id: ReasoningEffortId('low'), name: 'Low' }, { id: ReasoningEffortId('high'), name: 'High' }], defaultEffort: ReasoningEffortId('high') },
+  })
+  const config = resolveCurrentConfig({ vision: { backend: 'native', provider: 'native-fixture', model: 'vision-model', credentialRef: '', useModelDefaults: true, reasoningEffort: 'low' } })
+  assert.equal(config.vision.useModelDefaults, true)
+  assert.equal(config.vision.reasoningEffort, 'low')
+  const provider = new NativeVisionProvider(config, { llm: f.llm, attachments: f.attachments, media: f.media })
+  try {
+    const descriptor = provider.describeRequest({ ...f.input, stage: 'final' }, 'review')
+    assert.equal(descriptor.requestControls, null)
+    assert.equal(descriptor.reasoningEffort, 'low')
+    await provider.analyze(f.input, f.bounds)
+    assert.equal(f.adapter.calls[0]!.maxTokens, 65_536)
+    assert.equal(f.adapter.calls[0]!.reasoningEffort, 'low')
+  } finally { await f.cleanup() }
+})
+
 it('forwards cancellation to the native stream and never retries it', async () => {
   const f = await fixture(); f.adapter.mode = 'waiting'; const controller = new AbortController()
   try {
@@ -450,5 +533,58 @@ it('forwards cancellation to the native stream and never retries it', async () =
     await assert.rejects(pending, { code: 'cancelled' })
     assert.equal(f.adapter.calls.length, 1)
     assert.equal(f.adapter.calls[0]?.signal?.aborted, true)
+  } finally { await f.cleanup() }
+})
+
+it('screen ignores reference images in askSession, skips duplicate attachment persistence, and reports missing/unexpected/duplicate ids', async () => {
+  const f = await fixture()
+  try {
+    let savedImagesCalls = 0
+    const origSave = f.attachments.saveImages.bind(f.attachments)
+    f.attachments.saveImages = async inputs => { savedImagesCalls++; return origSave(inputs) }
+    const candA = { ...f.input.images[0]!, imageVersionId: 'cand-a', role: 'screening-candidate' }
+    const candB = { ...f.input.images[0]!, imageVersionId: 'cand-b', role: 'screening-candidate' }
+    const refImg = { ...f.input.images[0]!, imageVersionId: 'ref-positive', role: '{"role":"positive"}' }
+    const screenInput: VisionInput = {
+      requestId: 'screen-test',
+      taskBrief: 'Aesthetic screening',
+      rules: [],
+      images: [candA, candB, refImg],
+      screeningPolicy: { sharedRequiredRuleIds: [], alternativeGroups: [], aestheticScreening: true },
+    }
+    const result = await f.provider.screen(screenInput, {
+      ...f.bounds,
+      schemaLocation: 'submission-tool-v1',
+      askSession: async (_descriptor, images, _onMetadata, validateOutput, outputSchema) => {
+        assert.equal(images.length, 3)
+        assert.ok(outputSchema && typeof outputSchema === 'object')
+        const payload = JSON.stringify({
+          items: [
+            { imageVersionId: 'cand-a', decision: 'deep-review', reason: 'Strong candidate.' },
+            { imageVersionId: 'cand-b', decision: 'obvious-reject', reason: 'Wrong lighting.' },
+          ],
+        })
+        validateOutput?.(JSON.parse(payload))
+        assert.throws(() => validateOutput?.({
+          items: [{ imageVersionId: 'cand-a', decision: 'deep-review', reason: 'Only one.' }],
+        }), error => {
+          const issues = (error as { diagnostics?: { issues?: string[] } })?.diagnostics?.issues ?? []
+          return issues.includes('missing:cand-b')
+        })
+        assert.throws(() => validateOutput?.({
+          items: [
+            { imageVersionId: 'cand-a', decision: 'deep-review', reason: 'First.' },
+            { imageVersionId: 'cand-a', decision: 'deep-review', reason: 'Duplicate.' },
+            { imageVersionId: 'extra-id', decision: 'deep-review', reason: 'Unexpected.' },
+          ],
+        }), error => {
+          const issues = (error as { diagnostics?: { issues?: string[] } })?.diagnostics?.issues ?? []
+          return issues.includes('missing:cand-b') && issues.includes('duplicate:cand-a') && issues.includes('unexpected:extra-id')
+        })
+        return payload
+      },
+    })
+    assert.equal(savedImagesCalls, 0)
+    assert.deepEqual(result.items.map(item => [item.imageVersionId, item.decision]), [['cand-a', 'deep-review'], ['cand-b', 'obvious-reject']])
   } finally { await f.cleanup() }
 })

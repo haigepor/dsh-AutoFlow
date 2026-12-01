@@ -1,0 +1,132 @@
+{
+  "worker": {
+    "displayName": "壁纸规划 · 图片 1、2、3",
+    "imageIndexes": [
+      1,
+      2,
+      3
+    ],
+    "imageVersionIds": [
+      "source-cross-first",
+      "source-cross-second",
+      "source-cross-third"
+    ]
+  },
+  "recording": {
+    "originalParentPreserved": true,
+    "title": "壁纸规划 · 图片 1、2、3",
+    "transitions": [
+      {
+        "task": "request-cross-second",
+        "previous": "request-cross-first",
+        "operation": "replace",
+        "completeSources": true,
+        "preservedHead": true
+      },
+      {
+        "task": "request-cross-third",
+        "previous": "request-cross-second",
+        "operation": "replace",
+        "completeSources": true,
+        "preservedHead": true
+      }
+    ],
+    "visibleImages": [
+      {
+        "name": "source-cross-third",
+        "width": 12,
+        "height": 12
+      }
+    ],
+    "rawCommits": 3,
+    "rejectedStaleCalls": [
+      "INVALID_ARGS",
+      "UNKNOWN_TOOL",
+      "INVALID_ARGS"
+    ]
+  },
+  "headers": [
+    {
+      "task": "request-cross-first",
+      "reasoningEffort": "low",
+      "tools": [
+        "claim_wallpaper_task"
+      ],
+      "images": []
+    },
+    {
+      "task": "request-cross-first",
+      "reasoningEffort": "low",
+      "tools": [
+        "submit_wallpaper_evidence"
+      ],
+      "images": [
+        "source-cross-first"
+      ]
+    },
+    {
+      "task": "request-cross-second",
+      "reasoningEffort": "high",
+      "tools": [
+        "claim_wallpaper_task"
+      ],
+      "images": []
+    },
+    {
+      "task": "request-cross-second",
+      "reasoningEffort": "high",
+      "tools": [
+        "claim_wallpaper_task"
+      ],
+      "images": []
+    },
+    {
+      "task": "request-cross-second",
+      "reasoningEffort": "high",
+      "tools": [
+        "submit_wallpaper_evidence"
+      ],
+      "images": [
+        "cross-second-crop"
+      ]
+    },
+    {
+      "task": "request-cross-second",
+      "reasoningEffort": "high",
+      "tools": [
+        "submit_wallpaper_evidence"
+      ],
+      "images": [
+        "cross-second-crop"
+      ]
+    },
+    {
+      "task": "request-cross-second",
+      "reasoningEffort": "high",
+      "tools": [
+        "submit_wallpaper_evidence"
+      ],
+      "images": [
+        "cross-second-crop"
+      ]
+    },
+    {
+      "task": "request-cross-third",
+      "reasoningEffort": "low",
+      "tools": [
+        "claim_wallpaper_task"
+      ],
+      "images": []
+    },
+    {
+      "task": "request-cross-third",
+      "reasoningEffort": "low",
+      "tools": [
+        "submit_wallpaper_evidence"
+      ],
+      "images": [
+        "source-cross-third"
+      ]
+    }
+  ]
+}

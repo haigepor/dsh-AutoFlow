@@ -4,7 +4,7 @@ import { wallpaperObjectRoleSchema, wallpaperObservationPlanSchema, wallpaperSto
 import { wallpaperGeometry, wallpaperModelPlan, wallpaperPositionedLayout, wallpaperProtectedBounds } from './wallpaper-geometry.ts'
 
 /** Canonical source observations omit duplicate protection rectangles and derivable frame-edge flags. */
-export const wallpaperPreservationPlanSchema = wallpaperObservationPlanSchema.omit({ regions: true, objectRoles: true }).required({ editPrompt: true, sourceAssessment: true }).extend({
+export const wallpaperPreservationPlanSchema = wallpaperObservationPlanSchema.omit({ regions: true, objectRoles: true, focalSubject: true }).required({ editPrompt: true, sourceAssessment: true }).extend({
   objectRoles: z.array(wallpaperObjectRoleSchema.omit({ sourceEdges: true })).max(32),
 }).superRefine((plan, ctx) => {
   if (new Set(plan.objectRoles.map(object => object.entityId)).size !== plan.objectRoles.length) ctx.addIssue({ code: 'custom', path: ['objectRoles'], message: 'Each entity must have one unique identity and role.' })

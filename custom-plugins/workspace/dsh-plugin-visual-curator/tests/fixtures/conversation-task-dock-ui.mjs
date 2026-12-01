@@ -37,6 +37,7 @@ const store = createConversationFeedback({ invoke: async (operation, args) => {
   if (state.offline) throw new Error('offline')
   if (operation === 'session-open') return { sessionToken: 'fixture', expiresAt: Date.now() + 100000, pollIntervalMs: 100 }
   if (operation === 'search-launch-stop') { state.launchStopped = true; return pendingLaunch(args.sessionId) }
+  if (operation === 'conversation-runs' && new URL(location.href).searchParams.has('pipeline')) return { sessionId: args.sessionId, tasks: [] }
   if (operation === 'conversation-runs' && state.preparing) return { sessionId: args.sessionId, tasks: [], launch: pendingLaunch(args.sessionId) }
   if (operation === 'conversation-runs') return { sessionId: args.sessionId, tasks: (args.sessionId === 'a' ? ['search', 'crop', 'search'] : ['other']).map(runId => { const row = task(args.sessionId, runId); return { runId, kind: row.kind, status: row.status, taskBrief: row.taskBrief } }) }
   const value = task(args.sessionId, args.runId), filter = args.resultFilter ?? 'all', images = value.results.filter(image => filter === 'all' || image.resultCategory === filter), offset = Number(args.pageToken ?? 0), end = offset + (args.pageSize ?? 4)
@@ -47,10 +48,12 @@ const store = createConversationFeedback({ invoke: async (operation, args) => {
   }
   return response
 } })
+const pipeline = { id: 'fixture-sa', coordinatorSessionId: 'a', status: 'failed', stage: 'failed', totalMatched: 7, skippedExisting: 0,
+  config: { targetCountPerImage: 10 }, items: Array.from({ length: 7 }, (_, index) => ({ key: `item-${index}`, itemId: String(index), name: `Lifestyle · ${881129 + index}`, grade: 'S', stage: 'failed', qualifiedCount: 0, cropPassedCount: 0, cropTotalCount: 0, error: { safeMessage: '参考图片文件不可用，重试将重新导入。', code: 'reference-unavailable', stage: 'preparing' } })) }
 const Dock = createConversationTaskDock(React, UI), Receipt = createTaskToolView(React, UI)
 function DockFixture() {
   const source = store.sessionSource(state.session)
-  return h(Dock, { sessionId: state.session, t, useFeedback: select => select(React.useSyncExternalStore(source.subscribe, source.getSnapshot)), selectTask: id => store.select(state.session, id), refreshTask: id => store.refresh(state.session, id), stopLaunch: id => store.stopLaunch(state.session, id), filterTask: (id, filter) => store.filterResults(state.session, id, filter), loadMoreTask: id => store.loadMore(state.session, id), openTask: async id => { state.opened.push([state.session, id]) } })
+  return h(Dock, { sessionId: state.session, t, ...(new URL(location.href).searchParams.has('pipeline') ? { useScheduledPipeline: select => select({ failed: false, value: { entries: [pipeline] } }), retryPipeline: async () => {}, refreshPipeline: () => {} } : {}), useFeedback: select => select(React.useSyncExternalStore(source.subscribe, source.getSnapshot)), selectTask: id => store.select(state.session, id), refreshTask: id => store.refresh(state.session, id), stopLaunch: id => store.stopLaunch(state.session, id), filterTask: (id, filter) => store.filterResults(state.session, id, filter), loadMoreTask: id => store.loadMore(state.session, id), openTask: async id => { state.opened.push([state.session, id]) } })
 }
 function Views() {
   return h('div', { 'data-slot': 'conversation.session' }, h('article', { className: 'fixture-chat', 'data-conversation-active-view': state.view }, h('p', null, '这是一段正常的对话回复，执行过程可以单独折叠。'), h('section', { 'data-fixture-process': '' }, h('button', { onClick: () => { state.processOpen = !state.processOpen; render() } }, '切换执行过程'), state.processOpen && h('div', null, ...['visual_search_start', 'visual_run_get', 'visual_run_get', 'visual_crop_start'].map((toolName, index) => h(Receipt, { key: index, phase: 'result', toolName, block: { isError: false, content: [{ type: 'text', text: JSON.stringify({ runId: toolName === 'visual_crop_start' ? 'crop' : 'search' }) }] }, t })))), h('section', { 'data-conversation-content': '', hidden: true }, h('div', { 'data-conversation-active-view': 'chat' }, '嵌入会话不能改变外层标签页的显示判断。')), ...Array.from({ length: 12 }, (_, index) => h('p', { key: index }, `历史对话记录 ${index + 1}：卡片保持在输入区域上方，不插入工具执行过程。`))))

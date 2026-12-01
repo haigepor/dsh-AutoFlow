@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-compact-single-flow",
+  "category": "improvements",
+  "text": {
+    "en": "Single-image flows use a compact navigation bar, with batch metrics in a dialog and secondary canvas actions in the menu.",
+    "zh-CN": "单图流程改用紧凑导航栏，批次统计移入弹窗，画布次要操作收进菜单。"
+  }
+}

@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.2-rc.3/visual-curator-native-call-limits/guide.md
+/:
+  en: 5e18d490a2ca42fe
+  zh: 3bbee01de0b261ae
+/native-image-workflow-call-limits:
+  en: 6ff3f9ddb53c90d1
+  zh: 4bf6a3d293ee9802
+/native-image-workflow-call-limits/change:
+  en: 2e2a64207408a93d
+  zh: 920eed868dd7119b
+/native-image-workflow-call-limits/migration:
+  en: f34960e9b5e71592
+  zh: 1e14cce0f36698c6

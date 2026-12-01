@@ -54,6 +54,11 @@ test('saved analysis inputs match transmitted messages and preserve request iden
     const failedFacts = analysisRequests(f.domain, { ...run, data: toJson({ ...dataOf(run), requestIds: [failedRequest.id] }) })
     assert.equal(failedFacts[0]?.error?.code, 'request-timeout')
     assert.equal(JSON.stringify(failedFacts).includes('fixture-private-value'), false)
+    const nativeRequest = requestSchema.parse({ ...request, id: 'native-agent-receipt', data: { bundle: z.object({ bundle: z.json() }).parse(request.data).bundle, metadata: { transport: 'native-batch-agent', parentSessionId: 'main', childSessionId: 'child', taskId: 'observe-one', phase: 'settled', elapsedMs: 1234, timing: { queuedAt: 1000, requests: [{ private: 'fixture-private-value' }] }, rawInput: 'fixture-private-value' } } })
+    await f.repository.commit({ aggregateId: 'native-agent-receipt', expectedRevision: 0, operationId: 'native-agent-receipt', request: {}, records: [nativeRequest], state: {} })
+    const nativeFacts = analysisRequests(f.domain, { ...run, data: toJson({ ...dataOf(run), requestIds: [nativeRequest.id] }) })
+    assert.deepEqual(nativeFacts[0]?.agent, { transport: 'native-batch-agent', parentSessionId: 'main', childSessionId: 'child', taskId: 'observe-one', phase: 'settled', elapsedMs: 1234, timing: { queuedAt: 1000 } })
+    assert.equal(JSON.stringify(nativeFacts).includes('fixture-private-value'), false)
     const interrupted = requestSchema.parse({ ...request, id: 'interrupted-input', state: 'outcome-unknown', data: z.object({ bundle: z.json() }).parse(request.data).bundle })
     await f.repository.commit({ aggregateId: 'interrupted-input-fixture', expectedRevision: 0, operationId: 'interrupted-input-fixture', request: {}, records: [interrupted], state: {} })
     const interruptedRun = { ...run, data: toJson({ ...dataOf(run), requestIds: [interrupted.id] }) }

@@ -3,11 +3,26 @@ import test from 'node:test'
 import sharp from 'sharp'
 import { wallpaperGeometry, renderWallpaper } from '../src/media/wallpaper-render.ts'
 import { wallpaperPlanSchema, wallpaperSettingsSchema } from '../src/shared/wallpaper.ts'
-import { wallpaperProtectedBounds, fitWallpaperPlacement } from '../src/shared/wallpaper-geometry.ts'
+import { wallpaperProtectedBounds, fitWallpaperPlacement, WallpaperFramingConflictError } from '../src/shared/wallpaper-geometry.ts'
 import { wallpaperPromptBundle, wallpaperPrompts } from '../src/shared/wallpaper-prompts.ts'
+import { resolveWallpaperProcessing } from '../src/shared/wallpaper-policy.ts'
 
 const settings = wallpaperSettingsSchema.parse({})
 const plan = (top: number) => wallpaperPlanSchema.parse({ version: 1, imageVersionId: 'source', mode: 'single', subject: 'Visible source', evidence: 'Source pixels', priorities: [], anchors: [], truncations: [], uncertainties: [], regions: ['subject', 'critical'].map(role => ({ name: role, role, rect: { x: 0.1, y: top / 2000, width: 0.1, height: 0.1 } })), placement: { scale: 1, left: 400, top: 0 }, reason: 'Keep protected source content.' })
+
+test('an explicit occluded-source layout focus stays centered while complete source protection remains unchanged', () => {
+  const settings = wallpaperSettingsSchema.parse({ processing: resolveWallpaperProcessing(), compositionPolicy: { version: 'category-aware-v2' } })
+  const source = { width: 1000, height: 1000 }, rect = { x: 0.2, y: 0.2, width: 0.6, height: 0.6 }, focus = { x: 0.25, y: 0.25, width: 0.2, height: 0.2 }
+  const observed = wallpaperPlanSchema.parse({ ...plan(0), regions: [{ entityId: 'bouquet', name: 'Bouquet', role: 'subject', rect }], objectRoles: [{ entityId: 'bouquet', name: 'Bouquet', role: 'primary', evidence: 'The visible flowers define the chosen focus; the remaining connected content is protected.', rect, sourceEdges: [], sourceIntent: { framing: 'partial', visibility: 'occluded', preserve: ['Complete source pixels'], relationships: [], layoutFocus: focus } }] })
+  const policy = { version: 'source-intent-v2', minimumSubjectScaleRatio: 0.9, alignment: 'subject-fill-v1', fill: { safeOccupancy: 0.86, minimumRetainedAxis: 0.4, maximumCenterDrift: 0.08, relativeLayout: { minimumRelativeScaleRatio: 0.8, minimumWholeAspectRatio: 0.65 } } } as const
+  const before = JSON.stringify(observed)
+  const placement = fitWallpaperPlacement(source, observed, settings, 'subject-first-v2', [], policy)
+  const width = Math.round(source.width * placement.scale), height = Math.round(source.height * placement.scale)
+  assert.ok(Math.abs(placement.left + (focus.x + focus.width / 2) * width - (settings.safe.left + settings.safe.width / 2)) <= 1)
+  assert.ok(Math.abs(placement.top + (focus.y + focus.height / 2) * height - (settings.safe.top + settings.safe.height / 2)) <= 1)
+  assert.deepEqual(wallpaperGeometry(source, { ...observed, placement }, settings, policy).checks, [])
+  assert.equal(JSON.stringify(observed), before)
+})
 
 test('planning requests use the complete protected band while legacy planning text remains reconstructable', () => {
   assert.deepEqual(wallpaperProtectedBounds(settings), { top: 1032, clockBottom: 1032, critical: { left: 258, right: 1587, bottom: 2718 }, subject: { left: 192, right: 1653, bottom: 2802 } })
@@ -154,4 +169,145 @@ test('historical subject-context diagnostic masks distinguish healthy source and
   assert.equal(alpha[1150 * 1845 + 550], 255)
   assert.equal(alpha[1150 * 1845 + 700], 255)
   assert.equal(alpha[1150 * 1845 + 800], 0)
+})
+
+test('horizontal placement balances wide margins for off-center subjects while snapping flush only when slack is modest', () => {
+  const catSettings = wallpaperSettingsSchema.parse({
+    processing: resolveWallpaperProcessing(undefined, 'native', 'direct-crop-v1'),
+    compositionPolicy: { version: 'category-aware-v2', generalFillRatio: 0.92 },
+    sourceIntentPolicy: { version: 'source-intent-v2', alignment: 'subject-fill-v1', wholeSubjectSafety: 'extrema-v3', fill: { relativeLayout: {} } },
+  })
+  const source = { width: 1845, height: 3280 }
+  const visible = { framing: 'whole' as const, visibility: 'visible' as const, preserve: ['Keep subject intact.'], relationships: [] }
+  const observed = wallpaperPlanSchema.parse({
+    ...plan(0),
+    composition: { fillRatio: 0.78, reason: 'Tall foreground glass.' },
+    regions: [{ entityId: 'glass', name: 'Milkshake glass', role: 'subject', safetyClass: 'general', rect: { x: 0.42, y: 0.073, width: 0.52, height: 0.812 } }],
+    objectRoles: [
+      { entityId: 'glass', name: 'Milkshake glass', role: 'primary', safetyClass: 'general', evidence: 'Complete glass.', rect: { x: 0.42, y: 0.073, width: 0.52, height: 0.812 }, sourceEdges: [], sourceIntent: visible },
+      { entityId: 'tulle', name: 'Corner tulle', role: 'supporting', safetyClass: 'general', evidence: 'Cropped on left frame.', rect: { x: 0, y: 0.8, width: 0.44, height: 0.2 }, sourceEdges: ['left', 'bottom'], sourceIntent: { ...visible, visibility: 'frame-cropped' } },
+    ],
+  })
+  const placement = fitWallpaperPlacement(source, observed, catSettings, 'subject-first-v2', [], catSettings.sourceIntentPolicy)
+  const geometry = wallpaperGeometry(source, { ...observed, placement }, catSettings, catSettings.sourceIntentPolicy)
+  assert.deepEqual(geometry.checks, [])
+  assert.ok(placement.scale > 0.64, 'Default direct-crop uses category-aware-v2 scale instead of fixed-safe double shrink')
+  assert.ok(placement.left >= 200, 'Wide horizontal slack must stay balanced instead of shoving the photo flush to left=0')
+  const rightGap = catSettings.width - (placement.left + geometry.width)
+  assert.ok(rightGap < 420, 'Balancing prevents a cavernous asymmetric right void')
+  const widerObserved = wallpaperPlanSchema.parse({
+    ...observed,
+    composition: { fillRatio: 0.74, reason: 'Moderate goblet.' },
+    regions: [{ entityId: 'glass', name: 'Goblet', role: 'subject', safetyClass: 'general', rect: { x: 0.455, y: 0.204, width: 0.436, height: 0.529 } }],
+    objectRoles: [
+      { entityId: 'glass', name: 'Goblet', role: 'primary', safetyClass: 'general', evidence: 'Complete goblet.', rect: { x: 0.455, y: 0.204, width: 0.436, height: 0.529 }, sourceEdges: [], sourceIntent: visible },
+      { entityId: 'vase', name: 'Left vase', role: 'supporting', safetyClass: 'general', evidence: 'Cropped on left frame.', rect: { x: 0, y: 0.3, width: 0.35, height: 0.5 }, sourceEdges: ['left'], sourceIntent: { ...visible, visibility: 'frame-cropped' } },
+    ],
+  })
+  const widerPlacement = fitWallpaperPlacement(source, widerObserved, catSettings, 'subject-first-v2', [], catSettings.sourceIntentPolicy)
+  assert.equal(widerPlacement.left, 0, 'Modest horizontal slack still snaps flush to a single left-cropped supporting prop')
+})
+
+test('category-aware-v2 vertical placement adds a top generation cushion when bottom slack is available', () => {
+  const catSettings = wallpaperSettingsSchema.parse({
+    processing: resolveWallpaperProcessing(undefined, 'native', 'direct-crop-v1'),
+    compositionPolicy: { version: 'category-aware-v2', generalFillRatio: 0.92 },
+    sourceIntentPolicy: { version: 'source-intent-v2', alignment: 'subject-fill-v1', wholeSubjectSafety: 'extrema-v3', fill: { relativeLayout: {} } },
+  })
+  const source = { width: 1845, height: 3280 }
+  const visible = { framing: 'whole' as const, visibility: 'visible' as const, preserve: ['Keep subject intact.'], relationships: [] }
+  const tallBag = wallpaperPlanSchema.parse({
+    ...plan(0),
+    composition: { fillRatio: 0.85, reason: 'Tall foreground handbag.' },
+    regions: [{ entityId: 'bag', name: 'Handbag', role: 'subject', safetyClass: 'general', rect: { x: 0.25, y: 0.20, width: 0.50, height: 0.605 } }],
+    objectRoles: [{ entityId: 'bag', name: 'Handbag', role: 'primary', safetyClass: 'general', evidence: 'Complete handbag.', rect: { x: 0.25, y: 0.20, width: 0.50, height: 0.605 }, sourceEdges: [], sourceIntent: visible }],
+  })
+  const placement = fitWallpaperPlacement(source, tallBag, catSettings, 'subject-first-v2', [], catSettings.sourceIntentPolicy)
+  const geometry = wallpaperGeometry(source, { ...tallBag, placement }, catSettings, catSettings.sourceIntentPolicy)
+  assert.deepEqual(geometry.checks, [])
+  const bagTop = geometry.regions[0]?.top ?? 0
+  assert.ok(bagTop >= catSettings.safe.top + 48, `Expected >= 48px top safety inset even at max vertical scale, got ${bagTop - catSettings.safe.top}`)
+  const slackBag = wallpaperPlanSchema.parse({ ...tallBag, composition: { fillRatio: 0.72, reason: 'Moderate handbag with vertical slack.' } })
+  const slackPlacement = fitWallpaperPlacement(source, slackBag, catSettings, 'subject-first-v2', [], catSettings.sourceIntentPolicy)
+  const slackGeometry = wallpaperGeometry(source, { ...slackBag, placement: slackPlacement }, catSettings, catSettings.sourceIntentPolicy)
+  assert.deepEqual(slackGeometry.checks, [])
+  const slackTop = slackGeometry.regions[0]?.top ?? 0
+  assert.ok(slackTop >= catSettings.safe.top + 90, `Expected >= 90px top generation cushion when bottom slack is available, got ${slackTop - catSettings.safe.top}`)
+})
+
+test('bottom frame-contact general subjects fit without inset conflict while bottom-cropped automobiles still conflict', () => {
+  const catSettings = wallpaperSettingsSchema.parse({
+    processing: resolveWallpaperProcessing(undefined, 'native', 'direct-crop-v1'),
+    compositionPolicy: { version: 'category-aware-v2', generalFillRatio: 0.92 },
+    sourceIntentPolicy: { version: 'source-intent-v2', alignment: 'subject-fill-v1', wholeSubjectSafety: 'extrema-v3', peripheralFrameAdaptation: 'verified-v4', fill: { relativeLayout: {} } },
+  })
+  const source = { width: 1000, height: 1500 }
+  const cropped = { framing: 'partial' as const, visibility: 'frame-cropped' as const, preserve: ['Keep subject intact.'], relationships: [] }
+  const portrait = wallpaperPlanSchema.parse({
+    ...plan(0),
+    regions: [{ entityId: 'person', name: 'Speaker', role: 'subject', safetyClass: 'general', rect: { x: 0.145, y: 0.256, width: 0.685, height: 0.744 } }],
+    objectRoles: [{ entityId: 'person', name: 'Speaker', role: 'primary', safetyClass: 'general', evidence: 'Half-body portrait touching bottom frame.', rect: { x: 0.145, y: 0.256, width: 0.685, height: 0.744 }, sourceEdges: ['bottom'], sourceIntent: cropped }],
+  })
+  const placement = fitWallpaperPlacement(source, portrait, catSettings, 'subject-first-v2', [], catSettings.sourceIntentPolicy)
+  assert.equal(placement.top + Math.round(source.height * placement.scale), catSettings.height)
+  assert.deepEqual(wallpaperGeometry(source, { ...portrait, placement }, catSettings, catSettings.sourceIntentPolicy).checks, [])
+
+  const car = wallpaperPlanSchema.parse({
+    ...portrait,
+    regions: [{ entityId: 'car', name: 'Sedan', role: 'subject', safetyClass: 'automobile', rect: { x: 0.145, y: 0.256, width: 0.685, height: 0.744 } }],
+    objectRoles: [{ entityId: 'car', name: 'Sedan', role: 'primary', safetyClass: 'automobile', evidence: 'Car touching bottom frame.', rect: { x: 0.145, y: 0.256, width: 0.685, height: 0.744 }, sourceEdges: ['bottom'], sourceIntent: cropped }],
+  })
+  assert.throws(() => fitWallpaperPlacement(source, car, catSettings, 'subject-first-v2', [], catSettings.sourceIntentPolicy), WallpaperFramingConflictError)
+})
+
+test('top foliage-tip continuation reserves extra top clearance below the clock and falls back cleanly when vertical room is tight', () => {
+  const catSettings = wallpaperSettingsSchema.parse({
+    processing: resolveWallpaperProcessing(undefined, 'native', 'direct-crop-v1'),
+    repairPolicy: {},
+    sourceFrameRepair: { enabled: true, marginPixels: 128 },
+    compositionPolicy: { version: 'category-aware-v2', generalFillRatio: 0.92 },
+    sourceIntentPolicy: { version: 'source-intent-v2', alignment: 'subject-fill-v1', wholeSubjectSafety: 'extrema-v3', peripheralFrameAdaptation: 'verified-v4', fill: { relativeLayout: {} } },
+  })
+  const bounds = wallpaperProtectedBounds(catSettings)
+  const cropped = { framing: 'partial' as const, visibility: 'frame-cropped' as const, preserve: ['Keep rose bouquet intact.'], relationships: [] }
+  const bouquet = wallpaperPlanSchema.parse({
+    ...plan(0),
+    regions: [{ entityId: 'bouquet', name: 'Rose bouquet', role: 'subject', safetyClass: 'general', rect: { x: 0.25, y: 0, width: 0.75, height: 0.65 } }],
+    objectRoles: [{ entityId: 'bouquet', name: 'Rose bouquet', role: 'primary', safetyClass: 'general', evidence: 'Upper leaves touch top and right edges.', rect: { x: 0.25, y: 0, width: 0.75, height: 0.65 }, sourceEdges: ['top', 'right'], sourceIntent: cropped }],
+  })
+  const adaptations = [
+    { entityId: 'bouquet', edge: 'top' as const, detail: 'foliage-tip' as const, reason: 'Leaf tips can taper cleanly.' },
+    { entityId: 'bouquet', edge: 'right' as const, detail: 'foliage-tip' as const, reason: 'Right edge petals can finish cleanly.' },
+  ]
+  const placement = fitWallpaperPlacement({ width: 1200, height: 1500 }, bouquet, catSettings, 'subject-first-v2', [], catSettings.sourceIntentPolicy, adaptations)
+  assert.ok(placement.top >= bounds.top + 256, `Expected >= 256px top clearance for top foliage-tip continuation, got ${placement.top - bounds.top}`)
+  assert.deepEqual(wallpaperGeometry({ width: 1200, height: 1500 }, { ...bouquet, placement }, catSettings, catSettings.sourceIntentPolicy).checks, [])
+
+  const tightBouquet = wallpaperPlanSchema.parse({
+    ...bouquet,
+    regions: [{ entityId: 'bouquet', name: 'Tall stems', role: 'subject', safetyClass: 'general', rect: { x: 0, y: 0, width: 1, height: 1 } }],
+    objectRoles: [{ entityId: 'bouquet', name: 'Tall stems', role: 'primary', safetyClass: 'general', evidence: 'Stems span full frame while top leaf tips can finish.', rect: { x: 0, y: 0, width: 1, height: 1 }, sourceEdges: ['left', 'right', 'top', 'bottom'], sourceIntent: cropped }],
+  })
+  const tightPlacement = fitWallpaperPlacement({ width: 1845, height: 2080 }, tightBouquet, catSettings, 'subject-first-v2', [], catSettings.sourceIntentPolicy, [adaptations[0]!])
+  assert.ok(tightPlacement.top >= bounds.top + 128 && tightPlacement.top < bounds.top + 256, `Expected standard 128..255px top clearance on tight fallback, got ${tightPlacement.top - bounds.top}`)
+  assert.deepEqual(wallpaperGeometry({ width: 1845, height: 2080 }, { ...tightBouquet, placement: tightPlacement }, catSettings, catSettings.sourceIntentPolicy).checks, [])
+
+  // Regression: top foliage-tip released bouquet with 44% empty desk at bottom must fill canvas width instead of shrinking to a ~0.43 postage stamp.
+  const roseSource = { width: 2120, height: 3180 }
+  const rosePlan = wallpaperPlanSchema.parse({
+    ...plan(0),
+    composition: { fillRatio: 0.73, reason: 'Orange rose bouquet over wooden desk.' },
+    regions: [{ entityId: 'rose-bouquet', name: '橙色玫瑰花束', role: 'subject', safetyClass: 'general', rect: { x: 0.0776, y: 0, width: 0.9034, height: 0.56 } }],
+    objectRoles: [
+      { entityId: 'rose-bouquet', name: '橙色玫瑰花束', role: 'primary', safetyClass: 'general', evidence: 'Upper leaves touch top edge.', rect: { x: 0.0776, y: 0, width: 0.9034, height: 0.56 }, sourceEdges: ['top'], sourceIntent: { ...cropped, layoutFocus: { x: 0.26, y: 0.2, width: 0.63, height: 0.36 } } },
+      { entityId: 'pearl-necklace', name: '珍珠项链', role: 'supporting', safetyClass: 'general', evidence: 'Necklace sits under roses.', rect: { x: 0.18, y: 0.36, width: 0.66, height: 0.19 }, sourceEdges: [], sourceIntent: { framing: 'whole', visibility: 'occluded', preserve: ['Keep pearls intact.'], relationships: [] } },
+    ],
+  })
+  const roseAdaptations = [{ entityId: 'rose-bouquet', edge: 'top' as const, detail: 'foliage-tip' as const, reason: 'Top leaves can taper cleanly.' }]
+  const rosePlacement = fitWallpaperPlacement(roseSource, rosePlan, catSettings, 'subject-first-v2', [], catSettings.sourceIntentPolicy, roseAdaptations)
+  const roseGeometry = wallpaperGeometry(roseSource, { ...rosePlan, placement: rosePlacement }, catSettings, catSettings.sourceIntentPolicy)
+  assert.deepEqual(roseGeometry.checks, [])
+  assert.ok(rosePlacement.scale >= 0.68, `Expected >= 0.68 scale so bouquet fills safe width instead of postage-stamp shrink, got ${rosePlacement.scale.toFixed(3)}`)
+  assert.ok(roseGeometry.width >= 1440, `Expected >= 1440px source width, got ${roseGeometry.width}`)
+  assert.ok(rosePlacement.top >= bounds.top + 256, `Expected >= 256px top foliage clearance, got ${rosePlacement.top - bounds.top}`)
 })

@@ -1,3 +1,4 @@
+import { SearchOriginals } from './search-originals.ts'
 import { effectiveReviewReferenceRole, isMatchingRule, referenceFeedbackRole } from '../shared/reference-semantics.ts'
 import { runResultFilterSchema } from '../shared/search-feedback.ts'
 import { planReferenceAnalysis } from './reference-state.ts'
@@ -7,6 +8,7 @@ import { importTaskReferences, readTaskReferences, referenceTask, validateTaskRe
 import { taskReferenceReadSchema, taskReferenceImportSchema, type TaskReferenceImport } from '../shared/task-references.ts'
 /** Shared business provider for authenticated workbench actions and the Agent tools. */
 import type { Context } from '@deepseek-ai/cordis'
+import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { ProfileContext } from '@deepseek-ai/dsh-app-boot'
 import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
@@ -33,6 +35,7 @@ import { readAnalysisInput } from './analysis-input.ts'
 import { readAnalysisDetail } from './analysis-detail.ts'
 import { assetSchema, imageVersionSchema, jsonSchema, recipeSchema, draftSchema, feedbackContextSchema, subjectSchema, styleStandardSchema, type DomainActor, type Json, type Rule, type EvaluationRecipe, type CuratorRecord, type ProfileExport, type ExportSnapshot, type StyleStandard, type RunRecord } from '../shared/model.ts'
 import { agentOperations, type ClientActionInput } from '../client/contract.ts'
+import { wallpaperProtectedBounds } from '../shared/wallpaper-geometry.ts'
 import { resolveConfig, resolveCurrentConfig, configRevision, reviewerRevision, searchScreeningPolicySchema, type CuratorConfig } from './config.ts'
 import { RunEngine, executionSchema, dataOf, specOf, toJson, safeFailure, taskTiming, readRunContinuation, type ExecutionSpec, type Worker } from './runtime.ts'
 import { ProviderFactory, sourceIdentity } from './providers.ts'
@@ -40,6 +43,8 @@ import { GalleryService } from './gallery.ts'
 import { GalleryReferenceTasks } from './gallery-tasks.ts'
 import { galleryTaskIdSchema } from '../shared/gallery-task.ts'
 import { referencedImageStorageFiles } from './image-storage.ts'
+import { imageStorageCatalog } from './image-storage-management.ts'
+import { imageStorageDeleteSchema, imageStorageFileIdSchema } from '../shared/image-storage.ts'
 import { ImageStorageMigration } from './image-storage-migration.ts'
 import { galleryMediaUrlSchema } from '../shared/gallery.ts'
 import { referencePage } from './reference-pages.ts'
@@ -52,7 +57,10 @@ import { pickNativeDirectory } from '@deepseek-ai/dsh-host-directory-picker-nati
 import { pickNativeDirectories, pickNativeImages, pickNativeReferences } from '@deepseek-ai/dsh-host-directory-picker-native/native-picker'
 import { createCropWorker, createCropProcessor } from './crop-workflow.ts'
 import { createSearchWorker } from './search-workflow.ts'
+import { searchAgentSkills } from '../shared/search-agent.ts'
 import { createDataWorker } from './data-workflows.ts'
+import { createAnalysisAgentBatch } from './analysis-agent-batch.ts'
+import { analysisAgentSkills } from '../shared/analysis-agent.ts'
 import { compileStyleInstructions, executionStandard } from './style-execution.ts'
 import { projectSnapshot, projectStyle, projectStyles, projectRun, projectConfiguration, projectAnalysisTasks, projectProfileSelection } from './projection.ts'
 import { deleteTaskHistory, hiddenTaskIds } from './task-history.ts'
@@ -61,7 +69,7 @@ import { listVisionModels, requireVisionModel } from './vision-models.ts'
 import { compactStyleSummary } from './context-compaction.ts'
 import { createDatasetReads, deleteDataset, listDatasets, readDataset } from './datasets.ts'
 import { readSearchBatches, deleteSearchBatch } from './search-batches.ts'
-import { searchOutputSchema } from '../shared/search-launch.ts'
+import { searchOutputSchema, searchLaunchInputSchema } from '../shared/search-launch.ts'
 import { ReferenceOrganization } from './reference-organization.ts'
 import { WorkflowHistory } from './workflow-history.ts'
 import { SearchLaunches } from './search-launch.ts'
@@ -73,12 +81,24 @@ import { nativeSearchSessions, type NativeSearchSessions } from './native-search
 import { originalSearchResult } from './search-results.ts'
 import { ServerQueue } from './server-queue.ts'
 import { ServerReferences } from './server-references.ts'
+import { ScheduledPipelines, automaticDirectCropName, type PipelineVisionModelOverride } from './scheduled-pipeline.ts'
+import { scheduledPipelineLaunchSchema } from '../shared/scheduled-pipeline.ts'
 import { DirectCropTasks, isDirectCropRun } from './direct-crop.ts'
+import { directCropStartSchema } from '../shared/direct-crop.ts'
+import { cropTestBindingSchema } from '../shared/crop-test.ts'
+import { CropTests } from './crop-test.ts'
+import { createCropTestSessions, type CropTestSessions } from './native-crop-test-session.ts'
+import { createWallpaperPreparationSessions, type WallpaperPreparationSessions } from './native-wallpaper-preparation-session.ts'
+import { WallpaperPreparations } from './wallpaper-preparation.ts'
+import { createWallpaperInspectionSessions, type WallpaperInspectionSessions } from './native-wallpaper-inspection.ts'
+import { createNativeWallpaperBatchAgent, wallpaperBatchAgentBindingSchema, type WallpaperBatchAgents } from './native-wallpaper-batch-agent.ts'
+import { createSubagentScheduler, type SubagentScheduler } from './subagent-scheduler.ts'
+import { wallpaperPreparationBindingSchema } from '../shared/wallpaper-preparation.ts'
 import { openOfficialImageProvider } from './official-image-provider.ts'
 import { WallpaperWorkflows, isWallpaperRun } from './wallpaper-workflow.ts'
 import { WallpaperExperienceStore } from './wallpaper-experience.ts'
 import { wallpaperCanCancel, wallpaperPendingDecision, wallpaperWorkImage, wallpaperSettingsSchema, wallpaperStateSchema, wallpaperProgress, wallpaperAttemptReview, wallpaperVerdict } from '../shared/wallpaper.ts'
-import { wallpaperBatch, wallpaperAcceptsWork, canReadWallpaperChild, wallpaperRunState } from './wallpaper-state.ts'
+import { wallpaperSearchRunId, wallpaperBatch, wallpaperAcceptsWork, canReadWallpaperChild, wallpaperCanvasState, wallpaperRunState, wallpaperExpansionPreview, wallpaperExpansionPreviewCount } from './wallpaper-state.ts'
 import type {} from '@deepseek-ai/dsh-compaction'
 
 const actionSchema = z.strictObject({ operation: z.string().min(1), args: z.record(z.string(), jsonSchema) })
@@ -88,6 +108,8 @@ const uploadSchema = z.strictObject({ operationId: z.string().min(1), styleId: z
 /** Same-process fixture dependencies never come from Client, tool or configuration JSON. */
 export interface CuratorServiceDependencies {
   nativeSessions?: NativeSearchSessions
+  inspectionSessions?: WallpaperInspectionSessions
+  batchAgents?: WallpaperBatchAgents
   openDomain?: (files: AssetFiles) => Promise<CuratorDomain>
   providers?: Pick<ProviderFactory, 'vision' | 'source' | 'media'> & Partial<Pick<ProviderFactory, 'dispose'>>
   pickLocalPaths?: (kind: 'file' | 'folder' | 'folders' | 'references', title: string, signal: AbortSignal) => Promise<string[] | null>
@@ -113,7 +135,7 @@ export interface CuratorHost {
 
 interface ResolvedTask { kind: 'search' | 'crop'; normalized: Record<string, Json>; fixed: Record<string, Json>; config: CuratorConfig }
 
-const sessionReadOperations = new Set(['server-reference-list', 'task-reference-list', 'snapshot', 'style-list', 'style-get', 'run-get', 'conversation-runs', 'analysis-detail', 'analysis-input', 'reference-state', 'references-list', 'datasets-list', 'dataset-get', 'profile-current', 'gallery-reference-tasks', 'search-batches'])
+const sessionReadOperations = new Set(['server-reference-list', 'task-reference-list', 'snapshot', 'style-list', 'style-get', 'run-get', 'conversation-runs', 'analysis-detail', 'analysis-input', 'reference-state', 'references-list', 'datasets-list', 'dataset-get', 'profile-current', 'gallery-reference-tasks', 'search-batches', 'search-launch-list', 'wallpaper-read'])
 
 /** One provider owns one profile writer; it never changes the default bundle composition. */
 export class CuratorService {
@@ -129,8 +151,15 @@ export class CuratorService {
   private wallpaperValue: WallpaperWorkflows | undefined
   private experienceValue: WallpaperExperienceStore | undefined
   private logins: GalleryLogins | undefined
+  private readonly searchOriginals = new Map<string, SearchOriginals>()
   private directCropValue: DirectCropTasks | undefined
+  private cropTests: CropTests | undefined
+  private cropTestSessions: CropTestSessions | undefined
+  private wallpaperPreparationSessions: WallpaperPreparationSessions | undefined
+  private wallpaperInspectionSessions: WallpaperInspectionSessions | undefined
+  private wallpaperBatchAgents: WallpaperBatchAgents | undefined
   private serverQueueValue: ServerQueue | undefined
+  private pipelinesValue: ScheduledPipelines | undefined
   private galleryValue: GalleryService | undefined
   private galleryTasks: GalleryReferenceTasks | undefined
   private readonly files: AssetFiles
@@ -144,7 +173,14 @@ export class CuratorService {
   private cleaningStorage = false
   private readonly storageMigration: ImageStorageMigration
   private delayedStorageRecovery: (() => Promise<void>) | undefined
+  private orphanPruneWork: Promise<void> | undefined
+  private orphanPrunePending = false
   private readonly lifetime = new AbortController()
+  private readonly subagentScheduler: SubagentScheduler = createSubagentScheduler({
+    maxConcurrent: () => this.config.limits.maxGlobalSubagents,
+    baseBackoffMs: () => this.config.limits.subagentRateLimitBackoffMs,
+    maxBackoffMs: () => this.config.limits.subagentMaxBackoffMs,
+  })
   private readonly previewReads = createPreviewReads((location, signal) => this.loadPreview(location, signal), () => this.config.source.unsplash.previewConcurrency)
   private readonly datasetReads = createDatasetReads(() => ({ ttlMs: this.config.limits.datasetCacheTtlMs, maxViews: this.config.limits.datasetCacheMaxViews, maxBytes: this.config.limits.datasetCacheMaxBytes }))
   private readonly analysisTaskReads = createAnalysisTaskReads(() => ({ maxEntries: this.config.limits.analysisTaskCacheMaxEntries, maxBytes: this.config.limits.analysisTaskCacheMaxBytes }))
@@ -156,7 +192,7 @@ export class CuratorService {
     this.profileId = createHash('sha256').update(resolve(ctx.profileContext.dir)).digest('hex')
     const l = this.config.limits
     this.files = new AssetFiles(join(ctx.profileContext.dir, 'visual-curator'), { maxFileBytes: l.maxImportBytes, maxPixels: l.maxPixels, maxDimension: l.maxDimension, previewMaxDimension: l.previewMaxDimension, maxStorageBytes: l.maxStorageBytes })
-    this.serverReferences = new ServerReferences(() => this.domain, this.files, ctx.credentials, () => this.config, dependencies.serverReferenceHttp)
+    this.serverReferences = new ServerReferences(() => this.domain, this.files, ctx.credentials, () => this.config, dependencies.serverReferenceHttp, join(ctx.profileContext.dir, 'visual-curator-preview-cache'))
     this.storageMigration = new ImageStorageMigration({ profileId: this.profileId, defaultDirectory: this.files.root, repository: () => this.domain.repository, readUsage: () => this.imageStorageUsage(), files: this.files, jobs: ctx.jobs, signal: this.lifetime.signal, settled: async () => {
       if (!this.stopping && !this.storageMigration.active) { const recovery = this.delayedStorageRecovery; this.delayedStorageRecovery = undefined; if (recovery) await recovery() }
     } })
@@ -191,7 +227,8 @@ export class CuratorService {
       if (!session) throw new CuratorError('owner-denied', 'auxiliary-request-log', 'The owning Session is unavailable; no auxiliary model request can be dispatched.')
       // 完整请求已提交到 run 的持久化日志；Session 通过工具结果中的 runId 关联，独立插件不写实验事件。
     }, this.config.limits, run => this.workflowCompleted(run), async run => {
-      if (!this.stopping && isWallpaperRun(run)) {
+      this.searchOriginals.delete(run.id)
+      if (!this.stopping && isWallpaperRun(run) && specOf(run).fixed.cropTest === undefined) {
         const continuation = this.wallpaperValue?.settled(run, this.lifetime.signal)
         if (!continuation) return
         this.foreground.add(continuation)
@@ -206,14 +243,33 @@ export class CuratorService {
     }, run => this.launchesValue?.presentationChanged(run))
     await this.engineValue.recover()
     this.experienceValue = new WallpaperExperienceStore({ domain: this.domain, engine: this.engine, config: () => this.config, vision: config => this.providers.vision(config), evaluate: (ctx, sample, content, variant) => this.wallpaperValue!.evaluate(ctx, sample, content, variant) })
-    this.wallpaperValue = new WallpaperWorkflows({ domain: this.domain, files: this.files, engine: this.engine, config: () => this.config, vision: config => this.providers.vision(config), source: config => this.providers.source(config), media: config => this.providers.media(config), ...(this.ctx.llm ? { llm: this.ctx.llm } : {}), ...(this.ctx.attachments ? { attachments: this.ctx.attachments } : {}), skill: () => this.experienceValue!.skill() })
+    this.cropTests = new CropTests(this.domain, this.files, () => this.cropTestSessions)
+    this.wallpaperValue = new WallpaperWorkflows({ domain: this.domain, files: this.files, engine: this.engine, cropTests: this.cropTests, cropTestSessions: () => this.cropTestSessions, inspectionSessions: () => this.dependencies.inspectionSessions ?? this.wallpaperInspectionSessions, batchAgents: () => this.dependencies.batchAgents ?? this.wallpaperBatchAgents, wallpaperPreparations: new WallpaperPreparations(() => this.wallpaperPreparationSessions, () => this.dependencies.batchAgents ?? this.wallpaperBatchAgents), preparationSessions: () => this.wallpaperPreparationSessions, config: () => this.config, vision: config => this.providers.vision(config), source: config => this.providers.source(config), media: config => this.providers.media(config), ...(this.ctx.llm ? { llm: this.ctx.llm } : {}), ...(this.ctx.attachments ? { attachments: this.ctx.attachments } : {}), skill: () => this.experienceValue!.skill() })
     this.launchesValue = new SearchLaunches({ domain: this.domain, files: this.files, engine: this.engine, signal: this.lifetime.signal, datasetReads: this.datasetReads,
       searchWorker: () => this.worker('search'),
+      batchReady: () => !!(this.dependencies.batchAgents ?? this.wallpaperBatchAgents),
       native: () => this.dependencies.nativeSessions ?? (this.ctx.get ? nativeSearchSessions({ get: this.ctx.get.bind(this.ctx) }) : undefined),
       freeze: async (input, actor) => {
-        const config = input.visionModel ? resolveCurrentConfig({ ...this.config, vision: { ...this.config.vision, backend: 'native', provider: input.visionModel.provider, model: input.visionModel.model, endpoint: '', credentialRef: '', localOrigin: '', vendorVersion: null, reasoningEffort: null, useModelDefaults: true, supportsMultipleImages: true, supportsJson: true, supportsStreaming: true } }) : this.config
+        if (input.executionMode === 'agent-batch' && !(this.dependencies.batchAgents ?? this.wallpaperBatchAgents)) throw new CuratorError('capability-unavailable', 'search-agent-batch', 'Native batch agents are unavailable in this Host.')
+        if (input.visionModel?.reasoningEffort !== undefined && this.ctx.llm) {
+          await this.ctx.llm.resolveCallConfig({ provider: input.visionModel.provider, model: input.visionModel.model, reasoningEffort: ReasoningEffortId(input.visionModel.reasoningEffort) }, this.lifetime.signal)
+        }
+        const visionEffort = input.visionModel?.reasoningEffort ?? (input.visionModel && input.automation && input.executionMode === 'agent-batch'
+          ? await this.resolveOrchestrationEffort(input.visionModel, this.lifetime.signal)
+          : input.visionModel && input.visionModel.provider === this.config.vision.provider && input.visionModel.model === this.config.vision.model ? this.config.vision.reasoningEffort : undefined)
+        const config = input.visionModel ? resolveCurrentConfig({ ...this.config, vision: { ...this.config.vision, backend: 'native', provider: input.visionModel.provider, model: input.visionModel.model, endpoint: '', credentialRef: '', localOrigin: '', vendorVersion: null, reasoningEffort: visionEffort ?? null, useModelDefaults: true, supportsMultipleImages: true, supportsJson: true, supportsStreaming: true } }) : this.config
         const task = await this.resolveTask('search-start', toJson({ operationId: input.operationId, releaseId: input.modelProfileId, ...(input.datasetId ? { datasetId: input.datasetId } : {}), output: input.output, ...(input.output.kind === 'usage' ? { usageRevisionId: input.output.usageRevisionId } : {}), taskBrief: input.taskBrief, targetCount: input.targetCount, sourceId: sourceIdentity(config).providerId }) as Record<string, Json>, actor, true, config)
-        return this.spec(task.kind, task.normalized, { ...task.fixed, ...(input.wallpaper ? { wallpaperAuto: true } : {}), ...(input.executionMode === 'workflow' ? { workflowExecution: true } : {}) }, task.config)
+        const portraitTarget = input.directCrop === true || input.wallpaper === true || (input.output.kind === 'usage' && (() => {
+          const usage = this.domain.require('usage', input.output.usageRevisionId)
+          return usage.output.targetHeight > usage.output.targetWidth
+        })())
+        const readiness = task.config.searchCropReadiness
+        const cropReadiness = (input.directCrop === true || input.wallpaper === true) && readiness?.mode === 'prioritize'
+          ? { version: 'lockscreen-crop-v1', safeTopRatio: wallpaperProtectedBounds(task.config.wallpaper).top / task.config.wallpaper.height, targetAspectRatio: task.config.wallpaper.width / task.config.wallpaper.height, directBonus: readiness.directBonus, preserveReferenceSubject: readiness.preserveReferenceSubject } : undefined
+        const searchSourceFilters = task.config.source.provider === 'unsplash' && portraitTarget
+          ? { orientation: 'portrait' as const, orderBy: 'editorial' as const }
+          : undefined
+        return this.spec(task.kind, task.normalized, { ...task.fixed, ...(searchSourceFilters ? { searchSourceFilters: toJson(searchSourceFilters) } : {}), ...(input.directCrop ? { directCropAuto: true, ...(input.directCropAllowPartial ? { directCropAllowPartial: true } : {}), ...(input.directCropReasoningEffort ? { directCropReasoningEffort: input.directCropReasoningEffort } : {}), ...(input.directCropImageRoute ? { directCropImageRoute: toJson(input.directCropImageRoute) } : {}) } : {}), ...(input.wallpaper ? { wallpaperAuto: true, ...(input.wallpaperStopAfter ? { wallpaperStopAfter: input.wallpaperStopAfter } : {}) } : {}), ...(input.executionMode === 'workflow' ? { workflowExecution: true } : {}), ...(input.executionMode === 'agent-batch' ? { searchAgentBatch: toJson({ version: 'search-agent-batch-v1', nativeEvidenceFormatRetries: task.config.limits.maxRetryAttempts > 0 ? 2 : 0, skills: searchAgentSkills.map(({ name, content }) => ({ name, content })), digest: contentDigest(searchAgentSkills.map(({ name, content }) => ({ name, content }))) }), searchQuality: { ...(cropReadiness ? { version: 5, cropReadiness } : { version: 4 }), candidateMultiplier: Math.max(task.config.limits.searchReviewCandidateMultiplier, 3), boundaryScore: task.config.limits.searchBoundaryScore, maxBoundaryReviews: Math.max(task.config.limits.maxSearchBoundaryReviews, input.targetCount * 2), minSimilarity: task.config.limits.searchMinSimilarity, minCoreDimensionScore: task.config.limits.searchMinCoreDimensionScore, ...(portraitTarget ? { rejectInfeasibleCrop: true } : {}) }, searchScreening: task.fixed.searchScreening ?? { version: 1, candidatePoolSize: 50, batchSize: 6, maxScreeningImageEdge: 384 } } : {}) }, task.config)
       } })
     this.workflowHistoryValue = new WorkflowHistory(this.domain, this.engine, this.launchesValue)
     // 旧的完整分析只补充模型档案，不重放模型请求，也不改写人工规则。
@@ -224,7 +280,7 @@ export class CuratorService {
       newest.add(analysis.styleId)
       await new ModelProfiles(this.domain).adopt(run, { kind: 'human', id: 'profile-owner', profileId: this.profileId })
     }
-    this.directCropValue = new DirectCropTasks({ domain: this.domain, files: this.files, engine: this.engine, wallpaper: this.wallpaperValue!, config: () => this.config, ...(this.ctx.llm && typeof this.ctx.llm.listImageModels === 'function' ? { imageModels: async (provider: string, sourceId: string) => {
+    this.directCropValue = new DirectCropTasks({ domain: this.domain, files: this.files, engine: this.engine, wallpaper: this.wallpaperValue!, config: () => this.config, stop: async (run, actor) => { await this.cancelWallpaper(run, actor, current => wallpaperCanvasState(this.domain, current).status === 'paused', true) }, cropTestSessions: () => this.cropTestSessions, preparationSessions: () => this.wallpaperPreparationSessions, batchAgents: () => this.dependencies.batchAgents ?? this.wallpaperBatchAgents, ...(this.ctx.llm && typeof this.ctx.llm.listImageModels === 'function' ? { imageModels: async (provider: string, sourceId: string) => {
       if (sourceId) {
         const source = (await this.ctx.llm!.listImageSources(provider)).find(item => item.id === sourceId)
         if (source?.models) return source.models
@@ -233,6 +289,63 @@ export class CuratorService {
     } } : {}) })
     this.serverQueueValue = new ServerQueue({ domain: this.domain, files: this.files, engine: this.engine, direct: this.directCropValue, config: () => this.config, credentials: this.ctx.credentials, signal: this.lifetime.signal })
     await this.serverQueueValue.initialize()
+    const wallpaper = this.wallpaperValue
+    this.pipelinesValue = new ScheduledPipelines({
+      domain: this.domain,
+      engine: this.engine,
+      serverReferences: this.serverReferences,
+      launches: this.launchesValue!,
+      directCrop: this.directCropValue!,
+      continueCrop: (runId, actor, signal) => {
+        signal.throwIfAborted()
+        return wallpaper.continue({ runId, operationId: `scheduled-pipeline-resume:${runId}` }, actor)
+      },
+      signal: this.lifetime.signal,
+      pollIntervalMs: () => this.config.limits.pollIntervalMs,
+      defaultImageRoute: () => directCropStartSchema.shape.imageRoute.parse({ imageProvider: this.config.wallpaper.imageProvider, imageSourceId: this.config.wallpaper.imageSourceId, imageModel: this.config.wallpaper.imageModel }),
+      maxConcurrency: () => this.config.limits.maxConcurrentAnalyses,
+      pullRetryPolicy: () => ({ attempts: this.config.limits.maxRetryAttempts, delayMs: this.config.limits.retryDelayMs }),
+      resolveOrchestrationEffort: (route, signal) => this.resolveOrchestrationEffort(route, signal),
+      recipe: (seed, visionModel) => this.recipe(toJson(seed), this.analysisConfigFor(visionModel)),
+      prepareSharedAnalysisCoordinator: async (visionModel, workspaceId, title, signal) => {
+        const agents = this.dependencies.batchAgents ?? this.wallpaperBatchAgents
+        if (!agents) return undefined
+        const analysisConfig = this.analysisConfigFor(visionModel)
+        if (analysisConfig.vision.backend === 'compatible' || !analysisConfig.vision.provider) return undefined
+        const effort = await this.resolveOrchestrationEffort({ provider: analysisConfig.vision.provider, model: analysisConfig.vision.model }, signal)
+        const routedVision = { ...analysisConfig.vision, ...(effort ? { reasoningEffort: effort } : {}) }
+        const binding = {
+          ...await agents.preflight(routedVision, Math.min(analysisConfig.limits.maxConcurrentRequests, analysisConfig.limits.maxBatchSubagents), signal, undefined, undefined, workspaceId),
+          protocol: 'visual-analysis-v1' as const,
+          skills: analysisAgentSkills.map(({ name, content }) => ({ name, content })),
+        }
+        await agents.ensure(binding, title, signal, async () => {}, undefined, { sharedAccounting: true })
+        return toJson(binding)
+      },
+      releaseSharedAnalysisCoordinator: async (binding, signal) => {
+        const agents = this.dependencies.batchAgents ?? this.wallpaperBatchAgents
+        if (agents) await agents.release(wallpaperBatchAgentBindingSchema.parse(binding), signal, { summarize: false })
+      },
+      onWorkSettled: () => this.scheduleOrphanPrune(),
+      startAnalysis: async ({ visionModel, sharedAnalysisBinding, ...rest }, actor, signal) => z.object({ runId: z.string() }).parse(
+        await this.action({ operation: 'reference-analyze', args: { ...rest, ...(visionModel ? { visionModel: toJson(visionModel) } : {}), ...(sharedAnalysisBinding ? { sharedAnalysisBinding } : {}), buildDataset: true, analysisMode: 'pending', analysisScope: 'all' } }, actor, signal),
+      ),
+      stopDirectCrop: async (run, actor) => {
+        await this.cancelWallpaper(run, actor, current => wallpaperCanvasState(this.domain, current).status === 'paused', true)
+      },
+      pauseDirectCrop: async (run, actor) => {
+        await this.engine.control(run.id, 'pause', actor, undefined, false)
+      },
+      resumeDirectCrop: async (runId, actor, signal) => {
+        signal.throwIfAborted()
+        await this.engine.control(runId, 'resume', actor, this.worker('crop'), false)
+      },
+      resumeAnalysis: async (runId, actor, signal) => {
+        signal.throwIfAborted()
+        await this.engine.control(runId, 'resume', actor, this.worker('analyze'), false)
+      },
+      tokenUsageForSessions: sessionIds => this.subagentScheduler.usageForScopes(sessionIds),
+    })
     this.organizationValue = new ReferenceOrganization(this.domain, async intent => {
       const draft = this.domain.require('draft', intent.draftId)
       if (draft.revision !== intent.revision || this.domain.require('style', intent.styleId).draftId !== intent.draftId) throw new CuratorError('revision-conflict', 'reference-organization', 'The collection changed before automatic analysis; organize its current revision again.')
@@ -240,10 +353,12 @@ export class CuratorService {
       return this.action({ operation: 'reference-analyze', args: { styleId: intent.styleId, operationId: `automatic-reference:${intent.styleId}:${intent.draftId}:${intent.revision}`, automaticOrganizationRevision: intent.revision, buildDataset: true, analysisMode: 'pending', analysisScope: 'all', planDigest: plan.view.digest } }, intent.actor, this.lifetime.signal)
     })
     await this.galleryTasks.initialize()
-    const organization = this.organizationValue, launches = this.launchesValue, serverQueue = this.serverQueueValue
+    const organization = this.organizationValue, launches = this.launchesValue, serverQueue = this.serverQueueValue, pipelines = this.pipelinesValue
     const recovery = async () => {
-      await this.engine.resumeAnalyses(this.worker('analyze'))
+      await this.engine.resumeAnalyses(this.worker('analyze'), run => specOf(run).fixed.analysisAgentBatch === undefined || !!(this.dependencies.batchAgents ?? this.wallpaperBatchAgents))
       const interrupted = this.domain.repository.list('run').filter(run => run.status === 'interrupted' && dataOf(run).autoResume === true
+        && specOf(run).fixed.cropTest === undefined && specOf(run).fixed.expansionSession === undefined && specOf(run).fixed.wallpaperPreparation === undefined && specOf(run).fixed.wallpaperBatchAgent === undefined
+        && !(isWallpaperRun(run) && wallpaperSettingsSchema.parse(specOf(run).fixed.wallpaper).processing?.sourceInspectionExecution === 'native-subagents-v1')
         && (isWallpaperRun(run) ? wallpaperAcceptsWork(this.domain, run) : specOf(run).fixed.wallpaperLearning === true))
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
       for (const run of interrupted) {
@@ -251,29 +366,104 @@ export class CuratorService {
         await this.engine.control(run.id, 'resume', { kind: 'human', id: 'profile-owner', profileId: this.profileId }, this.worker(specOf(run).kind), false)
       }
       await this.wallpaperValue!.recoverRetries(this.lifetime.signal)
+      await this.recoverCropTests()
       await organization.recover()
       launches.recover()
       await serverQueue.recover()
+      pipelines.recover()
     }
     if (recoveringStorage) { this.delayedStorageRecovery = recovery; await this.storageMigration.resume() }
     else await recovery()
+    this.scheduleOrphanPrune()
   }
-  private imageStorageIdle(): boolean { return !this.engine.busy && !this.galleryTasks!.active && !this.serverQueueValue!.importing && this.foreground.size <= 1 }
+  private scheduleOrphanPrune(): void {
+    if (this.stopping || this.lifetime.signal.aborted) return
+    if (this.orphanPruneWork) {
+      this.orphanPrunePending = true
+      return
+    }
+    this.orphanPruneWork = (async () => {
+      try {
+        do {
+          this.orphanPrunePending = false
+          await this.domain.repository.pruneOrphanRecords(100, this.lifetime.signal)
+        } while (this.orphanPrunePending && !this.stopping && !this.lifetime.signal.aborted)
+      } catch (_error) {
+        /* Best-effort runtime maintenance; repository manifest remains authoritative across restart or retry. */
+      } finally {
+        this.orphanPruneWork = undefined
+      }
+    })()
+  }
+  private imageStorageIdle(): boolean { return !this.engine.busy && !this.pipelinesValue?.active && !this.launchesValue?.active && !this.galleryTasks!.active && !this.serverQueueValue!.importing && this.foreground.size <= 1 }
   private async imageStorageUsage() {
     const view = await this.files.maintainStorage(referencedImageStorageFiles(this.domain.repository))
     return { ...view, cleanupAllowed: this.imageStorageIdle() && !this.storageMigration.active }
   }
-  /** Update volatile vision defaults. Every accepted task continues reading its detached saved spec.
+  /** Update task defaults and the media store's live import and total byte limits. Accepted tasks retain their saved specifications.
    * @param input Validated current deployment fields supplied by the owning Cordis reference.
    */
-  updateConfiguration(input: unknown): void { this.configValue = resolveCurrentConfig(input) }
+  updateConfiguration(input: unknown): void {
+    this.configValue = resolveCurrentConfig(input)
+    this.files.limits.maxFileBytes = this.configValue.limits.maxImportBytes
+    this.files.limits.maxStorageBytes = this.configValue.limits.maxStorageBytes
+  }
   /** Restore accepted native admission when optional GUI services become available after provider startup. */
   restoreSearchLaunches(): void { if (!this.stopping) this.launchesValue?.recover() }
+  /** @param ctx Profile scope with the native Session, Agent and upload providers. @returns After native crop recovery is scheduled. */
+  async restoreCropTestSessions(ctx: Context): Promise<void> {
+    if (this.stopping || this.cropTestSessions || !this.cropTests) return
+    const crops = this.cropTests
+    this.cropTestSessions = await createCropTestSessions(ctx, call => crops.accept(call))
+    if (!this.storageMigration.active) await this.recoverCropTests()
+  }
+  /** @param ctx Profile with native child delegation and attachment services. @returns After registration and durable batch recovery. */
+  async restoreWallpaperPreparationSessions(ctx: Context): Promise<void> {
+    if (this.stopping || this.wallpaperPreparationSessions) return
+    this.wallpaperPreparationSessions = await createWallpaperPreparationSessions(ctx)
+    if (!this.storageMigration.active) await this.recoverCropTests()
+  }
+  /** @param ctx Profile services owning native source-inspection subagents. @returns After registering the bounded inspection coordinator. */
+  async restoreWallpaperInspectionSessions(ctx: Context): Promise<void> {
+    if (this.stopping || this.wallpaperInspectionSessions) return
+    this.wallpaperInspectionSessions = await createWallpaperInspectionSessions(ctx)
+    if (!this.storageMigration.active) await this.recoverCropTests()
+  }
+  /** @param ctx Native profile owning batch conversations and their subagents. @returns After registering the batch agent and resuming eligible work. */
+  async restoreWallpaperBatchAgents(ctx: Context): Promise<void> {
+    if (this.stopping || this.wallpaperBatchAgents) return
+    this.wallpaperBatchAgents = await createNativeWallpaperBatchAgent(ctx, this.subagentScheduler)
+    if (!this.storageMigration.active) {
+      await this.engine.resumeAnalyses(this.worker('analyze'))
+      await this.organizationValue?.recover()
+    }
+    this.launchesValue?.recover()
+    this.pipelinesValue?.recover()
+    if (!this.storageMigration.active) await this.recoverCropTests()
+  }
+  private async recoverCropTests(): Promise<void> {
+    if (this.stopping) return
+    for (const run of this.domain.repository.list('run')) {
+      const fixed = specOf(run).fixed
+      const sourceInspection = isWallpaperRun(run) && wallpaperSettingsSchema.parse(fixed.wallpaper).processing?.sourceInspectionExecution === 'native-subagents-v1'
+      const batch = fixed.wallpaperBatchAgent !== undefined
+      const nativeReady = batch ? this.wallpaperBatchAgents !== undefined : !sourceInspection || this.wallpaperInspectionSessions !== undefined
+      const ready = batch ? nativeReady : nativeReady && (fixed.wallpaperPreparation !== undefined
+        ? this.wallpaperPreparationSessions !== undefined
+        : fixed.cropTest !== undefined || fixed.expansionSession !== undefined ? this.cropTestSessions !== undefined : sourceInspection)
+      if (run.status !== 'interrupted' || dataOf(run).autoResume !== true || !ready || !wallpaperAcceptsWork(this.domain, run)) continue
+      if (!readRunContinuation(run, this.domain.repository).allowed) continue
+      await this.engine.control(run.id, 'resume', { kind: 'human', id: 'profile-owner', profileId: this.profileId }, this.worker('crop'), false)
+    }
+  }
   private get domain(): CuratorDomain { if (!this.domainValue) throw new CuratorError('capability-unavailable', 'service', 'The provider is unavailable.'); return this.domainValue }
   private get engine(): RunEngine { if (!this.engineValue) throw new CuratorError('capability-unavailable', 'service', 'The task controller is unavailable.'); return this.engineValue }
   private async wallpaperResourceToken(sessionId: string | undefined, signal: AbortSignal): Promise<string | undefined> {
     if (!sessionId) return undefined
     if (!await this.readableSession(sessionId, signal)) throw new CuratorError('owner-denied', 'wallpaper-source', 'The source Session is unavailable.')
+    return this.sessionResourceToken(sessionId)
+  }
+  private sessionResourceToken(sessionId: string): string {
     const now = Date.now()
     for (const [key, grant] of this.sessionGrants) if (grant.expiresAt <= now) this.sessionGrants.delete(key)
     const existing = [...this.sessionGrants].find(([, grant]) => grant.sessionId === sessionId)
@@ -317,25 +507,51 @@ export class CuratorService {
     if (kind === 'crop') { const crop = createCropWorker(dependencies); return ctx => (ctx.spec.input.workflow === 'wallpaper-v1' || ctx.spec.input.workflow === 'wallpaper-direct-v1') ? this.wallpaperValue!.worker()(ctx) : crop(ctx) }
     if (kind === 'search') {
       const crop = createCropProcessor(dependencies)
-      const search = createSearchWorker({ ...dependencies, source: config => this.providers.source(config), media: config => this.providers.media(config), crop: async (ctx, ids) => {
-        const { styleStandardSchema, usageSchema } = await import('../shared/model.ts')
-        const release = styleStandardSchema.parse(ctx.spec.fixed.release), usage = usageSchema.parse(ctx.spec.fixed.usage)
-        for (const id of ids) if (await crop(ctx, id, release, usage) === 'budget-exhausted') throw new CuratorError('budget-exhausted', 'cropping', 'The shared crop budget is exhausted.')
-      } })
-      return async ctx => { const outcome = await search(ctx); await this.launchesValue?.deliver(ctx.runId); return outcome }
+      return async ctx => {
+        const originals = ctx.spec.fixed.directCropAuto === true && ctx.spec.config.source.provider === 'unsplash' ? new SearchOriginals(ctx.runId, sourceIdentity(ctx.spec.config).accountIdentity) : undefined
+        const search = createSearchWorker({ ...dependencies, originals, batchAgents: () => this.dependencies.batchAgents ?? this.wallpaperBatchAgents, source: config => this.providers.source(config), media: config => this.providers.media(config), crop: async (ctx, ids) => {
+          const { styleStandardSchema, usageSchema } = await import('../shared/model.ts')
+          const release = styleStandardSchema.parse(ctx.spec.fixed.release), usage = usageSchema.parse(ctx.spec.fixed.usage)
+          for (const id of ids) if (await crop(ctx, id, release, usage) === 'budget-exhausted') throw new CuratorError('budget-exhausted', 'cropping', 'The shared crop budget is exhausted.')
+        } })
+        try {
+          const outcome = await search(ctx)
+          await this.launchesValue?.deliver(ctx.runId)
+          return outcome
+        } finally {
+          if (originals && !ctx.signal.aborted) {
+            const selected = this.domain.repository.list('selection').filter(row => row.runId === ctx.runId && row.qualification === 'auto-qualified')
+            if (originals.retainSelected(new Set(selected.map(row => row.imageVersionId)))) this.searchOriginals.set(ctx.runId, originals)
+          }
+        }
+      }
     }
     const data = createDataWorker({ ...dependencies, compactSummary: (input, provider, ctx) => compactStyleSummary({ ...(this.ctx.llm ? { llm: this.ctx.llm } : {}), ...(this.ctx.get?.('compaction') ? { compaction: this.ctx.get('compaction')! } : {}) }, this.domain.repository, provider, input, ctx) })
-    return ctx => ctx.spec.fixed.wallpaperLearning === true ? this.experienceValue!.worker()(ctx) : data(ctx)
+    const analysis = createAnalysisAgentBatch(() => this.dependencies.batchAgents ?? this.wallpaperBatchAgents, data, styleId => this.domain.repository.get('style', styleId)?.name)
+    return ctx => ctx.spec.fixed.wallpaperLearning === true ? this.experienceValue!.worker()(ctx) : ctx.spec.fixed.analysisAgentBatch !== undefined ? analysis(ctx) : data(ctx)
   }
 
   private async workflowCompleted(run: RunRecord): Promise<void> {
+    const originals = this.searchOriginals.get(run.id)
+    this.searchOriginals.delete(run.id)
+    if (run.status === 'completed' || run.status === 'failed' || run.status === 'cancelled') this.scheduleOrphanPrune()
     if (hiddenTaskIds(this.domain.repository).has(run.id)) return
     const spec = specOf(run)
-    if (isDirectCropRun(run)) await this.serverQueueValue?.deliver(run)
-    if (spec.kind === 'search' && spec.fixed.wallpaperAuto === true && ['target-met', 'source-exhausted', 'partial-failure', 'budget-exhausted'].includes(run.outcome ?? '') && this.domain.repository.list('selection').some(item => item.runId === run.id && item.qualification === 'auto-qualified')) {
+    if (isDirectCropRun(run) && spec.fixed.cropTest === undefined && spec.fixed.expansionTest !== true && spec.fixed.previewQualityReview !== true) await this.serverQueueValue?.deliver(run)
+    const directCropPartialAllowed = spec.fixed.directCropAllowPartial === true
+      && ['target-met', 'source-exhausted', 'partial-failure', 'budget-exhausted'].includes(run.outcome ?? '')
+      && this.domain.repository.list('selection').some(item => item.runId === run.id && item.qualification === 'auto-qualified')
+    if (spec.kind === 'search' && spec.fixed.directCropAuto === true && (run.outcome === 'target-met' || directCropPartialAllowed)) {
       if (typeof spec.fixed.searchLaunchId === 'string' && !this.launchesValue?.allowsDownstream(spec.fixed.searchLaunchId)) return
-      await this.wallpaperValue!.start({ operationId: `automatic-wallpaper:${run.id}`, sourceRunId: run.id }, { kind: 'human', id: 'profile-owner', profileId: this.profileId })
-    } else if (isWallpaperRun(run) && !isDirectCropRun(run)) await this.experienceValue!.record(run, wallpaperStateSchema.parse(dataOf(run).checkpoint.wallpaper))
+      const reasoningEffort = typeof spec.fixed.directCropReasoningEffort === 'string' && ['low', 'medium', 'high'].includes(spec.fixed.directCropReasoningEffort) ? spec.fixed.directCropReasoningEffort as 'low' | 'medium' | 'high' : undefined
+      const imageRoute = directCropStartSchema.shape.imageRoute.parse(spec.fixed.directCropImageRoute)
+      const start = async () => { await this.directCropValue!.start({ operationId: `automatic-direct-crop:${run.id}`, name: automaticDirectCropName(this.domain, run), ...(reasoningEffort ? { reasoningEffort } : {}), ...(imageRoute ? { imageRoute } : {}), source: { kind: 'search', runId: run.id } }, { kind: 'human', id: 'profile-owner', profileId: this.profileId }, this.lifetime.signal, originals) }
+      if (typeof spec.fixed.searchLaunchId === 'string') await this.launchesValue!.admitDownstream(spec.fixed.searchLaunchId, start)
+      else await start()
+    } else if (spec.kind === 'search' && spec.fixed.wallpaperAuto === true && ['target-met', 'source-exhausted', 'partial-failure', 'budget-exhausted'].includes(run.outcome ?? '') && this.domain.repository.list('selection').some(item => item.runId === run.id && item.qualification === 'auto-qualified')) {
+      if (typeof spec.fixed.searchLaunchId === 'string' && !this.launchesValue?.allowsDownstream(spec.fixed.searchLaunchId)) return
+      await this.wallpaperValue!.start({ operationId: `automatic-wallpaper:${run.id}`, sourceRunId: run.id, ...(spec.fixed.wallpaperStopAfter === 'expansion-preview' ? { stopAfter: 'expansion-preview' } : {}) }, { kind: 'human', id: 'profile-owner', profileId: this.profileId })
+    } else if (isWallpaperRun(run) && !isDirectCropRun(run) && spec.fixed.expansionTest !== true) await this.experienceValue!.record(run, wallpaperStateSchema.parse(dataOf(run).checkpoint.wallpaper))
     else if (spec.fixed.wallpaperLearning === true) await this.experienceValue!.processPending()
   }
 
@@ -372,20 +588,56 @@ export class CuratorService {
       if (['created', 'running', 'paused', 'pausing', 'interrupted', 'cancelling'].includes(run.status)) await this.engine.control(id, 'cancel', actor)
     }
     const launch = this.launchesValue?.forSession(sessionId)
-    const stopping = Promise.allSettled([...ids].map(cancel).concat(launch ? [this.launchesValue!.stop(launch.id, false).then(() => {})] : []))
+    const stopping = Promise.allSettled([
+      ...[...ids].map(cancel),
+      ...(launch ? [this.launchesValue!.stop(launch.id, false).then(() => {})] : []),
+      ...(this.pipelinesValue ? [this.pipelinesValue.stopForSession(sessionId)] : []),
+    ])
     const admitted = await Promise.allSettled(pending)
     const late = await Promise.allSettled(admitted.flatMap(item => item.status === 'fulfilled' && !ids.has(item.value.id) ? [cancel(item.value.id)] : []))
     const failed = [...await stopping, ...late].find((item): item is PromiseRejectedResult => item.status === 'rejected')
     if (failed) throw failed.reason
+  }
+  private async cancelWallpaper(run: RunRecord, actor: DomainActor, cancelSettled: (current: RunRecord) => boolean, requireStopped: boolean): Promise<RunRecord> {
+    const fixed = specOf(run).fixed
+    const cropTest = cropTestBindingSchema.optional().parse(fixed.cropTest)
+    const expansionSession = cropTestBindingSchema.optional().parse(fixed.expansionSession)
+    const preparationSession = wallpaperPreparationBindingSchema.optional().parse(fixed.wallpaperPreparation)
+    const controlled = await this.engine.control(run.id, 'cancel', actor, undefined, true, cancelSettled)
+    if (cropTest) {
+      if (controlled.status === 'cancelled' || requireStopped) await this.cropTestSessions?.cancel(cropTest)
+      return controlled
+    }
+    if (controlled.status === 'cancelled' || requireStopped) {
+      if (expansionSession) await this.cropTestSessions?.cancel(expansionSession)
+      if (preparationSession) await this.wallpaperPreparationSessions?.cancel(preparationSession)
+    }
+    if (controlled.status === 'cancelled') await this.wallpaperValue!.settled(controlled, this.lifetime.signal)
+    const saved = dataOf(controlled).checkpoint.wallpaper, settings = wallpaperSettingsSchema.parse(specOf(controlled).fixed.wallpaper)
+    if (saved) for (const item of wallpaperStateSchema.parse(saved).items) for (const attempt of item.attempts) {
+      if (!attempt.generationOperation || attempt.outputId) continue
+      try {
+        if (!this.ctx.llm || typeof this.ctx.llm.cancelImageGeneration !== 'function' || typeof this.ctx.llm.getImageGeneration !== 'function') throw new Error('Image task cancellation is unavailable.')
+        const handle = attempt.generation ?? { id: attempt.generationOperation, provider: settings.imageProvider, model: settings.imageModel }
+        await this.ctx.llm.cancelImageGeneration({ provider: handle.provider, model: handle.model, id: brandString<import('@deepseek-ai/dsh-llm').ImageGenerationId>(handle.id), ...(attempt.generation ? { taskId: brandString<import('@deepseek-ai/dsh-llm').ImageGenerationTaskId>(attempt.generation.taskId) } : {}) })
+      } catch (error) {
+        // Stop downstream work even when the provider cannot confirm cancellation or locate its receipt.
+        if (!(error instanceof Error && 'code' in error && error.code === 'IMAGE_GENERATION_NOT_FOUND')) {
+          await this.engine.addWarning(run.id, actor, 'image-cancel-unconfirmed')
+          if (requireStopped) throw new CuratorError('constraint-conflict', 'direct-crop-delete-stop', 'The image task has not confirmed cancellation. Its batch history remains visible.', { retryable: true, cause: error })
+        }
+      }
+    }
+    return controlled
   }
   /** Validate external JSON once, then delegate to the same domain/workflows for both callers.
    * @param input Client or tool JSON envelope. @param actor Identity created by the Host adapter. @param signal Request lifetime; disconnecting does not cancel accepted jobs. Explicit Session cancellation is handled by stopSessionTasks. @returns Safe JSON result or typed rejection.
    */
   action(input: ClientActionInput, actor: DomainActor, signal: AbortSignal): Promise<Json> {
     if (this.cleaningStorage) return Promise.reject(new CuratorError('constraint-conflict', 'image-storage', 'Wait for image storage maintenance to finish.'))
-    const migrationRead = sessionReadOperations.has(input.operation) || ['image-storage-read', 'direct-crop-list', 'wallpaper-read', 'wallpaper-options', 'server-queue-read', 'config-read', 'vision-models', 'gallery-reference-tasks'].includes(input.operation)
+    const migrationRead = sessionReadOperations.has(input.operation) || ['image-storage-read', 'image-storage-files', 'direct-crop-list', 'wallpaper-read', 'wallpaper-options', 'server-queue-read', 'scheduled-pipeline-progress', 'config-read', 'vision-models', 'gallery-reference-tasks'].includes(input.operation)
     if (this.storageMigration.active && !migrationRead && !['image-storage-migrate', 'image-storage-migration-resume'].includes(input.operation)) return Promise.reject(new CuratorError('constraint-conflict', 'storage-migration', 'Wait for image storage migration to finish.'))
-    const cleaning = input.operation === 'image-storage-clean'
+    const cleaning = input.operation === 'image-storage-clean' || input.operation === 'image-storage-delete'
     if (cleaning) {
       if (this.foreground.size) return Promise.reject(new CuratorError('constraint-conflict', 'image-storage', 'Wait for current image operations to finish before cleaning.'))
       this.cleaningStorage = true
@@ -421,13 +673,19 @@ export class CuratorService {
         else await this.storageMigration.resume(args)
         return toJson({ directory: this.files.root, migration: this.storageMigration.progress() })
       }
-      if (operation === 'image-storage-read' || operation === 'image-storage-clean') {
+      if (operation === 'image-storage-files') {
         this.human(actor)
-        const input = operation === 'image-storage-clean' ? z.strictObject({ revision: z.string().min(1), confirm: z.literal(true) }).parse(args) : z.strictObject({}).parse(args)
+        const input = z.strictObject({ offset: z.number().int().nonnegative().default(0) }).parse(args)
+        return toJson(await imageStorageCatalog(this.domain, this.files, input.offset, this.config.limits.pageSize))
+      }
+      if (operation === 'image-storage-read' || operation === 'image-storage-clean' || operation === 'image-storage-delete') {
+        this.human(actor)
+        const input = operation === 'image-storage-delete' ? imageStorageDeleteSchema.parse(args) : operation === 'image-storage-clean' ? z.strictObject({ revision: z.string().min(1), confirm: z.literal(true) }).parse(args) : z.strictObject({}).parse(args)
         const cleanupAllowed = this.imageStorageIdle() && !this.storageMigration.active
-        if (operation === 'image-storage-clean' && !cleanupAllowed) throw new CuratorError('constraint-conflict', 'image-storage', 'Finish or stop active image work before cleaning storage.')
-        const cached = this.storageMigration.cachedUsage()
-        const view = cached ?? await this.files.maintainStorage(referencedImageStorageFiles(this.domain.repository), 'revision' in input ? input.revision : undefined)
+        if (operation !== 'image-storage-read' && !cleanupAllowed) throw new CuratorError('constraint-conflict', 'image-storage', 'Finish or stop active image work before cleaning storage.')
+        const cached = operation === 'image-storage-read' ? this.storageMigration.cachedUsage() : undefined
+        const view = cached ?? await this.files.maintainStorage(referencedImageStorageFiles(this.domain.repository), 'revision' in input ? input.revision : undefined, 'confirmation' in input ? input.all ? 'all' : input.ids : undefined, 'confirmation' in input && input.excludeIds ? new Set(input.excludeIds) : undefined)
+        if ('confirmation' in input) await this.serverReferences.invalidateStorage(input)
         return toJson({ ...view, cleanupAllowed, directory: this.files.root, migration: this.storageMigration.progress() })
       }
       if (operation.startsWith('server-queue-')) {
@@ -442,14 +700,22 @@ export class CuratorService {
         if (operation === 'server-queue-retry' || operation === 'server-queue-recheck') return toJson(await server.transmission(args, actor, operation === 'server-queue-retry'))
         throw new CuratorError('invalid-input', 'server-queue', 'Unknown server queue operation.')
       }
+      if (operation === 'crop-test-options') {
+        z.strictObject({}).parse(args)
+        if (!this.cropTestSessions) throw new CuratorError('configuration-required', 'crop-test-options', 'The native vision Session runtime is unavailable.')
+        return toJson(await this.cropTestSessions.options(this.config.vision, signal))
+      }
       if (operation.startsWith('direct-crop-')) {
         this.human(actor)
         if (operation === 'direct-crop-delete') return toJson(await this.directCropValue!.remove(args, actor))
+        if (operation === 'direct-crop-stop-delete') return toJson(await this.directCropValue!.stopAndRemove(args, actor))
         if (operation === 'direct-crop-replace') return toJson(await this.directCropValue!.replace(args, actor, signal))
         if (operation === 'direct-crop-start') return toJson(await this.directCropValue!.start(args, actor, signal))
         if (operation === 'direct-crop-list') { const input = z.strictObject({ offset: z.number().int().nonnegative().default(0), runId: z.string().optional() }).parse(args); return toJson({ ...this.directCropValue!.list(actor, input.offset, input.runId), imports: this.serverQueueValue!.imports(actor) }) }
         if (operation === 'direct-crop-export') {
           const input = z.strictObject({ runId: z.string(), title: z.string().max(160) }).parse(args)
+          const fixed = specOf(this.engine.get(input.runId, actor)).fixed
+          if (fixed.cropTest !== undefined || fixed.wallpaperPreparation !== undefined || fixed.expansionTest === true || fixed.previewQualityReview === true) throw new CuratorError('constraint-conflict', 'direct-crop-export', 'Preview batches stop before delivery.')
           const directory = this.dependencies.pickLocalPaths ? (await this.dependencies.pickLocalPaths('folder', input.title, signal))?.[0] : await pickNativeDirectory(signal, {}, input.title)
           return directory ? toJson(await this.directCropValue!.export(input.runId, directory, actor, signal)) : { cancelled: true }
         }
@@ -457,13 +723,14 @@ export class CuratorService {
       }
       if (operation.startsWith('wallpaper-')) {
         this.human(actor)
+        if (operation === 'wallpaper-preview-review') return toJson(await this.directCropValue!.startPreviewReview(args, actor, signal))
         const workflows = this.wallpaperValue!
         if (operation === 'wallpaper-options') {
           const { provider } = z.object({ provider: z.enum(['autoflow-codex', 'visual-curator-openai']).optional() }).parse(args)
           const providers = await Promise.all([{ id: 'autoflow-codex', name: 'Codex subscription' }, { id: 'visual-curator-openai', name: 'OpenAI API Key' }].map(async entry => {
             if (provider && entry.id !== provider) return { ...entry, models: [], sources: [] }
-            try { return { ...entry, models: await this.ctx.llm!.listImageModels(entry.id), sources: await this.ctx.llm!.listImageSources(entry.id) } }
-            catch (error) { return { ...entry, models: [], sources: [] } }
+            const [models, sources] = await Promise.allSettled([this.ctx.llm!.listImageModels(entry.id), this.ctx.llm!.listImageSources(entry.id)])
+            return { ...entry, models: models.status === 'fulfilled' ? models.value : [], sources: sources.status === 'fulfilled' ? sources.value : [] }
           }))
           return toJson({ settings: this.config.wallpaper, models: providers.find(entry => entry.id === (provider ?? this.config.wallpaper.imageProvider))?.models ?? [], providers })
         }
@@ -485,60 +752,93 @@ export class CuratorService {
           const input = z.strictObject({ runId: z.string(), command: z.enum(['pause', 'resume', 'cancel']) }).parse(args)
           const run = this.engine.get(input.runId, actor)
           if (!isWallpaperRun(run)) throw new CuratorError('invalid-input', 'wallpaper-control', 'Choose a wallpaper task.')
+          if (input.command === 'resume') {
+            const canvas = wallpaperCanvasState(this.domain, run)
+            if (canvas.legacy && canvas.status === 'paused') return toJson(await workflows.continue({ runId: run.id, operationId: `resume-wallpaper-intake:${run.id}:${run.revision}` }, actor))
+          }
           if (input.command !== 'cancel' && !wallpaperAcceptsWork(this.domain, run)) throw new CuratorError('constraint-conflict', 'wallpaper-control', 'This snapshot was superseded, cancelled or removed. Open the current batch instead.')
           const cancelSettled = (current: RunRecord): boolean => {
-            const saved = wallpaperRunState(this.domain, current)
-            if (!wallpaperCanCancel(current.status, saved.items.length, saved.items.filter(item => item.status === 'passed').length)) throw new CuratorError('constraint-conflict', 'wallpaper-control', 'This batch has no unfinished images to cancel. Saved results remain available.')
+            const saved = wallpaperCanvasState(this.domain, current)
+            if (!wallpaperCanCancel(saved.status, saved.state.items.length, saved.state.items.filter(item => item.status === 'passed' || item.status === 'crop-ready' || item.status === 'expansion-ready').length)) throw new CuratorError('constraint-conflict', 'wallpaper-control', 'This batch has no unfinished images to cancel. Saved results remain available.')
             const newer = wallpaperBatch(this.domain, current).current.id !== current.id
             if (newer) throw new CuratorError('constraint-conflict', 'wallpaper-control', 'This batch has a newer continuation. Refresh before cancelling processing.')
             return true
           }
-          const controlled = await this.engine.control(run.id, input.command, actor, this.worker('crop'), input.command === 'cancel', input.command === 'cancel' ? cancelSettled : undefined)
-          if (input.command === 'cancel') {
-            if (controlled.status === 'cancelled') await workflows.settled(controlled, this.lifetime.signal)
-            const saved = dataOf(controlled).checkpoint.wallpaper, settings = wallpaperSettingsSchema.parse(specOf(controlled).fixed.wallpaper)
-            if (saved) for (const item of wallpaperStateSchema.parse(saved).items) for (const attempt of item.attempts) {
-              if (!attempt.generationOperation || attempt.outputId) continue
-              try {
-                if (!this.ctx.llm || typeof this.ctx.llm.cancelImageGeneration !== 'function' || typeof this.ctx.llm.getImageGeneration !== 'function') throw new Error('Image task cancellation is unavailable.')
-                const handle = attempt.generation ?? { id: attempt.generationOperation, provider: settings.imageProvider, model: settings.imageModel }
-                await this.ctx.llm.cancelImageGeneration({ provider: handle.provider, model: handle.model, id: brandString<import('@deepseek-ai/dsh-llm').ImageGenerationId>(handle.id), ...(attempt.generation ? { taskId: brandString<import('@deepseek-ai/dsh-llm').ImageGenerationTaskId>(attempt.generation.taskId) } : {}) })
-              } catch (error) {
-                // Stop downstream work even when the provider cannot confirm cancellation or locate its receipt.
-                if (!(error instanceof Error && 'code' in error && error.code === 'IMAGE_GENERATION_NOT_FOUND')) await this.engine.addWarning(run.id, actor, 'image-cancel-unconfirmed')
-              }
-            }
-          }
+          const controlled = input.command === 'cancel'
+            ? await this.cancelWallpaper(run, actor, cancelSettled, false)
+            : await this.engine.control(run.id, input.command, actor, this.worker('crop'), false)
           return toJson({ runId: controlled.id })
         }
         if (operation === 'wallpaper-start' || operation === 'wallpaper-read') {
-          const input = z.object({ sourceRunId: z.string(), runId: z.string().optional(), offset: z.number().int().nonnegative().default(0) }).parse(args), source = this.domain.require('run', input.sourceRunId)
+          if (operation === 'wallpaper-read' && args.view === 'preparation-chat') {
+            const { runId, conversationId } = z.object({ runId: z.string(), conversationId: z.string() }).parse(args)
+            return toJson(workflows.readPreparationChat(runId, conversationId, actor))
+          }
+          const input = z.object({ sourceRunId: z.string(), runId: z.string().optional(), execution: z.boolean().optional(), offset: z.number().int().nonnegative().default(0) }).parse(args), source = this.domain.require('run', input.sourceRunId)
           const limit = operation === 'wallpaper-read' ? z.number().int().min(1).max(this.config.limits.pageSize).default(this.config.limits.pageSize).parse(args.limit) : this.config.limits.pageSize
           let token: string | undefined
-          if (source.owner.kind === 'session') {
-            const reader = { ...actor, sessionId: source.owner.sessionId }; this.engine.get(source.id, reader)
-            token = await this.wallpaperResourceToken(source.owner.sessionId, signal)
+          const sourceSessionId = source.owner.kind === 'session' ? source.owner.sessionId : specOf(source).fixed.sourceSessionId
+          if (typeof sourceSessionId === 'string') {
+            const reader = { ...actor, sessionId: sourceSessionId }; this.engine.get(source.id, reader)
+            token = await this.wallpaperResourceToken(sourceSessionId, signal)
           } else this.engine.get(source.id, actor)
           if (operation === 'wallpaper-start') return toJson(await workflows.start(args, actor))
-          const view = workflows.read(input.sourceRunId, actor, input.offset, limit, token, input.runId)
+          const view = workflows.read(input.sourceRunId, actor, input.offset, limit, token, input.runId, input.execution)
           if (!view) return null
           const generationReceipts = await workflows.generationReceipts(view.state.items, signal)
           return toJson({ ...view, ...(Object.keys(generationReceipts).length ? { generationReceipts } : {}), ...(token ? { resourceExpiresAt: this.sessionGrants.get(token)!.expiresAt } : {}), ...(isDirectCropRun(source) ? { serverTransfers: this.serverQueueValue?.transfers(view.runId, actor) } : {}) })
         }
         throw new CuratorError('invalid-input', 'wallpaper', 'Unknown wallpaper operation.')
       }
+      if (operation === 'scheduled-search-start') {
+        const input = searchLaunchInputSchema.parse(args.input)
+        if (actor.kind !== 'agent' || input.automation?.coordinatorSessionId !== actor.sessionId) throw new CuratorError('owner-denied', 'scheduled-search', 'Only the receiving Schedule Session can dispatch this delivery.')
+        return toJson(await this.launchesValue!.startScheduled(input))
+      }
+      if (operation === 'scheduled-search-progress') {
+        this.human(effectiveActor)
+        return toJson({ ...this.launchesValue!.scheduledProgress(z.object({ scheduleId: z.string().min(1).optional() }).parse(args).scheduleId), pollIntervalMs: this.config.limits.pollIntervalMs })
+      }
+      if (operation === 'scheduled-pipeline-start') {
+        const input = scheduledPipelineLaunchSchema.parse(args.input)
+        if (actor.kind !== 'agent' || input.automation.coordinatorSessionId !== actor.sessionId) throw new CuratorError('owner-denied', 'scheduled-pipeline', 'Only the receiving Schedule Session can dispatch this delivery.')
+        return toJson(await this.pipelinesValue!.startScheduled(input))
+      }
+      if (operation === 'scheduled-pipeline-progress') {
+        this.human(effectiveActor)
+        return toJson(this.pipelinesValue!.progress(z.object({ scheduleId: z.string().min(1).optional() }).parse(args).scheduleId))
+      }
+      if (operation === 'scheduled-pipeline-stop') {
+        this.human(effectiveActor)
+        return toJson(await this.pipelinesValue!.stop(z.object({ id: z.string().uuid() }).parse(args).id))
+      }
+      if (operation === 'scheduled-pipeline-pause') {
+        this.human(effectiveActor)
+        const input = z.object({ id: z.string().uuid(), itemKey: z.string().min(1).optional() }).parse(args)
+        return toJson(await this.pipelinesValue!.pause(input.id, input.itemKey))
+      }
+      if (operation === 'scheduled-pipeline-resume') {
+        this.human(effectiveActor)
+        const input = z.object({ id: z.string().uuid(), itemKey: z.string().min(1).optional() }).parse(args)
+        return toJson(await this.pipelinesValue!.resume(input.id, input.itemKey))
+      }
+      if (operation === 'scheduled-pipeline-retry') {
+        this.human(effectiveActor)
+        const input = z.object({ id: z.string().uuid(), itemKey: z.string().min(1).optional(), failedOnly: z.boolean().default(false) }).parse(args)
+        return toJson(await this.pipelinesValue!.retry(input.id, input.itemKey, input.failedOnly))
+      }
       if (operation.startsWith('search-launch-')) {
         this.human(effectiveActor)
         const launches = this.launchesValue!
         if (operation === 'search-launch-options') {
-          const input = z.object({ usagePageToken: z.string().optional(), executionMode: z.enum(['workflow', 'conversation']).optional() }).parse(args), page = this.usagePage(input.usagePageToken ? { pageToken: input.usagePageToken } : {})
+          const input = z.object({ usagePageToken: z.string().optional(), executionMode: z.enum(['workflow', 'conversation', 'agent-batch']).optional() }).parse(args), page = this.usagePage(input.usagePageToken ? { pageToken: input.usagePageToken } : {})
           const visionModels = this.ctx.llm ? (await listVisionModels(this.ctx.llm, signal)).models : []
-          return toJson({ ...launches.options(), ...(input.executionMode === 'workflow' ? {} : await launches.models()), visionModelSelection: true, visionModels, workflowExecution: true, datasetSelection: 'required', automaticDatasetPreparation: true, negativeReferenceDatasets: true, wallpaperWorkflow: true, previewSearch: this.config.source.provider === 'unsplash', usages: page.items.map(usage => ({ usageRevisionId: usage.id, name: usage.name, targetWidth: usage.output.targetWidth, targetHeight: usage.output.targetHeight })), ...(page.pageToken ? { usagePageToken: page.pageToken } : {}), defaultTargetCount: Math.min(10, this.config.limits.maxCandidates), maxTargetCount: this.config.limits.maxCandidates })
+          return toJson({ ...launches.options(), ...(input.executionMode === 'workflow' ? {} : await launches.models()), visionModelSelection: true, visionModels, workflowExecution: true, agentBatchExecution: true, datasetSelection: 'required', automaticDatasetPreparation: true, negativeReferenceDatasets: true, wallpaperWorkflow: true, wallpaperExpansionPreview: true, previewSearch: this.config.source.provider === 'unsplash', usages: page.items.map(usage => ({ usageRevisionId: usage.id, name: usage.name, targetWidth: usage.output.targetWidth, targetHeight: usage.output.targetHeight })), ...(page.pageToken ? { usagePageToken: page.pageToken } : {}), defaultTargetCount: Math.min(10, this.config.limits.maxCandidates), maxTargetCount: this.config.limits.maxCandidates })
         }
         if (operation === 'search-launch-datasets') return toJson(launches.datasets(args, effectiveActor, this.config.limits.pageSize))
         if (operation === 'search-launch-list') return toJson(launches.list(z.object({ styleId: z.string().optional() }).parse(args).styleId, this.config.limits.pageSize))
         if (operation === 'search-launch-start') return toJson(await launches.start(args))
-        if (operation === 'search-launch-resume') return toJson(await launches.resume(z.object({ id: z.string().uuid() }).parse(args).id))
+        if (operation === 'search-launch-resume') { const input = z.object({ id: z.string().uuid(), extendDownloads: z.boolean().default(false) }).parse(args); return toJson(await launches.resume(input.id, input.extendDownloads ? this.config.limits.maxDownloadBytes : undefined)) }
         if (operation === 'search-launch-presentation') return toJson(await launches.retryPresentation(z.object({ id: z.string().uuid() }).parse(args).id))
         if (operation === 'search-launch-stop') return toJson(await launches.stop(z.object({ id: z.string().uuid() }).parse(args).id))
         throw new CuratorError('invalid-input', 'search-launch', 'Unknown search launch operation.')
@@ -638,12 +938,24 @@ export class CuratorService {
           const { sessionId } = z.object({ sessionId: z.string().min(1) }).parse(args)
           if (effectiveActor.sessionId !== sessionId) throw new CuratorError('owner-denied', 'session-channel', 'Open the task list through its Session channel.')
           const hidden = hiddenTaskIds(this.domain.repository)
-          const tasks = this.domain.repository.list('run').filter(run => run.owner.kind === 'session' && run.owner.sessionId === sessionId && !hidden.has(run.id))
-            .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).flatMap(run => {
+          const tasks = this.domain.repository.readSnapshot(() => {
+            const matched: { runId: string; createdAt: string }[] = []
+            for (const id of this.domain.repository.recordIds('run')) {
+              if (hidden.has(id)) continue
+              const hit = this.domain.repository.project('run', id, run => {
+                if (run.owner.kind !== 'session' || run.owner.sessionId !== sessionId) return null
+                const spec = specOf(run)
+                return spec.kind === 'search' || spec.kind === 'crop' ? { runId: run.id, createdAt: run.createdAt } : null
+              })
+              if (hit) matched.push(hit)
+            }
+            return matched.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.runId.localeCompare(a.runId)).map(({ runId }) => {
+              const run = this.domain.require('run', runId)
               this.engine.authorize(run, effectiveActor)
               const spec = specOf(run)
-              return spec.kind === 'search' || spec.kind === 'crop' ? [{ runId: run.id, revision: run.revision, kind: spec.kind, status: run.status, taskBrief: typeof spec.input.taskBrief === 'string' ? spec.input.taskBrief : '' }] : []
+              return { runId: run.id, revision: run.revision, kind: spec.kind as 'search' | 'crop', status: run.status, taskBrief: typeof spec.input.taskBrief === 'string' ? spec.input.taskBrief : '' }
             })
+          })
           const launch = this.launchesValue!.forSession(sessionId)
           return toJson({ sessionId, tasks, ...(launch ? { launch } : {}) })
         }
@@ -714,14 +1026,16 @@ export class CuratorService {
           let requested = this.domain.require('run', runId)
           if (followLatestWallpaper && specOf(requested).kind === 'search') {
             this.engine.get(requested.id, effectiveActor)
-            const latest = this.domain.repository.readSnapshot(() => this.domain.repository.list('run').filter(candidate => isWallpaperRun(candidate) && specOf(candidate).input.sourceRunId === requested.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))[0])
+            const latest = this.domain.repository.readSnapshot(() => this.domain.repository.list('run').filter(candidate => isWallpaperRun(candidate) && wallpaperSearchRunId(candidate) === requested.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))[0])
             if (latest) { requested = latest; runId = latest.id }
           }
-          const requestedSpec = specOf(requested), wallpaperRequired = isWallpaperRun(requested) || requestedSpec.fixed.wallpaperAuto === true
+          const requestedSpec = specOf(requested), wallpaperRequired = isWallpaperRun(requested) || requestedSpec.fixed.wallpaperAuto === true || requestedSpec.fixed.directCropAuto === true
           let reader = effectiveActor
-          if (wallpaperRequired && reader.kind === 'human' && !reader.sessionId) {
+          if (wallpaperRequired && reader.kind === 'human') {
+            // A crop conversation can differ from the Session that owns its source images.
             const source = isWallpaperRun(requested) ? this.domain.require('run', wallpaperRunState(this.domain, requested).sourceRunId) : requested
-            if (source.owner.kind === 'session') { reader = { ...reader, sessionId: source.owner.sessionId }; this.engine.get(source.id, reader) }
+            const sourceSessionId = source.owner.kind === 'session' ? source.owner.sessionId : requestedSpec.fixed.sourceSessionId
+            if (typeof sourceSessionId === 'string') { reader = { ...reader, sessionId: sourceSessionId }; this.engine.get(source.id, reader) }
           }
           if (!canReadWallpaperChild(this.domain, requested, reader)) this.engine.get(runId, reader)
           const resourceToken = wallpaperRequired ? await this.wallpaperResourceToken(reader.sessionId, signal) : typeof sessionToken === 'string' ? sessionToken : undefined
@@ -736,11 +1050,11 @@ export class CuratorService {
               return { offset, size: pageSize }
             } })
             run.resultFilter = resultFilter
-            const child = isWallpaperRun(current) ? current : wallpaperRequired ? this.domain.repository.list('run').filter(candidate => isWallpaperRun(candidate) && specOf(candidate).input.sourceRunId === current.id)
+            const child = isWallpaperRun(current) ? current : wallpaperRequired ? this.domain.repository.list('run').filter(candidate => isWallpaperRun(candidate) && wallpaperSearchRunId(candidate) === current.id)
               .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))[0] : undefined
             const wallpaper = child ? this.wallpaperRunReport(child, reader, pageSize) : null
             const source = isWallpaperRun(current) ? this.domain.require('run', wallpaperRunState(this.domain, current).sourceRunId) : current, target = specOf(source).input.targetCount
-            return this.withSessionResources(toJson({ ...run, ...(runId !== requestedRunId ? { resolvedFromRunId: requestedRunId } : {}), timing: { policy: timingPolicy, deadlineEnforced: timingPolicy === 'bounded', configuredDeadlineMs: currentSpec.config.limits.deadlineMs, ...(timingPolicy === 'bounded' ? { deadlineAt: dataOf(current).budget.deadlineAt } : {}) }, ...(wallpaperRequired ? { wallpaperRequired: true, wallpaper, workflowComplete: current.status === 'completed' && source.status === 'completed' && !!wallpaper && wallpaper.complete === true && typeof target === 'number' && Number(wallpaper.passed) >= target } : {}), ...(offset + pageSize < ids.length ? { pageToken: this.pageToken(scope, offset + pageSize, ids) } : {}), ...(resourceToken ? { resourceExpiresAt: this.sessionGrants.get(resourceToken)!.expiresAt } : {}) }), reader, resourceToken)
+            return this.withSessionResources(toJson({ ...run, ...(runId !== requestedRunId ? { resolvedFromRunId: requestedRunId } : {}), timing: { policy: timingPolicy, deadlineEnforced: timingPolicy === 'bounded', configuredDeadlineMs: currentSpec.config.limits.deadlineMs, ...(timingPolicy === 'bounded' ? { deadlineAt: dataOf(current).budget.deadlineAt } : {}) }, ...(wallpaperRequired ? { wallpaperRequired: true, wallpaper, workflowComplete: current.status === 'completed' && source.status === 'completed' && !!wallpaper && wallpaper.complete === true && typeof target === 'number' && Number(wallpaper.stopAfter === 'expansion-preview' ? wallpaper.previewReady : wallpaper.passed) >= target } : {}), ...(offset + pageSize < ids.length ? { pageToken: this.pageToken(scope, offset + pageSize, ids) } : {}), ...(resourceToken ? { resourceExpiresAt: this.sessionGrants.get(resourceToken)!.expiresAt } : {}) }), reader, resourceToken)
           })
         }
         case 'run-delete': {
@@ -848,19 +1162,34 @@ export class CuratorService {
         }
         case 'reference-analyze': {
           this.human(actor)
-          const { styleId, operationId, analysisMode, analysisScope, planDigest, automaticOrganizationRevision } = z.object({ styleId: z.string(), operationId: z.string(), buildDataset: z.boolean().optional(), analysisMode: z.enum(['pending', 'all']).default('pending'), analysisScope: analysisScopeSchema.default('all'), planDigest: z.string().optional(), automaticOrganizationRevision: z.number().int().positive().optional() }).parse(args)
+          const { styleId, operationId, analysisMode, analysisScope, planDigest, automaticOrganizationRevision, workspaceId, visionModel, sharedAnalysisBinding } = z.object({
+            styleId: z.string(),
+            operationId: z.string(),
+            workspaceId: z.string().min(1).optional(),
+            buildDataset: z.boolean().optional(),
+            analysisMode: z.enum(['pending', 'all']).default('pending'),
+            analysisScope: analysisScopeSchema.default('all'),
+            planDigest: z.string().optional(),
+            automaticOrganizationRevision: z.number().int().positive().optional(),
+            visionModel: searchLaunchInputSchema.shape.visionModel,
+            sharedAnalysisBinding: wallpaperBatchAgentBindingSchema.optional(),
+          }).parse(args)
+          const analysisConfig = this.analysisConfigFor(visionModel)
           const { style, draft, plan } = this.domain.repository.readSnapshot(() => {
             const style = this.domain.require('style', styleId), draft = this.domain.require('draft', style.draftId)
             for (const id of draft.referenceIds) this.domain.assertLearningFamily(this.domain.authorizedImage(this.domain.require('reference', id).imageVersionId, effectiveActor).asset.familyId)
-            const plan = planReferenceAnalysis(this.domain, styleId, effectiveActor, this.recipe(operationId))
+            const plan = planReferenceAnalysis(this.domain, styleId, effectiveActor, this.recipe(operationId, analysisConfig))
             if (planDigest !== undefined && planDigest !== plan.view.digest) throw new CuratorError('revision-conflict', 'analyze', 'The analysis selection changed; review the current image counts again.')
             const selection = selectAnalysisReferences(plan.view, analysisScope)
             if (selection.total === 0) throw new CuratorError('invalid-input', 'analyze', 'There are no references in the selected analysis scope.')
             if ((analysisMode === 'all' || selection.changed > 0) && !planDigest) throw new CuratorError('constraint-conflict', 'analyze', 'Confirm reanalysis of previously analyzed images before starting.')
             return { style, draft, plan }
           })
-          const provider = await this.providers.vision(this.config)
-          provider.assertCapabilities(Math.min(draft.referenceIds.length, this.config.limits.maxReferenceImages))
+          const provider = await this.providers.vision(analysisConfig)
+          provider.assertCapabilities(Math.min(draft.referenceIds.length, analysisConfig.limits.maxReferenceImages))
+          const native = analysisConfig.vision.backend === 'native' || !!analysisConfig.vision.provider && analysisConfig.vision.backend !== 'compatible'
+          if (native && !(this.dependencies.batchAgents ?? this.wallpaperBatchAgents)) throw new CuratorError('capability-unavailable', 'analysis-agents', 'Native batch-agent services are required for reference analysis.')
+          const skills = analysisAgentSkills.map(({ name, content }) => ({ name, content }))
           // Provider 准备跨越异步调用，冻结输入前使用新快照复核修订号。
           const fixed = this.domain.repository.readSnapshot(() => {
             if (this.domain.require('style', styleId).revision !== style.revision) throw new CuratorError('revision-conflict', 'analyze', 'The image collection changed while preparing analysis; review the current selection.')
@@ -870,9 +1199,9 @@ export class CuratorService {
             const referenceThreads = new Set(references.flatMap(reference => reference.feedbackThreadIds))
             const feedback = this.domain.currentFeedback(effectiveActor).filter(item => item.scope === 'style-candidate' && item.context.styleId === style.id && (referenceThreads.has(item.threadId) || draft.feedbackIds.includes(item.id)))
             const selected = new Set(references.filter(ref => analysisScope === 'all' || referenceFeedbackRole(draft.rules, ref, feedback) === analysisScope).map(ref => ref.imageVersionId))
-            return { ...(automaticOrganizationRevision === undefined ? {} : { automaticOrganizationRevision }), invocationDigest: contentDigest({ operation, args }), analysisOutput: 'observations-only', referencePrompts: 'role-aware-v1', referenceDetailPrompts: 'subject-context-v2', datasetPrompts: 'evidence-scoped-v1', autoExportDataset: true, reuseObservations: toJson(plan.reused.filter(link => analysisMode === 'pending' || !selected.has(link.imageVersionId))), analysisMode, ...(planDigest ? { planDigest } : {}), draft: toJson(draft), references: toJson(references), feedback: toJson(feedback), recipe: toJson(this.recipe(operationId)), ...(splitId ? { split: toJson(this.domain.require('split', splitId)) } : {}) }
+            return { ...(automaticOrganizationRevision === undefined ? {} : { automaticOrganizationRevision }), invocationDigest: contentDigest({ operation, args }), analysisOutput: 'observations-only', referencePrompts: 'role-aware-v1', referenceDetailPrompts: 'subject-context-v2', datasetPrompts: 'evidence-scoped-v1', autoExportDataset: true, reuseObservations: toJson(plan.reused.filter(link => analysisMode === 'pending' || !selected.has(link.imageVersionId))), analysisMode, ...(planDigest ? { planDigest } : {}), draft: toJson(draft), references: toJson(references), feedback: toJson(feedback), recipe: toJson(this.recipe(operationId, analysisConfig)), ...(splitId ? { split: toJson(this.domain.require('split', splitId)) } : {}) }
           })
-          return await this.launch('analyze', { styleId, buildDataset: true, analysisScope }, fixed, effectiveActor, operationId, signal)
+          return await this.launch('analyze', { styleId, buildDataset: true, analysisScope, ...(workspaceId === undefined ? {} : { workspaceId }) }, { ...fixed, ...(native ? { analysisAgentBatch: toJson({ version: 'analysis-agent-batch-v1', digest: contentDigest(skills), skills, nativeEvidenceFormatRetries: analysisConfig.limits.maxRetryAttempts > 0 ? 2 : 0, ...(sharedAnalysisBinding ? { sharedBinding: sharedAnalysisBinding } : {}) }) } : {}) }, effectiveActor, operationId, signal, analysisConfig)
         }
         case 'search-start': case 'crop-start': case 'manual-crop-confirm': return await this.startTask(operation, args, effectiveActor, signal)
         case 'library-save': this.human(actor); return await this.saveLibrary(args, effectiveActor)
@@ -898,15 +1227,26 @@ export class CuratorService {
     }
   }
   private withSessionResources(value: Json, actor: DomainActor, token: string | undefined): Json {
-    if (!token || !actor.sessionId || this.sessionGrants.get(token)?.sessionId !== actor.sessionId || this.sessionGrants.get(token)!.expiresAt <= Date.now()) return value
-    if (typeof value === 'string') return value.startsWith('/api/visual-curator/resource?') ? `${value}&sessionToken=${encodeURIComponent(token)}` : value
-    if (Array.isArray(value)) return value.map(item => this.withSessionResources(item, actor, token))
-    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, this.withSessionResources(item, actor, token)]))
+    if (!actor.sessionId) return value
+    const grant = token ? this.sessionGrants.get(token) : undefined
+    const resourceToken = grant?.sessionId === actor.sessionId && grant.expiresAt > Date.now() ? token
+      : actor.kind === 'human' ? this.sessionResourceToken(actor.sessionId) : undefined
+    if (!resourceToken) return value
+    if (typeof value === 'string') {
+      if (!value.startsWith('/api/visual-curator/resource?')) return value
+      const url = new URL(value, 'https://profile.invalid')
+      url.searchParams.set('sessionToken', resourceToken)
+      return `${url.pathname}${url.search}`
+    }
+    if (Array.isArray(value)) return value.map(item => this.withSessionResources(item, actor, resourceToken))
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, this.withSessionResources(item, actor, resourceToken)]))
     return value
   }
   private wallpaperRunReport(run: RunRecord, actor: DomainActor, pageSize: number): Record<string, Json> {
     if (!canReadWallpaperChild(this.domain, run, actor)) this.engine.get(run.id, actor)
     const spec = specOf(run), state = wallpaperRunState(this.domain, run), settings = wallpaperSettingsSchema.parse(spec.fixed.wallpaper), data = dataOf(run)
+    const previewOnly = spec.fixed.expansionTest === true
+    const previewReady = previewOnly ? wallpaperExpansionPreviewCount(this.domain, state) : 0
     const selected = new Map(this.domain.repository.list('selection').filter(row => row.runId === run.id && row.qualification === 'auto-qualified').map(row => [row.imageVersionId, row]))
     const attentionItems = run.status === 'cancelled' ? [] : state.items.filter(item => item.status === 'needs-review' || item.status === 'technical-failed' || item.status === 'rejected' || !!wallpaperPendingDecision(item) && (!['created', 'running', 'pausing', 'cancelling'].includes(run.status) || !!wallpaperWorkImage(spec.input) && wallpaperWorkImage(spec.input) !== item.imageVersionId))
     const attention = attentionItems.slice(0, pageSize).map(item => {
@@ -915,21 +1255,22 @@ export class CuratorService {
     })
     const outputs = state.items.flatMap(item => {
       const attempt = item.attempts.at(-1)
-      if (!attempt?.outputId) return []
-      const image = this.domain.authorizedImage(attempt.outputId, actor).image
+      const outputId = previewOnly ? attempt?.expansionPreview?.imageVersionId : attempt?.outputId
+      if (!attempt || !outputId || previewOnly && !this.domain.repository.get('imageVersion', outputId)) return []
+      const image = this.domain.authorizedImage(outputId, actor).image
       const source = this.domain.authorizedImage(item.imageVersionId, actor).asset
       const latestReview = wallpaperAttemptReview(attempt)
-      const review = latestReview ? wallpaperVerdict(latestReview) : null
+      const review = !previewOnly && latestReview ? wallpaperVerdict(latestReview) : null
       const selection = selected.get(image.id), saved = selection ? this.domain.repository.get('assessment', selection.assessmentId) : undefined
       const assessment = saved?.runId === run.id && saved.imageVersionId === image.id ? saved : undefined
       const inherited = z.object({ reusedQualification: z.object({ runId: z.string(), assessmentId: z.string(), selectionId: z.string() }) }).safeParse(assessment?.data)
-      return [{ imageVersionId: image.id, sourceImageVersionId: item.imageVersionId, sourceName: source.source.description || source.id, outputKind: image.versionKind, cumulativeImageEdits: item.edits, ...(assessment ? { assessmentId: assessment.id, inherited: inherited.success ? inherited.data.reusedQualification : null } : {}), status: item.status, width: image.geometry.width, height: image.geometry.height, review, passed: item.status === 'passed' && review === 'pass' && selected.has(image.id) && image.geometry.width === settings.width && image.geometry.height === settings.height, previewPath: `/api/visual-curator/resource?${new URLSearchParams({ imageVersionId: image.id })}` }]
+      return [{ imageVersionId: image.id, sourceImageVersionId: item.imageVersionId, sourceName: source.source.description || source.id, outputKind: image.versionKind, cumulativeImageEdits: item.edits, ...(assessment ? { assessmentId: assessment.id, inherited: inherited.success ? inherited.data.reusedQualification : null } : {}), status: item.status, width: image.geometry.width, height: image.geometry.height, review, ...(previewOnly ? { previewReady: wallpaperExpansionPreview(this.domain, item) !== undefined } : {}), passed: !previewOnly && item.status === 'passed' && review === 'pass' && selected.has(image.id) && image.geometry.width === settings.width && image.geometry.height === settings.height, previewPath: `/api/visual-curator/resource?${new URLSearchParams({ imageVersionId: image.id })}` }]
     })
     const requestedCount = specOf(this.domain.require('run', state.sourceRunId)).input.targetCount
     const parentRunId = spec.input.continuationOf, kind = spec.input.continuationKind
     const changedImageVersionId = kind === 'rework' ? spec.input.reworkedImageId : kind === 'replan' ? spec.input.replacementImageId : kind === 'recompose' ? spec.input.recomposedImageId : kind === 'review' ? spec.input.reviewedImageId : undefined
     const continuation = typeof parentRunId === 'string' && (kind === 'rework' || kind === 'replan' || kind === 'recompose' || kind === 'continue' || kind === 'review') ? { parentRunId, kind, ...(typeof changedImageVersionId === 'string' ? { changedImageVersionId } : {}) } : undefined
-    return { runId: run.id, sourceRunId: state.sourceRunId, artifactStorage: 'profile', ...(continuation ? { continuation } : {}), status: run.status, ...(run.stage ? { stage: run.stage } : {}), ...(run.outcome ? { outcome: run.outcome } : {}), ...(data.jobId ? { jobId: data.jobId } : {}), targetWidth: settings.width, targetHeight: settings.height, requestedCount: typeof requestedCount === 'number' ? requestedCount : null, total: state.items.length, passed: outputs.filter(output => output.passed).length, complete: run.status === 'completed' && state.items.length > 0 && outputs.filter(output => output.passed).length === state.items.length, counts: wallpaperProgress(state, wallpaperWorkImage(spec.input), run.status), budgetStopped: state.budgetStopped, attentionTotal: attentionItems.length, attention, outputs: outputs.slice(0, pageSize), ...(data.error ? { errorCode: data.error.code } : {}) }
+    return { runId: run.id, sourceRunId: wallpaperSearchRunId(run) ?? state.sourceRunId, artifactStorage: 'profile', ...(continuation ? { continuation } : {}), status: run.status, ...(run.stage ? { stage: run.stage } : {}), ...(run.outcome ? { outcome: run.outcome } : {}), ...(data.jobId ? { jobId: data.jobId } : {}), targetWidth: settings.width, targetHeight: settings.height, requestedCount: typeof requestedCount === 'number' ? requestedCount : null, total: state.items.length, passed: outputs.filter(output => output.passed).length, ...(previewOnly ? { stopAfter: 'expansion-preview', previewReady } : {}), complete: run.status === 'completed' && state.items.length > 0 && (previewOnly ? previewReady : outputs.filter(output => output.passed).length) === state.items.length, counts: wallpaperProgress(state, wallpaperWorkImage(spec.input), run.status), budgetStopped: state.budgetStopped, attentionTotal: attentionItems.length, attention, outputs: outputs.slice(0, pageSize), ...(data.error ? { errorCode: data.error.code } : {}) }
   }
   private async credentialStatus(): Promise<{ source: boolean; vision: boolean; imageKeys: Record<string, boolean> }> {
     const { credentialRef } = await import('@deepseek-ai/dsh-credentials')
@@ -937,9 +1278,43 @@ export class CuratorService {
     const imageKeys = Object.fromEntries(await Promise.all(this.config.imageSources.apiKeys.map(async item => [item.id, !!await this.ctx.credentials.resolve(credentialRef(item.credentialRef))] as const)))
     return { source: !sourceRef || !!await this.ctx.credentials.resolve(credentialRef(sourceRef)), vision: !this.config.vision.credentialRef || !!await this.ctx.credentials.resolve(credentialRef(this.config.vision.credentialRef)), imageKeys }
   }
-  private recipe(operationId: Json | undefined): EvaluationRecipe {
-    const id = `recipe-${contentDigest({ config: this.config, operationId }).slice(10, 42)}`, existing = this.domain.repository.get('recipe', id)
-    return existing ?? recipeSchema.parse({ schemaVersion: 1, profileId: this.profileId, id, createdAt: new Date().toISOString(), kind: 'recipe', visionRevision: reviewerRevision(this.config), model: this.config.vision.model || 'unconfigured', vendorVersion: this.config.vision.vendorVersion, promptVersion: 'visual-curator-v1', outputSchemaVersion: '1', preprocessingVersion: this.files.processorVersion, referenceStrategy: { maxImages: this.config.limits.maxReferenceImages, maxBytes: this.config.limits.maxReferenceBytes }, preferenceScale: { min: 0, max: 1, weights: Object.fromEntries(['color', 'lighting', 'texture', 'subject', 'composition', 'density', 'depth'].map(dimension => [dimension, 1 / 7])) }, unknownPolicy: 'needs-review', tieBreak: 'stable-id' })
+  private analysisConfigFor(visionModel?: PipelineVisionModelOverride): CuratorConfig {
+    if (!visionModel) return this.config
+    const useNative = !!(this.dependencies.batchAgents ?? this.wallpaperBatchAgents) || this.config.vision.backend === 'native'
+    return resolveCurrentConfig({
+      ...this.config,
+      vision: {
+        ...this.config.vision,
+        backend: useNative ? 'native' : this.config.vision.backend,
+        provider: visionModel.provider,
+        model: visionModel.model,
+        endpoint: useNative ? '' : this.config.vision.endpoint,
+        credentialRef: useNative ? '' : this.config.vision.credentialRef,
+        localOrigin: useNative ? '' : this.config.vision.localOrigin,
+        vendorVersion: null,
+        reasoningEffort: visionModel.reasoningEffort ?? null,
+        useModelDefaults: useNative ? true : this.config.vision.useModelDefaults,
+        supportsMultipleImages: true,
+        supportsJson: true,
+        supportsStreaming: true,
+      },
+    })
+  }
+  private async resolveOrchestrationEffort(route: { provider: string; model: string }, signal: AbortSignal): Promise<'low' | 'medium' | undefined> {
+    if (!this.ctx.llm) return undefined
+    for (const candidate of ['low', 'medium'] as const) {
+      try {
+        await this.ctx.llm.resolveCallConfig({ provider: route.provider, model: route.model, reasoningEffort: ReasoningEffortId(candidate) }, signal)
+        return candidate
+      } catch (_error) {
+        // Model does not expose this reasoning effort tier; try the next fallback.
+      }
+    }
+    return undefined
+  }
+  private recipe(operationId: Json | undefined, config: CuratorConfig = this.config): EvaluationRecipe {
+    const id = `recipe-${contentDigest({ config, operationId }).slice(10, 42)}`, existing = this.domain.repository.get('recipe', id)
+    return existing ?? recipeSchema.parse({ schemaVersion: 1, profileId: this.profileId, id, createdAt: new Date().toISOString(), kind: 'recipe', visionRevision: reviewerRevision(config), model: config.vision.model || 'unconfigured', vendorVersion: config.vision.vendorVersion, promptVersion: 'visual-curator-v1', outputSchemaVersion: '1', preprocessingVersion: this.files.processorVersion, referenceStrategy: { maxImages: config.limits.maxReferenceImages, maxBytes: config.limits.maxReferenceBytes }, preferenceScale: { min: 0, max: 1, weights: Object.fromEntries(['color', 'lighting', 'texture', 'subject', 'composition', 'density', 'depth'].map(dimension => [dimension, 1 / 7])) }, unknownPolicy: 'needs-review', tieBreak: 'stable-id' })
   }
   private ruleFromView(value: unknown, actor: DomainActor, previous: Rule[]): Rule {
     const input = z.object({ ruleId: z.string(), dimension: z.enum(['color', 'lighting', 'texture', 'subject', 'composition', 'density', 'depth']), statement: z.string().min(1), strength: z.enum(['required', 'preferred', 'reference-only']), stage: z.enum(['source', 'final']), confirmed: z.boolean(), condition: z.string(), exceptions: z.array(z.string()), supportRefs: z.array(z.string()), counterRefs: z.array(z.string()), notApplicableRefs: z.array(z.string()).optional() }).parse(value)
@@ -1077,7 +1452,7 @@ export class CuratorService {
     const usage = task.fixed.usage ? z.object({ presetId: z.string() }).parse(task.fixed.usage) : undefined
     const currentUsage = usage && !task.fixed.searchLaunchId ? this.domain.repository.manifest(`usage:${usage.presetId}`)?.state ?? null : null
     // Search history is sampled at Run admission; new results do not change the checked task or rules.
-    return contentDigest({ kind: task.kind, input: task.normalized, currentUsage, release: task.fixed.release, usage: task.fixed.usage ?? null, config: task.config, executionRecipe: task.fixed.executionRecipe ?? null, ...(task.fixed.searchScreening ? { searchScreening: task.fixed.searchScreening } : {}), ...(task.fixed.searchScreeningSchedule === 1 ? { searchScreeningSchedule: 1 } : {}), ...(task.fixed.searchHardScreening === 1 ? { searchHardScreening: 1 } : {}), ...(task.fixed.previewPixelIdentity === 1 ? { previewPixelIdentity: 1 } : {}), currentProfileId: task.fixed.searchLaunchId ? null : new ModelProfiles(this.domain).current(release.styleId, actor)?.id ?? null })
+    return contentDigest({ kind: task.kind, input: task.normalized, currentUsage, release: task.fixed.release, usage: task.fixed.usage ?? null, config: task.config, executionRecipe: task.fixed.executionRecipe ?? null, ...(task.fixed.subjectReviewPolicy ? { subjectReviewPolicy: task.fixed.subjectReviewPolicy } : {}), ...(task.fixed.searchPotentialPolicy ? { searchPotentialPolicy: task.fixed.searchPotentialPolicy } : {}), ...(task.fixed.searchScreening ? { searchScreening: task.fixed.searchScreening } : {}), ...(task.fixed.searchScreeningSchedule === 1 ? { searchScreeningSchedule: 1 } : {}), ...(task.fixed.searchHardScreening === 1 ? { searchHardScreening: 1 } : {}), ...(task.fixed.previewPixelIdentity === 1 ? { previewPixelIdentity: 1 } : {}), currentProfileId: task.fixed.searchLaunchId ? null : new ModelProfiles(this.domain).current(release.styleId, actor)?.id ?? null })
   }
   private usagePage(args: Record<string, Json>): { items: import('../shared/model.ts').UsageRevision[]; pageToken?: string } {
     const input = z.object({ pageSize: z.number().int().min(1).max(100).default(this.config.limits.pageSize), pageToken: z.string().optional() }).parse(args)
@@ -1152,9 +1527,13 @@ export class CuratorService {
     }
     const fixed: Record<string, Json> = { invocationDigest: contentDigest({ operation, args }), release: toJson(release), output: toJson(output), ...(usage ? { usage: toJson({ ...usage, protectedContent: [...new Set([...usage.protectedContent, ...(input.protectedContent ?? [])])] }) } : {}) }
     if (release.kind === 'modelProfile') {
-      const policy = { version: 2, minSatisfiedRatio: config.limits.minStyleMatchRatio }
+      fixed.subjectReviewPolicy = 'dominance-v2'
+      if (operation === 'search-start') fixed.searchPotentialPolicy = 'crop-potential-v1'
+      const policy = { version: 3 as const, minSatisfiedRatio: config.limits.minStyleMatchRatio }
       const dimensions = new Set(release.rules.filter(rule => rule.check.kind === 'visual' && rule.strength !== 'reference-only').map(rule => rule.dimension))
-      const weights = Object.fromEntries(Object.entries(release.recipe.preferenceScale.weights).filter(([dimension]) => dimensions.has(dimension as Rule['dimension'])))
+      const rawWeights = Object.entries(release.recipe.preferenceScale.weights).filter(([dimension]) => dimensions.has(dimension as Rule['dimension']))
+      const weightSum = rawWeights.reduce((sum, [, value]) => sum + (value ?? 0), 0)
+      const weights = Object.fromEntries(rawWeights.map(([dimension, value]) => [dimension, weightSum > 0 ? (value ?? 0) / weightSum : 0]))
       const promptVersion = 'visual-curator-rules-v3'
       const reviewer = { visionRevision: reviewerRevision(config), model: config.vision.model, vendorVersion: config.vision.vendorVersion, preprocessingVersion: this.files.processorVersion, referenceStrategy: { maxImages: config.limits.maxReferenceImages, maxBytes: config.limits.maxReferenceBytes } }
       fixed.executionRecipe = toJson(recipeSchema.parse({ ...release.recipe, ...reviewer, id: `recipe-${contentDigest({ recipe: release.recipe, reviewer, standardDigest: release.contentDigest, policy, weights, promptVersion }).slice(10, 50)}`, preferenceScale: { ...release.recipe.preferenceScale, weights }, promptVersion, styleMatching: policy }))
@@ -1297,7 +1676,7 @@ export class CuratorService {
   private async saveConfig(args: Record<string, Json>): Promise<Json> {
     const input = z.object({ revision: z.string(), source: z.record(z.string(), jsonSchema), vision: z.record(z.string(), jsonSchema), limits: z.record(z.string(), jsonSchema), searchScreening: z.record(z.string(), jsonSchema).optional(), imageSources: z.record(z.string(), jsonSchema).optional(), wallpaperImage: z.strictObject({ imageProvider: z.enum(['autoflow-codex', 'visual-curator-openai']), imageSourceId: z.string(), imageModel: z.string() }).optional() }).parse(args)
     if (input.revision !== configRevision(this.config)) throw new CuratorError('revision-conflict', 'configuration', 'Configuration changed; refresh before saving.')
-    const next = resolveCurrentConfig({ ...(this.config.serverQueue ? { serverQueue: this.config.serverQueue } : {}), wallpaper: { ...this.config.wallpaper, ...input.wallpaperImage }, imageSources: { ...this.config.imageSources, ...input.imageSources }, source: { ...this.config.source, ...input.source }, vision: { ...this.config.vision, reasoningEffort: this.config.vision.reasoningEffort ?? null, ...input.vision }, limits: { ...this.config.limits, ...input.limits }, searchScreening: { ...this.config.searchScreening, ...input.searchScreening } })
+    const next = resolveCurrentConfig({ ...(this.config.serverQueue ? { serverQueue: this.config.serverQueue } : {}), searchCropReadiness: this.config.searchCropReadiness, wallpaper: { ...this.config.wallpaper, ...input.wallpaperImage }, imageSources: { ...this.config.imageSources, ...input.imageSources }, source: { ...this.config.source, ...input.source }, vision: { ...this.config.vision, reasoningEffort: this.config.vision.reasoningEffort ?? null, ...input.vision }, limits: { ...this.config.limits, ...input.limits }, searchScreening: { ...this.config.searchScreening, ...input.searchScreening } })
     if (next.vision.backend === 'native' && (next.vision.backend !== this.config.vision.backend || next.vision.provider !== this.config.vision.provider || next.vision.model !== this.config.vision.model)) {
       await requireVisionModel(this.ctx.llm, next.vision.provider, next.vision.model, this.lifetime.signal)
     }
@@ -1321,7 +1700,7 @@ export class CuratorService {
         ...(configRevision(previous.wallpaper) !== configRevision(next.wallpaper) ? { wallpaper: { ...z.record(z.string(), z.unknown()).parse(raw.wallpaper ?? {}), ...input.wallpaperImage } } : {}),
       }
     })
-    this.configValue = next
+    this.updateConfiguration(next)
     return toJson({ saved: true, changed: true, revision: configRevision(next), configuration: projectConfiguration(next, await this.credentialStatus()) })
   }
   private workspaceRevision(): string { return this.domain.repository.revisionDigest() }
@@ -1341,6 +1720,13 @@ export class CuratorService {
       if (this.stopping) throw new CuratorError('capability-unavailable', 'resource', 'The plugin is stopping.')
       const resourceSignal = AbortSignal.any([request.signal, this.lifetime.signal])
       const url = new URL(request.url)
+      const storageFileId = url.searchParams.get('storageFileId')
+      if (storageFileId !== null) {
+        // Connection authenticates the profile owner; storage browsing must not inherit a task Session grant.
+        if ([...url.searchParams.keys()].some(key => !['storageFileId', 'preview', 'previewRetry'].includes(key))) return new Response(null, { status: 400 })
+        const image = await this.files.storageImage(imageStorageFileIdSchema.parse(storageFileId), url.searchParams.get('preview') === 'thumbnail', resourceSignal)
+        return new Response(request.method === 'HEAD' ? null : new Uint8Array(image.bytes), { headers: { 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'content-type': image.mime, 'content-length': String(image.bytes.length) } })
+      }
       const actor = await this.scopedHuman({ kind: 'human', id: 'profile-owner', profileId: this.profileId }, { ...(url.searchParams.get('sessionToken') ? { sessionToken: url.searchParams.get('sessionToken')! } : {}) }, resourceSignal, true)
       if (url.searchParams.get('sessionId') && actor.sessionId !== url.searchParams.get('sessionId')) throw new CuratorError('owner-denied', 'resource', 'Open the owning Session channel before requesting this resource.')
       const imageId = url.searchParams.get('imageVersionId'), exportId = url.searchParams.get('exportId'), galleryUrl = url.searchParams.get('galleryUrl'), selectionId = url.searchParams.get('selectionId')
@@ -1348,9 +1734,12 @@ export class CuratorService {
       const serverImageId = url.searchParams.get('serverImageId'), serverSnapshotId = url.searchParams.get('serverSnapshotId')
       const serverReferenceSnapshot = url.searchParams.get('serverReferenceSnapshot'), serverReferenceKey = url.searchParams.get('serverReferenceKey')
       if (serverReferenceSnapshot || serverReferenceKey) {
-        if (!serverReferenceSnapshot || !serverReferenceKey || serverImageId || serverSnapshotId || imageId || exportId || galleryUrl || selectionId) return new Response(null, { status: 400 })
-        const preview = await this.serverReferences.preview(serverReferenceSnapshot, serverReferenceKey, actor, resourceSignal)
-        return new Response(request.method === 'HEAD' ? null : new Uint8Array(preview.bytes), { headers: { ...headers, 'content-type': preview.mime, 'content-length': String(preview.bytes.length), 'referrer-policy': 'no-referrer' } })
+        if (!serverReferenceKey || serverImageId || serverSnapshotId || imageId || exportId || galleryUrl || selectionId) return new Response(null, { status: 400 })
+        const preview = serverReferenceSnapshot
+          ? await this.serverReferences.preview(serverReferenceSnapshot, serverReferenceKey, actor, resourceSignal)
+          : await this.serverReferences.previewByKey(serverReferenceKey, actor, resourceSignal)
+        const cacheHeaders = serverReferenceSnapshot ? headers : { ...headers, 'cache-control': 'private, max-age=86400, immutable' }
+        return new Response(request.method === 'HEAD' ? null : new Uint8Array(preview.bytes), { headers: { ...cacheHeaders, 'content-type': preview.mime, 'content-length': String(preview.bytes.length), 'referrer-policy': 'no-referrer' } })
       }
       if (serverImageId || serverSnapshotId) {
         if (!serverImageId || !serverSnapshotId || imageId || exportId || galleryUrl || selectionId) return new Response(null, { status: 400 })
@@ -1409,7 +1798,7 @@ export class CuratorService {
    * @param request Authenticated same-origin JSON request. @returns Validated workspace data or a safe command result.
    */
   async data(request: Request): Promise<Response> {
-    return await this.workspaceData(request, ['server-reference-list', 'server-reference-import', 'image-storage-read', 'image-storage-clean', 'image-storage-directory-pick', 'image-storage-migrate', 'image-storage-migration-resume', 'server-queue-read', 'server-queue-configure', 'server-queue-pull', 'server-queue-start', 'server-queue-import-retry', 'server-queue-import-delete', 'server-queue-retry', 'server-queue-recheck', 'direct-crop-start', 'direct-crop-replace', 'direct-crop-list', 'direct-crop-delete', 'direct-crop-export', 'wallpaper-read', 'wallpaper-start', 'wallpaper-options', 'wallpaper-control', 'wallpaper-continue', 'wallpaper-plan-update', 'wallpaper-experience', 'wallpaper-experience-action', 'wallpaper-case', 'task-reference-list', 'task-reference-import', 'task-reference-start', 'search-launch-options', 'search-launch-datasets', 'search-launch-list', 'search-launch-start', 'search-launch-resume', 'search-launch-presentation', 'search-launch-stop', 'task-prepare', 'usage-list', 'snapshot', 'search-batches', 'search-batch-detail', 'conversation-runs', 'run-get', 'run-control', 'run-delete', 'workflow-delete', 'export-get', 'export-start', 'datasets-list', 'dataset-get', 'dataset-delete', 'local-files-list', 'references-list', 'reference-state', 'analysis-detail', 'analysis-input', 'analysis-pause', 'analysis-resume', 'analysis-stop', 'reference-organize', 'reference-analyze', 'vision-models', 'config-read', 'config-save', 'profile-save', 'profile-current', 'style-get'])
+        return await this.workspaceData(request, ['image-storage-files', 'image-storage-delete', 'server-reference-list', 'server-reference-import', 'scheduled-pipeline-progress', 'scheduled-pipeline-stop', 'scheduled-pipeline-pause', 'scheduled-pipeline-resume', 'scheduled-pipeline-retry', 'image-storage-read', 'image-storage-clean', 'image-storage-directory-pick', 'image-storage-migrate', 'image-storage-migration-resume', 'server-queue-read', 'server-queue-configure', 'server-queue-pull', 'server-queue-start', 'server-queue-import-retry', 'server-queue-import-delete', 'server-queue-retry', 'server-queue-recheck', 'crop-test-options', 'direct-crop-start', 'direct-crop-replace', 'direct-crop-list', 'direct-crop-delete', 'direct-crop-stop-delete', 'direct-crop-export', 'wallpaper-read', 'wallpaper-start', 'wallpaper-options', 'wallpaper-control', 'wallpaper-continue', 'wallpaper-preview-review', 'wallpaper-plan-update', 'wallpaper-experience', 'wallpaper-experience-action', 'wallpaper-case', 'task-reference-list', 'task-reference-import', 'task-reference-start', 'search-launch-options', 'search-launch-datasets', 'search-launch-list', 'search-launch-start', 'search-launch-resume', 'search-launch-presentation', 'search-launch-stop', 'task-prepare', 'usage-list', 'snapshot', 'search-batches', 'search-batch-detail', 'conversation-runs', 'run-get', 'run-control', 'run-delete', 'workflow-delete', 'export-get', 'export-start', 'datasets-list', 'dataset-get', 'dataset-delete', 'local-files-list', 'references-list', 'reference-state', 'analysis-detail', 'analysis-input', 'analysis-pause', 'analysis-resume', 'analysis-stop', 'reference-organize', 'reference-analyze', 'vision-models', 'config-read', 'config-save', 'profile-save', 'profile-current', 'style-get'])
   }
   /** @param request Authenticated account check, listing or selected-photo import. @returns Bounded JSON without action-text truncation. */
   async gallery(request: Request): Promise<Response> {
@@ -1431,6 +1820,24 @@ export class CuratorService {
       const signal = AbortSignal.any([request.signal, this.lifetime.signal, ...(grant ? [AbortSignal.timeout(Math.max(0, grant.expiresAt - Date.now()))] : [])])
       // 订阅注册与首帧准备是同步读取；快照不跨越后续 SSE 观察生命周期。
       return this.domain.repository.readSnapshot(() => analysisFollowResponse(this.engine, this.engine.get(args.runId, actor), actor, signal))
+    } catch (error) { return Response.json({ ok: false, error: safeFailure(error) }, { status: 400, headers: { 'cache-control': 'no-store' } }) }
+  }
+  /** @param request Authenticated, bounded model follow request. @returns SSE for the exact authorized wallpaper image request. */
+  async followWallpaperModel(request: Request): Promise<Response> {
+    try {
+      if (this.stopping) throw new CuratorError('capability-unavailable', 'wallpaper-model-follow', 'The plugin is stopping.')
+      const input = await this.requestInput(request)
+      if (input.operation !== 'wallpaper-model-follow') throw new CuratorError('owner-denied', 'wallpaper-model-follow', 'This route accepts wallpaper model subscriptions only.')
+      const id = z.string().min(1).max(256)
+      const args = z.strictObject({ runId: id, imageVersionId: id, requestId: id }).parse(input.args)
+      const actor = { kind: 'human' as const, id: 'profile-owner', profileId: this.profileId }
+      const signal = AbortSignal.any([request.signal, this.lifetime.signal])
+      signal.throwIfAborted()
+      const run = this.engine.get(args.runId, actor), sourceRunId = specOf(run).input.sourceRunId
+      if (!isWallpaperRun(run) || typeof sourceRunId !== 'string') throw new CuratorError('invalid-input', 'wallpaper-model-follow', 'Choose a wallpaper task.')
+      const source = this.domain.require('run', sourceRunId)
+      if (source.owner.kind === 'session' && !await this.readableSession(source.owner.sessionId, signal)) throw new CuratorError('owner-denied', 'wallpaper-model-follow', 'The source Session is unavailable.')
+      return this.domain.repository.readSnapshot(() => this.wallpaperValue!.followModel(sourceRunId, args, actor, signal))
     } catch (error) { return Response.json({ ok: false, error: safeFailure(error) }, { status: 400, headers: { 'cache-control': 'no-store' } }) }
   }
   private async requestInput(request: Request): Promise<z.infer<typeof actionSchema>> {
@@ -1459,11 +1866,13 @@ export class CuratorService {
   /** Stop admitting work, drain jobs, then release the sole profile writer. */
   async dispose(): Promise<void> {
     this.stopping = true
+    this.searchOriginals.clear()
+    this.subagentScheduler.dispose()
     this.datasetReads.dispose()
     this.analysisTaskReads.dispose()
     const references = this.galleryTasks?.dispose() ?? Promise.resolve()
     const removals = this.workflowHistoryValue?.dispose() ?? Promise.resolve()
-    const jobs = removals.then(() => Promise.allSettled([this.storageMigration.dispose(), references, this.previewReads.dispose(), this.engineValue?.dispose(), this.serverQueueValue?.drain(), this.launchesValue?.drain(), this.organizationValue?.drain(), this.logins?.dispose(), this.providers.dispose?.(), this.galleryProviders?.dispose(), references.catch(() => {}).then(() => this.galleryValue?.dispose())]))
+    const jobs = removals.then(() => Promise.allSettled([this.storageMigration.dispose(), references, this.previewReads.dispose(), this.engineValue?.dispose(), this.serverQueueValue?.drain(), this.pipelinesValue?.drain(), this.launchesValue?.drain(), this.organizationValue?.drain(), this.logins?.dispose(), this.providers.dispose?.(), this.galleryProviders?.dispose(), references.catch(() => {}).then(() => this.galleryValue?.dispose()), this.orphanPruneWork?.catch(() => {})]))
     this.lifetime.abort()
     try {
       await Promise.allSettled([...this.foreground])

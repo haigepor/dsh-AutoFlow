@@ -1,0 +1,9 @@
+{
+  "workflow": "wallpaper-direct-v1",
+  "origin": "search",
+  "sourceIdentityRetained": true,
+  "upstreamSearchLinked": true,
+  "matched": 1,
+  "passed": 1,
+  "sameSourcePixels": true
+}

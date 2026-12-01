@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-full-workflow",
+  "category": "fixes",
+  "text": {
+    "en": "Wallpaper outpainting reuses confirmed subject placement and original detail references. Boundary rechecks use actual local pixels before requesting rework, and optional resolution recovery follows native-image review.",
+    "zh-CN": "壁纸扩图复用已确认主体位置和原图细节参考；边界疑点先核对实际局部像素再决定返工，并在最终复审前按需恢复分辨率。"
+  }
+}

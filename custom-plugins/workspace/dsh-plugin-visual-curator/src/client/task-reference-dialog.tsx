@@ -115,7 +115,7 @@ export function createTaskReferenceDialog(React: typeof import('react'), ui: typ
         else { setUncertain(true); setError('taskReferenceImportError') }
       } finally { if (!lifetime.current?.signal.aborted) setSaving(false) }
     }
-    const statusKeys = { selected: 'taskPreviewMatched', rejected: 'taskRejected', review: 'taskReview', failed: 'taskTechnical', processing: 'taskProcessing', pending: 'taskPending', source: 'taskSourceImage' } as const
+    const statusKeys = { potential: 'taskPotential', selected: 'taskPreviewMatched', rejected: 'taskRejected', review: 'taskReview', failed: 'taskTechnical', processing: 'taskProcessing', pending: 'taskPending', source: 'taskSourceImage' } as const
     const selectedTask = tasks.find(task => task.runId === runId), images: Choice[] = onlyChosen ? [...chosen.values()] : page?.runId ? page.images.map(image => ({ runId: page.runId!, image })) : []
     const selectedCounts = new Map<string, number>()
     for (const choice of chosen.values()) selectedCounts.set(choice.runId, (selectedCounts.get(choice.runId) ?? 0) + 1)

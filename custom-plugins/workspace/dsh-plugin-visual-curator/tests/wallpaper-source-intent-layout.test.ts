@@ -6,8 +6,9 @@ import sharp from 'sharp'
 import { wallpaperPlanSchema, wallpaperRoleObservationOutputSchema, wallpaperSettingsSchema, wallpaperStoredSourceReviewV4Schema, wallpaperReviewKeys } from '../src/shared/wallpaper.ts'
 import { wallpaperPracticalReviewOutputSchema } from '../src/shared/wallpaper-practical.ts'
 import { resolveWallpaperProcessing } from '../src/shared/wallpaper-policy.ts'
-import { fitWallpaperPlacement, wallpaperCandidatePlacement, wallpaperGeometry, wallpaperLayoutRegions, wallpaperPlacementScaleOptions, wallpaperPositionedLayout, wallpaperSourceContinuationTargets, wallpaperSourceExtensionEdges, WallpaperFramingConflictError, type WallpaperSourceLayout } from '../src/shared/wallpaper-geometry.ts'
+import { fitWallpaperPlacement, wallpaperCandidatePlacement, wallpaperGeometry, wallpaperLayoutRegions, wallpaperPlacementScaleOptions, wallpaperPositionedLayout, wallpaperProtectedBounds, wallpaperSourceContinuationTargets, wallpaperSourceExtensionEdges, WallpaperFramingConflictError, type WallpaperSourceLayout } from '../src/shared/wallpaper-geometry.ts'
 import { wallpaperActualBoundary } from '../src/host/wallpaper-boundary.ts'
+import { applyWallpaperSourceEdges, wallpaperSourceEdgeEvidence, wallpaperSourceEdgeTargets } from '../src/host/wallpaper-source-edges.ts'
 import { wallpaperMeasuredSourceLayout, wallpaperSourceMeasurementSchema, wallpaperSourceMeasurementTargets } from '../src/host/wallpaper-source-measurement.ts'
 import { renderWallpaper } from '../src/media/wallpaper-render.ts'
 import { wallpaperRepairMask, wallpaperSourceRepairNeeded } from '../src/media/wallpaper-repair.ts'
@@ -54,6 +55,147 @@ test('a small cropped painting fills more of the unchanged safe area while its o
 const visible = { framing: 'whole', visibility: 'visible', preserve: ['Keep the visible source object.'], relationships: [] }
 const subjectFill = { version: 'source-intent-v2', minimumSubjectScaleRatio: 0.9, alignment: 'subject-fill-v1', fill: { safeOccupancy: 0.86, minimumRetainedAxis: 0.4, maximumCenterDrift: 0.08 } } satisfies WallpaperSourceLayout
 const protectedFill = { ...subjectFill, fill: { ...subjectFill.fill, relativeLayout: { minimumRelativeScaleRatio: 0.8, minimumWholeAspectRatio: 0.65 } } } satisfies WallpaperSourceLayout
+test('expansion placement reserves enough clearance for the measured Shiba paw beyond the historical estimate', () => {
+  const source = { width: 941, height: 1672 }
+  const inset = 96
+  const previousPolicy = { ...protectedFill, wholeSubjectSafety: 'extrema-v3', boundaryInspection: 'projected-crop-v1' } as const satisfies WallpaperSourceLayout
+  const currentPolicy = { ...previousPolicy, boundaryInspection: 'original-edge-v2', criticalExpansionInsetPixels: inset } as const satisfies WallpaperSourceLayout
+  const previous = wallpaperSettingsSchema.parse({ ...savedSettings, sourceIntentPolicy: previousPolicy })
+  const current = wallpaperSettingsSchema.parse({ ...savedSettings, sourceIntentPolicy: currentPolicy })
+  const approximate = { x: 0.10494155154091392, y: 0.474, width: 0.8090584484590861, height: 0.309 }
+  const plan = wallpaperPlanSchema.parse({ ...product(), imageVersionId: 'shiba', subject: 'Shiba',
+    objectRoles: [{ entityId: 'shiba', name: 'Shiba', role: 'primary', safetyClass: 'general', evidence: 'Visible dog and its attached parts.', rect: approximate, sourceEdges: [], sourceIntent: visible }],
+    regions: [{ entityId: 'shiba', name: 'Shiba', role: 'subject', safetyClass: 'general', rect: approximate }],
+    placement: { scale: 1.6825950580830236, left: 116, top: 107 },
+  })
+  const bounds = wallpaperProtectedBounds(current)
+  // Independently measured outer paw edge in the 941px original, outside the historical model box.
+  const actualRight = 910 / source.width
+  const historical = wallpaperGeometry(source, plan, previous, previous.sourceIntentPolicy)
+  assert.deepEqual(historical.checks, [])
+  assert.ok(historical.left + historical.width * actualRight > bounds.critical.right)
+  assert.deepEqual(wallpaperGeometry(source, plan, current, current.sourceIntentPolicy).checks, ['critical-expansion-clearance:Shiba'])
+  const placement = fitWallpaperPlacement(source, plan, current, 'subject-first-v2', [], current.sourceIntentPolicy)
+  const fitted = wallpaperGeometry(source, { ...plan, placement }, current, current.sourceIntentPolicy)
+  assert.equal(fitted.needsOutpaint, true)
+  assert.deepEqual(fitted.checks, [])
+  const region = fitted.regions[0]!
+  assert.ok(region.left + 1e-9 >= bounds.critical.left + inset)
+  assert.ok(region.left + region.width <= bounds.critical.right - inset + 1e-9)
+  assert.ok(region.top + 1e-9 >= bounds.top + inset)
+  assert.ok(region.top + region.height <= bounds.critical.bottom - inset + 1e-9)
+  assert.ok(fitted.left + fitted.width * actualRight <= bounds.critical.right)
+})
+
+test('expansion clearance keeps the existing pure crane crop when source pixels cover the canvas', () => {
+  const source = { width: 941, height: 1672 }
+  const previous = { ...protectedFill, wholeSubjectSafety: 'extrema-v3' } as const satisfies WallpaperSourceLayout
+  const current = { ...previous, criticalExpansionInsetPixels: 96 } satisfies WallpaperSourceLayout
+  const config = wallpaperSettingsSchema.parse({ ...savedSettings, sourceIntentPolicy: current })
+  const crane = { x: 0.324, y: 0.424, width: 0.312, height: 0.303 }
+  const plan = wallpaperPlanSchema.parse({ ...product(), imageVersionId: 'crane', subject: 'Crane',
+    objectRoles: [{ entityId: 'crane', name: 'Crane', role: 'primary', safetyClass: 'general', evidence: 'Complete visible crane.', rect: crane, sourceEdges: [], sourceIntent: visible }],
+    regions: [{ entityId: 'crane', name: 'Crane', role: 'subject', safetyClass: 'general', rect: crane }],
+  })
+  const oldFit = fitWallpaperPlacement(source, plan, config, 'subject-first-v2', [], previous)
+  const placement = fitWallpaperPlacement(source, plan, config, 'subject-first-v2', [], current)
+  assert.deepEqual(placement, oldFit)
+  const fitted = wallpaperGeometry(source, { ...plan, placement }, config, current)
+  assert.deepEqual(fitted.checks, [])
+  assert.equal(fitted.needsOutpaint, false)
+})
+
+test('released frame contacts still protect the connected solar wings in the current layout', () => {
+  const original = { width: 1672, height: 941 }
+  const rect = { x: 0, y: 0.218, width: 1, height: 0.553 }
+  const layoutFocus = { x: 0.365, y: 0.22, width: 0.285, height: 0.545 }
+  const oldPolicy = { ...protectedFill, wholeSubjectSafety: 'extrema-v2', peripheralFrameAdaptation: 'verified-v4' } as const satisfies WallpaperSourceLayout
+  const current = { ...oldPolicy, wholeSubjectSafety: 'extrema-v3' } as const satisfies WallpaperSourceLayout
+  const compatible = wallpaperSettingsSchema.parse({ ...settings, sourceIntentPolicy: oldPolicy })
+  const active = wallpaperSettingsSchema.parse({ ...settings, sourceIntentPolicy: current })
+  const adapt = (edge: 'left' | 'right') => ({ edge, entityId: 'station', detail: 'repeat-structure-edge' as const })
+  const adaptations = [adapt('left'), adapt('right')]
+  const plan = wallpaperPlanSchema.parse({ version: 1, imageVersionId: 'station-source', mode: 'single', subject: 'Ring station', evidence: 'The ring and wings are joined.',
+    priorities: [], anchors: [], truncations: [], uncertainties: [], reason: 'Protect the visible assembly.',
+    objectRoles: [{ entityId: 'station', name: 'Ring station', role: 'primary', safetyClass: 'general', evidence: 'Both arrays attach to the ring.', rect,
+      sourceEdges: ['left', 'right'], sourceIntent: { ...visible, framing: 'partial', visibility: 'frame-cropped', layoutFocus } }],
+    regions: [{ entityId: 'station', name: 'Ring station', role: 'subject', safetyClass: 'general', rect }],
+    placement: { scale: 1845 / 1672, left: 0, top: 1364, adaptedSourceEdges: adaptations },
+  })
+  assert.deepEqual(wallpaperGeometry(original, plan, compatible, oldPolicy).checks, [])
+  assert.deepEqual(wallpaperGeometry(original, plan, active, current).checks, ['subject-overflow:Ring station'])
+  const placement = fitWallpaperPlacement(original, plan, active, 'subject-first-v2', [], current, adaptations)
+  const fitted = wallpaperGeometry(original, { ...plan, placement }, active, current)
+  assert.deepEqual(fitted.checks, [])
+  assert.deepEqual(fitted.regions[0]?.rect, rect)
+  assert.ok(fitted.width < active.safe.width)
+})
+
+test('an original bumper crop expands the full car and invalidates the same unsafe placement', () => {
+  const original = { width: 1024, height: 1024 }
+  const current = { ...protectedFill, wholeSubjectSafety: 'extrema-v3' } as const satisfies WallpaperSourceLayout
+  const active = wallpaperSettingsSchema.parse({ ...settings, sourceIntentPolicy: current })
+  const rect = { x: 0.25, y: 0.25, width: 0.55, height: 0.5 }
+  const plan = wallpaperPlanSchema.parse({ version: 1, imageVersionId: 'coupe-source', mode: 'single', subject: 'Car', evidence: 'One car on a neutral floor.',
+    priorities: [], anchors: [], truncations: [], uncertainties: [], reason: 'Keep the whole car.',
+    objectRoles: [{ entityId: 'coupe', name: 'Car', role: 'primary', safetyClass: 'automobile', evidence: 'The car has a visible front lip.', rect, sourceEdges: [], sourceIntent: visible }],
+    regions: [{ entityId: 'coupe', name: 'Car', role: 'subject', safetyClass: 'automobile', rect }],
+    placement: { scale: 1, left: 750, top: 1475 },
+  })
+  const geometry = wallpaperGeometry(original, plan, active, current)
+  assert.deepEqual(geometry.checks, [])
+  const targets = wallpaperSourceEdgeTargets(plan, geometry, active)
+  assert.deepEqual(targets.map(target => [target.entityId, target.edge]), [['coupe', 'right']])
+  const crop = { x: 0.73, y: 0.2, width: 0.17, height: 0.6 }
+  const evidence = wallpaperSourceEdgeEvidence({ requestId: 'source-test', taskBrief: 'Measure car', rules: [],
+    images: [{ imageVersionId: 'coupe-source', role: 'wallpaper-original', digest: 'source', mime: 'image/png', bytes: new Uint8Array() },
+      { imageVersionId: 'bumper-crop', role: 'wallpaper-original-detail-only', digest: 'crop', mime: 'image/png', bytes: new Uint8Array() }],
+    usage: { imageRepresentations: [{ imageVersionId: 'bumper-crop', sourceImageVersionId: 'coupe-source', sourceRect: crop }] },
+  }, targets, [0])
+  const row = { cropImageVersionId: 'bumper-crop', edge: 'right', status: 'measured', coordinate: 0.75, part: 'Front bumper lip' }
+  assert.equal(evidence.schema.safeParse({ measurements: [{ ...row, cropImageVersionId: 'different-crop' }] }).success, false)
+  const { measurements } = evidence.schema.parse({ measurements: [row] })
+  const measured = applyWallpaperSourceEdges(plan, targets, { bindings: evidence.bindings, measurements })
+  assert.deepEqual(measured.unresolved, [])
+  assert.ok(Math.abs(measured.plan.regions[0]!.rect.width - 0.6075) < 1e-9)
+  assert.deepEqual(wallpaperGeometry(original, measured.plan, active, current).checks, ['automobile-outside:Car'])
+  const placement = fitWallpaperPlacement(original, measured.plan, active, 'subject-first-v2', [], current)
+  assert.deepEqual(wallpaperGeometry(original, { ...measured.plan, placement }, active, current).checks, [])
+  assert.deepEqual(applyWallpaperSourceEdges(plan, targets).unresolved, targets)
+})
+
+test('a background crop inspects the actual discarded original even when the first box misses the vine', () => {
+  const original = { width: 1536, height: 1024 }
+  const active = wallpaperSettingsSchema.parse({ ...settings, sourceIntentPolicy: { ...protectedFill, wholeSubjectSafety: 'extrema-v3', boundaryInspection: 'projected-crop-v1' } })
+  const rect = { x: 92 / 1536, y: 391 / 1024, width: 683 / 1536, height: 604 / 1024 }
+  const plan = wallpaperPlanSchema.parse({ ...product(), imageVersionId: 'original', subject: 'Potted vine',
+    objectRoles: [{ entityId: 'plant', name: 'Vine', role: 'primary', evidence: 'The leaves hang from a potted plant.', rect, sourceEdges: [], sourceIntent: visible }],
+    regions: [{ name: 'Vine', entityId: 'plant', role: 'subject', rect }],
+    placement: { scale: 2478 / 1536, left: 223, top: 757 } })
+  const geometry = wallpaperGeometry(original, plan, active, active.sourceIntentPolicy)
+  assert.equal(geometry.backgroundCrop, true)
+  const targets = wallpaperSourceEdgeTargets(plan, geometry, active)
+  const target = targets.find(target => target.edge === 'right')
+  assert.ok(target && target.cropBoundary !== undefined)
+  assert.ok(target.cropBoundary * original.width > 1000 && target.cropBoundary * original.width < 1010)
+  assert.equal(target.rect.x + target.rect.width, 1)
+  assert.equal(target.rect.height, 1)
+  const evidence = wallpaperSourceEdgeEvidence({ requestId: 'source-test', taskBrief: 'Measure vine', rules: [],
+    images: [{ imageVersionId: 'original', role: 'wallpaper-original', digest: 'source', mime: 'image/png', bytes: new Uint8Array() },
+      { imageVersionId: 'discarded-right', role: 'wallpaper-original-detail-only', digest: 'crop', mime: 'image/png', bytes: new Uint8Array() }],
+    usage: { imageRepresentations: [{ imageVersionId: 'discarded-right', sourceImageVersionId: 'original', sourceRect: target.rect }] },
+  }, [target], [0])
+  const foundTip = (1494 / original.width - target.rect.x) / target.rect.width
+  const row = { cropImageVersionId: 'discarded-right', entityId: 'plant', edge: 'right', status: 'measured', part: 'Connected vine tip', coordinate: foundTip }
+  assert.equal(evidence.schema.safeParse({ measurements: [{ ...row, entityId: 'another-plant' }] }).success, false)
+  const { measurements } = evidence.schema.parse({ measurements: [row] })
+  const measured = applyWallpaperSourceEdges(plan, [target], { bindings: evidence.bindings, measurements })
+  assert.deepEqual(measured.unresolved, [])
+  const fixed = { ...measured.plan, placement: fitWallpaperPlacement(original, measured.plan, active, 'subject-first-v2', [], active.sourceIntentPolicy) }
+  const actual = wallpaperGeometry(original, fixed, active, active.sourceIntentPolicy)
+  assert.deepEqual(actual.checks, [])
+  assert.ok(actual.left + 1494 * actual.width / original.width <= active.safe.left + active.safe.width)
+})
 const damaged = { ...visible, visibility: 'damaged' }
 const mainRect = { x: 0.3, y: 0.25, width: 0.4, height: 0.5 }
 const product = () => wallpaperPlanSchema.parse({ version: 1, imageVersionId: 'source', mode: 'single', subject: 'Main product', evidence: 'One main product with optional peripheral props.', priorities: [], anchors: [], truncations: [], uncertainties: [],

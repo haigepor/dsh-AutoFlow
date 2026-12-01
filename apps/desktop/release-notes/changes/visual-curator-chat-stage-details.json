@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-chat-stage-details",
+  "category": "improvements",
+  "text": {
+    "en": "Visual Curator has one entry in the agent picker. Each image in a conversation has an inline original preview and stage summaries with expandable evidence.",
+    "zh-CN": "智能体选择器只显示一个 Visual Curator。会话按图片展示阶段结论，可以就地展开原图和证据。"
+  }
+}

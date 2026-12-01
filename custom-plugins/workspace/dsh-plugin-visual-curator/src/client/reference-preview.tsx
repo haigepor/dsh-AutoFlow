@@ -9,8 +9,8 @@ import { sharedPreviewVisibility } from './preview-visibility.ts'
 
 interface Props { src: string; href: string; alt: string; width: number; height: number; refreshKey: number; t: WorkbenchText; onPreview?: (() => void) | undefined; onSelect?: (() => void) | undefined; selected?: boolean; selectionDisabled?: boolean }
 
-/** @param React Host runtime. @param ui Existing project controls. @returns A source-scoped preview opening the owner gallery or a native single-image dialog. */
-export function createReferencePreview(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+/** @param React Host runtime. @param ui Existing project controls. @param loadPreview Profile-owned loader, shared with the entry when the page is a separate chunk. @returns A source-scoped preview opening the owner gallery or a native single-image dialog. */
+export function createReferencePreview(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives'), loadPreview = sharedPreviewLoader.load) {
   function Preview({ src, href, alt, width, height, refreshKey, t, onPreview, onSelect, selected, selectionDisabled }: Props) {
     const [previewOpen, setPreviewOpen] = React.useState(false)
     const frame = React.useRef<HTMLDivElement>(null), currentUrl = React.useRef(''), failedAttempt = React.useRef<number | undefined>(undefined)
@@ -34,7 +34,7 @@ export function createReferencePreview(React: typeof import('react'), ui: typeof
       const controller = new AbortController()
       let active = true, acquired: PreviewLease | undefined
       setDisplay(current => ({ ...current, state: 'loading' }))
-      void sharedPreviewLoader.load(imageSrc, controller.signal).then(value => {
+      void loadPreview(imageSrc, controller.signal).then(value => {
         if (!active || controller.signal.aborted) { value.release(); return }
         acquired = value; currentUrl.current = value.url; setLoaded(value)
       }, error => {

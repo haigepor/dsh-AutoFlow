@@ -1,0 +1,13 @@
+{
+  "before": "failed",
+  "errorCode": "storage-commit-failed",
+  "after": "completed",
+  "sameTask": true,
+  "sameChild": true,
+  "explicitRecovery": true,
+  "result": {
+    "group": "storage-task-recovery",
+    "complete": true
+  },
+  "checkpointSuffixMatches": true
+}

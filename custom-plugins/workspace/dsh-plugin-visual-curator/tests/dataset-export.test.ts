@@ -355,3 +355,28 @@ test('profile package progress follows verified references, serialized samples a
     assert.equal(f.repository.list('profileExport').length, 2)
   } finally { await f.cleanup() }
 })
+
+test('single positive reference promotes supported reference-only rules into a reusable full dataset when model disables all rules', async () => {
+  const f = await serviceFixture(); await f.service.initialize()
+  const request = f.http.request.bind(f.http)
+  f.http.request = async (url, input) => {
+    const response = await request(url, input)
+    if (!f.http.operations.at(-1)?.startsWith('summarize') || !url.startsWith('https://vision.example.test')) return response
+    const envelope = z.object({ choices: z.array(z.object({ message: z.object({ content: z.string() }), finish_reason: z.string() })) }).parse(JSON.parse(Buffer.from(response.bytes).toString('utf8')))
+    const summary = styleSummarySchema.parse(JSON.parse(envelope.choices[0]!.message.content))
+    summary.suggestedRules = summary.suggestedRules.map(rule => ({ ...rule, strength: 'reference-only' }))
+    if (summary.organization) {
+      summary.organization.selections = summary.organization.selections.map(item => ({ ...item, enabled: false, reason: 'Single sample conservative fallback.' }))
+    }
+    envelope.choices[0]!.message.content = JSON.stringify(summary)
+    return { ...response, bytes: Buffer.from(JSON.stringify(envelope)) }
+  }
+  try {
+    const profile = await recognized(f)
+    assert.ok(profile.rules.length >= 1)
+    assert.equal(profile.rules.every(rule => rule.strength === 'preferred'), true)
+    const list = datasetListSchema.parse(await f.action('datasets-list', { styleId: profile.styleId, reusableOnly: true }))
+    assert.equal(list.total, 1)
+    assert.equal(list.entries[0]?.sampleScope, 'all')
+  } finally { await f.cleanup() }
+})

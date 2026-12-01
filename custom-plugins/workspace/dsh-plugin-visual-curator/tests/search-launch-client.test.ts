@@ -7,6 +7,29 @@ import { setImmediate } from 'node:timers/promises'
 const draft = () => ({ operationId: randomUUID(), workspaceId: 'photos', modelProfileId: 'profile', taskBrief: 'Muted green photos.', targetCount: 10, output: { kind: 'original' as const } })
 const view = (input: ReturnType<typeof draft>) => ({ id: input.operationId, input, sessionId: 'native-session', status: 'accepted', stage: 'accepted', createdAt: '2026-10-29T00:00:00Z', updatedAt: '2026-10-29T00:00:00Z', runIds: [], qualified: 0 })
 
+for (const supported of [false, true]) test(`expansion-preview admission preserves its endpoint and refuses an older Host: ${supported}`, async () => {
+  const input = { ...draft(), wallpaper: true, wallpaperStopAfter: 'expansion-preview' as const }
+  const dispatched: Record<string, unknown>[] = []
+  const store = createSearchLaunchStore({ context: () => ({ scope: 1, styleId: 'style', pollMs: 2000 }), openSession() {}, async invoke(operation, args) {
+    if (operation === 'search-launch-options') return { workspaces: [], defaultTargetCount: 10, maxTargetCount: 10, wallpaperWorkflow: true, ...(supported ? { wallpaperExpansionPreview: true } : {}) }
+    assert.equal(operation, 'search-launch-start')
+    dispatched.push(args)
+    return view(input)
+  } })
+  try {
+    await store.start(input)
+    if (supported) {
+      assert.equal(dispatched.length, 1)
+      assert.equal(dispatched[0]?.wallpaperStopAfter, 'expansion-preview')
+      assert.equal(store.getSnapshot().entries[0]?.input.wallpaperStopAfter, 'expansion-preview')
+    } else {
+      assert.equal(dispatched.length, 0)
+      assert.equal(store.getSnapshot().submission?.status, 'rejected')
+      assert.equal(store.getSnapshot().submission?.error, 'launch-update-required')
+    }
+  } finally { store.dispose() }
+})
+
 test('the launch form loads native conversation capabilities including later usage pages', async () => {
   const store = createSearchLaunchStore({ context: () => ({ scope: 1, styleId: 'style', pollMs: 2000 }), openSession() {}, async invoke(_operation, args) {
     return { workspaces: [], defaultTargetCount: 10, maxTargetCount: 10, usagePageToken: 'next', ...(args.executionMode === 'conversation' ? { conversationModelSelection: true } : {}) }

@@ -17,27 +17,32 @@ export function executionStandard(standard: StyleStandard, recipe?: Json): Style
   return recipe === undefined ? standard : { ...standard, recipe: recipeSchema.parse(recipe) }
 }
 
-/** @param profile Fixed standard. @param results Actual final rule results. @param threshold Fixed positive acceptance ratio. @param focusRuleIds V3 focal requirements bypass averaging; omitted for frozen legacy reviews. @returns Shared and alternative-group matching with unknown preserved. */
-export function matchStyle(profile: ModelProfile, results: readonly { ruleId: string; result: string }[], threshold: number, focusRuleIds: readonly string[] = []): StyleMatch {
+/** @param profile Fixed standard. @param results Actual final rule results. @param threshold Fixed positive acceptance ratio. @param focusRuleIds Focal requirements bypass averaging. @param focusResults Separate dominance evidence for new tasks; legacy reviews use whole-rule results. @returns Shared and alternative-group matching with unknown preserved. */
+export function matchStyle(profile: ModelProfile, results: readonly { ruleId: string; result: string }[], threshold: number, focusRuleIds: readonly string[] = [], focusResults = results): StyleMatch {
   const rules = profile.rules.filter(rule => rule.strength !== 'reference-only' && rule.check.kind === 'visual')
   const memberships = new Map(profile.options.filter(option => option.enabled).map(option => [option.rule.ruleId, option.groupId]))
+  const excludeNotApplicable = profile.recipe.styleMatching?.version === 3
   const evaluate = (items: Rule[]): { verdict: StyleMatch['verdict']; ratio: number | null } => {
-    const mandatory = focusRuleVerdict(items.filter(rule => rule.strength === 'required' || focusRuleIds.includes(rule.ruleId)).map(rule => rule.ruleId), results)
+    const required = focusRuleVerdict(items.filter(rule => rule.strength === 'required').map(rule => rule.ruleId), results)
+    const focal = focusRuleVerdict(items.filter(rule => focusRuleIds.includes(rule.ruleId)).map(rule => rule.ruleId), focusResults)
+    const mandatory = required === 'not-matched' || focal === 'not-matched' ? 'not-matched' : required === 'unknown' || focal === 'unknown' ? 'unknown' : 'matched'
     const preferences = items.filter(rule => rule.strength === 'preferred')
     if (!preferences.length) return { verdict: mandatory === 'matched' ? 'matched' : mandatory === 'unknown' ? 'unknown' : 'not-matched', ratio: null }
     let total = 0, satisfied = 0, unknownWeight = 0
     for (const rule of preferences) {
-      const weight = (profile.recipe.preferenceScale.weights[rule.dimension] ?? 0) / preferences.filter(item => item.dimension === rule.dimension).length
       const result = results.find(item => item.ruleId === rule.ruleId)?.result
+      if (excludeNotApplicable && result === 'not-applicable') continue
+      const weight = (profile.recipe.preferenceScale.weights[rule.dimension] ?? 0) / preferences.filter(item => item.dimension === rule.dimension).length
       total += weight
       if (result === 'satisfied') satisfied += weight
       else if (result !== 'violated') unknownWeight += weight
     }
     if (total === 0) return { verdict: mandatory === 'not-matched' ? 'not-matched' : 'unknown', ratio: null }
     const ratio = Math.min(1, satisfied / total)
-    // 即使未知项全满足也达不到阈值时，可直接拒绝，避免明显不匹配堆积为待复核。
+    const guaranteed = ratio + Number.EPSILON >= threshold
+    // 即使未知项全满足也达不到阈值时，可直接拒绝，避免明显不匹配堆积为待复核；已达阈值且无必选未知时直接通过。
     const impossible = (satisfied + unknownWeight) / total + Number.EPSILON < threshold
-    return { verdict: impossible || mandatory === 'not-matched' ? 'not-matched' : unknownWeight > 0 || mandatory === 'unknown' ? 'unknown' : ratio + Number.EPSILON >= threshold ? 'matched' : 'not-matched', ratio }
+    return { verdict: impossible || mandatory === 'not-matched' ? 'not-matched' : mandatory === 'unknown' ? 'unknown' : guaranteed ? 'matched' : unknownWeight > 0 ? 'unknown' : 'not-matched', ratio }
   }
   const shared = evaluate(rules.filter(rule => !memberships.get(rule.ruleId)))
   const groups = [...new Set(rules.flatMap(rule => memberships.get(rule.ruleId) ? [memberships.get(rule.ruleId)!] : []))]

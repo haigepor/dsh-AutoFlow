@@ -1,0 +1,294 @@
+{
+  "kind": "recorded-original-plan-for-keyless-layout-replay",
+  "runId": "a586a9a580b1f1af39d3a2afdf76ab91ee8f91d31f377dfe663bd04616b08147",
+  "originalSha256": "ae0cf824c9c4f61b1a3a1fd65416e8b1062a912978b21b8e1eab460452a13c0d",
+  "source": {
+    "width": 1845,
+    "height": 3280
+  },
+  "settings": {
+    "version": 1,
+    "width": 1845,
+    "height": 3280,
+    "safe": {
+      "left": 258,
+      "top": 1032,
+      "width": 1329,
+      "height": 1686
+    },
+    "topBuffer": 32,
+    "sideOverflow": 66,
+    "bottomOverflow": 84,
+    "backgroundTransitionPixels": 192,
+    "backgroundContextPixels": 128,
+    "backgroundAlignment": {
+      "sampleWidth": 56,
+      "sampleHeight": 100,
+      "minimumCopyCorrelation": 0.95,
+      "minimumPlacementGap": 0.2,
+      "minimumProtectedCorrelation": 0.8
+    },
+    "sourceFrameRepair": {
+      "enabled": true,
+      "marginPixels": 128
+    },
+    "concurrency": 5,
+    "concurrencyVersion": "five-workers-v1",
+    "maxReworks": 0,
+    "maxEditsPerImage": 1,
+    "recoveryLimitVersion": "five-attempts-v1",
+    "imageProvider": "autoflow-codex",
+    "imageSourceId": "acct-a9ab44c575b48348f28d46e4",
+    "imageModel": "gpt-image-2",
+    "imageSize": "1872x3328",
+    "imageQuality": "high",
+    "clarity": {
+      "version": "espcn-luma-v1",
+      "enabled": true,
+      "maxSubjectPixels": 800000,
+      "timeoutMs": 30000,
+      "blend": 0.35,
+      "featherPixels": 8
+    },
+    "backgroundResolution": {
+      "version": "espcn-background-v1",
+      "enabled": true,
+      "maxInputPixels": 2000000,
+      "timeoutMs": 120000
+    },
+    "processing": {
+      "version": "balanced-v1",
+      "reasoningEffort": "medium",
+      "criticalReasoningEffort": "high",
+      "acceptance": {
+        "version": "practical-v2",
+        "minimumCoreInsideRatio": 0.97,
+        "minimumCoreSafeAreaRatio": 0.08,
+        "maximumAutomaticCorrections": 1,
+        "nearBoundaryRecheck": {
+          "minimumInsideRatio": 0.93,
+          "maximumSafeAxisRatio": 0.03,
+          "maximumOutputShortSideRatio": 0.02168021680216802
+        },
+        "expansionReview": {
+          "version": "expansion-first-v2",
+          "minimumPlannedScaleRatio": 0.8,
+          "centerDriftMultiplier": 1.5
+        }
+      },
+      "layoutInsetPixels": 24,
+      "sourcePreservation": false,
+      "reviewStages": "final-only-v1",
+      "maxCanvasAspectCropRatio": 0.04,
+      "sourceSeam": {
+        "blendPixels": 64,
+        "segmentPixels": 256,
+        "minimumCrossMean": 18,
+        "minimumRelative": 4
+      },
+      "maxPeripheralOutsideAreaRatio": 0.005,
+      "maxTotalOutsideAreaRatio": 0.012
+    },
+    "repairPolicy": {
+      "version": "subject-repair-v1",
+      "mode": "preserve",
+      "maxRepeatedDefects": 2
+    },
+    "sourceIntentPolicy": {
+      "version": "source-intent-v2",
+      "minimumSubjectScaleRatio": 0.9,
+      "alignment": "subject-fill-v1",
+      "wholeSubjectSafety": "extrema-v3",
+      "peripheralFrameAdaptation": "verified-v4",
+      "outlineVerification": "native-crops-v1",
+      "boundaryInspection": "original-edge-v2",
+      "criticalExpansionInsetPixels": 96,
+      "fill": {
+        "safeOccupancy": 0.86,
+        "minimumRetainedAxis": 0.4,
+        "maximumCenterDrift": 0.08,
+        "relativeLayout": {
+          "minimumRelativeScaleRatio": 0.8,
+          "minimumWholeAspectRatio": 0.65
+        }
+      }
+    },
+    "decision": {
+      "version": "wallpaper-decision-v1",
+      "enabled": false,
+      "maxRoundsPerImage": 2,
+      "maxDetailRequests": 1
+    },
+    "learningEnabled": false,
+    "autoPromote": false,
+    "learningInterval": 20,
+    "minBenchmarks": 12,
+    "maxEvalVisionCalls": 48,
+    "maxSkillChars": 4000
+  },
+  "plan": {
+    "version": 1,
+    "imageVersionId": "f71db242-4c5e-4bce-b630-373355d45269",
+    "mode": "group",
+    "subject": "粉色窗边甜品静物，粉色企鹅毛绒玩偶与高脚粉红饮品共同作为前景主角，心形果冻和覆盆子小碗等作陪衬。",
+    "evidence": "企鹅玩偶位于左前景，白脸黄喙、粉色领结和毛绒质感清楚；高脚杯位于中央偏右，粉红饮品、冰淇淋、树莓、心形搅拌棒和蝴蝶结均清晰，二者共同占据主要视觉重量。背景雨窗柔焦。",
+    "priorities": [
+      "保持粉色企鹅玩偶与高脚粉红饮品两个共同主角都清楚、自然大小且互不遮挡身份。",
+      "保持企鹅的白脸、黑眼、黄喙黄脚、粉色领结和毛绒轮廓。",
+      "保持高脚杯的透明杯型、粉红饮品、冰淇淋、树莓、心形搅拌棒和杯脚蝴蝶结。",
+      "保持前景心形果冻、金色小勺和覆盆子小碗作为陪衬的原有陈列关系。",
+      "保持雨滴玻璃窗、右侧白色窗框和室外灰绿虚化树影。",
+      "保持粉色薄纱桌布褶皱和柔和粉白灰绿色调。",
+      "保留浅景深与玻璃、果冻、金属勺的真实高光。"
+    ],
+    "anchors": [
+      "背景是竖框雨窗，玻璃上密布雨滴，窗外灰绿树影和粉色花影虚化。",
+      "右侧可见白色窗框与水平窗台线。",
+      "桌面铺浅粉薄纱，褶皱由前景向左后方延伸。",
+      "浅景深，近景甜品清晰，雨窗保持柔焦。"
+    ],
+    "truncations": [],
+    "uncertainties": [],
+    "regions": [
+      {
+        "name": "粉色企鹅毛绒玩偶",
+        "entityId": "pink-penguin-plush",
+        "role": "subject",
+        "rect": {
+          "x": 0.06578861788617886,
+          "y": 0.434,
+          "width": 0.3773008130081301,
+          "height": 0.2747493902439025
+        },
+        "safetyClass": "general"
+      },
+      {
+        "name": "粉色高脚杯树莓冰淇淋饮品",
+        "entityId": "pink-dessert-goblet",
+        "role": "subject",
+        "rect": {
+          "x": 0.4499479674796748,
+          "y": 0.13928079268292684,
+          "width": 0.33225799457994576,
+          "height": 0.5222326219512196
+        },
+        "safetyClass": "general"
+      }
+    ],
+    "objectRoles": [
+      {
+        "entityId": "pink-penguin-plush",
+        "name": "粉色企鹅毛绒玩偶",
+        "role": "primary",
+        "evidence": "画面左下前景的粉色毛绒企鹅呈坐姿，白脸、黑眼、黄喙黄脚，颈系粉色蝴蝶结，体量和清晰度与高脚杯相当。",
+        "rect": {
+          "x": 0.06578861788617886,
+          "y": 0.434,
+          "width": 0.3773008130081301,
+          "height": 0.2747493902439025
+        },
+        "sourceEdges": [],
+        "safetyClass": "general",
+        "sourceIntent": {
+          "visibility": "visible",
+          "preserve": [
+            "粉色毛绒的圆润企鹅轮廓与可见短翅、双脚",
+            "白色脸部、黑色小眼睛、黄色尖喙和黄色脚掌",
+            "颈部粉色蝴蝶结及其中心结",
+            "正面坐姿与朝向"
+          ],
+          "relationships": [
+            "位于高脚杯左侧前景，共同形成左右平衡的主视觉",
+            "坐在粉色薄纱桌布上，右侧靠近高脚杯的托盘边缘"
+          ],
+          "framing": "whole"
+        }
+      },
+      {
+        "entityId": "pink-dessert-goblet",
+        "name": "粉色高脚杯树莓冰淇淋饮品",
+        "role": "primary",
+        "evidence": "画面中央偏右的透明高脚杯，盛粉红气泡饮品和树莓，杯口有冰淇淋球，插心形搅拌棒，杯脚系粉色蝴蝶结。",
+        "rect": {
+          "x": 0.4499479674796748,
+          "y": 0.13928079268292684,
+          "width": 0.33225799457994576,
+          "height": 0.5222326219512196
+        },
+        "sourceEdges": [],
+        "safetyClass": "general",
+        "sourceIntent": {
+          "visibility": "visible",
+          "preserve": [
+            "透明高脚杯的杯肚、杯梗与圆形杯脚结构",
+            "粉红饮品、冰块与杯内树莓的分层",
+            "杯口淡粉冰淇淋球、树莓和薄荷叶",
+            "心形透明搅拌棒及其在杯中的位置",
+            "杯脚粉色蝴蝶结与下垂飘带"
+          ],
+          "relationships": [
+            "位于企鹅右侧，是画面中央主视觉",
+            "杯底立于粉色花边托盘上",
+            "杯脚蝴蝶结系在杯梗上，飘带自然下垂"
+          ],
+          "framing": "whole"
+        }
+      },
+      {
+        "entityId": "heart-jelly-dessert",
+        "name": "心形粉色果冻甜点",
+        "role": "supporting",
+        "evidence": "画面左下的透明花边盘盛放粉色心形果冻，顶部白色奶油和树莓，盘边放金色小勺。",
+        "rect": {
+          "x": 0.122,
+          "y": 0.687,
+          "width": 0.576,
+          "height": 0.194
+        },
+        "sourceEdges": [],
+        "safetyClass": "general",
+        "sourceIntent": {
+          "visibility": "visible",
+          "preserve": [
+            "粉色心形果冻的通透质感和内部树莓",
+            "顶部白色奶油旋纹与薄荷叶",
+            "透明花边盘与盘边金色小勺"
+          ],
+          "relationships": [
+            "位于企鹅前下方",
+            "在高脚杯左下方，作为桌面甜品陈列的陪衬"
+          ],
+          "framing": "whole"
+        }
+      }
+    ],
+    "actionPartIds": [],
+    "sourceAssessment": {
+      "classification": "ready",
+      "reason": "原图主体边缘清晰，企鹅与杯体完整，前景甜点可见；雨窗虚化、玻璃反光和薄纱褶皱属正常拍摄效果，未见明确破损、重复主角或大幅越界。"
+    },
+    "backgroundBrief": {
+      "version": "background-only-v1",
+      "setting": "阴雨窗边的粉色甜品台，浅粉薄纱桌布覆盖桌面，窗外是虚化的灰绿树影与粉色花影。",
+      "light": "柔和阴天自然光从窗面进入，杯体与果冻有高光，整体为低对比粉白调。",
+      "palette": "浅粉、乳白、灰绿为主，树莓深红和金属勺暖金作小面积点缀。",
+      "texture": "玻璃雨滴湿润、毛绒柔软、果冻通透、薄纱起皱、金属勺微反光。",
+      "perspective": "近景平视略俯视，浅景深，雨窗背景虚化，桌面由下向上延伸。"
+    },
+    "sourceMedium": "photograph",
+    "placement": {
+      "scale": 0.7440548555180668,
+      "left": 340,
+      "top": 840
+    },
+    "reason": "画面是粉色窗边甜品静物，前景左侧的毛绒企鹅与中央高脚饮品都清晰、体量相当，并共同承担角色化与产品展示焦点，因此用group表现；心形果冻、糖果罐、绣球花和覆盆子小碗主要起陈列、色彩呼应和框景作用。",
+    "editPrompt": "这是一幅粉色窗边甜品静物照片，保留柔和写实质感与浅景深。让粉色毛绒企鹅和高脚粉红饮品继续共同成为主视觉，保持企鹅的白脸、黄喙黄脚与粉色领结，以及饮品的透明杯型、心形搅拌棒、树莓装饰和杯脚蝴蝶结。背景雨滴玻璃、窗外灰绿虚化、粉色绣球和薄纱桌布自然续接，前景心形果冻与覆盆子小碗按原有陪衬关系保留，不补造画外结构。"
+  },
+  "originalCallIds": [
+    "983f809e-8fb4-4acb-8fad-70673ebb7877",
+    "983679d7-33b6-4c96-a86f-77e12c0d8a11",
+    "91e1896c-7056-4760-a29c-d2b0d70192a2",
+    "9d706fd1-7bf9-424a-ad02-dd689c2dcd14",
+    "8cf109f9-d3c0-40df-a2e5-a36bc2046ad2"
+  ]
+}

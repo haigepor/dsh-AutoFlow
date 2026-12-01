@@ -5,6 +5,11 @@
     "retainedIds": ["batch-b", "batch-d", "batch-f"],
     "summary": "已移除 3 条记录，本次保留 2 个批次。"
   },
+  "stopDelete": {
+    "initialDeletionIds": ["batch-a", "batch-b", "batch-c", "batch-d"],
+    "retainedAfterFailure": ["batch-b", "batch-later"],
+    "summary": "已移除 4 条记录，本次保留 0 个批次。"
+  },
   "batches": [
     {
       "runId": "finished",

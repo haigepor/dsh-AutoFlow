@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { workflowReturnPath } from '../src/client/workflow-return-layout.ts'
+import { workflowReturnCorridor, workflowReturnPath } from '../src/client/workflow-return-layout.ts'
 
 test('the review return path and its label clear the intermediate clarity card', () => {
-  const [path, labelX, labelY] = workflowReturnPath({ x: 2500, y: 82 }, { x: 1830, y: 82 }, -64)
+  const [path, labelX, labelY] = workflowReturnPath({ x: 2500, y: 82 }, { x: 1830, y: 82 }, { side: 'top', offset: -64 })
   const blocked = (x: number, y: number) => x >= 2000 && x <= 2330 && y >= 0 && y <= 480
   const commands = path.match(/[A-Za-z][^A-Za-z]*/g)!
   let point = { x: 0, y: 0 }
@@ -25,4 +25,19 @@ test('the review return path and its label clear the intermediate clarity card',
   }
   assert.deepEqual(point, { x: 1830, y: 82 })
   assert.equal(blocked(labelX, labelY - 16), false)
+})
+
+test('stacking cards keeps the return wire outside the overlap and entering production', () => {
+  const review = { x: 140, y: 100, width: 380, height: 230 }
+  const production = { x: 160, y: 430, width: 360, height: 210 }
+  const unrelated = { x: 1500, y: -800, width: 380, height: 210 }
+  const corridor = workflowReturnCorridor(review, production, [review, production, unrelated])
+  assert.deepEqual(corridor, { side: 'right', offset: 564 })
+  const [path, labelX, labelY] = workflowReturnPath({ x: 520, y: 215 }, { x: 520, y: 535 }, corridor)
+  assert.match(path, /^M520,215 L542,215/)
+  assert.match(path, /542,535 L520,535$/)
+  assert.deepEqual([labelX, labelY], [564, 375])
+
+  const moved = { ...review, x: -300 }
+  assert.deepEqual(workflowReturnCorridor(moved, production, [moved, production, unrelated]), { side: 'top', offset: 56 })
 })

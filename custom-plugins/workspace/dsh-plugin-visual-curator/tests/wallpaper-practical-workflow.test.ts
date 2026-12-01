@@ -8,6 +8,8 @@ import sharp from 'sharp'
 import { z } from 'zod'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import type { JobId } from '@deepseek-ai/dsh-jobs'
+import type { ImageAttachmentRef, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import LlmRuntime, { type ImageGenerationRequest, type ImageGenerationTask, type ImageGenerationTaskId } from '@deepseek-ai/dsh-llm'
 import LocalAttachmentStore from '../../../../packages/attachment/attachment-local/src/index.ts'
 import { contentDigest } from '../src/domain/repository.ts'
@@ -17,34 +19,48 @@ import { wallpaperGeometry } from '../src/shared/wallpaper-geometry.ts'
 import { claritySettingsSchema } from '../src/shared/clarity.ts'
 import { backgroundResolutionSettingsSchema } from '../src/shared/background-resolution.ts'
 import { resolveWallpaperProcessing, wallpaperProcessingSchema, wallpaperRepairPolicySchema } from '../src/shared/wallpaper-policy.ts'
-import { wallpaperStateSchema, wallpaperSettingsSchema, wallpaperStoredSourceReviewV4Schema, wallpaperViewSchema } from '../src/shared/wallpaper.ts'
+import { wallpaperStateSchema, wallpaperAttemptSchema, wallpaperSettingsSchema, wallpaperStoredSourceReviewV4Schema, wallpaperPromptBundleSchema, wallpaperViewSchema, wallpaperVerdict } from '../src/shared/wallpaper.ts'
 import { runSchema } from '../src/shared/model.ts'
 import { serviceFixture } from './helpers/service-fixture.ts'
 import { wallpaperFixtureResponse } from './helpers/wallpaper-response.ts'
+import { wallpaperRecovery } from '../src/client/wallpaper-recovery.ts'
 
-type Outcome = 'minor' | 'major' | 'seam' | 'unknown' | 'pass' | 'coarse-layout' | 'near-layout' | 'relative-layout' | 'near-right-layout' | 'missing-primary' | 'car-outside' | 'car-left-estimate' | 'car-left-measured' | 'high-layout-estimate' | 'high-redraw-with-room'
+type Outcome = 'minor' | 'major' | 'seam' | 'unknown' | 'pass' | 'coarse-layout' | 'aspect-layout' | 'near-layout' | 'relative-layout' | 'near-right-layout' | 'missing-primary' | 'car-outside' | 'car-left-estimate' | 'car-left-measured' | 'high-layout-estimate' | 'high-redraw-with-room' | 'top-two-pixels' | 'top-measured'
 const receipt = z.object({ runId: z.string() })
 const bodyRect = { x: 0.25, y: 0.4, width: 0.45, height: 0.32 }
-const legacyPlacement = wallpaperProcessingSchema.parse({ ...resolveWallpaperProcessing(), acceptance: { version: 'practical-v2', expansionReview: { version: 'expansion-first-v1' } } })
+const historicalProcessing = resolveWallpaperProcessing({ detailReview: undefined, acceptance: { version: 'practical-v2', nearBoundaryRecheck: {} } })
+const legacyPlacement = wallpaperProcessingSchema.parse({ ...historicalProcessing, acceptance: { version: 'practical-v2', expansionReview: { version: 'expansion-first-v1' } } })
+const historicalPracticalReview = { version: 'wallpaper-review-source-v4', text: 'Compare the supplied actual output with its original. Return the requested compact practical-v2 JSON with actualLayout, defects, uncertainties, sourcePreservation and sourceStyle. Locate the frozen primary identities in the actual output and report visible damage or uncertainty independently. This frozen protocol does not request original-visible size calibration.' } as const
 
-async function workflow(t: TestContext, outcomes: Outcome[], lowOfficialResolution = false, correctCompanion = false, holdSuccessfulReceipt = false, holdInitialPlan = false, referenceCase: 'bird' | 'large-jpeg' | 'automobile' | 'attachment-rejected' | 'transparent-subscription' | 'native-seam' | 'isolated-seam' | 'full-span-edge' | 'wide-source-estimate' | 'unknown-source-estimate' | 'wide-abstract' | 'relative-then-edge' = 'bird') {
+async function workflow(t: TestContext, outcomes: Outcome[], lowOfficialResolution = false, correctCompanion = false, holdSuccessfulReceipt = false, holdInitialPlan = false, referenceCase: 'bird' | 'short-subject' | 'large-jpeg' | 'automobile' | 'attachment-rejected' | 'transparent-subscription' | 'native-seam' | 'isolated-seam' | 'full-span-edge' | 'wide-source-estimate' | 'unknown-source-estimate' | 'wide-abstract' | 'relative-then-edge' = 'bird', freezeHistoricalReview = true, generationInputProtocol: 'current' | 'historical-original-only' = 'current') {
   let exportDirectory: string
   const f = await serviceFixture(undefined, referenceCase === 'large-jpeg' ? { maxImportBytes: 20 * 1024 * 1024, maxReferenceBytes: 20 * 1024 * 1024, maxPixels: 80_000_000, previewMaxDimension: 512 } : {}, { pickLocalPaths: async () => [exportDirectory] })
   exportDirectory = f.root
   const context = new Context(), llm = new LlmRuntime(context), attachments = new LocalAttachmentStore(context, { dshHome: f.root, ...(referenceCase === 'attachment-rejected' ? { maxImageBytes: 1 } : {}) })
   const submittedImages: { mediaType: string; bytes: number; digest: string }[] = []
+  const admittedInputs = new Map<ImageAttachmentRef['attachmentId'], SaveImageAttachment>()
   const requests: ImageGenerationRequest[] = []
   const saveImages = attachments.saveImages.bind(attachments)
   attachments.saveImages = async inputs => {
     submittedImages.push(...inputs.map(input => ({ mediaType: input.mediaType, bytes: input.data.byteLength, digest: createHash('sha256').update(input.data).digest('hex') })))
-    return saveImages(inputs)
+    const references = await saveImages(inputs)
+    inputs.forEach((input, index) => {
+      const reference = references[index]; assert.ok(reference)
+      admittedInputs.set(reference.attachmentId, input)
+    })
+    return references
   }
   t.after(async () => { try { await f.cleanup() } finally { await context.fiber.dispose() } })
   f.host.llm = llm; f.host.attachments = attachments
-  f.service.config.wallpaper.processing = resolveWallpaperProcessing()
+  // Existing cases retain their local-review protocol; current admission is exercised separately below.
+  f.service.config.wallpaper.processing = historicalProcessing
   f.service.config.wallpaper.repairPolicy = wallpaperRepairPolicySchema.parse({})
   f.service.config.wallpaper.imageProvider = lowOfficialResolution ? 'visual-curator-openai' : 'isolated-practical-images'
   f.service.config.wallpaper.imageModel = 'isolated-model'
+  context.effect(() => llm.registerImageProvider(f.service.config.wallpaper.imageProvider, {
+    listModels: async () => [{ id: 'isolated-model', name: 'Isolated images' }],
+    async generate() { throw new Error('The fixture supplies explicit startImageGeneration receipts.') },
+  }))
   f.service.config.wallpaper.decision = { version: 'wallpaper-decision-v1', enabled: false, maxRoundsPerImage: 2, maxDetailRequests: 1 }
   f.service.config.wallpaper.clarity = claritySettingsSchema.parse({ enabled: false })
   const transparentSubscription = referenceCase === 'transparent-subscription'
@@ -53,6 +69,7 @@ async function workflow(t: TestContext, outcomes: Outcome[], lowOfficialResoluti
   const fullSpanEdge = referenceCase === 'full-span-edge'
   const wideAbstract = referenceCase === 'wide-abstract'
   const relativeThenEdge = referenceCase === 'relative-then-edge'
+  const observedSourceRect = fullSpanEdge ? { x: 0.25, y: 0.195, width: 0.5, height: 0.42 } : referenceCase === 'short-subject' ? { x: 0.1, y: 0.3, width: 0.8, height: 0.4 } : { x: 0.1, y: 0.1, width: 0.8, height: 0.8 }
   const pairedSubjects = [
     { entityId: 'bird', name: 'Bird', rect: { x: 0.13, y: 0.39, width: 0.26, height: 0.37 } },
     { entityId: 'drink', name: 'Drink', rect: { x: 0.6, y: 0.34, width: 0.27, height: 0.42 } },
@@ -67,7 +84,7 @@ async function workflow(t: TestContext, outcomes: Outcome[], lowOfficialResoluti
   } else source = await sharp({ create: { width: fullSpanEdge ? 1845 : wideAbstract ? 1672 : 1000, height: fullSpanEdge ? 3280 : wideAbstract ? 941 : 1600, channels: 3, background: '#c9d4ca' } }).png().toBuffer()
   const filename = referenceCase === 'large-jpeg' ? 'large-original.jpg' : 'bird-original.png'
   const path = join(f.root, filename); await writeFile(path, source)
-  const tasks = new Map<string, ImageGenerationTask>(), generated: Buffer[] = [], reviews: string[] = [], reviewRequests: { requestId: string; roles: string[]; nativeSeamScreen: boolean }[] = []
+  const tasks = new Map<string, ImageGenerationTask>(), generated: Buffer[] = [], reviews: string[] = [], reviewRequests: { requestId: string; roles: string[]; nativeSeamScreen: boolean }[] = [], fixtureErrors: string[] = []
   let plans = 0
   let confirmationArrival: (() => void) | undefined
   llm.getImageGeneration = async handle => {
@@ -136,8 +153,8 @@ async function workflow(t: TestContext, outcomes: Outcome[], lowOfficialResoluti
     const reviewSchema = measuredSource || safetyCrop && !cropOnly ? { ...z.object({ properties: z.record(z.string(), z.unknown()), required: z.array(z.string()).optional() }).parse(resolveSchema(descriptor.outputSchema.properties.review)), $defs: descriptor.outputSchema.$defs } : descriptor.outputSchema
     let output: object
     if (input.operation === 'wallpaper-plan') {
-      plans++
-      const rect = fullSpanEdge ? { x: 0.25, y: 0.195, width: 0.5, height: 0.42 } : { x: 0.1, y: 0.1, width: 0.8, height: 0.8 }
+      if (descriptor.outputSchema.properties.objectRoles) plans++
+      const rect = observedSourceRect
       output = { version: 1, imageVersionId: original.imageVersionId, mode: 'single', subject: 'Bird', evidence: 'One main bird is visible.', priorities: [], anchors: ['Soft natural woodland background.'], truncations: [], uncertainties: [],
         objectRoles: [{ entityId: 'bird', name: 'Bird', role: 'primary', safetyClass: referenceCase === 'automobile' ? 'automobile' : 'general', evidence: 'The visible main subject is the focal object.', rect, sourceEdges: [] }], regions: [{ entityId: 'bird', name: 'Bird body', role: 'subject', rect }], reason: 'Keep the main subject prominent below the upper band.', editPrompt: 'Extend the original soft woodland light and natural foliage around the focal subject.' }
       if (wideAbstract) output = { ...output, mode: 'abstract', subject: 'Continuous paper ribbons', evidence: 'The full image is a repeating texture.', anchors: ['Overlapping paper ribbons.'], regions: [], objectRoles: [] }
@@ -168,7 +185,8 @@ async function workflow(t: TestContext, outcomes: Outcome[], lowOfficialResoluti
       assert.equal(instructions.includes('subjectIntegrity必须'), false)
       const roles = input.images.map(image => image.role)
       const edgeConfirmation = input.requestId.endsWith(':actual-edge:layout-confirm')
-      if (placementCrop) assert.deepEqual(roles, ['actual-wallpaper', 'wallpaper-original', 'actual-wallpaper-detail-only', 'actual-wallpaper-detail-only'])
+      if (input.requestId.includes(':final-review:') && !safetyCrop) assert.deepEqual(roles, ['actual-wallpaper', 'wallpaper-original', 'wallpaper-native-reference-only'])
+      else if (placementCrop) assert.deepEqual(roles, ['actual-wallpaper', 'wallpaper-original', 'actual-wallpaper-detail-only', 'actual-wallpaper-detail-only'])
       else if (edgeConfirmation || safetyCrop) {
         assert.ok(roles.includes('actual-wallpaper-detail-only'))
         assert.ok(roles.includes('wallpaper-original'))
@@ -177,8 +195,8 @@ async function workflow(t: TestContext, outcomes: Outcome[], lowOfficialResoluti
         'actual-wallpaper', ...(instructions.includes('borderlineRegions') ? ['actual-wallpaper-detail-only'] : []), 'wallpaper-layout-only', 'wallpaper-original',
       ])
       else if (nativeSeam || isolatedSeam || fullSpanEdge || wideAbstract) assert.deepEqual(roles.slice(0, 2), ['actual-wallpaper', 'wallpaper-original'])
-      else if (transparentSubscription) assert.deepEqual(roles, ['actual-wallpaper', 'wallpaper-original', ...(input.requestId.includes(':final-review:') ? ['wallpaper-native-reference-only'] : [])])
-      else assert.deepEqual(roles, ['actual-wallpaper', 'wallpaper-original'])
+      else if (transparentSubscription) assert.deepEqual(roles, ['actual-wallpaper', 'wallpaper-original', ...(input.requestId.includes(':final-review:') ? ['wallpaper-native-reference-only'] : roles.includes('wallpaper-layout-only') ? ['wallpaper-layout-only'] : [])])
+      else assert.deepEqual(roles, ['actual-wallpaper', 'wallpaper-original', ...(roles.includes('wallpaper-layout-only') ? ['wallpaper-layout-only'] : [])])
       reviewRequests.push({ requestId: input.requestId, roles, nativeSeamScreen: instructions.includes('nativeSeamScreen') })
       const actual = input.images.find(image => image.role === 'actual-wallpaper'); assert.ok(actual)
       reviews.push(actual.imageVersionId)
@@ -191,7 +209,7 @@ async function workflow(t: TestContext, outcomes: Outcome[], lowOfficialResoluti
           if (signal.aborted) aborted()
         })
       }
-      const outcome = outcomes.shift(); assert.ok(outcome, 'Every actual review has one explicitly scripted observation')
+      const outcome = outcomes.shift(); assert.ok(outcome, `Every actual review has one explicitly scripted observation: ${input.requestId}`)
       const run = f.repository.list('run').find(row => input.requestId.startsWith(row.id + ':')); assert.ok(run)
       const current = wallpaperStateSchema.parse(dataOf(run).checkpoint.wallpaper).items.find(item => item.originalId === original.imageVersionId)?.attempts.at(-1); assert.ok(current)
       const sourceGeometry = f.domain.require('imageVersion', original.imageVersionId).geometry
@@ -201,13 +219,16 @@ async function workflow(t: TestContext, outcomes: Outcome[], lowOfficialResoluti
       const carLeft = outcome === 'car-left-estimate' ? 0.135 : 0.145
       const actualRect = outcome === 'car-outside' ? { x: 0.1, y: 0.44, width: 0.8, height: 0.2 }
         : outcome === 'car-left-estimate' || outcome === 'car-left-measured' ? { ...positionedBody, x: carLeft, width: positionedBody.x + positionedBody.width - carLeft }
+        : outcome === 'top-two-pixels' || outcome === 'top-measured' ? { ...positionedBody, y: (outcome === 'top-two-pixels' ? 1030 : 1046) / 3280 }
         : outcome === 'high-layout-estimate' ? { ...positionedBody, y: 0.322, height: 0.34 }
         : outcome === 'high-redraw-with-room' ? { ...positionedBody, y: positionedBody.y + positionedBody.height / 2 - 0.066 - 0.22, height: 0.44 }
         : outcome === 'coarse-layout' ? { ...bodyRect, x: 0.465, width: 0.49 }
+        : outcome === 'aspect-layout' ? { ...positionedBody, x: positionedBody.x + positionedBody.width * 0.3, width: positionedBody.width * 0.4 }
         : outcome === 'near-layout' ? { ...positionedBody, x: 258 / 1845 - positionedBody.width * 0.031 } : positionedBody
       output = { reviewVersion: 'wallpaper-review-source-v4', protocol: 'practical-v1', sourceImageVersionId: original.imageVersionId, outputImageVersionId: actual.imageVersionId, mode: wideAbstract ? 'abstract' : 'single', subject: wideAbstract ? 'Continuous paper ribbons' : 'Bird', actualLayout: { regions: bird ? [{ entityId: 'bird', name: 'Bird body', role: 'subject', scope: 'core', safetyClass: 'general', rect: actualRect }] : [] },
         defects: outcome === 'minor' ? [{ kind: 'style-change', severity: 'minor', reason: 'Natural added leaves remain consistent with the woodland style.' }] : outcome === 'major' ? [{ kind: 'duplicate-subject', severity: 'major', reason: 'An extra independent bird duplicates the focal subject.', outputRect: { x: 0.7, y: 0.55, width: 0.2, height: 0.2 } }] : outcome === 'seam' ? [{ kind: 'collage-seam', severity: 'major', reason: 'Paired hard lines visibly cut the scene into a central patch.', outputRect: { x: 0.12, y: 0.29, width: 0.06, height: 0.45 } }] : [],
         uncertainties: outcome === 'unknown' ? ['The eye detail cannot be confirmed from the available final pixels.'] : [] }
+      if (safetyCrop && outcome === 'unknown') output = { ...output, actualLayout: { regions: [] } }
       if (relativeThenEdge) output = { ...output, mode: 'group', subject: 'Bird and drink', actualLayout: { regions: pairedSubjects.map(subject => {
         const rect = positioned(subject.rect)
         if (subject.entityId === 'bird') return { ...subject, role: 'subject', scope: 'core', safetyClass: 'general', rect }
@@ -224,34 +245,264 @@ async function workflow(t: TestContext, outcomes: Outcome[], lowOfficialResoluti
         ...current.plan.objectRoles?.map(object => ({ entityId: object.entityId, name: object.name, role: 'subject', scope: 'core', rect: positioned(object.rect) })) ?? [],
       ] } }
     }
-    const response = wallpaperFixtureResponse(measuredSource ? { ...wire, outputSchema: reviewSchema } : wire, output)
+    if (input.operation === 'wallpaper-review' && reviewSchema.properties.sourceMeasurements !== undefined) {
+      const sourceSubjects = wideAbstract ? [] : relativeThenEdge ? pairedSubjects : holdInitialPlan ? [
+        { entityId: 'bird', rect: { x: 0.25, y: 0.1, width: 0.35, height: 0.6 } },
+        { entityId: 'companion', rect: { x: 0.1, y: 0.35, width: 0.25, height: 0.35 } },
+        { entityId: 'jelly', rect: { x: 0.65, y: 0.65, width: 0.2, height: 0.2 } },
+      ] : [
+        { entityId: 'bird', rect: sourceEstimate ? measuredRect : observedSourceRect },
+        ...(correctCompanion && plans > 1 ? [{ entityId: 'companion', rect: { x: 0.1, y: 0.4, width: 0.25, height: 0.3 } }] : []),
+      ]
+      output = { ...output, sourceMeasurements: { sourceImageVersionId: original.imageVersionId, measurements: sourceSubjects.map(subject => referenceCase === 'unknown-source-estimate'
+        ? { entityId: subject.entityId, result: 'unknown', reason: 'The independently scripted original edge is unresolved.' }
+        : { entityId: subject.entityId, result: 'measured', rect: subject.rect, reason: 'Independent original-only fixture observation; this rectangle is not inferred from the output or current placement.' }) } }
+    }
+    const response = wallpaperFixtureResponse(measuredSource ? { ...wire, outputSchema: reviewSchema } : wire, output, f.repository.list('imageVersion'))
     const data = measuredSource ? { sourceMeasurements: { sourceImageVersionId: original.imageVersionId, measurements: relativeThenEdge
       ? pairedSubjects.map(({ entityId, rect }) => ({ entityId, result: 'measured', rect, reason: 'Only the visible object belongs inside the original rectangle.' })) : referenceCase === 'wide-source-estimate'
       ? [{ entityId: 'bird', result: 'measured', rect: measuredRect, reason: 'Only the visible object belongs inside the original rectangle.' }]
       : [{ entityId: 'bird', result: 'unknown', reason: 'No independent source measurement was scripted.' }] }, review: response } : response
     return { status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify(data) }, finish_reason: 'stop' }] })) }
   }
+  const scriptedRequest = f.http.request.bind(f.http)
+  f.http.request = async (url, request) => {
+    try { return await scriptedRequest(url, request) }
+    catch (error) { fixtureErrors.push(String(error)); throw error }
+  }
   await f.service.initialize()
   const start = async (waitForCompletion = true) => {
+    const historical = freezeHistoricalReview && f.service.config.wallpaper.processing?.detailReview === undefined
+    const startJob = f.jobs.start
+    let historicalJob: Parameters<typeof startJob>[0] | undefined
+    if (historical) f.jobs.start = spec => { historicalJob = spec; return brandString<JobId>('isolated-frozen-practical-job') }
     const { runId } = receipt.parse(await f.action('direct-crop-start', { operationId: 'isolated-practical-start', name: 'Practical woodland wallpaper', source: { kind: 'local', files: [{ path, name: filename }] } }))
+    if (historical) {
+      const run = f.domain.require('run', runId), spec = specOf(run)
+      const frozen = wallpaperSettingsSchema.parse(spec.fixed.wallpaper)
+      frozen.clarity = f.service.config.wallpaper.clarity
+      frozen.backgroundResolution = f.service.config.wallpaper.backgroundResolution
+      delete frozen.compositionPolicy
+      if (frozen.sourceIntentPolicy?.alignment === 'subject-fill-v1') {
+        frozen.sourceIntentPolicy = { ...frozen.sourceIntentPolicy, boundaryInspection: 'projected-crop-v1' }
+        if (relativeThenEdge) {
+          delete frozen.sourceIntentPolicy.wholeSubjectSafety
+          delete frozen.sourceIntentPolicy.outlineVerification
+          delete frozen.sourceIntentPolicy.peripheralFrameAdaptation
+        }
+      }
+      const prompts = wallpaperPromptBundleSchema.parse({ ...z.record(z.string(), z.unknown()).parse(spec.fixed.prompts), review: historicalPracticalReview })
+      const generationFixed = { ...spec.fixed }
+      if (frozen.backgroundResolution?.enabled || isolatedSeam || fullSpanEdge) delete generationFixed.resolutionPolicy
+      if (generationInputProtocol === 'historical-original-only') {
+        generationFixed.completeCanvasInputPolicy = 'sole-original-v1'
+        delete generationFixed.expansionPreviewPrompt
+        delete generationFixed.sourceAlignmentReview
+      }
+      const fixed = { ...generationFixed, wallpaper: toJson(frozen), prompts: toJson(prompts), promptDigest: contentDigest(prompts), criticalBoundaryReview: 'localized-v1' }
+      const record = runSchema.parse({ ...run, spec: toJson({ ...spec, fixed, specDigest: contentDigest({ kind: spec.kind, config: spec.config, input: spec.input, fixed }) }) })
+      const aggregateId = 'run:' + runId, manifest = f.repository.manifest(aggregateId); assert.ok(manifest)
+      await f.repository.commit({ aggregateId, expectedRevision: manifest.revision, operationId: 'freeze-historical-local-review', request: { criticalBoundaryReview: fixed.criticalBoundaryReview }, records: [record], state: { runId } })
+      assert.ok(historicalJob)
+      f.jobs.start = startJob
+      startJob(historicalJob)
+    }
     if (waitForCompletion) await f.jobs.drain()
     return runId
   }
   const state = (runId: string) => wallpaperStateSchema.parse(dataOf(f.domain.require('run', runId)).checkpoint.wallpaper)
-  const diagnostics = () => JSON.stringify(f.repository.list('request').map(row => ({ state: row.state, diagnostics: z.object({ diagnostics: z.unknown().optional() }).parse(row.data).diagnostics })))
+  const pixelDigest = async (bytes: Uint8Array) => createHash('sha256').update(await sharp(Buffer.from(bytes)).removeAlpha().toColourspace('srgb').raw().toBuffer()).digest('hex')
+  const verifyPositionedInput = async (runId: string, generationIndex: number) => {
+    const item = state(runId).items[0], attempt = item?.attempts[generationIndex], request = requests[generationIndex]
+    assert.ok(item?.originalId && attempt?.canvasId && request?.mask)
+    const input = attempt.generationInput; assert.ok(input?.version === 'wallpaper-edit-input-v10')
+    assert.deepEqual(input.references.map(reference => reference.role), ['canvas', 'subject-detail'])
+    assert.equal(request.background, 'opaque')
+    const [master, detail] = request.references; assert.ok(master && detail)
+    assert.deepEqual(input.references.map(({ attachmentId, width, height }) => ({ attachmentId, width, height })), request.references.map(({ attachmentId, width, height }) => ({ attachmentId, width, height })))
+    assert.equal(input.mask.attachmentId, request.mask.attachmentId)
+    const masterInput = admittedInputs.get(master.attachmentId), detailInput = admittedInputs.get(detail.attachmentId)
+    assert.ok(masterInput && detailInput)
+    const canvas = f.domain.require('imageVersion', attempt.canvasId), original = f.domain.require('imageVersion', item.originalId)
+    const settings = wallpaperSettingsSchema.parse(specOf(f.domain.require('run', runId)).fixed.wallpaper)
+    assert.deepEqual([canvas.geometry.width, canvas.geometry.height], [settings.width, settings.height])
+    // Compare the real pre-admission pixels; normalization may encode and resize the provider reference as JPEG.
+    assert.equal(await pixelDigest(masterInput.data), await pixelDigest(await f.files.read(canvas.blob)))
+    const subjects = attempt.plan.regions.filter(region => region.role === 'subject'), subject = subjects[0]
+    assert.ok(subject && subjects.length === 1)
+    const rect = subject.rect, left = Math.floor(rect.x * original.geometry.width), top = Math.floor(rect.y * original.geometry.height)
+    const right = Math.ceil((rect.x + rect.width) * original.geometry.width), bottom = Math.ceil((rect.y + rect.height) * original.geometry.height)
+    assert.deepEqual(input.references[1].sourceRect, { x: left / original.geometry.width, y: top / original.geometry.height, width: (right - left) / original.geometry.width, height: (bottom - top) / original.geometry.height })
+    const expectedDetail = await sharp(Buffer.from(await f.files.read(original.blob))).extract({ left, top, width: right - left, height: bottom - top }).png().toBuffer()
+    assert.equal(await pixelDigest(detailInput.data), await pixelDigest(expectedDetail))
+    for (const reference of request.references) {
+      const stored = await attachments.readImage(reference), digest = createHash('sha256').update(stored.data).digest('hex')
+      assert.equal(reference.attachmentId, 'sha256:' + digest)
+      assert.ok(generated.slice(0, generationIndex).every(previous => createHash('sha256').update(previous).digest('hex') !== digest), 'A correction must not use the rejected provider frame as its source')
+    }
+    const { data, info } = await sharp(await readFile(attachments.fileHostPath(request.mask))).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+    assert.deepEqual([info.width, info.height], [master.width, master.height])
+    assert.deepEqual([input.mask.width, input.mask.height], [master.width, master.height])
+    assert.ok(data.some((alpha, index) => index % info.channels === 3 && alpha === 0), 'Exposed background remains editable')
+    for (const region of wallpaperGeometry(original.geometry, attempt.plan, settings, settings.sourceIntentPolicy).regions.filter(region => region.role !== 'anchor')) {
+      const x0 = Math.max(0, Math.ceil(region.left / settings.width * info.width)), y0 = Math.max(0, Math.ceil(region.top / settings.height * info.height))
+      const x1 = Math.min(info.width, Math.floor((region.left + region.width) / settings.width * info.width)), y1 = Math.min(info.height, Math.floor((region.top + region.height) / settings.height * info.height))
+      assert.ok(x1 > x0 && y1 > y0)
+      let minimumAlpha = 255
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) minimumAlpha = Math.min(minimumAlpha, data.readUInt8((y * info.width + x) * info.channels + 3))
+      assert.equal(minimumAlpha, 255, `${region.name} must remain protected throughout its projected region`)
+    }
+  }
+  const verifyOriginalOnlyInput = async (runId: string, generationIndex: number) => {
+    const item = state(runId).items[0], attempt = item?.attempts[generationIndex], request = requests[generationIndex]
+    assert.ok(item?.originalId && attempt && request)
+    const input = attempt.generationInput; assert.ok(input?.version === 'wallpaper-edit-input-v4')
+    assert.deepEqual(input.references.map(reference => reference.role), ['original'])
+    assert.equal(request.mask, undefined)
+    assert.equal(request.references.length, 1)
+    const reference = request.references[0]; assert.ok(reference)
+    const admitted = admittedInputs.get(reference.attachmentId); assert.ok(admitted)
+    const original = f.domain.require('imageVersion', item.originalId), asset = f.domain.require('asset', original.assetId)
+    assert.ok(asset.originalBlob)
+    assert.equal(createHash('sha256').update(admitted.data).digest('hex'), createHash('sha256').update(await f.files.read(asset.originalBlob)).digest('hex'))
+  }
+  const verifyResizedOutput = async (runId: string, generationIndex: number) => {
+    const item = state(runId).items[0], attempt = item?.attempts[generationIndex], scripted = generated[generationIndex]
+    assert.ok(attempt?.generatedImageId && attempt.outputId && scripted)
+    assert.equal(attempt.backgroundResolution, undefined)
+    const native = f.domain.require('imageVersion', attempt.generatedImageId), delivered = f.domain.require('imageVersion', attempt.outputId)
+    const nativeBytes = await f.files.read(native.blob), actual = await f.files.read(delivered.blob)
+    const expectedNative = await sharp(scripted).removeAlpha().toColourspace('srgb').raw().toBuffer()
+    assert.deepEqual(await sharp(nativeBytes).removeAlpha().toColourspace('srgb').raw().toBuffer(), expectedNative)
+    assert.equal(delivered.geometry.width, 1845); assert.equal(delivered.geometry.height, 3280)
+    const expected = await sharp(scripted).resize(1845, 3280, { fit: 'fill' }).toColourspace('srgb').raw().toBuffer()
+    assert.deepEqual(await sharp(actual).raw().toBuffer(), expected)
+  }
+  const diagnostics = () => JSON.stringify({ fixtureErrors, reviewRequests, requests: f.repository.list('request').map(row => ({ state: row.state, diagnostics: z.object({ diagnostics: z.unknown().optional() }).parse(row.data).diagnostics })) })
   const holdNextConfirmation = () => {
     const arrived = Promise.withResolvers<void>()
     confirmationArrival = arrived.resolve
     return arrived.promise
   }
-  return { f, start, state, generated, tasks, requests, reviews, reviewRequests, outcomes, plans: () => plans, diagnostics, releaseReceipt: () => { holdSuccessfulReceipt = false }, holdNextConfirmation, source, submittedImages, attachmentLimit: attachments.imageLimits.maxImageBytes }
+  return { f, start, state, generated, tasks, requests, reviews, reviewRequests, outcomes, plans: () => plans, diagnostics, releaseReceipt: () => { holdSuccessfulReceipt = false }, holdNextConfirmation, source, submittedImages, attachmentLimit: attachments.imageLimits.maxImageBytes, verifyPositionedInput, verifyOriginalOnlyInput, verifyResizedOutput }
 }
 
-test('practical minor natural-background variation gets one final compact review after normal official-image resizing', async t => {
+for (const local of ['top-measured', 'top-two-pixels', 'unknown'] as const) test(`disabled review measures only the violated top before an available rework: ${local}`, async t => {
+  const w = await workflow(t, ['top-two-pixels', local, ...(local === 'top-two-pixels' ? ['pass' as const] : [])])
+  w.f.service.config.wallpaper.processing = resolveWallpaperProcessing()
+  w.f.service.config.wallpaper.maxEditsPerImage = 2
+  w.f.service.config.wallpaper.maxReworks = 1
+  const runId = await w.start(), item = w.state(runId).items[0]; assert.ok(item, w.diagnostics())
+  const calls = w.reviewRequests.filter(request => request.requestId.endsWith(':safety-crops'))
+  assert.equal(calls.length, 1, JSON.stringify({ status: item.status, reason: item.reason, errorCode: item.errorCode, generated: w.generated.length }) + w.diagnostics())
+  const request = w.f.repository.list('request').find(row => z.object({ bundle: z.object({ requestId: z.literal(calls[0]!.requestId) }) }).safeParse(row.data).success); assert.ok(request)
+  const bundle = z.object({ bundle: z.object({ inputText: z.string() }) }).parse(request.data).bundle
+  const input = z.object({ input: z.object({ usage: z.object({ borderlineRegions: z.array(z.object({ edge: z.string() })) }) }) }).parse(JSON.parse(bundle.inputText))
+  assert.deepEqual([...new Set(input.input.usage.borderlineRegions.map(region => region.edge))], ['top'])
+  assert.equal(w.plans(), 1)
+  assert.equal(w.generated.length, local === 'top-two-pixels' ? 2 : 1)
+  if (local === 'unknown') { assert.equal(item.status, 'needs-review'); assert.equal(item.reason, 'boundary-review-unavailable'); return }
+  assert.equal(item.status, 'passed', w.diagnostics())
+  assert.deepEqual(w.outcomes, [])
+})
+
+test('disabled review holds the saved output when the pre-rework safety budget is exhausted', async t => {
+  const w = await workflow(t, ['top-two-pixels'])
+  w.f.service.config.wallpaper.processing = resolveWallpaperProcessing()
+  w.f.service.config.wallpaper.maxEditsPerImage = 2
+  w.f.service.config.wallpaper.maxReworks = 1
+  w.f.service.config.limits.maxVisionCalls = 3
+  const runId = await w.start(), item = w.state(runId).items[0]; assert.ok(item, w.diagnostics())
+  assert.equal(item.status, 'needs-review', JSON.stringify({ reason: item.reason, errorCode: item.errorCode, generated: w.generated.length }) + w.diagnostics())
+  assert.equal(item.reason, 'boundary-review-unavailable')
+  assert.equal(w.generated.length, 1)
+  assert.equal(w.reviewRequests.filter(request => request.requestId.endsWith(':safety-crops')).length, 0)
+})
+
+for (const outcome of ['top-two-pixels', 'unknown'] as const) test(`disabled local review preserves the first full-frame failure without requesting more image evidence: ${outcome}`, async t => {
+  const w = await workflow(t, [outcome])
+  w.f.service.config.wallpaper.processing = resolveWallpaperProcessing()
+  w.f.service.config.wallpaper.maxEditsPerImage = 1
+  w.f.service.config.wallpaper.maxReworks = 0
+  const runId = await w.start(), run = w.f.domain.require('run', runId)
+  const frozen = wallpaperSettingsSchema.parse(specOf(run).fixed.wallpaper)
+  assert.equal(frozen.processing?.detailReview, 'disabled-v1')
+  const item = w.state(runId).items[0], attempt = item?.attempts.at(-1)
+  assert.ok(item && attempt?.review && attempt.outputId, JSON.stringify({ item, calls: w.reviewRequests }) + w.diagnostics())
+  const review = wallpaperStoredSourceReviewV4Schema.parse(attempt.review)
+  assert.equal(wallpaperPromptBundleSchema.parse(specOf(run).fixed.prompts).review.sourceMeasurement, 'source-visible-v1')
+  assert.equal(review.practicalReview?.sourceMeasurementStatus, 'calibrated')
+  assert.equal(item.status, 'needs-review', JSON.stringify({ reason: item.reason, review, calls: w.reviewRequests }))
+  assert.notEqual(wallpaperVerdict(review), 'pass')
+  if (outcome === 'top-two-pixels') {
+    assert.equal(review.checks.protection.result, 'violated')
+    assert.ok(review.layoutChecks.some(check => check.startsWith('safe-top-overlap:')))
+    assert.equal(review.actualLayout.regions[0]?.rect.y, 1030 / 3280)
+  } else assert.deepEqual(review.practicalReview?.uncertainties, ['The eye detail cannot be confirmed from the available final pixels.'])
+  assert.equal(w.generated.length, 1)
+  assert.equal(item.attempts.length, 1)
+  assert.deepEqual(w.reviews, [attempt.outputId])
+  assert.equal(w.reviewRequests.length, 1)
+  assert.ok(w.reviewRequests.every(request => !/:safety-crops|:placement-crops|:layout-confirm|:boundary-detail|:critical-detail/u.test(request.requestId)))
+  assert.deepEqual(w.outcomes, [])
+  assert.equal(attempt.boundaryReview, undefined)
+  assert.equal(review.criticalDetail, undefined)
+  assert.equal(attempt.backgroundResolution, undefined)
+  const view = wallpaperViewSchema.parse(await w.f.action('wallpaper-read', { sourceRunId: runId, runId }))
+  assert.notEqual(wallpaperRecovery(view, item, attempt).kind, 'reinspect')
+  assert.equal(w.f.repository.list('selection').length, 0)
+  assert.equal(w.f.repository.list('export').length, 0)
+})
+
+test('a calibrated source-visible review holds a real aspect failure without the legacy layout confirmation when details are enabled', async t => {
+  const w = await workflow(t, ['aspect-layout', 'aspect-layout', 'aspect-layout'], false, false, false, false, 'short-subject', false)
+  w.f.service.config.wallpaper.maxEditsPerImage = 1
+  w.f.service.config.wallpaper.maxReworks = 0
+  const runId = await w.start(), run = w.f.domain.require('run', runId)
+  const frozen = wallpaperSettingsSchema.parse(specOf(run).fixed.wallpaper)
+  assert.equal(frozen.processing?.detailReview, undefined)
+  assert.equal(wallpaperPromptBundleSchema.parse(specOf(run).fixed.prompts).review.sourceMeasurement, 'source-visible-v1')
+  const item = w.state(runId).items[0], attempt = item?.attempts.at(-1)
+  assert.ok(item && attempt?.review && attempt.outputId, w.diagnostics())
+  const checked = wallpaperStoredSourceReviewV4Schema.parse(attempt.review)
+  assert.equal(item.status, 'needs-review', item.reason + w.diagnostics())
+  assert.ok(checked.layoutChecks.includes('subject-aspect-changed:Bird body'), JSON.stringify(checked.layoutChecks))
+  assert.ok(checked.layoutChecks.every(check => !['subject-overflow:', 'safe-top-overlap:', 'critical-outside:'].some(prefix => check.startsWith(prefix))), JSON.stringify(checked.layoutChecks))
+  assert.equal(checked.practicalReview?.sourceMeasurementStatus, 'calibrated', JSON.stringify({ calls: w.reviewRequests, practical: checked.practicalReview }))
+  assert.equal(checked.practicalReview?.sourceMeasurements?.sourceImageVersionId, item.originalId)
+  assert.deepEqual(checked.practicalReview?.sourceMeasurements?.measurements.map(row => row.entityId), ['bird'])
+  assert.equal(w.generated.length, 1)
+  assert.equal(item.edits, 1)
+  assert.equal(item.attempts.length, 1)
+  assert.equal(w.reviewRequests.length, 1, JSON.stringify(w.reviewRequests))
+  assert.ok(w.reviewRequests.every(request => !/:layout-confirm|:safety-crops|:placement-crops|:boundary-detail|:critical-detail/u.test(request.requestId)))
+})
+
+for (const outcome of ['top-measured', 'top-two-pixels', 'unknown'] as const) test(`a top estimate on the resized delivery uses localized pixels: ${outcome}`, async t => {
+  const w = await workflow(t, ['top-two-pixels', outcome], true, false, false, false, 'bird', false)
+  w.f.service.config.wallpaper.backgroundResolution = backgroundResolutionSettingsSchema.parse({ enabled: true })
+  w.f.service.config.wallpaper.maxEditsPerImage = 1
+  const runId = await w.start(), item = w.state(runId).items[0]!
+  const run = w.f.domain.require('run', runId), frozen = wallpaperSettingsSchema.parse(specOf(run).fixed.wallpaper)
+  assert.equal(frozen.compositionPolicy?.version, 'category-aware-v2')
+  assert.equal(frozen.processing?.detailReview, undefined)
+  assert.equal(wallpaperPromptBundleSchema.parse(specOf(run).fixed.prompts).review.sourceMeasurement, 'source-visible-v1')
+  assert.equal(item.status, outcome === 'top-measured' ? 'passed' : 'needs-review', JSON.stringify({ reason: item.reason, requests: w.reviewRequests, review: item.attempts.at(-1)?.review }) + w.diagnostics())
+  assert.equal(w.generated.length, 1)
+  assert.equal(w.reviewRequests.length, 2)
+  assert.ok(w.reviewRequests[1]?.requestId.endsWith(':safety-crops'))
+  assert.ok(w.reviewRequests[1]?.roles.includes('actual-wallpaper-detail-only'))
+  assert.equal(item.attempts.at(-1)?.backgroundResolution, undefined)
+  assert.deepEqual(w.outcomes, [])
+})
+
+test('minor background variation passes one necessary final review without corrective work', async t => {
   const w = await workflow(t, ['minor'], true), runId = await w.start()
   const run = w.f.domain.require('run', runId), item = w.state(runId).items[0]!, attempt = item.attempts.at(-1)!
   assert.equal(item.status, 'passed', JSON.stringify({ reason: item.reason, code: item.errorCode, step: item.failedStep, generations: w.generated.length, attempts: item.attempts.map(row => ({ checks: row.checks, generatedImageId: row.generatedImageId, outputId: row.outputId, generationFailure: row.generationFailure })) }) + w.diagnostics())
   assert.equal(w.generated.length, 1); assert.equal(w.reviews.length, 1); assert.equal(w.plans(), 1)
+  assert.equal(item.edits, 1); assert.equal(item.attempts.length, 1)
+  assert.deepEqual(w.outcomes, [])
   assert.equal(w.f.jobs.hooks.length, 1)
   assert.equal(attempt.preResolutionReview, undefined); assert.equal(attempt.backgroundResolution, undefined)
   const frozen = wallpaperSettingsSchema.parse(specOf(run).fixed.wallpaper)
@@ -266,6 +517,27 @@ test('practical minor natural-background variation gets one final compact review
   assert.ok(attempt.review && 'practicalReview' in attempt.review && attempt.review.practicalReview?.warnings.some(reason => reason.includes('Natural added leaves')))
 })
 
+test('undersized official pixels retain their native version and use ordinary resizing before independent review', async t => {
+  const w = await workflow(t, ['pass'], true, false, false, false, 'bird', false)
+  w.f.service.config.wallpaper.backgroundResolution = backgroundResolutionSettingsSchema.parse({ enabled: true })
+  w.f.service.config.wallpaper.learningEnabled = false
+  w.f.service.config.wallpaper.autoPromote = false
+  const runId = await w.start(), item = w.state(runId).items[0]
+  assert.ok(item)
+  const attempt = item.attempts.at(-1)
+  assert.ok(attempt)
+  assert.equal(item.status, 'passed', JSON.stringify({ reason: item.reason, error: dataOf(w.f.domain.require('run', runId)).error, resolution: attempt.backgroundResolution, requests: w.reviewRequests }))
+  assert.equal(w.generated.length, 1)
+  assert.equal(specOf(w.f.domain.require('run', runId)).fixed.resolutionPolicy, 'resize-only-v1')
+  assert.equal(attempt.preResolutionReview, undefined)
+  assert.equal(attempt.backgroundResolution, undefined)
+  assert.ok(attempt.generatedImageId && attempt.outputId)
+  assert.equal(w.f.domain.require('imageVersion', attempt.generatedImageId).geometry.width, 936)
+  assert.deepEqual(w.reviews, [attempt.outputId])
+  assert.deepEqual(w.outcomes, [])
+  await w.verifyResizedOutput(runId, 0)
+})
+
 test('batch recheck keeps the saved output and parent, even when the current quality review blocks it', async t => {
   const w = await workflow(t, ['pass', 'major'], true), runId = await w.start()
   const parent = w.f.domain.require('run', runId), parentDigest = contentDigest(parent)
@@ -278,6 +550,8 @@ test('batch recheck keeps the saved output and parent, even when the current qua
   assert.equal(after.edits, before.edits)
   assert.notEqual(after.status, 'passed')
   assert.equal(after.attempts.at(-1)?.review?.checks.background.result, 'violated')
+  assert.equal(wallpaperPromptBundleSchema.parse(specOf(w.f.domain.require('run', next.runId)).fixed.prompts).review.sourceMeasurement, 'source-visible-v1')
+  assert.equal(wallpaperStoredSourceReviewV4Schema.parse(after.attempts.at(-1)?.review).practicalReview?.sourceMeasurementStatus, 'calibrated')
   assert.equal(w.requests.length, 1)
   assert.equal(contentDigest(w.f.domain.require('run', runId)), parentDigest)
 })
@@ -323,12 +597,12 @@ test('unresolved recheck returns to a safe saved output instead of the latest ov
   assert.equal(contentDigest(w.f.domain.require('run', runId)), contentDigest(parent))
 })
 
-test('a transparent subscription canvas is archived and corrected before reconstruction or review', async t => {
-  const w = await workflow(t, ['pass', 'pass'], false, false, false, false, 'transparent-subscription')
-  const item = w.state(await w.start()).items[0]!
+test('a transparent subscription canvas is archived and corrected before resizing and independent review', async t => {
+  const w = await workflow(t, ['pass'], false, false, false, false, 'transparent-subscription', false)
+  const runId = await w.start(), item = w.state(runId).items[0]!
   assert.equal(item.status, 'passed', JSON.stringify({ reason: item.reason, code: item.errorCode }) + w.diagnostics())
   assert.equal(w.requests.length, 2)
-  assert.equal(w.reviews.length, 2)
+  assert.equal(w.reviews.length, 1)
   assert.equal(item.attempts.length, 2)
   const [incomplete, corrected] = item.attempts
   assert.ok(incomplete?.generatedImageId)
@@ -337,38 +611,53 @@ test('a transparent subscription canvas is archived and corrected before reconst
   assert.equal(incomplete.outputId, undefined)
   const archived = w.f.domain.require('imageVersion', incomplete.generatedImageId)
   assert.equal((await sharp(await w.f.files.read(archived.blob)).stats()).isOpaque, false)
-  assert.ok(corrected?.backgroundResolution?.enhancedId)
-  assert.equal(corrected.preResolutionReview?.nativeId, w.reviews[0])
-  assert.equal(corrected.outputId, w.reviews[1])
+  assert.ok(corrected?.generatedImageId && corrected.outputId)
+  assert.equal(corrected.backgroundResolution, undefined)
+  assert.equal(corrected.preResolutionReview, undefined)
+  assert.equal(corrected.outputId, w.reviews[0])
+  assert.deepEqual(w.outcomes, [])
+  await w.verifyResizedOutput(runId, 1)
 })
 
-test('confirmed rectangular seams stop native candidates before super-resolution', async t => {
+test('confirmed rectangular seams stop native candidates before delivery', async t => {
   const w = await workflow(t, ['seam', 'seam'], false, false, false, false, 'native-seam')
-  const item = w.state(await w.start()).items[0]!
+  const runId = await w.start(), item = w.state(runId).items[0]!
   assert.equal(item.status, 'needs-review', JSON.stringify({ reason: item.reason, code: item.errorCode, reviews: w.reviewRequests }) + w.diagnostics())
   assert.equal(w.requests.length, 2)
   assert.equal(w.reviews.length, 2)
   assert.ok(w.reviewRequests[0]?.nativeSeamScreen)
-  assert.deepEqual(w.requests.map(request => [request.references.length, !!request.mask]), [[1, false], [1, false]])
+  await w.verifyPositionedInput(runId, 0)
+  await w.verifyOriginalOnlyInput(runId, 1)
   assert.deepEqual([w.requests[1]?.references[0]?.width, w.requests[1]?.references[0]?.height], [1000, 1600])
   assert.ok(item.attempts.every(attempt => attempt.preResolutionReview && !attempt.backgroundResolution))
 })
 
 test('a continuous scene regenerated after a confirmed seam passes independent native and final review', async t => {
   const w = await workflow(t, ['seam', 'pass', 'pass'], false, false, false, false, 'native-seam')
-  const item = w.state(await w.start()).items[0]!
+  const runId = await w.start(), item = w.state(runId).items[0]!
   assert.equal(item.status, 'passed', JSON.stringify({ reason: item.reason, code: item.errorCode, reviews: w.reviewRequests }) + w.diagnostics())
   assert.equal(w.requests.length, 2)
   const [first, correction] = w.requests
-  assert.equal(correction?.references[0]?.attachmentId, first?.references[0]?.attachmentId)
-  assert.equal(first?.mask, undefined)
+  await w.verifyPositionedInput(runId, 0)
+  await w.verifyOriginalOnlyInput(runId, 1)
+  assert.notEqual(correction?.references[0]?.attachmentId, first?.references[0]?.attachmentId)
+  assert.ok(first?.mask)
   assert.equal(correction?.mask, undefined)
-  assert.match(correction?.prompt ?? '', /上一版已核实的主体位置与尺度合格/)
-  assert.match(correction?.prompt ?? '', /主体核心位于横向.*纵向/)
+  const [rejected, retry] = item.attempts; assert.ok(rejected && retry && item.originalId && correction)
+  const failed = wallpaperStoredSourceReviewV4Schema.parse(rejected.review)
+  assert.ok(failed.modelIssues.some(issue => issue.code === 'collage-seam'))
+  assert.deepEqual(retry.plan.placement, rejected.plan.placement)
+  const original = w.f.domain.require('imageVersion', item.originalId)
+  const settings = wallpaperSettingsSchema.parse(specOf(w.f.domain.require('run', runId)).fixed.wallpaper)
+  const expected = wallpaperGeometry(original.geometry, retry.plan, settings, settings.sourceIntentPolicy).regions.find(region => region.role === 'subject'); assert.ok(expected)
+  assert.ok(correction.prompt.includes(`横向${(expected.left / settings.width * 100).toFixed(1)}%–${((expected.left + expected.width) / settings.width * 100).toFixed(1)}%`))
+  assert.ok(correction.prompt.includes(`纵向${(expected.top / settings.height * 100).toFixed(1)}%–${((expected.top + expected.height) / settings.height * 100).toFixed(1)}%`))
+  assert.match(correction.prompt, /不要保留原图外边界、矩形贴片、描边、拼接线、硬直过渡/)
   assert.deepEqual(item.attempts[1]?.generationInput?.references.map(reference => reference.role), ['original'])
   assert.equal(item.attempts[1]?.generationInput?.version, 'wallpaper-edit-input-v4')
   assert.ok(item.attempts[1]?.preResolutionReview)
-  assert.ok(item.attempts[1]?.backgroundResolution?.enhancedId)
+  assert.equal(item.attempts[1]?.backgroundResolution, undefined)
+  await w.verifyResizedOutput(runId, 1)
   assert.equal(item.attempts[1]?.postResolutionReview?.imageVersionId, item.attempts[1]?.outputId)
   assert.match(w.reviewRequests[2]?.requestId ?? '', /:final-review:/)
 })
@@ -398,7 +687,7 @@ test('a duplicate found on the delivered frame still blocks approval after match
   assert.equal(w.requests.length, 2)
 })
 
-test('a same-frame safety disagreement checks the actual delivered edge instead of accepting the earlier box', async t => {
+for (const recheckPolicy of ['unchanged', 'details-disabled', 'soft-guides'] as const) test(`a same-frame safety disagreement checks the actual delivered edge instead of accepting the earlier box: ${recheckPolicy}`, async t => {
   const w = await workflow(t, ['seam', 'pass', 'coarse-layout', 'coarse-layout', 'pass', 'coarse-layout'], false, false, false, false, 'native-seam')
   const runId = await w.start(), item = w.state(runId).items[0]!
   const redraw = item.attempts[1]!
@@ -408,12 +697,37 @@ test('a same-frame safety disagreement checks the actual delivered edge instead 
   assert.match(redraw.boundaryReview?.requestId ?? '', /:final-review:2:safety-crops$/)
   assert.ok(w.reviewRequests.at(-1)?.roles.includes('actual-wallpaper-detail-only'))
   assert.equal(redraw.postResolutionReview?.review?.checks.protection.result, 'violated')
+  const startJob = w.f.jobs.start
+  let pendingJob: Parameters<typeof startJob>[0] | undefined
+  if (recheckPolicy !== 'unchanged') w.f.jobs.start = spec => { pendingJob = spec; return brandString<JobId>('frozen-current-recheck') }
   const next = receipt.parse(await w.f.action('wallpaper-continue', { runId, operationId: 'recheck-confirmed-edge', recheckAll: 'unresolved' }))
+  if (recheckPolicy !== 'unchanged') {
+    const current = w.f.domain.require('run', next.runId), spec = specOf(current)
+    const policy = wallpaperSettingsSchema.parse(spec.fixed.wallpaper)
+    policy.processing = wallpaperProcessingSchema.parse({ ...policy.processing, detailReview: 'disabled-v1' })
+    if (recheckPolicy === 'soft-guides') policy.compositionPolicy = { version: 'category-aware-v2', generalFillRatio: 0.92 }
+    const fixed = { ...spec.fixed, wallpaper: toJson(policy) }
+    const record = runSchema.parse({ ...current, spec: toJson({ ...spec, fixed, specDigest: contentDigest({ kind: spec.kind, config: spec.config, input: spec.input, fixed }) }) })
+    const aggregateId = 'run:' + current.id, manifest = w.f.repository.manifest(aggregateId); assert.ok(manifest)
+    await w.f.repository.commit({ aggregateId, expectedRevision: manifest.revision, operationId: 'freeze-current-recheck-policy', request: { recheckPolicy }, records: [record], state: { runId: current.id } })
+    w.f.jobs.start = startJob
+    assert.ok(pendingJob)
+    startJob(pendingJob)
+  }
   await w.f.jobs.drain()
-  const rechecked = w.state(next.runId).items[0]!
-  assert.equal(rechecked.status, 'needs-review')
+  const rechecked = w.state(next.runId).items[0]!, finalReview = wallpaperStoredSourceReviewV4Schema.parse(rechecked.attempts.at(-1)?.postResolutionReview?.review)
+  assert.equal(rechecked.status, recheckPolicy === 'soft-guides' ? 'passed' : 'needs-review', JSON.stringify({ reason: rechecked.reason, review: finalReview, calls: w.reviewRequests }))
   assert.equal(rechecked.attempts.at(-1)?.outputId, redraw.outputId)
-  assert.match(w.reviewRequests.at(-1)?.requestId ?? '', /:final-review:3:safety-crops$/)
+  assert.equal(wallpaperPromptBundleSchema.parse(specOf(w.f.domain.require('run', next.runId)).fixed.prompts).review.sourceMeasurement, 'source-visible-v1')
+  assert.equal(finalReview.practicalReview?.sourceMeasurementStatus, 'calibrated')
+  assert.equal(wallpaperStoredSourceReviewV4Schema.parse(redraw.postResolutionReview?.review).checks.protection.result, 'violated', 'The predecessor retains its actual local finding')
+  if (recheckPolicy === 'unchanged') assert.match(w.reviewRequests.at(-1)?.requestId ?? '', /:final-review:3:safety-crops$/)
+  else {
+    assert.match(w.reviewRequests.at(-1)?.requestId ?? '', /:final-review:3$/)
+    assert.deepEqual(w.outcomes, ['coarse-layout'])
+    if (recheckPolicy === 'details-disabled') assert.equal(finalReview.checks.protection.result, 'unknown')
+    else assert.equal(finalReview.checks.protection.result, 'satisfied', 'Ordinary side guide overflow is not a new hard constraint')
+  }
   assert.equal(w.requests.length, 2)
 })
 
@@ -432,10 +746,16 @@ test('a misplaced complete redraw under the saved crop policy is cropped from on
   assert.ok(native.layoutChecks.some(check => check.startsWith('subject-center-drift:')))
   assert.equal(redraw.postResolutionReview?.imageVersionId, redraw.outputId)
   assert.equal(w.reviews.at(-1), redraw.outputId)
-  assert.ok(redraw.backgroundResolution?.enhancedId && redraw.outputId)
-  const full = await w.f.files.read(w.f.domain.require('imageVersion', redraw.backgroundResolution.enhancedId).blob)
+  assert.equal(redraw.backgroundResolution, undefined)
+  assert.ok(redraw.generatedImageId && redraw.outputId)
+  const full = await w.f.files.read(w.f.domain.require('imageVersion', redraw.generatedImageId).blob)
   const actual = await w.f.files.read(w.f.domain.require('imageVersion', redraw.outputId).blob)
-  const expected = await sharp(full).extract({ left: viewport.x, top: viewport.y, width: viewport.width, height: viewport.height }).resize(1845, 3280, { fit: 'fill' }).toColourspace('srgb').raw().toBuffer()
+  assert.equal((await sharp(full).metadata()).width, 936)
+  const nativeViewport = { left: Math.round(viewport.x * 936 / 1845), top: Math.round(viewport.y * 1664 / 3280),
+    width: Math.round((viewport.x + viewport.width) * 936 / 1845) - Math.round(viewport.x * 936 / 1845),
+    height: Math.round((viewport.y + viewport.height) * 1664 / 3280) - Math.round(viewport.y * 1664 / 3280) }
+  const scripted = w.generated[1]; assert.ok(scripted)
+  const expected = await sharp(scripted).extract(nativeViewport).resize(1845, 3280, { fit: 'fill' }).toColourspace('srgb').raw().toBuffer()
   assert.equal(createHash('sha256').update(await sharp(actual).raw().toBuffer()).digest('hex'), createHash('sha256').update(expected).digest('hex'))
   const report = z.object({ wallpaper: z.object({ outputs: z.array(z.object({ imageVersionId: z.string(), review: z.literal('pass'), passed: z.literal(true) })) }) }).parse(await w.f.action('run-get', { runId }))
   assert.equal(report.wallpaper.outputs[0]?.imageVersionId, redraw.outputId)
@@ -459,11 +779,12 @@ test('a cropped redraw with an independent final quality failure stays unqualifi
 
 test('an isolated cut at a positioned edge reaches native detail review even at delivery dimensions', async t => {
   const w = await workflow(t, ['seam', 'pass', 'pass'], false, false, false, false, 'isolated-seam')
-  const item = w.state(await w.start()).items[0]!
+  const runId = await w.start(), item = w.state(runId).items[0]!
   assert.equal(item.status, 'passed', JSON.stringify({ reason: item.reason, code: item.errorCode, reviews: w.reviewRequests }) + w.diagnostics())
   assert.ok(w.reviewRequests[0]?.nativeSeamScreen)
   assert.ok(w.reviewRequests[0]?.roles.includes('actual-wallpaper-detail-only'))
-  assert.deepEqual(w.requests.map(request => [request.references.length, !!request.mask]), [[1, false], [1, false]])
+  await w.verifyPositionedInput(runId, 0)
+  await w.verifyOriginalOnlyInput(runId, 1)
   assert.ok(item.attempts.every(attempt => attempt.preResolutionReview && !attempt.backgroundResolution))
   assert.equal(item.attempts[1]?.postResolutionReview?.imageVersionId, item.attempts[1]?.outputId)
 })
@@ -480,7 +801,7 @@ test('a visually confirmed natural full-span edge stays accepted without another
 
 test('wide abstract retries use the original texture and require native and final quality evidence', async t => {
   const w = await workflow(t, ['seam', 'pass', 'pass'], false, false, false, false, 'wide-abstract')
-  const [item] = w.state(await w.start()).items
+  const runId = await w.start(), [item] = w.state(runId).items
   assert.ok(item)
   assert.equal(item.status, 'passed', JSON.stringify({ reason: item.reason, code: item.errorCode, reviews: w.reviewRequests }) + w.diagnostics())
   assert.equal(w.requests.length, 2)
@@ -498,7 +819,8 @@ test('wide abstract retries use the original texture and require native and fina
   assert.equal(rejected.postResolutionReview, undefined)
   assert.equal(approved?.generationInput?.references[0]?.role, 'original')
   assert.ok(approved?.preResolutionReview)
-  assert.ok(approved.backgroundResolution?.enhancedId)
+  assert.equal(approved.backgroundResolution, undefined)
+  await w.verifyResizedOutput(runId, 1)
   assert.equal(approved.postResolutionReview?.imageVersionId, approved.outputId)
   assert.match(w.reviewRequests[2]?.requestId ?? '', /:final-review:/)
 })
@@ -530,15 +852,18 @@ test('a newly reported edge after relative layout confirmation rechecks the same
 })
 
 test('a newly reported edge that remains below 97 percent after local confirmation requires correction', async t => {
-  const w = await workflow(t, ['relative-layout', 'near-right-layout', 'near-right-layout', 'pass'], false, false, false, false, 'relative-then-edge')
+  const w = await workflow(t, ['relative-layout', 'near-right-layout', 'near-right-layout', 'pass', 'pass'], false, false, false, false, 'relative-then-edge')
   const item = w.state(await w.start()).items[0]!
   assert.equal(item.status, 'passed', JSON.stringify({ reason: item.reason, reviews: w.reviewRequests }) + w.diagnostics())
   const [first, second] = item.attempts
   assert.ok(first && second)
   assert.equal(w.requests.length, 2)
-  assert.deepEqual(w.reviews, [first.outputId, first.outputId, first.outputId, second.outputId])
+  assert.equal(item.edits, 2)
+  assert.deepEqual(w.reviews, [first.outputId, first.outputId, first.outputId, second.outputId, second.outputId])
   assert.match(w.reviewRequests[2]!.requestId, /:actual-edge:layout-confirm$/)
+  assert.match(w.reviewRequests[4]?.requestId ?? '', /:review:2:safety-crops$/)
   assert.deepEqual(wallpaperStoredSourceReviewV4Schema.parse(first.review).layoutChecks, ['subject-overflow:Drink'])
+  assert.deepEqual(w.outcomes, [])
 })
 
 test('a newly reported edge that cannot be resolved keeps the same candidate for manual review', async t => {
@@ -586,8 +911,8 @@ test('a newly confirmed duplicate can authorize correction despite an unresolved
   assert.deepEqual(first.practicalReview?.uncertainties, [])
 })
 
-test('an oversized normalized JPEG source uses its archived bytes as the appearance reference', async t => {
-  const w = await workflow(t, ['pass'], false, false, false, false, 'large-jpeg'), runId = await w.start()
+test('a historical original-only generation uses archived JPEG bytes when the normalized source is oversized', async t => {
+  const w = await workflow(t, ['pass'], false, false, false, false, 'large-jpeg', true, 'historical-original-only'), runId = await w.start()
   const item = w.state(runId).items[0]!, attempt = item.attempts.at(-1)!
   const source = w.f.domain.require('imageVersion', item.originalId!), asset = w.f.domain.require('asset', source.assetId)
   assert.ok(asset.originalBlob); assert.ok(attempt.canvasId)
@@ -608,6 +933,18 @@ test('an oversized normalized JPEG source uses its archived bytes as the appeara
   assert.equal(w.requests.length, 1); assert.equal(w.reviews.length, 1); assert.equal(item.edits, 1)
   await assert.rejects(w.f.files.importBytes(await w.f.files.read(source.blob)), /configured import limit/)
   assert.deepEqual(await w.f.files.read(asset.originalBlob), w.source, 'The archived original must remain unchanged')
+  await w.verifyOriginalOnlyInput(runId, 0)
+})
+
+test('an oversized current positioned input preserves source pixels and the full subject mask before normalization', async t => {
+  const w = await workflow(t, ['pass'], false, false, false, false, 'large-jpeg'), runId = await w.start()
+  const item = w.state(runId).items[0]; assert.ok(item?.originalId)
+  const original = w.f.domain.require('imageVersion', item.originalId), asset = w.f.domain.require('asset', original.assetId)
+  assert.equal(item.status, 'passed', item.reason + w.diagnostics())
+  assert.ok(original.blob.byteLength > w.attachmentLimit && asset.originalBlob)
+  await w.verifyPositionedInput(runId, 0)
+  assert.deepEqual(await w.f.files.read(asset.originalBlob), w.source)
+  assert.equal(w.requests.length, 1); assert.equal(w.reviews.length, 1); assert.equal(item.edits, 1)
 })
 
 test('a rejected generation attachment leaves the saved plan and the full edit budget available', async t => {
@@ -620,7 +957,7 @@ test('a rejected generation attachment leaves the saved plan and the full edit b
   assert.equal(attempt.generationOperation, undefined); assert.equal(attempt.generation, undefined)
 })
 
-test('a confirmed automobile overflow uses one correction with the original artwork alone', async t => {
+test('a confirmed automobile overflow corrects once using the positioned source and its appearance reference', async t => {
   const w = await workflow(t, ['car-outside', 'car-outside', 'pass', 'pass'], false, false, false, false, 'automobile'), runId = await w.start()
   const item = w.state(runId).items[0]!, [first, second] = item.attempts
   assert.ok(first && second)
@@ -630,9 +967,13 @@ test('a confirmed automobile overflow uses one correction with the original artw
   assert.notEqual(first.generation?.id, second.generation?.id)
   assert.deepEqual(second.plan, first.plan)
   const originalInput = first.generationInput, correctedInput = second.generationInput
-  assert.ok(originalInput?.version === 'wallpaper-edit-input-v4' && correctedInput?.version === 'wallpaper-edit-input-v4')
+  assert.ok(originalInput?.version === 'wallpaper-edit-input-v10' && correctedInput?.version === 'wallpaper-edit-input-v10')
+  await w.verifyPositionedInput(runId, 0)
+  await w.verifyPositionedInput(runId, 1)
   assert.deepEqual(correctedInput.references, originalInput.references)
-  assert.deepEqual(w.requests.map(request => request.mask), [undefined, undefined])
+  assert.ok(w.requests[0]?.mask)
+  assert.deepEqual(w.requests[1]?.mask, w.requests[0]?.mask)
+  for (const issue of failed.issues) assert.ok(w.requests[1]?.prompt.includes(issue.reason))
   assert.deepEqual(w.reviews, [first.outputId, first.outputId, second.outputId, second.outputId])
   assert.equal(failed.actualLayout.regions[0]!.safetyClass, 'automobile')
   assert.ok(failed.layoutChecks.some(check => check.startsWith('automobile-outside:')))
@@ -658,8 +999,12 @@ test('one major duplicate is corrected inside the same job with exactly two gene
   const settings = wallpaperSettingsSchema.parse(specOf(w.f.domain.require('run', runId)).fixed.wallpaper)
   assert.equal(settings.maxEditsPerImage, 2); assert.equal(settings.maxReworks, 1)
   assert.equal(item.attempts.length, 2)
-  assert.deepEqual(w.requests.map(request => [request.references.length, !!request.mask]), [[1, false], [1, false]])
-  assert.match(w.requests[1]?.prompt ?? '', /上版已确认的缺陷必须消除/)
+  await w.verifyPositionedInput(runId, 0)
+  await w.verifyPositionedInput(runId, 1)
+  assert.deepEqual(item.attempts[1]?.generationInput?.references, item.attempts[0]?.generationInput?.references)
+  assert.deepEqual(w.requests[1]?.mask, w.requests[0]?.mask)
+  const firstReview = item.attempts[0]?.review; assert.ok(firstReview)
+  for (const issue of firstReview.issues) assert.ok(w.requests[1]?.prompt.includes(issue.reason))
   assert.ok(item.attempts[0]!.review?.issues.some(issue => issue.reason.includes('extra independent bird')))
   assert.ok(item.attempts.at(-1)!.outputId)
   assert.equal(w.f.domain.require('imageVersion', item.attempts.at(-1)!.outputId!).geometry.width, 1845)
@@ -740,7 +1085,11 @@ test('current practical adoption reidentifies co-focal source subjects before re
   assert.equal(latest.outputId, first.outputId); assert.equal(latest.plan.mode, 'group')
   assert.deepEqual(latest.plan.objectRoles?.filter(row => row.role === 'primary').map(row => row.entityId), ['bird', 'companion'])
   assert.ok(latest.review && 'actualLayout' in latest.review)
-  assert.deepEqual(wallpaperStoredSourceReviewV4Schema.parse(latest.review).actualLayout.regions.filter(row => row.role === 'subject' && row.scope === 'core').map(row => row.entityId), ['bird', 'companion'])
+  const checked = wallpaperStoredSourceReviewV4Schema.parse(latest.review)
+  assert.deepEqual(checked.actualLayout.regions.filter(row => row.role === 'subject' && row.scope === 'core').map(row => row.entityId), ['bird', 'companion'])
+  assert.equal(wallpaperPromptBundleSchema.parse(specOf(w.f.domain.require('run', childId)).fixed.prompts).review.sourceMeasurement, 'source-visible-v1')
+  assert.equal(checked.practicalReview?.sourceMeasurementStatus, 'calibrated')
+  assert.deepEqual(checked.practicalReview?.sourceMeasurements?.measurements.map(row => row.entityId), ['bird', 'companion'])
   assert.equal(contentDigest(w.f.domain.require('run', parentId)), digest)
 })
 
@@ -877,12 +1226,25 @@ test('pausing a layout confirmation resumes the same saved output without replan
 })
 
 test('old geometry holds append a corrected plan without consuming the first image or its one real automatic correction', async t => {
-  const w = await workflow(t, ['major', 'pass'], false, false, false, true), parentId = await w.start()
+  const w = await workflow(t, ['major', 'pass', 'pass', 'pass'], false, false, false, true), parentId = await w.start()
   const seeded = w.state(parentId), original = seeded.items[0]; assert.ok(original)
-  const first = original.attempts[0]; assert.ok(first)
   assert.equal(original.status, 'needs-review'); assert.equal(w.plans(), 1)
+  assert.equal(original.attempts.length, 0, 'An uncertain current observation stops before creating an actionable plan')
   assert.equal(w.generated.length, 0); assert.equal(w.reviews.length, 0); assert.equal(original.edits, 0)
-  const failed = { ...structuredClone(first), plan: { ...structuredClone(first.plan), mode: 'group' as const, placement: { scale: 1, left: 0, top: 2400 } }, checks: ['subject-outside-safe:Fruit jelly'] }
+  // Older tasks retained a complete co-primary plan even when its placement could not fit.
+  const subjects = [
+    { entityId: 'bird', name: 'Main bird', rect: { x: 0.25, y: 0.1, width: 0.35, height: 0.6 } },
+    { entityId: 'companion', name: 'Companion bird', rect: { x: 0.1, y: 0.35, width: 0.25, height: 0.35 } },
+    { entityId: 'jelly', name: 'Fruit jelly', rect: { x: 0.65, y: 0.65, width: 0.2, height: 0.2 } },
+  ]
+  const failed = wallpaperAttemptSchema.parse({ revision: 1, createdAt: '2026-10-01T00:00:00.000Z',
+    plan: { version: 1, imageVersionId: original.originalId, mode: 'group', subject: 'Three co-primary source subjects',
+      evidence: 'The saved historical source observation identified all three complete subjects.', priorities: [], anchors: [], truncations: [], uncertainties: [],
+      objectRoles: subjects.map(subject => ({ ...subject, role: 'primary', safetyClass: 'general', evidence: 'A visible independent co-primary in the saved original.', sourceEdges: [] })),
+      regions: subjects.map(subject => ({ ...subject, role: 'subject' })), placement: { scale: 1, left: 0, top: 2400 },
+      reason: 'The frozen historical placement extends below the fixed safe area.',
+    }, checks: ['subject-outside-safe:Fruit jelly'], needsOutpaint: true, compositionMode: 'generated-canvas-v1',
+  })
   original.attempts = [failed, { ...structuredClone(failed), revision: failed.revision + 1, retryFrom: 'planning', retryTarget: 'planning' }]
   original.reason = 'rework-limit'
   const parent = w.f.domain.require('run', parentId), savedData = dataOf(parent)
@@ -901,7 +1263,8 @@ test('old geometry holds append a corrected plan without consuming the first ima
   assert.deepEqual(recovered.checks, []); assert.ok(recovered.outputId)
   assert.notDeepEqual(recovered.plan.placement, failed.plan.placement)
   assert.equal(w.plans(), 1, 'A deterministic placement recovery must not request another model plan')
-  assert.equal(w.generated.length, 2); assert.equal(w.reviews.length, 2); assert.equal(child.edits, 2)
+  assert.equal(w.generated.length, 2); assert.equal(w.reviews.length, 4); assert.equal(child.edits, 2)
+  assert.deepEqual(w.reviewRequests.map(request => request.requestId.endsWith(':safety-crops')), [false, true, false, true])
   const settings = wallpaperSettingsSchema.parse(specOf(w.f.domain.require('run', childId)).fixed.wallpaper)
   assert.equal(settings.maxReworks, 1, 'Historical planning attempts cannot exhaust the practical generation correction budget')
   assert.equal(contentDigest(w.f.domain.require('run', parentId)), parentDigest)

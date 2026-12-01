@@ -9,6 +9,7 @@ import { applyWallpaperSourceReview } from '../src/host/wallpaper-review.ts'
 import { wallpaperSourceIntentSchema, wallpaperSourceMediumSchema, wallpaperSourceIntentObservationInstructions, wallpaperSourceIntentReviewInstructions, wallpaperPrimaryMeasurementInstructions, wallpaperSourceReplanSchema, wallpaperSourceReplanPrompt, wallpaperSubjectPresentationInstructions } from '../src/shared/wallpaper-source-intent.ts'
 import { resolveWallpaperProcessing } from '../src/shared/wallpaper-policy.ts'
 import { wallpaperPracticalReviewOutputSchema } from '../src/shared/wallpaper-practical.ts'
+import { wallpaperSourceSizeReviewSkill } from '../src/shared/wallpaper-preparation-role-skills.ts'
 import { completeCanvasWallpaperPrompts } from '../src/shared/wallpaper-prompts.ts'
 import { wallpaperPlanningObservation, wallpaperRoleObservationOutputSchema, wallpaperSettingsSchema, wallpaperVerdict } from '../src/shared/wallpaper.ts'
 
@@ -132,7 +133,7 @@ test('current complete-canvas observation and review each receive the same sourc
   for (const original of snapshot.legacyPromptHashes) {
     const legacy = completeCanvasWallpaperPrompts(original.settings), current = completeCanvasWallpaperPrompts(original.settings, true)
     assert.equal(current.plan.text, legacy.plan.text + '\n' + wallpaperSourceIntentObservationInstructions)
-    assert.equal(current.review.text, legacy.review.text.replace('protocol固定practical-v1', 'protocol固定practical-v2') + '\n' + wallpaperSourceIntentReviewInstructions)
+    assert.equal(current.review.text, legacy.review.text.replace('protocol固定practical-v1', 'protocol固定practical-v2') + '\n' + wallpaperSourceIntentReviewInstructions + '\n' + wallpaperSourceSizeReviewSkill.content)
     if (legacy.review.text.includes('protocol固定practical-v1')) {
       assert.match(current.review.text, /protocol固定practical-v2/)
       assert.doesNotMatch(current.review.text, /protocol固定practical-v1/)
@@ -194,7 +195,7 @@ test('a seated singer requires an independent actual gesture box even when the m
   assert.match(prompts.plan.text, /查两手各自在做什么/)
   assert.match(prompts.plan.text, /自然垂放或仅承重的手无需为布局单列/)
   assert.match(prompts.plan.text, /handAssessments须逐一覆盖每个primary/)
-  assert.match(prompts.review.text, /同一头部及关键动作，包括未持物的表达手势/)
+  assert.match(prompts.review.text, /从实际手腕量到所有可见指尖/)
   const singer = { entityId: 'singer', name: 'Seated singer', role: 'primary', safetyClass: 'general', rect: { x: 0.06, y: 0.24, width: 0.86, height: 0.76 }, evidence: 'One singer seated at the window, cropped at the lower legs.', sourceEdges: ['bottom'], sourceIntent: {
     framing: 'partial', visibility: 'frame-cropped', layoutFocus: { x: 0.12, y: 0.24, width: 0.78, height: 0.47 },
     preserve: ['Retain the head, hand holding the microphone and outward open hand from the wrist to the fingertips.'],

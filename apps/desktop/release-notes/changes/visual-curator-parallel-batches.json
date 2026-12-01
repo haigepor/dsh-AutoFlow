@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-parallel-batches",
+  "category": "improvements",
+  "text": {
+    "en": "Keep importing images while earlier imports are in progress. Imported batches stay in the list and batches with different main conversations can run together.",
+    "zh-CN": "导入过程中可继续导入图片，导入成功后停留在批次列表；不同主会话的批次可同时运行。"
+  }
+}

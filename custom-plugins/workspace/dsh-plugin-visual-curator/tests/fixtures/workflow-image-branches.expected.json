@@ -2,6 +2,7 @@
   "total": 100,
   "overviewNodes": 6,
   "imageNodes": 7,
+  "imageNodeWidth": 440,
   "steps": [
     "downloading",
     "planning",
@@ -37,31 +38,34 @@
       "y": 0
     },
     {
-      "x": 520,
+      "x": 576,
       "y": 0
     },
     {
-      "x": 1040,
+      "x": 1116,
       "y": 0
     },
     {
-      "x": 1560,
+      "x": 1692,
       "y": 0
     },
     {
-      "x": 2080,
+      "x": 2268,
       "y": 0
     },
     {
-      "x": 2600,
+      "x": 2808,
       "y": 0
     },
     {
-      "x": 3120,
+      "x": 3384,
       "y": 0
     }
   ],
   "presentation": {
+    "pendingGeneratedImageLabel": "wallpaperNativeCandidate",
+    "sourceExtremaPhase": "复核原图可见端点",
+    "knownNativeAction": "继续当前图片",
     "detailsAction": {
       "label": "步骤详情",
       "icon": true
@@ -99,6 +103,38 @@
     "renderingWorkspace": {
       "summary": "处理概览",
       "caption": "干净壁纸"
+    },
+    "executionControls": {
+      "mainSession": "主会话",
+      "cropProcess": "查看裁剪执行过程",
+      "batchPauseButtons": 1,
+      "liveRequestPinned": false
+    },
+    "normalExecution": {
+      "sidebar": true,
+      "modal": false,
+      "savedRequests": 1,
+      "nativeSessionCreated": false
+    },
+    "nativeBatchExecution": {
+      "legacyPane": false,
+      "mainAction": "conversation",
+      "childSession": "live-native-child",
+      "directParent": "model-free-inspection-parent"
+    },
+    "reasoningWait": {
+      "waitingLabel": "等待模型响应…",
+      "visibleText": "",
+      "outputPanels": 0,
+      "priorTextRetained": false,
+      "phaseTitle": "核对原图四边 · 第 2 组"
+    },
+    "budgetStop": {
+      "decisionNodes": 0,
+      "renderingPhase": "attention",
+      "reasonVisible": true,
+      "decisionActions": 0,
+      "zeroBudgetVisible": true
     }
   }
 }

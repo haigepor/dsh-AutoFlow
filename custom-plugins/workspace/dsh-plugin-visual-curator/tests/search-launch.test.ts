@@ -8,7 +8,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { SessionStore } from '@deepseek-ai/dsh-session'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { serviceFixture } from './helpers/service-fixture.ts'
-import { searchLaunchViewSchema } from '../src/shared/search-launch.ts'
+import { searchLaunchInputSchema, searchLaunchViewSchema } from '../src/shared/search-launch.ts'
 import type { NativeSearchSessions } from '../src/host/native-search-session.ts'
 import type { SessionTaskSnapshot } from '@deepseek-ai/dsh-api-session-controller/types'
 import { taskPresentationSchema } from '../src/shared/task-presentation.ts'
@@ -21,13 +21,15 @@ import { modelProfileSchema, profileExportSchema, runSchema, imageVersionSchema,
 import { ModelProfiles } from '../src/domain/model-profile.ts'
 import { readFileSync } from 'node:fs'
 import sharp from 'sharp'
-import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { LlmAdapter, ReasoningEffortId, ToolCallId, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { ToolRunContext, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import { createAgentTools } from '../src/host/tools.ts'
 import { importedRecords } from '../src/host/imports.ts'
 import { wallpaperSettingsSchema, wallpaperStateSchema, wallpaperPlanSchema, wallpaperReviewKeys, wallpaperReviewSchema } from '../src/shared/wallpaper.ts'
 import { wallpaperPromptBundle } from '../src/shared/wallpaper-prompts.ts'
 import { contentDigest } from '../src/domain/repository.ts'
+import type { WallpaperBatchAgents } from '../src/host/native-wallpaper-batch-agent.ts'
+import { searchQualityPolicySchema } from '../src/host/search-quality.ts'
 
 class NativeFixture implements NativeSearchSessions {
   readonly presentations: SessionTaskSnapshot[] = []
@@ -59,26 +61,26 @@ class NativeFixture implements NativeSearchSessions {
   async cancel(id: string) { if (this.fail === 'cancel') { this.fail = undefined; throw new Error('Cancel was not acknowledged') } this.cancelled.push(id) }
 }
 
-async function wallpaperHandoffFixture(targetCount = 1) {
+async function wallpaperHandoffFixture(targetCount = 1, previewOnly = false) {
   const setupValue = await setup(), { f, native, input, profile, settled } = setupValue
-  await f.action('search-launch-start', { ...input, targetCount, wallpaper: true })
+  await f.action('search-launch-start', { ...input, targetCount, wallpaper: true, ...(previewOnly ? { wallpaperStopAfter: 'expansion-preview' } : {}) })
   const launch = await settled(), actor = { kind: 'agent' as const, id: 'wallpaper-reader', sessionId: launch.sessionId, profileId: f.profileId }
   const sourceFiles = await f.files.importBytes(f.http.image, 'image/png'), imported = importedRecords(f.profileId, actor, sourceFiles, { kind: 'provider', providerId: 'images', accountIdentity: '', providerAssetId: 'handoff-photo', description: 'Handoff source', obtainedAt: '2026-11-07T00:00:00.000Z' })
   const outputFiles = await f.files.importBytes(await sharp({ create: { width: 1845, height: 3280, channels: 3, background: '#536f53' } }).png().toBuffer(), 'image/png')
-  const output = imageVersionSchema.parse({ ...imported.image, id: 'handoff-wallpaper-output', versionKind: 'composition', parentImageVersionId: imported.image.id, blob: outputFiles.normalized.blob, geometry: { ...imported.image.geometry, width: 1845, height: 3280 } })
-  const sourceSpec: ExecutionSpec = { kind: 'search', config: f.service.config, input: { targetCount, taskBrief: input.taskBrief, queries: ['green forest'] }, fixed: { release: toJson(profile), output: { kind: 'original' }, wallpaperAuto: true }, specDigest: contentDigest('handoff-source') }
+  const output = imageVersionSchema.parse({ ...imported.image, id: 'handoff-wallpaper-output', versionKind: 'composition', parentImageVersionId: imported.image.id, blob: outputFiles.normalized.blob, geometry: { ...imported.image.geometry, width: 1845, height: 3280 }, ...(previewOnly ? { processing: { recipeDigest: 'preview-fixture', processorVersion: imported.image.geometry.processorVersion, sourceDigest: imported.image.blob.digest, encoding: 'image/png', outputWidth: 1845, outputHeight: 3280, wallpaperArtifact: 'expansion-preview' } } : {}) })
+  const sourceSpec: ExecutionSpec = { kind: 'search', config: f.service.config, input: { targetCount, taskBrief: input.taskBrief, queries: ['green forest'] }, fixed: { release: toJson(profile), output: { kind: 'original' }, wallpaperAuto: true, ...(previewOnly ? { wallpaperStopAfter: 'expansion-preview', searchLaunchId: input.operationId } : {}) }, specDigest: contentDigest('handoff-source') }
   const data = { attemptId: 'fixture-attempt', attempts: 1, budget: new BudgetLedger(sourceSpec.config.limits).snapshot(), checkpoint: {}, counts: { qualified: 1 }, warnings: [], requestIds: [], resultIds: [] }
   const source = runSchema.parse({ schemaVersion: 1, profileId: f.profileId, id: 'handoff-search', createdAt: '2026-11-07T00:00:00.000Z', kind: 'run', owner: { kind: 'session', sessionId: actor.sessionId }, revision: 1, status: 'completed', stage: 'finalizing', outcome: targetCount === 1 ? 'target-met' : 'source-exhausted', spec: toJson(sourceSpec), data })
   const sourceAssessment = assessmentSchema.parse({ schemaVersion: 1, profileId: f.profileId, id: 'handoff-source-assessment', createdAt: source.createdAt, kind: 'assessment', runId: source.id, imageVersionId: imported.image.id, stage: 'final', releaseId: profile.id, recipeId: profile.recipe.id, reviewBundleId: 'source-review', technicalStatus: 'completed', verdict: 'pass', ruleResults: [], cropPotential: 'direct', preferenceScores: {}, data: {} })
   const sourceSelection = selectionSchema.parse({ schemaVersion: 1, profileId: f.profileId, id: 'handoff-source-selection', createdAt: source.createdAt, kind: 'selection', runId: source.id, imageVersionId: imported.image.id, assessmentId: sourceAssessment.id, qualification: 'auto-qualified', rank: 0, warnings: [] })
   await f.repository.commit({ aggregateId: 'handoff-source', expectedRevision: 0, operationId: 'seed-source', request: {}, records: [source, ...imported.records, output, sourceAssessment, sourceSelection], state: {} })
   const settings = wallpaperSettingsSchema.parse({}), plan = wallpaperPlanSchema.parse({ version: 1, imageVersionId: imported.image.id, mode: 'single', subject: 'Green source', evidence: 'Saved source pixels.', priorities: [], anchors: [], truncations: [], uncertainties: [], regions: [{ name: 'subject', role: 'subject', rect: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 } }], placement: { scale: 1, left: 600, top: 1130 }, reason: 'Saved layout.' })
-  const childSpec: ExecutionSpec = { kind: 'crop', config: f.service.config, input: { workflow: 'wallpaper-v1', operationId: 'handoff-wallpaper', sourceRunId: source.id, imageVersionIds: [imported.image.id], targetCount: 1, taskBrief: input.taskBrief }, fixed: { release: toJson(profile), wallpaper: toJson(settings), sourceSessionId: actor.sessionId, skill: { id: 'fixture-skill', content: 'Preserve source.' }, prompts: toJson(wallpaperPromptBundle()) }, specDigest: contentDigest('handoff-wallpaper') }
+  const childSpec: ExecutionSpec = { kind: 'crop', config: f.service.config, input: { workflow: 'wallpaper-v1', operationId: 'handoff-wallpaper', sourceRunId: source.id, imageVersionIds: [imported.image.id], targetCount: 1, taskBrief: input.taskBrief }, fixed: { release: toJson(profile), wallpaper: toJson(settings), sourceSessionId: actor.sessionId, skill: { id: 'fixture-skill', content: 'Preserve source.' }, prompts: toJson(wallpaperPromptBundle()), ...(previewOnly ? { expansionTest: true } : {}) }, specDigest: contentDigest('handoff-wallpaper') }
   let child: RunRecord | undefined
   const read = async (id = source.id, reader = actor) => f.service.action({ operation: 'run-get', args: { runId: id } }, reader, new AbortController().signal)
-  return { ...setupValue, actor, source, sourceSpec, childSpec, output, imported, read, get child() { return child! }, async putChild(mode: 'running' | 'rejected' | 'passed') {
-    const review = mode === 'running' ? undefined : wallpaperReviewSchema.parse({ subject: 'Green source.', checks: Object.fromEntries(wallpaperReviewKeys.map(key => [key, { result: mode === 'rejected' && key === 'background' ? 'violated' : 'satisfied', reason: 'Saved independent review.' }])), issues: mode === 'rejected' ? [{ kind: 'background', reason: 'Visible seam.' }] : [] })
-    const state = wallpaperStateSchema.parse({ version: 1, sourceRunId: source.id, skillVersion: 'fixture-skill', items: [{ imageVersionId: imported.image.id, originalId: imported.image.id, familyId: imported.asset.familyId, status: mode === 'running' ? 'rendering' : mode === 'passed' ? 'passed' : 'needs-review', edits: 1, attempts: [{ revision: 1, plan, checks: [], needsOutpaint: true, outputId: output.id, ...(review ? { review } : {}) }] }] })
+  return { ...setupValue, actor, source, sourceSpec, childSpec, output, imported, read, get child() { return child! }, async putChild(mode: 'running' | 'rejected' | 'passed' | 'preview') {
+    const review = mode === 'running' || mode === 'preview' ? undefined : wallpaperReviewSchema.parse({ subject: 'Green source.', checks: Object.fromEntries(wallpaperReviewKeys.map(key => [key, { result: mode === 'rejected' && key === 'background' ? 'violated' : 'satisfied', reason: 'Saved independent review.' }])), issues: mode === 'rejected' ? [{ kind: 'background', reason: 'Visible seam.' }] : [] })
+    const state = wallpaperStateSchema.parse({ version: 1, sourceRunId: source.id, skillVersion: 'fixture-skill', items: [{ imageVersionId: imported.image.id, originalId: imported.image.id, familyId: imported.asset.familyId, status: mode === 'running' ? 'rendering' : mode === 'preview' ? 'expansion-ready' : mode === 'passed' ? 'passed' : 'needs-review', edits: 1, attempts: [{ revision: 1, plan, checks: [], needsOutpaint: true, ...(mode === 'preview' ? { expansionPreview: { imageVersionId: output.id, kind: 'expansion' } } : { outputId: output.id }), ...(review ? { review } : {}) }] }] })
     child = runSchema.parse({ ...source, id: 'handoff-wallpaper', createdAt: '2026-11-07T00:00:01.000Z', owner: { kind: 'profile' }, revision: (child?.revision ?? 0) + 1, status: mode === 'running' ? 'running' : 'completed', stage: mode === 'running' ? 'cropping' : 'finalizing', ...(mode === 'running' ? { outcome: undefined } : { outcome: mode === 'passed' ? 'target-met' : 'source-exhausted' }), spec: toJson(childSpec), data: toJson({ ...data, jobId: 'wallpaper-job', checkpoint: { wallpaper: toJson(state) } }) })
     const assessment = assessmentSchema.parse({ ...sourceAssessment, id: 'handoff-wallpaper-assessment', runId: child.id, imageVersionId: output.id })
     const selected = selectionSchema.parse({ ...sourceSelection, id: 'handoff-wallpaper-selection', runId: child.id, imageVersionId: output.id, assessmentId: assessment.id })
@@ -202,8 +204,8 @@ test('a passed wallpaper child retains a partial search outcome and rejects a wr
   } finally { await f.f.cleanup() }
 })
 
-async function setup(previewSource = false, negativeCount = 0) {
-  const native = new NativeFixture(), f = await serviceFixture(undefined, {}, { nativeSessions: native }, previewSource ? { provider: 'unsplash' } : {})
+async function setup(previewSource = false, negativeCount = 0, batchAgents?: WallpaperBatchAgents) {
+  const native = new NativeFixture(), f = await serviceFixture(undefined, {}, { nativeSessions: native, ...(batchAgents ? { batchAgents } : {}) }, previewSource ? { provider: 'unsplash' } : {})
   native.path = f.root
   f.host.sessions.get = id => native.sessions.get(id)
   await f.service.initialize()
@@ -226,6 +228,139 @@ async function setup(previewSource = false, negativeCount = 0) {
   }
   return { f, native, profile, styleId, input, settled }
 }
+
+for (const choice of [{ linked: true, mode: 'prioritize' }, { linked: false, mode: 'prioritize' }, { linked: true, mode: 'off' }] as const) test(`search admission freezes crop readiness only for linked=${choice.linked}, mode=${choice.mode}`, async () => {
+  const unexpected = async () => { throw new Error('The admission check must not dispatch search work.') }
+  const { f, native, input } = await setup(false, 0, { preflight: unexpected, ensure: unexpected, ask: unexpected, perform: unexpected, release: unexpected })
+  const gate = Promise.withResolvers<void>(), ensure = native.ensure.bind(native)
+  native.ensure = async (target, id) => { await gate.promise; await ensure(target, id) }
+  try {
+    assert.deepEqual(f.service.config.searchCropReadiness, { mode: 'prioritize', directBonus: 0.08, preserveReferenceSubject: true })
+    f.service.config.searchCropReadiness = { mode: choice.mode, directBonus: 0.08, preserveReferenceSubject: true }
+    await f.action('search-launch-start', { ...input, executionMode: 'agent-batch', ...(choice.linked ? { directCrop: true } : {}) })
+    const saved = z.object({ spec: z.object({ fixed: z.object({ searchQuality: searchQualityPolicySchema }) }) }).parse(f.repository.manifestState(`search-launch:${input.operationId}`)?.state)
+    const quality = saved.spec.fixed.searchQuality
+    assert.equal(quality.version, choice.linked && choice.mode === 'prioritize' ? 5 : 4)
+    if (quality.version === 5) {
+      assert.equal(quality.cropReadiness.safeTopRatio, 1032 / 3280)
+      assert.equal(quality.cropReadiness.targetAspectRatio, 1845 / 3280)
+      assert.equal(quality.cropReadiness.preserveReferenceSubject, true)
+    }
+    const stopped = f.action('search-launch-stop', { id: input.operationId })
+    gate.resolve(); await stopped
+  } finally { gate.resolve(); await f.cleanup() }
+})
+
+for (const choice of ['explicit', 'same-model', 'different-model', 'unsupported'] as const) test(`visual effort is independently frozen at launch: ${choice}`, async () => {
+  const { f, native, input } = await setup()
+  const context = new Context(), llm = new LlmRuntime(context)
+  class Catalog extends LlmAdapter {
+    override async resolveModel(provider: string, id: string) { return { provider, id, name: id, inputModalities: ['image' as const], context: { contextWindow: 100000 },
+      reasoning: { efforts: ['low', 'medium', 'high'].map(effort => ({ id: ReasoningEffortId(effort), name: effort })), defaultEffort: ReasoningEffortId('high') } } }
+    async *stream(): AsyncGenerator<StreamChunk> { throw new Error('Admission must not send a model request.') }
+  }
+  const remove = llm.registerAdapter(['fixture'], new Catalog())
+  f.host.llm = llm
+  const vision = f.providers.vision
+  f.providers.vision = config => vision({ ...config, vision: { ...config.vision, endpoint: 'https://vision.example.test/chat' } })
+  f.service.config.vision.provider = 'fixture'; f.service.config.vision.model = 'vision'; f.service.config.vision.reasoningEffort = 'medium'
+  const gate = Promise.withResolvers<void>(), ensure = native.ensure.bind(native)
+  native.ensure = async (target, id) => { await gate.promise; await ensure(target, id) }
+  const visionModel = { provider: 'fixture', model: choice === 'different-model' ? 'other' : 'vision', ...(choice === 'explicit' ? { reasoningEffort: 'low' } : choice === 'unsupported' ? { reasoningEffort: 'max' } : {}) }
+  const existingRuns = f.repository.list('run').map(run => run.id)
+  try {
+    if (choice === 'unsupported') {
+      await assert.rejects(f.action('search-launch-start', { ...input, visionModel }), { code: 'UNSUPPORTED_REASONING_EFFORT' })
+      assert.equal(native.created.length, 0)
+      assert.deepEqual(f.repository.list('run').map(run => run.id), existingRuns)
+      return
+    }
+    await f.action('search-launch-start', { ...input, conversationModel: { provider: 'fixture', model: 'default', reasoningEffort: 'high' }, visionModel })
+    const frozen = z.object({ spec: z.object({ config: z.object({ vision: z.object({ reasoningEffort: z.string().optional() }) }) }) }).parse(f.repository.manifestState(`search-launch:${input.operationId}`)?.state)
+    assert.equal(frozen.spec.config.vision.reasoningEffort, choice === 'explicit' ? 'low' : choice === 'same-model' ? 'medium' : undefined)
+    const stopped = f.action('search-launch-stop', { id: input.operationId }); gate.resolve(); await stopped
+  } finally { gate.resolve(); remove(); await f.cleanup(); await context.fiber.dispose() }
+})
+
+test('scheduled deliveries are idempotent and do not overlap another launch from the same plan', async () => {
+  const { f, native, input, settled } = await setup()
+  const gate = Promise.withResolvers<void>(), ensure = native.ensure.bind(native)
+  native.ensure = async (target, id) => { await gate.promise; return ensure(target, id) }
+  const actor = { kind: 'agent' as const, id: 'scheduled-coordinator', sessionId: 'scheduled-coordinator', profileId: f.profileId }
+  const first = { ...input, executionMode: 'workflow', automation: { scheduleId: 'schedule-test', deliveryMessageId: randomUUID(), coordinatorSessionId: actor.sessionId } }
+  const second = { ...first, operationId: randomUUID(), automation: { ...first.automation, deliveryMessageId: randomUUID() } }
+  const start = (request: typeof first) => f.service.action({ operation: 'scheduled-search-start', args: { input: toJson(request) } }, actor, new AbortController().signal)
+  try {
+    const admissions = await Promise.all([start(first), start(second)])
+    const accepted = admissions.map(value => searchLaunchViewSchema.parse(value))
+    assert.equal(accepted[0]?.id, accepted[1]?.id)
+    assert.equal(z.array(searchLaunchViewSchema).parse(await f.action('search-launch-list')).length, 1)
+    await assert.rejects(f.service.action({ operation: 'scheduled-search-start', args: { input: toJson(first) } }, { ...actor, sessionId: 'another-session' }, new AbortController().signal), { code: 'owner-denied' })
+    gate.resolve(); await settled(); await f.jobs.drain()
+    const repeated = searchLaunchViewSchema.parse(await start(first))
+    assert.equal(repeated.id, accepted[0]?.id)
+    assert.equal(z.array(searchLaunchViewSchema).parse(await f.action('search-launch-list')).length, 1)
+    const later = searchLaunchViewSchema.parse(await start(second))
+    assert.notEqual(later.id, repeated.id)
+  } finally { gate.resolve(); await f.cleanup() }
+})
+
+test('an expansion-preview launch freezes its endpoint through the real search handoff and never delivers source exports', async () => {
+  const { f, native, input, profile, settled } = await setup()
+  const args = { ...input, wallpaper: true, wallpaperStopAfter: 'expansion-preview' }
+  try {
+    assert.equal(searchLaunchInputSchema.safeParse({ ...input, wallpaperStopAfter: 'expansion-preview' }).success, false)
+    assert.equal(searchLaunchInputSchema.parse(input).wallpaperStopAfter, undefined)
+    const options = z.object({ wallpaperExpansionPreview: z.literal(true) }).parse(await f.action('search-launch-options'))
+    assert.equal(options.wallpaperExpansionPreview, true)
+    await f.action('search-launch-start', args)
+    const launch = await settled()
+    assert.equal(launch.input.wallpaperStopAfter, 'expansion-preview')
+    const message = native.messages[0]; assert.ok(message)
+    assert.match(message.text, /本次终点仅为扩图预览/)
+    assert.match(message.text, /禁止进入质量复审、超分、导出或发布/)
+    const actor = { kind: 'agent' as const, id: launch.sessionId, sessionId: launch.sessionId, profileId: f.profileId }
+    const prepared = z.object({ status: z.literal('ready'), normalizedInput: z.record(z.string(), z.json()), preparationDigest: z.string() }).parse(await f.service.action({ operation: 'task-prepare', args: { kind: 'search', releaseId: profile.id, taskBrief: input.taskBrief, targetCount: 1, output: { kind: 'original' } } }, actor, new AbortController().signal))
+    const started = z.object({ runId: z.string() }).parse(await f.service.action({ operation: 'search-start', args: { ...prepared.normalizedInput, operationId: 'preview-find-run', preparationDigest: prepared.preparationDigest } }, actor, new AbortController().signal))
+    await f.jobs.drain()
+    const source = f.domain.require('run', started.runId)
+    assert.equal(specOf(source).fixed.wallpaperStopAfter, 'expansion-preview')
+    const children = f.repository.list('run').filter(run => specOf(run).input.sourceRunId === source.id && specOf(run).input.workflow === 'wallpaper-v1')
+    assert.equal(children.length, 1)
+    const child = children[0]; assert.ok(child)
+    assert.equal(specOf(child).fixed.expansionTest, true)
+    assert.equal(f.repository.manifests('search-delivery:').length, 0)
+    await f.action('search-launch-start', args)
+    assert.equal(native.messages.length, 1)
+    await assert.rejects(f.action('search-launch-start', { ...input, wallpaper: true }), /different/)
+    await assert.rejects(f.action('wallpaper-start', { operationId: `automatic-wallpaper:${source.id}`, sourceRunId: source.id }), /different/)
+  } finally { await f.cleanup() }
+})
+
+test('saved expansion previews report readiness separately from quality qualification and missing preview records stay incomplete', async () => {
+  const f = await wallpaperHandoffFixture(1, true)
+  const resultSchema = z.object({ workflowComplete: z.boolean(), wallpaper: z.object({ stopAfter: z.literal('expansion-preview'), previewReady: z.number(), passed: z.number(), complete: z.boolean(), outputs: z.array(z.object({ imageVersionId: z.string(), passed: z.boolean(), review: z.null(), previewReady: z.boolean(), previewPath: z.string() })) }) })
+  try {
+    await f.putChild('preview')
+    const result = resultSchema.parse(await f.read())
+    assert.equal(result.workflowComplete, true)
+    assert.deepEqual({ stopAfter: result.wallpaper.stopAfter, previewReady: result.wallpaper.previewReady, passed: result.wallpaper.passed, complete: result.wallpaper.complete, qualified: result.wallpaper.outputs[0]?.passed, review: result.wallpaper.outputs[0]?.review }, JSON.parse(await readFile(new URL('./fixtures/search-launch-preview.expected.json', import.meta.url), 'utf8')))
+    const launch = z.array(searchLaunchViewSchema).parse(await f.f.action('search-launch-list')).find(item => item.id === f.input.operationId)
+    assert.equal(launch?.wallpaper?.previewReady, 1)
+    assert.equal(launch?.wallpaper?.passed, 0)
+    const output = result.wallpaper.outputs[0]; assert.ok(output)
+    const resource = await f.f.service.resource(new Request(`http://fixture${output.previewPath}`))
+    assert.equal(resource.status, 200); await resource.body?.cancel()
+    assert.equal(f.f.repository.list('assessment').filter(row => row.runId === f.child.id).length, 0)
+    const state = wallpaperStateSchema.parse(dataOf(f.child).checkpoint.wallpaper)
+    const item = state.items[0], attempt = item?.attempts[0]; assert.ok(attempt)
+    delete attempt.expansionPreview
+    const missing = runSchema.parse({ ...f.child, id: 'missing-preview', createdAt: '2026-11-07T00:00:02.000Z', data: toJson({ ...dataOf(f.child), checkpoint: { wallpaper: toJson(state) } }) })
+    await f.f.repository.commit({ aggregateId: 'missing-preview', expectedRevision: 0, operationId: 'missing-preview', request: {}, records: [missing], state: {} })
+    const incomplete = resultSchema.parse(await f.read(missing.id))
+    assert.equal(incomplete.workflowComplete, false); assert.equal(incomplete.wallpaper.previewReady, 0); assert.deepEqual(incomplete.wallpaper.outputs, [])
+  } finally { await f.f.cleanup() }
+})
 
 test('workflow presentation precedes execution and display retries never submit a conversation turn', async () => {
   const { f, native, input, settled } = await setup()
@@ -620,6 +755,34 @@ test('restart restages an unlogged accepted prompt with its original identity an
   } finally { await f.cleanup() }
 })
 
+for (const executionMode of ['conversation', 'workflow'] as const) test(`restoring an unchanged accepted ${executionMode} launch keeps its revision and timestamp while a real stop still persists`, async () => {
+  const { f, native, input, settled } = await setup()
+  try {
+    const args = { ...input, executionMode }
+    await f.action('search-launch-start', args)
+    await settled(); await f.jobs.drain()
+    const launch = z.array(searchLaunchViewSchema).parse(await f.action('search-launch-list'))[0]; assert.ok(launch)
+    const aggregateId = `search-launch:${input.operationId}`
+    const before = f.repository.manifest(aggregateId); assert.ok(before)
+    for (const action of ['recover', 'start'] as const) {
+      const restored = new SearchLaunches({ domain: f.domain, files: f.files, engine: new RunEngine(f.repository, f.jobs), signal: new AbortController().signal, native: () => native,
+        freeze: async () => { throw new Error('An accepted launch must retain its frozen specification') } })
+      if (action === 'recover') restored.recover()
+      else await restored.start(args)
+      await restored.drain()
+      const current = f.repository.manifest(aggregateId); assert.ok(current)
+      assert.equal(current.revision, before.revision, `${action} must not create another launch revision without a state change`)
+      assert.equal(z.object({ updatedAt: z.string() }).parse(current.state).updatedAt, launch.updatedAt)
+      assert.equal(native.created.length, 1); assert.equal(native.messages.length, executionMode === 'workflow' ? 0 : 1)
+    }
+    await f.action('search-launch-stop', { id: launch.id })
+    const stopped = f.repository.manifest(aggregateId); assert.ok(stopped)
+    assert.ok(stopped.revision > before.revision)
+    const stoppedView = z.array(searchLaunchViewSchema).parse(await f.action('search-launch-list'))[0]
+    assert.equal(stoppedView?.status, 'stopped')
+  } finally { await f.cleanup() }
+})
+
 test('an unknown stop acknowledgement remains recoverable and cannot admit new search work', async () => {
   const { f, native, input, settled, profile } = await setup()
   try {
@@ -668,4 +831,72 @@ test('stop cancels the native Session and its active search without cancelling a
     assert.equal(stopped.status, 'stopped'); assert.ok(['cancelling', 'cancelled'].includes(f.domain.require('run', own.runId).status))
     assert.equal(f.domain.require('run', other.runId).status, 'running'); assert.deepEqual(native.cancelled, [launch.sessionId])
   } finally { await f.cleanup() }
+})
+
+test('stopping a launch joins a late direct-crop admission before cancelling its new root', async () => {
+  const f = await wallpaperHandoffFixture(1, true), gate = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>(), cancelled = Promise.withResolvers<void>()
+  const engine = new RunEngine(f.f.repository, f.f.jobs)
+  const launches = new SearchLaunches({ domain: f.f.domain, files: f.f.files, engine, signal: new AbortController().signal, native: () => f.native, freeze: async () => { throw new Error('A saved launch keeps its frozen configuration') } })
+  const cancel = f.native.cancel.bind(f.native)
+  f.native.cancel = async id => { await cancel(id); cancelled.resolve() }
+  const admission = launches.admitDownstream(f.input.operationId, async () => {
+    reached.resolve(); await gate.promise
+    const id = 'late-direct-root', previous = f.childSpec
+    const state = wallpaperStateSchema.parse({ version: 2, sourceRunId: id, skillVersion: 'fixture', budgetStopped: false, items: [{ imageVersionId: f.imported.image.id, familyId: f.imported.asset.familyId, status: 'queued' }] })
+    const next = runSchema.parse({ ...f.source, id, owner: { kind: 'profile' }, status: 'created', outcome: undefined, spec: toJson({ ...previous, input: { ...previous.input, workflow: 'wallpaper-direct-v1', sourceRunId: id, searchSourceRunId: f.source.id } }), data: toJson({ ...dataOf(f.source), checkpoint: { wallpaper: state } }) })
+    await f.f.repository.commit({ aggregateId: `run:${id}`, expectedRevision: 0, operationId: id, request: {}, records: [next], state: {} })
+  })
+  try {
+    await reached.promise
+    const stopping = launches.stop(f.input.operationId)
+    await cancelled.promise; gate.resolve(); await admission
+    assert.equal((await stopping).status, 'stopped')
+    assert.equal(f.f.domain.require('run', 'late-direct-root').status, 'cancelled')
+  } finally { gate.resolve(); await admission; await launches.drain(); await f.f.cleanup() }
+})
+
+test('search-origin direct canvases retain scoped resources for the authenticated owner', async () => {
+  const f = await wallpaperHandoffFixture()
+  try {
+    await f.putChild('passed')
+    const old = f.child, spec = specOf(old), state = wallpaperStateSchema.parse(dataOf(old).checkpoint.wallpaper)
+    const direct = runSchema.parse({ ...old, spec: toJson({ ...spec, input: { ...spec.input, workflow: 'wallpaper-direct-v1', sourceRunId: old.id, searchSourceRunId: f.source.id } }), data: toJson({ ...dataOf(old), checkpoint: { wallpaper: { ...state, version: 2, sourceRunId: old.id } } }) })
+    await f.f.repository.commit({ aggregateId: 'handoff-child', expectedRevision: f.f.repository.manifest('handoff-child')!.revision, operationId: 'direct-resource-origin', request: {}, records: [direct], state: {} })
+    const result = z.object({ wallpaperTask: z.literal(true), wallpaper: z.object({ sourceRunId: z.string(), outputs: z.array(z.object({ previewPath: z.string() })) }) }).parse(await f.f.action('run-get', { runId: old.id }))
+    assert.equal(result.wallpaper.sourceRunId, f.source.id)
+    const canvas = z.object({ resources: z.record(z.string(), z.string()) }).parse(await f.f.action('wallpaper-read', { sourceRunId: old.id }))
+    assert.equal(z.object({ runId: z.string() }).parse(await f.f.action('wallpaper-read', { sourceRunId: f.source.id })).runId, old.id)
+    for (const path of [result.wallpaper.outputs[0]!.previewPath, ...Object.values(canvas.resources)]) {
+      const url = new URL(path, 'http://fixture')
+      assert.ok(url.searchParams.has('sessionToken'))
+      const response = await f.f.service.resource(new Request(url))
+      assert.equal(response.status, 200); await response.body?.cancel()
+      url.searchParams.delete('sessionToken')
+      assert.equal((await f.f.service.resource(new Request(url))).status, 403)
+    }
+  } finally { await f.f.cleanup() }
+})
+
+test('agent-batch launches admit their Run without publishing a workflow presentation card', async () => {
+  const { f, native, input, profile } = await setup()
+  const engine = new RunEngine(f.repository, f.jobs)
+  const searchSpec: ExecutionSpec = { kind: 'search', config: f.service.config, input: { taskBrief: input.taskBrief, queries: ['muted green landscape'], targetCount: 1 }, fixed: { release: toJson(profile), output: { kind: 'original' } }, specDigest: contentDigest('agent-batch-no-card') }
+  const launches = new SearchLaunches({
+    domain: f.domain, files: f.files, engine, signal: new AbortController().signal,
+    native: () => native,
+    searchWorker: () => async () => 'target-met',
+    freeze: async () => searchSpec,
+  })
+  try {
+    await launches.start({ ...input, executionMode: 'agent-batch' })
+    for (let i = 0; i < 100; i++) {
+      if (f.repository.list('run').some(run => specOf(run).kind === 'search')) break
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    await f.jobs.drain()
+    const searchRuns = f.repository.list('run').filter(run => specOf(run).kind === 'search')
+    assert.equal(searchRuns.length, 1)
+    assert.equal(searchRuns[0]?.status, 'completed')
+    assert.equal(native.presentations.length, 0)
+  } finally { await launches.drain(); await engine.dispose(); await f.cleanup() }
 })

@@ -118,44 +118,54 @@ export function createServerReferenceDialog(React: typeof import('react'), ui: t
       counts[row.status]++
       if (row.status === 'failed') failures.set(row.key, row.code)
     }
+    const compact = !catalog || problem === 'serverReferenceAuth'
+    const retry = () => { const signal = lifetime.current?.signal; if (signal) void load(signal) }
     let remaining = visible
-    return <ui.Modal open onClose={close} title={t('serverReferenceTitle')} closeLabel={t('close')}
-      className="vc-server-reference-modal" contentClassName="vc-server-reference-content"
-      footer={<div className="vc-server-reference-footer">
-        <div aria-live="polite">{t('taskReferenceSelectedImages')} <strong>{selected.size}</strong> / {maxFiles} {selected.size > 0 && <ui.Button size="sm" variant="ghost" disabled={busy} onClick={() => setSelected(new Set())}>{t('galleryClearSelection')}</ui.Button>}</div>
-        <div><ui.Button variant="outline" disabled={saving} onClick={close}>{t('close')}</ui.Button>
-          <ui.Button variant="primary" disabled={busy || !selected.size || problem === 'serverReferenceAuth' || problem === 'serverReferenceRefresh'} onClick={() => { void submit() }}>{t(saving ? 'taskReferenceSubmitting' : role === 'positive' ? 'taskReferenceAddPositive' : 'taskReferenceAddNegative')}</ui.Button>
+    return <ui.Modal open headless onClose={close} closeOnBackdropClick={!saving} title={t('serverReferenceTitle')}
+      className={`vc-server-reference-modal${compact ? ' vc-server-reference-compact' : ''}`}>
+      <header className="vc-server-reference-header">
+        <div><h2>{t('serverReferenceTitle')}</h2><p>{t('serverReferenceHint')}</p></div>
+        <ui.Button size="sm" variant="ghost" disabled={saving} aria-label={t('close')} onClick={close}><ui.IconCloseOutlineRegular size={18} /></ui.Button>
+      </header>
+      <div className="vc-server-reference-context">
+        <span className="vc-server-reference-style">{style.name}</span>
+        <div className="vc-task-reference-role" role="group" aria-label={t('role')}>
+          <span>{t('role')}</span>
+          {(['positive', 'negative'] as const).map(value => <ui.Button key={value} size="sm" variant="ghost" disabled={busy} aria-pressed={role === value} onClick={() => onRole(value)}>{t(value)}</ui.Button>)}
         </div>
-      </div>}>
-      {problem === 'serverReferenceAuth' && <form className="vc-server-reference-connect" onSubmit={event => { event.preventDefault(); void connect() }}>
-        <p role="alert">{t(problem)}</p>
-        <label htmlFor={tokenId}>{t('serverToken')}</label>
-        <ui.Input id={tokenId} type="password" autoComplete="new-password" spellCheck={false} value={token} disabled={busy} onChange={event => setToken(event.currentTarget.value)} />
-        <ui.Button variant="primary" type="submit" disabled={!token.trim() || busy}>{t('serverReferenceConnect')}</ui.Button>
-      </form>}
-      {catalog && problem !== 'serverReferenceAuth' && <div className="vc-task-reference-toolbar">
-        <div className="vc-task-reference-toolbar-heading">
-          <div><h3>{style.name}</h3><p>{catalog.startDate} – {catalog.endDate}</p></div>
-          <div className="vc-task-reference-role" role="group" aria-label={t('role')}>
-            <span>{t('role')}</span>
-            {(['positive', 'negative'] as const).map(value => <ui.Button key={value} size="sm" variant="ghost" disabled={busy} aria-pressed={role === value} onClick={() => onRole(value)}>{t(value)}</ui.Button>)}
-          </div>
-        </div>
+      </div>
+      {catalog && problem !== 'serverReferenceAuth' && <div className="vc-server-reference-toolbar">
+        <div className="vc-server-reference-period"><span>{t('serverReferenceGrade')}</span><span>{catalog.startDate} – {catalog.endDate}</span></div>
         <div className="vc-task-reference-filter-row">
           <div className="vc-task-reference-filters" role="group" aria-label={t('serverReferenceGrade')}>
             <ui.Button size="sm" variant="ghost" disabled={busy} aria-pressed={grade === undefined} onClick={() => setFilter(undefined)}>{t('all')} · {catalog.items.length}</ui.Button>
             {groups.map(group => <ui.Button key={group.grade ?? ''} size="sm" variant="ghost" disabled={busy} aria-pressed={grade === group.grade} onClick={() => setFilter(group.grade)}>{label(group.grade)} · {group.items.length}</ui.Button>)}
           </div>
-          <ui.Button size="sm" variant="ghost" disabled={busy} onClick={() => { const signal = lifetime.current?.signal; if (signal) void load(signal) }}>{t('galleryRefresh')}</ui.Button>
+          <ui.Button size="sm" variant="ghost" disabled={busy} onClick={retry}><ui.IconRefreshOutlineRegular size={14} />{t('galleryRefresh')}</ui.Button>
         </div>
       </div>}
-      {problem && problem !== 'serverReferenceAuth' && <div className="vc-task-reference-notice" role="alert">{t(problem)}{!catalog && <ui.Button size="sm" variant="outline" disabled={busy} onClick={() => { const signal = lifetime.current?.signal; if (signal) void load(signal) }}>{t('retry')}</ui.Button>}</div>}
+      {problem && !compact && <div className="vc-task-reference-notice" role="alert"><ui.IconWarningOutlineRegular size={16} />{t(problem)}</div>}
       {!!receipt.length && <div className="vc-task-reference-notice" role="status">{t('taskReferenceAdded')} {counts.added} · {t('taskReferenceSkipped')} {counts.skipped} · {t('taskReferenceFailed')} {counts.failed}</div>}
-      <div ref={resultsRoot} className="vc-task-reference-results" aria-busy={busy || undefined}>
-        {reading && !catalog && <GallerySkeleton kind="photos" count={6} label={t('serverReferenceLoading')} />}
+      <div ref={resultsRoot} className="vc-task-reference-results vc-server-reference-results" aria-busy={busy || undefined}>
+        {problem === 'serverReferenceAuth' && <form className="vc-server-reference-state vc-server-reference-connect" onSubmit={event => { event.preventDefault(); void connect() }}>
+          <div className="vc-server-reference-connect-heading">
+            <span className="vc-server-reference-state-icon"><ui.IconBrowseOutlineRegular size={24} /></span>
+            <div role="alert"><h3>{t('serverReferenceAuthTitle')}</h3><p>{t(problem)}</p></div>
+          </div>
+          <div className="vc-server-reference-token"><label htmlFor={tokenId}>{t('serverToken')}</label>
+            <ui.Input className="vc-server-reference-token-input" id={tokenId} type="password" autoComplete="new-password" spellCheck={false} value={token} disabled={busy} onChange={event => setToken(event.currentTarget.value)} />
+          </div>
+          <ui.Button className="vc-server-reference-connect-button" variant="primary" type="submit" disabled={!token.trim() || busy}>{saving && <ui.StateDot state="ongoing" />}{t('serverReferenceConnect')}</ui.Button>
+        </form>}
+        {problem && problem !== 'serverReferenceAuth' && compact && <div className="vc-server-reference-state">
+          <span className="vc-server-reference-state-icon" data-tone="warning"><ui.IconWarningOutlineRegular size={28} /></span>
+          <div role="alert"><h3>{t(problem === 'serverReferenceLimit' ? 'serverReferenceLimitTitle' : 'serverReferenceReadTitle')}</h3><p>{t(problem)}</p></div>
+          <ui.Button variant="outline" disabled={busy} onClick={retry}><ui.IconRefreshOutlineRegular size={16} />{t('retry')}</ui.Button>
+        </div>}
+        {reading && !catalog && !problem && <GallerySkeleton kind="photos" count={4} label={t('serverReferenceLoading')} />}
         {catalog && problem !== 'serverReferenceAuth' && <>
           {!!catalog.ignored && <p className="vc-server-reference-muted" role="status">{t('serverReferenceIgnored')} · {catalog.ignored}</p>}
-          {!matches && <div className="vc-task-reference-empty"><p>{t('serverReferenceEmpty')}</p></div>}
+          {!matches && <div className="vc-server-reference-state"><span className="vc-server-reference-state-icon"><ui.IconBrowseOutlineRegular size={28} /></span><div><h3>{t('serverReferenceEmpty')}</h3><p>{t('serverReferenceEmptyHint')}</p></div></div>}
           {currentGroups.map(group => {
             const items = group.items.slice(0, remaining)
             remaining -= items.length
@@ -182,6 +192,14 @@ export function createServerReferenceDialog(React: typeof import('react'), ui: t
           {visible < matches && <ui.Button className="vc-task-more" variant="outline" disabled={busy} onClick={() => setVisible(value => value + pageSize)}>{t('taskMoreResults')} · {visible} / {matches}</ui.Button>}
         </>}
       </div>
+      <footer className="vc-server-reference-footer">
+        <div className="vc-server-reference-selection" aria-live="polite"><span>{t('taskReferenceSelectedImages')}</span><span><strong>{selected.size}</strong><small> / {maxFiles}</small></span>
+          {selected.size > 0 && <ui.Button size="sm" variant="ghost" disabled={busy} onClick={() => setSelected(new Set())}>{t('galleryClearSelection')}</ui.Button>}
+        </div>
+        <div className="vc-server-reference-actions"><ui.Button variant="outline" disabled={saving} onClick={close}>{t('close')}</ui.Button>
+          <ui.Button variant="primary" disabled={busy || !selected.size || problem === 'serverReferenceAuth' || problem === 'serverReferenceRefresh'} onClick={() => { void submit() }}>{saving && <ui.StateDot state="ongoing" />}{t(saving ? 'taskReferenceSubmitting' : role === 'positive' ? 'taskReferenceAddPositive' : 'taskReferenceAddNegative')}</ui.Button>
+        </div>
+      </footer>
     </ui.Modal>
   }
 }

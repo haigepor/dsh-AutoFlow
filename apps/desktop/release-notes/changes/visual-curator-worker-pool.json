@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-worker-pool",
+  "category": "improvements",
+  "text": {
+    "en": "Wallpaper batches can reuse compatible subagents across images and review stages. New batches support 1–10 concurrent subagents, respect stricter global limits and update worker titles as their tasks change.",
+    "zh-CN": "壁纸批次可跨图片和复审阶段复用兼容子代理；新批次支持 1–10 个并发子代理并遵守更严格的全局限制，任务切换时同步更新名称。"
+  }
+}

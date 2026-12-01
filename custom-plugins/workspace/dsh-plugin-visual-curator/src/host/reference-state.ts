@@ -58,13 +58,20 @@ export function importedGalleryReference(domain: CuratorDomain, styleId: string,
   })
 }
 
+function runVisibleToActor(run: RunRecord, actor: DomainActor): boolean {
+  if (actor.kind === 'human') {
+    return run.owner.kind === 'profile' || (!!actor.sessionId && run.owner.kind === 'session' && run.owner.sessionId === actor.sessionId)
+  }
+  return run.owner.kind === 'session' ? run.owner.sessionId === actor.sessionId : !actor.sessionId
+}
+
 /** @param domain Saved collection and Run records. @param styleId Current collection. @param actor Trusted execution scope. @param recipe Current analysis settings. @returns Public eligibility and frozen original-observation links; no network work is performed. */
 export function planReferenceAnalysis(domain: CuratorDomain, styleId: string, actor: DomainActor, recipe: EvaluationRecipe) {
   const current = referenceInputs(domain, styleId, actor)
   const inputs: Inputs = { ...current, recipe, analysisOutput: 'observations-only' }
   const imageIds = [...new Set(current.references.map(ref => ref.imageVersionId))], wanted = new Set(imageIds), currentDigest = imageInputDigests(inputs)
   const reused = new Map<string, z.infer<typeof reusedObservationSchema>>(), seen = new Set<string>()
-  const runs = domain.repository.list('run').filter(run => run.owner.kind === 'session' ? run.owner.sessionId === actor.sessionId : !actor.sessionId).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+  const runs = domain.repository.list('run').filter(run => runVisibleToActor(run, actor)).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
   const sources = runs.map(run => ({ run, spec: specOf(run) })).filter(({ spec }) => spec.kind === 'analyze' && spec.input.styleId === styleId)
   for (const { run, spec } of sources) {
     const data = dataOf(run), checkpoint = checkpointSchema.parse(data.checkpoint), done = new Set(checkpoint.analysisDoneImageIds)
@@ -111,12 +118,12 @@ export function validObservationReuse(domain: CuratorDomain, value: unknown, lin
     let source = sources.get(link.runId)
     if (!source) {
       const run = domain.require('run', link.runId)
-      if (run.owner.kind === 'session' ? run.owner.sessionId !== actor.sessionId : !!actor.sessionId) return false
+      if (!runVisibleToActor(run, actor)) return false
       const checkpoint = checkpointSchema.parse(dataOf(run).checkpoint)
       source = { run, spec: specOf(run), observations: new Set(checkpoint.analysisResultIds), images: new Set(checkpoint.analysisDoneImageIds) }; sources.set(link.runId, source)
     }
     const { run, spec } = source, observation = domain.require('observation', link.observationId)
-    if (run.owner.kind === 'session' ? run.owner.sessionId !== actor.sessionId : !!actor.sessionId) return false
+    if (!runVisibleToActor(run, actor)) return false
     if (spec.kind !== 'analyze' || spec.input.styleId !== current.draft.styleId || spec.input.buildDataset !== true || observation.imageVersionId !== link.imageVersionId) return false
     if (!source.observations.has(link.observationId) || !source.images.has(link.imageVersionId) || !imageIds.has(link.imageVersionId)) return false
     let sourceDigest = digests.get(run.id)

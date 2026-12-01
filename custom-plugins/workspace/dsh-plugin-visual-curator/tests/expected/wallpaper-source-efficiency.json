@@ -1,0 +1,38 @@
+{
+  "promptVersion": "wallpaper-source-outline-visible-v5",
+  "maxDecisionDetailRequests": 0,
+  "sourceIdentityContext": [
+    "entityId=bottle; role=primary; name=Bottle\nThe bottle alone is the focal product; preserve its visible cap and body.",
+    "entityId=brush; role=supporting; name=Background brush\nThe adjacent brush is a separate supporting object, not part of the bottle."
+  ],
+  "unknown": {
+    "calls": [
+      "plan",
+      "outline"
+    ]
+  },
+  "frame-conflict": {
+    "calls": [
+      "plan",
+      "framing"
+    ]
+  },
+  "frame-corrected": {
+    "calls": [
+      "plan",
+      "framing",
+      "outline"
+    ]
+  },
+  "frame-preserve": {
+    "calls": [
+      "plan",
+      "framing"
+    ]
+  },
+  "focal-uncertain": {
+    "calls": [
+      "plan"
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "subject": {
+    "version": "wallpaper-edit-input-v10",
+    "roles": ["canvas", "subject-detail"],
+    "masked": true,
+    "background": "opaque"
+  },
+  "abstract": {
+    "version": "wallpaper-edit-input-v4",
+    "roles": ["original"],
+    "masked": false,
+    "background": null
+  }
+}

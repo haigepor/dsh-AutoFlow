@@ -1,39 +1,51 @@
+import { sourceSegmentationEvidenceSchema } from './segmentation.ts'
 /** Versioned wallpaper settings, inferred scene evidence and resumable per-image progress. */
 import { z } from 'zod'
-import { wallpaperPracticalReviewOutputSchema, wallpaperSafetyClassSchema, wallpaperSourcePreservationSchema, wallpaperSourcePreservationCheckSchema, type WallpaperPracticalReview } from './wallpaper-practical.ts'
+import { wallpaperExecutionRecordSchema } from './wallpaper-execution.ts'
+import { cropTestItemSchema, cropTestViewSchema } from './crop-test.ts'
+import { wallpaperPreparationItemSchema } from './wallpaper-preparation.ts'
+import { previewQualityReviewResultSchema } from './wallpaper-preview-review.ts'
+import { wallpaperMeasuredExtremaSchema, wallpaperMeasuredSubjectRect, wallpaperPracticalReviewOutputSchema, wallpaperSafetyClassSchema, wallpaperSourcePreservationSchema, wallpaperSourcePreservationCheckSchema, wallpaperSourceMeasurementsSchema, type WallpaperPracticalReview } from './wallpaper-practical.ts'
 import { wallpaperSourceFramingMaxDetails, wallpaperSourceIntentSchema, wallpaperObservedSourceIntentSchema, wallpaperPrimarySourceIntentSchema, wallpaperPrimarySourceIntentWithAccessorySchema, wallpaperSourceMediumSchema, wallpaperPeripheralFrameAdaptationSchema } from './wallpaper-source-intent.ts'
 import { wallpaperReviewEvidenceIssues } from './wallpaper-review-evidence.ts'
 import { wallpaperGenerationBriefSchema } from './wallpaper-generation-brief.ts'
 import { serverTransferViewSchema } from './server-queue.ts'
 import { resolutionProgressSchema } from './clarity.ts'
-import { claritySettingsSchema, clarityStateSchema, resolveEspcnClarity } from './clarity.ts'
-import { backgroundResolutionSettingsSchema, backgroundResolutionStateSchema, resolveEspcnBackground } from './background-resolution.ts'
+import { claritySettingsSchema, clarityStateSchema } from './clarity.ts'
+import { backgroundResolutionSettingsSchema, backgroundResolutionStateSchema } from './background-resolution.ts'
 import { wallpaperDecisionSettingsSchema, wallpaperDecisionRecordSchema } from './wallpaper-decision.ts'
 import { wallpaperBoundaryReviewNeeded, wallpaperClockContrastSchema, wallpaperProcessingSchema, wallpaperRepairPolicySchema, wallpaperGenerativeRepair, wallpaperPracticalAcceptance } from './wallpaper-policy.ts'
 import { wallpaperEdgeRepairEvidenceSchema, wallpaperFindingSchema, wallpaperFindingBlocksEditing, wallpaperRetainedUncertaintySchema } from './wallpaper-evidence.ts'
 import { styleMatchSchema } from './style-matching.ts'
 import { blobRefSchema, pixelRectSchema, runSchema, type Json, type RunRecord } from './model.ts'
-import { wallpaperCandidatePlacement, wallpaperObjectProtectionRegions, wallpaperProtectedBounds } from './wallpaper-geometry.ts'
+import { wallpaperCandidatePlacement, wallpaperObjectProtectionRegions, wallpaperProtectedBounds, wallpaperSourceRetryPlan } from './wallpaper-geometry.ts'
+import { formatLayoutFocusContainmentError, layoutFocusOverflows, type SourceDimensions } from './wallpaper-validation-diagnostics.ts'
 
 const text = z.string().trim().min(1).max(4096)
 const id = z.string().min(1).max(256)
 /** Prompt content and identifiers are frozen with each task, independently of future plugin edits. */
 export const wallpaperPromptBundleSchema = z.strictObject({
-  plan: z.strictObject({ version: z.enum(['wallpaper-plan-v1', 'wallpaper-plan-v2', 'wallpaper-plan-v3', 'wallpaper-plan-v4', 'wallpaper-plan-v5', 'wallpaper-plan-v6', 'wallpaper-plan-v7', 'wallpaper-plan-v8', 'wallpaper-plan-v9', 'wallpaper-plan-v10', 'wallpaper-plan-v11', 'wallpaper-plan-v12', 'wallpaper-plan-v13']), text: z.string().min(1) }),
+  plan: z.strictObject({ version: z.enum(['wallpaper-plan-v1', 'wallpaper-plan-v2', 'wallpaper-plan-v3', 'wallpaper-plan-v4', 'wallpaper-plan-v5', 'wallpaper-plan-v6', 'wallpaper-plan-v7', 'wallpaper-plan-v8', 'wallpaper-plan-v9', 'wallpaper-plan-v10', 'wallpaper-plan-v11', 'wallpaper-plan-v12', 'wallpaper-plan-v13', 'wallpaper-plan-v14', 'wallpaper-plan-v15', 'wallpaper-plan-v16', 'wallpaper-plan-v17']), text: z.string().min(1) }),
   replan: z.strictObject({ version: z.literal('wallpaper-source-replan-v1'), text: z.string().min(1) }).optional(),
   framing: z.strictObject({ version: z.literal('wallpaper-source-framing-v1'), text: z.string().min(1) }).optional(),
+  sourceOutline: z.strictObject({ version: z.enum(['wallpaper-source-outline-v1', 'wallpaper-source-outline-v2', 'wallpaper-source-outline-visible-v1', 'wallpaper-source-outline-visible-v2', 'wallpaper-source-outline-visible-v3', 'wallpaper-source-outline-visible-v4', 'wallpaper-source-outline-visible-v5']), text: z.string().min(1) }).optional(),
   detail: z.strictObject({ version: z.enum(['wallpaper-plan-detail-v1', 'wallpaper-plan-detail-v2', 'wallpaper-plan-detail-v3', 'wallpaper-plan-detail-v4', 'wallpaper-plan-detail-v5']), text: z.string().min(1) }).optional(),
   decision: z.strictObject({ version: z.enum(['wallpaper-decision-v1', 'wallpaper-decision-v2']), text: z.string().min(1) }).optional(),
-  review: z.strictObject({ version: z.enum(['wallpaper-review-v1', 'wallpaper-review-v2', 'wallpaper-review-v3', 'wallpaper-review-v4', 'wallpaper-review-source-v1', 'wallpaper-review-source-v2', 'wallpaper-review-source-v3', 'wallpaper-review-source-v4']), text: z.string().min(1) }),
-  outpaint: z.strictObject({ version: z.enum(['wallpaper-outpaint-v1', 'wallpaper-outpaint-v2', 'wallpaper-outpaint-v3', 'wallpaper-outpaint-v4', 'wallpaper-outpaint-v5', 'wallpaper-outpaint-v6']), text: z.string().min(1) }),
+  review: z.strictObject({ version: z.enum(['wallpaper-review-v1', 'wallpaper-review-v2', 'wallpaper-review-v3', 'wallpaper-review-v4', 'wallpaper-review-source-v1', 'wallpaper-review-source-v2', 'wallpaper-review-source-v3', 'wallpaper-review-source-v4']), text: z.string().min(1), sourceMeasurement: z.literal('source-visible-v1').optional() }),
+  outpaint: z.strictObject({ version: z.enum(['wallpaper-outpaint-v1', 'wallpaper-outpaint-v2', 'wallpaper-outpaint-v3', 'wallpaper-outpaint-v4', 'wallpaper-outpaint-v5', 'wallpaper-outpaint-v6', 'wallpaper-outpaint-v7', 'wallpaper-outpaint-v8', 'wallpaper-outpaint-v9']), text: z.string().min(1) }),
   distill: z.strictObject({ version: z.literal('wallpaper-distill-v1'), text: z.string().min(1) }),
 })
+/** Prompt snapshots retain their exact text and rendering protocol version. */
+export type WallpaperPromptBundle = z.infer<typeof wallpaperPromptBundleSchema>
 const rect = z.strictObject({ x: z.number().finite().min(0).max(1), y: z.number().finite().min(0).max(1), width: z.number().finite().positive().max(1), height: z.number().finite().positive().max(1) }).refine(r => r.x + r.width <= 1 && r.y + r.height <= 1)
 const minimumSubjectScaleRatio = z.number().gt(0).max(1).default(0.9)
 const sourceIntentPolicySchema = z.union([
   z.strictObject({ version: z.enum(['source-intent-v1', 'source-intent-v2']), minimumSubjectScaleRatio, alignment: z.literal('subject-center-v1').optional() }),
   z.strictObject({ version: z.literal('source-intent-v2'), minimumSubjectScaleRatio, alignment: z.literal('subject-fill-v1'),
-    wholeSubjectSafety: z.literal('extrema-v1').optional(), peripheralFrameAdaptation: wallpaperPeripheralFrameAdaptationSchema.optional(),
+    wholeSubjectSafety: z.enum(['extrema-v1', 'extrema-v2', 'extrema-v3']).optional(), peripheralFrameAdaptation: wallpaperPeripheralFrameAdaptationSchema.optional(),
+    outlineVerification: z.literal('native-crops-v1').optional(),
+    boundaryInspection: z.enum(['projected-crop-v1', 'original-edge-v2']).optional(),
+    criticalExpansionInsetPixels: z.number().int().min(1).max(256).optional(),
     fill: z.strictObject({
       safeOccupancy: z.number().min(0.5).max(1).default(0.86),
       minimumRetainedAxis: z.number().min(0.4).max(1).default(0.4),
@@ -56,30 +68,19 @@ export const wallpaperSettingsSchema = z.strictObject({
   sourceFrameRepair: z.strictObject({ enabled: z.boolean().default(true), marginPixels: z.number().int().min(0).max(512).default(128) }).optional(),
   concurrency: z.number().int().min(1).max(8).default(5), concurrencyVersion: z.literal('five-workers-v1').optional(), maxReworks: z.number().int().min(0).max(5).default(5), maxEditsPerImage: z.number().int().min(0).max(5).default(5),
   recoveryLimitVersion: z.literal('five-attempts-v1').optional(),
+  maxTechnicalGenerationRetries: z.number().int().min(0).max(1).optional(),
   imageProvider: z.string().min(1).default('autoflow-codex'), imageSourceId: z.string().default(''), imageModel: z.string().default(''), imageSize: z.string().min(1).default('1872x3328'), imageQuality: z.enum(['auto', 'low', 'medium', 'high']).default('high'),
   clarity: claritySettingsSchema.optional(),
   backgroundResolution: backgroundResolutionSettingsSchema.optional(),
   processing: wallpaperProcessingSchema.optional(),
   repairPolicy: wallpaperRepairPolicySchema.optional(),
+  compositionPolicy: z.strictObject({ version: z.enum(['category-aware-v1', 'category-aware-v2']), generalFillRatio: z.number().min(0.5).max(1).default(0.92) }).optional(),
   sourceIntentPolicy: sourceIntentPolicySchema.optional(),
   decision: wallpaperDecisionSettingsSchema.optional(),
   learningEnabled: z.boolean().default(true), autoPromote: z.boolean().default(true), learningInterval: z.number().int().positive().default(20), minBenchmarks: z.number().int().min(12).default(12), maxEvalVisionCalls: z.number().int().positive().max(48).default(48), maxSkillChars: z.number().int().min(1000).max(16000).default(4000),
 })
 /** Frozen wallpaper processing policy. */
 export type WallpaperSettings = z.infer<typeof wallpaperSettingsSchema>
-/** Resolve reconstruction and optional subject enhancement to the bundled ESPCN model.
- * @param settings Parsed settings owned by the next operation; saved predecessors remain readable.
- */
-export function applyWallpaperEspcn(settings: WallpaperSettings): void {
-  if (settings.clarity) settings.clarity = resolveEspcnClarity(settings.clarity)
-  if (settings.backgroundResolution) settings.backgroundResolution = resolveEspcnBackground(settings.backgroundResolution)
-}
-/** Official native-size edits must pass review and dimensions without ESPCN fallback. */
-export function applyOfficialImageResolution(settings: WallpaperSettings): void {
-  if (settings.imageProvider !== 'visual-curator-openai') return
-  settings.clarity = claritySettingsSchema.parse({ ...settings.clarity, enabled: false })
-  settings.backgroundResolution = backgroundResolutionSettingsSchema.parse({ ...settings.backgroundResolution, enabled: false })
-}
 /** Apply the five-worker default when accepting new work or an explicit continuation.
  * @param settings Settings for the accepted operation; saved predecessors remain unchanged.
  */
@@ -100,8 +101,11 @@ export function applyWallpaperRecoveryLimits(settings: WallpaperSettings): void 
 }
 /** Modes describe visual organization rather than a closed list of object classes. */
 export const wallpaperModeSchema = z.enum(['single', 'group', 'scene', 'abstract', 'uncertain'])
+const focalSubjectSchema = z.strictObject({
+  name: text, entityIds: z.array(id).max(32), reason: text,
+}).describe('Exactly one highest-priority visual subject, either one entity or one inherently related group. entityIds name its primary members only; surrounding displayed props stay supporting. Scene, abstract and unconfirmed subjects may use an empty entityIds array without inventing an object.')
 /** Source entities keep one identity and one task role across planning, editing and review. */
-export const wallpaperObjectRoleSchema = z.strictObject({ entityId: id, name: text, role: z.enum(['primary', 'critical-part', 'supporting']).describe('Primary includes every visual co-lead that jointly forms the source theme, not only the largest, tallest or most central object. Give independent co-primary subjects their own identities. Critical-part is an indispensable part of a primary. Mere containment, support or contact does not promote a separate prop: an ordinary serving bowl remains supporting unless the vessel itself is a requested subject.'), evidence: text, rect, sourceEdges: z.array(z.enum(['left', 'top', 'right', 'bottom'])).max(4), safetyClass: wallpaperSafetyClassSchema.optional(), sourceIntent: wallpaperSourceIntentSchema.optional() })
+export const wallpaperObjectRoleSchema = z.strictObject({ entityId: id, name: text, role: z.enum(['primary', 'critical-part', 'supporting']).describe('Allowed objectRoles[].role values are strictly "primary", "critical-part" or "supporting" (never "subject" or "critical", which belong only to regions[].role). Primary includes every visual co-lead that jointly forms the source theme, not only the largest, tallest or most central object. Give independent co-primary subjects their own identities. Critical-part is an indispensable part of a primary. Mere containment, support or contact does not promote a separate prop: an ordinary serving bowl remains supporting unless the vessel itself is a requested subject.'), evidence: text, rect, sourceEdges: z.array(z.enum(['left', 'top', 'right', 'bottom'])).max(4), safetyClass: wallpaperSafetyClassSchema.optional(), sourceIntent: wallpaperSourceIntentSchema.optional() })
 export type WallpaperObjectRole = z.infer<typeof wallpaperObjectRoleSchema>
 const actionPartIdsSchema = z.array(id).max(32).describe('Identify separately boxed objects whose complete visible shape is indispensable to a primary action or structure. Include held ribbons, connected leashes and tools in use through their remote visible ends. Ordinary containers, supports, shadows, reflections and unrelated decorations do not qualify. Use [] when no such part exists.')
 const handAssessment = z.discriminatedUnion('kind', [
@@ -133,11 +137,13 @@ export const wallpaperAdaptedSourceEdgeSchema = z.strictObject({ entityId: id, e
 /** Inferred regions on the EXIF-oriented source; they are not measured segmentation masks. */
 export const wallpaperPlanSchema = z.strictObject({
   version: z.literal(1), imageVersionId: id, mode: wallpaperModeSchema, subject: text, evidence: text,
+  focalSubject: focalSubjectSchema.optional(),
   priorities: z.array(text).max(16), anchors: z.array(text).max(16), truncations: z.array(text).max(16), uncertainties: z.array(text).max(16),
   regions: z.array(z.strictObject({ name: text, entityId: id.optional(), role: z.enum(['subject', 'critical', 'anchor']), rect, safetyClass: wallpaperSafetyClassSchema.optional() })).max(32),
   objectRoles: z.array(wallpaperObjectRoleSchema).max(32).optional(),
   actionPartIds: actionPartIdsSchema.optional(),
   sourceAssessment: z.strictObject({ classification: z.enum(['ready', 'repair-required', 'uncertain']), reason: text }).optional(),
+  composition: z.strictObject({ fillRatio: z.number().min(0.5).max(1), reason: text }).optional(),
   backgroundBrief: wallpaperBackgroundBriefSchema.optional(),
   sourceMedium: wallpaperSourceMediumSchema.optional(),
   placement: z.strictObject({ scale: z.number().finite().positive(), left: z.number().int(), top: z.number().int(), adaptedSourceEdges: z.array(wallpaperAdaptedSourceEdgeSchema).min(1).max(128).optional() }),
@@ -160,7 +166,7 @@ export const wallpaperFramingDiagnosticsSchema = z.strictObject({
 /** Source observations and limiting constraints remain independent of an executable placement. */
 export type WallpaperFramingDiagnostics = z.infer<typeof wallpaperFramingDiagnosticsSchema>
 /** Authorized work records background continuity as text; hard rectangles contain only subjects and critical structures. */
-export const wallpaperRepairObservationPlanSchema = wallpaperObservationPlanSchema.extend({
+export const wallpaperRepairObservationPlanSchema = wallpaperObservationPlanSchema.omit({ focalSubject: true }).extend({
   anchors: wallpaperObservationPlanSchema.shape.anchors.describe('Background continuity facts only: lights, fences, walls, terrain, sky, horizon and perspective. These are not hard protected rectangles.'),
   truncations: wallpaperObservationPlanSchema.shape.truncations.describe('Only genuine truncation of a main subject or its critical structures. Ordinary background framing is not subject damage.'),
   regions: z.array(wallpaperPlanSchema.shape.regions.element.extend({ role: z.enum(['subject', 'critical']).describe('Only main/coequal subjects and their indispensable structures. Ordinary lights, fences, walls, roads, rocks and sky stay in anchors text unless explicitly required as a main subject.') })).max(32),
@@ -169,13 +175,16 @@ const wallpaperRoleObservationBaseSchema = wallpaperRepairObservationPlanSchema.
   objectRoles: z.array(wallpaperObjectRoleSchema).max(32),
   regions: z.array(wallpaperRepairObservationPlanSchema.shape.regions.element.extend({ entityId: id })).max(32),
 })
-type WallpaperRoleObservation = z.infer<typeof wallpaperRoleObservationBaseSchema> & { handAssessments?: z.infer<typeof handAssessments>; presentationAssessments?: z.infer<typeof presentationAssessments> }
+const sourceExtrema = z.array(z.strictObject({ entityId: id, extrema: wallpaperMeasuredExtremaSchema })).max(32)
+  .describe('Only from the full original. Measure each primary and indispensable part exactly once, with its own entityId. Exclude supporting props. The Host derives protected rectangles from these four physical edges.')
+type WallpaperSourceObservation = z.infer<typeof wallpaperRoleObservationBaseSchema> & { focalSubject?: z.infer<typeof focalSubjectSchema> }
+type WallpaperRoleObservation = WallpaperSourceObservation & { handAssessments?: z.infer<typeof handAssessments>; presentationAssessments?: z.infer<typeof presentationAssessments>; sourceExtrema?: z.infer<typeof sourceExtrema> | undefined }
 
 /** @param response Validated source observation with any committed wire assessments. @returns Executable observation with styling facts retained and only actual primaries protected. */
-export function wallpaperPlanningObservation(response: WallpaperRoleObservation): z.infer<typeof wallpaperRoleObservationBaseSchema> {
-  const { handAssessments: _hands, presentationAssessments: presentation, ...observation } = response
+export function wallpaperPlanningObservation(response: WallpaperRoleObservation): WallpaperSourceObservation {
+  const { handAssessments: _hands, presentationAssessments: presentation, sourceExtrema: _extrema, ...observation } = response
   const stylingIds = new Set(presentation?.filter(assessment => assessment.kind === 'styling').map(assessment => assessment.entityId))
-  if (!stylingIds.size) return observation
+  if (!stylingIds.size && !observation.focalSubject) return observation
   const objectRoles = observation.objectRoles.map(object => stylingIds.has(object.entityId) ? { ...object, role: 'supporting' as const } : object)
   const regions = observation.regions.filter(region => !stylingIds.has(region.entityId))
   const primaryCount = objectRoles.filter(object => object.role === 'primary').length
@@ -183,10 +192,12 @@ export function wallpaperPlanningObservation(response: WallpaperRoleObservation)
   return { ...observation, objectRoles, regions, mode }
 }
 const sourceFrameEdges = ['left', 'top', 'right', 'bottom'] as const
-function wallpaperObjectFrameEdges(rect: WallpaperObjectRole['rect']): WallpaperObjectRole['sourceEdges'] {
+/** @param rect Complete normalized source outline. @returns Source-frame contacts using the same precision as role validation. */
+export function wallpaperObjectFrameEdges(rect: WallpaperObjectRole['rect']): WallpaperObjectRole['sourceEdges'] {
   return sourceFrameEdges.filter(edge => edge === 'left' ? rect.x === 0 : edge === 'top' ? rect.y === 0 : edge === 'right' ? rect.x + rect.width >= 0.999 : rect.y + rect.height >= 0.999)
 }
-function validateWallpaperRoleObservation(plan: z.infer<typeof wallpaperRoleObservationBaseSchema>, ctx: z.RefinementCtx, sourceIntent = false) {
+/** @param plan Decoded source identities and derived protected regions. @param ctx Model-response validation collector. @param sourceIntent Require observed framing and preservation facts. @returns Issues are appended to the collector without changing observations. */
+export function validateWallpaperRoleObservation(plan: z.infer<typeof wallpaperRoleObservationBaseSchema>, ctx: z.RefinementCtx, sourceIntent = false) {
   if ((plan.mode === 'single' || plan.mode === 'group') && !plan.objectRoles.some(object => object.role === 'primary')) ctx.addIssue({ code: 'custom', path: ['objectRoles'], message: 'A single-subject or group plan must identify its actual primary subject.' })
   const roles = new Map<string, WallpaperObjectRole>()
   for (const [index, object] of plan.objectRoles.entries()) {
@@ -206,18 +217,38 @@ function validateWallpaperRoleObservation(plan: z.infer<typeof wallpaperRoleObse
 }
 /** V8 requires explicit foreground roles while old saved plans remain readable. */
 export const wallpaperRoleObservationPlanSchema = wallpaperRoleObservationBaseSchema.superRefine(validateWallpaperRoleObservation)
-/** @param prior Frozen identities from a previous attempt. @param practical Whether Host-owned rectangles and frame edges are derived from source entities. @param requireSafetyClass Whether each primary needs its source visual classification. @param requireSourceIntent Require observed medium and per-entity framing, appearance and relationship facts. @param priorSourceMedium Frozen medium required on replanning when source intent is enabled. @param requireActionParts Identify action-defining parts independently of their provisional role. @param requireHandAssessments Require the V11 response to account for both hands of each person. @param allowVisibleAccessoryExtent Admit a separate canvas extent for a clear integral attachment on a current ordinary primary. @param assessPresentation Require V13 to distinguish independently presented subjects from their styling props. @returns A replayable source observation retaining protected part identities, roles, visual categories and source medium. */
-export function wallpaperRoleObservationOutputSchema(prior?: readonly WallpaperObjectRole[], practical = false, requireSafetyClass = false, requireSourceIntent = false, priorSourceMedium?: z.infer<typeof wallpaperSourceMediumSchema>, requireActionParts = false, requireHandAssessments = false, allowVisibleAccessoryExtent = false, assessPresentation = false): z.ZodType<WallpaperRoleObservation> {
+/** @param prior Frozen identities from a previous attempt. @param practical Whether Host-owned rectangles and frame edges are derived from source entities. @param requireSafetyClass Whether each primary needs its source visual classification. @param requireSourceIntent Require observed medium and per-entity framing, appearance and relationship facts. @param priorSourceMedium Frozen medium required on replanning when source intent is enabled. @param requireActionParts Identify action-defining parts independently of their provisional role. @param requireHandAssessments Require the V11 response to account for both hands of each person. @param allowVisibleAccessoryExtent Admit a separate canvas extent for a clear integral attachment on a current ordinary primary. @param assessPresentation Require V13 to distinguish independently presented subjects from their styling props. @param measureSubjectEdges Require independent source extrema to determine protected rectangles. @param requireFocalSubject Require V16 to name one visual focus whose members exactly match primary entities. @param sourceGeometry Optional original image pixel dimensions for pixel-scale geometric diagnostics. @returns A replayable source observation retaining protected part identities, roles, visual categories and source medium. */
+export function wallpaperRoleObservationOutputSchema(prior?: readonly WallpaperObjectRole[], practical = false, requireSafetyClass = false, requireSourceIntent = false, priorSourceMedium?: z.infer<typeof wallpaperSourceMediumSchema>, requireActionParts = false, requireHandAssessments = false, allowVisibleAccessoryExtent = false, assessPresentation = false, measureSubjectEdges = false, requireFocalSubject = false, sourceGeometry?: SourceDimensions): z.ZodType<WallpaperRoleObservation> {
   const sourceRole = requireSourceIntent ? wallpaperObjectRoleSchema.extend({ sourceIntent: wallpaperObservedSourceIntentSchema }) : wallpaperObjectRoleSchema
   const generalRole = sourceRole.extend({ role: z.literal('primary'), safetyClass: z.literal('general') })
-  const objectRole: z.ZodType<WallpaperObjectRole, z.input<typeof wallpaperObjectRoleSchema>> = requireSafetyClass ? z.union([
+  const baseObjectRole: z.ZodType<WallpaperObjectRole, z.input<typeof wallpaperObjectRoleSchema>> = requireSafetyClass ? z.union([
     requireSourceIntent ? generalRole.extend({ sourceIntent: allowVisibleAccessoryExtent ? wallpaperPrimarySourceIntentWithAccessorySchema : wallpaperPrimarySourceIntentSchema }) : generalRole,
     sourceRole.extend({ role: z.literal('primary'), safetyClass: z.literal('automobile') }),
     sourceRole.extend({ role: z.literal('critical-part') }),
     sourceRole.extend({ role: z.literal('supporting') }),
   ]) : sourceRole
-  const base = wallpaperRoleObservationBaseSchema.safeExtend({ sourceMedium: requireSourceIntent ? priorSourceMedium === undefined ? wallpaperSourceMediumSchema : z.literal(priorSourceMedium) : wallpaperSourceMediumSchema.optional(), objectRoles: z.array(objectRole).max(32),
+  const objectRole = measureSubjectEdges ? baseObjectRole : baseObjectRole.superRefine((object, ctx) => {
+    const focus = object.sourceIntent?.layoutFocus
+    if (focus && layoutFocusOverflows(object.rect, focus, sourceGeometry).length > 0) {
+      ctx.addIssue({ code: 'custom', path: ['sourceIntent', 'layoutFocus'], message: formatLayoutFocusContainmentError(object.entityId, object.rect, focus, sourceGeometry) })
+    }
+  })
+  const observation = wallpaperRoleObservationBaseSchema.safeExtend({ sourceMedium: requireSourceIntent ? priorSourceMedium === undefined ? wallpaperSourceMediumSchema : z.literal(priorSourceMedium) : wallpaperSourceMediumSchema.optional(), objectRoles: z.array(objectRole).max(32),
     actionPartIds: requireActionParts ? actionPartIdsSchema : actionPartIdsSchema.optional() })
+  const base = measureSubjectEdges ? observation.safeExtend({ sourceExtrema }).superRefine((plan, ctx) => {
+    const expected = new Set(plan.objectRoles.filter(object => object.role !== 'supporting' || plan.actionPartIds?.includes(object.entityId)).map(object => object.entityId))
+    for (const [index, measurement] of plan.sourceExtrema.entries()) {
+      if (!expected.delete(measurement.entityId)) ctx.addIssue({ code: 'custom', path: ['sourceExtrema', index, 'entityId'], message: 'Use each protected source entity ID exactly once and exclude supporting objects.' })
+    }
+    if (expected.size) ctx.addIssue({ code: 'custom', path: ['sourceExtrema'], message: `Missing measured edges for: ${[...expected].join(', ')}.` })
+  }).overwrite(plan => {
+    const edges = new Map(plan.sourceExtrema.map(row => [row.entityId, row.extrema]))
+    const objectRoles = plan.objectRoles.map(object => {
+      const extrema = edges.get(object.entityId)
+      return extrema ? { ...object, rect: wallpaperMeasuredSubjectRect(extrema) } : object
+    })
+    return { ...plan, objectRoles }
+  }) : observation
   const schema = practical ? base.superRefine((plan, ctx) => {
     const roles = new Map(plan.objectRoles.map(object => [object.entityId, object.role]))
     if (requireActionParts && plan.actionPartIds) {
@@ -244,10 +275,14 @@ export function wallpaperRoleObservationOutputSchema(prior?: readonly WallpaperO
     return { ...plan, objectRoles, regions: objectRoles.filter(object => object.role !== 'supporting').map(object => ({ name: object.name, entityId: object.entityId, role: object.role === 'primary' ? 'subject' : 'critical', rect: object.rect, ...(object.safetyClass ? { safetyClass: object.safetyClass } : {}) })) }
   }).superRefine((plan, ctx) => validateWallpaperRoleObservation(plan, ctx, requireSourceIntent)) : base.superRefine((plan, ctx) => validateWallpaperRoleObservation(plan, ctx, requireSourceIntent))
   const sourceObservation = schema.superRefine((plan, ctx) => {
+    const framed = plan.objectRoles.filter(object => object.role !== 'supporting' && object.sourceEdges.length > 0)
+    if (requireSourceIntent && plan.truncations.length > 0 && framed.length > 0 && framed.every(object => object.sourceIntent?.visibility === 'visible')) {
+      ctx.addIssue({ code: 'custom', path: ['objectRoles'], message: 'A reported source truncation requires frame-cropped visibility, or whole framing with damaged visibility for an authorized repair; do not mark every framed protected entity visible.' })
+    }
     for (const [index, object] of plan.objectRoles.entries()) {
       const focus = object.sourceIntent?.layoutFocus
       if (requireSourceIntent && wallpaperSourceFocusRequired(object) && !focus) ctx.addIssue({ code: 'custom', path: ['objectRoles', index, 'sourceIntent', 'layoutFocus'], message: 'A confirmed partial or close-up primary requires a meaningful source layout focus.' })
-      if (focus && (focus.x < object.rect.x || focus.y < object.rect.y || focus.x + focus.width > object.rect.x + object.rect.width || focus.y + focus.height > object.rect.y + object.rect.height)) ctx.addIssue({ code: 'custom', path: ['objectRoles', index, 'sourceIntent', 'layoutFocus'], message: 'The layout focus must remain inside the full visible source entity.' })
+      if (measureSubjectEdges && focus && layoutFocusOverflows(object.rect, focus, sourceGeometry).length > 0) ctx.addIssue({ code: 'custom', path: ['objectRoles', index, 'sourceIntent', 'layoutFocus'], message: formatLayoutFocusContainmentError(object.entityId, object.rect, focus, sourceGeometry) })
       if (object.safetyClass === 'automobile' && focus) ctx.addIssue({ code: 'custom', path: ['objectRoles', index, 'sourceIntent', 'layoutFocus'], message: 'Automobile safety requires the complete visible vehicle, not a smaller focus.' })
     }
     if (plan.objectRoles.some(object => object.role === 'primary' && object.safetyClass === 'automobile') && (plan.mode === 'scene' || plan.mode === 'abstract')) ctx.addIssue({ code: 'custom', path: ['mode'], message: 'A primary automobile cannot use scene or abstract mode to evade complete vehicle safety bounds.' })
@@ -261,37 +296,63 @@ export function wallpaperRoleObservationOutputSchema(prior?: readonly WallpaperO
       if (requireSourceIntent && frozen?.sourceIntent && JSON.stringify(frozen.sourceIntent) !== JSON.stringify(object.sourceIntent)) ctx.addIssue({ code: 'custom', path: ['objectRoles', index, 'sourceIntent'], message: 'A retry must retain the source framing, visibility, requirements and layout focus.' })
     }
   })
-  const observedHands = requireHandAssessments ? sourceObservation.safeExtend({ handAssessments }).superRefine((plan, ctx) => {
-    const roles = new Map(plan.objectRoles.map(object => [object.entityId, object.role]))
-    const assessed = new Set<string>(), gestures = new Set<string>()
-    for (const [index, assessment] of plan.handAssessments.entries()) {
-      if (roles.get(assessment.entityId) !== 'primary' || assessed.has(assessment.entityId)) ctx.addIssue({ code: 'custom', path: ['handAssessments', index, 'entityId'], message: 'Assess each primary source entity exactly once.' })
-      assessed.add(assessment.entityId)
-      if (assessment.kind === 'non-person') continue
-      for (const side of ['left', 'right'] as const) {
-        const hand = assessment[side]
-        if (hand.kind !== 'gesture') continue
-        if (roles.get(hand.entityId) !== 'critical-part' || !plan.actionPartIds?.includes(hand.entityId) || gestures.has(hand.entityId)) ctx.addIssue({ code: 'custom', path: ['handAssessments', index, side, 'entityId'], message: 'Give this gesture its own critical-part rectangle and include that identity in actionPartIds.' })
-        gestures.add(hand.entityId)
+  const observedHands = requireHandAssessments
+    ? (requireFocalSubject ? sourceObservation.safeExtend({ handAssessments: handAssessments.optional() }) : sourceObservation.safeExtend({ handAssessments })).superRefine((plan, ctx) => {
+      const rows = plan.handAssessments
+      if (!rows) return
+      const roles = new Map(plan.objectRoles.map(object => [object.entityId, object.role]))
+      const assessed = new Set<string>(), gestures = new Set<string>()
+      for (const [index, assessment] of rows.entries()) {
+        if (roles.get(assessment.entityId) !== 'primary' || assessed.has(assessment.entityId)) ctx.addIssue({ code: 'custom', path: ['handAssessments', index, 'entityId'], message: 'Assess each primary source entity exactly once.' })
+        assessed.add(assessment.entityId)
+        if (assessment.kind === 'non-person') continue
+        for (const side of ['left', 'right'] as const) {
+          const hand = assessment[side]
+          if (hand.kind !== 'gesture') continue
+          if (roles.get(hand.entityId) !== 'critical-part' || !plan.actionPartIds?.includes(hand.entityId) || gestures.has(hand.entityId)) ctx.addIssue({ code: 'custom', path: ['handAssessments', index, side, 'entityId'], message: 'Give this gesture its own critical-part rectangle and include that identity in actionPartIds.' })
+          gestures.add(hand.entityId)
+        }
       }
-    }
-    for (const object of plan.objectRoles) if (object.role === 'primary' && !assessed.has(object.entityId)) ctx.addIssue({ code: 'custom', path: ['handAssessments'], message: `Missing hand assessment for ${object.entityId}.` })
-  }) : sourceObservation
-  if (!assessPresentation) return observedHands
-  return observedHands.safeExtend({ presentationAssessments }).superRefine((plan, ctx) => {
-    const primaries = new Map(plan.objectRoles.filter(object => object.role === 'primary').map(object => [object.entityId, object]))
-    const assessed = new Set<string>()
-    const independent = new Set(plan.presentationAssessments.filter(assessment => assessment.kind === 'independent').map(assessment => assessment.entityId))
-    for (const [index, assessment] of plan.presentationAssessments.entries()) {
-      const primary = primaries.get(assessment.entityId)
-      const path = ['presentationAssessments', index]
-      if (!primary || assessed.has(assessment.entityId)) ctx.addIssue({ code: 'custom', path: [...path, 'entityId'], message: 'Assess each provisional primary once.' })
-      assessed.add(assessment.entityId)
-      if (assessment.kind !== 'styling') continue
-      if (!independent.has(assessment.supportsEntityId) || assessment.supportsEntityId === assessment.entityId) ctx.addIssue({ code: 'custom', path: [...path, 'supportsEntityId'], message: 'Styling must refer to a different, independently presented primary.' })
-      if (primary?.safetyClass !== 'general' || prior?.some(object => object.entityId === assessment.entityId && object.role === 'primary')) ctx.addIssue({ code: 'custom', path: [...path, 'kind'], message: 'A styling assessment cannot demote a vehicle or a previously frozen primary.' })
-    }
-    for (const entityId of primaries.keys()) if (!assessed.has(entityId)) ctx.addIssue({ code: 'custom', path: ['presentationAssessments'], message: `Missing presentation assessment for ${entityId}.` })
+      if (!requireFocalSubject) {
+        for (const object of plan.objectRoles) if (object.role === 'primary' && !assessed.has(object.entityId)) ctx.addIssue({ code: 'custom', path: ['handAssessments'], message: `Missing hand assessment for ${object.entityId}.` })
+      }
+    })
+    : sourceObservation
+  const presented = assessPresentation
+    ? (requireFocalSubject ? observedHands.safeExtend({ presentationAssessments: presentationAssessments.optional() }) : observedHands.safeExtend({ presentationAssessments })).superRefine((plan, ctx) => {
+      const rows = plan.presentationAssessments
+      if (!rows) return
+      const primaries = new Map(plan.objectRoles.filter(object => object.role === 'primary').map(object => [object.entityId, object]))
+      const assessed = new Set<string>()
+      const independent = new Set(rows.filter(assessment => assessment.kind === 'independent').map(assessment => assessment.entityId))
+      for (const [index, assessment] of rows.entries()) {
+        const primary = primaries.get(assessment.entityId)
+        const path = ['presentationAssessments', index]
+        if (!primary || assessed.has(assessment.entityId)) ctx.addIssue({ code: 'custom', path: [...path, 'entityId'], message: 'Assess each provisional primary once.' })
+        assessed.add(assessment.entityId)
+        if (assessment.kind !== 'styling') continue
+        if (requireFocalSubject) ctx.addIssue({ code: 'custom', path, message: 'A focal member cannot be a styling prop; classify that object as supporting before selecting the focal subject.' })
+        if (!independent.has(assessment.supportsEntityId) || assessment.supportsEntityId === assessment.entityId) ctx.addIssue({ code: 'custom', path: [...path, 'supportsEntityId'], message: 'Styling must refer to a different, independently presented primary.' })
+        if (primary?.safetyClass !== 'general' || prior?.some(object => object.entityId === assessment.entityId && object.role === 'primary')) ctx.addIssue({ code: 'custom', path: [...path, 'kind'], message: 'A styling assessment cannot demote a vehicle or a previously frozen primary.' })
+      }
+      if (!requireFocalSubject) {
+        for (const entityId of primaries.keys()) if (!assessed.has(entityId)) ctx.addIssue({ code: 'custom', path: ['presentationAssessments'], message: `Missing presentation assessment for ${entityId}.` })
+      }
+    })
+    : observedHands
+  if (!requireFocalSubject) return presented
+  const focal = presented.safeExtend({ focalSubject: focalSubjectSchema })
+  // Read identities independently so an invalid role enum cannot hide a second error from the same format-recovery attempt.
+  const focalIdentities = z.object({ mode: wallpaperModeSchema, objectRoles: z.array(z.object({ entityId: id, role: z.string() })), focalSubject: z.object({ entityIds: focalSubjectSchema.shape.entityIds }) })
+  return focal.refine(plan => {
+    const primaries = new Set(plan.objectRoles.filter(object => object.role === 'primary').map(object => object.entityId))
+    const selected = new Set(plan.focalSubject.entityIds)
+    if (selected.size !== plan.focalSubject.entityIds.length || [...selected].some(entityId => !primaries.has(entityId))) return false
+    return plan.mode !== 'single' && plan.mode !== 'group' || selected.size > 0 && selected.size === primaries.size
+  }, {
+    path: ['focalSubject', 'entityIds'],
+    message: 'The unique focal subject must include every primary exactly once and exclude all supporting or critical-part entities.',
+    when: payload => focalIdentities.safeParse(payload.value).success,
   })
 }
 /** Source-grounded layout, including an isotropic transform that never enlarges the original. */
@@ -339,7 +400,7 @@ export const wallpaperSourceReviewV4Schema = wallpaperSourceReviewV3Schema.exten
   issues: z.array(wallpaperReviewSchema.shape.issues.element.extend({ check: z.enum([...wallpaperReviewKeys, 'clarity', 'sourceRepair', 'sourceCorrespondence']), code: z.enum(['minor-peripheral-overflow', 'collage-seam', 'other']), evidence: wallpaperIssueEvidence.optional(), detail: z.strictObject({ sourceRect: rect, outputRect: rect, question: text }).optional().describe('Only for an unresolved acceptance-critical pixel question that a genuinely local source/output crop can answer. Omit for known defects, background, normal occlusion and unrelated unreadable text.') })).max(32),
 })
 /** Host findings and the model's original protection opinion remain visible after bounded warnings. */
-export const wallpaperStoredSourceReviewV4Schema = wallpaperSourceReviewV4Schema.extend({ practicalReview: z.strictObject({ version: z.enum(['practical-v1', 'practical-v2']), warnings: z.array(text).max(32), uncertainties: z.array(text).max(4), sourcePreservation: wallpaperSourcePreservationSchema.optional(), sourceStyle: wallpaperSourcePreservationCheckSchema.optional() }).optional(), preservationRepairTarget: z.enum(['background', 'source', 'evidence']).optional(), backgroundBrief: wallpaperBackgroundBriefSchema.optional(), preservationProof: z.strictObject({ version: z.enum(['source-pixels-v1', 'source-pixels-v2']), sourceImageVersionId: id, sourceDigest: text, outputImageVersionId: id, outputDigest: text, comparedPixels: z.number().int().positive(), changedPixels: z.literal(0), sourceRect: z.strictObject({ left: z.number().int(), top: z.number().int(), width: z.number().int().positive(), height: z.number().int().positive() }).optional() }).refine(proof => proof.version !== 'source-pixels-v2' || !!proof.sourceRect).optional(), sourceRepairAuthorized: z.literal(true).optional(), clockContrast: wallpaperClockContrastSchema.optional(), modelChecks: wallpaperSourceReviewV4Schema.shape.checks.optional(), modelReadabilityCheck: check.optional(), layoutChecks: z.array(text), layoutWarnings: z.array(text), modelProtectionCheck: check, modelIssues: wallpaperSourceReviewV4Schema.shape.issues,
+export const wallpaperStoredSourceReviewV4Schema = wallpaperSourceReviewV4Schema.extend({ practicalReview: z.strictObject({ version: z.enum(['practical-v1', 'practical-v2']), warnings: z.array(text).max(32), uncertainties: z.array(text).max(4), sourcePreservation: wallpaperSourcePreservationSchema.optional(), sourceStyle: wallpaperSourcePreservationCheckSchema.optional(), sourceMeasurements: wallpaperSourceMeasurementsSchema.optional(), sourceMeasurementStatus: z.enum(['calibrated', 'unknown']).optional() }).optional(), preservationRepairTarget: z.enum(['background', 'source', 'evidence']).optional(), backgroundBrief: wallpaperBackgroundBriefSchema.optional(), preservationProof: z.strictObject({ version: z.enum(['source-pixels-v1', 'source-pixels-v2']), sourceImageVersionId: id, sourceDigest: text, outputImageVersionId: id, outputDigest: text, comparedPixels: z.number().int().positive(), changedPixels: z.literal(0), sourceRect: z.strictObject({ left: z.number().int(), top: z.number().int(), width: z.number().int().positive(), height: z.number().int().positive() }).optional() }).refine(proof => proof.version !== 'source-pixels-v2' || !!proof.sourceRect).optional(), sourceRepairAuthorized: z.literal(true).optional(), clockContrast: wallpaperClockContrastSchema.optional(), modelChecks: wallpaperSourceReviewV4Schema.shape.checks.optional(), modelReadabilityCheck: check.optional(), layoutChecks: z.array(text), layoutWarnings: z.array(text), modelProtectionCheck: check, modelIssues: wallpaperSourceReviewV4Schema.shape.issues,
   criticalDetail: z.strictObject({ requestId: id, evidenceDigest: z.string().optional(), examinedChecks: z.array(z.enum([...wallpaperReviewKeys, 'clarity', 'sourceRepair', 'sourceCorrespondence'])), resolvedChecks: z.array(z.enum([...wallpaperReviewKeys, 'clarity', 'sourceRepair', 'sourceCorrespondence'])) }).optional() })
 /** Only the Host attaches repair authorization after checking this attempt's saved source evidence. */
 export const wallpaperStoredSourceReviewV2Schema = wallpaperSourceReviewV2Schema.extend({ sourceRepairAuthorized: z.literal(true).optional() })
@@ -383,12 +444,13 @@ export function wallpaperSubjectCheck(integrity: z.infer<typeof wallpaperSubject
  * @param practical Whether the task uses compact practical acceptance.
  * @param sourceMode Original composition retained by practical reviews; omission preserves historical unbound responses.
  * @param sourceIntentPolicy Require explicit original-to-output preservation in the practical protocol.
- * @param requireExtrema Require the named physical endpoints of each visible entity.
+ * @param requireExtrema Require named whole-entity edges, with V2 and V3 using those measurements as the core rectangle.
  * @param projectFrozenFocus Measure only the original's authorized focus rectangles in practical review.
+ * @param requireSourceMeasurements Require source-visible measurements only for tasks whose frozen review prompt requests them.
  * @returns The frozen protocol with task-specific evidence and protection validation.
  */
-export function wallpaperReviewOutputSchema(version: string, ruleIds: readonly string[], imageIds: readonly string[], finalImageId?: string, sourceImageId?: string, protectedObjectsOnly = false, objectRoles?: readonly WallpaperObjectRole[], inventoryRequired = false, practical = false, sourceMode?: WallpaperPlan['mode'], sourceIntentPolicy = false, projectFrozenFocus = false, requireExtrema = false): z.ZodType<WallpaperPracticalReview | z.infer<typeof wallpaperReviewSchema> | z.infer<typeof wallpaperReviewV2Schema> | z.infer<typeof wallpaperReviewV3Schema> | z.infer<typeof wallpaperReviewV4Schema> | z.infer<typeof wallpaperSourceReviewSchema> | z.infer<typeof wallpaperSourceReviewV2Schema> | z.infer<typeof wallpaperSourceReviewV3Schema> | z.infer<typeof wallpaperSourceReviewV4Schema>> {
-  if (practical && sourceImageId && finalImageId) return wallpaperPracticalReviewOutputSchema(sourceImageId, finalImageId, objectRoles?.filter(object => sourceIntentPolicy ? object.role !== 'supporting' : object.role === 'primary'), sourceMode, sourceIntentPolicy, projectFrozenFocus, requireExtrema)
+export function wallpaperReviewOutputSchema(version: string, ruleIds: readonly string[], imageIds: readonly string[], finalImageId?: string, sourceImageId?: string, protectedObjectsOnly = false, objectRoles?: readonly WallpaperObjectRole[], inventoryRequired = false, practical = false, sourceMode?: WallpaperPlan['mode'], sourceIntentPolicy = false, projectFrozenFocus = false, requireExtrema: boolean | 'extrema-v2' | 'extrema-v3' = false, requireSourceMeasurements = false): z.ZodType<WallpaperPracticalReview | z.infer<typeof wallpaperReviewSchema> | z.infer<typeof wallpaperReviewV2Schema> | z.infer<typeof wallpaperReviewV3Schema> | z.infer<typeof wallpaperReviewV4Schema> | z.infer<typeof wallpaperSourceReviewSchema> | z.infer<typeof wallpaperSourceReviewV2Schema> | z.infer<typeof wallpaperSourceReviewV3Schema> | z.infer<typeof wallpaperSourceReviewV4Schema>> {
+  if (practical && sourceImageId && finalImageId) return wallpaperPracticalReviewOutputSchema(sourceImageId, finalImageId, objectRoles?.filter(object => sourceIntentPolicy ? object.role !== 'supporting' : object.role === 'primary'), sourceMode, sourceIntentPolicy, projectFrozenFocus, requireExtrema, requireSourceMeasurements)
   if (version === 'wallpaper-review-v1') return wallpaperReviewSchema
   if (version === 'wallpaper-review-source-v1' || version === 'wallpaper-review-source-v2' || version === 'wallpaper-review-source-v3' || version === 'wallpaper-review-source-v4') {
     if (ruleIds.length || !sourceImageId || !finalImageId || sourceImageId === finalImageId || !imageIds.includes(sourceImageId) || !imageIds.includes(finalImageId)) throw new TypeError('Source-fidelity review requires distinct authorized original/output pixels and no dataset rules.')
@@ -441,12 +503,16 @@ const generation = z.strictObject({ id, provider: id, model: id, taskId: id })
 const generationReference = z.strictObject({ role: z.enum(['canvas', 'original', 'subject-detail', 'critical-detail', 'layout-only']), attachmentId: id, width: z.number().int().positive(), height: z.number().int().positive(), sourceRect: rect.optional() })
 const generationInput = z.strictObject({ prompt: z.string().min(1).max(32768) })
 const positionedReferences = z.tuple([generationReference.extend({ role: z.literal('canvas') }), generationReference.extend({ role: z.literal('original') }), generationReference.extend({ role: z.literal('layout-only') })]).refine(([canvas, , guide]) => canvas.width === guide.width && canvas.height === guide.height, 'The positioned master and safety guide must use the same canvas dimensions.')
-/** Exact edit request, including the order of an unmasked group guide and original in V7. */
+const generationMask = z.strictObject({ attachmentId: id, width: z.number().int().positive(), height: z.number().int().positive() })
+/** Exact edit request; V9 pins opaque output for the single positioned canvas and matching mask. */
 export const wallpaperGenerationInputSchema = z.discriminatedUnion('version', [
   generationInput.extend({ version: z.enum(['wallpaper-edit-input-v1', 'wallpaper-edit-input-v2', 'wallpaper-edit-input-v3', 'wallpaper-edit-input-v4']), references: z.array(generationReference).min(1).max(5) }),
   generationInput.extend({ version: z.literal('wallpaper-edit-input-v5'), references: positionedReferences }),
-  generationInput.extend({ version: z.literal('wallpaper-edit-input-v6'), references: positionedReferences, mask: z.strictObject({ attachmentId: id, width: z.number().int().positive(), height: z.number().int().positive() }) }).refine(input => input.mask.width === input.references[0].width && input.mask.height === input.references[0].height, 'The edit mask must match the positioned master dimensions.'),
+  generationInput.extend({ version: z.literal('wallpaper-edit-input-v6'), references: positionedReferences, mask: generationMask }).refine(input => input.mask.width === input.references[0].width && input.mask.height === input.references[0].height, 'The edit mask must match the positioned master dimensions.'),
   generationInput.extend({ version: z.literal('wallpaper-edit-input-v7'), references: z.tuple([generationReference.extend({ role: z.literal('layout-only') }), generationReference.extend({ role: z.literal('original') })]) }),
+  generationInput.extend({ version: z.literal('wallpaper-edit-input-v8'), references: z.tuple([generationReference.extend({ role: z.literal('canvas') })]), mask: generationMask }).refine(input => input.mask.width === input.references[0].width && input.mask.height === input.references[0].height, 'The edit mask must match the single positioned canvas dimensions.'),
+  generationInput.extend({ version: z.literal('wallpaper-edit-input-v9'), references: z.tuple([generationReference.extend({ role: z.literal('canvas') })]), mask: generationMask, background: z.literal('opaque') }).refine(input => input.mask.width === input.references[0].width && input.mask.height === input.references[0].height, 'The edit mask must match the opaque positioned canvas dimensions.'),
+  generationInput.extend({ version: z.literal('wallpaper-edit-input-v10'), references: z.tuple([generationReference.extend({ role: z.literal('canvas') }), generationReference.extend({ role: z.literal('subject-detail') })]).rest(generationReference.extend({ role: z.literal('subject-detail') })), mask: generationMask, background: z.literal('opaque') }).refine(input => input.mask.width === input.references[0].width && input.mask.height === input.references[0].height, 'The edit mask must match the positioned canvas, independently of appearance crop dimensions.'),
 ])
 export { wallpaperEdgeRepairSchema } from './wallpaper-evidence.ts'
 /** Each round preserves its plan, artifacts and actual review; revising a plan does not erase history. */
@@ -454,13 +520,21 @@ export const wallpaperAttemptSchema = z.strictObject({
   revision: z.number().int().positive(), createdAt: z.iso.datetime().optional(), reviewedAt: z.iso.datetime().optional(), plan: wallpaperPlanSchema,
   layoutCorrection: z.strictObject({ version: z.enum(['candidate-placement-v1', 'candidate-placement-locked-v2', 'candidate-subject-locked-v3']), plan: wallpaperPlanSchema }).optional(),
   checks: z.array(z.string()), needsOutpaint: z.boolean(),
+  pendingSourceEdges: z.array(z.strictObject({
+    entityId: id, name: text, edge: z.enum(['left', 'top', 'right', 'bottom']), rect,
+    cropBoundary: z.number().gt(0).lt(1).optional(),
+    inspection: z.literal('source-outline-v1').optional(),
+  })).min(1).optional(),
+  reviewReferencePlan: wallpaperPlanSchema.nullable().optional(),
   generationFramingFailure: z.strictObject({ code: z.literal('canvas-aspect-mismatch'), width: z.number().int().positive(), height: z.number().int().positive() }).optional(),
+  technicalRetryOf: z.number().int().positive().optional(),
   sourceIntentProof: z.strictObject({ version: z.literal('source-intent-pixels-v1'), sourceDigest: text, outputDigest: text, comparedPixels: z.number().int().positive(), changedPixels: z.literal(0), sourceRect: z.strictObject({ left: z.number().int(), top: z.number().int(), width: z.number().int().positive(), height: z.number().int().positive() }) }).optional(),
   generationCanvasCrop: z.strictObject({ originalId: id, croppedId: id, sourceDigest: z.string(), sourceWidth: z.number().int().positive(), sourceHeight: z.number().int().positive(), left: z.number().int().nonnegative(), top: z.number().int().nonnegative(), width: z.number().int().positive(), height: z.number().int().positive() }).optional(),
   detailAnalysis: z.strictObject({ version: z.enum(['wallpaper-plan-detail-v1', 'wallpaper-plan-detail-v2', 'wallpaper-plan-detail-v3', 'wallpaper-plan-detail-v4', 'wallpaper-plan-detail-v5']), requestId: id, outcome: z.enum(['resolved', 'ready-for-edit', 'unresolved', 'violated', 'unavailable']), protectedSubjectExtent: subjectExtent.shape.extent.optional(), edgeRepair: wallpaperEdgeRepairEvidenceSchema.optional(),
     concerns: z.array(z.strictObject({ id, text })).max(35).optional(), findings: z.array(wallpaperFindingSchema.extend({ result: z.enum(['resolved', 'unresolved', 'violated']) })).max(35).optional(), retainedUncertainties: z.array(wallpaperRetainedUncertaintySchema).max(16).optional(),
   }).optional(),
   canvasId: id.optional(), opaqueCanvasId: id.optional(), maskId: id.optional(), layoutAnalysisId: id.optional(), analysisId: id.optional(), simulationId: id.optional(), outputId: id.optional(),
+  expansionPreview: z.strictObject({ imageVersionId: id, kind: z.enum(['crop', 'expansion']) }).optional(),
   nativeReviewCandidate: z.strictObject({ nativeId: id, nativeDigest: z.string(), previewId: id, simulationId: id }).optional(),
   boundaryReview: z.strictObject({ requestId: id, status: z.enum(['pending', 'completed', 'failed']), errorCode: z.string().optional() }).optional(),
   preResolutionReview: z.strictObject({ nativeId: id, nativeDigest: z.string(), previewId: id, simulationId: id, finalId: id.optional(), placementCrop: pixelRectSchema.optional() }).optional(),
@@ -469,6 +543,7 @@ export const wallpaperAttemptSchema = z.strictObject({
   clarity: clarityStateSchema.optional(), clarityBaseReview: wallpaperStoredReviewSchema.optional(),
   generation: generation.optional(), generationOperation: id.optional(), editReserved: z.boolean().optional(), reviewReserved: z.boolean().optional(), review: wallpaperStoredReviewSchema.optional(), compositionMode: wallpaperCompositionModeSchema.optional(),
   generationFailure: z.strictObject({ outcome: z.enum(['failed', 'cancelled', 'unknown']), code: text, transientRejection: z.boolean() }).optional(),
+  generationReceipt: z.strictObject({ state: z.enum(['succeeded', 'failed', 'cancelled', 'outcome-unknown']), imageAttachmentIds: z.array(text), errorCode: text.optional() }).optional(),
   generationAdvisory: z.strictObject({ code: z.literal('image-partial-result'), message: text }).optional(),
   generationInput: wallpaperGenerationInputSchema.optional(), generationBrief: wallpaperGenerationBriefSchema.optional(),
   generatedImageId: id.optional(),
@@ -476,16 +551,43 @@ export const wallpaperAttemptSchema = z.strictObject({
   backgroundResolution: backgroundResolutionStateSchema.optional(),
   retryFrom: z.enum(['planning', 'rendering', 'reviewing']).optional(), retryTarget: z.enum(['planning', 'rendering', 'reviewing']).optional(),
 })
+const sourceOutlineEvidenceReuseProofSchema = z.strictObject({
+  version: z.literal('confirmed-outline-v1'), sourceImageVersionId: id, entityId: id, name: text,
+  role: wallpaperObjectRoleSchema.shape.role, edge: z.enum(['left', 'top', 'right', 'bottom']),
+  cropBoundary: z.number().min(0).max(1), outlineCoordinate: z.number().min(0).max(1), outlineRect: rect,
+  cropImageVersionId: id, sourceRect: rect, basis: z.enum(['measured', 'clear']), measurementIndex: z.number().int().nonnegative(),
+  measuredCoordinate: z.number().min(0).max(1).optional(), clearedBoundary: z.number().min(0).max(1).optional(),
+})
+const sourceEdgeEvidenceReuseProofSchema = z.discriminatedUnion('version', [sourceOutlineEvidenceReuseProofSchema,
+  sourceOutlineEvidenceReuseProofSchema.extend({ version: z.literal('confirmed-sides-v2'), sourceDigest: id }),
+])
+const sourceEdgeEvidenceReuseSchema = z.strictObject({ sourceRequestId: id, requestId: id, proof: sourceEdgeEvidenceReuseProofSchema })
+/** Geometric justification independent from a model receipt: bounds use complete-source fractions, measuredCoordinate keeps the real crop-local value, and V2 binds the original pixel digest. */
+export type WallpaperSourceEdgeEvidenceReuseProof = z.infer<typeof sourceEdgeEvidenceReuseProofSchema>
+/** One skipped local request target linked to its original measured or cleared source evidence. */
+export type WallpaperSourceEdgeEvidenceReuse = z.infer<typeof sourceEdgeEvidenceReuseSchema>
+
 /** Saved progress for one qualified source. */
 export const wallpaperItemSchema = z.strictObject({
-  imageVersionId: id, originalId: id.optional(), familyId: id, status: z.enum(['queued', 'downloading', 'planning', 'rendering', 'reviewing', 'passed', 'rejected', 'needs-review', 'technical-failed', 'cancelled']),
+  imageVersionId: id, originalId: id.optional(), familyId: id, status: z.enum(['queued', 'downloading', 'planning', 'rendering', 'reviewing', 'passed', 'crop-ready', 'expansion-ready', 'rejected', 'needs-review', 'technical-failed', 'cancelled']),
+  cropTest: cropTestItemSchema.optional(),
+  preparation: wallpaperPreparationItemSchema.optional(),
+  previewReview: z.strictObject({
+    sourceRunId: id, candidateId: id, kind: z.enum(['crop', 'expansion']),
+    plan: wallpaperPlanSchema.optional(),
+    sourceCrop: pixelRectSchema.optional(),
+    placedSource: z.strictObject({ left: z.number().int().nonnegative(), top: z.number().int().nonnegative(), width: z.number().int().positive(), height: z.number().int().positive() }).optional(),
+    result: previewQualityReviewResultSchema.optional(),
+  }).optional(),
   download: z.strictObject({ attempts: z.number().int().nonnegative(), retrying: z.boolean(), originalBlob: blobRefSchema.optional(), byteLength: z.number().int().nonnegative().optional(), savedAt: z.iso.datetime().optional(), reused: z.boolean().optional(), lastErrorCode: z.string().optional() }).optional(),
   edits: z.number().int().nonnegative().default(0), attempts: z.array(wallpaperAttemptSchema).default([]),
   decisions: z.array(wallpaperDecisionRecordSchema).optional(),
+  sourceSegmentation: sourceSegmentationEvidenceSchema.optional(),
+  sourceEdgeEvidenceReuses: z.array(sourceEdgeEvidenceReuseSchema).optional(),
   framingConflict: z.strictObject({
     version: z.literal('source-framing-review-v1'), observation: wallpaperFramingObservationSchema, diagnostics: wallpaperFramingDiagnosticsSchema,
     analysisId: id.optional(),
-    inspection: z.strictObject({ requestId: id, status: z.enum(['queued', 'running', 'resolved', 'uncertain', 'failed']), detailIds: z.array(id).max(wallpaperSourceFramingMaxDetails), analysisId: id.optional(), reason: text.optional(), observation: wallpaperFramingObservationSchema.optional(), findings: z.array(z.strictObject({ entityId: id, reason: text, evidenceImageVersionIds: z.array(id).min(1).max(wallpaperSourceFramingMaxDetails) })).max(32).optional(), errorCode: id.optional() }).optional(),
+    inspection: z.strictObject({ requestId: id, status: z.enum(['queued', 'running', 'resolved', 'uncertain', 'failed']), detailIds: z.array(id), analysisId: id.optional(), reason: text.optional(), observation: wallpaperFramingObservationSchema.optional(), findings: z.array(z.strictObject({ entityId: id, reason: text, evidenceImageVersionIds: z.array(id).min(1).max(wallpaperSourceFramingMaxDetails) })).max(32).optional(), errorCode: id.optional() }).optional(),
     resolution: z.enum(['blocked', 'cleared', 'uncertain']),
   }).optional(),
   detailInspection: z.strictObject({
@@ -498,9 +600,31 @@ export const wallpaperItemSchema = z.strictObject({
 })
 /** Recoverable per-source state. */
 export type WallpaperItem = z.infer<typeof wallpaperItemSchema>
+
+/** Saved preparation progress for the native batch and specialist conversations. */
+export const wallpaperPreparationChatViewSchema = z.object({
+  status: runSchema.shape.status,
+  items: z.array(wallpaperItemSchema.pick({ status: true, reason: true }).extend({
+    sourceImageVersionId: id,
+    revision: z.number().int().positive(),
+    number: z.number().int().positive(),
+    phase: wallpaperPreparationItemSchema.shape.phase,
+    requestId: wallpaperPreparationItemSchema.shape.requestId,
+    previewId: wallpaperPreparationItemSchema.shape.previewId,
+    safeAreaImageVersionId: id.optional(),
+    generationPending: z.boolean(),
+    reused: z.boolean(),
+    subjects: z.array(z.string()),
+  })),
+})
+export type WallpaperPreparationChatView = z.infer<typeof wallpaperPreparationChatViewSchema>
+/** @param attempt Saved planning revision. @returns Sides still requiring evidence, including older planning holds. */
+export function wallpaperUnconfirmedSourceEdges(attempt: WallpaperItem['attempts'][number] | undefined): string[] {
+  return attempt?.checks.filter(check => check.startsWith('source-extremum-unconfirmed:')) ?? []
+}
 /** @param attempt Saved processing revision. @returns Whether actual produced pixels exist before final qualification. */
 export function wallpaperHasRendered(attempt: WallpaperItem['attempts'][number] | undefined): boolean {
-  return !!(attempt?.nativeReviewCandidate || attempt?.preResolutionReview || attempt?.outputId)
+  return !!(attempt?.expansionPreview || attempt?.nativeReviewCandidate || attempt?.preResolutionReview || attempt?.outputId)
 }
 /** @param attempt Saved native and final checks. @returns The latest quality result without replacing native evidence. */
 export function wallpaperAttemptReview(attempt: WallpaperItem['attempts'][number] | undefined): WallpaperReview | undefined {
@@ -533,8 +657,8 @@ export function wallpaperGenerationUnsent(code: string | undefined): code is 'ca
 }
 /** @param item Saved image state. @returns Whether the most recent generation has an explicitly unknown remote result. */
 export function wallpaperGenerationOutcomeUnknown(item: WallpaperItem): boolean {
-  const failure = item.attempts.at(-1)?.generationFailure
-  return (failure?.outcome === 'unknown' && failure.code !== 'image-partial-result')
+  const attempt = item.attempts.at(-1), failure = attempt?.generationFailure
+  return attempt?.generationReceipt?.state === 'outcome-unknown' || (failure?.outcome === 'unknown' && failure.code !== 'image-partial-result')
     || ['outcome-unknown', 'image-outcome-unknown', 'interrupted-after-send', 'cancelled-after-send'].includes(item.errorCode ?? '')
 }
 function unsentGenerationAttempt(attempt: WallpaperItem['attempts'][number]): boolean {
@@ -546,6 +670,18 @@ export function wallpaperGenerationCount(item: WallpaperItem): number {
   return new Set(item.attempts.flatMap(attempt => attempt.generation && !unsentGenerationAttempt(attempt)
     && !(attempt === latest && wallpaperGenerationUnsent(item.errorCode)) ? [attempt.generation.id] : [])).size
 }
+/** @param item Image retaining all paid attempts. @returns Content-edit reservations, excluding only the explicitly granted replacements for malformed provider canvases. Physical calls remain in edits and wallpaperGenerationCount. */
+export function wallpaperContentEditCount(item: WallpaperItem): number {
+  return item.edits - new Set(item.attempts.flatMap(attempt => attempt.technicalRetryOf === undefined ? [] : [attempt.technicalRetryOf])).size
+}
+/** @param item Image with a saved wrong-aspect provider result. @param settings Frozen additional technical retry allowance; absence retains historical retry accounting. @param createdAt New attempt timestamp. @returns One bounded replacement without erasing the failed provider receipt, or undefined when no additional retry is admitted. */
+export function wallpaperTechnicalGenerationRetry(item: WallpaperItem, settings: WallpaperSettings, createdAt: string): WallpaperItem['attempts'][number] | undefined {
+  const prior = item.attempts.at(-1)
+  if (!prior?.generationFramingFailure || prior.generationCanvasCrop || !prior.generation || settings.maxEditsPerImage === 0
+    || new Set(item.attempts.flatMap(attempt => attempt.technicalRetryOf === undefined ? [] : [attempt.technicalRetryOf])).size >= (settings.maxTechnicalGenerationRetries ?? 0)
+    || item.edits >= settings.maxEditsPerImage + (settings.maxTechnicalGenerationRetries ?? 0)) return undefined
+  return { ...wallpaperGenerationRetry(prior, createdAt), technicalRetryOf: prior.revision }
+}
 /** Count corrective attempts. Local inspection, verified unsent cancellations and rereading identical output do not remake pixels.
  * @param item Image with its retained revision history. @param unsent Latest receipt confirmed unsent before this confirmation is stored. @returns Reworks already reserved.
  */
@@ -554,6 +690,8 @@ export function wallpaperReworkCount(item: WallpaperItem, unsent?: WallpaperItem
   return attempts.filter((attempt, index) => {
     const prior = attempts[index - 1]
     if (!prior) return false
+    if (attempt.technicalRetryOf !== undefined) return false
+    if (attempt.generation && attempt.generation.id === prior.generation?.id) return false
     if (attempt.retryTarget === 'reviewing' && (attempt.outputId && attempt.outputId === prior.outputId || attempt.nativeReviewCandidate && attempt.nativeReviewCandidate.nativeDigest === prior.nativeReviewCandidate?.nativeDigest)) return false
     if (attempt.retryFrom === 'planning' && attempt.retryTarget === 'planning' && (attempt.detailAnalysis?.outcome === 'resolved' || attempt.detailAnalysis?.outcome === 'ready-for-edit') && attempt.detailAnalysis.requestId === prior.detailAnalysis?.requestId) return false
     if (attempt.retryFrom === 'planning' && attempt.retryTarget === 'rendering' && item.decisions?.some(d => d.status === 'applied' && d.targetRevision === attempt.revision && d.response?.action.kind === 'continue_current_plan')) return false
@@ -568,7 +706,7 @@ export function wallpaperGenerationRetryAvailable(item: WallpaperItem, settings:
       .map(attempt => attempt.generation?.id ?? attempt.generationOperation ?? attempt.revision))
     if (interrupted.size > technicalLimit) return false
   }
-  const edits = item.edits - (unsent && latest?.editReserved ? 1 : 0)
+  const edits = wallpaperContentEditCount(item) - (unsent && latest?.editReserved ? 1 : 0)
   const replacingFirstEdit = unsent && !item.attempts.some(attempt => attempt !== latest && !unsentGenerationAttempt(attempt))
   return edits < settings.maxEditsPerImage && (replacingFirstEdit || wallpaperReworkCount(item, unsent ? latest : undefined) < settings.maxReworks)
 }
@@ -604,7 +742,7 @@ export function wallpaperReviewReworkAvailable(item: WallpaperItem, settings: Wa
   if (!repair && source.extent !== 'complete' && !(edgeRepair && source.extent === 'cut-off') && !(source.extent === 'not-applicable' && (mode === 'abstract' || mode === 'scene') && !attempt.plan.regions.some(region => region.role === 'subject'))) return false
   if (attempt.generationOperation && !attempt.generation || !repair && (attempt.detailAnalysis?.outcome === 'violated' || !edgeRepair && attempt.detailAnalysis?.protectedSubjectExtent === 'cut-off')) return false
   if ('styleMatch' in review && review.checks.style.result !== 'satisfied' && Object.entries(review.checks).every(([key, check]) => key === 'style' || check.result === 'satisfied')) return false
-  return (practical !== undefined || wallpaperReworkCount(item) < settings.maxReworks) && (!(repair || attempt.needsOutpaint) || item.edits < settings.maxEditsPerImage)
+  return (practical !== undefined || wallpaperReworkCount(item) < settings.maxReworks) && (!(repair || attempt.needsOutpaint) || wallpaperContentEditCount(item) < settings.maxEditsPerImage)
 }
 /** Stop repeated semantic failures only when their measured layout excess has not improved.
  * @param item Saved independent reviews; prompt wording and generated image ids do not identify a defect. @param settings Frozen repeat limit and output geometry.
@@ -645,14 +783,21 @@ export function wallpaperRepairWithoutProgress(item: WallpaperItem, settings: Wa
 /** Reuse source observations for pixel edits and uniformly place independently complete saved candidates for layout defects.
  * @param item Image retaining its rejected output and independent review.
  * @param settings Frozen repair authorization; omission retains conservative editing.
- * @returns Fresh editing attempt without another generation identity, or undefined when replanning is required.
+ * @param source Oriented original dimensions; required to refit source-intent-v2 layout failures, omitted for historical callers without a layout failure.
+ * @returns Fresh editing attempt without another generation identity, or undefined when replanning is required. Infeasible source framing throws before generation.
  */
-export function wallpaperEditingRetry(item: WallpaperItem, settings?: WallpaperSettings): WallpaperItem['attempts'][number] | undefined {
+export function wallpaperEditingRetry(item: WallpaperItem, settings?: WallpaperSettings, source?: { width: number; height: number }): WallpaperItem['attempts'][number] | undefined {
   const prior = item.attempts.at(-1), review = wallpaperAttemptReview(prior)
   if (!prior || !review || !prior.needsOutpaint && !(settings && wallpaperGenerativeRepair(settings)) || prior.checks.length) return undefined
   if (prior.compositionMode === 'background-plate-v1' || prior.compositionMode === 'background-plate-v2') return 'preservationProof' in review && review.preservationProof && (review.preservationRepairTarget === 'background' || review.checks.subject.result === 'satisfied' && review.checks.style.result === 'satisfied' && review.checks.clarity.result === 'satisfied' && review.issues.length && review.issues.every(issue => issue.kind === 'background' || issue.kind === 'readability')) ? { ...wallpaperGenerationRetry(prior, new Date().toISOString()), retryFrom: 'reviewing' } : undefined
   if (settings?.sourceIntentPolicy) {
     if (review.issues.some(issue => issue.kind !== 'background' && issue.kind !== 'readability' && !(settings.sourceIntentPolicy?.version === 'source-intent-v2' && issue.kind === 'layout')) || review.checks.subject.result !== 'satisfied' || !('sourceCorrespondence' in review) || review.sourceCorrespondence.result !== 'satisfied') return undefined
+    if (settings.sourceIntentPolicy.version === 'source-intent-v2' && review.issues.some(issue => issue.kind === 'layout')) {
+      if (!source) return undefined
+      const retry = { ...wallpaperGenerationRetry(prior, new Date().toISOString()), plan: wallpaperSourceRetryPlan({ ...prior, review }, source, settings), retryFrom: 'reviewing' as const }
+      delete retry.layoutCorrection
+      return retry
+    }
     return { ...wallpaperGenerationRetry(prior, new Date().toISOString()), retryFrom: 'reviewing' }
   }
   const placement = settings && wallpaperCandidatePlacement({ ...prior, review }, settings)
@@ -713,7 +858,7 @@ export function wallpaperCompositionEligible(attempt: WallpaperItem['attempts'][
  * @param state Immutable saved state. @returns Presentation state excluding pasted outputs from current qualification.
  */
 export function wallpaperDisplayState(state: WallpaperState): WallpaperState {
-  return { ...state, items: state.items.map(item => item.status === 'passed' && !wallpaperCompositionEligible(item.attempts.at(-1)) ? { ...item, status: 'needs-review', failedStep: 'reviewing', reason: 'complete-canvas-required' } : item) }
+  return { ...state, items: state.items.map(item => item.status === 'passed' && !item.previewReview?.result && !wallpaperCompositionEligible(item.attempts.at(-1)) ? { ...item, status: 'needs-review', failedStep: 'reviewing', reason: 'complete-canvas-required' } : item) }
 }
 
 /** Summarize committed per-image stages without projecting the whole Run as an active node.
@@ -730,11 +875,11 @@ export function wallpaperProgress(state: WallpaperState, activeImageVersionId?: 
   const stopped = (item: WallpaperItem) => ['rejected', 'needs-review', 'technical-failed'].includes(item.status) || parked(item)
   const planned = (item: WallpaperItem) => !!item.attempts.at(-1) && !item.attempts.at(-1)!.checks.length && item.attempts.at(-1)!.plan.mode !== 'uncertain'
   return {
-    ...Object.fromEntries(['queued', 'downloading', 'planning', 'rendering', 'reviewing', 'passed', 'rejected', 'needs-review', 'technical-failed', 'cancelled'].map(status => [status, count(item => item.status === status && (!['downloading', 'planning', 'rendering', 'reviewing'].includes(status) || ownsWork(item)))])),
+    ...Object.fromEntries(['queued', 'downloading', 'planning', 'rendering', 'reviewing', 'passed', 'crop-ready', 'expansion-ready', 'rejected', 'needs-review', 'technical-failed', 'cancelled'].map(status => [status, count(item => item.status === status && (!['downloading', 'planning', 'rendering', 'reviewing'].includes(status) || ownsWork(item)))])),
     attention: status === 'cancelled' ? 0 : count(stopped),
     downloaded: count(item => !!item.originalId && wallpaperFailedStep(item) !== 'downloading'), downloadingFailed: count(item => wallpaperFailedStep(item) === 'downloading'), downloadingRestricted: count(wallpaperSourceRestricted), downloadingReplaced: count(item => !!item.replacementOf),
     downloadingRetrying: count(item => item.status === 'downloading' && item.download?.retrying === true),
-    planned: count(planned), rendered: count(item => wallpaperHasRendered(item.attempts.at(-1))), reviewed: count(item => !!wallpaperAttemptReview(item.attempts.at(-1))),
+    planned: count(planned), rendered: count(item => !!item.previewReview || wallpaperHasRendered(item.attempts.at(-1))), reviewed: count(item => !!item.previewReview?.result || !!wallpaperAttemptReview(item.attempts.at(-1))),
     planningFailed: count(item => wallpaperFailedStep(item) === 'planning' || !!item.attempts.at(-1)?.checks.length),
     renderingFailed: count(item => item.failedStep === 'rendering'),
     reviewingFailed: count(item => item.failedStep === 'reviewing' || !!wallpaperAttemptReview(item.attempts.at(-1)) && wallpaperVerdict(wallpaperAttemptReview(item.attempts.at(-1))!) === 'reject'),
@@ -765,9 +910,42 @@ export function wallpaperDownloadProgress(item: WallpaperItem, status: RunRecord
   if (item.status === 'downloading' && ['created', 'running', 'pausing'].includes(status)) return live ?? { ...base, phase: item.download?.retrying ? 'retrying' : 'locating' }
   return { ...base, phase: 'waiting' }
 }
+/** One in-flight model request shown on its owning image and workflow step. */
+export const wallpaperLiveModelSchema = z.strictObject({
+  stage: z.enum(['planning', 'detail', 'decision', 'rendering', 'reviewing']),
+  requestId: id,
+  /** Unix milliseconds when the logical model call began, including any automatic retries. */
+  startedAt: z.number().int().nonnegative().optional(),
+  progress: z.strictObject({ phase: z.enum(['source-outline', 'source-outline-confirm']), current: z.number().int().positive(), total: z.number().int().positive() }).optional(),
+  workers: z.array(z.strictObject({ requestId: id, group: z.number().int().positive(), startedAt: z.number().int().nonnegative(), status: z.enum(['running', 'completed', 'cancelled', 'failed']), sessionId: id.optional(), reasoning: z.string(), elapsedMs: z.number().int().nonnegative().optional() })).optional(),
+  source: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('native'), sessionId: id }),
+    z.strictObject({ kind: z.literal('vision'), reasoning: z.string() }),
+  ]),
+})
+/** Transient model activity. Saved workflow evidence remains in the task checkpoint. */
+export type WallpaperLiveModel = z.infer<typeof wallpaperLiveModelSchema>
+
 /** Read-only authorized canvas state, with image resources resolved by the existing resource endpoint. */
 export const wallpaperViewSchema = z.object({
+  executionRecords: z.array(wallpaperExecutionRecordSchema).optional(),
+  cropTest: cropTestViewSchema.optional(),
+  preparationPreview: z.literal(true).optional(),
+  preparationSession: z.object({
+    sessionId: z.string(), cropSessionId: z.string(), expansionSessionId: z.string(),
+  }).optional(),
+  inspectionSession: z.object({ sessionId: id }).optional(),
+  batchSession: z.object({
+    version: z.literal('native-batch-agent-v1'), sessionId: id, workspaceId: id,
+    provider: id, model: id, maxActiveSubagents: z.number().int().positive(),
+  }).optional(),
+  expansionSession: cropTestViewSchema.optional(),
+  expansionTest: z.literal(true).optional(),
+  previewReady: z.number().int().nonnegative().optional(),
+  previewQualityReview: z.literal(true).optional(),
+  previewCompletion: z.literal(true).optional(),
   runId: runSchema.shape.id, sourceRunId: runSchema.shape.id, status: runSchema.shape.status, settings: wallpaperSettingsSchema, state: wallpaperStateSchema,
+  timing: z.object({ startedAt: z.iso.datetime(), savedAt: z.iso.datetime().optional() }).optional(),
   artifactDimensions: z.record(z.string(), z.object({ width: z.number().int().positive(), height: z.number().int().positive() })).optional(),
   resources: z.record(z.string(), z.string()), artifactTimes: z.record(z.string(), z.iso.datetime()).optional(),
   sourceImages: z.record(z.string(), z.object({ width: z.number().int().positive(), height: z.number().int().positive(), previewPath: z.string() })),
@@ -776,18 +954,19 @@ export const wallpaperViewSchema = z.object({
   imageRetries: z.record(id, z.discriminatedUnion('status', [z.strictObject({ status: z.literal('queued') }), z.strictObject({ status: z.literal('failed'), code: z.string() })])).optional(),
   downloads: z.record(z.string(), wallpaperDownloadProgressSchema).optional(),
   generationReceipts: z.record(id, z.enum(['queued', 'sent', 'succeeded', 'failed', 'cancelled', 'outcome-unknown', 'unavailable'])).optional(),
+  liveModel: z.record(id, wallpaperLiveModelSchema).optional(),
   enhancements: z.record(z.string(), z.strictObject({ revision: z.number().int().positive(), step: z.enum(['background', 'subject']), progress: resolutionProgressSchema })).optional(),
   serverTransfers: z.record(z.string(), serverTransferViewSchema).optional(),
   itemIndex: z.array(wallpaperItemSchema.pick({ imageVersionId: true, status: true, failedStep: true }).extend({ planned: z.boolean(), canContinue: z.boolean().optional(), previewPath: z.string().optional() })).optional(),
   generationRetryLimit: z.number().int().nonnegative().optional(),
   resourceExpiresAt: z.number().int().positive().optional(),
   total: z.number().int().nonnegative(), offset: z.number().int().nonnegative(), counts: z.record(z.string(), z.number().int().nonnegative()),
-  warnings: z.array(z.string()), errorCode: z.string().optional(),
+  warnings: z.array(z.string()), errorCode: z.string().optional(), errorStage: z.string().optional(),
 })
 /** Canvas task state. */
 export type WallpaperView = z.infer<typeof wallpaperViewSchema>
-/** Start identity pins the complete source batch; no Client-supplied image list can add unqualified inputs. */
-export const wallpaperStartSchema = z.strictObject({ operationId: id, sourceRunId: id, settings: wallpaperSettingsSchema.optional() })
+/** Omitted image identities select the qualified batch; explicit identities require saved qualification or a validated crop proposal. */
+export const wallpaperStartSchema = z.strictObject({ operationId: id, sourceRunId: id, imageVersionIds: z.array(id).min(1).refine(ids => new Set(ids).size === ids.length, 'Image identities must be distinct.').optional(), settings: wallpaperSettingsSchema.optional(), stopAfter: z.literal('expansion-preview').optional() })
 /** Scoped experience evidence remains distinct from human feedback and model weights. */
 export const wallpaperExperienceSchema = z.strictObject({
   version: z.literal(1), cases: z.array(z.strictObject({ id, familyId: id, runId: id, imageVersionId: id, mode: wallpaperModeSchema, passed: z.boolean(), rounds: z.number().int().nonnegative(), needsGeneration: z.boolean(), reason: z.string(), learningEligible: z.boolean().default(false), benchmark: z.boolean().default(false), expectedPass: z.boolean().optional(), confirmedBy: z.string().min(1).optional(), confirmedAt: z.string().optional() }).refine(row => !row.benchmark || row.expectedPass !== undefined && row.confirmedBy !== undefined, 'Benchmark labels require an explicit human author and expected result')),

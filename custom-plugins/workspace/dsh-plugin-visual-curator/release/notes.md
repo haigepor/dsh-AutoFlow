@@ -1,3 +1,11 @@
+## Visual Curator 0.2.33
+
+Visual Curator 0.2.33 verifies visible subject endpoints before placement and uses the accepted canvas, mask and original detail references for outpainting. Import and search canvases share live execution panels and elapsed times. Review checks source appearance, seams and actual safety boundaries before optional resolution recovery; new boundary estimates receive a bounded local-pixel check. Historical tasks and receipts remain unchanged.
+
+## Visual Curator 0.2.33 更新说明
+
+视觉策展 0.2.33 在布局前核对主体可见端点，扩图复用已确认画布、遮罩和原图细节参考。导入与找图画布共用实时执行面板和耗时显示。复审先核对原图外观、接缝及实际安全边界，再按需恢复分辨率；重测出现的新边界疑点使用有界局部像素核验。历史任务和回执保留原状。
+
 ## Visual Curator 0.2.32
 
 - Resuming a wallpaper job uses the review instructions saved with its policy. New jobs continue to check the full image for seams and measure the complete visible subject.

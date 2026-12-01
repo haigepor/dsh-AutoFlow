@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-planning-efficiency",
+  "category": "fixes",
+  "text": {
+    "en": "Source safety planning uses bounded parallel native subagents, shares identical image inputs, shows actual group progress and stops repeated checks when required evidence or frame contacts block the image.",
+    "zh-CN": "优化主体安全区规划：独立核验使用原生子代理并行处理，减少重复图片输入，显示实际组数与耗时，必要证据不明或画框冲突确认后停止重复核验。"
+  }
+}

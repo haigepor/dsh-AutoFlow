@@ -581,7 +581,7 @@ describe('background analysis lifecycle', () => {
     const current = configuration.resolveCurrentConfig({})
     assert.equal(current.vision.reasoningEffort, undefined)
     assert.equal(current.vision.useModelDefaults, true)
-    assert.equal(current.limits.maxConcurrentAnalyses, 2)
+    assert.equal(current.limits.maxConcurrentAnalyses, 5)
     assert.equal(configuration.resolveCurrentConfig({ vision: { backend: 'compatible', reasoningEffort: 'low' } }).vision.reasoningEffort, 'low')
     assert.equal(Object.hasOwn(configuration.resolveCurrentConfig({ vision: { reasoningEffort: null } }).vision, 'reasoningEffort'), false)
     assert.equal(Object.hasOwn(specOf(fixture.engine.get(oldRun.id, owner)).config.vision, 'reasoningEffort'), false)
@@ -693,7 +693,8 @@ describe('background analysis lifecycle', () => {
       firstEngine = first.engine
       const interrupted = await first.engine.create(frozen, fixture.actor, async context => {
         const outcome = await production(point === 'before-checkpoint' ? { ...context, save: async (stage, patch, records) => {
-          if (Array.isArray(patch.checkpoint?.analysisDoneImageIds) && patch.checkpoint.analysisDoneImageIds.length) {
+          const savedPatch = typeof patch === 'function' ? patch(dataOf(context.current())) : patch
+          if (Array.isArray(savedPatch.checkpoint?.analysisDoneImageIds) && savedPatch.checkpoint.analysisDoneImageIds.length) {
             reached.resolve()
             await waitForRelease(context.signal, neverReleased)
           }

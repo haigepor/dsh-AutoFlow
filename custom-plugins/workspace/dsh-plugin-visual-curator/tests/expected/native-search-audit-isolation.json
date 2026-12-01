@@ -1,0 +1,8 @@
+{
+  "isolatedReviewers": true,
+  "legacyWorkerIsolated": true,
+  "reusedAuditWorker": true,
+  "freshAuditClaims": true,
+  "groups": [null, "search-review-initial", "search-review-challenge", "search-review-challenge"],
+  "statuses": ["completed", "completed", "completed", "completed"]
+}

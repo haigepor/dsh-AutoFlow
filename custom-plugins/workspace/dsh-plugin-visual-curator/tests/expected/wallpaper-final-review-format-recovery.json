@@ -1,0 +1,14 @@
+{
+  "status": "needs-review",
+  "errorCode": "vision-invalid-output",
+  "failedStep": "reviewing",
+  "decisionEnabled": false,
+  "nativeClarity": "satisfied",
+  "finalReviewMissing": true,
+  "qualified": false,
+  "recoveredStatus": "passed",
+  "generationCalls": 1,
+  "edits": 1,
+  "reviewedSavedFinal": true,
+  "parentUnchanged": true
+}

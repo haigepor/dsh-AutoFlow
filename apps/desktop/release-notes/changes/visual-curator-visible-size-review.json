@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-visible-size-review",
+  "category": "fixes",
+  "text": {
+    "en": "Wallpaper reviews compare visible source and output subjects without treating conservative protection boxes as exact size targets. Unconfirmed measurements retain the candidate instead of requesting another image.",
+    "zh-CN": "壁纸复审按原图与成品的实际可见主体比较尺寸，避免将保守保护框当作精确尺寸而误退回；测量未确认时保留候选，不因此重复生图。"
+  }
+}

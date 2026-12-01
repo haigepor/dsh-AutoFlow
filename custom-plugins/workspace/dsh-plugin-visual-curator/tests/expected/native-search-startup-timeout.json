@@ -1,0 +1,14 @@
+{
+  "creations": 1,
+  "sourceCalls": 0,
+  "dispatchCalls": 1,
+  "tasks": [
+    {
+      "status": "failed",
+      "errorCode": "NATIVE_CHILD_STARTUP_TIMEOUT"
+    }
+  ],
+  "failureCodes": ["NATIVE_CHILD_STARTUP_TIMEOUT"],
+  "activeChildren": 0,
+  "siblingResult": {"retrieved": true}
+}

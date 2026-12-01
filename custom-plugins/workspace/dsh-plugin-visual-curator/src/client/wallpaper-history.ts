@@ -17,7 +17,7 @@ export function wallpaperReviewBoundaryEstimate(review: WallpaperReview, setting
   const tolerance = practical?.version === 'practical-v1' ? practical.coordinateTolerancePixels : 0
   const frame = code === 'clipped'
   const whole = 'layoutChecks' in review && review.layoutChecks.includes(`critical-outside:${name}`)
-  const wholeSubject = settings.sourceIntentPolicy?.alignment === 'subject-fill-v1' && settings.sourceIntentPolicy.wholeSubjectSafety === 'extrema-v1'
+  const wholeSubject = settings.sourceIntentPolicy?.alignment === 'subject-fill-v1' && !!settings.sourceIntentPolicy.wholeSubjectSafety
   const focus = code === 'subject-overflow' && !whole && !wholeSubject && settings.sourceIntentPolicy ? currentRegion?.layoutFocus : undefined
   const rect = focus && wallpaperPracticalRegionBoundary({ ...region, left: focus.x * settings.width, top: focus.y * settings.height, width: focus.width * settings.width, height: focus.height * settings.height }, settings)?.hard.includes(issue.trim()) ? focus : region.rect
   const protectedBounds = code === 'subject-overflow' && !practical ? bounds.subject : bounds.critical

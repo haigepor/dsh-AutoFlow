@@ -2,8 +2,9 @@
 import type { CuratorDomain } from '../domain/curator.ts'
 import type { DomainActor, RunRecord } from '../shared/model.ts'
 import type { AnalysisTask } from '../shared/analysis-process.ts'
+import { analysisAgentStateSchema } from '../shared/analysis-agent.ts'
 import { analysisSelectionProgress } from './analysis-selection.ts'
-import { analysisContinuationFromFacts, dataOf, specOf, taskTiming, type AnalysisContinuationFacts, type ExecutionSpec, type RunData, type RunEngine } from './runtime.ts'
+import { analysisContinuationFromFacts, dataOf, modelCallLimit, specOf, taskTiming, type AnalysisContinuationFacts, type ExecutionSpec, type RunData, type RunEngine } from './runtime.ts'
 
 interface TaskFacts {
   task: Omit<AnalysisTask, 'name' | 'phase' | 'continuation'> & { runId: RunRecord['id'] }
@@ -18,10 +19,11 @@ function factsOf(run: Readonly<RunRecord>, prepared?: Prepared): TaskFacts | nul
   const data = prepared?.data ?? dataOf(run), { observed, total } = analysisSelectionProgress(spec, data)
   return { task: { runId: run.id, styleId: String(spec.input.styleId), status: run.status, observed, total, model: spec.config.vision.model,
     reasoningEffort: spec.config.vision.reasoningEffort ?? null, attempts: data.attempts, startedAt: run.createdAt, autoResume: data.autoResume === true,
+    ...(data.checkpoint.analysisAgents === undefined ? {} : { agents: analysisAgentStateSchema.parse(data.checkpoint.analysisAgents) }),
     ...(data.counts.awaiting ? { awaitingReferences: data.counts.awaiting } : {}), ...(data.checkpoint.analysisNeedsPositiveReferences === true ? { needsPositiveReferences: true } : {}), ...(typeof data.checkpoint.finalDatasetId === 'string' ? { finalDatasetId: data.checkpoint.finalDatasetId } : {}), ...(typeof data.checkpoint.observationDatasetId === 'string' ? { observationDatasetId: data.checkpoint.observationDatasetId } : {}),
     ...(run.outcome ? { outcome: run.outcome } : {}), ...(data.error ? { error: data.error } : {}) }, savedPhase: data.process?.phase,
     continuation: { kind: spec.kind, status: run.status, retryable: data.error?.retryable === true, errorCode: data.error?.code, errorStage: data.error?.stage, deadlineAt: taskTiming(spec) === 'native-model' ? null : data.budget.deadlineAt, observed, total,
-      buildDataset: spec.input.buildDataset === true, hasSummary: data.checkpoint.styleAnalysis !== undefined, vision: data.budget.vision, maxVisionCalls: spec.config.limits.maxVisionCalls } }
+      buildDataset: spec.input.buildDataset === true, hasSummary: data.checkpoint.styleAnalysis !== undefined, vision: data.budget.vision, maxVisionCalls: modelCallLimit(spec) } }
 }
 
 function view(domain: CuratorDomain, engine: RunEngine, facts: TaskFacts, now: number): AnalysisTask {

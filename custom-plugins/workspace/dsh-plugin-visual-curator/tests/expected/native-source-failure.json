@@ -1,0 +1,8 @@
+{
+  "childModelRequests": 2,
+  "tools": ["claim_visual_task", "execute_visual_operation"],
+  "state": "failed",
+  "failureCode": "remote-timeout",
+  "sourceOperations": 1,
+  "activeChildren": 0
+}

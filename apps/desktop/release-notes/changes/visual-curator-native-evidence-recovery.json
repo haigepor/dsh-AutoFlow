@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-native-evidence-recovery",
+  "category": "fixes",
+  "text": {
+    "en": "Wallpaper tasks can correct malformed evidence submissions without repeating image generation. Scheduling waits for new work instead of polling an empty board, source checks reuse verified sides, and conversation details omit duplicate context and child-count headers.",
+    "zh-CN": "壁纸任务支持有界纠正证据提交格式，无需重复生图；调度等待新任务，减少空任务板轮询，并复用已核验边缘。会话详情移除重复的上下文分组和子代理数量标题。"
+  }
+}

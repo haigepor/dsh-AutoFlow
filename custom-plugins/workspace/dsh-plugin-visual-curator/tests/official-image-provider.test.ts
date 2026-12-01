@@ -5,10 +5,22 @@ import sharp from 'sharp'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { LocalAttachmentStore } from '@deepseek-ai/dsh-attachment-local'
-import type { ImageGenerationId, ImageGenerationRequest } from '@deepseek-ai/dsh-llm'
+import { LlmError, type ImageGenerationId, type ImageGenerationRequest } from '@deepseek-ai/dsh-llm'
 import { storageFixture } from './helpers/storage-fixture.ts'
 import { resolveCurrentConfig } from '../src/host/config.ts'
 import { openOfficialImageProvider } from '../src/host/official-image-provider.ts'
+
+test('model catalog failures retain their code and HTTP reason instead of looking like unsupported image models', async () => {
+  const fixture = await storageFixture()
+  const attachments = new LocalAttachmentStore(new Context(), { dshHome: fixture.root })
+  const config = resolveCurrentConfig({ imageSources: { apiKeys: [{ id: 'key-one', label: 'Selected key', credentialRef: 'VISUAL_CURATOR_IMAGE_ONE' }] } })
+  const opened = await openOfficialImageProvider({ storage: fixture.facility, domainName: 'official_catalog_failure', attachments, credentials: { resolve: async () => ({ value: 'test-secret', source: 'fixture' }) }, config: () => config, report: error => { throw error }, fetch: async () => new Response(null, { status: 403 }) })
+  try {
+    await assert.rejects(opened.provider.listModels(), error => error instanceof LlmError && error.code === 'IMAGE_MODEL_CATALOG_FAILED' && error.message.includes('HTTP 403'))
+    const sources = await opened.provider.listSources?.()
+    assert.deepEqual(sources, [{ id: 'key-one', name: 'Selected key', available: true, models: [], modelError: 'IMAGE_MODEL_CATALOG_FAILED' }])
+  } finally { await opened.close(); await fixture.cleanup() }
+})
 
 test('official edit sends the selected key, saves the returned image, and does not dispatch the same operation twice', async () => {
   const fixture = await storageFixture()
@@ -25,6 +37,7 @@ test('official edit sends the selected key, saves the returned image, and does n
     assert.ok(form instanceof FormData)
     assert.equal(form.get('model'), 'gpt-image-2.5-sunburst')
     assert.equal(form.get('size'), '1872x3328')
+    assert.equal(form.get('background'), 'opaque')
     assert.equal(form.getAll('image[]').length, 1)
     return Response.json({ data: [{ b64_json: pixels.toString('base64') }] })
   } })
@@ -32,13 +45,14 @@ test('official edit sends the selected key, saves the returned image, and does n
     assert.deepEqual((await opened.provider.listModels()).map(model => model.id), ['gpt-image-2', 'gpt-image-2.5-sunburst'])
     assert.deepEqual((await opened.provider.listSources!()).map(source => source.models?.map(model => model.id)), [['gpt-image-2', 'gpt-image-2.5-sunburst']])
     assert.equal(modelRequests, 1)
-    const request: ImageGenerationRequest = { id: brandString<ImageGenerationId>('official-once'), provider: 'visual-curator-openai', sourceId: 'key-one', model: 'gpt-image-2.5-sunburst', prompt: 'Extend the background', references: [reference], size: '1872x3328', quality: 'high', signal: new AbortController().signal }
+    const request: ImageGenerationRequest = { id: brandString<ImageGenerationId>('official-once'), provider: 'visual-curator-openai', sourceId: 'key-one', model: 'gpt-image-2.5-sunburst', prompt: 'Extend the background', references: [reference], size: '1872x3328', quality: 'high', background: 'opaque', signal: new AbortController().signal }
     const accepted = await opened.provider.start!(request)
     const completed = await opened.provider.get!(accepted, { waitMs: 5000 })
     assert.equal(completed.state, 'succeeded')
     assert.equal(completed.images.length, 1)
     assert.deepEqual(await opened.provider.start!(request), completed)
     assert.equal(requests, 1)
+    await assert.rejects(opened.provider.start!({ ...request, background: 'transparent' }), { code: 'UNSUPPORTED_OPTION' })
     await assert.rejects(opened.provider.start!({ ...request, sourceId: 'missing', id: brandString<ImageGenerationId>('missing-key') }), { code: 'UNSUPPORTED_OPTION' })
     assert.equal(requests, 1)
   } finally { await opened.close(); await fixture.cleanup() }

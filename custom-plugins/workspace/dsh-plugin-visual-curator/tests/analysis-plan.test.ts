@@ -5,7 +5,7 @@ import { analysisPlanFixture } from './helpers/analysis-plan-fixture.ts'
 import { analysisRoleCounts, referenceStateSchema } from '../src/shared/reference-state.ts'
 import { dataOf, specOf } from '../src/host/runtime.ts'
 import { planReferenceAnalysis, validObservationReuse } from '../src/host/reference-state.ts'
-import { recipeSchema, requestSchema } from '../src/shared/model.ts'
+import { recipeSchema, requestSchema, runSchema } from '../src/shared/model.ts'
 
 test('329-image planning reports roles for each range without scanning unrelated request history', async () => {
   const f = await analysisPlanFixture(), list = f.repository.list.bind(f.repository), get = f.repository.get.bind(f.repository), requests = new Set<string>()
@@ -50,4 +50,20 @@ test('an uncommitted source request never counts as a reusable observation', asy
 test('role counts deduplicate repeated references and keep mixed or undecided roles explicit', () => {
   const plan = referenceStateSchema.parse({ styleId: 'style', revision: 1, digest: 'scope', total: 2, pending: 2, reusable: 0, changed: 0, entries: [{ referenceId: 'positive', imageVersionId: 'same-image', role: 'positive', state: 'pending' }, { referenceId: 'negative', imageVersionId: 'same-image', role: 'negative', state: 'pending' }, { referenceId: 'undecided', imageVersionId: 'other-image', role: 'undecided', state: 'pending' }] })
   assert.deepEqual(analysisRoleCounts(plan, 'all'), { positive: 0, negative: 0, mixed: 1, undecided: 1 })
+})
+
+test('human actor with sessionId observes profile-owned analysis runs while agent actors stay isolated', async () => {
+  const f = await analysisPlanFixture(4, 3)
+  try {
+    const recipe = recipeSchema.parse(specOf(f.historical).fixed.recipe)
+    const humanInSession = f.repository.readSnapshot(() => planReferenceAnalysis(f.domain, f.styleId, { ...f.actor, sessionId: 'ui-tab-session' }, recipe))
+    assert.equal(humanInSession.reused.length, 3)
+    const agentInSession = f.repository.readSnapshot(() => planReferenceAnalysis(f.domain, f.styleId, { ...f.actor, kind: 'agent', sessionId: 'agent-session' }, recipe))
+    assert.equal(agentInSession.reused.length, 0)
+    const manifest = f.repository.manifest(f.aggregateId)!
+    const sessionOwnedRun = runSchema.parse({ ...f.historical, id: 'session-owned-run', owner: { kind: 'session', sessionId: 'agent-session' } })
+    await f.repository.commit({ aggregateId: f.aggregateId, expectedRevision: manifest.revision, operationId: 'seed-agent-run', request: {}, state: {}, records: [sessionOwnedRun] })
+    const humanForeignSession = f.repository.readSnapshot(() => planReferenceAnalysis(f.domain, f.styleId, { ...f.actor, sessionId: 'other-session' }, recipe))
+    assert.equal(humanForeignSession.reused.length, 3)
+  } finally { await f.cleanup() }
 })

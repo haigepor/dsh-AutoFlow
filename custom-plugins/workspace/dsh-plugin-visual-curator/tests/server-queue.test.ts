@@ -104,7 +104,7 @@ async function fixture(count = 1, options: { pageSize?: number; autoDeliver?: bo
   }
   let queue: ServerQueue
   const engine = new RunEngine(f.repository, f.jobs, undefined, undefined, options.autoDeliver ? run => queue.deliver(run) : undefined), wallpaper = new WallpaperWorkflows({ domain: f.domain, files: f.files, engine, config: () => config, vision: f.providers.vision, source: f.providers.source, media: f.providers.media, skill: () => ({ id: 'isolated', content: 'Scripted fixture' }), ...(scenario ? { llm: scenario.llm, attachments: scenario.attachments } : {}), ...(options.autoDeliver ? { approved: async (run, imageVersionId) => { await queue.deliver(run, imageVersionId); options.onApproved?.() } } : {}) })
-  const direct = new DirectCropTasks({ domain: f.domain, files: f.files, engine, wallpaper, config: () => config })
+  const direct = new DirectCropTasks({ domain: f.domain, files: f.files, engine, wallpaper, stop: async (run, actor) => { await engine.control(run.id, 'cancel', actor) }, config: () => config })
   const path = join(f.root, 'postman.json'); await writeFile(path, JSON.stringify({ item: [{ request: { method: 'POST', url: { raw: 'https://api.example.test/OperateImage/receive.html' }, body: { formdata: [{ key: 'token', type: 'text', value: 'isolated-token' }] } } }, { request: { method: 'GET', url: { raw: 'https://api.example.test/OperateImage/pull.html' }, body: { mode: 'raw', raw: '{"articles":[]}' } } }] }), 'utf8')
   const deps = { domain: f.domain, files: f.files, engine, direct, credentials: f.host.credentials, config: () => config, signal: new AbortController().signal, http: () => http }
   queue = new ServerQueue(deps)
@@ -221,7 +221,8 @@ test('server originals import concurrently, retain independent IDs and upload on
   } finally { await f.cleanup() }
 })
 
-test('approved outputs wait for the whole batch and use one multipart request', { timeout: 20000 }, async () => {
+// Both real full-size renders finish before delivery; the bound is not a rendering latency assertion.
+test('approved outputs wait for the whole batch and use one multipart request', { timeout: 60000 }, async () => {
   const release = Promise.withResolvers<void>(), approved = Promise.withResolvers<void>(), reviewing = Promise.withResolvers<void>()
   const f = await fixture(2, { autoDeliver: true, secondReview: release.promise, onSecondReview: reviewing.resolve, onApproved: approved.resolve })
   const started = f.start()

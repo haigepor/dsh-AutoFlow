@@ -1,8 +1,18 @@
 /** Scripted pixel findings keep their meaning while matching the explicitly requested wallpaper wire version. */
 import { z } from 'zod'
 
-/** @param descriptor Actual compatible-vision request text. @param output Independently scripted fixture findings. @returns The same findings with required current protocol metadata. */
-function fixtureResponse(descriptor: unknown, output: unknown): unknown {
+const fixtureRect = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() })
+type FixtureSourceView = { id: string; processing?: { requestedRect?: z.infer<typeof fixtureRect> | undefined } | undefined }
+
+function fixtureExtrema(name: string, rect: z.infer<typeof fixtureRect>) {
+  return {
+    left: { part: name, coordinate: rect.x }, right: { part: name, coordinate: rect.x + rect.width },
+    top: { part: name, coordinate: rect.y }, bottom: { part: name, coordinate: rect.y + rect.height },
+  }
+}
+
+/** @param descriptor Actual compatible-vision request text. @param output Independently scripted fixture findings. @param sourceViews Independently persisted native crops; no global coordinates are added to the model input. @returns The same findings with required current protocol metadata. */
+function fixtureResponse(descriptor: unknown, output: unknown, sourceViews?: readonly FixtureSourceView[]): unknown {
   const request = z.object({ outputSchema: z.object({ properties: z.record(z.string(), z.unknown()), required: z.array(z.string()).optional(), $defs: z.record(z.string(), z.unknown()).optional() }), input: z.unknown().optional() }).parse(descriptor)
   const schema = request.outputSchema
   const properties = Object.fromEntries(Object.entries(schema.properties).map(([name, value]) => {
@@ -10,18 +20,52 @@ function fixtureResponse(descriptor: unknown, output: unknown): unknown {
     return [name, reference.success ? schema.$defs?.[reference.data.$ref.slice('#/$defs/'.length)] : value]
   }))
   const row = z.record(z.string(), z.unknown()).parse(output)
+  if (schema.required?.includes('measurements')) {
+    const measurementSchema = z.object({ type: z.enum(['array', 'object']), description: z.string() }).parse(properties.measurements)
+    const targets = z.array(z.object({ entityId: z.string(), edge: z.enum(['left', 'top', 'right', 'bottom']), cropImageVersionId: z.string(), cropBoundary: z.number().optional() }))
+      .parse(JSON.parse(measurementSchema.description))
+    const bound = measurementSchema.type === 'object'
+    const submit = (measurements: Record<string, unknown>[]) => ({ measurements: bound ? Object.fromEntries(measurements.map((measurement, index) => {
+      const target = targets[index]
+      return [`m${index + 1}`, { ...measurement, ...(target && measurement.entityId === undefined ? { entityId: target.entityId } : {}) }]
+    })) : measurements })
+    if (Array.isArray(row.measurements)) return submit(z.array(z.record(z.string(), z.unknown())).parse(row.measurements))
+    if (row.measurements !== undefined) return output
+    const input = z.object({ usage: z.object({
+      imageRepresentations: z.array(z.object({ imageVersionId: z.string(), sourceRect: fixtureRect.optional() })),
+    }) }).parse(request.input)
+    const roles = z.object({ objectRoles: z.array(z.object({ entityId: z.string(), name: z.string(), rect: fixtureRect })) }).parse(row).objectRoles
+    const shared = targets.some(target => target.cropBoundary !== undefined)
+    return submit(targets.map(target => {
+      const { cropImageVersionId } = target
+      const crop = sourceViews === undefined ? input.usage.imageRepresentations.find(view => view.imageVersionId === cropImageVersionId)?.sourceRect
+        : sourceViews.find(view => view.id === cropImageVersionId)?.processing?.requestedRect
+      const subject = roles.find(role => target.entityId === role.entityId)
+      const base = { cropImageVersionId, edge: target.edge, ...(shared || bound ? { entityId: target.entityId } : {}) }
+      if (!crop || !subject) return { ...base, status: 'unknown', reason: 'The fixture has no matching crop.' }
+      const whole = fixtureExtrema(subject.name, subject.rect)[target.edge].coordinate
+      const horizontal = target.edge === 'left' || target.edge === 'right'
+      const coordinate = horizontal ? (whole - crop.x) / crop.width : (whole - crop.y) / crop.height
+      if (target.cropBoundary !== undefined && (target.edge === 'left' || target.edge === 'top' ? coordinate >= target.cropBoundary : coordinate <= target.cropBoundary)) return { ...base, status: 'clear' }
+      return coordinate >= -Number.EPSILON && coordinate <= 1 + Number.EPSILON ? { ...base, status: 'measured', coordinate: Math.min(1, Math.max(0, coordinate)), part: subject.name }
+        : { ...base, status: 'unknown', reason: 'The fixture endpoint is outside the crop.' }
+    }))
+  }
   if (schema.required?.includes('boundaryCrops')) {
     const rect = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() })
     const input = z.object({ images: z.array(z.object({ imageVersionId: z.string(), role: z.string().optional() })), usage: z.object({
       borderlineRegions: z.array(z.object({ entityId: z.string().optional(), name: z.string(), role: z.string(), edge: z.enum(['left', 'right', 'top', 'bottom']), outsideOnly: z.boolean().optional() })),
-      imageRepresentations: z.array(z.object({ imageVersionId: z.string(), sourceRect: rect.optional() })),
+      imageRepresentations: z.array(z.object({ imageVersionId: z.string(), sourceImageVersionId: z.string().optional(), sourceRect: rect.optional() })),
+      identicalImageAliases: z.record(z.string(), z.string()).optional(),
     }) }).parse(request.input)
-    const review = properties.review ? fixtureResponse({ input: request.input, outputSchema: { ...z.object({ properties: z.record(z.string(), z.unknown()), required: z.array(z.string()).optional() }).parse(properties.review), $defs: schema.$defs } }, output) : undefined
+    const review = properties.review ? fixtureResponse({ input: request.input, outputSchema: { ...z.object({ properties: z.record(z.string(), z.unknown()), required: z.array(z.string()).optional() }).parse(properties.review), $defs: schema.$defs } }, output, sourceViews) : undefined
     const actual = z.object({ actualLayout: z.object({ regions: z.array(z.object({ entityId: z.string().optional(), name: z.string(), role: z.string(), rect })) }) }).parse(review ?? output).actualLayout.regions
-    const crops = input.images.filter(image => image.role === 'actual-wallpaper-detail-only')
+    const actualImageId = input.images.find(image => image.role === 'actual-wallpaper')?.imageVersionId
+    const crops = input.usage.imageRepresentations.filter(view => view.sourceImageVersionId === actualImageId && view.sourceRect !== undefined)
     return { ...(review === undefined ? {} : { review }), boundaryCrops: input.usage.borderlineRegions.map((target, index) => {
-      const cropImageVersionId = crops[index]?.imageVersionId
-      const source = input.usage.imageRepresentations.find(view => view.imageVersionId === cropImageVersionId)?.sourceRect
+      const crop = crops[index]
+      const cropImageVersionId = crop && (input.usage.identicalImageAliases?.[crop.imageVersionId] ?? crop.imageVersionId)
+      const source = crop?.sourceRect
       const subject = actual.find(region => region.role === target.role && (target.entityId ? target.entityId === region.entityId : target.name === region.name))?.rect
       const base = { cropImageVersionId, edge: target.edge }
       if (!source || !subject) return { ...base, status: 'unknown' }
@@ -34,18 +78,16 @@ function fixtureResponse(descriptor: unknown, output: unknown): unknown {
   }
   if (properties.editPrompt && properties.reason && properties.imageVersionId && !properties.objectRoles && !properties.regions) return z.object({ imageVersionId: z.string(), editPrompt: z.string(), reason: z.string() }).parse(row)
   if (schema.required?.includes('sourceMedium')) {
-    const observed = z.object({ objectRoles: z.array(z.object({ entityId: z.string(), name: z.string(), role: z.string(), evidence: z.string() }).passthrough()) }).parse(row)
+    const observed = z.object({ objectRoles: z.array(z.object({ entityId: z.string(), name: z.string(), role: z.string(), evidence: z.string(), rect: fixtureRect }).passthrough()) }).parse(row)
     return { ...row, sourceMedium: row.sourceMedium ?? 'photograph', ...(schema.required.includes('actionPartIds') ? { actionPartIds: row.actionPartIds ?? [] } : {}),
+      ...(schema.required.includes('sourceExtrema') ? { sourceExtrema: row.sourceExtrema ?? observed.objectRoles.filter(object => object.role !== 'supporting').map(object => ({ entityId: object.entityId, extrema: fixtureExtrema(object.name, object.rect) })) } : {}),
       ...(schema.required.includes('handAssessments') ? { handAssessments: row.handAssessments ?? observed.objectRoles.filter(object => object.role === 'primary').map(object => ({ entityId: object.entityId, kind: 'non-person' })) } : {}),
       ...(schema.required.includes('presentationAssessments') ? { presentationAssessments: row.presentationAssessments ?? observed.objectRoles.filter(object => object.role === 'primary').map(object => ({ entityId: object.entityId, kind: 'independent', evidence: object.evidence })) } : {}),
       objectRoles: observed.objectRoles.map(object => ({ ...object, sourceIntent: object.sourceIntent ?? { framing: 'whole', visibility: 'visible', preserve: [object.evidence], relationships: [] } })) }
   }
   if (JSON.stringify(schema).includes('"extrema"') && (row.protocol === 'practical-v1' || row.protocol === 'practical-v2')) {
-    const layout = z.object({ regions: z.array(z.object({ name: z.string(), rect: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }) }).passthrough()) }).parse(row.actualLayout)
-    row.actualLayout = { regions: layout.regions.map(region => ({ ...region, extrema: region.extrema ?? {
-      left: { part: region.name, coordinate: region.rect.x }, right: { part: region.name, coordinate: region.rect.x + region.rect.width },
-      top: { part: region.name, coordinate: region.rect.y }, bottom: { part: region.name, coordinate: region.rect.y + region.rect.height },
-    } })) }
+    const layout = z.object({ regions: z.array(z.object({ name: z.string(), rect: fixtureRect }).passthrough()) }).parse(row.actualLayout)
+    row.actualLayout = { regions: layout.regions.map(region => ({ ...region, extrema: region.extrema ?? fixtureExtrema(region.name, region.rect) })) }
     if (row.protocol === 'practical-v2') return row
   }
   if (z.object({ const: z.string().optional() }).safeParse(properties.protocol).data?.const === 'practical-v2' && row.protocol === 'practical-v1') {
@@ -86,10 +128,20 @@ function fixtureResponse(descriptor: unknown, output: unknown): unknown {
   return output
 }
 
-/** @param descriptor Actual vision schema and object identities. @param output Scripted pixel findings. @returns Versioned findings with required object counts. */
-export function wallpaperFixtureResponse(descriptor: unknown, output: unknown): unknown {
-  const result = fixtureResponse(descriptor, output)
-  const schema = z.object({ outputSchema: z.object({ required: z.array(z.string()).optional() }), input: z.object({ usage: z.unknown().optional() }) }).parse(descriptor)
+/** @param descriptor Actual vision schema and object identities. @param output Scripted pixel findings. @param sourceViews Saved image-version crop metadata used only as the independent measurement oracle. @returns Versioned findings with required object counts. */
+export function wallpaperFixtureResponse(descriptor: unknown, output: unknown, sourceViews?: readonly FixtureSourceView[]): unknown {
+  let result = fixtureResponse(descriptor, output, sourceViews)
+  const schema = z.object({ outputSchema: z.object({ properties: z.record(z.string(), z.unknown()), required: z.array(z.string()).optional() }), input: z.object({ usage: z.unknown().optional() }) }).parse(descriptor)
+  if (schema.outputSchema.properties.sourceExtrema === undefined) {
+    const { sourceExtrema: _extrema, ...requested } = z.record(z.string(), z.unknown()).parse(result)
+    result = requested
+  }
+  if (schema.outputSchema.required?.includes('focalSubject') && schema.outputSchema.properties.focalSubject) {
+    const observed = z.object({ subject: z.string(), evidence: z.string(), objectRoles: z.array(z.object({ entityId: z.string(), role: z.string() })), focalSubject: z.unknown().optional() }).parse(result)
+    if (observed.focalSubject === undefined) result = { ...z.record(z.string(), z.unknown()).parse(result), focalSubject: {
+      name: observed.subject, entityIds: observed.objectRoles.filter(object => object.role === 'primary').map(object => object.entityId), reason: observed.evidence,
+    } }
+  }
   if (!schema.outputSchema.required?.includes('inventory')) return result
   const row = z.record(z.string(), z.unknown()).parse(result)
   const usage = z.object({ objectPolicy: z.object({ objectRoles: z.array(z.object({ entityId: z.string(), role: z.string(), rect: z.unknown() })) }) }).parse(schema.input.usage)

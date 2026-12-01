@@ -16,7 +16,7 @@ const receiptSchema = z.object({
 })
 type PreviewEvidence = Awaited<ReturnType<SearchDependencies['files']['savePreviewEvidence']>>
 
-/** @param deps Profile storage and media routing. @param ctx Accepted preview search. @returns A verified subject reader and source-order selection admission for that Run. */
+/** @param deps Profile storage and media routing. @param ctx Accepted preview search. @returns A verified subject reader, pixel identity and duplicate selection admission for that Run. */
 export function createSearchPreviewPixels(deps: Pick<SearchDependencies, 'domain' | 'files' | 'media'>, ctx: WorkContext) {
   const media = deps.media(ctx.spec.config), saved = new Map<string, PreviewEvidence>()
   const downloading = new Set<Promise<void>>()
@@ -71,6 +71,7 @@ export function createSearchPreviewPixels(deps: Pick<SearchDependencies, 'domain
       const { blob } = evidence
       return { imageVersionId: image.id, digest: blob.digest, mime: blob.mime, role: 'subject', bytes: await deps.files.read(blob, ctx.signal), storedImage: { storageRef: blob.storageRef, byteLength: blob.byteLength } }
     },
+    identity: fingerprint,
     admit(imageVersionId: string): boolean {
       const digest = fingerprint(imageVersionId)
       if (selected.has(digest)) return false

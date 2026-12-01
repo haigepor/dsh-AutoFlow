@@ -1,0 +1,18 @@
+{
+  "requests": [
+    {
+      "runId": "pagination",
+      "resultFilter": "selected",
+      "pageToken": "next"
+    },
+    {
+      "runId": "pagination",
+      "resultFilter": "selected",
+      "pageToken": "next"
+    }
+  ],
+  "images": [
+    "first",
+    "second"
+  ]
+}

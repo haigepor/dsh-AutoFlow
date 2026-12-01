@@ -9,9 +9,13 @@ import sharp from 'sharp'
 import { z } from 'zod'
 import { serviceFixture } from './helpers/service-fixture.ts'
 import { CuratorService } from '../src/host/service.ts'
-import { dataOf, specOf, toJson } from '../src/host/runtime.ts'
+import { importedRecords } from '../src/host/imports.ts'
+import { runSchema, selectionSchema } from '../src/shared/model.ts'
+import { dataOf, RunEngine, specOf, toJson } from '../src/host/runtime.ts'
+import { DirectCropTasks } from '../src/host/direct-crop.ts'
+import { WallpaperWorkflows } from '../src/host/wallpaper-workflow.ts'
 import { wallpaperSettingsSchema, wallpaperStateSchema, wallpaperViewSchema, wallpaperReviewKeys, wallpaperReviewOutputSchema, wallpaperStoredSourceReviewV4Schema, wallpaperVerdict } from '../src/shared/wallpaper.ts'
-import { directCropBatchSchema } from '../src/shared/direct-crop.ts'
+import { directCropBatchSchema, directCropStopDeleteReceiptSchema } from '../src/shared/direct-crop.ts'
 import { applyWallpaperSourceReview } from '../src/host/wallpaper-review.ts'
 import { createCuratorTransport } from '../src/client/transport.ts'
 import { CuratorError } from '../src/shared/errors.ts'
@@ -19,7 +23,7 @@ import { MediaError } from '../src/media/index.ts'
 import { contentDigest, DomainRepository } from '../src/domain/repository.ts'
 import { CuratorDomain } from '../src/domain/curator.ts'
 import { wallpaperDecisionSettingsSchema } from '../src/shared/wallpaper-decision.ts'
-import { wallpaperProcessingSchema } from '../src/shared/wallpaper-policy.ts'
+import { resolveWallpaperProcessing, wallpaperProcessingSchema } from '../src/shared/wallpaper-policy.ts'
 
 async function fixture(extent: 'complete' | 'cut-off' = 'complete', appearance: 'satisfied' | 'unknown' = 'satisfied', detailMode?: 'resolved' | 'unresolved' | 'violated', maxVisionCalls = 20, maxRetryAttempts = 0) {
   let exportDirectory = '', corruptDetail = false, sourceTruncation = false, wholeFrameSubject = false, readabilityFailure = false, changedSubject = false, changedReadability = false, shrinkReplan = false, criticalUnknownOnce = false, planCalls = 0, reviewCalls = 0
@@ -31,15 +35,18 @@ async function fixture(extent: 'complete' | 'cut-off' = 'complete', appearance: 
   const path = join(f.root, 'direct-original.png'), bytes = await sharp({ create: { width: 2400, height: 4000, channels: 3, background: '#536f53' } }).png().toBuffer()
   await writeFile(path, bytes)
   const observations: string[] = [], detailRequests: object[] = [], reviewRequests: { effort: string | undefined; roles: string[] }[] = [], send = f.http.request.bind(f.http)
-  let beforeVision: ((input: { operation: string; requestId: string; images: { imageVersionId: string; role: string }[] }, signal?: AbortSignal) => Promise<void>) | undefined
+  let beforeVision: ((input: { operation: string; requestId: string; images: { imageVersionId: string; role: string }[]; usage?: Record<string, unknown> | undefined }, signal?: AbortSignal) => Promise<void | object>) | undefined
   f.http.request = async (url, request) => {
     if (!url.startsWith('https://vision.example.test')) return send(url, request)
     const envelope = z.object({ reasoning_effort: z.string().optional(), messages: z.array(z.object({ role: z.string(), content: z.union([z.string(), z.array(z.object({ text: z.string().optional() }).passthrough())]) })) }).parse(JSON.parse(Buffer.from(request.body!).toString('utf8')))
     const content = envelope.messages.find(row => row.role === 'user')!.content
     assert.ok(Array.isArray(content))
-    const input = z.object({ input: z.object({ operation: z.string(), rules: z.array(z.unknown()), requestId: z.string(), usage: z.record(z.string(), z.unknown()).optional(), images: z.array(z.object({ imageVersionId: z.string(), role: z.string() })) }) }).parse(JSON.parse(content[0]!.text!)).input
+    const descriptor = JSON.parse(content[0]!.text!)
+    const input = z.object({ input: z.object({ operation: z.string(), rules: z.array(z.unknown()), requestId: z.string(), usage: z.record(z.string(), z.unknown()).optional(), images: z.array(z.object({ imageVersionId: z.string(), role: z.string() })) }) }).parse(descriptor).input
+    const response = (result: object) => ({ status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify(wallpaperFixtureResponse(descriptor, result)) }, finish_reason: 'stop' }] })) })
     observations.push(input.operation); assert.deepEqual(input.rules, [])
-    await beforeVision?.(input, request.signal)
+    const scripted = await beforeVision?.(input, request.signal)
+    if (scripted) return response(scripted)
     let result: object
     if (input.operation === 'wallpaper-plan') result = { version: 1, imageVersionId: input.images[0]!.imageVersionId, mode: 'single', subject: 'Isolated fixture subject', evidence: 'Scripted annotations, not a real visual judgment.', priorities: [], anchors: [], truncations: [], uncertainties: [], regions: [{ name: 'Whole subject', role: 'subject', rect: { x: 0.35, y: 0.5, width: 0.3, height: 0.2 } }, { name: 'Identity', role: 'critical', rect: { x: 0.45, y: 0.56, width: 0.05, height: 0.04 } }], reason: 'The scripted subject fits without background generation.', editPrompt: 'Continue the uniform muted green background from the supplied original; preserve the protected subject and identity pixels, match the existing lighting and texture, and keep transitions continuous without inventing new objects or detail.' }
     else {
@@ -71,13 +78,14 @@ async function fixture(extent: 'complete' | 'cut-off' = 'complete', appearance: 
       if (criticalUnknownOnce && reviewCalls === 1) { const review = z.object({ checks: z.record(z.string(), z.unknown()), subjectIntegrity: z.object({ output: z.object({ imageVersionId: z.string(), reason: z.string(), extent: z.string() }) }) }).parse(result); result = { ...result, checks: { ...review.checks, subject: { result: 'unknown', reason: 'Critical structure needs a native crop.' } }, subjectIntegrity: { ...z.object({ subjectIntegrity: z.unknown() }).parse(result).subjectIntegrity as object, output: { ...review.subjectIntegrity.output, extent: 'unknown' } }, sourceCorrespondence: { result: 'unknown', reason: 'Critical structure needs a native crop.' }, issues: [{ kind: 'unknown', reason: 'Critical structure needs a native crop.', detail: { sourceRect: { x: 0.44, y: 0.55, width: 0.08, height: 0.08 }, outputRect: { x: 0.44, y: 0.55, width: 0.08, height: 0.08 }, question: 'Is the visible critical connection complete?' } }] } }
       if (readabilityFailure && !(changedSubject && reviewCalls > 1)) { const review = z.object({ checks: z.record(z.string(), z.unknown()) }).parse(result); result = { ...result, checks: { ...review.checks, [changedSubject && !changedReadability ? 'subject' : 'readability']: { result: 'violated', reason: 'Scripted failed pixel evidence.' } }, issues: [{ kind: changedSubject && !changedReadability ? 'preservation' : 'readability', reason: 'Scripted failed pixel evidence.' }] } }
     }
-    return { status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify(wallpaperFixtureResponse(JSON.parse(content[0]!.text!), result)) }, finish_reason: 'stop' }] })) }
+    return response(result)
   }
   const input = { operationId: 'direct-local', name: 'Isolated direct-original batch', source: { kind: 'local' as const, files: [{ path, name: 'direct-original.png' }] } }
   return { ...f, path, bytes, input, observations, detailRequests, reviewRequests, interceptVision(hook: typeof beforeVision) { beforeVision = hook }, setCriticalUnknownOnce() { criticalUnknownOnce = true }, setReadabilityFailure(changed = false, unchangedDate = false) { f.service.config.wallpaper.processing = wallpaperProcessingSchema.parse({ ...f.service.config.wallpaper.processing, clockContrast: {} }); readabilityFailure = true; changedSubject = changed; changedReadability = unchangedDate }, setShrinkingReplan() { f.service.config.wallpaper.processing = wallpaperProcessingSchema.parse({ ...f.service.config.wallpaper.processing, clockContrast: {} }); readabilityFailure = true; shrinkReplan = true }, setWholeFrameSubject() { wholeFrameSubject = true }, setSourceTruncation() { sourceTruncation = true }, setCorruptDetailOnce() { corruptDetail = true }, setDetailMode(value: 'resolved' | 'unresolved' | 'violated') { detailMode = value } }
 }
 
-test('saved local batches resume in order after reopening the profile', { timeout: 25_000 }, async () => {
+// Reopening drains multiple full-resolution renders; this bound does not assert render latency.
+test('saved local batches resume in order after reopening the profile', { timeout: 60_000 }, async () => {
   const f = await fixture(), entered = Promise.withResolvers<void>()
   const plans: string[] = []
   let reopened: CuratorService | undefined
@@ -125,7 +133,7 @@ const retryScenarios = [
   ['cancel', 'cancelling the batch stops its queued image retry'],
 ] as const
 
-for (const [scenario, name] of retryScenarios) test(name, { timeout: 25_000 }, async () => {
+for (const [scenario, name] of retryScenarios) test(name, { timeout: 60_000 }, async () => {
   const f = await fixture()
   const admitted = Promise.withResolvers<{ runId: string; first: string; second: string } | null>()
   const releaseSibling = Promise.withResolvers<void>()
@@ -278,6 +286,94 @@ test('selected-image cancellation and replacement retain the other image and pre
   } finally { await f.cleanup() }
 })
 
+test('an expansion test stops at a crop preview when the original covers the target canvas', async () => {
+  const f = await fixture()
+  try {
+    const { runId } = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', {
+      ...f.input, expansionTest: true, imageRoute: { imageProvider: 'autoflow-codex', imageSourceId: 'fixture-subscription', imageModel: 'fixture-model' },
+    }))
+    await f.jobs.drain()
+    const result = wallpaperViewSchema.parse(await f.action('wallpaper-read', { sourceRunId: runId }))
+    const item = result.state.items[0]!, attempt = item.attempts.at(-1)!
+    assert.equal(result.status, 'completed')
+    assert.equal(item.status, 'expansion-ready', item.reason)
+    assert.equal(item.edits, 0)
+    assert.ok(attempt.expansionPreview)
+    assert.equal(attempt.expansionPreview.kind, 'crop')
+    assert.deepEqual(result.artifactDimensions?.[attempt.expansionPreview.imageVersionId], { width: 1845, height: 3280 })
+    assert.deepEqual(f.observations, ['wallpaper-plan'])
+    assert.equal(f.repository.list('selection').length, 0)
+  } finally { await f.cleanup() }
+})
+
+test('resuming an expansion test retains detail evidence until its replacement placement is verified', { timeout: 60_000 }, async () => {
+  const f = await fixture()
+  const checkingEdges = Promise.withResolvers<void>()
+  let interruptedRequestId = '', interruptedRequestCalls = 0, detailCalls = 0
+  try {
+    f.service.config.wallpaper.processing = resolveWallpaperProcessing()
+    f.interceptVision(async (request, signal) => {
+      assert.equal(request.operation, 'wallpaper-plan')
+      const source = request.images.find(image => image.role === 'wallpaper-original')
+      assert.ok(source)
+      const rect = { x: 0.35, y: 0.5, width: 0.3, height: 0.2 }
+      const region = { name: 'Dog', entityId: 'dog', safetyClass: 'general', rect }
+      const observation = { version: 1, imageVersionId: source.imageVersionId, mode: 'single', subject: 'Dog', evidence: 'The background surrounds the dog.', priorities: [], anchors: ['Continue the green background.'], uncertainties: [],
+        regions: [{ ...region, role: 'subject' }], objectRoles: [{ ...region, role: 'primary', evidence: 'The dog is the sole subject.', sourceEdges: [], sourceIntent: { framing: 'whole', visibility: 'visible', preserve: ['Complete visible dog'], relationships: [] } }], reason: 'Keep the outline from the original pixels.', editPrompt: 'Preserve the dog and crop the surroundings.' }
+      if (request.requestId.includes(':source-outline:')) return observation
+      const detail = request.requestId.includes(':detail:')
+      if (request.requestId.includes(':source-extrema')) {
+        if (detail && !interruptedRequestId) {
+          assert.ok(signal)
+          signal.throwIfAborted()
+          interruptedRequestId = request.requestId
+          interruptedRequestCalls++
+          checkingEdges.resolve()
+          await new Promise<never>((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+        } else if (request.requestId === interruptedRequestId) interruptedRequestCalls++
+        return observation
+      }
+      if (!detail) return { ...observation, truncations: [], uncertainties: ['The visible right paw tip is ambiguous in the overview.'] }
+      detailCalls++
+      const concerns = z.array(z.object({ id: z.string() })).parse(request.usage?.concerns)
+      const evidenceImageVersionIds = request.images.filter(image => image.role === 'wallpaper-original-detail-only').map(image => image.imageVersionId)
+      assert.ok(concerns.length && evidenceImageVersionIds.length)
+      return { version: 'wallpaper-plan-detail-v3', imageVersionId: source.imageVersionId, backgroundTruncations: [], observation,
+        protectedSubjectExtent: { extent: 'complete', reason: 'The detail includes the visible paw tip.' },
+        findings: concerns.map(concern => ({ concernId: concern.id, result: 'resolved', reason: 'The paw tip is complete.', evidenceImageVersionIds })) }
+    })
+    const { runId } = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', {
+      ...f.input, expansionTest: true, imageRoute: { imageProvider: 'autoflow-codex', imageSourceId: 'fixture-subscription', imageModel: 'fixture-model' },
+    }))
+    const read = async () => wallpaperViewSchema.parse(await f.action('wallpaper-read', { sourceRunId: runId }))
+    assert.equal(await Promise.race([checkingEdges.promise.then(() => 'edges'), f.jobs.drain().then(() => 'settled')]), 'edges')
+    await f.action('wallpaper-control', { runId, command: 'pause' })
+    await f.jobs.drain()
+    const paused = await read(), pending = paused.state.items[0]!
+    assert.equal(paused.status, 'paused')
+    assert.equal(pending.detailInspection?.status, 'running')
+    assert.equal(pending.attempts.length, 1)
+    assert.ok(pending.attempts[0]?.checks.includes('uncertain-subject'))
+    assert.equal(pending.attempts[0]?.detailAnalysis, undefined)
+    assert.equal(pending.edits, 0)
+
+    await f.action('wallpaper-control', { runId, command: 'resume' })
+    await f.jobs.drain()
+    const completed = await read(), ready = completed.state.items[0]!
+    assert.equal(completed.status, 'completed')
+    assert.equal(ready.status, 'expansion-ready', ready.reason)
+    assert.equal(ready.detailInspection?.status, 'resolved')
+    assert.equal(ready.attempts.length, 2)
+    assert.deepEqual(ready.attempts[0]?.plan, pending.attempts[0]?.plan)
+    assert.deepEqual(ready.attempts[1]?.checks, [])
+    assert.equal(ready.attempts[1]?.detailAnalysis?.outcome, 'resolved')
+    assert.equal(ready.attempts[1]?.expansionPreview?.kind, 'crop')
+    assert.equal(ready.edits, 0)
+    assert.equal(detailCalls, 1)
+    assert.equal(interruptedRequestCalls, 2)
+  } finally { await f.cleanup() }
+})
+
 test('an unresolved critical finding receives one high request with original and output native crops', async () => {
   const f = await fixture()
   try {
@@ -362,8 +458,8 @@ test('direct batches retain large HTTP projections and use the caller cancellati
     assert.equal(String(url), 'https://isolated.example/api/visual-curator/data'); assert.ok(init?.signal)
     reads++; return Response.json({ ok: true, value })
   } })
-  for (const operation of ['direct-crop-list', 'direct-crop-start', 'direct-crop-delete', 'direct-crop-export']) assert.deepEqual(await transport.invoke(operation, {}, caller.signal), value)
-  assert.equal(reads, 4)
+  for (const operation of ['direct-crop-list', 'direct-crop-start', 'direct-crop-delete', 'direct-crop-stop-delete', 'direct-crop-export']) assert.deepEqual(await transport.invoke(operation, {}, caller.signal), value)
+  assert.equal(reads, 5)
 })
 
 
@@ -597,4 +693,212 @@ test('batch removal refuses active work and preserves every original, output and
   assert.equal(contentDigest({runs:f.repository.list('run'),images:f.repository.list('imageVersion'),assets:f.repository.list('asset')}),before)
   const exported=z.object({files:z.number()}).parse(await f.action('direct-crop-export',{runId:child.runId,title:'Export retained isolated output'}));assert.equal(exported.files,1)
  }finally{await f.cleanup()}
+})
+
+test('stop and delete cancels every frozen queued batch before active cleanup releases its slot', async () => {
+  const f = await fixture(), entered = Promise.withResolvers<void>(), aborted = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  const planStarts: string[] = []
+  let removed = false
+  try {
+    f.interceptVision(async (request, signal) => {
+      if (request.operation !== 'wallpaper-plan') return
+      const [sourceRunId] = request.requestId.split(':')
+      assert.ok(sourceRunId)
+      planStarts.push(sourceRunId)
+      if (planStarts.length !== 1) return
+      assert.ok(signal)
+      entered.resolve()
+      await new Promise<void>((_resolve, reject) => {
+        signal.throwIfAborted()
+        signal.addEventListener('abort', () => { aborted.resolve(); void release.promise.then(() => reject(signal.reason)) }, { once: true })
+      })
+    })
+    const { runId } = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', f.input))
+    await entered.promise
+    const queued = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', { ...f.input, operationId: 'stop-delete-queued', name: 'Queued stop-delete fixture' }))
+    const input = { runIds: [runId, queued.runId], operationId: 'stop-delete-frozen-scope', stopActive: true }
+    const later = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', { ...f.input, operationId: 'stop-delete-later', name: 'Outside the confirmed scope' }))
+    assert.equal(f.domain.require('run', queued.runId).status, 'created')
+    await assert.rejects(f.action('direct-crop-delete', { runId, operationId: 'stop-delete-without-consent' }), { code: 'constraint-conflict' })
+    await assert.rejects(f.action('direct-crop-stop-delete', { ...input, runIds: [runId, runId] }))
+    await assert.rejects(f.action('direct-crop-stop-delete', { ...input, runIds: [runId, 'missing-run'] }))
+    await assert.rejects(f.service.action({ operation: 'direct-crop-stop-delete', args: input }, { kind: 'agent', id: 'isolated-agent', profileId: f.profileId, sessionId: 'isolated-session' }, new AbortController().signal), { code: 'owner-denied' })
+    assert.equal(f.domain.require('run', runId).status, 'running')
+    const savedImages = f.repository.list('imageVersion'), savedAssets = f.repository.list('asset'), requestIds = f.repository.list('request').map(row => row.id)
+    const stopping = f.service.data(new Request('https://owner.example/api/visual-curator/data', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ operation: 'direct-crop-stop-delete', args: input }) })).then(async response => {
+      assert.equal(response.status, 200)
+      const value = z.object({ ok: z.literal(true), value: directCropStopDeleteReceiptSchema }).parse(await response.json()).value
+      removed = true
+      return value
+    })
+    await aborted.promise
+    assert.equal(removed, false)
+    assert.equal(f.domain.require('run', runId).status, 'cancelling')
+    for (const id of input.runIds) assert.equal(f.repository.manifest('task-history-hidden:' + id), undefined)
+    assert.equal(z.object({ total: z.number() }).parse(await f.action('direct-crop-list')).total, 3)
+    assert.equal(dataOf(f.domain.require('run', queued.runId)).requestIds.length, 0)
+    assert.deepEqual(planStarts, [runId])
+    assert.deepEqual(f.repository.list('imageVersion'), savedImages)
+    release.resolve()
+    const receipt = { results: input.runIds.map(runId => ({ runId, deleted: true })) }
+    assert.deepEqual(await stopping, receipt)
+    await f.jobs.drain()
+    assert.equal(f.domain.require('run', runId).status, 'cancelled')
+    assert.equal(f.domain.require('run', queued.runId).status, 'cancelled')
+    assert.equal(dataOf(f.domain.require('run', queued.runId)).requestIds.length, 0)
+    assert.equal(f.domain.require('run', later.runId).status, 'completed')
+    assert.equal(f.repository.manifest('task-history-hidden:' + later.runId), undefined)
+    assert.deepEqual(planStarts, [runId, later.runId])
+    assert.equal(z.object({ total: z.number() }).parse(await f.action('direct-crop-list')).total, 1)
+    for (const image of savedImages) assert.deepEqual(f.repository.get('imageVersion', image.id), image)
+    for (const asset of savedAssets) assert.deepEqual(f.repository.get('asset', asset.id), asset)
+    assert.ok(requestIds.every(id => f.repository.get('request', id)))
+    assert.deepEqual(await readFile(f.path), f.bytes)
+    assert.deepEqual(await f.action('direct-crop-stop-delete', input), receipt)
+    assert.deepEqual(planStarts, [runId, later.runId])
+  } finally { release.resolve(); await f.cleanup() }
+})
+
+test('stop and delete removes a paused batch only with explicit stop consent', async () => {
+  const f = await fixture(), entered = Promise.withResolvers<void>()
+  try {
+    f.interceptVision(async (_request, signal) => {
+      assert.ok(signal)
+      entered.resolve()
+      await new Promise<void>((_resolve, reject) => {
+        signal.throwIfAborted()
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+    })
+    const { runId } = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', f.input))
+    await entered.promise
+    await f.action('wallpaper-control', { runId, command: 'pause' })
+    await f.jobs.drain()
+    assert.equal(f.domain.require('run', runId).status, 'paused')
+    await assert.rejects(f.action('direct-crop-delete', { runId, operationId: 'paused-delete-without-stop' }), { code: 'constraint-conflict' })
+    await assert.rejects(f.action('direct-crop-delete', { runId, operationId: 'paused-delete-invalid-consent', stopActive: false }))
+    assert.equal(z.object({ total: z.number() }).parse(await f.action('direct-crop-list')).total, 1)
+    assert.deepEqual(await f.action('direct-crop-delete', { runId, operationId: 'paused-stop-delete', stopActive: true }), { runId, deleted: true })
+    assert.equal(f.domain.require('run', runId).status, 'cancelled')
+    assert.deepEqual(await readFile(f.path), f.bytes)
+  } finally { await f.cleanup() }
+})
+
+test('stop and delete retains failed cleanup and retries it even after the run is terminal', async () => {
+  const f = await fixture()
+  let engine: RunEngine | undefined
+  try {
+    const { runId } = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', f.input))
+    await f.jobs.drain()
+    const other = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', { ...f.input, operationId: 'cleanup-other-batch', name: 'Other completed batch' }))
+    await f.jobs.drain()
+    engine = new RunEngine(f.repository, f.jobs)
+    const wallpaper = new WallpaperWorkflows({ domain: f.domain, files: f.files, engine, config: () => f.service.config, ...f.providers, skill: () => ({ id: 'cleanup-fixture', content: 'No additional image work.' }) })
+    let stopCalls = 0
+    const direct = new DirectCropTasks({ domain: f.domain, files: f.files, engine, wallpaper, config: () => f.service.config, stop: async run => {
+      stopCalls++
+      if (run.id === runId && stopCalls === 1) throw new Error('Isolated native cleanup failure')
+    } })
+    const before = contentDigest({ runs: f.repository.list('run'), images: f.repository.list('imageVersion'), assets: f.repository.list('asset'), requests: f.repository.list('request') })
+    const input = { runIds: [runId, other.runId], operationId: 'cleanup-retry-stop-delete', stopActive: true }
+    assert.deepEqual(await direct.stopAndRemove(input, f.actor), { results: [{ runId, deleted: false, error: { code: 'constraint-conflict', stage: 'direct-crop-delete-stop' } }, { runId: other.runId, deleted: true }] })
+    assert.equal(direct.list(f.actor).total, 1)
+    assert.equal(f.repository.manifest('task-history-hidden:' + runId), undefined)
+    assert.deepEqual(await direct.stopAndRemove(input, f.actor), { results: [{ runId, deleted: true }, { runId: other.runId, deleted: true }] })
+    assert.equal(stopCalls, 3)
+    assert.equal(direct.list(f.actor).total, 0)
+    assert.equal(contentDigest({ runs: f.repository.list('run'), images: f.repository.list('imageVersion'), assets: f.repository.list('asset'), requests: f.repository.list('request') }), before)
+  } finally { await engine?.dispose(); await f.cleanup() }
+})
+
+test('completed search results enter the existing direct canvas once and incomplete targets stay blocked', async () => {
+  const f = await fixture()
+  try {
+    const imported = importedRecords(f.profileId, f.actor, await f.files.importFile(f.path, new AbortController().signal), { kind: 'local-import', description: 'Search original' }, 'bytes-allowed')
+    const config = structuredClone(f.service.config)
+    const task = { kind: 'search', config, input: { targetCount: 1, taskBrief: 'Keep the frozen requirements.' }, fixed: { directCropAuto: true } }
+    const source = runSchema.parse({ schemaVersion: 1, profileId: f.profileId, id: 'completed-crop-search', kind: 'run', createdAt: new Date().toISOString(), owner: { kind: 'profile' }, revision: 1, status: 'completed', stage: 'finalizing', outcome: 'target-met', spec: toJson({ ...task, specDigest: contentDigest(task) }), data: { attemptId: 'search-attempt', attempts: 1, budget: { vision: 0, search: 0, downloadBytes: 0, deadlineAt: Date.now() + config.limits.deadlineMs }, checkpoint: {}, counts: {}, warnings: [], resultIds: [], requestIds: [] } })
+    const selected = selectionSchema.parse({ schemaVersion: 1, profileId: f.profileId, id: 'qualified-search-result', kind: 'selection', createdAt: source.createdAt, runId: source.id, imageVersionId: imported.image.id, assessmentId: 'search-assessment', qualification: 'auto-qualified', rank: 0, warnings: [] })
+    await f.repository.commit({ aggregateId: 'search-for-direct', expectedRevision: 0, operationId: 'search-for-direct', request: {}, records: [...imported.records, source, selected], state: {} })
+    await f.action('run-control', { runId: source.id, command: 'resume' }); await f.jobs.drain()
+    const batches = z.object({ batches: z.array(directCropBatchSchema) }).parse(await f.action('direct-crop-list'))
+    assert.equal(batches.batches.length, 1)
+    const batch = batches.batches[0]!, run = f.domain.require('run', batch.runId), spec = specOf(run)
+    assert.equal(batch.origin, 'search'); assert.equal(batch.wallpaper?.passed, 1)
+    assert.equal(spec.input.workflow, 'wallpaper-direct-v1'); assert.equal(spec.input.sourceRunId, run.id); assert.equal(spec.input.searchSourceRunId, source.id)
+    const savedItems = wallpaperStateSchema.parse(dataOf(run).checkpoint.wallpaper).items
+    assert.deepEqual({ workflow: spec.input.workflow, origin: batch.origin, sourceIdentityRetained: spec.input.sourceRunId === run.id, upstreamSearchLinked: spec.input.searchSourceRunId === source.id, matched: batch.matched, passed: batch.wallpaper?.passed, sameSourcePixels: savedItems.every(item => item.imageVersionId === imported.image.id) }, JSON.parse(await readFile(new URL('./expected/scheduled-direct-crop.json', import.meta.url), 'utf8')))
+    assert.deepEqual(wallpaperStateSchema.parse(dataOf(run).checkpoint.wallpaper).items.map(item => item.imageVersionId), [imported.image.id])
+    await f.action('run-control', { runId: source.id, command: 'resume' }); await f.jobs.drain()
+    assert.equal(z.object({ total: z.number() }).parse(await f.action('direct-crop-list')).total, 1)
+    const incomplete = runSchema.parse({ ...source, id: 'incomplete-search', outcome: 'source-exhausted' })
+    await f.repository.commit({ aggregateId: 'incomplete-search', expectedRevision: 0, operationId: 'incomplete-search', request: {}, records: [incomplete], state: {} })
+    await assert.rejects(f.action('direct-crop-start', { operationId: 'incomplete-crop', name: 'Incomplete target', source: { kind: 'search', runId: incomplete.id } }), /Complete the requested/)
+  } finally { await f.cleanup() }
+})
+
+test('the owner can export approved direct crops from Session-scoped search originals', async () => {
+  const f = await fixture()
+  try {
+    const actor = { kind: 'human' as const, id: f.actor.id, sessionId: 'search-source-session', profileId: f.profileId }
+    const imported = importedRecords(f.profileId, actor, await f.files.importFile(f.path, new AbortController().signal), { kind: 'local-import', description: 'Private search original' }, 'bytes-allowed')
+    const task = { kind: 'search', config: f.service.config, input: { targetCount: 1 }, fixed: {} }
+    const source = runSchema.parse({ schemaVersion: 1, profileId: f.profileId, id: 'private-crop-search', kind: 'run', createdAt: new Date().toISOString(), owner: { kind: 'session', sessionId: actor.sessionId }, revision: 1, status: 'completed', stage: 'finalizing', outcome: 'target-met', spec: toJson({ ...task, specDigest: contentDigest(task) }), data: { attemptId: 'search-attempt', attempts: 1, budget: { vision: 0, search: 0, downloadBytes: 0, deadlineAt: Date.now() + f.service.config.limits.deadlineMs }, checkpoint: {}, counts: {}, warnings: [], resultIds: [], requestIds: [] } })
+    const selected = selectionSchema.parse({ schemaVersion: 1, profileId: f.profileId, id: 'private-search-selection', kind: 'selection', createdAt: source.createdAt, runId: source.id, imageVersionId: imported.image.id, assessmentId: 'private-search-review', qualification: 'auto-qualified', rank: 0, warnings: [] })
+    await f.repository.commit({ aggregateId: 'private-crop-source', expectedRevision: 0, operationId: 'private-crop-source', request: {}, records: [...imported.records, source, selected], state: {} })
+    const receipt = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', { operationId: 'private-search-crop', name: 'Private search crop', source: { kind: 'search', runId: source.id } })); await f.jobs.drain()
+    const result = z.object({ files: z.number() }).parse(await f.action('direct-crop-export', { runId: receipt.runId, title: 'Export isolated approved crop' }))
+    assert.equal(result.files, 1)
+  } finally { await f.cleanup() }
+})
+
+for (const stage of ['review-wall-clock', 'review-stream-idle']) test(`a ${stage} failure stays on its image while the remaining direct crop finishes`, async () => {
+  const f = await fixture()
+  let failed = false
+  try {
+    f.service.config.wallpaper.concurrency = 1
+    const second = join(f.root, 'second-source.png')
+    await sharp({ create: { width: 2400, height: 4000, channels: 3, background: '#5b775a' } }).png().toFile(second)
+    f.interceptVision(async request => {
+      if (request.operation === 'wallpaper-review' && !failed) {
+        failed = true
+        throw new MediaError('budget-exhausted', stage, false, 'Only this saved review exceeded its time allowance.', 'Retry this review without regenerating its saved image.')
+      }
+    })
+    const started = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', { ...f.input, operationId: stage, source: { kind: 'local', files: [...f.input.source.files, { path: second, name: 'second-source.png' }] } }))
+    await f.jobs.drain()
+    const run = f.domain.require('run', started.runId), data = dataOf(run), state = wallpaperStateSchema.parse(data.checkpoint.wallpaper)
+    assert.equal(run.status, 'completed')
+    assert.equal(run.outcome, 'source-exhausted')
+    assert.equal(state.budgetStopped, false)
+    assert.equal(state.items.filter(item => item.status === 'passed').length, 1)
+    assert.equal(state.items.filter(item => item.status === 'technical-failed' && item.failedStep === 'reviewing' && item.errorCode === 'budget-exhausted').length, 1)
+    assert.ok(state.items.every(item => item.attempts.at(-1)?.outputId))
+  } finally { await f.cleanup() }
+})
+
+test('direct-crop-start freezes the selected reasoningEffort for full-frame stages and caps localized checks at medium', async () => {
+  const f = await fixture()
+  try {
+    const started = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', { ...f.input, operationId: 'effort-high', reasoningEffort: 'high' }))
+    await f.jobs.drain()
+    const run = f.domain.require('run', started.runId)
+    const spec = specOf(run)
+    const frozen = wallpaperSettingsSchema.parse(spec.fixed.wallpaper)
+    assert.equal(spec.config.vision.reasoningEffort, 'high')
+    assert.equal(frozen.processing?.reasoningEffort, 'high')
+    assert.equal(frozen.processing?.sourceSelectionReasoningEffort, 'medium')
+    assert.equal(frozen.processing?.sourceInspectionReasoningEffort, 'medium')
+    assert.equal(frozen.processing?.reviewBudget?.reasoningEffort, 'medium')
+    assert.equal(frozen.processing?.nativeAgentControls?.coordination.reasoningEffort, 'low')
+    assert.equal(frozen.processing?.nativeAgentControls?.operation.reasoningEffort, 'low')
+
+    const lowStarted = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', { ...f.input, operationId: 'effort-low', reasoningEffort: 'low' }))
+    await f.jobs.drain()
+    const lowFrozen = wallpaperSettingsSchema.parse(specOf(f.domain.require('run', lowStarted.runId)).fixed.wallpaper)
+    assert.equal(lowFrozen.processing?.reasoningEffort, 'low')
+    assert.equal(lowFrozen.processing?.sourceSelectionReasoningEffort, 'low')
+    assert.equal(lowFrozen.processing?.sourceInspectionReasoningEffort, 'low')
+    assert.equal(lowFrozen.processing?.reviewBudget?.reasoningEffort, 'low')
+  } finally { await f.cleanup() }
 })

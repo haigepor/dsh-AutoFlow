@@ -1,6 +1,12 @@
+import { sourceSegmentationPolicySchema, nativeWallpaperAgentControlsSchema } from './segmentation.ts'
 /** Task-frozen processing effort and measured peripheral overflow. */
 import { z } from 'zod'
-import type { WallpaperReview } from './wallpaper.ts'
+import type { WallpaperReview, WallpaperSettings } from './wallpaper.ts'
+
+/** @param policy Frozen source intent. @returns Whether planning verifies source edges and protects the complete visible subjects. */
+export function wallpaperUsesLocalSourceExtrema(policy: WallpaperSettings['sourceIntentPolicy']): boolean {
+  return policy?.alignment === 'subject-fill-v1' && policy.wholeSubjectSafety === 'extrema-v3'
+}
 
 /** Pixel evidence for the white date and time; it can reject but never qualify an image by itself. */
 export const wallpaperClockContrastPolicySchema = z.strictObject({ version: z.literal('white-clock-v1').default('white-clock-v1'), minimumRatio: z.number().min(1).max(21).default(3), minimumReadableFraction: z.number().gt(0).max(1).default(0.9) })
@@ -66,14 +72,37 @@ export const wallpaperAcceptanceSchema = z.discriminatedUnion('version', [
 ])
 
 /** Balanced full-frame review escalates at most one unresolved native-detail request. */
+/** New review tasks freeze their effective controls and local request limits. */
+export const wallpaperReviewBudgetSchema = z.strictObject({
+  version: z.literal('bounded-review-v1'), reasoningEffort: z.enum(['low', 'medium', 'high']).optional(),
+  maxTokens: z.number().int().positive().optional(), maxMs: z.number().int().positive().default(360000),
+  maxSilenceMs: z.number().int().positive().default(120000), maxReasoningChars: z.number().int().positive().optional().describe("Historical field, retained for reading only; reasoning characters are not restricted."),
+})
+
 export const wallpaperProcessingSchema = z.strictObject({
   version: z.literal('balanced-v1').default('balanced-v1'),
-  reasoningEffort: z.enum(['medium', 'high']).default('medium'),
+  reasoningEffort: z.enum(['low', 'medium', 'high']).default('medium'),
   criticalReasoningEffort: z.literal('high').default('high'),
+  sourceSelectionReasoningEffort: z.enum(['low', 'medium', 'high']).optional(),
+  sourceInspectionReasoningEffort: z.enum(['low', 'medium', 'high']).optional(),
+  nativeEvidenceFormatRetries: z.number().int().min(0).max(2).optional(),
+  sourceInspectionExecution: z.enum(['direct-v1', 'native-subagents-v1']).optional(),
+  sourceInspectionConcurrency: z.number().int().min(1).max(4).optional(),
+  sourceInspectionGrouping: z.enum(['balanced-workers-v1', 'capacity-only-v2']).optional(),
+  sourceInspection: z.strictObject({ version: z.enum(['risk-guided-v1', 'risk-guided-v2']), edgeMarginPixels: z.number().int().min(0).max(512).default(96) }).optional(),
+  sourceSegmentation: sourceSegmentationPolicySchema.optional(),
+  subjectSafety: z.strictObject({ version: z.literal('fixed-safe-v1'), coordinateTolerancePixels: z.number().min(0).max(4).default(1) }).optional(),
+  reviewBudget: wallpaperReviewBudgetSchema.optional(),
+  nativeAgentControls: nativeWallpaperAgentControlsSchema.optional(),
+  sourceInspectionCoordinates: z.enum(['crop-local-v1', 'crop-local-grid-v2']).optional(),
+  sourceInspectionCoverage: z.literal('full-strips-v1').optional(),
+  sourceEdgeEvidenceReuse: z.enum(['confirmed-outline-v1', 'confirmed-sides-v2']).optional(),
+  supportingContinuation: z.enum(['interior-structure-v1', 'interior-structure-v2']).optional(),
   acceptance: wallpaperAcceptanceSchema.optional(),
   layoutInsetPixels: z.number().int().min(0).max(256).optional(),
   sourcePreservation: z.boolean().optional(),
   reviewStages: z.enum(['final-only-v1', 'native-and-final-v1']).optional(),
+  detailReview: z.literal('disabled-v1').optional(),
   clockContrast: wallpaperClockContrastPolicySchema.optional(),
   maxCanvasAspectCropRatio: z.number().min(0).max(0.1).default(0.04),
   sourceSeam: z.strictObject({ blendPixels: z.number().int().min(1).max(256).default(64), segmentPixels: z.number().int().min(32).max(512).default(256), minimumCrossMean: z.number().min(0).max(255).default(18), minimumRelative: z.number().min(1).max(20).default(4) }).prefault({}),
@@ -97,13 +126,26 @@ export function wallpaperExpansionReview(settings: Parameters<typeof wallpaperPr
 }
 
 /** Resolve current admission or explicitly requested continuation defaults without introducing a clock contrast requirement.
- * @param configured Current deployment processing choices. @returns Validated current policy, including an explicitly configured historical clock rule when present.
+ * @param configured Current deployment processing choices. @param visionBackend The native backend uses isolated inspection subagents; omission retains direct dispatch. @param admission Direct-crop defaults apply only at an explicitly identified new admission. @returns Validated current policy, including an explicitly configured historical clock rule when present.
  */
-export function resolveWallpaperProcessing(configured?: z.input<typeof wallpaperProcessingSchema>): z.output<typeof wallpaperProcessingSchema> {
+export function resolveWallpaperProcessing(configured?: z.input<typeof wallpaperProcessingSchema>, visionBackend?: 'native' | 'compatible', admission?: 'direct-crop-v1'): z.output<typeof wallpaperProcessingSchema> {
   const acceptance = configured?.acceptance
   const current = acceptance?.version === 'practical-v1'
     ? { version: 'practical-v2', minimumCoreInsideRatio: Math.max(0.97, acceptance.minimumCoreInsideRatio ?? 0.97), minimumCoreSafeAreaRatio: acceptance.minimumCoreSafeAreaRatio, maximumAutomaticCorrections: acceptance.maximumAutomaticCorrections }
     : acceptance ?? { version: 'practical-v2' }
-  return wallpaperProcessingSchema.parse({ layoutInsetPixels: 24, reviewStages: 'final-only-v1', ...configured,
-    acceptance: current.version === 'practical-v2' ? { nearBoundaryRecheck: {}, expansionReview: {}, ...current } : current, sourcePreservation: false })
+  const { maxReasoningChars: _legacyReasoningChars, ...configuredReviewBudget } = configured?.reviewBudget ?? { version: 'bounded-review-v1' as const }
+  const directReviewBudget = { maxMs: 600000, maxSilenceMs: 120000, reasoningEffort: 'low' as const, ...configuredReviewBudget }
+  return wallpaperProcessingSchema.parse({ layoutInsetPixels: 24, reviewStages: 'final-only-v1', detailReview: 'disabled-v1', sourceSelectionReasoningEffort: 'low', sourceInspectionReasoningEffort: 'low', nativeEvidenceFormatRetries: 2, sourceInspectionConcurrency: 3, sourceInspectionGrouping: 'capacity-only-v2', sourceInspection: { version: 'risk-guided-v2', edgeMarginPixels: 96 }, sourceInspectionCoordinates: 'crop-local-v1', sourceEdgeEvidenceReuse: 'confirmed-sides-v2', supportingContinuation: 'interior-structure-v2',
+    nativeAgentControls: { coordination: { maxTokens: 4096, temperature: 0, reasoningEffort: 'low' }, operation: { maxTokens: 1024, temperature: 0, reasoningEffort: 'low' } },
+    sourceInspectionExecution: visionBackend === 'native' ? 'native-subagents-v1' : 'direct-v1', ...configured,
+    ...(admission === 'direct-crop-v1' && configured?.sourceSegmentation?.version === 'mediapipe-interactive-v3' ? { sourceSegmentation: { ownership: 'confidence-seeds-v2', ...configured.sourceSegmentation, auditView: { version: 'focused-v1', frameContactTolerancePixels: 1, ...configured.sourceSegmentation.auditView } } } : {}),
+    ...(admission === 'direct-crop-v1' && configured?.sourceSegmentation?.version === 'python-efficientvit-sam-l0-v1' ? { sourceSegmentation: { ...configured.sourceSegmentation, auditView: { version: 'focused-v1', frameContactTolerancePixels: 1, ...configured.sourceSegmentation.auditView } } } : {}),
+    ...(admission === 'direct-crop-v1' ? { ...(configured?.subjectSafety ? { subjectSafety: configured.subjectSafety } : {}), reviewBudget: directReviewBudget } : configured?.reviewBudget ? { reviewBudget: configuredReviewBudget } : {}),
+    acceptance: current.version === 'practical-v2' ? { expansionReview: {}, ...current } : current, sourcePreservation: false })
 }
+
+/** Frozen whole-image instructions for source-risk routing before any local measurement. */
+export const wallpaperSourceRiskPrompt = {
+  version: 'wallpaper-source-risk-v1',
+  text: '先整体观察这张完整原图，再按既有协议提交唯一主角或自然主角组合、相连关键结构、普通陪衬、各自可见范围和真实原图取景。框住完整可见实体，保守包含耳尖、脚掌、尾巴、杯脚及保险杠，不追求逐像素分割。只有影响主角、关键结构、顶部或真实画布完整性的具体不确定项才列入全局uncertainties；普通陪衬的原图裁边记录在该物件sourceEdges与sourceIntent中，不升级为主角损伤。明确可见的画框裁切记frame-cropped；framing不确定只表示取景意图，不能据此要求再量陪衬或阻止背景扩图。陪衬断口进入新画布内部时，按已见轴线、材质、透视和场景关系自然衔接，保留健康细节且不改变主角。不自行增加决策、局部放大复审或第二轮全图识别；Host将依据完整原图观察与几何风险分派必要端点核验。',
+} as const

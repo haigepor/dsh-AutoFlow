@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Visual Curator 0.2.32 resumes saved wallpaper jobs with their original review instructions. When a saved placement uses the whole subject, review measures its center using the same outline. New jobs check the entire image for seams and include attached foliage, tail tips and bumpers in safe-area measurements.
+Visual Curator 0.2.33 verifies visible subject endpoints before placement and uses the accepted canvas, mask and original detail references for outpainting. Import and search canvases share live execution panels and elapsed times. Review checks source appearance, seams and actual safety boundaries before optional resolution recovery; new boundary estimates receive a bounded local-pixel check. Historical tasks and receipts remain unchanged.
 
 AutoFlow ships this independent bundle and lists it under Installed plugins. Existing activation choices remain unchanged. [release.config.json](../release.config.json) owns the stable `visual-curator-v<version>` family and `visual-curator-update.json` metadata, separately from AFP and application releases.
 

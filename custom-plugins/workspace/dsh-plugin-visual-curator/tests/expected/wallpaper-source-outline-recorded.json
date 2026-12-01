@@ -1,0 +1,432 @@
+{
+  "recording": {
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "sourceDigest": "f2e29d0d01eb3690940451eefff7fbbd22d556961453bf0fff6bbccc2620d584",
+    "description": "Four actual committed source-outline and corroboration replies from the purple dessert Desktop verification on 2026-11-22. Preserve the conflicting bear evidence as a hold."
+  },
+  "plan": {
+    "version": 1,
+    "imageVersionId": "0af2bcb2-6c63-4557-9a40-87ba28e21cd0",
+    "mode": "group",
+    "subject": "雨天窗边的浅紫色甜品静物：左侧坐姿泰迪熊与右侧紫色奶油高脚杯饮品共同作为前景主角",
+    "evidence": "画面以浅紫色调的窗边甜品陈设为叙事核心。左侧奶油色毛绒泰迪熊系浅紫蝴蝶结、抱着葡萄串；右侧是带奶油旋峰、紫色浆果、星星糖针、条纹吸管和杯梗丝带的高脚杯饮品。两者体量接近、都位于前景中心并共同承担展示主题，不能只把最大的饮品当作唯一主角。",
+    "priorities": [],
+    "anchors": [],
+    "truncations": [],
+    "uncertainties": [],
+    "regions": [
+      {
+        "name": "奶油色泰迪熊",
+        "entityId": "teddy_bear",
+        "role": "subject",
+        "rect": {
+          "x": 0.094,
+          "y": 0.407,
+          "width": 0.404,
+          "height": 0.32
+        },
+        "safetyClass": "general"
+      },
+      {
+        "name": "紫色奶油高脚杯饮品",
+        "entityId": "purple_drink",
+        "role": "subject",
+        "rect": {
+          "x": 0.472,
+          "y": 0.22,
+          "width": 0.41300000000000003,
+          "height": 0.516
+        },
+        "safetyClass": "general"
+      }
+    ],
+    "objectRoles": [
+      {
+        "entityId": "teddy_bear",
+        "name": "奶油色泰迪熊",
+        "role": "primary",
+        "evidence": "左侧前景的奶油白毛绒熊完整可见，系浅紫蝴蝶结、坐姿并抱着紫色葡萄串，与右侧饮品共同构成画面叙事焦点。",
+        "rect": {
+          "x": 0.094,
+          "y": 0.407,
+          "width": 0.404,
+          "height": 0.32
+        },
+        "sourceEdges": [],
+        "safetyClass": "general",
+        "sourceIntent": {
+          "visibility": "visible",
+          "preserve": [
+            "奶油白至浅米色的蓬松毛绒质感、圆耳和脸部比例。",
+            "黑色小眼睛、鼻头和粉色腮红。",
+            "颈部浅紫缎带蝴蝶结及向左侧自然垂落的飘带。",
+            "坐姿及两只前爪、双腿的位置，淡紫色脚掌清晰可见。",
+            "前爪怀抱一串紫色葡萄，带一片绿色叶子。"
+          ],
+          "relationships": [
+            "泰迪熊坐在浅紫托盘左侧，紧邻右侧的高脚杯饮品。",
+            "蝴蝶结系在颈部，飘带自然垂落在身体左侧。",
+            "泰迪熊用前爪把葡萄串抱在胸前。"
+          ],
+          "framing": "whole"
+        }
+      },
+      {
+        "entityId": "purple_drink",
+        "name": "紫色奶油高脚杯饮品",
+        "role": "primary",
+        "evidence": "右侧高脚杯饮品体量大、细节丰富，包含奶油旋峰、浆果、星星糖针、条纹吸管和杯梗丝带，是甜品展示的主要对象之一。",
+        "rect": {
+          "x": 0.472,
+          "y": 0.22,
+          "width": 0.41300000000000003,
+          "height": 0.516
+        },
+        "sourceEdges": [],
+        "safetyClass": "general",
+        "sourceIntent": {
+          "visibility": "visible",
+          "preserve": [
+            "透明花瓣形高脚杯的杯身、杯梗和底座完整轮廓。",
+            "紫白渐层饮品与白色奶油旋峰。",
+            "顶部的紫色浆果、薄荷叶和星星糖针。",
+            "斜插的紫白条纹吸管。",
+            "杯梗处浅紫透明丝带蝴蝶结及展开的飘带。"
+          ],
+          "relationships": [
+            "吸管从奶油顶部斜向右上方伸出。",
+            "饮品位于泰迪熊右侧的浅紫托盘上。",
+            "杯梗丝带绕杯梗系结，飘带向两侧展开。"
+          ],
+          "framing": "whole"
+        }
+      }
+    ],
+    "actionPartIds": [],
+    "placement": {
+      "scale": 0.8303353375448623,
+      "left": 162,
+      "top": 557
+    },
+    "reason": "复用同一原图已保存的首轮模型框，复测局部测量向内缩框时的外侧像素核对。"
+  },
+  "receipts": [
+    {
+      "phase": "measure",
+      "batch": 1,
+      "promptVersion": "wallpaper-source-outline-v1",
+      "targets": [
+        {
+          "entityId": "teddy_bear",
+          "edge": "left",
+          "cropImageVersionId": "wallpaper-detail-ae97b5aa7f8bcb10e139d1ae24a5eb358b925dcaef71730fddb955b67d649b4e",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 0.2964769647696477,
+            "height": 1
+          }
+        },
+        {
+          "entityId": "teddy_bear",
+          "edge": "top",
+          "cropImageVersionId": "wallpaper-detail-490a79c1e9de461009b07e877aa0d9215e8bb2d26732a61e6a775a61eb81bb3e",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 0.5670731707317073
+          }
+        },
+        {
+          "entityId": "teddy_bear",
+          "edge": "right",
+          "cropImageVersionId": "wallpaper-detail-c37d9fccbaea4740b56fb7a94bc92d2663d9d6e4c83bb94bcd545e2c85ea91b5",
+          "sourceRect": {
+            "x": 0.2959349593495935,
+            "y": 0,
+            "width": 0.7040650406504065,
+            "height": 1
+          }
+        },
+        {
+          "entityId": "teddy_bear",
+          "edge": "bottom",
+          "cropImageVersionId": "wallpaper-detail-c3e5348b9f9243dee7e4741541a8328f8b25258ca72a8d53b4cebe95ea4ef70e",
+          "sourceRect": {
+            "x": 0,
+            "y": 0.5667682926829268,
+            "width": 1,
+            "height": 0.43323170731707317
+          }
+        }
+      ],
+      "measurements": [
+        {
+          "cropImageVersionId": "wallpaper-detail-ae97b5aa7f8bcb10e139d1ae24a5eb358b925dcaef71730fddb955b67d649b4e",
+          "edge": "left",
+          "status": "measured",
+          "coordinate": 0.455,
+          "part": "画面左侧前肢外侧绒毛外缘"
+        },
+        {
+          "cropImageVersionId": "wallpaper-detail-490a79c1e9de461009b07e877aa0d9215e8bb2d26732a61e6a775a61eb81bb3e",
+          "edge": "top",
+          "status": "measured",
+          "coordinate": 0.73,
+          "part": "画面右侧耳尖外缘"
+        },
+        {
+          "cropImageVersionId": "wallpaper-detail-c37d9fccbaea4740b56fb7a94bc92d2663d9d6e4c83bb94bcd545e2c85ea91b5",
+          "edge": "right",
+          "status": "measured",
+          "coordinate": 0.25,
+          "part": "画面右侧后脚掌紫色脚垫外缘"
+        },
+        {
+          "cropImageVersionId": "wallpaper-detail-c3e5348b9f9243dee7e4741541a8328f8b25258ca72a8d53b4cebe95ea4ef70e",
+          "edge": "bottom",
+          "status": "measured",
+          "coordinate": 0.365,
+          "part": "画面左侧后脚掌下缘"
+        }
+      ]
+    },
+    {
+      "phase": "measure",
+      "batch": 2,
+      "promptVersion": "wallpaper-source-outline-v1",
+      "targets": [
+        {
+          "entityId": "purple_drink",
+          "edge": "left",
+          "cropImageVersionId": "wallpaper-detail-b431579d667b6814411547637d56292af5f96692e49040a7a70d10abbb4428a6",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 0.678590785907859,
+            "height": 1
+          }
+        },
+        {
+          "entityId": "purple_drink",
+          "edge": "top",
+          "cropImageVersionId": "wallpaper-detail-f855b85303e9e9e1afdff297674a1dc64bfd7ae2788a1310f4242007038eea8f",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 0.47804878048780486
+          }
+        },
+        {
+          "entityId": "purple_drink",
+          "edge": "right",
+          "cropImageVersionId": "wallpaper-detail-54a3e284f93dd410ea0d680c2236b3229fb8ca6ef9d1794088ed5ef438d3b3ef",
+          "sourceRect": {
+            "x": 0.6780487804878049,
+            "y": 0,
+            "width": 0.32195121951219513,
+            "height": 1
+          }
+        },
+        {
+          "entityId": "purple_drink",
+          "edge": "bottom",
+          "cropImageVersionId": "wallpaper-detail-b2f3dd13551beeddd0c6ad3c618669160b1af50f3daebba8caeed72940abd9b0",
+          "sourceRect": {
+            "x": 0,
+            "y": 0.47774390243902437,
+            "width": 1,
+            "height": 0.5222560975609756
+          }
+        }
+      ],
+      "measurements": [
+        {
+          "cropImageVersionId": "wallpaper-detail-b431579d667b6814411547637d56292af5f96692e49040a7a70d10abbb4428a6",
+          "edge": "left",
+          "status": "measured",
+          "coordinate": 0.716,
+          "part": "透明高脚杯杯肚左侧最外缘"
+        },
+        {
+          "cropImageVersionId": "wallpaper-detail-f855b85303e9e9e1afdff297674a1dc64bfd7ae2788a1310f4242007038eea8f",
+          "edge": "top",
+          "status": "measured",
+          "coordinate": 0.455,
+          "part": "条纹吸管顶端"
+        },
+        {
+          "cropImageVersionId": "wallpaper-detail-54a3e284f93dd410ea0d680c2236b3229fb8ca6ef9d1794088ed5ef438d3b3ef",
+          "edge": "right",
+          "status": "measured",
+          "coordinate": 0.612,
+          "part": "透明高脚杯杯肚右侧最外缘"
+        },
+        {
+          "cropImageVersionId": "wallpaper-detail-b2f3dd13551beeddd0c6ad3c618669160b1af50f3daebba8caeed72940abd9b0",
+          "edge": "bottom",
+          "status": "measured",
+          "coordinate": 0.528,
+          "part": "透明杯脚圆形底座下缘"
+        }
+      ]
+    },
+    {
+      "phase": "confirm",
+      "batch": 1,
+      "promptVersion": "wallpaper-source-crop-boundary-v1",
+      "targets": [
+        {
+          "entityId": "teddy_bear",
+          "edge": "left",
+          "cropImageVersionId": "wallpaper-detail-a9e22ab2fbb65c21507f1415359ef887d5b0f2b0e35889b019d54f7cb0bdfe7b",
+          "cropBoundary": 0.45500000000000007,
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 0.2964769647696477,
+            "height": 1
+          }
+        },
+        {
+          "entityId": "teddy_bear",
+          "edge": "top",
+          "cropImageVersionId": "wallpaper-detail-5a622aab4654c69e9bf89cb458c47f21d99e49f8b5ceff9b46fc0f81ca638327",
+          "cropBoundary": 0.73,
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 0.5670731707317073
+          }
+        },
+        {
+          "entityId": "teddy_bear",
+          "edge": "right",
+          "cropImageVersionId": "wallpaper-detail-bcbfdc36dd7e8cc2de04f22c06288f6995b5d1372324e7762f1708531b93e2d9",
+          "cropBoundary": 0.25,
+          "sourceRect": {
+            "x": 0.2959349593495935,
+            "y": 0,
+            "width": 0.7040650406504065,
+            "height": 1
+          }
+        },
+        {
+          "entityId": "teddy_bear",
+          "edge": "bottom",
+          "cropImageVersionId": "wallpaper-detail-518fe3dfb29f45ed7f1f0136f5382feb4b89ba32475119c6b24c91765113b9d4",
+          "cropBoundary": 0.36500000000000005,
+          "sourceRect": {
+            "x": 0,
+            "y": 0.5667682926829268,
+            "width": 1,
+            "height": 0.43323170731707317
+          }
+        }
+      ],
+      "measurements": [
+        {
+          "cropImageVersionId": "wallpaper-detail-a9e22ab2fbb65c21507f1415359ef887d5b0f2b0e35889b019d54f7cb0bdfe7b",
+          "edge": "left",
+          "status": "measured",
+          "coordinate": 0.285,
+          "part": "蝴蝶结左侧飘带末端",
+          "entityId": "teddy_bear"
+        },
+        {
+          "cropImageVersionId": "wallpaper-detail-5a622aab4654c69e9bf89cb458c47f21d99e49f8b5ceff9b46fc0f81ca638327",
+          "edge": "top",
+          "status": "measured",
+          "coordinate": 0.724,
+          "part": "左耳顶端绒毛",
+          "entityId": "teddy_bear"
+        },
+        {
+          "cropImageVersionId": "wallpaper-detail-bcbfdc36dd7e8cc2de04f22c06288f6995b5d1372324e7762f1708531b93e2d9",
+          "edge": "right",
+          "status": "measured",
+          "coordinate": 0.3,
+          "part": "右侧后脚外侧绒毛",
+          "entityId": "teddy_bear"
+        },
+        {
+          "cropImageVersionId": "wallpaper-detail-518fe3dfb29f45ed7f1f0136f5382feb4b89ba32475119c6b24c91765113b9d4",
+          "edge": "bottom",
+          "status": "measured",
+          "coordinate": 0.378,
+          "part": "左后脚底部绒毛",
+          "entityId": "teddy_bear"
+        }
+      ]
+    },
+    {
+      "phase": "confirm",
+      "batch": 2,
+      "promptVersion": "wallpaper-source-crop-boundary-v1",
+      "targets": [
+        {
+          "entityId": "purple_drink",
+          "edge": "left",
+          "cropImageVersionId": "wallpaper-detail-dfaa75e46f8858e218f5efee74864a1a2fae7a11aa89018416c5a71fc22e14af",
+          "cropBoundary": 0.716,
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 0.678590785907859,
+            "height": 1
+          }
+        },
+        {
+          "entityId": "purple_drink",
+          "edge": "right",
+          "cropImageVersionId": "wallpaper-detail-09b9685d6e4aa7a7318f761eae15121d1c55cfe386f29a0b6de0bea4931252fe",
+          "cropBoundary": 0.6120000000000001,
+          "sourceRect": {
+            "x": 0.6780487804878049,
+            "y": 0,
+            "width": 0.32195121951219513,
+            "height": 1
+          }
+        }
+      ],
+      "measurements": [
+        {
+          "cropImageVersionId": "wallpaper-detail-dfaa75e46f8858e218f5efee74864a1a2fae7a11aa89018416c5a71fc22e14af",
+          "edge": "left",
+          "status": "measured",
+          "coordinate": 0.695,
+          "part": "玻璃杯身左侧最外凸缘",
+          "entityId": "purple_drink"
+        },
+        {
+          "cropImageVersionId": "wallpaper-detail-09b9685d6e4aa7a7318f761eae15121d1c55cfe386f29a0b6de0bea4931252fe",
+          "edge": "right",
+          "status": "measured",
+          "coordinate": 0.735,
+          "part": "玻璃杯身右侧最外凸缘",
+          "entityId": "purple_drink"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "unresolvedEntityId": "teddy_bear",
+    "unresolvedEdges": [
+      "left",
+      "top",
+      "right",
+      "bottom"
+    ],
+    "retainedBearRect": {
+      "x": 0.094,
+      "y": 0.407,
+      "width": 0.404,
+      "height": 0.32
+    },
+    "confirmedDrinkBottom": 0.7534951219512195,
+    "disputedBearEdge": "top"
+  }
+}

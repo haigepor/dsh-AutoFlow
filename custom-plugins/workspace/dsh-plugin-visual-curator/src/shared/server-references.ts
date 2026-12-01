@@ -1,6 +1,7 @@
 /** Workbench data for explicitly selecting rated server images. */
 import { brandString, type Branded } from '@deepseek-ai/dsh-brand'
 import { z } from 'zod'
+import { curatorFailureSchema } from './errors.ts'
 
 /** Host credential slot dedicated to the OPPO feedback service. */
 export const serverReferenceCredential = 'VISUAL_CURATOR_OPPO_FEEDBACK_TOKEN'
@@ -45,6 +46,7 @@ export const serverReferenceReceiptSchema = z.object({
     key: imageKey,
     status: z.enum(['added', 'skipped', 'failed']),
     code: z.string().optional(),
+    failure: curatorFailureSchema.optional(),
   })),
 })
 export type ServerReferenceReceipt = z.infer<typeof serverReferenceReceiptSchema>

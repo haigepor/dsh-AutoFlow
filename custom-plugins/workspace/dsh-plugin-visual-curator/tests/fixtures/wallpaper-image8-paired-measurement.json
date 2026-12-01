@@ -1,0 +1,958 @@
+{
+  "description": "Recorded image 8 failure; calibrated observations below are controlled offline inputs, not a new model result.",
+  "settings": {
+    "version": 1,
+    "width": 1845,
+    "height": 3280,
+    "safe": {
+      "left": 258,
+      "top": 1032,
+      "width": 1329,
+      "height": 1686
+    },
+    "topBuffer": 32,
+    "sideOverflow": 66,
+    "bottomOverflow": 84,
+    "backgroundTransitionPixels": 192,
+    "backgroundContextPixels": 128,
+    "backgroundAlignment": {
+      "sampleWidth": 56,
+      "sampleHeight": 100,
+      "minimumCopyCorrelation": 0.95,
+      "minimumPlacementGap": 0.2,
+      "minimumProtectedCorrelation": 0.8
+    },
+    "sourceFrameRepair": {
+      "enabled": true,
+      "marginPixels": 128
+    },
+    "concurrency": 5,
+    "concurrencyVersion": "five-workers-v1",
+    "maxReworks": 1,
+    "maxEditsPerImage": 2,
+    "recoveryLimitVersion": "five-attempts-v1",
+    "maxTechnicalGenerationRetries": 1,
+    "imageProvider": "isolated",
+    "imageModel": "offline-fixture",
+    "imageSize": "1872x3328",
+    "imageQuality": "high",
+    "processing": {
+      "version": "balanced-v1",
+      "reasoningEffort": "high",
+      "criticalReasoningEffort": "high",
+      "sourceSelectionReasoningEffort": "medium",
+      "sourceInspectionReasoningEffort": "medium",
+      "nativeEvidenceFormatRetries": 2,
+      "sourceInspectionExecution": "native-subagents-v1",
+      "sourceInspectionConcurrency": 3,
+      "sourceInspectionGrouping": "capacity-only-v2",
+      "sourceInspection": {
+        "version": "risk-guided-v2",
+        "edgeMarginPixels": 96
+      },
+      "reviewBudget": {
+        "version": "bounded-review-v1",
+        "reasoningEffort": "medium",
+        "maxMs": 600000,
+        "maxSilenceMs": 120000
+      },
+      "nativeAgentControls": {
+        "coordination": {
+          "maxTokens": 4096,
+          "temperature": 0,
+          "reasoningEffort": "low"
+        },
+        "operation": {
+          "maxTokens": 1024,
+          "temperature": 0,
+          "reasoningEffort": "low"
+        }
+      },
+      "sourceInspectionCoordinates": "crop-local-v1",
+      "sourceEdgeEvidenceReuse": "confirmed-sides-v2",
+      "supportingContinuation": "interior-structure-v2",
+      "acceptance": {
+        "version": "practical-v2",
+        "minimumCoreInsideRatio": 0.97,
+        "minimumCoreSafeAreaRatio": 0.08,
+        "maximumAutomaticCorrections": 1,
+        "expansionReview": {
+          "version": "expansion-first-v2",
+          "minimumPlannedScaleRatio": 0.8,
+          "centerDriftMultiplier": 1.5
+        }
+      },
+      "layoutInsetPixels": 24,
+      "sourcePreservation": false,
+      "reviewStages": "final-only-v1",
+      "detailReview": "disabled-v1",
+      "maxCanvasAspectCropRatio": 0.04,
+      "sourceSeam": {
+        "blendPixels": 64,
+        "segmentPixels": 256,
+        "minimumCrossMean": 18,
+        "minimumRelative": 4
+      },
+      "maxPeripheralOutsideAreaRatio": 0.005,
+      "maxTotalOutsideAreaRatio": 0.012
+    },
+    "repairPolicy": {
+      "version": "subject-repair-v1",
+      "mode": "repair-when-needed",
+      "maxRepeatedDefects": 2
+    },
+    "compositionPolicy": {
+      "version": "category-aware-v2",
+      "generalFillRatio": 0.92
+    },
+    "sourceIntentPolicy": {
+      "version": "source-intent-v2",
+      "minimumSubjectScaleRatio": 0.9,
+      "alignment": "subject-fill-v1",
+      "wholeSubjectSafety": "extrema-v3",
+      "peripheralFrameAdaptation": "verified-v4",
+      "outlineVerification": "native-crops-v1",
+      "boundaryInspection": "projected-crop-v1",
+      "fill": {
+        "safeOccupancy": 0.86,
+        "minimumRetainedAxis": 0.4,
+        "maximumCenterDrift": 0.08,
+        "relativeLayout": {
+          "minimumRelativeScaleRatio": 0.8,
+          "minimumWholeAspectRatio": 0.65
+        }
+      }
+    },
+    "decision": {
+      "version": "wallpaper-decision-v1",
+      "enabled": false,
+      "maxRoundsPerImage": 2,
+      "maxDetailRequests": 0
+    },
+    "learningEnabled": false,
+    "autoPromote": false,
+    "learningInterval": 20,
+    "minBenchmarks": 12,
+    "maxEvalVisionCalls": 48,
+    "maxSkillChars": 4000
+  },
+  "source": {
+    "imageVersionId": "wallpaper-original-750e56d2c38429bb03a8924209d08fd109f5be81ba4f25a3b4f2e483583b2c45",
+    "width": 3744,
+    "height": 5124
+  },
+  "attempts": [
+    {
+      "revision": 1,
+      "plan": {
+        "version": 1,
+        "imageVersionId": "wallpaper-original-750e56d2c38429bb03a8924209d08fd109f5be81ba4f25a3b4f2e483583b2c45",
+        "mode": "single",
+        "subject": "一名穿白衬衫、卡其长裤的男子站在虚化的橙红罂粟花海中，抬手将手机贴在耳侧通话；上方是占画面约三分之二的深蓝渐变天空，整体为低视角、极简竖向构图的真实摄影。",
+        "evidence": "原图 935x1280 预览中，男子位于画面中部略偏下：头部顶端约在 y=0.478、身形横跨 x≈0.458-0.558，双脚与小腿没入 y≈0.87 附近的前景虚化花丛；其面部微低偏侧、抬起的手臂使手部贴近耳侧，可见白衬衫与卡其裤的清晰褶皱。天空自顶部深蓝向地平线方向渐亮并带极淡丝缕状薄云，花海横贯画面下部约 40%，前端花头强烈失焦形成橙红光斑与少量黄花，茎秆草丛呈绿褐色。人物完全位于画框内，未触及任何画面边；花海则向左右与下缘延伸出画。",
+        "focalSubject": {
+          "name": "花海中抬手贴耳通话的男子",
+          "entityIds": [
+            "man-phone-caller"
+          ],
+          "reason": "整幅画面中唯一的清晰对焦实体，位于画面中部偏下、四周为虚化花海与大留白天空，视线与清晰度对比都指向他，构成唯一主导视觉焦点。"
+        },
+        "priorities": [
+          "保留男子完整可见身形、白衬衫与卡其长裤的褶皱、微低头并抬手贴耳通话的姿态与面部朝向",
+          "保留下方大面积橙红罂粟花海的浅景深虚化层次、少量黄色小花与绿褐茎秆质地",
+          "保留顶部大面积深蓝渐变天空与其上极淡的丝缕薄云，以及低地平线的极简竖向留白"
+        ],
+        "anchors": [
+          "深蓝天空自上向下渐亮，地平面附近最浅，属均匀清透的晴空",
+          "天空中部偏上有一层极淡、横向延展的丝缕状薄卷云，不构成明显云团",
+          "地平线（花田与天空交界）约位于画面高度 0.61-0.63 处，横向近乎水平，透视接近平视略仰的低机位",
+          "花海自交界线向下延伸至画面底边，前中景层次由远到近虚化递增，位于画面底缘的花朵最大最虚",
+          "花海覆盖整幅画面下部左右边缘，无道路、建筑等其它地物"
+        ],
+        "truncations": [],
+        "uncertainties": [],
+        "regions": [
+          {
+            "name": "花海中打电话的男子",
+            "entityId": "man-phone-caller",
+            "role": "subject",
+            "rect": {
+              "x": 0.455,
+              "y": 0.472,
+              "width": 0.103,
+              "height": 0.222
+            },
+            "safetyClass": "general"
+          },
+          {
+            "name": "举至耳侧握手机的手",
+            "entityId": "man-phone-caller-raised-hand",
+            "role": "critical",
+            "rect": {
+              "x": 0.5,
+              "y": 0.5,
+              "width": 0.046,
+              "height": 0.046
+            },
+            "safetyClass": "general"
+          }
+        ],
+        "objectRoles": [
+          {
+            "entityId": "man-phone-caller",
+            "name": "花海中打电话的男子",
+            "role": "primary",
+            "evidence": "画面唯一主体：白衬衫、卡其长裤的直立男子，头部微低偏侧、抬手将手机贴向耳侧，站在虚化花田中，被四周大面积天空与花海衬托，是唯一的视觉焦点。",
+            "rect": {
+              "x": 0.455,
+              "y": 0.472,
+              "width": 0.103,
+              "height": 0.222
+            },
+            "sourceEdges": [],
+            "safetyClass": "general",
+            "sourceIntent": {
+              "visibility": "occluded",
+              "preserve": [
+                "白衬衫与卡其长裤的明暗褶皱与腰带细节",
+                "头部微低、抬手将手机贴向耳侧的通话姿态",
+                "深色短发轮廓与侧向的面部朝向",
+                "双腿并拢直立、上身前倾的体态比例"
+              ],
+              "relationships": [
+                "双脚与小腿被前景虚化花丛遮挡，其余身形完整可见",
+                "人物立于花海之上、深蓝天空之下，形成小面积人像与大留白的对比",
+                "抬起的手臂自肩部上折，手部贴近同侧耳侧"
+              ],
+              "framing": "whole"
+            }
+          },
+          {
+            "entityId": "man-phone-caller-raised-hand",
+            "name": "举至耳侧握手机的手",
+            "role": "critical-part",
+            "evidence": "男子抬起的手臂末端，手腕至指尖贴向耳侧、指间夹持手机，是构成“打电话”这一主体动作的关键连接结构，完整形状不可省略。",
+            "rect": {
+              "x": 0.5,
+              "y": 0.5,
+              "width": 0.046,
+              "height": 0.046
+            },
+            "sourceEdges": [],
+            "safetyClass": "general",
+            "sourceIntent": {
+              "visibility": "visible",
+              "preserve": [
+                "手腕至指尖的握持轮廓",
+                "贴向耳侧的手部与手机接触位置",
+                "与头部、前臂相接的连接关系"
+              ],
+              "relationships": [
+                "手部与头部耳侧相接",
+                "手部与前臂相连，形成抬臂动作"
+              ],
+              "framing": "whole"
+            }
+          },
+          {
+            "entityId": "poppy-field-foreground",
+            "name": "前景罂粟花海",
+            "role": "supporting",
+            "evidence": "横贯画面下部的橙红罂粟花海，前端强烈虚化，为男子提供站立环境与前景层次，属场景陪衬而非独立主体。",
+            "rect": {
+              "x": 0,
+              "y": 0.6,
+              "width": 1,
+              "height": 0.4
+            },
+            "sourceEdges": [
+              "left",
+              "right",
+              "bottom"
+            ],
+            "safetyClass": "general",
+            "sourceIntent": {
+              "visibility": "visible",
+              "preserve": [
+                "橙红罂粟花为主、点缀零星黄花的密集花海",
+                "前端强烈的浅景深虚化与柔散的光斑效果",
+                "绿褐色花茎与干草交错的质感"
+              ],
+              "relationships": [
+                "花海横贯画面下部并衬托其后的男子",
+                "前景花丛遮挡男子脚部与小腿"
+              ],
+              "framing": "partial",
+              "layoutFocus": {
+                "x": 0.2,
+                "y": 0.72,
+                "width": 0.55,
+                "height": 0.22
+              }
+            }
+          }
+        ],
+        "actionPartIds": [
+          "man-phone-caller-raised-hand"
+        ],
+        "sourceAssessment": {
+          "classification": "ready",
+          "reason": "原图像素清晰完整：主体男子身形、衣着与通话手势可辨，天空与花海层次连续，无可见破损、错位或需修复缺陷；仅脚部为前景花丛正常遮挡。"
+        },
+        "composition": {
+          "fillRatio": 0.62,
+          "reason": "原图为竖向极简构图，小面积人像位于画面中下部、下方约四成为花海前景、上方约六成为天空留白，主体保持可辨自然尺度并留出底部呼吸空间。"
+        },
+        "backgroundBrief": {
+          "version": "background-only-v1",
+          "setting": "开阔野花田边缘，低机位平行于花田望向深蓝晴空，无建筑、树木或道路",
+          "light": "白昼晴朗阳光，方向接近顶侧光，人物与花头受光柔和，天空无强光斑",
+          "palette": "顶部深蓝到地平线浅蓝的渐变天蓝，配橙红罂粟花、少量明黄小花与绿褐茎秆，男子为白与卡其",
+          "texture": "天空平滑细腻带极淡丝缕云纹，花海由前端大块柔焦光斑过渡到中景可辨花头与草茎",
+          "perspective": "竖向构图、低视角略仰拍，地平线近乎水平且位于画面高度约六成偏低处，花海前景向画框左右与底部自然延伸"
+        },
+        "sourceMedium": "photograph",
+        "placement": {
+          "scale": 1.1990913630257896,
+          "left": -1351,
+          "top": -1707
+        },
+        "reason": "按像素判定唯一主导焦点为通话中的男子，其抬起贴耳的手作为动作关键结构单列；前景罂粟花海提供场景陪伴与前景层次，天空、薄云、地平线与花田交界作为背景连续性锚点记录，不为普通背景声明保护框。",
+        "editPrompt": "题材为晴天深蓝天空下、站在虚化橙红罂粟花海中的一名白衬衫卡其裤男子，正抬手将手机贴在耳侧通话，真实摄影、浅景深。适配更高画布时仅向天空与花海方向延续：天空保持自上而下深蓝到浅蓝的渐变与极淡丝缕薄云，地平线高度、水平走向与低视角透视不得改变；花海向左右及底部无缝续接，虚化程度由远及近递增，保留橙红花朵、零星黄花与绿褐茎秆。男子身形、衣着褶皱、发型、面部朝向与抬手贴耳的姿态须原样保留，不得新增或删除陈设，人物与花丛交界处按已有遮挡关系自然过渡。"
+      },
+      "review": {
+        "subject": "花海中打电话的男子：白衬衫、卡其长裤，抬手将手机贴向耳侧，立于前景橙红罂粟花海与大片蓝天之间",
+        "checks": {
+          "subject": {
+            "result": "satisfied",
+            "reason": "原图与实际成品的完整主体范围均有独立像素证据，且符合任务要求"
+          },
+          "protection": {
+            "result": "violated",
+            "reason": "action-part-too-small:举至耳侧握手机的手"
+          },
+          "clock": {
+            "result": "satisfied",
+            "reason": "本任务未设置时间区域或白字对比门槛；主体位置由安全区与实际像素复审判定。"
+          },
+          "readability": {
+            "result": "satisfied",
+            "reason": "本任务未设置时间区域或白字对比门槛；主体位置由安全区与实际像素复审判定。"
+          },
+          "composition": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "background": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "style": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "clarity": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          }
+        },
+        "issues": [
+          {
+            "kind": "layout",
+            "reason": "action-part-too-small:举至耳侧握手机的手",
+            "check": "protection",
+            "code": "other"
+          }
+        ],
+        "styleResults": [],
+        "reviewVersion": "wallpaper-review-source-v4",
+        "subjectIntegrity": {
+          "mode": "single",
+          "source": {
+            "extent": "complete",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。",
+            "imageVersionId": "wallpaper-original-750e56d2c38429bb03a8924209d08fd109f5be81ba4f25a3b4f2e483583b2c45"
+          },
+          "output": {
+            "extent": "complete",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。",
+            "imageVersionId": "wallpaper-final-d6985f7258c112407f628185bdc44a45957fc0b1543bfb8495e7e801d45213fb"
+          },
+          "task": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          }
+        },
+        "sourceRepair": {
+          "result": "satisfied",
+          "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+        },
+        "actualLayout": {
+          "imageVersionId": "wallpaper-final-d6985f7258c112407f628185bdc44a45957fc0b1543bfb8495e7e801d45213fb",
+          "regions": [
+            {
+              "name": "花海中打电话的男子",
+              "entityId": "man-phone-caller",
+              "role": "subject",
+              "rect": {
+                "x": 0.377,
+                "y": 0.394,
+                "width": 0.17500000000000004,
+                "height": 0.33599999999999997
+              },
+              "safetyClass": "general",
+              "scope": "core"
+            },
+            {
+              "name": "举至耳侧握手机的手",
+              "entityId": "man-phone-caller-raised-hand",
+              "role": "critical",
+              "rect": {
+                "x": 0.478,
+                "y": 0.41,
+                "width": 0.04400000000000004,
+                "height": 0.04200000000000004
+              },
+              "safetyClass": "general",
+              "scope": "core"
+            }
+          ]
+        },
+        "sourceCorrespondence": {
+          "result": "satisfied",
+          "reason": "原图取景、可见外观、实体关系及媒介风格均已逐项对照实际成品确认。"
+        },
+        "practicalReview": {
+          "version": "practical-v2",
+          "warnings": [],
+          "uncertainties": [],
+          "sourcePreservation": [
+            {
+              "entityId": "man-phone-caller",
+              "framing": {
+                "result": "satisfied",
+                "reason": "成品中自头顶至被花丛遮挡的小腿均完整可见，未新增画框裁断，底部为原图天然的虚化花丛遮挡。"
+              },
+              "appearance": {
+                "result": "satisfied",
+                "reason": "白衬衫明暗褶皱、卡其长裤、腰带、深色短发轮廓与低垂侧向的面部朝向均与原图一致，身份未改变。"
+              },
+              "relationships": {
+                "result": "satisfied",
+                "reason": "人物立于花海之上、蓝天之下，抬臂自肩上折、手贴同侧耳侧，脚部被前景花丛遮挡的空间关系保持不变。"
+              }
+            },
+            {
+              "entityId": "man-phone-caller-raised-hand",
+              "framing": {
+                "result": "satisfied",
+                "reason": "手部与手机在该分辨率下完整可见，未被裁切、未被花丛或画框切掉。"
+              },
+              "appearance": {
+                "result": "satisfied",
+                "reason": "手腕至指尖的握持轮廓与手机贴耳位置清晰，与原图形态一致。"
+              },
+              "relationships": {
+                "result": "satisfied",
+                "reason": "手部与头部耳侧相接、下接前臂，构成完整的抬臂通话连接关系。"
+              }
+            }
+          ],
+          "sourceStyle": {
+            "result": "satisfied",
+            "reason": "摄影质感、浅景深虚化、蓝天与橙红罂粟的色彩关系及自然日光方向均与原图一致，未见风格漂移、绘画化或合成痕迹。"
+          },
+          "sourceMeasurements": {
+            "sourceImageVersionId": "wallpaper-original-750e56d2c38429bb03a8924209d08fd109f5be81ba4f25a3b4f2e483583b2c45",
+            "measurements": [
+              {
+                "entityId": "man-phone-caller",
+                "result": "measured",
+                "rect": {
+                  "x": 0.4545,
+                  "y": 0.476,
+                  "width": 0.0905,
+                  "height": 0.2185
+                },
+                "reason": "在 wallpaper-original 完整画布上量取紧贴可见像素：上为深色短发头顶，左为白衬衫/前臂外缘，右为肘部外衣外缘，下为小腿被虚化花丛遮挡处；不含背景天空与花丛。"
+              },
+              {
+                "entityId": "man-phone-caller-raised-hand",
+                "result": "measured",
+                "rect": {
+                  "x": 0.494,
+                  "y": 0.487,
+                  "width": 0.036,
+                  "height": 0.042
+                },
+                "reason": "在原图上量取手腕至指尖及所夹手机的紧贴可见框，含与耳侧接触位置，不含头部与前臂主体。"
+              }
+            ]
+          },
+          "sourceMeasurementStatus": "calibrated"
+        },
+        "sourceRepairAuthorized": true,
+        "modelChecks": {
+          "subject": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "protection": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "clock": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "readability": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "composition": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "background": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "style": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "clarity": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          }
+        },
+        "modelReadabilityCheck": {
+          "result": "satisfied",
+          "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+        },
+        "layoutChecks": [
+          "action-part-too-small:举至耳侧握手机的手"
+        ],
+        "layoutWarnings": [],
+        "modelProtectionCheck": {
+          "result": "satisfied",
+          "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+        },
+        "modelIssues": []
+      }
+    },
+    {
+      "revision": 2,
+      "plan": {
+        "version": 1,
+        "imageVersionId": "wallpaper-original-750e56d2c38429bb03a8924209d08fd109f5be81ba4f25a3b4f2e483583b2c45",
+        "mode": "single",
+        "subject": "一名穿白衬衫、卡其长裤的男子站在虚化的橙红罂粟花海中，抬手将手机贴在耳侧通话；上方是占画面约三分之二的深蓝渐变天空，整体为低视角、极简竖向构图的真实摄影。",
+        "evidence": "原图 935x1280 预览中，男子位于画面中部略偏下：头部顶端约在 y=0.478、身形横跨 x≈0.458-0.558，双脚与小腿没入 y≈0.87 附近的前景虚化花丛；其面部微低偏侧、抬起的手臂使手部贴近耳侧，可见白衬衫与卡其裤的清晰褶皱。天空自顶部深蓝向地平线方向渐亮并带极淡丝缕状薄云，花海横贯画面下部约 40%，前端花头强烈失焦形成橙红光斑与少量黄花，茎秆草丛呈绿褐色。人物完全位于画框内，未触及任何画面边；花海则向左右与下缘延伸出画。",
+        "focalSubject": {
+          "name": "花海中抬手贴耳通话的男子",
+          "entityIds": [
+            "man-phone-caller"
+          ],
+          "reason": "整幅画面中唯一的清晰对焦实体，位于画面中部偏下、四周为虚化花海与大留白天空，视线与清晰度对比都指向他，构成唯一主导视觉焦点。"
+        },
+        "priorities": [
+          "保留男子完整可见身形、白衬衫与卡其长裤的褶皱、微低头并抬手贴耳通话的姿态与面部朝向",
+          "保留下方大面积橙红罂粟花海的浅景深虚化层次、少量黄色小花与绿褐茎秆质地",
+          "保留顶部大面积深蓝渐变天空与其上极淡的丝缕薄云，以及低地平线的极简竖向留白"
+        ],
+        "anchors": [
+          "深蓝天空自上向下渐亮，地平面附近最浅，属均匀清透的晴空",
+          "天空中部偏上有一层极淡、横向延展的丝缕状薄卷云，不构成明显云团",
+          "地平线（花田与天空交界）约位于画面高度 0.61-0.63 处，横向近乎水平，透视接近平视略仰的低机位",
+          "花海自交界线向下延伸至画面底边，前中景层次由远到近虚化递增，位于画面底缘的花朵最大最虚",
+          "花海覆盖整幅画面下部左右边缘，无道路、建筑等其它地物"
+        ],
+        "truncations": [],
+        "uncertainties": [],
+        "regions": [
+          {
+            "name": "花海中打电话的男子",
+            "entityId": "man-phone-caller",
+            "role": "subject",
+            "rect": {
+              "x": 0.4545,
+              "y": 0.472,
+              "width": 0.10350000000000004,
+              "height": 0.22250000000000003
+            },
+            "safetyClass": "general"
+          },
+          {
+            "name": "举至耳侧握手机的手",
+            "entityId": "man-phone-caller-raised-hand",
+            "role": "critical",
+            "rect": {
+              "x": 0.494,
+              "y": 0.487,
+              "width": 0.052000000000000046,
+              "height": 0.05900000000000005
+            },
+            "safetyClass": "general"
+          }
+        ],
+        "objectRoles": [
+          {
+            "entityId": "man-phone-caller",
+            "name": "花海中打电话的男子",
+            "role": "primary",
+            "evidence": "画面唯一主体：白衬衫、卡其长裤的直立男子，头部微低偏侧、抬手将手机贴向耳侧，站在虚化花田中，被四周大面积天空与花海衬托，是唯一的视觉焦点。",
+            "rect": {
+              "x": 0.4545,
+              "y": 0.472,
+              "width": 0.10350000000000004,
+              "height": 0.22250000000000003
+            },
+            "sourceEdges": [],
+            "safetyClass": "general",
+            "sourceIntent": {
+              "visibility": "occluded",
+              "preserve": [
+                "白衬衫与卡其长裤的明暗褶皱与腰带细节",
+                "头部微低、抬手将手机贴向耳侧的通话姿态",
+                "深色短发轮廓与侧向的面部朝向",
+                "双腿并拢直立、上身前倾的体态比例"
+              ],
+              "relationships": [
+                "双脚与小腿被前景虚化花丛遮挡，其余身形完整可见",
+                "人物立于花海之上、深蓝天空之下，形成小面积人像与大留白的对比",
+                "抬起的手臂自肩部上折，手部贴近同侧耳侧"
+              ],
+              "framing": "whole"
+            }
+          },
+          {
+            "entityId": "man-phone-caller-raised-hand",
+            "name": "举至耳侧握手机的手",
+            "role": "critical-part",
+            "evidence": "男子抬起的手臂末端，手腕至指尖贴向耳侧、指间夹持手机，是构成“打电话”这一主体动作的关键连接结构，完整形状不可省略。",
+            "rect": {
+              "x": 0.494,
+              "y": 0.487,
+              "width": 0.052000000000000046,
+              "height": 0.05900000000000005
+            },
+            "sourceEdges": [],
+            "safetyClass": "general",
+            "sourceIntent": {
+              "visibility": "visible",
+              "preserve": [
+                "手腕至指尖的握持轮廓",
+                "贴向耳侧的手部与手机接触位置",
+                "与头部、前臂相接的连接关系"
+              ],
+              "relationships": [
+                "手部与头部耳侧相接",
+                "手部与前臂相连，形成抬臂动作"
+              ],
+              "framing": "whole"
+            }
+          },
+          {
+            "entityId": "poppy-field-foreground",
+            "name": "前景罂粟花海",
+            "role": "supporting",
+            "evidence": "横贯画面下部的橙红罂粟花海，前端强烈虚化，为男子提供站立环境与前景层次，属场景陪衬而非独立主体。",
+            "rect": {
+              "x": 0,
+              "y": 0.6,
+              "width": 1,
+              "height": 0.4
+            },
+            "sourceEdges": [
+              "left",
+              "right",
+              "bottom"
+            ],
+            "safetyClass": "general",
+            "sourceIntent": {
+              "visibility": "visible",
+              "preserve": [
+                "橙红罂粟花为主、点缀零星黄花的密集花海",
+                "前端强烈的浅景深虚化与柔散的光斑效果",
+                "绿褐色花茎与干草交错的质感"
+              ],
+              "relationships": [
+                "花海横贯画面下部并衬托其后的男子",
+                "前景花丛遮挡男子脚部与小腿"
+              ],
+              "framing": "partial",
+              "layoutFocus": {
+                "x": 0.2,
+                "y": 0.72,
+                "width": 0.55,
+                "height": 0.22
+              }
+            }
+          }
+        ],
+        "actionPartIds": [
+          "man-phone-caller-raised-hand"
+        ],
+        "sourceAssessment": {
+          "classification": "ready",
+          "reason": "原图像素清晰完整：主体男子身形、衣着与通话手势可辨，天空与花海层次连续，无可见破损、错位或需修复缺陷；仅脚部为前景花丛正常遮挡。"
+        },
+        "composition": {
+          "fillRatio": 0.62,
+          "reason": "原图为竖向极简构图，小面积人像位于画面中下部、下方约四成为花海前景、上方约六成为天空留白，主体保持可辨自然尺度并留出底部呼吸空间。"
+        },
+        "backgroundBrief": {
+          "version": "background-only-v1",
+          "setting": "开阔野花田边缘，低机位平行于花田望向深蓝晴空，无建筑、树木或道路",
+          "light": "白昼晴朗阳光，方向接近顶侧光，人物与花头受光柔和，天空无强光斑",
+          "palette": "顶部深蓝到地平线浅蓝的渐变天蓝，配橙红罂粟花、少量明黄小花与绿褐茎秆，男子为白与卡其",
+          "texture": "天空平滑细腻带极淡丝缕云纹，花海由前端大块柔焦光斑过渡到中景可辨花头与草茎",
+          "perspective": "竖向构图、低视角略仰拍，地平线近乎水平且位于画面高度约六成偏低处，花海前景向画框左右与底部自然延伸"
+        },
+        "sourceMedium": "photograph",
+        "placement": {
+          "scale": 1.1963967756931468,
+          "left": -1345,
+          "top": -1700
+        },
+        "reason": "按像素判定唯一主导焦点为通话中的男子，其抬起贴耳的手作为动作关键结构单列；前景罂粟花海提供场景陪伴与前景层次，天空、薄云、地平线与花田交界作为背景连续性锚点记录，不为普通背景声明保护框。",
+        "editPrompt": "题材为晴天深蓝天空下、站在虚化橙红罂粟花海中的一名白衬衫卡其裤男子，正抬手将手机贴在耳侧通话，真实摄影、浅景深。适配更高画布时仅向天空与花海方向延续：天空保持自上而下深蓝到浅蓝的渐变与极淡丝缕薄云，地平线高度、水平走向与低视角透视不得改变；花海向左右及底部无缝续接，虚化程度由远及近递增，保留橙红花朵、零星黄花与绿褐茎秆。男子身形、衣着褶皱、发型、面部朝向与抬手贴耳的姿态须原样保留，不得新增或删除陈设，人物与花丛交界处按已有遮挡关系自然过渡。"
+      },
+      "review": {
+        "subject": "花海中打电话的男子：白衬衫、卡其长裤，头部微低侧向、抬手将手机贴向耳侧，立于橙红罂粟花海之上、深蓝天空之下，前景花丛遮挡双脚与小腿",
+        "checks": {
+          "subject": {
+            "result": "satisfied",
+            "reason": "原图与实际成品的完整主体范围均有独立像素证据，且符合任务要求"
+          },
+          "protection": {
+            "result": "violated",
+            "reason": "action-part-too-small:举至耳侧握手机的手"
+          },
+          "clock": {
+            "result": "satisfied",
+            "reason": "本任务未设置时间区域或白字对比门槛；主体位置由安全区与实际像素复审判定。"
+          },
+          "readability": {
+            "result": "satisfied",
+            "reason": "本任务未设置时间区域或白字对比门槛；主体位置由安全区与实际像素复审判定。"
+          },
+          "composition": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "background": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "style": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "clarity": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          }
+        },
+        "issues": [
+          {
+            "kind": "layout",
+            "reason": "action-part-too-small:举至耳侧握手机的手",
+            "check": "protection",
+            "code": "other"
+          }
+        ],
+        "styleResults": [],
+        "reviewVersion": "wallpaper-review-source-v4",
+        "subjectIntegrity": {
+          "mode": "single",
+          "source": {
+            "extent": "complete",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。",
+            "imageVersionId": "wallpaper-original-750e56d2c38429bb03a8924209d08fd109f5be81ba4f25a3b4f2e483583b2c45"
+          },
+          "output": {
+            "extent": "complete",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。",
+            "imageVersionId": "wallpaper-final-5f789d046cf34f7b7c404443f535d3141ca95f69526a020695ea9452e52e8a7b"
+          },
+          "task": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          }
+        },
+        "sourceRepair": {
+          "result": "satisfied",
+          "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+        },
+        "actualLayout": {
+          "imageVersionId": "wallpaper-final-5f789d046cf34f7b7c404443f535d3141ca95f69526a020695ea9452e52e8a7b",
+          "regions": [
+            {
+              "name": "花海中打电话的男子",
+              "entityId": "man-phone-caller",
+              "role": "subject",
+              "rect": {
+                "x": 0.381,
+                "y": 0.392,
+                "width": 0.19699999999999995,
+                "height": 0.37
+              },
+              "safetyClass": "general",
+              "scope": "core"
+            },
+            {
+              "name": "举至耳侧握手机的手",
+              "entityId": "man-phone-caller-raised-hand",
+              "role": "critical",
+              "rect": {
+                "x": 0.491,
+                "y": 0.426,
+                "width": 0.05800000000000005,
+                "height": 0.04799999999999999
+              },
+              "safetyClass": "general",
+              "scope": "core"
+            }
+          ]
+        },
+        "sourceCorrespondence": {
+          "result": "satisfied",
+          "reason": "原图取景、可见外观、实体关系及媒介风格均已逐项对照实际成品确认。"
+        },
+        "practicalReview": {
+          "version": "practical-v2",
+          "warnings": [],
+          "uncertainties": [],
+          "sourcePreservation": [
+            {
+              "entityId": "man-phone-caller",
+              "framing": {
+                "result": "satisfied",
+                "reason": "头顶至小腿完整可见，双脚仍被前景花丛自然遮挡，与冻结的原图遮挡意图一致，无新增裁断或裁切"
+              },
+              "appearance": {
+                "result": "satisfied",
+                "reason": "白衬衫褶皱与腰带、卡其长裤明暗、深色短发及头部微低偏侧姿态与原图一致，体型比例未被拉长或压扁"
+              },
+              "relationships": {
+                "result": "satisfied",
+                "reason": "人物仍立于横贯下部的前景花海之上、深蓝天空之下，抬臂贴耳的通话关系与花丛遮挡小腿的层次关系保持"
+              }
+            },
+            {
+              "entityId": "man-phone-caller-raised-hand",
+              "framing": {
+                "result": "satisfied",
+                "reason": "手腕至指尖完整可见，未被画布边缘或前景遮挡新增裁切"
+              },
+              "appearance": {
+                "result": "satisfied",
+                "reason": "握持手机的轮廓与手指形态清晰，手机贴向耳侧的位置与原图对应"
+              },
+              "relationships": {
+                "result": "satisfied",
+                "reason": "手部与头部耳侧相接、与前臂相连构成抬臂打电话动作，连接结构连续自然"
+              }
+            }
+          ],
+          "sourceStyle": {
+            "result": "satisfied",
+            "reason": "实拍照片质感一致：强烈日照、饱和深蓝天空、橙红罂粟与零星黄花，前景浅景深虚化与硬朗光影均沿用原图"
+          },
+          "sourceMeasurements": {
+            "sourceImageVersionId": "wallpaper-original-750e56d2c38429bb03a8924209d08fd109f5be81ba4f25a3b4f2e483583b2c45",
+            "measurements": [
+              {
+                "entityId": "man-phone-caller",
+                "result": "measured",
+                "rect": {
+                  "x": 0.4545,
+                  "y": 0.472,
+                  "width": 0.1035,
+                  "height": 0.2225
+                },
+                "reason": "原图中男子紧贴可见轮廓：头顶至被花丛遮挡的下腿，左侧衣摆至面部前缘；仅为尺寸比例对照，不改动原图取值"
+              },
+              {
+                "entityId": "man-phone-caller-raised-hand",
+                "result": "measured",
+                "rect": {
+                  "x": 0.494,
+                  "y": 0.487,
+                  "width": 0.052,
+                  "height": 0.059
+                },
+                "reason": "原图中耳侧手部与手机紧贴轮廓范围，作为关键动作结构的尺寸比例对照"
+              }
+            ]
+          },
+          "sourceMeasurementStatus": "calibrated"
+        },
+        "sourceRepairAuthorized": true,
+        "modelChecks": {
+          "subject": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "protection": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "clock": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "readability": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "composition": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "background": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "style": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "clarity": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          }
+        },
+        "modelReadabilityCheck": {
+          "result": "satisfied",
+          "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+        },
+        "layoutChecks": [
+          "action-part-too-small:举至耳侧握手机的手"
+        ],
+        "layoutWarnings": [],
+        "modelProtectionCheck": {
+          "result": "satisfied",
+          "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+        },
+        "modelIssues": []
+      }
+    }
+  ],
+  "calibratedScope": {
+    "sourcePixels": {
+      "x": 1852,
+      "y": 2554,
+      "width": 95,
+      "height": 186
+    },
+    "outputPixels": {
+      "x": 880,
+      "y": 1360,
+      "width": 114,
+      "height": 224
+    }
+  }
+}

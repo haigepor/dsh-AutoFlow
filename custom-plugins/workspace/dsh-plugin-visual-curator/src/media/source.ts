@@ -9,12 +9,12 @@ export interface SourceResponseMapping { items: string; id: string; previewUrl: 
 export interface SourceLookupConfig { endpoint: string; method: 'GET' | 'POST'; idField: string; response: Omit<SourceResponseMapping, 'items' | 'nextCursor'> }
 /** Immutable deployment configuration; credentials are passed separately and never returned. */
 export interface SourceConfig { endpoint: string; method: 'GET' | 'POST'; request: SourceRequestMapping; response: SourceResponseMapping; maxPageSize: number; lookup?: SourceLookupConfig }
-/** Keyword query fixed by the RunSpec. */
-export interface SourceQuery { query: string; pageSize: number; language?: string; filter?: string }
+/** Keyword query and optional provider-native filters fixed by the RunSpec. */
+export interface SourceQuery { query: string; pageSize: number; language?: string; filter?: string; orientation?: 'portrait' | 'landscape' | 'squarish'; orderBy?: 'relevant' | 'editorial' | 'latest'; plus?: 'none' | 'only' }
 /** Ephemeral locations must never be written into durable business records or logs. */
 export interface SourceLocation { previewUrl: string; thumbnailUrl?: string; originalUrl?: string }
 /** Stable identity and optional provider-declared dimensions; dimensions are not pixel proof. */
-export interface SourceItem extends SourceLocation { providerAssetId: string; width?: number; height?: number; originalUnavailable?: 'restricted' }
+export interface SourceItem extends SourceLocation { providerAssetId: string; width?: number; height?: number; originalUnavailable?: 'restricted'; promoted?: boolean; likes?: number; photographer?: string }
 /** One real source page; null means normal exhaustion. */
 export interface SourcePage { items: SourceItem[]; nextCursor: string | null }
 
@@ -23,6 +23,8 @@ export interface ImageSourceProvider {
   readonly config: Pick<SourceConfig, 'lookup'>
   search(query: SourceQuery, cursor: string | null, bounds: RequestBounds & { seenCursors?: readonly string[] }): Promise<SourcePage>
   lookup(providerAssetId: string, bounds: RequestBounds): Promise<SourceItem>
+  related?(photoId: string, cursor: string | null, pageSize: number, bounds: RequestBounds & { seenCursors?: readonly string[] }): Promise<SourcePage>
+  searchByImage?(image: { bytes: Uint8Array; mime: string }, pageSize: number, bounds: RequestBounds): Promise<SourcePage>
 }
 
 function protocol(message: string, continuation = false): MediaError {

@@ -307,7 +307,7 @@ export function createCuratorStore(transport: ClientTransport) {
       if (!style) return
       if (page.revision < style.revision) return
       const unchangedPrefix = (prior?.ids ?? style.referenceIds).every((id, index) => page.referenceIds[index] === id)
-      const preserve = !append && prior && unchangedPrefix
+      const preserve = !append && prior && prior.ids.length > 0 && unchangedPrefix && page.images.length < page.total
       const nextPageToken = changes ? prior!.nextPageToken ?? page.nextPageToken : preserve ? prior.nextPageToken ?? (page.total > prior.total ? prior.endPageToken : undefined) : page.nextPageToken
       let endPageToken = page.endPageToken
       if (changes && prior!.nextPageToken || !changes && preserve) endPageToken = prior!.endPageToken
@@ -460,7 +460,8 @@ export function createCuratorStore(transport: ClientTransport) {
       const styleId = state.taskTarget && !previous ? snapshot.runs.find(run => run.runId === state.taskTarget?.runId)?.styleId ?? state.styleId : snapshot.styles.some(style => style.styleId === state.styleId && !style.archived) ? state.styleId : snapshot.styles.find(style => !style.archived)?.styleId ?? ''
       publish({ snapshot: merged, loading: false, error: null, styleId,
         runId: skipSelectedRuns ? state.runId : state.runId || snapshot.runs.find(run => !styleId || run.styleId === styleId)?.runId || '' })
-      if (state.workspace !== 'tasks' && snapshot.collectionPaging && state.styleId && (!reuseReferences || !referencesCurrent(state.styleId))) { await referenceReads.get(state.styleId); if (disposed || sequence !== readSequence) return; await loadReferences(state.styleId) }
+      // A task canvas refreshes only its explicitly opened reference page, without prefetching other collections.
+      if ((state.workspace !== 'tasks' || state.referencePages[state.styleId] !== undefined) && snapshot.collectionPaging && state.styleId && (!reuseReferences || !referencesCurrent(state.styleId))) { await referenceReads.get(state.styleId); if (disposed || sequence !== readSequence) return; await loadReferences(state.styleId) }
       if (disposed || sequence !== readSequence) return
       if (!skipSelectedRuns && state.runId) await loadRun(state.runId)
       if (disposed || sequence !== readSequence) return
@@ -780,7 +781,12 @@ export function createCuratorStore(transport: ClientTransport) {
     selectWorkspace(workspace: Workspace) { publish({ ...clearCrop(), workspace, taskTarget: null, page: 0, filter: 'all' }) },
     selectStyle(styleId: string) {
       if (state.taskTarget && state.styleId !== styleId) { stopRunReads(); publish({ ...clearCrop(), styleId, workspace: 'styles', taskTarget: null, runId: '', runLoading: false, runError: null, page: 0 }) }
-      else publish({ styleId, page: 0 })
+      else if (state.styleId !== styleId) {
+        const currentRun = state.runId ? state.snapshot?.runs.find(item => item.runId === state.runId) : undefined
+        const foreignRun = !!state.runId && (!currentRun || !!currentRun.styleId && currentRun.styleId !== styleId)
+        if (foreignRun) stopRunReads()
+        publish({ styleId, page: 0, ...(foreignRun ? { runId: '', runLoading: false, runError: null } : {}) })
+      } else publish({ styleId, page: 0 })
       if (state.snapshot?.collectionPaging && !referencesCurrent(styleId)) void readReferences(styleId, false, !!state.referencePages[styleId] && state.referencePages[styleId]!.taskVersion !== referenceTaskVersion(styleId))
     },
     selectRun(runId: string) { const run = state.snapshot?.runs.find(item => item.runId === runId); publish({ ...clearCrop(), runId, ...(state.taskTarget ? { taskTarget: { runId } } : {}), ...(run?.styleId ? { styleId: run.styleId } : {}), page: 0 }); void loadRun(runId, false, run?.kind === 'search' || run?.kind === 'crop' ? 'selected' : 'all') },

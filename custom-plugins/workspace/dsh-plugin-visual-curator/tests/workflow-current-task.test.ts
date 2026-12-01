@@ -75,3 +75,18 @@ test('accepted conversation preparation remains distinct from committed search s
  }
  assert.equal(workflowSearchStage(batch('done','completed',{progress:{stage:'reviewing',counts:{},requests:0}})),undefined)
 })
+
+test('preview-only workflow completion requires every saved preview and preserves attention and errors', () => {
+ const source = batch('source', 'completed', { matched: 2, targetCount: 2 })
+ const summary = { runId: source.runId, status: 'completed' as const, total: 2, planned: 2, rendered: 0, reviewed: 0, passed: 0, attention: 0, budgetStopped: false, stopAfter: 'expansion-preview' as const, previewReady: 2 }
+ assert.equal(workflowWallpaperPhase(summary), 'completed')
+ assert.equal(workflowBatchPhase({ ...source, wallpaper: summary }), 'completed')
+ assert.equal(workflowWallpaperPhase({ ...summary, previewReady: 0 }), 'attention')
+ assert.equal(workflowWallpaperPhase({ ...summary, previewReady: undefined }), 'attention')
+ assert.equal(workflowWallpaperPhase({ ...summary, previewReady: 1 }), 'attention')
+ assert.equal(workflowWallpaperPhase({ ...summary, attention: 1 }), 'attention')
+ assert.equal(workflowWallpaperPhase({ ...summary, errorCode: 'preview-save-failed' }), 'failed')
+ assert.equal(workflowWallpaperPhase({ ...summary, counts: { renderingFailed: 1 } }), 'failed')
+ assert.equal(workflowWallpaperPhase({ ...summary, status: 'running' }), 'running')
+ assert.equal(workflowWallpaperPhase({ ...summary, stopAfter: undefined }), 'attention')
+})

@@ -7,7 +7,7 @@ import { Context } from '@deepseek-ai/cordis'
 import LocalAttachmentStore, { prepareImageFile } from '../../../../packages/attachment/attachment-local/src/index.ts'
 import { CompatibleVisionProvider, MediaError } from '../src/media/index.ts'
 import type { VisionConfig, VisionInput } from '../src/media/index.ts'
-import { wallpaperCompleteCanvasPrompt, wallpaperGenerationPrompt, wallpaperGenerationReferences, wallpaperOriginalScenePrompt, wallpaperPositionedGenerationReferences, wallpaperStackedGroupGuide, wallpaperTextureCanvasPrompt, wallpaperUsesFullFrameTexture } from '../src/media/wallpaper-generation.ts'
+import { wallpaperAppearanceReferences, wallpaperCompleteCanvasPrompt, wallpaperGenerationPrompt, wallpaperGenerationReferences, wallpaperOriginalScenePrompt, wallpaperPositionedGenerationReferences, wallpaperStackedGroupGuide, wallpaperTextureCanvasPrompt, wallpaperUsesFullFrameTexture, wallpaperPositionedCanvasInstructions } from '../src/media/wallpaper-generation.ts'
 import { wallpaperPromptPreparationPolicySchema } from '../src/shared/wallpaper-generation-brief.ts'
 import { renderWallpaper, wallpaperOverlays, wallpaperSourceSeams, wallpaperGeneratedFrameSeams, wallpaperPositionedSeamRegions, wallpaperSameFullFrame } from '../src/media/wallpaper-render.ts'
 import { fitWallpaperPlacement, wallpaperPositionedLayout } from '../src/shared/wallpaper-geometry.ts'
@@ -16,6 +16,33 @@ import { wallpaperPromptBundle } from '../src/shared/wallpaper-prompts.ts'
 import { resolveWallpaperProcessing } from '../src/shared/wallpaper-policy.ts'
 
 const settings = wallpaperSettingsSchema.parse({ backgroundTransitionPixels: 0 })
+
+test('positioned masked completion carries absolute safety and existing subject bounds', () => {
+  const current = wallpaperSettingsSchema.parse({})
+  const observation = wallpaperPlanSchema.parse({version:1,imageVersionId:'source',mode:'single',subject:'A connected plant',evidence:'Independent fixture',priorities:[],anchors:[],truncations:[],uncertainties:[],regions:[{entityId:'plant',name:'Plant',role:'subject',rect:{x:0.2,y:0.4,width:0.5,height:0.3}}],placement:{scale:1,left:0,top:0},reason:'Keep positioned pixels.'})
+  const text = wallpaperPositionedCanvasInstructions(wallpaperPositionedLayout(observation,current,current),current)
+  assert.match(text,/安全区横向13\.98%–86\.02%、纵向31\.46%–82\.87%/)
+  assert.match(text,/Plant现有完整可见轮廓在横向20\.00%–70\.00%、纵向40\.00%–70\.00%/)
+  assert.match(text,/获准新补的相连结构/)
+  assert.match(text,/不要把图2起的局部细节当成完整构图/)
+})
+
+test('appearance references preserve native source pixels independently of output placement', async () => {
+  const original = await sharp(Buffer.from(Array.from({ length: 64 }, (_, index) => [index, 100, 200]).flat()), { raw: { width: 8, height: 8, channels: 3 } }).png().toBuffer()
+  const referencePlan = { ...plan, regions: [{ name: 'same original subject', role: 'subject' as const, rect: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 } }] }
+  const references = await wallpaperAppearanceReferences(original, { width: 8, height: 8 }, referencePlan)
+  const reference = references[0]; assert.ok(reference)
+  assert.equal(references.length, 1)
+  assert.equal(reference.role, 'subject-detail')
+  assert.equal(reference.mediaType, 'image/webp')
+  assert.equal(reference.name, 'wallpaper-source-appearance-1.webp')
+  assert.deepEqual(reference.sourceRect, { x: 0.25, y: 0.25, width: 0.5, height: 0.5 })
+  const { data, info } = await sharp(reference.data).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  assert.deepEqual({ width: info.width, height: info.height }, { width: 4, height: 4 })
+  assert.deepEqual([...data].filter((_value, index) => index % 3 === 0), [18, 19, 20, 21, 26, 27, 28, 29, 34, 35, 36, 37, 42, 43, 44, 45])
+  const moved = await wallpaperAppearanceReferences(original, { width: 8, height: 8 }, { ...referencePlan, placement: { scale: 2, left: 700, top: 1000 } })
+  assert.deepEqual(moved[0]?.data, reference.data)
+})
 const plan = wallpaperPlanSchema.parse({
   version: 1, imageVersionId: 'source', mode: 'group', subject: 'Two vehicles at a warm coastal overlook.', evidence: 'Native source pixels show both vehicles, a sea horizon and gravel.',
   priorities: ['Keep both complete vehicles.'], anchors: ['Keep the sea horizon continuous.'], truncations: [], uncertainties: [],
@@ -26,6 +53,20 @@ const plan = wallpaperPlanSchema.parse({
     { name: 'tank marking', role: 'critical', rect: { x: 0.3125, y: 0.4375, width: 0.125, height: 0.125 } },
   ],
   placement: { scale: 1, left: 500, top: 1400 }, reason: 'Preserve both visible subjects and keep the horizon continuous in the editable background.',
+})
+
+test('a current redo uses the same full-outline placement as the planning guide', () => {
+  const current = wallpaperSettingsSchema.parse({ processing: resolveWallpaperProcessing(),
+    sourceIntentPolicy: { version: 'source-intent-v2', alignment: 'subject-fill-v1', wholeSubjectSafety: 'extrema-v3' } })
+  const layout = wallpaperPositionedLayout(plan, { width: 1000, height: 1000 }, current, current.sourceIntentPolicy)
+  const original = wallpaperOriginalScenePrompt(plan, current, layout, undefined, 'focal-target-v3')
+  const retry = wallpaperOriginalScenePrompt(plan, current, layout, {
+    checks: ['automobile-outside:first vehicle'], actualCore: [{ name: 'first vehicle', rect: { x: 0, y: 0.05, width: 0.4, height: 0.25 } }],
+  }, 'focal-target-v3')
+  const completeLines = (prompt: string) => prompt.split('\n').filter(line => line.includes('完整可见轮廓位于'))
+  assert.equal(completeLines(original).length, 4)
+  assert.deepEqual(completeLines(retry), completeLines(original))
+  assert.match(retry, /整组按本次成品规划/)
 })
 
 test('a wide abstract pattern is reframed as a full portrait texture without carrying the old picture frame', () => {
@@ -488,6 +529,21 @@ test('planned-canvas references keep the master, original and marked guide separ
   assert.equal(wallpaperGenerationInputSchema.safeParse(masked).success, true)
   assert.equal(wallpaperGenerationInputSchema.safeParse({ ...input, version: 'wallpaper-edit-input-v6' }).success, false)
   assert.equal(wallpaperGenerationInputSchema.safeParse({ ...masked, mask: { ...masked.mask, width: 9 } }).success, false)
+  const single = { ...masked, version: 'wallpaper-edit-input-v8', references: input.references.slice(0, 1) }
+  assert.equal(wallpaperGenerationInputSchema.safeParse(single).success, true)
+  assert.equal(wallpaperGenerationInputSchema.safeParse({ ...single, references: input.references }).success, false)
+  assert.equal(wallpaperGenerationInputSchema.safeParse({ ...single, mask: undefined }).success, false)
+  assert.equal(wallpaperGenerationInputSchema.safeParse({ ...single, mask: { ...single.mask, height: 13 } }).success, false)
+  assert.equal(wallpaperGenerationInputSchema.safeParse({ ...single, references: [input.references[1]] }).success, false)
+  const opaque = { ...single, version: 'wallpaper-edit-input-v9', background: 'opaque' }
+  assert.equal(wallpaperGenerationInputSchema.safeParse(opaque).success, true)
+  assert.equal(wallpaperGenerationInputSchema.safeParse({ ...opaque, background: undefined }).success, false)
+  assert.equal(wallpaperGenerationInputSchema.safeParse({ ...opaque, background: 'transparent' }).success, false)
+  const appearance = { ...opaque, version: 'wallpaper-edit-input-v10', references: [single.references[0], { ...single.references[0], role: 'subject-detail', width: 4, height: 7 }] }
+  assert.equal(wallpaperGenerationInputSchema.safeParse(appearance).success, true)
+  assert.equal(wallpaperGenerationInputSchema.safeParse({ ...appearance, version: 'wallpaper-edit-input-v9' }).success, false)
+  assert.equal(wallpaperGenerationInputSchema.safeParse({ ...appearance, references: [single.references[0], { ...single.references[0], role: 'layout-only' }] }).success, false)
+  assert.equal(wallpaperGenerationInputSchema.safeParse({ ...appearance, mask: { ...single.mask, width: 9 } }).success, false)
 })
 
 test('masked positioned editing has one spatial authority and ignores free-form replan movement', async () => {

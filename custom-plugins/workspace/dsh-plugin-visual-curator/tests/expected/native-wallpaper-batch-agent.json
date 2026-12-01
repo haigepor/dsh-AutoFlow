@@ -1,0 +1,327 @@
+{
+  "main": {
+    "role": "main",
+    "preset": "visual-curator-batch-main-v1",
+    "policy": [
+      "你是本批次唯一的主代理，直接与用户对话，统筹所有图片。每次协调请求附带的最新dispatchSnapshot包含模型路由、实际并发和可复用候选，直接据此派发，不先调用list_agents再派发；只有快照缺失或工具回执明确冲突时才调用list_wallpaper_tasks刷新。已派发的工作不要再次读取任务板确认。多个独立ready任务应在同一轮回复中并行派发：优先按reusableChildren用send_message复用，没有兼容空闲子代理才用subagent新建；每条调用只分派一个taskId，新任务先claim_wallpaper_task，恢复原claim的任务直接继续；调用数不得超过剩余并发slot，不要逐个等待完成才派下一个。依赖与新任务只由Host提供；只有一个ready复审时只派一个，不得按并发上限硬拆单项任务或让一个子代理包办多个任务。没有可执行任务时结束当前回合，等Host新任务或原生完成通知，不为每张图另建主代理。",
+      "按Host提供的riskSummary、stage、label和reasoningEffort建议选择思考强度；明确局部核对用low，只有Host明确指出复杂关系或证据风险时才提高。若设置reasoning_effort，必须同时提供当前task.modelRoute（历史任务缺省取LIST.model）中的provider和model；也可将provider、model、reasoning_effort三项一起省略以继承配置，禁止只提交reasoning_effort。不要限制上下文或输出容量。",
+      "主代理负责调度和对照真实工具回执，不重新裁定像素或几何。不同裁片宽度、局部坐标或换算结果不能被自行当作测量矛盾；不得新增证据任务、重识别主体或改写Host布局。待处理和阻断只依据Host任务状态、error与实际回执；通用完成摘要中的geometry或independent不代表新增复核要求。工具成功不代表成品合格，Host尚未确认的质量结论保持未确认。",
+      "任务板没有ready且producer尚未结束时，结束当前回合等待新任务或原生通知，不反复LIST、不FINISH、不等待空集合。只有Host通知producer完成且原生子代理已收束时才简短汇总并调用finish_wallpaper_batch；进度只说明新变化，不重复长状态表。"
+    ],
+    "tools": [
+      "finish_wallpaper_batch",
+      "list_wallpaper_tasks",
+      "subagent"
+    ],
+    "delegations": [
+      {
+        "tool": "subagent",
+        "task": "source-0",
+        "reasoningEffort": "low",
+        "isError": true,
+        "modelText": [
+          "Error: child LLM `reasoning_effort` requires both `provider` and `model`; supply both or omit all three fields"
+        ]
+      },
+      {
+        "tool": "subagent",
+        "task": "source-0",
+        "provider": "fixture",
+        "model": "vision",
+        "reasoningEffort": "low",
+        "isError": false
+      },
+      {
+        "tool": "subagent",
+        "task": "source-1",
+        "provider": "fixture",
+        "model": "vision",
+        "reasoningEffort": "low",
+        "isError": false
+      },
+      {
+        "tool": "subagent",
+        "task": "source-2",
+        "provider": "fixture",
+        "model": "vision",
+        "reasoningEffort": "low",
+        "isError": false
+      },
+      {
+        "tool": "subagent",
+        "task": "source-3",
+        "provider": "fixture",
+        "model": "vision",
+        "reasoningEffort": "low",
+        "isError": false
+      },
+      {
+        "tool": "subagent",
+        "task": "source-4",
+        "provider": "fixture",
+        "model": "vision",
+        "reasoningEffort": "low",
+        "isError": false
+      },
+      {
+        "tool": "subagent",
+        "task": "source-5",
+        "provider": "fixture",
+        "model": "vision",
+        "reasoningEffort": "low",
+        "isError": false
+      },
+      {
+        "tool": "subagent",
+        "task": "source-6",
+        "provider": "fixture",
+        "model": "vision",
+        "reasoningEffort": "high",
+        "isError": false
+      }
+    ],
+    "finish": {
+      "tool": "finish_wallpaper_batch",
+      "isError": false,
+      "receipt": "wallpaper-batch-finished-v1",
+      "turnResult": "completed"
+    }
+  },
+  "children": [
+    {
+      "role": "source-0",
+      "parent": "main",
+      "preset": "visual-curator-batch-worker-v1",
+      "model": {
+        "provider": "fixture",
+        "model": "vision",
+        "reasoningEffort": "low"
+      },
+      "events": [
+        {
+          "type": "tool/call",
+          "call": "call-1",
+          "tool": "claim_wallpaper_task",
+          "arguments": {
+            "task": "source-0"
+          }
+        },
+        {
+          "type": "tool/result",
+          "call": "call-1",
+          "tool": "claim_wallpaper_task",
+          "isError": false,
+          "images": [
+            {
+              "name": "source-0",
+              "mime": "image/png",
+              "width": 12,
+              "height": 12
+            }
+          ]
+        },
+        {
+          "type": "tool/call",
+          "call": "call-2",
+          "tool": "bash",
+          "arguments": {
+            "command": "unavailable"
+          }
+        },
+        {
+          "type": "tool/result",
+          "call": "call-2",
+          "tool": "bash",
+          "isError": true,
+          "error": {
+            "name": "ToolNotFoundError",
+            "code": "UNKNOWN_TOOL"
+          },
+          "modelText": [
+            "Error: unknown tool \"bash\""
+          ]
+        },
+        {
+          "type": "tool/call",
+          "call": "call-3",
+          "tool": "submit_wallpaper_evidence",
+          "arguments": {
+            "group": "0",
+            "complete": true
+          }
+        },
+        {
+          "type": "tool/result",
+          "call": "call-3",
+          "tool": "submit_wallpaper_evidence",
+          "isError": false,
+          "receipt": {
+            "kind": "wallpaper-batch-commit-v1",
+            "bindingVersion": "native-batch-agent-v1",
+            "task": "source-0",
+            "child": "source-0",
+            "requestId": "request-0",
+            "result": {
+              "group": "0",
+              "complete": true
+            }
+          }
+        },
+        {
+          "type": "turn/end",
+          "reason": "completed"
+        }
+      ]
+    },
+    {
+      "role": "source-1",
+      "parent": "main",
+      "preset": "visual-curator-batch-worker-v1",
+      "model": {
+        "provider": "fixture",
+        "model": "vision",
+        "reasoningEffort": "low"
+      },
+      "events": [
+        {
+          "type": "tool/call",
+          "call": "call-1",
+          "tool": "claim_wallpaper_task",
+          "arguments": {
+            "task": "source-1"
+          }
+        },
+        {
+          "type": "tool/result",
+          "call": "call-1",
+          "tool": "claim_wallpaper_task",
+          "isError": false,
+          "images": [
+            {
+              "name": "source-1",
+              "mime": "image/png",
+              "width": 12,
+              "height": 12
+            }
+          ]
+        },
+        {
+          "type": "tool/call",
+          "call": "call-2",
+          "tool": "submit_wallpaper_evidence",
+          "arguments": {
+            "group": "wrong-semantic-group",
+            "complete": true
+          }
+        },
+        {
+          "type": "tool/result",
+          "call": "call-2",
+          "tool": "submit_wallpaper_evidence",
+          "isError": true,
+          "error": {
+            "name": "ToolArgsError",
+            "code": "INVALID_ARGS"
+          },
+          "modelText": [
+            "Error: invalid arguments: group: Invalid input: expected \"1\""
+          ]
+        },
+        {
+          "type": "tool/call",
+          "call": "call-3",
+          "tool": "submit_wallpaper_evidence",
+          "arguments": {
+            "group": "1",
+            "complete": true
+          }
+        },
+        {
+          "type": "tool/result",
+          "call": "call-3",
+          "tool": "submit_wallpaper_evidence",
+          "isError": false,
+          "receipt": {
+            "kind": "wallpaper-batch-commit-v1",
+            "bindingVersion": "native-batch-agent-v1",
+            "task": "source-1",
+            "child": "source-1",
+            "requestId": "request-1",
+            "result": {
+              "group": "1",
+              "complete": true
+            }
+          }
+        },
+        {
+          "type": "turn/end",
+          "reason": "completed"
+        }
+      ]
+    },
+    {
+      "role": "source-6",
+      "parent": "main",
+      "preset": "visual-curator-batch-worker-v1",
+      "model": {
+        "provider": "fixture",
+        "model": "vision",
+        "reasoningEffort": "high"
+      },
+      "events": [
+        {
+          "type": "tool/call",
+          "call": "call-1",
+          "tool": "claim_wallpaper_task",
+          "arguments": {
+            "task": "source-6"
+          }
+        },
+        {
+          "type": "tool/result",
+          "call": "call-1",
+          "tool": "claim_wallpaper_task",
+          "isError": false,
+          "images": [
+            {
+              "name": "source-6",
+              "mime": "image/png",
+              "width": 12,
+              "height": 12
+            }
+          ]
+        },
+        {
+          "type": "tool/call",
+          "call": "call-2",
+          "tool": "submit_wallpaper_evidence",
+          "arguments": {
+            "group": "6",
+            "complete": true
+          }
+        },
+        {
+          "type": "tool/result",
+          "call": "call-2",
+          "tool": "submit_wallpaper_evidence",
+          "isError": false,
+          "receipt": {
+            "kind": "wallpaper-batch-commit-v1",
+            "bindingVersion": "native-batch-agent-v1",
+            "task": "source-6",
+            "child": "source-6",
+            "requestId": "request-6",
+            "result": {
+              "group": "6",
+              "complete": true
+            }
+          }
+        },
+        {
+          "type": "turn/end",
+          "reason": "completed"
+        }
+      ]
+    }
+  ]
+}

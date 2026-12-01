@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-risk-guided-source-planning",
+  "category": "improvements",
+  "text": {
+    "en": "New wallpaper batches reuse the full-image assessment for targeted edge checks and continue confirmed supporting-object cuts without an extra decision step. Native conversations remain available after batch completion, with compact notices and a stable subagent menu.",
+    "zh-CN": "新壁纸批次复用全图分析，按风险核验端点，已确认的陪衬断口可继续补全，不再增加决策步骤。批次结束后主会话仍可输入，通知显示更紧凑，并修复子代理菜单的滚动抖动。"
+  }
+}

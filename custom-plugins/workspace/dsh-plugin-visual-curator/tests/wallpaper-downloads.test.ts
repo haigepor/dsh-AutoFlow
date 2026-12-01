@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { WallpaperDownloads } from '../src/host/wallpaper-downloads.ts'
+import { SearchOriginals } from '../src/host/search-originals.ts'
 import { wallpaperDownloadProgress, wallpaperItemSchema, wallpaperStateSchema, wallpaperViewSchema } from '../src/shared/wallpaper.ts'
 import { serviceFixture } from './helpers/service-fixture.ts'
 import { RunEngine, dataOf, toJson, type ExecutionSpec } from '../src/host/runtime.ts'
@@ -11,6 +12,45 @@ import { sourceIdentity } from '../src/host/providers.ts'
 import { sourceFaithfulWallpaperPrompts } from '../src/shared/wallpaper-prompts.ts'
 import { assetSchema, imageVersionSchema, runSchema } from '../src/shared/model.ts'
 import { contentDigest } from '../src/domain/repository.ts'
+
+for (const mode of ['public', 'grant', 'expired', 'restart', 'denied']) test('automatic crop original handoff: ' + mode, async () => {
+  const f = await serviceFixture(), engine = new RunEngine(f.repository, f.jobs)
+  try {
+    await f.service.initialize()
+    f.http.mode = 'bad-json'
+    const owner = sourceIdentity(f.service.config), photo = 'selected-photo'
+    const imported = importedRecords(f.profileId, f.actor, await f.files.importBytes(f.http.image, 'image/png'), { kind: 'provider', ...owner, providerAssetId: photo, description: photo, obtainedAt: new Date().toISOString() })
+    const { originalBlob: _discard, ...asset } = imported.asset
+    const image = imageVersionSchema.parse({ ...imported.preview, parentImageVersionId: undefined })
+    await f.repository.commit({ aggregateId: 'original-handoff', expectedRevision: 0, operationId: 'seed', request: {}, records: [assetSchema.parse(asset), image], state: {} })
+    const originals = new SearchOriginals('search-id', owner.accountIdentity)
+    const url = mode === 'public' ? 'https://images.unsplash.com/photo-01' : 'https://delivery.unsplash.com/premium_photo-01?s=' + 'a'.repeat(32) + '&expires=' + (mode === 'expired' ? 1 : Math.ceil(Date.now() / 1000) + 300)
+    originals.remember(image.id, photo, url)
+    let lookups = 0
+    const transfers: string[] = []
+    const workflows = new WallpaperWorkflows({ domain: f.domain, files: f.files, engine, config: () => f.service.config,
+      source: async () => ({ config: {}, search: async () => ({ items: [], nextCursor: null }), lookup: async () => { lookups++; throw new Error('Gallery lookup timed out') } }),
+      media: () => ({ request: async location => { transfers.push(String(location)); return { status: mode === 'denied' ? 403 : 200, headers: {}, bytes: f.http.image } } }),
+      vision: config => f.providers.vision(config), skill: () => ({ id: 'fixture', content: 'Retain source pixels.' }) })
+    const op = 'automatic-direct-crop:search-id', id = engine.operationRunId(op, f.actor)
+    const fixed = { wallpaper: toJson(f.service.config.wallpaper), prompts: toJson(sourceFaithfulWallpaperPrompts()), directPolicy: { version: 'source-faithful-v1' }, skill: { id: 'fixture', content: 'Retain source pixels.' } }
+    const spec: ExecutionSpec = { kind: 'crop', config: f.service.config, input: { workflow: 'wallpaper-direct-v1', sourceRunId: id, searchSourceRunId: 'search-id', imageVersionIds: [image.id], taskBrief: 'Verify original bytes.', targetCount: 1 }, fixed, specDigest: contentDigest(fixed) }
+    await engine.create(spec, f.actor, workflows.worker(mode === 'restart' ? undefined : originals), op)
+    await f.jobs.drain()
+    const item = wallpaperStateSchema.parse(dataOf(f.domain.require('run', id)).checkpoint.wallpaper).items[0]!
+    const requests = f.repository.list('request')
+    assert.ok(!JSON.stringify(requests).includes('s=' + 'a'.repeat(32)))
+    if (mode === 'expired' || mode === 'restart') {
+      assert.ok(lookups > 0); assert.deepEqual(transfers, []); assert.equal(item.originalId, undefined)
+      return
+    }
+    assert.equal(lookups, 0); assert.deepEqual(transfers, [url])
+    if (mode === 'denied') { assert.equal(item.originalId, undefined); assert.equal(item.errorCode, 'original-download-http-403'); return }
+    assert.ok(item.download?.originalBlob)
+    assert.deepEqual(await f.files.read(item.download.originalBlob), f.http.image)
+    assert.ok(item.originalId)
+  } finally { await engine.dispose(); await f.cleanup() }
+})
 
 test('live counters are isolated by task and image and released on abort, replacement and completion', () => {
   const downloads = new WallpaperDownloads(), first = new AbortController(), other = new AbortController(), newer = new AbortController()

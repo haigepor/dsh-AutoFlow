@@ -30,6 +30,7 @@ export interface GalleryCollection {
 export interface GalleryPhoto {
   id: GalleryPhotoId; title: string; width: number; height: number; thumbnailUrl: string; referenceUrl: string
   originalUrl?: string; pageUrl: string; photographer: string; photographerUrl: string; premium: boolean
+  promoted?: boolean; likes?: number
   /** Authenticated Host display paths; original provider URLs remain available for registration. */
   thumbnailPath?: string; previewPath?: string
 }
@@ -38,7 +39,12 @@ export function galleryPreviewPath(url: string): string { return `/api/visual-cu
 /** A continuation pins provider page identity and the offset within a server-sized page. */
 export interface GalleryPage<T> { items: T[]; nextCursor: string | null; total?: number }
 /** Bookmarks are distinct from named collection folders. Search defaults to all Unsplash photos. */
-export type GalleryPhotoScope = { kind: 'bookmarks' } | { kind: 'collection'; collectionId: string } | { kind: 'search'; query: string }
+export type GalleryPhotoScope =
+  | { kind: 'bookmarks' }
+  | { kind: 'collection'; collectionId: string }
+  | { kind: 'related'; photoId: string }
+  | { kind: 'visual'; visualSearchId: string }
+  | { kind: 'search'; query: string; orientation?: 'portrait' | 'landscape' | 'squarish'; orderBy?: 'relevant' | 'editorial' | 'latest'; plus?: 'none' | 'only' }
 
 /** Public Unsplash media locations never include account credentials or arbitrary origins. */
 export const galleryMediaUrlSchema = z.string().url().refine(value => {

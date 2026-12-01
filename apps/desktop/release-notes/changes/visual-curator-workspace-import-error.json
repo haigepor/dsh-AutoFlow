@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-workspace-import-error",
+  "category": "fixes",
+  "text": {
+    "en": "Direct image imports and crop tests report a missing workspace with recovery instructions instead of claiming that the selected originals are unreadable. Selected originals remain available for retry.",
+    "zh-CN": "直接导入和裁剪测试缺少工作区时，会明确提示添加工作区并保留原图供重试，不再误报原图不存在或无法读取。"
+  }
+}

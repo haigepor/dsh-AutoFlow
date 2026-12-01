@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-session-navigation",
+  "category": "fixes",
+  "text": {
+    "en": "Visual Curator uses the full candidate preview height and opens native main and subagent conversations without blanking the workbench.",
+    "zh-CN": "修复训练图片工作台打开原生主会话或子代理时空白、候选预览区高度被截断的问题。"
+  }
+}

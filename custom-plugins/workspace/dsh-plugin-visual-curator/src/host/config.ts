@@ -3,11 +3,12 @@ import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { wallpaperPromptPreparationPolicySchema } from '../shared/wallpaper-generation-brief.ts'
 import { serverQueueSettingsSchema } from '../shared/server-queue.ts'
-import { applyWallpaperEspcn, applyWallpaperRecoveryLimits, wallpaperSettingsSchema, type WallpaperSettings } from '../shared/wallpaper.ts'
+import { applyWallpaperRecoveryLimits, wallpaperSettingsSchema, type WallpaperSettings } from '../shared/wallpaper.ts'
 import { createHash } from 'node:crypto'
 import { galleryAccountSchema, galleryAccountIdSchema } from '../shared/gallery.ts'
 import { defaultPreviewConcurrency, galleryCacheDefaults, previewCacheDefaults } from '../shared/gallery-cache.ts'
 import { searchScreeningPolicySchema } from '../shared/search-screening.ts'
+import { searchCropReadinessSettingsSchema } from '../shared/search-crop-readiness.ts'
 export { searchScreeningPolicySchema, type SearchScreeningPolicy } from '../shared/search-screening.ts'
 
 const positive = z.number().int().positive()
@@ -19,9 +20,19 @@ const searchScreeningSettingsSchema = searchScreeningPolicySchema.omit({ version
 })
 export const limitsSchema = z.object({
   maxVisionCalls: positive.default(100), maxSearchPages: positive.default(10), maxCandidates: positive.default(200),
-  maxDownloadBytes: positive.default(200 * 1024 * 1024), maxCropCandidatesPerImage: positive.default(3),
-  maxConcurrentRequests: positive.max(16).default(3), maxRetryAttempts: z.number().int().min(0).max(5).default(1),
-  maxConcurrentAnalyses: positive.max(16).default(2),
+  maxDownloadBytes: positive.default(500 * 1024 * 1024), maxCropCandidatesPerImage: positive.default(3),
+  maxConcurrentRequests: positive.max(16).default(6), maxRetryAttempts: z.number().int().min(0).max(5).default(1),
+  maxBatchSubagents: positive.max(10).default(10),
+  maxGlobalSubagents: positive.max(32).default(8),
+  subagentRateLimitBackoffMs: positive.max(60_000).default(2000),
+  subagentMaxBackoffMs: positive.max(120_000).default(30_000),
+  maxAnalysisImagesPerTask: positive.max(8).default(2),
+  maxSearchPlanningRounds: positive.max(10).default(3),
+  searchReviewCandidateMultiplier: positive.max(5).default(2),
+  searchBoundaryScore: z.number().min(0).max(1).default(0.75), maxSearchBoundaryReviews: positive.default(10),
+  searchMinSimilarity: z.number().min(0).max(1).default(0.55),
+  searchMinCoreDimensionScore: z.number().min(0).max(1).default(0.35),
+  maxConcurrentAnalyses: positive.max(16).default(5),
   retryDelayMs: z.number().int().min(0).max(60_000).default(1000),
   maxProcessEvents: positive.max(2000).default(200), maxProcessTextChars: positive.max(200_000).default(12_000),
   processPollIntervalMs: positive.min(100).max(5000).default(500),
@@ -32,7 +43,8 @@ export const limitsSchema = z.object({
   datasetCacheTtlMs: z.number().int().min(0).max(3_600_000).default(60_000), datasetCacheMaxViews: z.number().int().min(0).max(64).default(8),
   datasetCacheMaxBytes: z.number().int().min(0).max(128 * 1024 * 1024).default(16 * 1024 * 1024),
   deadlineMs: positive.default(600_000), pollIntervalMs: positive.min(500).default(2000), pageSize: positive.max(100).default(20),
-  maxImportFiles: positive.default(30), maxImportBytes: positive.default(20 * 1024 * 1024),
+  nativeAdmission: z.strictObject({ totalMs: positive, stageMs: z.record(z.string().min(1), positive).optional() }).optional(),
+  maxImportFiles: positive.default(30), maxImportBytes: positive.default(100 * 1024 * 1024),
   maxLocalReferenceFiles: positive.default(10_000),
   maxGalleryReferenceFiles: positive.default(10_000),
   maxPixels: positive.default(80_000_000), maxDimension: positive.default(20_000), previewMaxDimension: positive.default(1280),
@@ -44,7 +56,7 @@ export const limitsSchema = z.object({
   visionTemperature: z.number().min(0).max(2).default(0),
   sessionGrantTtlMs: positive.default(30 * 60_000),
   maxClientRequestBytes: positive.default(64 * 1024), maxExportPreviewChars: positive.default(2000),
-  minStyleMatchRatio: z.number().gt(0).max(1).default(0.75),
+  minStyleMatchRatio: z.number().gt(0).max(1).default(0.6),
   reviewSampleRate: z.number().min(0).max(1).default(0.1),
 }).strict()
 export type Limits = z.infer<typeof limitsSchema>
@@ -89,20 +101,23 @@ export const visionSettingsSchema = z.strictObject({
   supportsStreaming: z.boolean().optional(),
 })
 export const imageSourcesSchema = z.strictObject({ apiKeys: z.array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/), label: z.string().trim().min(1).max(80), credentialRef: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/) })).max(20).default([]) })
-export const settingsSchema = z.strictObject({ serverQueue: serverQueueSettingsSchema.optional(), source: sourceSettingsSchema.default(() => sourceSettingsSchema.parse({})), vision: visionSettingsSchema.default(() => visionSettingsSchema.parse({})), limits: limitsSchema.default(() => limitsSchema.parse({})), searchScreening: searchScreeningSettingsSchema.optional(), imageSources: imageSourcesSchema.default(() => imageSourcesSchema.parse({})), wallpaper: wallpaperSettingsSchema.default(() => wallpaperSettingsSchema.parse({})) })
+export const settingsSchema = z.strictObject({ serverQueue: serverQueueSettingsSchema.optional(), source: sourceSettingsSchema.default(() => sourceSettingsSchema.parse({})), vision: visionSettingsSchema.default(() => visionSettingsSchema.parse({})), limits: limitsSchema.default(() => limitsSchema.parse({})), searchScreening: searchScreeningSettingsSchema.optional(), searchCropReadiness: searchCropReadinessSettingsSchema.optional(), imageSources: imageSourcesSchema.default(() => imageSourcesSchema.parse({})), wallpaper: wallpaperSettingsSchema.default(() => wallpaperSettingsSchema.parse({})) })
 export type CuratorConfig = z.infer<typeof settingsSchema>
 
 /** @param config Saved deployment budget. @param settings Frozen edit allowance. @param images Images admitted to this wallpaper run. @returns A review budget sized for the admitted inputs and their permitted retries. */
-export function withWallpaperBatchVisionBudget(config: CuratorConfig, settings: Pick<WallpaperSettings, 'maxEditsPerImage'>, images: number): CuratorConfig {
+export function withWallpaperBatchVisionBudget(config: CuratorConfig, settings: Pick<WallpaperSettings, 'maxEditsPerImage' | 'sourceIntentPolicy'>, images: number): CuratorConfig {
   if (images < 2) return config
-  // Budget a plan and source check, then native and final reviews with one boundary check each per edit.
-  const requestsPerImage = 2 + 4 * Math.max(1, settings.maxEditsPerImage)
+  // Allow source framing and local measurement before native and final reviews.
+  const policy = settings.sourceIntentPolicy
+  const outlineCalls = policy?.alignment === 'subject-fill-v1' && policy.outlineVerification === 'native-crops-v1' ? 4 : 0
+  const requestsPerImage = 2 + outlineCalls + Number(policy?.alignment === 'subject-fill-v1' && policy.wholeSubjectSafety === 'extrema-v3') + 4 * Math.max(1, settings.maxEditsPerImage)
   const capacity = images * requestsPerImage * (1 + config.limits.maxRetryAttempts)
-  return { ...config, limits: { ...config.limits, maxVisionCalls: Math.max(config.limits.maxVisionCalls, capacity) } }
+  const downloadCapacity = Math.ceil(images * config.limits.maxImportBytes * 1.5)
+  return { ...config, limits: { ...config.limits, maxVisionCalls: Math.max(config.limits.maxVisionCalls, capacity), maxDownloadBytes: Math.max(config.limits.maxDownloadBytes, downloadCapacity) } }
 }
 
 /** Cordis validates the envelope; the owning parser validates nested deployment settings. */
-export const Config = Schema.object({ serverQueue: Schema.any(), source: Schema.any(), vision: Schema.any().volatile(), limits: Schema.any(), searchScreening: Schema.any(), imageSources: Schema.any(), wallpaper: Schema.any(), compaction: Schema.any() })
+export const Config = Schema.object({ serverQueue: Schema.any(), source: Schema.any(), vision: Schema.any().volatile(), limits: Schema.any(), searchScreening: Schema.any(), searchCropReadiness: Schema.any(), imageSources: Schema.any(), wallpaper: Schema.any(), compaction: Schema.any() })
 /** @param input Saved deployment fields. @returns Complete validated settings. */
 export function resolveConfig(input: unknown): CuratorConfig {
   const config = settingsSchema.parse(input)
@@ -138,16 +153,16 @@ export function resolveConfig(input: unknown): CuratorConfig {
  */
 export function resolveCurrentConfig(input: unknown): CuratorConfig {
   const saved = settingsSchema.parse(input), config = resolveConfig(input)
+  config.wallpaper.maxTechnicalGenerationRetries = wallpaperSettingsSchema.shape.maxTechnicalGenerationRetries.unwrap().default(1).parse(saved.wallpaper.maxTechnicalGenerationRetries)
+  config.searchCropReadiness ??= searchCropReadinessSettingsSchema.parse({})
   applyWallpaperRecoveryLimits(config.wallpaper)
-  applyWallpaperEspcn(config.wallpaper)
   config.searchScreening ??= searchScreeningSettingsSchema.parse({})
   config.limits.idlePollIntervalMs ??= 30_000
   config.limits.originalDownloadTimeoutMs ??= 300_000
   config.limits.originalDownloadIdleTimeoutMs ??= 60_000
   config.vision.backend ??= 'native'
   if (config.vision.backend === 'native') config.vision.useModelDefaults ??= true
-  if (config.vision.useModelDefaults === true) delete config.vision.reasoningEffort
-  else if (saved.vision.reasoningEffort === undefined) config.vision.reasoningEffort = 'high'
+  if (config.vision.useModelDefaults !== true && saved.vision.reasoningEffort === undefined) config.vision.reasoningEffort = 'high'
   if (saved.vision.supportsStreaming === undefined) config.vision.supportsStreaming = true
   // 新补全字段重新按解析器顺序排列，持久化后再次读取不能改变 reviewer 摘要。
   return resolveConfig(config)

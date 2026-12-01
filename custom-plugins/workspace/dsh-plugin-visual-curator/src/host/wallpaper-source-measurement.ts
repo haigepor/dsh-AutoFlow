@@ -4,6 +4,16 @@ import { normalizedRectSchema } from '../shared/model.ts'
 import type { WallpaperPlan, WallpaperSettings, wallpaperSourceReviewV4Schema } from '../shared/wallpaper.ts'
 import type { WallpaperSourceLayout } from '../shared/wallpaper-geometry.ts'
 
+/** Original-to-canvas mapping and verified visible geometry used only for source/output comparisons. */
+export interface WallpaperSourceMeasurementContext {
+  sourceImageVersionId: string
+  sourceGeometry: { width: number; height: number }
+  placement: WallpaperPlan['placement']
+  objectRoles?: WallpaperPlan['objectRoles']
+  /** Independent native source-only receipts shared by full-frame and local reviews of this original. */
+  verifiedSourceMeasurements?: z.output<ReturnType<typeof wallpaperSourceMeasurementSchema>>
+}
+
 type SourceTarget = { entityId: string; name: string }
 type Rect = z.infer<typeof normalizedRectSchema>
 type ActualRegion = Pick<z.infer<typeof wallpaperSourceReviewV4Schema>['actualLayout']['regions'][number], 'entityId' | 'name' | 'role' | 'scope'>
@@ -56,7 +66,7 @@ export function wallpaperSourceMeasurementTargets(plan: Pick<WallpaperPlan, 'obj
 /** @param sourceImageVersionId Unchanged original supplied for source measurement. @param targets Frozen identities selected for remeasurement. @returns Wire schema requiring one explicit source-only outcome per target. */
 export function wallpaperSourceMeasurementSchema(sourceImageVersionId: string, targets: readonly SourceTarget[]) {
   const entityId = z.enum(targets.map(target => target.entityId)).describe(`Frozen original subjects: ${JSON.stringify(targets)}`)
-  const fields = { entityId, reason: z.string().trim().min(1).max(1024) }
+  const fields = { entityId, reason: z.string().trim().min(1).max(4096) }
   return z.strictObject({ sourceImageVersionId: z.literal(sourceImageVersionId), measurements: z.array(z.discriminatedUnion('result', [
     z.strictObject({ ...fields, result: z.literal('measured'), rect: normalizedRectSchema.describe('Tight visible subject or action-part rectangle in the original image coordinates only.') }),
     z.strictObject({ ...fields, result: z.literal('unknown') }),
@@ -65,39 +75,110 @@ export function wallpaperSourceMeasurementSchema(sourceImageVersionId: string, t
   })
 }
 
+function contains(rect: Rect, other: Rect, source: { width: number; height: number }): boolean {
+  // Allow modest VLM coordinate jitter around frozen source bounds so minor variance does not trigger destructive local re-calibration.
+  const x = Math.max(1 / source.width, 0.035, rect.width * 0.08)
+  const y = Math.max(1 / source.height, 0.035, rect.height * 0.08)
+  return other.x + x >= rect.x && other.y + y >= rect.y && other.x + other.width <= rect.x + rect.width + x && other.y + other.height <= rect.y + rect.height + y
+}
+
+/** @param outer Frozen source protection rectangle. @param inner Tighter visible measurement to check. @param source Oriented original dimensions. @returns Whether `inner` fits inside `outer` within one native source pixel. */
+export function wallpaperSourceRectContained(outer: Rect, inner: Rect, source: { width: number; height: number }): boolean {
+  return contains(outer, inner, source)
+}
+
 function containsCenter(rect: Rect, other: Rect): boolean {
   const x = other.x + other.width / 2, y = other.y + other.height / 2
   return x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height
 }
 
-/** @param sourceLayout Frozen output expectations. @param evidence Validated original-image measurements. @param sourceGeometry Oriented original pixel dimensions. @param placement Existing source-to-canvas transform. @param settings Frozen output dimensions. @returns Corrected comparison boxes when every source measurement is usable, or the identical frozen layout when calibration remains unresolved. */
-export function wallpaperMeasuredSourceLayout(sourceLayout: WallpaperSourceLayout | undefined, evidence: z.output<ReturnType<typeof wallpaperSourceMeasurementSchema>>, sourceGeometry: { width: number; height: number }, placement: WallpaperPlan['placement'], settings: Pick<WallpaperSettings, 'width' | 'height'>): WallpaperSourceLayout | undefined {
-  if (!sourceLayout?.expectedSubjects || !evidence.measurements.length) return sourceLayout
+/** @param sourceLayout Frozen output expectations. @param evidence Validated original-image measurements. @param sourceGeometry Oriented original pixel dimensions. @param placement Existing source-to-canvas transform. @param settings Frozen output dimensions. @param objectRoles Original protection ranges for all current primary and critical-part identities; omission retains historical whole-visible targeting. @returns Corrected comparison boxes allowing one native pixel of source-coordinate precision, or the identical frozen layout when calibration remains unresolved. */
+export function wallpaperMeasuredSourceLayout(sourceLayout: WallpaperSourceLayout | undefined, evidence: z.output<ReturnType<typeof wallpaperSourceMeasurementSchema>>, sourceGeometry: { width: number; height: number }, placement: WallpaperPlan['placement'], settings: Pick<WallpaperSettings, 'width' | 'height'>, objectRoles?: WallpaperPlan['objectRoles']): WallpaperSourceLayout | undefined {
+  if (!sourceLayout || !objectRoles && (!sourceLayout.expectedSubjects || !evidence.measurements.length)) return sourceLayout
+  const protectedObjects = objectRoles?.filter(object => object.role !== 'supporting')
+  if (protectedObjects && (evidence.measurements.length !== protectedObjects.length || new Set(evidence.measurements.map(row => row.entityId)).size !== protectedObjects.length)) return sourceLayout
   const width = Math.max(1, Math.round(sourceGeometry.width * placement.scale))
   const height = Math.max(1, Math.round(sourceGeometry.height * placement.scale))
   const corrected = new Map<string, Rect>()
   for (const row of evidence.measurements) {
     if (row.result !== 'measured') return sourceLayout
-    const subject = sourceLayout.expectedSubjects.find(subject => subject.entityId === row.entityId)
+    const subject = sourceLayout.expectedSubjects?.find(subject => subject.entityId === row.entityId)
     const part = sourceLayout.expectedActionParts?.find(part => part.entityId === row.entityId)
-    const previous = subject?.focus ? undefined : subject?.wholeRect ?? part?.rect
-    if (!previous) return sourceLayout
-    const rect = {
-      x: (placement.left + row.rect.x * width) / settings.width,
-      y: (placement.top + row.rect.y * height) / settings.height,
-      width: row.rect.width * width / settings.width,
-      height: row.rect.height * height / settings.height,
-    }
-    // A source-only remeasurement must still identify the original entity at its planned location.
-    if (rect.x < 0 || rect.y < 0 || rect.x + rect.width > 1 || rect.y + rect.height > 1 || !containsCenter(previous, rect) || !containsCenter(rect, previous)) return sourceLayout
+    const original = protectedObjects?.find(object => object.entityId === row.entityId)
+    if (protectedObjects && (!original || !contains(original.rect, row.rect, sourceGeometry) || original.role === 'primary' && !subject)) return sourceLayout
+    const previous = original ? subject?.rect ?? part?.rect : subject?.focus ? undefined : subject?.wholeRect ?? part?.rect
+    if (!previous && !(original?.role === 'critical-part' && !part)) return sourceLayout
+    const rawX = (placement.left + row.rect.x * width) / settings.width
+    const rawY = (placement.top + row.rect.y * height) / settings.height
+    const rawWidth = row.rect.width * width / settings.width
+    const rawHeight = row.rect.height * height / settings.height
+    const rawRight = rawX + rawWidth
+    const rawBottom = rawY + rawHeight
+    // Calibration preserves the source protection range while tolerating minor edge jitter (~2.5%) when a scaled original bleeds past canvas edges.
+    const edgeMargin = 0.025
+    if (rawX < -edgeMargin || rawY < -edgeMargin || rawRight > 1 + edgeMargin || rawBottom > 1 + edgeMargin) return sourceLayout
+    const needsClamp = rawX < 0 || rawY < 0 || rawRight > 1 || rawBottom > 1
+    const clampedX = needsClamp ? Math.max(0, rawX) : rawX
+    const clampedY = needsClamp ? Math.max(0, rawY) : rawY
+    const clampedRight = needsClamp ? Math.min(1, rawRight) : rawRight
+    const clampedBottom = needsClamp ? Math.min(1, rawBottom) : rawBottom
+    if (clampedRight <= clampedX || clampedBottom <= clampedY) return sourceLayout
+    const rect = needsClamp
+      ? { x: clampedX, y: clampedY, width: clampedRight - clampedX, height: clampedBottom - clampedY }
+      : { x: rawX, y: rawY, width: rawWidth, height: rawHeight }
+    if (!original && previous && (!containsCenter(previous, rect) || !containsCenter(rect, previous))) return sourceLayout
     corrected.set(row.entityId, rect)
   }
   return {
     ...sourceLayout,
-    expectedSubjects: sourceLayout.expectedSubjects.map(subject => {
+    ...(sourceLayout.expectedSubjects ? { expectedSubjects: sourceLayout.expectedSubjects.map(subject => {
       const rect = corrected.get(subject.entityId)
       return rect ? { ...subject, rect, wholeRect: rect } : subject
-    }),
+    }) } : {}),
     ...(sourceLayout.expectedActionParts ? { expectedActionParts: sourceLayout.expectedActionParts.map(part => ({ ...part, rect: corrected.get(part.entityId) ?? part.rect })) } : {}),
   }
+}
+
+function maxEdgeDiff(left: Rect, right: Rect): number {
+  return Math.max(Math.abs(left.x - right.x), Math.abs(left.y - right.y), Math.abs(left.x + left.width - (right.x + right.width)), Math.abs(left.y + left.height - (right.y + right.height)))
+}
+
+/**
+ * Detect review `sourceMeasurements` that accidentally copied output-canvas `actualLayout` coordinates
+ * (either all four edges or a full axis pair) when the frozen placement significantly scales or translates
+ * the original onto the output canvas. When any entity in a review turn mixes output coordinates into
+ * `sourceMeasurements`, every measured entity from that turn is marked contaminated so calibration never
+ * seeds crops from output-canvas coordinates.
+ * @param evidence Review source measurements to check.
+ * @param actualRegions Core regions reported on the delivered output canvas.
+ * @param sourceGeometry Oriented original dimensions.
+ * @param placement Frozen source-to-canvas transform.
+ * @param settings Frozen output canvas dimensions.
+ * @returns Entity IDs whose source measurement is contaminated by output-canvas coordinates.
+ */
+export function wallpaperReviewCopiedActualLayout(evidence: { measurements: readonly ({ entityId: string; result: 'measured'; rect: Rect } | { entityId: string; result: 'unknown' })[] }, actualRegions: readonly { entityId?: string | undefined; scope: 'core' | 'peripheral'; rect: Rect }[], sourceGeometry: { width: number; height: number }, placement: WallpaperPlan['placement'], settings: { width: number; height: number }): Set<string> {
+  const copied = new Set<string>()
+  const scaledW = Math.max(1, Math.round(sourceGeometry.width * placement.scale))
+  const scaledH = Math.max(1, Math.round(sourceGeometry.height * placement.scale))
+  for (const row of evidence.measurements) {
+    if (row.result !== 'measured') continue
+    const actual = actualRegions.find(region => region.scope === 'core' && region.entityId === row.entityId)
+    if (!actual) continue
+    const projected: Rect = {
+      x: (placement.left + row.rect.x * scaledW) / settings.width,
+      y: (placement.top + row.rect.y * scaledH) / settings.height,
+      width: row.rect.width * scaledW / settings.width,
+      height: row.rect.height * scaledH / settings.height,
+    }
+    const allEdgesCopied = maxEdgeDiff(row.rect, actual.rect) <= 0.02 && maxEdgeDiff(projected, actual.rect) >= 0.05
+    const xCopied = Math.max(Math.abs(row.rect.x - actual.rect.x), Math.abs(row.rect.x + row.rect.width - (actual.rect.x + actual.rect.width))) <= 0.03
+      && Math.max(Math.abs(projected.x - actual.rect.x), Math.abs(projected.x + projected.width - (actual.rect.x + actual.rect.width))) >= 0.08
+    const yCopied = Math.max(Math.abs(row.rect.y - actual.rect.y), Math.abs(row.rect.y + row.rect.height - (actual.rect.y + actual.rect.height))) <= 0.03
+      && Math.max(Math.abs(projected.y - actual.rect.y), Math.abs(projected.y + projected.height - (actual.rect.y + actual.rect.height))) >= 0.08
+    if (allEdgesCopied || xCopied || yCopied) copied.add(row.entityId)
+  }
+  if (copied.size > 0) {
+    for (const row of evidence.measurements) if (row.result === 'measured') copied.add(row.entityId)
+  }
+  return copied
 }

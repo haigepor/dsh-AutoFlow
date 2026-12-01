@@ -1,0 +1,19 @@
+{
+  "completion": [
+    {
+      "passed": 4,
+      "uploaded": false,
+      "expected": "failed"
+    },
+    {
+      "passed": 10,
+      "uploaded": false,
+      "expected": "awaiting-upload"
+    },
+    {
+      "passed": 10,
+      "uploaded": true,
+      "expected": "completed"
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 /** Safe browser projections derive permissions and feedback context from committed records. */
+import { readSearchPotential } from './search-potential.ts'
 import type { CuratorDomain } from '../domain/curator.ts'
 import { z } from 'zod'
 import { contentDigest } from '../domain/repository.ts'
@@ -51,7 +52,7 @@ function ruleView(rule: Rule): RuleView {
  */
 export function projectProfileSelection(domain: CuratorDomain, profile: ModelProfile, actor: DomainActor): ProfileSelection {
   return { id: profile.id, revision: profile.revision, styleId: profile.styleId, analysisRunId: profile.analysisRunId,
-    stale: !new ModelProfiles(domain).isFresh(profile, actor), options: profile.options.map(option => ({ ...option, rule: ruleView(option.rule) })) }
+    stale: !new ModelProfiles(domain).isFresh(profile, actor), options: new ModelProfiles(domain).ruleOptions(profile).map(option => ({ ...option, rule: ruleView(option.rule) })) }
 }
 
 function sampleViews(domain: CuratorDomain, analysis: StyleAnalysis, actor: DomainActor, familyStatuses: ReadonlyMap<string, boolean>, index: ProjectionIndex, profile?: ModelProfile): StyleAnalysisView['samples'] {
@@ -89,7 +90,7 @@ function feedbackView(feedback: HumanFeedback): FeedbackView {
 
 const runImageKey = (runId: string, imageId: string) => JSON.stringify([runId, imageId])
 interface ProjectionIndex {
-  previews: Map<string, ImageVersion>
+  previews: Map<string, string>
   assessments: Map<string, Assessment[]>
   assessmentsByImage: Map<string, Assessment[]>
   assessmentById: Map<string, Assessment>
@@ -152,7 +153,13 @@ function projectionIndex(domain: CuratorDomain): ProjectionIndex {
   }
   return {
     get previews() {
-      if (!previews) previews = new Map(domain.repository.list('imageVersion').flatMap(image => image.versionKind === 'preview' && image.parentImageVersionId && !image.processing?.requestedRect ? [[JSON.stringify([image.assetId, image.parentImageVersionId]), image] as const] : []))
+      if (!previews) {
+        previews = new Map()
+        for (const id of domain.repository.recordIds('imageVersion')) {
+          const hit = domain.repository.project('imageVersion', id, image => image.versionKind === 'preview' && image.parentImageVersionId && !image.processing?.requestedRect ? { key: JSON.stringify([image.assetId, image.parentImageVersionId]), id: image.id } : null)
+          if (hit) previews.set(hit.key, hit.id)
+        }
+      }
       return previews
     },
     get assessments() { return assessments().assessments }, get assessmentsByImage() { return assessments().assessmentsByImage }, get assessmentById() { return assessments().assessmentById },
@@ -205,6 +212,7 @@ function imageView(domain: CuratorDomain, image: ImageVersion, actor: DomainActo
   const assessment = assessments.findLast(item => item.stage === 'final') ?? assessments.at(-1)
   const crop = key ? index.derivedCrops.get(key) : undefined
   const match = z.object({ styleMatch: styleMatchSchema }).safeParse(assessment?.data)
+  const potential = readSearchPotential(assessment)
   const selection = key ? index.selectedImages.get(key) : undefined
   const reviewQueueReasons: NonNullable<ImageView['reviewQueueReasons']> = []
   if (assessment?.technicalStatus === 'failed') reviewQueueReasons.push('technical-failed')
@@ -223,12 +231,14 @@ function imageView(domain: CuratorDomain, image: ImageVersion, actor: DomainActo
   const sample = Number.parseInt(contentDigest(image.blob.digest).slice(10, 18), 16) / 0x1_0000_0000
   if (spec && assessment?.technicalStatus === 'completed' && (assessment.verdict === 'pass' || assessment.verdict === 'reject') && sample < spec.config.limits.reviewSampleRate) reviewQueueReasons.push('ordinary-sample')
   const parameters = new URLSearchParams({ imageVersionId: image.id })
-  const thumbnail = image.blob.remoteSource ? undefined : image.versionKind === 'preview' ? image : index.previews.get(JSON.stringify([image.assetId, image.id]))
+  const thumbnailId = image.blob.remoteSource ? undefined : image.versionKind === 'preview' ? image.id : index.previews.get(JSON.stringify([image.assetId, image.id]))
+  const thumbnail = thumbnailId === image.id ? image : thumbnailId ? domain.repository.get('imageVersion', thumbnailId) : undefined
   const wallpaperReview = z.object({ wallpaperReview: wallpaperStoredReviewSchema }).safeParse(assessment?.data)
   const failure = z.object({ error: z.object({ code: z.string() }) }).safeParse(assessment?.data)
   return { imageVersionId: image.id, assetId: asset.id, familyId: asset.familyId,
-    ...(run ? { resultCategory: resultCategory({ selected: !!selection, technicalFailed: assessment?.technicalStatus === 'failed', verdict: assessment?.verdict, settled: !['created', 'running', 'pausing', 'cancelling'].includes(run.status), source: index.cropSources.has(key!) }) } : {}),
+    ...(run ? { resultCategory: resultCategory({ selected: !!selection, potential: potential !== undefined, technicalFailed: assessment?.technicalStatus === 'failed', verdict: assessment?.verdict, settled: !['created', 'running', 'pausing', 'cancelling'].includes(run.status), source: index.cropSources.has(key!) }) } : {}),
     ...(match.success ? { styleMatch: match.data.styleMatch } : {}),
+    ...(potential ? { searchPotential: potential } : {}),
     selection: selection ? { kind: 'selected', selectionId: selection.id, qualification: selection.qualification, rank: selection.rank, rankScore: 0, warnings: selection.warnings } : { kind: 'not-selected' },
     ...(assessment ? { reviewStage: assessment.stage } : {}),
     ...(image.parentImageVersionId ? { sourcePreviewPath: `/api/visual-curator/resource?imageVersionId=${encodeURIComponent(image.parentImageVersionId)}` } : {}),
@@ -300,7 +310,7 @@ function projectRunNow(domain: CuratorDomain, run: RunRecord, actor: DomainActor
   const usageRevisionId = fixedUsage && typeof fixedUsage === 'object' && !Array.isArray(fixedUsage) && typeof fixedUsage.id === 'string' ? fixedUsage.id : undefined
   const categories = orderedIds.map(id => {
     const rows = index.assessmentsByImage.get(runImageKey(run.id, id)) ?? [], latest = rows.findLast(item => item.stage === 'final') ?? rows.at(-1)
-    return resultCategory({ selected: selectedIds.has(id), technicalFailed: latest?.technicalStatus === 'failed', verdict: latest?.verdict, settled: !['created', 'running', 'pausing', 'cancelling'].includes(run.status), source: index.cropSources.has(runImageKey(run.id, id)) })
+    return resultCategory({ selected: selectedIds.has(id), potential: readSearchPotential(latest) !== undefined, technicalFailed: latest?.technicalStatus === 'failed', verdict: latest?.verdict, settled: !['created', 'running', 'pausing', 'cancelling'].includes(run.status), source: index.cropSources.has(runImageKey(run.id, id)) })
   })
   // 全局计数保持完整；只为当前授权分页组装反馈、复核和预览字段。
   const resultImages = includeResults ? orderedIds.filter((_, position) => !projection.resultFilter || projection.resultFilter === 'all' || categories[position] === projection.resultFilter).map(id => domain.require('imageVersion', id)).filter(image => readableImage(domain, image, actor)) : []
@@ -310,12 +320,18 @@ function projectRunNow(domain: CuratorDomain, run: RunRecord, actor: DomainActor
   const deliveryManifest = typeof spec.fixed.searchLaunchId === 'string' ? domain.repository.manifest(`search-delivery:${spec.fixed.searchLaunchId}:${run.id}`) : undefined
   const delivery = deliveryManifest ? z.object({ directory: z.string(), files: z.array(z.json()) }).parse(deliveryManifest.state) : undefined
   const output = searchOutputSchema.safeParse(spec.fixed.output)
-  const sourceTask = spec.input.workflow === 'wallpaper-v1' && typeof spec.input.sourceRunId === 'string' ? domain.repository.get('run', spec.input.sourceRunId) : undefined
+  const upstreamSourceId = spec.input.workflow === 'wallpaper-v1' && typeof spec.input.sourceRunId === 'string'
+    ? spec.input.sourceRunId
+    : spec.input.workflow === 'wallpaper-direct-v1' && typeof spec.input.searchSourceRunId === 'string'
+      ? spec.input.searchSourceRunId
+      : undefined
+  const sourceTask = upstreamSourceId ? domain.repository.get('run', upstreamSourceId) : undefined
+  const isWallpaperWorkflow = spec.input.workflow === 'wallpaper-v1' || (spec.input.workflow === 'wallpaper-direct-v1' && typeof spec.input.searchSourceRunId === 'string')
   const launchId = searchLaunchInputSchema.shape.operationId.safeParse(spec.fixed.searchLaunchId ?? (sourceTask ? specOf(sourceTask).fixed.searchLaunchId : undefined))
-  const wallpaper = spec.input.workflow === 'wallpaper-v1' ? wallpaperStateSchema.parse(data.checkpoint.wallpaper) : undefined
+  const wallpaper = isWallpaperWorkflow && data.checkpoint.wallpaper !== undefined ? wallpaperStateSchema.parse(data.checkpoint.wallpaper) : undefined
   const workflowImages = new Map(wallpaper?.items.flatMap(item => [item.imageVersionId, item.originalId, ...item.attempts.flatMap(attempt => [attempt.outputId, attempt.analysisId, attempt.simulationId])].filter((id): id is string => !!id).map(id => [id, item.imageVersionId] as const)))
   const failure = runFailure(run, data)
-  return { runId: run.id, ...(spec.input.workflow === 'wallpaper-v1' ? { wallpaperTask: true } : {}), continuation: readRunContinuation(run, domain.repository), revision: run.revision, ...(output.success ? { outputKind: output.data.kind } : {}), ...(launchId.success ? { launchId: launchId.data } : {}), owner: run.owner, kind: spec.kind, status: run.status, ...(standard ? { styleId: standard.styleId } : typeof spec.input.styleId === 'string' ? { styleId: spec.input.styleId } : {}), issues, ...(output.data?.kind !== 'preview' && typeof spec.fixed.searchLaunchId === 'string' ? { delivery: delivery ? { status: 'delivered' as const, directory: delivery.directory, files: delivery.files.length } : { status: 'pending' as const, files: 0 } } : {}), resultSummary: { selected: categories.filter(value => value === 'selected').length, needsReview: categories.filter(value => value === 'review').length, rejected: categories.filter(value => value === 'rejected').length, failedImages: categories.filter(value => value === 'failed').length, technicalFailed: categories.filter(value => value === 'failed').length + issues.filter(issue => issue.category === 'technical' && !issue.imageVersionId).length, processing: categories.filter(value => value === 'processing').length, pending: categories.filter(value => value === 'pending').length, sourceImages: categories.filter(value => value === 'source').length, unavailable: issues.filter(issue => issue.category === 'unavailable').length, candidates: orderedIds.length, target: typeof spec.input.targetCount === 'number' ? spec.input.targetCount : null }, ...(data.jobId ? { jobId: data.jobId } : {}), ...(run.stage ? { stage: run.stage } : {}),
+  return { runId: run.id, ...(isWallpaperWorkflow ? { wallpaperTask: true } : {}), continuation: readRunContinuation(run, domain.repository), revision: run.revision, ...(output.success ? { outputKind: output.data.kind } : {}), ...(launchId.success ? { launchId: launchId.data } : {}), owner: run.owner, kind: spec.kind, status: run.status, ...(standard ? { styleId: standard.styleId } : typeof spec.input.styleId === 'string' ? { styleId: spec.input.styleId } : {}), issues, ...(output.data?.kind !== 'preview' && typeof spec.fixed.searchLaunchId === 'string' ? { delivery: delivery ? { status: 'delivered' as const, directory: delivery.directory, files: delivery.files.length } : { status: 'pending' as const, files: 0 } } : {}), resultSummary: { ...(categories.includes('potential') ? { potentialCandidates: categories.filter(value => value === 'potential').length } : {}), selected: categories.filter(value => value === 'selected').length, needsReview: categories.filter(value => value === 'review').length, rejected: categories.filter(value => value === 'rejected').length, failedImages: categories.filter(value => value === 'failed').length, technicalFailed: categories.filter(value => value === 'failed').length + issues.filter(issue => issue.category === 'technical' && !issue.imageVersionId).length, processing: categories.filter(value => value === 'processing').length, pending: categories.filter(value => value === 'pending').length, sourceImages: categories.filter(value => value === 'source').length, unavailable: issues.filter(issue => issue.category === 'unavailable').length, candidates: orderedIds.length, target: typeof spec.input.targetCount === 'number' ? spec.input.targetCount : null }, ...(data.jobId ? { jobId: data.jobId } : {}), ...(run.stage ? { stage: run.stage } : {}),
     ...(run.outcome ? { outcome: run.outcome } : {}), ...(releaseId ? { releaseId } : {}), ...(usageRevisionId ? { usageRevisionId } : {}),
     taskBrief: typeof spec.input.taskBrief === 'string' ? spec.input.taskBrief : '', counts: spec.kind === 'search' || spec.kind === 'crop' ? { ...data.counts, ...(screening ? { screeningReviewed: screening.screeningReviewed, screeningRejected: screening.screeningRejected, screeningFallback: screening.screeningFallback, deepReviewed: screening.deepReviewed } : {}), technicalFailed: categories.filter(value => value === 'failed').length + issues.filter(issue => issue.category === 'technical' && !issue.imageVersionId).length, unavailable: issues.filter(issue => issue.category === 'unavailable').length } : data.counts, warnings: data.warnings,
     results: visibleImages.map(image => {
@@ -351,13 +367,29 @@ export function projectSnapshot(domain: CuratorDomain, engine: RunEngine, config
   return domain.repository.readSnapshot(() => snapshotNow(domain, engine, config, actor, credentialStatus, projection))
 }
 
+function analysisRunsForStyles(domain: CuratorDomain, actor: DomainActor, styleIds: ReadonlySet<string>): RunRecord[] {
+  const latestByStyle = new Map<string, { id: string; createdAt: string }>()
+  for (const id of domain.repository.recordIds('run')) {
+    const hit = domain.repository.project('run', id, run => {
+      if (!canReadRun(domain, run, actor)) return null
+      const spec = specOf(run)
+      if (spec.kind !== 'analyze' || spec.input.buildDataset !== true || typeof spec.input.styleId !== 'string' || !styleIds.has(spec.input.styleId)) return null
+      return { id: run.id, styleId: spec.input.styleId, createdAt: run.createdAt }
+    })
+    if (!hit) continue
+    const prev = latestByStyle.get(hit.styleId)
+    if (!prev || hit.createdAt > prev.createdAt) latestByStyle.set(hit.styleId, { id: hit.id, createdAt: hit.createdAt })
+  }
+  return [...latestByStyle.values()].map(item => domain.require('run', item.id))
+}
+
 /** @param domain Saved collection service. @param styleId Requested collection. @param actor Authenticated reader. @returns Current collection fields without projecting unrelated image cards or task results. */
 export function projectStyle(domain: CuratorDomain, styleId: string, actor: DomainActor): StyleView {
   return domain.repository.readSnapshot(() => {
     const base = styleBase(domain, actor)
     base.styles = base.styles.filter(style => style.id === styleId)
     if (!base.styles.length) throw new CuratorError('reference-unavailable', 'style-read', 'The requested style is unavailable.')
-    return styleViews(domain, base, actor, domain.familyConfirmationStatuses(), domain.repository.list('run').filter(run => canReadRun(domain, run, actor)), projectionIndex(domain))[0]!
+    return styleViews(domain, base, actor, domain.familyConfirmationStatuses(), analysisRunsForStyles(domain, actor, new Set([styleId])), projectionIndex(domain))[0]!
   })
 }
 
@@ -376,7 +408,7 @@ export function projectStyles(domain: CuratorDomain, actor: DomainActor, window:
   return domain.repository.readSnapshot(() => {
     const base = styleBase(domain, actor), page = window(base.styles.map(style => style.id))
     base.styles = base.styles.slice(page.offset, page.offset + page.size)
-    return styleViews(domain, base, actor, domain.familyConfirmationStatuses(), domain.repository.list('run').filter(run => canReadRun(domain, run, actor)), projectionIndex(domain))
+    return styleViews(domain, base, actor, domain.familyConfirmationStatuses(), analysisRunsForStyles(domain, actor, new Set(base.styles.map(style => style.id))), projectionIndex(domain))
   })
 }
 
@@ -402,7 +434,7 @@ function styleViews(domain: CuratorDomain, base: StyleBase, actor: DomainActor, 
     return { styleId: style.id, ...(!includeSamples ? { evidenceLoaded: false } : {}), name: style.name, revision: style.revision, draftId: draft.id, draftRevision: draft.revision,
       archived: style.archived, ...(style.defaultReleaseId ? { defaultReleaseId: style.defaultReleaseId } : {}),
       ...(analysis ? { analysis } : {}),
-      ...(visibleProfile && profileAnalysis ? { modelProfile: { id: visibleProfile.id, revision: visibleProfile.revision, analysisRunId: visibleProfile.analysisRunId, model: visibleProfile.model, stale: !new ModelProfiles(domain).isFresh(visibleProfile, actor), summary: profileAnalysis.summary, samples: includeSamples ? sampleViews(domain, profileAnalysis, actor, familyStatuses, index, visibleProfile) : [], groups: visibleProfile.groups, options: visibleProfile.options.map(option => ({ ...option, rule: ruleView(option.rule) })) } } : {}),
+      ...(visibleProfile && profileAnalysis ? { modelProfile: { id: visibleProfile.id, revision: visibleProfile.revision, analysisRunId: visibleProfile.analysisRunId, model: visibleProfile.model, stale: !new ModelProfiles(domain).isFresh(visibleProfile, actor), summary: profileAnalysis.summary, samples: includeSamples ? sampleViews(domain, profileAnalysis, actor, familyStatuses, index, visibleProfile) : [], groups: visibleProfile.groups, options: (includeSamples ? new ModelProfiles(domain).ruleOptions(visibleProfile) : visibleProfile.options).map(option => ({ ...option, rule: ruleView(option.rule) })) } } : {}),
       rules: draft.rules.map(ruleView), conflicts: draft.conflicts.filter(item => !item.resolved).map(item => item.reason), referenceIds: draft.referenceIds, feedbackIds: draft.feedbackIds,
       releases: base.releases.filter(item => item.styleId === style.id && style.committedReleaseIds.includes(item.id)).map(item => ({ id: item.id, label: `v${item.releaseNumber}`, contentDigest: item.contentDigest, draftRevision: item.draftRevision, validation: item.validation.status, evaluationIds: item.validation.evaluationIds, rules: item.rules.map(ruleView) })),
       candidates: base.candidates.filter(item => item.styleId === style.id).map(item => ({ id: item.id, label: item.id, contentDigest: item.contentDigest, rules: item.rules.map(ruleView) })),

@@ -56,5 +56,20 @@ test('current rules replace the old prompt and zero-style candidates cannot beco
     assert.deepEqual(specOf(f.domain.require('run', legacy.id)), legacySpec)
     assert.equal(f.repository.list('selection').filter(row => row.runId === legacy.id).length, 1)
     assert.ok(f.repository.list('assessment').filter(row => row.runId === legacy.id).every(row => !Object.hasOwn(z.record(z.string(), z.json()).parse(row.data), 'styleMatch')))
+
+    // Verify styleMatching v3 excludes not-applicable preferred rules from denominator without matching all-inapplicable.
+    const rules6 = (['color', 'lighting', 'composition', 'density', 'depth', 'texture'] as const).map((dimension, index) => ({ ...rule, ruleId: `r-${index}`, dimension }))
+    const normalizedWeights = Object.fromEntries(rules6.map(item => [item.dimension, 1 / 6]))
+    const v3Profile = { ...profile, rules: rules6, groups: [], options: rules6.map(item => ({ ...profile.options[0]!, rule: item, groupId: null })), recipe: { ...profile.recipe, styleMatching: { version: 3 as const, minSatisfiedRatio: 0.6 }, preferenceScale: { min: 0, max: 1, weights: normalizedWeights } } }
+    const withTwoNotApplicable = [
+      { ruleId: 'r-0', result: 'satisfied' }, { ruleId: 'r-1', result: 'satisfied' }, { ruleId: 'r-2', result: 'satisfied' },
+      { ruleId: 'r-3', result: 'violated' }, { ruleId: 'r-4', result: 'not-applicable' }, { ruleId: 'r-5', result: 'not-applicable' },
+    ]
+    const v3Result = matchStyle(v3Profile, withTwoNotApplicable, 0.6)
+    assert.equal(v3Result.verdict, 'matched')
+    assert.ok(Math.abs((v3Result.satisfiedWeightRatio ?? 0) - 0.75) < 0.0001)
+    const v2Profile = { ...v3Profile, recipe: { ...v3Profile.recipe, styleMatching: { version: 2 as const, minSatisfiedRatio: 0.6 } } }
+    assert.equal(matchStyle(v2Profile, withTwoNotApplicable, 0.6).verdict, 'unknown')
+    assert.equal(matchStyle(v3Profile, rules6.map(item => ({ ruleId: item.ruleId, result: 'not-applicable' })), 0.6).verdict, 'unknown')
   } finally { await f.cleanup() }
 })

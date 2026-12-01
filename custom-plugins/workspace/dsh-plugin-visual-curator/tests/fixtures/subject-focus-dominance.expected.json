@@ -1,0 +1,5 @@
+[
+  { "observed": "incidental", "verdict": "not-matched" },
+  { "observed": "absent", "verdict": "not-matched" },
+  { "observed": "unknown", "verdict": "unknown" }
+]

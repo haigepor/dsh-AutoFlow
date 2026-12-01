@@ -76,6 +76,7 @@ test('a live image workflow prevents cleanup without cancelling the accepted tas
     const preview = imageStorageViewSchema.parse(await f.action('image-storage-read'))
     assert.equal(preview.cleanupAllowed, false)
     await assert.rejects(f.action('image-storage-clean', { revision: preview.revision, confirm: true }), error => error instanceof CuratorError && error.code === 'constraint-conflict')
+    await assert.rejects(f.action('image-storage-delete', { revision: preview.revision, all: true, confirm: true, confirmation: 'DELETE' }), error => error instanceof CuratorError && error.code === 'constraint-conflict')
     assert(f.repository.list('run').some(run => run.status === 'running'))
   } finally { release.resolve(); await f.jobs.drain(); await f.cleanup() }
 })

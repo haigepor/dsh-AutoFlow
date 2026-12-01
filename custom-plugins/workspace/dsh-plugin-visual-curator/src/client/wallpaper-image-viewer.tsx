@@ -160,7 +160,7 @@ export function createWallpaperImageViewer(React: typeof import('react'), ui: ty
     </>
   }
   return function WallpaperImageViewer(props: ViewerProps) {
-    return <ui.Modal open onClose={props.onClose} title={props.label} closeLabel={props.t('close')} className="vc-image-inspector-modal" contentClassName="vc-image-inspector-shell">
+    return <ui.Modal open onClose={props.onClose} title={props.label} closeLabel={props.t('close')} className="vc-dialog vc-image-inspector-modal" contentClassName="vc-image-inspector-shell">
       <ImageInspection key={`${props.src}:${props.annotated === true}`} {...props} />
     </ui.Modal>
   }

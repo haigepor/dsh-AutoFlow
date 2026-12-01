@@ -31,3 +31,17 @@ export const imageStorageViewSchema = imageStorageUsageSchema.extend({ directory
 export type ImageStorageView = z.infer<typeof imageStorageViewSchema>
 /** A completed cleanup always acknowledges the exact removed file count and byte total. */
 export const imageStorageCleanedSchema = imageStorageViewSchema.required({ freedBytes: true, freedFiles: true })
+
+/** Profile-owned image file identity; callers never supply filesystem paths. */
+export const imageStorageFileIdSchema = z.string().regex(/^[a-f0-9]{64}$/).transform(value => brandString<Branded<'VisualCurator.ImageStorageFileId'>>(value))
+/** Validated profile-local saved-image identity. */
+export type ImageStorageFileId = z.infer<typeof imageStorageFileIdSchema>
+/** Explicit image removal requires a fresh inventory and a second confirmation. */
+export const imageStorageDeleteSchema = z.strictObject({ revision: z.string().min(1), confirm: z.literal(true), confirmation: z.literal('DELETE'), ids: z.array(imageStorageFileIdSchema).min(1).optional(), all: z.literal(true).optional(), excludeIds: z.array(imageStorageFileIdSchema).optional() }).refine(value => (value.all === true) !== (value.ids !== undefined) && (value.excludeIds === undefined || value.all === true), 'Choose selected files or all files; exclusions require all files.')
+/** A human-visible image-file inventory and the effects of clearing it. */
+export const imageStorageCatalogSchema = z.strictObject({
+  revision: z.string(), total: z.number().int().nonnegative(), offset: z.number().int().nonnegative(),
+  totals: z.object({ bytes: z.number().nonnegative(), originals: z.number().int().nonnegative(), passed: z.number().int().nonnegative(), tasks: z.number().int().nonnegative() }),
+  items: z.array(z.object({ id: imageStorageFileIdSchema, bytes: z.number().int().positive(), name: z.string(), kind: z.string(), imageVersionId: z.string().optional(), original: z.boolean(), passed: z.boolean(), tasks: z.number().int().nonnegative() })),
+})
+export type ImageStorageCatalog = z.infer<typeof imageStorageCatalogSchema>

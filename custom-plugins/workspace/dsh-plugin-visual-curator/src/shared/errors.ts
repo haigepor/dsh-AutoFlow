@@ -3,6 +3,9 @@ import { z } from 'zod'
 /** Storage diagnostics omit paths, serialized records and upstream messages. */
 export const storageFailureSchema = z.strictObject({ operation: z.enum(['record', 'manifest']), code: z.string().max(64), attempts: z.number().int().positive(), disposition: z.enum(['retryable', 'restart-required', 'blocked']) })
 
+/** Safe failure fields preserved between saved Runs, pipeline items and workbench responses. */
+export const curatorFailureSchema = z.strictObject({ code: z.string(), stage: z.string(), retryable: z.boolean(), safeMessage: z.string(), suggestedAction: z.string(), storage: storageFailureSchema.optional() })
+
 /** Stable business failures; callers localize codes and never parse upstream text. */
 export type CuratorErrorCode = 'source-framing-conflict' | 'invalid-input' | 'image-resolution-insufficient' | 'constraint-conflict' | 'revision-conflict' | 'operation-conflict' | 'reference-unavailable' | 'configuration-required' | 'capability-unavailable' | 'source-protocol-error' | 'source-continuation-invalid' | 'vision-invalid-output' | 'budget-exhausted' | 'storage-commit-failed' | 'cancelled' | 'owner-denied' | 'writer-occupied'
 

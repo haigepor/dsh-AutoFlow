@@ -86,6 +86,8 @@ export interface StyleAnalysisView {
 
 /** A visible image and its authorized resources; preview searches may expose an unsigned public preview URL. */
 export interface ImageView {
+  /** Proposed geometry is not an accepted final output. */
+  searchPotential?: import('../shared/search-potential.ts').SearchPotential
   /** Source directory identity for the single-image workflow, which can differ from the direct parent artifact. */
   workflowImageVersionId?: string
   previewUrl?: string
@@ -175,7 +177,7 @@ export interface RunView {
   issues?: import('../shared/search-feedback.ts').SearchIssue[]
   delivery?: { status: 'pending' | 'delivered'; directory?: string; files: number }
   owner?: { kind: 'profile' } | { kind: 'session'; sessionId: string }
-  resultSummary?: { selected: number; needsReview: number; candidates: number; target: number | null; rejected?: number; failedImages?: number; technicalFailed?: number; processing?: number; pending?: number; sourceImages?: number; unavailable?: number }
+  resultSummary?: { potentialCandidates?: number; selected: number; needsReview: number; candidates: number; target: number | null; rejected?: number; failedImages?: number; technicalFailed?: number; processing?: number; pending?: number; sourceImages?: number; unavailable?: number }
   resultFilter?: import('../shared/search-feedback.ts').RunResultFilter
   runId: string
   styleId?: string

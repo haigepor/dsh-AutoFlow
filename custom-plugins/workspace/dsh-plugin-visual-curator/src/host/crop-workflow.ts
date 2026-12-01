@@ -143,15 +143,16 @@ export function createCropWorker(deps: CropWorkerDependencies): Worker {
       await ctx.save(stage, { checkpoint: z.record(z.string(), jsonSchema).parse(toJson({ ...dataOf(ctx.current()).checkpoint, ...checkpoint, ...(ctx.spec.kind === 'crop' ? { doneImageIds: checkpoint.cropDoneImageIds } : {}) })), counts, warnings: [...warnings], resultIds: [...new Set([...dataOf(ctx.current()).resultIds, ...records.filter(record => record.kind === 'selection').map(record => record.id)])] }, records)
     }
 
+    const subjectReviewPolicy = ctx.spec.fixed.subjectReviewPolicy === 'dominance-v2' ? 'dominance-v2' : undefined
     const review = async (image: ImageVersion, images: VisionImage[], stage: 'source' | 'final', rules: VisionRule[], parentId?: string): Promise<Assessment> => {
       const identity = recordBase(ctx, 'assessment', { imageId: image.id, stage })
       const reviewBrief = focused ? styleReviewBrief(release, z.string().min(1).parse(ctx.spec.input.taskBrief), rules.map(rule => rule.ruleId)) : taskBrief
-      const input = await modelInput({ ...(focused ? { promptVersion: 'visual-curator-rules-v3' as const } : release.recipe.styleMatching ? { promptVersion: 'visual-curator-rules-v2' as const } : {}), requestId: identity.id, taskBrief: reviewBrief, stage, rules, images: uniqueImages(images), usage: toJson({ ...usage, evaluationRecipe: release.recipe }), protectedContent: usage.protectedContent })
+      const input = await modelInput({ ...(focused ? { promptVersion: 'visual-curator-rules-v3' as const } : release.recipe.styleMatching ? { promptVersion: 'visual-curator-rules-v2' as const } : {}), requestId: identity.id, taskBrief: reviewBrief, ...(subjectReviewPolicy ? { subjectReviewPolicy } : {}), stage, rules, images: uniqueImages(images), usage: toJson({ ...usage, evaluationRecipe: release.recipe }), protectedContent: usage.protectedContent })
       const descriptor = provider.describeRequest(input, 'review')
       const bundle = toJson(descriptor), replay = committedOutput(deps, ctx, bundle)
       const output = replay === undefined ? await ctx.request('vision', bundle, (signal, recordMetadata) => provider.review(input, visionBounds(ctx.spec.config, ctx, signal, recordMetadata))) : visionReviewSchema.parse(replay)
       const validated: VisionReview = focused ? decodeVisionReview(output, input) : output
-      const checked = focused ? subjectReviewResults(release.rules, validated) : { ruleResults: validated.ruleResults, focusRuleIds: [] }
+      const checked = focused ? subjectReviewResults(release.rules, validated, subjectReviewPolicy) : { ruleResults: validated.ruleResults, focusRuleIds: [], focusResults: [] }
       const results: Assessment['ruleResults'] = [
         ...checked.ruleResults.map(result => {
           const rule = release.rules.find(rule => rule.ruleId === result.ruleId)
@@ -163,7 +164,7 @@ export function createCropWorker(deps: CropWorkerDependencies): Worker {
       const strengths = new Map([...release.rules, ...usageRules(usage)].map(rule => [rule.ruleId, rule.strength]))
       const alternatives = focused && release.kind === 'modelProfile' ? new Set(release.options.filter(option => option.enabled && option.groupId !== null).map(option => option.rule.ruleId)) : new Set<string>()
       let verdict = decideAssessment(results.filter(result => !alternatives.has(result.ruleId)).map(result => ({ result: result.result, strength: strengths.get(result.ruleId) ?? 'required' })))
-      const focusVerdict = focused ? subjectFocusVerdict(release, results, checked.focusRuleIds) : 'matched'
+      const focusVerdict = focused ? subjectFocusVerdict(release, checked.focusResults, checked.focusRuleIds) : 'matched'
       if (focusVerdict === 'not-matched') verdict = 'reject'
       else if (focusVerdict === 'unknown' && verdict === 'pass') verdict = 'needs-review'
       if (output.taskRelevance === 'irrelevant') verdict = 'reject'
@@ -175,7 +176,7 @@ export function createCropWorker(deps: CropWorkerDependencies): Worker {
         scores[dimension.data] = release.recipe.preferenceScale.min + score.score * (release.recipe.preferenceScale.max - release.recipe.preferenceScale.min)
       }
       if (stage === 'final' && Object.entries(release.recipe.preferenceScale.weights).some(([dimension, weight]) => weight > 0 && !Object.hasOwn(scores, dimension)) && verdict === 'pass') verdict = 'needs-review'
-      const styleMatch = stage === 'final' && release.kind === 'modelProfile' && release.recipe.styleMatching ? matchStyle(release, results, release.recipe.styleMatching.minSatisfiedRatio, checked.focusRuleIds) : undefined
+      const styleMatch = stage === 'final' && release.kind === 'modelProfile' && release.recipe.styleMatching ? matchStyle(release, results, release.recipe.styleMatching.minSatisfiedRatio, checked.focusRuleIds, checked.focusResults) : undefined
       if (styleMatch?.verdict === 'not-matched') verdict = 'reject'
       else if (styleMatch?.verdict === 'unknown' && verdict === 'pass') verdict = 'needs-review'
       return assessmentSchema.parse({ ...identity, kind: 'assessment', imageVersionId: image.id, runId: ctx.runId, stage, releaseId: release.id, recipeId: release.recipe.id, reviewBundleId: identity.id, technicalStatus: 'completed', verdict, ruleResults: results, cropPotential: output.cropPotential, preferenceScores: scores, data: toJson({ ...(styleMatch ? { styleMatch } : {}), ...(focused ? { subjectFocus: validated.subjectFocus, subjectFocusVerdict: focusVerdict } : {}), requestId: descriptor.requestId, taskRelevance: output.taskRelevance, ...(parentId === undefined ? {} : { parentImageVersionId: parentId }) }) })

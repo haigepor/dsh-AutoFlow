@@ -9,7 +9,7 @@ import { originalRequestBounds, requestBounds } from '../src/host/providers.ts'
 import { SafeHttpClient } from '../src/media/network.ts'
 import { UnsplashApi, UnsplashSourceProvider, unsplashMediaUrl } from '../src/media/unsplash.ts'
 import { imageWorkflowStages, imageWorkflowStageReached, imageWorkflowWindow, imageWorkflowPreviousReview, imageWorkflowArtifact } from '../src/client/workflow-image-branches.ts'
-import { wallpaperItemSchema, wallpaperPlanSchema, wallpaperViewSchema, wallpaperReviewSchema, wallpaperReviewKeys } from '../src/shared/wallpaper.ts'
+import { wallpaperItemSchema, wallpaperPlanSchema, wallpaperViewSchema, wallpaperReviewSchema, wallpaperReviewKeys, wallpaperReworkCount } from '../src/shared/wallpaper.ts'
 import { wallpaperRecovery } from '../src/client/wallpaper-recovery.ts'
 
 test('original transfer limits are explicit for new tasks while legacy specs retain their API deadline', () => {
@@ -85,7 +85,12 @@ test('future canvas steps stay absent and recovery never targets an older displa
   assert.deepEqual(visible(), ['original', 'planning', 'geometry', 'rendering'])
   assert.equal(wallpaperRecovery(view, item, old).kind, 'history')
   assert.equal(wallpaperRecovery(view, item, item.attempts.at(-1)).kind, 'receipt')
-  item.attempts.at(-1)!.outputId = 'saved-output'; item.status = 'technical-failed'; item.failedStep = 'reviewing'
+  const latest = item.attempts.at(-1)
+  assert.ok(latest)
+  latest.generatedImageId = 'saved-native'; item.status = 'rendering'
+  assert.deepEqual(wallpaperRecovery(view, item, latest), { kind: 'retry', step: 'rendering' })
+  assert.equal(wallpaperRecovery(view, item, old).kind, 'history')
+  latest.outputId = 'saved-output'; item.status = 'technical-failed'; item.failedStep = 'reviewing'
   for (const error of ['vision-invalid-output', 'vision-output-truncated']) {
     item.errorCode = error
     assert.deepEqual(wallpaperRecovery(view, item, item.attempts.at(-1)), { kind: 'retry', step: 'reviewing' })
@@ -116,6 +121,23 @@ test('progressive windows preserve reached stages and distinguish the previous f
   const history = imageWorkflowWindow(item, item.attempts.at(-1), 'planning').map(step => step.stage)
   assert.deepEqual(history.slice(0, 3), ['original', 'planning', 'geometry'])
   assert.ok(history.includes('rendering'))
+})
+
+test('a returned native preview with an alignment concern requests pixel review instead of another receipt', () => {
+  const plan = wallpaperPlanSchema.parse({ version: 1, imageVersionId: 'original', mode: 'single', subject: 'Perfume', evidence: 'Saved source', priorities: [], anchors: [], truncations: [], uncertainties: [], regions: [], placement: { scale: 1, left: 0, top: 0 }, reason: 'Saved layout' })
+  const item = wallpaperItemSchema.parse({ imageVersionId: 'source', originalId: 'original', familyId: 'family', status: 'needs-review', failedStep: 'rendering', attempts: [{ revision: 1, plan, checks: [], needsOutpaint: true, compositionMode: 'generated-canvas-v1', generation: { id: 'operation', provider: 'fixture', model: 'fixture', taskId: 'task' }, generatedImageId: 'native', expansionPreview: { imageVersionId: 'preview', kind: 'expansion' }, generationAlignment: { result: 'misaligned-source', wholeSourceCorrelation: 0.1, placedSourceCorrelation: 0.7, protectedSourceCorrelation: 0.58 } }] })
+  const view = wallpaperViewSchema.parse({ runId: 'run', sourceRunId: 'run', status: 'completed', settings: {}, state: { version: 2, sourceRunId: 'run', skillVersion: 'fixture', items: [item] }, resources: {}, sourceImages: {}, total: 1, offset: 0, counts: {}, warnings: [], generationReceipts: { operation: 'succeeded' } })
+  assert.deepEqual(wallpaperRecovery(view, item, item.attempts[0]), { kind: 'recompose' })
+  const prior = { ...item.attempts[0]!, revision: 0 }
+  assert.deepEqual(wallpaperRecovery(view, item, prior), { kind: 'history' })
+  const reviewed = { ...structuredClone(item.attempts[0]!), revision: 2, retryFrom: 'reviewing' as const, retryTarget: 'rendering' as const, outputId: 'reviewed-output' }
+  item.attempts.push(reviewed)
+  assert.equal(wallpaperReworkCount(item), 0, 'Reviewing the same receipt does not consume a corrective image attempt')
+  item.attempts.push({ ...reviewed, revision: 3, generation: { id: 'corrected-operation', provider: 'fixture', model: 'fixture', taskId: 'corrected-task' } })
+  assert.equal(wallpaperReworkCount(item), 1, 'A new corrective generation still consumes its allowance')
+  item.attempts.splice(1)
+  delete item.attempts[0]!.generatedImageId; delete item.attempts[0]!.expansionPreview
+  assert.deepEqual(wallpaperRecovery(view, item, item.attempts[0]), { kind: 'receipt' })
 })
 
 test('subject, layout and pre-enhancement images stay fixed when review overlays and enhanced output change', () => {

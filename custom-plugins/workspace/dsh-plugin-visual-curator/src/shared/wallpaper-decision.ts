@@ -10,8 +10,8 @@ const rect = z.strictObject({ x: z.number().finite().min(0).max(1), y: z.number(
 
 /** New tasks freeze these decision-only limits; an absent legacy policy remains absent. */
 export const wallpaperDecisionSettingsSchema = z.strictObject({
-  version: z.literal('wallpaper-decision-v1').default('wallpaper-decision-v1'), enabled: z.boolean().default(true),
-  maxRoundsPerImage: z.number().int().min(1).max(4).default(2), maxDetailRequests: z.number().int().min(0).max(2).default(1),
+  version: z.literal('wallpaper-decision-v1').default('wallpaper-decision-v1'), enabled: z.boolean().default(false),
+  maxRoundsPerImage: z.number().int().min(1).max(4).default(2), maxDetailRequests: z.number().int().min(0).max(2).default(0),
   reasoningEffort: z.string().trim().min(1).max(128).optional(),
 })
 /** Decision limits do not reset image-edit counts, request budgets or model defaults. */

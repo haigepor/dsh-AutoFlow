@@ -1,7 +1,7 @@
 /** Frozen style coverage and original/output subject evidence independently constrain wallpaper acceptance. */
 import { z } from 'zod'
 import type { StyleStandard, Json, PixelRect } from '../shared/model.ts'
-import { wallpaperGeometry, wallpaperPracticalRegionBoundary, wallpaperProtectedBounds, type WallpaperSourceLayout } from '../shared/wallpaper-geometry.ts'
+import { wallpaperGeometry, wallpaperPracticalRegionBoundary, wallpaperProtectedBounds, wallpaperSubjectBounds, type WallpaperSourceLayout } from '../shared/wallpaper-geometry.ts'
 import { wallpaperActualBoundary } from './wallpaper-boundary.ts'
 import { CuratorError } from '../shared/errors.ts'
 import { wallpaperSubjectIntegritySchema, wallpaperReviewKeys, wallpaperReviewSchema, wallpaperReviewV2Schema, wallpaperReviewV3Schema, wallpaperReviewV4Schema, wallpaperSourceReviewSchema, wallpaperSourceReviewV2Schema, wallpaperSourceReviewV3Schema, wallpaperSourceReviewV4Schema, wallpaperStoredSourceReviewV3Schema, wallpaperStoredSourceReviewV4Schema, type WallpaperPlan, type WallpaperSettings, wallpaperStoredSourceReviewV2Schema, wallpaperStoredReviewV4Schema, wallpaperStoredReviewV2Schema, wallpaperStoredReviewV3Schema, wallpaperSubjectCheck, type WallpaperReview } from '../shared/wallpaper.ts'
@@ -14,8 +14,45 @@ import { MediaError } from '../media/errors.ts'
 import type { VisionInput } from '../media/vision.ts'
 import { wallpaperBoundaryReviewNeeded, wallpaperExpansionReview, wallpaperPracticalAcceptance } from '../shared/wallpaper-policy.ts'
 import { wallpaperPracticalReviewSchema, type WallpaperPracticalReview } from '../shared/wallpaper-practical.ts'
+import { wallpaperMeasuredSourceLayout, type WallpaperSourceMeasurementContext } from './wallpaper-source-measurement.ts'
 
 export { wallpaperBoundaryReviewNeeded } from '../shared/wallpaper-policy.ts'
+
+type SourceMeasurements = NonNullable<Extract<WallpaperPracticalReview, { protocol: 'practical-v2' }>['sourceMeasurements']>
+const sourceMeasurementUnconfirmed = '原图可见尺寸测量尚未确认，已保留原保护范围与成品证据；确认测量后再判断相对大小。'
+
+function sourceMeasurementComparison(sourceLayout: WallpaperSourceLayout | undefined, evidence: SourceMeasurements | undefined, settings: WallpaperSettings, context?: WallpaperSourceMeasurementContext): { layout: WallpaperSourceLayout | undefined; status?: 'calibrated' | 'unknown' } {
+  evidence = context?.verifiedSourceMeasurements ?? evidence
+  if (!context) return { layout: sourceLayout }
+  if (evidence && context && evidence.sourceImageVersionId === context.sourceImageVersionId && !evidence.measurements.length && (!context.objectRoles || context.objectRoles.every(object => object.role === 'supporting'))
+    && !sourceLayout?.expectedSubjects?.length && !sourceLayout?.expectedActionParts?.length) return { layout: sourceLayout, status: 'calibrated' }
+  const expectedIds = new Set([...(sourceLayout?.expectedSubjects?.map(subject => subject.entityId) ?? []), ...(sourceLayout?.expectedActionParts?.map(part => part.entityId) ?? [])])
+  const complete = context?.objectRoles !== undefined || evidence && evidence.measurements.length === expectedIds.size && new Set(evidence.measurements.map(row => row.entityId)).size === expectedIds.size && evidence.measurements.every(row => expectedIds.has(row.entityId))
+  const layout = evidence && context && evidence.sourceImageVersionId === context.sourceImageVersionId && complete
+    ? wallpaperMeasuredSourceLayout(sourceLayout, evidence, context.sourceGeometry, context.placement, settings, context.objectRoles) : sourceLayout
+  if (layout !== sourceLayout) return { layout, status: 'calibrated' }
+  if (!sourceLayout) return { layout: sourceLayout, status: 'unknown' }
+  const { expectedSubjects: _subjects, expectedActionParts: _parts, ...safety } = sourceLayout
+  return { layout: safety, status: 'unknown' }
+}
+
+const genuineUncertaintyPattern = /(?:无法确认|无法判断|无法分辨|无法辨认|看不清|辨认不清|证据不足|模糊|遮挡|截断|未知|缺失|不确定|待复核|存疑|cannot\s+(?:be\s+)?(?:confirm|verify|determine|tell|distinguish)|unclear|uncertain|insufficient|unreadable|obscured|ambiguous|unknown|blurry|occluded|missing)/i
+
+function partitionPracticalUncertainties(review: WallpaperPracticalReview): { blocking: string[]; advisory: string[] } {
+  const missingFoliage = review.actualLayout.regions.flatMap(region => 'attachedFoliage' in region && region.attachedFoliage?.status === 'unknown' ? [`${region.name} · ${region.attachedFoliage.reason}`] : [])
+  if (review.protocol !== 'practical-v2' || review.mode === 'uncertain' || missingFoliage.length > 0
+    || review.defects.some(defect => defect.severity === 'major' && defect.kind !== 'layout')
+    || review.sourceStyle.result !== 'satisfied'
+    || review.sourcePreservation.some(row => row.framing.result !== 'satisfied' || row.appearance.result !== 'satisfied' || row.relationships.result !== 'satisfied')) {
+    return { blocking: [...missingFoliage, ...review.uncertainties], advisory: [] }
+  }
+  const blocking: string[] = [], advisory: string[] = []
+  for (const item of review.uncertainties) {
+    if (genuineUncertaintyPattern.test(item)) blocking.push(item)
+    else advisory.push(item)
+  }
+  return { blocking, advisory }
+}
 
 function practicalReviewFields(review: WallpaperPracticalReview): z.infer<typeof wallpaperSourceReviewV4Schema> {
   const accepted = { result: 'satisfied' as const, reason: '按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。' }
@@ -27,8 +64,7 @@ function practicalReviewFields(review: WallpaperPracticalReview): z.infer<typeof
     issues.push({ kind: check === 'background' ? 'background' : check === 'style' ? 'style' : 'preservation', check, code: defect.kind === 'collage-seam' ? 'collage-seam' : 'other', reason: defect.reason,
       ...(defect.outputRect ? { evidence: { kind: check === 'background' ? 'background-artifact' : check === 'style' ? 'style-change' : check === 'clarity' ? 'detail-loss' : 'distorted-structure', entityIds: [], imageVersionId: review.outputImageVersionId, outputRect: defect.outputRect } } : {}) })
   }
-  const missingFoliage = review.actualLayout.regions.flatMap(region => 'attachedFoliage' in region && region.attachedFoliage?.status === 'unknown' ? [`${region.name} · ${region.attachedFoliage.reason}`] : [])
-  const uncertainties = [...missingFoliage, ...review.uncertainties]
+  const { blocking: uncertainties } = partitionPracticalUncertainties(review)
   const uncertain = uncertainties.length > 0 || review.mode === 'uncertain'
   const uncertainty = { result: 'unknown' as const, reason: uncertainties.join('；') || '实际主体范围尚无法确认，需要人工复核。' }
   if (uncertain && checks.subject.result === 'satisfied') checks.subject = uncertainty
@@ -172,17 +208,18 @@ export function applyWallpaperStyleReview(output: unknown, standard: StyleStanda
   return wallpaperStoredReviewV2Schema.parse({ ...review, checks: { ...review.checks, style: { result, reason } }, modelStyleCheck: review.checks.style, styleMatch, issues: styleMatch.verdict === 'matched' ? review.issues.filter(issue => issue.kind !== 'style') : review.issues })
 }
 
-/** @param output Strict direct-original review. @param edgeRepairAuthorized Saved task policy and local evidence authorize frame-edge continuation; omission retains source completeness veto. @param settings Frozen bounds required for complete-canvas review. @param sourceLayout Frozen output focus and minimum source-relative size. @param sourcePreservation Verified preservation rows from the same original/output pair when rechecking a merged detail review. @returns Source-grounded subject checks plus every independent quality result. */
-export function applyWallpaperSourceReview(output: unknown, edgeRepairAuthorized = false, settings?: WallpaperSettings, sourceLayout?: WallpaperSourceLayout, sourcePreservation?: Extract<WallpaperPracticalReview, { protocol: 'practical-v2' }>['sourcePreservation']): WallpaperReview {
+/** @param output Strict direct-original review. @param edgeRepairAuthorized Saved task policy and local evidence authorize frame-edge continuation; omission retains source completeness veto. @param settings Frozen bounds required for complete-canvas review. @param sourceLayout Frozen output focus and minimum source-relative size. @param sourcePreservation Verified preservation rows from the same original/output pair when rechecking a merged detail review. @param sourceMeasurementContext Frozen original mapping for the source-visible measurements requested by new tasks. @returns Source-grounded subject checks plus every independent quality result. */
+export function applyWallpaperSourceReview(output: unknown, edgeRepairAuthorized = false, settings?: WallpaperSettings, sourceLayout?: WallpaperSourceLayout, sourcePreservation?: Extract<WallpaperPracticalReview, { protocol: 'practical-v2' }>['sourcePreservation'], sourceMeasurementContext?: WallpaperSourceMeasurementContext): WallpaperReview {
   const practical = wallpaperPracticalReviewSchema.safeParse(output)
   const balanced = wallpaperSourceReviewV4Schema.safeParse(practical.success ? practicalReviewFields(practical.data) : output)
   if (balanced.success) {
     balanced.data = applyWallpaperInventory(balanced.data)
     if (!settings) throw new CuratorError('constraint-conflict', 'wallpaper-review', 'Complete-canvas review requires frozen output geometry.')
     const { actualLayout: observedLayout, sourceCorrespondence, issues: modelIssues, reviewVersion: _version, inventory: _inventory, newForeground: _newForeground, ...source } = balanced.data
+    const measuredEdges = settings.sourceIntentPolicy?.alignment === 'subject-fill-v1' && settings.sourceIntentPolicy.wholeSubjectSafety === 'extrema-v2'
     const actualLayout = { ...observedLayout, regions: observedLayout.regions.map(region => {
       const evidence = modelIssues.flatMap(issue => issue.evidence?.kind === 'safe-area-overflow' && issue.code !== 'minor-peripheral-overflow' && issue.evidence.imageVersionId === observedLayout.imageVersionId && region.scope === 'core' && region.entityId && issue.evidence.entityIds.includes(region.entityId) ? [issue.evidence.outputRect] : [])
-      if (wallpaperExpansionReview(settings)?.version === 'expansion-first-v2' && region.scope === 'core' && region.role === 'subject' && region.entityId
+      if (!measuredEdges && wallpaperExpansionReview(settings)?.version === 'expansion-first-v2' && region.scope === 'core' && region.role === 'subject' && region.entityId
         && !sourceLayout?.expectedSubjects?.some(subject => subject.entityId === region.entityId && subject.hasAccessory)) {
         for (const part of observedLayout.regions) if (part.scope === 'peripheral' && part.entityId === region.entityId && part.role === 'subject') evidence.push(part.rect)
       }
@@ -194,7 +231,15 @@ export function applyWallpaperSourceReview(output: unknown, edgeRepairAuthorized
     const hasSubject = actualLayout.regions.some(region => region.role === 'subject')
     const preservation = practical.success && practical.data.protocol === 'practical-v2' ? practical.data.sourcePreservation : sourcePreservation
     const preservedActionParts = new Set(preservation?.filter(row => row.framing.result === 'satisfied' && row.appearance.result === 'satisfied' && row.relationships.result === 'satisfied').map(row => row.entityId))
-    const boundary = wallpaperActualBoundary(actualLayout, wallpaperPracticalAcceptance(settings) ? source.subjectIntegrity.mode : hasSubject ? 'group' : source.subjectIntegrity.mode, settings, sourceLayout, preservedActionParts)
+    const sourceMeasurements = sourceMeasurementContext?.verifiedSourceMeasurements ?? (practical.success && practical.data.protocol === 'practical-v2' ? practical.data.sourceMeasurements : undefined)
+    const comparison = sourceMeasurementComparison(sourceLayout, sourceMeasurements, settings, sourceMeasurementContext)
+    const visualReviewClean = sourceCorrespondence.result === 'satisfied'
+      && source.checks.subject.result === 'satisfied'
+      && source.checks.clarity.result === 'satisfied'
+      && source.checks.background.result === 'satisfied'
+      && source.checks.style.result === 'satisfied'
+      && !modelIssues.some(issue => issue.kind !== 'layout' && issue.kind !== 'readability')
+    const boundary = wallpaperActualBoundary(actualLayout, wallpaperPracticalAcceptance(settings) ? source.subjectIntegrity.mode : hasSubject ? 'group' : source.subjectIntegrity.mode, settings, comparison.layout, preservedActionParts, visualReviewClean)
     const checks = { ...base.checks }, modelProtectionCheck = balanced.data.checks.protection
     if (hasSubject && source.subjectIntegrity.output.extent === 'not-applicable') checks.subject = { result: 'unknown', reason: '实际成品标有主体范围，须独立确认其完整性，不能记为不适用' }
     const issues = [...(base.issues.length > modelIssues.length ? [{ ...base.issues[0]!, check: 'subject' as const, code: 'other' as const }] : []), ...modelIssues]
@@ -209,13 +254,19 @@ export function applyWallpaperSourceReview(output: unknown, edgeRepairAuthorized
     const protectionIssues = modelIssues.filter(issue => issue.check === 'protection')
     const minorOnly = !boundary.hard.length && boundary.warnings.length > 0 && protectionIssues.length > 0 && protectionIssues.every(issue => issue.code === 'minor-peripheral-overflow')
     if (minorOnly && checks.protection.result === 'violated') checks.protection = { result: 'satisfied', reason: '外围细节越界在冻结面积容差内；主体核心与关键部位仍满足安全区' }
+    if (comparison.status === 'unknown') {
+      if (checks.protection.result !== 'violated') checks.protection = { result: 'unknown', reason: sourceMeasurementUnconfirmed }
+      issues.push({ kind: 'unknown', check: 'protection', code: 'other', reason: sourceMeasurementUnconfirmed })
+    }
     const effectiveIssues = minorOnly ? issues.filter(issue => issue.check !== 'protection' || issue.code !== 'minor-peripheral-overflow') : issues
     const effective = { ...balanced.data, actualLayout, modelChecks: balanced.data.checks, ...(edgeRepairAuthorized ? { sourceRepairAuthorized: true } : {}), checks, issues: effectiveIssues.slice(0, 32), layoutChecks: boundary.hard, layoutWarnings: boundary.warnings, modelProtectionCheck, modelIssues }
     if (!practical.success) return wallpaperStoredSourceReviewV4Schema.parse(effective)
-    const warnings = practical.data.defects.filter(defect => defect.severity === 'minor' || defect.kind === 'layout').map(defect => defect.reason)
+    const { blocking: blockingUncertainties, advisory: advisoryUncertainties } = partitionPracticalUncertainties(practical.data)
+    const warnings = [...practical.data.defects.filter(defect => defect.severity === 'minor' || defect.kind === 'layout').map(defect => defect.reason), ...advisoryUncertainties]
     const sourceUnknowns = practical.data.protocol === 'practical-v2' ? [...practical.data.sourcePreservation.flatMap(row => (['framing', 'appearance', 'relationships'] as const).filter(key => row[key].result === 'unknown').map(key => `${row.entityId} · ${key}: ${row[key].reason}`)), ...(practical.data.sourceStyle.result === 'unknown' ? [practical.data.sourceStyle.reason] : [])] : []
-    const uncertainties = [...(practical.data.mode === 'uncertain' && !practical.data.uncertainties.length ? ['实际主体范围尚无法确认，需要人工复核。'] : practical.data.uncertainties), ...sourceUnknowns].slice(0, 4)
-    return wallpaperStoredSourceReviewV4Schema.parse({ ...effective, layoutWarnings: [...effective.layoutWarnings, ...warnings], practicalReview: { version: practical.data.protocol, warnings, uncertainties, ...(practical.data.protocol === 'practical-v2' ? { sourcePreservation: practical.data.sourcePreservation, sourceStyle: practical.data.sourceStyle } : {}) } })
+    const measurementUnknowns = comparison.status === 'unknown' ? [sourceMeasurementUnconfirmed, ...(sourceMeasurements?.measurements.flatMap(row => row.result === 'unknown' ? [`${row.entityId}: ${row.reason}`] : []) ?? [])] : []
+    const uncertainties = [...measurementUnknowns, ...(practical.data.mode === 'uncertain' && !blockingUncertainties.length ? ['实际主体范围尚无法确认，需要人工复核。'] : blockingUncertainties), ...sourceUnknowns].slice(0, 4)
+    return wallpaperStoredSourceReviewV4Schema.parse({ ...effective, layoutWarnings: [...effective.layoutWarnings, ...warnings], practicalReview: { version: practical.data.protocol, warnings, uncertainties, ...(practical.data.protocol === 'practical-v2' ? { sourcePreservation: practical.data.sourcePreservation, sourceStyle: practical.data.sourceStyle, ...(sourceMeasurements ? { sourceMeasurements } : {}), ...(comparison.status ? { sourceMeasurementStatus: comparison.status } : {}) } : {}) } })
   }
   const canvas = wallpaperSourceReviewV3Schema.safeParse(output)
   if (canvas.success) {
@@ -251,11 +302,11 @@ type SafetyEdge = 'left' | 'right' | 'top' | 'bottom'
 function subjectOutside(region: ActualRegion, settings: WallpaperSettings): boolean {
   const { x, y, width, height } = region.rect
   const boundary = wallpaperPracticalRegionBoundary({ ...region, left: x * settings.width, top: y * settings.height, width: width * settings.width, height: height * settings.height }, settings)
-  return boundary?.hard.some(check => check.startsWith('subject-overflow:')) === true
+  return boundary?.hard.some(check => check.startsWith('subject-overflow:') || check.startsWith('safe-top-overlap:')) === true
 }
 
-/** @param final Independent review of the delivered file. @param native Review of the same verified full frame before resizing. @param settings Frozen safety policy. @param sourceLayout Frozen placement targets. @returns Final quality findings with a consistent geometry measurement for the same visible main subjects. */
-export function applyWallpaperStableFrameReview(final: BalancedReview, native: BalancedReview, settings: WallpaperSettings, sourceLayout?: WallpaperSourceLayout): BalancedReview {
+/** @param final Independent review of the delivered file. @param native Review of the same verified full frame before resizing. @param settings Frozen safety policy. @param sourceLayout Frozen placement targets. @param sourceMeasurementContext Same frozen original mapping used before resizing. @returns Final quality findings with a consistent geometry measurement for the same visible main subjects. */
+export function applyWallpaperStableFrameReview(final: BalancedReview, native: BalancedReview, settings: WallpaperSettings, sourceLayout?: WallpaperSourceLayout, sourceMeasurementContext?: WallpaperSourceMeasurementContext): BalancedReview {
   if (native.checks.protection.result === 'unknown' || native.practicalReview?.uncertainties.length
     || final.modelIssues.some(issue => issue.check === 'protection' && issue.evidence?.kind === 'safe-area-overflow')) return final
   const ordinarySubject = (region: ActualRegion) => region.role === 'subject' && region.scope === 'core' && region.safetyClass !== 'automobile'
@@ -270,17 +321,26 @@ export function applyWallpaperStableFrameReview(final: BalancedReview, native: B
     ordinarySubject(region) && !subjectOutside(region, settings)
     && !sourceLayout?.expectedSubjects?.some(subject => subject.entityId === region.entityId && subject.attachedFoliage) ? matching.get(identity(region))! : region) }
   const preserved = new Set(final.practicalReview?.sourcePreservation?.filter(row => row.framing.result === 'satisfied' && row.appearance.result === 'satisfied' && row.relationships.result === 'satisfied').map(row => row.entityId))
-  const { hard, warnings } = wallpaperActualBoundary(actualLayout, final.subjectIntegrity.mode, settings, sourceLayout, preserved)
+  const comparison = sourceMeasurementComparison(sourceLayout, final.practicalReview?.sourceMeasurements, settings, sourceMeasurementContext)
+  const visualReviewClean = final.sourceCorrespondence.result === 'satisfied'
+    && final.checks.subject.result === 'satisfied'
+    && final.checks.clarity.result === 'satisfied'
+    && final.checks.background.result === 'satisfied'
+    && final.checks.style.result === 'satisfied'
+    && !final.modelIssues.some(issue => issue.kind !== 'layout' && issue.kind !== 'readability')
+  const { hard, warnings } = wallpaperActualBoundary(actualLayout, final.subjectIntegrity.mode, settings, comparison.layout, preserved, visualReviewClean)
   const reason = hard.join('；')
   const issues = final.issues.filter(issue => issue.kind !== 'layout' || issue.check !== 'protection' || !!issue.evidence)
   if (hard.length) issues.unshift({ kind: 'layout', check: 'protection', code: 'other', reason })
+  if (comparison.status === 'unknown') issues.push({ kind: 'unknown', check: 'protection', code: 'other', reason: sourceMeasurementUnconfirmed })
   return {
     ...final,
     actualLayout,
-    checks: { ...final.checks, protection: hard.length ? { result: 'violated', reason } : final.modelProtectionCheck },
+    checks: { ...final.checks, protection: hard.length ? { result: 'violated', reason } : comparison.status === 'unknown' && final.modelProtectionCheck.result !== 'violated' ? { result: 'unknown', reason: sourceMeasurementUnconfirmed } : final.modelProtectionCheck },
     issues: issues.slice(0, 32),
     layoutChecks: hard,
     layoutWarnings: [...new Set([...warnings, ...(final.practicalReview?.warnings ?? [])])],
+    ...(final.practicalReview && comparison.status ? { practicalReview: { ...final.practicalReview, sourceMeasurementStatus: comparison.status, ...(comparison.status === 'unknown' ? { uncertainties: [sourceMeasurementUnconfirmed, ...final.practicalReview.uncertainties.filter(reason => reason !== sourceMeasurementUnconfirmed)].slice(0, 4) } : {}) } } : {}),
   }
 }
 const safetyEdges: readonly SafetyEdge[] = ['left', 'right', 'top', 'bottom']
@@ -294,6 +354,7 @@ export interface WallpaperSafetyCropTarget {
   role: ActualRegion['role']
   edge: SafetyEdge
   outsideOnly?: true
+  expectedFrameContact?: true
   thresholdLine?: number
   contestedClearance?: true
   component?: 'attached-foliage'
@@ -312,13 +373,31 @@ function boundaryCropPadding(settings: WallpaperSettings, policy: NonNullable<Re
     (policy.version === 'practical-v2' ? policy.nearBoundaryRecheck?.maximumOutputShortSideRatio ?? 0 : 0) * Math.min(settings.width, settings.height))
 }
 
-/** @param review Initial review on the actual target pixels. @param settings Frozen safety rectangle and inspection window. @param corroboratedFrame Whether delivery kept the prior native framing. @param savedMeasurements Completed observations of the same output bytes, used to locate disputed edges. @param verifyVerticalGroup Require the actual highest and lowest subject endpoints even when the overview estimates fit. @param sourceLayout Frozen source components requiring independent native measurements. @returns Crops around vulnerable parts, vehicle edges and disputed or required subject extents. */
-export function wallpaperSafetyReviewRegions(review: BalancedReview, settings: WallpaperSettings, corroboratedFrame = false, savedMeasurements: readonly BalancedReview[] = [], verifyVerticalGroup = false, sourceLayout?: WallpaperSourceLayout): WallpaperSafetyCropTarget[] {
+/** @param review Initial review on the actual target pixels. @param settings Frozen safety rectangle and inspection window. @param corroboratedFrame Whether delivery kept the prior native framing. @param savedMeasurements Completed observations of the same output bytes, used to locate disputed edges. @param verifyVerticalGroup Require the actual highest and lowest subject endpoints even when the overview estimates fit. @param sourceLayout Frozen source components requiring independent native measurements. @param wholeEntityContext Include the complete estimated entity in each measurement crop; absent or false retains historical edge strips. @param violatedStrictEdgesOnly Restrict inspection to currently violated hard edges; false retains required and near-boundary evidence. @returns Crops around vulnerable parts, vehicle edges and disputed or required subject extents. */
+export function wallpaperSafetyReviewRegions(review: BalancedReview, settings: WallpaperSettings, corroboratedFrame = false, savedMeasurements: readonly BalancedReview[] = [], verifyVerticalGroup = false, sourceLayout?: WallpaperSourceLayout, wholeEntityContext = false, violatedStrictEdgesOnly = false): WallpaperSafetyCropTarget[] {
   const policy = wallpaperPracticalAcceptance(settings)
   if (policy?.version !== 'practical-v2') return []
   const { width, height } = settings, bounds = wallpaperProtectedBounds(settings)
   const padding = boundaryCropPadding(settings, policy)
-  if (!padding) return []
+  if (!padding && !sourceLayout?.expectedFrameContacts?.length) return []
+  const inspectionRect = (rect: ActualRegion['rect'], entity: ActualRegion['rect']) => {
+    if (!wholeEntityContext) return rect
+    const x = Math.max(0, Math.min(rect.x, entity.x - padding / width)), y = Math.max(0, Math.min(rect.y, entity.y - padding / height))
+    return { x, y, width: Math.min(1, Math.max(rect.x + rect.width, entity.x + entity.width + padding / width)) - x,
+      height: Math.min(1, Math.max(rect.y + rect.height, entity.y + entity.height + padding / height)) - y }
+  }
+  const inspectApproaching = settings.sourceIntentPolicy?.alignment === 'subject-fill-v1' && settings.sourceIntentPolicy.boundaryInspection === 'projected-crop-v1'
+  const frameTargets: WallpaperSafetyCropTarget[] = (sourceLayout?.expectedFrameContacts ?? []).flatMap(contact =>
+    review.actualLayout.regions.flatMap((region, regionIndex) => {
+      if (region.entityId !== contact.entityId || region.role !== contact.role || region.scope !== 'core') return []
+      const { rect } = region, { edge } = contact
+      const centerX = rect.x + rect.width / 2, centerY = rect.y + rect.height / 2
+      const x = Math.max(0, edge === 'left' ? 0 : edge === 'right' ? centerX : rect.x - padding / width)
+      const y = Math.max(0, edge === 'top' ? 0 : edge === 'bottom' ? centerY : rect.y - padding / height)
+      const right = Math.min(1, edge === 'right' ? 1 : edge === 'left' ? centerX : rect.x + rect.width + padding / width)
+      const bottom = Math.min(1, edge === 'bottom' ? 1 : edge === 'top' ? centerY : rect.y + rect.height + padding / height)
+      return [{ regionIndex, entityId: region.entityId, name: region.name, role: region.role, edge, expectedFrameContact: true as const, rect: { x, y, width: right - x, height: bottom - y } }]
+    }))
   const lines = { left: bounds.critical.left / width, right: bounds.critical.right / width, top: bounds.top / height, bottom: bounds.critical.bottom / height }
   const earlierRegions = savedMeasurements.flatMap(saved => saved.actualLayout.regions).filter(region => region.scope === 'core')
   const subjects = verifyVerticalGroup ? review.actualLayout.regions.flatMap((region, regionIndex) => region.scope === 'core' && region.role === 'subject' ? [{ region, regionIndex }] : []) : []
@@ -328,21 +407,29 @@ export function wallpaperSafetyReviewRegions(review: BalancedReview, settings: W
   const groupTargets: WallpaperSafetyCropTarget[] = upper && lower ? ([['top', upper], ['bottom', lower]] as const).map(([edge, { region, regionIndex }]) => {
     const point = edgePositions(region.rect)[edge], x = Math.max(0, region.rect.x - padding / width), y = Math.max(0, point - groupPadding)
     return { regionIndex, entityId: region.entityId, role: region.role, name: region.name, edge,
-      rect: { x, y, width: Math.min(1, region.rect.x + region.rect.width + padding / width) - x, height: Math.min(1, point + groupPadding) - y } }
+      rect: inspectionRect({ x, y, width: Math.min(1, region.rect.x + region.rect.width + padding / width) - x, height: Math.min(1, point + groupPadding) - y }, region.rect) }
   }) : []
   const foliageTargets: WallpaperSafetyCropTarget[] = review.actualLayout.regions.flatMap((region, regionIndex) =>
-    region.role === 'subject' && region.scope === 'core' && sourceLayout?.expectedSubjects?.some(subject => subject.attachedFoliage && subject.entityId === region.entityId)
+    region.role === 'subject' && region.scope === 'core'
+      && sourceLayout?.expectedSubjects?.some(subject => subject.attachedFoliage && subject.entityId === region.entityId)
+      && (settings.compositionPolicy?.version !== 'category-aware-v2'
+        || review.checks.protection.result !== 'satisfied'
+        || (region.rect.y - lines.top) * height <= Math.max(padding, 220))
       ? [{ regionIndex, entityId: region.entityId, name: region.name, role: region.role, edge: 'top', component: 'attached-foliage',
         rect: { x: 0, y: 0, width: 1, height: Math.min(1, Math.max(lines.top, region.rect.y + region.rect.height) + padding / height) } }] : [])
   const safetyTargets = review.actualLayout.regions.flatMap((region, regionIndex) => {
     if (region.scope !== 'core') return []
-    const strict = region.role === 'critical' || region.safetyClass === 'automobile'
+    const subjectBounds = wallpaperSubjectBounds(settings, region.safetyClass)
+    const lines = { left: subjectBounds.left / width, right: subjectBounds.right / width, top: subjectBounds.top / height, bottom: subjectBounds.bottom / height }
+    const strict = !!settings.compositionPolicy || region.role === 'critical' || region.safetyClass === 'automobile'
     const outside = !strict && region.role === 'subject' && subjectOutside(region, settings)
     const earlier = region.entityId ? earlierRegions.filter(other => other.entityId === region.entityId && other.role === region.role) : []
     const disputed = earlier.some(other => subjectOutside(other, settings) !== outside)
     const positions = edgePositions(region.rect)
     const stackEdges = sourceLayout?.stackedSubjects ? groupTargets.filter(target => target.regionIndex === regionIndex).map(target => target.edge) : []
-    if (!strict && !disputed && !(corroboratedFrame && outside) && !stackEdges.length) return []
+    const traditional = strict || disputed || corroboratedFrame && outside || stackEdges.length > 0
+    const checkClose = inspectApproaching && !strict && !outside && review.checks.protection.result === 'satisfied'
+    if (!checkClose && !traditional) return []
     const observations = [positions, ...earlier.map(other => edgePositions(other.rect))]
     const envelope = { left: Math.min(...observations.map(box => box.left)), right: Math.max(...observations.map(box => box.right)),
       top: Math.min(...observations.map(box => box.top)), bottom: Math.max(...observations.map(box => box.bottom)) }
@@ -350,34 +437,48 @@ export function wallpaperSafetyReviewRegions(review: BalancedReview, settings: W
     const padX = Math.max(padding / width, range('left'), range('right'))
     const padY = Math.max(stackEdges.length ? groupPadding : padding / height, range('top'), range('bottom'))
     const overflowing = (edge: SafetyEdge) => edge === 'left' || edge === 'top' ? envelope[edge] < lines[edge] : envelope[edge] > lines[edge]
+    const close = checkClose ? safetyEdges.filter(edge => (positions[edge] - lines[edge]) * (edge === 'left' || edge === 'right' ? width : height)
+      * (edge === 'left' || edge === 'top' ? 1 : -1) <= padding) : []
+    const worst = { left: positions.left - padding / width, right: positions.right + padding / width, top: positions.top - padding / height, bottom: positions.bottom + padding / height }
+    const insideWidth = Math.max(0, Math.min(worst.right, lines.right) - Math.max(worst.left, lines.left))
+    const insideHeight = Math.max(0, Math.min(worst.bottom, lines.bottom) - Math.max(worst.top, lines.top))
+    const combinedRisk = close.length > 1 && insideWidth * insideHeight < policy.minimumCoreInsideRatio * (worst.right - worst.left) * (worst.bottom - worst.top)
     return safetyEdges.flatMap(edge => {
       const vertical = edge === 'left' || edge === 'right', before = edge === 'left' || edge === 'top'
-      const overflow = (positions[edge] - lines[edge]) * (vertical ? width : height) * (before ? -1 : 1)
-      const disputedAxis = disputed && (vertical ? overflowing('left') || overflowing('right') : overflowing('top') || overflowing('bottom'))
-      const stackEdge = stackEdges.includes(edge) && overflow >= -padding
-      if (!stackEdge && !disputedAxis && (strict ? overflow < -padding && !overflowing(edge) : !overflowing(edge))) return []
-      const line = disputedAxis && !overflowing(edge) ? positions[edge] : lines[edge]
-      const near = Math.min(line, ...observations.map(box => box[edge])), far = Math.max(line, ...observations.map(box => box[edge]))
-      const x = Math.max(0, (vertical ? near : strict ? envelope.left : Math.min(lines.left, envelope.left)) - padX)
-      const y = Math.max(0, (vertical ? !strict ? Math.min(lines.top, envelope.top) : envelope.top : near) - padY)
-      const right = Math.min(1, (vertical ? far : strict ? envelope.right : Math.max(lines.right, envelope.right)) + padX)
-      const bottom = Math.min(1, (vertical ? !strict ? Math.max(lines.bottom, envelope.bottom) : envelope.bottom : far) + padY)
-      const target = { regionIndex, entityId: region.entityId, name: region.name, role: region.role, edge, rect: { x, y, width: right - x, height: bottom - y }, overflow }
-      const wholeSubject = settings.sourceIntentPolicy?.alignment === 'subject-fill-v1' && settings.sourceIntentPolicy.wholeSubjectSafety === 'extrema-v1'
-      if (region.safetyClass !== 'automobile' && !(wholeSubject && (outside && overflow > 0 || stackEdge))) return [target]
-      let thresholdLine = lines[edge]
+      const dimension = vertical ? width : height
+      const overflow = (positions[edge] - lines[edge]) * dimension * (before ? -1 : 1)
+      if (violatedStrictEdgesOnly && (!strict || overflow <= 0)) return []
+      let thresholdLine: number | undefined = lines[edge]
       if (!strict) {
         const alongStart = vertical ? positions.left : positions.top, alongEnd = vertical ? positions.right : positions.bottom
         const safeStart = vertical ? lines.left : lines.top, safeEnd = vertical ? lines.right : lines.bottom
         const crossStart = vertical ? positions.top : positions.left, crossEnd = vertical ? positions.bottom : positions.right
         const crossInside = Math.max(0, Math.min(crossEnd, vertical ? lines.bottom : lines.right) - Math.max(crossStart, vertical ? lines.top : lines.left)) / (crossEnd - crossStart)
         const safeSpan = before ? Math.min(safeEnd, alongEnd) - safeStart : safeEnd - Math.max(safeStart, alongStart)
-        if (safeSpan <= 0 || crossInside <= 0) return [target]
-        thresholdLine = before ? alongEnd - safeSpan * crossInside / policy.minimumCoreInsideRatio : alongStart + safeSpan * crossInside / policy.minimumCoreInsideRatio
-        if (before ? thresholdLine > lines[edge] : thresholdLine < lines[edge]) return [target]
+        const limit = before ? alongEnd - safeSpan * crossInside / policy.minimumCoreInsideRatio : alongStart + safeSpan * crossInside / policy.minimumCoreInsideRatio
+        thresholdLine = safeSpan > 0 && crossInside > 0 && (before ? limit <= lines[edge] : limit >= lines[edge]) ? limit : undefined
       }
+      // Two modest edge errors can change the area verdict together.
+      const approaching = checkClose && (thresholdLine !== undefined
+        && Math.abs(positions[edge] - thresholdLine) * dimension <= padding || combinedRisk && close.includes(edge))
+      const disputedAxis = disputed && (vertical ? overflowing('left') || overflowing('right') : overflowing('top') || overflowing('bottom'))
+      const stackEdge = stackEdges.includes(edge) && overflow >= -padding
+      const softCanvasProximity = settings.compositionPolicy?.version === 'category-aware-v2'
+        && region.safetyClass !== 'automobile' && edge !== 'top'
+        && review.checks.protection.result === 'satisfied' && overflow <= 0 && !overflowing(edge)
+      if (softCanvasProximity) return []
+      if (!approaching && !stackEdge && !disputedAxis && (!traditional || (strict ? overflow < -padding && !overflowing(edge) : !overflowing(edge)))) return []
+      const line = approaching ? thresholdLine ?? lines[edge] : disputedAxis && !overflowing(edge) ? positions[edge] : lines[edge]
+      const near = Math.min(line, ...observations.map(box => box[edge])), far = Math.max(line, ...observations.map(box => box[edge]))
+      const x = Math.max(0, (vertical ? near : strict ? envelope.left : Math.min(lines.left, envelope.left)) - padX)
+      const y = Math.max(0, (vertical ? !strict ? Math.min(lines.top, envelope.top) : envelope.top : near) - padY)
+      const right = Math.min(1, (vertical ? far : strict ? envelope.right : Math.max(lines.right, envelope.right)) + padX)
+      const bottom = Math.min(1, (vertical ? !strict ? Math.max(lines.bottom, envelope.bottom) : envelope.bottom : far) + padY)
+      const target = { regionIndex, entityId: region.entityId, name: region.name, role: region.role, edge, rect: inspectionRect({ x, y, width: right - x, height: bottom - y }, region.rect), overflow }
+      if (wholeEntityContext) return [target]
+      const wholeSubject = settings.sourceIntentPolicy?.alignment === 'subject-fill-v1' && !!settings.sourceIntentPolicy.wholeSubjectSafety
+      if (thresholdLine === undefined || region.safetyClass !== 'automobile' && !(wholeSubject && (outside && overflow > 0 || stackEdge))) return [target]
       // Keep only native pixels strictly beyond the decision line. The other axis follows the entity, independently of the wide search strip.
-      const dimension = vertical ? width : height
       const cut = (before ? Math.floor(thresholdLine * dimension) : Math.ceil(thresholdLine * dimension)) / dimension
       const crossPadX = strict ? padX : Math.max(padX, (envelope.right - envelope.left) / 2)
       const crossPadY = strict ? padY : Math.max(padY, (envelope.bottom - envelope.top) / 2)
@@ -393,7 +494,9 @@ export function wallpaperSafetyReviewRegions(review: BalancedReview, settings: W
       return exterior.width > 0 && exterior.height > 0 ? [target, { ...target, outsideOnly: true as const, thresholdLine, ...(contested ? { contestedClearance: true as const } : {}), rect: exterior }] : [target]
     })
   }).sort((first, second) => second.overflow - first.overflow).map(({ overflow: _overflow, ...target }) => target)
-  const required = [...foliageTargets, ...groupTargets.filter(target => !foliageTargets.some(leaf => leaf.regionIndex === target.regionIndex && leaf.edge === target.edge))]
+  if (violatedStrictEdgesOnly) return safetyTargets
+  const required = [...frameTargets, ...foliageTargets, ...groupTargets].filter((target, index, targets) =>
+    targets.findIndex(row => row.regionIndex === target.regionIndex && row.edge === target.edge) === index)
   return [...required, ...safetyTargets.filter(target => !required.some(row => row.regionIndex === target.regionIndex && row.edge === target.edge && !('outsideOnly' in target)))]
 }
 
@@ -446,7 +549,46 @@ export function wallpaperRedrawPlacementCrop(review: BalancedReview, plan: Wallp
     || review.subjectIntegrity.output.extent !== 'complete' || review.modelProtectionCheck.result !== 'satisfied'
     || review.sourceCorrespondence.result !== 'satisfied' || review.sourceRepair.result !== 'satisfied'
     || Object.entries(review.checks).some(([key, check]) => key !== 'protection' && check.result !== 'satisfied')
-    || sourceLayout.expectedActionParts?.length || sourceLayout.expectedFrameContacts?.length || plan.objectRoles?.some(role => role.role !== 'supporting' && (role.sourceEdges.length || role.sourceIntent?.visibleAccessoryExtent))) return undefined
+    || sourceLayout.expectedActionParts?.length) return undefined
+  if (sourceLayout.expectedFrameContacts?.length) {
+    const matchedEdges = review.layoutChecks.map(check => /^source-frame-lost:(left|right|top|bottom):/.exec(check)?.[1])
+    const uniqueEdges = new Set(matchedEdges)
+    if (review.layoutChecks.length > 0 && matchedEdges.every(Boolean) && uniqueEdges.size === 1) {
+      const edge = matchedEdges[0] as 'left' | 'right' | 'top' | 'bottom'
+      const { width, height } = settings
+      const visible = settings.processing?.subjectSafety?.version === 'fixed-safe-v1' ? review.actualLayout.regions : review.actualLayout.regions.filter(region => region.scope === 'core')
+      const distances = sourceLayout.expectedFrameContacts
+        .filter(contact => contact.edge === edge)
+        .flatMap(contact => {
+          const region = visible.find(row => row.entityId === contact.entityId && row.role === contact.role)
+          if (!region) return []
+          const { x, y, width: rw, height: rh } = region.rect
+          const distance = edge === 'left' ? x * width : edge === 'right' ? (1 - x - rw) * width : edge === 'top' ? y * height : (1 - y - rh) * height
+          return distance > 0 ? [distance] : []
+        })
+      if (distances.length) {
+        const gap = Math.floor(Math.max(...distances))
+        const cropHeight = edge === 'top' || edge === 'bottom' ? height - gap : Math.round((width - gap) * height / width)
+        const cropWidth = edge === 'left' || edge === 'right' ? width - gap : Math.round(cropHeight * width / height)
+        const crop: PixelRect = {
+          x: edge === 'left' ? gap : edge === 'right' ? 0 : Math.round((width - cropWidth) / 2),
+          y: edge === 'top' ? gap : edge === 'bottom' ? 0 : Math.round((height - cropHeight) / 2),
+          width: cropWidth,
+          height: cropHeight,
+        }
+        if (gap > 0 && crop.width > 0 && crop.height > 0 && crop.x >= 0 && crop.y >= 0 && crop.x + crop.width <= width && crop.y + crop.height <= height
+          && crop.width / width >= sourceLayout.fill.minimumRetainedAxis && crop.height / height >= sourceLayout.fill.minimumRetainedAxis) {
+          const projected = review.actualLayout.regions.map(region => ({ ...region, rect: projectCropRect(region.rect, crop, settings) }))
+          if (projected.every(({ rect }) => rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= 1 && rect.y + rect.height <= 1)
+            && !wallpaperActualBoundary({ ...review.actualLayout, regions: projected }, review.subjectIntegrity.mode, settings, sourceLayout, undefined, true).hard.length) {
+            return crop
+          }
+        }
+      }
+    }
+    return undefined
+  }
+  if (plan.objectRoles?.some(role => role.role !== 'supporting' && (role.sourceEdges.length || role.sourceIntent?.visibleAccessoryExtent))) return undefined
   const expansion = wallpaperExpansionReview(settings)
   if (expansion?.version === 'expansion-first-v2' && (review.subjectIntegrity.mode === 'single' || review.subjectIntegrity.mode === 'group')
     && review.layoutChecks.some(check => check.startsWith('subject-overflow:'))) return wallpaperSingleEdgeCrop(review, settings, sourceLayout, expansion.minimumPlannedScaleRatio)
@@ -518,30 +660,32 @@ export function wallpaperPlacementReviewRegions(native: BalancedReview, final: B
 }
 
 const exteriorCropInstruction = '对 outsideOnly 实拍条带逐段寻找指定实体本身。汽车条带从安全线开始，普通主体的条带从决定97%面积是否达标的界线开始。沿尾梢的浅色毛束、鞋尖、绿叶或相连保险杠逐段追踪。任何一段存在属于指定部位的像素，标出证据像素的实际位置 measured；整条没有该主体才填 clear，身份或边缘不明填 unknown。不要默认填裁片中心。量狗时沿轮廓追到尾梢，车辆含光亮镀铬边，排除地面反光或阴影。'
+const frameContactInstruction = 'expectedFrameContact=true 表示原图在该边有意贴画框出画，核查的是同一实体是否连续延伸到成品真实画布边，不要求画内自由端点。连续触达真实边缘时填 measured，局部 point 对应轴在左/上边填0、右/下边填1。若主体在到达画布边前异常悬空截断，标出实际断口。只有模糊、遮挡或身份不明导致无法确认接触时才填 unknown。'
 
 /** Recheck the two actual extrema of the same physical subject without changing other completed review checks. */
-export const wallpaperPlacementCropReviewInstruction = '只量这张交付成品的主体位置，返回boundaryCrops。borderlineRegions逐张指定成品真实局部图的冻结主体和待量一侧。先在完整成品中认出该主体，再在对应actual-wallpaper-detail-only定位其实际最外端。按原图冻结的主体范围量紧框，主角自身固有的组成要量入，另列的承托物、其他陪衬、影子和空背景排除。上缘和下缘须量同一主体的完整可见范围，保留实际边缘，即使已越过安全线。每项按顺序填写绑定的cropImageVersionId和edge，能明确定位才填measured及相对于该局部裁片左上角的0到1坐标point。只取画面中的真实像素端点。端点不在局部图内、主体相混或看不清时填unknown。' + exteriorCropInstruction
+export const wallpaperPlacementCropReviewInstruction = '只量这张交付成品的主体位置，返回boundaryCrops。borderlineRegions逐张指定成品真实局部图的冻结主体和待量一侧。先在完整成品中认出该主体，再在对应actual-wallpaper-detail-only定位其实际最外端。按原图冻结的主体范围量紧框，主角自身固有的组成要量入，另列的承托物、其他陪衬、影子和空背景排除。上缘和下缘须量同一主体的完整可见范围，保留实际边缘，即使已越过安全线。每项按顺序填写绑定的cropImageVersionId和edge，能明确定位才填measured及相对于该局部裁片左上角的0到1坐标point。只取画面中的真实像素端点。端点不在局部图内、主体相混或看不清时填unknown。' + exteriorCropInstruction + frameContactInstruction
 
 /** Boundary measurements refer to the independently supplied local crop rather than the overview box. */
-export const wallpaperSafetyCropReviewInstruction = '回复包含review和boundaryCrops。review按原要求填写。boundaryCrops按局部图顺序逐张填写，只从对应actual-wallpaper-detail-only量指定冻结实体的最远可见像素。目标的edge、实体和完整画布裁片范围由borderlineRegions给出，imageRepresentations给出真实裁片ID和坐标。逐条报告cropImageVersionId、edge、status。看得清最远端才填measured和point（相对于该裁片左上角的0到1坐标）；看不清、实体身份无法核实、端点已离开裁片时填unknown。请量实体实际末端，不用安全线或先前估计框代替末端，量指定主体自身的可见轮廓，排除其他主体、倒影和背景。' + exteriorCropInstruction
+export const wallpaperSafetyCropReviewInstruction = '回复包含review和boundaryCrops。review按原要求填写。boundaryCrops按局部图顺序逐张填写，只从对应actual-wallpaper-detail-only量指定冻结实体的最远可见像素。目标的edge、实体和完整画布裁片范围由borderlineRegions给出，imageRepresentations给出真实裁片ID和坐标。逐条报告cropImageVersionId、edge、status。看得清最远端才填measured和point（相对于该裁片左上角的0到1坐标）；看不清、实体身份无法核实、端点已离开裁片时填unknown。请量实体实际末端，不用安全线或先前估计框代替末端，量指定主体自身的可见轮廓，排除其他主体、倒影和背景。' + exteriorCropInstruction + frameContactInstruction
 
 function attachedSafetyCrops(prepared: VisionInput, selected: readonly WallpaperSafetyCropTarget[]) {
   const rect = wallpaperSourceReviewV4Schema.shape.actualLayout.shape.regions.element.shape.rect
-  const views = z.object({ imageRepresentations: z.array(z.object({ imageVersionId: z.string(), sourceImageVersionId: z.string().optional(), sourceRect: rect.optional() })) }).parse(prepared.usage).imageRepresentations
+  const usage = z.object({ imageRepresentations: z.array(z.object({ imageVersionId: z.string(), sourceImageVersionId: z.string().optional(), sourceRect: rect.optional() })), identicalImageAliases: z.record(z.string(), z.string()).optional() }).parse(prepared.usage)
   const outputImage = prepared.images.find(image => image.role === 'actual-wallpaper')
-  const available = prepared.images.filter(image => image.role === 'actual-wallpaper-detail-only').slice(0, selected.length)
+  const views = usage.imageRepresentations.filter(view => view.sourceImageVersionId === outputImage?.imageVersionId && view.sourceRect !== undefined)
   return selected.map((target, index) => {
-    const image = available[index]
-    const view = image && views.find(row => row.imageVersionId === image.imageVersionId && row.sourceImageVersionId === outputImage?.imageVersionId)
-    if (!view?.sourceRect) throw new MediaError('vision-detail-unavailable', 'wallpaper-review', false, 'The safety check requires a saved crop of the actual candidate.', 'Retry review with the saved actual candidate available.')
-    return { imageVersionId: view.imageVersionId, edge: target.edge, rect: view.sourceRect, outsideOnly: target.outsideOnly === true }
+    const view = views[index]
+    const imageVersionId = view && (usage.identicalImageAliases?.[view.imageVersionId] ?? view.imageVersionId)
+    const attached = prepared.images.some(image => image.imageVersionId === imageVersionId && (image.role === 'actual-wallpaper-detail-only' || image.role === 'actual-wallpaper'))
+    if (!view?.sourceRect || !attached) throw new MediaError('vision-detail-unavailable', 'wallpaper-review', false, 'The safety check requires a saved crop of the actual candidate.', 'Retry review with the saved actual candidate available.')
+    return { imageVersionId, edge: target.edge, rect: view.sourceRect, outsideOnly: target.outsideOnly === true, ...(target.expectedFrameContact ? { expectedFrameContact: true } : {}) }
   })
 }
 
 /** @param prepared Saved vision representations for this exact actual-image request. @param selected Crop targets in the same order they were dispatched. @returns The model wire schema binding each endpoint to an exact attached crop. */
 export function wallpaperSafetyCropEvidenceSchema(prepared: VisionInput, selected: readonly WallpaperSafetyCropTarget[]) {
   const attached = attachedSafetyCrops(prepared, selected)
-  return z.array(safetyCropObservation).length(attached.length).describe(`Exact crop bindings, in array order: ${JSON.stringify(attached.map(({ imageVersionId, edge, outsideOnly }) => ({ cropImageVersionId: imageVersionId, edge, outsideOnly })))}`).superRefine((rows, ctx) => {
+  return z.array(safetyCropObservation).length(attached.length).describe(`Exact crop bindings, in array order: ${JSON.stringify(attached.map(({ imageVersionId, edge, outsideOnly, expectedFrameContact }) => ({ cropImageVersionId: imageVersionId, edge, outsideOnly, expectedFrameContact })))}. ${frameContactInstruction}`).superRefine((rows, ctx) => {
     for (const [index, crop] of attached.entries()) {
       const row = rows[index]
       if (row?.status === 'clear' && !crop.outsideOnly) ctx.addIssue({ code: 'custom', path: [index], message: 'Only a fully inspected exterior-only crop can report clear.' })
@@ -553,6 +697,7 @@ export function wallpaperSafetyCropEvidenceSchema(prepared: VisionInput, selecte
 interface LocalSafetyReview {
   settings: WallpaperSettings
   sourceLayout?: WallpaperSourceLayout | undefined
+  sourceMeasurementContext?: WallpaperSourceMeasurementContext | undefined
   expected: readonly WallpaperSafetyCropTarget[]
   evidence: readonly WallpaperSafetyCropEvidence[]
   prepared?: VisionInput | undefined
@@ -561,7 +706,10 @@ interface LocalSafetyReview {
 
 function applyLocalSafetyEvidence(initial: BalancedReview, measured: BalancedReview, local: LocalSafetyReview): BalancedReview {
   if (initial.actualLayout.imageVersionId !== measured.actualLayout.imageVersionId) return initial
-  const regions = [...measured.actualLayout.regions]
+  const policy = local.settings.sourceIntentPolicy
+  const measuredSidesOnly = policy?.alignment === 'subject-fill-v1' && policy.boundaryInspection === 'projected-crop-v1'
+  // A crop establishes its requested side, so the other sides keep their full-frame measurements.
+  const regions = [...(measuredSidesOnly ? initial.actualLayout.regions : measured.actualLayout.regions)]
   const crops = local.prepared && local.evidence.length ? attachedSafetyCrops(local.prepared, local.expected.slice(0, local.evidence.length)) : []
   const unconfirmed: string[] = []
   let confirmedExterior = false
@@ -609,13 +757,22 @@ function applyLocalSafetyEvidence(initial: BalancedReview, measured: BalancedRev
     else regions[index] = { ...current, rect }
   }
   const actualLayout = { ...measured.actualLayout, regions }
-  const preserved = new Set(measured.practicalReview?.sourcePreservation?.filter(row => row.framing.result === 'satisfied' && row.appearance.result === 'satisfied' && row.relationships.result === 'satisfied').map(row => row.entityId))
-  const boundary = wallpaperActualBoundary(actualLayout, measured.subjectIntegrity.mode, local.settings, local.sourceLayout, preserved)
+  const sourceMeasurements = local.sourceMeasurementContext?.verifiedSourceMeasurements ?? measured.practicalReview?.sourceMeasurements ?? initial.practicalReview?.sourceMeasurements
+  const practicalReview = measured.practicalReview ?? (initial.practicalReview?.sourceMeasurements ? initial.practicalReview : undefined)
+  const preserved = new Set(practicalReview?.sourcePreservation?.filter(row => row.framing.result === 'satisfied' && row.appearance.result === 'satisfied' && row.relationships.result === 'satisfied').map(row => row.entityId))
+  const comparison = sourceMeasurementComparison(local.sourceLayout, sourceMeasurements, local.settings, local.sourceMeasurementContext)
+  const visualReviewClean = measured.sourceCorrespondence.result === 'satisfied'
+    && measured.checks.subject.result === 'satisfied'
+    && measured.checks.clarity.result === 'satisfied'
+    && measured.checks.background.result === 'satisfied'
+    && measured.checks.style.result === 'satisfied'
+    && !measured.modelIssues.some(issue => issue.kind !== 'layout' && issue.kind !== 'readability')
+  const boundary = wallpaperActualBoundary(actualLayout, measured.subjectIntegrity.mode, local.settings, comparison.layout, preserved, visualReviewClean)
   const checks = { ...measured.checks }
   for (const key of [...wallpaperReviewKeys, 'clarity'] as const) if (key !== 'protection' && initial.checks[key].result === 'violated') checks[key] = initial.checks[key]
   const preserve = initial.issues.filter(issue => issue.check !== 'protection' && (issue.check === 'sourceRepair' || issue.check === 'sourceCorrespondence' ? initial[issue.check] : initial.checks[issue.check]).result === 'violated')
   const issues = [...preserve, ...measured.issues.filter(issue => issue.check !== 'protection' && !preserve.some(prior => prior.check === issue.check && prior.reason === issue.reason))]
-  const reason = unconfirmed.length ? `安全边缘局部尚未确认（${unconfirmed.slice(0, 4).join('、')}），已保留实际成品和先前测量。` : undefined
+  const reason = unconfirmed.length ? `安全边缘局部尚未确认（${unconfirmed.slice(0, 4).join('、')}），已保留实际成品和先前测量。` : comparison.status === 'unknown' ? sourceMeasurementUnconfirmed : undefined
   if (reason && !(confirmedExterior && boundary.hard.length)) {
     checks.protection = { result: 'unknown', reason }
     issues.unshift({ kind: 'unknown', check: 'protection', code: 'other', reason })
@@ -626,14 +783,14 @@ function applyLocalSafetyEvidence(initial: BalancedReview, measured: BalancedRev
   return { ...measured, actualLayout, checks, issues: issues.slice(0, 32), layoutChecks: boundary.hard, layoutWarnings: boundary.warnings,
     sourceRepair: initial.sourceRepair.result === 'violated' ? initial.sourceRepair : measured.sourceRepair,
     sourceCorrespondence: initial.sourceCorrespondence.result === 'violated' ? initial.sourceCorrespondence : measured.sourceCorrespondence,
-    ...(reason && measured.practicalReview ? { practicalReview: { ...measured.practicalReview, uncertainties: [reason, ...measured.practicalReview.uncertainties.slice(0, 3)] } } : {}),
+    ...(practicalReview && (reason || comparison.status) ? { practicalReview: { ...practicalReview, ...(sourceMeasurements ? { sourceMeasurements } : {}), ...(comparison.status ? { sourceMeasurementStatus: comparison.status } : {}), ...(reason ? { uncertainties: [reason, ...practicalReview.uncertainties.filter(value => value !== reason).slice(0, 3)] } : {}) } } : {}),
   }
 }
 
-/** @param review Earlier full-frame findings. @param measured Independent high-effort review using actual pixels and a separate safety guide. @param requestId Logged boundary request. @param local Required crop evidence for vulnerable protected edges in current tasks. @returns The measured review with the exact protected endpoints independently verified or explicitly unresolved. */
-export function applyWallpaperBoundaryDetail(review: BalancedReview, measured: BalancedReview, requestId: string, local?: LocalSafetyReview): BalancedReview {
+/** @param review Earlier full-frame findings. @param measured Independent high-effort review using actual pixels and a separate safety guide; complete-frame callers retain its source-calibrated review fields. @param requestId Logged boundary request. @param local Required crop evidence for vulnerable protected edges in current tasks. @param sourceMeasurementContext Same original mapping for local geometry recomputation; complete-frame reviews already apply it during source review. @returns The measured review with the exact protected endpoints independently verified or explicitly unresolved. */
+export function applyWallpaperBoundaryDetail(review: BalancedReview, measured: BalancedReview, requestId: string, local?: LocalSafetyReview, sourceMeasurementContext?: WallpaperSourceMeasurementContext): BalancedReview {
   if (!local?.expected.length && !wallpaperBoundaryReviewNeeded(review)) return review
-  const checked = local?.expected.length ? applyLocalSafetyEvidence(review, measured, local) : measured
+  const checked = local?.expected.length ? applyLocalSafetyEvidence(review, measured, sourceMeasurementContext ? { ...local, sourceMeasurementContext } : local) : measured
   const examinedChecks = local?.extentOnly ? ['protection'] as const : ['protection', 'composition', 'subject', 'sourceRepair'] as const
   const result = { ...checked, criticalDetail: { requestId, examinedChecks: [...examinedChecks], resolvedChecks: examinedChecks.filter(key => (key === 'sourceRepair' ? checked.sourceRepair : checked.checks[key]).result !== 'unknown') } }
   return review.clockContrast ? applyWallpaperClockContrast(result, review.clockContrast) : result
@@ -660,8 +817,8 @@ export function wallpaperCriticalReviewHistory(input: { source: string; output: 
   return { evidenceDigest, cached: previous.findLast(review => review.criticalDetail?.evidenceDigest === evidenceDigest), mayInspect: !previous.some(review => review.criticalDetail) }
 }
 
-/** @param original Saved medium review. @param detail Independently checked high-effort local pixels. @param settings Frozen bounds. @param requestId Logged local request. @param sourceLayout Reference geometry for the original complete output. @returns Review that changes only unresolved critical findings and retains earlier failures and layout. */
-export function applyWallpaperCriticalDetail(original: BalancedReview, detail: BalancedReview, settings: WallpaperSettings, requestId: string, sourceLayout?: WallpaperSourceLayout): BalancedReview {
+/** @param original Saved medium review. @param detail Independently checked high-effort local pixels. @param settings Frozen bounds. @param requestId Logged local request. @param sourceLayout Reference geometry for the original complete output. @param sourceMeasurementContext Frozen original mapping for retained source-visible measurements. @returns Review that changes only unresolved critical findings and retains earlier failures and layout. */
+export function applyWallpaperCriticalDetail(original: BalancedReview, detail: BalancedReview, settings: WallpaperSettings, requestId: string, sourceLayout?: WallpaperSourceLayout, sourceMeasurementContext?: WallpaperSourceMeasurementContext): BalancedReview {
   const targets = wallpaperCriticalReviewTargets(original)
   const result = (review: BalancedReview, key: CriticalCheck) => key === 'sourceRepair' || key === 'sourceCorrespondence' ? review[key].result : review.checks[key].result
   const resolved = [...new Set([...targets.filter(key => result(detail, key) !== 'unknown'), ...([...wallpaperReviewKeys, 'clarity', 'sourceRepair', 'sourceCorrespondence'] as const).filter(key => result(original, key) === 'satisfied' && result(detail, key) === 'violated')])]
@@ -676,6 +833,11 @@ export function applyWallpaperCriticalDetail(original: BalancedReview, detail: B
   const issues = [...original.modelIssues.filter(issue => !resolved.includes(issue.check as CriticalCheck)), ...detail.modelIssues.filter(issue => resolved.includes(issue.check as CriticalCheck)), ...detail.layoutChecks.map(reason => ({ kind: 'layout' as const, check: 'protection' as const, code: 'other' as const, reason }))].slice(0, 32)
   const raw = wallpaperSourceReviewV4Schema.parse({ reviewVersion: original.reviewVersion, subject: original.subject, checks, issues, styleResults: original.styleResults, sourceRepair, subjectIntegrity, actualLayout: original.actualLayout, sourceCorrespondence })
   const preservation = (resolved.includes('sourceCorrespondence') ? detail : original).practicalReview?.sourcePreservation
-  const merged = applyWallpaperSourceReview(raw, original.sourceRepairAuthorized === true, settings, sourceLayout?.alignment === 'subject-fill-v1' ? sourceLayout : undefined, preservation)
-  return wallpaperStoredSourceReviewV4Schema.parse({ ...merged, criticalDetail: { requestId, examinedChecks: targets, resolvedChecks: resolved } })
+  const comparison = sourceMeasurementComparison(sourceLayout, original.practicalReview?.sourceMeasurements, settings, sourceMeasurementContext)
+  const merged = wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview(raw, original.sourceRepairAuthorized === true, settings, comparison.layout?.alignment === 'subject-fill-v1' ? comparison.layout : undefined, preservation))
+  return wallpaperStoredSourceReviewV4Schema.parse({ ...merged,
+    ...(comparison.status === 'unknown' ? { checks: { ...merged.checks, protection: merged.checks.protection.result === 'violated' ? merged.checks.protection : { result: 'unknown', reason: sourceMeasurementUnconfirmed } }, issues: [...merged.issues, { kind: 'unknown', check: 'protection', code: 'other', reason: sourceMeasurementUnconfirmed }].slice(0, 32) } : {}),
+    ...(comparison.status && original.practicalReview ? { practicalReview: { ...original.practicalReview, ...(preservation ? { sourcePreservation: preservation } : {}), sourceMeasurementStatus: comparison.status, ...(comparison.status === 'unknown' ? { uncertainties: [sourceMeasurementUnconfirmed, ...original.practicalReview.uncertainties.filter(reason => reason !== sourceMeasurementUnconfirmed)].slice(0, 4) } : {}) } } : {}),
+    criticalDetail: { requestId, examinedChecks: targets, resolvedChecks: resolved.filter(key => comparison.status !== 'unknown' || key !== 'protection') },
+  })
 }

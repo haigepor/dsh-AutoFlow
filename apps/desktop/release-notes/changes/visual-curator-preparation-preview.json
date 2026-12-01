@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-preparation-preview",
+  "category": "features",
+  "text": {
+    "en": "Visual Curator uses one batch conversation for cropping and expansion previews. Each image has one disclosure for its current step, tool activity and receipts, with a summary after processing ends.",
+    "zh-CN": "Visual Curator 在一个批次会话中处理裁剪和扩图预览，每张图的步骤、工具调用和回执收在同一个折叠面板，处理结束后显示小结。"
+  }
+}

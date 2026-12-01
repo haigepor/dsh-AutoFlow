@@ -6,7 +6,7 @@ import { contentDigest, fileChecksum } from './repository.ts'
 import { removedDatasetIds } from './dataset-removal.ts'
 import { analysisReferenceDigest } from './style-analysis.ts'
 import { styleAnalysisOf, type StyleAnalysis } from '../shared/style-analysis.ts'
-import { modelProfileSchema, profileExportSchema, recipeSchema, type DomainActor, type ModelProfile, type ProfileExport, type ReferenceSnapshot, type Rule, type RunRecord } from '../shared/model.ts'
+import { dimensionSchema, modelProfileSchema, profileExportSchema, recipeSchema, type DomainActor, type ModelProfile, type ProfileExport, type ReferenceSnapshot, type Rule, type RunRecord } from '../shared/model.ts'
 import { CuratorError } from '../shared/errors.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { DatasetProgress, DatasetScope } from '../shared/datasets.ts'
@@ -50,6 +50,43 @@ export class ModelProfiles {
     if (actor) this.domain.repository.assertProfile(actor.profileId)
     return [...(candidates ?? this.domain.repository.list('modelProfile'))].filter(profile => profile.styleId === styleId)
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.revision - left.revision || right.id.localeCompare(left.id))[0]
+  }
+
+  /** @param profile Authorized immutable selection. @returns All saved proposals and analyzed dimensions, without writing a profile or changing enabled rules. */
+  ruleOptions(profile: ModelProfile): ModelProfile['options'] {
+    const analysis = styleAnalysisOf(this.domain.require('run', profile.analysisRunId))
+    if (!analysis) throw new CuratorError('reference-unavailable', 'model-profile', 'The profile analysis is unavailable.')
+    const options = [...profile.options], added = new Map<string, Option>()
+    const key = (dimension: Rule['dimension'], statement: string) => `${dimension}:${statement.trim().replace(/\s+/g, ' ').toLocaleLowerCase('en')}`
+    const existing = new Set(profile.options.flatMap(option => [key(option.rule.dimension, option.rule.statement), key(option.rule.dimension, option.sourceStatement)]))
+    const append = (dimension: Rule['dimension'], statement: string, supporting: readonly string[], opposing: readonly string[], certain = true) => {
+      const canonical = key(dimension, statement)
+      if (existing.has(canonical)) return
+      const rule: Rule = { ruleId: identity('observed-rule', canonical), dimension, statement, strength: 'preferred', stage: 'source', condition: {}, exceptions: [], check: { kind: 'visual', criterion: statement }, supportRefs: [], counterRefs: [], confirmation: { status: 'suggested' } }
+      const supportRefs = profile.references.filter(ref => supporting.includes(ref.reference.imageVersionId) && ruleReferenceRole(rule, ref) === 'positive').map(ref => ref.reference.id)
+      const counterRefs = profile.references.filter(ref => opposing.includes(ref.reference.imageVersionId) && ruleReferenceRole(rule, ref) === 'negative').map(ref => ref.reference.id)
+      const prior = added.get(canonical)
+      if (prior) {
+        prior.rule.supportRefs = [...new Set([...prior.rule.supportRefs, ...supportRefs])]
+        prior.rule.counterRefs = [...new Set([...prior.rule.counterRefs, ...counterRefs])]
+        prior.reason = prior.rule.supportRefs.length && dimension === 'subject' ? 'subject-only' : prior.reason !== 'no-evidence' || certain && supportRefs.length ? 'reference-only' : 'no-evidence'
+        prior.groupId = profile.groups.find(group => prior.rule.supportRefs.length && prior.rule.supportRefs.every(id => profile.references.some(ref => ref.reference.id === id && group.imageVersionIds.includes(ref.reference.imageVersionId))))?.groupId ?? null
+        return
+      }
+      rule.supportRefs = supportRefs; rule.counterRefs = counterRefs
+      const group = profile.groups.find(group => supportRefs.length && supportRefs.every(id => profile.references.some(ref => ref.reference.id === id && group.imageVersionIds.includes(ref.reference.imageVersionId))))
+      const option: Option = { rule, enabled: false, groupId: group?.groupId ?? null, selectionSource: 'model', sourceStatement: statement, reason: supportRefs.length && dimension === 'subject' ? 'subject-only' : certain && supportRefs.length ? 'reference-only' : 'no-evidence' }
+      options.push(option); added.set(canonical, option)
+    }
+    for (const dimension of analysis.summary.dimensions) append(dimension.dimension, dimension.description, dimension.supportImageVersionIds, dimension.counterImageVersionIds, dimension.consistency !== 'insufficient')
+    for (const sample of analysis.samples) {
+      for (const observation of this.domain.require('observation', sample.observationId).inferred) {
+        const dimension = dimensionSchema.safeParse(observation.field)
+        if (!dimension.success) continue
+        append(dimension.data, typeof observation.value === 'string' ? observation.value : JSON.stringify(observation.value), [sample.reference.imageVersionId], [sample.reference.imageVersionId], !observation.uncertain)
+      }
+    }
+    return options
   }
 
   /** @param profile Frozen model selection. @param actor Authenticated reader. @returns Completion after owner and image access checks. */
@@ -153,6 +190,16 @@ export class ModelProfiles {
       const reason: Option['reason'] = !support.length && !negativeEvidence ? 'no-evidence' : positiveCounter ? 'counter-evidence' : subjectOnly ? 'subject-only' : proposed.strength === 'reference-only' || selection?.enabled === false ? 'reference-only' : groupId ? 'conditional' : 'consistent'
       options.push({ rule, groupId, enabled: reason === 'consistent' || reason === 'conditional', selectionSource: 'model', sourceStatement: proposed.statement, reason })
     }
+    // 单张正例参考图且无反例时，若模型过于保守把全部有支持证据的规则都标为 reference-only/禁用，兜底启用为暂定 preferred 偏好，避免数据集退化为仅观察包。
+    if (!options.some(option => option.enabled && isMatchingRule(option.rule))
+      && references.length === 1 && references[0]?.reference.role === 'positive') {
+      for (const option of options) {
+        if (option.selectionSource !== 'model' || option.reason !== 'reference-only' || option.rule.supportRefs.length === 0) continue
+        if (option.rule.strength === 'reference-only') option.rule.strength = 'preferred'
+        option.enabled = true
+        option.reason = 'consistent'
+      }
+    }
     const draft = this.domain.require('draft', this.domain.require('style', analysis.styleId).draftId)
     for (const rule of draft.rules.filter(rule => rule.confirmation.status === 'confirmed')) if (!options.some(option => option.rule.ruleId === rule.ruleId)) options.unshift({ rule, enabled: true, groupId: null, selectionSource: 'human-rule', sourceStatement: rule.statement, reason: 'user-choice' })
     // 用户的排除与措辞调整跨重新分析保留；失去引用的规则保留可见但不再启用。
@@ -180,16 +227,17 @@ export class ModelProfiles {
       }
       if (!current || current.id !== input.expectedProfileId || current.analysisRunId !== input.analysisRunId) throw new CuratorError('revision-conflict', 'profile-save', 'Rules changed; refresh the profile before saving.')
       this.assertFresh(current, actor)
-      if (new Set(input.changes.map(change => change.ruleId)).size !== input.changes.length || input.changes.some(change => !current.options.some(option => option.rule.ruleId === change.ruleId))) throw new CuratorError('invalid-input', 'profile-save', 'A selection change references an unknown or repeated rule.')
+      const catalog = this.ruleOptions(current)
+      if (new Set(input.changes.map(change => change.ruleId)).size !== input.changes.length || input.changes.some(change => !catalog.some(option => option.rule.ruleId === change.ruleId))) throw new CuratorError('invalid-input', 'profile-save', 'A selection change references an unknown or repeated rule.')
       if (input.changes.some(change => {
-        const option = current.options.find(option => option.rule.ruleId === change.ruleId)!
-        return change.enabled && option.rule.confirmation.status !== 'confirmed' && !hasCurrentRuleEvidence(option.rule, current.references)
+        const option = catalog.find(option => option.rule.ruleId === change.ruleId)!
+        return change.enabled && option.rule.confirmation.status !== 'confirmed' && (option.reason === 'no-evidence' || !hasCurrentRuleEvidence(option.rule, current.references))
       })) throw new CuratorError('constraint-conflict', 'profile-save', 'This model rule has no current supporting image evidence.')
-      const options = current.options.map(option => {
+      const options = catalog.map(option => {
         const change = input.changes.find(change => change.ruleId === option.rule.ruleId)
         if (!change) return option
         const statement = change.statement ?? option.rule.statement
-        return { ...option, enabled: change.enabled, selectionSource: 'user' as const, reason: 'user-choice' as const, rule: { ...option.rule, statement, check: { kind: 'visual' as const, criterion: statement }, confirmation: option.rule.confirmation.status === 'confirmed' && statement === option.rule.statement ? option.rule.confirmation : { status: 'suggested' as const } } }
+        return { ...option, enabled: change.enabled, selectionSource: 'user' as const, reason: 'user-choice' as const, rule: { ...option.rule, statement, strength: change.enabled && option.rule.strength === 'reference-only' ? 'preferred' as const : option.rule.strength, check: { kind: 'visual' as const, criterion: statement }, confirmation: option.rule.confirmation.status === 'confirmed' && statement === option.rule.statement ? option.rule.confirmation : { status: 'suggested' as const } } }
       })
       return { kind: 'save' as const, profile: current, options }
     })

@@ -1,0 +1,19 @@
+{
+  "tools": [
+    "dispatch_visual_task",
+    "finish_visual_batch",
+    "list_visual_tasks"
+  ],
+  "route": {
+    "provider": "fixture",
+    "model": "other-vision"
+  },
+  "actions": [
+    "spawned",
+    "reused"
+  ],
+  "reusedSameChild": true,
+  "freshClaims": true,
+  "tasks": 2,
+  "errors": 0
+}

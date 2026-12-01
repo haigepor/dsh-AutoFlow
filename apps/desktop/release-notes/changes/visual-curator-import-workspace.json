@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-import-workspace",
+  "category": "improvements",
+  "text": {
+    "en": "Image imports use the default workspace and let you select another workspace in the import dialog. Retries retain the selected workspace.",
+    "zh-CN": "图片导入默认使用默认工作区，可在导入弹窗中选择其他工作区，重试时沿用所选工作区。"
+  }
+}

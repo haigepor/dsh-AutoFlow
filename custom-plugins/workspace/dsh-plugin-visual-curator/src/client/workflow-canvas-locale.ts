@@ -1,6 +1,10 @@
 /** Automatic workflow nodes keep execution copy separate from canvas navigation. */
 export const workflowCanvasEn = {
-  workflowSavedTask: 'Saved task', workflowLocatingTask: 'Loading the saved task…', workflowNavigation: 'Workflow views', workflowBreadcrumb: 'Workflow location', workflowBatchCanvas: 'Batch canvas', workflowTaskResults: 'Task list', workflowLocatingImage: 'Locating the saved image…', workflowImageUnavailable: 'This image is unavailable in this batch. Return to its batch canvas.', workflowArchivedCollection: 'Archived collection',
+  workflowSavedTask: 'Saved task', workflowLocatingTask: 'Loading the saved task…', workflowNavigation: 'Workflow views', workflowBreadcrumb: 'Workflow location', workflowBatchCanvas: 'Batch canvas', workflowTaskResults: 'Task list', workflowLocatingImage: 'Locating the saved image…', workflowImageUnavailable: 'This image is unavailable in this batch. Return to its batch canvas.', workflowArchivedCollection: 'Archived collection', workflowNoBatchesYet: 'No search batches yet',
+  workflowImageEmptyNoBatchTitle: 'No single-image flow yet', workflowImageEmptyNoBatchHint: 'This collection has no search or crop batch yet. Start a search or return to the batch canvas.',
+  workflowImageEmptyNotInBatchTitle: 'Image not in current batch', workflowImageEmptyNotInBatchHint: 'The selected image is not part of this batch wallpaper list. Return to the batch canvas or open the first image.',
+  workflowImageEmptyNoWallpaperTitle: 'Single-image flow not started for this batch', workflowImageEmptyNoWallpaperHint: 'This batch has not started wallpaper cropping yet. Return to the batch canvas or generate wallpapers.',
+  workflowBackToBatchCanvas: 'Back to batch canvas', workflowImageFirst: 'Open first image',
   workflowConversationPreparation: 'Conversation preparing search', workflowReadingRun: 'Loading search progress', workflowReadingRunHint: 'A search task exists. Its current progress is loading; it will not be started again.',
   workflowDownloadPartial: 'Partially completed', workflowDownloadPending: 'Pending downloads', workflowDownloadReplaced: 'Replaced sources', workflowSearchPreparing: 'Preparing image retrieval', workflowSearchFinalizing: 'Saving results', workflowSearchNoMatchesYet: 'The task is running. Matches appear after visual review; zero matches does not mean the search has not started.',
   workflowTaskRequirements: 'Search requirements', workflowTaskProgress: 'Selection progress', workflowTaskDiagnostics: 'Requests and diagnostics', workflowTaskRecords: 'Task record', workflowTaskCreatedAt: 'Started', workflowTaskIdentifier: 'Task ID',
@@ -32,7 +36,11 @@ export const workflowCanvasEn = {
 
 /** Chinese text shares the automatic canvas keys with English. */
 export const workflowCanvasZh: typeof workflowCanvasEn = {
-  workflowSavedTask: '已保存任务', workflowLocatingTask: '正在读取该历史任务…', workflowNavigation: '工作流视图', workflowBreadcrumb: '工作流位置', workflowBatchCanvas: '批次画布', workflowTaskResults: '任务列表', workflowLocatingImage: '正在定位已保存的图片…', workflowImageUnavailable: '该图片不在当前批次中，请返回批次画布', workflowArchivedCollection: '已归档素材集',
+  workflowSavedTask: '已保存任务', workflowLocatingTask: '正在读取该历史任务…', workflowNavigation: '工作流视图', workflowBreadcrumb: '工作流位置', workflowBatchCanvas: '批次画布', workflowTaskResults: '任务列表', workflowLocatingImage: '正在定位已保存的图片…', workflowImageUnavailable: '该图片不在当前批次中，请返回批次画布', workflowArchivedCollection: '已归档素材集', workflowNoBatchesYet: '暂无找图批次',
+  workflowImageEmptyNoBatchTitle: '暂无单图流程', workflowImageEmptyNoBatchHint: '当前素材集还没有找图或裁剪批次，请先发起找图或在批次画布查看。',
+  workflowImageEmptyNotInBatchTitle: '该图片不在当前批次中', workflowImageEmptyNotInBatchHint: '当前图片未包含在该批次的壁纸清单内，可返回批次画布或查看本批第 1 张。',
+  workflowImageEmptyNoWallpaperTitle: '当前批次尚未开启单图裁剪', workflowImageEmptyNoWallpaperHint: '该批次还没有壁纸裁剪进度，可返回批次画布或直接生成本批壁纸。',
+  workflowBackToBatchCanvas: '返回批次画布', workflowImageFirst: '查看本批第 1 张',
   workflowConversationPreparation: '会话准备检索', workflowReadingRun: '正在读取检索进度', workflowReadingRunHint: '检索任务已经创建，正在读取实际进度，不会重复启动任务。',
   workflowDownloadPartial: '部分完成', workflowDownloadPending: '等待下载', workflowDownloadReplaced: '已补找', workflowSearchPreparing: '检索准备中', workflowSearchFinalizing: '正在保存结果', workflowSearchNoMatchesYet: '任务正在运行，通过视觉复审后才会显示匹配图片；匹配为 0 不代表尚未开始。',
   workflowTaskRequirements: '任务需求', workflowTaskProgress: '筛选进度', workflowTaskDiagnostics: '请求与诊断', workflowTaskRecords: '任务记录', workflowTaskCreatedAt: '启动时间', workflowTaskIdentifier: '任务 ID',

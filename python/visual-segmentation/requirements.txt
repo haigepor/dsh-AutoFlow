@@ -1,0 +1,5 @@
+# Runtime dependencies for local EfficientViT-SAM-L0 ONNX segmentation.
+# Keep these aligned with the isolated environment verified on Windows/CPU.
+numpy>=1.26,<3
+Pillow>=10.0,<14
+onnxruntime>=1.19,<2

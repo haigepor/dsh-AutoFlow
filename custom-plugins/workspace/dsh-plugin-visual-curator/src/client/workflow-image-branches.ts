@@ -2,7 +2,6 @@
 import { wallpaperAttemptReview, wallpaperCanProcessNative, wallpaperFailedStep, wallpaperVerdict, type WallpaperItem } from '../shared/wallpaper.ts'
 import type { WorkflowPhase } from './workflow-node-state.ts'
 import type { WallpaperStep } from './workflow-node-state.ts'
-import { wallpaperCanDecide } from './wallpaper-recovery.ts'
 
 /** One column stays readable while the remaining images remain in paged groups. */
 export const planningImagesPerPage = 4
@@ -16,7 +15,6 @@ export const imageWorkflowStages = [
   { stage: 'planning', kind: 'planning', title: 'wallpaperPlanning' },
   { stage: 'geometry', kind: 'planning', title: 'wallpaperStageGeometry' },
   { stage: 'rendering', kind: 'rendering', title: 'wallpaperStageRendering' },
-  { stage: 'clarity', kind: 'rendering', title: 'wallpaperClarity' },
   { stage: 'reviewing', kind: 'reviewing', title: 'wallpaperStageReview' },
   { stage: 'final', kind: 'reviewing', title: 'wallpaperStageFinal' },
 ] as const
@@ -24,17 +22,23 @@ export const imageWorkflowStages = [
 /** Native detail inspection and routing appear only when the current image needs them. */
 export const imageWorkflowPresentationStages = [...imageWorkflowStages.slice(0, 3), { stage: 'detail', kind: 'planning', title: 'directCropReinspect' } as const, { stage: 'decision', kind: 'decision', title: 'wallpaperDecision' } as const, ...imageWorkflowStages.slice(3)]
 
-/** New generated canvases review native pixels before optional reconstruction; earlier saved revisions retain their original display order. */
-function presentationOrder(attempt: WallpaperItem['attempts'][number] | undefined) {
-  if (!attempt?.generationBrief && !attempt?.preResolutionReview) return imageWorkflowPresentationStages
-  const ordered = [...imageWorkflowPresentationStages]
-  const clarity = ordered.findIndex(step => step.stage === 'clarity'), review = ordered.findIndex(step => step.stage === 'reviewing')
-  ;[ordered[clarity], ordered[review]] = [ordered[review]!, ordered[clarity]!]
-  return ordered
-}
-
 /** A presentation step can share processing evidence with another step. */
-export type ImageWorkflowStage = typeof imageWorkflowPresentationStages[number]['stage']
+export type ImageWorkflowStage = typeof imageWorkflowPresentationStages[number]['stage'] | 'clarity'
+
+const imageStageGroups = {
+  original: 'source', planning: 'plan', geometry: 'plan', detail: 'plan', decision: 'plan', rendering: 'candidate', clarity: 'quality', reviewing: 'quality', final: 'delivery',
+} as const satisfies Record<ImageWorkflowStage, string>
+
+/** @param steps Visible stages in execution order. @returns Layout groups and captions for adjacent cards sharing evidence. */
+export function imageWorkflowGroups<Step extends { stage: ImageWorkflowStage }>(steps: readonly Step[]) {
+  const labels = { plan: 'wallpaperCompositionGroup', quality: 'wallpaperQualityGroup' } as const
+  return steps.map((step, index) => {
+    const group = imageStageGroups[step.stage], previous = steps[index - 1], next = steps[index + 1]
+    const startsGroup = (!previous || imageStageGroups[previous.stage] !== group) && next && imageStageGroups[next.stage] === group
+    const heading = startsGroup && (group === 'plan' || group === 'quality') ? labels[group] : undefined
+    return { ...step, group, heading }
+  })
+}
 
 /** @param item Selected image. @param attempt Displayed plan revision. @returns The native inspection submitted for this revision or its inherited, completed evidence. */
 export function imageWorkflowDetail(item: WallpaperItem | undefined, attempt = item?.attempts.at(-1)): WallpaperItem['detailInspection'] {
@@ -54,7 +58,7 @@ export function imageWorkflowDecisionRecord(item: WallpaperItem | undefined, att
 
 function decisionHoldsProcessing(item: WallpaperItem | undefined, attempt = item?.attempts.at(-1)) {
   const record = imageWorkflowDecisionRecord(item, attempt)
-  return !!item && item.status !== 'passed' && (attempt === item.attempts.at(-1) && item.reason === 'decision-round-limit' || !!record && ['running', 'manual', 'failed', 'skipped'].includes(record.status))
+  return !!item && !!record && item.status !== 'passed' && (attempt === item.attempts.at(-1) && item.reason === 'decision-round-limit' || ['running', 'manual', 'failed', 'skipped'].includes(record.status))
 }
 
 /** Derive clarity only from saved enhancement work or this output's independent quality check.
@@ -90,10 +94,10 @@ export function imageWorkflowStagePhase(stage: ImageWorkflowStage, item: Wallpap
   }
   if (stage === 'decision') {
     const record = imageWorkflowDecisionRecord(item, attempt)
-    if (status === 'cancelled' && record?.status !== 'applied') return 'cancelled'
+    if (!record) return 'idle'
+    if (status === 'cancelled' && record.status !== 'applied') return 'cancelled'
     const routedInspection = !!record && imageWorkflowDetail(item, attempt)?.decisionId === record.id
     if (!routedInspection && attempt === item.attempts.at(-1) && item.reason === 'decision-round-limit') return 'attention'
-    if (!record) return wallpaperCanDecide(item, attempt) ? 'attention' : 'queued'
     if (record.status === 'running') return ['paused', 'interrupted'].includes(status) ? 'paused' : ['created', 'running', 'pausing', 'cancelling'].includes(status) ? 'running' : 'attention'
     return record.status === 'applied' ? 'completed' : record.status === 'failed' ? 'failed' : 'attention'
   }
@@ -129,7 +133,7 @@ export function imageWorkflowStageReached(stage: ImageWorkflowStage, item: Wallp
   const failed = wallpaperFailedStep(item)
   if (stage === 'planning') return !!attempt || item.status === 'planning' || failed === 'planning'
   if (stage === 'geometry') return !!attempt
-  if (stage === 'rendering') return !!attempt && (!!attempt.canvasId || !!attempt.generation || !!attempt.outputId || !!attempt.nativeReviewCandidate || item.status === 'rendering' || failed === 'rendering')
+  if (stage === 'rendering') return !!attempt && (!!attempt.canvasId || !!attempt.generation || !!attempt.expansionPreview || !!attempt.outputId || !!attempt.nativeReviewCandidate || item.status === 'rendering' || failed === 'rendering')
   if (stage === 'clarity') return wallpaperCanProcessNative(attempt) || !!imageWorkflowClarity(attempt) && !attempt?.preResolutionReview
   if (stage === 'reviewing') return !!attempt && (!!attempt.review || !!attempt.simulationId || !!attempt.nativeReviewCandidate || item.status === 'reviewing' || failed === 'reviewing')
   const review = wallpaperAttemptReview(attempt)
@@ -144,7 +148,8 @@ export function imageWorkflowArtifact(stage: ImageWorkflowStage, item: Wallpaper
   if (stage === 'decision' || stage === 'detail') return item.originalId
   if (stage === 'original' || stage === 'planning') return item.originalId
   if (stage === 'geometry') return attempt?.layoutAnalysisId ?? attempt?.canvasId ?? (!attempt?.outputId && !attempt?.generation ? attempt?.analysisId : undefined)
-  if (stage === 'rendering') return attempt?.preResolutionReview?.nativeId ?? attempt?.nativeReviewCandidate?.nativeId ?? attempt?.clarity?.originalOutputId ?? attempt?.outputId ?? attempt?.backgroundResolution?.originalId ?? attempt?.generatedImageId
+  if (stage === 'rendering' && attempt?.generatedImageId && attempt === item.attempts.at(-1) && item.failedStep === 'rendering') return attempt.generatedImageId
+  if (stage === 'rendering') return attempt?.expansionPreview?.imageVersionId ?? attempt?.preResolutionReview?.nativeId ?? attempt?.nativeReviewCandidate?.nativeId ?? attempt?.clarity?.originalOutputId ?? attempt?.outputId ?? attempt?.backgroundResolution?.originalId ?? attempt?.generatedImageId
   if (stage === 'clarity') return attempt?.preResolutionReview ? attempt.backgroundResolution?.enhancedId ?? attempt.preResolutionReview.nativeId : attempt?.clarity?.enhancedOutputId ?? attempt?.clarity?.originalOutputId ?? attempt?.outputId ?? attempt?.backgroundResolution?.enhancedId ?? attempt?.backgroundResolution?.originalId ?? attempt?.generatedImageId
   if (stage === 'reviewing') return attempt?.simulationId
   return attempt?.outputId
@@ -182,7 +187,7 @@ export function imageWorkflowGallery(stage: ImageWorkflowStage, item: WallpaperI
   else if (stage === 'clarity') {
     add(attempt?.clarity?.originalOutputId ?? attempt?.backgroundResolution?.originalId ?? attempt?.preResolutionReview?.nativeId, 'wallpaperClarityBaseline')
     add(attempt?.clarity?.enhancedOutputId ?? attempt?.backgroundResolution?.enhancedId, 'wallpaperClarityEnhanced')
-  } else add(imageWorkflowArtifact(stage, item, attempt), stage === 'original' || stage === 'planning' || stage === 'detail' ? 'wallpaperSource' : stage === 'geometry' ? 'wallpaperAnalysis' : stage === 'rendering' && !!(attempt?.nativeReviewCandidate || attempt?.preResolutionReview) ? 'wallpaperNativeCandidate' : 'wallpaperFinalOutput')
+  } else add(imageWorkflowArtifact(stage, item, attempt), stage === 'original' || stage === 'planning' || stage === 'detail' ? 'wallpaperSource' : stage === 'geometry' ? 'wallpaperAnalysis' : stage === 'rendering' && !!(attempt?.nativeReviewCandidate || attempt?.preResolutionReview || attempt?.generatedImageId && !attempt.outputId) ? 'wallpaperNativeCandidate' : 'wallpaperFinalOutput')
   if (stage === 'geometry' || stage === 'planning' || stage === 'detail') add(attempt?.layoutAnalysisId ?? attempt?.canvasId, 'wallpaperAnalysis')
   if (item.framingConflict && (!attempt && stage === 'planning' || stage === 'detail')) {
     add(item.framingConflict.inspection?.analysisId ?? item.framingConflict.analysisId, 'wallpaperFramingAnnotation')
@@ -233,10 +238,10 @@ export function imageWorkflowRework(item: WallpaperItem | undefined, status: str
 }
 
 /** Retain reached stages and preview only the next consumer; repairs retain the preceding failed review.
- * @param item Selected source. @param attempt Displayed revision. @param inspected Explicit historical step.
+ * @param item Selected source. @param attempt Displayed revision. @param inspected Explicit historical step. @param stopAfter Frozen preview endpoint, when later stages were not requested.
  * @returns Progressive stage history plus the current step and its immediate successor.
  */
-export function imageWorkflowWindow(item: WallpaperItem | undefined, attempt = item?.attempts.at(-1), inspected?: ImageWorkflowStage) {
+export function imageWorkflowWindow(item: WallpaperItem | undefined, attempt = item?.attempts.at(-1), inspected?: ImageWorkflowStage, stopAfter?: 'expansion-preview') {
   const boundaryPending = attempt?.boundaryReview?.status === 'pending'
   const review = wallpaperAttemptReview(attempt), failedReview = review && !boundaryPending && wallpaperVerdict(review) !== 'pass'
   const repairing = item && attempt === item.attempts.at(-1) && item.attempts.some(prior => { const review = wallpaperAttemptReview(prior); return prior.revision < (attempt?.revision ?? 0) && review && wallpaperVerdict(review) !== 'pass' }) && (['rendering', 'reviewing'].includes(item.status) || item.status === 'technical-failed' && wallpaperFailedStep(item) === 'reviewing')
@@ -246,8 +251,7 @@ export function imageWorkflowWindow(item: WallpaperItem | undefined, attempt = i
   const current: ImageWorkflowStage = !item?.originalId || failed === 'downloading' ? 'original'
     : failed === 'planning' || item.status === 'planning' || !attempt || attempt.checks.length || attempt.plan.mode === 'uncertain' ? 'planning'
     : item.status === 'reviewing' && boundaryPending || attempt.postResolutionReview && item.status !== 'passed' ? 'reviewing'
-    : wallpaperCanProcessNative(attempt) && !attempt.preResolutionReview.finalId ? 'clarity'
-    : attempt.clarity?.originalOutputId && !['not-needed', 'passed'].includes(attempt.clarity.status) ? 'clarity'
+    : wallpaperCanProcessNative(attempt) && !attempt.preResolutionReview.finalId ? 'reviewing'
     : item.status === 'reviewing' && attempt.simulationId && !review ? 'reviewing'
     : failed === 'rendering' || item.status === 'rendering' && !attempt.preResolutionReview || !attempt.outputId && !attempt.preResolutionReview ? 'rendering'
     : !review || wallpaperVerdict(review) !== 'pass' ? 'reviewing' : 'final'
@@ -255,12 +259,12 @@ export function imageWorkflowWindow(item: WallpaperItem | undefined, attempt = i
   const detail = imageWorkflowDetail(item, attempt)
   const inspecting = detail?.status === 'queued' || detail?.status === 'running'
   const manualDetail = detail?.origin === 'manual' && !record
-  const deciding = !inspecting && !manualDetail && (decisionHoldsProcessing(item, attempt) || wallpaperCanDecide(item, attempt))
-  const selected = inspected ?? (inspecting || manualDetail && detail.status !== 'resolved' && detail.status !== 'ready-for-edit' ? 'detail' : deciding ? 'decision' : repair ? 'rendering' : current)
-  const ordered = newOrder ? presentationOrder(attempt).filter(step => !['detail', 'decision'].includes(step.stage)) : imageWorkflowStages
+  const deciding = !inspecting && !manualDetail && decisionHoldsProcessing(item, attempt)
+  const selected = (inspected === 'decision' && !record ? undefined : inspected) ?? (inspecting || manualDetail && detail.status !== 'resolved' && detail.status !== 'ready-for-edit' ? 'detail' : deciding ? 'decision' : repair ? 'rendering' : current)
+  const ordered = newOrder ? imageWorkflowPresentationStages.filter(step => !['detail', 'decision'].includes(step.stage)) : imageWorkflowStages
   const next = selected === 'decision' ? limited ? undefined : record?.targetStage : selected === 'detail' ? undefined : ordered[ordered.findIndex(step => step.stage === selected) + 1]?.stage
-  const decision = !!record || !inspecting && !manualDetail && (wallpaperCanDecide(item, attempt) || limited)
-  const stages = presentationOrder(attempt).filter(step => step.stage === 'decision' ? decision : imageWorkflowStageReached(step.stage, item, attempt) || step.stage === selected || step.stage === next || !!repair && step.stage === 'reviewing')
+  const decision = !!record
+  const stages = imageWorkflowPresentationStages.filter(step => step.stage === 'decision' ? decision : imageWorkflowStageReached(step.stage, item, attempt) || step.stage === selected || step.stage === next || !!repair && step.stage === 'reviewing')
   if (detail?.origin === 'decision' && record && detail.decisionId === record.id) {
     const detailIndex = stages.findIndex(step => step.stage === 'detail'), decisionIndex = stages.findIndex(step => step.stage === 'decision')
     if (detailIndex >= 0 && decisionIndex > detailIndex) {
@@ -268,7 +272,7 @@ export function imageWorkflowWindow(item: WallpaperItem | undefined, attempt = i
       stages.splice(decisionIndex, 0, node!)
     }
   }
-  return stages
+  return stopAfter === 'expansion-preview' ? stages.filter(step => !['clarity', 'reviewing', 'final'].includes(step.stage)) : stages
 }
 
 /** Connect the displayed stages through the actual decision destination.
@@ -314,8 +318,8 @@ export function imageWorkflowPhase(kind: WallpaperStep, item: WallpaperItem, sta
   if (failed === kind) return item.errorCode ? 'failed' : 'attention'
   if (kind === 'downloading' && item.originalId) return 'completed'
   if (kind === 'planning') return planningImagePhase(latest ? item : { ...item, attempts: attempt ? [attempt] : [] }, latest ? status : 'completed')
-  if (kind === 'rendering' && (attempt?.outputId || attempt?.preResolutionReview || attempt?.nativeReviewCandidate)) return 'completed'
-  if (latest && kind === 'rendering' && item.status === 'needs-review' && attempt?.generation && !attempt.outputId) return 'attention'
+  if (kind === 'rendering' && (attempt?.expansionPreview || attempt?.outputId || attempt?.preResolutionReview || attempt?.nativeReviewCandidate)) return 'completed'
+  if (latest && kind === 'rendering' && item.status === 'needs-review' && (attempt?.generation || item.reason === 'edit-limit' || item.reason === 'rework-limit') && !attempt?.outputId) return 'attention'
   if (latest && kind === 'reviewing' && item.status === 'reviewing' && attempt?.boundaryReview?.status === 'pending') return ['paused', 'interrupted'].includes(status) ? 'paused' : ['created', 'running', 'pausing', 'cancelling'].includes(status) ? 'running' : status === 'cancelled' ? 'cancelled' : 'attention'
   if (kind === 'reviewing' && attempt?.postResolutionReview && !attempt.postResolutionReview.review) return latest && item.status === 'reviewing' && ['created', 'running', 'pausing', 'cancelling'].includes(status) ? 'running' : ['paused', 'interrupted'].includes(status) ? 'paused' : 'attention'
   const effectiveReview = wallpaperAttemptReview(attempt)

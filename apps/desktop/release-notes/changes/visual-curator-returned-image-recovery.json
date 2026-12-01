@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-returned-image-recovery",
+  "category": "fixes",
+  "text": {
+    "en": "Returned wallpaper images can enter pixel review without another generation. Reusing the same image request no longer consumes a correction attempt, and step details keep the preview, issue and recovery controls together.",
+    "zh-CN": "已返回的壁纸图片可直接进入像素复审，不再重复查询回执；复用同一生图请求不占用返工次数，步骤详情统一展示预览、问题和恢复操作。"
+  }
+}

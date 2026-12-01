@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import sharp from 'sharp'
 import { z } from 'zod'
 import { wallpaperPracticalReviewSchema, wallpaperPracticalReviewOutputSchema, wallpaperSafetyClassSchema, wallpaperRequiresFoliage, type WallpaperPracticalReview } from '../src/shared/wallpaper-practical.ts'
-import { wallpaperObjectRoleSchema, wallpaperPlanSchema, wallpaperRoleObservationPlanSchema, wallpaperRoleObservationOutputSchema, wallpaperReviewOutputSchema, wallpaperSettingsSchema, wallpaperStoredSourceReviewV4Schema, wallpaperVerdict } from '../src/shared/wallpaper.ts'
+import { wallpaperObjectRoleSchema, wallpaperPlanSchema, wallpaperPlanningObservation, wallpaperRoleObservationPlanSchema, wallpaperRoleObservationOutputSchema, wallpaperReviewOutputSchema, wallpaperSettingsSchema, wallpaperStoredSourceReviewV4Schema, wallpaperVerdict } from '../src/shared/wallpaper.ts'
 import { completeCanvasWallpaperPrompts } from '../src/shared/wallpaper-prompts.ts'
 import { applyWallpaperBoundaryDetail, applyWallpaperSourceReview, applyWallpaperStableFrameReview, wallpaperCriticalReviewFocus, wallpaperPlacementReviewRegions, wallpaperRedrawPlacementCrop, wallpaperSafetyCropEvidenceSchema, wallpaperSafetyReviewRegions, type WallpaperSafetyCropTarget } from '../src/host/wallpaper-review.ts'
 import { resolveWallpaperProcessing } from '../src/shared/wallpaper-policy.ts'
@@ -19,6 +19,56 @@ function review(): WallpaperPracticalReview {
 }
 
 const edgeSettings = wallpaperSettingsSchema.parse({ processing: { layoutInsetPixels: 24, acceptance: { version: 'practical-v2', nearBoundaryRecheck: {} } }, repairPolicy: {} })
+
+test('current safety crops include entity context when the overview confuses original and final coordinates', () => {
+  const initial = wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview({ ...review(), actualLayout: { regions: [
+    { name: 'Glass with a straw', entityId: 'glass', role: 'subject', scope: 'core', safetyClass: 'general', rect: { x: 0.45, y: 0.26, width: 0.28, height: 0.381 } },
+  ] } }, false, edgeSettings))
+  const historical = wallpaperSafetyReviewRegions(initial, edgeSettings, false, [], true).find(target => target.edge === 'top')
+  const current = wallpaperSafetyReviewRegions(initial, edgeSettings, false, [], true, undefined, true).find(target => target.edge === 'top')
+  assert.ok(historical && current)
+  const actualTop = 0.347
+  assert.ok(historical.rect.y + historical.rect.height < actualTop, 'The old narrow crop excludes the true top from the observed regression')
+  assert.ok(current.rect.y < actualTop && current.rect.y + current.rect.height > 0.641, 'The current crop includes the glass body and its actual top')
+  assert.equal(current.outsideOnly, undefined)
+  const prepared = cropInput(current)
+  const evidence = wallpaperSafetyCropEvidenceSchema(prepared, [current])
+  assert.equal(evidence.safeParse([{ cropImageVersionId: 'right-edge', edge: 'top', status: 'clear' }]).success, false, 'An entity crop requires a measured endpoint, never an empty-strip shortcut')
+  const point = { x: 0.5, y: (actualTop - current.rect.y) / current.rect.height }
+  const measured = evidence.parse([{ cropImageVersionId: 'right-edge', edge: 'top', status: 'measured', point }])
+  const result = applyWallpaperBoundaryDetail(initial, initial, 'current-context', { settings: edgeSettings, expected: [current], prepared, evidence: measured, extentOnly: true })
+  assert.ok(Math.abs((result.actualLayout.regions[0]?.rect.y ?? 0) - actualTop) < 0.000001, 'Local coordinates project back to the actual final frame')
+  assert.deepEqual(result.criticalDetail?.examinedChecks, ['protection'])
+  assert.equal(wallpaperVerdict(applyWallpaperBoundaryDetail(initial, initial, 'unknown-context', { settings: edgeSettings, expected: [current], evidence: [], extentOnly: true })), 'needs-review')
+})
+
+test('an apparently inside dessert is measured at the right edge before qualifying', () => {
+  const settings = wallpaperSettingsSchema.parse({ ...edgeSettings, processing: resolveWallpaperProcessing(edgeSettings.processing),
+    sourceIntentPolicy: { version: 'source-intent-v2', alignment: 'subject-fill-v1', wholeSubjectSafety: 'extrema-v3', boundaryInspection: 'projected-crop-v1' } })
+  const before = wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview({ ...review(), actualLayout: { regions: [
+    { ...review().actualLayout.regions[0], name: 'Parfait with a wafer', safetyClass: 'general',
+      rect: { x: 1119.332 / 1845, width: 442.944 / 1845, y: 1397.468 / 3280, height: 955.206 / 3280 } },
+  ] } }, false, settings))
+  assert.equal(wallpaperVerdict(before), 'pass')
+  assert.deepEqual(wallpaperSafetyReviewRegions(before, edgeSettings, true), [])
+  const [target, ...otherTargets] = wallpaperSafetyReviewRegions(before, settings)
+  assert.ok(target)
+  assert.equal(target.edge, 'right')
+  assert.deepEqual(otherTargets, [])
+  const prepared = cropInput(target)
+  assert.equal(wallpaperVerdict(applyWallpaperBoundaryDetail(before, before, 'boundary', { settings, expected: [target], evidence: [] })), 'needs-review')
+  const point = { x: (1608.865 / 1845 - target.rect.x) / target.rect.width, y: 0.5 }
+  assert.ok(point.x > 0 && point.x < 1)
+  const provisional = before.actualLayout.regions[0]!
+  const overviewReread = { ...before, actualLayout: { ...before.actualLayout,
+    regions: [{ ...provisional, rect: { x: provisional.rect.x + 0.02, y: provisional.rect.y + 0.025, width: provisional.rect.width - 0.02, height: provisional.rect.height - 0.04 } }] } }
+  const measured = applyWallpaperBoundaryDetail(before, overviewReread, 'boundary', { settings, expected: [target], prepared,
+    evidence: [{ cropImageVersionId: 'right-edge', edge: 'right', status: 'measured', point }] })
+  assert.equal(wallpaperVerdict(measured), 'reject')
+  assert.deepEqual(measured.layoutChecks, ['subject-overflow:Parfait with a wafer'])
+  const corrected = measured.actualLayout.regions[0]?.rect
+  assert.deepEqual(corrected, { ...provisional.rect, width: 1608.865 / 1845 - provisional.rect.x })
+})
 
 test('unchanged frames share measurements without clearing an unconfirmed safety disagreement or a delivered defect', () => {
   const current = wallpaperSettingsSchema.parse({ ...edgeSettings, processing: resolveWallpaperProcessing() })
@@ -521,6 +571,57 @@ test('named leaf tips expand a flower-head box and a saved label cannot discard 
   assert.ok(result.layoutChecks.includes('subject-overflow:Main subject'))
 })
 
+test('source protection includes the visible glass foot and excludes the serving tray', () => {
+  const cup = { entityId: 'cup', name: 'Milkshake glass', role: 'primary', evidence: 'The glass and its milkshake are the subject.', rect: { x: 0.5, y: 0.125, width: 0.375, height: 0.5 }, sourceEdges: [] }
+  const tray = { ...cup, entityId: 'tray', name: 'Serving tray', role: 'supporting', rect: { x: 0.375, y: 0.625, width: 0.625, height: 0.25 } }
+  const original = { version: 1, imageVersionId: 'source', mode: 'single', subject: 'Milkshake glass', evidence: cup.evidence,
+    priorities: [], anchors: [], truncations: [], uncertainties: [], regions: [], objectRoles: [cup, tray],
+    reason: 'Protect the visible glass.', editPrompt: 'Extend the window background.' }
+  const extrema = { left: { part: 'glass rim', coordinate: 0.5 }, right: { part: 'ribbon end', coordinate: 0.875 }, top: { part: 'straw tip', coordinate: 0.125 }, bottom: { part: 'lower rim of the transparent glass foot', coordinate: 0.75 } }
+  const wire = wallpaperRoleObservationOutputSchema(undefined, true, false, false, undefined, false, false, false, false, true)
+  assert.equal(wire.safeParse(original).success, false)
+  assert.equal(wire.safeParse({ ...original, sourceExtrema: [{ entityId: 'tray', extrema }] }).success, false)
+  const measured = wire.parse({ ...original, sourceExtrema: [{ entityId: 'cup', extrema }] })
+  assert.deepEqual(wire.parse(measured), measured)
+  const plan = wallpaperPlanningObservation(measured)
+  assert.deepEqual(plan.regions.map(region => [region.entityId, region.rect]), [['cup', { x: 0.5, y: 0.125, width: 0.375, height: 0.625 }]])
+  assert.deepEqual(plan.objectRoles[1]?.rect, tray.rect)
+  const legacy = wallpaperRoleObservationOutputSchema(undefined, true).parse(original)
+  assert.deepEqual(legacy.regions[0]?.rect, cup.rect)
+})
+
+test('candidate safety uses the ribbon endpoint and the real tail edge, with no background from the rough box', () => {
+  const current = wallpaperSettingsSchema.parse({ ...edgeSettings, processing: resolveWallpaperProcessing(), sourceIntentPolicy: { version: 'source-intent-v2', alignment: 'subject-fill-v1', wholeSubjectSafety: 'extrema-v2' } })
+  const source = [{ entityId: 'main', name: 'Plush cat', role: 'primary' as const, safetyClass: 'general' as const }]
+  const wire = wallpaperPracticalReviewOutputSchema('source', 'output', source, 'single', true, false, 'extrema-v2')
+  const preserved = { result: 'satisfied', reason: 'The cat retains its pose, tail, and ribbon.' }
+  const region = { ...review().actualLayout.regions[0], name: 'Plush cat', rect: { x: 0.1, y: 0.5, width: 0.4, height: 0.25 } }
+  const extrema = { left: { part: 'tail tip', coordinate: 0.1875 }, right: { part: 'right ear', coordinate: 0.5 }, top: { part: 'ear tip', coordinate: 0.5 }, bottom: { part: 'hanging ribbon', coordinate: 0.8125 } }
+  const initial = { ...review(), protocol: 'practical-v2', sourceStyle: preserved, sourcePreservation: [{ entityId: 'main', framing: preserved, appearance: preserved, relationships: preserved }] }
+  const observe = (bottom = extrema.bottom) => ({
+    ...initial, actualLayout: { regions: [
+      { ...region, extrema: { ...extrema, bottom } },
+      { ...region, scope: 'peripheral', rect: { x: 0.1, y: 0.55, width: 0.04, height: 0.04 }, extrema },
+    ] },
+  })
+  const observed = wire.parse(observe())
+  const result = wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview(observed, false, current))
+  assert.deepEqual(result.actualLayout.regions[0]?.rect, { x: 0.1875, y: 0.5, width: 0.3125, height: 0.3125 })
+  assert.equal(result.checks.protection.result, 'satisfied')
+  assert.equal(wire.safeParse(observe({ part: 'ribbon', coordinate: 0.5 })).success, false)
+  const outside = wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview(wire.parse(observe({ part: 'hanging ribbon', coordinate: 0.875 })), false, current))
+  assert.ok(outside.layoutChecks.includes('subject-overflow:Plush cat'))
+
+  const withSourceFocus = source.map(subject => ({ ...subject, sourceIntent: { framing: 'partial' as const, visibility: 'frame-cropped' as const,
+    preserve: ['Keep the visible cat and tail.'], relationships: [], layoutFocus: { x: 0.3, y: 0.55, width: 0.1, height: 0.1 } } }))
+  const earlier = wallpaperPracticalReviewOutputSchema('source', 'output', withSourceFocus, 'single', true, false, 'extrema-v2')
+  const currentWire = wallpaperPracticalReviewOutputSchema('source', 'output', withSourceFocus, 'single', true, false, 'extrema-v3')
+  const conflictingFocus = { ...initial, actualLayout: { regions: [{ ...region, extrema, layoutFocus: { x: 0.5, y: 0.5, width: 0.1, height: 0.1 } }] } }
+  const fullOutline = { ...initial, actualLayout: { regions: [{ ...region, extrema }] } }
+  assert.equal(earlier.safeParse(conflictingFocus).success, false)
+  assert.deepEqual(currentWire.parse(conflictingFocus), currentWire.parse(fullOutline))
+})
+
 test('a disputed tail search covers the visible endpoint beyond the overview height', () => {
   const measure = (x: number, width: number) => wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview({ ...review(), actualLayout: { regions: [
     { ...review().actualLayout.regions[0], rect: { x, y: 1364 / 3280, width, height: 473 / 3280 } },
@@ -574,6 +675,9 @@ test('a frozen plant with attached leaves cannot be cleared by four petal endpoi
   const flower = { entityId: 'main', name: '玫瑰花组', role: 'primary' as const, sourceIntent: intent }
   assert.ok(wallpaperRequiresFoliage(flower))
   assert.equal(wallpaperRequiresFoliage({ name: '蓝白花碗中的草莓与无花果', sourceIntent: { ...intent, preserve: ['保留蓝白叶纹陶瓷碗和草莓的绿色叶萼。'] } }), false)
+  assert.equal(wallpaperRequiresFoliage({ name: '玫瑰甜品杯', sourceIntent: { ...intent, preserve: ['保留杯口薄荷叶与玫瑰奶油顶。'] } }), false)
+  assert.equal(wallpaperRequiresFoliage({ name: 'Rose dessert glass', sourceIntent: { ...intent, preserve: ['Keep the mint leaves on top of the cream.'] } }), false)
+  assert.equal(wallpaperRequiresFoliage({ name: '樱花草莓奶昔', sourceIntent: { ...intent, preserve: ['保留草莓与杯口绿叶装饰。'] } }), false)
   assert.equal(wallpaperRequiresFoliage({ name: 'Red fox', sourceIntent: { ...intent, preserve: ['Keep the subject against the forest leaves.'] } }), false)
   const wire = wallpaperPracticalReviewOutputSchema('source', 'output', [flower], 'single', true, true, true)
   const preserved = { result: 'satisfied', reason: 'The original arrangement is visible.' }
@@ -584,10 +688,12 @@ test('a frozen plant with attached leaves cannot be cleared by four petal endpoi
   const settings = wallpaperSettingsSchema.parse({ ...edgeSettings, sourceIntentPolicy: { version: 'source-intent-v2', alignment: 'subject-fill-v1', wholeSubjectSafety: 'extrema-v1' } })
   const policy = settings.sourceIntentPolicy; assert.ok(policy?.alignment === 'subject-fill-v1')
   const layout = { ...policy, expectedSubjects: [{ entityId: 'main', rect: core.rect, attachedFoliage: true as const }] }
-  const measure = (attachedFoliage: { status: 'unknown'; reason: string } | { status: 'located'; rect: typeof core.rect }) =>
+  const measure = (attachedFoliage: { status: 'unknown'; reason: string } | { status: 'not-applicable'; reason: string } | { status: 'located'; rect: typeof core.rect }) =>
     wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview(wire.parse({ ...original, actualLayout: { regions: [{ ...core, attachedFoliage }] } }), false, settings, layout))
   const unresolved = measure({ status: 'unknown', reason: 'Leaves hidden by foreground flowers.' })
   assert.notEqual(wallpaperVerdict(unresolved), 'pass')
+  const notPlant = measure({ status: 'not-applicable', reason: 'Glass dessert cup rather than a plant.' })
+  assert.equal(wallpaperVerdict(notPlant), 'pass')
   const native = wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview({ ...review(), actualLayout: { regions: [{ ...review().actualLayout.regions[0], rect: { x: 0.26, y: 0.404, width: 0.61, height: 0.256 } }] } }, false, settings))
   const good = measure({ status: 'located', rect: { x: 0.3, y: 0.39, width: 0.5, height: 0.25 } })
   const current = applyWallpaperStableFrameReview(good, native, settings, layout)
@@ -605,7 +711,7 @@ test('a frozen plant with attached leaves cannot be cleared by four petal endpoi
 })
 
 test('a legacy vertical pair inspects the floor contact beyond the lower subject’s 97 percent decision line', () => {
-  const settings = wallpaperSettingsSchema.parse({ ...edgeSettings, processing: resolveWallpaperProcessing(), sourceIntentPolicy: { version: 'source-intent-v2', alignment: 'subject-fill-v1', wholeSubjectSafety: 'extrema-v1' } })
+  const settings = wallpaperSettingsSchema.parse({ ...edgeSettings, processing: resolveWallpaperProcessing(edgeSettings.processing), sourceIntentPolicy: { version: 'source-intent-v2', alignment: 'subject-fill-v1', wholeSubjectSafety: 'extrema-v1' } })
   const policy = settings.sourceIntentPolicy; assert.ok(policy?.alignment === 'subject-fill-v1')
   const regions = [
     { ...review().actualLayout.regions[0], entityId: 'sculpture', name: 'Sculpture', rect: { x: 0.375, y: 0.322, width: 0.16, height: 0.138 } },

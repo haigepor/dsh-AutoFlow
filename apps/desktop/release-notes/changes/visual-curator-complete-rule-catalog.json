@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-complete-rule-catalog",
+  "category": "improvements",
+  "text": {
+    "en": "The style profile shows all analyzed rules and observations with subject, visual-style and selected-rule filters. Selected subject preferences guide image search first, and export settings move into a compact menu.",
+    "zh-CN": "风格档案展示全部分析规则与逐图观察，支持按主体题材、画面风格和已选规则筛选；选中的主体偏好优先引导找图，导出设置收进菜单。"
+  }
+}

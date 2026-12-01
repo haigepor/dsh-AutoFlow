@@ -1,0 +1,17 @@
+{
+  "status": "needs-review",
+  "masks": 1,
+  "audited": [
+    "uncertain"
+  ],
+  "imageRequests": 0,
+  "nativeMaskAudit": true,
+  "repeatedOutline": false,
+  "persistedMasks": true,
+  "runtimeVersion": "1.2.3",
+  "localNativeOperation": true,
+  "protocols": [
+    "wallpaper-segmentation-audit-v1",
+    "wallpaper-segmentation-plan-v1"
+  ]
+}

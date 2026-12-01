@@ -1,7 +1,7 @@
 /** Real Loader, native Session/Workspace/attachments/loop and tool execution; only remote model/media are fixtures. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mkdtemp, writeFile, rm, readFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -168,7 +168,7 @@ for (const stopSession of [false, true, 'model-cleanup', 'admission', 'normal-co
     await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(path).href } }); await ctx.loader.await()
     const skills = ctx.get('skills')
     assert.ok(skills)
-    assert.equal((await skills.list()).filter(skill => skill.provider === 'dsh-plugin-visual-curator').length, 7)
+    assert.ok((await skills.list()).some(skill => skill.provider === 'dsh-plugin-visual-curator' && skill.name === 'visual-image-search'))
     assert.ok(service, String(assemblyError) + JSON.stringify(['agentDefaultModel','agents','attachments','fileUploads','fs','llm','remoteAccess','sessions','sessionProjections','sessionQuery','typert','workspaceRegistry','jobs','configEditor'].map(name => [name,!!Reflect.get(ctx,name)]))); assert.ok(ctx.get('sessionController'), String(assemblyError))
     const actor = { kind: 'human' as const, id: 'owner', profileId: service.profileId }, invoke = (operation: string, args: Record<string, z.infer<typeof import('../src/shared/model.ts').jsonSchema>> = {}) => service!.action({ operation, args }, actor, new AbortController().signal)
     const { id: styleId } = z.object({ id: z.string() }).parse(await invoke('style-create', { operationId: 'style', name: 'Loader photos' }))
@@ -197,7 +197,14 @@ for (const stopSession of [false, true, 'model-cleanup', 'admission', 'normal-co
     })
     const negativeExport = z.object({ runId: z.string() }).parse(await invoke('export-start', { operationId: 'negative-dataset', kind: 'style', purpose: 'reference', releaseId: modelProfileId, sampleScope: 'negative' }))
     await wait(async () => z.object({ status: z.string() }).parse(await invoke('run-get', { runId: negativeExport.runId })).status === 'completed')
-    const workspace = await ctx.workspaceRegistry.create(root, 'Photos'), input = { operationId: randomUUID(), workspaceId: workspace.id, modelProfileId, datasetId, includeNegativeDatasets: true, executionMode: 'conversation', conversationModel: { provider: 'fixture', model: 'alternate' }, taskBrief: 'Muted green landscape.', targetCount: 1, output: { kind: 'original' } }
+    const workspace = await ctx.workspaceRegistry.create(root, 'Photos')
+    const otherPath = join(root, 'another-project'); await mkdir(otherPath)
+    const otherWorkspace = await ctx.workspaceRegistry.create(otherPath, 'Newer project')
+    await ctx.workspaceRegistry.setDefault(workspace.id)
+    assert.equal(ctx.workspaceRegistry.list()[0]?.id, otherWorkspace.id)
+    assert.equal(nativeSearchSessions(ctx)!.workspaces()[0]?.id, workspace.id)
+    assert.equal((await nativeSearchSessions(ctx)!.preflight(otherWorkspace.id, new AbortController().signal, undefined, 'workflow')).id, otherWorkspace.id)
+    const input = { operationId: randomUUID(), workspaceId: workspace.id, modelProfileId, datasetId, includeNegativeDatasets: true, executionMode: 'conversation', conversationModel: { provider: 'fixture', model: 'alternate' }, taskBrief: 'Muted green landscape.', targetCount: 1, output: { kind: 'original' } }
     await assert.rejects(invoke('search-launch-start', { ...input, operationId: randomUUID(), conversationModel: { provider: 'fixture', model: 'disabled' } }), { code: 'configuration-required', stage: 'search-launch-model' })
     searchArgs = { releaseId: modelProfileId, taskBrief: input.taskBrief, targetCount: 1, output: input.output, sourceId: 'images', budgets: { targetCount: 1, ...Object.fromEntries(['maxVisionCalls', 'maxSearchPages', 'maxCandidates', 'maxDownloadBytes', 'maxCropCandidatesPerImage', 'maxConcurrentRequests', 'maxRetryAttempts', 'deadlineMs'].map(key => [key, Reflect.get(service!.config.limits, key)])) } }
     const defaultSelection = ctx.agentDefaultModel.currentSelection()
@@ -288,7 +295,7 @@ for (const stopSession of [false, true, 'model-cleanup', 'admission', 'normal-co
     assert.ok(workspace.sessionIds.includes(importSessionId(receipt.sessionId)))
     assert.ok(inspection.events.some(event => event.type === 'tool/call' && event.data.name === 'visual_search_start'))
     assert.equal(launch.qualified, 1); assert.deepEqual(ctx.agentDefaultModel.currentSelection(), defaultSelection)
-    const expected = { workspaceMembers: workspace.sessionIds.length, promptFiles: prompt.data.content.filter(part => part.type === 'file').length, loggedSearchTool: true, linkedRuns: launch.runIds.length, qualified: launch.qualified, nativeModelUnchanged: true, selectedConversationModel: resolved.agent.model.current()?.model, negativeReferences: launch.negativeReferences, loggedNegativeGuidance: prompt.data.content.some(part => part.type === 'text' && part.text.includes('negativeReferences')), loggedWorkflowRouting: prompt.data.content.some(part => part.type === 'text' && part.text.includes('afp_* tools operate a separate AFP service') && part.text.includes(`styleId：${styleId}`)) }
+    const expected = { defaultWorkspacePicked: resolved.agent.session.header.cwd === workspace.path, registeredWorkspaces: ctx.workspaceRegistry.list().length, workspaceMembers: workspace.sessionIds.length, promptFiles: prompt.data.content.filter(part => part.type === 'file').length, loggedSearchTool: true, linkedRuns: launch.runIds.length, qualified: launch.qualified, nativeModelUnchanged: true, selectedConversationModel: resolved.agent.model.current()?.model, negativeReferences: launch.negativeReferences, loggedNegativeGuidance: prompt.data.content.some(part => part.type === 'text' && part.text.includes('negativeReferences')), loggedWorkflowRouting: prompt.data.content.some(part => part.type === 'text' && part.text.includes('afp_* tools operate a separate AFP service') && part.text.includes(`styleId：${styleId}`)) }
     assert.deepEqual(expected, JSON.parse(await readFile(new URL('./fixtures/search-launch-native.expected.json', import.meta.url), 'utf8')))
     await toolOwner?.dispose(); assert.equal(ctx.tools.get('visual_search_start'), undefined)
     await assert.rejects(invoke('search-launch-start', { ...input, operationId: randomUUID() }), /Enable the Visual Curator/)

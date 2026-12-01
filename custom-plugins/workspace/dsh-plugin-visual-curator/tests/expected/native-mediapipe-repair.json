@@ -1,0 +1,154 @@
+[
+  {
+    "mode": "repair",
+    "status": "passed",
+    "rounds": 2,
+    "stop": "complete",
+    "imageRequests": 1,
+    "overviewCalls": 1,
+    "audits": 2,
+    "repeatedCoordinateStages": false,
+    "retainedFirstFailure": "missing-parts",
+    "retainedAcceptedNeighbor": true,
+    "partOwners": [
+      "object-body:object",
+      "neighbor-body:neighbor"
+    ],
+    "changedEntities": [
+      [
+        "object",
+        "neighbor"
+      ],
+      [
+        "object"
+      ]
+    ],
+    "auditedEntities": [
+      [
+        "object",
+        "neighbor"
+      ],
+      [
+        "object"
+      ]
+    ]
+  },
+  {
+    "mode": "exhaust",
+    "status": "needs-review",
+    "rounds": 2,
+    "stop": "round-limit",
+    "imageRequests": 0,
+    "overviewCalls": 1,
+    "audits": 2,
+    "repeatedCoordinateStages": false,
+    "retainedFirstFailure": "missing-parts",
+    "retainedAcceptedNeighbor": true,
+    "partOwners": [
+      "object-body:object",
+      "neighbor-body:neighbor"
+    ],
+    "changedEntities": [
+      [
+        "object",
+        "neighbor"
+      ],
+      [
+        "object"
+      ]
+    ],
+    "auditedEntities": [
+      [
+        "object",
+        "neighbor"
+      ],
+      [
+        "object"
+      ]
+    ]
+  },
+  {
+    "mode": "none",
+    "status": "needs-review",
+    "rounds": 1,
+    "stop": "no-correction",
+    "imageRequests": 0,
+    "overviewCalls": 1,
+    "audits": 1,
+    "repeatedCoordinateStages": false,
+    "retainedFirstFailure": "missing-parts",
+    "retainedAcceptedNeighbor": true,
+    "partOwners": [
+      "object-body:object",
+      "neighbor-body:neighbor"
+    ],
+    "changedEntities": [
+      [
+        "object",
+        "neighbor"
+      ]
+    ],
+    "auditedEntities": [
+      [
+        "object",
+        "neighbor"
+      ]
+    ]
+  },
+  {
+    "mode": "zero",
+    "status": "needs-review",
+    "rounds": 1,
+    "stop": "round-limit",
+    "imageRequests": 0,
+    "overviewCalls": 1,
+    "audits": 1,
+    "repeatedCoordinateStages": false,
+    "retainedFirstFailure": "missing-parts",
+    "retainedAcceptedNeighbor": true,
+    "partOwners": [
+      "object-body:object",
+      "neighbor-body:neighbor"
+    ],
+    "changedEntities": [
+      [
+        "object",
+        "neighbor"
+      ]
+    ],
+    "auditedEntities": [
+      [
+        "object",
+        "neighbor"
+      ]
+    ]
+  },
+  {
+    "mode": "timeout",
+    "status": "needs-review",
+    "rounds": 1,
+    "stop": "time-limit",
+    "imageRequests": 0,
+    "overviewCalls": 1,
+    "audits": 1,
+    "repeatedCoordinateStages": false,
+    "retainedFirstFailure": "missing-parts",
+    "retainedAcceptedNeighbor": true,
+    "partOwners": [
+      "object-body:object",
+      "neighbor-body:neighbor"
+    ],
+    "changedEntities": [
+      [
+        "object",
+        "neighbor"
+      ]
+    ],
+    "auditedEntities": [
+      [
+        "object",
+        "neighbor"
+      ]
+    ]
+  }
+]

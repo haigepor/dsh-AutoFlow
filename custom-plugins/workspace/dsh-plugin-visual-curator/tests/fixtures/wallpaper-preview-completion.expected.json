@@ -1,0 +1,12 @@
+{
+  "previewCompletion": true,
+  "originalPreviewUnchanged": true,
+  "sameNativeCandidate": true,
+  "sameImageReceipt": true,
+  "sameSourcePlan": true,
+  "sameSpentEdits": true,
+  "backgroundResolutionEnabled": true,
+  "decisionsEnabled": false,
+  "noNewEditAllowance": true,
+  "noPreviewStopFlag": true
+}

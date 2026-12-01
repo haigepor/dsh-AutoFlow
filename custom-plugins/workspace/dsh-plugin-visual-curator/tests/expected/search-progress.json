@@ -1,0 +1,8 @@
+{
+  "selected": ["photo-0", "photo-2"],
+  "visibleBeforeFailure": 1,
+  "qualified": 2,
+  "technicalFailed": 1,
+  "failures": [{ "verdict": null, "code": "vision-invalid-output" }],
+  "threshold": 0.75
+}

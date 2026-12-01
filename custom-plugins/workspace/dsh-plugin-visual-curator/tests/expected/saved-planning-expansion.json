@@ -1,0 +1,13 @@
+{
+  "stopAtExpansionPreview": true,
+  "originalReused": true,
+  "revision": 2,
+  "status": "needs-review",
+  "reason": "source-intent-unconfirmed",
+  "checkedEntities": ["purple-dessert"],
+  "hasPreview": false,
+  "hasGeneration": false,
+  "hasReview": false,
+  "hasOutput": false,
+  "pendingEdges": ["left", "top", "right", "bottom"]
+}

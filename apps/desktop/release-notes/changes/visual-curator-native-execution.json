@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-native-execution",
+  "category": "improvements",
+  "text": {
+    "en": "Find-and-crop batch conversations show real worker-session reasoning and tool calls directly, including saved history after restart. Switch workers from the existing subagent menu without extra model calls.",
+    "zh-CN": "找图与裁图批次会话直接显示真实子会话的原生思考与工具调用，重启后保留执行历史；可通过原生子代理入口切换，不增加模型调用。"
+  }
+}

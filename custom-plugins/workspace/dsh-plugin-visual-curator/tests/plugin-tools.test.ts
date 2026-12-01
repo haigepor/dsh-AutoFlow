@@ -10,7 +10,7 @@ test('the optional Agent row exposes one preparation read and eight execution/re
   const tools = createAgentTools({ profileId: 'profile-a', action: async () => { throw new Error('Should not execute while registering') } })
   assert.deepEqual(tools.map(tool => tool.name).sort(), [
     'visual_task_prepare', 'visual_style_list', 'visual_style_get', 'visual_search_start', 'visual_crop_start',
-    'visual_run_get', 'visual_feedback_suggest', 'visual_export_start', 'visual_export_get',
+    'visual_run_get', 'visual_feedback_suggest', 'visual_export_start', 'visual_export_get', 'visual_scheduled_search_run',
   ].sort())
   for (const tool of tools) {
     const schema = JSON.parse(JSON.stringify(tool.parameters))

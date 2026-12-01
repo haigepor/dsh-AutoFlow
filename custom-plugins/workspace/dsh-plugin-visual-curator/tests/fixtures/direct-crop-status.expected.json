@@ -3,15 +3,28 @@
   "reason": "车轮在暗部中轮廓模糊，保护范围已按车身下缘保守外扩包含",
   "approved": "0/1",
   "hint": "需处理 1",
+  "outlineProgress": "核对原图四边 · 第 2/4 组",
+  "outlineConfirmProgress": "核对框外像素 · 第 1/2 组",
+  "parallelProgress": "子代理核验 · 第 2/4 组",
+  "parallelAllStarted": "子代理核验 · 第 4/4 组",
+  "parallelConfirmProgress": "子代理复核 · 第 1/2 组",
+  "parallelWorker": {
+    "running": "执行中",
+    "completed": "已完成",
+    "cancelled": "已取消",
+    "failed": "失败"
+  },
+  "parallelElapsedUnavailable": "耗时未记录",
   "recovery": {
     "retry": "重试扩图 · 版本 1",
     "inspect": "局部放大复核 · 版本 1",
     "edit": "修改规划",
     "regenerate": "重新生成 · 版本 1"
   },
-  "imageActions": [
-    "替换图片",
-    "取消图片处理",
-    "重试扩图 · 版本 1"
-  ]
+  "compact": {
+    "details": "任务详情",
+    "elapsed": "00:00:17",
+    "search": "找图 10/10",
+    "saved": "原图 1/1"
+  }
 }

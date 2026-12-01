@@ -5,6 +5,7 @@ import type { DomainActor, RecordOf, RunRecord } from '../shared/model.ts'
 import type { AnalysisInput, AnalysisRequest } from '../shared/analysis-process.ts'
 import { CuratorError } from '../shared/errors.ts'
 import { nativeCallFactsSchema, analysisRequestSchema } from '../shared/analysis-process.ts'
+import { analysisAgentReceiptSchema } from '../shared/analysis-agent.ts'
 import { dataOf } from './runtime.ts'
 
 const descriptorSchema = z.object({ operation: z.enum(['analyze', 'summarize']), model: z.string(), instructions: z.string(), inputText: z.string(), images: z.array(z.object({ imageVersionId: z.string(), digest: z.string(), mime: z.string(), role: z.string(), remoteUrl: z.string().optional() })) })
@@ -24,9 +25,10 @@ export function analysisRequests(domain: CuratorDomain, run: RunRecord, requestI
     const projected = domain.repository.project('request', id, request => {
       if (request.runId !== run.id) return undefined
       const parsed = descriptor(request)
-      const native = nativeCallFactsSchema.safeParse(request.data && typeof request.data === 'object' && !Array.isArray(request.data) ? request.data.metadata : undefined)
-      const error = analysisRequestSchema.shape.error.unwrap().safeParse(request.data && typeof request.data === 'object' && !Array.isArray(request.data) ? request.data.error : undefined)
-      return { requestId: request.id, createdAt: request.createdAt, state: request.state, operation: parsed.success ? parsed.data.operation : null, model: parsed.success ? parsed.data.model : null, imageIds: parsed.success ? parsed.data.images.map(image => image.imageVersionId) : [], available: parsed.success, ...(native.success ? { native: native.data } : {}), ...(error.success ? { error: error.data } : {}) }
+      const saved = request.data && typeof request.data === 'object' && !Array.isArray(request.data) ? request.data : undefined
+      const native = nativeCallFactsSchema.safeParse(saved?.metadata), agent = analysisAgentReceiptSchema.safeParse(saved?.metadata)
+      const error = analysisRequestSchema.shape.error.unwrap().safeParse(saved?.error)
+      return { requestId: request.id, createdAt: request.createdAt, state: request.state, operation: parsed.success ? parsed.data.operation : null, model: parsed.success ? parsed.data.model : null, imageIds: parsed.success ? parsed.data.images.map(image => image.imageVersionId) : [], available: parsed.success, ...(native.success ? { native: native.data } : {}), ...(agent.success ? { agent: agent.data } : {}), ...(error.success ? { error: error.data } : {}) }
     })
     return projected ? [projected] : []
   })

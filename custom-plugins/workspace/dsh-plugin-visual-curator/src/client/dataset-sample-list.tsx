@@ -15,6 +15,12 @@ export interface DatasetSampleLayout { width: number; items: VirtualItem[] }
 export function createDatasetSampleList(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
   const ReferencePreview = createReferencePreview(React, ui)
   const resource = (path: string) => { const safe = safeResourcePath(path); return safe ? new URL(safe.slice(1), document.baseURI).href : '' }
+  function Observation({ observation, t }: { observation: DatasetDetail['samples'][number]['observations'][number]; t: WorkbenchText }) {
+    const [open, setOpen] = React.useState(false)
+    const dimensions: Record<string, string> = { subject: t('subject'), color: t('color'), lighting: t('lighting'), texture: t('texture'), composition: t('composition'), density: t('density'), depth: t('depth') }
+    const value = typeof observation.value === 'string' ? observation.value : JSON.stringify(observation.value)
+    return <ui.DisclosureRow className="vc-dataset-observation" rowClassName="vc-dataset-observation-row" leadingClassName="vc-dataset-observation-leading" contentClassName="vc-dataset-observation-content" contentLayoutClassName="vc-dataset-observation-layout" titleClassName="vc-dataset-observation-title" icon={<ui.IconChevronDownOutlineRegular size={14} />} title={dimensions[observation.field] ?? observation.field} open={open} expandable expandOnRowClick onToggle={() => setOpen(current => !current)} collapsedContent={<span className="vc-dataset-observation-preview">{value}</span>}><p>{observation.uncertain && <ui.Tag tone="warning">{t('uncertain')}</ui.Tag>}{value}</p></ui.DisclosureRow>
+  }
   return function DatasetSampleList({ detail, scrollRef, restoreOffset, layout, onLayout, t }: { detail: DatasetDetail; scrollRef: React.RefObject<HTMLDivElement>; restoreOffset(): number; layout: DatasetSampleLayout | undefined; onLayout(value: DatasetSampleLayout): void; t: WorkbenchText }) {
     const listRef = React.useRef<HTMLDivElement>(null), samples = React.useRef(detail.samples)
     samples.current = detail.samples
@@ -46,7 +52,7 @@ export function createDatasetSampleList(React: typeof import('react'), ui: typeo
             {sample.importedRole && sample.importedRole !== sample.role && <small>{t('datasetImportedRole')} · {t(sample.importedRole)}</small>}
             {!!sample.judgments?.some(judgment => judgment.dimension) && <div className="vc-row" aria-label={t('datasetDimensionJudgments')}>{sample.judgments.filter(judgment => judgment.dimension).map((judgment, index) => <ui.Tag key={index}>{judgment.dimension && t(judgment.dimension)} · {t(judgment.value === 'accept' ? 'positive' : judgment.value === 'reject' ? 'negative' : 'undecided')}</ui.Tag>)}</div>}
             {(sample.role === 'negative' || !!sample.reasons?.length) && <section className="vc-stack"><strong>{t('datasetRejectionReasons')}</strong>{sample.reasons?.length ? sample.reasons.map((reason, index) => <div key={index}><div className="vc-row"><ui.Tag tone={reason.source === 'model' ? 'warning' : 'neutral'}>{t(reason.source === 'model' ? 'datasetModelReason' : 'datasetHumanReason')}</ui.Tag>{reason.dimension && <ui.Tag>{t(reason.dimension)}</ui.Tag>}{reason.uncertain && <ui.Tag>{t('uncertain')}</ui.Tag>}</div><p>{reason.text}</p></div>) : <p className="vc-dataset-note">{t('datasetReasonMissing')}</p>}</section>}
-            <code className="vc-dataset-id">{sample.referenceId}</code>{sample.observations.length ? sample.observations.map((observation, index) => <p key={index}><strong>{observation.field}</strong> · {observation.uncertain && <ui.Tag tone="warning">{t('uncertain')}</ui.Tag>}{typeof observation.value === 'string' ? observation.value : JSON.stringify(observation.value)}</p>) : <p>{t('datasetNoObservations')}</p>}</div>
+            <details className="vc-dataset-sample-identity"><summary>{t('datasetSampleId')}</summary><code className="vc-dataset-id">{sample.referenceId}</code></details>{sample.observations.length ? sample.observations.map((observation, index) => <Observation key={index} observation={observation} t={t} />) : <p>{t('datasetNoObservations')}</p>}</div>
         </article></div>
       })}
     </div>

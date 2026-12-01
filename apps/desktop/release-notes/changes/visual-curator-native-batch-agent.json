@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-native-batch-agent",
+  "category": "improvements",
+  "text": {
+    "en": "Wallpaper batches share an interactive AI conversation that delegates tasks across images, with native subagent status and details in both canvases. Batch records can be stopped and removed together while originals and history remain available.",
+    "zh-CN": "壁纸批次共用可对话的主智能体，统一调度多图任务，并在两种画布中显示原生子代理状态与详情。批次记录支持批量停止并删除，原图和历史仍保留。"
+  }
+}

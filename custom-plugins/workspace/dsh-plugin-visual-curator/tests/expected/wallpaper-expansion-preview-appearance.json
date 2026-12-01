@@ -1,0 +1,13 @@
+{
+  "version": "wallpaper-edit-input-v10",
+  "sourceEdgeScopeSkill": "visual-wallpaper-entity-edge-scope-v1",
+  "referenceRoles": [
+    "canvas",
+    "subject-detail"
+  ],
+  "background": "opaque",
+  "maskDimensionsMatch": true,
+  "status": "expansion-ready",
+  "reviewed": false,
+  "outputId": null
+}

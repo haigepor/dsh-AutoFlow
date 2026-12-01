@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { wallpaperActualBoundary } from '../src/host/wallpaper-boundary.ts'
+import { wallpaperRedrawPlacementCrop } from '../src/host/wallpaper-review.ts'
 import { wallpaperObjectProtectionRegions, wallpaperGeometry, fitWallpaperPlacement, wallpaperPracticalRegionBoundary } from '../src/shared/wallpaper-geometry.ts'
 import { wallpaperProcessingSchema, resolveWallpaperProcessing, wallpaperReviewNeedsSubjectEdit, wallpaperPracticalAcceptance } from '../src/shared/wallpaper-policy.ts'
 import { wallpaperSettingsSchema, wallpaperPlanSchema, wallpaperStoredSourceReviewV4Schema, wallpaperReviewKeys, type WallpaperPlan } from '../src/shared/wallpaper.ts'
@@ -194,4 +195,63 @@ test('unresolved subject evidence never authorizes repainting a healthy candidat
   assert.equal(wallpaperReviewNeedsSubjectEdit(review), false)
   review.checks.clarity = { result: 'violated', reason: 'Visible focal texture loss.' }
   assert.equal(wallpaperReviewNeedsSubjectEdit(review), true)
+})
+
+test('source-frame-lost respects planned source edge margins and clean full-bleed scenes allow vertical outpaint aspect changes', () => {
+  const configured = wallpaperSettingsSchema.parse({ ...settings, sourceIntentPolicy: { version: 'source-intent-v2', alignment: 'subject-fill-v1', fill: { relativeLayout: {} } } })
+  const frameConfigured = wallpaperSettingsSchema.parse({ ...configured, compositionPolicy: { version: 'category-aware-v2' } })
+  const policy = configured.sourceIntentPolicy!
+  // Planned subject sits ~80px inside the right edge while marked as frame-contact.
+  const plannedLeftPx = 54, plannedRightPx = 80
+  const plannedRect = { x: plannedLeftPx / 1845, y: 0.35, width: (1845 - plannedLeftPx - plannedRightPx) / 1845, height: 0.65 }
+  const actualSubject = { entityId: 'man', name: 'Half portrait', role: 'subject' as const, scope: 'core' as const, rect: { x: 54 / 1845, y: 0.35, width: (1845 - 54 - 90) / 1845, height: 0.65 } }
+  const frameLayout = { ...policy, expectedSubjects: [{ entityId: 'man', rect: plannedRect }], expectedFrameContacts: [{ entityId: 'man', name: 'Half portrait', role: 'subject' as const, edge: 'right' as const }] }
+  const cleanFrame = wallpaperActualBoundary({ imageVersionId: 'out', regions: [actualSubject] }, 'single', frameConfigured, frameLayout, undefined, true)
+  assert.deepEqual(cleanFrame.hard, [])
+  assert.ok(cleanFrame.warnings.includes('source-frame-lost:right:Half portrait'))
+  const detached = { ...actualSubject, rect: { ...actualSubject.rect, width: (1845 - 54 - 130) / 1845 } }
+  assert.ok(wallpaperActualBoundary({ imageVersionId: 'out', regions: [detached] }, 'single', frameConfigured, frameLayout, undefined, true).hard.includes('source-frame-lost:right:Half portrait'))
+
+  // Full-bleed scene foreground outpainted vertically stays a warning when visualReviewClean is true.
+  const sceneLayout = {
+    ...policy,
+    expectedSubjects: [{ entityId: 'meadow', rect: { x: 0, y: 0.33, width: 1, height: 0.32 }, wholeRect: { x: 0, y: 0.33, width: 1, height: 0.32 } }],
+    expectedFrameContacts: [{ entityId: 'meadow', name: 'Meadow grass', role: 'subject' as const, edge: 'bottom' as const }],
+  }
+  const expandedScene = { entityId: 'meadow', name: 'Meadow grass', role: 'subject' as const, scope: 'core' as const, rect: { x: 0, y: 0.33, width: 1, height: 0.67 } }
+  const cleanScene = wallpaperActualBoundary({ imageVersionId: 'out', regions: [expandedScene] }, 'scene', frameConfigured, sceneLayout, undefined, true)
+  assert.deepEqual(cleanScene.hard, [])
+  assert.ok(cleanScene.warnings.includes('subject-aspect-changed:Meadow grass'))
+
+  // Clean visual review uses expectedSubjects distance even when role is critical, and supports single-edge frame-contact crop recovery.
+  const bodySubject = { entityId: 'hero', name: 'Hero', role: 'subject' as const, scope: 'core' as const, rect: { x: 0.25, y: 0.35, width: 0.5, height: 0.622 } }
+  const tallOffsetPlanned = { x: 0.25, y: 0.35, width: 0.5, height: 0.625 } // bottom distance ~82px on 3280h
+  const tallActual = { entityId: 'hero', name: 'Hero critical part', role: 'critical' as const, scope: 'core' as const, rect: { x: 0.25, y: 0.35, width: 0.5, height: 0.622 } } // ~91.8px above bottom (< 82 + 36)
+  const tallLayout = { ...policy, expectedSubjects: [{ entityId: 'hero', rect: tallOffsetPlanned }], expectedFrameContacts: [{ entityId: 'hero', name: 'Hero critical part', role: 'critical' as const, edge: 'bottom' as const }] }
+  assert.deepEqual(wallpaperActualBoundary({ imageVersionId: 'out', regions: [bodySubject, tallActual] }, 'group', frameConfigured, tallLayout, undefined, true).hard, [])
+
+  const zeroPlannedBottom = { x: 0.25, y: 0.35, width: 0.5, height: 0.65 }
+  const bottomGapSubject = { entityId: 'woman', name: 'Young woman', role: 'subject' as const, scope: 'core' as const, safetyClass: 'general' as const, rect: { x: 0.25, y: 0.35, width: 0.5, height: 0.62 } } // ~98.4px above bottom
+  const bottomLayout = { ...policy, expectedSubjects: [{ entityId: 'woman', rect: zeroPlannedBottom, wholeRect: zeroPlannedBottom }], expectedFrameContacts: [{ entityId: 'woman', name: 'Young woman', role: 'subject' as const, edge: 'bottom' as const }] }
+  const ok = { result: 'satisfied' as const, reason: 'Clean.' }
+  const redrawReview = wallpaperStoredSourceReviewV4Schema.parse({
+    reviewVersion: 'wallpaper-review-source-v4',
+    subject: 'Young woman',
+    checks: Object.fromEntries([...wallpaperReviewKeys, 'clarity'].map(key => [key, ok])),
+    issues: [],
+    modelIssues: [],
+    styleResults: [],
+    actualLayout: { imageVersionId: 'out', regions: [bottomGapSubject] },
+    sourceRepair: ok,
+    sourceCorrespondence: ok,
+    subjectIntegrity: { mode: 'single', source: { extent: 'complete', reason: 'Source.', imageVersionId: 'source' }, output: { extent: 'complete', reason: 'Output.', imageVersionId: 'out' }, task: ok },
+    layoutChecks: ['source-frame-lost:bottom:Young woman'],
+    layoutWarnings: [],
+    modelProtectionCheck: ok,
+    practicalReview: { version: 'practical-v2', warnings: [], uncertainties: [], sourcePreservation: [], sourceStyle: ok },
+  })
+  const crop = wallpaperRedrawPlacementCrop(redrawReview, plan([bottomGapSubject]), frameConfigured, bottomLayout)
+  assert.ok(crop)
+  assert.equal(crop.y, 0)
+  assert.ok(crop.height < frameConfigured.height)
 })

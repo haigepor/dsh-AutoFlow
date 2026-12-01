@@ -3,7 +3,8 @@
 /** @jsxFrag React.Fragment */
 /** Human-confirmed cleanup retains every committed original, derivative and hidden historical reference. */
 import { z } from 'zod'
-import { imageStorageViewSchema, imageStorageCleanedSchema, type ImageStorageView } from '../shared/image-storage.ts'
+import { createReferencePreview } from './reference-preview.tsx'
+import { imageStorageViewSchema, imageStorageCleanedSchema, imageStorageCatalogSchema, type ImageStorageCatalog, type ImageStorageView } from '../shared/image-storage.ts'
 import type { DirectCropInvoke } from './direct-crop.tsx'
 import type { WorkbenchProps } from './workbench.tsx'
 import type { ConfigurationView } from './contract.ts'
@@ -16,8 +17,15 @@ const size = (bytes: number) => bytes >= gibibyte ? `${(bytes / gibibyte).toFixe
 
 /** @param React Shared React instance. @param ui Existing modal and form primitives. @returns Storage management dialog. */
 export function createImageStorageDialog(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+  const ReferencePreview = createReferencePreview(React, ui)
+  const imageUrl = (id: string, thumbnail = false) => new URL(`api/visual-curator/resource?${new URLSearchParams({ storageFileId: id, ...(thumbnail ? { preview: 'thumbnail' } : {}) })}`, document.baseURI).href
   return function ImageStorageDialog({ invoke, actions, configuration, t, onClose, onChanged }: { invoke: DirectCropInvoke; actions: WorkbenchProps['actions']; configuration: ConfigurationView; t: WorkbenchText; onClose(): void; onChanged(): void }) {
-    const [view, setView] = React.useState<ImageStorageView | null>(null), [busy, setBusy] = React.useState<'read' | 'clean' | 'save' | 'pick' | 'move' | null>('read')
+    const [view, setView] = React.useState<ImageStorageView | null>(null), [busy, setBusy] = React.useState<'read' | 'clean' | 'save' | 'pick' | 'move' | 'files' | 'delete' | null>('read')
+    const [catalog, setCatalog] = React.useState<ImageStorageCatalog | null>(null)
+    const [filesOpen, setFilesOpen] = React.useState(false), [allSelected, setAllSelected] = React.useState(false)
+    const [selected, setSelected] = React.useState<Map<string, ImageStorageCatalog['items'][number]>>(new Map())
+    const [deleteMode, setDeleteMode] = React.useState<'selected' | 'all' | null>(null)
+    const [deleteStep, setDeleteStep] = React.useState(1), [deleteText, setDeleteText] = React.useState('')
     const [destination, setDestination] = React.useState('')
     const migrationRequest = React.useRef<{ operationId: string; directory: string; sourceDirectory: string; confirm: true }>()
     const [error, setError] = React.useState(''), [notice, setNotice] = React.useState(''), [limit, setLimit] = React.useState(''), [confirming, setConfirming] = React.useState(false)
@@ -98,6 +106,39 @@ export function createImageStorageDialog(React: typeof import('react'), ui: type
       } catch (failure) { if (!signal.aborted) { setError(failureText(failure, 'imageStorageCleanError')); setConfirming(false) } }
       finally { if (!signal.aborted) setBusy(null) }
     }
+    const loadFiles = async (offset = 0) => {
+      setBusy('files'); setError('')
+      try {
+        const next = imageStorageCatalogSchema.parse(await invoke('image-storage-files', { offset }, lifetime.current.signal))
+        if (!lifetime.current.signal.aborted) {
+          if (catalog && catalog.revision !== next.revision) { setSelected(new Map()); setAllSelected(false) }
+          setCatalog(next)
+        }
+      } catch (failure) { if (!lifetime.current.signal.aborted) setError(failureText(failure, 'imageStorageReadError')) }
+      finally { if (!lifetime.current.signal.aborted) setBusy(null) }
+    }
+    const removeImages = async () => {
+      if (!catalog || !deleteMode) return
+      setBusy('delete'); setError('')
+      try {
+        const next = imageStorageCleanedSchema.parse(await invoke('image-storage-delete', { revision: catalog.revision, confirm: true, confirmation: 'DELETE', ...(deleteMode === 'all' ? { all: true } : allSelected ? { all: true, excludeIds: [...selected.keys()] } : { ids: [...selected.keys()] }) }, lifetime.current.signal))
+        if (lifetime.current.signal.aborted) return
+        setView(next); setSelected(new Map()); setAllSelected(false); setCatalog(null); setDeleteMode(null)
+        await loadFiles()
+        setNotice(t('imageStorageCleaned').replace('{count}', String(next.freedFiles)).replace('{size}', size(next.freedBytes))); onChanged()
+      } catch (failure) { if (!lifetime.current.signal.aborted) { setError(failureText(failure, 'imageStorageCleanError')); setDeleteMode(null) } }
+      finally { if (!lifetime.current.signal.aborted) setBusy(null) }
+    }
+    const askDelete = (mode: 'selected' | 'all') => { setDeleteMode(mode); setDeleteStep(1); setDeleteText('') }
+    const selection = { count: selected.size, bytes: [...selected.values()].reduce((sum, file) => sum + file.bytes, 0), originals: [...selected.values()].filter(file => file.original).length, passed: [...selected.values()].filter(file => file.passed).length }
+    const selectedImpact = allSelected && catalog ? { count: catalog.total - selection.count, bytes: catalog.totals.bytes - selection.bytes, originals: catalog.totals.originals - selection.originals, passed: catalog.totals.passed - selection.passed } : selection
+    const deleting = deleteMode === 'all' && catalog ? { count: catalog.total, ...catalog.totals } : selectedImpact
+    const isSelected = (file: ImageStorageCatalog['items'][number]) => allSelected !== selected.has(file.id)
+    const selectFiles = (files: ImageStorageCatalog['items'], checked: boolean) => setSelected(current => {
+      const next = new Map(current)
+      for (const file of files) { if (checked !== allSelected) next.set(file.id, file); if (checked === allSelected) next.delete(file.id) }
+      return next
+    })
     const nextLimit = Math.round(Number(limit) * gibibyte)
     const saveLimit = async () => {
       setBusy('save'); setError('')
@@ -107,7 +148,7 @@ export function createImageStorageDialog(React: typeof import('react'), ui: type
       } catch (failure) { if (!lifetime.current.signal.aborted) setError(failureText(failure, 'imageStorageSaveError')) }
       finally { if (!lifetime.current.signal.aborted) setBusy(null) }
     }
-    return <ui.Modal open title={t('imageStorageTitle')} closeLabel={t('close')} onClose={onClose} className="vc-image-storage-modal" contentClassName="vc-image-storage-content" footer={
+    return <ui.Modal open title={t('imageStorageTitle')} closeLabel={t('close')} onClose={onClose} className="vc-dialog vc-image-storage-modal" contentClassName="vc-image-storage-content" footer={
       <div className="vc-image-storage-actions">
         <ui.Button variant="ghost" disabled={busy !== null} onClick={() => { void refresh(lifetime.current.signal) }}><ui.IconRefreshOutlineRegular size={14} />{t('refresh')}</ui.Button>
         <div>
@@ -120,14 +161,14 @@ export function createImageStorageDialog(React: typeof import('react'), ui: type
     }>
       <div className="vc-image-storage-body">
         {view ? <>
-          {migration && !destination && <section className="vc-image-storage-transfer" role="status" data-status={migration.status}>
-            <div className="vc-image-storage-directory-heading"><strong>{t(migration.status === 'completed' ? 'imageStorageMoveComplete' : migration.status === 'running' ? migration.phase === 'preparing' ? 'imageStorageMovePreparing' : migration.phase === 'copying' ? 'imageStorageMoveCopying' : migration.phase === 'verifying' ? 'imageStorageMoveVerifying' : 'imageStorageMoveRemoving' : migration.status === 'interrupted' ? 'imageStorageMoveInterrupted' : migration.phase === 'preparing' && !migration.totalFiles ? 'imageStorageMoveNotStarted' : 'imageStorageMoveFailed')}</strong>{moving && <span className="vc-image-storage-transfer-status">{migration.totalBytes > 0 && t('imageStorageMoveOverall').replace('{percent}', String(Math.min(100, Math.round((migration.copiedBytes + migration.verifiedBytes + migration.removedBytes) / (migration.totalBytes * 3) * 100))))}<ui.StateDot state="ongoing" /></span>}</div>
-            {migration.status !== 'completed' && <div className="vc-image-storage-transfer-target"><span>{t('imageStorageDestination')}</span><code className="vc-image-storage-path">{migration.targetDirectory}</code></div>}
-            {moving && migration.phase === 'preparing' ? <progress className="vc-image-storage-meter" aria-label={t('imageStorageMoveProgress')} /> : migration.totalFiles > 0 && migration.status !== 'completed' && <progress className="vc-image-storage-meter" max={Math.max(1, migration.totalBytes * 3)} value={migration.copiedBytes + migration.verifiedBytes + migration.removedBytes} aria-label={t('imageStorageMoveProgress')} />}
-            {migration.totalFiles > 0 && <span className="vc-image-storage-transfer-counts">{t('imageStorageMoveCounts').replace('{done}', String(migration.status === 'completed' ? migration.totalFiles : migration.phase === 'removing-source' ? migration.removedFiles : migration.phase === 'verifying' ? migration.verifiedFiles : migration.copiedFiles)).replace('{total}', String(migration.totalFiles))} · {size(migration.totalBytes)}</span>}
+          {migration && migration.status !== 'completed' && !destination && <section className="vc-image-storage-transfer" role="status" data-status={migration.status}>
+            <div className="vc-image-storage-directory-heading"><strong>{t(migration.status === 'running' ? migration.phase === 'preparing' ? 'imageStorageMovePreparing' : migration.phase === 'copying' ? 'imageStorageMoveCopying' : migration.phase === 'verifying' ? 'imageStorageMoveVerifying' : 'imageStorageMoveRemoving' : migration.status === 'interrupted' ? 'imageStorageMoveInterrupted' : migration.phase === 'preparing' && !migration.totalFiles ? 'imageStorageMoveNotStarted' : 'imageStorageMoveFailed')}</strong>{moving && <span className="vc-image-storage-transfer-status">{migration.totalBytes > 0 && t('imageStorageMoveOverall').replace('{percent}', String(Math.min(100, Math.round((migration.copiedBytes + migration.verifiedBytes + migration.removedBytes) / (migration.totalBytes * 3) * 100))))}<ui.StateDot state="ongoing" /></span>}</div>
+            <div className="vc-image-storage-transfer-target"><span>{t('imageStorageDestination')}</span><code className="vc-image-storage-path">{migration.targetDirectory}</code></div>
+            {moving && migration.phase === 'preparing' ? <progress className="vc-image-storage-meter" aria-label={t('imageStorageMoveProgress')} /> : migration.totalFiles > 0 && <progress className="vc-image-storage-meter" max={Math.max(1, migration.totalBytes * 3)} value={migration.copiedBytes + migration.verifiedBytes + migration.removedBytes} aria-label={t('imageStorageMoveProgress')} />}
+            {migration.totalFiles > 0 && <span className="vc-image-storage-transfer-counts">{t('imageStorageMoveCounts').replace('{done}', String(migration.phase === 'removing-source' ? migration.removedFiles : migration.phase === 'verifying' ? migration.verifiedFiles : migration.copiedFiles)).replace('{total}', String(migration.totalFiles))} · {size(migration.totalBytes)}</span>}
             {migration.missingFiles !== undefined && migration.missingFiles > 0 && <p className="vc-image-storage-transfer-warning">{t('imageStorageMoveMissing').replace('{count}', String(migration.missingFiles))}</p>}
             {moving && <p>{t('imageStorageMoveBackground')}</p>}
-            {migration.status !== 'completed' && !moving && <p className="vc-image-storage-transfer-error">{migration.errorCode ? failureText({ code: migration.errorCode, stage: 'storage-migration' }, 'imageStorageMoveError') : t('imageStorageMoveError')}</p>}
+            {!moving && <p className="vc-image-storage-transfer-error">{migration.errorCode ? failureText({ code: migration.errorCode, stage: 'storage-migration' }, 'imageStorageMoveError') : t('imageStorageMoveError')}</p>}
             {migration.errorCode && !moving && <details className="vc-image-storage-details"><summary>{t('imageStorageMoveDetails')}</summary><code>{migration.errorCode}</code></details>}
           </section>}
           <section className="vc-image-storage-directory" aria-label={t('imageStorageDirectory')}>
@@ -146,8 +187,18 @@ export function createImageStorageDialog(React: typeof import('react'), ui: type
           {!view.cleanupAllowed && !unresolved && <p className="vc-notice" role="status">{t('imageStorageBusy')}</p>}
           {!view.reclaimableFiles && <p className="vc-image-storage-empty">{t('imageStorageNothingToClean')}</p>}
           {confirming && <div className="vc-image-storage-confirm" role="alert">{t('imageStorageConfirmHint').replace('{count}', String(view.reclaimableFiles)).replace('{size}', size(view.reclaimableBytes))}</div>}
-          <details className="vc-image-storage-limit"><summary>{t('imageStorageLimit')}<span>{size(view.limitBytes)}</span></summary><div className="vc-image-storage-limit-body"><div className="vc-image-storage-limit-heading"><label htmlFor={id}>{t('imageStorageLimit')}</label><p>{t('imageStorageLimitHint')}</p></div><div className="vc-image-storage-limit-controls"><div className="vc-image-storage-input"><ui.Input id={id} type="number" min="0" step="any" value={limit} disabled={busy !== null || confirming} onChange={event => setLimit(event.currentTarget.value)} /><span>GiB</span></div><ui.Button variant="outline" disabled={busy !== null || confirming || !view.cleanupAllowed || !Number.isSafeInteger(nextLimit) || nextLimit <= 0 || nextLimit < view.usedBytes || nextLimit <= view.limitBytes || !!error} onClick={() => { void saveLimit() }}>{t('imageStorageSaveLimit')}</ui.Button></div></div></details>
+          <details className="vc-image-storage-limit"><summary>{t('imageStorageLimit')}<span>{size(view.limitBytes)}</span></summary><div className="vc-image-storage-limit-body"><div className="vc-image-storage-limit-heading"><label htmlFor={id}>{t('imageStorageLimit')}</label><p>{t('imageStorageLimitHint')}</p></div><div className="vc-image-storage-limit-controls"><div className="vc-image-storage-input"><ui.Input id={id} type="number" min="0" step="any" value={limit} disabled={busy !== null || confirming} onChange={event => setLimit(event.currentTarget.value)} /><span>GiB</span></div><ui.Button variant="outline" disabled={busy !== null || confirming || !view.cleanupAllowed || !Number.isSafeInteger(nextLimit) || nextLimit <= 0 || nextLimit < view.usedBytes || nextLimit === view.limitBytes || !!error} onClick={() => { void saveLimit() }}>{t('imageStorageSaveLimit')}</ui.Button></div></div></details>
         </> : busy === 'read' && <div className="vc-image-storage-loading" role="status"><ui.StateDot state="ongoing" />{t('imageStorageLoading')}</div>}
+        {view && <div className="vc-image-storage-files"><ui.Button variant="outline" disabled={busy !== null || unresolved} onClick={() => { setFilesOpen(true); void loadFiles() }}>{t('imageStorageManageFiles')}<ui.IconChevronRightOutlineRegular size={14} /></ui.Button></div>}
+        {filesOpen && <ui.Modal open title={t('imageStorageManageFiles')} closeLabel={t('close')} onClose={() => { if (busy !== 'delete') setFilesOpen(false) }} className="vc-dialog vc-image-storage-manager" contentClassName="vc-image-storage-manager-content" footer={<div className="vc-image-storage-actions"><span role="status">{t('imageStorageSelectedCount').replace('{count}', String(selectedImpact.count))} · {size(selectedImpact.bytes)}</span><div><ui.Button variant="outline" onClick={() => setFilesOpen(false)}>{t('close')}</ui.Button><ui.Button variant="outline" className="vc-image-storage-delete" disabled={busy !== null || !view?.cleanupAllowed || !selectedImpact.count} onClick={() => askDelete('selected')}>{t('imageStorageDeleteSelected')}</ui.Button></div></div>}>
+          <div className="vc-image-storage-manager-toolbar"><div><ui.Button variant="outline" disabled={busy !== null || !catalog?.total} onClick={() => { setAllSelected(true); setSelected(new Map()) }}>{t('imageStorageSelectAll')}</ui.Button><ui.Button variant="ghost" disabled={busy !== null || !selectedImpact.count} onClick={() => { setAllSelected(false); setSelected(new Map()) }}>{t('imageStorageClearSelection')}</ui.Button></div><ui.Button variant="outline" className="vc-image-storage-delete" disabled={busy !== null || !view?.cleanupAllowed || !catalog?.total} onClick={() => askDelete('all')}>{t('imageStorageClearAll')}</ui.Button></div>
+          {catalog && <><div className="vc-image-storage-list-heading"><ui.Checkbox label={t('imageStorageSelectPage')} checked={catalog.items.length > 0 && catalog.items.every(isSelected)} disabled={busy !== null || !catalog.items.length} onChange={checked => selectFiles(catalog.items, checked)} /><span>{t('imageStorageFileCount').replace('{count}', String(catalog.total))} · {size(catalog.totals.bytes)}</span></div><div className="vc-image-storage-file-list" aria-busy={busy === 'files'}>{busy === 'files' ? <div className="vc-image-storage-skeleton" aria-label={t('imageStorageLoading')}>{[0, 1, 2].map(key => <div key={key} />)}</div> : catalog.items.map(file => <div key={file.id} className="vc-image-storage-file-row" data-selected={isSelected(file)}><ui.Checkbox label={`${t('gallerySelectPhoto')} · ${file.name}`} className="vc-image-storage-checkbox" checked={isSelected(file)} disabled={busy !== null} onChange={checked => selectFiles([file], checked)} /><div className="vc-image-storage-thumb"><ReferencePreview src={imageUrl(file.id, true)} href={imageUrl(file.id)} alt={file.name} width={112} height={88} refreshKey={0} t={t} /></div><div className="vc-image-storage-file-copy"><span className="vc-image-storage-file-name">{file.name}</span><span>{file.original ? t('imageStorageOriginalFile') : file.passed ? t('imageStoragePassedFile') : t('imageStorageDerivedFile')} · {size(file.bytes)}</span><code title={file.id}>{file.id.slice(0, 12)}</code></div></div>)}</div><div className="vc-image-storage-actions"><ui.Button variant="ghost" disabled={busy !== null || catalog.offset === 0} onClick={() => { void loadFiles(Math.max(0, catalog.offset - configuration.limits.pageSize)) }}>{t('imageStoragePrevious')}</ui.Button><span>{catalog.total ? catalog.offset + 1 : 0}–{catalog.offset + catalog.items.length} / {catalog.total}</span><ui.Button variant="ghost" disabled={busy !== null || catalog.offset + catalog.items.length >= catalog.total} onClick={() => { void loadFiles(catalog.offset + catalog.items.length) }}>{t('imageStorageNext')}</ui.Button></div></>}
+          {!catalog && busy === 'files' && <div className="vc-image-storage-skeleton" role="status" aria-label={t('imageStorageLoading')}>{[0, 1, 2].map(key => <div key={key} />)}</div>}
+          {error && <p className="vc-notice" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+        </ui.Modal>}
+        {deleteMode && <ui.Modal open title={t(deleteMode === 'all' ? 'imageStorageClearAll' : 'imageStorageDeleteSelected')} closeLabel={t('close')} onClose={() => { if (busy !== 'delete') setDeleteMode(null) }} className="vc-dialog vc-image-storage-confirm-dialog" footer={<div className="vc-image-storage-actions"><ui.Button variant="outline" disabled={busy === 'delete'} onClick={() => setDeleteMode(null)}>{t('cancel')}</ui.Button><ui.Button variant="outline" className="vc-image-storage-delete" disabled={busy !== null || deleteStep === 2 && deleteText !== 'DELETE'} onClick={() => { if (deleteStep === 1) setDeleteStep(2); if (deleteStep === 2) void removeImages() }}>{t(deleteStep === 1 ? 'imageStorageSecondConfirm' : 'imageStorageDeleteFinal')}</ui.Button></div>}>
+          <p>{t('imageStorageDeleteImpact').replace('{count}', String(deleting.count)).replace('{size}', size(deleting.bytes)).replace('{originals}', String(deleting.originals)).replace('{passed}', String(deleting.passed))}</p><p>{t('imageStorageDeleteHistory')}</p>{deleteStep === 2 && <label className="vc-image-storage-limit-heading"><span>{t('imageStorageTypeDelete')}</span><ui.Input value={deleteText} disabled={busy !== null} onChange={event => setDeleteText(event.currentTarget.value)} autoComplete="off" /></label>}
+        </ui.Modal>}
         {notice && <p className="vc-image-storage-result" role="status">{notice}</p>}
         {error && <p className="vc-notice" role="alert">{error}</p>}
       </div>

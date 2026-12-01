@@ -1,0 +1,8 @@
+{
+  "requests": [
+    {
+      "operation": "scheduled-pipeline-retry",
+      "args": { "id": "73d60bf5-ac4e-4d4f-87d8-7fc55d4c61a1", "failedOnly": true }
+    }
+  ]
+}

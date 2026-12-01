@@ -1,0 +1,15 @@
+{
+  "status": "passed",
+  "imageRequests": 1,
+  "qualified": true,
+  "reviewRequests": 1,
+  "repeatedOriginalMeasurements": false,
+  "reviewProtocols": [
+    "wallpaper-segmentation-review-v1"
+  ],
+  "finalDimensions": [
+    1845,
+    3280
+  ],
+  "learnedResolution": false
+}

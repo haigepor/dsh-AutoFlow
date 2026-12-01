@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.2-rc.3/visual-curator-local-masks-no-super-resolution/guide.md
+/:
+  en: d3aeb8a6d911c2bf
+  zh: 72821893a92e7048
+/visual-curator-local-masks-and-output-resizing:
+  en: 6eba320be7f5d1cc
+  zh: 231ad061f74c5aa8
+/visual-curator-local-masks-and-output-resizing/change:
+  en: 260f43a7cf1f353c
+  zh: 4d68bf0d2e37e9d5
+/visual-curator-local-masks-and-output-resizing/migration:
+  en: 61075512f002a5c3
+  zh: 5dc482af41127416

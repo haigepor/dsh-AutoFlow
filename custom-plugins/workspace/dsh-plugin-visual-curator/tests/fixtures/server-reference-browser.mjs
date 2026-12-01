@@ -9,11 +9,27 @@ export default async page => {
   await page.setViewportSize({ width: 1360, height: 900 })
   await page.reload()
   await page.waitForFunction(() => Boolean(window.feedbackFixture))
-  await page.evaluate(() => { window.feedbackFixture.setMode('workbench'); window.feedbackFixture.setScenario('task-reference') })
+  await page.evaluate(() => { window.feedbackFixture.setMode('workbench'); window.feedbackFixture.setScenario('task-reference'); window.feedbackFixture.state.serverReferenceProblem = 'network-unavailable' })
   const menu = page.getByRole('button', { name: '添加引用', exact: true })
   await menu.click()
   await page.getByRole('menuitem', { name: '引用服务器图片', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '引用服务器图片' })
+  await dialog.getByRole('heading', { name: '暂时无法加载图库' }).waitFor()
+  assert.equal(await dialog.evaluate(node => node.getBoundingClientRect().width <= 640 && node.getBoundingClientRect().height <= 540), true)
+  assert.equal(await dialog.getByRole('button', { name: '添加正例参考', exact: true }).isDisabled(), true)
+  await page.evaluate(() => { delete window.feedbackFixture.state.serverReferenceProblem })
+  await dialog.getByRole('button', { name: '重试', exact: true }).click()
+  await dialog.getByRole('heading', { name: '连接服务器图库' }).waitFor()
+  for (const width of [1360, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    const form = await dialog.locator('.vc-server-reference-connect').evaluate(node => {
+      const field = node.querySelector('.vc-server-reference-token-input').getBoundingClientRect()
+      const button = node.querySelector('button[type="submit"]').getBoundingClientRect()
+      return { aligned: Math.abs(field.left - button.left) < 1 && Math.abs(field.width - button.width) < 1, stacked: button.top >= field.bottom, fits: node.scrollWidth <= node.clientWidth }
+    })
+    assert.deepEqual(form, { aligned: true, stacked: true, fits: true })
+  }
+  await page.setViewportSize({ width: 1360, height: 900 })
   await dialog.getByLabel('Token').fill('isolated-browser-fixture')
   await dialog.getByRole('button', { name: '连接', exact: true }).click()
   await dialog.getByRole('button', { name: '全部图片 · 4', exact: true }).waitFor()

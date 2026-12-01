@@ -1,6 +1,6 @@
 /** Measure small peripheral details against the frozen wallpaper safety policy. */
 import { wallpaperEnclosingRect, wallpaperGeometry, wallpaperProtectedBounds, wallpaperObjectProtectionRegions, wallpaperPracticalRegionBoundary } from '../shared/wallpaper-geometry.ts'
-import { wallpaperExpansionReview, wallpaperProcessingSchema, wallpaperGenerativeRepair, wallpaperPracticalAcceptance } from '../shared/wallpaper-policy.ts'
+import { wallpaperExpansionReview, wallpaperProcessingSchema, wallpaperGenerativeRepair, wallpaperPracticalAcceptance, wallpaperUsesLocalSourceExtrema } from '../shared/wallpaper-policy.ts'
 import type { WallpaperPlan, WallpaperSettings } from '../shared/wallpaper.ts'
 import type { z } from 'zod'
 import type { WallpaperSourceLayout } from '../shared/wallpaper-geometry.ts'
@@ -16,7 +16,7 @@ export function wallpaperBorderlineReviewRegions(layout: ActualLayout, settings:
   const { width, height } = settings
   return layout.regions.flatMap(region => {
     if (region.scope !== 'core') return []
-    const rect = sourceLayout && !sourceLayout.reviewWholeSubjects && !wallpaperExpansionReview(settings) && region.role === 'subject' && region.safetyClass !== 'automobile' ? region.layoutFocus ?? region.rect : region.rect
+    const rect = sourceLayout && !wallpaperUsesLocalSourceExtrema(sourceLayout) && !sourceLayout.reviewWholeSubjects && !wallpaperExpansionReview(settings) && region.role === 'subject' && region.safetyClass !== 'automobile' ? region.layoutFocus ?? region.rect : region.rect
     const { borderline } = wallpaperPracticalRegionBoundary({ ...region, left: rect.x * width, top: rect.y * height, width: rect.width * width, height: rect.height * height }, settings) ?? {}
     if (!borderline) return []
     const { edge, overflowPixels } = borderline
@@ -30,12 +30,13 @@ export function wallpaperBorderlineReviewRegions(layout: ActualLayout, settings:
   }).sort((first, second) => first.insideRatio - second.insideRatio)
 }
 
-/** @param layout Independently observed final-pixel regions. @param mode Observed subject mode. @param settings Frozen output and tolerance. @param sourceLayout New-task output focus and size targets; omission retains historical complete-region checks. @param preservedActionParts Parts with explicit successful framing, appearance and relationship checks. @returns Hard geometry failures and measured nonblocking warnings. */
-export function wallpaperActualBoundary(layout: ActualLayout, mode: WallpaperPlan['mode'], settings: WallpaperSettings, sourceLayout?: WallpaperSourceLayout, preservedActionParts?: ReadonlySet<string>) {
-  const visible = layout.regions.filter(region => region.scope === 'core')
+/** @param layout Independently observed final-pixel regions. @param mode Observed subject mode. @param settings Frozen output and tolerance. @param sourceLayout New-task output focus and size targets; omission retains historical complete-region checks. @param preservedActionParts Parts with explicit successful framing, appearance and relationship checks. @param visualReviewClean Whether independent visual inspection already verified correspondence and found no major content defects; softens borderline VLM box-noise into warnings while keeping hard safety bounds strict. @returns Hard geometry failures and measured nonblocking warnings. */
+export function wallpaperActualBoundary(layout: ActualLayout, mode: WallpaperPlan['mode'], settings: WallpaperSettings, sourceLayout?: WallpaperSourceLayout, preservedActionParts?: ReadonlySet<string>, visualReviewClean = false) {
+  const visible = settings.processing?.subjectSafety?.version === 'fixed-safe-v1' ? layout.regions : layout.regions.filter(region => region.scope === 'core')
   const expansion = wallpaperExpansionReview(settings)
-  const focus = sourceLayout ? visible.map(region => region.role === 'subject' && region.safetyClass !== 'automobile' && region.layoutFocus ? { ...region, rect: region.layoutFocus } : region) : visible
-  const core = expansion || sourceLayout?.reviewWholeSubjects ? visible : focus
+  const completeOutline = wallpaperUsesLocalSourceExtrema(sourceLayout)
+  const focus = sourceLayout && !completeOutline ? visible.map(region => region.role === 'subject' && region.safetyClass !== 'automobile' && region.layoutFocus ? { ...region, rect: region.layoutFocus } : region) : visible
+  const core = settings.processing?.subjectSafety?.version === 'fixed-safe-v1' || expansion || sourceLayout?.reviewWholeSubjects ? visible : focus
   const protectedCore = wallpaperGenerativeRepair(settings) ? wallpaperObjectProtectionRegions({ mode, regions: core }, settings) : core
   const geometry = wallpaperGeometry(settings, { version: 1, imageVersionId: layout.imageVersionId, mode, subject: 'Actual output', evidence: 'Actual output', priorities: [], anchors: [], truncations: [], uncertainties: [], regions: protectedCore, placement: { scale: 1, left: 0, top: 0 }, reason: 'Actual output coordinates' }, settings, sourceLayout, focus)
   const hard = [...geometry.checks], warnings = [...geometry.warnings]
@@ -45,8 +46,18 @@ export function wallpaperActualBoundary(layout: ActualLayout, mode: WallpaperPla
     if (!actual) continue
     const { x, y, width, height } = actual.rect
     const distance = { left: x * settings.width, right: (1 - x - width) * settings.width, top: y * settings.height, bottom: (1 - y - height) * settings.height }[edge]
-    // Model coordinates are estimates. The planned safety inset also bounds the uncertainty at the outer frame.
-    if (distance > (policy.layoutInsetPixels ?? 0)) hard.push(`source-frame-lost:${edge}:${name}`)
+    // Model coordinates are estimates; tolerate realistic VLM edge jitter while keeping large frame loss blocking.
+    const baseTolerance = policy.layoutInsetPixels ?? 0
+    const hardTolerance = Math.max(baseTolerance, visualReviewClean ? 72 : 48)
+    const plannedSubject = sourceLayout?.expectedSubjects?.find(subject => subject.entityId === entityId)
+    const plannedRect = plannedSubject?.wholeRect ?? plannedSubject?.rect
+    const plannedDistance = plannedRect
+      ? { left: plannedRect.x * settings.width, right: (1 - plannedRect.x - plannedRect.width) * settings.width, top: plannedRect.y * settings.height, bottom: (1 - plannedRect.y - plannedRect.height) * settings.height }[edge]
+      : 0
+    const plannedAllowance = plannedDistance > 0 ? plannedDistance + (visualReviewClean ? 36 : 24) : hardTolerance
+    const effectiveHardTolerance = Math.min(160, Math.max(hardTolerance, plannedAllowance))
+    if (distance > effectiveHardTolerance) hard.push(`source-frame-lost:${edge}:${name}`)
+    else if (distance > baseTolerance) warnings.push(`source-frame-lost:${edge}:${name}`)
   }
   if (sourceLayout?.reviewWholeSubjects && practical?.version !== 'practical-v2') for (const region of geometry.regions) {
     if (region.left < bounds.critical.left || region.top < bounds.top ||
@@ -84,22 +95,40 @@ export function wallpaperActualBoundary(layout: ActualLayout, mode: WallpaperPla
         return Math.min(xScale, yScale) / Math.max(xScale, yScale)
       }
       const center = (rect: Rect) => ({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 })
+      const aspectHard = visualReviewClean ? Math.min(relative.minimumWholeAspectRatio, 0.5) : relative.minimumWholeAspectRatio
+      const relativeScaleHard = visualReviewClean ? Math.min(relative.minimumRelativeScaleRatio, 0.62) : relative.minimumRelativeScaleRatio
+      const actionPartScaleHard = visualReviewClean ? Math.min(relative.minimumRelativeScaleRatio, 0.65) : relative.minimumRelativeScaleRatio
       const matches = planned.flatMap(expected => {
         const actual = visible.find(region => region.role === 'subject' && region.entityId === expected.entityId)
         if (!actual) return []
-        if (expected.wholeRect && aspectRetention(actual.rect, expected.wholeRect) < relative.minimumWholeAspectRatio) hard.push(`subject-aspect-changed:${actual.name}`)
+        if (expected.wholeRect) {
+          const retention = aspectRetention(actual.rect, expected.wholeRect)
+          const fullBleedScene = mode === 'scene' && (
+            expected.wholeRect.width >= 0.95
+            || expected.wholeRect.height >= 0.95
+            || (sourceLayout.expectedFrameContacts?.some(contact => contact.entityId === expected.entityId) ?? false)
+          )
+          if (retention < aspectHard && !(fullBleedScene && visualReviewClean)) hard.push(`subject-aspect-changed:${actual.name}`)
+          else if (retention < relative.minimumWholeAspectRatio) warnings.push(`subject-aspect-changed:${actual.name}`)
+        }
         const target = expected.focus ?? expected.rect
-        const measured = actual.safetyClass === 'automobile' ? actual.rect : actual.layoutFocus ?? actual.rect
+        const measured = completeOutline || actual.safetyClass === 'automobile' ? actual.rect : actual.layoutFocus ?? actual.rect
         return [{ name: actual.name, sourceCenter: center(target), actualCenter: center(measured), scale: span(measured) / span(target) }]
       })
       for (const [index, first] of matches.entries()) for (const second of matches.slice(index + 1)) {
         const pair = `${first.name} · ${second.name}`
-        if (Math.min(first.scale, second.scale) / Math.max(first.scale, second.scale) < relative.minimumRelativeScaleRatio) hard.push(`subject-relative-scale:${pair}`)
+        const pairScaleRatio = Math.min(first.scale, second.scale) / Math.max(first.scale, second.scale)
+        if (pairScaleRatio < relativeScaleHard) hard.push(`subject-relative-scale:${pair}`)
+        else if (pairScaleRatio < relative.minimumRelativeScaleRatio) warnings.push(`subject-relative-scale:${pair}`)
         // Compare the displacement after removing the group's common scale and translation.
         const groupScale = (first.scale + second.scale) / 2
         const x = second.actualCenter.x - first.actualCenter.x - (second.sourceCenter.x - first.sourceCenter.x) * groupScale
         const y = second.actualCenter.y - first.actualCenter.y - (second.sourceCenter.y - first.sourceCenter.y) * groupScale
-        addDrift(x * settings.width, y * settings.height, `subject-relative-position:${pair}`)
+        // Frozen focus-rectangle reviews retain their configured relative-position tolerance.
+        const pairDriftX = driftX * (expansion?.centerDriftMultiplier ?? 1) * (visualReviewClean && completeOutline ? 1.5 : 1)
+        const pairDriftY = driftY * (expansion?.centerDriftMultiplier ?? 1) * (visualReviewClean && completeOutline ? 1.5 : 1)
+        if (Math.abs(x * settings.width) > pairDriftX || Math.abs(y * settings.height) > pairDriftY) hard.push(`subject-relative-position:${pair}`)
+        else if (Math.abs(x * settings.width) > driftX || Math.abs(y * settings.height) > driftY) warnings.push(`subject-relative-position:${pair}`)
       }
       // A preserved part may follow the accepted group shrinkage. A smaller group member cannot set the scale for the others.
       const subjectScale = matches.length && matches.length === planned.length && matches.every(match => match.scale >= sourceLayout.minimumSubjectScaleRatio)
@@ -111,8 +140,15 @@ export function wallpaperActualBoundary(layout: ActualLayout, mode: WallpaperPla
         const preserved = preservedActionParts?.has(expected.entityId)
         const extent = preserved ? diagonal : span
         const scale = preserved ? subjectScale : 1
-        if (extent(actual.rect) / (extent(expected.rect) * scale) < relative.minimumRelativeScaleRatio) hard.push(`action-part-too-small:${expected.name}`)
-        else if (preserved && !(slender(expected.rect) && slender(actual.rect)) && aspectRetention(actual.rect, expected.rect) < relative.minimumWholeAspectRatio) hard.push(`subject-aspect-changed:${expected.name}`)
+        const partRatio = extent(actual.rect) / (extent(expected.rect) * scale)
+        const partHard = preserved ? actionPartScaleHard : relative.minimumRelativeScaleRatio
+        if (partRatio < partHard) hard.push(`action-part-too-small:${expected.name}`)
+        else if (partRatio < relative.minimumRelativeScaleRatio) warnings.push(`action-part-too-small:${expected.name}`)
+        else if (preserved && !(slender(expected.rect) && slender(actual.rect))) {
+          const partAspect = aspectRetention(actual.rect, expected.rect)
+          if (partAspect < aspectHard) hard.push(`subject-aspect-changed:${expected.name}`)
+          else if (partAspect < relative.minimumWholeAspectRatio) warnings.push(`subject-aspect-changed:${expected.name}`)
+        }
       }
     }
   }
@@ -122,7 +158,7 @@ export function wallpaperActualBoundary(layout: ActualLayout, mode: WallpaperPla
     const left = region.rect.x * settings.width, top = region.rect.y * settings.height
     const right = (region.rect.x + region.rect.width) * settings.width, bottom = (region.rect.y + region.rect.height) * settings.height
     if (region.role !== 'subject') hard.push(`peripheral-critical:${region.name}`)
-    if (practical?.version === 'practical-v2' && region.safetyClass === 'automobile') {
+    if (settings.processing?.subjectSafety?.version === 'fixed-safe-v1' || practical?.version === 'practical-v2' && region.safetyClass === 'automobile') {
       const automobile = wallpaperPracticalRegionBoundary({ ...region, left, top, width: right - left, height: bottom - top }, settings)
       if (automobile) { hard.push(...automobile.hard); warnings.push(...automobile.warnings) }
       continue

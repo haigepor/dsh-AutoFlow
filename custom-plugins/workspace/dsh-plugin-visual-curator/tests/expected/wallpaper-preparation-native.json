@@ -1,0 +1,39 @@
+[
+  {
+    "role": "lead",
+    "title": "Wallpaper fixture",
+    "preset": "visual-curator-wallpaper-preparation",
+    "events": [
+      { "request": "check", "source": "user", "images": [] },
+      { "skill": "visual-wallpaper-preparation-lead-v1", "frozen": true },
+      { "tool": "dispatch_wallpaper_step" },
+      { "saved": "check", "specialist": "crop", "turn": 2 },
+      { "request": "expand", "source": "user", "images": [] },
+      { "skill": "visual-wallpaper-preparation-lead-v1", "frozen": true },
+      { "tool": "dispatch_wallpaper_step" },
+      { "saved": "expand", "specialist": "expansion", "turn": 1 }
+    ]
+  },
+  {
+    "role": "crop",
+    "title": "壁纸准备 · 主体与边缘核对",
+    "preset": "visual-curator-wallpaper-crop-specialist",
+    "events": [
+      { "request": "check", "source": "agent-message", "images": [["original.png", "image/png", 12, 12]] },
+      { "skill": "visual-wallpaper-preparation-crop-v1", "frozen": true },
+      { "tool": "submit_wallpaper_evidence" },
+      { "saved": "check", "specialist": "crop", "turn": 2 }
+    ]
+  },
+  {
+    "role": "expansion",
+    "title": "壁纸准备 · 扩图规划",
+    "preset": "visual-curator-wallpaper-expansion-specialist",
+    "events": [
+      { "request": "expand", "source": "user", "images": [["original.png", "image/png", 12, 12]] },
+      { "skill": "visual-wallpaper-preparation-expansion-v1", "frozen": true },
+      { "tool": "submit_wallpaper_evidence" },
+      { "saved": "expand", "specialist": "expansion", "turn": 1 }
+    ]
+  }
+]

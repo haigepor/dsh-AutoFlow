@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { wallpaperFixtureResponse } from './helpers/wallpaper-response.ts'
 import { test } from 'node:test'
-import { writeFile } from 'node:fs/promises'
+import { readFile as readExpected, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { Context } from '@deepseek-ai/cordis'
@@ -13,17 +13,20 @@ import { AttachmentError } from '@deepseek-ai/dsh-attachment'
 import { useHistoricalWallpaperCpu, serviceFixture } from './helpers/service-fixture.ts'
 import { dataOf, specOf, toJson } from '../src/host/runtime.ts'
 import { runSchema } from '../src/shared/model.ts'
-import { wallpaperStateSchema, wallpaperReviewKeys } from '../src/shared/wallpaper.ts'
+import { wallpaperStateSchema, wallpaperReviewKeys, wallpaperViewSchema, wallpaperSettingsSchema } from '../src/shared/wallpaper.ts'
+import { resolveWallpaperProcessing } from '../src/shared/wallpaper-policy.ts'
 import { backgroundResolutionSettingsSchema } from '../src/shared/background-resolution.ts'
 import { z } from 'zod'
 import { wallpaperPromptPreparationPolicySchema } from '../src/shared/wallpaper-generation-brief.ts'
 import { contentDigest } from '../src/domain/repository.ts'
+import { wallpaperDecisionSettingsSchema } from '../src/shared/wallpaper-decision.ts'
 
-for (const size of [{ width: 1872, height: 3328, expected: 'passed', reconstruction: false, brief: true }, { width: 1872, height: 3328, expected: 'passed', reconstruction: false, brief: true, legacyBrief: true }, { width: 1872, height: 3328, expected: 'technical-failed', reconstruction: false, receiptFailure: true }, { width: 1872, height: 3328, expected: 'passed', reconstruction: false }, { width: 941, height: 1672, expected: 'needs-review', reconstruction: false }, { width: 941, height: 1672, expected: 'passed', reconstruction: true }, ...(['quality', 'format'] as const).map(finalFailure => ({ width: 941, height: 1672, expected: 'needs-review', reconstruction: true, brief: true, finalFailure })), { width: 1872, height: 3328, expected: 'needs-review', reconstruction: false, admissionFailure: true }, ...(['automatic', 'legacy', 'limit'] as const).map(rework => ({ width: 1872, height: 3328, expected: rework === 'limit' ? 'needs-review' : 'passed', reconstruction: false, rework }))] as const) test(`background generation ${'brief' in size ? 'prepares the reviewer image brief before dispatch' + ('legacyBrief' in size ? ' with frozen V2 composition' : '') : 'rework' in size ? 'rework ' + size.rework : 'admissionFailure' in size ? 'retains the reference admission failure' : `retains one target canvas and ${size.reconstruction ? 'reconstructs' : 'validates'} ${size.width}×${size.height} as ${size.expected}`}`, async () => {
+for (const size of [{ width: 941, height: 1672, expected: 'expansion-ready', reconstruction: true, expansionTest: true }, { width: 941, height: 1672, expected: 'expansion-ready', reconstruction: true, expansionTest: true, appearance: true }, { width: 1872, height: 3328, expected: 'passed', reconstruction: false, brief: true }, { width: 1872, height: 3328, expected: 'passed', reconstruction: false, brief: true, legacyBrief: true }, { width: 1872, height: 3328, expected: 'technical-failed', reconstruction: false, receiptFailure: true }, { width: 1872, height: 3328, expected: 'passed', reconstruction: false }, { width: 941, height: 1672, expected: 'needs-review', reconstruction: false }, { width: 941, height: 1672, expected: 'passed', reconstruction: true }, ...(['quality', 'format'] as const).map(finalFailure => ({ width: 941, height: 1672, expected: 'needs-review', reconstruction: true, brief: true, finalFailure })), { width: 1872, height: 3328, expected: 'needs-review', reconstruction: false, admissionFailure: true }, ...(['automatic', 'legacy', 'limit'] as const).map(rework => ({ width: 1872, height: 3328, expected: rework === 'limit' ? 'needs-review' : 'passed', reconstruction: false, rework }))] as const) test(`background generation ${'expansionTest' in size ? 'stops at a sized expansion preview without qualification' + ('appearance' in size ? ' with source appearance references' : '') : 'brief' in size ? 'prepares the reviewer image brief before dispatch' + ('legacyBrief' in size ? ' with frozen V2 composition' : '') : 'rework' in size ? 'rework ' + size.rework : 'admissionFailure' in size ? 'retains the reference admission failure' : `retains one target canvas and ${size.reconstruction ? 'reconstructs' : 'validates'} ${size.width}×${size.height} as ${size.expected}`}`, async () => {
   let exportDirectory = ''
   const f = await serviceFixture(undefined, {}, { pickLocalPaths: async kind => kind === 'folder' ? [exportDirectory] : null }), context = new Context(), llm = new LlmRuntime(context), attachments = new LocalAttachmentStore(context, { dshHome: f.root })
   exportDirectory = f.root
   useHistoricalWallpaperCpu(f)
+  if ('admissionFailure' in size || size.width === 941 && !size.reconstruction) f.service.config.wallpaper.decision = wallpaperDecisionSettingsSchema.parse({ enabled: true })
   if ('brief' in size) f.service.config.vision.wallpaperPromptPreparation = wallpaperPromptPreparationPolicySchema.parse({ version: 'legacyBrief' in size ? 'style-brief-v2' : 'style-brief-v3', enabled: true, reasoningEffort: 'high' })
   f.host.llm = llm; f.host.attachments = attachments
   f.service.config.wallpaper.imageProvider = 'isolated-images'; f.service.config.wallpaper.imageModel = 'isolated-high-model'
@@ -55,6 +58,7 @@ for (const size of [{ width: 1872, height: 3328, expected: 'passed', reconstruct
       const content = envelope.messages.find(row => row.role === 'user')!.content; assert(Array.isArray(content))
       const input = z.object({ input: z.object({ operation: z.string(), images: z.array(z.object({ imageVersionId: z.string(), role: z.string() })) }) }).parse(JSON.parse(content[0]!.text!)).input
       const plan = { version: 1, imageVersionId: input.images[0]!.imageVersionId, mode: 'single', subject: 'Isolated motorcycle-shaped subject', evidence: 'Scripted evidence for service execution only.', priorities: ['Keep the subject native pixels.'], anchors: ['Continuous sea horizon.'], truncations: [], uncertainties: [], regions: [{ name: 'Vehicle', role: 'subject', rect: { x: 0.1, y: 0.2, width: 0.8, height: 0.7 } }, { name: 'Tank', role: 'critical', rect: { x: 0.4, y: 0.4, width: 0.2, height: 0.1 } }], reason: 'Use the complete available safe area.', editPrompt: 'Continue the original sea and overcast sky without a rectangular transition; retain the tank and wheels.' }
+      if ('appearance' in size) Object.assign(plan, { regions: plan.regions.map((region, index) => ({ ...region, entityId: `entity-${index}` })), objectRoles: plan.regions.map((region, index) => ({ entityId: `entity-${index}`, name: region.name, role: region.role === 'subject' ? 'primary' : 'critical-part', rect: region.rect, sourceEdges: [], evidence: 'Scripted visible source identity for the current protocol.', safetyClass: 'general' })) })
       const sourceId = input.images.find(image => image.role === 'wallpaper-original')!.imageVersionId
       const outputId = input.images.find(image => image.role === 'actual-wallpaper')?.imageVersionId
       if (input.operation === 'wallpaper-plan') plans++
@@ -62,7 +66,7 @@ for (const size of [{ width: 1872, height: 3328, expected: 'passed', reconstruct
         const decision = z.object({ input: z.object({ usage: z.object({ decision: z.object({ planRevision: z.number(), concerns: z.array(z.object({ id: z.string(), scope: z.enum(['subject', 'critical', 'background', 'technical']).optional() })), reason: z.string() }) }) }) }).parse(JSON.parse(content[0]!.text!)).input.usage.decision
         const version = z.object({ outputSchema: z.object({ properties: z.object({ version: z.object({ const: z.string() }) }) }) }).parse(JSON.parse(content[0]!.text!)).outputSchema.properties.version.const
         const result = { version, imageVersionId: sourceId, planRevision: decision.planRevision, findings: decision.concerns.map(concern => ({ concernId: concern.id, scope: concern.scope ?? 'technical', classification: 'technical-failure', blocking: true, reason: 'The saved technical failure remains unresolved.', evidenceImageVersionIds: [sourceId] })), sourceExtent: { extent: 'unknown', reason: 'Technical recovery is not independent visual acceptance.' }, action: { kind: 'manual_review' }, reason: decision.reason }
-        return { status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify(wallpaperFixtureResponse(JSON.parse(content[0]!.text!), result)) }, finish_reason: 'stop' }] })) }
+        return { status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify(wallpaperFixtureResponse(JSON.parse(content[0]!.text!), result, f.repository.list('imageVersion'))) }, finish_reason: 'stop' }] })) }
       }
       if (input.operation === 'wallpaper-review') {
         reviews++
@@ -73,16 +77,58 @@ for (const size of [{ width: 1872, height: 3328, expected: 'passed', reconstruct
       if ('finalFailure' in size && failFinal && finalStage && size.finalFailure === 'format') return { status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: '{}' }, finish_reason: 'stop' }] })) }
       const reject = !!rework && (reviews === 1 || rework === 'limit') || failFinal && finalStage
       const result = input.operation === 'wallpaper-plan' ? plan : { reviewVersion: 'wallpaper-review-source-v1', subject: plan.subject, checks: { ...Object.fromEntries([...wallpaperReviewKeys, 'clarity'].map(key => [key, { result: reject && ['subject', 'style', 'clarity', 'background'].includes(key) ? 'violated' : 'satisfied', reason: 'Isolated scripted result, not real visual acceptance.' }])) }, issues: reject ? [{ kind: 'preservation', reason: 'Detail lost on the protected subject.' }, { kind: 'background', reason: 'A visible horizon seam remains.' }] : [], styleResults: [], subjectIntegrity: { mode: 'single', source: { extent: 'complete', reason: 'Scripted source.', imageVersionId: sourceId }, output: { extent: 'complete', reason: 'Scripted output.', imageVersionId: outputId }, task: { result: 'satisfied', reason: 'Scripted task.' } } }
-      return { status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify(wallpaperFixtureResponse(JSON.parse(content[0]!.text!), result)) }, finish_reason: 'stop' }] })) }
+      return { status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify(wallpaperFixtureResponse(JSON.parse(content[0]!.text!), result, f.repository.list('imageVersion'))) }, finish_reason: 'stop' }] })) }
     }
     await f.service.initialize()
+    if ('appearance' in size) f.service.config.wallpaper.compositionPolicy = wallpaperSettingsSchema.shape.compositionPolicy.unwrap().parse({ version: 'category-aware-v2' })
+    if ('appearance' in size) f.service.config.wallpaper.processing = resolveWallpaperProcessing({ acceptance: { version: 'practical-v2' } })
     if ('admissionFailure' in size) attachments.saveImages = async () => { throw new AttachmentError('Image exceeds the configured byte limit.', 'IMAGE_TOO_LARGE') }
-    const receipt = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', { operationId: 'size-check', name: 'Isolated generation size check', source: { kind: 'local', files: [{ path, name: 'original.png' }] } }))
+    const receipt = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', { operationId: 'size-check', name: 'Isolated generation size check', source: { kind: 'local', files: [{ path, name: 'original.png' }] },
+      ...('expansionTest' in size ? { expansionTest: true, imageRoute: { imageProvider: 'autoflow-codex', imageSourceId: 'fixture-subscription', imageModel: 'isolated-high-model' } } : {}) }))
     await f.jobs.drain()
     let run = f.domain.require('run', receipt.runId), item = wallpaperStateSchema.parse(dataOf(run).checkpoint.wallpaper).items[0]!
+    if ('expansionTest' in size) {
+      assert.equal(run.status, 'completed')
+      assert.equal(item.status, 'expansion-ready', JSON.stringify({ error: item.errorCode, reason: item.reason, step: item.failedStep, checks: item.attempts.at(-1)?.checks, keys: Object.keys(item.attempts.at(-1) ?? {}) }))
+      const attempt = item.attempts.at(-1)!
+      assert.ok(attempt.expansionPreview && attempt.generatedImageId)
+      assert.equal(attempt.expansionPreview.kind, 'expansion')
+      assert.deepEqual([attempt.outputId, attempt.review, attempt.preResolutionReview, attempt.backgroundResolution], [undefined, undefined, undefined, undefined])
+      assert.ok(submitted?.mask)
+      const generationInput = attempt.generationInput
+      assert.equal(generationInput?.version, 'appearance' in size ? 'wallpaper-edit-input-v10' : 'wallpaper-edit-input-v9', JSON.stringify({ references: generationInput?.references.map(r => r.role), plan: attempt.plan.regions, policy: specOf(run).fixed.expansionPreviewPrompt }))
+      assert.deepEqual(generationInput.references.map(reference => reference.role), 'appearance' in size ? ['canvas', 'subject-detail'] : ['canvas'])
+      assert.equal(submitted.background, 'opaque')
+      assert.equal(submitted.references.length, 'appearance' in size ? 2 : 1)
+      assert.equal(submitted.prompt.includes('图2'), 'appearance' in size)
+      assert.equal(dispatched, 1)
+      assert.equal(reviews, 0)
+      assert.ok(submitted?.prompt.includes('appearance' in size ? '顶部是硬安全线' : '安全区只是不得越过的限制，不是要放大填满的目标'))
+      assert.ok(submitted.prompt.includes('不对图1已有内容再次缩放或平移'))
+      const recorded = { version: generationInput.version, prompt: submitted.prompt, referenceRoles: generationInput.references.map(reference => reference.role), background: generationInput.background, maskDimensionsMatch: generationInput.mask.width === submitted.references[0]?.width && generationInput.mask.height === submitted.references[0]?.height, status: item.status, reviewed: reviews > 0, outputId: attempt.outputId ?? null }
+      if ('appearance' in size) {
+        const scope = z.object({ name: z.string() }).parse(specOf(run).fixed.sourceEdgeScopeSkill)
+        assert.deepEqual({ ...recorded, prompt: undefined, sourceEdgeScopeSkill: scope.name }, { ...JSON.parse(await readExpected(new URL('expected/wallpaper-expansion-preview-appearance.json', import.meta.url), 'utf8')), prompt: undefined })
+        assert.match(recorded.prompt, /只核对原貌，不提供新构图/)
+      } else assert.deepEqual(recorded, JSON.parse(await readExpected(new URL('expected/wallpaper-expansion-preview-source-lock.json', import.meta.url), 'utf8')))
+      assert.equal(f.repository.list('selection').length, 0)
+      const view = wallpaperViewSchema.parse(await f.action('wallpaper-read', { sourceRunId: run.id }))
+      assert.equal(view.expansionTest, true)
+      assert.deepEqual(view.artifactDimensions?.[attempt.expansionPreview.imageVersionId], { width: 1845, height: 3280 })
+      assert.deepEqual(view.artifactDimensions?.[attempt.generatedImageId], { width: 941, height: 1672 })
+      await assert.rejects(f.action('direct-crop-export', { runId: run.id, title: 'Expansion test' }), { code: 'constraint-conflict' })
+      await assert.rejects(f.action('wallpaper-continue', { runId: run.id, operationId: 'review-test', review: { outputId: attempt.expansionPreview.imageVersionId } }), { code: 'constraint-conflict' })
+      return
+    }
     if ('finalFailure' in size) {
       const attempt = item.attempts.at(-1)!
       assert.equal(item.status, 'needs-review')
+      assert.equal(wallpaperSettingsSchema.parse(specOf(run).fixed.wallpaper).decision?.enabled, false)
+      if (size.finalFailure === 'format') {
+        assert.equal(item.errorCode, 'vision-invalid-output')
+        assert.equal(item.failedStep, 'reviewing')
+        assert.equal(attempt.postResolutionReview?.review, undefined)
+      }
       assert.equal(attempt.review && 'clarity' in attempt.review.checks ? attempt.review.checks.clarity.result : undefined, 'satisfied', 'The approved native review is retained')
       assert(attempt.postResolutionReview)
       assert.equal(attempt.preResolutionReview?.finalId, undefined)
@@ -102,6 +148,16 @@ for (const size of [{ width: 1872, height: 3328, expected: 'passed', reconstruct
       assert.equal(recovered.attempts.at(-1)!.postResolutionReview?.imageVersionId, attempt.outputId)
       assert.equal(f.repository.list('selection').length, 1)
       assert.equal(contentDigest(f.domain.require('run', run.id)), digest)
+      if (size.finalFailure === 'format') assert.deepEqual({
+        status: item.status, errorCode: item.errorCode, failedStep: item.failedStep,
+        decisionEnabled: wallpaperSettingsSchema.parse(specOf(run).fixed.wallpaper).decision?.enabled,
+        nativeClarity: attempt.review && 'clarity' in attempt.review.checks ? attempt.review.checks.clarity.result : undefined,
+        finalReviewMissing: attempt.postResolutionReview?.review === undefined,
+        qualified: f.repository.list('selection').some(row => row.runId === run.id),
+        recoveredStatus: recovered.status, generationCalls: dispatched, edits: recovered.edits,
+        reviewedSavedFinal: recovered.attempts.at(-1)?.postResolutionReview?.imageVersionId === attempt.outputId,
+        parentUnchanged: contentDigest(f.domain.require('run', run.id)) === digest,
+      }, JSON.parse(await readExpected(new URL('expected/wallpaper-final-review-format-recovery.json', import.meta.url), 'utf8')))
       return
     }
     if ('receiptFailure' in size) {
@@ -118,6 +174,7 @@ for (const size of [{ width: 1872, height: 3328, expected: 'passed', reconstruct
     }
     const attempt = item.attempts.at(-1)!
     if (rework) {
+      assert.equal(wallpaperSettingsSchema.parse(specOf(run).fixed.wallpaper).decision?.enabled, false)
       if (rework === 'legacy') {
         assert.equal(item.reason, 'edit-limit'); assert.equal(item.edits, 1)
         const last = run, spec = specOf(last), data = dataOf(last), state = wallpaperStateSchema.parse(data.checkpoint.wallpaper), target = state.items[0]!
@@ -134,7 +191,7 @@ for (const size of [{ width: 1872, height: 3328, expected: 'passed', reconstruct
         assert.equal(item.decisions?.length, 2); assert.deepEqual(f.domain.require('run', last.id), recorded)
         assert.equal(z.object({maxEditsPerImage:z.literal(5),maxReworks:z.literal(5)}).safeParse(specOf(run).fixed.wallpaper).success, true)
       }
-      assert.equal(item.status, size.expected, item.reason)
+      assert.equal(item.status, size.expected, JSON.stringify({ reason: item.reason, error: item.errorCode, failedStep: item.failedStep, keys: Object.keys(item.attempts.at(-1) ?? {}) }))
       const count = rework === 'limit' ? 5 : 2
       assert.equal(reviews, count + Number(item.attempts.at(-1)?.postResolutionReview !== undefined)); assert.equal(dispatched, count); assert.equal(item.edits, count)
       const productions = item.attempts.filter(attempt => attempt.outputId)
@@ -148,13 +205,14 @@ for (const size of [{ width: 1872, height: 3328, expected: 'passed', reconstruct
       return
     }
     if ('admissionFailure' in size) {
+      assert.equal(wallpaperSettingsSchema.parse(specOf(run).fixed.wallpaper).decision?.enabled, true)
       assert.equal(item.status, 'needs-review'); assert.equal(item.errorCode, 'IMAGE_TOO_LARGE'); assert.equal(item.failedStep, 'rendering')
       assert.equal(item.decisions?.at(-1)?.response?.action.kind, 'manual_review')
       assert.equal(dispatched, 0); assert.equal(reviews, 0); assert.equal(attempt.generation, undefined); assert.equal(attempt.outputId, undefined)
       assert.equal(f.repository.list('selection').length, 0); assert.ok(item.originalId)
       return
     }
-    assert.equal(item.status, size.expected, item.reason); assert.equal(dispatched, 1); assert.equal(attempt.compositionMode, 'generated-canvas-v1')
+    assert.equal(item.status, size.expected, JSON.stringify({ reason: item.reason, errorCode: item.errorCode, failedStep: item.failedStep, backgroundResolution: attempt.backgroundResolution })); assert.equal(dispatched, 1); assert.equal(attempt.compositionMode, 'generated-canvas-v1')
     assert.deepEqual(attempt.generationInput!.references.map(reference => reference.role), ['canvas', 'original', 'layout-only'])
     if ('brief' in size) { assert.equal(plans, 1); assert.equal(z.object({ enabled: z.boolean() }).parse(specOf(run).fixed.generationPromptPolicy).enabled, false); assert.equal(attempt.generationBrief, undefined); assert.match(submitted!.prompt, /不生成矩形贴片、拼接边界/); assert.doesNotMatch(submitted!.prompt, /Host会在交付时逐像素恢复/); assert.equal(dispatched, 1); assert.equal(dataOf(run).budget.vision, plans + reviews) }
     assert.equal(attempt.generation!.taskId, saved!.taskId); assert.equal(attempt.generationInput!.prompt, submitted!.prompt)
@@ -173,6 +231,7 @@ for (const size of [{ width: 1872, height: 3328, expected: 'passed', reconstruct
     }
 
     else if (size.expected === 'needs-review') {
+      assert.equal(wallpaperSettingsSchema.parse(specOf(run).fixed.wallpaper).decision?.enabled, true)
       assert.equal(reviews, 1); assert.equal(f.repository.list('selection').length, 0); assert.equal(attempt.outputId, undefined); assert.match(item.reason!, /941×1672/)
       assert.equal(item.failedStep, 'rendering')
       const retry = z.object({ runId: z.string() }).parse(await f.action('wallpaper-continue', { runId: receipt.runId, operationId: 'reconcile-only', retryImage: { imageVersionId: item.imageVersionId, revision: attempt.revision, step: 'rendering' } }))

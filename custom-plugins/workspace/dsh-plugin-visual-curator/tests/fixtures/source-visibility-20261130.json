@@ -1,0 +1,266 @@
+{
+  "a08": {
+    "measurements": {
+      "m1": {
+        "cropImageVersionId": "wallpaper-detail-f12faa7f56efab649d3ed7cf4212d1e1ce49ea6a937ec27631a33604060a73ee",
+        "edge": "bottom",
+        "status": "unknown",
+        "reason": "待核对底部裁片细节",
+        "entityId": "woman-main"
+      }
+    }
+  },
+  "b03": {
+    "plan": {
+      "version": 1,
+      "imageVersionId": "wallpaper-original-c5b0e9a3770649177b93abe4d8125cd56de24ee0d63f0cafadf09ed0097234bb",
+      "mode": "group",
+      "subject": "逆光草甸中相互托抱的母女（母亲将女儿举起，二人侧脸相视而笑）",
+      "evidence": "原图中母亲位于画面中左部，黑色长发被风向左吹起，着白色无袖上衣与牛仔短裤，双手托在女孩腰胯处；女孩金发向右飘散，穿白色短袖T恤与深色短裤，双腿下垂并穿浅粉色凉鞋，头部后仰大笑，二人构成紧密互动的并列主角。",
+      "priorities": [
+        "保留母亲与女孩相互托抱的完整关系及各自可见轮廓",
+        "保留女孩向后仰头大笑的姿态与母亲侧脸相视的方向",
+        "保留逆光下发丝的暖色轮廓光与白色上衣的高光",
+        "延续前景高草、远处树线与右侧低角度夕阳的景深层次"
+      ],
+      "anchors": [
+        "前景为到腰以上高度的高草草甸，草穗在逆光中呈金黄色",
+        "中景是低矮的深绿色树林线，横贯画面并位于人物腰部之后",
+        "右侧地平线处有强烈低角度夕阳，形成暖黄色光晕与镜头眩光",
+        "上方天空为浅淡蓝白色，靠右渐变为夕阳的暖白色",
+        "平视拍摄，人物站在齐腰高的草丛中，草穗在前景虚化",
+        "左侧远景树线延续到画面左边缘外"
+      ],
+      "truncations": [
+        "母亲的双腿延伸至画面下边缘，双脚与地面接触处被真实画框裁断"
+      ],
+      "uncertainties": [],
+      "regions": [
+        {
+          "name": "母亲",
+          "entityId": "mother",
+          "role": "subject",
+          "rect": {
+            "x": 0.12,
+            "y": 0.27,
+            "width": 0.43,
+            "height": 0.73
+          },
+          "safetyClass": "general"
+        },
+        {
+          "name": "女儿",
+          "entityId": "daughter",
+          "role": "subject",
+          "rect": {
+            "x": 0.21,
+            "y": 0.35,
+            "width": 0.57,
+            "height": 0.39
+          },
+          "safetyClass": "general"
+        }
+      ],
+      "objectRoles": [
+        {
+          "entityId": "mother",
+          "name": "母亲",
+          "role": "primary",
+          "evidence": "画面左侧主体人物：黑长发、白色无袖上衣、牛仔短裤，双手托举女孩，占画面主要视觉重量。",
+          "rect": {
+            "x": 0.12,
+            "y": 0.27,
+            "width": 0.43,
+            "height": 0.73
+          },
+          "sourceEdges": [
+            "bottom"
+          ],
+          "safetyClass": "general",
+          "sourceIntent": {
+            "visibility": "frame-cropped",
+            "preserve": [
+              "黑色长发被风向左飘起的轮廓",
+              "白色无袖上衣与牛仔短裤",
+              "双手环抱女孩腰胯的托举姿势",
+              "侧脸微笑朝向女孩",
+              "双腿向下延伸的站立姿态"
+            ],
+            "relationships": [
+              "双手托在女孩腰胯与大腿处",
+              "女孩身体靠在其胸前右侧",
+              "其身体位于画面中左，背后是草地与树线"
+            ],
+            "framing": "uncertain"
+          }
+        },
+        {
+          "entityId": "daughter",
+          "name": "女儿",
+          "role": "primary",
+          "evidence": "画面中右主体人物：金发向后飘散、白色短袖T恤、深色短裤、双腿悬垂穿粉色凉鞋，被母亲托起并后仰大笑。",
+          "rect": {
+            "x": 0.21,
+            "y": 0.35,
+            "width": 0.57,
+            "height": 0.39
+          },
+          "sourceEdges": [],
+          "safetyClass": "general",
+          "sourceIntent": {
+            "visibility": "visible",
+            "preserve": [
+              "向后仰起的头部与大笑表情",
+              "向右飘散的金色长发",
+              "白色短袖T恤上的深色图案",
+              "深色短裤与悬垂的双腿",
+              "浅粉色凉鞋"
+            ],
+            "relationships": [
+              "身体横在母亲双臂之上，腰胯被母亲托住",
+              "头部靠近母亲右肩上方，两人侧脸相对",
+              "长发与双腿分别向画面右侧和下方垂落"
+            ],
+            "framing": "whole"
+          }
+        }
+      ],
+      "actionPartIds": [],
+      "sourceAssessment": {
+        "classification": "ready",
+        "reason": "原图主体轮廓、托抱关系与背景层次清晰，无影响主体识别的损伤，仅母亲双脚被真实画框截断。"
+      },
+      "composition": {
+        "fillRatio": 0.93,
+        "reason": "母女主体占据顶部安全线以下的中央大部，头顶保留天空余量、两侧保留草甸，人物自然大小且下部延伸至画框底边。"
+      },
+      "backgroundBrief": {
+        "version": "background-only-v1",
+        "setting": "夏日黄昏的野外高草草甸，齐腰高的草穗与草茎密布前景与地面，远处低矮深绿树线横贯地平线，右侧落日贴近树线。",
+        "light": "强烈低角度夕阳从右后方逆光照入，人物发丝边缘有暖金色轮廓光，右侧天空出现明亮眩光与暖白光晕，正面主体处于柔和阴影中。",
+        "palette": "暖金色、草绿、深墨绿、浅蓝白与夕阳的橙黄色调，深色短裤与白色上衣形成明暗对比。",
+        "texture": "前景草穗虚化柔化，中景草茎细密，人物发丝与衣物受光后有清晰高光，整体轻微胶片颗粒感。",
+        "perspective": "平视略低的视角，人物立于齐腰草丛，前景草穗近大远小，树线位于人物腰部高度形成景深分隔。"
+      },
+      "sourceMedium": "photograph",
+      "reason": "原图为真实户外逆光人像摄影，人物比例、发丝受光与草甸景深均符合自然摄影特征，母女构成关系明确的并列主角组合。",
+      "editPrompt": "写实户外逆光人像：母亲在齐腰高草甸中托举金发女儿，二人侧脸相视，保留黑白发丝的暖色轮廓光与白衣、牛仔短裤、粉色凉鞋等可见细节。背景延续画面左侧深绿树线、上方浅蓝天空与右侧贴近地平线的夕阳眩光，前景草穗按原有虚化程度自然衔接。保持平视视角与人物自然比例，不改变二人相互托抱的姿态与位置关系。",
+      "focalSubject": {
+        "name": "逆光草甸中相视而笑的母女",
+        "entityIds": [
+          "mother",
+          "daughter"
+        ],
+        "reason": "母亲托举女儿的动作与二人相视的笑容位于画面视觉中心，占据主要面积并构成唯一紧密关联的叙事组合。"
+      }
+    },
+    "targets": [
+      {
+        "entityId": "mother",
+        "name": "母亲",
+        "edge": "left"
+      },
+      {
+        "entityId": "mother",
+        "name": "母亲",
+        "edge": "top"
+      },
+      {
+        "entityId": "mother",
+        "name": "母亲",
+        "edge": "right"
+      },
+      {
+        "entityId": "mother",
+        "name": "母亲",
+        "edge": "bottom"
+      }
+    ],
+    "bindings": [
+      {
+        "entityId": "mother",
+        "name": "母亲",
+        "edge": "left",
+        "cropImageVersionId": "wallpaper-detail-525ff31e3da0e44d2975166cbf357957267aeddfaa0fce0920d90b3c414ed2b8",
+        "rect": {
+          "x": 0,
+          "y": 0.2472890146157473,
+          "width": 0.5502121640735502,
+          "height": 0.7527109853842527
+        }
+      },
+      {
+        "entityId": "mother",
+        "name": "母亲",
+        "edge": "top",
+        "cropImageVersionId": "wallpaper-detail-925c7a06aa04b699d2351d9a6ab8356035e8416569ec3d32cc96978871473129",
+        "rect": {
+          "x": 0.08592644978783592,
+          "y": 0,
+          "width": 0.49823196605374825,
+          "height": 1
+        }
+      },
+      {
+        "entityId": "mother",
+        "name": "母亲",
+        "edge": "right",
+        "cropImageVersionId": "wallpaper-detail-2df1cd6ea736e018a91438d6b47dce6fd0698461ae5a9c54b0db02a09da05f26",
+        "rect": {
+          "x": 0.11987270155586988,
+          "y": 0.2472890146157473,
+          "width": 0.8801272984441302,
+          "height": 0.7527109853842527
+        }
+      },
+      {
+        "entityId": "mother",
+        "name": "母亲",
+        "edge": "bottom",
+        "cropImageVersionId": "wallpaper-detail-b3a5f4c9bf00eef41928c73d89b52a0469f58faca57cb4a8fafcfa935f738bc2",
+        "rect": {
+          "x": 0.08592644978783592,
+          "y": 0.2699198491277699,
+          "width": 0.49823196605374825,
+          "height": 0.7300801508722301
+        }
+      }
+    ],
+    "output": {
+      "measurements": {
+        "m1": {
+          "cropImageVersionId": "wallpaper-detail-525ff31e3da0e44d2975166cbf357957267aeddfaa0fce0920d90b3c414ed2b8",
+          "edge": "left",
+          "status": "measured",
+          "coordinate": 0.24,
+          "part": "向左飘起的黑色长发发梢",
+          "entityId": "mother"
+        },
+        "m2": {
+          "cropImageVersionId": "wallpaper-detail-925c7a06aa04b699d2351d9a6ab8356035e8416569ec3d32cc96978871473129",
+          "edge": "top",
+          "status": "measured",
+          "coordinate": 0.29,
+          "part": "头顶黑发上缘",
+          "entityId": "mother"
+        },
+        "m3": {
+          "cropImageVersionId": "wallpaper-detail-2df1cd6ea736e018a91438d6b47dce6fd0698461ae5a9c54b0db02a09da05f26",
+          "edge": "right",
+          "status": "measured",
+          "coordinate": 0.49,
+          "part": "托住女孩腿部的右手手指",
+          "entityId": "mother"
+        },
+        "m4": {
+          "cropImageVersionId": "wallpaper-detail-b3a5f4c9bf00eef41928c73d89b52a0469f58faca57cb4a8fafcfa935f738bc2",
+          "edge": "bottom",
+          "status": "measured",
+          "coordinate": 0.92,
+          "part": "没入前景高草的小腿下缘",
+          "entityId": "mother"
+        }
+      }
+    }
+  }
+}

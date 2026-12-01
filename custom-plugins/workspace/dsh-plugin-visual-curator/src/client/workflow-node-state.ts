@@ -8,6 +8,18 @@ export interface WallpaperStage { phase: WorkflowPhase; done: number; total: num
 /** Downstream stages use the same order as the per-image worker. */
 export type WallpaperStep = Extract<WorkflowNodeKind, 'downloading' | 'planning' | 'rendering' | 'reviewing'>
 
+/** @param steps Visible steps in the selected image's execution order. @returns The step to center, prioritizing active work and actionable outcomes. */
+export function workflowFocusStep(steps: readonly { id: string; phase: WorkflowPhase; upcoming: boolean | undefined; hasModelActivity: boolean }[]) {
+  const reached = steps.filter(step => !step.upcoming)
+  return reached.find(step => step.hasModelActivity)
+    ?? reached.find(step => step.phase === 'running')
+    ?? reached.find(step => step.phase === 'paused')
+    ?? reached.findLast(step => step.phase === 'failed' || step.phase === 'attention')
+    ?? reached.find(step => step.phase === 'queued')
+    ?? reached.findLast(step => step.phase === 'completed' || step.phase === 'cancelled')
+    ?? reached[0] ?? steps[0]
+}
+
 /** @param status Actual task lifecycle. @returns Its node presentation before per-image evidence is available. */
 export function workflowPhase(status: string | undefined): WorkflowPhase {
   if (status === 'running' || status === 'pausing' || status === 'cancelling') return 'running'
@@ -35,11 +47,13 @@ export function wallpaperStage(kind: WallpaperStep, status: string, total: numbe
   if (failed > 0) return result(kind === 'downloading' && done > 0 ? 'attention' : 'failed')
   if (total > 0 && done === total) return result(kind === 'reviewing' && (counts.passed ?? 0) < total ? 'attention' : 'completed')
   if (attention > 0) return result('attention')
+  if (blocked > 0 && !running) return result('blocked')
   if (blocked > 0 && done + blocked >= total) return result(done ? 'attention' : 'blocked')
   if (status === 'cancelled') return result('cancelled')
   if (status === 'paused' || status === 'interrupted') return result(active > 0 || kind === 'downloading' && (counts.queued ?? 0) > 0 ? 'paused' : 'queued')
   if (running) return result('queued')
   if (status === 'failed') return result(active > 0 || kind === 'downloading' && !done ? 'failed' : 'blocked')
+  if (blocked > 0 || failed > 0 || done > 0 && done < total) return result(done > 0 ? 'attention' : 'blocked')
   return result('queued')
 }
 

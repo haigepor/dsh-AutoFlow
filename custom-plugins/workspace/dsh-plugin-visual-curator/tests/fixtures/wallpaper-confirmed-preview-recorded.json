@@ -1,0 +1,317 @@
+{
+  "settings": {
+    "version": 1,
+    "width": 1845,
+    "height": 3280,
+    "safe": {
+      "left": 258,
+      "top": 1032,
+      "width": 1329,
+      "height": 1686
+    },
+    "topBuffer": 32,
+    "sideOverflow": 66,
+    "bottomOverflow": 84,
+    "backgroundTransitionPixels": 192,
+    "backgroundContextPixels": 128,
+    "backgroundAlignment": {
+      "sampleWidth": 56,
+      "sampleHeight": 100,
+      "minimumCopyCorrelation": 0.95,
+      "minimumPlacementGap": 0.2,
+      "minimumProtectedCorrelation": 0.8
+    },
+    "sourceFrameRepair": {
+      "enabled": true,
+      "marginPixels": 128
+    },
+    "concurrency": 5,
+    "concurrencyVersion": "five-workers-v1",
+    "maxReworks": 0,
+    "maxEditsPerImage": 1,
+    "recoveryLimitVersion": "five-attempts-v1",
+    "imageProvider": "autoflow-codex",
+    "imageSourceId": "acct-a9ab44c575b48348f28d46e4",
+    "imageModel": "gpt-image-2",
+    "imageSize": "1872x3328",
+    "imageQuality": "high",
+    "clarity": {
+      "version": "espcn-luma-v1",
+      "enabled": true,
+      "maxSubjectPixels": 800000,
+      "timeoutMs": 30000,
+      "blend": 0.35,
+      "featherPixels": 8
+    },
+    "backgroundResolution": {
+      "version": "espcn-background-v1",
+      "enabled": true,
+      "maxInputPixels": 2000000,
+      "timeoutMs": 120000
+    },
+    "processing": {
+      "version": "balanced-v1",
+      "reasoningEffort": "medium",
+      "criticalReasoningEffort": "high",
+      "acceptance": {
+        "version": "practical-v2",
+        "minimumCoreInsideRatio": 0.97,
+        "minimumCoreSafeAreaRatio": 0.08,
+        "maximumAutomaticCorrections": 1,
+        "nearBoundaryRecheck": {
+          "minimumInsideRatio": 0.93,
+          "maximumSafeAxisRatio": 0.03,
+          "maximumOutputShortSideRatio": 0.02168021680216802
+        },
+        "expansionReview": {
+          "version": "expansion-first-v2",
+          "minimumPlannedScaleRatio": 0.8,
+          "centerDriftMultiplier": 1.5
+        }
+      },
+      "layoutInsetPixels": 24,
+      "sourcePreservation": false,
+      "reviewStages": "final-only-v1",
+      "maxCanvasAspectCropRatio": 0.04,
+      "sourceSeam": {
+        "blendPixels": 64,
+        "segmentPixels": 256,
+        "minimumCrossMean": 18,
+        "minimumRelative": 4
+      },
+      "maxPeripheralOutsideAreaRatio": 0.005,
+      "maxTotalOutsideAreaRatio": 0.012
+    },
+    "repairPolicy": {
+      "version": "subject-repair-v1",
+      "mode": "preserve",
+      "maxRepeatedDefects": 2
+    },
+    "compositionPolicy": {
+      "version": "category-aware-v2",
+      "generalFillRatio": 0.92
+    },
+    "sourceIntentPolicy": {
+      "version": "source-intent-v2",
+      "minimumSubjectScaleRatio": 0.9,
+      "alignment": "subject-fill-v1",
+      "wholeSubjectSafety": "extrema-v3",
+      "peripheralFrameAdaptation": "verified-v4",
+      "outlineVerification": "native-crops-v1",
+      "boundaryInspection": "original-edge-v2",
+      "criticalExpansionInsetPixels": 96,
+      "fill": {
+        "safeOccupancy": 0.86,
+        "minimumRetainedAxis": 0.4,
+        "maximumCenterDrift": 0.08,
+        "relativeLayout": {
+          "minimumRelativeScaleRatio": 0.8,
+          "minimumWholeAspectRatio": 0.65
+        }
+      }
+    },
+    "decision": {
+      "version": "wallpaper-decision-v1",
+      "enabled": false,
+      "maxRoundsPerImage": 2,
+      "maxDetailRequests": 1
+    },
+    "learningEnabled": false,
+    "autoPromote": false,
+    "learningInterval": 20,
+    "minBenchmarks": 12,
+    "maxEvalVisionCalls": 48,
+    "maxSkillChars": 4000
+  },
+  "item": {
+    "imageVersionId": "89ae4d5a-cc96-4a40-94e9-cb4a65ebdded",
+    "originalId": "89ae4d5a-cc96-4a40-94e9-cb4a65ebdded",
+    "familyId": "ae0cf824c9c4f61b1a3a1fd65416e8b1062a912978b21b8e1eab460452a13c0d",
+    "status": "expansion-ready",
+    "download": {
+      "attempts": 0,
+      "retrying": false,
+      "byteLength": 12458699,
+      "savedAt": "2026-11-22T12:57:44.080Z",
+      "reused": true
+    },
+    "edits": 1,
+    "attempts": [
+      {
+        "revision": 2,
+        "createdAt": "2026-11-22T14:08:01.573Z",
+        "plan": {
+          "version": 1,
+          "imageVersionId": "89ae4d5a-cc96-4a40-94e9-cb4a65ebdded",
+          "mode": "group",
+          "subject": "粉色企鹅毛绒玩偶与树莓高脚杯并列的窗边甜品静物",
+          "evidence": "原图左侧有一只粉色毛绒企鹅，白脸、黑眼、橙喙、粉色蝴蝶结和橙色脚掌清楚可见；右侧高脚杯内有粉色饮品、树莓、冰淇淋球、薄荷叶，杯脚系粉色缎带，杯口伸出透明心形搅拌棒；二者均完整可见并构成主要视觉重心。",
+          "priorities": [
+            "保留企鹅玩偶的圆润毛绒轮廓、白脸、黑眼、橙喙、粉色蝴蝶结和两只橙色脚掌",
+            "保留高脚杯的完整玻璃结构、球形杯脚、心形搅拌棒、粉缎带和顶部冰淇淋树莓装饰",
+            "保持企鹅在左、高脚杯在右，企鹅略低且杯座落于透明托盘上的相对关系",
+            "保留雨窗、左侧绣球花、粉色桌布和前景甜品小盘形成的层次与呼吸空间",
+            "维持柔和粉调、湿润高光、浅景深和真实材质感，避免改成插画或卡通"
+          ],
+          "anchors": [
+            "背景是布满细密雨滴的大窗，窗外绿灰庭院与粉色花影虚化",
+            "左侧窗台有透明玻璃花瓶和粉色绣球花，部分花枝在画面顶部自然出框",
+            "粉色桌布从左下前景铺向中部，形成柔软褶皱与高光",
+            "白色窗台或桌面和透明扇贝边托盘承接主体，表面有湿润反光",
+            "左后景有带盖粉色玻璃糖罐，右下有粉色玻璃小碗并盛放树莓",
+            "画面为浅景深，前景清晰，窗面雨滴与远景柔和虚化"
+          ],
+          "truncations": [],
+          "uncertainties": [],
+          "regions": [
+            {
+              "name": "粉色企鹅毛绒玩偶",
+              "entityId": "plush-penguin-primary",
+              "role": "subject",
+              "rect": {
+                "x": 0.08047696476964769,
+                "y": 0.448315243902439,
+                "width": 0.37952303523035225,
+                "height": 0.2522640243902439
+              },
+              "safetyClass": "general"
+            },
+            {
+              "name": "树莓冰淇淋高脚杯",
+              "entityId": "raspberry-parfait-primary",
+              "role": "subject",
+              "rect": {
+                "x": 0.4606341463414634,
+                "y": 0.13797256097560975,
+                "width": 0.3813658536585366,
+                "height": 0.5165518292682927
+              },
+              "safetyClass": "general"
+            }
+          ],
+          "objectRoles": [
+            {
+              "entityId": "plush-penguin-primary",
+              "name": "粉色企鹅毛绒玩偶",
+              "role": "primary",
+              "evidence": "左侧前景的完整毛绒企鹅，具备白色脸部与腹部、黑色眼睛、橙色短喙、粉色蝴蝶结、粉色身体和橙色脚掌，坐姿清楚。",
+              "rect": {
+                "x": 0.08047696476964769,
+                "y": 0.448315243902439,
+                "width": 0.37952303523035225,
+                "height": 0.2522640243902439
+              },
+              "sourceEdges": [],
+              "safetyClass": "general",
+              "sourceIntent": {
+                "visibility": "visible",
+                "preserve": [
+                  "粉色毛绒企鹅的圆润体型与柔软绒面质感",
+                  "白色脸部与腹部的毛绒纹理",
+                  "黑色小眼睛、橙色短喙和两只橙色脚掌",
+                  "颈部粉色蝴蝶结的褶皱、系结与两片环状结构",
+                  "企鹅身体两侧的粉色小翅及自然坐姿",
+                  "玩偶与桌布接触处的轻微压痕与阴影"
+                ],
+                "relationships": [
+                  "坐在粉色桌布上，位于高脚杯左侧且整体略低",
+                  "身体右缘靠近杯座与透明托盘，但不遮挡杯身",
+                  "与右侧高脚杯共同构成并列的双主体"
+                ],
+                "framing": "whole"
+              }
+            },
+            {
+              "entityId": "raspberry-parfait-primary",
+              "name": "树莓冰淇淋高脚杯",
+              "role": "primary",
+              "evidence": "右侧中央完整可见的高脚玻璃杯，内有粉色半透明饮品、气泡、整颗树莓与冰块，顶部有冰淇淋球、红色糖粒、树莓和薄荷叶；杯脚系粉色缎带，杯口伸出透明心形搅拌棒。",
+              "rect": {
+                "x": 0.4606341463414634,
+                "y": 0.13797256097560975,
+                "width": 0.3813658536585366,
+                "height": 0.5165518292682927
+              },
+              "sourceEdges": [],
+              "safetyClass": "general",
+              "sourceIntent": {
+                "visibility": "visible",
+                "preserve": [
+                  "高脚玻璃杯的完整轮廓、球形杯脚与透明底座",
+                  "粉色半透明饮品、气泡和玻璃表面的湿润反光",
+                  "顶部香草冰淇淋球、红色糖粒、树莓与薄荷叶",
+                  "杯内整颗树莓和冰块形成的层次",
+                  "杯脚处粉色缎带蝴蝶结及两条垂带",
+                  "杯口伸出的透明心形搅拌棒的完整外形"
+                ],
+                "relationships": [
+                  "立于透明扇贝边托盘上，位于企鹅右侧并高于企鹅",
+                  "杯座与托盘接触，粉色缎带在杯脚处自然垂落",
+                  "心形搅拌棒从杯口向上伸向雨窗背景"
+                ],
+                "framing": "whole"
+              }
+            }
+          ],
+          "actionPartIds": [],
+          "composition": {
+            "fillRatio": 0.8,
+            "reason": "企鹅与高脚杯并列构成横向双主体，原图上方保留雨窗与花艺、下方保留桌布与甜品陪衬；建议整组线性占用约八成，使脸部、杯口与心形搅拌棒清楚可辨，同时保留自然呼吸空间。"
+          },
+          "sourceMedium": "photograph",
+          "placement": {
+            "scale": 0.9330792682926825,
+            "left": 128,
+            "top": 634
+          },
+          "reason": "画面是粉调窗边甜品静物摄影，企鹅玩偶与树莓高脚杯分别占据左侧与中央的主要视觉重心，共同支撑“可爱下午茶”主题，故按双主体规划；花艺、糖罐、果冻盘和树莓碗作为陪衬保留。",
+          "editPrompt": "以原有粉红窗边甜品静物摄影为基调，仅补齐和延展雨窗、窗台、桌布及左侧花艺等背景，使边缘过渡自然。保留粉色企鹅毛绒玩偶与树莓高脚杯的完整外观、相对位置和接触关系，以及周围甜品陪衬；延续玻璃、毛绒与缎带的真实质感，不重绘主体或添加新的主体。"
+        },
+        "checks": [],
+        "needsOutpaint": true,
+        "canvasId": "wallpaper-seed-57fb60e8f291a5d53dfdcd5fbb90487c98f4daa657b0b90bc7aea9a61db9fb61",
+        "maskId": "wallpaper-mask-60c39516d8e47af3b11f65abdaaddf7269d747aa7f474943e1d30f2a0f16d813",
+        "layoutAnalysisId": "wallpaper-analysis-00cb4641f247c54dcb213355eaf335f8a841de59360ea89d2932f0a4ad115fc0",
+        "analysisId": "wallpaper-analysis-00cb4641f247c54dcb213355eaf335f8a841de59360ea89d2932f0a4ad115fc0",
+        "expansionPreview": {
+          "imageVersionId": "wallpaper-expansion-preview-4e8f318f44a973cb5e917188b4a593461beae2cee01967d0f7588f9d45afba82",
+          "kind": "expansion"
+        },
+        "generation": {
+          "id": "b7fc8796093d418008f00d5756a8a063087a7de24f0d38799f41f95361cfaccc",
+          "provider": "autoflow-codex",
+          "model": "gpt-image-2",
+          "taskId": "d4f38dd9-4e4a-495d-bc15-ef9a5e839665"
+        },
+        "generationOperation": "b7fc8796093d418008f00d5756a8a063087a7de24f0d38799f41f95361cfaccc",
+        "editReserved": true,
+        "compositionMode": "generated-canvas-v1",
+        "generationInput": {
+          "prompt": "在图1的同一画布上补全蒙版指定的外围背景，输出1845×3280完整、不透明的竖幅画面。\n交付完整、不透明的画布，填满外围背景。透明度仅用于指定输入蒙版的编辑范围，成品所有像素均须不透明，不输出透明背景、主体抠图或半透明图层。\n图1是本次唯一参考，已有主体和背景已经按最终构图摆好；它是要保留的现有画面，不是重新创作的风格参考。仅编辑配套蒙版透明区，用相邻背景补齐外围灰色空白，返回同一完整画布的视野。\n这是固定原画布的背景外扩，不重新构图。图1已有内容保持当前坐标、大小和留边；顶部是硬安全线；汽车四边严格入区；非车左右和底部只是构图参考，可以越出参考线但完整留在真实画布。图1已按本任务规则摆好，不要依据安全框再次缩放、平移或把主体拉向安全线。\n不对图1已有内容再次缩放或平移。保持头身比例、腿长、每只脚掌的落点、尾巴卷曲、杯底、车身长宽、轴距、轮径和保险杠位置；不通过局部拉伸、加长肢体或分别移动物件来适配画布。\n保留不透明区中实际已有的颜色、表情、脸型、毛流、材质、纹理和文字，不重新打光、调色、美化或重画主体。背景的色调和光线说明只用于透明区，不据此把已有主体改暖、改粉、变换材质或改变明暗。\n原图外框只说明现有内容与待补背景的交界，不是要保留的矩形线。只补交界外的背景并连续衔接纹理、光线和透视，保留图1已有留白与物件位置，不重排已有场景。\n输出中不绘制安全线、框、编号、时间、日期或界面；不复制主体、脚掌、尾巴、车轮或原图矩形。",
+          "version": "wallpaper-edit-input-v9",
+          "references": [
+            {
+              "role": "canvas",
+              "attachmentId": "sha256:bbfa6b3ac79ad23293eac032f033b1c750c77f2495dfc1f877ab0326e9a410ac",
+              "width": 1536,
+              "height": 2730
+            }
+          ],
+          "mask": {
+            "attachmentId": "sha256:ed698e1fcfbdc9003505a73b2576b87e3c4a4a04226d4ddf3e3ebef7e8b1be84",
+            "width": 1536,
+            "height": 2730
+          },
+          "background": "opaque"
+        },
+        "generatedImageId": "wallpaper-seed-16866ebe8b8f9e7efb193107fedd207ce2264a9c457dffa1cce92aeffa2c7be2",
+        "generationAlignment": {
+          "result": "not-detected",
+          "wholeSourceCorrelation": 0.2628183447196371,
+          "placedSourceCorrelation": 0.9900001728815172,
+          "protectedSourceCorrelation": 0.9922569879778266
+        }
+      }
+    ]
+  }
+}

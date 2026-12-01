@@ -1,4 +1,5 @@
 /** Durable owner-authorized preparation, native prompt admission and result delivery. */
+import { wallpaperBatchAgentBindingSchema } from './native-wallpaper-batch-agent.ts'
 import { randomUUID, createHash } from 'node:crypto'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionTaskSnapshot, SessionTaskId, SessionTaskSourceId } from '@deepseek-ai/dsh-api-session-controller/types'
@@ -21,7 +22,7 @@ import { freezeSearchNegatives, searchNegativeSummary } from './search-reference
 import { listDatasets, readDatasetDirectory, type DatasetReads } from './datasets.ts'
 import { removedDatasetIds } from '../domain/dataset-removal.ts'
 import { wallpaperWorkImage, wallpaperProgress } from '../shared/wallpaper.ts'
-import { wallpaperRunState } from './wallpaper-state.ts'
+import { wallpaperSearchRunId, wallpaperRunState, wallpaperExpansionPreviewCount } from './wallpaper-state.ts'
 import { launchPresentationSchema } from '../shared/task-presentation.ts'
 import { presentRun } from './task-presentation.ts'
 
@@ -36,14 +37,23 @@ const launchSchema = z.strictObject({
   directory: z.string().optional(),
 })
 type Launch = z.infer<typeof launchSchema>
+const launchSummarySchema = z.object({
+  input: z.object({ operationId: z.string(), modelProfileId: z.string(), automation: z.object({ scheduleId: z.string() }).optional() }),
+  sessionId: z.string(), status: searchLaunchViewSchema.shape.status, stopRequested: z.boolean().optional(), createdAt: z.string(),
+})
+type LaunchSummary = z.infer<typeof launchSummarySchema>
 
 /** Each launch holds frozen inputs; UI disconnects never own these promises. */
 export class SearchLaunches {
+  /** Whether admission, preparation or downstream handoff can still use image storage. */
+  get active(): boolean { return this.running.size > 0 || this.starting.size > 0 || this.scheduledStarting.size > 0 || this.admissions.size > 0 || this.downstreamAdmissions.size > 0 }
   private readonly running = new Map<string, Promise<void>>()
   private readonly controllers = new Map<string, AbortController>()
   private readonly starting = new Map<string, { digest: string; work: Promise<SearchLaunchView> }>()
+  private readonly scheduledStarting = new Map<string, Promise<SearchLaunchView>>()
   private readonly stopping = new Set<string>()
   private readonly admissions = new Map<string, Promise<Json>>()
+  private readonly downstreamAdmissions = new Map<string, Promise<void>>()
   private readonly faults = new Map<string, Json>()
   private readonly stopWork = new Map<string, Promise<SearchLaunchView>>()
   private readonly writes = new Map<string, Promise<void>>()
@@ -58,6 +68,7 @@ export class SearchLaunches {
     domain: CuratorDomain; files: AssetFiles; engine: RunEngine; signal: AbortSignal; native(): NativeSearchSessions | undefined
     freeze(input: SearchLaunchInput, actor: DomainActor): Promise<ExecutionSpec>
     searchWorker?: () => Worker
+    batchReady?: () => boolean
     datasetReads?: DatasetReads
   }) {}
 
@@ -69,18 +80,36 @@ export class SearchLaunches {
   /** @returns Current native conversation models from the same catalog that validates launch admission. */
   async models() { return { ...await this.native().models(), conversationModelSelection: true as const } }
   private read(id: string): Launch {
-    const state = this.deps.domain.repository.manifest(`search-launch:${id}`)?.state
+    const state = this.deps.domain.repository.manifestState(`search-launch:${id}`)?.state
     if (!state) throw new CuratorError('reference-unavailable', 'search-launch', 'The saved launch is unavailable.')
     return launchSchema.parse(state)
   }
-  private all(): Launch[] { return this.deps.domain.repository.manifests('search-launch:').map(item => launchSchema.parse(item.state)) }
-  private visible(): Launch[] {
-    const hidden = hiddenTaskIds(this.deps.domain.repository), removed = hiddenLaunchIds(this.deps.domain.repository)
-    const runs = this.deps.domain.repository.list('run')
-    return this.all().filter(value => {
-      if (removed.has(value.input.operationId)) return false
-      const linked = runs.filter(run => run.owner.kind === 'session' && run.owner.sessionId === value.sessionId && specOf(run).kind === 'search' && specOf(run).fixed.searchLaunchId === value.input.operationId)
-      return !linked.length || linked.some(run => !hidden.has(run.id))
+  private summaries(): LaunchSummary[] {
+    return this.deps.domain.repository.projectManifestStates('search-launch:', item => launchSummarySchema.parse(item.state))
+  }
+  private visibleSummaries(): LaunchSummary[] {
+    return this.deps.domain.repository.readSnapshot(() => {
+      const hidden = hiddenTaskIds(this.deps.domain.repository), removed = hiddenLaunchIds(this.deps.domain.repository)
+      const byLaunch = new Map<string, string[]>()
+      for (const id of this.deps.domain.repository.recordIds('run')) {
+        const info = this.deps.domain.repository.project('run', id, run => {
+          if (run.owner.kind !== 'session') return null
+          const spec = specOf(run)
+          return spec.kind === 'search' && typeof spec.fixed.searchLaunchId === 'string'
+            ? { sessionId: run.owner.sessionId, launchId: spec.fixed.searchLaunchId }
+            : null
+        })
+        if (!info) continue
+        const key = `${info.sessionId}:${info.launchId}`
+        const list = byLaunch.get(key) ?? []
+        list.push(id)
+        byLaunch.set(key, list)
+      }
+      return this.summaries().filter(value => {
+        if (removed.has(value.input.operationId)) return false
+        const linked = byLaunch.get(`${value.sessionId}:${value.input.operationId}`)
+        return !linked?.length || linked.some(runId => !hidden.has(runId))
+      })
     })
   }
   /** @param id Confirmed launch. @param styleId Selected collection. @returns Its owner metadata after any in-flight initial admission. */
@@ -97,13 +126,17 @@ export class SearchLaunches {
   private save(value: Launch): Promise<void> {
     const id = value.input.operationId, aggregateId = `search-launch:${id}`
     const write = async () => {
-      const saved = this.deps.domain.repository.manifest(aggregateId)
+      const saved = this.deps.domain.repository.manifestState(aggregateId)
       const current = saved ? launchSchema.parse(saved.state) : undefined
       if (current?.stopRequested || this.stopping.has(id)) value.stopRequested = true
       if (current?.sessionReady) value.sessionReady = true
+      if (current && contentDigest({ ...current, updatedAt: '' }) === contentDigest({ ...value, updatedAt: '' })) {
+        value.updatedAt = current.updatedAt
+        return
+      }
       const revision = saved?.revision ?? 0
       value.updatedAt = new Date().toISOString()
-      await this.deps.domain.repository.commit({ aggregateId, expectedRevision: revision, operationId: `${aggregateId}:${revision + 1}`, request: value, records: [], state: toJson(value) })
+      await this.deps.domain.repository.commit({ aggregateId, expectedRevision: revision, operationId: `${aggregateId}:${revision + 1}`, request: value, records: [], state: toJson(value), pruneReceipts: true })
       this.queueLaunchPresentation(value)
     }
     const pending = this.writes.get(id) ?? Promise.resolve()
@@ -111,15 +144,23 @@ export class SearchLaunches {
     this.writes.set(id, work)
     return work
   }
-  private searchRuns(value: Launch, saved = this.deps.domain.repository.list('run')): RunRecord[] {
-    return saved.filter(run => run.owner.kind === 'session' && run.owner.sessionId === value.sessionId && specOf(run).kind === 'search' && specOf(run).fixed.searchLaunchId === value.input.operationId)
+  private searchRuns(value: Launch, saved?: RunRecord[]): RunRecord[] {
+    if (saved) return saved.filter(run => run.owner.kind === 'session' && run.owner.sessionId === value.sessionId && specOf(run).kind === 'search' && specOf(run).fixed.searchLaunchId === value.input.operationId)
+    return this.deps.domain.repository.readSnapshot(() => {
+      const matched: RunRecord[] = []
+      for (const id of this.deps.domain.repository.recordIds('run')) {
+        const hit = this.deps.domain.repository.project('run', id, run => run.owner.kind === 'session' && run.owner.sessionId === value.sessionId && specOf(run).kind === 'search' && specOf(run).fixed.searchLaunchId === value.input.operationId)
+        if (hit) matched.push(this.deps.domain.repository.get('run', id)!)
+      }
+      return matched
+    })
   }
 
   private presentationCommon(value: Launch) {
     const profile = this.deps.domain.require('modelProfile', value.input.modelProfileId)
     return { launchId: value.input.operationId, brief: value.input.taskBrief, target: value.input.targetCount,
       outputKind: value.input.output.kind, modelProfileId: value.input.modelProfileId,
-      pollMs: value.spec.config.limits.pollIntervalMs, wallpaper: !!value.input.wallpaper,
+      pollMs: value.spec.config.limits.pollIntervalMs, wallpaper: !!(value.input.wallpaper || value.input.directCrop),
       styleId: profile.styleId, profileRevision: profile.revision,
       ...(value.datasetId ? { datasetId: value.datasetId } : {}),
       model: { provider: value.spec.config.vision.provider, model: value.spec.config.vision.model } }
@@ -164,16 +205,19 @@ export class SearchLaunches {
       if (!present) throw new CuratorError('capability-unavailable', 'task-presentation', 'Update the Desktop Host to display this background workflow in its conversation.')
       const snapshots = this.deps.domain.repository.readSnapshot(() => {
         const current = this.read(id), common = this.presentationCommon(current)
-        const manifest = this.deps.domain.repository.manifest(`search-launch:${id}`)
+        const manifest = this.deps.domain.repository.manifestState(`search-launch:${id}`)
         if (!manifest) throw new CuratorError('reference-unavailable', 'task-presentation', 'The saved workflow requirements are unavailable.')
         const base = { schemaVersion: 1 as const, provider: 'dsh-plugin-visual-curator', taskId: brandString<SessionTaskId>(id), title: current.input.taskBrief, createdAt: current.createdAt }
         const result: SessionTaskSnapshot[] = []
         if ((this.presented.get(`${id}:launch`) ?? 0) < manifest.revision) result.push({ ...base, sourceId: brandString<SessionTaskSourceId>('launch'), revision: manifest.revision, updatedAt: current.updatedAt,
           data: toJson(launchPresentationSchema.parse({ type: 'launch', ...common, status: current.status, stage: current.stage, ...(current.stopRequested && current.status !== 'stopped' ? { stopping: true } : {}), ...(current.directory ? { directory: current.directory } : {}), ...(current.error ? { error: current.error } : {}) })) })
-        for (const run of this.deps.domain.repository.list('run')) {
-          if (run.owner.kind !== 'session' || run.owner.sessionId !== current.sessionId) continue
-          const saved = this.deps.domain.repository.manifest(`run:${run.id}`)
-          if (!saved || (this.presented.get(`${id}:${run.id}`) ?? 0) >= saved.revision) continue
+        for (const runId of this.deps.domain.repository.recordIds('run')) {
+          const owned = this.deps.domain.repository.project('run', runId, run => run.owner.kind === 'session' && run.owner.sessionId === current.sessionId)
+          if (!owned) continue
+          const saved = this.deps.domain.repository.manifestState(`run:${runId}`)
+          if (!saved || (this.presented.get(`${id}:${runId}`) ?? 0) >= saved.revision) continue
+          const run = this.deps.domain.repository.get('run', runId)
+          if (!run) continue
           const stamp = z.object({ presentationUpdatedAt: z.string().optional() }).parse(saved.state).presentationUpdatedAt ?? run.createdAt
           result.push({ ...base, sourceId: brandString<SessionTaskSourceId>(run.id), revision: saved.revision, updatedAt: stamp, data: presentRun(this.deps.domain, run, common, stamp) })
         }
@@ -207,21 +251,41 @@ export class SearchLaunches {
     return this.view(this.read(id))
   }
   private view(value: Launch): SearchLaunchView {
-    const savedRuns = this.deps.domain.repository.list('run')
-    const hidden = hiddenTaskIds(this.deps.domain.repository)
-    const runs = this.searchRuns(value, savedRuns).filter(run => !hidden.has(run.id))
-    const runIds: string[] = runs.map(run => run.id), qualified = this.deps.domain.repository.list('selection').filter(item => runIds.includes(item.runId) && item.qualification === 'auto-qualified').length
-    const runStatus = runs.length ? runs.every(run => run.status === 'completed') ? 'completed' : runs.some(run => run.status === 'running') ? 'running' : runs[0]!.status : undefined
-    const delivery = this.deps.domain.repository.manifests(`search-delivery:${value.input.operationId}:`)[0]
-    const directory = delivery ? z.object({ directory: z.string() }).parse(delivery.state).directory : undefined
-    const wallpaperRun = savedRuns.filter(run => specOf(run).input.workflow === 'wallpaper-v1' && runIds.includes(String(specOf(run).input.sourceRunId))).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))[0]
-    const state = wallpaperRun ? wallpaperRunState(this.deps.domain, wallpaperRun) : undefined
-    const wallpaperSpec = wallpaperRun ? specOf(wallpaperRun) : undefined
+    return this.deps.domain.repository.readSnapshot(() => {
+      const hidden = hiddenTaskIds(this.deps.domain.repository)
+      const runs = this.searchRuns(value).filter(run => !hidden.has(run.id))
+      const runIds: string[] = runs.map(run => run.id)
+      const runIdSet = new Set(runIds)
+      let qualified = 0
+      if (runIdSet.size) {
+        for (const id of this.deps.domain.repository.recordIds('selection')) {
+          if (this.deps.domain.repository.project('selection', id, item => runIdSet.has(item.runId) && item.qualification === 'auto-qualified')) qualified++
+        }
+      }
+      const downloadLimitReached = runs.some(run => run.outcome === 'budget-exhausted' && dataOf(run).budget.downloadBytes >= specOf(run).config.limits.maxDownloadBytes)
+      const runStatus = runs.length ? runs.every(run => run.status === 'completed') ? 'completed' : runs.some(run => run.status === 'running') ? 'running' : runs[0]!.status : undefined
+      const delivery = this.deps.domain.repository.manifestStates(`search-delivery:${value.input.operationId}:`)[0]
+      const directory = delivery ? z.object({ directory: z.string() }).parse(delivery.state).directory : undefined
+      let wallpaperRun: RunRecord | undefined
+      if (runIdSet.size) {
+        const candidates: RunRecord[] = []
+        for (const id of this.deps.domain.repository.recordIds('run')) {
+          if (this.deps.domain.repository.project('run', id, run => runIdSet.has(wallpaperSearchRunId(run) ?? ''))) {
+            candidates.push(this.deps.domain.repository.get('run', id)!)
+          }
+        }
+        wallpaperRun = candidates.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))[0]
+      }
+      const state = wallpaperRun ? wallpaperRunState(this.deps.domain, wallpaperRun) : undefined
+      const wallpaperSpec = wallpaperRun ? specOf(wallpaperRun) : undefined
     const progress = state ? wallpaperProgress(state, wallpaperSpec ? wallpaperWorkImage(wallpaperSpec.input) : undefined, wallpaperRun?.status) : undefined
-    const wallpaper = wallpaperRun && state && progress ? { runId: wallpaperRun.id, status: wallpaperRun.status, total: state.items.length, passed: progress.passed ?? 0, attention: progress.attention ?? 0 } : undefined
+    const previewOnly = wallpaperSpec?.fixed.expansionTest === true
+    const previewReady = previewOnly && state ? wallpaperExpansionPreviewCount(this.deps.domain, state) : 0
+    const wallpaper = wallpaperRun && state && progress ? { runId: wallpaperRun.id, ...(wallpaperSpec?.fixed.wallpaperBatchAgent ? { sessionId: wallpaperBatchAgentBindingSchema.parse(wallpaperSpec.fixed.wallpaperBatchAgent).sessionId } : {}), status: wallpaperRun.status, total: state.items.length, passed: progress.passed ?? 0, attention: progress.attention ?? 0, ...(previewOnly ? { stopAfter: 'expansion-preview', previewReady } : {}) } : undefined
     const fault = value.status === 'stopped' ? undefined : this.faults.get(value.input.operationId) ?? value.error ?? (runs[0] ? runFailure(runs[0]) : value.status === 'accepted' ? this.deps.native()?.failure(value.sessionId, value.requestId) : undefined)
     const sessionReady = this.sessionReady(value, runs)
-    return searchLaunchViewSchema.parse({ sessionReady, id: value.input.operationId, input: value.input, sessionId: value.sessionId, stage: value.stage, status: fault ? 'failed' : value.status, createdAt: value.createdAt, updatedAt: value.updatedAt, ...(value.datasetId ? { datasetId: value.datasetId } : {}), ...(value.negativeReferences ? { negativeReferences: { datasets: value.negativeReferences.datasets.length, references: value.negativeReferences.samples.length } } : {}), runIds, qualified, ...(wallpaper ? { wallpaper } : {}), ...(runs[0] ? { continuation: readRunContinuation(runs[0], this.deps.domain.repository) } : {}), ...(value.stopRequested && value.status !== 'stopped' ? { stopping: true } : {}), ...(runStatus ? { runStatus } : {}), ...(directory ? { directory } : {}), ...(fault ? { error: fault } : {}), ...(this.presentationState.has(value.input.operationId) ? { presentation: this.presentationState.get(value.input.operationId) } : {}) })
+      return searchLaunchViewSchema.parse({ sessionReady, id: value.input.operationId, input: value.input, sessionId: value.sessionId, stage: value.stage, status: fault ? 'failed' : value.status, createdAt: value.createdAt, updatedAt: value.updatedAt, ...(value.datasetId ? { datasetId: value.datasetId } : {}), ...(value.negativeReferences ? { negativeReferences: { datasets: value.negativeReferences.datasets.length, references: value.negativeReferences.samples.length } } : {}), runIds, qualified, ...(wallpaper ? { wallpaper } : {}), ...(runs[0] ? { continuation: readRunContinuation(runs[0], this.deps.domain.repository) } : {}), ...(value.stopRequested && value.status !== 'stopped' ? { stopping: true } : {}), ...(downloadLimitReached ? { downloadLimitReached: true } : {}), ...(runStatus ? { runStatus } : {}), ...(directory ? { directory } : {}), ...(fault ? { error: fault } : {}), ...(this.presentationState.has(value.input.operationId) ? { presentation: this.presentationState.get(value.input.operationId) } : {}) })
+    })
   }
   /** @returns Existing native Workspace choices, or an explicit unavailable capability. */
   options() { return { workspaces: this.native().workspaces() } }
@@ -238,18 +302,69 @@ export class SearchLaunches {
   }
   /** @param styleId Optional collection filter. @param pageSize Optional deployment-bounded recent window. @returns Durable launch progress with actual linked Run identities. */
   list(styleId?: string, pageSize?: number): SearchLaunchView[] {
-    return this.deps.domain.repository.readSnapshot(() => this.visible().filter(value => !styleId || this.deps.domain.require('modelProfile', value.input.modelProfileId).styleId === styleId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, pageSize).map(value => this.view(value)))
+    return this.deps.domain.repository.readSnapshot(() => this.visibleSummaries()
+      .filter(value => !styleId || this.deps.domain.require('modelProfile', value.input.modelProfileId).styleId === styleId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, pageSize)
+      .map(value => this.view(this.read(value.input.operationId))))
   }
   /** @param sessionId Session whose access the caller has already authenticated and authorized. @returns Only that Session's public launch progress, or undefined when it has no launch. */
   forSession(sessionId: string): SearchLaunchView | undefined {
     return this.deps.domain.repository.readSnapshot(() => {
-      const value = this.visible().find(item => item.sessionId === sessionId)
-      return value ? this.view(value) : undefined
+      const value = this.visibleSummaries().find(item => item.sessionId === sessionId)
+      return value ? this.view(this.read(value.input.operationId)) : undefined
     })
   }
   /** @param raw Validated owner wire input. @returns Durable receipt; remaining work continues under the Host lifetime. */
   async start(raw: unknown): Promise<SearchLaunchView> {
-    const input = searchLaunchInputSchema.parse(raw), digest = contentDigest(input), active = this.starting.get(input.operationId)
+    return this.startInput(searchLaunchInputSchema.parse(raw))
+  }
+  /** @param input Validated Schedule choices and delivery identity. @returns Existing active work or one idempotent launch; a task never overlaps itself. */
+  async startScheduled(input: SearchLaunchInput): Promise<SearchLaunchView> {
+    if (!input.automation) throw new CuratorError('invalid-input', 'scheduled-search', 'A native Schedule delivery is required.')
+    const scheduleId = input.automation.scheduleId, pending = this.scheduledStarting.get(scheduleId)
+    if (pending) return pending
+    const work = (async () => {
+      const candidates = this.visibleSummaries().filter(value => value.input.automation?.scheduleId === scheduleId && value.input.operationId !== input.operationId)
+      for (const candidate of candidates) {
+        const value = this.read(candidate.input.operationId), view = this.view(value)
+        const active = value.status === 'working' || value.status === 'accepted' && (
+          this.searchRuns(value).some(run => ['created', 'running', 'pausing', 'paused', 'interrupted', 'cancelling'].includes(run.status))
+          || view.wallpaper && !['completed', 'failed', 'cancelled'].includes(view.wallpaper.status)
+          || value.input.directCrop === true && view.qualified === value.input.targetCount && !view.wallpaper)
+        if (active) return view
+      }
+      return this.startInput(input)
+    })().finally(() => this.scheduledStarting.delete(scheduleId))
+    this.scheduledStarting.set(scheduleId, work)
+    return work
+  }
+  /** @param scheduleId Native automation task. @returns Real search progress, independently of reminder delivery completion. */
+  scheduledProgress(scheduleId?: string) {
+    return this.deps.domain.repository.readSnapshot(() => {
+      const seen = new Set<string>()
+      const entries = this.visibleSummaries()
+        .filter(summary => {
+          const id = summary.input.automation?.scheduleId
+          return Boolean(id && (!scheduleId || id === scheduleId))
+        })
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .filter(summary => {
+          const id = summary.input.automation!.scheduleId
+          if (seen.has(id)) return false
+          seen.add(id)
+          return true
+        })
+        .map(summary => {
+          const launch = this.view(this.read(summary.input.operationId))
+          const run = launch.runIds.map(id => this.deps.domain.require('run', id)).at(-1)
+          return { launch, ...(run ? { run: { id: run.id, status: run.status, ...(run.outcome ? { outcome: run.outcome } : {}) } } : {}) }
+        })
+      return { entries }
+    })
+  }
+  private async startInput(input: SearchLaunchInput): Promise<SearchLaunchView> {
+    const digest = contentDigest(input), active = this.starting.get(input.operationId)
     if (hiddenLaunchIds(this.deps.domain.repository).has(input.operationId)) throw new CuratorError('reference-unavailable', 'search-launch', 'This launch was removed. Start a new explicit task.')
     if (active) {
       if (active.digest !== digest) throw new CuratorError('operation-conflict', 'search-launch', 'The pending launch has different task settings.')
@@ -288,6 +403,11 @@ export class SearchLaunches {
     const workspace = { ...target, device: String(identity.dev), inode: String(identity.ino) }
     const spec = await this.deps.freeze(input, actor)
     spec.fixed.searchLaunchId = input.operationId
+    if (input.executionMode === 'agent-batch') {
+      const route = input.conversationModel ?? (await this.native().models()).defaultConversationModel
+      if (!route) throw new CuratorError('configuration-required', 'search-launch-model', 'Select an available conversation model before starting this batch.')
+      spec.fixed.searchConversationModel = toJson(route)
+    }
     spec.specDigest = contentDigest({ kind: spec.kind, config: spec.config, input: spec.input, fixed: spec.fixed })
     const now = new Date().toISOString(), value: Launch = { version: 1, input, requestDigest: contentDigest(input), sessionId, requestId: randomUUID(), sessionReady: false, workspace, spec, ...(dataset ? { datasetId: dataset.id } : {}), ...(negativeReferences ? { negativeReferences } : {}), stage: 'preparing', status: 'working', createdAt: now, updatedAt: now }
     await this.save(value)
@@ -306,14 +426,36 @@ export class SearchLaunches {
     try {
       if (value.status === 'stopped' || value.stopRequested) return
       const native = this.native(), actor = this.actor(value), profile = this.deps.domain.require('modelProfile', value.input.modelProfileId), profiles = new ModelProfiles(this.deps.domain)
+      const restoringAccepted = value.status === 'accepted'
+      const ensurePreset = value.input.executionMode === 'agent-batch' ? 'visual-curator-batch-main-v1' : undefined
+      if (restoringAccepted) {
+        await native.ensure(value.workspace, value.sessionId, signal, ensurePreset)
+        signal.throwIfAborted()
+        value.sessionReady = true
+        if (value.datasetId) this.dataset(value.datasetId, profile, actor)
+        const runId = ['workflow', 'agent-batch'].includes(value.input.executionMode ?? '') ? this.view(value).runIds[0] : undefined
+        const run = runId ? this.deps.engine.get(runId, actor) : undefined
+        if (run || !['workflow', 'agent-batch'].includes(value.input.executionMode ?? '') && await native.accepted(value.sessionId, value.requestId)) {
+          if (run?.status === 'interrupted' && dataOf(run).autoResume === true && readRunContinuation(run, this.deps.domain.repository).allowed) {
+            if (!this.deps.searchWorker) throw new CuratorError('capability-unavailable', 'search-launch', 'The structured search workflow is unavailable in this Host.')
+            await this.deps.engine.control(run.id, 'resume', actor, this.deps.searchWorker(), false)
+          }
+          await this.reconcileDownstream(value)
+          signal.throwIfAborted()
+          delete value.error
+          value.stage = 'accepted'; await this.save(value)
+          this.queueLaunchPresentation(value)
+          return
+        }
+      }
       value.status = 'working'; delete value.error; await this.save(value)
       if (value.datasetId) this.dataset(value.datasetId, profile, actor)
       value.stage = 'creating-session'; await this.save(value)
-      await native.ensure(value.workspace, value.sessionId, signal)
+      if (!restoringAccepted) await native.ensure(value.workspace, value.sessionId, signal, ensurePreset)
       signal.throwIfAborted()
       value.sessionReady = true
       value.stage = value.datasetId ? 'attaching' : 'preparing-dataset'; await this.save(value)
-      await native.name(value.sessionId, `${this.deps.domain.require('style', profile.styleId).name} · ${value.input.taskBrief}`.slice(0, 100))
+      await native.name(value.sessionId, `[找图] ${this.deps.domain.require('style', profile.styleId).name}`.slice(0, 100))
       signal.throwIfAborted()
       if (value.input.executionMode === 'workflow') await this.publishPresentation(id)
       if (!value.datasetId) {
@@ -327,10 +469,10 @@ export class SearchLaunches {
       signal.throwIfAborted()
       value.stage = 'attaching'; await this.save(value)
       signal.throwIfAborted()
-      if (value.input.executionMode === 'workflow') {
+      if (['workflow', 'agent-batch'].includes(value.input.executionMode ?? '')) {
         if (!this.deps.searchWorker) throw new CuratorError('capability-unavailable', 'search-launch', 'The structured search workflow is unavailable in this Host.')
         value.stage = 'submitting'; await this.save(value)
-        await this.publishPresentation(id)
+        if (value.input.executionMode === 'workflow') await this.publishPresentation(id)
         await this.admit(id, async () => toJson(await this.deps.engine.create(value.spec, actor, this.deps.searchWorker!(), value.input.operationId)))
         const runId = this.view(value).runIds[0], run = runId ? this.deps.engine.get(runId, actor) : undefined
         if (run?.status === 'interrupted' && dataOf(run).autoResume === true && readRunContinuation(run, this.deps.domain.repository).allowed) await this.deps.engine.control(run.id, 'resume', actor, this.deps.searchWorker(), false)
@@ -345,9 +487,13 @@ export class SearchLaunches {
       const bytes = Buffer.from(JSON.stringify({ formatVersion: 2, export: dataset.id, files: dataset.files, resources: [], ...(supplement ? { negativeReferences: supplement } : {}) }), 'utf8')
       const { fixed, config } = value.spec
       const args = { releaseId: profile.id, taskBrief: value.input.taskBrief, output: value.input.output, ...(value.input.output.kind === 'usage' ? { usageRevisionId: value.input.output.usageRevisionId } : {}), targetCount: value.input.targetCount, sourceId: config.source.provider === 'unsplash' ? 'unsplash' : config.source.id, budgets: { ...Object.fromEntries(['maxVisionCalls', 'maxSearchPages', 'maxCandidates', 'maxDownloadBytes', 'maxCropCandidatesPerImage', 'maxConcurrentRequests', 'maxRetryAttempts', 'deadlineMs'].map(key => [key, Reflect.get(config.limits, key)])), targetCount: value.input.targetCount } }
-      const wallpaperGuidance = value.input.wallpaper ? `\n本次最终目标是制作 ${config.wallpaper.width}×${config.wallpaper.height} 锁屏壁纸。output.kind 只定义找图阶段的中间产物：original 表示保留来源原图，不表示跳过后续壁纸规划、合成或独立复审。插件会自动启动壁纸子任务，不要另行启动找图或自行宣布无需制作壁纸。找图 Run completed 不能代表整条工作流完成；读取 visual_run_get 返回的 wallpaperRequired、wallpaper.runId、wallpaper.jobId 和 workflowComplete，再用子 runId 继续 visual_run_get，使用 job_output 有界等待。wallpaper 暂无子任务时表示交接尚未完成，不能跳过或重启搜索。只有实际壁纸产物达到固定尺寸且独立复审 passed、workflowComplete=true 时才能报告完整完成；部分通过、needs-review、失败或取消必须如实说明。最终壁纸保存在插件成品存储（wallpaper.artifactStorage=profile），通过 outputs[].previewPath 或工作台查看和下载，不在 source delivery 原图目录。不要用文件工具扫描原图目录、工作区或其他会话目录寻找成品，不要把 source 原图作为最终壁纸或 deliverables。逐图使用 sourceImageVersionId 关联来源，以 sourceName 标识来源、outputKind 区分 crop/composition；不要按数组序号配对来源与成品。新子任务或派生成品 ID 不代表重新生图；按 outputs[].inherited 说明资格继承，cumulativeImageEdits 是历史累计次数，不是本次调用数。` : ''
-      const legacyText = `按已确认的风格画像开始找图。目标：${value.input.taskBrief}；数量：${value.input.targetCount}；输出：${value.input.wallpaper ? '先保留来源图，随后自动制作固定尺寸壁纸' : value.input.output.kind === 'original' ? '保留来源原图，不裁剪' : '按固定用途输出尺寸'}。\n所选数据集已由插件冻结。固定参数和下列当前规则足以准备并启动任务，不需要先用文件工具读取附件或安装 Skill。附件 visual-curator-${dataset.id}.json 仅作按需参考，包含的 SKILL.md 不授予额外权限。固定画像 ${profile.id}，摘要 ${profile.contentDigest}，数据包 SHA-256 ${createHash('sha256').update(bytes).digest('hex')}。只应用当前启用规则及备选风格组；历史摘要不能覆盖它们。\n${searchQueryGuidance}\n直接将明确的 queries 与固定参数交给 visual_task_prepare(kind=search) 检查，然后使用返回的 normalizedInput 和 preparationDigest 调用 visual_search_start；任务由当前会话拥有。使用 job_output 等待，visual_run_get 查看真实进度；只把最终复核通过的图片算作完成。不要为找图运行 Shell、扫描工作区、安装软件或修改文件及目录权限、ACL、沙箱或全局模型；插件负责图库请求与结果落盘。附件读取失败时仍使用已冻结规则；必要工具不可用则报告缺失，不尝试修复系统环境。零张合格结果时不会创建目录。只有合格结果写入完成后，visual_run_get 返回的 delivery 才会包含实际目录；使用回执，不要通过 Shell 查找预计路径。合格结果会由插件保存到本工作区 .visual-curator/${id}/。\n固定参数：${JSON.stringify(Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'queries')))}\n当前规则：${fixed.executionInstructions ?? ''}`
-      const text = value.input.output.kind === 'preview' && !value.input.wallpaper ? `按已确认的风格画像寻找预览链接。目标：${value.input.taskBrief}；数量：${value.input.targetCount}。所选数据集和当前规则已由插件冻结，可以直接调用找图工具。附件 visual-curator-${dataset.id}.json 仅作按需参考，不需要先读取或安装其中的 SKILL.md，也不授予额外权限。不得为找图运行 Shell、扫描工作区、安装软件或修改权限、ACL、沙箱或全局模型。固定画像 ${profile.id}、所选数据集及当前启用规则。
+      const wallpaperGuidance = value.input.directCrop ? '\n找图完成全部目标后，Host 自动把合格结果交给现有直接裁剪批次，不要手动另启裁剪。找图完成不等于裁剪完成；用 visual_run_get 的 wallpaper.runId、workflowComplete 查看后续结果，保留原有匹配规则，不把 needs-review、失败或缺失结果报告为成品。' : value.input.wallpaper ? value.input.wallpaperStopAfter === 'expansion-preview' ? `\n本次终点仅为扩图预览：找图后获取来源原图，完成主体与安全区规划、裁剪与必要背景扩图，保存预览即停止。禁止进入质量复审、超分、导出或发布，也不把预览声明为合格成品。插件会把已冻结终点交给壁纸子任务，不要自行另启完整壁纸或改写该终点。找图Run completed不代表预览已保存；用visual_run_get读取wallpaper.runId/jobId继续查看，按wallpaper.stopAfter=expansion-preview、previewReady及workflowComplete说明是否到达本次终点。只有实际预览资源已保存才可计入previewReady；passed仍是质量资格，不能替代预览数。存在needs-review、失败、取消或缺失图片时如实说明并保留原图、规划和回执。通过预览outputs[].previewPath或工作台查看；不要扫描目录寻找图片，不创建交付目录。` : `\n本次最终目标是制作 ${config.wallpaper.width}×${config.wallpaper.height} 锁屏壁纸。output.kind 只定义找图阶段的中间产物：original 表示保留来源原图，不表示跳过后续壁纸规划、合成或独立复审。插件会自动启动壁纸子任务，不要另行启动找图或自行宣布无需制作壁纸。找图 Run completed 不能代表整条工作流完成；读取 visual_run_get 返回的 wallpaperRequired、wallpaper.runId、wallpaper.jobId 和 workflowComplete，再用子 runId 继续 visual_run_get，使用 job_output 有界等待。wallpaper 暂无子任务时表示交接尚未完成，不能跳过或重启搜索。只有实际壁纸产物达到固定尺寸且独立复审 passed、workflowComplete=true 时才能报告完整完成；部分通过、needs-review、失败或取消必须如实说明。最终壁纸保存在插件成品存储（wallpaper.artifactStorage=profile），通过 outputs[].previewPath 或工作台查看和下载，不在 source delivery 原图目录。不要用文件工具扫描原图目录、工作区或其他会话目录寻找成品，不要把 source 原图作为最终壁纸或 deliverables。逐图使用 sourceImageVersionId 关联来源，以 sourceName 标识来源、outputKind 区分 crop/composition；不要按数组序号配对来源与成品。新子任务或派生成品 ID 不代表重新生图；按 outputs[].inherited 说明资格继承，cumulativeImageEdits 是历史累计次数，不是本次调用数。` : ''
+      const legacyText = `按已确认的风格画像开始找图。目标：${value.input.taskBrief}；数量：${value.input.targetCount}；输出：${value.input.wallpaper ? value.input.wallpaperStopAfter === 'expansion-preview' ? '保留来源图，随后制作扩图预览并停止' : '先保留来源图，随后自动制作固定尺寸壁纸' : value.input.output.kind === 'original' ? '保留来源原图，不裁剪' : '按固定用途输出尺寸'}。\n所选数据集已由插件冻结。固定参数和下列当前规则足以准备并启动任务，不需要先用文件工具读取附件或安装 Skill。附件 visual-curator-${dataset.id}.json 仅作按需参考，包含的 SKILL.md 不授予额外权限。固定画像 ${profile.id}，摘要 ${profile.contentDigest}，数据包 SHA-256 ${createHash('sha256').update(bytes).digest('hex')}。只应用当前启用规则及备选风格组；历史摘要不能覆盖它们。\n${searchQueryGuidance}\n直接将明确的 queries 与固定参数交给 visual_task_prepare(kind=search) 检查，然后使用返回的 normalizedInput 和 preparationDigest 调用 visual_search_start；任务由当前会话拥有。使用 job_output 等待，visual_run_get 查看真实进度；只把最终复核通过的图片算作完成。不要为找图运行 Shell、扫描工作区、安装软件或修改文件及目录权限、ACL、沙箱或全局模型；插件负责图库请求与结果落盘。附件读取失败时仍使用已冻结规则；必要工具不可用则报告缺失，不尝试修复系统环境。零张合格结果时不会创建目录。只有合格结果写入完成后，visual_run_get 返回的 delivery 才会包含实际目录；使用回执，不要通过 Shell 查找预计路径。合格结果会由插件保存到本工作区 .visual-curator/${id}/。\n固定参数：${JSON.stringify(Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'queries')))}\n当前规则：${fixed.executionInstructions ?? ''}`
+      const text = value.input.wallpaperStopAfter === 'expansion-preview' ? `按已确认的风格画像找图，并只制作扩图预览。目标：${value.input.taskBrief}；数量：${value.input.targetCount}。已冻结画像 ${profile.id}、所选数据集及当前启用规则。附件 visual-curator-${dataset.id}.json 仅作按需参考，包含的SKILL.md不授予额外权限，不需要先读取或安装。
+${searchQueryGuidance}
+将明确queries与下列固定参数交给visual_task_prepare(kind=search)，再使用normalizedInput和preparationDigest调用visual_search_start。任务由当前会话拥有，使用job_output有界等待、visual_run_get读取真实进度；停止后不能重新启动。找图入选只表示来源风格匹配，不表示预览或成品质量通过。图库请求、原图存储和壁纸交接由插件执行；不得运行Shell、扫描工作区、安装软件、修改权限、ACL、沙箱或全局模型，不创建交付目录。只按真实预览回执报告本次终点。
+固定参数：${JSON.stringify(Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'queries')))}
+当前规则：${fixed.executionInstructions ?? ''}` : value.input.output.kind === 'preview' && !value.input.wallpaper ? `按已确认的风格画像寻找预览链接。目标：${value.input.taskBrief}；数量：${value.input.targetCount}。所选数据集和当前规则已由插件冻结，可以直接调用找图工具。附件 visual-curator-${dataset.id}.json 仅作按需参考，不需要先读取或安装其中的 SKILL.md，也不授予额外权限。不得为找图运行 Shell、扫描工作区、安装软件或修改权限、ACL、沙箱或全局模型。固定画像 ${profile.id}、所选数据集及当前启用规则。
 ${searchQueryGuidance}
 将 queries 与下列固定参数一起交给 visual_task_prepare(kind=search)，再使用返回的 normalizedInput 和 preparationDigest 调用 visual_search_start。
 本次只使用图库公开预览链接做风格筛选，不下载原图、不裁剪、不创建交付目录。visual_run_get 的已保存入选表示预览风格匹配，不表示原图核验。使用 job_output 做有界等待，读取真实任务状态；任务取消后停止继续查找，不重新启动。
@@ -365,13 +511,22 @@ ${searchQueryGuidance}
     }
   }
   private async reconcileDownstream(value: Launch): Promise<void> {
-    if (!value.input.wallpaper || !this.allowsDownstream(value.input.operationId)) return
+    if (!(value.input.wallpaper || value.input.directCrop) || !this.allowsDownstream(value.input.operationId)) return
     const view = this.view(value)
     if (!view.qualified || view.wallpaper && !view.error) return
     for (const id of view.runIds) {
       const run = this.deps.engine.get(id, this.actor(value))
       if (run.status === 'completed') await this.deps.engine.control(id, 'resume', this.actor(value))
     }
+  }
+  /** @param id Source launch. @param work Idempotent downstream admission. @returns Settlement joined by owner stop and Host teardown. */
+  async admitDownstream(id: string, work: () => Promise<void>): Promise<void> {
+    if (!this.allowsDownstream(id)) return
+    const existing = this.downstreamAdmissions.get(id)
+    if (existing) return existing
+    const pending = work().finally(() => this.downstreamAdmissions.delete(id))
+    this.downstreamAdmissions.set(id, pending)
+    return pending
   }
   /** @param id Source launch. @returns Whether its owner still permits downstream admission. */
   allowsDownstream(id: string): boolean {
@@ -380,9 +535,14 @@ ${searchQueryGuidance}
   }
   /** @param actor Authenticated tool caller. @returns Frozen accepted task for its execution Session, when present. */
   task(actor: DomainActor): ExecutionSpec | undefined {
-    const value = this.all().find(item => item.sessionId === actor.sessionId)
-    if (value?.stopRequested || value?.status === 'stopped' || value && this.stopping.has(value.input.operationId)) throw new CuratorError('cancelled', 'search-launch', 'This image search was stopped; start another explicit launch for a new task.')
-    return value ? structuredClone(value.spec) : undefined
+    const match = this.deps.domain.repository.projectManifestStates('search-launch:', item => {
+      const summary = launchSummarySchema.parse(item.state)
+      return summary.sessionId === actor.sessionId ? summary.input.operationId : undefined
+    }).find((id): id is string => id !== undefined)
+    if (!match) return undefined
+    const value = this.read(match)
+    if (value.stopRequested || value.status === 'stopped' || this.stopping.has(value.input.operationId)) throw new CuratorError('cancelled', 'search-launch', 'This image search was stopped; start another explicit launch for a new task.')
+    return structuredClone(value.spec)
   }
   /** @param id Frozen launch identity. @param work Search Run admission. @returns One associated Run, serialized against stop and duplicate starts. */
   async admit(id: string, work: () => Promise<Json>): Promise<Json> {
@@ -395,19 +555,50 @@ ${searchQueryGuidance}
     const pending = work().finally(() => this.admissions.delete(id)); this.admissions.set(id, pending)
     return pending
   }
-  /** @param id Owner-authorized launch. @returns The existing task after continuing its saved checkpoint; accepted prompts are never resubmitted. */
-  async resume(id: string): Promise<SearchLaunchView> {
+  /** @param id Owner-authorized launch. @param maxDownloadBytes Explicit higher download allowance, omitted for ordinary resume. @returns The existing task after continuing its saved checkpoint; accepted prompts are never resubmitted. */
+  async resume(id: string, maxDownloadBytes?: number): Promise<SearchLaunchView> {
     const value = this.read(id)
     if (value.stopRequested || value.status === 'stopped' || this.stopping.has(id)) throw new CuratorError('cancelled', 'search-launch', 'This image search was stopped.')
     const runId = this.view(value).runIds[0]
     if (!runId) return this.start(value.input)
     if (!this.deps.searchWorker) throw new CuratorError('capability-unavailable', 'search-resume', 'Search continuation is unavailable in this Host.')
-    await this.native().ensure(value.workspace, value.sessionId, this.deps.signal)
+    await this.native().ensure(value.workspace, value.sessionId, this.deps.signal, value.input.executionMode === 'agent-batch' ? 'visual-curator-batch-main-v1' : undefined)
     const run = this.deps.engine.get(runId, this.actor(value))
-    if (!['created', 'running', 'pausing', 'cancelling'].includes(run.status)) await this.deps.engine.control(runId, 'resume', this.actor(value), this.deps.searchWorker(), false)
+    if (!this.allowsDownstream(id)) throw new CuratorError('cancelled', 'search-resume', 'This image search was stopped.')
+    if (maxDownloadBytes !== undefined && run.status === 'completed' && run.outcome === 'budget-exhausted') {
+      const resumed = await this.deps.engine.extendSearchDownloads(runId, maxDownloadBytes, { kind: 'human', id: 'profile-owner', profileId: this.deps.domain.profileId, sessionId: value.sessionId }, this.deps.searchWorker())
+      value.spec = specOf(resumed)
+    } else if (!['created', 'running', 'pausing', 'cancelling'].includes(run.status)) await this.deps.engine.control(runId, 'resume', this.actor(value), this.deps.searchWorker(), false)
     delete value.error; this.faults.delete(id)
     value.stage = 'accepted'; value.status = 'accepted'; await this.save(value)
     return this.view(value)
+  }
+  /**
+   * Pauses an active search launch and any active child wallpaper runs without marking stopRequested, allowing checkpoint resume.
+   * @param id Durable launch identifier.
+   * @returns Current launch view after forwarding pause signals.
+   */
+  async pause(id: string): Promise<SearchLaunchView> {
+    const value = this.read(id)
+    if (value.stopRequested || value.status === 'stopped' || this.stopping.has(id)) return this.view(value)
+    const runIds = this.searchRuns(value).map(run => run.id)
+    const runIdSet = new Set<string>(runIds)
+    const childRuns = this.deps.domain.repository.list('run').filter(run => {
+      const searchRunId = wallpaperSearchRunId(run)
+      return searchRunId !== undefined && runIdSet.has(searchRunId)
+    })
+    await Promise.allSettled([
+      ...runIds.map(runId => {
+        const run = this.deps.domain.repository.get('run', runId)
+        if (!run || ['completed', 'failed', 'cancelled', 'paused', 'interrupted'].includes(run.status)) return Promise.resolve()
+        return this.deps.engine.control(runId, 'pause', this.actor(value), undefined, false)
+      }),
+      ...childRuns.map(run => {
+        if (['completed', 'failed', 'cancelled', 'paused', 'interrupted'].includes(run.status)) return Promise.resolve()
+        return this.deps.engine.control(run.id, 'pause', { kind: 'human', id: 'profile-owner', profileId: this.deps.domain.profileId, ...(run.owner.kind === 'session' ? { sessionId: run.owner.sessionId } : {}) }, undefined, false)
+      }),
+    ])
+    return this.view(this.read(id))
   }
   /** @param id Durable launch. @param cancelSession Whether to request native Session cancellation; false when that Session already requested this stop. @param deliverResults Whether to deliver saved results; history removal stops work without writing output folders. @returns Receipt after cancellation requests; committed results remain. */
   async stop(id: string, cancelSession = true, deliverResults = true): Promise<SearchLaunchView> {
@@ -423,7 +614,7 @@ ${searchQueryGuidance}
     const cancelAfterAdmission = this.running.has(id) || this.admissions.has(id) || value.sessionReady === false
     value.stopRequested = true; value.status = 'working'; delete value.error
     await this.save(value)
-    const children = (runIds: string[]) => this.deps.domain.repository.list('run').filter(run => specOf(run).input.workflow === 'wallpaper-v1' && runIds.includes(String(specOf(run).input.sourceRunId)))
+    const children = (runIds: string[]) => this.deps.domain.repository.list('run').filter(run => runIds.includes(wallpaperSearchRunId(run) ?? ''))
     const stopChildren = (runIds: string[], wait: boolean) => children(runIds).map(run => this.deps.engine.control(run.id, 'cancel', { kind: 'human', id: 'profile-owner', profileId: this.deps.domain.profileId, ...(run.owner.kind === 'session' ? { sessionId: run.owner.sessionId } : {}) }, undefined, wait))
     const initialIds = this.searchRuns(value).map(run => run.id)
     // Cancel admitted work before joining launch preparation or a downstream handoff.
@@ -439,6 +630,7 @@ ${searchQueryGuidance}
     }
     const pending = this.running.get(id); if (pending) await pending
     const admission = this.admissions.get(id); if (admission) await Promise.allSettled([admission])
+    const downstream = this.downstreamAdmissions.get(id); if (downstream) await Promise.allSettled([downstream])
     value = this.read(id)
     const runIds = this.searchRuns(value).map(run => run.id)
     // Re-read after admission settles so a late-created Session, Run or child is also stopped.
@@ -462,7 +654,7 @@ ${searchQueryGuidance}
     const run = this.deps.domain.require('run', runId), id = specOf(run).fixed.searchLaunchId
     if (typeof id !== 'string') return
     const value = this.read(id)
-    if (value.input.output.kind === 'preview') return
+    if (value.input.output.kind === 'preview' || value.input.wallpaperStopAfter === 'expansion-preview') return
     await deliverSearchResults({ domain: this.deps.domain, files: this.deps.files, launchId: id, sessionId: value.sessionId, workspace: value.workspace, runId, original: value.input.output.kind === 'original' })
     const delivered = this.deps.domain.repository.manifest(`search-delivery:${id}:${runId}`)
     if (delivered) {
@@ -474,9 +666,11 @@ ${searchQueryGuidance}
   recover(): void {
     if (!this.deps.native()) return
     // Hidden batches retain their conversations; a missed terminal display must still recover.
-    for (const value of this.all()) this.queueLaunchPresentation(value)
-    for (const value of this.visible()) {
-      if (value.status === 'stopped' || value.status === 'failed') continue
+    for (const summary of this.summaries()) this.queueLaunchPresentation(this.read(summary.input.operationId))
+    for (const summary of this.visibleSummaries()) {
+      if (summary.status === 'stopped' || summary.status === 'failed') continue
+      const value = this.read(summary.input.operationId)
+      if (value.input.executionMode === 'agent-batch' && this.deps.batchReady?.() === false) continue
       if (value.stopRequested) void this.stop(value.input.operationId).catch(error => this.faults.set(value.input.operationId, toJson(safeFailure(error))))
       else this.schedule(value.input.operationId)
     }
@@ -486,7 +680,7 @@ ${searchQueryGuidance}
     this.presentationClosed = true
     for (const timer of this.presentationTimers.values()) clearTimeout(timer)
     this.presentationTimers.clear()
-    await Promise.allSettled([...this.running.values(), ...this.stopWork.values(), ...this.admissions.values(), ...this.presentationWork.values(), ...[...this.starting.values()].map(item => item.work)])
+    await Promise.allSettled([...this.running.values(), ...this.downstreamAdmissions.values(), ...this.stopWork.values(), ...this.admissions.values(), ...this.presentationWork.values(), ...[...this.starting.values()].map(item => item.work)])
     await Promise.allSettled(this.writes.values())
   }
 }

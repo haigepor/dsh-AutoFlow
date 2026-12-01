@@ -19,6 +19,7 @@ import '../../../../../packages/client/ui-theme/src/styles/corner-shape.css'
 import '../../../../../packages/client/ui-theme/src/styles/design-platform.css'
 import '../../../../../packages/client/ui-theme/src/styles/personalization.css'
 import '../../../../../packages/client/ui-theme/src/styles/focus.css'
+import '../../../../../packages/client/ui-theme/src/styles/scrollbar.css'
 
 const h = React.createElement, t = key => zh[key], { run: hostRun, snapshot: baseSnapshot } = window.feedbackFixtureData
 const themeDisposers = []
@@ -198,6 +199,12 @@ function currentRuns() {
     ...secondaryInterruptedRun,
     resultFilter: state.selectedRunId === secondaryInterruptedRun.runId ? state.filter : 'all',
   }
+  if (state.scenario === 'pagination') {
+    const images = Array.from({ length: 40 }, (_, index) => ({ ...richResults[index % richResults.length], imageVersionId: `pagination-${index}`, name: `候选图片 ${index + 1}`, resultCategory: index < 30 ? 'selected' : 'rejected', selection: index < 30 ? richResults[0].selection : { kind: 'not-selected' } }))
+    const filtered = images.filter(image => state.filter === 'all' || image.resultCategory === state.filter), visible = state.paginationVisible?.[state.filter] ?? 10
+    const { pageToken, ...fields } = primary
+    return [{ ...fields, outputKind: 'preview', resultFilter: state.filter, results: filtered.slice(0, visible), resultSummary: { ...primary.resultSummary, candidates: 40, selected: 30, rejected: 10, needsReview: 0, processing: 0 }, ...(filtered.length > visible ? { pageToken: String(visible) } : {}) }]
+  }
   if (state.scenario === 'multi-task') return [primary, secondary]
   if (state.scenario === 'batches') return [{ ...primary, runId: 'batch-one', outputKind: 'preview' }, { ...primary, runId: 'batch-two', outputKind: 'preview', kind: 'crop', status: 'completed' }]
   if (state.scenario === 'preview') return [{ ...primary, outputKind: 'preview', delivery: undefined, warnings: [...primary.warnings, ...primary.issues.map(issue => `Candidate ${issue.candidateId}: ${issue.code}.`)], results: primary.results.map(image => ({ ...image, kind: 'remote-reference', sourcePreviewPath: undefined, thumbnailPath: `${image.previewPath}&preview=thumbnail`, previewUrl: `https://images.unsplash.com/photo-${image.imageVersionId}` })) }]
@@ -243,7 +250,7 @@ function Workbench() {
     toast: null,
     sessionToken: 'fixture',
     scopeSessionId: state.scenario === 'task-reference' ? '' : state.scopeSessionId ?? '',
-    runLoading: false,
+    runLoading: state.paginationLoading ?? false,
     runError: null,
   }
   const launchEntry = {
@@ -296,7 +303,15 @@ function Workbench() {
       selectStyle: () => {},
       selectRun: runId => { state.selectedRunId = runId; state.filter = runId === 'run-crop-interrupted' ? 'all' : 'selected'; render() },
       loadMoreImages: async () => {},
-      loadRun: async (runId, _append, resultFilter) => { state.selectedRunId = runId; if (resultFilter) state.filter = resultFilter; render() },
+      loadRun: async (runId, append, resultFilter) => {
+        state.selectedRunId = runId
+        if (resultFilter) state.filter = resultFilter
+        if (state.scenario === 'pagination' && append) {
+          state.paginationCalls ??= []; state.paginationCalls.push({ runId, filter: state.filter })
+          state.paginationVisible ??= {}; state.paginationVisible[state.filter] = (state.paginationVisible[state.filter] ?? 10) + 10
+        }
+        render()
+      },
       loadReferences: async () => {},
       startGalleryReferences: async (args, source) => {
         if (source !== 'completed-search') return {}
@@ -326,6 +341,8 @@ function Workbench() {
       listLocalReferences: async () => ({}),
       galleryRead: async () => ({}),
       serverReference: async (operation, args) => {
+        if (state.serverReferenceReadGate) await state.serverReferenceReadGate
+        if (state.serverReferenceProblem) throw { code: state.serverReferenceProblem }
         if (!state.serverReferenceConnected) throw { code: 'configuration-required' }
         if (operation === 'server-reference-import') {
           state.runCommands.push([operation, args])

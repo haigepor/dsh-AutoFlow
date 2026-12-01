@@ -3,10 +3,11 @@ import assert from 'node:assert/strict'
 import { serviceFixture } from './helpers/service-fixture.ts'
 import { z } from 'zod'
 
-test('configuration reads and unchanged saves never build image projections or edit the profile', async () => {
+for (const mode of ['off', 'prioritize'] as const) test(`configuration saves preserve hidden crop-readiness ${mode} choices without editing the profile`, async () => {
   const fixture = await serviceFixture()
   try {
     await fixture.service.initialize()
+    fixture.service.config.searchCropReadiness = { mode, directBonus: 0.12, preserveReferenceSubject: false }
     fixture.domain.snapshot = () => { throw new Error('A configuration operation must not project the image library') }
     fixture.host.configEditor.entries = () => { throw new Error('An unchanged save must not acquire the editor') }
     const config = await fixture.action('config-read')
@@ -14,6 +15,7 @@ test('configuration reads and unchanged saves never build image projections or e
     const saved = await fixture.action('config-save', { revision: config.revision, vision: {}, source: {}, limits: {} })
     assert.ok(saved && typeof saved === 'object' && !Array.isArray(saved))
     assert.equal(saved.changed, false)
+    assert.deepEqual(fixture.service.config.searchCropReadiness, { mode, directBonus: 0.12, preserveReferenceSubject: false })
     assert.deepEqual(saved.configuration, config)
     assert.equal(fixture.jobs.hooks.length, 0)
     assert.equal(fixture.http.operations.length, 0)

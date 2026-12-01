@@ -4,14 +4,37 @@ import type { z } from 'zod'
 import type { wallpaperGenerationBriefOutputSchema } from '../shared/wallpaper-generation-brief.ts'
 import type { WallpaperPlan, WallpaperItem, WallpaperSettings } from '../shared/wallpaper.ts'
 import { wallpaperAttemptReview, wallpaperEdgeRepairAuthorized } from '../shared/wallpaper.ts'
-import { wallpaperExpansionReview, wallpaperGenerativeRepair, wallpaperPracticalAcceptance } from '../shared/wallpaper-policy.ts'
-import { wallpaperStackedSubjects, wallpaperEnclosingRect, wallpaperLayoutCoordinates, wallpaperPositionedLayout, wallpaperSourceContinuationTargets, type wallpaperGeometry } from '../shared/wallpaper-geometry.ts'
+import { wallpaperExpansionReview, wallpaperGenerativeRepair, wallpaperPracticalAcceptance, wallpaperUsesLocalSourceExtrema } from '../shared/wallpaper-policy.ts'
+import { wallpaperStackedSubjects, wallpaperEnclosingRect, wallpaperLayoutCoordinates, wallpaperPositionedLayout, wallpaperSourceContinuationTargets, type WallpaperSourceContinuationTarget, type wallpaperGeometry } from '../shared/wallpaper-geometry.ts'
+import { wallpaperGenerationSafetyInstructions } from '../shared/wallpaper-prompts.ts'
 
 type Region = WallpaperPlan['regions'][number]['rect']
 type Reference = { data: Uint8Array; mediaType: 'image/png' | 'image/webp' | 'image/jpeg'; name: string; role: 'canvas' | 'original' | 'subject-detail' | 'critical-detail' | 'layout-only'; sourceRect?: Region }
 type PositionedLayout = ReturnType<typeof wallpaperPositionedLayout>
 type RejectedLayout = { checks: readonly string[]; actualCore: readonly { name: string; entityId?: string | undefined; rect: Region; outline?: Region | undefined; role?: 'subject' | 'critical' | undefined }[] }
 type ScenePlacementRule = 'focal-target-v1' | 'focal-target-v2' | 'focal-target-v3'
+
+/** @param layout Already positioned full-canvas subject outlines. @param settings Target dimensions. @returns Absolute constraints for masked completion on the positioned master, including newly completed subject parts. */
+export function wallpaperPositionedCanvasInstructions(layout: PositionedLayout, settings: Pick<WallpaperSettings, 'width' | 'height'>): string {
+  const percent = (value: number) => `${(value * 100).toFixed(2)}%`
+  const safe = layout.protectedNormalized
+  return [
+    `图1是已定位的完整成品画布。以输出左上角为原点，安全区横向${percent(safe.left)}–${percent(safe.right)}、纵向${percent(safe.top)}–${percent(safe.bottom)}（输出${settings.width}×${settings.height}px）；此范围约束完整主角及获准新补的相连结构。`,
+    `顶部${percent(safe.top)}画高只能延续背景，补出的枝叶、叶尖等不得越过安全区顶部；不要把图2起的局部细节当成完整构图。`,
+    ...layout.positionedRegions.filter(region => region.role !== 'anchor').map(region => `${region.name}现有完整可见轮廓在横向${percent(region.rect.x)}–${percent(region.rect.x + region.rect.width)}、纵向${percent(region.rect.y)}–${percent(region.rect.y + region.rect.height)}。保持这些像素的位置、尺度与相互关系，不因补全而上移、放大或重排。`),
+  ].join('\n')
+}
+
+/** @param targets Confirmed original-frame contacts classified after the saved placement. @returns Local completion instructions distinct from unchanged final-frame crops. */
+export function wallpaperSourceContinuationInstructions(targets: readonly WallpaperSourceContinuationTarget[]): string {
+  const interior = targets.filter(target => target.disposition === 'interior')
+  const cropped = targets.filter(target => target.disposition === 'final-frame-crop')
+  const identify = ({ entityId, name, edge }: WallpaperSourceContinuationTarget) => ({ entityId, name, edge })
+  return [
+    interior.length ? `内部原图断口补全清单：${JSON.stringify(interior.map(identify))}。清单来自完整原图的裁边观察，粗略物件框不是逐像素轮廓。对照完整原图，仅将实际断口沿已有轴线、材质和透视自然接入目标画布；已经自然结束的轮廓保持原样。瓶口、瓶盖与瓶颈须有合理厚度和连接，刷柄与盘框不能平切、悬空或粘连；纸张、布料、书页与镜框延续各自纹理和支撑关系，倒影保持与实物对应的方向和数量。经确认的枝叶末端须沿已有茎轴和叶缘自然续接，在预留空间内形成可信的叶片或枝梢，保持原有虚化与景深；不能留下原图矩形平切边，也不生成额外花头、重画健康花朵或把整束枝叶补成另一种姿态。只在蒙版开放处编辑，保留已见健康细节、物件身份、数量与相互位置，不移动或重画主角、不新增品牌或臆造隐藏背面。补全是新生成细节，不是恢复原图未记录的像素。` : '',
+    cropped.length ? `仍在最终外画框的原有裁切：${JSON.stringify(cropped.map(identify))}。保留自然出画，不为容纳它们而移动或缩小主角，不在原图内部重造这部分。` : '',
+  ].filter(Boolean).join('\n')
+}
 
 /** @param plan Frozen original observations. @param settings Frozen output dimensions. @param layout The positioned source regions. @param rejectedLayout Complete observations of a reviewed earlier draft. @returns A geometry-only guide and matching instructions for two fully visible, vertically stacked subjects. */
 export async function wallpaperStackedGroupGuide(plan: WallpaperPlan, settings: WallpaperSettings, layout: PositionedLayout, rejectedLayout?: RejectedLayout): Promise<{ reference: Reference; instructions: string } | undefined> {
@@ -20,6 +43,7 @@ export async function wallpaperStackedGroupGuide(plan: WallpaperPlan, settings: 
   const stack = wallpaperStackedSubjects(plan, layout.positionedRegions)
   if (!stack) return undefined
   const [upper, lower] = stack
+  const fixedPlacement = wallpaperUsesLocalSourceExtrema(settings.sourceIntentPolicy)
   const sourceLeft = Math.min(upper.rect.x, lower.rect.x)
   const source = { x: sourceLeft, y: upper.rect.y, width: Math.max(upper.rect.x + upper.rect.width, lower.rect.x + lower.rect.width) - sourceLeft, height: lower.rect.y + lower.rect.height - upper.rect.y }
   const safe = layout.protectedNormalized, safeWidth = safe.right - safe.left, safeHeight = safe.bottom - safe.top
@@ -29,10 +53,10 @@ export async function wallpaperStackedGroupGuide(plan: WallpaperPlan, settings: 
   const marginY = Math.max(inset / settings.height, safeHeight * marginRatio)
   const observed = wallpaperEnclosingRect(rejectedLayout?.actualCore.filter(region => region.entityId === upper.entityId || region.entityId === lower.entityId).map(region => region.outline ?? region.rect) ?? [])
   const additional = (overflow: number, margin: number) => Math.min(margin / 2, Math.max(0, overflow))
-  const left = safe.left + marginX + additional(observed ? safe.left - observed.x : 0, marginX)
-  const right = safe.right - marginX - additional(observed ? observed.x + observed.width - safe.right : 0, marginX)
-  const top = safe.top + marginY / 2 + additional(observed ? safe.top - observed.y : 0, marginY)
-  const bottom = safe.bottom - marginY * 1.5 - additional(observed ? observed.y + observed.height - safe.bottom : 0, marginY)
+  const left = fixedPlacement ? source.x : safe.left + marginX + additional(observed ? safe.left - observed.x : 0, marginX)
+  const right = fixedPlacement ? source.x + source.width : safe.right - marginX - additional(observed ? observed.x + observed.width - safe.right : 0, marginX)
+  const top = fixedPlacement ? source.y : safe.top + marginY / 2 + additional(observed ? safe.top - observed.y : 0, marginY)
+  const bottom = fixedPlacement ? source.y + source.height : safe.bottom - marginY * 1.5 - additional(observed ? observed.y + observed.height - safe.bottom : 0, marginY)
   const scale = Math.min(1, (right - left) / source.width, (bottom - top) / source.height)
   const x = (left + right - source.width * scale) / 2, y = (top + bottom - source.height * scale) / 2
   const targets = [upper, lower].map(region => ({ ...region, rect: { x: x + (region.rect.x - source.x) * scale, y: y + (region.rect.y - source.y) * scale, width: region.rect.width * scale, height: region.rect.height * scale } }))
@@ -41,7 +65,7 @@ export async function wallpaperStackedGroupGuide(plan: WallpaperPlan, settings: 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 1 1" preserveAspectRatio="none"><rect width="1" height="1" fill="#fafafa"/>${targets.map(({ rect }, i) => `<rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" fill="none" stroke="${colors[i]}" stroke-width=".006"/>`).join('')}</svg>`
   const percent = (value: number) => `${(value * 100).toFixed(1)}%`
   const instructions = [
-    '把镜头向后拉，重新拍成一张有宽余背景的竖幅环境照片。保持原来的视角、上下承托关系和形状比例，整组主体随同一次拉远等比变小。',
+    fixedPlacement ? '按图1的成品定位等比重建整组。保留原有视角、上下承托关系和形状比例。' : '把镜头向后拉，重新拍成一张有宽余背景的竖幅环境照片。保持原来的视角、上下承托关系和形状比例，整组主体随同一次拉远等比变小。',
     `以图1的全画幅和两个线框定位。上方青绿色框对应完整的${upper.name}，下方玫红色框对应完整的${lower.name}。两个框约束可见轮廓上限，连同最高点、最低接地处和相连结构一起放入对应范围。`,
     `画面顶部到整组最高点约留${percent(y)}画高的连续背景，最低点到底边约留${percent(1 - y - source.height * scale)}画高的自然前景。把下方空间补成与原场景连续的前景，完整保留原有接触面、承托和投影。`,
     '图1只是构图图示。原物外形、材质、光色和关系取自图2。交付自然完整的照片，画面中不出现框线、图示底色、拼接、原照贴片或遮挡主体的前景。',
@@ -53,6 +77,14 @@ function focalPlacementInstructions(plan: WallpaperPlan, { protectedNormalized: 
   const subjects = positionedRegions.filter(region => region.role === 'subject')
   const planned = wallpaperEnclosingRect(subjects.map(region => region.rect))
   if (!planned) return ''
+  const percent = (extent: number) => `${(extent * 100).toFixed(1)}%`
+  const range = (start: number, end: number) => `${percent(start)}–${percent(end)}`
+  const position = (rect: Region) => `横向${range(rect.x, rect.x + rect.width)}、纵向${range(rect.y, rect.y + rect.height)}`
+  if (wallpaperUsesLocalSourceExtrema(settings?.sourceIntentPolicy)) return [
+    `从完整成品左上角计量。安全区横向${range(safe.left, safe.right)}、纵向${range(safe.top, safe.bottom)}。按以下完整轮廓放置所有实体。`,
+    ...(rejectedLayout?.checks.length ? ['上一版有位置或安全区偏差，整组按本次成品规划等比重绘并保持原有相互位置。'] : []),
+    ...positionedRegions.filter(region => region.role !== 'anchor').map(region => `${region.name}的完整可见轮廓位于${position(region.rect)}。`),
+  ].join('\n')
   const prior = subjects.flatMap(subject => {
     const [match, duplicate] = rejectedLayout?.actualCore.filter(region => subject.entityId ? subject.entityId === region.entityId : subject.name === region.name) ?? []
     return match && !duplicate ? [{ ...subject, rect: match.rect }] : []
@@ -88,9 +120,6 @@ function focalPlacementInstructions(plan: WallpaperPlan, { protectedNormalized: 
   }) : []
   const targets = corrected.length ? corrected : keepPrior ? prior : subjects
   const targetGroup = envelope ? { x: left, y: top, width, height } : keepPrior ? priorGroup : planned
-  const percent = (extent: number) => `${(extent * 100).toFixed(1)}%`
-  const range = (start: number, end: number) => `${percent(start)}–${percent(end)}`
-  const position = (rect: Region) => `横向${range(rect.x, rect.x + rect.width)}、纵向${range(rect.y, rect.y + rect.height)}`
   const corrections = !absolutePlacement && priorGroup && !envelope && rejectedLayout?.checks.some(check => check.startsWith('subject-center-drift:')) ? [
     { delta: planned.x + planned.width / 2 - priorGroup.x - priorGroup.width / 2, forward: '右', backward: '左', span: '画宽' },
     { delta: planned.y + planned.height / 2 - priorGroup.y - priorGroup.height / 2, forward: '下', backward: '上', span: '画高' },
@@ -175,7 +204,7 @@ export function wallpaperOriginalScenePrompt(plan: WallpaperPlan, settings: Wall
     focalInstructions,
     useFrameMargins ? `场景：${plan.subject}` : '',
     `原图供识别主体、材质、光线和物体关系。延续原图媒介、画风和色调，按${useFrameMargins ? '上述成品位置' : '下方成品规划'}重建整个场景，使背景、阴影、纹理和透视连续延伸到画面四边，并融入主体与承托物。`,
-    `将主体依照规划的整体比例、大小和位置放入安全区。完整可见车身和关键结构全部位于区内。其他主体至少${minimumInsidePercent}%的核心面积位于区内。保持原有身份、动作、数量、相对位置、正常遮挡和清晰细节。`,
+    settings.compositionPolicy ? wallpaperGenerationSafetyInstructions(settings) : `将主体依照规划的整体比例、大小和位置放入安全区。完整可见车身和关键结构全部位于区内。其他主体至少${minimumInsidePercent}%的${wallpaperUsesLocalSourceExtrema(settings.sourceIntentPolicy) ? '完整可见范围' : '核心面积'}位于区内。保持原有身份、动作、数量、相对位置、正常遮挡和清晰细节。`,
     focalInstructions ? '成品不绘制定位线、日期或界面。' : `成品归一化坐标：${JSON.stringify({ protectedNormalized, positionedRegions })}。坐标以完整输出画面左上为原点。成品不绘制标注线、日期或界面。`,
     !focalInstructions && rejectedLayout?.actualCore.length ? `上版实际复审定位：${JSON.stringify(rejectedLayout)}。以当前positionedRegions为目标，在同一输出坐标中比较actualCore，整组纠正上版的位置与尺度偏差。同步移动关键结构，避免独立拉伸、移动部件或重复上版偏差。` : '',
     plan.priorities.length ? `原图应保留的细节：${plan.priorities.join('；')}。` : '',
@@ -241,6 +270,16 @@ export function wallpaperPositionedGenerationReferences(original: Pick<Reference
     { ...original, name: `wallpaper-original.${original.mediaType.slice(6)}`, role: 'original' },
     { data: layout, mediaType: 'image/png', name: 'wallpaper-safety-guide.png', role: 'layout-only' },
   ]
+}
+
+/** @param original Verified oriented original pixels. @param geometry Original pixel dimensions. @param plan Confirmed source entities, without new recognition. @returns Lossless per-subject appearance crops; these references never supply output placement. */
+export async function wallpaperAppearanceReferences(original: Uint8Array, geometry: { width: number; height: number }, plan: WallpaperPlan): Promise<Reference[]> {
+  return await Promise.all(plan.regions.filter(region => region.role === 'subject').map(async (region, index) => {
+    const left = Math.max(0, Math.floor(region.rect.x * geometry.width)), top = Math.max(0, Math.floor(region.rect.y * geometry.height))
+    const right = Math.min(geometry.width, Math.ceil((region.rect.x + region.rect.width) * geometry.width)), bottom = Math.min(geometry.height, Math.ceil((region.rect.y + region.rect.height) * geometry.height))
+    return { data: await sharp(original).extract({ left, top, width: right - left, height: bottom - top }).webp({ lossless: true, exact: true }).toBuffer(), mediaType: 'image/webp',
+      name: `wallpaper-source-appearance-${index + 1}.webp`, role: 'subject-detail', sourceRect: { x: left / geometry.width, y: top / geometry.height, width: (right - left) / geometry.width, height: (bottom - top) / geometry.height } }
+  }))
 }
 
 /** Prepare the edit canvas, original, native detail crops and a separately labelled layout guide.

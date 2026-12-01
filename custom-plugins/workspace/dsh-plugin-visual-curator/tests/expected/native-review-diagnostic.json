@@ -1,0 +1,8 @@
+[
+  {
+    "code": "INVALID_ARGS",
+    "text": [
+      "Error: invalid arguments: The structured review is invalid.; custom:ruleResults.0.region: Region must remain inside the image: x + width <= 1 and y + height <= 1."
+    ]
+  }
+]

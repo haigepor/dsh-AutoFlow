@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-subject-crop-potential",
+  "category": "fixes",
+  "text": {
+    "en": "Separate subject dominance from preferred clothing, pose and position. Keep crop-potential candidates distinct from qualified outputs, with original-image measurement and independent final review before acceptance.",
+    "zh-CN": "主体主导性与衣装、动作、位置偏好分开判断；单独保留裁剪潜力候选，核验原图并通过独立成品复审后才计为合格。"
+  }
+}

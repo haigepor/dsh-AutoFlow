@@ -16,6 +16,8 @@ const legacySchema = z.strictObject({ version: z.union([z.literal(1), z.literal(
 export type WorkflowNodeKind = z.infer<typeof kinds>
 /** Geometry saved independently from immutable task and dataset records. */
 export type WorkflowCanvasLayout = z.infer<typeof layoutSchema>
+/** Default width of a fixed image workflow card in canvas pixels. */
+export const imageWorkflowCardWidth = 440
 /** Columns leave room for the wider result node and curved connections. */
 export const workflowPositions: Record<WorkflowNodeKind, { x: number; y: number }> = { references: { x: 0, y: 0 }, dataset: { x: 440, y: 48 }, results: { x: 880, y: 0 }, downloading: { x: 1540, y: 48 }, planning: { x: 2020, y: 0 }, rendering: { x: 2500, y: 48 }, reviewing: { x: 2980, y: 0 } }
 
@@ -24,14 +26,17 @@ function insertDownloadColumn(positions: WorkflowCanvasLayout['positions']): Wor
 }
 
 type Dimensions = { width: number; height: number }
+const imageColumnGap = 100
+const imageGroupGap = 136
 /** Place sequential cards on one readable row; disjoint horizontal ranges leave room for return connections.
  * @param nodes Ordered cards with their measured or configured widths.
  * @returns Automatic positions with room for forward and return connections.
  */
-export function workflowStaggeredPositions(nodes: readonly { id: string; width: number }[]): Record<string, { x: number; y: number }> {
+export function workflowStaggeredPositions(nodes: readonly { id: string; width: number; group?: string }[]): Record<string, { x: number; y: number }> {
   let left = 0
-  return Object.fromEntries(nodes.map(node => {
-    const position = { x: left, y: 0 }; left += node.width + 140
+  return Object.fromEntries(nodes.map((node, index) => {
+    const position = { x: left, y: 0 }
+    left += node.width + (node.group !== nodes[index + 1]?.group ? imageGroupGap : imageColumnGap)
     return [node.id, position]
   }))
 }
@@ -48,6 +53,11 @@ export function workflowConnectionSpacing(nodes: readonly { id: string; position
 }
 
 function nodeIdentity(id: string) {
+  const search = /^(.*):search-(planning|retrieving|screening|reviewing)(?::(branch-(\d+)|stack|overflow))?$/.exec(id)
+  if (search) {
+    const suffixOffset = search[4] ? Number(search[4]) * 0.01 : search[3] === 'overflow' ? 0.19 : 0
+    return { lane: search[1]!, kind: 'results' as const, order: 1.2 + ['planning', 'retrieving', 'screening', 'reviewing'].indexOf(search[2]!) * 0.2 + suffixOffset }
+  }
   const fixed = id.lastIndexOf(':image-step:')
   if (fixed > 0) {
     const stage = id.slice(fixed + ':image-step:'.length, id.lastIndexOf(':')), order = imageWorkflowPresentationStages.findIndex(step => step.stage === stage)
@@ -61,7 +71,14 @@ function nodeIdentity(id: string) {
 }
 function nodeDimensions(id: string, kind: WorkflowNodeKind, sizes: WorkflowCanvasLayout['sizes'], measured: ReadonlyMap<string, Dimensions>): Dimensions {
   const saved = sizes[id], actual = measured.get(id)
-  return { width: Math.max(saved?.width ?? (kind === 'results' ? 560 : ['downloading', 'planning', 'rendering', 'reviewing'].includes(kind) ? 380 : 340), actual?.width ?? 0), height: actual?.height ?? saved?.height ?? (kind === 'results' || nodeIdentity(id)?.image ? 420 : 260) }
+  const isSearchBranch = /:search-(?:retrieving|screening|reviewing):(?:branch-\d+|overflow)$/.test(id)
+  const isSearchNode = id.includes(':search-')
+  const width = id.includes(':image-step:') ? imageWorkflowCardWidth
+    : isSearchBranch ? 300
+      : isSearchNode ? 340
+        : kind === 'results' ? 440 : ['downloading', 'planning', 'rendering', 'reviewing'].includes(kind) ? 340 : 300
+  const fallbackHeight = isSearchBranch ? 128 : isSearchNode ? 180 : kind === 'results' || nodeIdentity(id)?.image ? 380 : 220
+  return { width: Math.max(saved?.width ?? actual?.width ?? width, actual?.width ?? 0), height: actual?.height ?? saved?.height ?? fallbackHeight }
 }
 function separateImageNodes(positions: WorkflowCanvasLayout['positions'], sizes: WorkflowCanvasLayout['sizes'], measured: ReadonlyMap<string, Dimensions>, manual: readonly string[], visible: readonly string[]): WorkflowCanvasLayout['positions'] {
   type Rectangle = Dimensions & { id: string; x: number; y: number; order: number }
@@ -79,11 +96,11 @@ function separateImageNodes(positions: WorkflowCanvasLayout['positions'], sizes:
     let previous: Rectangle | undefined
     for (const rectangle of rectangles.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))) {
       if (manual.includes(rectangle.id)) continue
-      const next = { ...rectangle, x: Math.max(rectangle.x, previous ? previous.x + previous.width + 140 : rectangle.x) }
+      const next = { ...rectangle, x: Math.max(rectangle.x, previous ? previous.x + previous.width + imageColumnGap : rectangle.x) }
       for (;;) {
-        const conflicts = placed.filter(other => next.x < other.x + other.width + 140 && next.x + next.width + 140 > other.x && next.y < other.y + other.height + 64 && next.y + next.height + 64 > other.y)
+        const conflicts = placed.filter(other => next.x < other.x + other.width + imageColumnGap && next.x + next.width + imageColumnGap > other.x && next.y < other.y + other.height + 64 && next.y + next.height + 64 > other.y)
         if (!conflicts.length) break
-        next.x = Math.max(...conflicts.map(other => other.x + other.width + 140))
+        next.x = Math.max(...conflicts.map(other => other.x + other.width + imageColumnGap))
       }
       if (next.x !== rectangle.x) {
         if (result === positions) result = { ...positions }

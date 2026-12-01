@@ -15,23 +15,26 @@
   en: d152484eb41ac6b4
   zh: 91957bb5fa1bd8c5
 /dsh-plugin-visual-curator/use-this-package:
-  en: 2939e60afe2dc16d
-  zh: 8001b7cb4f8e01ff
+  en: 98e247d830c90d77
+  zh: ae7f709f65fb10ac
 /dsh-plugin-visual-curator/use-this-package/enable-the-profile-layer:
   en: 5737ccc6aa0a7aa1
   zh: b54b31a627468941
 /dsh-plugin-visual-curator/use-this-package/configure-external-services:
-  en: 61a24bec631f6165
-  zh: 4890a3bdeb0fc3fa
+  en: a3bf5b4675011e3f
+  zh: 401d37e61593056f
+/dsh-plugin-visual-curator/use-this-package/scheduled-image-search:
+  en: 999108289d13164f
+  zh: e805bf5b1544eb55
 /dsh-plugin-visual-curator/use-this-package/wallpaper-workflow:
-  en: 4401446bc0d1a7b6
-  zh: ca437cd502520b28
+  en: fd0491a3e20b1bf9
+  zh: 6602ee4cc389fc4a
 /dsh-plugin-visual-curator/use-this-package/establish-a-fixed-style:
   en: 92c0b24545709c80
   zh: 208d15d9380c9ff4
 /dsh-plugin-visual-curator/use-this-package/review-results-and-corrections:
-  en: d8a96ea46fdb037b
-  zh: a17d6ca71b4a8e84
+  en: f202d860152dfca6
+  zh: 72f961a5222ee558
 /dsh-plugin-visual-curator/use-this-package/scope-and-recover-work:
   en: bef0360e82439ec1
   zh: 1950f967e1a0e716
@@ -39,8 +42,8 @@
   en: bef602aea876f282
   zh: efa98faa21274d92
 /dsh-plugin-visual-curator/understand-the-implementation:
-  en: 140beca83f17b934
-  zh: a3751ceec8ae29ac
+  en: e9519e6fd8a549fe
+  zh: f33ed1092eb9d6e4
 /dsh-plugin-visual-curator/further-exploration:
   en: fa88edfac2729df6
   zh: 7ced494d03baa8ab
@@ -48,8 +51,8 @@
   en: 215e7ba838619b7b
   zh: a311da3843709f90
 /dsh-plugin-visual-curator/model-experience/prepare-and-review-tasks:
-  en: 1f2f524926e43e60
-  zh: 3c569010eff44934
+  en: 9ac4b166f9e6a74a
+  zh: e37921cbcbaee7ce
 /dsh-plugin-visual-curator/known-limitations-and-deferred-work:
   en: f5afb5ae7339f410
   zh: cd1e1093871031d5
@@ -57,5 +60,8 @@
   en: b0fcb5447bf13116
   zh: b0b9ace197efb5a0
 /dsh-plugin-visual-curator/direct-originals:
-  en: 5f0aa65e4d4dd711
-  zh: 0730af4dd67c25b3
+  en: fee967dd9f287cf3
+  zh: fd1942556179f110
+/dsh-plugin-visual-curator/direct-originals/collaborative-image-search:
+  en: 430d0c088016023a
+  zh: 5616e40a8098cb7e

@@ -69,12 +69,16 @@ test('saved background actions require a complete-canvas receipt and discard pre
       { mode: 'generated-canvas-v1', version: 'wallpaper-edit-input-v5', restored: false, reconstruction: true, action: 'reconstruct_saved_background' },
       { mode: 'generated-canvas-v1', version: 'wallpaper-edit-input-v6', restored: false, reconstruction: false, action: 'recompose_saved_background' },
       { mode: 'generated-canvas-v1', version: 'wallpaper-edit-input-v6', restored: false, reconstruction: true, action: 'reconstruct_saved_background' },
+      { mode: 'generated-canvas-v1', version: 'wallpaper-edit-input-v8', restored: false, reconstruction: false, action: 'recompose_saved_background' },
+      { mode: 'generated-canvas-v1', version: 'wallpaper-edit-input-v8', restored: false, reconstruction: true, action: 'reconstruct_saved_background' },
+      { mode: 'generated-canvas-v1', version: 'wallpaper-edit-input-v9', restored: false, reconstruction: false, action: 'recompose_saved_background' },
+      { mode: 'generated-canvas-v1', version: 'wallpaper-edit-input-v9', restored: false, reconstruction: true, action: 'reconstruct_saved_background' },
     ] as const
     for (const [index, scenario] of scenarios.entries()) {
       const settings = wallpaperSettingsSchema.parse({ decision: { enabled: true }, backgroundResolution: { enabled: scenario.reconstruction } })
       const item = wallpaperItemSchema.parse({ imageVersionId: source.id, originalId: source.id, familyId: 'family', status: 'technical-failed', failedStep: 'rendering', errorCode: 'render-interrupted', attempts: [{ revision: 1, plan, checks: [], needsOutpaint: true, compositionMode: scenario.mode,
         generation: { id: 'generation', provider: 'isolated', model: 'isolated', taskId: 'task' }, generatedImageId: raw.id,
-        generationInput: { version: scenario.version, prompt: 'Return one complete provider canvas.', references: ['wallpaper-edit-input-v5', 'wallpaper-edit-input-v6'].includes(scenario.version) ? [{ role: 'canvas', attachmentId: 'master', width: 400, height: 800 }, { role: 'original', attachmentId: 'original', width: 300, height: 600 }, { role: 'layout-only', attachmentId: 'guide', width: 400, height: 800 }] : [{ role: 'canvas', attachmentId: 'original', width: 400, height: 800 }], ...(scenario.version === 'wallpaper-edit-input-v6' ? { mask: { attachmentId: 'mask', width: 400, height: 800 } } : {}) },
+        generationInput: { version: scenario.version, prompt: 'Return one complete provider canvas.', references: ['wallpaper-edit-input-v5', 'wallpaper-edit-input-v6'].includes(scenario.version) ? [{ role: 'canvas', attachmentId: 'master', width: 400, height: 800 }, { role: 'original', attachmentId: 'original', width: 300, height: 600 }, { role: 'layout-only', attachmentId: 'guide', width: 400, height: 800 }] : [{ role: 'canvas', attachmentId: 'original', width: 400, height: 800 }], ...(['wallpaper-edit-input-v6', 'wallpaper-edit-input-v8', 'wallpaper-edit-input-v9'].includes(scenario.version) ? { mask: { attachmentId: 'mask', width: 400, height: 800 } } : {}), ...(scenario.version === 'wallpaper-edit-input-v9' ? { background: 'opaque' } : {}) },
         ...(scenario.restored ? { sourceIntentProof: sourceProof } : {}),
         nativeReviewCandidate: { nativeId: raw.id, nativeDigest: raw.blob.digest, previewId: 'old-preview', simulationId: 'old-simulation' },
         preResolutionReview: { nativeId: raw.id, nativeDigest: raw.blob.digest, previewId: 'old-preview', simulationId: 'old-simulation', finalId: 'old-final' },

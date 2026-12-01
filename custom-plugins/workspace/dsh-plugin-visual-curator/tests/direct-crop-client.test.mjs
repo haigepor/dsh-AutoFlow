@@ -32,6 +32,7 @@ test('image catalogs preload, survive dialog reopening and ignore late replies a
   const actions = { directScope: () => 'catalog-prefetch', pickLocalReferences: async () => ({ files: [{ path: 'C:/isolated/source.png', name: 'source.png', size: 1024, readable: true }] }), directCrop: async (operation, args, signal) => {
     if (operation === 'direct-crop-list') return { batches: [], total: 0 }
     if (operation === 'wallpaper-options') { calls.push({ args, signal }); if (calls.length === 1) return codex.promise; if (calls.length === 2) return api.promise; if (calls.length === 3) throw new Error('Isolated catalog failure'); return imageOptions }
+    if (operation === 'crop-test-options') return { workspaces: [{ id: 'default', title: 'Default', path: 'D:/default' }], defaultWorkspaceId: 'default', models: [] }
     throw new Error('Unexpected operation')
   } }
   const button = label => [...document.querySelectorAll('button')].find(element => element.textContent === label)
@@ -76,15 +77,204 @@ test('image catalogs preload, survive dialog reopening and ignore late replies a
   }
 })
 
+test('imports stay available during admission and independently accepted batches remain in the list', async () => {
+  const dom = new JSDOM('<div id="root"></div>', { url: 'https://isolated.example/', pretendToBeVisual: true })
+  const globals = { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, HTMLButtonElement: dom.window.HTMLButtonElement, MutationObserver: dom.window.MutationObserver, Element: dom.window.Element, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true }
+  const previous = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
+  Object.assign(globalThis, globals)
+  const rendered = createRoot(document.getElementById('root')), Page = createDirectCropPage(React, ui), calls = [], admissions = [], batches = []
+  let picks = 0
+  const configuration = { ...imageConfig, visionConfigured: true, limits: { pageSize: 20, maxImportFiles: 30, maxImportBytes: 1024000, maxClientRequestBytes: 8192, pollIntervalMs: 60000 }, source: { unsplash: { accounts: [] } } }
+  const actions = { directScope: () => 'concurrent-imports', pickLocalReferences: async () => ({ files: [{ path: `D:/source-${++picks}.png`, name: `source-${picks}.png` }] }), directCrop: async (operation, args) => {
+    calls.push({ operation, args })
+    if (operation === 'direct-crop-list') return { batches: [...batches], total: batches.length }
+    if (operation === 'wallpaper-options') return imageOptions
+    if (operation === 'crop-test-options') return { workspaces: [{ id: 'default', title: 'Default', path: 'D:/default' }], defaultWorkspaceId: 'default', models: [] }
+    assert.equal(operation, 'direct-crop-start')
+    const reply = Promise.withResolvers(); admissions.push({ args, reply }); return reply.promise
+  } }
+  const button = label => [...document.querySelectorAll('button')].find(element => element.textContent === label)
+  const click = element => act(async () => { assert(element); element.click() })
+  const importOne = async () => {
+    await click(button(zh.directCropAddImages))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find(element => element.textContent === zh.directCropLocal))
+    await click(button(zh.directCropStart))
+  }
+  const accept = async index => {
+    const { args, reply } = admissions[index], runId = `batch-${index}`
+    batches.push({ runId, name: args.name, directCrop: true, removable: false, kind: 'crop', origin: 'local', status: 'running', createdAt: '2026-11-25T12:00:00Z', taskBrief: args.name, matched: 1, unavailable: false, images: [], wallpaper: { runId, status: 'running', total: 1, planned: 0, rendered: 0, reviewed: 0, passed: 0, attention: 0, budgetStopped: false, counts: {} } })
+    await act(async () => reply.resolve({ runId }))
+  }
+  try {
+    await act(async () => rendered.render(React.createElement(Page, { configuration, actions, t: key => zh[key], onBack() {} })))
+    await importOne()
+    assert.equal(!button(zh.directCropAddImages).disabled, expected.concurrentImports.importEnabled)
+    await importOne()
+    assert.equal(admissions.length, expected.concurrentImports.inFlight)
+    assert.notEqual(admissions[0].args.operationId, admissions[1].args.operationId)
+    assert.equal(admissions[0].args.source.files[0].path, 'D:/source-1.png')
+    assert.equal(admissions[1].args.source.files[0].path, 'D:/source-2.png')
+    await accept(1); await accept(0)
+    assert.equal(document.querySelectorAll('.vc-direct-batch-table tbody tr').length, expected.concurrentImports.batches)
+    assert.equal(calls.some(call => call.operation === 'wallpaper-read'), expected.concurrentImports.canvasOpened)
+    assert.equal(JSON.parse(window.localStorage.getItem('visual-curator:direct-route:concurrent-imports')).runId, '')
+  } finally {
+    await act(async () => rendered.unmount()); dom.window.close()
+    for (const [key, descriptor] of previous) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key] }
+  }
+})
+
+test('crop-test admission defaults to the configured vision model and keeps local originals in one batch', async () => {
+  const dom = new JSDOM('<div id="root"></div>', { url: 'https://isolated.example/', pretendToBeVisual: true })
+  const globals = { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, HTMLButtonElement: dom.window.HTMLButtonElement, MutationObserver: dom.window.MutationObserver, Element: dom.window.Element, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true }
+  const previous = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
+  Object.assign(globalThis, globals)
+  const rendered = createRoot(document.getElementById('root')), Page = createDirectCropPage(React, ui), calls = [], picks = []
+  const configuration = { ...imageConfig, revision: 'crop-test-config', visionConfigured: false, limits: { pageSize: 20, maxImportFiles: 2, maxImportBytes: 1024000, maxClientRequestBytes: 8192, pollIntervalMs: 60000 }, source: { unsplash: { accounts: [] } } }
+  const defaultModel = { provider: 'configured', model: 'vision-default' }
+  const workspaces = [{ id: 'dsh-root', title: 'DSH', path: 'D:/isolated/dsh' }, { id: 'alternate-root', title: 'Other workspace', path: 'D:/isolated/other' }]
+  const files = ['flower.png', 'dog.png', 'car.png'].map(name => ({ path: `D:/isolated/${name}`, name }))
+  const actions = {
+    directScope: () => 'crop-test-admission',
+    pickLocalReferences: async kind => { picks.push(kind); return { files } },
+    directCrop: async (operation, args) => {
+      calls.push({ operation, args })
+      if (operation === 'direct-crop-list') return { batches: [], total: 0 }
+      if (operation === 'wallpaper-options') return imageOptions
+      if (operation === 'crop-test-options') return { workspaces, defaultWorkspaceId: 'dsh-root', models: [{ ...defaultModel, label: 'Configured vision' }, { provider: 'another', model: 'vision-second', label: 'Second vision' }], defaultModel }
+      assert.equal(operation, 'direct-crop-start')
+      return { runId: 'crop-test-source' }
+    },
+  }
+  const button = label => [...document.querySelectorAll('button')].find(element => element.textContent === label)
+  const field = label => document.querySelector('button[aria-label="' + label + '"]')
+  const click = element => act(async () => { assert(element); element.click() })
+  try {
+    await act(async () => rendered.render(React.createElement(Page, { configuration, actions, t: key => zh[key], onBack() {} })))
+    assert.equal(button(zh.cropTest).hidden, true)
+    await click(button(zh.cropTest))
+    assert.equal(field(zh.cropTestWorkspace).textContent, 'DSH · D:/isolated/dsh')
+    assert.equal(field(zh.cropTestModel).textContent, 'Configured vision')
+    assert.equal(field(zh.imageGenerationSource), null)
+    await click(button(zh.directCropAddLocalFolders))
+    assert.deepEqual(picks, ['folders'])
+    assert.equal(button(zh.cropTestStart).disabled, true)
+    assert(document.querySelector('[role="dialog"]').textContent.includes(zh.cropTestBatchLimit))
+    await click(field(`${zh.directCropRemove} car.png`))
+    await click(field(zh.cropTestModel))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === 'Second vision'))
+    await click(button(zh.cropTestStart))
+    const submitted = calls.filter(call => call.operation === 'direct-crop-start')
+    assert.equal(submitted.length, 1)
+    assert.deepEqual(submitted[0].args.source, { kind: 'local', files: files.slice(0, 2) })
+    assert.deepEqual(submitted[0].args.cropTest, { workspaceId: 'dsh-root', model: { provider: 'another', model: 'vision-second' } })
+    assert.equal('imageRoute' in submitted[0].args, false)
+  } finally {
+    await act(async () => rendered.unmount()); dom.window.close()
+    for (const [key, descriptor] of previous) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key] }
+  }
+})
+
+test('expansion tests submit local originals with the native vision Session and Codex subscription route', async () => {
+  const dom = new JSDOM('<div id="root"></div>', { url: 'https://isolated.example/', pretendToBeVisual: true })
+  const globals = { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, HTMLButtonElement: dom.window.HTMLButtonElement, MutationObserver: dom.window.MutationObserver, Element: dom.window.Element, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true }
+  const previous = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
+  Object.assign(globalThis, globals)
+  const rendered = createRoot(document.getElementById('root')), Page = createDirectCropPage(React, ui)
+  const usualRoute = { imageProvider: 'visual-curator-openai', imageSourceId: 'key-one', imageModel: 'gpt-image-2' }
+  const configuration = { ...imageConfig, wallpaperImage: usualRoute, revision: 'expansion-test-config', visionConfigured: true, limits: { pageSize: 20, maxImportFiles: 2, maxImportBytes: 1024000, maxClientRequestBytes: 8192, pollIntervalMs: 60000 }, source: { unsplash: { accounts: [] } } }
+  const files = [{ path: 'D:/isolated/fox.png', name: 'fox.png' }], submitted = []
+  const workspace = { id: 'dsh-root', title: 'DSH', path: 'D:/isolated' }
+  const model = { provider: 'configured', model: 'vision-main' }
+  const actions = {
+    directScope: () => 'expansion-test-admission',
+    pickLocalReferences: async kind => { assert.equal(kind, 'folders'); return { files } },
+    directCrop: async (operation, args) => {
+      if (operation === 'direct-crop-list') return { batches: [], total: 0 }
+      if (operation === 'wallpaper-options') return imageOptions
+      if (operation === 'crop-test-options') return { workspaces: [workspace], defaultWorkspaceId: workspace.id, models: [{ ...model, label: 'Configured vision' }], defaultModel: model }
+      assert.equal(operation, 'direct-crop-start')
+      submitted.push(args)
+      return { runId: 'expansion-test-source' }
+    },
+  }
+  const button = label => [...document.querySelectorAll('button')].find(element => element.textContent === label)
+  const click = element => act(async () => { assert(element); element.click() })
+  try {
+    await act(async () => rendered.render(React.createElement(Page, { configuration, actions, t: key => zh[key], onBack() {} })))
+    await click(button(zh.expansionTest))
+    const provider = document.querySelector('button[aria-label="' + zh.imageGenerationSource + '"]')
+    assert.equal(provider.textContent, 'Codex')
+    assert.equal(provider.disabled, true)
+    await click(button(zh.directCropAddLocalFolders))
+    await click(button(zh.expansionTestStart))
+    assert.equal(submitted.length, 1)
+    assert.equal(submitted[0].expansionTest, true)
+    assert.equal('cropTest' in submitted[0], false)
+    assert.deepEqual(submitted[0].expansionSession, { workspaceId: workspace.id, model })
+    assert.deepEqual(submitted[0].source, { kind: 'local', files })
+    assert.deepEqual(submitted[0].imageRoute, imageConfig.wallpaperImage)
+    const preferences = JSON.parse(dom.window.localStorage.getItem('visual-curator:direct-image-routes:expansion-test-admission'))
+    assert.deepEqual(preferences.selected, usualRoute)
+  } finally {
+    await act(async () => rendered.unmount()); dom.window.close()
+    for (const [key, descriptor] of previous) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key] }
+  }
+})
+
+test('crop and expansion preparation admits one native batch without authorizing generation by default', async () => {
+  const dom = new JSDOM('<div id="root"></div>', { url: 'https://isolated.example/', pretendToBeVisual: true })
+  const globals = { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, HTMLButtonElement: dom.window.HTMLButtonElement, MutationObserver: dom.window.MutationObserver, Element: dom.window.Element, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true }
+  const previous = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
+  Object.assign(globalThis, globals)
+  const rendered = createRoot(document.getElementById('root')), Page = createDirectCropPage(React, ui)
+  const configuration = { ...imageConfig, revision: 'preparation-config', visionConfigured: false, limits: { pageSize: 20, maxImportFiles: 2, maxImportBytes: 1024000, maxClientRequestBytes: 8192, pollIntervalMs: 60000 }, source: { unsplash: { accounts: [] } } }
+  const files = [{ path: 'D:/isolated/fox.png', name: 'fox.png' }], submitted = []
+  const workspace = { id: 'dsh-root', title: 'DSH', path: 'D:/isolated' }
+  const model = { provider: 'configured', model: 'vision-main' }
+  const actions = {
+    directScope: () => 'preparation-admission',
+    pickLocalReferences: async () => ({ files }),
+    directCrop: async (operation, args) => {
+      if (operation === 'direct-crop-list') return { batches: [], total: 0 }
+      if (operation === 'wallpaper-options') return imageOptions
+      if (operation === 'crop-test-options') return { workspaces: [workspace], defaultWorkspaceId: workspace.id, models: [{ ...model, label: 'Configured vision' }], defaultModel: model }
+      assert.equal(operation, 'direct-crop-start')
+      submitted.push(args)
+      return { runId: 'preparation-source' }
+    },
+  }
+  const button = label => [...document.querySelectorAll('button')].find(element => element.textContent === label)
+  const click = element => act(async () => { assert(element); element.click() })
+  try {
+    await act(async () => rendered.render(React.createElement(Page, { configuration, actions, t: key => zh[key], onBack() {} })))
+    await click(button(zh.preparationPreview))
+    assert.equal(document.querySelector(`button[aria-label="${zh.imageGenerationSource}"]`), null)
+    await click(button(zh.directCropAddLocalFolders))
+    assert.equal(button(zh.preparationPreviewStart).disabled, false)
+    await click(button(zh.preparationPreviewStart))
+    assert.equal(submitted.length, 1)
+    assert.deepEqual(submitted[0].source, { kind: 'local', files })
+    assert.deepEqual(submitted[0].preparationPreview, { workspaceId: workspace.id, model })
+    assert.equal('imageRoute' in submitted[0], false)
+    assert.equal('cropTest' in submitted[0], false)
+    assert.equal('expansionTest' in submitted[0], false)
+  } finally {
+    await act(async () => rendered.unmount()); dom.window.close()
+    for (const [key, descriptor] of previous) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key] }
+  }
+})
+
 test('direct import requires no collection, retains selection after failure and reuses the same request identity', async () => {
   const keys = ['window', 'document', 'HTMLElement', 'HTMLButtonElement', 'MutationObserver', 'Element', 'getComputedStyle', 'IS_REACT_ACT_ENVIRONMENT'], old = new Map(keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
   const dom = new JSDOM('<div id="root"></div>', { url: 'https://isolated.example/', pretendToBeVisual: true })
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, HTMLButtonElement: dom.window.HTMLButtonElement, MutationObserver: dom.window.MutationObserver, Element: dom.window.Element, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true })
   const rendered = createRoot(document.getElementById('root')), Page = createDirectCropPage(React, ui), calls = []
+  const workspaces = [{ id: 'first', title: 'First', path: 'D:/first' }, { id: 'default', title: 'Default', path: 'D:/default' }]
   const accepted = Promise.withResolvers()
-  let fail = true, pendingGallery, pickedCalls = 0
+  let fail = new Error('Isolated network interruption'), pendingGallery, pickedCalls = 0
   const configuration = { ...imageConfig, visionConfigured: true, limits: { pageSize: 20, maxImportFiles: 30, maxImportBytes: 20 * 1024 * 1024, maxClientRequestBytes: 64 * 1024, pollIntervalMs: 2000, deadlineMs: 60000, requestTimeoutMs: 10000, maxGalleryReferenceFiles: 1000 }, source: { unsplash: { accounts: [{ id: 'account', label: 'Gallery account' }], defaultAccountId: 'account' } } }
-  const actions = { directScope: () => 'profile-a', directCrop: async (operation, args, signal) => { signal?.throwIfAborted(); calls.push({ operation, args, signal }); if (operation === 'direct-crop-list') return { batches: [], total: 0 }; if (operation === 'wallpaper-options') return imageOptions; if (operation === 'direct-crop-start') { if (fail) throw new Error('Isolated network interruption'); return accepted.promise } throw new Error('Unexpected operation') }, pickLocalReferences: async (_kind, signal, title) => {
+  const actions = { directScope: () => 'profile-a', directCrop: async (operation, args, signal) => { signal?.throwIfAborted(); calls.push({ operation, args, signal }); if (operation === 'direct-crop-list') return { batches: [], total: 0 }; if (operation === 'wallpaper-options') return imageOptions; if (operation === 'crop-test-options') return { workspaces, defaultWorkspaceId: 'default', models: [] }; if (operation === 'direct-crop-start') { if (fail) throw fail; return accepted.promise } throw new Error('Unexpected operation') }, pickLocalReferences: async (_kind, signal, title) => {
     signal.throwIfAborted(); assert.equal(title, zh.directCropChoosePhotos)
     if (++pickedCalls === 1) throw { code: 'capability-unavailable', stage: 'local-reference' }
     return { files: [
@@ -108,6 +298,12 @@ test('direct import requires no collection, retains selection after failure and 
     assert.equal(document.querySelector('[role="alert"]').textContent.replace(zh.retry, ''), expected.pickerError)
     await act(async () => button(zh.retry).click())
     assert.equal(pickedCalls, 2, 'Retry reopens the failed picker instead of refreshing the batch list')
+    const workspaceField = () => document.querySelector('button[aria-label="' + zh.cropTestWorkspace + '"]')
+    assert.equal(workspaceField().textContent, expected.workspaceSelection.defaultLabel)
+    await act(async () => workspaceField().click())
+    await act(async () => menuItem('First · D:/first').click())
+    assert.equal(workspaceField().textContent, expected.workspaceSelection.selectedLabel)
+    assert.equal(document.querySelector('button[aria-label="' + zh.cropTestModel + '"]'), null)
     assert(document.querySelector('[role="dialog"]').textContent.includes('source.png'))
     assert(document.querySelector('[role="dialog"]').textContent.includes(zh.directCropTooLarge.replace('{limit}', '20 MiB')))
     assert(document.querySelector('[role="dialog"]').textContent.includes(zh.directCropEmptyFile))
@@ -127,13 +323,23 @@ test('direct import requires no collection, retains selection after failure and 
     assert.equal(document.querySelector('.vc-direct-admission-message').textContent, expected.startError)
     await act(async () => button(zh.refresh).click())
     assert(document.querySelector('[role="alert"]').textContent.includes(zh.directCropStartError), 'Successful background reads cannot erase admission errors')
+    for (const stage of ['wallpaper-batch-workspace', 'crop-test-workspace']) {
+      fail = { code: 'configuration-required', stage }
+      await act(async () => button(zh.retry).click())
+      assert.equal(document.querySelector('.vc-direct-admission-message').textContent, zh.directCropWorkspaceRequired)
+      assert(!document.querySelector('[role="alert"]').textContent.includes(zh.directCropUnreadable))
+      assert(!document.querySelector('[role="alert"]').textContent.includes(zh.imageStorageManage))
+      assert(document.querySelector('[data-import-admission]').textContent.includes(zh.directCropSelected + ' 1'))
+    }
     fail = false
     await act(async () => button(zh.retry).click())
     assert.deepEqual({ dialogOpen: !!document.querySelector('[role="dialog"]'), label: document.querySelector('[data-import-admission] [role="status"]').textContent, selectedCountVisible: document.querySelector('[data-import-admission]').textContent.includes(zh.directCropSelected + ' 1'), inTable: !!document.querySelector('.vc-direct-batch-table [data-import-admission]'), separateCard: !!document.querySelector('.vc-direct-import-progress') }, expected.importing)
     assert.equal(calls.filter(call => call.operation === 'direct-crop-start').at(-1).signal?.aborted ?? false, false, 'Closing the confirmation must not cancel original acquisition')
     await act(async () => accepted.resolve({ runId: 'accepted' }))
     const starts = calls.filter(call => call.operation === 'direct-crop-start')
-    assert.equal(starts.length, 2); assert.equal(starts[0].args.operationId, starts[1].args.operationId)
+    assert(starts.every(call => call.args.workspaceId === expected.workspaceSelection.submittedId))
+    assert(starts.every(call => call.args.cropTest === undefined))
+    assert.equal(starts.length, 4); assert.equal(new Set(starts.map(call => call.args.operationId)).size, 1)
     assert.deepEqual(starts[1].args.source, { kind: 'local', files: [{ path: 'C:/isolated/source.png', name: 'source.png' }] })
     assert.deepEqual(starts[1].args.imageRoute, { imageProvider: 'visual-curator-openai', imageSourceId: 'key-one', imageModel: 'gpt-image-2' })
     assert.equal('styleId' in starts[1].args, false); assert.equal('sourceRunId' in starts[1].args, false)
@@ -144,7 +350,7 @@ test('direct import requires no collection, retains selection after failure and 
     assert(pendingGallery && !pendingGallery.aborted)
     await act(async () => button(zh.close).click())
     assert.equal(pendingGallery.aborted, true)
-    assert(calls.every(call => call.operation.startsWith('direct-crop-') || call.operation === 'wallpaper-options'))
+    assert(calls.every(call => call.operation.startsWith('direct-crop-') || call.operation === 'wallpaper-options' || call.operation === 'crop-test-options'))
     const chooserExpected=JSON.parse(await readFile(new URL('./fixtures/direct-crop-dialog-controls.expected.json',import.meta.url),'utf8')).gallery
     configuration.limits.maxImportFiles=2
     actions.referenceState=async()=>{throw new Error('Direct selection must not request training membership')}
@@ -165,7 +371,7 @@ test('direct import requires no collection, retains selection after failure and 
     await act(async()=>chosenButton().click())
     assert.equal(document.querySelector('.vc-gallery-reference-modal'),null)
     assert.deepEqual([...document.querySelectorAll('.vc-direct-file > span')].map(e=>e.textContent),chooserExpected.selectedTitles)
-    assert.equal(calls.filter(call=>call.operation==='direct-crop-start').length,2)
+    assert.equal(calls.filter(call=>call.operation==='direct-crop-start').length,4)
     await act(async()=>button(zh.cancel).click())
   } finally {
     await act(async () => rendered.unmount()); dom.window.close()
@@ -287,6 +493,7 @@ test('server selection confirms generation settings before admission and shows p
   const actions = { directScope: () => 'server-confirmation', saveCredential: async () => {}, directCrop: async (operation, args, signal) => {
     calls.push({ operation, args, signal })
     if (operation === 'wallpaper-options') return options
+    if (operation === 'crop-test-options') return { workspaces: [{ id: 'default', title: 'Default', path: 'D:/default' }], defaultWorkspaceId: 'default', models: [] }
     if (operation === 'direct-crop-list') return { batches: [], total: 0, imports: accepted ? [{ runId: 'server-admission', name: args.name || 'Server originals', status: 'importing', saved: 0, total: 1, receivedBytes: 1024 }] : [] }
     if (operation === 'server-queue-read') return { settings: { baseUrl: 'https://api.example', allowedMediaOrigins: ['https://images.example'] }, snapshotId: 'server-snapshot', pendingKnown: true, total: 1, items: [{ id: '69671', name: 'server-original.png', serverPending: true, imported: false, phase: 'waiting' }] }
     if (operation === 'server-queue-start') return calls.filter(call => call.operation === operation).length === 1 ? first.promise : retry.promise
@@ -332,6 +539,7 @@ test('server selection confirms generation settings before admission and shows p
     assert.equal(document.querySelector('[role="dialog"]'), null)
     const retried = calls.filter(call => call.operation === 'server-queue-start').at(-1)
     assert.deepEqual(retried.args, request.args)
+    assert.equal(request.args.workspaceId, 'default')
     accepted = true
     await act(async () => retry.resolve({ runId: 'server-admission' }))
     assert(document.querySelector('[data-server-import="server-admission"]')); assert.equal(document.querySelector('[data-import-admission]'), null, 'The saved row replaces its temporary admission row')
@@ -441,6 +649,65 @@ test('bulk table removal confirms all pages, excludes later batches and retries 
   await act(async()=>button(zh.directCropLoadMore).click())
   assert.deepEqual([...document.querySelectorAll('.vc-direct-batch-table tbody tr')].map(e=>e.dataset.runId),expected.retainedIds)
  }finally{await act(async()=>rendered.unmount());dom.window.close();for(const key of keys){const descriptor=old.get(key);if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key]}}
+})
+
+test('explicit bulk stop and delete keeps its confirmed scope, waits for receipts and retains failures for retry', async () => {
+ const keys=['window','document','HTMLElement','HTMLButtonElement','MutationObserver','IS_REACT_ACT_ENVIRONMENT'],old=new Map(keys.map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)])),dom=new JSDOM('<div id="root"></div>',{url:'https://isolated.example/',pretendToBeVisual:true})
+ Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,HTMLButtonElement:dom.window.HTMLButtonElement,MutationObserver:dom.window.MutationObserver,IS_REACT_ACT_ENVIRONMENT:true})
+ const rendered=createRoot(document.getElementById('root')),Page=createDirectCropPage(React,ui),expected=JSON.parse(await readFile(new URL('./fixtures/direct-crop-batches.expected.json',import.meta.url),'utf8')).stopDelete
+ const row=(id,status)=>({runId:'batch-'+id,name:'Batch '+id.toUpperCase(),directCrop:true,removable:status==='completed',kind:'crop',origin:'local',status,createdAt:'2026-11-23T00:00:00Z',taskBrief:'Batch '+id,matched:1,unavailable:false,images:[]})
+ const rows=[row('a','completed'),row('b','running'),row('c','paused'),row('d','pausing')],hidden=new Set(),calls=[],first=Promise.withResolvers()
+ let stopFailure=true
+ const configuration={...imageConfig,visionConfigured:true,limits:{pageSize:2,maxImportFiles:30,maxImportBytes:20*1024*1024,pollIntervalMs:60000,deadlineMs:10000},source:{unsplash:{accounts:[]}}}
+ const actions={directScope:()=> 'bulk-stop-delete-fixture',directCrop:async(operation,args,signal)=>{
+  signal?.throwIfAborted();calls.push({operation,args})
+  if(operation==='direct-crop-list'){
+   const available=rows.filter(row=>!hidden.has(row.runId)),offset=args.offset??0
+   return {batches:available.slice(offset,offset+2),total:available.length,...(offset+2<available.length?{nextOffset:offset+2}:{})}
+  }
+  if(operation==='direct-crop-stop-delete'){
+   assert.equal(args.stopActive,true)
+   assert(!args.runIds.includes('batch-later'))
+   await first.promise
+   return {results:args.runIds.map(runId=>{
+    if(runId==='batch-b'&&stopFailure)return {runId,deleted:false,error:{code:'constraint-conflict',stage:'direct-crop-delete-stop'}}
+    hidden.add(runId)
+    return {runId,deleted:true}
+   })}
+  }
+  throw new Error('Unexpected operation '+operation)
+ }}
+ const button=text=>[...document.querySelectorAll('button')].find(element=>element.textContent===text)
+ try{
+  await act(async()=>rendered.render(React.createElement(Page,{configuration,actions,t:key=>zh[key],onBack(){},onManageAccounts(){}})))
+  await act(async()=>button(zh.directCropDeleteAll).click())
+  assert(document.querySelector('[role="dialog"]').textContent.includes(zh.directCropDeleteStopHint))
+  assert.equal(button(zh.directCropDeleteConfirm).disabled,false)
+  assert.equal(button(zh.directCropDeleteStopConfirm).disabled,false)
+  assert.equal(calls.filter(call=>call.operation==='direct-crop-stop-delete').length,0)
+  rows.push(row('later','running'))
+  await act(async()=>button(zh.directCropDeleteStopConfirm).click())
+  assert.equal(button(zh.directCropDeleteStopping).disabled,true)
+  assert.equal(button(zh.directCropDeleteConfirm).disabled,true)
+  assert.equal(button(zh.cancel).disabled,true)
+  assert.equal(hidden.size,0)
+  await act(async()=>first.resolve())
+  const deletions=calls.filter(call=>call.operation==='direct-crop-stop-delete')
+  assert.deepEqual(deletions.flatMap(call=>call.args.runIds),expected.initialDeletionIds)
+  assert.equal(document.querySelector('[role="alert"]').textContent,zh.directCropDeleteStopFailed)
+  assert.equal(document.querySelector('.vc-direct-delete-failures').textContent,'Batch B · '+zh.directCropDeleteStopFailed)
+  assert.equal(button(zh.directCropDeleteConfirm).disabled,true)
+  assert.equal(button(zh.directCropDeleteStopConfirm).disabled,false)
+  assert.deepEqual(rows.filter(row=>!hidden.has(row.runId)).map(row=>row.runId),expected.retainedAfterFailure)
+  stopFailure=false
+  await act(async()=>button(zh.directCropDeleteStopConfirm).click())
+  const retried=calls.filter(call=>call.operation==='direct-crop-stop-delete')
+  assert.deepEqual(retried.flatMap(call=>call.args.runIds),[...expected.initialDeletionIds,'batch-b'])
+  assert.equal(retried[0].args.operationId,retried[1].args.operationId)
+  assert.equal(document.querySelector('[role="dialog"]'),null)
+  assert.equal(document.querySelector('.vc-direct-delete-notice').textContent,expected.summary)
+  assert.deepEqual(rows.filter(row=>!hidden.has(row.runId)).map(row=>row.runId),['batch-later'])
+ }finally{first.resolve();await act(async()=>rendered.unmount());dom.window.close();for(const key of keys){const descriptor=old.get(key);if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key]}}
 })
 
 test('server connection opens separately and pending-list loads retain receipts after failure', async () => {
@@ -797,7 +1064,6 @@ test('import image choices persist across openings, source changes and remounts 
   }
 })
 
-
 test('image storage opens from the page and requires an explicit second confirmation before cleanup', async () => {
   const keys = ['window', 'document', 'HTMLElement', 'HTMLButtonElement', 'MutationObserver', 'Element', 'getComputedStyle', 'IS_REACT_ACT_ENVIRONMENT'], previous = new Map(keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
   const dom = new JSDOM('<div id="root"></div>', { url: 'https://isolated.example/', pretendToBeVisual: true })
@@ -870,8 +1136,47 @@ test('image storage opens from the page and requires an explicit second confirma
     await act(async () => button(zh.close).click())
     storage = { ...storage, cleanupAllowed: true, migration: { ...storage.migration, status: 'completed', totalFiles: 2, totalBytes: 100, missingFiles: 1356 } }
     await act(async () => button(zh.imageStorageTitle).click())
-    assert.equal(document.querySelector('.vc-image-storage-transfer-warning').textContent, expected.storageMigrationStates.missing)
+    assert.equal(document.querySelector('.vc-image-storage-transfer'), null, 'Completed migrations do not displace storage controls')
     await act(async () => button(zh.close).click())
+  } finally {
+    await act(async () => rendered.unmount()); dom.window.close()
+    for (const key of keys) { const descriptor = previous.get(key); if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key] }
+  }
+})
+
+test('import dialog defaults reasoning effort to high and forwards user selection across submissions', async () => {
+  const keys = ['window', 'document', 'HTMLElement', 'HTMLButtonElement', 'MutationObserver', 'Element', 'getComputedStyle', 'IS_REACT_ACT_ENVIRONMENT']
+  const previous = new Map(keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
+  const dom = new JSDOM('<div id="root"></div>', { url: 'https://isolated.example/', pretendToBeVisual: true })
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, HTMLButtonElement: dom.window.HTMLButtonElement, MutationObserver: dom.window.MutationObserver, Element: dom.window.Element, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true })
+  const rendered = createRoot(document.getElementById('root')), Page = createDirectCropPage(React, ui), starts = []
+  const configuration = { ...imageConfig, revision: 'effort-test', visionConfigured: true, limits: { pageSize: 20, maxImportFiles: 30, maxImportBytes: 20 * 1024 * 1024, maxClientRequestBytes: 65536, pollIntervalMs: 60000 }, source: { unsplash: { accounts: [] } } }
+  const actions = { directScope: () => 'effort-pref', pickLocalReferences: async () => ({ files: [{ path: 'D:/effort.png', name: 'effort.png', size: 1024, readable: true }] }), directCrop: async (operation, args) => {
+    if (operation === 'direct-crop-list') return { batches: [], total: 0 }
+    if (operation === 'wallpaper-options') return imageOptions
+    if (operation === 'crop-test-options') return { workspaces: [{ id: 'ws-1', title: 'Main', path: 'D:/ws' }], defaultWorkspaceId: 'ws-1', models: [] }
+    if (operation === 'direct-crop-start') { starts.push(args); return { runId: `run-${starts.length}` } }
+    throw new Error('Unexpected operation: ' + operation)
+  } }
+  const button = label => [...document.querySelectorAll('button')].find(element => element.textContent === label)
+  const openImport = async () => {
+    await act(async () => button(zh.directCropAddImages).click())
+    await act(async () => [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === zh.directCropLocal).click())
+  }
+  try {
+    await act(async () => rendered.render(React.createElement(Page, { configuration, actions, t: key => zh[key], onBack() {} })))
+    await openImport()
+    const trigger = document.querySelector('button[aria-label="' + zh.directCropReasoningEffort + '"]')
+    assert(trigger, 'Import dialog renders reasoning effort selector')
+    assert.match(trigger.textContent ?? '', new RegExp(zh.directCropReasoningEffortHigh))
+    await act(async () => button(zh.directCropStart).click())
+    assert.equal(starts[0]?.reasoningEffort, 'high')
+    await openImport()
+    await act(async () => document.querySelector('button[aria-label="' + zh.directCropReasoningEffort + '"]').click())
+    await act(async () => [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === zh.directCropReasoningEffortMedium).click())
+    assert.equal(window.localStorage.getItem('visual-curator:direct-reasoning-effort:effort-pref'), 'medium')
+    await act(async () => button(zh.directCropStart).click())
+    assert.equal(starts[1]?.reasoningEffort, 'medium')
   } finally {
     await act(async () => rendered.unmount()); dom.window.close()
     for (const key of keys) { const descriptor = previous.get(key); if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key] }

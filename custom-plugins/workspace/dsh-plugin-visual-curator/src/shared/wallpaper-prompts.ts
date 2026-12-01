@@ -2,8 +2,107 @@
 import { wallpaperDirectPlanPrompt, wallpaperEdgeDetailPrompt, wallpaperEdgeDecisionPrompt, wallpaperOpaqueCanvasPrompt, wallpaperCanvasReviewPromptV4 } from './wallpaper-edit-prompts.ts'
 import { wallpaperExpansionReview, wallpaperGenerativeRepair, wallpaperRepairInstructions, wallpaperPracticalAcceptance } from './wallpaper-policy.ts'
 import { wallpaperRepairPlanPromptV8, wallpaperRepairGenerationPrompt, wallpaperRepairReviewPromptV8 } from './wallpaper-repair-prompts.ts'
-import { wallpaperCoreMeasurementInstructions, wallpaperPrimaryMeasurementInstructions, wallpaperSourceIntentObservationInstructions, wallpaperSourceIntentReviewInstructions, wallpaperSourceReplanPrompt, wallpaperSourceFramingPrompt, wallpaperSourceFramingPromptV2, wallpaperSourceFramingPromptV3, wallpaperSourceFramingPromptV4, wallpaperSubjectPresentationInstructions } from './wallpaper-source-intent.ts'
-import type { WallpaperSettings } from './wallpaper.ts'
+import { wallpaperSourceOutlinePromptV2, wallpaperCoreMeasurementInstructions, wallpaperPrimaryMeasurementInstructions, wallpaperMeasuredSubjectInstructions, wallpaperSourceIntentObservationInstructions, wallpaperSourceIntentReviewInstructions, wallpaperCompleteOutlineReviewInstructions, wallpaperSourceReplanPrompt, wallpaperSourceFramingPrompt, wallpaperSourceFramingPromptV2, wallpaperSourceFramingPromptV3, wallpaperSourceFramingPromptV4, wallpaperSubjectPresentationInstructions } from './wallpaper-source-intent.ts'
+import type { WallpaperSettings, WallpaperPromptBundle } from './wallpaper.ts'
+import { wallpaperCategoryCompositionSkill, wallpaperBottomBalancedCompositionSkill, wallpaperFocalSubjectCompositionSkill, wallpaperFocalContextCompositionSkill, wallpaperSupportingStructureSkill, wallpaperUsableReviewSkill, wallpaperSourceSizeReviewSkill, wallpaperVisibleIdentitySkill } from './wallpaper-preparation-role-skills.ts'
+
+/** Source observations measure visible water and occlusion contacts without inventing hidden anatomy. */
+export const wallpaperVisibleSourceOutlinePromptV1 = {
+  version: 'wallpaper-source-outline-visible-v1',
+  text: `${wallpaperSourceOutlinePromptV2.text.replace('腿部不能代替脚掌。', '原图确实可见脚掌时，腿部不能代替脚掌。')}\n完整可见轮廓只包括原图实际显示的像素，不要求看见原图本来就被水、衣物、台面或其他遮挡物完全遮住的部位。若已确认腿部在水面处自然被遮挡，本侧端点应量到最后可见的腿部与水面接触处，part如实写明可见接触点；不要把倒影、水下猜测或不可见脚趾计入轮廓。仍须沿本实体追踪真实连接，不能用遮挡为由忽略原图实际可见的脚掌、杯底或保险杠。实际可见端点、连接或遮挡性质仍无法分辨时继续unknown；真实原图画框截断保持阻断，不能把它改称自然遮挡。`,
+} as const
+
+/** New side views preserve entity context without treating the other crop sides as original-frame truncation. */
+export const wallpaperVisibleSourceOutlinePrompt = {
+  version: 'wallpaper-source-outline-visible-v2',
+  text: `${wallpaperVisibleSourceOutlinePromptV1.text}\n每张裁片仅核验指定edge的可见末端。其余方向被裁片切开不等于本次末端不明，不要求整件物体完整进入每一张裁片。例如核验left时，主体右半部超出裁片右边，与左端点是否可见无关；核验top时身体下半部超出裁片下缘，也不妨碍量清可见指尖或头顶。imageRepresentations.sourceRect标明裁片在原图的位置；只有指定端点本身被局部边缘切断或真实像素仍不可辨时才unknown。新裁片保留完整初框作为识别上下文，仍向待核验方向覆盖至原图对应画框；不能把初框当成已确认范围，也不能据此补画原图之外的内容。`,
+} as const
+
+/** New observations disprove estimated frame contacts with visible original background gaps. */
+export const wallpaperFrameGapSourceOutlinePrompt = {
+  version: 'wallpaper-source-outline-visible-v3',
+  text: `${wallpaperVisibleSourceOutlinePrompt.text}\n初步rect、sourceEdges、framing和部位描述均是待核验假设，不能作为像素证据。先追踪指定实体到可见末端，再检查末端与该方向真实原图画框之间是否仍有背景。细尖、发梢、绸带、透明杯底即使距边很近，只要末端之后仍有可辨背景，就量在画内的真实端点；不能复制0或1把近边变成出画。仅在本实体实际像素接触真实画框且看不到完整末端时保留截断或unknown；裁片其余方向、倒影和背景暗纹不构成指定端点缺失。原图中的台面、手掌、衣物等正常遮挡处量最后可见的相连像素，不要求量隐藏的肢体或奖杯底座；若遮挡物之间另有同一实体的可见片段，仍须包含到最外一段。`,
+} as const
+
+/** Bounded source measurements keep all visible parts and stop when required pixels cannot establish an endpoint. */
+export const wallpaperEfficientSourceOutlinePrompt = {
+  version: 'wallpaper-source-outline-visible-v4',
+  text: '只核对本次列出的entityId和edge，不重做题材、构图或安全区规划。先用完整原图确认身份，再沿绑定裁片中的同一实体找到该方向最外的可见像素。包含相连耳尖、尾尖、双脚掌、指尖、枝叶、杯梗与透明杯底、保险杠；严格排除主体下方的独立承托盘、餐盘、瓷碟、杯垫、桌布、底座，后景花瓶/花束/窗框，相邻或堆叠的其他独立主体（其他entityId），以及影子和倒影。初框与部位名称只是待核验假设，不能抄旧框坐标或补造画外、遮挡后的部位。正常遮挡量最后可见的相连像素；像素不足、归属不清或裁片缺失填unknown并简述原因。只检查指定方向，其他方向被裁片切开不构成本侧缺失。按schema顺序返回cropImageVersionId、edge、status，measured的coordinate只用绑定裁片左侧或顶部起算的局部0到1比例，part简短命名可见末端。identicalImageAliases中的裁片与所指附件像素完全相同，仍使用该裁片自己的ID和sourceRect。禁止由近边直接推断出画；末端之后有可辨背景时应量画内真实端点。每条直接给结论，不枚举候选、不计算全图坐标、不推测隐藏结构。',
+} as const
+
+/** Required measurement keys prevent one endpoint result from standing in for the rest of a source inspection. */
+export const wallpaperBoundSourceOutlinePrompt = {
+  version: 'wallpaper-source-outline-visible-v5',
+  text: `${wallpaperEfficientSourceOutlinePrompt.text
+    .replace('初框与部位名称只是待核验假设', '初框与部位名称只是识别线索')
+    .replace('按schema顺序返回cropImageVersionId、edge、status', '按本次schema的measurements对象逐键提交entityId、cropImageVersionId、edge、status；每个声明键都必须填写，不得省略、合并或返回数组')}\n若实体一端自然没入液体、冰块、奶油或被前景物体遮挡（例如吸管下段没入饮品或奶油），本侧直接量最后清晰可见的入液/入奶油/接触位置并填measured，part注明可见接触处，不因隐藏在内部不可见的末端填unknown。若该实体自身可见像素（如花束外侧绿叶、衣角等）确实一直连续接触到真实原图画框边且无背景间隙，直接填measured并将coordinate记为该侧画框端0或1（part写明贴近原图边缘的部位），由Host转交取景核验，不要用unknown掩盖真实贴边。unknown仅用于裁片像素模糊或归属无法分辨，reason直接说明具体原因，不提交空泛占位结论。观察结束后只调用一次structured_output提交完整对象，不返回普通正文。`,
+} as const
+
+/** Resolve saved generation semantics once for every rendering and recovery consumer.
+ * @param version Frozen generation prompt version. @returns Canvas opacity, native-result persistence and protected-context behavior.
+ */
+export function wallpaperCanvasProtocol(version: WallpaperPromptBundle['outpaint']['version']) {
+  const protocols = {
+    'wallpaper-outpaint-v1': 'legacy', 'wallpaper-outpaint-v2': 'legacy', 'wallpaper-outpaint-v3': 'legacy',
+    'wallpaper-outpaint-v4': 'context', 'wallpaper-outpaint-v5': 'alpha', 'wallpaper-outpaint-v6': 'opaque', 'wallpaper-outpaint-v7': 'opaque', 'wallpaper-outpaint-v8': 'opaque', 'wallpaper-outpaint-v9': 'opaque',
+  } satisfies Record<WallpaperPromptBundle['outpaint']['version'], 'legacy' | 'context' | 'alpha' | 'opaque'>
+  const protocol = protocols[version]
+  return { singleCanvas: protocol === 'alpha' || protocol === 'opaque', opaqueCanvas: protocol === 'opaque', protectedContext: protocol !== 'legacy' }
+}
+
+/** New preview tasks freeze this source-placement rule independently from their background description. */
+export const wallpaperExpansionPreviewPrompt = {
+  version: 'wallpaper-expansion-preview-placement-v3',
+  text: [
+    '交付完整、不透明的画布，填满外围背景。透明度仅用于指定输入蒙版的编辑范围，成品所有像素均须不透明，不输出透明背景、主体抠图或半透明图层。',
+    '图1是本次唯一参考，已有主体和背景已经按最终构图摆好；它是要保留的现有画面，不是重新创作的风格参考。仅编辑配套蒙版透明区，用相邻背景补齐外围灰色空白，返回同一完整画布的视野。',
+    '这是固定原画布的背景外扩，不重新构图。图1已有内容保持当前坐标、大小和留边；安全区只是不得越过的限制，不是要放大填满的目标，不能把主体拉到安全线。',
+    '不对图1已有内容再次缩放或平移。保持头身比例、腿长、每只脚掌的落点、尾巴卷曲、杯底、车身长宽、轴距、轮径和保险杠位置；不通过局部拉伸、加长肢体或分别移动物件来适配画布。',
+    '保留不透明区中实际已有的颜色、表情、脸型、毛流、材质、纹理和文字，不重新打光、调色、美化或重画主体。背景的色调和光线说明只用于透明区，不据此把已有主体改暖、改粉、变换材质或改变明暗。',
+    '原图外框只说明现有内容与待补背景的交界，不是要保留的矩形线。只补交界外的背景并连续衔接纹理、光线和透视，保留图1已有留白与物件位置，不重排已有场景。',
+    '输出中不绘制安全线、框、编号、时间、日期或界面；不复制主体、脚掌、尾巴、车轮或原图矩形。',
+  ].join('\n'),
+} as const
+
+/** New category-aware previews keep planned coordinates even beyond the soft guide edges. */
+export const wallpaperCategoryExpansionPreviewPrompt = {
+  version: 'wallpaper-expansion-preview-placement-v4',
+  text: wallpaperExpansionPreviewPrompt.text.replace(
+    '安全区只是不得越过的限制，不是要放大填满的目标，不能把主体拉到安全线。',
+    '顶部是硬安全线；汽车四边严格入区；非车左右和底部只是构图参考，可以越出参考线但完整留在真实画布。图1已按本任务规则摆好，不要依据安全框再次缩放、平移或把主体拉向安全线。'),
+} as const
+
+/** Bottom-balanced previews preserve the lifted source transform and its deliberate bottom margin. */
+export const wallpaperBottomBalancedExpansionPreviewPrompt = {
+  version: 'wallpaper-expansion-preview-placement-v5',
+  text: `${wallpaperCategoryExpansionPreviewPrompt.text}\n图1已经将整组上移并留出底部呼吸空间。严格沿用当前脚掌、尾尖和杯底位置，不向下挪，不把主体逼近真实画布底部；少量越过底部构图参考线不构成重新摆位的理由。仅补外围背景，不据此改变主体大小或外观。`,
+} as const
+
+/** Fixed-placement expansion describes only generation work; the Host has already completed the composition adjustment. */
+export const wallpaperFixedPlacementExpansionPreviewPrompt = {
+  version: 'wallpaper-expansion-preview-placement-v6',
+  text: wallpaperCategoryExpansionPreviewPrompt.text,
+} as const
+
+/** Original detail crops reinforce appearance while the first positioned canvas remains the sole layout reference. */
+export const wallpaperIdentityExpansionPreviewPrompt = {
+  version: 'wallpaper-expansion-preview-placement-v7',
+  text: wallpaperFixedPlacementExpansionPreviewPrompt.text.replace('图1是本次唯一参考', '图1是本次唯一的构图与定位参考')
+    + '\n图2起是同一原图的主体细节裁片，只核对原貌，不提供新构图。保留原有眼鼻嘴的形状和间距、表情、耳廓、毛流与真实材质，不把玩偶修成另一款，也不重新设计杯具或车辆细节。不要把细节裁片放大铺满画布、复制成新主体或按裁片重新摆位。最终位置、大小、数量与遮挡关系只取图1；这些裁片不能授权修改蒙版保护区。',
+} as const
+
+/** Current previews separately authorize local supporting continuation and preserve the positioned focal group. */
+export const wallpaperSupportingExpansionPreviewPrompt = {
+  version: 'wallpaper-expansion-preview-placement-v8',
+  text: [
+    '图1是唯一构图与定位依据，图2起是同一原图主角的细节，只核对原貌，不提供新构图。交付与图1相同视野的完整不透明竖幅画布，不输出框线、占位色、透明层、日期或界面。',
+    '保留已定位主角的完整轮廓、大小、落点、比例、颜色、表情、毛流、材质和文字；不对图1已有内容再次缩放或平移，不单独拉伸、移动或复制任何主体。顶部是硬安全线，汽车四边及底部留白均沿用图1，不能为容纳陪衬而缩小主角。',
+    '蒙版透明区包含外围背景，以及本次明确列出的内部原图断口的必要邻接区。其余已有内容保持原貌；背景说明只用于待补区，不重新打光、调色或美化已有主体。',
+    wallpaperSupportingStructureSkill.content,
+    '新增背景沿用邻接光线、纹理、景深和透视，消除原图矩形边、接缝、重影与重复物品；不要把细节裁片铺满画布或重新设计玩偶、杯具、产品和车辆。',
+  ].join('\n'),
+} as const
+
 /** A decision selects one executable recovery action from actual evidence; it never changes acceptance policy. */
 export const wallpaperDecisionPrompt = { version: 'wallpaper-decision-v1' as const, text: `你是壁纸处理流程的决策控制器。根据本次实际证据，从allowedActions选择一个下一步动作，使当前图片进入继续处理、独立复审或有原因的异常终态。你不能直接宣布成品合格，也不能假定动作已经执行成功。
 只返回outputSchema指定的完整JSON，使用双引号和合法JSON字面量，字段和枚举原样输出。给出简短、可核验的像素依据及准确动作参数，不输出分析草稿、Markdown、代码、修复标记或额外字段。imageVersionId与planRevision必须对应本次指定原图和当前规划，不引用其他图片或旧版本。
@@ -123,51 +222,99 @@ export const wallpaperPracticalInstructions = practicalInstructions(true)
  */
 export function wallpaperSafetyInstructions(settings: WallpaperSettings): string {
   const practical = wallpaperPracticalAcceptance(settings)
+  if (settings.compositionPolicy) return settings.compositionPolicy.version === 'category-aware-v2' ? wallpaperBottomBalancedCompositionSkill.content : wallpaperCategoryCompositionSkill.content
   return practical?.version === 'practical-v2' ? `汽车主角的完整可见车身必须100%进入safe安全区，包括车轮、后视镜、车顶、车头、车尾及其它可见结构；汽车不使用外围外伸、坐标误差或比例容差。其他主角各自核心体量至少${(practical.minimumCoreInsideRatio * 100).toFixed(0)}%进入safe。保持主体自然大小、清楚可辨，不能缩成小点，不能漏框、只框车舱或把完整部位降为peripheral来规避。` : ''
+}
+
+/** Keep generation instructions separate from actions already completed by the layout planner.
+ * @param settings Frozen subject classification and canvas policy. @returns Safety and preservation requirements without asking generation to refit or move subjects.
+ */
+export function wallpaperGenerationSafetyInstructions(settings: WallpaperSettings): string {
+  if (settings.compositionPolicy?.version !== 'category-aware-v2') return wallpaperSafetyInstructions(settings)
+  return '汽车全部可见结构100%位于四边安全区；非车主角及关键部位严格避让顶部，并完整留在真实画布内，左右下参考线可有限越出。主体大小、位置与底部余量已经由Host完成，沿用给定定位画布或positionedRegions，不再重新识别、规划、缩放或移动主体。保留原有身份、姿态、表情、结构、数量、相对关系与材质；仅生成获准的背景区域。'
 }
 
 /** @param settings Frozen template and source-edit permission. @param sourceIntentPolicy Whether this task requires structured source framing and appearance evidence. @param observeHandGestures Whether the frozen source plan expects the independent hand assessment. @param assessPresentation Whether the initial plan distinguishes independent subjects from their styling props with structured evidence. @returns Complete-scene instructions with explicit instance counts and optional source-intent fidelity. */
 export function completeCanvasWallpaperPrompts(settings: WallpaperSettings, sourceIntentPolicy = false, observeHandGestures = false, assessPresentation = false) {
   const prompts = sourceFaithfulWallpaperPrompts(settings)
+  const practical = wallpaperPracticalAcceptance(settings)
+  const focalSubjectPolicy = !!practical && settings.compositionPolicy?.version === 'category-aware-v2'
+  const supportingStructure = focalSubjectPolicy && settings.processing?.supportingContinuation !== undefined
+  const outline = sourceIntentPolicy && settings.sourceIntentPolicy?.alignment === 'subject-fill-v1' && settings.sourceIntentPolicy.outlineVerification === 'native-crops-v1'
+    ? { sourceOutline: settings.compositionPolicy?.version === 'category-aware-v2' ? wallpaperBoundSourceOutlinePrompt : wallpaperSourceOutlinePromptV2 } : {}
   const peripheralFraming = settings.sourceIntentPolicy?.alignment === 'subject-fill-v1' ? settings.sourceIntentPolicy.peripheralFrameAdaptation : undefined
-  const framing = peripheralFraming === 'verified-v4' ? wallpaperSourceFramingPromptV4 : peripheralFraming === 'verified-v3' ? wallpaperSourceFramingPromptV3 : peripheralFraming === 'verified-v2' ? wallpaperSourceFramingPromptV2 : wallpaperSourceFramingPrompt
-  const practical = wallpaperPracticalAcceptance(settings), safety = wallpaperSafetyInstructions(settings)
+  const baseFraming = peripheralFraming === 'verified-v4' ? wallpaperSourceFramingPromptV4 : peripheralFraming === 'verified-v3' ? wallpaperSourceFramingPromptV3 : peripheralFraming === 'verified-v2' ? wallpaperSourceFramingPromptV2 : wallpaperSourceFramingPrompt
+  const framing = settings.compositionPolicy?.version === 'category-aware-v2' ? { ...baseFraming, text: `${baseFraming.text}\n先证伪初框中的sourceEdges：它只是首轮估计，不是必须保留的事实。对每个声称截断的方向，沿该实体可见轮廓找到末端，再核对到真实画框之间的像素；细绸带、指尖、发梢等即使离画框很近，末端之后仍有连续背景时也不是出画。移除误报的sourceEdges并按真实可见范围校正rect；不要为保留旧结论把背景或裁片外缘写成实体。真的触画框、正常遮挡或像素不足仍分别保留真实取景或uncertain，不补造不可见部位。` } : baseFraming
+  const safety = wallpaperSafetyInstructions(settings)
   const protectActionParts = settings.sourceIntentPolicy?.alignment === 'subject-fill-v1' && !!settings.sourceIntentPolicy.fill.relativeLayout
   const independentHands = observeHandGestures && protectActionParts && sourceIntentPolicy && !!practical
   const assessSubjectPresentation = assessPresentation && independentHands
   const handObservation = independentHands
     ? 'handAssessments须逐一覆盖每个primary。非人物填non-person；每个人物按本人左右观察双手。挥手、指向、向外张开等承担表达的可见手势填gesture，并引用独立critical-part的entityId，从本人手腕量到可见指尖，列入actionPartIds。人物全框和已有视觉焦点仍包含同一只手。自然垂放、承重或仅握住单列道具的手填ordinary。不可见的手填not-visible，不补造手指。'
     : '参与表达的空手手势属于人物自身焦点，与道具分别定位。'
-  const actionObservation = protectActionParts ? `\n单独追踪动作必需的手持或连接物（例如绸带与握杆、牵引绳、琴弓）。每项各有一个entityId，标为critical-part并列入actionPartIds。道具rect从连接处量到自身最远可见末端，排除手指、袖口、承托物和倒影。${handObservation}保留原有断开、遮挡和可见末梢；没有符合条件的${independentHands ? '动作部位或道具' : '道具'}时返回[]。普通承托、反射、投影和装饰留在supporting。` : ''
+  const actionObservation = protectActionParts ? `\n单独追踪动作必需的手持或连接物（例如绸带与握杆、牵引绳、琴弓）。插在饮品杯内的吸管、杯口奶油水果与系在杯身/玩偶上的缎带蝴蝶结属于该主体的固有结构，直接计入对应primary完整框内，不拆成critical-part或填入actionPartIds。每项独立动作道具各有一个entityId，标为critical-part并列入actionPartIds。道具rect从连接处量到自身最远可见末端，排除手指、袖口、承托物和倒影。${handObservation}保留原有断开、遮挡和可见末梢；没有符合条件的${independentHands ? '动作部位或道具' : '道具'}时返回[]。普通承托、反射、投影和装饰留在supporting。` : ''
   const handReview = independentHands
     ? '有独立entityId的手势须在成品从实际手腕量到所有可见指尖，核对原有手指朝向、姿态和所属人物。人物焦点和道具框均不能替代手势框。确实消失的手势报告major subject-damage及absent:true；看不清须报告unknown，不能省略核对。'
     : '手掌和指尖归入持物人物。'
   const actionReview = protectActionParts ? `\n每件critical-part用同一entityId和独立critical/core区域复审。从实际握持或连接处量到道具自身的可见末端，${handReview}检查断开、裁断、缺段、重复和错误续接；原图可见的道具被截掉时framing为violated，看不清则unknown。关系核对包括共同主角的相对大小、左右或前后位置和原来的接触点。` : ''
-  const wholeSubject = settings.sourceIntentPolicy?.alignment === 'subject-fill-v1' && settings.sourceIntentPolicy.wholeSubjectSafety === 'extrema-v1'
-  const practicalBrief = practicalInstructions(wholeSubject)
-  const planOutline = wholeSubject ? 'rect覆盖同一实体的完整可见范围，沿相连枝叶、翼板、尾梢或突出车件量到末端。独立承托物、陈设和反射另计' : 'rect不能混入独立承托物、装饰或反射，也不因细枝、吸管、发梢、天线等末端扩大主框'
+  const extentPolicy = settings.sourceIntentPolicy?.alignment === 'subject-fill-v1' ? settings.sourceIntentPolicy.wholeSubjectSafety : undefined
+  const wholeSubject = !!extentPolicy, measureEdges = extentPolicy === 'extrema-v2' || extentPolicy === 'extrema-v3'
+  const practicalBrief = settings.compositionPolicy ? '按原图真实主题判断主角与陪衬，优先清楚可辨的自然主体大小；硬边界与审美参考按以下分类规范分别执行。' : practicalInstructions(wholeSubject)
+  const planOutline = focalSubjectPolicy ? 'rect只给主体完整可见范围的保守初框；不填sourceExtrema，不逐边猜测精确末端，后续独立裁片会量清四边后才允许布局。陪衬不填layoutFocus，也不要求其全貌或触边复核' : measureEdges ? 'sourceExtrema逐一记录每个primary和critical-part在完整原图上的四边。rect与这些实测边缘一致，Host以实测边缘为准。若无法区分主体边缘与背景，须在该实体的sourceIntent将visibility填uncertain，并说明具体部位' : wholeSubject ? 'rect覆盖同一实体的完整可见范围，沿相连枝叶、翼板、尾梢或突出车件量到末端。独立承托物、陈设和反射另计' : 'rect不能混入独立承托物、装饰或反射，也不因细枝、吸管、发梢、天线等末端扩大主框'
   const subjectIdentity = wholeSubject ? '先在原图独立识别每个实体的组成，再在成品逐个核对身份和全部可见轮廓；历史实体名称即使只写花头也须追到连着的茎叶' : '逐个在成品核对身份和可见主要体量'
-  const reviewOutline = wholeSubject ? '用含固有外伸结构的完整实体框作subject/core' : '只标真正主角主要体量为subject/core'
+  const reviewOutline = measureEdges ? '为每个core独立量出成品中实际可见的四个extrema，以此生成完整实体框。框在原图、规划和成品上的坐标各自独立，不能沿用旧框或把看不清的部位延伸到安全线' : wholeSubject ? '用含固有外伸结构的完整实体框作subject/core' : '只标真正主角主要体量为subject/core'
   const peripheralParts = wholeSubject ? '另列的装饰附件，茎叶、尾梢、相连翼板、保险杠等固有部位须计入同一主框' : '同一主角的细线、毛梢等小附属末端'
-  const measurementInstructions = independentHands ? `\n${wholeSubject ? wallpaperPrimaryMeasurementInstructions : wallpaperCoreMeasurementInstructions}` : ''
+  const measurementInstructions = measureEdges ? `\n${wallpaperMeasuredSubjectInstructions}` : independentHands ? `\n${wholeSubject ? wallpaperPrimaryMeasurementInstructions : wallpaperCoreMeasurementInstructions}` : ''
   const allowAccessory = independentHands && (peripheralFraming === 'verified-v2' || peripheralFraming === 'verified-v3' || peripheralFraming === 'verified-v4')
-  const accessoryObservation = allowAccessory ? '\n对普通主体清楚可见、超出主框且与本体连为一体的细附件，在sourceIntent.visibleAccessoryExtent填它自身全部可见部分的归一化外框，在preserve记录连接点、已见端点或自然回绕处。主框、独立陪衬、装饰和未知画外延续不填入此字段。没有这类附件就省略。' : ''
-  const accessoryReview = allowAccessory ? '\n属于主体结构的细附件仍须保留原图全部可见路径。按preserve逐一检查连接点、已见端点或自然回绕处，允许超出安全区但不能被成品画框新增截断。保留原有遮挡和已有真实截断，不补全未见部分。主框合格不能代替这些保真核对。' : ''
+  const accessoryObservation = !allowAccessory ? '' : measureEdges ? '\n只有明确属于独立附挂装饰、与主体造型或动作无关的细件才另填sourceIntent.visibleAccessoryExtent。已参与主体轮廓测量的吸管、系带、尾巴等不在此字段重复记录。' : '\n对普通主体清楚可见、超出主框且与本体连为一体的细附件，在sourceIntent.visibleAccessoryExtent填它自身全部可见部分的归一化外框，在preserve记录连接点、已见端点或自然回绕处。主框、独立陪衬、装饰和未知画外延续不填入此字段。没有这类附件就省略。'
+  const accessoryReview = !allowAccessory ? '' : measureEdges ? '\n单独附挂装饰延续原图可见路径和遮挡，按成品画框核对截断。主体轮廓内的连接结构仍由core的extrema测量。' : '\n属于主体结构的细附件仍须保留原图全部可见路径。按preserve逐一检查连接点、已见端点或自然回绕处，允许超出安全区但不能被成品画框新增截断。保留原有遮挡和已有真实截断，不补全未见部分。主框合格不能代替这些保真核对。'
   const focalEvidence = independentHands ? '\n静物、产品组合或室内陈设中，先识别哪些对象独立承担展示或叙事焦点。每个primary的evidence须说明这个对象如何组织画面主题，例如与其他主角并列展示、独立陈列或承担关键动作。只描述可见、大小、颜色和位置不能证明它是主角。提供场景语境、边缘框景、搭配、桌面装饰或承托作用的独立物件为supporting，即使位于前景、清晰可见或与主角是同类产品。保留陪衬的关系和有意取景，允许其自然留在边缘，无需进入安全区或补全原图截断。真正的并列展示和直接承担主题的局部特写仍保留各自的primary；不能仅因原图截断或构图困难而降级。' : ''
-  const presentation = assessSubjectPresentation ? `\n${wallpaperSubjectPresentationInstructions}` : focalEvidence
-  const observationInstructions = sourceIntentPolicy ? `\n${wallpaperSourceIntentObservationInstructions}${measurementInstructions}${accessoryObservation}${presentation}${actionObservation}` : ''
+  const presentation = focalSubjectPolicy ? `\n${(supportingStructure ? wallpaperFocalContextCompositionSkill : wallpaperFocalSubjectCompositionSkill).content}\npresentationAssessments只对已选择的primary填写independent及简短主题依据；supporting无需填。不得先把所有陈列物列primary再逐件论证。` : assessSubjectPresentation ? `\n${wallpaperSubjectPresentationInstructions}` : focalEvidence
+  const observationInstructions = sourceIntentPolicy ? `\n${wallpaperSourceIntentObservationInstructions}${focalSubjectPolicy ? '' : measurementInstructions}${accessoryObservation}${presentation}${actionObservation}` : ''
   const expansionReview = wallpaperExpansionReview(settings)
-    ? '\n复审顺序先看整张扩图的背景、光影和纹理是否连续，再核对贴片、拼接、重复主体及关键结构缺失。主体可见轮廓须涵盖与本体相连的主要结构，如空间站帆板与桁架。layoutFocus仅供比较构图位置，不能替代完整安全区主体框。安全区位置交由Host按实测框计算。整体轻微平移或比例差异可以记录为提示，保留自然构图与清楚可辨的主体。'
+    ? `\n复审顺序先看整张扩图的背景、光影和纹理是否连续，再核对贴片、拼接、重复主体及关键结构缺失。主体可见轮廓须涵盖与本体相连的主要结构，如空间站帆板与桁架。${extentPolicy === 'extrema-v3' ? '' : 'layoutFocus仅供比较构图位置，不能替代完整安全区主体框。'}安全区位置交由Host按实测框计算。整体轻微平移或比例差异可以记录为提示，保留自然构图与清楚可辨的主体。`
     : ''
   const collageReview = expansionReview || wholeSubject
     ? '检查整幅实际像素，包括主体之外的承托、陪衬和背景。明显重复主角、矩形或软边贴片、画中画、拼接重影仍须major。贴片边缘若把任何连续物体、光影或纹理切成不自然的直线，即使主体、安全区和其他边缘正常，也要用major collage-seam标出实际位置。自然木板接线、建筑直线与物体正常轮廓不属于拼接。'
     : '明显重复主角、矩形贴片、画中画、拼接重影仍须major。'
-  const reviewInstructions = (sourceIntentPolicy ? `\n${wallpaperSourceIntentReviewInstructions}${measurementInstructions}${accessoryReview}${actionReview}` : '') + expansionReview
-  if (practical) return { ...prompts, ...(sourceIntentPolicy ? { replan: wallpaperSourceReplanPrompt, framing } : {}),
-    plan: { version: assessSubjectPresentation ? 'wallpaper-plan-v13' as const : independentHands ? 'wallpaper-plan-v12' as const : 'wallpaper-plan-v8' as const, text: `观察唯一原图并返回严格JSON。${practicalBrief}\n识别single/group/scene/abstract/uncertain及真正视觉核心。objectRoles逐个记录共同主角的稳定entityId、name、primary角色及主要可见体量rect，不能只保留最大或居中的对象；人物与宠物、并列人物或高低不同的展示产品都可能共同主角。真正不可替代的小结构才标critical-part；supporting只记录容易被误认作主角的陪衬，不逐件列出零散装饰。${planOutline}。${safety ? `每个primary还须依据原图真实视觉填写safetyClass：汽车为automobile，其他为general；不能按名称猜类，不能把汽车改称general、陪衬或scene来放宽。汽车的rect须包住全部可见车辆结构。${safety}` : ''}sourceEdges与regions是Host按objectRoles.rect计算的重复字段，必须返回但可填[]，无需推算碰边或再次复制主体框；Host为每个primary/critical-part生成对应保护框，不为supporting设框。风景和抽象图以视觉焦点及构图平衡为准，没有对象就不强造完整对象。只记录影响实际可用性的真实uncertainties，不因小字、普通背景、正常遮挡或有意半身构图请求细节放大。editPrompt简短描述题材、风格及背景续接，不声称已经移动或通过。Host计算等比缩放与位置，不能输出placement。${observationInstructions}` },
-    review: { version: 'wallpaper-review-source-v4' as const, text: `先快速查看actual-wallpaper最终成品和wallpaper-original原图，只返回本次compact outputSchema，protocol固定${sourceIntentPolicy ? 'practical-v2' : 'practical-v1'}。${practicalBrief}\nusage.objectPolicy.objectRoles中的primary是已从原图识别的共同主角，${subjectIdentity}，沿用准确entityId，每个必须有独立subject/core。不能遗漏、改ID、降为peripheral或切成scene逃避。确实消失的主角应报告major subject-damage，entityId指向该主角并填absent:true，不能捏造框；仅漏框或不确定应重新观察同图，不是生成理由。actualLayout以完整成品归一化坐标，${reviewOutline}，框紧贴主体本身，不把承托盘、投影、反射、陪衬或空白一起包入主框；少量外围可用subject/peripheral并沿用其主角entityId；peripheral仅限${peripheralParts}，不能用来表示另一整件陪衬或共同主角。独立supporting不画主体框。脸、标识等真正不可替代的小区才标critical/core，杯盘容纳关系不自动升级为关键部件。主体不能因细节或背景而缩得难辨。${safety ? `${safety}分类由原图冻结，Host按entityId绑定；本次只观察实际坐标和质量，不重新给汽车改类。` : ''}\n只将明确、可定位、影响成品用途的缺陷记major，给outputRect。轻微风格/纹理差异、正常景深、自然新增植物或背景元素记minor或不记缺陷；不要逐件清点装饰、水果、花瓣等。${collageReview}布局要求由Host按核心坐标统一判断，不以口头结论替代实际框。仅在快速全图确实无法判断关键质量时填写uncertainties，不能把一般审美谨慎写成未知。reason一句简短像素依据，不重复规则。${reviewInstructions}` },
+  const visualIdentity = settings.compositionPolicy?.version === 'category-aware-v2' ? `\n${wallpaperVisibleIdentitySkill.content}` : ''
+  const reviewInstructions = (supportingStructure ? '\n陪衬不参加主角安全区判定，但要对照原图检查进入成品内部的原截断、盖顶与瓶颈连接、刷柄端头、盘框边缘及原有遮挡。仅有具体可见的断口、错误续接、重复或变形才报告结构缺陷；正常遮挡、仍在成品外框的原有裁切及未知背面不返工。不能因主角入区就默认整图结构合格，也不能要求所有陪衬完整入区。' : '') + (sourceIntentPolicy ? `\n${extentPolicy === 'extrema-v3' ? wallpaperCompleteOutlineReviewInstructions : wallpaperSourceIntentReviewInstructions}${measurementInstructions}${accessoryReview}${actionReview}` : '') + expansionReview + (settings.compositionPolicy?.version === 'category-aware-v2' ? `\n${wallpaperUsableReviewSkill.content}${visualIdentity}` : sourceIntentPolicy ? `\n${wallpaperSourceSizeReviewSkill.content}` : '')
+  const subjectSelection = focalSubjectPolicy
+    ? '先返回一个focalSubject确定唯一视觉主角或有明确关系的主角组合；entityIds集合恰好等于objectRoles中全部primary。只为这个焦点的每个成员保留稳定ID、primary角色与完整可见初框。其它独立陈列物归supporting；仅主角不可缺少的部件可为critical-part。不能把所有商品都称为主角组合，也不能为了构图方便漏掉真正的组合成员。subject、truncations与uncertainties只讨论这个焦点及其必要结构的实际可用性。'
+    : 'objectRoles逐个记录共同主角的稳定entityId、name、primary角色及主要可见体量rect，不能只保留最大或居中的对象；人物与宠物、并列人物或高低不同的展示产品都可能共同主角。真正不可替代的小结构才标critical-part；supporting只记录容易被误认作主角的陪衬，不逐件列出零散装饰。'
+  if (practical && focalSubjectPolicy && supportingStructure) {
+    const slimPlanText = [
+      '观察原图并直接调用提交工具返回严格 JSON，不输出 placement。',
+      '【1. 视觉焦点与角色】先确定唯一主导视觉焦点 focalSubject（name、entityIds、一句话像素 reason；entityIds 恰好等于全部 primary）。多个关系明确、并列展示的前景对象（如情侣、人宠、并列玩偶与同主题饮品、双支口红）可组成 group 共同主角；其余独立陈设、承托盘、后景花瓶、桌布等归 supporting。',
+      '【2. 实体轮廓与关键部位】objectRoles 列出每个实体的 entityId、name、role（primary / critical-part / supporting）、safetyClass（仅车辆填 automobile，其余填 general）、保守完整可见初框 rect（原图 0..1 归一化，不填 sourceExtrema）。critical-part 仅用于独立承担动作/手势的关键连接物（如舞者绸带、琴弓、牵引绳、表达手势）并写入 actionPartIds；插在杯内的吸管、奶油、蝴蝶结计入所属 primary 框内。真人的身份仅指视觉对应，无需识别真实姓名；正常遮挡（手掌、讲台、台面、水面）不是损伤，按可见范围记录。handAssessments 仅在画面包含人物且存在表达手势时填写，非人物可省略；presentationAssessments 可省略。regions 可填 []，Host 会自动生成保护框。',
+      '【3. 原图取景与媒介】sourceMedium 按真实像素填 photograph / illustration / painting / three-dimensional / graphic / mixed / uncertain。每个 primary 和 critical-part 填 sourceIntent：framing（whole / partial / close-up / uncertain）、visibility（visible / occluded / frame-cropped / damaged / uncertain）、preserve（1~5 条关键可见特征）、relationships（0~4 条持握/遮挡/位置关系）。仅真实触及原图画框边的方向写入 sourceEdges（陪衬出画也如实记 sourceEdges 供无缝续接）。非汽车的 partial/close-up primary 须填 sourceIntent.layoutFocus（完整核心框，须在 rect 内）；whole/uncertain 不可填 layoutFocus。',
+      '【4. 构图大小与边界规则】汽车四边 100% 严格位于安全区内。非汽车仅顶部为时钟硬安全线，左右与底部参考线可自然越出但须完整留在真实画布内；填 composition（fillRatio 0.5~1 表示顶部以下自然主体占用比例，reason 一句话说明构图与留白理由），优先清楚可辨的自然大小与底部呼吸空间，不把主体缩成小邮票。',
+      '【5. 简洁输出】uncertainties 仅记录确实无法辨识主体完整性或关键结构的真实缺口（正常遮挡、小字、普通背景不要写入，留 []）。editPrompt 用 2~4 句简述题材、画风与背景续接要点。',
+    ].join('\n')
+    const slimReviewText = [
+      `对照 actual-wallpaper（第 1 张，最终成品）与 wallpaper-original（第 2 张，原图），返回 compact JSON，protocol 固定 ${sourceIntentPolicy ? 'practical-v2' : 'practical-v1'}。`,
+      '【1. 坐标与主体定位】actualLayout.regions 用 actual-wallpaper 完整画布 0..1 坐标，沿用 usage.objectPolicy.objectRoles 中冻结的每个 primary/critical-part 的 entityId，测量紧贴实体自身可见像素的四边 extrema（含相连肢体/枝叶/尾梢/杯底，排除托盘/背景/倒影/独立陪衬；省略 layoutFocus）。若某冻结主角完全消失，报 major subject-damage 且 absent:true。sourceMeasurements 仅量 wallpaper-original 原图对应实体的紧贴可见框，严禁抄写成品坐标。',
+      '【2. 验收标准】先抵消整体等比缩放与平移，再对照原图核查身份（仅视觉对应，无需真实姓名）、外观、姿势、关系和画风（sourcePreservation 与 sourceStyle）。汽车四边 100% 入安全区；非汽车仅顶部严格避开时间区，左右与底部参考线轻微越出不否决，完整留在真实画布即可。支持原图有意半身/特写、正常遮挡与获准的外缘延续（usage.sourceEdgeContinuation）。陪衬不要求入安全区，但画内原断口须自然衔接。',
+      '【3. 只拦截真正影响使用的缺陷】明显接缝/矩形贴片、重复主体、主体变形/身份改变、新增裁断、明显模糊或硬越界记 major（附 outputRect）；轻微纹理、光影、背景自然延展或细微构图偏差记 minor 或不记。uncertainties 仅在无法看清主体完整性或关键结构时填写，否则保持 []。确认像素后简洁直接调用提交工具，避免冗长验算。',
+    ].join('\n')
+    return {
+      ...prompts,
+      ...outline,
+      ...(sourceIntentPolicy ? { replan: wallpaperSourceReplanPrompt, framing } : {}),
+      outpaint: {
+        version: 'wallpaper-outpaint-v9' as const,
+        text: `沿用已冻结原图、完整实体、四边证据和Host统一变换，在给定输出大小生成自然连续的不透明画布。${wallpaperGenerationSafetyInstructions(settings)}只描述必要的背景延伸、材质、光线和透视；不能另行改变主体大小、姿势、身份、数量或相对关系。不要生成定位线、界面、矩形嵌图或原图边界。`,
+      },
+      plan: { version: supportingStructure ? 'wallpaper-plan-v17' as const : 'wallpaper-plan-v16' as const, text: slimPlanText },
+      review: { version: 'wallpaper-review-source-v4' as const, ...(sourceIntentPolicy ? { sourceMeasurement: 'source-visible-v1' as const } : {}), text: slimReviewText },
+    }
   }
-  return { ...prompts, ...(sourceIntentPolicy ? { replan: wallpaperSourceReplanPrompt, framing } : {}),
+  if (practical) return { ...prompts, ...outline, ...(sourceIntentPolicy ? { replan: wallpaperSourceReplanPrompt, framing } : {}),
+    ...(settings.compositionPolicy ? { outpaint: { version: settings.compositionPolicy.version === 'category-aware-v2' ? 'wallpaper-outpaint-v9' as const : 'wallpaper-outpaint-v7' as const, text: `沿用已冻结原图、完整实体、四边证据和Host统一变换，在给定输出大小生成自然连续的不透明画布。${wallpaperGenerationSafetyInstructions(settings)}只描述必要的背景延伸、材质、光线和透视；不能另行改变主体大小、姿势、身份、数量或相对关系。不要生成定位线、界面、矩形嵌图或原图边界。` } } : {}),
+    plan: { version: supportingStructure ? 'wallpaper-plan-v17' as const : focalSubjectPolicy ? 'wallpaper-plan-v16' as const : settings.compositionPolicy ? 'wallpaper-plan-v14' as const : assessSubjectPresentation ? 'wallpaper-plan-v13' as const : independentHands ? 'wallpaper-plan-v12' as const : 'wallpaper-plan-v8' as const, text: `观察唯一原图并返回严格JSON。${practicalBrief}${visualIdentity}${settings.compositionPolicy ? '非汽车规划还须填写composition，fillRatio在0.5至1之间，表示整组完整轮廓在顶部以下可用画布中的建议线性占用，reason说明人物或主体为何需要该大小与留白；不得把它当保留率或安全区面积覆盖率。汽车不使用该值放宽四边约束。' : ''}\n识别single/group/scene/abstract/uncertain及真正视觉核心。${subjectSelection}${planOutline}。${supportingStructure ? '陪衬只作简短粗观察，记录真实原图触边或遮挡，不逐边精量。' : ''}${safety ? `每个primary还须依据原图真实视觉填写safetyClass：汽车为automobile，其他为general；不能按名称猜类，不能把汽车改称general、陪衬或scene来放宽。汽车的rect须包住全部可见车辆结构。${safety}` : ''}${supportingStructure ? 'sourceEdges只记录像素明确显示的原图真实截边，尤其保留陪衬已出画的方向；regions可填[]，不重复抄主体框，不量陪衬精确末端；' : 'sourceEdges与regions是Host按objectRoles.rect计算的重复字段，必须返回但可填[]，无需推算碰边或再次复制主体框；'}Host为每个primary/critical-part生成对应保护框，不为supporting设框。风景和抽象图以视觉焦点及构图平衡为准，没有对象就不强造完整对象。只记录影响实际可用性的真实uncertainties，不因小字、普通背景、正常遮挡或有意半身构图请求细节放大。editPrompt简短描述题材、风格及背景续接，不声称已经移动或通过。Host计算等比缩放与位置，不能输出placement。${observationInstructions}` },
+    review: { version: 'wallpaper-review-source-v4' as const, ...(sourceIntentPolicy ? { sourceMeasurement: 'source-visible-v1' as const } : {}), text: `对照actual-wallpaper最终成品和wallpaper-original原图，返回compact outputSchema，protocol固定${sourceIntentPolicy ? 'practical-v2' : 'practical-v1'}。${practicalBrief}\nusage.objectPolicy.objectRoles中的primary是已冻结主角，${subjectIdentity}，沿用原entityId，每个提供独立subject/core（消失则报major subject-damage及absent:true）。actualLayout用完整成品归一化坐标，${reviewOutline}，紧贴主体本身，排除承托盘、投影、反射和独立陪衬；peripheral仅限${peripheralParts}。${safety ? `汽车四边严格入区，非车顶部严格、左右下为参考；分类由原图冻结。` : ''}\n只将明显影响使用的缺陷记major并给outputRect（${collageReview}）。轻微纹理、景深、背景自然延展或细微构图偏差记minor或不记缺陷，不要写入uncertainties；uncertainties仅填无法看清主体完整性或关键结构的真实证据缺口，否则保持[]。布局与比例由Host统一核算；确认可见像素与核心结论后直接提交工具，不要在思考中逐像素反复验算或复述规则。reason一句话写清像素依据。${reviewInstructions}` },
+  }
+  return { ...prompts, ...outline, ...(sourceIntentPolicy ? { replan: wallpaperSourceReplanPrompt, framing } : {}),
     plan: { ...prompts.plan, text: `${prompts.plan.text}\n成品必须是一张完整、自然连续的照片。依据原图识别真正主体及共同主角，由生成服务完成整幅构图；禁止把整张原图缩成安全区内的小照片、矩形贴片或画中画。${observationInstructions}` },
     review: { ...prompts.review, text: `${prompts.review.text}\n本次必须填写inventory和newForeground。inventory对outputSchema指定的每个entityId恰好记录一次：逐个数实际成品中可见实例，instances为每个实例在完整成品中的归一化框；sourceInstances逐个定位完整原图中同一实体的全部实例，instances逐个定位成品中的全部实例。一项entityId可以包含原本就有的多枚饼干、多粒水果或一组同类物体；原图两枚、成品两枚不是重复新增，原图一个、成品两个才是多出一个。两个数组都必须按真实像素分别计数，不能将多个物体合为一个大框，也不能假定每项entityId只代表一个物体。status按真实像素填写retained/missing/changed/uncertain。newForeground逐项列出原图没有的新前景物体，不能把复制的玩偶、杯子或托盘解释为背景装饰。\n严格检查整幅成品是否存在矩形嵌图、画中画、回贴原图、重复窗框或窗台、重复物体、镜像、重影、软化矩形边缘，以及光线、景深或透视在局部边界突变。任一种贴图或拼接痕迹均在background明确报告violated并给出位置；模糊边缘不能算自然衔接。不得凭主体像素保留、模型自述、尺寸或规划框宣布合格。${reviewInstructions}` },
   }

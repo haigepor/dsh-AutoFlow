@@ -126,7 +126,8 @@ async function analyze(deps: DataWorkerDependencies, ctx: WorkContext): Promise<
     await ctx.save('reviewing', { checkpoint: { ...dataOf(ctx.current()).checkpoint, ...checkpoint }, resultIds: ids, counts: { observed: done.length, suggestions: 0 }, warnings: [`Reused ${done.length} committed observations from matching references; only pending images and style organization are requested.`] })
   }
   const provider = await deps.vision(ctx.spec.config)
-  const maxImages = Math.min(recipe.referenceStrategy.maxImages, ctx.spec.config.limits.maxReferenceImages)
+  const nativeBatch = ctx.spec.fixed.analysisAgentBatch !== undefined
+  const maxImages = Math.min(recipe.referenceStrategy.maxImages, ctx.spec.config.limits.maxReferenceImages, nativeBatch ? ctx.spec.config.limits.maxAnalysisImagesPerTask : Infinity)
   const maxBytes = Math.min(recipe.referenceStrategy.maxBytes, ctx.spec.config.limits.maxReferenceBytes)
   const pending: { image: ImageVersion; role: string; analysisRole: ReturnType<typeof observationRole> }[] = []
   const referencesByImage = new Map<string, typeof references>()
@@ -143,16 +144,22 @@ async function analyze(deps: DataWorkerDependencies, ctx: WorkContext): Promise<
   }
   if (!references.length) throw new CuratorError('invalid-input', 'analyze', 'Choose at least one learning reference before analysis.')
   if (roleAware) { const order = { positive: 0, negative: 1, undecided: 2, mixed: 3 }; pending.sort((left, right) => order[left.analysisRole] - order[right.analysisRole]) }
+  const batches: (typeof pending)[] = []
   while (pending.length) {
     const analysisRole = pending[0]!.analysisRole
-    const batch: { image: ImageVersion; pixels: VisionImage }[] = []
+    const batch: typeof pending = []
     let bytes = 0
     while (pending.length && (!roleAware || pending[0]!.analysisRole === analysisRole) && batch.length < maxImages && bytes + pending[0]!.image.blob.byteLength <= maxBytes) {
-      // 每批才读取本地原图，取消时不预读后续图片，也不同时保留整集 Buffer。
-      ctx.signal.throwIfAborted()
       const item = pending.shift()!
-      batch.push({ image: item.image, pixels: await imagePixels(deps, item.image, item.role, ctx) }); bytes += item.image.blob.byteLength
+      batch.push(item); bytes += item.image.blob.byteLength
     }
+    batches.push(batch)
+  }
+  const observe = async (items: typeof pending, index: number) => {
+    ctx.signal.throwIfAborted()
+    const analysisRole = items[0]!.analysisRole
+    const batch: { image: ImageVersion; pixels: VisionImage }[] = []
+    for (const item of items) batch.push({ image: item.image, pixels: await imagePixels(deps, item.image, item.role, ctx) })
     const requestId = `analysis-${contentDigest({ runId: ctx.runId, imageIds: batch.map(i => i.image.id), recipe: recipe.id }).slice(10, 50)}`
     const imageIds = new Set<string>(batch.map(item => item.image.id))
     // 每批只发送当前图片的判断；完整反馈留在冻结输入和最终归纳，避免逐批重复整个素材集。
@@ -160,8 +167,8 @@ async function analyze(deps: DataWorkerDependencies, ctx: WorkContext): Promise<
     const input: VisionInput = { requestId, promptVersion: strictDimensions ? 'visual-curator-reference-v4' : preciseObservations ? 'visual-curator-reference-v3' : 'visual-curator-reference-v2', ...(analysisOutput ? { analysisOutput } : {}), taskBrief: JSON.stringify({ instruction: (roleAware ? referenceRoleInstruction(analysisRole) + ' ' : '') + (preciseObservations ? referenceDetailInstruction(strictDimensions) + ' ' : '') + 'Analyze only the selected reference dimensions. Describe color palette and saturation, light direction and contrast, material and grain, composition and negative space, density and depth. Separate subject content from style unless subject is selected. Record uncertainty, never infer hidden facts. Use the fixed human judgments; original import intent is historical context and does not override revised judgments. ' + (analysisOutput === 'observations-only' ? 'Return only per-image observations. Do not propose rules or a shared style profile in this stage; rule induction runs separately after all observations are saved. ' : 'Return observations and unconfirmed rule suggestions. ') + 'Write descriptions in Simplified Chinese.', ...(roleAware ? { analysisRole } : {}), styleId: draft.styleId, draftRevision: draft.revision, applicableFeedback: modelFeedback(applicableFeedback) }), rules: draft.rules, images: batch.map(i => i.pixels) }
     const cached = savedResponse(deps, ctx, requestId)
     const descriptor = cached?.descriptor ?? toJson(provider.describeRequest(input, 'analyze'))
-    ctx.report({ phase: 'analyzing', imageIds: batch.map(item => item.image.id), batch: Math.floor(checkpoint.analysisDoneImageIds.length / maxImages) + 1, resetOutput: true })
-    const output = cached ? visionAnalysisSchema.parse(cached.output) : await ctx.request('vision', descriptor, (signal, recordMetadata) => provider.analyze(input, { ...visionBounds(ctx.spec.config, ctx, signal, recordMetadata), onPhase: phase => ctx.report({ phase }), onOutput: delta => ctx.report({ phase: 'receiving', ...delta }) }))
+    ctx.report({ phase: 'analyzing', imageIds: batch.map(item => item.image.id), batch: index + 1, resetOutput: true })
+    const output = cached ? visionAnalysisSchema.parse(cached.output) : await ctx.request('vision', descriptor, (signal, recordMetadata) => provider.analyze(input, { ...visionBounds(ctx.spec.config, ctx, signal, recordMetadata), ...(!nativeBatch ? { onPhase: (phase: import('../shared/analysis-process.ts').AnalysisProcess['phase']) => ctx.report({ phase }), onOutput: (delta: { content?: string; reasoning?: string }) => ctx.report({ phase: 'receiving', ...delta }) } : {}) }))
     ctx.report({ phase: 'validating' })
     const records: CuratorRecord[] = []
     for (const observation of output.observations) {
@@ -172,10 +179,23 @@ async function analyze(deps: DataWorkerDependencies, ctx: WorkContext): Promise<
         inferred: observation.dimensions.map(d => ({ field: d.dimension, value: d.observation, uncertain: d.uncertain, requestId, imageVersionId: item.image.id, ...(d.region ? { region: d.region } : {}) })), corrections: [] }))
     }
     if (ctx.spec.input.buildDataset !== true) for (const [index, rule] of output.suggestedRules.entries()) records.push(suggestionSchema.parse({ ...recordBase(ctx, 'suggestion', { requestId, index }), kind: 'suggestion', status: 'pending', access: ctx.current().owner.kind === 'session' ? { kind: 'session-run', sessionId: actor.sessionId } : { kind: 'profile-library' }, author: { kind: 'model', sourceId: recipe.model }, text: JSON.stringify({ ...rule, requestId, draftId: draft.id, draftRevision: draft.revision, recipeId: recipe.id }), feedbackIds: feedback.map(item => item.id) }))
-    checkpoint.analysisDoneImageIds.push(...batch.map(p => p.image.id))
-    checkpoint.analysisResultIds.push(...records.map(r => r.id))
-    await ctx.save('reviewing', { checkpoint: { ...dataOf(ctx.current()).checkpoint, ...checkpoint }, resultIds: checkpoint.analysisResultIds, counts: { observed: checkpoint.analysisDoneImageIds.length, suggestions: deps.domain.repository.list('suggestion').filter(s => checkpoint.analysisResultIds.includes(s.id)).length + records.filter(r => r.kind === 'suggestion').length } }, records)
+    await ctx.save('reviewing', current => {
+      const saved = checkpointSchema.parse(current.checkpoint)
+      saved.analysisDoneImageIds.push(...batch.map(item => item.image.id))
+      saved.analysisResultIds.push(...records.map(record => record.id))
+      return { checkpoint: { ...current.checkpoint, ...saved }, resultIds: saved.analysisResultIds, counts: { observed: saved.analysisDoneImageIds.length, suggestions: deps.domain.repository.list('suggestion').filter(s => saved.analysisResultIds.includes(s.id)).length + records.filter(r => r.kind === 'suggestion').length } }
+    }, records)
   }
+  let next = 0, failed = false
+  const outcomes = await Promise.allSettled(Array.from({ length: Math.min(batches.length, nativeBatch ? ctx.spec.config.limits.maxConcurrentRequests : 1) }, async () => {
+    while (next < batches.length && !failed) {
+      const index = next++
+      try { await observe(batches[index]!, index) } catch (error) { failed = true; throw error }
+    }
+  }))
+  const failure = outcomes.find(outcome => outcome.status === 'rejected')
+  if (failure?.status === 'rejected') throw failure.reason
+  checkpoint = checkpointSchema.parse(dataOf(ctx.current()).checkpoint)
   if (ctx.spec.input.buildDataset !== true || dataOf(ctx.current()).checkpoint.styleAnalysis !== undefined) return
   const observations = checkpoint.analysisResultIds.flatMap(id => {
     const record = deps.domain.repository.get('observation', id)
@@ -231,7 +251,7 @@ async function analyze(deps: DataWorkerDependencies, ctx: WorkContext): Promise<
   ctx.report({ phase: 'summarizing', imageIds: representatives.map(image => image.imageVersionId), resetOutput: true })
   const summaryInput = !cached && deps.compactSummary ? await deps.compactSummary(input, provider, ctx) : input
   if (summaryInput !== input) ctx.report({ phase: 'summarizing', imageIds: representatives.map(image => image.imageVersionId), resetOutput: true })
-  let summary = cached ? styleSummarySchema.parse(cached.output) : await ctx.request('vision', toJson(provider.describeRequest(summaryInput, 'summarize')), async (signal, recordMetadata) => validateOrganization(await provider.summarize(summaryInput, samples.map(sample => sample.reference.imageVersionId), { ...visionBounds(ctx.spec.config, ctx, signal, recordMetadata), onPhase: phase => ctx.report({ phase: phase === 'analyzing' ? 'summarizing' : phase }), onOutput: delta => ctx.report({ phase: 'receiving', ...delta }) })))
+  let summary = cached ? styleSummarySchema.parse(cached.output) : await ctx.request('vision', toJson(provider.describeRequest(summaryInput, 'summarize')), async (signal, recordMetadata) => validateOrganization(await provider.summarize(summaryInput, samples.map(sample => sample.reference.imageVersionId), { ...visionBounds(ctx.spec.config, ctx, signal, recordMetadata), validateSummary: validateOrganization, onPhase: phase => ctx.report({ phase: phase === 'analyzing' ? 'summarizing' : phase }), onOutput: delta => ctx.report({ phase: 'receiving', ...delta }) })))
   if (cached && ['visual-curator-summary-v4', 'visual-curator-summary-v5'].includes(z.object({ promptVersion: z.string() }).parse(cached.descriptor).promptVersion)) {
     summary = validateOrganization(summary)
   }

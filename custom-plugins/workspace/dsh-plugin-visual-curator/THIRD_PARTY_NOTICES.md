@@ -1,8 +1,10 @@
 # Third-party notices
 
-ESPCN x3 luminance super-resolution model: [ONNX Model Zoo](https://github.com/onnx/models/tree/main/validated/vision/super_resolution/sub_pixel_cnn_2016), Apache-2.0; full license is in `assets/models/espcn-LICENSE`. The shipped 240078-byte model has SHA256 `85f36ff88cc504a24af5e0602148bc56a8aa09a58eca8c0da2756f3e8186035e`, verified against the official Git LFS pointer. It creates inferred detail, not evidence that missing real detail was recovered.
+## MediaPipe local segmentation
 
-CPU inference: [ONNX Runtime](https://github.com/microsoft/onnxruntime), MIT, loaded through `onnxruntime-web/wasm` only in the bounded enhancement worker. Its dependency distribution includes its license.
+Runtime: [`@mediapipe/tasks-vision` 1.2.3](https://github.com/google-ai-edge/mediapipe), Apache-2.0. A copy of the license is included in `assets/models/mediapipe-LICENSE`. The owned headless-browser runtime loads the package's local WASM assets; it does not fetch runtime scripts or model weights during inference.
+
+Experimental model: Google's [MagicTouch interactive segmenter v2, int8 version 1](https://storage.googleapis.com/mediapipe-models/interactive_segmenter_v2/magic_touch/int8/1/interactive_segmentation.task), as referenced by the [official sample](https://github.com/google-ai-edge/mediapipe-samples-web/blob/main/src/tasks/interactive-segmenter.ts). Local file: `assets/models/interactive_segmentation.task`, 30525312 bytes, SHA256 `38431bc66b883404e8397f74c3579404315b9b52b04a46c6346fe906a7309b03`. The bundle's `manifest.pb` identifies Google LLC and Apache 2.0. The MediaPipe team [confirmed redistribution of this exact V2 model under Apache-2.0](https://github.com/google-ai-edge/mediapipe/issues/6400) on November 18, 2026. The weights are distributed unchanged with the license in `assets/models/mediapipe-LICENSE`.
 
 License for the Cropper.js v2.3.1 development dependency, `@cropper/elements` and its component modules.
 

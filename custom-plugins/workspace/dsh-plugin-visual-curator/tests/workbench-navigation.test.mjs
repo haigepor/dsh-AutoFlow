@@ -68,7 +68,7 @@ test('archived task results link to the exact batch and source image and return 
   assert.equal(canvas.dataset.view,'image');assert.equal(canvas.dataset.source,'source-a');assert.equal(canvas.dataset.run,'saved-a');assert.equal(canvas.dataset.image,'source-image-a')
   assert.notEqual(canvas.dataset.image,image.parentImageVersionId)
   await act(async()=>tab(zh.workflowTaskResults).click())
-  assert(document.querySelector('.vc-result-card'));assert(!document.querySelector('[data-navigation-canvas]'))
+  assert(document.querySelector('.vc-result-card'));assert(document.querySelector('[data-navigation-canvas]')?.closest('[hidden]'))
   await act(async()=>tab(zh.workflowBatchCanvas).click())
   canvas=document.querySelector('[data-navigation-canvas]');assert.equal(canvas.dataset.view,'canvas');assert.equal(canvas.dataset.source,'source-a');assert.equal(canvas.dataset.run,'saved-a')
   assert(!calls.some(row=>['wallpaper-start','wallpaper-continue','wallpaper-plan-update','search-launch-start'].includes(row.operation)))
@@ -86,4 +86,32 @@ test('archived task results link to the exact batch and source image and return 
   canvas=document.querySelector('[data-navigation-canvas]');assert.equal(canvas.dataset.source,'source-a');assert.equal(canvas.dataset.image,'source-image-a');assert.equal(canvas.dataset.run,undefined)
   assert(!calls.some(row=>['wallpaper-start','wallpaper-continue','wallpaper-plan-update','search-launch-start'].includes(row.operation)))
  }finally{await act(async()=>rendered.unmount());store.dispose();dom.window.close();for(const[key,value]of Object.entries(previous))if(value)Object.defineProperty(globalThis,key,value);else delete globalThis[key]}
+})
+
+test('pending session switch to task list keeps navigation shell mounted with localized skeleton and zero-batch canvas never hangs pending',async()=>{
+ const previous=Object.fromEntries(['window','document','IS_REACT_ACT_ENVIRONMENT'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)])),dom=new JSDOM('<div id="root"></div>',{url:'https://fixture.invalid/'})
+ dom.window.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}})
+ Object.assign(globalThis,{window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true})
+ const rendered=createRoot(document.getElementById('root'))
+ let resolveGrant
+ const style={styleId:'style-a',name:'Style A',archived:false,revision:1,draftId:'draft',draftRevision:1,rules:[],conflicts:[],referenceIds:[],releases:[],candidates:[]}
+ const run={runId:'run-a',wallpaper:{runId:'run-a',sourceRunId:'source-a',total:0,outputs:[]},wallpaperTask:true,styleId:style.styleId,kind:'crop',status:'completed',counts:{},warnings:[],results:[]}
+ const snapshot={configuration:{...resolveCurrentConfig({}),visionConfigured:true},styles:[style],images:[],runs:[],usages:[],splits:[],evaluations:[],exports:[],suggestions:[]}
+ const store=createCuratorStore({invoke:async(operation)=>{if(operation==='snapshot')return snapshot;if(operation==='session-open')return await new Promise(resolve=>{resolveGrant=resolve});if(operation==='run-get')return run;throw new Error(operation)}})
+ const Workbench=createWorkbench(React,ui),batches={watch(){return()=>{}},select(){},refresh(){},more:async()=>{},moreImages:async()=>{},remove:async()=>{},removeWorkflow:async()=>{}}
+ const useWorkbench=select=>select(React.useSyncExternalStore(store.subscribe,store.getSnapshot)),props={useWorkbench,useVisionModels:select=>select({status:'idle'}),useDatasets:select=>select({entries:[],submissions:[]}),useLaunches:select=>select({entries:[]}),useSearchBatches:select=>select({styleId:style.styleId,batchId:'',page:null}),actions:{...store,batches,datasets:{},launches:{}},t:key=>zh[key]}
+ try{
+  await store.reload()
+  await act(async()=>rendered.render(h(Workbench,props)))
+  let opening
+  await act(async()=>{opening=store.openTask('run-a','session-pending')})
+  assert.ok(document.querySelector('.vc-pagebar [role="tablist"][aria-label="'+zh.workbench+'"]'),'pagebar must stay mounted during task list load')
+  assert.ok(document.querySelector('[role="tablist"][aria-label="'+zh.workflowNavigation+'"]'),'workflow nav must stay mounted during task list load')
+  assert.ok(document.querySelector('.vc-task-skeleton'),'localized task list skeleton should render during session transition')
+  resolveGrant({sessionToken:'grant'})
+  await act(async()=>{await opening})
+  const tab=name=>[...document.querySelectorAll('[role="tablist"][aria-label="'+zh.workflowNavigation+'"] [role="tab"]')].find(item=>item.textContent===name)
+  await act(async()=>tab(zh.workflowBatchCanvas).click())
+  assert.equal(document.querySelector('[data-route-pending]'),null)
+ }finally{resolveGrant?.({sessionToken:'cleanup'});await act(async()=>rendered.unmount());store.dispose();dom.window.close();for(const[key,value]of Object.entries(previous))if(value)Object.defineProperty(globalThis,key,value);else delete globalThis[key]}
 })

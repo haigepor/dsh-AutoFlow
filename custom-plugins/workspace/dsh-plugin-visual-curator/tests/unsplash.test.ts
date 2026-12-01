@@ -160,3 +160,101 @@ test('a server repeating the first page cannot create an endless gallery continu
   const first = await api.photos({ kind: 'search', query: 'park' }, null, 2, bounds)
   await assert.rejects(api.photos({ kind: 'search', query: 'park' }, first.nextCursor, 2, bounds), /continuation/i)
 })
+
+test('search forwards orientation, editorial order and plus filters while mapping promoted, likes and related photos', async () => {
+  const calls: { path: string; params: Readonly<Record<string, string | number>> }[] = []
+  const api = new UnsplashApi({
+    async request(path, params) {
+      calls.push({ path, params })
+      if (path === '/search/photos') {
+        return {
+          total: 2, total_pages: 1,
+          results: [
+            { ...photo('ed-1'), width: 2000, height: 3000, promoted_at: '2026-01-01T00:00:00Z', likes: 420 },
+            { ...photo('plain-2'), width: 2000, height: 3000, promoted_at: null, likes: 3, plus: true },
+          ],
+        }
+      }
+      if (path === '/photos/ed-1/related') {
+        const page = Number(params.page ?? 1)
+        return {
+          total: 2,
+          results: page === 1
+            ? [{ ...photo('rel-1'), width: 2400, height: 3600, promoted_at: '2026-02-01T00:00:00Z', likes: 99 }]
+            : [{ ...photo('rel-2'), width: 2400, height: 3600 }],
+        }
+      }
+      throw new Error(`Unexpected path: ${path}`)
+    },
+  })
+  const provider = new UnsplashSourceProvider(api)
+  const searchPage = await provider.search({ query: 'meadow girl', pageSize: 20, orientation: 'portrait', orderBy: 'editorial', plus: 'none' }, null, bounds)
+  assert.equal(calls[0]?.path, '/search/photos')
+  assert.deepEqual(calls[0]?.params, { query: 'meadow girl', orientation: 'portrait', order_by: 'editorial', plus: 'none', page: 1, per_page: 20 })
+  assert.equal(searchPage.items[0]?.promoted, true)
+  assert.equal(searchPage.items[0]?.likes, 420)
+  assert.equal(searchPage.items[1]?.promoted, undefined)
+  assert.equal(searchPage.items[1]?.likes, 3)
+
+  await assert.rejects(provider.search({ query: 'meadow girl', pageSize: 20, filter: 'raw=1' }, null, bounds), /filter/i)
+
+  const rel1 = await provider.related('ed-1', null, 1, bounds)
+  assert.equal(calls[1]?.path, '/photos/ed-1/related')
+  assert.equal(rel1.items[0]?.providerAssetId, 'rel-1')
+  assert.equal(rel1.items[0]?.promoted, true)
+  assert.ok(rel1.nextCursor)
+  const rel2 = await provider.related('ed-1', rel1.nextCursor, 1, bounds)
+  assert.equal(rel2.items[0]?.providerAssetId, 'rel-2')
+  assert.equal(rel2.nextCursor, null)
+})
+
+test('visual search uploads to validated S3 grant, registers by upload key, and queries bare by_image results', async () => {
+  const requests: string[] = []
+  let uploaded: { url: string; fields: Readonly<Record<string, string>>; filename: string; mime: string } | undefined
+  let posted: { path: string; body: Readonly<Record<string, string>> } | undefined
+  const provider = new UnsplashSourceProvider(new UnsplashApi({
+    async request(path, params) {
+      requests.push(`${path}?${new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString()}`)
+      if (path === '/search/by_image/upload') {
+        return { url: 'https://searched-images.s3.us-west-2.amazonaws.com', method: 'POST', fields: { key: 's3-key-123', policy: 'encoded-policy' } }
+      }
+      if (path === '/search/by_image/vs-uuid-456') {
+        return {
+          total: 2, total_pages: 1,
+          results: [
+            { ...photo('vis-1'), width: 1800, height: 2700, promoted_at: '2026-03-01T00:00:00Z' },
+            { ...photo('vis-2'), width: 2000, height: 1500 },
+          ],
+        }
+      }
+      throw new Error(`Unexpected GET ${path}`)
+    },
+    async uploadPresigned(url, fields, file) {
+      uploaded = { url, fields, filename: file.filename, mime: file.mime }
+      return '<PostResponse><Key>s3-key-123</Key></PostResponse>'
+    },
+    async postJson(path, body) {
+      posted = { path, body }
+      return { uuid: 'vs-uuid-456' }
+    },
+  }))
+
+  const page = await provider.searchByImage({ bytes: Buffer.from([1, 2, 3]), mime: 'image/jpeg' }, 20, bounds)
+  assert.equal(uploaded?.url, 'https://searched-images.s3.us-west-2.amazonaws.com')
+  assert.deepEqual(uploaded?.fields, { key: 's3-key-123', policy: 'encoded-policy' })
+  assert.equal(uploaded?.mime, 'image/jpeg')
+  assert.deepEqual(posted, { path: '/search/by_image', body: { upload: 's3-key-123' } })
+  assert.equal(requests[1], '/search/by_image/vs-uuid-456?page=1&per_page=20')
+  assert.deepEqual(page.items.map(item => item.providerAssetId), ['vis-1', 'vis-2'])
+  assert.equal(page.items[0]?.promoted, true)
+
+  const unsafeOrigin = new UnsplashApi({
+    request: async () => ({ url: 'https://evil.example.test/upload', method: 'POST', fields: { key: 'k' } }),
+    uploadPresigned: async () => '<PostResponse><Key>k</Key></PostResponse>',
+    postJson: async () => ({ uuid: 'u1' }),
+  })
+  await assert.rejects(unsafeOrigin.createVisualSearch({ bytes: Buffer.from([1]), mime: 'image/jpeg' }, bounds))
+
+  const readOnlyApi = new UnsplashApi({ request: async () => ({}) })
+  await assert.rejects(readOnlyApi.createVisualSearch({ bytes: Buffer.from([1]), mime: 'image/jpeg' }, bounds), { code: 'capability-unavailable' })
+})

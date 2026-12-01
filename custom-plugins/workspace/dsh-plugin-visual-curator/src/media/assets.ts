@@ -3,6 +3,7 @@ import { constants } from 'node:fs'
 import { link, lstat, mkdir, open, readdir, realpath, unlink } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import sharp from 'sharp'
+import type { ImageStorageFileId } from '../shared/image-storage.ts'
 import { checkCancelled, invalidInput, MediaError } from './errors.ts'
 import { resolveCrop } from './geometry.ts'
 import type { CropUsage, ImageGeometry, NormalizedRect, PixelRect } from './geometry.ts'
@@ -53,7 +54,7 @@ function rejectAnimation(bytes: Buffer, mime: string): void {
   }
 }
 
-/** Stores immutable digest blobs; only committed domain references authorize delivery.
+/** Stores immutable digest blobs; delivery requires domain ownership or profile-owner storage authorization.
  * Failed imports can leave private, unreferenced blobs; callers never publish their references.
  */
 export class AssetFiles {
@@ -77,9 +78,11 @@ export class AssetFiles {
   /** Preview private files, or remove only the confirmed unreferenced digest files while the Host excludes active work.
    * @param retained Storage references from every committed record and receipt, including hidden history.
    * @param expectedRevision Human-confirmed preview; absence performs no deletion.
+   * @param remove Explicitly confirmed image ids or all image blobs; absence protects referenced files.
+   * @param excluded Image ids deselected from a whole-library selection.
    * @returns Aggregate usage and the exact amount removed; paths and record contents remain private.
    */
-  maintainStorage(retained: ReadonlySet<string>, expectedRevision?: string) {
+  maintainStorage(retained: ReadonlySet<string>, expectedRevision?: string, remove?: readonly string[] | 'all', excluded?: ReadonlySet<string>) {
     const work = this.writing.then(async () => {
       const inventory = async () => {
         const files = await imageStorageInventory(this.root)
@@ -90,7 +93,9 @@ export class AssetFiles {
       const preview = await inventory()
       if (expectedRevision !== undefined && preview.revision !== expectedRevision) throw new MediaError('revision-conflict', 'image-storage', false, 'Image storage changed after the preview.', 'Refresh the storage preview before cleaning.')
       if (expectedRevision === undefined) { const { unused, ...view } = preview; return view }
-      for (const file of preview.unused) {
+      const selected = remove === undefined ? preview.unused : (await imageStorageInventory(this.root)).filter(file => isImageStorageBlob(file.ref) && (remove === 'all' ? !excluded?.has(file.ref.slice(9)) : remove.includes(file.ref.slice(9))))
+      if (remove !== undefined && remove !== 'all' && selected.length !== new Set(remove).size) throw new MediaError('revision-conflict', 'image-storage', false, 'The selected images are no longer in this storage inventory.', 'Refresh storage before deleting images.')
+      for (const file of selected) {
         await this.privateDirectories(file.ref.slice(9), false)
         const path = join(this.root, file.ref)
         const stat = await lstat(path)
@@ -98,10 +103,26 @@ export class AssetFiles {
         await unlink(path)
       }
       const { unused, ...view } = await inventory()
-      return { ...view, freedBytes: preview.reclaimableBytes, freedFiles: preview.reclaimableFiles }
+      return { ...view, freedBytes: selected.reduce((sum, file) => sum + file.bytes, 0), freedFiles: selected.length }
     })
     this.writing = work.then(() => {}, () => {})
     return work
+  }
+
+  /** @returns Regular image blobs in the configured image directory; no task or owner files. */
+  async storageFiles() { return (await imageStorageInventory(this.root)).filter(file => isImageStorageBlob(file.ref)) }
+
+  /** Read a profile-owner-selected digest file, including saved images no longer referenced by a task.
+   * @param id Validated image-storage digest, never a filesystem path.
+   * @param thumbnail Whether to return a bounded WebP preview instead of the saved raster.
+   * @param signal Request cancellation.
+   * @returns Verified raster bytes and MIME type; no file or directory is changed.
+   */
+  async storageImage(id: ImageStorageFileId, thumbnail: boolean, signal: AbortSignal) {
+    const ref = storageRef(id), stat = await lstat(join(this.root, ref))
+    const blob = { digest: id, storageRef: ref, byteLength: stat.size, mime: '' }
+    const bytes = thumbnail ? await this.thumbnail(blob, signal) : await this.read(blob, signal)
+    return { bytes, mime: rasterMime(bytes) }
   }
 
   /** Drain old-directory readers and writes, durably publish the selected root, then release reads against the new root.
@@ -126,11 +147,12 @@ export class AssetFiles {
    * @param input Authorized upload bytes; input is copied before asynchronous work.
    * @param declaredMime Optional HTTP/upload MIME; absent uses verified magic and decoder format.
    * @param signal Optional cancellation; absent allows completion.
+   * @param kind Internal rendered rasters use storage, pixel and dimension bounds; external files retain the import byte limit.
    * @returns Immutable original, normalized and preview references; no domain metadata is committed.
    */
-  async importBytes(input: Uint8Array, declaredMime?: string, signal?: AbortSignal): Promise<ImportedFiles> {
+  async importBytes(input: Uint8Array, declaredMime?: string, signal?: AbortSignal, kind: 'external' | 'rendered' = 'external'): Promise<ImportedFiles> {
     try {
-      const { bytes, mime, metadata } = await this.checkedRaster(input, declaredMime, signal)
+      const { bytes, mime, metadata } = await this.checkedRaster(input, declaredMime, signal, kind === 'rendered' ? this.limits.maxStorageBytes : this.limits.maxFileBytes)
       const sourceOrientation = metadata.orientation ?? 1
       const normalized = await sharp(bytes, { limitInputPixels: this.limits.maxPixels }).autoOrient().toColourspace('srgb').png().toBuffer({ resolveWithObject: true })
       const preview = await sharp(normalized.data, { limitInputPixels: this.limits.maxPixels }).resize({ width: this.limits.previewMaxDimension, height: this.limits.previewMaxDimension, fit: 'inside', withoutEnlargement: true }).webp({ lossless: true }).toBuffer({ resolveWithObject: true })
@@ -170,9 +192,9 @@ export class AssetFiles {
     }
   }
 
-  private async checkedRaster(input: Uint8Array, declaredMime: string | undefined, signal: AbortSignal | undefined) {
+  private async checkedRaster(input: Uint8Array, declaredMime: string | undefined, signal: AbortSignal | undefined, maxBytes = this.limits.maxFileBytes) {
     checkCancelled(signal)
-    if (input.byteLength === 0 || input.byteLength > this.limits.maxFileBytes) throw invalidInput('Image bytes exceed the configured import limit.')
+    if (input.byteLength === 0 || input.byteLength > maxBytes) throw invalidInput('Image bytes exceed the configured import limit.')
     const bytes = Buffer.from(input), mime = rasterMime(bytes)
     rejectAnimation(bytes, mime)
     if (declaredMime !== undefined && declaredMime.split(';')[0]?.trim().toLowerCase() !== mime) throw invalidInput('The declared image MIME does not match its bytes.')

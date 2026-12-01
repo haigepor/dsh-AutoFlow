@@ -1,4 +1,6 @@
-import { createDirectCropPage, directCropVisible, directCropWorkspaceKey, type DirectCropInvoke } from './direct-crop.tsx'
+import { createImageStorageDialog } from './image-storage.tsx'
+import { createDirectCropPage, type DirectCropInvoke } from './direct-crop.tsx'
+import { directCropVisible, directCropWorkspaceKey } from './workspace-mode.ts'
 import { isMatchingRule } from '../shared/reference-semantics.ts'
 import { createImageGallery } from './image-gallery.tsx'
 import { createReferenceStateHook } from './reference-state.ts'
@@ -19,6 +21,8 @@ import { createStyleProfileDialog } from './style-profile-dialog.tsx'
 import { createGallerySettings } from './gallery-settings.tsx'
 import { createGalleryReferenceDialog } from './gallery-reference-dialog.tsx'
 import type { WorkbenchText } from './workbench-locale.ts'
+import type { WallpaperLiveConversation } from './wallpaper-live-conversation.ts'
+import type { WallpaperBatchSidebar } from './wallpaper-batch-sidebar.tsx'
 import { createSearchBatchResults, createSearchBatchSkeleton } from './search-batch-results.tsx'
 import type { SearchBatchesState, SearchBatchesStore } from './search-batches-store.ts'
 import { galleryTaskActive, galleryTaskRecoverable, galleryTaskProgress, type GalleryTaskView } from '../shared/gallery-task.ts'
@@ -37,10 +41,11 @@ import { analysisPhaseLabel, createAnalysisDialog } from './analysis-dialog.tsx'
 import { createTaskDialog } from './task-dialog.tsx'
 import { createSearchLaunchUI } from './search-launch-dialog.tsx'
 import type { SearchLaunchState, SearchLaunchStore } from './search-launch-store.ts'
+import type { ScheduledPipelineProgressState } from './scheduled-pipeline-progress.ts'
 import { createSelectField } from './select-field.tsx'
 import { defaultImageModel, imageModelsForRoute, imageOptionsSchema, imageRouteReady, type ImageOptions } from './image-sources.ts'
 import { createCanvasTaskDialog } from './canvas-task-dialog.tsx'
-import { createTaskHistory } from './task-history.tsx'
+import { createTaskHistory, createTaskResultsSkeleton } from './task-history.tsx'
 import { createWorkflowNavigation } from './workflow-navigation.tsx'
 import { createWorkbenchSelector } from './workbench-state.ts'
 import referenceEmptyArtwork from '../../assets/reference-collection-empty-v1.webp'
@@ -57,6 +62,7 @@ export interface WorkbenchProps extends PropsRenderFactories {
   useDatasets<T>(select: (state: DatasetClientState) => T): T
   useLaunches<T>(select: (state: SearchLaunchState) => T): T
   useSearchBatches?<T>(select: (state: SearchBatchesState) => T): T
+  useScheduledPipeline?<T>(select: (state: ScheduledPipelineProgressState) => T): T
   t: WorkbenchText
   welcomeImage: string
   logoImage: string
@@ -65,6 +71,8 @@ export interface WorkbenchProps extends PropsRenderFactories {
     directScope?(): string
     directView?(active: boolean): void
     wallpaper?: import('./wallpaper-canvas.tsx').WallpaperInvoke
+    liveConversation?: WallpaperLiveConversation
+    batchSidebar?: WallpaperBatchSidebar | undefined
     datasets: Pick<DatasetStore, 'start' | 'refresh' | 'loadMore' | 'filter' | 'open' | 'moreSamples' | 'filterSamples' | 'closeDetail' | 'dismiss' | 'remove'>
     batches?: Pick<SearchBatchesStore, 'watch' | 'select' | 'refresh' | 'more' | 'moreImages' | 'remove' | 'removeWorkflow' | 'detail'>
     launches: Pick<SearchLaunchStore, 'start' | 'retry' | 'stop' | 'forget' | 'refresh' | 'loadOptions' | 'loadDatasets' | 'openSession'>
@@ -83,10 +91,10 @@ export interface WorkbenchProps extends PropsRenderFactories {
 }
 
 /** Create stable components once per module factory, sharing the shell's React instance.
- * @param React Shell React runtime. @param ui Existing DSH primitive library. @returns Slot-ready workspace component.
+ * @param React Shell React runtime. @param ui Existing DSH primitive library. @param loadPreview Profile-owned preview loading when the page is split from its entry. @returns Slot-ready workspace component.
  */
-export function createWorkbench(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
-  const DirectCropPage = createDirectCropPage(React, ui)
+export function createWorkbench(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives'), loadPreview?: typeof import('./preview-loader.ts').sharedPreviewLoader.load) {
+  const DirectCropPage = createDirectCropPage(React, ui), ImageStorageDialog = createImageStorageDialog(React, ui)
   const CanvasTaskDialog = createCanvasTaskDialog(React, ui)
   const { Button, Input, TextArea, Tag, Pill, StateDot, Modal, Menu, SegmentedTabs, DisclosureRow, AnimatedCollapse, Checkbox } = ui
   const id = () => crypto.randomUUID()
@@ -101,7 +109,7 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
     const state = useDatasets(value => value), notice = datasetNotice(state, style.styleId)
     return <DatasetProgress {...notice} t={t} readError={state.error} onRefresh={() => { void actions.datasets.refresh() }} onOpen={onOpen} onView={onView} onRetry={() => { if (notice.submission) void actions.datasets.start({ id: notice.submission.profileId, styleId: style.styleId, sampleScope: notice.submission.sampleScope }) }} onDismiss={() => { if (notice.entry) actions.datasets.dismiss(notice.entry.id) }} />
   }
-  const ReferencePreview = createReferencePreview(React, ui), ImageGallery = createImageGallery(React, ui), ReferenceEditor = createReferenceEditor(React, ui)
+  const ReferencePreview = createReferencePreview(React, ui, loadPreview), ImageGallery = createImageGallery(React, ui), ReferenceEditor = createReferenceEditor(React, ui)
   const TaskReferenceDialog = createTaskReferenceDialog(React, ui)
   const ServerReferenceDialog = createServerReferenceDialog(React, ui)
   const { GalleryLoadMore, GallerySkeleton } = createGalleryMedia(React, ui)
@@ -113,7 +121,7 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
     const reanalysisDisabled = !style?.referenceIds.length || !state.snapshot?.configuration.visionConfigured || state.pending.includes(`analysis:${styleId}`) || state.analysisTasks.some(task => task.styleId === styleId && (analysisActive(task.status) || ['paused', 'interrupted'].includes(task.status))) || state.galleryTasks.some(task => task.styleId === styleId && galleryTaskActive(task.status))
     return <AnalysisDialog state={state} t={t} renderFactorySlot={renderFactorySlot} onReadInput={requestId => void actions.loadAnalysisInput(requestId)} onClose={actions.closeAnalysis} onStop={runId => void actions.stopAnalysis(runId)} onPause={runId => void actions.pauseAnalysis(runId)} onResume={runId => void actions.resumeAnalysis(runId)} onReanalyze={onReanalyze} reanalysisDisabled={reanalysisDisabled} onRetry={() => void actions.refreshAnalysisDetail()} />
   }
-  const TaskHistory = createTaskHistory(React, ui)
+  const TaskHistory = createTaskHistory(React, ui), TaskResultsSkeleton = createTaskResultsSkeleton(React)
   const WorkflowNavigation = createWorkflowNavigation(React, ui)
   const SearchBatchResults = createSearchBatchResults(React, ui), BatchSkeleton = createSearchBatchSkeleton(React)
   const TaskDialog = createTaskDialog(React, ui)
@@ -255,7 +263,7 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
       {saveError && <p role="alert">{t('error')} · {saveError.safeMessage || saveError.code}</p>}
       {panel === 'vision' && <footer className="vc-settings-footer"><small>{t('configHint')}</small><Button variant="primary" className="vc-primary-action" type="submit" disabled={saving || catalog.status !== 'ready' || !selectedModel} aria-busy={saving}>{saving && <StateDot state="ongoing" />}{t(saving ? 'busy' : 'saveConfig')}</Button></footer>}
     </form>
-    <Modal open={keyDialog !== null} onClose={closeKeyDialog} title={t(keyDialog === 'replace' ? 'imageGenerationReplaceKey' : 'imageGenerationAddKey')} closeLabel={t('close')} className="vc-image-key-modal" footer={<div className="vc-direct-dialog-actions"><Button variant="outline" disabled={saving || keySaving} onClick={closeKeyDialog}>{t('cancel')}</Button><Button variant="primary" type="submit" form={`${settingsId}-key-form`} disabled={saving || keySaving || (keyDialog === 'replace' ? !replaceKeyValue.trim() : !newKeyLabel.trim() || !newKeyValue.trim())} aria-busy={keySaving}>{keySaving && <StateDot state="ongoing" />}{t(keyDialog === 'replace' ? 'imageGenerationReplaceKey' : 'imageGenerationAddKey')}</Button></div>}>
+    <Modal open={keyDialog !== null} onClose={closeKeyDialog} title={t(keyDialog === 'replace' ? 'imageGenerationReplaceKey' : 'imageGenerationAddKey')} closeLabel={t('close')} className="vc-dialog vc-image-key-modal" footer={<div className="vc-direct-dialog-actions"><Button variant="outline" disabled={saving || keySaving} onClick={closeKeyDialog}>{t('cancel')}</Button><Button variant="primary" type="submit" form={`${settingsId}-key-form`} disabled={saving || keySaving || (keyDialog === 'replace' ? !replaceKeyValue.trim() : !newKeyLabel.trim() || !newKeyValue.trim())} aria-busy={keySaving}>{keySaving && <StateDot state="ongoing" />}{t(keyDialog === 'replace' ? 'imageGenerationReplaceKey' : 'imageGenerationAddKey')}</Button></div>}>
       <form id={`${settingsId}-key-form`} onSubmit={event => { event.preventDefault(); if (!keySaving && !saving) void (keyDialog === 'replace' ? replaceImageKey() : addImageKey()) }}>
         <fieldset className="vc-settings-modal-fields vc-image-key-form" disabled={saving || keySaving}>
           <label htmlFor={`${settingsId}-key-name`}>{t('imageGenerationKeyLabel')}<Input id={`${settingsId}-key-name`} required readOnly={keyDialog === 'replace'} value={keyDialog === 'replace' ? config.imageSources.apiKeys.find(profile => profile.id === replaceKeyId)?.label ?? '' : newKeyLabel} maxLength={80} onChange={event => setNewKeyLabel(event.target.value)} /></label>
@@ -265,7 +273,7 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
         </fieldset>
       </form>
     </Modal>
-    <Modal open={advancedOpen} onClose={() => { if (!saving) { setAdvancedOpen(false); setSource(config.source); setSourceKey('') } }} title={t('galleryCustomSource')} closeLabel={t('close')} className="vc-custom-source-modal" contentClassName="vc-custom-source-scroll" footer={<div className="vc-dataset-actions"><Button variant="outline" disabled={saving} onClick={() => { setAdvancedOpen(false); setSource(config.source); setSourceKey('') }}>{t('cancel')}</Button><Button variant="primary" type="submit" form={settingsId + '-source-form'} disabled={saving}>{t(saving ? 'busy' : 'saveConfig')}</Button></div>}>
+    <Modal open={advancedOpen} onClose={() => { if (!saving) { setAdvancedOpen(false); setSource(config.source); setSourceKey('') } }} title={t('galleryCustomSource')} closeLabel={t('close')} className="vc-dialog vc-custom-source-modal" contentClassName="vc-custom-source-scroll" footer={<div className="vc-dataset-actions"><Button variant="outline" disabled={saving} onClick={() => { setAdvancedOpen(false); setSource(config.source); setSourceKey('') }}>{t('cancel')}</Button><Button variant="primary" type="submit" form={settingsId + '-source-form'} disabled={saving}>{t(saving ? 'busy' : 'saveConfig')}</Button></div>}>
       <form id={settingsId + '-source-form'} onSubmit={event => { event.preventDefault(); save('source') }}><fieldset className="vc-settings-modal-fields" disabled={saving}><div className="vc-stack">
           <p>{t('galleryHint')}</p>
           <label>{t('endpoint')}<Input type="url" value={source.endpoint} onChange={event => setSource({ ...source, endpoint: event.target.value, provider: 'generic' })} /></label>
@@ -315,10 +323,17 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
   }
   function StyleEditor({ canvasAction, onSearch, onDirectCrop, canSearch, hasRecoverableRun, scopeSessionId, searchTrigger, style, snapshot, actions, t, report, busy, query, onQuery, clearQuery, openGallerySettings, task, referencePage, pendingStart, analysisRequest, onAnalysisRequestHandled, previewRefresh, workspaceView, onViewChange, viewId, useDatasets }: { canvasAction?: { serial: number; kind: 'references' | 'profile' } | undefined; onSearch(): void; onDirectCrop?: (() => void) | undefined; canSearch: boolean; hasRecoverableRun?: boolean | undefined; scopeSessionId?: string | undefined; searchTrigger: React.RefObject<HTMLButtonElement>; pendingStart: boolean; analysisRequest?: number | undefined; onAnalysisRequestHandled(): void; previewRefresh: number; style: StyleView; snapshot: CuratorSnapshot; actions: WorkbenchProps['actions']; t: WorkbenchText; report(work: () => Promise<unknown>): void; busy: boolean; query: string; onQuery(value: string): void; clearQuery(): void; openGallerySettings(): void; task: GalleryTaskView | undefined; referencePage: ClientState['referencePages'][string] | undefined; workspaceView: 'references' | 'execution' | 'datasets'; onViewChange(value: 'references' | 'execution' | 'datasets'): void; viewId: string; useDatasets: WorkbenchProps['useDatasets'] }) {
     const referencesView = workspaceView === 'references'
+    const [visitedReferences, setVisitedReferences] = React.useState(referencesView)
+    const [visitedDatasets, setVisitedDatasets] = React.useState(workspaceView === 'datasets')
+    React.useEffect(() => {
+      if (referencesView) setVisitedReferences(true)
+      else if (workspaceView === 'datasets') setVisitedDatasets(true)
+    }, [referencesView, workspaceView])
     const referencing = !!task && galleryTaskActive(task.status)
     const referenceProgress = task ? galleryTaskProgress(task) : undefined
     const rules = style.modelProfile ? style.modelProfile.options.filter(option => option.enabled && isMatchingRule(option.rule)).map(option => option.rule) : style.rules.filter(isMatchingRule)
     const [role, setRole] = React.useState<'positive' | 'negative'>('positive')
+    const [analysisMenuOpen, setAnalysisMenuOpen] = React.useState(false)
     const [editingReference, setEditingReference] = React.useState<CuratorSnapshot['images'][number] | null>(null)
     React.useEffect(() => { setEditingReference(null) }, [style.styleId])
     const [filter, setFilter] = React.useState<'all' | 'positive' | 'negative' | 'undecided'>('all')
@@ -346,7 +361,7 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
     const analysisPlan = fullAnalysisPlan ? selectAnalysisReferences(fullAnalysisPlan, analysisScope) : null
     const scopeDescriptionId = React.useId()
     const handledAnalysisRequest = React.useRef<number | undefined>(undefined)
-    const referenceState = useReferenceState(actions.referenceState, style.styleId, style.revision, `${style.analysis?.runId ?? ''}:${style.analysis?.status ?? ''}:${style.analysis?.observed ?? 0}:${snapshot.configuration.revision}:${snapshot.workspaceRevision ?? ''}`, scopeSessionId, referencesView)
+    const referenceState = useReferenceState(actions.referenceState, style.styleId, style.revision, `${style.analysis?.runId ?? ''}:${style.analysis?.status ?? ''}:${style.analysis?.observed ?? 0}:${style.modelProfile?.id ?? ''}:${style.modelProfile?.analysisRunId ?? ''}:${snapshot.configuration.revision}:${snapshot.workspaceRevision ?? ''}`, scopeSessionId, referencesView)
     const referenceStates = React.useMemo(() => new Map<string, ReferenceState['entries'][number]['state']>(referenceState.displayPlan?.entries.map(entry => [entry.imageVersionId, entry.state]) ?? []), [referenceState.displayPlan])
     const [expandedGroups, setExpandedGroups] = React.useState<string[]>([])
     const inspectorId = React.useId()
@@ -445,38 +460,20 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
         {analysisBusy && <picture className="vc-profile-analysis-art" aria-hidden="true"><source media="(prefers-reduced-motion: reduce)" srcSet={analysisPoster} /><img src={analysisTransition ? analysisPoster : analysisAnimation} alt="" width={120} height={120} decoding="async" /></picture>}
         {analysisBusy && analysis && analysis.total > 0 && <div className="vc-profile-analysis-track" role="progressbar" aria-label={t('analysisProgress')} aria-valuemin={0} aria-valuemax={analysis.total} aria-valuenow={analysis.observed}><span style={{ width: `${Math.min(100, analysis.observed / analysis.total * 100)}%` }} /></div>}
       </div>
-      {summary && <section className="vc-profile-intro"><h3>{summary.name}</h3><p>{summary.summary}</p></section>}
+      {summary && <section className="vc-profile-intro"><h3>{summary.name}</h3><p>{summary.summary}</p><Button size="sm" variant="ghost" onClick={() => setDatasetOpen(true)}>{t('profileReadMore')}<ui.IconChevronRightOutlineRegular size={14} /></Button></section>}
       {style.modelProfile?.stale && <p className="vc-notice">{t('analysisStale')}</p>}
       <ProfileRules rules={rules} expanded={expandedGroups} onToggle={dimension => setExpandedGroups(current => current.includes(dimension) ? current.filter(value => value !== dimension) : [...current, dimension])} t={t} />
       {!!groups.length && <section className="vc-profile-groups"><div className="vc-readonly-rule-summary"><h3>{t('profileVariants')}</h3></div>{groups.map(group => <DisclosureRow key={group.groupId} className="vc-profile-variant" rowClassName="vc-profile-disclosure-row" contentClassName="vc-profile-disclosure-content" titleClassName="vc-profile-disclosure-title" icon={<ui.IconChevronDownOutlineRegular size={14} />} title={group.name} open={expandedGroups.includes(group.groupId)} expandable expandOnRowClick onToggle={() => setExpandedGroups(current => current.includes(group.groupId) ? current.filter(value => value !== group.groupId) : [...current, group.groupId])}><p className="vc-profile-variant-description">{group.description}</p></DisclosureRow>)}</section>}
       <footer className="vc-profile-actions">
+        <div className="vc-profile-action-heading"><span>{t('profileAnalysisActions')}</span>{analysis && <Button size="sm" variant="ghost" onClick={() => actions.openAnalysis(analysis.runId)}><ui.IconListPenOutlineRegular size={14} />{t('analysisProcess')}</Button>}</div>
         <div className="vc-profile-analysis-actions">
           {analysisRecoverable && analysis ? <Button variant="outline" disabled={busy || referencing || !snapshot.configuration.visionConfigured} aria-busy={busy || undefined} onClick={() => report(() => actions.resumeAnalysis(analysis.runId))}>{busy && <StateDot state="ongoing" />}{t('resumeAnalysis')}</Button> : <Button variant="outline" disabled={analysisDisabled || analysisBusy} aria-busy={analysisBusy || undefined} onClick={() => analyze()}>{analysisBusy ? <StateDot state="ongoing" /> : <ui.IconSparkleRegular size={16} />}{t(analysisBusy ? 'analysisBusy' : analysis || style.modelProfile || task && !referencing ? 'resumeAnalysis' : 'analyze')}</Button>}
-          {(analysis || style.modelProfile) && <Button variant="outline" disabled={analysisDisabled || analysisBusy} onClick={() => analyze('all')}>{t('reanalyze')}</Button>}
+          {(analysis || style.modelProfile) && <Menu className="vc-profile-more" listClassName="vc-menu" portal open={analysisMenuOpen} onClose={() => setAnalysisMenuOpen(false)} items={[{ id: 'reanalyze', label: t('reanalyze'), disabled: analysisDisabled || analysisBusy }]} onSelect={() => { setAnalysisMenuOpen(false); analyze('all') }} anchor={<Button variant="outline" aria-label={t('profileAnalysisActions')} aria-haspopup="menu" aria-expanded={analysisMenuOpen} onClick={() => setAnalysisMenuOpen(value => !value)}><ui.IconChevronDownOutlineRegular size={14} /></Button>} />}
         </div>
-        <Button variant="outline" disabled={!summary} onClick={() => setDatasetOpen(true)}>{t('openProfile')}<ui.IconChevronRightOutlineRegular size={14} /></Button>
-        <Button variant="ghost" disabled={!analysis} onClick={() => { if (analysis) actions.openAnalysis(analysis.runId) }}><ui.IconListPenOutlineRegular size={16} />{t('analysisProcess')}</Button>
       </footer>
     </>
-    const secondaryCreate = workspaceView === 'execution' && !!hasRecoverableRun
     return <div className="vc-image-workspace" data-inspector-open={inspectorOpen && referencesView} data-view={workspaceView}>
-      <div className="vc-execution-nav"><SegmentedTabs className="vc-workspace-tabs vc-execution-tabs" variant="segmented" label={t('workbench')} value={workspaceView} onChange={onViewChange} items={[{ value: 'references', label: t('referencesView'), id: `${viewId}-references-tab`, panelId: `${viewId}-references` }, { value: 'execution', label: t('execution'), id: `${viewId}-execution-tab`, panelId: `${viewId}-execution` }, { value: 'datasets', label: t('datasets'), id: `${viewId}-datasets-tab`, panelId: `${viewId}-datasets` }]} />
-        <div className="vc-execution-actions">{scopeSessionId && <span className="vc-session-badge"><Tag tone="info">{t('taskSession')}</Tag></span>}<div className="vc-reference-actions">{referencesView && <>
-          <ui.Tooltip portal side="bottom" disabled={inspectorOpen} label={t(analysisBusy ? 'analysisBusy' : 'profileInspector')}><Button ref={inspectorToggle} hidden={inspectorOpen} className="vc-toolbar-action vc-profile-dock-toggle" variant="ghost" aria-label={t('profileInspector')} aria-expanded={inspectorOpen} aria-controls={inspectorId} onClick={() => setInspectorOpen(true)}>{analysisBusy ? <StateDot state="ongoing" /> : <ui.IconListPenOutlineRegular size={16} />}<span>{t('profileInspector')}</span></Button></ui.Tooltip>
-          <ui.Tooltip portal side="bottom" disabled={inspectorModalOpen} label={t(analysisBusy ? 'analysisBusy' : 'profileInspector')}><Button hidden={inspectorModalOpen} className="vc-toolbar-action vc-profile-modal-toggle" variant="ghost" aria-label={t('profileInspector')} aria-haspopup="dialog" aria-expanded={inspectorModalOpen} onClick={() => setInspectorModalOpen(true)}>{analysisBusy ? <StateDot state="ongoing" /> : <ui.IconListPenOutlineRegular size={16} />}<span>{t('profileInspector')}</span></Button></ui.Tooltip>
-          <Menu className="vc-import-picker" listClassName="vc-menu" open={importMenuOpen} onClose={() => setImportMenuOpen(false)} portal autoFocus selectedId={`role:${role}`} items={[
-            { type: 'label', id: 'import-role', text: t('role') },
-            ...(['positive', 'negative'] as const).map(value => ({ id: `role:${value}`, label: t(value) })),
-            { type: 'separator', id: 'role-separator' },
-            { id: 'local', label: t('referenceLocal'), disabled: busy || referencing }, { id: 'gallery', label: t('galleryReference'), disabled: busy }, { id: 'server', label: t('serverReferenceTitle'), disabled: busy || referencing }, { id: 'task', label: t('taskReferenceTitle'), disabled: busy || referencing }, { id: 'path', label: t('referenceByPath'), disabled: busy || referencing },
-          ]} onSelect={value => { if (value === 'role:positive' || value === 'role:negative') { setRole(value === 'role:positive' ? 'positive' : 'negative'); return }; setImportMenuOpen(false); if (value === 'path') { importTrigger.current?.focus({ preventScroll: true }); setPathError(''); setPathOpen(true) } else if (value === 'gallery') openGalleryFromMenu(); else if (value === 'server') setServerReferenceOpen(true); else if (value === 'task') setTaskReferenceOpen(true); else if (value === 'local') openPaths() }}
-            anchor={<ui.Tooltip portal side="bottom" label={t('importMaterials')} disabled={importMenuOpen}><Button ref={importTrigger} variant="ghost" className="vc-toolbar-action vc-add-reference" aria-label={t('importMaterials')} disabled={busy} aria-haspopup="menu" aria-expanded={importMenuOpen} onClick={() => setImportMenuOpen(value => !value)}><ui.IconPlusOutlineRegular size={16} /><span>{t('importMaterials')}</span></Button></ui.Tooltip>} />
-        </>}
-          {onDirectCrop && <ui.Tooltip portal side="bottom" label={t('directCrop')}><Button variant="ghost" className="vc-toolbar-action vc-find-action" aria-label={t('directCrop')} onClick={onDirectCrop}><ui.IconEditOutlineRegular size={16} /><span>{t('directCrop')}</span></Button></ui.Tooltip>}
-          <ui.Tooltip portal side="bottom" label={t('newTask')}><Button ref={searchTrigger} variant={secondaryCreate ? 'ghost' : 'primary'} className="vc-toolbar-action vc-find-action" aria-label={t('newTask')} disabled={!canSearch} onClick={onSearch}><ui.IconSearchOutlineRegular size={16} /><span>{t('newTask')}</span></Button></ui.Tooltip>
-        </div></div>
-      </div>
-      <div className="vc-reference-panel" id={`${viewId}-references`} role="tabpanel" aria-labelledby={`${viewId}-references-tab`} hidden={!referencesView}><div className="vc-library-pane" ref={referencePane} onScroll={event => { if (referencesView && referenceWindow.ready) referenceScroll.current = event.currentTarget.scrollTop }}>{referencesView && <>
+      <div className="vc-reference-panel" id={`${viewId}-references`} role="tabpanel" aria-labelledby={`${viewId}-references-tab`} hidden={!referencesView}><div className="vc-library-pane" ref={referencePane} onScroll={event => { if (referencesView && referenceWindow.ready) referenceScroll.current = event.currentTarget.scrollTop }}>{(visitedReferences || referencesView) && <>
       <DatasetBackground useDatasets={useDatasets} actions={actions} style={style} t={t} onOpen={() => setDatasetOpen(true)} onView={() => onViewChange('datasets')} />
       {task && (referencing || task.source === 'completed-search') && <GalleryTaskStatus task={task} t={t} onStop={() => report(() => actions.stopGalleryReferences(task.id))} />}
       {task && referenceProgress && galleryTaskRecoverable(task.status) && <div className="vc-gallery-recovery-entry"><Button variant="ghost" className="vc-gallery-recovery-entry-card" aria-label={t('galleryRecoveryResume')} onClick={() => setDismissedRecoveryId(null)}><span className="vc-gallery-recovery-entry-icon"><ui.IconArchiveCheckOutlineRegular size={20} /></span><span className="vc-gallery-recovery-entry-copy"><span className="vc-gallery-recovery-entry-title">{t(task.source === 'completed-search' ? 'taskReferenceRecoveryTitle' : 'galleryRecoveryPending')}</span><span className="vc-gallery-recovery-entry-meta">{t('galleryRecoverySaved')} <strong>{referenceProgress.referenced}</strong> / {task.total}<span> · {t('galleryRecoveryRemaining')} {Math.max(0, task.total - referenceProgress.referenced)}</span></span></span><span className="vc-gallery-recovery-entry-action"><ui.IconPlayOutlineMedium size={14} />{t('galleryRecoveryResume')}</span></Button></div>}
@@ -485,6 +482,17 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
         <div className="vc-library-search"><Input icon={<ui.IconSearchOutlineRegular size={16} />} className="vc-image-search" aria-label={t('filterImages')} placeholder={t('searchReferences')} value={query} onChange={event => onQuery(event.target.value)} /></div>
         <div className="vc-view-switch" role="group" aria-label={t('viewMode')}>{(['grid', 'list'] as const).map(value => <Button key={value} size="sm" variant="ghost" aria-pressed={view === value} onClick={() => setView(value)}>{t(value === 'grid' ? 'gridView' : 'listView')}</Button>)}</div>
         {(query || filter !== 'all') && <small className="vc-filter-result" role="status">{t('visibleImages')} {visibleRefs.length}</small>}
+        <div className="vc-reference-actions vc-reference-toolbar-actions">
+          <ui.Tooltip portal side="bottom" disabled={inspectorOpen} label={t(analysisBusy ? 'analysisBusy' : 'profileInspector')}><Button ref={inspectorToggle} hidden={inspectorOpen} className="vc-toolbar-action vc-profile-dock-toggle" variant="ghost" aria-label={t('profileInspector')} aria-expanded={inspectorOpen} aria-controls={inspectorId} onClick={() => setInspectorOpen(true)}>{analysisBusy ? <StateDot state="ongoing" /> : <ui.IconListPenOutlineRegular size={16} />}<span>{t('profileInspector')}</span></Button></ui.Tooltip>
+          <ui.Tooltip portal side="bottom" disabled={inspectorModalOpen} label={t(analysisBusy ? 'analysisBusy' : 'profileInspector')}><Button hidden={inspectorModalOpen} className="vc-toolbar-action vc-profile-modal-toggle" variant="ghost" aria-label={t('profileInspector')} aria-haspopup="dialog" aria-expanded={inspectorModalOpen} onClick={() => setInspectorModalOpen(true)}>{analysisBusy ? <StateDot state="ongoing" /> : <ui.IconListPenOutlineRegular size={16} />}<span>{t('profileInspector')}</span></Button></ui.Tooltip>
+          <Menu className="vc-import-picker" listClassName="vc-menu" open={importMenuOpen} onClose={() => setImportMenuOpen(false)} portal autoFocus selectedId={`role:${role}`} items={[
+            { type: 'label', id: 'import-role', text: t('role') },
+            ...(['positive', 'negative'] as const).map(value => ({ id: `role:${value}`, label: t(value) })),
+            { type: 'separator', id: 'role-separator' },
+            { id: 'local', label: t('referenceLocal'), disabled: busy || referencing }, { id: 'gallery', label: t('galleryReference'), disabled: busy }, { id: 'server', label: t('serverReferenceTitle'), disabled: busy || referencing }, { id: 'task', label: t('taskReferenceTitle'), disabled: busy || referencing }, { id: 'path', label: t('referenceByPath'), disabled: busy || referencing },
+          ]} onSelect={value => { if (value === 'role:positive' || value === 'role:negative') { setRole(value === 'role:positive' ? 'positive' : 'negative'); return }; setImportMenuOpen(false); if (value === 'path') { importTrigger.current?.focus({ preventScroll: true }); setPathError(''); setPathOpen(true) } else if (value === 'gallery') openGalleryFromMenu(); else if (value === 'server') setServerReferenceOpen(true); else if (value === 'task') setTaskReferenceOpen(true); else if (value === 'local') openPaths() }}
+            anchor={<ui.Tooltip portal side="bottom" label={t('importMaterials')} disabled={importMenuOpen}><Button ref={importTrigger} variant="outline" className="vc-toolbar-action vc-add-reference" aria-label={t('importMaterials')} disabled={busy} aria-haspopup="menu" aria-expanded={importMenuOpen} onClick={() => setImportMenuOpen(value => !value)}><ui.IconPlusOutlineRegular size={16} /><span>{t('importMaterials')}</span></Button></ui.Tooltip>} />
+        </div>
       </div>
       <section className="vc-library vc-stack" data-dragging={dragging && !busy}
         onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = 'none'; setDragging(true) } }}
@@ -509,7 +517,7 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
         </div>
           : refs.length ? <div className="vc-empty vc-filter-empty"><ui.IconSearchOutlineRegular size={28} /><h3>{t('noMatches')}</h3><Button variant="outline" onClick={() => { clearQuery(); setFilter('all') }}>{t('resetFilters')}</Button></div>
           : referencing || referencePage?.loading || !referencePage && style.referenceIds.length > 0 ? null : <div className="vc-empty vc-import-empty"><img className="vc-reference-empty-art" src={referenceEmptyArtwork} alt="" width={168} height={126} decoding="async" /><div className="vc-reference-empty-copy"><h3>{t('referenceEmptyTitle')}</h3><p>{t('referenceEmptyHint')}</p><div className="vc-reference-empty-actions"><Button variant="primary" className="vc-primary-action" disabled={busy} onClick={() => setGalleryOpen(true)}><ui.IconFolderOpenOutlineRegular size={16} />{t('galleryReference')}</Button><Button variant="outline" disabled={busy || referencing} onClick={openPaths}><ui.IconPlusOutlineRegular size={16} />{t('referenceLocal')}</Button></div><small>{t('acceptedFormats')}</small></div></div>}
-        {(referencing || referencePage?.loading || !referencePage && style.referenceIds.length > 0) && !refs.length && <GallerySkeleton referenceGrid kind="photos" count={Math.min(snapshot.configuration.limits.pageSize, referencing ? task.total : snapshot.configuration.limits.pageSize)} label={t('galleryLoading')} />}
+        {(referencing || referencePage?.loading || !referencePage && style.referenceIds.length > 0) && !refs.length && <GallerySkeleton referenceGrid kind="photos" count={Math.min(snapshot.configuration.limits.pageSize, referencing ? Math.max(1, task.total) : Math.max(1, style.referenceIds.length))} label={t('galleryLoading')} />}
         {snapshot.collectionPaging ? <>
           {(refs.length < (referencePage?.total ?? style.referenceIds.length) || referencePage?.loading) && <div className="vc-reference-loaded" role="status">{t('referenceLoaded')} {refs.length} / {referencePage?.total ?? style.referenceIds.length}</div>}
           {referencePage?.error && <div className="vc-notice" role="alert">{t('referenceLoadError')}<Button size="sm" onClick={() => { void actions.loadReferences(style.styleId, !!referencePage.nextPageToken) }}>{t('retry')}</Button></div>}
@@ -525,7 +533,7 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
       {!!refs.length && <p className="vc-reference-purpose"><ui.IconInfoOutlineRegular size={14} />{t('referencePurpose')}</p>}
       </>}</div>
       </div>
-      {workspaceView === 'datasets' && <div className="vc-datasets-panel" id={`${viewId}-datasets`} role="tabpanel" aria-labelledby={`${viewId}-datasets-tab`}><DatasetWorkspace useDatasets={useDatasets} actions={actions} t={t} currentProfile={style.modelProfile} canGenerate={!!style.modelProfile && !style.modelProfile.stale} onGenerate={() => setDatasetOpen(true)} onOrganize={() => analyze()} canOrganize={!analysisDisabled && !analysisBusy} /></div>}
+      {(visitedDatasets || workspaceView === 'datasets') && <div className="vc-datasets-panel" id={`${viewId}-datasets`} role="tabpanel" aria-labelledby={`${viewId}-datasets-tab`} hidden={workspaceView !== 'datasets'}><DatasetWorkspace useDatasets={useDatasets} actions={actions} t={t} currentProfile={style.modelProfile} canGenerate={!!style.modelProfile && !style.modelProfile.stale} onGenerate={() => setDatasetOpen(true)} onOrganize={() => analyze()} canOrganize={!analysisDisabled && !analysisBusy} /></div>}
       <aside id={inspectorId} className="vc-profile-dock" hidden={!inspectorOpen || !referencesView} aria-label={t('profileInspector')} onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); closeInspector() } }}>
         <header className="vc-profile-header"><h2>{t('profileInspector')}</h2><Button size="sm" variant="ghost" onClick={closeInspector}>{t('collapse')}<ui.IconChevronRightOutlineRegular size={14} /></Button></header>
         <div className="vc-profile-content">{profileContent}</div>
@@ -535,8 +543,8 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
       <ImageGallery key={scopeSessionId ?? ''} images={previewRefs.flatMap(image => { const path = resource(image.previewPath); return path ? [{ id: image.referenceId ?? image.imageVersionId, path, name: image.name }] : [] })} selectedId={referencesView || canvasReferencesOpen ? previewId : null} onSelect={setPreviewId} onClose={closePreview} t={t} />
       {taskReferenceOpen && <TaskReferenceDialog key={scopeSessionId ?? ''} style={style} role={role} onRole={setRole} maxFiles={snapshot.configuration.limits.maxImportFiles} cachePolicy={{ ttlMs: snapshot.configuration.limits.batchCacheTtlMs ?? 0, maxViews: snapshot.configuration.limits.batchCacheMaxViews ?? 0, resourceTtlMs: snapshot.configuration.limits.sessionGrantTtlMs ?? 0 }} actions={actions} t={t} onClose={() => { setTaskReferenceOpen(false); importTrigger.current?.focus({ preventScroll: true }) }} />}
       {serverReferenceOpen && <ServerReferenceDialog key={style.styleId + ':' + (scopeSessionId ?? '')} style={style} role={role} onRole={setRole} pageSize={snapshot.configuration.limits.pageSize} maxFiles={snapshot.configuration.limits.maxImportFiles} actions={actions} t={t} onClose={() => { setServerReferenceOpen(false); importTrigger.current?.focus({ preventScroll: true }) }} />}
-      <Modal open={inspectorModalOpen && referencesView} onClose={() => setInspectorModalOpen(false)} title={t('profileInspector')} closeLabel={t('close')} className="vc-profile-modal" contentClassName="vc-profile-modal-scroll"><div className="vc-profile-content">{profileContent}</div></Modal>
-      <Modal open={canvasReferencesOpen} onClose={() => setCanvasReferencesOpen(false)} title={t('workflowReferenceDialog')} closeLabel={t('close')} className="vc-canvas-reference-modal" contentClassName="vc-canvas-reference-content"
+      <Modal open={inspectorModalOpen && referencesView} onClose={() => setInspectorModalOpen(false)} title={t('profileInspector')} closeLabel={t('close')} className="vc-dialog vc-profile-modal" contentClassName="vc-profile-modal-scroll"><div className="vc-profile-content">{profileContent}</div></Modal>
+      <Modal open={canvasReferencesOpen} onClose={() => setCanvasReferencesOpen(false)} title={t('workflowReferenceDialog')} closeLabel={t('close')} className="vc-dialog vc-canvas-reference-modal" contentClassName="vc-canvas-reference-content"
         footer={<div className="vc-canvas-reference-footer">
           <div className="vc-canvas-reference-pagination"><small aria-live="polite">{t('visibleImages')} {canvasRefs.length} · {t('loadedImages')} {refs.length} / {referencePage?.total ?? style.referenceIds.length}</small>
             {referencePage?.loading && <StateDot state="ongoing" />}
@@ -577,7 +585,7 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
         </div>
       </Modal>
       <DatasetDialog useDatasets={useDatasets} onSearch={() => { setDatasetOpen(false); setInspectorModalOpen(false); onSearch() }} open={datasetOpen} onClose={() => setDatasetOpen(false)} onAnalyze={() => { setDatasetOpen(false); analyze() }} canAnalyze={!analysisDisabled && !analysisBusy} style={style} snapshot={snapshot} actions={actions} t={t} busy={busy} />
-      <Modal open={!!analysisPlan || analysisStarting} onClose={cancelAnalysisStart} closeOnBackdropClick={false} title={t('analysisSelectionTitle')} closeLabel={t('close')} className="vc-analysis-start-modal" contentClassName="vc-analysis-scope-content" footer={<div className="vc-analysis-scope-footer"><span>{t('analysisScopeActionHint')}</span><Button variant="outline" disabled={analysisStarting && analysisStartMode !== 'planning'} onClick={cancelAnalysisStart}>{t('cancel')}</Button></div>}>
+      <Modal open={!!analysisPlan || analysisStarting} onClose={cancelAnalysisStart} closeOnBackdropClick={false} title={t('analysisSelectionTitle')} closeLabel={t('close')} className="vc-dialog vc-analysis-start-modal" contentClassName="vc-analysis-scope-content" footer={<div className="vc-analysis-scope-footer"><span>{t('analysisScopeActionHint')}</span><Button variant="outline" disabled={analysisStarting && analysisStartMode !== 'planning'} onClick={cancelAnalysisStart}>{t('cancel')}</Button></div>}>
         {!analysisPlan && analysisStarting && <div className="vc-analysis-plan-loading" role="status" aria-label={t('analysisPreparing')}><span className="vc-skeleton-fill vc-skeleton-title" /><span className="vc-skeleton-fill" /><span className="vc-skeleton-fill" /></div>}{analysisPlan && <div className="vc-analysis-scope-body">
           <div className="vc-row" role="group" aria-label={t('analysisRoleSelection')}>{(['all', 'positive', 'negative'] as const).map(scope => <Button key={scope} size="sm" variant={analysisScope === scope ? 'outline' : 'ghost'} aria-pressed={analysisScope === scope} disabled={analysisStarting} onClick={() => setAnalysisScope(scope)}>{t(scope === 'all' ? 'analysisAllRoles' : scope === 'positive' ? 'analysisOnlyPositive' : 'analysisOnlyNegative')} {fullAnalysisPlan ? selectAnalysisReferences(fullAnalysisPlan, scope).total : 0}</Button>)}</div>
           <p className="vc-search-launch-hint">{t('analysisRoleHint')}</p>
@@ -590,7 +598,7 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
         </div>}
       </Modal>
       {galleryOpen && <GalleryReferenceDialog scopeSessionId={scopeSessionId} task={task} config={snapshot.configuration} style={style} role={role} actions={actions} t={t} onClose={() => setGalleryOpen(false)} onManageAccounts={() => { setGalleryOpen(false); openGallerySettings() }} />}
-      <Modal open={pathOpen} onClose={() => { if (!busy) setPathOpen(false) }} title={t('referenceByPath')} closeLabel={t('close')} className="vc-create-modal vc-path-modal">
+      <Modal open={pathOpen} onClose={() => { if (!busy) setPathOpen(false) }} title={t('referenceByPath')} closeLabel={t('close')} className="vc-dialog vc-create-modal vc-path-modal">
         <form className="vc-create-form" onSubmit={event => { event.preventDefault(); addPath() }}>
           <label>{t('pathKind')}<SelectField label={t('pathKind')} value={pathKind} disabled={busy} options={[{ value: 'folder', label: t('folderPath') }, { value: 'file', label: t('imagePath') }]} onChange={value => setPathKind(value as 'file' | 'folder')} /></label>
           <label>{t('originalPath')}<Input data-modal-autofocus value={sourcePath} placeholder={t('pathHint')} disabled={busy} onChange={event => setSourcePath(event.target.value)} /></label>
@@ -601,10 +609,13 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
     </div>
   }
 
-  function Workbench({ useWorkbench, useVisionModels, useDatasets, useLaunches, useSearchBatches, actions, t, welcomeImage, logoImage, renderFactorySlot }: WorkbenchProps) {
+  function Workbench({ useWorkbench, useVisionModels, useDatasets, useLaunches, useSearchBatches, useScheduledPipeline, actions, t, welcomeImage, logoImage, renderFactorySlot }: WorkbenchProps) {
+    const [storageOpen, setStorageOpen] = React.useState(false)
     const [previewRefresh, setPreviewRefresh] = React.useState(0)
     const selectWorkbench = React.useMemo(createWorkbenchSelector, [])
     const state = useWorkbench(selectWorkbench), snapshot = state.snapshot
+    const launchesState = useLaunches(value => value)
+    const scheduledPipelineState = useScheduledPipeline ? useScheduledPipeline(value => value) : null
     const executionView = state.workspace === 'tasks'
     const setExecutionView = (value: boolean) => actions.selectWorkspace(value ? 'tasks' : 'styles')
     const [libraryView, setLibraryView] = React.useState<'references' | 'datasets'>('references')
@@ -637,6 +648,7 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
     const [deleteError, setDeleteError] = React.useState('')
     const [deleteProgress, setDeleteProgress] = React.useState(0)
     const [collectionOpen, setCollectionOpen] = React.useState(false)
+    const [moreMenuOpen, setMoreMenuOpen] = React.useState(false)
     const [tasksOpen, setTasksOpen] = React.useState(false)
     const [executionSelection, setExecutionSelection] = React.useState<{ scope: string; value: ExecutionNavigation } | null>(null)
     const [workflowLocation, setWorkflowLocation] = React.useState<{ scope: string; value: WorkflowLocation } | null>(null)
@@ -657,7 +669,9 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
     const editingStyleId = taskTarget ? snapshot?.runs.find(run => run.runId === taskTarget.runId)?.styleId : state.styleId
     const style = snapshot?.styles.find(item => item.styleId === editingStyleId && !item.archived)
     const styles = snapshot?.styles.filter(item => !item.archived) ?? []
-    const collectionPreview = style && snapshot?.images.find(image => image.referenceId && style.referenceIds.includes(image.referenceId))
+    const workflowStyle = snapshot?.styles.find(item => item.styleId === (editingStyleId || state.styleId))
+    const activeStyle = style ?? workflowStyle
+    const collectionPreview = activeStyle && snapshot?.images.find(image => image.referenceId && activeStyle.referenceIds.includes(image.referenceId))
     const canSearch = !!style?.modelProfile
     const referenceTask = state.galleryTasks.find(task => task.styleId === state.styleId)
     const referencing = !!referenceTask && galleryTaskActive(referenceTask.status)
@@ -665,20 +679,27 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
     const headerAnalysisPhase = headerAnalysis && (headerAnalysis.status === 'pausing' ? t('pausing') : headerAnalysis.status === 'cancelling' ? t('cancelling') : 'phase' in headerAnalysis ? analysisPhaseLabel(t, headerAnalysis.phase) : t('busy'))
     const currentAnalysisRun = snapshot?.runs.find(run => run.runId === style?.analysis?.runId)
     // 任务面板默认跟随当前素材集，手动选择仅在该素材集内保留。
-    const selectedRun = executionView ? snapshot?.runs.find(run => run.runId === state.runId && (run.kind === 'search' || run.kind === 'crop')) : snapshot?.runs.find(run => run.runId === (taskSelection.styleId === state.styleId ? taskSelection.runId : '')) ?? currentAnalysisRun ?? snapshot?.runs.find(run => run.runId === state.runId && (run.kind !== 'analyze' || run.styleId === state.styleId))
+    const selectedRun = executionView ? snapshot?.runs.find(run => run.runId === state.runId && (run.kind === 'search' || run.kind === 'crop') && (!!taskTarget || !run.styleId || run.styleId === state.styleId)) : snapshot?.runs.find(run => run.runId === (taskSelection.styleId === state.styleId ? taskSelection.runId : '')) ?? currentAnalysisRun ?? snapshot?.runs.find(run => run.runId === state.runId && (run.kind !== 'analyze' || run.styleId === state.styleId))
     const historyRuns = snapshot?.runs.filter(run => (!run.styleId || run.styleId === state.styleId) && (run.kind !== 'analyze' || run.styleId === state.styleId || run.runId === style?.analysis?.runId)).slice().reverse() ?? []
     const orderedRuns = currentAnalysisRun ? [currentAnalysisRun, ...historyRuns.filter(run => run.runId !== currentAnalysisRun.runId)] : historyRuns
     const displayedRuns = taskTarget ? selectedRun ? [selectedRun] : [] : executionView ? orderedRuns.filter(run => (run.kind === 'search' || run.kind === 'crop') && (run.runId === state.runId || !run.styleId || run.styleId === state.styleId)) : orderedRuns
     const historyWithoutCollection = !!taskTarget && !style
-    const workflowStyle = snapshot?.styles.find(item => item.styleId === (editingStyleId || state.styleId))
     const navigationScope = JSON.stringify([editingStyleId || state.styleId, state.scopeSessionId, taskTarget?.runId ?? ''])
     const navigation: ExecutionNavigation = executionSelection?.scope === navigationScope ? executionSelection.value : { view: taskTarget ? 'results' : 'canvas', sourceRunId: workflowSourceRunId(selectedRun), runId: selectedRun?.wallpaperTask ? selectedRun.runId : undefined, serial: 0 }
+    const [mountedCanvasScope, setMountedCanvasScope] = React.useState('')
+    React.useEffect(() => {
+      if (useSearchBatches && actions.batches && workflowStyle && navigation.view !== 'results' && mountedCanvasScope !== navigationScope) {
+        setMountedCanvasScope(navigationScope)
+      }
+    }, [useSearchBatches, actions.batches, workflowStyle, navigation.view, mountedCanvasScope, navigationScope])
+    const keepCanvasMounted = !!useSearchBatches && !!actions.batches && !!workflowStyle && (navigation.view !== 'results' || mountedCanvasScope === navigationScope)
     const navigationTaskId = navigation.view === 'results' ? selectedRun?.runId : navigation.runId
     const location = workflowLocation?.scope === navigationScope ? workflowLocation.value : undefined
     const breadcrumbSourceId = navigation.sourceRunId === '' ? undefined : navigation.sourceRunId ?? location?.sourceRunId
     const breadcrumbBatchId = breadcrumbSourceId && (workflowSourceRunId(selectedRun) === breadcrumbSourceId ? selectedRun?.launchId ?? breadcrumbSourceId : breadcrumbSourceId)
     const canvasAvailable = !!workflowStyle && !!useSearchBatches && !!actions.batches && (!taskTarget || !!selectedRun && (!selectedRun.wallpaperTask || !!workflowSourceRunId(selectedRun)))
-    const imageAvailable = canvasAvailable && (navigation.view === 'results' ? !!selectedRun && (!!selectedRun.wallpaper || !!selectedRun.wallpaperTask) && ((selectedRun.wallpaper?.total ?? selectedRun.counts.retrievedUnique ?? 0) > 0 || selectedRun.results.length > 0) : navigation.sourceRunId !== '' && (!navigation.sourceRunId || location?.sourceRunId === navigation.sourceRunId) && (location?.imageCount ?? 0) > 0)
+    const hasAnyExecutionBatch = !!selectedRun || !!location?.sourceRunId || !!navigation.sourceRunId || (snapshot?.runs.some(run => run.styleId === workflowStyle?.styleId && (run.kind === 'search' || run.kind === 'crop')) ?? false)
+    const imageAvailable = canvasAvailable && (navigation.view === 'results' ? !!selectedRun : hasAnyExecutionBatch)
     const navigateExecution = (value: Omit<ExecutionNavigation, 'serial'>) => {
       setExecutionSelection(current => ({ scope: navigationScope, value: { ...value, serial: (current?.value.serial ?? 0) + 1 } }))
     }
@@ -687,13 +708,18 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
       setExecutionSelection(current => current?.scope === navigationScope && current.value.sourceRunId !== undefined ? current : { scope: navigationScope, value: { ...(current?.scope === navigationScope ? current.value : { view: 'canvas' as const, serial: 0 }), sourceRunId: value.sourceRunId } })
     }, [navigationScope])
     const chooseExecutionView = (view: ExecutionNavigation['view']) => {
+      if (view === navigation.view) return
       const sourceRunId = navigation.view === 'results' ? workflowSourceRunId(selectedRun) : navigation.sourceRunId === '' ? location?.sourceRunId : navigation.sourceRunId ?? location?.sourceRunId
-      if (view === 'results' && navigation.view !== 'results' && location) {
-        navigateExecution({ view, sourceRunId, imageVersionId: location.imageVersionId, runId: location.runId !== sourceRunId ? location.runId : undefined })
-        if (location.runId !== selectedRun?.runId) report(() => actions.openTask(location.runId, location.sessionId ?? (state.scopeSessionId || undefined)))
+      if (view === 'results') {
+        navigateExecution({ view, sourceRunId, imageVersionId: location?.imageVersionId, runId: location && location.runId !== sourceRunId ? location.runId : undefined })
+        if (location && location.runId !== selectedRun?.runId) {
+          const knownRun = snapshot?.runs.some(run => run.runId === location.runId) ?? false
+          if (knownRun) { setTaskSelection({ styleId: state.styleId, runId: location.runId }); actions.selectRun(location.runId) }
+          else report(() => actions.openTask(location.runId, location.sessionId ?? (state.scopeSessionId || undefined)))
+        }
         return
       }
-      const runId = navigation.view === 'results' ? selectedRun?.wallpaperTask ? selectedRun.runId : undefined : navigation.runId
+      const runId = navigation.view === 'results' ? (selectedRun?.wallpaperTask && sourceRunId ? selectedRun.runId : undefined) : navigation.runId
       const imageVersionId = navigation.view === 'results' ? selectedRun?.results[0]?.workflowImageVersionId : navigation.imageVersionId ?? location?.imageVersionId
       navigateExecution({ view, sourceRunId, runId, ...(view === 'image' ? { imageVersionId } : {}) })
     }
@@ -737,11 +763,31 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
         setRenameError(t(failure && typeof failure === 'object' && 'code' in failure && failure.code === 'revision-conflict' ? 'renameCollectionChanged' : 'renameCollectionFailed'))
       } finally { setWorking(false) }
     }
-    if (directOpen && snapshot && actions.directCrop && actions.directScope) return <div className="vc-page-frame"><section className="vc-workbench"><DirectCropPage configuration={snapshot.configuration} actions={actions} t={t} onBack={() => { showDirect(false); setExecutionView(true) }} onManageAccounts={() => { showDirect(false); setSettingsPanel('source'); setTab('settings') }} /></section></div>
+    const activeRunStatuses = ['created', 'running', 'pausing', 'cancelling']
+    const styleBusy = (item: StyleView) => (
+      state.galleryTasks.some(task => task.styleId === item.styleId && galleryTaskActive(task.status))
+      || state.analysisTasks.some(task => task.styleId === item.styleId && analysisActive(task.status))
+      || !!item.analysis && analysisActive(item.analysis.status)
+      || snapshot?.runs.some(run => run.styleId === item.styleId && activeRunStatuses.includes(run.status)) === true
+      || launchesState.entries.some(entry => entry.input.modelProfileId === item.modelProfile?.id && (
+        entry.status === 'working'
+        || entry.status === 'accepted' && (!entry.runStatus || activeRunStatuses.includes(entry.runStatus))
+        || !!entry.wallpaper && activeRunStatuses.includes(entry.wallpaper.status)
+      ))
+      || scheduledPipelineState?.value?.entries.some(entry => entry.status === 'running' && entry.items.some(row => row.styleId === item.styleId && ['importing', 'analyzing', 'searching', 'cropping'].includes(row.stage))) === true
+    )
+    const lastShellRef = React.useRef<{ style: typeof style; activeStyle: typeof activeStyle; collectionPreview: typeof collectionPreview; visionConfigured: boolean } | null>(null)
+    if (snapshot) lastShellRef.current = { style, activeStyle, collectionPreview, visionConfigured: snapshot.configuration.visionConfigured }
+    const shellTransition = !snapshot && (state.loading || state.runLoading) && (!!taskTarget || executionView && navigation.view === 'results') && !!lastShellRef.current
+    const headerSnapshot = snapshot ?? (shellTransition ? { configuration: { visionConfigured: lastShellRef.current!.visionConfigured } } : null)
+    const headerStyle = style ?? (shellTransition ? lastShellRef.current!.style : undefined)
+    const headerActiveStyle = activeStyle ?? (shellTransition ? lastShellRef.current!.activeStyle : undefined)
+    const headerPreview = collectionPreview ?? (shellTransition ? lastShellRef.current!.collectionPreview : undefined)
+    if (directOpen && snapshot && actions.directCrop && actions.directScope) return <div className="vc-page-frame"><section className="vc-workbench"><DirectCropPage configuration={snapshot.configuration} actions={actions} t={t} renderFactorySlot={renderFactorySlot} onBack={() => { showDirect(false); setExecutionView(true) }} onManageAccounts={() => { showDirect(false); setSettingsPanel('source'); setTab('settings') }} /></section></div>
     return <div className="vc-page-frame"><section className="vc-workbench" data-welcome={!!snapshot && !style && !taskTarget && tab !== 'settings'} aria-label={t('title')} aria-busy={working || state.loading}>
       <header className="vc-pagebar"><div className="vc-collection-context"><Menu className="vc-collection-picker" listClassName="vc-menu" open={collectionOpen} onClose={() => setCollectionOpen(false)} portal autoFocus
         selectedId={style ? `style:${style.styleId}` : undefined}
-        items={styles.map(item => { const task = state.galleryTasks.find(task => task.styleId === item.styleId && galleryTaskActive(task.status)); const analysis = state.analysisTasks.find(task => task.styleId === item.styleId && analysisActive(task.status)); return { id: `style:${item.styleId}`, label: <span className="vc-collection-task-label"><span>{item.name}</span>{(task || analysis) && <><StateDot state="ongoing" /><small>{task ? `${galleryTaskProgress(task).referenced} / ${task.total}` : `${analysis!.observed} / ${analysis!.total}`}</small></>}</span> } })}
+        items={styles.map(item => { const task = state.galleryTasks.find(task => task.styleId === item.styleId && galleryTaskActive(task.status)); const analysis = state.analysisTasks.find(task => task.styleId === item.styleId && analysisActive(task.status)); const busy = styleBusy(item); return { id: `style:${item.styleId}`, label: <span className="vc-collection-task-label"><ui.TextShimmer active={busy}>{item.name}</ui.TextShimmer>{(task || analysis) && <><StateDot state="ongoing" /><small>{task ? `${galleryTaskProgress(task).referenced} / ${task.total}` : `${analysis!.observed} / ${analysis!.total}`}</small></>}</span> } })}
         footer={[{ id: 'create-collection', label: t('create'), icon: <ui.IconPlusOutlineRegular size={14} />, disabled: working || !snapshot },
           ...(style ? [{ id: 'rename-collection', label: t('renameCollection'), icon: <ui.IconEditOutlineRegular size={14} />, disabled: working || referencing }] : []),
           ...(style ? [{ id: 'delete-collection', label: t('deleteCurrentCollection'), icon: <ui.IconTrashOutlineRegular size={14} />, danger: true, disabled: working || referencing || !!style.analysis && analysisActive(style.analysis.status) }] : []),
@@ -756,34 +802,55 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
         }}
         anchor={<Button className="vc-collection-trigger" variant="ghost" disabled={!snapshot} aria-label={t('chooseCollection')} aria-haspopup="menu" aria-expanded={collectionOpen}
           onClick={() => setCollectionOpen(value => !value)} onKeyDown={event => { if (!collectionOpen && event.key === 'ArrowDown') { event.preventDefault(); setCollectionOpen(true) } }}>
-          <img className={collectionPreview ? 'vc-collection-preview' : 'vc-collection-logo'} src={collectionPreview ? resource(collectionPreview.thumbnailPath ?? collectionPreview.previewPath) : logoImage} onError={event => { if (event.currentTarget.src !== logoImage) event.currentTarget.src = logoImage }} alt="" width={32} height={32} draggable={false} /><span className="vc-collection-copy"><span className="vc-collection-name">{style?.name ?? t('styles')}</span>{style?.modelProfile && <span className="vc-collection-meta">v{style.modelProfile.revision}</span>}</span><ui.IconChevronDownOutlineRegular size={12} />
+          <img className={headerPreview ? 'vc-collection-preview' : 'vc-collection-logo'} src={headerPreview ? resource(headerPreview.thumbnailPath ?? headerPreview.previewPath) : logoImage} onError={event => { if (event.currentTarget.src !== logoImage) event.currentTarget.src = logoImage }} alt="" width={32} height={32} draggable={false} /><span className="vc-collection-copy"><ui.TextShimmer active={!!headerActiveStyle && styleBusy(headerActiveStyle)} className="vc-collection-name">{headerActiveStyle?.name ?? t('styles')}</ui.TextShimmer>{headerActiveStyle?.modelProfile && <span className="vc-collection-meta">v{headerActiveStyle.modelProfile.revision}</span>}</span><ui.IconChevronDownOutlineRegular size={12} />
         </Button>} />
-        {style?.releases.length ? <div className="vc-context-meta"><Tag>{style.releases.at(-1)?.label}</Tag></div> : null}
-        {style && tab === 'workbench' && headerAnalysis && ( <Button size="sm" variant="ghost" className="vc-search-launch-trigger vc-analysis-header" aria-label={`${t('analysisProcess')} · ${headerAnalysisPhase} · ${headerAnalysis.observed} / ${headerAnalysis.total}`} onClick={() => actions.openAnalysis(headerAnalysis.runId)}><StateDot state="ongoing" /><span className="vc-search-launch-trigger-label">{t('analysisProcess')}</span><span className="vc-search-launch-trigger-state" aria-live="polite">{headerAnalysisPhase}</span><small>{headerAnalysis.observed} / {headerAnalysis.total}</small><ui.IconChevronRightOutlineRegular size={12} /></Button>)}</div>
-        {snapshot && <><SegmentedTabs className="vc-primary-tabs" label={t('title')} value={tab} onChange={setTab}
-          items={[{ value: 'workbench', label: t('workbench'), id: `${viewId}-workbench-tab`, panelId: `${viewId}-workbench` }, { value: 'settings', label: t('modelSettings'), id: `${viewId}-settings-tab`, panelId: `${viewId}-settings` }]} /><div className="vc-command-actions">{actions.directCrop && !style && <Button variant="outline" onClick={() => showDirect(true)}>{t('directCrop')}</Button>}<span className="vc-model-state"><StateDot state={snapshot.configuration.visionConfigured ? 'done' : 'idle'} />{t('vision')} · {t(snapshot.configuration.visionConfigured ? 'configured' : 'unconfigured')}</span><Button variant="ghost" disabled={working} onClick={() => { setPreviewRefresh(value => value + 1); report(actions.reload) }}><ui.IconRefreshOutlineRegular size={16} />{t('refresh')}</Button></div></>}
+        {headerActiveStyle?.archived && <Tag tone="neutral">{t('workflowArchivedCollection')}</Tag>}
+        {headerActiveStyle?.releases.length ? <div className="vc-context-meta"><Tag>{headerActiveStyle.releases.at(-1)?.label}</Tag></div> : null}
+        {state.scopeSessionId && <Tag tone="info">{t('taskSession')}</Tag>}
+        {headerActiveStyle && tab === 'workbench' && headerAnalysis && ( <Button size="sm" variant="ghost" className="vc-search-launch-trigger vc-analysis-header" aria-label={`${t('analysisProcess')} · ${headerAnalysisPhase} · ${headerAnalysis.observed} / ${headerAnalysis.total}`} onClick={() => actions.openAnalysis(headerAnalysis.runId)}><StateDot state="ongoing" /><span className="vc-search-launch-trigger-label">{t('analysisProcess')}</span><span className="vc-search-launch-trigger-state" aria-live="polite">{headerAnalysisPhase}</span><small>{headerAnalysis.observed} / {headerAnalysis.total}</small><ui.IconChevronRightOutlineRegular size={12} /></Button>)}</div>
+        {headerSnapshot && (headerActiveStyle ? <>
+          <SegmentedTabs className="vc-primary-tabs" variant="underline" label={t('workbench')} value={tab === 'settings' ? '' : workspaceView} onChange={value => { if (!value) return; setTab('workbench'); setWorkspaceView(value); if (value === 'execution') { const run = orderedRuns.find(item => (item.kind === 'search' || item.kind === 'crop') && item.styleId === headerActiveStyle.styleId); if (run) actions.selectRun(run.runId) } }} items={[{ value: 'references', label: t('referencesView'), disabled: !!headerActiveStyle.archived || !snapshot, id: `${viewId}-references-tab`, panelId: `${viewId}-references` }, { value: 'datasets', label: t('datasets'), disabled: !!headerActiveStyle.archived || !snapshot, id: `${viewId}-datasets-tab`, panelId: `${viewId}-datasets` }, { value: 'execution', label: t('execution'), id: `${viewId}-execution-tab`, panelId: `${viewId}-execution` }]} />
+          <div className="vc-command-actions">
+            {!headerActiveStyle.archived && <Button ref={searchTrigger} size="sm" variant="primary" className="vc-toolbar-action vc-find-action" disabled={!snapshot || !headerActiveStyle.modelProfile} onClick={() => { if (tab !== 'workbench') setTab('workbench'); if (executionView) canvasSearch(); else startSearch() }}><ui.IconSearchOutlineRegular size={14} /><span>{t('newTask')}</span></Button>}
+            {actions.directCrop && <Button size="sm" variant="outline" className="vc-direct-crop-action" disabled={!snapshot} onClick={() => showDirect(true)}><ui.IconEditOutlineRegular size={14} /><span>{t('directCrop')}</span></Button>}
+            <Button size="sm" variant={tab === 'settings' ? 'outline' : 'ghost'} className="vc-settings-toggle" disabled={!snapshot} aria-pressed={tab === 'settings'} onClick={() => setTab(tab === 'settings' ? 'workbench' : 'settings')}><ui.IconSettingsOutlineRegular size={14} /><span>{t('settingsShort')}</span></Button>
+            <Menu className="vc-more-menu" listClassName="vc-menu" open={moreMenuOpen} onClose={() => setMoreMenuOpen(false)} portal autoFocus items={[
+              ...(actions.directCrop ? [{ id: 'storage', label: t('imageStorageTitle'), icon: <ui.IconFolderOpenOutlineRegular size={14} /> }] : []),
+              { id: 'refresh', label: t('refresh'), icon: <ui.IconRefreshOutlineRegular size={14} /> },
+              { type: 'separator', id: 'vision-sep' },
+              { type: 'label', id: 'vision-status', text: `${t('vision')} · ${t(headerSnapshot.configuration.visionConfigured ? 'configured' : 'unconfigured')}` },
+            ]} onSelect={value => {
+              setMoreMenuOpen(false)
+              if (value === 'storage') setStorageOpen(true)
+              else if (value === 'refresh') { setPreviewRefresh(v => v + 1); report(actions.reload) }
+            }} anchor={<Button size="sm" variant="outline" className="vc-command-more-btn" disabled={!snapshot} aria-label={t('moreActions')} aria-haspopup="menu" aria-expanded={moreMenuOpen} onClick={() => setMoreMenuOpen(value => !value)}><span aria-hidden="true">⋯</span></Button>} />
+          </div>
+        </> : <>
+          <SegmentedTabs className="vc-primary-tabs" variant="underline" label={t('title')} value={tab} onChange={setTab}
+            items={[{ value: 'workbench', label: t('workbench'), id: `${viewId}-workbench-tab`, panelId: `${viewId}-workbench` }, { value: 'settings', label: t('modelSettings'), id: `${viewId}-settings-tab`, panelId: `${viewId}-settings` }]} />
+          <div className="vc-command-actions">{actions.directCrop && <Button variant="outline" disabled={!snapshot} onClick={() => setStorageOpen(true)}><ui.IconFolderOpenOutlineRegular size={14} />{t('imageStorageTitle')}</Button>}{actions.directCrop && !headerActiveStyle && <Button variant="outline" disabled={!snapshot} onClick={() => showDirect(true)}>{t('directCrop')}</Button>}<span className="vc-model-state"><StateDot state={headerSnapshot.configuration.visionConfigured ? 'done' : 'idle'} />{t('vision')} · {t(headerSnapshot.configuration.visionConfigured ? 'configured' : 'unconfigured')}</span><Button variant="ghost" disabled={working || !snapshot} onClick={() => { setPreviewRefresh(value => value + 1); report(actions.reload) }}><ui.IconRefreshOutlineRegular size={16} />{t('refresh')}</Button></div>
+        </>)}
       </header>
-      {state.scopeSessionId && (!style || tab !== 'workbench') && <div className="vc-execution-nav vc-session-scope"><span>{t('taskSession')}</span></div>}
-      <main className={`vc-main${(style || historyWithoutCollection) && tab === 'workbench' ? ' vc-main-workspace' : ''}`}>
+      <main className={`vc-main${(headerStyle || historyWithoutCollection || shellTransition) && tab === 'workbench' ? ' vc-main-workspace' : ''}`}>
         {(error || state.error) && <div className="vc-notice" role="alert">{error || `${t('error')} (${state.error?.code})`}<Button size="sm" onClick={() => report(actions.reload)}>{t('retry')}</Button></div>}
         {state.galleryTaskError && <div className="vc-notice" role="alert">{t('galleryConnectionError')}</div>}
-        {!snapshot && (taskTarget ? <TaskPending target={taskTarget.runId} loading={state.loading || state.runLoading} errorCode={state.error?.code ?? state.runError?.code} t={t} onRetry={() => report(() => actions.openTask(taskTarget.runId, state.scopeSessionId || undefined))} /> : state.loading && executionView ? <div className="vc-search-batches" aria-busy="true"><div className="vc-search-batches-scroll"><BatchSkeleton label={t('taskBatchLoading')} /></div></div> : <div className="vc-empty">{state.loading ? <StateDot state="ongoing" /> : <Button onClick={() => report(actions.reload)}>{t('retry')}</Button>}</div>)}
+        {!snapshot && (shellTransition ? <div className="vc-workbench-panel" id={`${viewId}-workbench`} role="tabpanel" aria-labelledby={`${viewId}-workbench-tab`}><div className="vc-history-region" data-execution="true" id={`${viewId}-execution`} role="tabpanel" aria-labelledby={`${viewId}-execution-tab`}><WorkflowNavigation viewId={viewId} view="results" collectionName={headerActiveStyle?.name ?? t('taskLibrary')} archived={!!headerActiveStyle?.archived} batchId={breadcrumbBatchId} taskId={taskTarget?.runId ?? navigationTaskId} image={undefined} canvasAvailable resultsAvailable imageAvailable={false} t={t} onOverview={() => { actions.closeSession(); navigateExecution({ view: 'canvas', sourceRunId: '' }) }} onBatch={() => { actions.closeSession(); chooseExecutionView('canvas') }} onViewChange={view => { if (view === 'canvas') actions.closeSession(); chooseExecutionView(view) }} /><div className="vc-task-panel vc-execution-panel" id={viewId + '-execution-content'} role="tabpanel" aria-labelledby={viewId + '-results-view'}><div className="vc-search-batch-detail"><TaskResultsSkeleton t={t} /></div></div></div></div> : taskTarget ? <TaskPending target={taskTarget.runId} loading={state.loading || state.runLoading} errorCode={state.error?.code ?? state.runError?.code} t={t} onRetry={() => report(() => actions.openTask(taskTarget.runId, state.scopeSessionId || undefined))} /> : state.loading && executionView ? <div className="vc-search-batches" aria-busy="true"><div className="vc-search-batches-scroll"><BatchSkeleton label={t('taskBatchLoading')} /></div></div> : <div className="vc-empty">{state.loading ? <StateDot state="ongoing" /> : <Button onClick={() => report(actions.reload)}>{t('retry')}</Button>}</div>)}
         {/* 参考区保留草稿和筛选；任务折叠区按 Tab 重建，避免退出动画保留另一页内容。 */}
         {snapshot && <>
           <div className={style || historyWithoutCollection ? 'vc-workbench-panel' : undefined} id={`${viewId}-workbench`} role="tabpanel" aria-labelledby={`${viewId}-workbench-tab`} hidden={tab !== 'workbench'}>{style ? <StyleEditor canvasAction={canvasAction} useDatasets={useDatasets} onDirectCrop={actions.directCrop ? () => showDirect(true) : undefined} onSearch={executionView ? () => canvasSearch() : startSearch} canSearch={canSearch} hasRecoverableRun={!!selectedRun && ['created', 'running', 'pausing', 'paused', 'interrupted'].includes(selectedRun.status)} scopeSessionId={state.scopeSessionId} searchTrigger={searchTrigger} pendingStart={state.pending.includes(`analysis:${style.styleId}`)} analysisRequest={analysisRequest?.styleId === style.styleId ? analysisRequest.serial : undefined} onAnalysisRequestHandled={() => setAnalysisRequest(null)} key={style.styleId} task={referenceTask} referencePage={state.referencePages[style.styleId]} previewRefresh={previewRefresh} style={style} snapshot={snapshot} actions={actions} t={t} report={report} busy={working} query={query} onQuery={value => setImageSearch({ styleId: state.styleId, value })} clearQuery={() => setImageSearch({ styleId: state.styleId, value: '' })} openGallerySettings={() => { setSettingsPanel('source'); setTab('settings') }} workspaceView={workspaceView} viewId={viewId} onViewChange={value => { setWorkspaceView(value); if (value === 'execution') { const run = orderedRuns.find(item => (item.kind === 'search' || item.kind === 'crop') && item.styleId === state.styleId); if (run) actions.selectRun(run.runId) } }} />
             : historyWithoutCollection ? null : <section className="vc-welcome"><img className="vc-welcome-art" src={welcomeImage} alt="" width={558} height={242} decoding="async" /><h2>{t('welcomeTitle')}</h2><p>{t('welcomeHint')}</p><Button variant="primary" className="vc-primary-action vc-welcome-create" disabled={working} onClick={() => { setError(''); setCreateOpen(true) }}><ui.IconPlusOutlineRegular size={18} />{t('createCollectionAction')}</Button><small>{t('welcomeFormats')}</small></section>}
         {(historyWithoutCollection || style && workspaceView !== 'datasets' && (snapshot.runs.length > 0 || !!style.referenceIds.length || executionView)) && (executionView
-          ? <div className="vc-history-region" data-execution="true" id={`${viewId}-execution`} role="tabpanel" aria-labelledby={`${viewId}-execution-tab`}><WorkflowNavigation viewId={viewId} view={navigation.view} collectionName={workflowStyle?.name ?? t('taskLibrary')} archived={!!workflowStyle?.archived} batchId={breadcrumbBatchId} taskId={navigationTaskId} image={navigation.view === 'image' && location && (!navigation.imageVersionId || navigation.imageVersionId === location.imageVersionId) ? { index: location.imageIndex, total: location.imageCount } : undefined} canvasAvailable={canvasAvailable} resultsAvailable={navigation.view === 'results' || !!location} imageAvailable={imageAvailable} t={t} onOverview={() => navigateExecution({ view: 'canvas', sourceRunId: '' })} onBatch={() => chooseExecutionView('canvas')} onViewChange={chooseExecutionView} /><div className="vc-task-panel vc-execution-panel" id={viewId + '-execution-content'} role="tabpanel" aria-labelledby={viewId + (navigation.view === 'results' ? '-results-view' : navigation.view === 'image' ? '-image-view' : '-canvas-view')}>{useSearchBatches && actions.batches && navigation.view !== 'results' && workflowStyle ? <SearchBatchResults navigation={navigation} onNavigate={navigateExecution} onLocation={receiveWorkflowLocation} styleId={workflowStyle.styleId} pageSize={snapshot.configuration.limits.pageSize} t={t} useBatches={useSearchBatches} actions={actions.batches} onOpen={canvasOpenTask} workflow={{
-                style: workflowStyle, useLaunches, launches: actions.launches, profileActions: actions, onProfile: () => setCanvasAction({ kind: 'profile', serial: Date.now() }), referencePage: state.referencePages[workflowStyle.styleId], referenceImages: filterReferences(snapshot.images, workflowStyle, '', 'all'), referenceTask,
+          ? <div className="vc-history-region" data-execution="true" id={`${viewId}-execution`} role="tabpanel" aria-labelledby={`${viewId}-execution-tab`}><WorkflowNavigation batchPickerId={navigation.view === 'canvas' ? viewId + '-batch-picker' : undefined} actionsId={navigation.view !== 'results' ? viewId + '-execution-actions' : undefined} viewId={viewId} view={navigation.view} collectionName={workflowStyle?.name ?? t('taskLibrary')} archived={!!workflowStyle?.archived} batchId={breadcrumbBatchId} taskId={navigationTaskId} image={navigation.view === 'image' && location && (!navigation.imageVersionId || navigation.imageVersionId === location.imageVersionId) ? { index: location.imageIndex, total: location.imageCount } : undefined} canvasAvailable={canvasAvailable} resultsAvailable={navigation.view === 'results' || !!location || canvasAvailable} imageAvailable={imageAvailable} t={t} onOverview={() => navigateExecution({ view: 'canvas', sourceRunId: '' })} onBatch={() => chooseExecutionView('canvas')} onViewChange={chooseExecutionView} /><div className="vc-task-panel vc-execution-panel" id={viewId + '-execution-content'} role="tabpanel" aria-labelledby={viewId + (navigation.view === 'results' ? '-results-view' : navigation.view === 'image' ? '-image-view' : '-canvas-view')}>{keepCanvasMounted && <div className="vc-execution-layer" hidden={navigation.view === 'results'}><SearchBatchResults navigation={navigation} onNavigate={navigateExecution} onLocation={receiveWorkflowLocation} styleId={workflowStyle.styleId} pageSize={snapshot.configuration.limits.pageSize} t={t} useBatches={useSearchBatches} actions={actions.batches!} onOpen={canvasOpenTask} workflow={{
+                batchPickerId: navigation.view === 'canvas' ? viewId + '-batch-picker' : undefined, actionsTargetId: navigation.view !== 'results' ? viewId + '-execution-actions' : undefined, style: workflowStyle, useLaunches, launches: actions.launches, profileActions: actions, onProfile: () => setCanvasAction({ kind: 'profile', serial: Date.now() }), referencePage: state.referencePages[workflowStyle.styleId], referenceImages: filterReferences(snapshot.images, workflowStyle, '', 'all'), referenceTask,
                 analysis: state.analysisTasks.find(task => task.styleId === workflowStyle.styleId && analysisActive(task.status)) ?? workflowStyle.analysis,
-                busy: working, canSearch, useDatasets, ...(actions.wallpaper ? { wallpaper: actions.wallpaper } : {}), pollIntervalMs: snapshot.configuration.limits.pollIntervalMs, onWallpaperSearch: canvasSearch,
+                busy: working, canSearch, useDatasets, ...(actions.wallpaper ? { wallpaper: actions.wallpaper } : {}), liveConversation: actions.liveConversation, batchSidebar: actions.batchSidebar, renderFactorySlot, pollIntervalMs: snapshot.configuration.limits.pollIntervalMs, onWallpaperSearch: canvasSearch,
                 onReferences: () => setCanvasAction({ kind: 'references', serial: Date.now() }), onAnalyze: canvasAnalyze, onAnalysis: actions.openAnalysis,
                 onDatasets: canvasDataset,
                 onRefreshDatasets: () => { void actions.datasets.refresh() },
                 onGenerateDataset: () => { const profile = workflowStyle.modelProfile; if (profile && !workflowStyle.archived) report(() => actions.datasets.start({ id: profile.id, styleId: workflowStyle.styleId, sampleScope: profile.options.some(option => option.enabled && isMatchingRule(option.rule)) ? 'all' : 'observations' })) },
                 onOrganize: canvasAnalyze, onSearch: canvasSearch,
                 onCrop: async (batch, imageId) => { await actions.loadRun(batch.runId); setTaskForm({ serial: Date.now(), imageVersionId: imageId }) },
-              }} /> : <div className="vc-search-batch-detail">{taskTarget && !selectedRun ? <TaskPending target={taskTarget.runId} loading={state.runLoading} errorCode={state.runError?.code} t={t} onRetry={() => { void actions.loadRun(taskTarget.runId, false, 'selected') }} /> : <TaskHistory fullHeight onSingleImage={canvasAvailable ? image => navigateExecution({ view: 'image', sourceRunId: workflowSourceRunId(selectedRun), runId: selectedRun?.wallpaperTask ? selectedRun.runId : undefined, imageVersionId: image.workflowImageVersionId }) : undefined} key={selectedRun?.runId} onStart={canSearch ? startSearch : undefined} onReferences={style ? showReferences : undefined} onCrop={style ? imageVersionId => setTaskForm({ serial: Date.now(), imageVersionId }) : undefined} runs={displayedRuns} selected={selectedRun} snapshot={snapshot} t={t} loading={state.runLoading} pending={state.pending} errorCode={state.runError?.code} actions={actions} onSelect={runId => { setTaskSelection({ styleId: state.styleId, runId }); actions.selectRun(runId) }} report={report} />}</div>}</div></div>
+              }} /></div>}{(navigation.view === 'results' || !keepCanvasMounted) && <div className="vc-search-batch-detail">{taskTarget && !selectedRun ? (state.runLoading && !state.runError ? <TaskResultsSkeleton t={t} /> : <TaskPending target={taskTarget.runId} loading={state.runLoading} errorCode={state.runError?.code} t={t} onRetry={() => { void actions.loadRun(taskTarget.runId, false, 'selected') }} />) : <TaskHistory fullHeight onSingleImage={canvasAvailable ? image => navigateExecution({ view: 'image', sourceRunId: workflowSourceRunId(selectedRun), runId: selectedRun?.wallpaperTask ? selectedRun.runId : undefined, imageVersionId: image.workflowImageVersionId }) : undefined} key={selectedRun?.runId} onStart={canSearch ? startSearch : undefined} onReferences={style ? showReferences : undefined} onCrop={style ? imageVersionId => setTaskForm({ serial: Date.now(), imageVersionId }) : undefined} runs={displayedRuns} selected={selectedRun} snapshot={snapshot} t={t} loading={state.runLoading} pending={state.pending} errorCode={state.runError?.code} actions={actions} onSelect={runId => { setTaskSelection({ styleId: state.styleId, runId }); actions.selectRun(runId) }} report={report} />}</div>}</div></div>
           : <div className="vc-history-region" data-execution="false"><DisclosureRow key="history" className="vc-task-section" rowClassName="vc-task-toggle" leadingClassName="vc-task-chevron" previewChevron={false} icon={<ui.IconChevronDownOutlineRegular size={14} />} title={t('taskHistory')} open={tasksOpen} expandable expandOnRowClick onToggle={() => setTasksOpen(value => !value)} headerAccessory={<span className="vc-task-meta"><span className="vc-task-count">{displayedRuns.length}</span>{activeTasks > 0 && <small><StateDot state="ongoing" />{t('running')} · {activeTasks}</small>}</span>}><div className="vc-task-panel"><TaskHistory onCrop={imageVersionId => setTaskForm({ serial: Date.now(), imageVersionId })} runs={displayedRuns} selected={selectedRun} snapshot={snapshot} t={t} loading={state.runLoading} pending={state.pending} errorCode={state.runError?.code} actions={actions} onSelect={runId => { setTaskSelection({ styleId: state.styleId, runId }); actions.selectRun(runId) }} report={report} />{style && <div className="vc-task-notes" role="note"><div className="vc-library-caption"><span>{t('loadedImages')} {loadedReferences} / {style.referenceIds.length}</span><span>{t('previewHint')}</span></div><p className="vc-task-analysis-note"><ui.IconSparkleRegular size={14} />{t('modelNotes')}</p></div>}</div></DisclosureRow></div>)}
           </div>
           <div id={`${viewId}-settings`} role="tabpanel" aria-labelledby={`${viewId}-settings-tab`} hidden={tab !== 'settings'}>{tab === 'settings' && <Configuration useVisionModels={useVisionModels} saving={state.configSaving} saveError={state.configError} config={snapshot.configuration} actions={actions} t={t} report={report} styles={styles} selectedStyleId={state.styleId} initialPanel={settingsPanel} openWorkbench={styleId => { actions.selectStyle(styleId); setTab('workbench') }} />}</div>
@@ -793,15 +860,16 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
       {workflowStyle && canvasTask && actions.batches && <CanvasTaskDialog key={`${workflowStyle.styleId}:${canvasTask.runId}`} open={executionView} runId={canvasTask.runId} read={actions.batches.detail} pollMs={snapshot?.configuration.limits.pollIntervalMs ?? 2000} t={t} onClose={() => setCanvasTask(null)} onOpenResults={() => { const target = canvasTask; setCanvasTask(null); setExecutionSelection(null); report(() => actions.openTask(target.runId, target.sessionId ?? (state.scopeSessionId || undefined))) }} />}
       {taskForm && style && snapshot && (taskForm.imageVersionId ? <TaskDialog open={tab === 'workbench'} key={`${style.styleId}:${state.scopeSessionId}:${taskForm.serial}`} style={style} snapshot={snapshot} actions={actions} t={t} imageVersionId={taskForm.imageVersionId} onClose={() => setTaskForm(null)} onSettings={() => setTab('settings')} onStarted={runId => { setTaskForm(null); actions.selectRun(runId); setExecutionView(true) }} /> : <SearchLaunch.Dialog fresh={taskForm.canvas === true} stayOnCanvas={taskForm.canvas === true} briefSupplement={taskForm.briefSupplement} wallpaperInitial={taskForm.wallpaper === true} open={tab === 'workbench' && !taskForm.browsingDatasets} key={`${style.styleId}:${state.scopeSessionId}:${taskForm.serial}`} style={style} snapshot={snapshot} actions={actions.launches} useLaunches={useLaunches} t={t} onClose={() => setTaskForm(null)} onDatasets={datasetId => { if (executionView) canvasDataset(datasetId); else { setTaskForm(current => current ? { ...current, browsingDatasets: true } : null); setWorkspaceView('datasets'); if (datasetId) void actions.datasets.open(datasetId) } }} />)}
       <AnalysisDialogRegion useWorkbench={useWorkbench} actions={actions} t={t} renderFactorySlot={renderFactorySlot} onReanalyze={requestReanalysis} />
-      <Modal open={createOpen} onClose={() => { if (!working) setCreateOpen(false) }} title={t('create')} closeLabel={t('close')} className="vc-create-modal"><CreateCollection name={name} onName={setName} onSubmit={createCollection} busy={working} error={error} t={t} /></Modal>
-      <Modal open={!!renameTarget} onClose={() => { if (!working) setRenameTarget(null) }} title={t('renameCollection')} closeLabel={t('close')} className="vc-create-modal">
+      {storageOpen && snapshot && actions.directCrop && <ImageStorageDialog configuration={snapshot.configuration} actions={actions} invoke={actions.directCrop} t={t} onClose={() => setStorageOpen(false)} onChanged={() => report(actions.reload)} />}
+      <Modal open={createOpen} onClose={() => { if (!working) setCreateOpen(false) }} title={t('create')} closeLabel={t('close')} className="vc-dialog vc-create-modal"><CreateCollection name={name} onName={setName} onSubmit={createCollection} busy={working} error={error} t={t} /></Modal>
+      <Modal open={!!renameTarget} onClose={() => { if (!working) setRenameTarget(null) }} title={t('renameCollection')} closeLabel={t('close')} className="vc-dialog vc-create-modal">
         <form className="vc-create-form" aria-busy={working || undefined} onSubmit={event => { event.preventDefault(); void renameCollection() }}>
           <label>{t('name')}<Input required data-modal-autofocus value={renameName} disabled={working} onChange={event => { setRenameName(event.target.value); setRenameError(''); setRenameTarget(current => current ? { ...current, operationId: id() } : null) }} /></label>
           {renameError && <p role="alert">{renameError}</p>}
           <Button variant="primary" type="submit" disabled={working || !renameName.trim()}>{working ? <StateDot state="ongoing" /> : <ui.IconEditOutlineRegular size={16} />}{t('renameCollection')}</Button>
         </form>
       </Modal>
-      <Modal open={!!deleteTarget} onClose={() => { if (!working) setDeleteTarget(null) }} title={t(deleteTarget?.kind === 'all' ? 'deleteAllCollections' : 'deleteCollection')} closeLabel={t('close')} className="vc-delete-modal"
+      <Modal open={!!deleteTarget} onClose={() => { if (!working) setDeleteTarget(null) }} title={t(deleteTarget?.kind === 'all' ? 'deleteAllCollections' : 'deleteCollection')} closeLabel={t('close')} className="vc-dialog vc-delete-modal"
         footer={<div className="vc-dataset-actions"><Button variant="outline" disabled={working} onClick={() => setDeleteTarget(null)}>{t('cancel')}</Button><Button variant="primary" disabled={working || !deleteTarget?.targets.length} onClick={deleteCollection}>{working && <StateDot state="ongoing" />}{t(working ? 'busy' : deleteTarget?.kind === 'all' ? 'deleteAllCollections' : 'deleteCollection')}</Button></div>}>
         {deleteTarget?.kind === 'all' ? <><p>{t('deleteAllCollectionsHint')} <Tag>{deleteTarget.targets.length}</Tag></p><ul className="vc-delete-list">{deleteTarget.targets.map(item => <li key={item.styleId}>{item.name}</li>)}</ul></> : <p className="vc-delete-name">{deleteTarget?.targets[0]?.name}</p>}
         <p>{t('deleteCollectionHint')}</p>{!!deleteTarget && (working || deleteProgress > 0) && <p className="vc-delete-progress" role="status">{t('deleteCollectionsProgress')} {deleteProgress} / {deleteTarget.targets.length}</p>}{deleteError && <p className="vc-notice" role="alert">{deleteError}</p>}

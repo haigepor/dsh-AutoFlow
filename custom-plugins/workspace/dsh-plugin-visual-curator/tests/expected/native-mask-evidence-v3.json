@@ -1,0 +1,13 @@
+{
+  "status": "passed",
+  "graph": "entity-structure-v2",
+  "rounds": 2,
+  "generations": 1,
+  "reviewRequests": 1,
+  "initialAuditRequests": 2,
+  "retainedCandidateMasks": true,
+  "identityVersion": "semantic-parts-v1",
+  "explicitPointOwners": true,
+  "pixelEvidenceRecorded": true,
+  "sampleBoundDefects": true
+}

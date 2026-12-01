@@ -65,6 +65,8 @@ test('persisted cold Sessions can read their saved batches and pixels while abse
     assert.equal(f.reader.sessions.get(ownSession), undefined)
     assert.ok(await f.reader.sessionPersistence.stat(ownSession))
     const grant = grantSchema.parse(await f.action('session-open', { sessionId: ownSession }))
+    assert.deepEqual(await f.action('search-launch-list', { styleId: history.styleId, sessionToken: grant.sessionToken }), [])
+    assert.equal(await f.action('wallpaper-read', { sourceRunId: history.runId, sessionToken: grant.sessionToken }), null)
     const batches = searchBatchPageSchema.parse(await f.action('search-batches', { styleId: history.styleId }))
     const own = batches.batches.find(batch => batch.runId === history.runId)!
     assert.equal(own.unavailable, false); assert.equal(own.images.length, 1)

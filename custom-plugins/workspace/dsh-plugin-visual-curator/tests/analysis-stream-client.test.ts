@@ -82,6 +82,37 @@ test('native SSE transport decodes split UTF-8 frames before the HTTP response c
   assert.equal(requestSignal?.aborted, true, 'The request lifetime is released on EOF')
 })
 
+test('wallpaper vision follows exact request snapshots before the reasoning stream settles', async () => {
+  const request = { runId: 'current-run', imageVersionId: 'current-image', requestId: 'current-request' }
+  const lifetime = new AbortController(), frames: string[] = []
+  let stream!: ReadableStreamDefaultController<Uint8Array>
+  let requestSignal: AbortSignal | null | undefined
+  const transport = createCuratorTransport({ action: async () => { throw Error('Stream must not use the action RPC') }, baseUrl: 'https://owner.example/dsh/', signal: lifetime.signal,
+    async fetch(url, init) {
+      assert.equal(String(url), 'https://owner.example/dsh/api/visual-curator/wallpaper-model-stream')
+      assert.equal(init?.method, 'POST')
+      assert.equal(init?.credentials, 'same-origin')
+      assert.deepEqual(JSON.parse(String(init?.body)), { operation: 'wallpaper-model-follow', args: request })
+      requestSignal = init?.signal
+      return new Response(new ReadableStream<Uint8Array>({ start(controller) { stream = controller } }), { headers: { 'content-type': 'text/event-stream; charset=utf-8' } })
+    },
+  })
+  const reading = transport.followWallpaperModel(request, frame => frames.push(frame), lifetime.signal)
+  const send = (text: string) => {
+    const bytes = new TextEncoder().encode(`data: ${JSON.stringify(text)}\n\n`)
+    for (const byte of bytes) stream.enqueue(new Uint8Array([byte]))
+  }
+  send('第一部分')
+  await tick()
+  assert.deepEqual(frames, ['第一部分'])
+  send('第一部分\n第二部分')
+  await tick()
+  assert.deepEqual(frames, ['第一部分', '第一部分\n第二部分'])
+  stream.close()
+  await reading
+  assert.equal(requestSignal?.aborted, true)
+})
+
 test('five hundred streamed updates change the dialog without replacing the gallery snapshot', async () => {
   let receive!: (frame: AnalysisStreamFrame) => void
   const store = createCuratorStore({ invoke: async () => detail(), followAnalysis: async (_args, callback, signal) => {

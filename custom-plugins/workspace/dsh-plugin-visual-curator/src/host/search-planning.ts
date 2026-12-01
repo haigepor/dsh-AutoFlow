@@ -4,10 +4,10 @@ import { contentDigest } from '../domain/repository.ts'
 import type { CuratorDomain } from '../domain/curator.ts'
 import { visionSearchPlanSchema, type StructuredVisionProvider, type VisionInput } from '../media/vision.ts'
 import { CuratorError } from '../shared/errors.ts'
-import { jsonSchema } from '../shared/model.ts'
+import { jsonSchema, styleStandardSchema } from '../shared/model.ts'
 import { dataOf, toJson, type WorkContext } from './runtime.ts'
 import { visionBounds } from './providers.ts'
-import { searchQueryPlanningGuidance } from './search-guidance.ts'
+import { searchQueryPlanningGuidance, searchSubjectGuidance } from './search-guidance.ts'
 
 const checkpointSchema = visionSearchPlanSchema.extend({ version: z.literal(1), requestDigest: z.string() })
 
@@ -20,7 +20,7 @@ export async function planSearch(ctx: WorkContext, domain: CuratorDomain, vision
       seedQueries: ctx.spec.input.queries, source: ctx.spec.config.source.provider, maxQueries,
       targetCount: ctx.spec.input.targetCount, output: ctx.spec.fixed.output, wallpaper: ctx.spec.fixed.wallpaperAuto === true,
       limits: { maxSearchPages: ctx.spec.config.limits.maxSearchPages, maxCandidates: ctx.spec.config.limits.maxCandidates },
-      requirement: `${searchQueryPlanningGuidance} Propose diverse directions for the configured source in descending relevance, using at most maxQueries unique queries, and explain the rationale. Never turn negative references into positive keywords. Keep shared requirements and alternative style groups distinct. A query does not establish acceptance of returned pixels. Do not change the source, budget, output, style rules or wallpaper safety template, or invent new visual evidence.` }),
+      requirement: `${searchQueryPlanningGuidance}${searchSubjectGuidance(ctx.spec.fixed.release === undefined ? undefined : styleStandardSchema.parse(ctx.spec.fixed.release))} Propose diverse directions for the configured source in descending relevance, using at most maxQueries unique queries, and explain the rationale. Never turn negative references into positive keywords. Keep shared requirements and alternative style groups distinct. A query does not establish acceptance of returned pixels. Do not change the source, budget, output, style rules or wallpaper safety template, or invent new visual evidence.` }),
   }
   let bundle = toJson(vision.describeRequest(input, 'plan-search')), requestDigest = contentDigest(bundle)
   const checkpoint = dataOf(ctx.current()).checkpoint.searchPlan

@@ -14,6 +14,7 @@ export const conversationRunSchema = z.object({
   wallpaperRequired: z.boolean().optional(), workflowComplete: z.boolean().optional(),
   wallpaper: z.object({ runId: z.string().min(1), sourceRunId: z.string().min(1), status: z.enum(['created', 'running', 'pausing', 'paused', 'interrupted', 'cancelling', 'cancelled', 'completed', 'failed']), total: z.number().int().nonnegative(), passed: z.number().int().nonnegative(), complete: z.boolean(), attentionTotal: z.number().int().nonnegative() }).nullable().optional(),
   resultFilter: runResultFilterSchema.optional(), pageToken: z.string().optional(),
+  resourceExpiresAt: z.number().int().positive().optional(),
   resultSummary: z.object({ selected: z.number(), needsReview: z.number(), candidates: z.number(), target: z.number().nullable(), rejected: z.number().optional(), technicalFailed: z.number().optional(), processing: z.number().optional(), pending: z.number().optional(), sourceImages: z.number().optional(), unavailable: z.number().optional() }).optional(),
   issues: z.array(searchIssueSchema).default([]),
   delivery: z.object({ status: z.enum(['pending', 'delivered']), directory: z.string().optional(), files: z.number() }).optional(),
@@ -35,6 +36,7 @@ interface Observation {
   sessionId: string; runId?: string; observers: number; generation: number
   resultFilter: RunResultFilter; resultLimit: number
   grant?: z.infer<typeof grantSchema>; resultGrant?: string; interval?: number; controller?: AbortController; cancelTimer?: () => void
+  renewedResourceExpiry?: number
 }
 
 /** @param dependencies Authenticated reads and optional deterministic timer seam. @returns Shared per-Session/Run observation with bounded lifecycle and immutable snapshots. */
@@ -115,7 +117,7 @@ export function createConversationFeedback(dependencies: Pick<ClientTransport, '
     if (runId) {
       if (!session(item.sessionId).snapshot.runs[runId]?.run) publishRun(item.sessionId, runId, { freshness: 'loading' })
     } else if (!session(item.sessionId).snapshot.tasks) publishTasks(item.sessionId, { items: [], freshness: 'loading' })
-    let again = false, restartWindow = false
+    let again = false, restartWindow = false, resourceExpiresAt: number | undefined
     try {
       if (!item.grant || item.grant.expiresAt <= Date.now()) {
         const grant = grantSchema.parse(await dependencies.invoke('session-open', { sessionId: item.sessionId }, controller.signal))
@@ -137,6 +139,7 @@ export function createConversationFeedback(dependencies: Pick<ClientTransport, '
           if (run.pageToken && (run.pageToken === pageToken || results.length === before)) throw new Error('task-page-not-advancing')
           pageToken = run.pageToken
         } while (pageToken && results.length < item.resultLimit)
+        resourceExpiresAt = run.resourceExpiresAt
         if (publishRun(item.sessionId, runId, { run: { ...run, results }, resultFilter: item.resultFilter, freshness: 'current' })) item.resultGrant = item.grant.sessionToken
         again = ['created', 'running', 'pausing', 'cancelling'].includes(run.status)
           || !!run.wallpaperRequired && run.status === 'completed' && (run.wallpaper
@@ -180,6 +183,10 @@ export function createConversationFeedback(dependencies: Pick<ClientTransport, '
         delete item.controller
         if (restartWindow) void read(item)
         else if (again && item.interval) item.cancelTimer = schedule(() => { delete item.cancelTimer; void read(item) }, item.interval)
+        else if (resourceExpiresAt !== undefined && resourceExpiresAt > (item.renewedResourceExpiry ?? 0)) {
+          const expiry = resourceExpiresAt
+          item.cancelTimer = schedule(() => { delete item.cancelTimer; item.renewedResourceExpiry = expiry; void read(item) }, Math.max(1, expiry - Date.now() + 1))
+        }
       }
     }
   }

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import sharp from 'sharp'
 import { z } from 'zod'
-import { wallpaperFramingObservationSchema, wallpaperSettingsSchema, wallpaperStateSchema, wallpaperViewSchema, type WallpaperFramingObservation } from '../src/shared/wallpaper.ts'
+import { wallpaperFramingObservationSchema, wallpaperRoleObservationOutputSchema, wallpaperSettingsSchema, wallpaperStateSchema, wallpaperViewSchema, type WallpaperFramingObservation } from '../src/shared/wallpaper.ts'
 import { resolveWallpaperProcessing, wallpaperRepairPolicySchema } from '../src/shared/wallpaper-policy.ts'
 import { wallpaperFramingDetailRects, wallpaperFramingInspectionSchema, applyWallpaperFramingInspection, wallpaperUnverifiedFramingEdges, wallpaperVerifiedPeripheralEdges } from '../src/shared/wallpaper-framing.ts'
 import { fitWallpaperPlacement, wallpaperGeometry, wallpaperSourceFrameContacts, wallpaperFrameSafetyConflict, WallpaperFramingConflictError } from '../src/shared/wallpaper-geometry.ts'
@@ -15,6 +15,7 @@ import { wallpaperActualBoundary } from '../src/host/wallpaper-boundary.ts'
 import { wallpaperRecovery } from '../src/client/wallpaper-recovery.ts'
 import { imageWorkflowGallery } from '../src/client/workflow-image-branches.ts'
 import { serviceFixture } from './helpers/service-fixture.ts'
+import { wallpaperFixtureResponse } from './helpers/wallpaper-response.ts'
 
 function observation(imageVersionId = 'watercolor'): WallpaperFramingObservation {
   const objects = [
@@ -50,11 +51,24 @@ function singlePeripheralContact(imageVersionId: string): WallpaperFramingObserv
 }
 
 const settings = wallpaperSettingsSchema.parse({ processing: resolveWallpaperProcessing(), sourceIntentPolicy: { version: 'source-intent-v2', minimumSubjectScaleRatio: 0.9, alignment: 'subject-center-v1' } })
+
+test('reported protected frame truncation distinguishes preserved framing from authorized whole-subject repair', () => {
+  const base = observation('source'), rect = { x: 0.2, y: 0, width: 0.6, height: 0.8 }
+  const intent = { framing: 'whole', visibility: 'visible', preserve: ['Visible braids and face.'], relationships: [] }
+  const observed = { ...base, mode: 'single', sourceMedium: 'photograph', truncations: ['The upper braid tips leave the original frame.'],
+    objectRoles: [{ entityId: 'woman', name: 'Woman', role: 'primary', safetyClass: 'general', evidence: 'The source shows a clipped upper braid.', rect, sourceEdges: ['top'], sourceIntent: intent }],
+    regions: [{ entityId: 'woman', name: 'Woman', role: 'subject', safetyClass: 'general', rect }] }
+  const schema = wallpaperRoleObservationOutputSchema(undefined, true, true, true)
+  assert.equal(schema.safeParse(observed).success, false)
+  for (const visibility of ['frame-cropped', 'damaged']) assert.equal(schema.safeParse({ ...observed, objectRoles: observed.objectRoles.map(object => ({ ...object, sourceIntent: { ...intent, visibility } })) }).success, true)
+  assert.equal(schema.safeParse({ ...observed, truncations: [] }).success, true)
+})
 const source = { width: 1024, height: 1536 }
 const findings = (observed: WallpaperFramingObservation, detailIds: string[], corrected = false) => observed.objectRoles.map(object => ({
   entityId: object.entityId,
   rect: corrected ? object.entityId === 'woman' ? { x: 0, y: 0.06, width: 0.87, height: 0.94 } : object.entityId === 'violin' ? { x: 0.375, y: 0.235, width: 0.6, height: 0.21 } : { x: 0.25, y: 0.08, width: 0.56, height: 0.58 } : object.rect,
   sourceEdges: object.sourceEdges,
+  sourceVisibility: object.sourceIntent.visibility,
   ...(object.sourceIntent.layoutFocus ? { layoutFocus: corrected ? { x: 0.2, y: 0.07, width: 0.6, height: 0.5 } : object.sourceIntent.layoutFocus } : {}),
   evidenceImageVersionIds: detailIds, reason: 'Compared the visible source pixels and real crop.',
 }))
@@ -257,6 +271,18 @@ test('verified peripheral crops can refine a whole assembly that is cropped at t
   const current = applyWallpaperFramingInspection(observed, classified.findings, 'verified-v4', crops)
   assert.deepEqual(current, refined)
   assert.deepEqual(wallpaperVerifiedPeripheralEdges(current, classified.findings, crops), edges)
+  const initialWhole = { ...observed, objectRoles: observed.objectRoles.map(object => ({ ...object, sourceIntent: { ...object.sourceIntent, visibility: 'visible' as const } })) }
+  const contactResponse = { ...response, findings: [{ ...measured, frameEdgeAssessments: peripheral.map(edge => ({ ...edge, kind: 'peripheral' })) }] }
+  assert.equal(wallpaperFramingInspectionSchema(initialWhole, ids, 'verified-v4', crops).safeParse(contactResponse).success, false)
+  const maskSchema = wallpaperFramingInspectionSchema(initialWhole, ids, 'verified-v4', crops, undefined, 'accepted-mask-v1')
+  const reread = maskSchema.parse(contactResponse)
+  const maskRefined = applyWallpaperFramingInspection(initialWhole, reread.findings, 'verified-v4', crops, 'accepted-mask-v1')
+  assert.deepEqual(maskRefined, refined)
+  const rounded = { ...contactResponse, findings: [{ ...contactResponse.findings[0], rect: { ...rect, y: 0.01001, height: 0.98999 } }] }
+  const roundedResult = maskSchema.parse(rounded)
+  assert.deepEqual(applyWallpaperFramingInspection(initialWhole, roundedResult.findings, 'verified-v4', crops, 'accepted-mask-v1'), refined)
+  assert.equal(maskSchema.safeParse({ ...contactResponse, findings: [{ ...contactResponse.findings[0], frameEdgeAssessments: peripheral.map(edge => ({ ...edge, cropImageVersionId: 'not-an-admitted-crop', kind: 'peripheral' })) }] }).success, false)
+  assert.deepEqual(initialWhole.objectRoles[0]?.sourceIntent.visibility, 'visible')
   assert.deepEqual(observed, original)
 })
 
@@ -315,28 +341,66 @@ for (const outcome of ['confirmed','uncertain','corrected','technical-retry','an
     const content = messages.find(message => message.role === 'user')?.content
     assert.ok(Array.isArray(content))
     const text = content[0]?.text; assert.ok(text)
-    const descriptor = z.object({ input: z.object({ images: z.array(z.object({ imageVersionId: z.string(), role: z.string() })), usage: z.unknown() }), outputSchema: z.object({ properties: z.record(z.string(), z.unknown()) }) }).parse(JSON.parse(text))
+    const descriptor = z.object({ input: z.object({ images: z.array(z.object({ imageVersionId: z.string(), role: z.string() })), usage: z.unknown() }), outputSchema: z.object({ properties: z.record(z.string(), z.unknown()), required: z.array(z.string()).optional() }) }).parse(JSON.parse(text))
     const original = descriptor.input.images.find(image => image.role === 'wallpaper-original'); assert.ok(original)
-    const observed = outcome === 'unreported-edges' ? rainCloseUp(original.imageVersionId)
+    const recorded = outcome === 'unreported-edges' ? rainCloseUp(original.imageVersionId)
       : outcome === 'verified-periphery' ? singlePeripheralContact(original.imageVersionId)
       : observation(original.imageVersionId)
+    // Current general-subject rules permit side overflow; these recovery cases exercise the strict top edge.
+    const observed = outcome === 'unreported-edges' ? recorded : {
+      ...recorded,
+      objectRoles: recorded.objectRoles.map(object => object.entityId === 'woman' ? {
+        ...object, rect: { x: 0.06, y: 0, width: 0.85, height: object.rect.y + object.rect.height },
+        sourceEdges: object.sourceEdges.map(edge => edge === 'left' ? 'top' as const : edge),
+      } : object),
+    }
+    observed.regions = observed.regions.map(region => {
+      const object = observed.objectRoles.find(object => object.entityId === region.entityId)
+      assert.ok(object)
+      return { ...region, rect: object.rect }
+    })
     let output: object
-    if ('findings' in descriptor.outputSchema.properties) {
+    if (descriptor.outputSchema.required?.includes('measurements')) {
+      const pixels = outcome === 'unreported-edges' && inspections > 0
+        ? { ...observed, objectRoles: observed.objectRoles.map(object => ({ ...object, rect: { x: 0, y: 0, width: 1, height: 1 } })) } : observed
+      output = z.record(z.string(), z.unknown()).parse(wallpaperFixtureResponse(descriptor, pixels, f.repository.list('imageVersion')))
+    } else if ('findings' in descriptor.outputSchema.properties) {
       inspections++
       const crops = descriptor.input.images.filter(image => image.role === 'wallpaper-original-detail-only').map(image => image.imageVersionId)
       assert.ok(crops.length > 0)
-      const inspected = findings(observed, [original.imageVersionId, ...crops], outcome === 'corrected')
+      const requested = z.object({ items: z.object({ properties: z.object({ entityId: z.object({ enum: z.array(z.string()) }) }) }) }).parse(descriptor.outputSchema.properties.findings).items.properties.entityId.enum
+      const usage = z.object({ imageRepresentations: z.array(z.object({ imageVersionId: z.string(), sourceImageVersionId: z.string().optional(), sourceRect: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }).optional() })), identicalImageAliases: z.record(z.string(), z.string()).optional(), edgeCrops: z.array(z.object({ imageVersionId: z.string(), frameEdges: z.array(z.string()) })) }).parse(descriptor.input.usage)
+      const nativeCrops = usage.imageRepresentations.flatMap(view => {
+        const supplied = crops.includes(view.imageVersionId) || descriptor.input.images.some(image => image.imageVersionId === usage.identicalImageAliases?.[view.imageVersionId])
+        if (view.sourceImageVersionId !== original.imageVersionId || !view.sourceRect || !supplied) return []
+        const coverage = usage.edgeCrops.find(crop => crop.imageVersionId === view.imageVersionId); assert.ok(coverage)
+        return [{ imageVersionId: view.imageVersionId, sourceRect: view.sourceRect, frameEdges: coverage.frameEdges }]
+      })
+      const inspected = findings(observed, [], outcome === 'corrected').filter(row => requested.includes(row.entityId))
+      if (outcome === 'corrected') {
+        const first = inspected[0]
+        assert.ok(first)
+        inspected[0] = { ...first, rect: { x: 0.06, y: 0, width: 0.87, height: 1 } }
+      }
       if (outcome === 'unreported-edges') {
         assert.deepEqual(z.object({ unverifiedSourceEdges: z.array(z.object({ edge: z.string() })) }).parse(descriptor.input.usage).unverifiedSourceEdges.map(candidate => candidate.edge), ['right', 'top'])
         inspected[0] = { ...inspected[0]!, rect: { x: 0, y: 0, width: 1, height: 1 }, sourceEdges: ['left', 'bottom', 'right', 'top'] }
       }
       if (outcome === 'verified-periphery') {
-        const usage = z.object({ edgeCrops: z.array(z.object({ imageVersionId: z.string(), frameEdges: z.array(z.string()) })) }).parse(descriptor.input.usage)
-        assert.ok(usage.edgeCrops.some(crop => crop.imageVersionId === crops[0] && crop.frameEdges.includes('left')))
+        assert.ok(usage.edgeCrops.some(crop => crop.imageVersionId === crops[0] && crop.frameEdges.includes('top')))
       }
       output = { version: 'wallpaper-source-framing-v1', imageVersionId: original.imageVersionId, result: outcome === 'uncertain' ? 'uncertain' : outcome === 'corrected' || outcome === 'unreported-edges' ? 'corrected' : 'confirmed', reason: 'Source crop evidence has been inspected.',
-        findings: inspected.map(row => ({ ...row, frameEdgeAssessments: row.sourceEdges.map(edge =>
-          outcome === 'verified-periphery' && row.entityId === 'woman' && edge === 'left' ? { edge, kind: 'peripheral', detail: 'clothing-edge', cropImageVersionId: crops[0] } : { edge, kind: 'keep-contact' }) })) }
+        findings: inspected.map(row => {
+          const evidence = nativeCrops.filter(crop => Math.max(crop.sourceRect.x, row.rect.x) < Math.min(crop.sourceRect.x + crop.sourceRect.width, row.rect.x + row.rect.width)
+            && Math.max(crop.sourceRect.y, row.rect.y) < Math.min(crop.sourceRect.y + crop.sourceRect.height, row.rect.y + row.rect.height)
+            && (!row.sourceEdges.length || row.sourceEdges.some(edge => crop.frameEdges.includes(edge))))
+          assert.ok(evidence.length)
+          return { ...row, evidenceImageVersionIds: evidence.map(crop => crop.imageVersionId), frameEdgeAssessments: row.sourceEdges.map(edge => {
+            if (outcome !== 'verified-periphery' || row.entityId !== 'woman' || edge !== 'top') return { edge, kind: 'keep-contact' }
+            const top = evidence.find(crop => crop.frameEdges.includes('top')); assert.ok(top)
+            return { edge, kind: 'peripheral', detail: 'clothing-edge', cropImageVersionId: top.imageVersionId }
+          }) }
+        }) }
     } else {
       plans++
       output = { ...observed, ...('actionPartIds' in descriptor.outputSchema.properties ? { actionPartIds: outcome === 'unreported-edges' ? [] : ['bow'] } : {}),
@@ -344,6 +408,7 @@ for (const outcome of ['confirmed','uncertain','corrected','technical-retry','an
         ...('handAssessments' in descriptor.outputSchema.properties ? { handAssessments: observed.objectRoles.filter(object => object.role === 'primary').map(object => object.entityId === 'woman'
           ? { entityId: object.entityId, kind: 'person', left: { kind: 'ordinary' }, right: { kind: 'ordinary' } }
           : { entityId: object.entityId, kind: 'non-person' }) } : {}) }
+      output = z.record(z.string(), z.unknown()).parse(wallpaperFixtureResponse(descriptor, output))
     }
     const malformed = outcome === 'technical-retry' && inspections === 1
     return { status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: malformed ? 'invalid JSON' : JSON.stringify(output) }, finish_reason: 'stop' }] })) }
@@ -378,13 +443,13 @@ for (const outcome of ['confirmed','uncertain','corrected','technical-retry','an
     assert.equal(item.framingConflict?.diagnostics.version, 'source-framing-conflict-v1')
   }
   const cleared = outcome === 'verified-periphery'
-  assert.equal(item.framingConflict?.resolution, outcome === 'uncertain' ? 'uncertain' : cleared ? 'cleared' : 'blocked')
+  assert.equal(item.framingConflict?.resolution, outcome === 'uncertain' ? 'uncertain' : cleared ? 'cleared' : 'blocked', item.reason)
   if (cleared) {
     assert.equal(item.attempts.length, 1); assert.deepEqual(item.attempts[0]?.checks, [])
     const plan = item.attempts[0]!.plan
     const approved = plan.placement.adaptedSourceEdges
     assert.ok(approved)
-    assert.deepEqual(approved, [{ entityId: 'woman', edge: 'left', detail: 'clothing-edge' }])
+    assert.deepEqual(approved, [{ entityId: 'woman', edge: 'top', detail: 'clothing-edge' }])
     const fabricated: typeof plan = { ...plan, placement: { ...plan.placement, adaptedSourceEdges: [...approved, { entityId: 'woman', edge: 'bottom', detail: 'clothing-edge' }] } }
     const activeSettings = wallpaperSettingsSchema.parse(specOf(f.domain.require('run', currentId)).fixed.wallpaper)
     assert.deepEqual(wallpaperGeometry(source, fabricated, activeSettings, activeSettings.sourceIntentPolicy).checks, [])
@@ -400,12 +465,37 @@ for (const outcome of ['confirmed','uncertain','corrected','technical-retry','an
     assert.equal(wallpaperRecovery(parsed, item, undefined).kind, 'none')
     assert.ok(imageWorkflowGallery('planning', item).some(slide => slide.label === 'wallpaperFramingAnnotation'))
     if (outcome === 'confirmed') {
-      const wire = z.object({ bundle: z.object({ promptVersion: z.literal('wallpaper-source-framing-v1'), operation: z.literal('wallpaper-plan'), images: z.array(z.object({ role: z.string() })) }) })
+      const wire = z.object({ bundle: z.object({ promptVersion: z.literal('wallpaper-source-framing-v1'), operation: z.literal('wallpaper-plan'), images: z.array(z.object({ imageVersionId: z.string(), digest: z.string(), role: z.string() })), inputText: z.string() }) })
       const recorded = f.repository.list('request').map(record => wire.safeParse(record.data)).find(result => result.success)
       assert.ok(recorded?.success)
       const expected = JSON.parse(await readFile(new URL('./fixtures/wallpaper-framing.expected.json', import.meta.url), 'utf8'))
       const inspection = item.framingConflict?.inspection
-      assert.deepEqual({ promptVersion: recorded.data.bundle.promptVersion, operation: recorded.data.bundle.operation, imageRoles: recorded.data.bundle.images.map(image => image.role), status: item.status, reason: item.reason, resolution: item.framingConflict?.resolution, generations: item.attempts.filter(attempt => attempt.generation).length, recovery: wallpaperRecovery(parsed,item,undefined).kind, gallery: imageWorkflowGallery('planning',item).map(slide=>slide.label), citedCropCounts: inspection?.findings?.map(finding => finding.evidenceImageVersionIds.filter(id => inspection.detailIds.includes(id)).length) }, expected)
+      assert.ok(inspection)
+      assert.deepEqual(inspection.findings?.map(finding => finding.entityId), ['woman'])
+      assert.ok(inspection.observation)
+      assert.deepEqual(inspection.observation.objectRoles.filter(object => object.entityId !== 'woman'), item.framingConflict?.observation.objectRoles.filter(object => object.entityId !== 'woman'))
+      const usage = z.object({ input: z.object({ usage: z.object({ identicalImageAliases: z.record(z.string(), z.string()), edgeCrops: z.array(z.object({ imageVersionId: z.string(), sourceRect: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }), frameEdges: z.array(z.string()) })) }) }) }).parse(JSON.parse(recorded.data.bundle.inputText)).input.usage
+      assert.deepEqual(inspection.detailIds, usage.edgeCrops.map(crop => crop.imageVersionId))
+      const aliases = Object.entries(usage.identicalImageAliases)
+      assert.equal(aliases.length, 1)
+      const alias = aliases[0]; assert.ok(alias)
+      const [bottomId, topId] = alias
+      const bottom = usage.edgeCrops.find(crop => crop.imageVersionId === bottomId), top = usage.edgeCrops.find(crop => crop.imageVersionId === topId)
+      assert.ok(bottom && top)
+      assert.deepEqual(bottom.frameEdges, ['bottom']); assert.deepEqual(top.frameEdges, ['top'])
+      assert.equal(top.sourceRect.y, 0); assert.equal(bottom.sourceRect.y + bottom.sourceRect.height, 1)
+      assert.notDeepEqual(bottom.sourceRect, top.sourceRect)
+      for (const crop of [top, bottom]) {
+        assert.ok(crop.sourceRect.x <= 0.06 && crop.sourceRect.x + crop.sourceRect.width >= 0.91)
+        assert.ok(inspection.detailIds.includes(crop.imageVersionId))
+      }
+      const bottomImage = f.domain.require('imageVersion', bottomId), topImage = f.domain.require('imageVersion', topId)
+      assert.equal(bottomImage.parentImageVersionId, item.imageVersionId); assert.equal(topImage.parentImageVersionId, item.imageVersionId)
+      assert.deepEqual(bottomImage.processing?.requestedRect, bottom.sourceRect); assert.deepEqual(topImage.processing?.requestedRect, top.sourceRect)
+      assert.equal((await f.files.read(bottomImage.blob)).equals(await f.files.read(topImage.blob)), true)
+      assert.equal(recorded.data.bundle.images.some(image => image.imageVersionId === bottomId), false)
+      assert.ok(recorded.data.bundle.images.some(image => image.imageVersionId === topId && image.digest === bottomImage.blob.digest))
+      assert.deepEqual({ promptVersion: recorded.data.bundle.promptVersion, operation: recorded.data.bundle.operation, imageRoles: recorded.data.bundle.images.map(image => image.role), status: item.status, reason: item.reason, resolution: item.framingConflict?.resolution, generations: item.attempts.filter(attempt => attempt.generation).length, recovery: wallpaperRecovery(parsed,item,undefined).kind, gallery: imageWorkflowGallery('planning',item).map(slide=>slide.label), citedCropCounts: inspection.findings?.map(finding => finding.evidenceImageVersionIds.filter(id => inspection.detailIds.includes(id)).length) }, expected)
     }
     await assert.rejects(f.action('wallpaper-continue', { runId: currentId, operationId: 'repeat-framing', reinspect: { imageVersionId: item.imageVersionId } }), { code: 'source-framing-conflict' })
   }
@@ -421,4 +511,49 @@ test('a cut assembly cannot both contact the canvas and meet whole-subject safet
   const observed = { ...example, objectRoles: [station] }
   assert.deepEqual(wallpaperFrameSafetyConflict(observed, settings, policy)?.edges, ['left'])
   assert.equal(wallpaperFrameSafetyConflict({ ...observed, placement: { left: 0, top: 0, scale: 1, adaptedSourceEdges: [{ entityId: 'station', edge: 'left', detail: 'repeat-structure-edge' }] } }, settings, policy), undefined)
+})
+
+test('whole frame-cropped entity with 1% near-edge rect refines cleanly to partial and pads edge crops', () => {
+  const rect = { x: 0.04, y: 0.11, width: 0.95, height: 0.37 }
+  const observed = wallpaperFramingObservationSchema.parse({
+    ...observation('roses-source'),
+    mode: 'single',
+    subject: 'Orange roses',
+    sourceMedium: 'photograph',
+    objectRoles: [{
+      entityId: 'rose-bouquet', name: '橙色玫瑰花束', role: 'primary', safetyClass: 'general',
+      evidence: 'Outer leaf tips touch right edge.', rect, sourceEdges: ['right'],
+      sourceIntent: { framing: 'whole', visibility: 'frame-cropped', preserve: ['Preserve all five orange rose heads and stems.'], relationships: [] },
+    }],
+    regions: [{ entityId: 'rose-bouquet', name: '橙色玫瑰花束', role: 'subject', safetyClass: 'general', rect }],
+  })
+  const [rightCrop] = wallpaperFramingDetailRects(observed)
+  assert.ok(rightCrop)
+  assert.ok(rightCrop.y < rect.y && rightCrop.y + rightCrop.height > rect.y + rect.height, 'Edge crop includes parallel margin for focus refinement')
+  const crops = [{ imageVersionId: 'right-native', sourceRect: rightCrop }]
+  const schema = wallpaperFramingInspectionSchema(observed, ['right-native'], 'verified-v4', crops)
+  const valid = schema.parse({
+    version: 'wallpaper-source-framing-v1', imageVersionId: 'roses-source', result: 'corrected',
+    reason: 'Outer leaf tips reach the right edge while the five rose heads remain intact.',
+    findings: [{
+      entityId: 'rose-bouquet', rect, sourceEdges: ['right'],
+      layoutFocus: { x: 0.25, y: 0.205, width: 0.62, height: 0.26 },
+      evidenceImageVersionIds: ['right-native'],
+      frameEdgeAssessments: [{ edge: 'right', kind: 'peripheral', detail: 'foliage-tip', cropImageVersionId: 'right-native' }],
+      reason: 'Confirmed right foliage contact.',
+    }],
+  })
+  const applied = applyWallpaperFramingInspection(observed, valid.findings, 'verified-v4', crops)
+  const refined = applied.objectRoles[0]; assert.ok(refined)
+  assert.equal(refined.sourceIntent.framing, 'partial')
+  assert.equal(refined.rect.x + refined.rect.width, 1)
+  assert.deepEqual(wallpaperVerifiedPeripheralEdges(applied, valid.findings, crops), [{ entityId: 'rose-bouquet', edge: 'right', detail: 'foliage-tip' }])
+
+  // A rect far from the declared edge (>2%) still fails with an explicit edge diagnostic.
+  const farResult = schema.safeParse({
+    ...valid,
+    findings: [{ ...valid.findings[0]!, rect: { x: 0.04, y: 0.11, width: 0.85, height: 0.37 } }],
+  })
+  assert.equal(farResult.success, false)
+  assert.ok(farResult.error.issues.some(issue => issue.message.includes('right') && issue.message.includes('0 or 1')))
 })

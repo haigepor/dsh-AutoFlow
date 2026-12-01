@@ -1,0 +1,764 @@
+{
+  "runId": "7f8aaaf7fcee4d080297e67c23f3e7e48bc4404b3ff9d667a2ff580c780a56eb",
+  "sourceRunId": "7f8aaaf7fcee4d080297e67c23f3e7e48bc4404b3ff9d667a2ff580c780a56eb",
+  "status": "completed",
+  "imageRetries": {},
+  "settings": {
+    "version": 1,
+    "width": 1845,
+    "height": 3280,
+    "safe": {
+      "left": 258,
+      "top": 1032,
+      "width": 1329,
+      "height": 1686
+    },
+    "topBuffer": 32,
+    "sideOverflow": 66,
+    "bottomOverflow": 84,
+    "backgroundTransitionPixels": 192,
+    "backgroundContextPixels": 128,
+    "backgroundAlignment": {
+      "sampleWidth": 56,
+      "sampleHeight": 100,
+      "minimumCopyCorrelation": 0.95,
+      "minimumPlacementGap": 0.2,
+      "minimumProtectedCorrelation": 0.8
+    },
+    "sourceFrameRepair": {
+      "enabled": true,
+      "marginPixels": 128
+    },
+    "concurrency": 5,
+    "concurrencyVersion": "five-workers-v1",
+    "maxReworks": 0,
+    "maxEditsPerImage": 0,
+    "recoveryLimitVersion": "five-attempts-v1",
+    "imageProvider": "autoflow-codex",
+    "imageSourceId": "",
+    "imageModel": "gpt-image-2",
+    "imageSize": "1872x3328",
+    "imageQuality": "high",
+    "clarity": {
+      "version": "espcn-luma-v1",
+      "enabled": true,
+      "maxSubjectPixels": 800000,
+      "timeoutMs": 30000,
+      "blend": 0.35,
+      "featherPixels": 8
+    },
+    "backgroundResolution": {
+      "version": "espcn-background-v1",
+      "enabled": true,
+      "maxInputPixels": 2000000,
+      "timeoutMs": 120000
+    },
+    "processing": {
+      "version": "balanced-v1",
+      "reasoningEffort": "medium",
+      "criticalReasoningEffort": "high",
+      "acceptance": {
+        "version": "practical-v2",
+        "minimumCoreInsideRatio": 0.97,
+        "minimumCoreSafeAreaRatio": 0.08,
+        "maximumAutomaticCorrections": 1,
+        "nearBoundaryRecheck": {
+          "minimumInsideRatio": 0.93,
+          "maximumSafeAxisRatio": 0.03,
+          "maximumOutputShortSideRatio": 0.02168021680216802
+        },
+        "expansionReview": {
+          "version": "expansion-first-v2",
+          "minimumPlannedScaleRatio": 0.8,
+          "centerDriftMultiplier": 1.5
+        }
+      },
+      "layoutInsetPixels": 24,
+      "sourcePreservation": false,
+      "reviewStages": "final-only-v1",
+      "maxCanvasAspectCropRatio": 0.04,
+      "sourceSeam": {
+        "blendPixels": 64,
+        "segmentPixels": 256,
+        "minimumCrossMean": 18,
+        "minimumRelative": 4
+      },
+      "maxPeripheralOutsideAreaRatio": 0.005,
+      "maxTotalOutsideAreaRatio": 0.012
+    },
+    "repairPolicy": {
+      "version": "subject-repair-v1",
+      "mode": "repair-when-needed",
+      "maxRepeatedDefects": 2
+    },
+    "sourceIntentPolicy": {
+      "version": "source-intent-v2",
+      "minimumSubjectScaleRatio": 0.9,
+      "alignment": "subject-fill-v1",
+      "wholeSubjectSafety": "extrema-v3",
+      "peripheralFrameAdaptation": "verified-v4",
+      "outlineVerification": "native-crops-v1",
+      "boundaryInspection": "projected-crop-v1",
+      "fill": {
+        "safeOccupancy": 0.86,
+        "minimumRetainedAxis": 0.4,
+        "maximumCenterDrift": 0.08,
+        "relativeLayout": {
+          "minimumRelativeScaleRatio": 0.8,
+          "minimumWholeAspectRatio": 0.65
+        }
+      }
+    },
+    "decision": {
+      "version": "wallpaper-decision-v1",
+      "enabled": true,
+      "maxRoundsPerImage": 2,
+      "maxDetailRequests": 1
+    },
+    "learningEnabled": false,
+    "autoPromote": false,
+    "learningInterval": 20,
+    "minBenchmarks": 12,
+    "maxEvalVisionCalls": 48,
+    "maxSkillChars": 4000
+  },
+  "generationRetryLimit": 1,
+  "executionRecords": [
+    {
+      "id": "e2220b96-6b7e-4b62-8548-83cfa5207f1d",
+      "imageVersionId": "ff285f5e-ccca-42c0-918e-5fd5aa63c862",
+      "createdAt": "2026-11-22T10:45:49.332Z",
+      "stage": "planning",
+      "state": "committed",
+      "model": "workbuddy/deepseek-v4.1-flash",
+      "promptVersion": "wallpaper-plan-v13",
+      "requestId": "7f8aaaf7fcee4d080297e67c23f3e7e48bc4404b3ff9d667a2ff580c780a56eb:ff285f5e-ccca-42c0-918e-5fd5aa63c862:plan:1",
+      "summary": "粉色企鹅玩偶与树莓高脚饮品组成的雨天窗边甜点静物",
+      "output": {
+        "version": 1,
+        "imageVersionId": "ff285f5e-ccca-42c0-918e-5fd5aa63c862",
+        "mode": "group",
+        "subject": "粉色企鹅玩偶与树莓高脚饮品组成的雨天窗边甜点静物",
+        "evidence": "画面为粉色调的桌面静物：左侧粉色企鹅玩偶戴蝴蝶结坐立，右侧高脚玻璃杯盛粉色气泡饮并覆冰淇淋与树莓，两者均具完整清晰轮廓并共同构成前景焦点；雨窗、绣球和其余甜点器皿承担环境与陪衬。",
+        "priorities": [
+          "保留企鹅玩偶与高脚饮品的共同视觉焦点关系和清晰度",
+          "保持企鹅的粉色绒毛、白脸腹、黑色圆眼、橙黄喙脚与颈部蝴蝶结",
+          "保持高脚饮品的透明杯体、粉色气泡、冰淇淋球、树莓、薄荷、心形搅拌棒、杯脚缎带与底座",
+          "保持企鹅与杯子的左右相邻、前后层次和自然大小",
+          "保留雨滴玻璃窗、粉色绣球、粉色薄纱桌面与甜点台氛围",
+          "不补造画外身体、未知文字或品牌，不增加重复的玩偶或杯子"
+        ],
+        "anchors": [
+          "背景是一整面布满细密雨滴和水痕的玻璃窗，右侧有白色窗框竖线。",
+          "窗外为虚化的浅绿与粉色花园，雨滴在玻璃上形成竖向高光。",
+          "左后方透明花瓶插着粉色绣球，花枝与叶片位于窗台和玻璃之前。",
+          "桌面由画面下缘向上延伸，铺浅粉色薄纱，右侧有粉色玻璃碗与散落树莓。",
+          "光线为窗外进入的柔和阴天漫射光，近景为平视视角，物件处于同一桌面层次。"
+        ],
+        "truncations": [],
+        "uncertainties": [],
+        "regions": [
+          {
+            "name": "粉色企鹅玩偶",
+            "entityId": "penguin-plush",
+            "role": "subject",
+            "rect": {
+              "x": 0.067,
+              "y": 0.432,
+              "width": 0.391,
+              "height": 0.24600000000000005
+            },
+            "safetyClass": "general"
+          },
+          {
+            "name": "树莓高脚饮品",
+            "entityId": "raspberry-drink",
+            "role": "subject",
+            "rect": {
+              "x": 0.454,
+              "y": 0.128,
+              "width": 0.333,
+              "height": 0.525
+            },
+            "safetyClass": "general"
+          }
+        ],
+        "objectRoles": [
+          {
+            "entityId": "penguin-plush",
+            "name": "粉色企鹅玩偶",
+            "role": "primary",
+            "evidence": "位于前景左侧，具独立面部、坐姿和颈部蝴蝶结，粉色绒毛与白色脸腹形成明显角色焦点，与右侧高脚饮品共同承担画面展示中心。",
+            "rect": {
+              "x": 0.067,
+              "y": 0.432,
+              "width": 0.391,
+              "height": 0.24600000000000005
+            },
+            "sourceEdges": [],
+            "safetyClass": "general",
+            "sourceIntent": {
+              "visibility": "visible",
+              "preserve": [
+                "粉色绒毛企鹅玩偶",
+                "白色脸颊与腹部",
+                "黑色圆眼",
+                "橙黄色喙与双脚",
+                "颈部粉色蝴蝶结",
+                "坐立姿态与两侧短翼轮廓"
+              ],
+              "relationships": [
+                "位于高脚杯左前方，坐在粉色薄纱上。",
+                "右侧短翼靠近杯脚托盘，保持前后层次。",
+                "与后方糖果罐及左上方绣球保持环境框景关系。"
+              ],
+              "framing": "whole"
+            }
+          },
+          {
+            "entityId": "raspberry-drink",
+            "name": "树莓高脚饮品",
+            "role": "primary",
+            "evidence": "位于画面中央偏右，是完整陈列的高脚饮品，透明杯身、粉色气泡、冰淇淋与树莓装饰清楚，属于与企鹅并列的主要展示对象。",
+            "rect": {
+              "x": 0.454,
+              "y": 0.128,
+              "width": 0.333,
+              "height": 0.525
+            },
+            "sourceEdges": [],
+            "safetyClass": "general",
+            "sourceIntent": {
+              "visibility": "visible",
+              "preserve": [
+                "透明高脚玻璃杯",
+                "粉色气泡饮与冰块",
+                "顶部奶油冰淇淋球",
+                "杯沿与杯内树莓",
+                "薄荷叶",
+                "心形透明搅拌棒",
+                "杯脚粉色缎带蝴蝶结",
+                "透明杯脚与圆形底座"
+              ],
+              "relationships": [
+                "杯底置于粉色贝壳边托盘上。",
+                "心形搅拌棒从杯内向上伸出，杯脚缎带下垂并形成蝶结。",
+                "位于企鹅右后方，在前方果冻甜点与右侧树莓碗之间。"
+              ],
+              "framing": "whole"
+            }
+          },
+          {
+            "entityId": "raspberry-jelly",
+            "name": "树莓果冻甜点",
+            "role": "supporting",
+            "evidence": "位于前景中下部，体积较大且质感醒目，容易被误认作第三个主角；但它作为甜点台上的独立甜品陈设，服务于企鹅与高脚饮品组成的展示场景。",
+            "rect": {
+              "x": 0.251,
+              "y": 0.663,
+              "width": 0.316,
+              "height": 0.146
+            },
+            "sourceEdges": [],
+            "safetyClass": "general",
+            "sourceIntent": {
+              "visibility": "visible",
+              "preserve": [
+                "透明粉色果冻与内部树莓",
+                "顶部白色奶油和薄荷叶",
+                "花瓣形透明盘承托的摆盘方式"
+              ],
+              "relationships": [
+                "位于企鹅玩偶前下方、饮品下方。",
+                "置于透明花瓣形盘上，盘右侧放有小勺。"
+              ],
+              "framing": "whole"
+            }
+          }
+        ],
+        "actionPartIds": [],
+        "sourceMedium": "photograph",
+        "reason": "按实际画面识别为group：企鹅玩偶与高脚饮品分别占据左右前景，均有完整可辨的体量与独立展示作用，构成共同视觉核心；其余甜品、器皿和雨窗绣球用于丰富桌台与框景，不单独当作主角。",
+        "editPrompt": "保持这张照片质感的粉调甜点静物，以粉色企鹅玩偶与树莓高脚饮品为共同展示焦点。保留企鹅的绒毛、白脸腹、橙黄喙脚和粉色蝴蝶结，以及高脚杯的透明玻璃、粉色气泡、冰淇淋、树莓、薄荷、心形搅拌棒和杯脚缎带。背景的雨滴玻璃窗、粉色绣球与薄纱桌面按原风格自然续接，不补造画外身体、未知文字或品牌，也不增加重复的玩偶或杯子。",
+        "sourceExtrema": [
+          {
+            "entityId": "penguin-plush",
+            "extrema": {
+              "left": {
+                "part": "左侧绒毛翅膀外缘",
+                "coordinate": 0.067
+              },
+              "right": {
+                "part": "右侧绒毛翅膀外缘",
+                "coordinate": 0.458
+              },
+              "top": {
+                "part": "头顶绒毛上缘",
+                "coordinate": 0.432
+              },
+              "bottom": {
+                "part": "双脚底部",
+                "coordinate": 0.678
+              }
+            }
+          },
+          {
+            "entityId": "raspberry-drink",
+            "extrema": {
+              "left": {
+                "part": "杯脚左侧缎带尾端",
+                "coordinate": 0.454
+              },
+              "right": {
+                "part": "杯脚右侧缎带外缘",
+                "coordinate": 0.787
+              },
+              "top": {
+                "part": "心形搅拌棒顶端",
+                "coordinate": 0.128
+              },
+              "bottom": {
+                "part": "透明杯脚底座下缘",
+                "coordinate": 0.653
+              }
+            }
+          }
+        ],
+        "handAssessments": [
+          {
+            "entityId": "penguin-plush",
+            "kind": "non-person"
+          },
+          {
+            "entityId": "raspberry-drink",
+            "kind": "non-person"
+          }
+        ],
+        "presentationAssessments": [
+          {
+            "entityId": "penguin-plush",
+            "kind": "independent",
+            "evidence": "企鹅玩偶拥有完整面部、蝴蝶结和坐姿，独立坐在前景薄纱上且不承托其他物体；其拟人形象构成画面的情绪中心，移走后会明显削弱以角色带领甜点台的展示主题。"
+          },
+          {
+            "entityId": "raspberry-drink",
+            "kind": "independent",
+            "evidence": "高脚饮品位于画面中央并具完整杯体、冰淇淋与树莓装饰，是独立陈列的主要食物产品；移走它会把视觉重心改成玩偶与其它甜品，改变实际展示对象。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "32c62b5f-7961-45e5-9cb0-dc150523a795",
+      "imageVersionId": "ff285f5e-ccca-42c0-918e-5fd5aa63c862",
+      "createdAt": "2026-11-22T10:48:06.673Z",
+      "stage": "planning",
+      "state": "committed",
+      "model": "workbuddy/deepseek-v4.1-flash",
+      "promptVersion": "wallpaper-source-outline-v1",
+      "requestId": "7f8aaaf7fcee4d080297e67c23f3e7e48bc4404b3ff9d667a2ff580c780a56eb:ff285f5e-ccca-42c0-918e-5fd5aa63c862:plan:1:source-outline:measure:1",
+      "output": {
+        "measurements": [
+          {
+            "cropImageVersionId": "wallpaper-detail-bbdd56e248a99ce0a0a5e42fc2573ee7ea0a3b2cce31fc0616f587fce1b90b4e",
+            "edge": "left",
+            "status": "measured",
+            "coordinate": 0.3,
+            "part": "左侧鳍状肢外侧绒毛最左缘"
+          },
+          {
+            "cropImageVersionId": "wallpaper-detail-7aa661fd6170e904c2dfcb5e4e2ae0b6da066b1ac5b19180e8a07d23d6738f77",
+            "edge": "top",
+            "status": "measured",
+            "coordinate": 0.827,
+            "part": "头顶绒毛最高点"
+          },
+          {
+            "cropImageVersionId": "wallpaper-detail-e43b431227df4c213367cf8516c12df2b44f4695ee3543eecd5957673979c66e",
+            "edge": "right",
+            "status": "measured",
+            "coordinate": 0.28,
+            "part": "右侧绒毛轮廓最右缘"
+          },
+          {
+            "cropImageVersionId": "wallpaper-detail-1501ff17b9e00c3c6776a41fdb31137b4eeb36abffa4fe72def371eb8024748c",
+            "edge": "bottom",
+            "status": "measured",
+            "coordinate": 0.333,
+            "part": "左脚掌黄色绒毛最低点"
+          }
+        ]
+      }
+    },
+    {
+      "id": "2456e78c-685f-4af1-9808-0367c3d1316b",
+      "imageVersionId": "ff285f5e-ccca-42c0-918e-5fd5aa63c862",
+      "createdAt": "2026-11-22T10:51:15.498Z",
+      "stage": "planning",
+      "state": "committed",
+      "model": "workbuddy/deepseek-v4.1-flash",
+      "promptVersion": "wallpaper-source-outline-v1",
+      "requestId": "7f8aaaf7fcee4d080297e67c23f3e7e48bc4404b3ff9d667a2ff580c780a56eb:ff285f5e-ccca-42c0-918e-5fd5aa63c862:plan:1:source-outline:measure:2",
+      "output": {
+        "measurements": [
+          {
+            "cropImageVersionId": "wallpaper-detail-e7811e13ee5d45302b1b9d2cb5d963f7e06e7ed95aae88407512ce30a063886a",
+            "edge": "left",
+            "status": "measured",
+            "coordinate": 0.73,
+            "part": "玻璃高脚杯杯身左侧外沿"
+          },
+          {
+            "cropImageVersionId": "wallpaper-detail-9ccf706d4d4d03bddd027e99eefe1bbd5f96b177d5871281ef70d44bf5462e08",
+            "edge": "top",
+            "status": "measured",
+            "coordinate": 0.35,
+            "part": "心形搅拌棒顶端"
+          },
+          {
+            "cropImageVersionId": "wallpaper-detail-b9c39d96740349a18eb4009481cb3c4b9ce961d0c6d73f6789aee82d78f1bb84",
+            "edge": "right",
+            "status": "measured",
+            "coordinate": 0.42,
+            "part": "玻璃高脚杯杯身右侧外沿"
+          },
+          {
+            "cropImageVersionId": "wallpaper-detail-80d2b70deb39e9d99332b9b366a125cc2a3bd1ecc4a2ab4d063191885ae73f3d",
+            "edge": "bottom",
+            "status": "measured",
+            "coordinate": 0.44,
+            "part": "透明圆形杯底最下缘"
+          }
+        ]
+      }
+    },
+    {
+      "id": "311ec4c1-ea2b-422f-8e10-263c6c4b9dd3",
+      "imageVersionId": "ff285f5e-ccca-42c0-918e-5fd5aa63c862",
+      "createdAt": "2026-11-22T10:55:04.077Z",
+      "stage": "planning",
+      "state": "committed",
+      "model": "workbuddy/deepseek-v4.1-flash",
+      "promptVersion": "wallpaper-source-crop-boundary-v1",
+      "requestId": "7f8aaaf7fcee4d080297e67c23f3e7e48bc4404b3ff9d667a2ff580c780a56eb:ff285f5e-ccca-42c0-918e-5fd5aa63c862:plan:1:source-outline:confirm:1",
+      "output": {
+        "measurements": [
+          {
+            "cropImageVersionId": "wallpaper-detail-870b02e174183622821c5f7951074dc4b15d43914b61c97de3d3b5c7420e8a42",
+            "edge": "left",
+            "status": "measured",
+            "coordinate": 0.27,
+            "part": "左侧翅膀及身体绒毛最外缘",
+            "entityId": "penguin-plush"
+          },
+          {
+            "cropImageVersionId": "wallpaper-detail-36202e2c40fcea9b5cdcaad061a81798f41ff88581c836c952710359e218b886",
+            "edge": "top",
+            "status": "measured",
+            "coordinate": 0.8,
+            "part": "头顶绒毛最上缘",
+            "entityId": "penguin-plush"
+          },
+          {
+            "cropImageVersionId": "wallpaper-detail-da2783ae152358abecbe4be6454dd4ce7dc49d6d6e21e354cd3815ef8fd85afb",
+            "edge": "top",
+            "status": "measured",
+            "coordinate": 0.31,
+            "part": "心形搅拌棒顶端",
+            "entityId": "raspberry-drink"
+          },
+          {
+            "cropImageVersionId": "wallpaper-detail-ce2e9bbc5073c940c3d04f8cd867975d426b58c20ffd0d56b84597843ec849e8",
+            "edge": "right",
+            "status": "measured",
+            "coordinate": 0.45,
+            "part": "杯身右侧杯沿最外缘",
+            "entityId": "raspberry-drink"
+          }
+        ]
+      }
+    }
+  ],
+  "state": {
+    "version": 2,
+    "sourceRunId": "7f8aaaf7fcee4d080297e67c23f3e7e48bc4404b3ff9d667a2ff580c780a56eb",
+    "skillVersion": "direct-original-base-v1",
+    "items": [
+      {
+        "imageVersionId": "ff285f5e-ccca-42c0-918e-5fd5aa63c862",
+        "originalId": "ff285f5e-ccca-42c0-918e-5fd5aa63c862",
+        "familyId": "ae0cf824c9c4f61b1a3a1fd65416e8b1062a912978b21b8e1eab460452a13c0d",
+        "status": "needs-review",
+        "download": {
+          "attempts": 0,
+          "retrying": false,
+          "byteLength": 12458699,
+          "savedAt": "2026-11-22T10:45:48.055Z",
+          "reused": true
+        },
+        "edits": 0,
+        "attempts": [
+          {
+            "revision": 1,
+            "createdAt": "2026-11-22T10:59:15.208Z",
+            "plan": {
+              "version": 1,
+              "imageVersionId": "ff285f5e-ccca-42c0-918e-5fd5aa63c862",
+              "mode": "group",
+              "subject": "粉色企鹅玩偶与树莓高脚饮品组成的雨天窗边甜点静物",
+              "evidence": "画面为粉色调的桌面静物：左侧粉色企鹅玩偶戴蝴蝶结坐立，右侧高脚玻璃杯盛粉色气泡饮并覆冰淇淋与树莓，两者均具完整清晰轮廓并共同构成前景焦点；雨窗、绣球和其余甜点器皿承担环境与陪衬。",
+              "priorities": [
+                "保留企鹅玩偶与高脚饮品的共同视觉焦点关系和清晰度",
+                "保持企鹅的粉色绒毛、白脸腹、黑色圆眼、橙黄喙脚与颈部蝴蝶结",
+                "保持高脚饮品的透明杯体、粉色气泡、冰淇淋球、树莓、薄荷、心形搅拌棒、杯脚缎带与底座",
+                "保持企鹅与杯子的左右相邻、前后层次和自然大小",
+                "保留雨滴玻璃窗、粉色绣球、粉色薄纱桌面与甜点台氛围",
+                "不补造画外身体、未知文字或品牌，不增加重复的玩偶或杯子"
+              ],
+              "anchors": [
+                "背景是一整面布满细密雨滴和水痕的玻璃窗，右侧有白色窗框竖线。",
+                "窗外为虚化的浅绿与粉色花园，雨滴在玻璃上形成竖向高光。",
+                "左后方透明花瓶插着粉色绣球，花枝与叶片位于窗台和玻璃之前。",
+                "桌面由画面下缘向上延伸，铺浅粉色薄纱，右侧有粉色玻璃碗与散落树莓。",
+                "光线为窗外进入的柔和阴天漫射光，近景为平视视角，物件处于同一桌面层次。"
+              ],
+              "truncations": [],
+              "uncertainties": [],
+              "regions": [
+                {
+                  "name": "粉色企鹅玩偶",
+                  "entityId": "penguin-plush",
+                  "role": "subject",
+                  "rect": {
+                    "x": 0.067,
+                    "y": 0.432,
+                    "width": 0.4018780487804879,
+                    "height": 0.2711036585365854
+                  },
+                  "safetyClass": "general"
+                },
+                {
+                  "name": "树莓高脚饮品",
+                  "entityId": "raspberry-drink",
+                  "role": "subject",
+                  "rect": {
+                    "x": 0.45303523035230353,
+                    "y": 0.12107012195121951,
+                    "width": 0.3379945799457995,
+                    "height": 0.5374664634146342
+                  },
+                  "safetyClass": "general"
+                }
+              ],
+              "objectRoles": [
+                {
+                  "entityId": "penguin-plush",
+                  "name": "粉色企鹅玩偶",
+                  "role": "primary",
+                  "evidence": "位于前景左侧，具独立面部、坐姿和颈部蝴蝶结，粉色绒毛与白色脸腹形成明显角色焦点，与右侧高脚饮品共同承担画面展示中心。",
+                  "rect": {
+                    "x": 0.067,
+                    "y": 0.432,
+                    "width": 0.4018780487804879,
+                    "height": 0.2711036585365854
+                  },
+                  "sourceEdges": [],
+                  "safetyClass": "general",
+                  "sourceIntent": {
+                    "visibility": "visible",
+                    "preserve": [
+                      "粉色绒毛企鹅玩偶",
+                      "白色脸颊与腹部",
+                      "黑色圆眼",
+                      "橙黄色喙与双脚",
+                      "颈部粉色蝴蝶结",
+                      "坐立姿态与两侧短翼轮廓"
+                    ],
+                    "relationships": [
+                      "位于高脚杯左前方，坐在粉色薄纱上。",
+                      "右侧短翼靠近杯脚托盘，保持前后层次。",
+                      "与后方糖果罐及左上方绣球保持环境框景关系。"
+                    ],
+                    "framing": "whole"
+                  }
+                },
+                {
+                  "entityId": "raspberry-drink",
+                  "name": "树莓高脚饮品",
+                  "role": "primary",
+                  "evidence": "位于画面中央偏右，是完整陈列的高脚饮品，透明杯身、粉色气泡、冰淇淋与树莓装饰清楚，属于与企鹅并列的主要展示对象。",
+                  "rect": {
+                    "x": 0.45303523035230353,
+                    "y": 0.12107012195121951,
+                    "width": 0.3379945799457995,
+                    "height": 0.5374664634146342
+                  },
+                  "sourceEdges": [],
+                  "safetyClass": "general",
+                  "sourceIntent": {
+                    "visibility": "visible",
+                    "preserve": [
+                      "透明高脚玻璃杯",
+                      "粉色气泡饮与冰块",
+                      "顶部奶油冰淇淋球",
+                      "杯沿与杯内树莓",
+                      "薄荷叶",
+                      "心形透明搅拌棒",
+                      "杯脚粉色缎带蝴蝶结",
+                      "透明杯脚与圆形底座"
+                    ],
+                    "relationships": [
+                      "杯底置于粉色贝壳边托盘上。",
+                      "心形搅拌棒从杯内向上伸出，杯脚缎带下垂并形成蝶结。",
+                      "位于企鹅右后方，在前方果冻甜点与右侧树莓碗之间。"
+                    ],
+                    "framing": "whole"
+                  }
+                },
+                {
+                  "entityId": "raspberry-jelly",
+                  "name": "树莓果冻甜点",
+                  "role": "supporting",
+                  "evidence": "位于前景中下部，体积较大且质感醒目，容易被误认作第三个主角；但它作为甜点台上的独立甜品陈设，服务于企鹅与高脚饮品组成的展示场景。",
+                  "rect": {
+                    "x": 0.251,
+                    "y": 0.663,
+                    "width": 0.316,
+                    "height": 0.146
+                  },
+                  "sourceEdges": [],
+                  "safetyClass": "general",
+                  "sourceIntent": {
+                    "visibility": "visible",
+                    "preserve": [
+                      "透明粉色果冻与内部树莓",
+                      "顶部白色奶油和薄荷叶",
+                      "花瓣形透明盘承托的摆盘方式"
+                    ],
+                    "relationships": [
+                      "位于企鹅玩偶前下方、饮品下方。",
+                      "置于透明花瓣形盘上，盘右侧放有小勺。"
+                    ],
+                    "framing": "whole"
+                  }
+                }
+              ],
+              "actionPartIds": [],
+              "sourceMedium": "photograph",
+              "placement": {
+                "scale": 0.7288109543497692,
+                "left": 345,
+                "top": 890
+              },
+              "reason": "按实际画面识别为group：企鹅玩偶与高脚饮品分别占据左右前景，均有完整可辨的体量与独立展示作用，构成共同视觉核心；其余甜品、器皿和雨窗绣球用于丰富桌台与框景，不单独当作主角。",
+              "editPrompt": "保持这张照片质感的粉调甜点静物，以粉色企鹅玩偶与树莓高脚饮品为共同展示焦点。保留企鹅的绒毛、白脸腹、橙黄喙脚和粉色蝴蝶结，以及高脚杯的透明玻璃、粉色气泡、冰淇淋、树莓、薄荷、心形搅拌棒和杯脚缎带。背景的雨滴玻璃窗、粉色绣球与薄纱桌面按原风格自然续接，不补造画外身体、未知文字或品牌，也不增加重复的玩偶或杯子。"
+            },
+            "checks": [],
+            "needsOutpaint": true,
+            "canvasId": "wallpaper-seed-54faed3a9afd8f809c2b576ff72cb7463d273faf1bc8879fde49af2b5d99938e",
+            "layoutAnalysisId": "wallpaper-analysis-00b40a908ed645aa5a2c8b748f17c80311f65592500ec9ba4a6a75db273f64df",
+            "analysisId": "wallpaper-analysis-db73c696d4520fa147c52136dd4c40e2df4121db1e31224ca040e79e73ced68d",
+            "compositionMode": "generated-canvas-v1"
+          }
+        ],
+        "reason": "edit-limit"
+      }
+    ],
+    "budgetStopped": false
+  },
+  "resources": {
+    "ff285f5e-ccca-42c0-918e-5fd5aa63c862": "/api/visual-curator/resource?imageVersionId=ff285f5e-ccca-42c0-918e-5fd5aa63c862",
+    "wallpaper-seed-54faed3a9afd8f809c2b576ff72cb7463d273faf1bc8879fde49af2b5d99938e": "/api/visual-curator/resource?imageVersionId=wallpaper-seed-54faed3a9afd8f809c2b576ff72cb7463d273faf1bc8879fde49af2b5d99938e",
+    "wallpaper-analysis-00b40a908ed645aa5a2c8b748f17c80311f65592500ec9ba4a6a75db273f64df": "/api/visual-curator/resource?imageVersionId=wallpaper-analysis-00b40a908ed645aa5a2c8b748f17c80311f65592500ec9ba4a6a75db273f64df",
+    "wallpaper-analysis-db73c696d4520fa147c52136dd4c40e2df4121db1e31224ca040e79e73ced68d": "/api/visual-curator/resource?imageVersionId=wallpaper-analysis-db73c696d4520fa147c52136dd4c40e2df4121db1e31224ca040e79e73ced68d"
+  },
+  "previewResources": {
+    "ff285f5e-ccca-42c0-918e-5fd5aa63c862": "/api/visual-curator/resource?imageVersionId=ff285f5e-ccca-42c0-918e-5fd5aa63c862&preview=thumbnail",
+    "wallpaper-seed-54faed3a9afd8f809c2b576ff72cb7463d273faf1bc8879fde49af2b5d99938e": "/api/visual-curator/resource?imageVersionId=wallpaper-seed-54faed3a9afd8f809c2b576ff72cb7463d273faf1bc8879fde49af2b5d99938e&preview=thumbnail",
+    "wallpaper-analysis-00b40a908ed645aa5a2c8b748f17c80311f65592500ec9ba4a6a75db273f64df": "/api/visual-curator/resource?imageVersionId=wallpaper-analysis-00b40a908ed645aa5a2c8b748f17c80311f65592500ec9ba4a6a75db273f64df%3Apreview",
+    "wallpaper-analysis-db73c696d4520fa147c52136dd4c40e2df4121db1e31224ca040e79e73ced68d": "/api/visual-curator/resource?imageVersionId=wallpaper-analysis-db73c696d4520fa147c52136dd4c40e2df4121db1e31224ca040e79e73ced68d%3Apreview"
+  },
+  "artifactTimes": {
+    "ff285f5e-ccca-42c0-918e-5fd5aa63c862": "2026-11-22T10:45:47.809Z",
+    "wallpaper-seed-54faed3a9afd8f809c2b576ff72cb7463d273faf1bc8879fde49af2b5d99938e": "2026-11-22T10:59:17.644Z",
+    "wallpaper-analysis-00b40a908ed645aa5a2c8b748f17c80311f65592500ec9ba4a6a75db273f64df": "2026-11-22T10:59:16.966Z",
+    "wallpaper-analysis-db73c696d4520fa147c52136dd4c40e2df4121db1e31224ca040e79e73ced68d": "2026-11-22T10:59:18.799Z"
+  },
+  "sourceImages": {
+    "ff285f5e-ccca-42c0-918e-5fd5aa63c862": {
+      "width": 1845,
+      "height": 3280,
+      "previewPath": "/api/visual-curator/resource?imageVersionId=bc40d464-f2ab-4483-9d3d-5b908b21bb69"
+    }
+  },
+  "artifactDimensions": {
+    "ff285f5e-ccca-42c0-918e-5fd5aa63c862": {
+      "width": 1845,
+      "height": 3280
+    },
+    "wallpaper-seed-54faed3a9afd8f809c2b576ff72cb7463d273faf1bc8879fde49af2b5d99938e": {
+      "width": 1845,
+      "height": 3280
+    },
+    "wallpaper-analysis-00b40a908ed645aa5a2c8b748f17c80311f65592500ec9ba4a6a75db273f64df": {
+      "width": 1845,
+      "height": 3280
+    },
+    "wallpaper-analysis-db73c696d4520fa147c52136dd4c40e2df4121db1e31224ca040e79e73ced68d": {
+      "width": 1845,
+      "height": 3280
+    }
+  },
+  "itemIndex": [
+    {
+      "imageVersionId": "ff285f5e-ccca-42c0-918e-5fd5aa63c862",
+      "status": "needs-review",
+      "planned": true,
+      "canContinue": false,
+      "previewPath": "/api/visual-curator/resource?imageVersionId=bc40d464-f2ab-4483-9d3d-5b908b21bb69"
+    }
+  ],
+  "downloads": {
+    "ff285f5e-ccca-42c0-918e-5fd5aa63c862": {
+      "attempt": 0,
+      "receivedBytes": 12458699,
+      "phase": "reused",
+      "totalBytes": 12458699
+    }
+  },
+  "total": 1,
+  "offset": 0,
+  "warnings": [],
+  "counts": {
+    "queued": 0,
+    "downloading": 0,
+    "planning": 0,
+    "rendering": 0,
+    "reviewing": 0,
+    "passed": 0,
+    "crop-ready": 0,
+    "expansion-ready": 0,
+    "rejected": 0,
+    "needs-review": 1,
+    "technical-failed": 0,
+    "cancelled": 0,
+    "attention": 1,
+    "downloaded": 1,
+    "downloadingFailed": 0,
+    "downloadingRestricted": 0,
+    "downloadingReplaced": 0,
+    "downloadingRetrying": 0,
+    "planned": 1,
+    "rendered": 0,
+    "reviewed": 0,
+    "planningFailed": 0,
+    "renderingFailed": 0,
+    "reviewingFailed": 0,
+    "planningAttention": 0,
+    "renderingAttention": 1,
+    "reviewingAttention": 0,
+    "planningBlocked": 0,
+    "renderingBlocked": 0,
+    "reviewingBlocked": 1
+  }
+}

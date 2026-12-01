@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-planning-validation-feedback",
+  "category": "fixes",
+  "text": {
+    "en": "Report invalid object roles and incorrect focal membership together so a planning correction can fix both without exhausting its recovery allowance one field at a time.",
+    "zh-CN": "主体规划会同时反馈角色值和主角成员错误，避免逐次暴露错误而耗尽纠错次数。"
+  }
+}

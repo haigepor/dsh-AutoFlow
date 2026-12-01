@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-paused-batch-repair",
+  "category": "fixes",
+  "text": {
+    "en": "Wallpaper batches restore the subagent shortcut, hide setup notices and group repeated request notices. Compatible workers can continue tasks for the same original. Background expansion no longer stops solely because a supporting object's rough box differs from its observed frame cut. Task management follows native team data and ownership, and distinguishes successful completion from stopped or failed work.",
+    "zh-CN": "壁纸批次恢复子代理入口，隐藏启动通知并合并重复请求；相容代理可继续处理同一原图的后续任务。陪衬粗框与整图裁边观察的差异不再单独阻断背景扩图。任务管理同步原生团队数据与任务归属，区分正常完成、停止和失败。"
+  }
+}

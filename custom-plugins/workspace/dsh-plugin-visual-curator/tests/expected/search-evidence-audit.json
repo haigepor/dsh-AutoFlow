@@ -1,0 +1,9 @@
+{
+  "outcome": "target-met",
+  "selectedProviderIds": ["photo-1"],
+  "contradictorySecondReview": "needs-review",
+  "retainedEvidenceConflict": true,
+  "highScoreWasChallenged": true,
+  "reviewPhases": ["challenge", "challenge", "initial", "initial"],
+  "newCropCount": 0
+}

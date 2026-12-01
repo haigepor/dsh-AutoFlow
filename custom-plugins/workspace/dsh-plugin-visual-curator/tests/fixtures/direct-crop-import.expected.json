@@ -1,4 +1,15 @@
 {
+  "concurrentImports": {
+    "importEnabled": true,
+    "inFlight": 2,
+    "batches": 2,
+    "canvasOpened": false
+  },
+  "workspaceSelection": {
+    "defaultLabel": "Default · D:/default",
+    "selectedLabel": "First · D:/first",
+    "submittedId": "first"
+  },
   "pickerError": "本地文件选择器暂不可用，请在 Desktop 中重新打开此页面后重试",
   "oversized": {
     "name": "large.png",

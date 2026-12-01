@@ -1,0 +1,11 @@
+{
+  "protocol": "visual-analysis-v1",
+  "tasks": [
+    { "stage": "observing", "status": "completed", "result": { "group": "analysis-a", "complete": true } },
+    { "stage": "observing", "status": "completed", "result": { "group": "analysis-b", "complete": true } },
+    { "stage": "organizing", "status": "completed", "result": { "group": "analysis-summary", "complete": true } }
+  ],
+  "delegated": true,
+  "finished": true,
+  "tools": ["finish_visual_batch", "list_visual_tasks"]
+}

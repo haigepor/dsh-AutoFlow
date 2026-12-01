@@ -1,6 +1,7 @@
 /** Public native services own conversation identity, attachment admission and execution. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
+import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-client-file-upload'
 import type {} from '@deepseek-ai/dsh-workspace'
 import type {} from '@deepseek-ai/dsh-tools'
@@ -21,12 +22,13 @@ import type {} from '@deepseek-ai/dsh-session-title'
 
 /** Optional GUI capability; the independent headless provider never requires it. */
 export interface NativeSearchSessions {
+  /** Existing choices with the durable default first; listing never creates a Workspace. */
   workspaces(): SearchWorkspace[]
   /** @returns Native catalog choices and the currently available default. */
   models(): Promise<{ conversationModels: SearchConversationModelOption[]; defaultConversationModel?: SearchConversationModel }>
   /** @param workspaceId Selected native Workspace. @param signal Preparation lifetime. @param model Explicit conversation route, or the existing default when absent. @param mode Workflow execution uses the saved vision route; absent retains conversation admission. @returns Writable Workspace after required capability validation. */
-  preflight(workspaceId: string, signal: AbortSignal, model?: SearchConversationModel, mode?: 'workflow' | 'conversation'): Promise<SearchWorkspace>
-  ensure(workspace: SearchWorkspace, sessionId: string, signal: AbortSignal): Promise<void>
+  preflight(workspaceId: string, signal: AbortSignal, model?: SearchConversationModel, mode?: 'workflow' | 'conversation' | 'agent-batch'): Promise<SearchWorkspace>
+  ensure(workspace: SearchWorkspace, sessionId: string, signal: AbortSignal, agentPreset?: string): Promise<void>
   /** @param sessionId Existing native Session. @param requestId Frozen prompt identity. @returns Whether the prompt is logged, pending, or claimed by its still-running turn. */
   accepted(sessionId: string, requestId: string): Promise<boolean>
   /** @param sessionId Owning Session. @param requestId Frozen prompt identity. @returns Its settled conversation failure, or absence for unloaded, running or successful conversations; never activates a Session. */
@@ -61,7 +63,10 @@ export function nativeSearchSessions(ctx: Pick<Context, 'get'>): NativeSearchSes
     return selected
   }
   return {
-    workspaces: () => registry.list().map(item => ({ id: item.id, title: item.title, path: item.path })),
+    workspaces: () => {
+      const preferred = registry.defaultWorkspace
+      return registry.list().sort((left, right) => Number(right.id === preferred?.id) - Number(left.id === preferred?.id)).map(item => ({ id: item.id, title: item.title, path: item.path }))
+    },
     async models() {
       const catalog = await controller.modelCatalog()
       const conversationModels = catalog.groups.flatMap(group => group.models.map(model => {
@@ -84,25 +89,44 @@ export function nativeSearchSessions(ctx: Pick<Context, 'get'>): NativeSearchSes
         const catalog = await controller.modelCatalog()
         if (!catalog.groups.some(group => group.id === catalog.default.provider && group.models.some(model => model.id === catalog.default.model))) throw new CuratorError('configuration-required', 'search-launch', 'Select an available default conversation model in model settings.')
       }
+      if (mode === 'agent-batch') {
+        if (!publisher || !ctx.get('subagents') || !ctx.get('sessionProjections')) throw new CuratorError('capability-unavailable', 'search-agent-batch', 'Native batch scheduling and durable task presentation are required.')
+        return { id: value.id, title: value.title, path: await realpath(value.path) }
+      }
       if (!tools.get('visual_task_prepare') || !tools.get('visual_search_start') || !tools.get('visual_run_get')) throw new CuratorError('capability-unavailable', 'search-launch', 'Enable the Visual Curator read and search tools before starting.')
       return { id: value.id, title: value.title, path: await realpath(value.path) }
     },
-    async ensure(target, id, signal) {
+    async ensure(target, id, signal, agentPreset) {
       signal.throwIfAborted()
       const sessionId = brandString<import('@deepseek-ai/dsh-session').SessionId>(id), value = workspace(target.id)
       if (resolve(await realpath(value.path)) !== resolve(target.path)) throw new CuratorError('owner-denied', 'search-launch', 'The selected Workspace directory changed.')
-      const listed = await controller.list({}, signal)
-      signal.throwIfAborted()
-      const existing = listed.items.find(item => item.sessionId === sessionId)
-      if (existing) {
-        if (!existing.cwd || resolve(await realpath(existing.cwd)) !== resolve(target.path)) throw new CuratorError('owner-denied', 'search-launch', 'The saved conversation belongs to another directory.')
-        // 创建后的归属写入可能单独失败；恢复只补归属，不能再调用会另建会话的 create。
-        if (!value.sessionIds.includes(sessionId)) await value.attachSession(sessionId)
+      const sessions = ctx.get('sessions'), persistence = ctx.get('sessionPersistence')
+      if (sessions || persistence) {
+        const live = sessions?.get(sessionId)
+        const persisted = live ? undefined : await persistence?.stat(sessionId, { signal })
         signal.throwIfAborted()
-        return
+        const existing = live ?? persisted
+        if (existing) {
+          const cwd = existing.header.cwd
+          if (!cwd || resolve(await realpath(cwd)) !== resolve(target.path)) throw new CuratorError('owner-denied', 'search-launch', 'The saved conversation belongs to another directory.')
+          // 创建后的归属写入可能单独失败；恢复只补归属，不能再调用会另建会话的 create。
+          if (!value.sessionIds.includes(sessionId)) await value.attachSession(sessionId)
+          signal.throwIfAborted()
+          return
+        }
+      } else {
+        const listed = await controller.list({}, signal)
+        signal.throwIfAborted()
+        const existing = listed.items.find(item => item.sessionId === sessionId)
+        if (existing) {
+          if (!existing.cwd || resolve(await realpath(existing.cwd)) !== resolve(target.path)) throw new CuratorError('owner-denied', 'search-launch', 'The saved conversation belongs to another directory.')
+          if (!value.sessionIds.includes(sessionId)) await value.attachSession(sessionId)
+          signal.throwIfAborted()
+          return
+        }
       }
       signal.throwIfAborted()
-      const created = await controller.create({ workspaceId: value.id, sessionId })
+      const created = await controller.create({ workspaceId: value.id, sessionId, ...(agentPreset ? { agentPreset } : {}) })
       if (created.sessionId !== sessionId) throw new CuratorError('operation-conflict', 'search-launch', 'The reserved conversation identity was not created. Inspect the saved launch before retrying.')
       signal.throwIfAborted()
     },

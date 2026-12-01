@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -8,6 +8,7 @@ import {
   acquireProfileWriter, evaluationMetrics, recordSchema, assetSchema, imageVersionSchema, recipeSchema, suggestionSchema, cropCandidateSchema,
   type CommitInput, type DomainActor, type EvaluationRecipe, type Rule,
 } from '../src/domain/index.ts'
+import { storageFixture } from './helpers/storage-fixture.ts'
 
 const now = '2026-10-23T00:00:00.000Z'
 const human: DomainActor = { kind: 'human', id: 'human-a', profileId: 'profile-a' }
@@ -101,6 +102,40 @@ describe('aggregate publication', () => {
       const second = await acquireProfileWriter(join(directory, 'writer'))
       await second()
     } finally { await rm(directory, { recursive: true, force: true }) }
+  })
+  it('prunes superseded receipts on request and reads manifest state without cloning receipt history', async () => {
+    const { repository } = setup()
+    await repository.commit({ aggregateId: 'checkpoint:a', expectedRevision: 0, operationId: 'op-1', request: { step: 1 }, records: [], state: { step: 1 }, pruneReceipts: true })
+    await repository.commit({ aggregateId: 'checkpoint:a', expectedRevision: 1, operationId: 'op-2', request: { step: 2 }, records: [], state: { step: 2 }, pruneReceipts: true })
+    const manifest = repository.manifest('checkpoint:a')
+    assert.deepEqual(Object.keys(manifest?.receipts ?? {}), ['op-2'])
+    assert.deepEqual(await repository.commit({ aggregateId: 'checkpoint:a', expectedRevision: 1, operationId: 'op-2', request: { step: 2 }, records: [], state: { step: 2 }, pruneReceipts: true }), { revision: 2, state: { step: 2 } })
+    await assert.rejects(repository.commit({ aggregateId: 'checkpoint:a', expectedRevision: 1, operationId: 'op-2', request: { step: 9 }, records: [], state: { step: 9 }, pruneReceipts: true }), { code: 'operation-conflict' })
+    const state = repository.manifestState('checkpoint:a')
+    assert.deepEqual(state, { aggregateId: 'checkpoint:a', revision: 2, state: { step: 2 } })
+    ;(state!.state as { step: number }).step = 999
+    assert.deepEqual(repository.manifestState('checkpoint:a')?.state, { step: 2 })
+    assert.deepEqual(repository.manifestStates('checkpoint:').map(item => item.aggregateId), ['checkpoint:a'])
+  })
+  it('deletes replaced incremental record files on disk and serves verified reads after reopen', async () => {
+    const fixture = await storageFixture('json')
+    try {
+      const opened = await fixture.open()
+      const first = suggestionSchema.parse({ schemaVersion: 1, profileId: fixture.profileId, createdAt: now, kind: 'suggestion', id: 'sug-1', status: 'pending', author: { kind: 'agent', sourceId: 'agent-a' }, text: 'v1', feedbackIds: [] })
+      const second = suggestionSchema.parse({ ...first, text: 'v2' })
+      await opened.repository.commit({ aggregateId: 'sug:1', expectedRevision: 0, operationId: 'op-v1', request: { v: 1 }, records: [first], state: { v: 1 }, pruneReceipts: true })
+      await opened.repository.commit({ aggregateId: 'sug:1', expectedRevision: 1, operationId: 'op-v2', request: { v: 2 }, records: [second], state: { v: 2 }, pruneReceipts: true })
+      assert.equal(opened.repository.get('suggestion', 'sug-1')?.text, 'v2')
+      assert.equal(opened.repository.project('suggestion', 'sug-1', record => record.text), 'v2')
+      const recordsDir = join(fixture.root, `${fixture.source.name}_delta_v1`, 'records')
+      const files = (await readdir(recordsDir)).filter(name => name.endsWith('.json'))
+      assert.equal(files.length, 1)
+      await opened.close()
+      const reopened = await fixture.open()
+      assert.equal(reopened.repository.get('suggestion', 'sug-1')?.text, 'v2')
+      assert.deepEqual(Object.keys(reopened.repository.manifest('sug:1')?.receipts ?? {}), ['op-v2'])
+      await reopened.close()
+    } finally { await fixture.cleanup() }
   })
 })
 

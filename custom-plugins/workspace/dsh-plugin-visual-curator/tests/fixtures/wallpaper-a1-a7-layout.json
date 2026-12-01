@@ -1,0 +1,741 @@
+{
+  "settings": {
+    "version": 1,
+    "width": 1845,
+    "height": 3280,
+    "safe": {
+      "left": 258,
+      "top": 1032,
+      "width": 1329,
+      "height": 1686
+    },
+    "topBuffer": 32,
+    "sideOverflow": 66,
+    "bottomOverflow": 84,
+    "backgroundTransitionPixels": 192,
+    "backgroundContextPixels": 128,
+    "backgroundAlignment": {
+      "sampleWidth": 56,
+      "sampleHeight": 100,
+      "minimumCopyCorrelation": 0.95,
+      "minimumPlacementGap": 0.2,
+      "minimumProtectedCorrelation": 0.8
+    },
+    "sourceFrameRepair": {
+      "enabled": true,
+      "marginPixels": 128
+    },
+    "concurrency": 5,
+    "maxReworks": 1,
+    "maxEditsPerImage": 2,
+    "recoveryLimitVersion": "five-attempts-v1",
+    "maxTechnicalGenerationRetries": 1,
+    "imageProvider": "autoflow-codex",
+    "imageSourceId": "acct-a9ab44c575b48348f28d46e4",
+    "imageModel": "gpt-image-2",
+    "imageSize": "1872x3328",
+    "imageQuality": "high",
+    "compositionPolicy": {
+      "version": "category-aware-v2",
+      "generalFillRatio": 0.92
+    },
+    "decision": {
+      "version": "wallpaper-decision-v1",
+      "enabled": false,
+      "maxRoundsPerImage": 2,
+      "maxDetailRequests": 0
+    },
+    "learningEnabled": false,
+    "autoPromote": false,
+    "learningInterval": 20,
+    "minBenchmarks": 12,
+    "maxEvalVisionCalls": 48,
+    "maxSkillChars": 4000,
+    "processing": {
+      "version": "balanced-v1",
+      "reasoningEffort": "high",
+      "criticalReasoningEffort": "high",
+      "sourceSelectionReasoningEffort": "medium",
+      "sourceInspectionReasoningEffort": "medium",
+      "nativeEvidenceFormatRetries": 2,
+      "sourceInspectionExecution": "native-subagents-v1",
+      "sourceInspectionConcurrency": 3,
+      "sourceInspectionGrouping": "capacity-only-v2",
+      "sourceInspection": {
+        "version": "risk-guided-v2",
+        "edgeMarginPixels": 96
+      },
+      "reviewBudget": {
+        "version": "bounded-review-v1",
+        "reasoningEffort": "medium",
+        "maxMs": 600000,
+        "maxSilenceMs": 120000
+      },
+      "nativeAgentControls": {
+        "coordination": {
+          "maxTokens": 4096,
+          "temperature": 0,
+          "reasoningEffort": "low"
+        },
+        "operation": {
+          "maxTokens": 1024,
+          "temperature": 0,
+          "reasoningEffort": "low"
+        }
+      },
+      "sourceInspectionCoordinates": "crop-local-v1",
+      "sourceEdgeEvidenceReuse": "confirmed-sides-v2",
+      "supportingContinuation": "interior-structure-v2",
+      "acceptance": {
+        "version": "practical-v2",
+        "minimumCoreInsideRatio": 0.97,
+        "minimumCoreSafeAreaRatio": 0.08,
+        "maximumAutomaticCorrections": 1,
+        "expansionReview": {
+          "version": "expansion-first-v2",
+          "minimumPlannedScaleRatio": 0.8,
+          "centerDriftMultiplier": 1.5
+        }
+      },
+      "layoutInsetPixels": 24,
+      "sourcePreservation": false,
+      "reviewStages": "final-only-v1",
+      "detailReview": "disabled-v1",
+      "maxCanvasAspectCropRatio": 0.04,
+      "sourceSeam": {
+        "blendPixels": 64,
+        "segmentPixels": 256,
+        "minimumCrossMean": 18,
+        "minimumRelative": 4
+      },
+      "maxPeripheralOutsideAreaRatio": 0.005,
+      "maxTotalOutsideAreaRatio": 0.012
+    },
+    "repairPolicy": {
+      "version": "subject-repair-v1",
+      "mode": "repair-when-needed",
+      "maxRepeatedDefects": 2
+    },
+    "sourceIntentPolicy": {
+      "version": "source-intent-v2",
+      "minimumSubjectScaleRatio": 0.9,
+      "alignment": "subject-fill-v1",
+      "wholeSubjectSafety": "extrema-v3",
+      "peripheralFrameAdaptation": "verified-v4",
+      "outlineVerification": "native-crops-v1",
+      "boundaryInspection": "projected-crop-v1",
+      "fill": {
+        "safeOccupancy": 0.86,
+        "minimumRetainedAxis": 0.4,
+        "maximumCenterDrift": 0.08,
+        "relativeLayout": {
+          "minimumRelativeScaleRatio": 0.8,
+          "minimumWholeAspectRatio": 0.65
+        }
+      }
+    },
+    "concurrencyVersion": "five-workers-v1"
+  },
+  "A1": {
+    "source": {
+      "width": 2069,
+      "height": 3000
+    },
+    "observation": {
+      "version": 1,
+      "imageVersionId": "wallpaper-original-509542d3c3f7073ca8b5f2b092b87e2ff701c388ab4375900b7ab747e188aa4f",
+      "mode": "single",
+      "subject": "一名戴绿色针织帽、穿白色背心与牛仔短裤的青年俯身蹲在滑板上，双臂向两侧张开保持平衡；背景为空旷沥青停车场、成排绿树与淡蓝天空。",
+      "evidence": "原图像素显示：画面中下方一名青年戴绿色针织帽、穿白色背心、灰蓝牛仔短裤、白长袜与红色帆布鞋，双脚踩在木色滑板上处于蹲姿，双臂向左右两侧伸展、手掌张开，形成明确的滑行平衡动作；滑板板面与轮子清晰可辨，人与板共同构成唯一主导视觉焦点。背景为带黄白停车线的开裂沥青空地、成片绿树树线、远处民宅屋檐与右侧一根路灯杆，上方约四成是渐变的淡蓝天空，午后阳光自左上投射，人物右下方拖出长投影。",
+      "priorities": [
+        "完整保留滑板青年的蹲姿轮廓、绿色针织帽、白色背心、牛仔短裤与红色帆布鞋的配色原貌",
+        "保留滑板完整板面、双翘形状与四个轮子",
+        "保留双臂伸展、手掌张开的平衡姿态与手部细节",
+        "背景沥青地面、黄白停车线、树线与天空按原透视自然衔接"
+      ],
+      "anchors": [
+        "上方大面积纯净淡蓝天空由顶部略深向地平线渐亮",
+        "树线呈不规则带状横贯画面中上部，高度约在画面四成至五成之间",
+        "开阔沥青停车场位于下半部，带黄白停车线与多条细裂纹，向右延伸变淡",
+        "画面右侧立有一根细长路灯杆，其余为成排绿树与远处零星民宅屋檐",
+        "光源来自左上方，人物投影向右下方拉长",
+        "相机为低机位广角视角，地平线约位于画面上部三分之一处"
+      ],
+      "truncations": [],
+      "uncertainties": [],
+      "regions": [
+        {
+          "name": "蹲姿滑板青年",
+          "entityId": "skater-man",
+          "role": "subject",
+          "rect": {
+            "x": 0.236,
+            "y": 0.478,
+            "width": 0.505,
+            "height": 0.332
+          },
+          "safetyClass": "general"
+        },
+        {
+          "name": "脚下的滑板",
+          "entityId": "skateboard",
+          "role": "critical",
+          "rect": {
+            "x": 0.2,
+            "y": 0.742,
+            "width": 0.315,
+            "height": 0.115
+          },
+          "safetyClass": "general"
+        },
+        {
+          "name": "主角右手（观者左侧伸出）",
+          "entityId": "hand-right",
+          "role": "critical",
+          "rect": {
+            "x": 0.565,
+            "y": 0.558,
+            "width": 0.078,
+            "height": 0.052
+          },
+          "safetyClass": "general"
+        },
+        {
+          "name": "主角左手（观者右侧伸出）",
+          "entityId": "hand-left",
+          "role": "critical",
+          "rect": {
+            "x": 0.64,
+            "y": 0.608,
+            "width": 0.095,
+            "height": 0.058
+          },
+          "safetyClass": "general"
+        }
+      ],
+      "objectRoles": [
+        {
+          "entityId": "skater-man",
+          "name": "蹲姿滑板青年",
+          "role": "primary",
+          "evidence": "画面唯一的真人主体，处于画面中下部，蹲在滑板上双臂伸展，绿色帽子、白背心、红鞋构成全身视觉重心。",
+          "rect": {
+            "x": 0.236,
+            "y": 0.478,
+            "width": 0.505,
+            "height": 0.332
+          },
+          "sourceEdges": [],
+          "safetyClass": "general",
+          "sourceIntent": {
+            "visibility": "visible",
+            "preserve": [
+              "绿色针织帽与头部轮廓",
+              "白色背心与裸露手臂的肤色",
+              "灰蓝牛仔短裤",
+              "白色长袜与红色帆布鞋",
+              "双臂向两侧伸展的蹲姿"
+            ],
+            "relationships": [
+              "双脚踩在滑板板面上",
+              "双手向两侧张开保持平衡",
+              "阴影落在右下方地面"
+            ],
+            "framing": "whole"
+          }
+        },
+        {
+          "entityId": "skateboard",
+          "name": "脚下的滑板",
+          "role": "critical-part",
+          "evidence": "木板与四个轮子是主角完成滑行动作的必需结构，位于双脚正下方并被双脚踩住。",
+          "rect": {
+            "x": 0.2,
+            "y": 0.742,
+            "width": 0.315,
+            "height": 0.115
+          },
+          "sourceEdges": [],
+          "safetyClass": "general",
+          "sourceIntent": {
+            "visibility": "visible",
+            "preserve": [
+              "木色板面与双翘板形",
+              "板底桥架与四个轮子"
+            ],
+            "relationships": [
+              "位于主角双脚正下方",
+              "板身斜向放置，右端略翘"
+            ],
+            "framing": "whole"
+          }
+        },
+        {
+          "entityId": "hand-right",
+          "name": "主角右手（观者左侧伸出）",
+          "role": "critical-part",
+          "evidence": "向画面中部伸出并张开手掌，是维持蹲姿平衡的核心表达手势。",
+          "rect": {
+            "x": 0.565,
+            "y": 0.558,
+            "width": 0.078,
+            "height": 0.052
+          },
+          "sourceEdges": [],
+          "safetyClass": "general",
+          "sourceIntent": {
+            "visibility": "visible",
+            "preserve": [
+              "手腕至指尖的完整手掌",
+              "张开的手指轮廓"
+            ],
+            "relationships": [
+              "属于主角右前臂末端",
+              "向画面中部前伸"
+            ],
+            "framing": "whole"
+          }
+        },
+        {
+          "entityId": "hand-left",
+          "name": "主角左手（观者右侧伸出）",
+          "role": "critical-part",
+          "evidence": "向右下方伸出并张开手掌，与另一手共同构成平衡姿态，是动作定义性结构。",
+          "rect": {
+            "x": 0.64,
+            "y": 0.608,
+            "width": 0.095,
+            "height": 0.058
+          },
+          "sourceEdges": [],
+          "safetyClass": "general",
+          "sourceIntent": {
+            "visibility": "visible",
+            "preserve": [
+              "手腕至指尖的完整手掌",
+              "张开的手指轮廓"
+            ],
+            "relationships": [
+              "属于主角左前臂末端",
+              "向右下方前伸"
+            ],
+            "framing": "whole"
+          }
+        }
+      ],
+      "actionPartIds": [
+        "skateboard",
+        "hand-right",
+        "hand-left"
+      ],
+      "sourceAssessment": {
+        "classification": "ready",
+        "reason": "原图为清晰的户外人物摄影，主体、滑板、地面细节与天空过渡完整，无可见破损、错位或需要修复的缺陷。"
+      },
+      "composition": {
+        "fillRatio": 0.86,
+        "reason": "主体轮廓近方正且底边约在画面四成处，竖长画布中底边略留呼吸空间、横向接近满宽，顶部保留天空渐变过渡与帽子上方的留白。"
+      },
+      "backgroundBrief": {
+        "version": "background-only-v1",
+        "setting": "夏日郊区空旷沥青停车场，远处成排绿树、零星民宅屋檐与右侧一根细长路灯杆，上方为开阔天空。",
+        "light": "明亮的午后自然光自左上方照射，光线偏硬，人物与滑板在右下地面投出被拉长的暗影。",
+        "palette": "天空淡灰蓝、沥青中灰、树冠深浅绿、停车线黄白、主体白配绿帽与红色鞋点。",
+        "texture": "沥青细颗粒与多条网状裂纹、停车线磨旧边缘、树叶团簇的细碎轮廓。",
+        "perspective": "低机位广角，地平线约在画面上部三分之一，地面透视向右上方收敛，人物位于画面横向中部偏左。"
+      },
+      "sourceMedium": "photograph",
+      "reason": "这是一张单人物户外滑板摄影，主角与其脚下的滑板、伸展的双手构成唯一清晰的视觉与动作核心，其余为天空、树线与沥青地面等连续背景，按 single 模式规划即可。",
+      "editPrompt": "保持蹲姿滑板青年及其滑板的完整形态、比例与配色不变：绿色针织帽、白色背心、牛仔短裤、白袜红鞋与张开伸展的双手都按原样保留，双脚与板面接触关系不变。画布向上延展时，淡蓝天空沿顶部自然渐变，树线沿原高度平稳横贯，左侧树团与右侧路灯杆、远处民宅屋檐顺原位置衔接。沥青地面延续原有颗粒、黄白停车线与细裂纹的透视方向，并让右下长投影顺着左上光源自然拉长；不新增人物、车辆或其他陈设。",
+      "focalSubject": {
+        "name": "蹲姿滑板青年与脚下的滑板",
+        "entityIds": [
+          "skater-man"
+        ],
+        "reason": "真人的蹲姿、伸展双臂与踩板动作占据画面中下部并形成唯一焦点，滑板作为其动作结构随主体一并保留。"
+      }
+    }
+  },
+  "A7": {
+    "source": {
+      "width": 4499,
+      "height": 6748
+    },
+    "attempt": {
+      "revision": 1,
+      "createdAt": "2026-11-29T15:42:41.142Z",
+      "plan": {
+        "version": 1,
+        "imageVersionId": "wallpaper-original-e3399afa6cb67eeab0ddfb522093629275fb932e69356f2e312a0d865e034c28",
+        "mode": "group",
+        "subject": "在小区游乐场里跨骑木马弹簧摇椅、双辫飞扬大笑的女孩",
+        "evidence": "原图为竖幅写实照片：橙衣女孩居于画面中心偏上，笑容与飞散的红黑双辫构成最强视觉重心；她双手握住白色塑料把手与黑色握杆，双腿分开跨坐在棕色木纹木马摇椅上，左膝抬高、右小腿下垂，白色运动鞋踩在白色底座前。摇马的马身、绿色坐垫、白色把手与底部塑料基座基本完整可见，与女孩共同构成“骑乘摇马”的完整主体。背景为彩色橡胶铺地的儿童游乐场，右侧木栅栏、常绿树与白色高层住宅楼，左侧落叶乔木枝条与晴朗蓝天。",
+        "focalSubject": {
+          "name": "骑木马摇椅的橙衣女孩",
+          "entityIds": [
+            "girl-orange-jacket",
+            "wooden-spring-rider"
+          ],
+          "reason": "女孩与棕色木马摇椅通过跨坐、双握杆的动作连为一体：人物提供表情与动感，摇马提供骑乘承载与木质/塑料体块，二者合并占据画面中心大部分面积，是唯一的成组视觉焦点。"
+        },
+        "priorities": [
+          "把人物与摇马整体放进锁屏安全区，顶部飞扬发辫不得越过时钟硬安全线",
+          "完整保留人物头部笑脸、飞扬发辫、双手握杆与双腿跨坐的姿态",
+          "保留摇马摇椅的木质马身、绿色坐垫、白色把手与底部基座的完整轮廓",
+          "底部保留橡胶地面与投影作为呼吸空间，左右不强行挤压人物"
+        ],
+        "anchors": [
+          "彩色橡胶铺地：浅蓝灰色主区，左下与中左有浅蓝与黄绿色分区，颗粒质感明显",
+          "画面右侧的木栅栏与栏后常绿树丛，向右侧边缘延伸",
+          "左侧与上方为落叶乔木的细长枯枝，占据左上方天空",
+          "右上白色多层住宅楼立面，规则窗格竖向排列并被镜头略带透视压缩",
+          "晴朗深蓝天空，仅在左上方与围栏上方露出",
+          "低角度广角仰拍透视：地面占下部约三分之一，建筑与树枝向画面上方收束",
+          "强烈斜向日光自左上方照射，女孩与摇马在右下方地面投出明显伸展阴影"
+        ],
+        "truncations": [
+          "画面顶部飞扬的发辫末端越出上沿被裁切，完整发长不可见"
+        ],
+        "uncertainties": [],
+        "regions": [
+          {
+            "name": "穿橙色抓绒外套的女孩",
+            "entityId": "girl-orange-jacket",
+            "role": "subject",
+            "rect": {
+              "x": 0.04511002444987775,
+              "y": 0.013950800237107291,
+              "width": 0.7748899755501223,
+              "height": 0.9160491997628928
+            },
+            "safetyClass": "general"
+          },
+          {
+            "name": "木马弹簧摇椅",
+            "entityId": "wooden-spring-rider",
+            "role": "subject",
+            "rect": {
+              "x": 0.02625583462991776,
+              "y": 0.37,
+              "width": 0.7237441653700822,
+              "height": 0.6
+            },
+            "safetyClass": "general"
+          }
+        ],
+        "objectRoles": [
+          {
+            "entityId": "girl-orange-jacket",
+            "name": "穿橙色抓绒外套的女孩",
+            "role": "primary",
+            "evidence": "画面唯一人物，橙色抓绒外套、黑色紧身裤、白色运动鞋，双手握把、分腿跨坐，仰头大笑且红黑双辫向上飞散，是主要视觉焦点之一。",
+            "rect": {
+              "x": 0.04511002444987775,
+              "y": 0.013950800237107291,
+              "width": 0.7748899755501223,
+              "height": 0.9160491997628928
+            },
+            "sourceEdges": [
+              "top"
+            ],
+            "safetyClass": "general",
+            "sourceIntent": {
+              "visibility": "visible",
+              "preserve": [
+                "仰头大笑的面部与深色皮肤",
+                "向上飞散的红黑色编辫",
+                "橙色抓绒外套的宽松褶皱与高领",
+                "双手分别握住黑白握杆的姿势",
+                "黑色紧身裤包裹的抬高左膝与下垂右腿",
+                "白色系带运动鞋"
+              ],
+              "relationships": [
+                "跨坐在木马摇椅的绿色坐垫上并压住马身",
+                "双手分别握住摇椅左右握杆",
+                "身后为围栏、树木与住宅楼，脚下为彩色橡胶地面"
+              ],
+              "framing": "whole"
+            }
+          },
+          {
+            "entityId": "wooden-spring-rider",
+            "name": "木马弹簧摇椅",
+            "role": "primary",
+            "evidence": "棕色木纹马身、绿色坐垫、白色塑料把手与黑色握杆、底部白色塑料基座完整可辨；女孩双手握住其握杆并跨坐其上，它是“骑摇马”这一叙事的另一半主体，去掉则只剩悬置的姿势与空场地。",
+            "rect": {
+              "x": 0.02625583462991776,
+              "y": 0.37,
+              "width": 0.7237441653700822,
+              "height": 0.6
+            },
+            "sourceEdges": [],
+            "safetyClass": "general",
+            "sourceIntent": {
+              "visibility": "visible",
+              "preserve": [
+                "棕色木纹马身与圆弧轮廓",
+                "绿色软坐垫",
+                "白色塑料把手与两端黑色握杆",
+                "底部白色塑料基座与支撑件"
+              ],
+              "relationships": [
+                "女孩跨坐其上，腿部遮住马身中下部",
+                "白色运动鞋踩在底座前方",
+                "左端黑色握杆伸至画面左侧靠边处"
+              ],
+              "framing": "whole"
+            }
+          }
+        ],
+        "actionPartIds": [],
+        "sourceAssessment": {
+          "classification": "ready",
+          "reason": "原图像素清晰可辨，人物、摇马与游乐场背景完整，发辫运动模糊与顶部发梢出画属拍摄与取景表现，不构成需修复的损伤。"
+        },
+        "composition": {
+          "fillRatio": 0.85,
+          "reason": "人物与摇马合计占满画面大部分高度与宽度，仅顶部留少量树枝天空、底部留橡胶地面与投影作呼吸空间，无需再放大。"
+        },
+        "backgroundBrief": {
+          "version": "background-only-v1",
+          "setting": "城市住宅小区内的儿童游乐场：彩色橡胶颗粒铺地、木栅栏、落叶乔木与常绿树，后方为白色多层住宅楼。",
+          "light": "晴朗午后强烈直射阳光由左上方照射，人物与摇马正面受光、背光侧对比明显，地面右下方拖出清晰长影。",
+          "palette": "前景橙色外套、黑色裤鞋与棕色木马；环境为浅蓝灰与黄绿色地面、白色楼房、深蓝天空与暖褐枯枝。",
+          "texture": "橡胶颗粒地面、木质摇马纹理、抓毛绒外套、白色塑料把手、系带网布运动鞋与细密编辫。",
+          "perspective": "低角度广角仰拍，人物与摇马压向画面近处并于下部占据三分之一以上，建筑与树枝向上收束，地平线处于画面下部。"
+        },
+        "sourceMedium": "photograph",
+        "placement": {
+          "scale": 0.26691798084762736,
+          "left": 322,
+          "top": 1055
+        },
+        "reason": "写实照片：正面仰拍儿童游乐场景，橙衣女孩跨骑木马摇椅大笑、双辫飞扬；人物与摇马通过跨坐与双握杆动作紧联、共同占据画面主体，以其自然组合为共同主角，橡胶地面、围栏、树木与楼房作为环境陪衬。",
+        "editPrompt": "保留写实儿童游乐场题材：橙衣女孩跨坐棕色木纹木马摇椅、双手握白色把手与黑色握杆、仰头大笑、红黑双辫飞扬，强烈左上方日光与低角度广角仰拍。适配竖版锁屏时人物与摇马完整保留，顶部发辫不越出时钟安全区，底部留出彩色橡胶地面与伸展阴影的呼吸空间。画面左右与底部续接延续浅蓝灰与黄绿色橡胶颗粒地面、右侧木栅栏与常绿树、左上方落叶枯枝与白色多层住宅楼，保持原有透视收束与光照方向，不改变主角姿态与摇马结构。"
+      },
+      "checks": [],
+      "needsOutpaint": true,
+      "compositionMode": "generated-canvas-v1",
+      "review": {
+        "subject": "同一张儿童游乐场照片：穿橙色抓绒外套的女孩分腿跨坐在木马弹簧摇椅上、双手分别握住黑白握杆仰头大笑，红黑编辫向上飞散；成品将原图向周围自然延展为满幅锁屏，辫梢上方的天空、左右地面与围栏树木均为连续延伸。",
+        "checks": {
+          "subject": {
+            "result": "satisfied",
+            "reason": "原图与实际成品的完整主体范围均有独立像素证据，且符合任务要求"
+          },
+          "protection": {
+            "result": "violated",
+            "reason": "safe-top-overlap:穿橙色抓绒外套的女孩"
+          },
+          "clock": {
+            "result": "satisfied",
+            "reason": "本任务未设置时间区域或白字对比门槛；主体位置由安全区与实际像素复审判定。"
+          },
+          "readability": {
+            "result": "satisfied",
+            "reason": "本任务未设置时间区域或白字对比门槛；主体位置由安全区与实际像素复审判定。"
+          },
+          "composition": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "background": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "style": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "clarity": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          }
+        },
+        "issues": [
+          {
+            "kind": "layout",
+            "reason": "safe-top-overlap:穿橙色抓绒外套的女孩",
+            "check": "protection",
+            "code": "other"
+          }
+        ],
+        "styleResults": [],
+        "reviewVersion": "wallpaper-review-source-v4",
+        "subjectIntegrity": {
+          "mode": "group",
+          "source": {
+            "extent": "complete",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。",
+            "imageVersionId": "wallpaper-original-e3399afa6cb67eeab0ddfb522093629275fb932e69356f2e312a0d865e034c28"
+          },
+          "output": {
+            "extent": "complete",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。",
+            "imageVersionId": "wallpaper-final-2e57e341068b6b699348fa1bda12cf01721023417cca1364b216e03b971f83a4"
+          },
+          "task": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          }
+        },
+        "sourceRepair": {
+          "result": "satisfied",
+          "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+        },
+        "actualLayout": {
+          "imageVersionId": "wallpaper-final-2e57e341068b6b699348fa1bda12cf01721023417cca1364b216e03b971f83a4",
+          "regions": [
+            {
+              "name": "穿橙色抓绒外套的女孩",
+              "entityId": "girl-orange-jacket",
+              "role": "subject",
+              "rect": {
+                "x": 0.23,
+                "y": 0.3,
+                "width": 0.49,
+                "height": 0.49500000000000005
+              },
+              "safetyClass": "general",
+              "scope": "core"
+            },
+            {
+              "name": "木马弹簧摇椅",
+              "entityId": "wooden-spring-rider",
+              "role": "subject",
+              "rect": {
+                "x": 0.19,
+                "y": 0.535,
+                "width": 0.48000000000000004,
+                "height": 0.2899999999999999
+              },
+              "safetyClass": "general",
+              "scope": "core"
+            }
+          ]
+        },
+        "sourceCorrespondence": {
+          "result": "satisfied",
+          "reason": "原图取景、可见外观、实体关系及媒介风格均已逐项对照实际成品确认。"
+        },
+        "practicalReview": {
+          "version": "practical-v2",
+          "warnings": [],
+          "uncertainties": [],
+          "sourcePreservation": [
+            {
+              "entityId": "girl-orange-jacket",
+              "framing": {
+                "result": "satisfied",
+                "reason": "整体入画：上方新增天空使原图被顶边裁断的辫梢完整展开，下方白鞋与底座均留在画布内，人物比例经整体缩放平移后与原图一致。"
+              },
+              "appearance": {
+                "result": "satisfied",
+                "reason": "橙色抓绒外套的宽松褶皱与高领、黑色紧身裤、白色系带运动鞋、深色皮肤与露齿大笑的面部均可辨，面部仍按原样被上扬的红黑编辫部分遮覆，未见身份或服饰改变。"
+              },
+              "relationships": {
+                "result": "satisfied",
+                "reason": "女孩仍分腿跨坐于绿色坐垫并压住木马身，双手分别握在左右黑色握杆上，身后为围栏、树木与住宅楼，脚下为彩色橡胶地面，相对关系与原图一致。"
+              }
+            },
+            {
+              "entityId": "wooden-spring-rider",
+              "framing": {
+                "result": "satisfied",
+                "reason": "棕色木纹马身、绿色坐垫、白色塑料把手、两端黑色握杆与底部白色基座（含黑色垫块）在成品中完整可见，无新增裁断。"
+              },
+              "appearance": {
+                "result": "satisfied",
+                "reason": "木马圆弧轮廓、木纹质感、白色塑料件与黑色握杆的配色和形态与原图一致，未见变形或部件缺失。"
+              },
+              "relationships": {
+                "result": "satisfied",
+                "reason": "女孩跨坐其上并遮住马身中下部，白鞋踩在前方地面，左端黑色握杆仍位于画面左侧，被支撑者与支撑物的遮挡关系未变。"
+              }
+            }
+          ],
+          "sourceStyle": {
+            "result": "satisfied",
+            "reason": "写实摄影风格延续：硬朗日光与晴空、户外橡胶地面与被摄体阴影、橙黑配色的暖调主体保持一致；延展出的天空与地面在色调、颗粒和光影方向上与原图衔接自然，未见插画化或换色。"
+          },
+          "sourceMeasurements": {
+            "sourceImageVersionId": "wallpaper-original-e3399afa6cb67eeab0ddfb522093629275fb932e69356f2e312a0d865e034c28",
+            "measurements": [
+              {
+                "entityId": "girl-orange-jacket",
+                "result": "measured",
+                "rect": {
+                  "x": 0.035,
+                  "y": 0.009,
+                  "width": 0.762,
+                  "height": 0.886
+                },
+                "reason": "原图紧贴可见像素：左为画左黑色握杆上的左手、右为右腿黑色紧身裤外缘、上为被顶边截断的最高辫梢、下为白色运动鞋鞋底。"
+              },
+              {
+                "entityId": "wooden-spring-rider",
+                "result": "measured",
+                "rect": {
+                  "x": 0.026,
+                  "y": 0.39,
+                  "width": 0.7,
+                  "height": 0.536
+                },
+                "reason": "原图紧贴可见像素：左为左端黑色握杆末端、右为底部白色基座/黑色垫块右缘、上为白色塑料把手顶端、下为基座底缘。"
+              }
+            ]
+          },
+          "sourceMeasurementStatus": "calibrated"
+        },
+        "sourceRepairAuthorized": true,
+        "modelChecks": {
+          "subject": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "protection": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "clock": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "readability": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "composition": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "background": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "style": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          },
+          "clarity": {
+            "result": "satisfied",
+            "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+          }
+        },
+        "modelReadabilityCheck": {
+          "result": "satisfied",
+          "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+        },
+        "layoutChecks": [
+          "safe-top-overlap:穿橙色抓绒外套的女孩"
+        ],
+        "layoutWarnings": [],
+        "modelProtectionCheck": {
+          "result": "satisfied",
+          "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+        },
+        "modelIssues": []
+      }
+    }
+  }
+}

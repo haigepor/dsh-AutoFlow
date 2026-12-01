@@ -113,9 +113,14 @@ export function createSearchBatchesStore(dependencies: Pick<ClientTransport, 'in
       remember()
     } catch (error) {
       if (!request.signal.aborted && !disposed && current === version) {
+        const diagnostic = readFailureSchema.safeParse(error)
+        if (mode === 'refresh' && batchId && diagnostic.success && diagnostic.data.code === 'owner-denied') {
+          if (controller === request) controller = undefined
+          resumeView(selectView(styleId, ''))
+          return
+        }
         const key = cacheKey(styleId, batchId), saved = cache.get(key)
         if (saved) cache.set(key, { ...saved, failed: true })
-        const diagnostic = readFailureSchema.safeParse(error)
         publish({ error: true, failure: diagnostic.success ? diagnostic.data : { code: error instanceof z.ZodError ? 'invalid-response' : 'connection-unavailable' } })
       }
     }

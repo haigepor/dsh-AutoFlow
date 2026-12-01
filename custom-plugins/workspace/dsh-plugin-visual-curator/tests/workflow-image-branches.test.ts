@@ -108,7 +108,7 @@ test('single-image steps preserve download activity and isolate downstream failu
 
 test('fixed presentation slots are batch-owned and independent from source identity',()=>{
   const ids=imageWorkflowStages.map(step=>fixedImageWorkflowNodeId('batch',step.stage))
-  assert.equal(ids.length,7);assert.equal(new Set(ids).size,7)
+  assert.equal(ids.length,6);assert.equal(new Set(ids).size,6)
   for(let image=0;image<100;image++)assert.deepEqual(imageWorkflowStages.map(step=>fixedImageWorkflowNodeId('batch',step.stage)),ids)
   assert(imageWorkflowStages.every(step=>fixedImageWorkflowNodeId('other-batch',step.stage)!==fixedImageWorkflowNodeId('batch',step.stage)))
 })
@@ -128,7 +128,7 @@ test('progressive image flows retain completed nodes, preview one next step and 
   assert.deepEqual(stages(),['original','planning','geometry'])
   const plan=wallpaperPlanSchema.parse({version:1,imageVersionId:'source',mode:'single',subject:'Vehicle',evidence:'Saved pixels',priorities:[],anchors:[],truncations:[],uncertainties:[],regions:[],placement:{scale:1,left:0,top:0},reason:'Saved layout'})
   item.attempts.push({revision:1,plan,checks:[],needsOutpaint:false,canvasId:'canvas',layoutAnalysisId:'geometry'});item.status='rendering'
-  assert.deepEqual(stages(),['original','planning','geometry','rendering','clarity'])
+  assert.deepEqual(stages(),['original','planning','geometry','rendering','reviewing'])
   const attempt=item.attempts[0]!;attempt.outputId='output';attempt.simulationId='simulation';attempt.analysisId='review-overlay';item.status='reviewing'
   assert.deepEqual(stages(),['original','planning','geometry','rendering','reviewing','final'])
   assert.equal(imageWorkflowStagePhase('reviewing',item,'running'),'running')
@@ -136,7 +136,20 @@ test('progressive image flows retain completed nodes, preview one next step and 
   assert.equal(imageWorkflowArtifact('planning',item),'original');assert.equal(imageWorkflowArtifact('geometry',item),'geometry')
   assert.equal(imageWorkflowArtifact('rendering',item),'output');assert.equal(imageWorkflowArtifact('reviewing',item),'simulation')
   attempt.clarity={status:'not-needed',reason:'No enhancement needed'}
-  assert.deepEqual(stages(),['original','planning','geometry','rendering','clarity','reviewing','final'])
+  assert.deepEqual(stages(),['original','planning','geometry','rendering','reviewing','final'])
+})
+
+test('a frozen expansion preview ends its formal image flow at rendering and links the saved preview', () => {
+  const plan = wallpaperPlanSchema.parse({ version: 1, imageVersionId: 'source', mode: 'single', subject: 'Complete product', evidence: 'Saved source', priorities: [], anchors: [], truncations: [], uncertainties: [], regions: [], placement: { scale: 1, left: 0, top: 0 }, reason: 'Saved layout' })
+  const item = wallpaperItemSchema.parse({ imageVersionId: 'source', originalId: 'source', familyId: 'family', status: 'rendering', attempts: [{ revision: 1, plan, checks: [], needsOutpaint: true, canvasId: 'canvas' }] })
+  assert.deepEqual(imageWorkflowWindow(item, undefined, undefined, 'expansion-preview').map(step => step.stage), ['original', 'planning', 'geometry', 'rendering'])
+  assert(imageWorkflowWindow(item).some(step => step.stage === 'reviewing'), 'Full workflows retain independent review after rendering')
+  const attempt = item.attempts[0]!
+  item.status = 'expansion-ready'; attempt.expansionPreview = { imageVersionId: 'saved-preview', kind: 'expansion' }
+  assert.deepEqual(imageWorkflowWindow(item, attempt, 'reviewing', 'expansion-preview').map(step => step.stage), ['original', 'planning', 'geometry', 'rendering'])
+  assert.equal(imageWorkflowArtifact('rendering', item), 'saved-preview')
+  assert.equal(imageWorkflowStagePhase('rendering', item, 'completed'), 'completed')
+  assert.equal(imageWorkflowStagePhase('final', item, 'completed'), 'blocked')
 })
 
 test('a generated canvas shows native review before super-resolution and keeps the reviewed pixels distinct from delivery', () => {
@@ -144,14 +157,14 @@ test('a generated canvas shows native review before super-resolution and keeps t
   const review = wallpaperReviewSchema.parse({ subject: 'Fox', checks: Object.fromEntries(wallpaperReviewKeys.map(key => [key, { result: 'satisfied', reason: 'Observed native image' }])), issues: [] })
   const item = wallpaperItemSchema.parse({ imageVersionId: 'source', originalId: 'source', familyId: 'family', status: 'rendering', attempts: [{ revision: 1, plan, checks: [], needsOutpaint: true, canvasId: 'canvas', compositionMode: 'generated-canvas-v1', simulationId: 'simulation', review, preResolutionReview: { nativeId: 'native', nativeDigest: 'digest', previewId: 'layout', simulationId: 'simulation' } }] })
   const attempt = item.attempts[0]!
-  assert.deepEqual(imageWorkflowWindow(item).map(step => step.stage), ['original', 'planning', 'geometry', 'rendering', 'reviewing', 'clarity', 'final'])
+  assert.deepEqual(imageWorkflowWindow(item).map(step => step.stage), ['original', 'planning', 'geometry', 'rendering', 'reviewing', 'final'])
   assert.equal(imageWorkflowStagePhase('rendering', item, 'running'), 'completed')
   assert.equal(imageWorkflowStagePhase('reviewing', item, 'running'), 'completed')
   assert.equal(imageWorkflowStagePhase('clarity', item, 'running'), 'queued')
   assert.equal(imageWorkflowArtifact('rendering', item), 'native')
   assert.equal(imageWorkflowArtifact('reviewing', item), 'simulation')
   attempt.outputId = 'delivered'; attempt.preResolutionReview!.finalId = 'delivered'; item.status = 'passed'
-  assert.deepEqual(imageWorkflowWindow(item).map(step => step.stage), ['original', 'planning', 'geometry', 'rendering', 'reviewing', 'clarity', 'final'])
+  assert.deepEqual(imageWorkflowWindow(item).map(step => step.stage), ['original', 'planning', 'geometry', 'rendering', 'reviewing', 'final'])
   assert.equal(imageWorkflowStagePhase('clarity', item, 'completed'), 'completed')
   assert.equal(imageWorkflowStagePhase('final', item, 'completed'), 'completed')
   assert.equal(imageWorkflowArtifact('final', item), 'delivered')
@@ -201,8 +214,12 @@ test('decision presentation is explicit, revision-scoped and never qualifies a s
   const plan=wallpaperPlanSchema.parse({version:1,imageVersionId:'source',mode:'single',subject:'Vehicle',evidence:'Observed source',priorities:[],anchors:[],truncations:[],uncertainties:['A normal occlusion needs classification.'],regions:[],placement:{scale:1,left:0,top:0},reason:'Saved plan'})
   const item=wallpaperItemSchema.parse({imageVersionId:'source',originalId:'original',familyId:'family',status:'needs-review',attempts:[{revision:1,plan,checks:['uncertain-subject'],needsOutpaint:false}]})
   const snapshot=JSON.stringify(item)
-  assert(wallpaperCanDecide(item));assert(imageWorkflowWindow(item).some(step=>step.stage==='decision'))
-  assert.equal(imageWorkflowStagePhase('decision',item,'completed'),'attention');assert.equal(item.decisions,undefined)
+  assert(wallpaperCanDecide(item));assert.equal(imageWorkflowWindow(item).some(step=>step.stage==='decision'),false)
+  assert.deepEqual(imageWorkflowWindow(item,item.attempts[0],'decision'),imageWorkflowWindow(item))
+  item.reason='decision-round-limit'
+  assert.equal(imageWorkflowWindow(item).some(step=>step.stage==='decision'),false)
+  delete item.reason
+  assert.equal(imageWorkflowStagePhase('decision',item,'completed'),'idle');assert.equal(item.decisions,undefined)
   assert.equal(JSON.stringify(item),snapshot)
   const record=wallpaperDecisionRecordSchema.parse({id:'decision-1',version:'wallpaper-decision-v1',inputDigest:'a'.repeat(64),evidenceDigest:'b'.repeat(64),planRevision:1,round:1,status:'running',reason:'Checking actual source evidence.'})
   item.decisions=[record];item.status='planning'
@@ -239,6 +256,8 @@ test('decision presentation is explicit, revision-scoped and never qualifies a s
   assert.equal(imageWorkflowStagePhase('decision',item,'running'),'attention');assert.equal(imageWorkflowWindow(item).some(step=>step.stage==='rendering'),false)
   delete item.reason
   item.attempts.push({...item.attempts[1]!,revision:3});assert.equal(imageWorkflowDecisionRecord(item),undefined)
+  assert.equal(imageWorkflowWindow(item).some(step=>step.stage==='decision'),false)
+  assert.deepEqual(imageWorkflowWindow(item,item.attempts[2],'decision'),imageWorkflowWindow(item))
   item.status='rejected';assert.equal(wallpaperCanDecide(item),false)
   item.status='passed';assert.equal(wallpaperCanDecide(item),false)
   const missing=wallpaperItemSchema.parse({imageVersionId:'missing',familyId:'family',status:'technical-failed'});assert.equal(wallpaperCanDecide(missing),false)
@@ -340,4 +359,16 @@ test('saved native review failures are rendered and recover by reviewing existin
   attempt.outputId = 'final-output'; item.status = 'passed'
   const final = imageWorkflowGallery('final', item, attempt)
   assert.equal(final.length, 1); assert.equal(final[0]?.label, 'wallpaperFinalOutput'); assert.equal(final[0]?.id, 'final-output')
+})
+
+test('a frozen editing or rework limit stops rendering without offering another model decision', () => {
+  const plan = wallpaperPlanSchema.parse({ version: 1, imageVersionId: 'source', mode: 'single', subject: 'Complete subject', evidence: 'Visible original', priorities: [], anchors: [], truncations: [], uncertainties: [], regions: [], placement: { scale: 0.7, left: 300, top: 800 }, reason: 'Saved placement' })
+  for (const reason of ['edit-limit', 'rework-limit']) {
+    const item = wallpaperItemSchema.parse({ imageVersionId: 'source', originalId: 'source', familyId: 'family', status: 'needs-review', reason, attempts: [{ revision: 1, plan, canvasId: 'saved-seed', checks: [], needsOutpaint: true }] })
+    const before = JSON.stringify(item)
+    assert.equal(wallpaperCanDecide(item), false)
+    assert.equal(imageWorkflowWindow(item).some(step => step.stage === 'decision'), false)
+    assert.equal(imageWorkflowStagePhase('rendering', item, 'completed'), 'attention')
+    assert.equal(JSON.stringify(item), before)
+  }
 })

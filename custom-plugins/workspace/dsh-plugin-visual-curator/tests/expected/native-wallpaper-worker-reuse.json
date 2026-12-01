@@ -1,0 +1,283 @@
+{
+  "warm": {
+    "policy": "ready任务列出reusableChildren时，优先选同stage的空闲候选，其次选其他兼容evidence候选，用原生send_message向该childSessionId发送“旧任务已完成；请先claim_wallpaper_task领取新taskId=<当前任务>，只按本次新claim的实际附件、inputVersion和严格提交工具完成任务”。证据任务可跨图片、规划和复审阶段复用；Host会从新请求上下文移除旧图、旧答案与旧工具链，原始日志保留，operation另用操作子代理。同一子代理同时只派一项任务，没有兼容候选才新建subagent。候选已由Host按任务类别、用户要求和模型路由核对；不得自行选择失败、在途或结果未知的子代理。",
+    "assignments": [
+      {
+        "request": "request-reuse-first",
+        "image": "immutable-reuse-original",
+        "kind": "evidence",
+        "stage": "planning",
+        "userRevision": 0,
+        "model": {
+          "provider": "fixture",
+          "model": "vision"
+        },
+        "status": "completed",
+        "reusedFrom": null
+      },
+      {
+        "request": "request-reuse-second",
+        "image": "immutable-reuse-original",
+        "kind": "evidence",
+        "stage": "reviewing",
+        "userRevision": 0,
+        "model": {
+          "provider": "fixture",
+          "model": "vision"
+        },
+        "status": "completed",
+        "reusedFrom": "request-reuse-first"
+      },
+      {
+        "request": "request-reuse-foreign",
+        "image": "source-reuse-foreign",
+        "kind": "evidence",
+        "stage": "planning",
+        "userRevision": 0,
+        "model": {
+          "provider": "fixture",
+          "model": "vision"
+        },
+        "status": "completed",
+        "reusedFrom": "request-reuse-second"
+      },
+      {
+        "request": "request-reuse-route",
+        "image": "immutable-reuse-original",
+        "kind": "evidence",
+        "stage": "planning",
+        "userRevision": 0,
+        "model": {
+          "provider": "fixture",
+          "model": "other-vision"
+        },
+        "status": "completed",
+        "reusedFrom": null
+      },
+      {
+        "request": "reuse-operation-one",
+        "image": "immutable-reuse-original",
+        "kind": "operation",
+        "stage": "rendering",
+        "userRevision": 0,
+        "model": {
+          "provider": "fixture",
+          "model": "vision"
+        },
+        "status": "completed",
+        "reusedFrom": null
+      },
+      {
+        "request": "reuse-operation-two",
+        "image": "immutable-reuse-original",
+        "kind": "operation",
+        "stage": "rendering",
+        "userRevision": 0,
+        "model": {
+          "provider": "fixture",
+          "model": "vision"
+        },
+        "status": "completed",
+        "reusedFrom": "reuse-operation-one"
+      },
+      {
+        "request": "request-reuse-revision",
+        "image": "immutable-reuse-original",
+        "kind": "evidence",
+        "stage": "planning",
+        "userRevision": 1,
+        "model": {
+          "provider": "fixture",
+          "model": "vision"
+        },
+        "status": "completed",
+        "reusedFrom": null
+      }
+    ],
+    "childEvents": [
+      {
+        "type": "tool/call",
+        "tool": "claim_wallpaper_task",
+        "arguments": {
+          "task": "request-reuse-first"
+        }
+      },
+      {
+        "type": "tool/result",
+        "tool": "claim_wallpaper_task",
+        "isError": false,
+        "images": [
+          {
+            "name": "source-reuse-first",
+            "width": 12,
+            "height": 12
+          }
+        ]
+      },
+      {
+        "type": "tool/call",
+        "tool": "submit_wallpaper_evidence",
+        "arguments": {
+          "group": "reuse-first",
+          "complete": true
+        }
+      },
+      {
+        "type": "tool/result",
+        "tool": "submit_wallpaper_evidence",
+        "isError": false,
+        "committedTask": "request-reuse-first",
+        "images": []
+      },
+      {
+        "type": "turn/end",
+        "reason": "completed"
+      },
+      {
+        "type": "tool/call",
+        "tool": "claim_wallpaper_task",
+        "arguments": {
+          "task": "request-reuse-first"
+        }
+      },
+      {
+        "type": "tool/result",
+        "tool": "claim_wallpaper_task",
+        "isError": true,
+        "error": {
+          "name": "ToolArgsError",
+          "code": "INVALID_ARGS"
+        },
+        "images": []
+      },
+      {
+        "type": "tool/call",
+        "tool": "claim_wallpaper_task",
+        "arguments": {
+          "task": "request-reuse-second"
+        }
+      },
+      {
+        "type": "tool/result",
+        "tool": "claim_wallpaper_task",
+        "isError": false,
+        "images": [
+          {
+            "name": "new-crop",
+            "width": 8,
+            "height": 16
+          }
+        ]
+      },
+      {
+        "type": "tool/call",
+        "tool": "claim_wallpaper_task",
+        "arguments": {
+          "task": "request-reuse-second"
+        }
+      },
+      {
+        "type": "tool/result",
+        "tool": "claim_wallpaper_task",
+        "isError": true,
+        "error": {
+          "name": "ToolNotFoundError",
+          "code": "UNKNOWN_TOOL"
+        },
+        "images": []
+      },
+      {
+        "type": "tool/call",
+        "tool": "submit_wallpaper_evidence",
+        "arguments": {
+          "group": "reuse-first",
+          "complete": true,
+          "cropId": "old-crop"
+        }
+      },
+      {
+        "type": "tool/result",
+        "tool": "submit_wallpaper_evidence",
+        "isError": true,
+        "error": {
+          "name": "ToolArgsError",
+          "code": "INVALID_ARGS"
+        },
+        "images": []
+      },
+      {
+        "type": "tool/call",
+        "tool": "submit_wallpaper_evidence",
+        "arguments": {
+          "group": "reuse-second",
+          "complete": true,
+          "cropId": "new-crop"
+        }
+      },
+      {
+        "type": "tool/result",
+        "tool": "submit_wallpaper_evidence",
+        "isError": false,
+        "committedTask": "request-reuse-second",
+        "images": []
+      },
+      {
+        "type": "turn/end",
+        "reason": "completed"
+      },
+      {
+        "type": "tool/call",
+        "tool": "claim_wallpaper_task",
+        "arguments": {
+          "task": "request-reuse-foreign"
+        }
+      },
+      {
+        "type": "tool/result",
+        "tool": "claim_wallpaper_task",
+        "isError": false,
+        "images": [
+          {
+            "name": "source-reuse-foreign",
+            "width": 12,
+            "height": 12
+          }
+        ]
+      },
+      {
+        "type": "tool/call",
+        "tool": "submit_wallpaper_evidence",
+        "arguments": {
+          "group": "reuse-foreign",
+          "complete": true
+        }
+      },
+      {
+        "type": "tool/result",
+        "tool": "submit_wallpaper_evidence",
+        "isError": false,
+        "committedTask": "request-reuse-foreign",
+        "images": []
+      },
+      {
+        "type": "turn/end",
+        "reason": "completed"
+      }
+    ],
+    "rejectedIncompatibleDelivery": true
+  },
+  "cold": {
+    "reusedSameChild": true,
+    "reusedFrom": "request-reuse-revision",
+    "imageVersionId": "source-reuse-cold",
+    "currentImagesOnly": true,
+    "inputVersion": "after-process-restart",
+    "userRevision": 1,
+    "modelRequests": 2,
+    "status": "completed",
+    "result": {
+      "group": "reuse-cold",
+      "complete": true
+    }
+  }
+}

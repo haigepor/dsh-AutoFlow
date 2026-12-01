@@ -174,3 +174,50 @@ test('system selections register multiple original files; cancellation and late 
     await assert.rejects(f.service.action({ operation: 'local-reference-pick', args: { kind: 'file', title: 'Pick' } }, { kind: 'agent', id: 'agent', sessionId: 'other', profileId: f.profileId }, new AbortController().signal), { code: 'owner-denied' })
   } finally { store.dispose(); await f.cleanup() }
 })
+
+test('local imports refresh a reference page opened from the task canvas without leaving that canvas', async () => {
+  let selection: string[] = []
+  const f = await serviceFixture(undefined, { maxImportFiles: 2 }, { pickLocalPaths: async () => selection })
+  await f.service.initialize()
+  const reads: string[] = []
+  const store = createCuratorStore({ invoke: (operation, args) => { if (operation === 'references-list') reads.push(String(args.styleId)); return f.action(operation, args) } })
+  try {
+    await store.reload()
+    const styleId = resultId(await store.execute('style-create', { operationId: 'canvas-reference-style', name: 'Canvas references' }))
+    assert.equal(store.getSnapshot().referencePages[styleId]?.total, 0)
+    selection = [join(f.root, 'makeup.png'), join(f.root, 'earth.png')]
+    for (const path of selection) await writeFile(path, f.http.image)
+    store.selectWorkspace('tasks')
+    const before = reads.length
+    const rows = await importPickedReferences(store, { styleId, role: 'positive', limits: { maxImportFiles: 2, maxImportBytes: 1_000_000 } }, () => f.action('local-reference-pick', { kind: 'file', title: 'Canvas images' }), () => {}, new AbortController().signal)
+    assert.deepEqual(rows.map(row => row.status), ['imported', 'imported'])
+    assert.equal(f.repository.list('reference').length, 2, 'The registration receipt already represents two saved references')
+    const afterImport = store.getSnapshot().referencePages[styleId]
+    assert.equal(afterImport?.nextPageToken, undefined, 'A complete first page has no unloaded references behind the old empty cursor')
+    assert.deepEqual(reads.slice(before), [styleId], 'The import refreshes only its already opened reference page')
+    await store.reload()
+    const afterRefresh = store.getSnapshot().referencePages[styleId]
+    assert.deepEqual({ afterImport: afterImport?.counts.positive, afterRefresh: afterRefresh?.counts.positive }, { afterImport: 2, afterRefresh: 2 })
+    const current = store.getSnapshot()
+    assert.equal(current.workspace, 'tasks')
+    assert.equal(current.referencePages[styleId]?.total, 2)
+    assert.equal(current.snapshot?.styles.find(style => style.styleId === styleId)?.referenceIds.length, 2)
+    const cards = current.snapshot?.images.filter(image => image.styleId === styleId && image.referenceId)
+    assert.equal(cards?.length, 2)
+    assert.deepEqual(cards?.map(image => image.name).sort(), ['earth.png', 'makeup.png'])
+    assert.deepEqual(reads.slice(before), [styleId, styleId], 'An explicit refresh rereads the same current page')
+    const thirdPath = join(f.root, 'third.png')
+    await writeFile(thirdPath, f.http.image)
+    selection = [thirdPath]
+    const thirdRows = await importPickedReferences(store, { styleId, role: 'positive', limits: { maxImportFiles: 2, maxImportBytes: 1_000_000 } }, () => f.action('local-reference-pick', { kind: 'file', title: 'One more canvas image' }), () => {}, new AbortController().signal)
+    assert.deepEqual(thirdRows.map(row => row.status), ['imported'])
+    const complete = store.getSnapshot()
+    assert.equal(complete.workspace, 'tasks')
+    assert.equal(complete.referencePages[styleId]?.total, 3)
+    assert.equal(complete.referencePages[styleId]?.counts.positive, 3)
+    assert.equal(complete.snapshot?.images.filter(image => image.styleId === styleId && image.referenceId).length, 3)
+    assert.equal(complete.referencePages[styleId]?.nextPageToken, undefined, 'A complete 3/3 page cannot reuse the previously complete offset2 cursor')
+    assert.deepEqual(reads.slice(before), [styleId, styleId, styleId])
+    assert.deepEqual(f.http.operations, [], 'Listing imported originals never starts model analysis')
+  } finally { store.dispose(); await f.cleanup() }
+})

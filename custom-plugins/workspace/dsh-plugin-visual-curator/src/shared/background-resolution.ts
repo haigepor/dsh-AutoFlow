@@ -11,19 +11,10 @@ const legacyBackgroundResolutionSettingsSchema = z.strictObject({
   maxInputPixels: z.number().int().min(4096).max(2_000_000).default(2_000_000),
   timeoutMs: z.number().int().min(1000).max(120_000).default(120_000),
 })
-/** Saved Real-ESRGAN settings remain readable; inference is resolved separately to ESPCN x3. */
+/** Saved Real-ESRGAN settings remain readable; no inference is performed. */
 export const backgroundResolutionSettingsSchema = z.union([legacyBackgroundResolutionSettingsSchema, legacyBackgroundResolutionSettingsSchema.extend({ version: z.literal('realesrgan-background-v1').default('realesrgan-background-v1'), timeoutMs: z.number().int().min(1000).max(600_000).default(300_000), runtime: realEsrganRuntimeSchema.default(() => realEsrganRuntimeSchema.parse({})) })])
 /** The policy is absent from older tasks until an explicit recomposition opts in. */
 export type BackgroundResolutionSettings = z.infer<typeof backgroundResolutionSettingsSchema>
-/** Select ESPCN while preserving saved image limits within its worker deadline.
- * @param policy Parsed current or historical reconstruction policy.
- * @returns CPU-only settings for the next inference; the saved policy is unchanged.
- */
-export function resolveEspcnBackground(policy: BackgroundResolutionSettings): z.infer<typeof legacyBackgroundResolutionSettingsSchema> {
-  if (policy.version === 'espcn-background-v1') return policy
-  const { runtime: _runtime, version: _version, ...limits } = policy
-  return legacyBackgroundResolutionSettingsSchema.parse({ ...limits, timeoutMs: Math.min(policy.timeoutMs, 120_000) })
-}
 const dimensions = z.strictObject({ width: z.number().int().positive(), height: z.number().int().positive() })
 /** Original provider dimensions and learned reconstruction evidence remain distinguishable from final dimensions. */
 export const backgroundResolutionStateSchema = z.strictObject({

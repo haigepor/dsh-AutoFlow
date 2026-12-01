@@ -1,10 +1,12 @@
-/** The model receives nine bounded operations; all human confirmations remain in the workbench. */
+/** Bounded Agent operations; human confirmations remain in the workbench. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-schedule'
 import type { ActionArgs } from '../client/contract.ts'
 import type { CuratorService } from './service.ts'
+import { scheduledPipelineRequest, scheduledSearchRequest } from './scheduled-search.ts'
 import { CuratorError } from '../shared/errors.ts'
-import { safeFailure } from './runtime.ts'
+import { safeFailure, toJson } from './runtime.ts'
 import type {} from './plugin.ts'
 import { z } from 'zod'
 
@@ -16,7 +18,7 @@ export const Config = z.strictObject({ group: z.enum(['all', 'read', 'curate', '
 
 const toolGroups = {
   read: ['visual_task_prepare', 'visual_style_list', 'visual_style_get', 'visual_run_get', 'visual_export_get'],
-  curate: ['visual_search_start', 'visual_crop_start'],
+  curate: ['visual_search_start', 'visual_crop_start', 'visual_scheduled_search_run', 'visual_scheduled_pipeline_run'],
   export: ['visual_feedback_suggest', 'visual_export_start'],
 } satisfies Record<string, string[]>
 
@@ -39,6 +41,12 @@ interface Declaration {
 }
 const output = { type: 'object', properties: { kind: { type: 'string', enum: ['preview', 'original', 'usage'], description: 'preview returns public Unsplash preview links without original downloads or a usage; original downloads and verifies available source files and never substitutes a preview for an unavailable original; usage produces a sized crop.' }, usageRevisionId: id }, required: ['kind'], additionalProperties: false }
 const declarations: Declaration[] = [
+  { name: 'visual_scheduled_search_run', operation: 'scheduled-search-start', kind: 'search',
+    description: 'Run the saved search from this native Schedule delivery using its exact schedule_id. Dataset, count, models, workspace and directCrop choice come from the durable reminder. Repeated deliveries reuse active search or crop work. Returns acceptance and task links; inspect actual progress before reporting completion. When enabled, the Host starts the existing direct-crop workflow after the requested qualified count is complete. Do not start another crop task or schedule',
+    properties: { scheduleId: id }, required: ['scheduleId'] },
+  { name: 'visual_scheduled_pipeline_run', operation: 'scheduled-pipeline-start', kind: 'execute',
+    description: 'Start or reuse the saved S/A server-reference automation pipeline from this native Schedule delivery using its exact schedule_id. The pipeline runs asynchronously on the Host (pull S/A images -> 1 dataset per image -> analyze -> search -> direct crop; server upload disabled) and returns its live snapshot immediately. Call this once, report the accepted status to the user, and end your turn immediately—never call wait_agent to block for completion, never poll repeatedly, and never call visual_run_get on its profile-owned child runs.',
+    properties: { scheduleId: id }, required: ['scheduleId'] },
   { name: 'visual_task_prepare', operation: 'task-prepare', kind: 'read', description: 'Prepare a search or crop without jobs or paid requests. Discover saved usages, source ID and limits; report missing inputs or blockers. Use normalizedInput and preparationDigest with the start tool. Read timing for deadline applicability: configuredDeadlineMs is configuration, not elapsed time or a native-model completion guarantee. Humans create missing usages in the workbench.',
     properties: { usagePageToken: id, usagePageSize: { ...positive, maximum: 100 }, kind: { type: 'string', enum: ['search', 'crop'] }, output, releaseId: id, usageRevisionId: id, taskBrief: text, sourceId: id, imageVersionId: id, protectedContent: { type: 'array', maxItems: 30, items: text }, targetCount: positive, queries: { type: 'array', items: text }, budgets: { ...budgets, required: [] } }, required: ['kind'] },
   { name: 'visual_style_list', operation: 'style-list', kind: 'read', description: 'List this profile’s saved visual styles and fixed release references. Continue only with the exact pageToken returned by this service; omit it on the first page. No publication or default changes.',
@@ -62,7 +70,7 @@ const declarations: Declaration[] = [
 
 /** Build all tool definitions against one Host provider, without registering human-only commands.
  * @param service Shared initialized business provider.
- * @returns Nine reversible registry contributions.
+ * @returns Reversible registry contributions, including native scheduled search dispatch.
  */
 export function createAgentTools(service: Pick<CuratorService, 'action' | 'profileId'>): ToolDefinition[] {
   return declarations.map(declaration => ({
@@ -80,6 +88,16 @@ export function createAgentTools(service: Pick<CuratorService, 'action' | 'profi
       }
       try {
         exec.signal.throwIfAborted()
+        if (declaration.operation === 'scheduled-search-start' || declaration.operation === 'scheduled-pipeline-start') {
+          const event = exec.agent.session.snapshotEvents().findLast(event => event.type === 'user/message' && event.data.source.kind === 'schedule')
+          if (!event || event.type !== 'user/message') throw new CuratorError('owner-denied', declaration.operation === 'scheduled-pipeline-start' ? 'scheduled-pipeline' : 'scheduled-search', 'This Session has not received a native Schedule delivery.')
+          const scheduleId = z.object({ scheduleId: z.string().min(1) }).parse(args).scheduleId
+          const message = { id: event.data.id, text: event.data.content.filter(part => part.type === 'text').map(part => part.text).join('\n') }
+          const request = declaration.operation === 'scheduled-pipeline-start'
+            ? scheduledPipelineRequest(scheduleId, message, exec.agent.id)
+            : scheduledSearchRequest(scheduleId, message, exec.agent.id)
+          return JSON.stringify(await service.action({ operation: declaration.operation, args: { input: toJson(request) } }, { kind: 'agent', id: exec.agent.id, profileId: service.profileId, sessionId: exec.agent.id }, exec.signal))
+        }
         const result = await service.action({ operation: declaration.operation, args: { ...args, operationId: exec.callId } as ActionArgs },
           { kind: 'agent', id: exec.agent.id, profileId: service.profileId, sessionId: exec.agent.id }, exec.signal)
         return JSON.stringify(result)
@@ -90,7 +108,7 @@ export function createAgentTools(service: Pick<CuratorService, 'action' | 'profi
 
 /** Register the approved Agent tools as effects owned by the optional tools row.
  * @param ctx Scoped Cordis context with the shared provider and tools registry.
- * @param config Validated tool selection; direct consumers retain all nine tools.
+ * @param config Validated tool selection; direct consumers retain every tool.
  */
 export function apply(ctx: Context, config: z.infer<typeof Config> = { group: 'all' }): void {
   for (const tool of createAgentTools(ctx.visualCurator)) {

@@ -1,16 +1,30 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { resolveConfig, resolveCurrentConfig, reviewerRevision, searchScreeningPolicySchema } from '../src/host/config.ts'
-import { applyOfficialImageResolution } from '../src/shared/wallpaper.ts'
 
-test('official image tasks disable reconstruction while Codex tasks retain ESPCN', () => {
-  const official = resolveCurrentConfig({ wallpaper: { imageProvider: 'visual-curator-openai', imageSourceId: 'personal' }, imageSources: { apiKeys: [{ id: 'personal', label: 'Personal', credentialRef: 'VISUAL_CURATOR_IMAGE_PERSONAL' }] } }).wallpaper
-  applyOfficialImageResolution(official)
-  assert.equal(official.clarity?.enabled, false)
-  assert.equal(official.backgroundResolution?.enabled, false)
-  const codex = resolveCurrentConfig({ wallpaper: { backgroundResolution: { enabled: true } } }).wallpaper
-  applyOfficialImageResolution(codex)
-  assert.equal(codex.backgroundResolution?.enabled, true)
+test('crop-readiness defaults apply to new configuration while frozen settings and explicit off remain unchanged', () => {
+  assert.equal(resolveConfig({}).searchCropReadiness, undefined)
+  assert.deepEqual(resolveCurrentConfig({}).searchCropReadiness, { mode: 'prioritize', directBonus: 0.08, preserveReferenceSubject: true })
+  assert.deepEqual(resolveCurrentConfig({ searchCropReadiness: { mode: 'off', directBonus: 0.03, preserveReferenceSubject: false } }).searchCropReadiness, { mode: 'off', directBonus: 0.03, preserveReferenceSubject: false })
+  for (const searchCropReadiness of [{ mode: 'strict' }, { directBonus: -0.01 }, { directBonus: 1.01 }]) assert.throws(() => resolveCurrentConfig({ searchCropReadiness }))
+})
+
+test('original imports default to 100 MiB without changing explicit limits or vision budgets', () => {
+  const defaults = resolveCurrentConfig({})
+  assert.equal(defaults.limits.maxImportBytes, 100 * 1024 * 1024)
+  assert.equal(defaults.limits.maxReferenceBytes, 20 * 1024 * 1024)
+  assert.equal(defaults.limits.maxVisionRequestBytes, 64 * 1024 * 1024)
+  assert.equal(defaults.limits.maxPixels, 80_000_000)
+  assert.equal(defaults.limits.maxDimension, 20_000)
+  assert.equal(resolveCurrentConfig({ limits: { maxImportBytes: 20 * 1024 * 1024 } }).limits.maxImportBytes, 20 * 1024 * 1024)
+})
+
+test('new batches allow one to ten native workers while explicit saved choices stay unchanged', () => {
+  assert.equal(resolveCurrentConfig({}).limits.maxBatchSubagents, 10)
+  for (const maxBatchSubagents of [1, 6, 10]) assert.equal(resolveCurrentConfig({ limits: { maxBatchSubagents } }).limits.maxBatchSubagents, maxBatchSubagents)
+  for (const maxBatchSubagents of [0, 1.5, 11]) assert.throws(() => resolveCurrentConfig({ limits: { maxBatchSubagents } }))
+  const frozen = resolveConfig({ limits: { maxBatchSubagents: 6 } })
+  assert.equal(resolveCurrentConfig(frozen).limits.maxBatchSubagents, 6)
 })
 
 test('current wallpaper limits upgrade the former defaults once and retain explicit later choices', () => {

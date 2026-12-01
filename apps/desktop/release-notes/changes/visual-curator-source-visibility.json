@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-source-visibility",
+  "category": "fixes",
+  "text": {
+    "en": "Wallpaper source checks distinguish ordinary occlusion from frame cuts, correct stale framing labels and require concrete evidence for unknown endpoints. Confirmed native endpoints can be reused after independent framing review, while image-search screening and full review share the existing request slots.",
+    "zh-CN": "壁纸原图核验区分正常遮挡与画框裁断，纠正旧取景标记，并要求未知端点说明具体障碍。独立取景复核确认的原生端点可复用，找图粗筛与精审共用现有请求槽位。"
+  }
+}

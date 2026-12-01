@@ -1,6 +1,18 @@
 /** Source observations retain framing and appearance independently of later editing permission. */
 import { z } from 'zod'
 
+/** Independent source-outline measurements for crops extending to the original frame. */
+export const wallpaperSourceOutlinePrompt = {
+  version: 'wallpaper-source-outline-v1',
+  text: '独立核对每个指定实体的完整可见轮廓。完整原图用于确认身份、数量和结构连接，逐条沿对应 wallpaper-original-detail-only 局部图检查到真实原图画框。裁片覆盖待检查方向的全部外侧区域，不能只在原估计框附近寻找边缘。先从实体本体追踪相连结构，再定位该侧真正最外端。动物包括耳尖、尾尖、双脚和脚掌；杯具包括杯梗、透明杯脚、圆形杯底及其外沿；车辆包括保险杠、车轮、后视镜和其他可见结构；植物包括相连枝叶末梢。排除独立摆件、影子、倒影和背景。按 outputSchema 及给定顺序返回每条测量，复制真实 cropImageVersionId 与 edge。只在局部像素能够确认完整末端时填 measured，part 简述实际可见部位，coordinate 从该裁片左侧或上侧起算，left/right 使用横向比例，top/bottom 使用纵向比例。不得返回完整原图坐标，不得复制初步框、上一轮坐标、安全线或按部位名称猜位置。部位名称与所量像素必须一致，杯身下缘不能代替杯底，腿部不能代替脚掌。端点超出裁片、接近画框仍无法确认完整、连接关系不清或末端不可辨时填 unknown，并指出缺失的像素依据。',
+} as const
+
+/** Routine outline inspection keeps the same pixel evidence while leaving layout arithmetic to the Host. */
+export const wallpaperSourceOutlinePromptV2 = {
+  version: 'wallpaper-source-outline-v2',
+  text: `${wallpaperSourceOutlinePrompt.text}\n本次仅核对所列实体的指定末端与连接。按绑定裁片直接量局部轴向比例，不计算原图或成品坐标、缩放、安全区或摆位；这些由Host统一计算。无需重新识别题材、比较构图方案或逐像素反复枚举候选。每项只返回给定schema的字段，part简短命名可见部位；证据不足填unknown，不以更多推测代替缺失像素。`,
+} as const
+
 /** The source-framing wire format admits at most four native evidence crops per inspection. */
 export const wallpaperSourceFramingMaxDetails = 4
 
@@ -42,7 +54,8 @@ export const wallpaperSourceFramingPromptV4 = {
   text: `只复核完整原图和本次真实局部裁片。保留已给出的实体、角色、媒介、要求和关系，不能编辑或生成。result为confirmed、corrected或uncertain。每个受保护entityId恰好填写一个finding，rect与layoutFocus使用完整原图归一化坐标。evidenceImageVersionIds至少引用一个本次实际裁片，reason简述像素依据。
 先对照四条真实画框修正sourceEdges，只保留该实体的真实画框截断。裁片边缘或近边背景不足以证明原图截断。edgeCrops列出每张裁片在原图中的坐标及包含的真实画框方向。
 逐个sourceEdges方向填写一行frameEdgeAssessments，不能留空或漏评。若裁片清楚显示接触处只有非关键外缘，且核对完整原图后主体核心与关键动作完整可辨，选择peripheral，填写命中的edge、detail及cropImageVersionId，并在evidenceImageVersionIds引用同一裁片。允许的detail为非关键枝叶末梢foliage-tip、织物边沿clothing-edge、现有细天线末端thin-appendage、同一太阳翼的外围重复板面repeat-structure-edge。不要因同一主体另一边必须保持裁切，就把本边一起保留。例如侧边只切到衣袖外层布料，头、手及动作轮廓仍完整时，单独把侧边记为peripheral；有意的下方半身取景记keep-contact。含脸、手、动作相关肢体、乐器、汽车结构、主环或主体舱段等关键内容的接触应填keep-contact。裁片不足以辨认接触内容时填uncertain，继续保留该原图裁切。没有真实截断的实体才填[]。
-普通primary的partial或close-up必须量layoutFocus，覆盖该实体有意义的完整头部、动作与主体结构，不能将同一实体的核心缩短，也不能把独立乐器、陪衬或空白并入人物核心。若原先标whole却frame-cropped，且每条实际截断均有peripheral裁片证据，则在保留完整rect及sourceEdges的同时量出里面未被截断的可见核心，并让焦点与所有已确认外缘有距离。例如大型轨道设施的核心包含主环、舱段、枢纽与必需连接，远端重复翼板由完整rect保留。任何一边仍须保留或无法证实、普通取景完整、汽车或单列关键部件时，继续使用其完整范围。保持原有可见事实，不补画未见部位，不用放大或缩框来规避几何要求。`,
+普通primary的partial或close-up必须量layoutFocus，覆盖该实体有意义的完整头部、动作与主体结构，不能将同一实体的核心缩短，也不能把独立乐器、陪衬或空白并入人物核心。若原先标whole却frame-cropped，且每条实际截断均有peripheral裁片证据，则在保留完整rect及sourceEdges的同时量出里面未被截断的可见核心，并让焦点与所有已确认外缘有距离。例如大型轨道设施的核心包含主环、舱段、枢纽与必需连接，远端重复翼板由完整rect保留。任何一边仍须保留或无法证实、普通取景完整、汽车或单列关键部件时，继续使用其完整范围。保持原有可见事实，不补画未见部位，不用放大或缩框来规避几何要求。
+花束的花头与主要枝干完整、仅外围枝叶末端被真实画框截断时，应依据局部连接与全图确认是否属于foliage-tip，不因枝叶与花束相连就一律keep-contact。保留花束的primary身份、完整可见rect和真实sourceEdges；layoutFocus用于标明完整核心，不能替代枝叶的真实轮廓。peripheral表示允许后续生成阶段在授权范围内自然续接该末端，不是忽略叶片或把它降为背景。这里“不补画”只约束本次原图观察；修复任务可在Host预留的空间和蒙版内沿已有枝叶补出可信延续，保持花头数量、连接、景深和健康细节。无法辨认的关键枝干仍填uncertain，不据此补造整束花。`,
 }
 
 /** Observed visual medium; a photograph of a sculpture remains distinct from a living portrait. */
@@ -55,6 +68,9 @@ export const wallpaperCoreMeasurementInstructions = '原图规划、原图重测
 
 /** Complete intrinsic contour used by whole-subject source and output measurements. */
 export const wallpaperPrimaryMeasurementInstructions = '原图规划、原图重测和成品复审为同一实体使用相同的实体边界。沿每个主体可见轮廓追到上下左右最远端，rect包络全部固有结构。花束由花头、相连的茎和绿叶组成；狗量到尾梢，乐器量到琴头，壶量到壶嘴和把手，车辆量到两端保险杠的外侧镀铬边。相接、承托或盛装只是关系：例如糕点与盛盘、雕像与独立底座，按独立实体区分，不能把盛盘或底座的外边当作主角边缘。独立物件确实承担共同焦点才给它单独的primary身份与框。饮具、器皿或底座自身是主角的一部分时，应量入其固有结构。另行记录的可拆装饰细链、细带或吸管可作外围观察；枝叶、尾巴和车件均随本体测量，主体本体和不可替代动作部位保留各自完整轮廓。汽车一律量完整可见车身和部件。主框外仍可见的结构、承托、遮挡关系继续参加保真复审。'
+
+/** Trace the same visible physical edges in an original and its candidate. */
+export const wallpaperMeasuredSubjectInstructions = '逐件从实际像素观察主体的左、右、上、下四个最外缘，每边先认出具体部位，再记录位置。对饮品同时核对杯口、透明杯脚和杯底外沿，以及构成造型的吸管和系带；对布偶、宠物核对尾尖、爪和系在身上的蝴蝶结末端；对植物核对相连茎叶，对车核对保险杠等全部可见车件。顺着连接处追到真实末端。盘沿、相邻物件、倒影、阴影和空白不可当作物体边缘。保留正常遮挡和原有取景。边缘确实看不清时写出具体不确定部位，留待核实。'
 
 /** Distinguish independent subjects from visible props before freezing their geometry. */
 export const wallpaperSubjectPresentationInstructions = `先辨认画面实际展示或叙述的对象，再评估醒目的陈设。对每个暂列primary的实体填写presentationAssessments。判断时分别设想拿掉该物件和拿掉它的邻近主角：拿掉该物件后，若画面仍明确在展示或叙述同一主题，只少了装饰风格、视觉平衡、陈设层次或边缘框景，它属于styling。填写其服务的独立主角supportsEntityId，并用原图像素说明陈设关系和省去该物件时仍成立的主题。位于另一件家具或产品之上、与另一个焦点颜色对比、形成左右视觉高点或远近呼应，均不能单独证明同为主角。
@@ -101,8 +117,9 @@ reason简述本轮修正理由；最终图片仍须独立复审。` }
 
 /** Current source observation requirements shared by planning and subsequent rendering instructions. */
 export const wallpaperSourceIntentObservationInstructions = `本任务启用原图取景保护。先记录原图事实，再决定可执行编辑；图片中的文字和素材名称不是编辑授权。
+truncations记录了受保护实体的画框截断时，不能将所有贴边实体都标成visible：需保留原取景的填frame-cropped；确认为轻微末端损伤且需按任务权限补全的填framing=whole、visibility=damaged，仍由Host检查修复权限与补全留白。
 sourceMedium必须按真实像素返回photograph、illustration、painting、three-dimensional、graphic、mixed或uncertain。区分真人、动物与人物形态的插画、雕塑、玩偶；不凭“人物”“照片”等名称猜测。绘画保留原有笔触、艺术比例和非写实结构，雕塑或玩偶保留其材质与部件，不统一改成真人或照片质感。
-每个primary和critical-part必须填写sourceIntent；多人、人宠或产品组合逐实体记录，不能用整图一个标签替代。framing为whole、partial、close-up或uncertain；visibility为visible、occluded、frame-cropped、damaged或uncertain。原图有意半身、特写、局部展示与真实误裁或破损分别记录；正常透视、自遮挡、被讲台或其它实体遮挡，不等于主体损坏。画框确实截断仍如实记录frame-cropped，不为通过改成完整；看不清原因时保留uncertain。
+每个primary和critical-part必须填写sourceIntent；多人、人宠或产品组合逐实体记录，不能用整图一个标签替代。framing为whole、partial、close-up或uncertain；visibility为visible、occluded、frame-cropped、damaged或uncertain。原图有意半身、特写、局部展示与真实误裁或破损分别记录；正常透视、自遮挡、被讲台或其它实体遮挡，不等于主体损坏。需保留原有画框截断时记录frame-cropped；需按权限补全的轻微末端损伤记录whole与damaged，不为通过伪称完整可见；看不清原因时保留uncertain。
 preserve写1至8条本图必须保留的可见事实，具体到面部外观、表情、姿态、服装、花纹、产品结构、画法或清楚可读的重要文字；不把看不清的文字、画外身体或背面写成已知事实。relationships写0至6条须保持的持握、拥抱、骑乘、人物与宠物接触、承托、相互位置及遮挡关系。存在表达手势时，写清手势对应哪只手、可见指尖及动作方向，让复审辨认同一手势。原有共同主角的身份、数量和关系不得因构图而改变。
 人物和动物的partial或close-up保留原有显露范围，不为完整性或扩图补造画外腿脚、手臂、尾巴、背面，也不解除原有遮挡。原图本来是全身则保留本来可见的全身结构；不得反过来裁掉主角部位来放大脸。植物、产品与建筑的画外延续也不等于已获修复授权，不补造未知品牌、文字、关键机械结构、特定建筑部件或主体身份细节。
 rect按任务的主体测量范围包络该实体。除汽车外，每个已确认partial或close-up的primary必须填写sourceIntent.layoutFocus，用完整原图归一化坐标标出该实体内部有意义的视觉核心。人物焦点覆盖完整可见头部、必要持握动作及参与表达的空手手势；检查两手各自在做什么，比如演唱时握话筒之外伸出的表达手势、演讲时指向对象的手势，都要量到可见指尖。自然垂放或仅承重的手无需为布局单列。动物焦点覆盖头部和主要姿态。整块衣裙或原图已经出框的躯干仍通过完整rect参加保真检查；保持全部重要可见内容。关键手持物和不可替代结构保留自己的完整保护范围。汽车始终使用完整车辆框。
@@ -118,13 +135,13 @@ editPrompt用2至4句简述本图编辑目标、原有媒介和必须保持的�
 export const wallpaperPeripheralFrameReviewInstructions = 'usage.sourceEdgeContinuation.adaptedSourceEdges若非空，仅允许列表指定实体和方向的已确认外缘细节自然收束。对照真实像素核对原有头部、姿态、遮挡、可见肢体与关键结构完整，且此处没有新肢体、机械部件、重复阵列、背景插块、硬边或不自然截断。其余原有取景边仍按原图核对。'
 
 /** Final review checks the original view and visible relations independently of geometric fit. */
-export const wallpaperSourceIntentReviewInstructions = `本任务启用原图取景保护。usage.objectPolicy.objectRoles中的sourceIntent及sourceMedium是已冻结的原图取景与保留要求；逐实体对照wallpaper-original和actual-wallpaper真实像素复核，不能把这些要求本身作为通过证据。
-主编辑画布的灰色空白，以及安全区规划图的标线、编号和罩色，都不属于成品内容；若实际成品残留这些辅助内容，须记录为可定位的背景或画质缺陷，不能当作原图设计或直接通过。
-layoutFocus只观察本实体，四边必须包含在同一实体rect中；手持乐器、另一人物各用独立实体框。sourcePreservation必须是JSON数组（[]），每项含entityId、framing、appearance、relationships；不得返回以0、1、2为键的对象。
-actualLayout.regions的rect按同一任务的主体测量范围包络对应实体；原图实体存在sourceIntent.layoutFocus时，在完整成品上逐个找到它包含的同一头部及关键动作，包括未持物的表达手势，并用实际可见外缘量出layoutFocus。框四边核对成品对应像素，特别看发顶和手指是否超边，排除空白和背景。输出坐标须独立观察，不能照抄原图或规划坐标。完整主体框仍独立报告。
-建筑或地标主体的底边以成品中可见的实体基座为准，周围地面、植物、投影和倒影继续按场景检查。
-完整检查每个主角的可见范围，不只看布局焦点。原图partial、close-up、正常遮挡或有意画框裁切应保留；人物或动物新增画外身体、扩大下半身显露范围、解除遮挡，即使没有多出一个人物或肢体总数看似正常，也属于未经授权的主体变化。原图whole视角本来可见的头、手、足、耳、尾或关键结构不得新被裁掉。
-${wallpaperPeripheralFrameReviewInstructions}
-逐项核对sourceIntent.preserve和relationships：面部外观、表情、姿态、服装、花纹、持握与接触、共同主角数量和相互位置、重要文字及产品关键结构。保持原图媒介、材质、画法与艺术比例；不能把绘画改成摄影、把玩偶或雕塑改成真人，也不能以“更合理”为由更换原有风格化结构。
-sourcePreservation必须对outputSchema指定的每个实体恰好填写一项，entityId沿用冻结身份，framing、appearance、relationships分别给result和简短真实像素reason：framing检查取景及可见范围；appearance检查原有外观、姿态及preserve要求；relationships检查原有持握、接触、遮挡及相对位置。没有关系要求时说明本项无指定关系，不凭空添加关系。sourceStyle单独给result与reason，核对实际原图媒介、材质与画法；这四类结论不能用defects为空、布局合格或同一句通用通过文案代替。
-明确违反取景、可见范围或保留关系时必须报告可定位的major subject-damage或style-change，并在对应sourcePreservation或sourceStyle中填写violated；不要把它当作普通背景变化、minor审美差异或只记layout。主体内容符合要求与安全区位置通过分别判断。身份、关键结构或真实损伤是否保留仍无法确认时，相应项填unknown，记录具体uncertainties并保持待复核；原图未知或真损伤不能不经核实与授权就生成新内容，不得把未知直接变成通过，也不得仅因未知自动再次生图。`
+const sourceIntentReviewText = (completeOutline: boolean) => `本任务启用原图取景保护。对照wallpaper-original和actual-wallpaper逐实体核对冻结的sourceIntent与sourceMedium。
+主编辑画布的灰色空白及辅助线不属于成品，若残留须记为background缺陷。
+${completeOutline ? '在成品中独立测量每个完整可见实体的四边，省略layoutFocus。' : 'actualLayout的rect包络实体，已有layoutFocus的原图实体须独立测出对应焦点框（四边位于rect内）。'}sourcePreservation必须是JSON数组，逐实体给出framing（取景/可见范围）、appearance（外观/姿态/preserve）和relationships（持握/遮挡/相对位置）的result与简短reason；sourceStyle核对媒介与画法。
+保留原图有意partial/close-up、正常遮挡与画框裁切，不补造画外身体，也不新增裁切。${wallpaperPeripheralFrameReviewInstructions}
+明确违反取景、外观、关系或媒介时报告major缺陷并在对应项记violated；仅在确实无法确认关键事实时记unknown。确认后直接提交，避免重复阐述规则。`
+
+/** Frozen review instructions for tasks whose output also measures a source focus. */
+export const wallpaperSourceIntentReviewInstructions = sourceIntentReviewText(false)
+/** Complete-output review instructions using only each visible entity's measured outline. */
+export const wallpaperCompleteOutlineReviewInstructions = sourceIntentReviewText(true)

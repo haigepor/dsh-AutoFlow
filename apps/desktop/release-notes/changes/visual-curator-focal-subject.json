@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-focal-subject",
+  "category": "improvements",
+  "text": {
+    "en": "Multi-object wallpaper planning selects one dominant subject or natural subject group, keeps other objects as styling props and verifies the selected subjects before cropping and expansion.",
+    "zh-CN": "多物件壁纸先确定唯一视觉主角或自然主角组合，其他物件作为陪衬；裁剪与扩图沿用已选主角，并完整核验其可见范围。"
+  }
+}

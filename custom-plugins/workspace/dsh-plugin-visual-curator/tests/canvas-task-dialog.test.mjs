@@ -9,7 +9,7 @@ import { build } from 'esbuild'
 import { JSDOM } from 'jsdom'
 
 const root=fileURLToPath(new URL('../',import.meta.url)),require=createRequire(import.meta.url),React=require('react'),{act}=React,{createRoot}=require('react-dom/client')
-const compiled=await build({stdin:{contents:"export {createTaskHistory} from './src/client/task-history.tsx'; export {createCanvasTaskDialog} from './src/client/canvas-task-dialog.tsx'; export {createConversationTaskDock} from './src/client/conversation-task-dock.tsx'; export {conversationRunSchema} from './src/client/conversation-feedback.ts'; export {createWallpaperPlanEditor} from './src/client/wallpaper-plan-editor.tsx'; export {createWallpaperCanvas} from './src/client/wallpaper-canvas.tsx'; export {wallpaperSettingsSchema} from './src/shared/wallpaper.ts'; export {zh} from './src/client/workbench-locale.ts';",resolveDir:root,loader:'ts'},bundle:true,write:false,packages:'external',platform:'node',format:'cjs',logLevel:'silent'})
+const compiled=await build({stdin:{contents:"export {createWallpaperExecutionSession,wallpaperExecutionSessions} from './src/client/wallpaper-execution-session.tsx'; export {createTaskHistory} from './src/client/task-history.tsx'; export {createCanvasTaskDialog} from './src/client/canvas-task-dialog.tsx'; export {createConversationTaskDock} from './src/client/conversation-task-dock.tsx'; export {conversationRunSchema} from './src/client/conversation-feedback.ts'; export {createWallpaperPlanEditor} from './src/client/wallpaper-plan-editor.tsx'; export {createWallpaperCanvas} from './src/client/wallpaper-canvas.tsx'; export {wallpaperSettingsSchema} from './src/shared/wallpaper.ts'; export {zh} from './src/client/workbench-locale.ts';",resolveDir:root,loader:'ts'},bundle:true,write:false,loader:{'.webp':'dataurl'},packages:'external',platform:'node',format:'cjs',logLevel:'silent'})
 const filename=resolve(root,'tests/task-dialog-memory.cjs'),capsule=new Module(filename);capsule.filename=filename;capsule.paths=Module._nodeModulePaths(dirname(filename));capsule._compile(compiled.outputFiles[0].text,filename)
 const {createCanvasTaskDialog,createConversationTaskDock,conversationRunSchema,zh}=capsule.exports,h=React.createElement,t=key=>zh[key]
 const ui=new Proxy({
@@ -25,6 +25,53 @@ async function environment(work){
  const rootNode=createRoot(document.getElementById('root'))
  try{await work({paint:async element=>act(async()=>{rootNode.render(element);await Promise.resolve()}),doc:document})}finally{await act(async()=>rootNode.unmount());dom.window.close();for(const[k,v]of Object.entries(previous))if(v)Object.defineProperty(globalThis,k,v);else delete globalThis[k]}
 }
+
+test('native Sidebar opening waits, cancels on task change, and contains navigation errors',async()=>{
+ const {Pane,usePane}=capsule.exports.createWallpaperExecutionSession(React,ui),pending=[],opened=[]
+ const batchSidebar={bind:()=>()=>{},withReadySession(id,signal,open){return new Promise((resolve,reject)=>{signal.addEventListener('abort',()=>reject(signal.reason),{once:true});pending.push({id,signal,ready(){if(signal.aborted)return;try{open();resolve()}catch(error){reject(error)}}})})},open(){if(opened.length)throw new Error('navigation failed');opened.push('opened')},openCatalog(){assert.fail('Unexpected catalog')},openWorker(){assert.fail('Unexpected child')}}
+ function Screen({id}){const pane=usePane(id),control={sourceId:id,value:{batchSession:{sessionId:id}}},sessions=capsule.exports.wallpaperExecutionSessions(control,id);return h('div',{ref:pane.surface},h('button',{'data-open-root':'',onClick:()=>pane.open('root')},'Open root'),h(Pane,{pane,sessions,control,t,batchSidebar}))}
+ await environment(async({paint,doc})=>{
+  await paint(h(Screen,{id:'A'}));await act(async()=>doc.querySelector('[data-open-root]').click())
+  assert.equal(pending[0].id,'A');assert.deepEqual(opened,[]);assert.ok(doc.querySelector('[role=status]'))
+  await paint(h(Screen,{id:'B'}));assert.equal(pending[0].signal.aborted,true)
+  await act(async()=>pending[0].ready());assert.deepEqual(opened,[])
+  await act(async()=>doc.querySelector('[data-open-root]').click());assert.equal(pending[1].id,'B')
+  await act(async()=>pending[1].ready());assert.deepEqual(opened,['opened']);assert.equal(doc.querySelector('[role=alert]'),null)
+  await act(async()=>doc.querySelector('[data-open-root]').click());await act(async()=>pending[2].ready())
+  assert.match(doc.querySelector('[role=alert]').textContent,new RegExp(zh.taskScopeFailed));assert.ok(doc.querySelector('[data-open-root]'))
+ })
+})
+
+test('confirmed search roots use the official Sidebar until a batch takes over and retain it through image paging',async()=>{
+ const calls=[],opened=[],bound=new Set(),{Pane,usePane}=capsule.exports.createWallpaperExecutionSession(React,ui)
+ const batchSidebar={async withReadySession(_id,signal,open){signal.throwIfAborted();open()},bind(id){calls.push(['bind',id]);bound.add(id);return()=>{calls.push(['release',id]);bound.delete(id)}},open(){opened.push([...bound])},openCatalog(){assert.fail('Unexpected catalog navigation')},openWorker(){assert.fail('Unexpected worker navigation')}}
+ function Screen({control,mainSessionId}){
+  const pane=usePane('execution-fixture'),sessions=capsule.exports.wallpaperExecutionSessions(control,mainSessionId)
+  return h('div',{ref:pane.surface},sessions&&h('button',{'data-open-root':'',onClick:()=>pane.open('root')},'Open root'),h(Pane,{pane,sessions,control,t,batchSidebar}))
+ }
+ await environment(async({paint,doc})=>{
+  const source={sourceId:'source-a',value:undefined,item:undefined,preparationSession:undefined,cropTestSession:undefined}
+  const open=()=>act(async()=>doc.querySelector('[data-open-root]').click())
+  const preparing={...source,sourceId:''}
+  await paint(h(Screen,{control:preparing}))
+  assert.equal(doc.querySelector('[data-open-root]'),null);assert.deepEqual(calls,[])
+  await paint(h(Screen,{control:preparing,mainSessionId:'search-prior'}));assert.deepEqual([...bound],[]);assert.deepEqual(opened,[]);await open()
+  await paint(h(Screen,{control:preparing,mainSessionId:'search-a'}));assert.deepEqual([...bound],[]);assert.equal(opened.length,1);await open()
+  assert.deepEqual(opened,[['search-prior'],['search-a']]);assert.equal(doc.querySelector('.vc-crop-test-session-shell'),null)
+  const admitted={...source,value:{runId:'wallpaper-a',batchSession:{sessionId:'batch-a'}}}
+  await paint(h(Screen,{control:admitted,mainSessionId:'search-a'}));assert.deepEqual([...bound],[]);assert.equal(opened.length,2);await open()
+  assert.deepEqual(opened.at(-1),['batch-a'])
+  await paint(h(Screen,{control:source,mainSessionId:'search-a'}));await open()
+  assert.deepEqual(opened.at(-1),['batch-a']);assert.deepEqual([...bound],['batch-a'])
+  assert.deepEqual(calls,[['bind','search-prior'],['release','search-prior'],['bind','search-a'],['release','search-a'],['bind','batch-a']])
+  const beforeRefresh=opened.length
+  await paint(h(Screen,{control:{...source,value:{...admitted.value}},mainSessionId:'search-a'}));assert.equal(opened.length,beforeRefresh)
+  await paint(h(Screen,{control:{...source,sourceId:'source-b'},mainSessionId:'search-b'}));assert.deepEqual([...bound],[]);assert.equal(opened.length,beforeRefresh);await open()
+  assert.deepEqual(opened.at(-1),['search-b']);assert.equal(doc.querySelector('.vc-crop-test-session-shell'),null)
+ })
+ assert.deepEqual([...bound],[])
+ assert.deepEqual(calls,[['bind','search-prior'],['release','search-prior'],['bind','search-a'],['release','search-a'],['bind','batch-a'],['release','batch-a'],['bind','search-b'],['release','search-b']])
+})
 
 test('image navigation projects the local pause without replacing saved stages or approved results',()=>environment(async({paint,doc})=>{
  const {ImageNavigator}=capsule.exports.createWallpaperCanvas(React,ui)
@@ -235,4 +282,22 @@ test('planning reasons precede the preview and task controls share one modal foo
  control.value.status='running';await paint(h(Dialogs,{control,t}))
  const edit=[...doc.querySelectorAll('.vc-image-details-footer button')].find(b=>b.textContent===zh.wallpaperEditPlan);assert.equal(edit,undefined)
  assert.deepEqual([...doc.querySelectorAll('.vc-image-details-primary button')].map(b=>b.textContent),expected.runningButtons)
+}))
+
+test('a stopped generated image keeps its preview and review action without a batch spinner',()=>environment(async({paint,doc})=>{
+ const Dialogs=capsule.exports.createWallpaperCanvas(React,ui).Dialogs
+ const plan={version:1,imageVersionId:'source',mode:'single',subject:'Perfume bottles',evidence:'Saved source',priorities:[],anchors:[],truncations:[],uncertainties:[],regions:[],placement:{left:0,top:692,scale:1.79},reason:'Saved layout'}
+ const attempt={revision:1,plan,checks:[],needsOutpaint:true,compositionMode:'generated-canvas-v1',generatedImageId:'native',generation:{id:'operation',provider:'codex',model:'image-model',taskId:'task'},expansionPreview:{imageVersionId:'preview',kind:'expansion'},generationAlignment:{result:'misaligned-source'}}
+ const item={imageVersionId:'source',originalId:'source',status:'needs-review',failedStep:'rendering',edits:1,attempts:[attempt],reason:'The returned subject moved.'}
+ const settings=capsule.exports.wallpaperSettingsSchema.parse({}),control={sourceId:'batch',offset:0,details:'rendering',busy:false,value:{runId:'run',status:'running',warnings:[],total:2,state:{items:[item],version:2},settings,counts:{},resources:{native:'/api/visual-curator/resource?imageVersionId=native'},previewResources:{native:'/api/visual-curator/resource?imageVersionId=native-preview'},sourceImages:{},artifactDimensions:{native:{width:941,height:1672}},generationReceipts:{operation:'succeeded'}},item,attempt,detailAttempt:attempt,settings,models:[],providers:[],settingsOpen:false,planText:null,experienceOpen:false,experience:null,sample:null,setDetails(){},setPreview(){},control(){},recover(){}}
+ await paint(h(Dialogs,{control,t}))
+ assert(doc.querySelector('.vc-image-result-grid'))
+ assert.equal(doc.querySelector('.vc-image-failure-layout'),null)
+ assert(doc.querySelector('.vc-image-result-preview img').src.includes('native-preview'))
+ assert.equal(doc.querySelector('.vc-image-detail-reason p').textContent,item.reason)
+ assert.equal(doc.querySelector('.vc-detail-context-selection [data-state="ongoing"]'),null)
+ const buttons=[...doc.querySelectorAll('.vc-image-details-footer button')].map(b=>b.textContent)
+ assert(buttons.some(label=>label.includes(zh.wallpaperGeneratedCanvasAction)))
+ assert(!buttons.some(label=>label.includes(zh.wallpaperRecoveryReceipt)))
+ assert(!doc.body.textContent.includes(zh.wallpaperRecoveryReceiptHint))
 }))

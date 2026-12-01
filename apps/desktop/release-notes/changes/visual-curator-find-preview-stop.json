@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-find-preview-stop",
+  "category": "fixes",
+  "text": {
+    "en": "Image search can stop at expansion previews, retain source evidence and show preview progress separately from quality approval.",
+    "zh-CN": "找图流程支持在扩图预览后停止，保留原图证据，并分别显示预览进度与质量合格状态。"
+  }
+}

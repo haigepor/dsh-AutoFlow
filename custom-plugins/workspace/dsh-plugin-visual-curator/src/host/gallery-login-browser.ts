@@ -1,5 +1,5 @@
 /** Managed Chrome/Edge login uses an ephemeral profile rather than a personal browser's Cookie database. */
-import { chromium, type BrowserContext } from 'playwright-core'
+import type { BrowserContext } from 'playwright-core'
 import type { CuratorConfig } from './config.ts'
 import type { GalleryLoginBrowser } from './gallery-login.ts'
 import { MediaError } from '../media/errors.ts'
@@ -11,6 +11,8 @@ const environmentNames = new Set(['PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP',
 
 /** @param config Deployment browser selection, never a Client-provided executable. @param signal Accepted sign-in lifetime. @returns Official-site window with origin-scoped Cookie reading and awaited disposal. */
 export async function launchGalleryLogin(config: CuratorConfig, signal: AbortSignal): Promise<GalleryLoginBrowser> {
+  signal.throwIfAborted()
+  const { chromium } = await import('playwright-core')
   const options = config.source.unsplash.login
   const channels = options.executablePath ? [undefined] : options.browser === 'auto' ? process.platform === 'win32' ? ['msedge', 'chrome'] : ['chrome', 'msedge'] : [options.browser]
   let context: BrowserContext | undefined

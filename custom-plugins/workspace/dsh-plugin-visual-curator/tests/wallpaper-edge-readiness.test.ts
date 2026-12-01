@@ -6,11 +6,47 @@ import { wallpaperPlanConcerns, wallpaperPlanDetailOutputSchema, resolveWallpape
 import { wallpaperDecisionOutputSchema } from '../src/shared/wallpaper-decision.ts'
 import { wallpaperPlanSchema, wallpaperSettingsSchema, wallpaperEdgeRepairAuthorized, wallpaperReworkCount, type WallpaperItem } from '../src/shared/wallpaper.ts'
 import { fitWallpaperPlacement, wallpaperGeometry } from '../src/shared/wallpaper-geometry.ts'
+import { resolveWallpaperProcessing } from '../src/shared/wallpaper-policy.ts'
+import { wallpaperSourceEdgeTargets } from '../src/host/wallpaper-source-edges.ts'
 import { realWallpaperEdgeEvidence as saved, realWallpaperEdgeDetail } from './helpers/wallpaper-edge-real.ts'
 
 const concerns = wallpaperPlanConcerns(saved.plan), ids = saved.nativeDetails.map(view => view.imageVersionId)
 const schema = wallpaperPlanDetailOutputSchema(saved.source.imageVersionId, concerns, ids, 'wallpaper-plan-detail-v5', saved.nativeDetails)
 const settings = wallpaperSettingsSchema.parse({ sourceFrameRepair: {} })
+
+test('a source-edge strip includes the rear paw outside the first Shiba estimate', () => {
+  const original = { width: 941, height: 1672 }
+  const policy = { version: 'source-intent-v2', alignment: 'subject-fill-v1', wholeSubjectSafety: 'extrema-v3' } as const
+  const previous = wallpaperSettingsSchema.parse({ processing: resolveWallpaperProcessing(),
+    sourceIntentPolicy: { ...policy, boundaryInspection: 'projected-crop-v1' } })
+  const current = wallpaperSettingsSchema.parse({ ...previous,
+    sourceIntentPolicy: { ...policy, boundaryInspection: 'original-edge-v2', criticalExpansionInsetPixels: 72 } })
+  const rect = { x: 0.105, y: 0.474, width: 0.809, height: 0.309 }
+  const plan = wallpaperPlanSchema.parse({ ...saved.plan, imageVersionId: 'shiba-source', mode: 'single',
+    regions: [{ name: 'Shiba', role: 'subject', entityId: 'dog', rect }],
+    objectRoles: [{ name: 'Shiba', role: 'primary', entityId: 'dog', evidence: 'Walking dog', rect, sourceEdges: [] }],
+    placement: { left: 167, top: 149, scale: 1.65 } })
+  const geometry = wallpaperGeometry(original, plan, previous, previous.sourceIntentPolicy)
+  const oldRight = wallpaperSourceEdgeTargets(plan, geometry, previous).find(row => row.edge === 'right')
+  const right = wallpaperSourceEdgeTargets(plan, geometry, current).find(row => row.edge === 'right')
+  const paw = 910 / original.width
+  assert.ok(oldRight && oldRight.rect.x + oldRight.rect.width < paw)
+  assert.ok(right && right.rect.x < paw)
+  assert.equal(right.rect.x + right.rect.width, 1)
+  assert.equal(right.rect.y, 0)
+  assert.equal(right.rect.height, 1)
+
+  const resumedRect = { ...rect, width: 0.828 }
+  const insideSafe = wallpaperPlanSchema.parse({ ...plan,
+    objectRoles: plan.objectRoles?.map(object => ({ ...object, rect: resumedRect })),
+    regions: plan.regions.map(region => ({ ...region, rect: resumedRect })),
+    placement: { left: 195, top: 317, scale: 1.477 } })
+  const placed = wallpaperGeometry(original, insideSafe, previous, previous.sourceIntentPolicy)
+  assert.ok(placed.left + placed.width < previous.safe.left + previous.safe.width)
+  assert.ok(!wallpaperSourceEdgeTargets(insideSafe, placed, previous).some(row => row.edge === 'right'))
+  const insetRight = wallpaperSourceEdgeTargets(insideSafe, placed, current).find(row => row.edge === 'right')
+  assert.ok(insetRight && insetRight.rect.x + insetRight.rect.width === 1)
+})
 
 test('Desktop V5 evidence accepts overlapping localization of the same frame edge without broadening the repair', async () => {
   const fixture = JSON.parse(await readFile(new URL('./fixtures/wallpaper-detail-desktop-v5.json', import.meta.url), 'utf8'))

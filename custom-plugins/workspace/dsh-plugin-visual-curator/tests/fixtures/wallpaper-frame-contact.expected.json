@@ -1,0 +1,590 @@
+{
+  "source": {
+    "width": 4319,
+    "height": 5760
+  },
+  "settings": {
+    "version": 1,
+    "width": 1845,
+    "height": 3280,
+    "safe": {
+      "left": 258,
+      "top": 1032,
+      "width": 1329,
+      "height": 1686
+    },
+    "topBuffer": 32,
+    "sideOverflow": 66,
+    "bottomOverflow": 84,
+    "backgroundTransitionPixels": 192,
+    "backgroundContextPixels": 128,
+    "backgroundAlignment": {
+      "sampleWidth": 56,
+      "sampleHeight": 100,
+      "minimumCopyCorrelation": 0.95,
+      "minimumPlacementGap": 0.2,
+      "minimumProtectedCorrelation": 0.8
+    },
+    "sourceFrameRepair": {
+      "enabled": true,
+      "marginPixels": 128
+    },
+    "concurrency": 5,
+    "maxReworks": 1,
+    "maxEditsPerImage": 2,
+    "recoveryLimitVersion": "five-attempts-v1",
+    "imageProvider": "autoflow-codex",
+    "imageModel": "gpt-image-2",
+    "imageSize": "1872x3328",
+    "imageQuality": "high",
+    "compositionPolicy": {
+      "version": "category-aware-v2",
+      "generalFillRatio": 0.92
+    },
+    "decision": {
+      "version": "wallpaper-decision-v1",
+      "enabled": false,
+      "maxRoundsPerImage": 2,
+      "maxDetailRequests": 0
+    },
+    "learningEnabled": false,
+    "autoPromote": false,
+    "learningInterval": 20,
+    "minBenchmarks": 12,
+    "maxEvalVisionCalls": 48,
+    "maxSkillChars": 4000,
+    "processing": {
+      "version": "balanced-v1",
+      "reasoningEffort": "medium",
+      "criticalReasoningEffort": "high",
+      "sourceSelectionReasoningEffort": "low",
+      "sourceInspectionReasoningEffort": "low",
+      "nativeEvidenceFormatRetries": 2,
+      "sourceInspectionExecution": "native-subagents-v1",
+      "sourceInspectionConcurrency": 3,
+      "sourceInspectionGrouping": "capacity-only-v2",
+      "sourceInspection": {
+        "version": "risk-guided-v2",
+        "edgeMarginPixels": 96
+      },
+      "reviewBudget": {
+        "version": "bounded-review-v1",
+        "reasoningEffort": "low",
+        "maxMs": 600000,
+        "maxSilenceMs": 120000
+      },
+      "nativeAgentControls": {
+        "coordination": {
+          "maxTokens": 4096,
+          "temperature": 0,
+          "reasoningEffort": "low"
+        },
+        "operation": {
+          "maxTokens": 1024,
+          "temperature": 0,
+          "reasoningEffort": "low"
+        }
+      },
+      "sourceInspectionCoordinates": "crop-local-v1",
+      "sourceEdgeEvidenceReuse": "confirmed-sides-v2",
+      "supportingContinuation": "interior-structure-v2",
+      "acceptance": {
+        "version": "practical-v2",
+        "minimumCoreInsideRatio": 0.97,
+        "minimumCoreSafeAreaRatio": 0.08,
+        "maximumAutomaticCorrections": 1,
+        "expansionReview": {
+          "version": "expansion-first-v2",
+          "minimumPlannedScaleRatio": 0.8,
+          "centerDriftMultiplier": 1.5
+        }
+      },
+      "layoutInsetPixels": 24,
+      "sourcePreservation": false,
+      "reviewStages": "final-only-v1",
+      "detailReview": "disabled-v1",
+      "maxCanvasAspectCropRatio": 0.04,
+      "sourceSeam": {
+        "blendPixels": 64,
+        "segmentPixels": 256,
+        "minimumCrossMean": 18,
+        "minimumRelative": 4
+      },
+      "maxPeripheralOutsideAreaRatio": 0.005,
+      "maxTotalOutsideAreaRatio": 0.012
+    },
+    "repairPolicy": {
+      "version": "subject-repair-v1",
+      "mode": "repair-when-needed",
+      "maxRepeatedDefects": 2
+    },
+    "sourceIntentPolicy": {
+      "version": "source-intent-v2",
+      "minimumSubjectScaleRatio": 0.9,
+      "alignment": "subject-fill-v1",
+      "wholeSubjectSafety": "extrema-v3",
+      "peripheralFrameAdaptation": "verified-v4",
+      "outlineVerification": "native-crops-v1",
+      "boundaryInspection": "projected-crop-v1",
+      "fill": {
+        "safeOccupancy": 0.86,
+        "minimumRetainedAxis": 0.4,
+        "maximumCenterDrift": 0.08,
+        "relativeLayout": {
+          "minimumRelativeScaleRatio": 0.8,
+          "minimumWholeAspectRatio": 0.65
+        }
+      }
+    },
+    "concurrencyVersion": "five-workers-v1"
+  },
+  "plan": {
+    "version": 1,
+    "imageVersionId": "wallpaper-original-4676898dda07147750d7f8e3c3b5e51e9659de38bf338d723490a077424ada22",
+    "mode": "single",
+    "subject": "仰视镜头下的卷发女性，闭眼抬头、双臂高举过头并在头顶交叠双手，身穿银色亮片针织无袖上衣，背景为纯净蓝天",
+    "evidence": "原图960x1280预览中，人物自画面下部延伸至顶部：头顶手掌张开于y≈0.03-0.15、x≈0.39-0.55；双臂自肩部向上升起形成三角构图，左手（画面左）手臂自x≈0.20伸向中上，右手（画面右）手臂自x≈0.90伸向中上；头部约在x 0.32-0.63、y 0.44-0.68，闭眼仰面，卷曲棕发垂于两侧，左耳戴金色环形耳环；肩部以下躯干穿银色亮片针织背心，于画面底边被裁切。背景为无云蓝色天空，自上而下由深蓝过渡到浅青蓝，光线来自上方强日光，属低角度仰拍。",
+    "focalSubject": {
+      "name": "高举双臂仰头伸展的卷发女性",
+      "entityIds": [
+        "person-woman"
+      ],
+      "reason": "她是画面中唯一且完整占据视觉中心的人物，明亮的天空背景与仰视构图将视线集中在其面部与头顶交叠的双手上。"
+    },
+    "priorities": [
+      "完整保留人物上半身轮廓：头部、卷发、双肩与高举双臂",
+      "保留头顶交叠双手的姿态（手指张开与握拢关系）",
+      "保留银色亮片针织背心的材质与领口形状",
+      "保留纯蓝天空背景与仰拍透视关系"
+    ],
+    "anchors": [
+      "背景为无云纯净蓝天，顶部深蓝、底部近地平线处渐浅青",
+      "低角度仰拍透视，天空占据全部背景、无地面或建筑元素",
+      "强日光自上方/略偏右照亮面部与手臂，形成手臂内侧与颈部的柔和阴影"
+    ],
+    "truncations": [
+      "人物在画面底边（原图下边界）被裁切，仅见胸部以上；躯干下半部与下身不在原图内"
+    ],
+    "uncertainties": [],
+    "regions": [
+      {
+        "name": "高举双臂的卷发女性",
+        "entityId": "person-woman",
+        "role": "subject",
+        "rect": {
+          "x": 0.19,
+          "y": 0.035,
+          "width": 0.7550000000000001,
+          "height": 0.965
+        },
+        "safetyClass": "general"
+      },
+      {
+        "name": "头顶交叠下位的手（画面左侧手臂向上延伸）",
+        "entityId": "hand-image-left",
+        "role": "critical",
+        "rect": {
+          "x": 0.375,
+          "y": 0.095,
+          "width": 0.13,
+          "height": 0.09
+        },
+        "safetyClass": "general"
+      },
+      {
+        "name": "头顶张开的手（画面右侧手臂向上延伸）",
+        "entityId": "hand-image-right",
+        "role": "critical",
+        "rect": {
+          "x": 0.395,
+          "y": 0.035,
+          "width": 0.155,
+          "height": 0.115
+        },
+        "safetyClass": "general"
+      }
+    ],
+    "objectRoles": [
+      {
+        "entityId": "person-woman",
+        "name": "高举双臂的卷发女性",
+        "role": "primary",
+        "evidence": "画面唯一主体，人物自下向上占据约四分之三画幅，卷发、闭眼仰面、双臂高举与亮片背心均由原图像素清晰可辨，构成唯一叙事焦点",
+        "rect": {
+          "x": 0.19,
+          "y": 0.035,
+          "width": 0.7550000000000001,
+          "height": 0.965
+        },
+        "sourceEdges": [
+          "bottom"
+        ],
+        "safetyClass": "general",
+        "sourceIntent": {
+          "visibility": "visible",
+          "preserve": [
+            "卷曲蓬松的棕红色中长发及两侧垂落的发丝",
+            "仰头闭眼的舒展神情与略微上扬的唇部",
+            "双臂高举过头、双手在头顶交叠的伸展姿态",
+            "银色亮片针织无袖上衣的领口与金属质感",
+            "左耳金色环形耳环"
+          ],
+          "relationships": [
+            "双手在头顶相互交叠接触，形成向上的尖顶轮廓",
+            "双臂自肩部斜向上伸展，围合出头面部空间",
+            "头部位于双臂之间、画面中下部，仰视面部朝上"
+          ],
+          "framing": "partial",
+          "layoutFocus": {
+            "x": 0.19,
+            "y": 0.035,
+            "width": 0.75,
+            "height": 0.8
+          }
+        }
+      },
+      {
+        "entityId": "hand-image-left",
+        "name": "头顶交叠下位的手（画面左侧手臂向上延伸）",
+        "role": "critical-part",
+        "evidence": "原图x≈0.375-0.505、y≈0.095-0.185可见自手腕至指节的内侧手掌，指节弯曲与上方手背交叠，是构成整体伸展动作的关键结构",
+        "rect": {
+          "x": 0.375,
+          "y": 0.095,
+          "width": 0.13,
+          "height": 0.09
+        },
+        "sourceEdges": [],
+        "safetyClass": "general",
+        "sourceIntent": {
+          "visibility": "visible",
+          "preserve": [
+            "手腕至指节的手掌轮廓",
+            "指节弯曲并搭在另一只手背上方"
+          ],
+          "relationships": [
+            "与画面右侧举起的手在头顶相互交握",
+            "下方连接向左下延伸的小臂"
+          ],
+          "framing": "whole"
+        }
+      },
+      {
+        "entityId": "hand-image-right",
+        "name": "头顶张开的手（画面右侧手臂向上延伸）",
+        "role": "critical-part",
+        "evidence": "原图x≈0.40-0.55、y≈0.035-0.15可见向上张开的四指与拇指，指缝透出蓝天，是动作的最高点与构图顶点",
+        "rect": {
+          "x": 0.395,
+          "y": 0.035,
+          "width": 0.155,
+          "height": 0.115
+        },
+        "sourceEdges": [],
+        "safetyClass": "general",
+        "sourceIntent": {
+          "visibility": "visible",
+          "preserve": [
+            "向上张开的四指轮廓与拇指",
+            "指缝间透出的蓝天与手背受光"
+          ],
+          "relationships": [
+            "手指张开位于画面最高点",
+            "手掌与下方另一只手交叠连接"
+          ],
+          "framing": "whole"
+        }
+      }
+    ],
+    "actionPartIds": [
+      "hand-image-left",
+      "hand-image-right"
+    ],
+    "sourceAssessment": {
+      "classification": "ready",
+      "reason": "原图主体清晰、无可见破损或生成缺陷，曝光正常；唯一裁切为人物躯干在底边的自然取景裁切，不构成需要修复的损伤。"
+    },
+    "composition": {
+      "fillRatio": 0.9,
+      "reason": "人物自底边向上延伸至接近顶部，双臂展开占据画幅绝大部分，仅四周留出蓝天呼吸空间，属于合理的自然满构图。"
+    },
+    "backgroundBrief": {
+      "version": "background-only-v1",
+      "setting": "无云的纯净晴空，无地面、建筑或植物等任何其他景物",
+      "light": "上方偏右的强日光，面部与手臂高光明显，手臂内侧、颈下与发间有柔和阴影",
+      "palette": "顶部深天蓝向下方浅青蓝过渡的单色系背景，与人物的棕红卷发、暖肤色及银色亮片形成冷暖对比",
+      "texture": "天空为平滑细腻的可见轻微摄影颗粒，无色块与云絮",
+      "perspective": "低角度仰拍，向上汇聚的透视，天空占满背景，无地平线可见"
+    },
+    "sourceMedium": "photograph",
+    "placement": {
+      "scale": 0.2849826388082288,
+      "left": 227,
+      "top": 1161
+    },
+    "reason": "原图为仰拍人像摄影，具有真实皮肤质感、发丝细节与自然光影，主体完整清晰，适宜直接适配锁屏画布。",
+    "editPrompt": "以原图仰拍人像为唯一主体：卷发女性闭眼仰头、双臂高举、双手在头顶交叠张开，身穿银色亮片针织背心，保留卷发、耳环与亮片材质细节。背景为同色系的纯净蓝天，自顶部深蓝向底部浅青自然过渡，保持低角度仰拍透视与上方日光方向，使天空向画布四周无缝延展。人物在原图底边被裁切的下半身不强行补全，改为让上衣与手臂在下边界自然结束，或按已见亮片材质与肩线方向温和延续，不得虚构新姿势或添加道具。"
+  },
+  "review": {
+    "subject": "高举双臂、仰头闭眼的卷发女性，保持半身构图与亮片针织上衣",
+    "checks": {
+      "subject": {
+        "result": "satisfied",
+        "reason": "原图与实际成品的完整主体范围均有独立像素证据，且符合任务要求"
+      },
+      "protection": {
+        "result": "satisfied",
+        "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+      },
+      "clock": {
+        "result": "satisfied",
+        "reason": "本任务未设置时间区域或白字对比门槛；主体位置由安全区与实际像素复审判定。"
+      },
+      "readability": {
+        "result": "satisfied",
+        "reason": "本任务未设置时间区域或白字对比门槛；主体位置由安全区与实际像素复审判定。"
+      },
+      "composition": {
+        "result": "satisfied",
+        "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+      },
+      "background": {
+        "result": "satisfied",
+        "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+      },
+      "style": {
+        "result": "satisfied",
+        "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+      },
+      "clarity": {
+        "result": "satisfied",
+        "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+      }
+    },
+    "issues": [],
+    "styleResults": [],
+    "reviewVersion": "wallpaper-review-source-v4",
+    "subjectIntegrity": {
+      "mode": "single",
+      "source": {
+        "extent": "complete",
+        "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。",
+        "imageVersionId": "wallpaper-original-4676898dda07147750d7f8e3c3b5e51e9659de38bf338d723490a077424ada22"
+      },
+      "output": {
+        "extent": "complete",
+        "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。",
+        "imageVersionId": "wallpaper-final-b1503da6703e5ef54e98a15c746e386b9c5c23b09fa51f9d9e78cee5c22ad155"
+      },
+      "task": {
+        "result": "satisfied",
+        "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+      }
+    },
+    "sourceRepair": {
+      "result": "satisfied",
+      "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+    },
+    "actualLayout": {
+      "imageVersionId": "wallpaper-final-b1503da6703e5ef54e98a15c746e386b9c5c23b09fa51f9d9e78cee5c22ad155",
+      "regions": [
+        {
+          "name": "高举双臂的卷发女性",
+          "entityId": "person-woman",
+          "role": "subject",
+          "rect": {
+            "x": 0.262,
+            "y": 0.373,
+            "width": 0.47,
+            "height": 0.627
+          },
+          "safetyClass": "general",
+          "scope": "core"
+        },
+        {
+          "name": "头顶张开的手（画面右侧手臂向上延伸）",
+          "entityId": "hand-image-right",
+          "role": "critical",
+          "rect": {
+            "x": 0.398,
+            "y": 0.373,
+            "width": 0.08799999999999997,
+            "height": 0.066
+          },
+          "safetyClass": "general",
+          "scope": "core"
+        },
+        {
+          "name": "头顶交叠下位的手（画面左侧手臂向上延伸）",
+          "entityId": "hand-image-left",
+          "role": "critical",
+          "rect": {
+            "x": 0.375,
+            "y": 0.423,
+            "width": 0.08800000000000002,
+            "height": 0.040000000000000036
+          },
+          "safetyClass": "general",
+          "scope": "core"
+        }
+      ]
+    },
+    "sourceCorrespondence": {
+      "result": "satisfied",
+      "reason": "原图取景、可见外观、实体关系及媒介风格均已逐项对照实际成品确认。"
+    },
+    "practicalReview": {
+      "version": "practical-v2",
+      "warnings": [],
+      "uncertainties": [],
+      "sourcePreservation": [
+        {
+          "entityId": "person-woman",
+          "framing": {
+            "result": "satisfied",
+            "reason": "成品保留原图半身构图，底部仍在画布内自然延续，顶部指尖完整未见新裁断"
+          },
+          "appearance": {
+            "result": "satisfied",
+            "reason": "卷曲棕红长发、仰头闭眼神情、金色环形耳环与银色亮片无袖上衣均与原图一致"
+          },
+          "relationships": {
+            "result": "satisfied",
+            "reason": "双臂自肩部斜向上举起、头部夹于双臂之间，双手在头顶交叠的尖顶轮廓保持不变"
+          }
+        },
+        {
+          "entityId": "hand-image-left",
+          "framing": {
+            "result": "satisfied",
+            "reason": "整只手完整可见，未被画布或主体遮挡裁断"
+          },
+          "appearance": {
+            "result": "satisfied",
+            "reason": "手腕至指节的手掌轮廓与肤色一致，指节弯曲形态保留"
+          },
+          "relationships": {
+            "result": "satisfied",
+            "reason": "仍搭在另一只手背之上并与左下小臂相连"
+          }
+        },
+        {
+          "entityId": "hand-image-right",
+          "framing": {
+            "result": "satisfied",
+            "reason": "张开的四指与拇指完整入画，无裁切"
+          },
+          "appearance": {
+            "result": "satisfied",
+            "reason": "指缝透出蓝天、手背受光与原图一致"
+          },
+          "relationships": {
+            "result": "satisfied",
+            "reason": "仍位于构图最高点并与下方手掌交叠连接"
+          }
+        }
+      ],
+      "sourceStyle": {
+        "result": "satisfied",
+        "reason": "维持明亮晴天逆光人像摄影质感，蓝天渐变与皮肤暖调光影与原图一致，未见画风偏移"
+      },
+      "sourceMeasurements": {
+        "sourceImageVersionId": "wallpaper-original-4676898dda07147750d7f8e3c3b5e51e9659de38bf338d723490a077424ada22",
+        "measurements": [
+          {
+            "entityId": "person-woman",
+            "result": "measured",
+            "rect": {
+              "x": 0.19,
+              "y": 0.035,
+              "width": 0.7550000000000001,
+              "height": 0.965
+            },
+            "reason": "视觉保真已通过，沿用规划阶段已确认的原图轮廓进行尺寸对照。"
+          },
+          {
+            "entityId": "hand-image-left",
+            "result": "measured",
+            "rect": {
+              "x": 0.375,
+              "y": 0.095,
+              "width": 0.13,
+              "height": 0.09
+            },
+            "reason": "视觉保真已通过，沿用规划阶段已确认的原图轮廓进行尺寸对照。"
+          },
+          {
+            "entityId": "hand-image-right",
+            "result": "measured",
+            "rect": {
+              "x": 0.395,
+              "y": 0.035,
+              "width": 0.155,
+              "height": 0.115
+            },
+            "reason": "视觉保真已通过，沿用规划阶段已确认的原图轮廓进行尺寸对照。"
+          }
+        ]
+      },
+      "sourceMeasurementStatus": "calibrated"
+    },
+    "sourceRepairAuthorized": true,
+    "modelChecks": {
+      "subject": {
+        "result": "satisfied",
+        "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+      },
+      "protection": {
+        "result": "satisfied",
+        "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+      },
+      "clock": {
+        "result": "satisfied",
+        "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+      },
+      "readability": {
+        "result": "satisfied",
+        "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+      },
+      "composition": {
+        "result": "satisfied",
+        "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+      },
+      "background": {
+        "result": "satisfied",
+        "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+      },
+      "style": {
+        "result": "satisfied",
+        "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+      },
+      "clarity": {
+        "result": "satisfied",
+        "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+      }
+    },
+    "modelReadabilityCheck": {
+      "result": "satisfied",
+      "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+    },
+    "layoutChecks": [],
+    "layoutWarnings": [
+      "composition-guide-outside:高举双臂的卷发女性",
+      "composition-bottom-low:高举双臂的卷发女性",
+      "subject-center-drift:-9,242"
+    ],
+    "modelProtectionCheck": {
+      "result": "satisfied",
+      "reason": "按原图有意取景范围检查，未见影响使用的明显缺陷；不要求补入画外身体或背面。"
+    },
+    "modelIssues": []
+  },
+  "expected": {
+    "sourceEdges": [
+      "bottom"
+    ],
+    "insetVerdict": "reject",
+    "unresolvedVerdict": "needs-review",
+    "contactVerdict": "pass"
+  }
+}

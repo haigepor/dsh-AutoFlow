@@ -5,13 +5,14 @@ import { galleryMediaUrlSchema } from '../shared/gallery.ts'
 import { searchIssueSchema } from '../shared/search-feedback.ts'
 
 const decisionSchema = z.strictObject({ decision: z.enum(['obvious-reject', 'deep-review', 'uncertain']), reason: z.string() })
-const candidateSchema = z.strictObject({ providerAssetId: z.string().min(1), queryIndex: z.number().int().nonnegative(), pageCursor: z.string().nullable() })
+const candidateSchema = z.strictObject({ providerAssetId: z.string().min(1), queryIndex: z.number().int().nonnegative(), pageCursor: z.string().nullable(), origin: z.enum(['visual', 'related', 'keyword']).optional() })
 /** Public CDN addresses can survive a search attempt; expiring download grants stay in memory. */
 export const searchScreeningPublicUrlSchema = galleryMediaUrlSchema.pipe(z.string().refine(value => !new URL(value).searchParams.has('expires'), 'Use a public Unsplash media address without expiry.'))
 /** Optional companion checkpoint for photos returned by the Unsplash search pages. */
 export const searchScreeningPublicLocationsSchema = z.record(z.string().min(1), z.strictObject({
   previewUrl: searchScreeningPublicUrlSchema, thumbnailUrl: searchScreeningPublicUrlSchema.optional(), originalUrl: searchScreeningPublicUrlSchema.optional(),
   width: z.number().int().positive().optional(), height: z.number().int().positive().optional(), originalUnavailable: z.literal('restricted').optional(),
+  promoted: z.boolean().optional(), photographer: z.string().optional(),
 }))
 /** Page yield advances when the last position on that page is consumed, including duplicate and excluded positions. */
 export const searchSourceYieldsSchema = z.array(z.strictObject({
@@ -20,7 +21,7 @@ export const searchSourceYieldsSchema = z.array(z.strictObject({
 }))
 /** The pool and its source continuations are committed together before any model work. */
 export const searchScreeningCheckpointSchema = z.strictObject({
-  version: z.literal(1), nextQuery: z.number().int().nonnegative(), nextPool: z.number().int().nonnegative(),
+  version: z.union([z.literal(1), z.literal(2)]), nextQuery: z.number().int().nonnegative(), nextPool: z.number().int().nonnegative(),
   pages: z.array(z.strictObject({ cursor: z.string().nullable(), pageCursor: z.string().nullable(), seenCursors: z.array(z.string()), ids: z.array(z.string()), exhausted: z.boolean() })),
   queryCandidates: z.array(z.array(z.string())),
   seenIds: z.array(z.string()), candidateCount: z.number().int().nonnegative(), seenDigests: z.array(z.string()),
@@ -30,6 +31,15 @@ export const searchScreeningCheckpointSchema = z.strictObject({
   failedQueries: z.number().int().nonnegative(), sourceLimited: z.boolean(),
   issues: z.array(searchIssueSchema),
   pool: z.strictObject({ sequence: z.number().int().nonnegative(), candidates: z.array(candidateSchema), filled: z.boolean() }).optional(),
+  sourceRoots: z.record(z.string(), z.union([z.number().int().nonnegative(), z.literal('visual'), z.literal('unknown')])).optional(),
+  lastFeedbackEvidence: z.string().optional(),
+  revisedProbe: z.number().int().nonnegative().optional(),
+  revisedFollowup: z.enum(['selected-seed', 'review-neighbours']).optional(),
+  relatedExpandedIds: z.array(z.string()).optional(),
+  relatedQueue: z.array(candidateSchema).optional(),
+  visualSearchDone: z.boolean().optional(),
+  visualAllowance: z.strictObject({ remaining: z.number().int().nonnegative(), photographers: z.array(z.string()) }).optional(),
+  photographerByAssetId: z.record(z.string(), z.string()).optional(),
 })
 /** Frozen source positions and committed per-source decisions for one search. */
 export type SearchScreeningCheckpoint = z.infer<typeof searchScreeningCheckpointSchema>

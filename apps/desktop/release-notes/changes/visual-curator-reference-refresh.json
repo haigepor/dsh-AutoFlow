@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-reference-refresh",
+  "category": "fixes",
+  "text": {
+    "en": "References imported from the task canvas now update the visible thumbnails and counts immediately, without showing an extra empty page.",
+    "zh-CN": "从任务画布导入参考图后，缩略图与数量会及时更新，完整列表不再显示多余的空分页。"
+  }
+}

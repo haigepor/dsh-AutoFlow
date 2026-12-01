@@ -21,6 +21,27 @@ function output(observed: 'dominant' | 'incidental' | 'absent' | 'unknown', requ
   return { ruleResults: rules.map(rule => ({ ruleId: rule.ruleId, status: 'satisfied', source: 'inferred', reason: 'The object is recognizable.', evidenceImageVersionIds: ['candidate'] })), cropPotential: 'direct', preferenceScores: dimensions.map(dimension => ({ dimension, score: 0.9 })), taskRelevance: 'relevant', subjectFocus: [{ ruleId: 'subject', requirement, observed, reason: observed === 'dominant' ? 'A deliberate close-up makes vehicle detail the visual focus.' : 'The vehicle does not clearly dominate the candidate.', evidenceImageVersionIds: ['candidate'] }] }
 }
 
+test('new dominance policy keeps clothing and pose preferences separate without relaxing explicit required rules', async () => {
+  const response = output('dominant')
+  response.ruleResults[0] = { ...response.ruleResults[0]!, status: 'violated', reason: 'The vehicle dominates, but its color and exact position differ from the reference.' }
+  const checked = subjectReviewResults(rules, response, 'dominance-v2')
+  const results = checked.ruleResults.map(rule => ({ ruleId: rule.ruleId, result: rule.status }))
+  assert.equal(results[0]?.result, 'violated')
+  assert.equal(subjectFocusVerdict(profile, checked.focusResults, checked.focusRuleIds), 'matched')
+  assert.equal(matchStyle(profile, results, 0.75, checked.focusRuleIds, checked.focusResults).verdict, 'matched')
+  assert.equal(matchStyle(profile, results, 0.75, checked.focusRuleIds).verdict, 'not-matched', 'Frozen legacy whole-rule focal checks retain their original result')
+  const required = { ...profile, rules: profile.rules.map(rule => rule.ruleId === 'subject' ? { ...rule, strength: 'required' as const } : rule) }
+  assert.equal(matchStyle(required, results, 0.75, checked.focusRuleIds, checked.focusResults).verdict, 'not-matched')
+  const recorded = []
+  for (const [observed, expected] of [['incidental', 'not-matched'], ['absent', 'not-matched'], ['unknown', 'unknown']] as const) {
+    const changed = subjectReviewResults(rules, output(observed), 'dominance-v2')
+    const verdict = matchStyle(profile, changed.ruleResults.map(rule => ({ ruleId: rule.ruleId, result: rule.status })), 0.75, changed.focusRuleIds, changed.focusResults).verdict
+    assert.equal(verdict, expected)
+    recorded.push({ observed, verdict })
+  }
+  assert.deepEqual(recorded, JSON.parse(await readFile(new URL('./fixtures/subject-focus-dominance.expected.json', import.meta.url), 'utf8')))
+})
+
 test('focal subject violations cannot be averaged away by six matching dimensions; deliberate close-ups remain valid', () => {
   for (const [observed, expected] of [['incidental', 'not-matched'], ['absent', 'not-matched'], ['unknown', 'unknown'], ['dominant', 'matched']] as const) {
     const checked = subjectReviewResults(rules, output(observed))

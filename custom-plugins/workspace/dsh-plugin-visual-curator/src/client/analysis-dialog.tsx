@@ -8,6 +8,7 @@ import type { ClientState } from './store.ts'
 import type { WorkbenchText } from './workbench-locale.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
+import { createAnalysisSessionDialog } from './analysis-session-dialog.tsx'
 import { createAnalysisInput } from './analysis-input.tsx'
 import { createAnalysisIcon } from './analysis-icons.tsx'
 import { safeResourcePath } from './store.ts'
@@ -103,7 +104,7 @@ export function createAnalysisDialog(React: typeof import('react'), ui: typeof i
       </div>
     </article>
   }
-  return function AnalysisDialog({ state, t, onClose, onStop, onPause, onResume, onReanalyze, reanalysisDisabled, onRetry, onReadInput, renderFactorySlot }: { state: ClientState; t: WorkbenchText; onClose(): void; onStop(runId: string): void; onPause?(runId: string): void; onResume?(runId: string): void; onReanalyze?(styleId: string): void; reanalysisDisabled?: boolean; onRetry(): void; onReadInput(requestId: string): void; renderFactorySlot: PropsRenderFactories['renderFactorySlot'] }) {
+  function SavedAnalysisDialog({ state, t, onClose, onStop, onPause, onResume, onReanalyze, reanalysisDisabled, onRetry, onReadInput, renderFactorySlot }: { state: ClientState; t: WorkbenchText; onClose(): void; onStop(runId: string): void; onPause?(runId: string): void; onResume?(runId: string): void; onReanalyze?(styleId: string): void; reanalysisDisabled?: boolean; onRetry(): void; onReadInput(requestId: string): void; renderFactorySlot: PropsRenderFactories['renderFactorySlot'] }) {
     const [view, setView] = React.useState<'output' | 'activity' | 'requests' | 'diagnostics'>('output'), [following, setFollowing] = React.useState(true)
     const [navigation, setNavigation] = React.useState<number | null>(null)
     const [selectedSequence, setSelectedSequence] = React.useState<number | null>(null)
@@ -218,5 +219,12 @@ export function createAnalysisDialog(React: typeof import('react'), ui: typeof i
         <Button variant="primary" onClick={onClose}>{t('close')}</Button>
       </div></footer>
     </Modal>
+  }
+  const NativeAnalysisDialog = createAnalysisSessionDialog(React, ui)
+  return function AnalysisDialog(props: Parameters<typeof SavedAnalysisDialog>[0]) {
+    const [recordsRunId, setRecordsRunId] = React.useState<string | null>(null)
+    const task = props.state.analysisDetail?.task ?? props.state.analysisTasks.find(item => item.runId === props.state.analysisRunId)
+    if (task?.agents && recordsRunId !== props.state.analysisRunId) return <NativeAnalysisDialog {...props} onRecords={() => setRecordsRunId(props.state.analysisRunId)} />
+    return <SavedAnalysisDialog {...props} />
   }
 }

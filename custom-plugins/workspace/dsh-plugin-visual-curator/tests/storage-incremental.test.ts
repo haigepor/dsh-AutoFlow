@@ -244,3 +244,23 @@ test('selective loading failures other than the explicit bootstrap requirement n
     assert.equal(incrementalOpens, 1)
   } finally { await f.cleanup() }
 })
+
+test('pruneOrphanRecords deletes unreferenced record files while keeping manifest pointers readable', async () => {
+  const f = await fixture()
+  try {
+    const opened = await f.open()
+    const domain = f.domain(opened.repository)
+    const style = await domain.createStyle({ operationId: 'orphan-style', name: 'Orphan Cleanup Style' }, f.actor)
+    await domain.saveDraft({ operationId: 'orphan-draft-1', styleId: style.id, expectedRevision: 1, rules: [], referenceIds: [], feedbackIds: [], conflicts: [] }, f.actor)
+    await domain.saveDraft({ operationId: 'orphan-draft-2', styleId: style.id, expectedRevision: 2, rules: [], referenceIds: [], feedbackIds: [], conflicts: [] }, f.actor)
+    const recordsDir = join(f.root, `${f.source.name}_delta_v1`, 'records')
+    const beforeFiles = (await readdir(recordsDir)).filter(file => file.endsWith('.json'))
+    assert.ok(beforeFiles.length >= 4, `expected overwritten historical records before pruning, got ${beforeFiles.length}`)
+    const removed = await opened.repository.pruneOrphanRecords()
+    assert.ok(removed >= 1, `expected at least 1 orphan record pruned, got ${removed}`)
+    const afterFiles = (await readdir(recordsDir)).filter(file => file.endsWith('.json'))
+    assert.equal(afterFiles.length, beforeFiles.length - removed)
+    assert.equal(opened.repository.get('style', style.id)?.name, 'Orphan Cleanup Style')
+    await opened.close()
+  } finally { await f.cleanup() }
+})

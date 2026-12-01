@@ -1,5 +1,6 @@
 /** Deterministic layout protects source subjects and keeps diagnostic and lock-screen layers separate. */
 import sharp from 'sharp'
+import { withSharpRenderSlot } from './sharp-limits.ts'
 import { wallpaperClockSvg } from './wallpaper-clock.ts'
 import type { WallpaperFramingObservation, WallpaperPlan, WallpaperSettings, WallpaperCompositionMode } from '../shared/wallpaper.ts'
 import { wallpaperProcessingSchema } from '../shared/wallpaper-policy.ts'
@@ -37,16 +38,18 @@ export async function wallpaperFramingAnnotation(bytes: Uint8Array, size: { widt
  * @returns The rendered canvas and its measured input size.
  */
 export async function renderCompleteWallpaper(bytes: Uint8Array, settings: Pick<WallpaperSettings, 'width' | 'height'>, placementCrop?: PixelRect) {
-  const generated = await sharp(bytes).metadata()
-  if (!generated.width || !generated.height || Math.abs(generated.width - generated.height * settings.width / settings.height) > 1) throw new CuratorError('constraint-conflict', 'wallpaper-background', 'The complete provider canvas has a different aspect ratio from the wallpaper.')
-  const canvas = sharp(bytes)
-  if (placementCrop) {
-    const x = generated.width / settings.width, y = generated.height / settings.height
-    const left = Math.round(placementCrop.x * x), top = Math.round(placementCrop.y * y)
-    canvas.extract({ left, top, width: Math.round((placementCrop.x + placementCrop.width) * x) - left,
-      height: Math.round((placementCrop.y + placementCrop.height) * y) - top })
-  }
-  return { image: await canvas.resize(settings.width, settings.height, { fit: 'fill' }).toColourspace('srgb').png().toBuffer(), generatedSize: { width: generated.width, height: generated.height } }
+  return withSharpRenderSlot(async () => {
+    const generated = await sharp(bytes).metadata()
+    if (!generated.width || !generated.height || Math.abs(generated.width - generated.height * settings.width / settings.height) > 1) throw new CuratorError('constraint-conflict', 'wallpaper-background', 'The complete provider canvas has a different aspect ratio from the wallpaper.')
+    const canvas = sharp(bytes)
+    if (placementCrop) {
+      const x = generated.width / settings.width, y = generated.height / settings.height
+      const left = Math.round(placementCrop.x * x), top = Math.round(placementCrop.y * y)
+      canvas.extract({ left, top, width: Math.round((placementCrop.x + placementCrop.width) * x) - left,
+        height: Math.round((placementCrop.y + placementCrop.height) * y) - top })
+    }
+    return { image: await canvas.resize(settings.width, settings.height, { fit: 'fill' }).toColourspace('srgb').png().toBuffer(), generatedSize: { width: generated.width, height: generated.height } }
+  })
 }
 
 /** @param native Uncropped provider frame. @param delivered Delivery pixels. @returns Whether normalized, low-frequency pixels corroborate unchanged framing after resampling. */
@@ -72,6 +75,10 @@ export async function wallpaperSameFullFrame(native: Uint8Array, delivered: Uint
  * @returns Actual image, alpha mask and measured transform.
  */
 export async function renderWallpaper(bytes: Uint8Array, plan: WallpaperPlan, settings: WallpaperSettings, background?: Uint8Array, compositionMode: WallpaperCompositionMode = 'generated-canvas-v1', sourceLayout?: WallpaperSourceLayout) {
+  return withSharpRenderSlot(() => renderWallpaperUncapped(bytes, plan, settings, background, compositionMode, sourceLayout))
+}
+
+async function renderWallpaperUncapped(bytes: Uint8Array, plan: WallpaperPlan, settings: WallpaperSettings, background?: Uint8Array, compositionMode: WallpaperCompositionMode = 'generated-canvas-v1', sourceLayout?: WallpaperSourceLayout) {
   if (compositionMode === 'source-intent-background-v1' || background && compositionMode !== 'generated-canvas-v1') throw new CuratorError('constraint-conflict', 'wallpaper-render', 'Source and candidate pixel overlays are disabled. Use one complete provider canvas; saved historical files remain readable.')
   const metadata = await sharp(bytes).metadata()
   if (!metadata.width || !metadata.height) throw new CuratorError('invalid-input', 'wallpaper-render', 'Source dimensions are unavailable.')

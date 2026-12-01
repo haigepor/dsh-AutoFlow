@@ -82,6 +82,7 @@ export async function openOfficialImageProvider(options: {
       const signal = AbortSignal.any([controller.signal, request.signal])
       const form = new FormData()
       form.set('model', request.model); form.set('prompt', request.prompt); form.set('size', request.size); form.set('quality', request.quality); form.set('n', '1'); form.set('output_format', 'png')
+      if (request.background !== undefined) form.set('background', request.background)
       for (let index = 0; index < request.references.length; index++) {
         const image = await options.attachments.readImage(request.references[index]!, signal)
         form.append('image[]', new Blob([new Uint8Array(image.data)], { type: image.ref.mediaType }), `reference-${index}.${image.ref.mediaType === 'image/jpeg' ? 'jpg' : image.ref.mediaType.slice(6)}`)
@@ -117,7 +118,10 @@ export async function openOfficialImageProvider(options: {
   const provider: ImageGenerationProvider = {
     async listModels() {
       const catalogs = await Promise.allSettled(options.config().imageSources.apiKeys.map(sourceModels))
-      return [...new Map(catalogs.flatMap(result => result.status === 'fulfilled' ? result.value : []).map(model => [model.id, model])).values()].sort((left, right) => left.id === 'gpt-image-2' ? -1 : right.id === 'gpt-image-2' ? 1 : left.id.localeCompare(right.id))
+      const models = [...new Map(catalogs.flatMap(result => result.status === 'fulfilled' ? result.value : []).map(model => [model.id, model])).values()].sort((left, right) => left.id === 'gpt-image-2' ? -1 : right.id === 'gpt-image-2' ? 1 : left.id.localeCompare(right.id))
+      const failed = catalogs.find(result => result.status === 'rejected')
+      if (!models.length && failed?.status === 'rejected') throw failed.reason
+      return models
     },
     async listSources() {
       return await Promise.all(options.config().imageSources.apiKeys.map(async profile => {
@@ -130,7 +134,7 @@ export async function openOfficialImageProvider(options: {
     async start(request) {
       request.signal.throwIfAborted()
       if (closing || !request.sourceId) throw new LlmError('Select a configured OpenAI image source and model', 'UNSUPPORTED_OPTION')
-      const digest = createHash('sha256').update(JSON.stringify({ sourceId: request.sourceId, model: request.model, prompt: request.prompt, references: request.references.map(ref => ref.attachmentId), mask: request.mask?.attachmentId, size: request.size, quality: request.quality })).digest('hex')
+      const digest = createHash('sha256').update(JSON.stringify({ sourceId: request.sourceId, model: request.model, prompt: request.prompt, references: request.references.map(ref => ref.attachmentId), mask: request.mask?.attachmentId, size: request.size, quality: request.quality, background: request.background })).digest('hex')
       const existing = tasks.get(request.id)
       if (existing) { if (existing.digest !== digest) throw new LlmError('The image operation was reused with different input', 'UNSUPPORTED_OPTION'); return project(existing) }
       const profile = options.config().imageSources.apiKeys.find(item => item.id === request.sourceId)

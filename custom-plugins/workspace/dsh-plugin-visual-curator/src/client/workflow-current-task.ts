@@ -8,11 +8,13 @@ export function preferredWorkflowBatch(batches: readonly SearchBatch[], selected
   return batches.find(batch => batch.runId === selected || !!selected && batch.launchId === selected) ?? batches.find(batch => active(batch.status) || !!batch.wallpaper && active(batch.wallpaper.status)) ?? batches[0]
 }
 
-/** @param wallpaper Saved wallpaper summary. @returns Completion only when all requested outputs passed; failed steps retain their failure state. */
+/** @param wallpaper Saved wallpaper summary. @returns Completion at the frozen preview or final-output endpoint; failed steps retain their failure state. */
 export function workflowWallpaperPhase(wallpaper: NonNullable<SearchBatch['wallpaper']>): WorkflowPhase {
   if (wallpaper.status !== 'completed') return workflowPhase(wallpaper.status)
+  if (wallpaper.passed > 0 && wallpaper.passed < wallpaper.total) return 'attention'
   if (wallpaper.errorCode || Object.entries(wallpaper.counts ?? {}).some(([key, count]) => key.endsWith('Failed') && count > 0)) return 'failed'
-  return wallpaper.attention > 0 || wallpaper.passed < wallpaper.total ? 'attention' : 'completed'
+  const complete = wallpaper.stopAfter === 'expansion-preview' ? wallpaper.previewReady === wallpaper.total : wallpaper.passed >= wallpaper.total
+  return wallpaper.attention > 0 || !complete ? 'attention' : 'completed'
 }
 
 /** @param batch Saved source and optional downstream task. @returns Status of the complete selected workflow, including its handoff and partial results. */

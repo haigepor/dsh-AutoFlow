@@ -11,6 +11,7 @@ import { safeResourcePath } from './store.ts'
 import { taskStageKeys } from './search-feedback-locale.ts'
 import { galleryMediaUrlSchema } from '../shared/gallery.ts'
 import { createResultPreview } from './result-preview.tsx'
+import { createGalleryMedia } from './gallery-media.tsx'
 
 const kindKey = { analyze: 'analyzeKind', search: 'searchKind', crop: 'cropKind', evaluate: 'evaluateKind', export: 'exportKind' } as const
 const metrics = {
@@ -20,17 +21,48 @@ const metrics = {
   evaluate: [['compared', 'taskCompared'], ['technicalFailed', 'taskTechnicalFailed'], ['unprocessed', 'taskPending']],
   export: [['files', 'taskFiles'], ['resources', 'taskResources']],
 } as const
-const filterKeys = { selected: 'taskFinal', review: 'taskReview', rejected: 'taskRejected', failed: 'taskTechnical', processing: 'taskProcessing', pending: 'taskPending', source: 'taskSourceImage', all: 'taskAll' } as const
+const filterKeys = { potential: 'taskPotential', selected: 'taskFinal', review: 'taskReview', rejected: 'taskRejected', failed: 'taskTechnical', processing: 'taskProcessing', pending: 'taskPending', source: 'taskSourceImage', all: 'taskAll' } as const
 const stopKey = { 'target-met': 'taskTargetMet', 'source-exhausted': 'taskSourceExhausted', 'budget-exhausted': 'taskBudgetExhausted', 'partial-failure': 'taskPartial' } as const
 
 function issueKey(issue: { code: string; category?: string | undefined; stage: string }) {
   return issue.code === 'source-original-restricted' ? 'taskSourceRestricted' : issue.category === 'unavailable' ? 'taskSourceMissing' : issue.stage === 'lookup' ? 'taskLookupFailed' : issue.stage === 'download' ? 'taskDownloadFailed' : issue.stage === 'import' ? 'taskImportFailed' : 'taskReviewFailed'
 }
 
+/** @param React Host React runtime. @returns Localized skeleton matching the task results header and card grid. */
+export function createTaskResultsSkeleton(React: typeof import('react')) {
+  return function TaskResultsSkeleton({ t }: { t: WorkbenchText }) {
+    return <section className="vc-task-detail vc-task-skeleton" role="status" aria-label={t('taskBatchLoading')} aria-busy="true">
+      <div className="vc-task-skeleton-header" aria-hidden="true">
+        <div className="vc-task-skeleton-pills">
+          <span className="vc-skeleton-fill vc-task-sk-pill" />
+          <span className="vc-skeleton-fill vc-task-sk-pill" />
+          <span className="vc-skeleton-fill vc-task-sk-pill" />
+          <span className="vc-skeleton-fill vc-task-sk-pill-sm" />
+        </div>
+        <div className="vc-task-skeleton-actions">
+          <span className="vc-skeleton-fill vc-task-sk-btn" />
+          <span className="vc-skeleton-fill vc-task-sk-btn-sm" />
+        </div>
+      </div>
+      <div className="vc-task-results-scroll" aria-hidden="true">
+        <div className="vc-image-grid vc-results vc-task-skeleton-grid">{[0, 1, 2, 3, 4, 5].map(index => <div className="vc-task-skeleton-card" key={index}>
+          <span className="vc-skeleton-fill vc-search-batch-skeleton-image" />
+          <div className="vc-task-skeleton-card-body">
+            <div className="vc-task-skeleton-tags"><span className="vc-skeleton-fill vc-search-batch-skeleton-tag" /><span className="vc-skeleton-fill vc-search-batch-skeleton-tag" /></div>
+            <span className="vc-skeleton-fill vc-task-sk-line" />
+            <span className="vc-skeleton-fill vc-task-sk-line-short" />
+          </div>
+        </div>)}</div>
+      </div>
+    </section>
+  }
+}
+
 /** @param React Host React runtime. @param ui Existing accessible primitives. @returns Task history using saved run data and store actions. */
 export function createTaskHistory(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
   const { Button, Tag, StateDot, Modal, Menu } = ui
   const ResultPreview = createResultPreview(React, ui)
+  const { GalleryLoadMore } = createGalleryMedia(React, ui)
   const icons = { analyze: ui.IconSparkleRegular, search: ui.IconSearchOutlineRegular, crop: ui.IconListPenOutlineRegular, evaluate: ui.IconListPenOutlineRegular, export: ui.IconDownloadOutlineRegular }
   const resource = (path: string) => { const safe = safeResourcePath(path); return safe ? new URL(safe.slice(1), document.baseURI).href : '' }
   return function TaskHistory({ runs, selected, snapshot, t, loading, errorCode, actions, onSelect, onCrop, onSingleImage, onStart, onReferences, report, pending = [], fullHeight = false }: {
@@ -50,6 +82,7 @@ export function createTaskHistory(React: typeof import('react'), ui: typeof impo
     const [informationOpen, setInformationOpen] = React.useState(false)
     const [detailId, setDetailId] = React.useState<string | null>(null)
     const detailTrigger = React.useRef<HTMLElement | null>(null)
+    const cropping = React.useRef(false), cropOperation = React.useRef<{ key: string; id: string } | null>(null)
     const reviewing = React.useRef(false), reviewOperation = React.useRef<{ key: string; id: string } | null>(null)
     const panel = React.useRef<HTMLDivElement>(null), drag = React.useRef<{ y: number; height: number } | null>(null)
     const panelId = React.useId(), maxHeight = Math.max(160, Math.min(720, viewportHeight * .7))
@@ -73,13 +106,13 @@ export function createTaskHistory(React: typeof import('react'), ui: typeof impo
     }
     const filter = selected?.resultFilter ?? 'selected'
     const results = selected?.results.filter(image => filter === 'all' || image.resultCategory === filter || !image.resultCategory && (filter === 'selected' && image.selection?.kind === 'selected' || filter === 'review' && image.verdict === 'needs-review')) ?? []
-    const filterCounts = selected?.resultSummary ? { selected: selected.resultSummary.selected, review: selected.resultSummary.needsReview, rejected: selected.resultSummary.rejected, failed: selected.resultSummary.failedImages, processing: selected.resultSummary.processing, pending: selected.resultSummary.pending, source: selected.resultSummary.sourceImages, all: selected.resultSummary.candidates } : undefined
-    const emptyKeys = { selected: 'taskNoFinal', review: 'taskNoReview', rejected: 'taskNoRejected', failed: 'taskNoTechnical', processing: 'taskNoProcessing', pending: 'taskNoPending', source: 'taskNoSource', all: active(selected ?? { status: 'completed' }) ? 'noResults' : 'taskNoImageResults' } as const
+    const filterCounts = selected?.resultSummary ? { potential: selected.resultSummary.potentialCandidates, selected: selected.resultSummary.selected, review: selected.resultSummary.needsReview, rejected: selected.resultSummary.rejected, failed: selected.resultSummary.failedImages, processing: selected.resultSummary.processing, pending: selected.resultSummary.pending, source: selected.resultSummary.sourceImages, all: selected.resultSummary.candidates } : undefined
+    const emptyKeys = { potential: 'taskNoPotential', selected: 'taskNoFinal', review: 'taskNoReview', rejected: 'taskNoRejected', failed: 'taskNoTechnical', processing: 'taskNoProcessing', pending: 'taskNoPending', source: 'taskNoSource', all: active(selected ?? { status: 'completed' }) ? 'noResults' : 'taskNoImageResults' } as const
     const stageKey = selected && active(selected) && selected.stage ? taskStageKeys[selected.stage as keyof typeof taskStageKeys] : undefined
     const goalSummary = selected && (selected.kind === 'search' || selected.kind === 'crop') ? selected.resultSummary : undefined
     const mainMetrics = selected ? valuesOf(selected).filter(([key]) => !(goalSummary && (key === 'qualified' || key === 'finalPassed'))) : []
     const legacyWarnings = selected?.warnings.filter(warning => !selected.issues?.some(issue => warning.includes(issue.candidateId) && warning.includes(issue.code))) ?? []
-    const visibleFilters = (['all', 'selected', 'review', 'rejected', 'failed', 'processing', 'pending', 'source'] as const).filter(value => !filterCounts || value === 'all' || value === 'selected' || value === 'review' || value === filter || (filterCounts[value] ?? 0) > 0)
+    const visibleFilters = (['all', 'selected', 'potential', 'review', 'rejected', 'failed', 'processing', 'pending', 'source'] as const).filter(value => !filterCounts || value === 'all' || value === 'selected' || value === 'review' || value === filter || (filterCounts[value] ?? 0) > 0)
     const filterControls = selected && ((selected.kind === 'search' || selected.kind === 'crop') && <div className="vc-task-filters">{visibleFilters.map(value => <Button key={value} size="sm" variant={filter === value ? 'outline' : 'ghost'} aria-pressed={filter === value} onClick={() => { void actions.loadRun(selected.runId, false, value) }}><span>{t(value === 'rejected' && selected.wallpaperTask ? 'wallpaperReviewRejected' : value === 'selected' && selected.outputKind === 'preview' ? 'taskPreviewMatched' : filterKeys[value])}</span>{filterCounts?.[value] !== undefined && <>{' '}<span className="vc-task-filter-count">{filterCounts[value]}</span></>}</Button>)}</div>)
     const detailImage = selected?.results.find(item => item.imageVersionId === detailId)
     const openDetail = (imageVersionId: string, trigger: HTMLElement) => { detailTrigger.current = trigger; setDetailId(imageVersionId) }
@@ -88,11 +121,21 @@ export function createTaskHistory(React: typeof import('react'), ui: typeof impo
       const trigger = detailTrigger.current
       if (trigger && trigger.isConnected) setTimeout(() => trigger.focus({ preventScroll: true }), 0)
     }
-    const verdictLabel = (image: ImageView) => selected?.wallpaperTask && image.verdict ? t(image.verdict === 'pass' ? 'wallpaperPassed' : image.verdict === 'reject' ? 'wallpaperReviewRejected' : 'taskReview') : selected?.outputKind === 'preview' && image.selection?.kind === 'selected' ? t('taskPreviewMatched') : image.resultCategory && !['selected', 'source'].includes(image.resultCategory) ? t(filterKeys[image.resultCategory]) : image.verdict ? t(image.verdict) : t(image.selection?.kind === 'selected' ? 'taskSelected' : 'taskPending')
-    const verdictTone = (image: ImageView) => image.resultCategory === 'selected' || image.verdict === 'pass' ? 'success' : image.resultCategory === 'review' || image.verdict === 'needs-review' ? 'warning' : image.resultCategory === 'rejected' || image.resultCategory === 'failed' || image.verdict === 'reject' ? 'danger' : 'neutral'
+    const verdictLabel = (image: ImageView) => image.searchPotential ? t('taskPotential') : selected?.wallpaperTask && image.verdict ? t(image.verdict === 'pass' ? 'wallpaperPassed' : image.verdict === 'reject' ? 'wallpaperReviewRejected' : 'taskReview') : selected?.outputKind === 'preview' && image.selection?.kind === 'selected' ? t('taskPreviewMatched') : image.resultCategory && !['selected', 'source'].includes(image.resultCategory) ? t(filterKeys[image.resultCategory]) : image.verdict ? t(image.verdict) : t(image.selection?.kind === 'selected' ? 'taskSelected' : 'taskPending')
+    const verdictTone = (image: ImageView) => image.resultCategory === 'selected' || image.verdict === 'pass' ? 'success' : image.searchPotential || image.resultCategory === 'review' || image.verdict === 'needs-review' ? 'warning' : image.resultCategory === 'rejected' || image.resultCategory === 'failed' || image.verdict === 'reject' ? 'danger' : 'neutral'
     const styleGroupName = (image: ImageView) => image.styleMatch?.groupId && selected ? snapshot.styles.find(style => style.styleId === selected.styleId)?.modelProfile?.groups.find(group => group.groupId === image.styleMatch?.groupId)?.name || t('styleGroup') : undefined
     const selectionWarnings = (image: ImageView) => image.selection?.kind === 'selected' ? image.selection.warnings : []
-    const cardSummary = (image: ImageView) => image.reason || selectionWarnings(image)[0] || image.technicalFailure || t('taskNoReviewNote')
+    const cardSummary = (image: ImageView) => image.searchPotential?.reason || image.reason || selectionWarnings(image)[0] || image.technicalFailure || t('taskNoReviewNote')
+    const cropPotential = (image: ImageView) => report(async () => {
+      if (!selected || cropping.current) return
+      cropping.current = true
+      const key = `potential-crop:${selected.runId}:${image.imageVersionId}`
+      if (cropOperation.current?.key !== key) cropOperation.current = { key, id: crypto.randomUUID() }
+      try {
+        const receipt = z.object({ runId: z.string().min(1) }).parse(await actions.execute('wallpaper-start', { operationId: cropOperation.current.id, sourceRunId: selected.runId, imageVersionIds: [image.imageVersionId] }, key))
+        closeDetail(); onSelect(receipt.runId)
+      } finally { cropping.current = false }
+    })
     const informationContent = selected && (
           <div className="vc-task-detail-summary">
             {goalSummary && selected.taskBrief && <p className="vc-task-information-brief">{selected.taskBrief}</p>}
@@ -160,7 +203,7 @@ export function createTaskHistory(React: typeof import('react'), ui: typeof impo
           <div className="vc-task-result-toolbar">{!goalSummary && filterControls}
           </div>
         </div>
-        <div className="vc-task-results-scroll">{loading && !results.length && <div className="vc-image-grid vc-results" role="status" aria-label={t('taskBatchLoading')}>{[0, 1, 2].map(index => <div className="vc-result-card" aria-hidden="true" key={index}><span className="vc-skeleton-fill vc-search-batch-skeleton-image" /><div className="vc-result-meta"><span className="vc-skeleton-fill vc-search-batch-skeleton-tag" /></div></div>)}</div>}
+        <div key={`${selected.runId}:${filter}`} className="vc-task-results-scroll">{loading && !results.length && <div className="vc-image-grid vc-results" role="status" aria-label={t('taskBatchLoading')}>{[0, 1, 2].map(index => <div className="vc-result-card" aria-hidden="true" key={index}><span className="vc-skeleton-fill vc-search-batch-skeleton-image" /><div className="vc-result-meta"><span className="vc-skeleton-fill vc-search-batch-skeleton-tag" /></div></div>)}</div>}
           {selected.kind === 'analyze' && <p className="vc-task-retained"><ui.IconArchiveCheckOutlineRegular size={16} />{t('analysisRetainedHint')}</p>}
           {!!results.length && <div className="vc-image-grid vc-results">{results.map(image => { const directoryImageId = workflowImageVersionId(selected, image); return <figure key={image.imageVersionId} className="vc-result-card">
             <button type="button" className="vc-result-preview" aria-label={`${t('taskImageDetails')} · ${image.name}`} onClick={event => openDetail(image.imageVersionId, event.currentTarget)}>
@@ -176,16 +219,20 @@ export function createTaskHistory(React: typeof import('react'), ui: typeof impo
             <p className="vc-result-summary">{cardSummary(image)}</p>
             <div className="vc-result-actions">
               <Button size="sm" variant="outline" className="vc-result-action-details" onClick={event => openDetail(image.imageVersionId, event.currentTarget)}>{t('taskImageDetails')}</Button>
+              {image.searchPotential && <Button size="sm" variant="outline" disabled={selected.status !== 'completed' || pending.some(key => key.startsWith('potential-crop:'))} onClick={() => cropPotential(image)}>{t('taskPotentialCrop')}</Button>}
               {directoryImageId && onSingleImage && <Button size="sm" variant="outline" className="vc-result-action-flow" onClick={() => onSingleImage({ ...image, workflowImageVersionId: directoryImageId })}>{t('wallpaperImageFlow')}</Button>}
               {selected.outputKind === 'preview' ? <Button size="sm" variant="outline" className="vc-result-action-secondary" disabled={!galleryMediaUrlSchema.safeParse(image.previewUrl).success} onClick={() => { const url = galleryMediaUrlSchema.safeParse(image.previewUrl); if (url.success) window.open(url.data, '_blank', 'noopener,noreferrer') }}>{t('taskOpenPreview')}</Button> : onCrop && <Button size="sm" variant="outline" className="vc-result-action-secondary" onClick={() => onCrop(image.parentImageVersionId ?? image.imageVersionId)}>{t('taskRecrop')}</Button>}
             </div>
           </figure> })}</div>}
           {!loading && !results.length && selected.kind !== 'analyze' && <p className="vc-task-empty">{t(emptyKeys[filter])}</p>}
-          {selected.pageToken && <Button className="vc-task-more" variant="outline" disabled={loading} onClick={() => report(() => actions.loadRun(selected.runId, true))}>{loading && <StateDot state="ongoing" />}{t('more')}</Button>}
+          {selected.pageToken && <GalleryLoadMore hasMore loading={loading} disabled={errorCode !== undefined} version={`${selected.runId}:${filter}:${selected.pageToken}:${results.length}`} label={t('taskReading')} kind="photos" showSkeleton={false} onLoad={() => report(() => actions.loadRun(selected.runId, true, filter))} />}
+          {loading && results.length > 0 && <div className="vc-task-pagination" role="status"><StateDot state="ongoing" />{t('taskReading')}</div>}
+          {selected.pageToken && errorCode && <Button className="vc-task-more" variant="outline" disabled={loading} onClick={() => report(() => actions.loadRun(selected.runId, true, filter))}>{t('retry')}</Button>}
         </div>
-        <Modal open={!!detailImage} onClose={closeDetail} title={detailImage?.name ?? t('taskImageDetails')} closeLabel={t('close')} className="vc-result-detail-modal" contentClassName="vc-result-detail-content" footer={<div className="vc-task-footer">
+        <Modal open={!!detailImage} onClose={closeDetail} title={detailImage?.name ?? t('taskImageDetails')} closeLabel={t('close')} className="vc-dialog vc-result-detail-modal" contentClassName="vc-result-detail-content" footer={<div className="vc-task-footer">
           {detailImage?.sourcePreviewPath && <a className="vc-detail-source-link" href={resource(detailImage.sourcePreviewPath)} target="_blank" rel="noreferrer">{t('taskOriginal')}</a>}
           {selected.outputKind === 'preview' && detailImage?.previewUrl && <Button variant="outline" onClick={() => { const url = galleryMediaUrlSchema.safeParse(detailImage.previewUrl); if (url.success) window.open(url.data, '_blank', 'noopener,noreferrer') }}>{t('taskOpenPreview')}</Button>}
+          {detailImage?.searchPotential && <Button variant="outline" disabled={selected.status !== 'completed' || pending.some(key => key.startsWith('potential-crop:'))} onClick={() => cropPotential(detailImage)}>{t('taskPotentialCrop')}</Button>}
           {selected.outputKind !== 'preview' && onCrop && detailImage && <Button variant="outline" onClick={() => { const targetId = detailImage.parentImageVersionId ?? detailImage.imageVersionId; closeDetail(); onCrop(targetId) }}>{t('taskRecrop')}</Button>}
           {selected.wallpaperTask && detailImage && <Button variant="outline" disabled={pending.some(key => key.startsWith('wallpaper-review:'))} onClick={() => report(async () => {
             if (reviewing.current) return
@@ -218,6 +265,7 @@ export function createTaskHistory(React: typeof import('react'), ui: typeof impo
               {detailImage.styleMatch && <span>{t('taskMatch')}: {detailImage.styleMatch.satisfiedWeightRatio === null ? t('taskMatchUnknown') : `${Math.round(detailImage.styleMatch.satisfiedWeightRatio * 100)}%`}{styleGroupName(detailImage) && <> · {styleGroupName(detailImage)}</>}</span>}
               {detailImage.effectivePixelRect && <span>{t('taskCropGeometry')}: {detailImage.effectivePixelRect.x}, {detailImage.effectivePixelRect.y} · {detailImage.effectivePixelRect.width} × {detailImage.effectivePixelRect.height}</span>}
             </div>
+            {detailImage.searchPotential && <section className="vc-result-detail-section"><p>{t('taskPotentialHint')}</p><details className="vc-task-diagnostics"><summary>{t('taskPotentialPlan')}</summary><p>{detailImage.searchPotential.reason}</p><p>{t('taskPotentialDimensions')}: {detailImage.searchPotential.expectedWidth} × {detailImage.searchPotential.expectedHeight}{!detailImage.searchPotential.dimensionsVerified && <> · {t('taskPotentialEstimated')}</>}</p><p>{t('taskCropGeometry')}: {Object.values(detailImage.searchPotential.cropRect).map(value => `${Math.round(value * 100)}%`).join(' · ')}</p><p>{t('taskPotentialProtected')}: {Object.values(detailImage.searchPotential.protectedRegion).map(value => `${Math.round(value * 100)}%`).join(' · ')}</p><p>{t('taskPotentialRepairable')}: {detailImage.searchPotential.repairableRuleIds.join(', ')}</p>{detailImage.searchPotential.unresolvedRuleIds.length > 0 && <p>{t('taskPotentialUnresolved')}: {detailImage.searchPotential.unresolvedRuleIds.join(', ')}</p>}</details></section>}
             {!!(selectionWarnings(detailImage).length || detailImage.technicalFailure) && <section className="vc-result-detail-section">
               <h4>{t('taskReviewWarnings')}</h4>
               <ul>

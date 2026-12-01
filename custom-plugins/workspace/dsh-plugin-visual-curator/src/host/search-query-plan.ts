@@ -31,6 +31,8 @@ export function chooseSearchQuery(input: {
   pages: readonly SearchQueryPage[]; nextQuery: number; queryCount: number
   imageId(providerAssetId: string): string | undefined
   assessments: readonly Assessment[]; selections: readonly RecordOf<'selection'>[]
+  /** New quality searches can rank directions before publishing their final selections. */
+  qualifiedImageIds?: readonly string[]
 }): number | undefined {
   const reviewed = new Set<string>(), relevant = new Set<string>(), irrelevant = new Set<string>()
   for (const assessment of input.assessments) {
@@ -45,7 +47,7 @@ export function chooseSearchQuery(input: {
       if (data.taskRelevance === 'irrelevant') irrelevant.add(assessment.imageVersionId)
     }
   }
-  const selected = new Set(input.selections.filter(selection => selection.qualification === 'auto-qualified').map(selection => selection.imageVersionId))
+  const selected = new Set([...input.selections.filter(selection => selection.qualification === 'auto-qualified').map(selection => selection.imageVersionId), ...input.qualifiedImageIds ?? []])
   const scores = input.pages.map(page => {
     const done = new Set(page.done)
     const sourceYield = page.sourceYield
@@ -62,6 +64,12 @@ export function chooseSearchQuery(input: {
       estimatedSubjects: eligiblePerPage * (subjects + 1) / (processed + 2), distance: (page.index - input.nextQuery + input.queryCount) % input.queryCount }
   })
   scores.sort((a, b) => {
+    if (input.qualifiedImageIds !== undefined) {
+      // Unseen directions keep a neutral prior rather than displacing proven visual matches.
+      return (b.matched + 1) / (b.processed + 2) - (a.matched + 1) / (a.processed + 2)
+        || (b.subjects + 1) / (b.processed + 2) - (a.subjects + 1) / (a.processed + 2)
+        || a.distance - b.distance
+    }
     if (a.sourceYield && b.sourceYield) {
       return Number(b.sourceYield.examinedPages === 0) - Number(a.sourceYield.examinedPages === 0)
         || b.estimatedMatches - a.estimatedMatches || b.estimatedSubjects - a.estimatedSubjects

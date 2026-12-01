@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFile } from 'node:fs/promises'
-import { wallpaperStage } from '../src/client/workflow-node-state.ts'
+import { wallpaperStage, workflowFocusStep, type WorkflowPhase } from '../src/client/workflow-node-state.ts'
 import { wallpaperProgress, wallpaperStateSchema, wallpaperSourceRestricted } from '../src/shared/wallpaper.ts'
+
+test('canvas focus follows the active request, then the current outcome instead of the next placeholder', () => {
+  const step = (id: string, phase: WorkflowPhase, upcoming = false, hasModelActivity = false) => ({ id, phase, upcoming, hasModelActivity })
+  const failed = step('planning', 'failed'), running = step('rendering', 'running'), review = step('review', 'running', false, true)
+  const next = step('export', 'queued', true)
+  assert.equal(workflowFocusStep([failed, running, review, next])?.id, 'review')
+  assert.equal(workflowFocusStep([failed, running, next])?.id, 'rendering')
+  assert.equal(workflowFocusStep([failed, step('review', 'paused'), next])?.id, 'review')
+  assert.equal(workflowFocusStep([failed, next])?.id, 'planning')
+  assert.equal(workflowFocusStep([step('rendering', 'completed'), step('review', 'completed'), next])?.id, 'review')
+})
 
 test('eight saved originals and two restricted sources are partial completion rather than a wholly failed download step', async () => {
   const state = wallpaperStateSchema.parse({ version: 1, sourceRunId: 'search', skillVersion: 'skill', items: Array.from({ length: 10 }, (_, i) => ({ imageVersionId: `image-${i}`, familyId: `family-${i}`, ...(i < 8 ? { originalId: `original-${i}`, status: 'queued' } : { status: 'technical-failed', failedStep: 'downloading', errorCode: 'original-source-restricted' }) })) })

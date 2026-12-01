@@ -62,7 +62,7 @@ export function createTaskDialog(React: typeof import('react'), ui: typeof impor
     }
     const selectedUsage = prepared?.status === 'ready' ? prepared.summary.usage : undefined
     return <Modal open={open} onClose={() => { if (!busy) onClose() }} title={t(ready ? 'taskCheck' : 'taskRequirements')} closeLabel={t('close')}
-      className="vc-task-modal" contentClassName="vc-task-modal-content" footer={<div className="vc-task-footer">
+      className="vc-dialog vc-task-modal" contentClassName="vc-task-modal-content" footer={<div className="vc-task-footer">
         <Button variant="outline" disabled={busy} onClick={() => ready ? setPrepared(null) : onClose()}>{t(ready ? 'backTask' : 'cancel')}</Button>
         <Button variant="primary" disabled={busy || editing || !brief.trim() || !usageId} onClick={() => { void (ready ? start() : check()) }}>{busy && <StateDot state="ongoing" />}{t(ready ? imageVersionId ? 'taskStartCrop' : 'startTask' : 'checkTask')}</Button>
       </div>}>

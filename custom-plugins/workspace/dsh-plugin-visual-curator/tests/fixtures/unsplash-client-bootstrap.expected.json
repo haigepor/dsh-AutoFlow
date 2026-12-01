@@ -1,0 +1,12 @@
+{
+  "user": "fixture_user",
+  "photoIds": ["sample"],
+  "download": "https://images.unsplash.com/sample?download=true",
+  "requests": [
+    { "path": "/", "query": {}, "version": null, "accept": "text/html" },
+    { "path": "/a/en-US/main.fixture.js", "query": {}, "version": null, "accept": "*/*" },
+    { "path": "/napi/me", "query": {}, "version": "current-site-version", "accept": "application/json, text/plain, */*" },
+    { "path": "/napi/search/photos", "query": { "query": "woman wildflower meadow", "page": "1", "per_page": "20" }, "version": "current-site-version", "accept": "application/json, text/plain, */*" },
+    { "path": "/napi/photos/sample/download", "query": {}, "version": "current-site-version", "accept": "application/json, text/plain, */*" }
+  ]
+}

@@ -26,7 +26,7 @@ const ownerSchema = z.object({ version: z.literal(1), rootRunId: z.string() })
 const bindingSchema = z.object({ version: z.literal(1), environment: z.string(), rootRunId: z.string(), items: z.array(z.object({ id: serverImageIdSchema, sourceVersion: z.string(), imageVersionId: z.string(), sourceDigest: z.string() })) })
 const snapshotSchema = z.object({ version: z.literal(1), environment: z.string(), snapshotId: z.string(), total: z.number(), items: z.array(serverPullSchema.shape.data.element), pendingIds: z.array(serverImageIdSchema).optional(), changedIds: z.array(serverImageIdSchema).optional(), pagination: z.object({ page: z.number().int().positive(), pageSize: z.number().int().positive() }).optional() })
 const pullInputSchema = z.strictObject({ next: z.boolean().default(false) })
-const admissionInputSchema = z.strictObject({ operationId: z.string().min(1), snapshotId: z.string(), name: z.string().trim().min(1).max(160), ids: z.array(serverImageIdSchema).min(1), imageRoute: directCropStartSchema.shape.imageRoute })
+const admissionInputSchema = z.strictObject({ operationId: z.string().min(1), snapshotId: z.string(), name: z.string().trim().min(1).max(160), ids: z.array(serverImageIdSchema).min(1), imageRoute: directCropStartSchema.shape.imageRoute, workspaceId: directCropStartSchema.shape.workspaceId, reasoningEffort: directCropStartSchema.shape.reasoningEffort })
 const admissionSchema = z.object({ version: z.literal(1), environment: z.string(), runId: z.string(), input: admissionInputSchema, status: z.enum(['importing', 'failed', 'interrupted', 'ready']), createdAt: z.string(), errorCode: z.string().optional() })
 const sourceVersion = (item: ServerImage) => contentDigest({ id: item.id, url: item.img_url, md5: item.md5 ?? null, size: item.size ?? null, updated: item.update_time ?? null })
 const environmentOf = (settings: ServerQueueSettings) => contentDigest({ baseUrl: settings.baseUrl, auth: settings.auth })
@@ -343,7 +343,7 @@ export class ServerQueue {
     const old = this.deps.domain.repository.manifest(key)
     if (old && contentDigest(old.state) !== contentDigest(binding)) throw new CuratorError('operation-conflict', 'server-start', 'The operation identity already belongs to another server selection.')
     if (!old) await this.save(key, binding)
-    return await this.deps.direct.start({ operationId: input.operationId, name: input.name, ...(input.imageRoute === undefined ? {} : { imageRoute: input.imageRoute }), source: { kind: 'server', photos: selected.map(item => ({ id: imported.get(item.id)!.imageVersionId, title: item.name })) } }, actor, linkedSignal)
+    return await this.deps.direct.start({ operationId: input.operationId, name: input.name, ...(input.workspaceId === undefined ? {} : { workspaceId: input.workspaceId }), ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }), ...(input.imageRoute === undefined ? {} : { imageRoute: input.imageRoute }), source: { kind: 'server', photos: selected.map(item => ({ id: imported.get(item.id)!.imageVersionId, title: item.name })) } }, actor, linkedSignal)
   }
 
   /** @param run Settled processing batch. @param imageVersionId Explicit upload-only retry, omitted for batch delivery. @returns Completion of serialized deliveries and receipt writes. */
