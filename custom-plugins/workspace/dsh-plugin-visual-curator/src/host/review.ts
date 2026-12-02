@@ -10,13 +10,13 @@ import { contentDigest } from '../domain/repository.ts'
 import { CuratorError } from '../shared/errors.ts'
 import { visionReviewSchema } from '../media/index.ts'
 import type { AssetFiles, StructuredVisionProvider, VisionImage, VisionInput, VisionReview } from '../media/index.ts'
-import { decideAssessment, toJson, type WorkContext } from './runtime.ts'
+import { runAggregateId, decideAssessment, toJson, type WorkContext } from './runtime.ts'
 import { visionBounds } from './providers.ts'
 import { remoteReferenceSource } from '../media/remote-reference.ts'
 import { selectReviewReferences, effectiveReviewReferenceRole } from './review-references.ts'
 import { subjectReviewResults, subjectFocusVerdict } from './subject-review.ts'
 import { decodeVisionReview } from '../media/vision.ts'
-import { searchReviewIssues } from '../media/search-review-evidence.ts'
+import { readReferenceSubjectStatus, searchReviewIssues } from '../media/search-review-evidence.ts'
 
 /** @param image Authorized saved image. @param files Private byte reader. @param role Model-visible reference role. @param signal Request lifetime. @returns Exact pixels or an explicitly identified remote URL. */
 export async function visionImageInput(image: ImageVersion, files: AssetFiles, role: string, signal: AbortSignal): Promise<VisionImage> {
@@ -102,7 +102,7 @@ export async function reviewImage(dependencies: { domain: CuratorDomain; files: 
   const input = dependencies.prepareInput ? await dependencies.prepareInput(canonical) : canonical
   const descriptor = dependencies.vision.describeRequest(input, 'review')
   const bundle = toJson(descriptor), requestDigest = contentDigest(bundle)
-  const saved = dependencies.domain.repository.list('request').find(request => request.runId === ctx.runId && request.state === 'committed' && request.requestDigest === requestDigest)
+  const saved = dependencies.domain.repository.findIn(runAggregateId(dependencies.domain.repository, ctx.runId), 'request', request => request.runId === ctx.runId && request.state === 'committed' && request.requestDigest === requestDigest)
   let output: VisionReview
   if (saved === undefined) output = await ctx.request('vision', bundle, (signal, recordMetadata, previous) => {
     const attemptInput = previous && ctx.visionSession ? { ...input, requestId: `${input.requestId}:retry:${previous.requestId}` } : input
@@ -122,7 +122,7 @@ export async function reviewImage(dependencies: { domain: CuratorDomain; files: 
       return !(concern.kind === 'overlay' && /unsplash/i.test(concern.observation))
     }),
   } as typeof output.searchEvidence : output.searchEvidence
-  const evidenceIssues = evidenceForGate ? searchReviewIssues(evidenceForGate, output.ruleResults, { ...(dependencies.searchReview?.evidenceVersion !== undefined ? { evidenceVersion: dependencies.searchReview.evidenceVersion } : {}) }) : []
+  const evidenceIssues = evidenceForGate ? searchReviewIssues(evidenceForGate, output.ruleResults, dependencies.searchReview) : []
   const checked = focused ? subjectReviewResults(rules, output, subjectReviewPolicy) : { ruleResults: output.ruleResults, focusRuleIds: [], focusResults: [] }
   const preserveNotApplicable = release.kind === 'modelProfile' && release.recipe.styleMatching?.version === 3
   const results = rules.map(rule => {
@@ -132,8 +132,9 @@ export async function reviewImage(dependencies: { domain: CuratorDomain; files: 
   })
   const alternativeRules = release.kind === 'modelProfile' && release.recipe.styleMatching ? new Set(release.options.filter(option => option.enabled && option.groupId !== null && option.rule.check.kind === 'visual').map(option => option.rule.ruleId)) : new Set<string>()
   let verdict = decideAssessment(results.filter(result => !alternativeRules.has(result.ruleId)).map(result => ({ strength: rules.find(rule => rule.ruleId === result.ruleId)!.strength, result: result.result })))
-  if (output.taskRelevance === 'irrelevant') verdict = 'reject'
-  if (output.taskRelevance === 'unknown' && verdict === 'pass') verdict = 'needs-review'
+  const subjectMatchStatus = dependencies.searchReview?.evidenceVersion === 4 ? readReferenceSubjectStatus({ searchEvidence: output.searchEvidence }) : undefined
+  if (output.taskRelevance === 'irrelevant' || subjectMatchStatus === 'mismatched') verdict = 'reject'
+  if ((output.taskRelevance === 'unknown' || subjectMatchStatus === 'unknown') && verdict === 'pass') verdict = 'needs-review'
   if ((stage === 'final' || ctx.spec.fixed.cropReviewPolicy !== 'candidate-focus-v1') && Object.entries(release.recipe.preferenceScale.weights).some(([dimension, weight]) => weight > 0 && !output.preferenceScores.some(score => score.dimension === dimension)) && verdict === 'pass') verdict = 'needs-review'
   const focusVerdict = subjectFocusVerdict(release, checked.focusResults, checked.focusRuleIds)
   if (focusVerdict === 'not-matched') verdict = 'reject'
@@ -142,14 +143,13 @@ export async function reviewImage(dependencies: { domain: CuratorDomain; files: 
   if (styleMatch?.verdict === 'not-matched') verdict = 'reject'
   else if (styleMatch?.verdict === 'unknown' && verdict === 'pass') verdict = 'needs-review'
   if (evidenceIssues.length && verdict === 'pass') {
-    const conflictPrefix = 'search-evidence-conflict:'
-    const nonConflictBlocker = evidenceIssues.some(issue => !issue.startsWith(conflictPrefix))
-    if (nonConflictBlocker || !styleMatch || release.kind !== 'modelProfile' || !release.recipe.styleMatching) {
+    const localized = evidenceIssues.map(issue => /^(?:search-evidence-conflict|search-unreadable-criterion):(.+)$/u.exec(issue)?.[1])
+    if (localized.some(ruleId => ruleId === undefined) || !styleMatch || release.kind !== 'modelProfile' || !release.recipe.styleMatching) {
       verdict = 'needs-review'
     } else {
-      const conflictedRuleIds = new Set(evidenceIssues.map(issue => issue.slice(conflictPrefix.length)))
-      const blocksMandatory = [...conflictedRuleIds].some(ruleId => checked.focusRuleIds.includes(ruleId) || rules.some(rule => rule.ruleId === ruleId && rule.strength === 'required'))
-      const conservative = matchStyle(release, results.map(item => conflictedRuleIds.has(item.ruleId) ? { ...item, result: 'violated' } : item), release.recipe.styleMatching.minSatisfiedRatio, checked.focusRuleIds, checked.focusResults)
+      const uncertainRuleIds = new Set(localized)
+      const blocksMandatory = rules.some(rule => uncertainRuleIds.has(rule.ruleId) && (rule.strength === 'required' || checked.focusRuleIds.includes(rule.ruleId)))
+      const conservative = matchStyle(release, results.map(item => uncertainRuleIds.has(item.ruleId) ? { ...item, result: 'violated' } : item), release.recipe.styleMatching.minSatisfiedRatio, checked.focusRuleIds, checked.focusResults)
       if (blocksMandatory || conservative.verdict !== 'matched') verdict = 'needs-review'
     }
   }
@@ -157,7 +157,7 @@ export async function reviewImage(dependencies: { domain: CuratorDomain; files: 
   const weightSum = Object.values(weights).reduce((sum, weight) => sum + (weight ?? 0), 0)
   const score = weightSum > 0 ? Object.entries(weights).reduce((sum, [key, weight]) => sum + weight * (scores[key] ?? 0), 0) / weightSum : 0
   const sampled = Number.parseInt(image.blob.digest.slice(0, 8), 16) / 0xffffffff < ctx.spec.config.limits.reviewSampleRate
-  const reviewData = { descriptor, ...(styleMatch ? { styleMatch } : {}), ...(output.searchEvidence ? { searchEvidence: output.searchEvidence } : {}), taskRelevance: output.taskRelevance, score, ...(focused ? { subjectFocus: output.subjectFocus, subjectFocusVerdict: focusVerdict } : {}), reviewQueueReasons: [...(verdict === 'needs-review' ? ['unknown'] : []), ...evidenceIssues, ...(sampled ? ['random-sample'] : [])] }
+  const reviewData = { descriptor, ...(styleMatch ? { styleMatch } : {}), ...(output.searchEvidence ? { searchEvidence: output.searchEvidence } : {}), taskRelevance: output.taskRelevance, score, ...(focused ? { subjectFocus: output.subjectFocus, subjectFocusVerdict: focusVerdict } : {}), reviewQueueReasons: [...(verdict === 'needs-review' ? ['unknown'] : []), ...evidenceIssues, ...(subjectMatchStatus === 'unknown' ? ['reference-subject-unknown'] : []), ...(sampled ? ['random-sample'] : [])] }
   const assessment = assessmentSchema.parse({ schemaVersion: 1, profileId: actor.profileId, id: `assessment-${identity}`, createdAt: new Date().toISOString(), kind: 'assessment', imageVersionId: image.id, runId: ctx.runId, stage, ...(release.kind === 'release' ? { releaseId: release.id } : {}), standard: { kind: release.kind, id: release.id, contentDigest: release.contentDigest }, recipeId: release.recipe.id, reviewBundleId: requestId, technicalStatus: 'completed', verdict, ruleResults: results, cropPotential: output.cropPotential, preferenceScores: scores, data: toJson(reviewData) })
   const potential = candidatePotential ? searchPotentialForReview({ standard: release, image, assessment: { ...assessment, verdict }, output, focusRuleIds: checked.focusRuleIds, focusResults: checked.focusResults, focusVerdict, evidenceIssues, ...(ctx.spec.fixed.searchQuality === undefined ? {} : { quality: searchQualityPolicySchema.parse(ctx.spec.fixed.searchQuality) }) }) : undefined
   if (potential) return { assessment: { ...assessment, verdict: 'needs-review' as const, data: toJson({ ...reviewData, searchPotential: potential }) }, score }

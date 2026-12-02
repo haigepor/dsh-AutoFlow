@@ -48,12 +48,14 @@ import { createCanvasTaskDialog } from './canvas-task-dialog.tsx'
 import { createTaskHistory, createTaskResultsSkeleton } from './task-history.tsx'
 import { createWorkflowNavigation } from './workflow-navigation.tsx'
 import { createWorkbenchSelector } from './workbench-state.ts'
-import referenceEmptyArtwork from '../../assets/reference-collection-empty-v1.webp'
-import analysisScopeArtwork from '../../assets/analysis-scope-v1.webp'
-import analysisAnimation from '../../assets/analysis-status-animation-v2.webp'
-import analysisPoster from '../../assets/analysis-status-poster-v2.webp'
-import profileTabHighlight from '../../assets/profile-dimension-highlight-v1.webp'
+import { curatorArtworkUrl } from './artwork.ts'
 import { managedVision, visionModelKey, type VisionModelState } from './vision-models.ts'
+
+const referenceEmptyArtwork = curatorArtworkUrl('reference-collection-empty-v1.webp')
+const analysisScopeArtwork = curatorArtworkUrl('analysis-scope-v1.webp')
+const analysisAnimation = curatorArtworkUrl('analysis-status-animation-v2.webp')
+const analysisPoster = curatorArtworkUrl('analysis-status-poster-v2.webp')
+const profileTabHighlight = curatorArtworkUrl('profile-dimension-highlight-v1.webp')
 
 /** Narrow callbacks and an injected read hook keep Cordis outside the component tree. */
 export interface WorkbenchProps extends PropsRenderFactories {

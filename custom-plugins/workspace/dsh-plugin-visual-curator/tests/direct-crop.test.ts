@@ -902,3 +902,22 @@ test('direct-crop-start freezes the selected reasoningEffort for full-frame stag
     assert.equal(lowFrozen.processing?.reviewBudget?.reasoningEffort, 'low')
   } finally { await f.cleanup() }
 })
+
+for (const [count, allowPartial] of [[0, true], [1, false], [1, true]] as const) test(`v8 direct crop admission with ${count} fits and allowPartial=${allowPartial}`, async () => {
+  const f = await fixture()
+  try {
+    const imported = importedRecords(f.profileId, f.actor, await f.files.importFile(f.path, new AbortController().signal), { kind: 'local-import', description: 'Qualified search pixels' }, 'bytes-allowed')
+    const task = { kind: 'search', config: f.service.config, input: { targetCount: 2 }, fixed: { directCropAllowPartial: allowPartial, searchQuality: { version: 8, contactSheetProtocol: 'style-gate-v2', scopedUnreadableCriteria: true, contactSheetMaxCandidates: 24, candidateMultiplier: 2, boundaryScore: 0.75, maxBoundaryReviews: 1, preserveReferenceSubject: true, visualSeedLimit: 0, relatedSeedMinSimilarity: 0.7, relatedPerSeedLimit: 8 } } }
+    const source = runSchema.parse({ schemaVersion: 1, profileId: f.profileId, id: 'v8-partial-search', kind: 'run', createdAt: '2026-12-01T00:00:00.000Z', owner: { kind: 'profile' }, revision: 1, status: 'completed', stage: 'finalizing', outcome: 'source-exhausted', spec: toJson({ ...task, specDigest: contentDigest(task) }), data: { attemptId: 'search-attempt', attempts: 1, budget: { vision: 0, search: 0, downloadBytes: 0, deadlineAt: Date.now() + f.service.config.limits.deadlineMs }, checkpoint: {}, counts: {}, warnings: [], resultIds: [], requestIds: [] } })
+    const selected = selectionSchema.parse({ schemaVersion: 1, profileId: f.profileId, id: 'v8-fit-selection', kind: 'selection', createdAt: source.createdAt, runId: source.id, imageVersionId: imported.image.id, assessmentId: 'v8-fit-assessment', qualification: 'auto-qualified', rank: 0, warnings: [] })
+    await f.repository.commit({ aggregateId: 'v8-partial-source', expectedRevision: 0, operationId: 'v8-partial-source', request: {}, records: [...imported.records, source, ...(count ? [selected] : [])], state: {} })
+    const start = () => f.action('direct-crop-start', { operationId: 'v8-crop', name: 'Partial fit batch', source: { kind: 'search', runId: source.id } })
+    if (!count || !allowPartial) await assert.rejects(start(), { code: 'constraint-conflict' })
+    else {
+      const receipt = z.object({ runId: z.string() }).parse(await start())
+      await f.jobs.drain()
+      assert.equal(specOf(f.domain.require('run', receipt.runId)).input.searchSourceRunId, source.id)
+      assert.deepEqual(wallpaperStateSchema.parse(dataOf(f.domain.require('run', receipt.runId)).checkpoint.wallpaper).items.map(item => item.imageVersionId), [imported.image.id])
+    }
+  } finally { await f.cleanup() }
+})

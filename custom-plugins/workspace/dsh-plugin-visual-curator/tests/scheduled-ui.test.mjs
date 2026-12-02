@@ -10,8 +10,17 @@ import { JSDOM } from 'jsdom'
 
 const root = fileURLToPath(new URL('../', import.meta.url)), require = createRequire(import.meta.url)
 const React = require('react'), { act } = React, { createRoot } = require('react-dom/client')
-const names = ['Modal', 'Button', 'ImageLightbox']
-const contents = names.map(name => `import {${name}} from '../../../packages/client/ui-primitives/src/${name}.tsx'`).join('\n') + `\nimport {MenuItemButton} from '../../../packages/client/ui-primitives/src/Menu.tsx'; import {IconRefreshOutlineRegular} from '../../../packages/client/ui-primitives/src/icons/index.tsx'; export const ui={${names.join(',')},MenuItemButton,IconRefreshOutlineRegular}; export {createScheduledPipelineUi} from './src/client/scheduled-pipeline.tsx'; export {createScheduledRatings} from './src/client/scheduled-ratings.tsx'; export {activeScheduledTaskIds} from './src/client/scheduled-activity.ts'; export {zh} from './src/client/workbench-locale.ts'`
+const names = ['Modal', 'Button', 'ImageLightbox', 'Input', 'TextArea', 'Switch', 'SegmentedControl', 'Menu']
+const contents = names.map(name => `import {${name}} from '../../../packages/client/ui-primitives/src/${name}.tsx'`).join('\n') + `
+  import { MenuItemButton } from '../../../packages/client/ui-primitives/src/Menu.tsx'
+  import { IconRefreshOutlineRegular, IconClockOutlineRegular, IconChevronDownOutlineRegular } from '../../../packages/client/ui-primitives/src/icons/index.tsx'
+  export const ui = { ${names.join(',')}, MenuItemButton, IconRefreshOutlineRegular, IconClockOutlineRegular, IconChevronDownOutlineRegular }
+  export { createScheduledPipelineUi } from './src/client/scheduled-pipeline.tsx'
+  export { scheduledPipelinePrompt, readScheduledPipeline } from './src/shared/scheduled-pipeline.ts'
+  export { createScheduledRatings } from './src/client/scheduled-ratings.tsx'
+  export { activeScheduledTaskIds } from './src/client/scheduled-activity.ts'
+  export { zh } from './src/client/workbench-locale.ts'
+`
 const compiled = await build({ stdin: { contents, resolveDir: root, loader: 'ts' }, outfile: resolve(root, 'tests/scheduled-ui-memory.cjs'), bundle: true, write: false, external: ['react', 'react/*', 'react-dom', 'react-dom/*'], platform: 'node', format: 'cjs', loader: { '.css': 'empty', '.webp': 'empty' }, logLevel: 'silent' })
 const filename = resolve(root, 'tests/scheduled-ui-memory.cjs'), capsule = new Module(filename)
 capsule.filename = filename; capsule.paths = Module._nodeModulePaths(dirname(filename)); capsule._compile(compiled.outputFiles.find(file => file.path.endsWith('.cjs')).text, filename)
@@ -99,4 +108,130 @@ test('the task menu retries only failed items of the latest pipeline and disable
     await act(async () => rendered.unmount()); dom.window.close()
     for (const key of keys) { const descriptor = old.get(key); if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key] }
   }
+})
+
+async function openPipelineForm(t, initial) {
+  const dom = new JSDOM('<div id="root"></div>', { url: 'https://isolated.example/', pretendToBeVisual: true })
+  const globals = {
+    window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement,
+    HTMLButtonElement: dom.window.HTMLButtonElement, MutationObserver: dom.window.MutationObserver,
+    Element: dom.window.Element, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true,
+  }
+  const original = Object.getOwnPropertyDescriptors(globalThis)
+  Object.assign(globalThis, globals)
+  const rendered = createRoot(document.getElementById('root'))
+  t.after(async () => {
+    await act(async () => rendered.unmount())
+    dom.window.close()
+    for (const name of Object.keys(globals)) {
+      if (original[name]) Object.defineProperty(globalThis, name, original[name])
+      else delete globalThis[name]
+    }
+  })
+  const calls = [], requests = [], saved = []
+  const invoke = async operation => {
+    calls.push(operation)
+    switch (operation) {
+      case 'search-launch-options': return {
+        workspaces: [{ id: 'ws', title: 'Workspace', path: '/workspace' }],
+        conversationModels: [{ provider: 'native', model: 'main', label: 'Coordinator' }],
+        visionModels: [{ provider: 'native', providerName: 'Native', id: 'vision', name: 'Vision' }],
+        defaultTargetCount: 4, maxTargetCount: 20, previewSearch: true, agentBatchExecution: true,
+      }
+      case 'config-read': return { vision: { provider: 'native', model: 'vision' }, visionConfigured: true }
+      case 'server-reference-list': return { snapshotId: '2d46bd88-82f2-434a-85af-fb3330667784', startDate: '2026-11-01', endDate: '2026-11-28', ignored: 0, items: [] }
+      case 'wallpaper-options': {
+        const response = Promise.withResolvers()
+        requests.push(response)
+        return response.promise
+      }
+      default: throw new Error(`Unexpected operation ${operation}`)
+    }
+  }
+  const pipeline = capsule.exports.createScheduledPipelineUi(React, ui, createScheduledRatings(React, ui))
+  const button = label => [...document.querySelectorAll('button')].find(element => element.textContent === label)
+  const named = label => document.querySelector(`button[aria-label="${label}"]`)
+  const props = { invoke, t: key => zh[key], useScheduledPipelineProgress: select => select({ value: null }) }
+  const save = prompt => saved.push(capsule.exports.readScheduledPipeline(prompt))
+  const content = initial
+    ? React.createElement(pipeline.Editor, { ...props, value: capsule.exports.scheduledPipelinePrompt(initial), onChange: save })
+    : React.createElement(pipeline.Action, { ...props, onSelect: value => save(value.prompt) })
+  await act(async () => rendered.render(content))
+  const open = () => act(async () => button(initial ? zh.scheduledPipelineEdit : zh.scheduledPipeline).click())
+  await open()
+  return { button, named, open, saved, calls, requests }
+}
+
+test('search-only schedules can be saved while image options are pending or unavailable', async t => {
+  const { button, named, open, requests, saved } = await openPipelineForm(t)
+  const toggleCrop = () => act(async () => named(zh.scheduledPipelineDirectCrop).click())
+  const status = () => document.querySelector('.vc-sa-notice-row[role="status"][aria-busy="true"]')
+  assert.equal(document.querySelector('.vc-sa-skeleton'), null)
+  assert.equal(named(zh.scheduledWorkspace).textContent, 'Workspace · /workspace')
+  assert.equal(status().textContent, zh.scheduledPipelineImageOptionsLoading)
+  assert.equal(button(zh.scheduledNext).disabled, true)
+  await act(async () => document.querySelector('button[data-grade="A"]').click())
+  await toggleCrop()
+  assert.equal(status(), null)
+  assert.equal(button(zh.scheduledNext).disabled, false)
+  await act(async () => button(zh.scheduledNext).click())
+  assert.deepEqual(saved[0].grades, ['S'])
+  assert.equal(saved[0].directCrop, false)
+  assert.equal(saved[0].imageRoute, undefined)
+
+  await open()
+  assert.equal(named(zh.scheduledPipelineDirectCrop).getAttribute('aria-checked'), 'false')
+  await toggleCrop()
+  await act(async () => requests.at(-1).reject(new Error('Image catalog unavailable')))
+  const error = document.querySelector('.vc-sa-card [role="alert"]')
+  assert.equal(error.textContent, zh.scheduledPipelineImageOptionsFailed)
+  assert.equal(button(zh.scheduledNext).disabled, true)
+  await toggleCrop()
+  assert.equal(document.querySelector('[role="alert"]'), null)
+  await act(async () => button(zh.scheduledNext).click())
+  assert.equal(saved.length, 2)
+  assert.equal(saved[1].directCrop, false)
+})
+
+test('retrying the image catalog keeps the edited schedule and its saved image account and model', async t => {
+  const imageRoute = { imageProvider: 'visual-curator-openai', imageSourceId: 'pinned', imageModel: 'pinned-model' }
+  const initial = {
+    version: 1, grades: ['S', 'A'], maxImagesPerRun: 5, targetCountPerImage: 4, workspaceId: 'ws',
+    taskBrief: 'Find mountain photographs', conversationModel: { provider: 'native', model: 'main' },
+    visionModel: { provider: 'native', model: 'vision' }, reasoningEffort: 'high', directCrop: true, imageRoute,
+  }
+  const { button, named, requests, saved, calls } = await openPipelineForm(t, initial)
+  assert.equal(button(zh.scheduledApply).disabled, true)
+  const brief = document.querySelector('textarea')
+  await act(async () => requests[0].reject(new Error('Image catalog unavailable')))
+  assert.equal(document.querySelector('.vc-sa-card [role="alert"]').textContent, zh.scheduledPipelineImageOptionsFailed)
+  await act(async () => document.querySelector('button[data-grade="S"]').click())
+  await act(async () => button(zh.retry).click())
+  assert.equal(document.querySelector('[role="alert"]'), null)
+  assert.equal(document.querySelector('.vc-sa-notice-row[role="status"]').textContent, zh.scheduledPipelineImageOptionsLoading)
+  assert.equal(requests.length, 2)
+  const sources = ['default', 'pinned'].map(id => ({ id, name: `${id} key`, available: true, models: [{ id: `${id}-model`, name: `${id} model` }] }))
+  const catalog = {
+    settings: { imageProvider: 'visual-curator-openai', imageSourceId: 'default', imageModel: 'default-model' },
+    providers: [{ id: 'visual-curator-openai', name: 'API key', models: [], sources }], models: [],
+  }
+  const failedSource = { ...sources[1], models: [], modelError: 'IMAGE_MODEL_CATALOG_FAILED' }
+  await act(async () => requests[1].resolve({ ...catalog, providers: [{ ...catalog.providers[0], sources: [sources[0], failedSource] }] }))
+  assert.match(document.querySelector('.vc-sa-card [role="alert"]').textContent, /IMAGE_MODEL_CATALOG_FAILED/)
+  assert.equal(button(zh.scheduledApply).disabled, true)
+  await act(async () => button(zh.retry).click())
+  assert.equal(requests.length, 3, 'A user retry refreshes even a freshly cached catalog with a failed account')
+  assert.equal(button(zh.retry).disabled, true)
+  await act(async () => requests[2].resolve(catalog))
+  assert.equal(document.querySelector('.vc-sa-card [role="alert"]'), null)
+  assert.equal(document.querySelector('textarea'), brief)
+  assert.equal(named(zh.imageGenerationApiKey).textContent, 'pinned key')
+  assert.equal(named(zh.wallpaperImageModel).textContent, 'pinned model')
+  assert.equal(button(zh.scheduledApply).disabled, false)
+  await act(async () => button(zh.scheduledApply).click())
+  assert.deepEqual(saved[0].imageRoute, imageRoute)
+  assert.equal(saved[0].taskBrief, initial.taskBrief)
+  assert.deepEqual(saved[0].grades, ['A'])
+  assert.equal(calls.filter(operation => operation === 'config-read').length, 1)
+  assert.equal(calls.filter(operation => operation === 'search-launch-options').length, 1)
 })

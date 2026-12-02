@@ -51,10 +51,18 @@ export interface DomainAdapter {
   readonly immutableReads?: boolean
   /** Whether records validate at first access instead of repository construction. */
   readonly lazyReads?: boolean
+  /** Whether manifests have already passed the repository's manifest schema at storage open. */
+  readonly prevalidatedManifests?: boolean
+  /** Throws if storage has closed or its durable state is unknown. */
+  assertReadable?(): void
   /** @param key Immutable physical key. @returns Stored dependency, including uncommitted objects. */
   readRecord(key: string): CuratorRecord | undefined
   /** @param keys Immutable dependencies to prefetch without blocking synchronous reads. @returns Completion after schema validation. */
   hydrateRecords?(keys: readonly string[]): Promise<void>
+  /** @param key Immutable dependency key. @returns Whether the dependency needs no prefetch. */
+  isRecordLoaded?(key: string): boolean
+  /** @param keys Dependencies to evict from memory. @returns After the cache has released the keys. */
+  releaseRecords?(keys: readonly string[]): Promise<void>
   /** @returns Current aggregate manifests. */
   manifests(): AggregateManifest[]
   /** @param key Immutable physical key. @param record Validated dependency. */
@@ -71,6 +79,8 @@ export interface DomainAdapter {
 /** Production persistence over ctx.storageDomain. */
 export class StorageDomainAdapter implements DomainAdapter {
   readonly immutableReads = true
+  readonly prevalidatedManifests = true
+  private recordRefCounts: Map<string, number> | undefined
   /** @param domain Validated base domain. @param incremental Optional authoritative per-record writes over the frozen base. @param lazyReads Whether the incremental table loads and validates records on first access; defaults to the existing explicit-hydration behavior. */
   constructor(private readonly domain: StorageHandle, private readonly incremental?: IncrementalHandle, readonly lazyReads = false) {
     for (const [key, manifest] of incremental?.table('manifests').entries() ?? []) if (key !== manifestStorageKey(manifest.aggregateId)) throw new CuratorError('reference-unavailable', 'storage-open', 'An incremental manifest has a mismatched physical key.')
@@ -83,6 +93,21 @@ export class StorageDomainAdapter implements DomainAdapter {
     return incremental?.get(key) ?? this.domain.table('records').get(key)
   }
   async hydrateRecords(keys: readonly string[]): Promise<void> { await this.incremental?.table('records').hydrate(keys) }
+  isRecordLoaded(key: string): boolean {
+    return !this.incremental || this.incremental.table('records').isLoaded(key)
+  }
+  async releaseRecords(keys: readonly string[]): Promise<void> {
+    if (!this.incremental || !keys.length) return
+    try { await this.incremental.table('records').release(keys) }
+    catch (error) {
+      // A cache eviction can fail after durable storage has already closed.
+      void error
+    }
+  }
+  assertReadable(): void {
+    void this.domain.table('manifests').size
+    void this.incremental?.table('manifests').size
+  }
   manifests(): AggregateManifest[] {
     const manifests = new Map(this.domain.table('manifests').entries())
     for (const [, manifest] of this.incremental?.table('manifests').entries() ?? []) {
@@ -112,13 +137,39 @@ export class StorageDomainAdapter implements DomainAdapter {
         if (!value || contentDigest(value) !== pointer.digest) throw new CuratorError('reference-unavailable', 'storage-write', 'A manifest dependency is missing or does not match its content key.')
       }
     }
+    const manifests = this.incremental.table('manifests')
     const storageKey = manifestStorageKey(manifest.aggregateId)
-    const previous = this.incremental.table('manifests').get(storageKey) ?? this.domain.table('manifests').get(manifest.aggregateId)
-    await this.incremental.table('manifests').put(storageKey, manifest)
-    const candidates = previous?.records.filter(pointer => !manifest.records.some(next => next.key === pointer.key)) ?? []
-    const allManifests = candidates.length ? this.manifests() : undefined
-    const replaced = candidates.filter(pointer => !allManifests!.some(m => m.aggregateId !== manifest.aggregateId && m.records.some(p => p.key === pointer.key))).map(pointer => pointer.key)
-    if (replaced.length) await records.release(replaced)
+    const previous = manifests.get(storageKey) ?? this.domain.table('manifests').get(manifest.aggregateId)
+    const counts = this.recordRefCounts ??= this.countRecordReferences()
+    const previousKeys = new Set(previous?.records.map(pointer => pointer.key))
+    const nextKeys = new Set(manifest.records.map(pointer => pointer.key))
+    await manifests.put(storageKey, manifest)
+    for (const key of nextKeys) {
+      if (!previousKeys.has(key)) counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    const replaced: string[] = []
+    for (const key of previousKeys) {
+      if (nextKeys.has(key)) continue
+      const count = counts.get(key)! - 1
+      if (count > 0) counts.set(key, count)
+      else {
+        counts.delete(key)
+        replaced.push(key)
+      }
+    }
+    if (!replaced.length) return
+    try { await records.release(replaced) }
+    catch (releaseError) {
+      // Cache eviction is optional after the manifest is durable.
+      void releaseError
+    }
+  }
+  private countRecordReferences(): Map<string, number> {
+    const counts = new Map<string, number>()
+    for (const manifest of this.manifests()) {
+      for (const key of new Set(manifest.records.map(pointer => pointer.key))) counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    return counts
   }
   orphanRecordKeys(referenced: ReadonlySet<string>): string[] {
     if (!this.incremental) return []
@@ -188,17 +239,64 @@ export interface CommitInput {
 /** Returned unchanged on an idempotent retry, even after subsequent edits. */
 export interface CommitResult { revision: number; state: Json }
 
+type RecordPointer = AggregateManifest['records'][number]
+interface ManifestIndex {
+  manifestsById: Map<string, AggregateManifest>
+  pointers: Map<string, RecordPointer>
+  ownerByIdentity: Map<string, string>
+  receiptOwner: Map<string, string>
+  idsByKind: Map<string, Set<string>>
+  sortedIdsByKind: Map<string, string[]>
+  revisionDigest: string | undefined
+  sharedIdentities: boolean
+}
+
+function indexPointer(index: ManifestIndex, aggregateId: string, pointer: RecordPointer): void {
+  const identity = `${pointer.kind}:${pointer.id}`
+  const owner = index.ownerByIdentity.get(identity)
+  if (owner !== undefined && owner !== aggregateId) {
+    index.sharedIdentities = true
+    return
+  }
+  index.pointers.set(identity, pointer)
+  if (owner !== undefined) return
+  index.ownerByIdentity.set(identity, aggregateId)
+  const ids = index.idsByKind.get(pointer.kind) ?? new Set<string>()
+  ids.add(pointer.id)
+  index.idsByKind.set(pointer.kind, ids)
+  index.sortedIdsByKind.delete(pointer.kind)
+}
+
+function indexManifests(manifests: AggregateManifest[]): ManifestIndex {
+  const index: ManifestIndex = {
+    manifestsById: new Map(), pointers: new Map(), ownerByIdentity: new Map(), receiptOwner: new Map(),
+    idsByKind: new Map(), sortedIdsByKind: new Map(), revisionDigest: undefined, sharedIdentities: false,
+  }
+  for (const manifest of manifests) {
+    index.manifestsById.set(manifest.aggregateId, manifest)
+    for (const pointer of manifest.records) {
+      if (index.ownerByIdentity.get(`${pointer.kind}:${pointer.id}`) !== manifest.aggregateId) indexPointer(index, manifest.aggregateId, pointer)
+    }
+    for (const operationId of Object.keys(manifest.receipts)) {
+      if (!index.receiptOwner.has(operationId)) index.receiptOwner.set(operationId, manifest.aggregateId)
+      else index.sharedIdentities = true
+    }
+  }
+  return index
+}
+
 /** Serial aggregate writer; owns revision checks, request receipts and visibility. */
 export class DomainRepository {
   private chain: Promise<void> = Promise.resolve()
   private closed = false
+  private readonly prefetchLeases = new Map<string, number>()
   private readonly verifiedObjects = new WeakMap<object, string>()
-  private snapshotCache: { manifests: AggregateManifest[]; manifestsById: Map<string, AggregateManifest>; pointers: Map<string, AggregateManifest['records'][number]>; idsByKind: Map<string, string[]>; revisionDigest: string } | undefined
-  private readScope: { identity: object; pointers: Map<string, AggregateManifest['records'][number]>; idsByKind: Map<string, string[]>; records: Map<string, CuratorRecord | undefined>; revisionDigest: string } | undefined
+  private snapshotCache: ManifestIndex | undefined
+  private readScope: { identity: object; index: ManifestIndex; records: Map<RecordPointer, CuratorRecord> } | undefined
   /** @param profileId Owning profile. @param adapter Storage-domain or deterministic fixture. @param commitRetry Current finite retry policy for acknowledged-safe file replacement failures. */
   constructor(readonly profileId: string, private readonly adapter: DomainAdapter, private readonly commitRetry?: () => { attempts: number; delayMs: number }) {
     for (const manifest of adapter.manifests()) {
-      manifestSchema.parse(manifest)
+      if (!adapter.prevalidatedManifests) manifestSchema.parse(manifest)
       this.assertProfile(manifest.profileId)
       if (adapter.lazyReads) continue
       for (const pointer of manifest.records) {
@@ -210,45 +308,59 @@ export class DomainRepository {
       }
     }
   }
-  private cachedIndex() {
+  private cachedIndex(): ManifestIndex | undefined {
+    this.adapter.assertReadable?.()
     if (!this.adapter.immutableReads) return undefined
-    if (!this.snapshotCache) {
-      const manifests = this.adapter.manifests()
-      const manifestsById = new Map<string, AggregateManifest>()
-      const pointers = new Map<string, AggregateManifest['records'][number]>()
-      const idsByKind = new Map<string, string[]>()
-      const revisions: [string, number][] = []
-      for (const manifest of manifests) {
-        manifestsById.set(manifest.aggregateId, manifest)
-        revisions.push([manifest.aggregateId, manifest.revision])
-        for (const pointer of manifest.records) {
-          const identity = `${pointer.kind}:${pointer.id}`
-          if (!pointers.has(identity)) {
-            pointers.set(identity, pointer)
-            const ids = idsByKind.get(pointer.kind) ?? []
-            ids.push(pointer.id)
-            idsByKind.set(pointer.kind, ids)
-          }
-        }
-      }
-      this.snapshotCache = { manifests, manifestsById, pointers, idsByKind, revisionDigest: contentDigest(revisions) }
+    return this.snapshotCache ??= indexManifests(this.adapter.manifests())
+  }
+  private applyCommittedManifestToCache(previous: AggregateManifest | undefined, manifest: AggregateManifest): void {
+    const index = this.snapshotCache
+    if (!index) return
+    if (index.sharedIdentities) {
+      // Existing duplicate owners keep manifest-order precedence.
+      this.snapshotCache = undefined
+      return
     }
-    return this.snapshotCache
+    index.manifestsById.set(manifest.aggregateId, manifest)
+    const nextIdentities = new Set(manifest.records.map(pointer => `${pointer.kind}:${pointer.id}`))
+    for (const pointer of previous?.records ?? []) {
+      const identity = `${pointer.kind}:${pointer.id}`
+      if (nextIdentities.has(identity)) continue
+      index.pointers.delete(identity)
+      index.ownerByIdentity.delete(identity)
+      index.idsByKind.get(pointer.kind)?.delete(pointer.id)
+      index.sortedIdsByKind.delete(pointer.kind)
+    }
+    for (const pointer of manifest.records) indexPointer(index, manifest.aggregateId, pointer)
+    for (const operationId of Object.keys(previous?.receipts ?? {})) {
+      if (!Object.hasOwn(manifest.receipts, operationId)) index.receiptOwner.delete(operationId)
+    }
+    for (const operationId of Object.keys(manifest.receipts)) index.receiptOwner.set(operationId, manifest.aggregateId)
+    index.revisionDigest = undefined
+  }
+  private readIndex(): ManifestIndex | undefined {
+    return this.readScope?.index ?? this.cachedIndex()
+  }
+  private currentManifest(aggregateId: string): AggregateManifest | undefined {
+    const index = this.readIndex()
+    return index ? index.manifestsById.get(aggregateId) : this.adapter.manifests().find(manifest => manifest.aggregateId === aggregateId)
+  }
+  private currentManifests(): AggregateManifest[] {
+    const index = this.readIndex()
+    return index ? [...index.manifestsById.values()] : this.adapter.manifests()
   }
   /** @param aggregateId Aggregate identity. @returns Cloned current manifest or absence. */
   manifest(aggregateId: string): AggregateManifest | undefined {
-    const cached = this.cachedIndex()
-    return structuredClone(cached ? cached.manifestsById.get(aggregateId) : this.adapter.manifests().find(m => m.aggregateId === aggregateId))
+    return structuredClone(this.currentManifest(aggregateId))
   }
   /** @param aggregateId Aggregate identity. @returns Cloned state and revision without copying historical receipts. */
   manifestState(aggregateId: string): { aggregateId: string; revision: number; state: Json } | undefined {
-    const cached = this.cachedIndex()
-    const found = cached ? cached.manifestsById.get(aggregateId) : this.adapter.manifests().find(m => m.aggregateId === aggregateId)
+    const found = this.currentManifest(aggregateId)
     return found ? { aggregateId: found.aggregateId, revision: found.revision, state: structuredClone(found.state) } : undefined
   }
   /** @param prefix Optional aggregate-ID prefix or prefixes. @returns Cloned states and revisions without copying historical receipts. */
   manifestStates(prefix?: string | readonly string[]): Array<{ aggregateId: string; revision: number; state: Json }> {
-    const manifests = this.cachedIndex()?.manifests ?? this.adapter.manifests()
+    const manifests = this.currentManifests()
     const prefixes = typeof prefix === 'string' ? [prefix] : prefix
     const matched = prefixes === undefined ? manifests : manifests.filter(manifest => prefixes.some(value => manifest.aggregateId.startsWith(value)))
     return matched.map(manifest => ({ aggregateId: manifest.aggregateId, revision: manifest.revision, state: structuredClone(manifest.state) }))
@@ -260,24 +372,35 @@ export class DomainRepository {
    * @returns Projected values for matching manifests.
    */
   projectManifestStates<T>(prefix: string | readonly string[] | undefined, read: (entry: { aggregateId: string; revision: number; state: Readonly<Json> }) => T): T[] {
-    const manifests = this.cachedIndex()?.manifests ?? this.adapter.manifests()
+    const manifests = this.currentManifests()
     const prefixes = typeof prefix === 'string' ? [prefix] : prefix
     const matched = prefixes === undefined ? manifests : manifests.filter(manifest => prefixes.some(value => manifest.aggregateId.startsWith(value)))
     return matched.map(manifest => read({ aggregateId: manifest.aggregateId, revision: manifest.revision, state: manifest.state }))
   }
   /** @param operationId Durable idempotency key. @returns Independent copy of the matching receipt, without copying unrelated history. */
   receipt(operationId: string): AggregateManifest['receipts'][string] | undefined {
-    for (const manifest of this.cachedIndex()?.manifests ?? this.adapter.manifests()) if (manifest.receipts[operationId]) return structuredClone(manifest.receipts[operationId])
-    return undefined
+    const found = this.receiptManifest(operationId, this.readIndex())?.receipts[operationId]
+    return found ? structuredClone(found) : undefined
+  }
+  private receiptManifest(operationId: string, index: ManifestIndex | undefined, manifests?: AggregateManifest[]): AggregateManifest | undefined {
+    if (!index || Object.hasOwn(Object.prototype, operationId)) {
+      return (manifests ?? this.currentManifests()).find(manifest => manifest.receipts[operationId])
+    }
+    const owner = index.receiptOwner.get(operationId)
+    return owner === undefined ? undefined : index.manifestsById.get(owner)
   }
   /** @param prefix Optional aggregate-ID prefix or prefixes applied before cloning private receipts. @returns Independent matching commit manifests, or all manifests when no prefix is supplied. */
   manifests(prefix?: string | readonly string[]): AggregateManifest[] {
-    const manifests = this.cachedIndex()?.manifests ?? this.adapter.manifests()
+    const manifests = this.currentManifests()
     const prefixes = typeof prefix === 'string' ? [prefix] : prefix
     return structuredClone(prefixes === undefined ? manifests : manifests.filter(manifest => prefixes.some(value => manifest.aggregateId.startsWith(value))))
   }
   /** @returns Revision-only cache identity without copying historical requests or responses. */
-  revisionDigest(): string { return this.readScope?.revisionDigest ?? this.cachedIndex()?.revisionDigest ?? contentDigest(this.adapter.manifests().map(manifest => [manifest.aggregateId, manifest.revision])) }
+  revisionDigest(): string {
+    const index = this.readIndex()
+    if (!index) return contentDigest(this.adapter.manifests().map(manifest => [manifest.aggregateId, manifest.revision]))
+    return index.revisionDigest ??= contentDigest(Array.from(index.manifestsById.values(), manifest => [manifest.aggregateId, manifest.revision]))
+  }
   /** @returns An opaque identity valid only inside the current synchronous read; absence prevents reuse across independent reads. */
   readSnapshotIdentity(): object | undefined { return this.readScope?.identity }
   /** Reuse verified records only during a synchronous read; caller mutations still receive independent clones.
@@ -286,23 +409,8 @@ export class DomainRepository {
    */
   readSnapshot<T>(read: () => T): T {
     if (this.readScope) return read()
-    const cached = this.cachedIndex()
-    if (cached) {
-      this.readScope = { identity: {}, pointers: cached.pointers, idsByKind: cached.idsByKind, records: new Map(), revisionDigest: cached.revisionDigest }
-      try { return read() } finally { this.readScope = undefined }
-    }
-    const pointers = new Map<string, AggregateManifest['records'][number]>()
-    const idsByKind = new Map<string, string[]>()
-    const revisions: [string, number][] = []
-    for (const manifest of this.adapter.manifests()) {
-      revisions.push([manifest.aggregateId, manifest.revision])
-      for (const pointer of manifest.records) {
-        const identity = `${pointer.kind}:${pointer.id}`
-        if (!pointers.has(identity)) { pointers.set(identity, pointer); const ids = idsByKind.get(pointer.kind) ?? []; ids.push(pointer.id); idsByKind.set(pointer.kind, ids) }
-      }
-    }
-    // 修订身份与指针来自同一次读取；离开同步作用域后不保留历史内容或信任结果。
-    this.readScope = { identity: {}, pointers, idsByKind, records: new Map(), revisionDigest: contentDigest(revisions) }
+    const index = this.cachedIndex() ?? indexManifests(this.adapter.manifests())
+    this.readScope = { identity: {}, index, records: new Map() }
     try { return read() } finally { this.readScope = undefined }
   }
   /** @param kind Record tag. @param id Logical record ID. @returns Only committed records. */
@@ -319,6 +427,53 @@ export class DomainRepository {
     const keys = this.adapter.manifests().flatMap(manifest => manifest.records.filter(pointer => kinds.some(kind => kind === pointer.kind)).map(pointer => pointer.key))
     await this.adapter.hydrateRecords([...new Set(keys)])
   }
+  /** Prefetch committed dependencies in bounded batches. Adapters without selective reads return an empty list.
+   * @param aggregateIds Owning aggregates.
+   * @param kinds Record tags needed by the reader.
+   * @param chunkSize Maximum keys per batch, defaulting to 64.
+   * @param signal Optional cancellation signal. Cancellation releases this call's prefetched keys.
+   * @returns Leased cache keys that the reader must release after projecting their records.
+   */
+  async hydrateAggregates(aggregateIds: readonly string[], kinds: readonly RecordKind[], chunkSize = 64, signal?: AbortSignal): Promise<string[]> {
+    if (!this.adapter.hydrateRecords || !this.adapter.isRecordLoaded) return []
+    const keys = this.readSnapshot(() => new Set(aggregateIds.flatMap(aggregateId =>
+      kinds.flatMap(kind => this.pointersIn(aggregateId, kind).map(pointer => pointer.key)))))
+    const pending = [...keys]
+    const loaded: string[] = []
+    const limit = Math.max(1, Math.floor(chunkSize))
+    try {
+      for (let offset = 0; offset < pending.length; offset += limit) {
+        signal?.throwIfAborted()
+        const chunk: string[] = []
+        for (const key of pending.slice(offset, offset + limit)) {
+          const inCache = this.adapter.isRecordLoaded(key)
+          const leases = this.prefetchLeases.get(key)
+          if (inCache && leases === undefined) continue
+          this.prefetchLeases.set(key, (leases ?? 0) + 1)
+          loaded.push(key)
+          if (!inCache) chunk.push(key)
+        }
+        if (chunk.length) await this.adapter.hydrateRecords(chunk)
+        if (offset + limit < pending.length) await new Promise<void>(resolveYield => setImmediate(resolveYield))
+      }
+      signal?.throwIfAborted()
+      return loaded
+    } catch (error) {
+      await this.releaseRecordKeys(loaded)
+      throw error
+    }
+  }
+  /** @param keys Leased dependencies. @returns After the last lease's cached bodies have been released. */
+  async releaseRecordKeys(keys: readonly string[]): Promise<void> {
+    const released: string[] = []
+    for (const key of keys) {
+      const leases = this.prefetchLeases.get(key)
+      if (leases === undefined) continue
+      if (leases === 1) { this.prefetchLeases.delete(key); released.push(key) }
+      else this.prefetchLeases.set(key, leases - 1)
+    }
+    if (released.length) await this.adapter.releaseRecords?.(released)
+  }
   private assertVerifiedRecord(value: CuratorRecord | undefined, expectedDigest: string): CuratorRecord {
     if (!value) throw new CuratorError('reference-unavailable', 'storage-read', 'Committed data is missing or has changed.')
     if (this.adapter.immutableReads && this.verifiedObjects.get(value) === expectedDigest) return value
@@ -327,30 +482,26 @@ export class DomainRepository {
     if (this.adapter.immutableReads) this.verifiedObjects.set(value, expectedDigest)
     return value
   }
-  private verifiedRecord<K extends RecordKind>(kind: K, id: string): RecordOf<K> | undefined {
-    if (this.readScope) {
-      const identity = `${kind}:${id}`, { pointers, records } = this.readScope
-      if (!records.has(identity)) {
-        const pointer = pointers.get(identity)
-        if (!pointer) return undefined
-        const value = this.assertVerifiedRecord(this.adapter.readRecord(pointer.key), pointer.digest)
-        records.set(identity, value)
-      }
-      const value = records.get(identity)
-      return value?.kind === kind ? value as RecordOf<K> : undefined
+  private readPointer<K extends RecordKind>(kind: K, pointer: RecordPointer): RecordOf<K> | undefined {
+    const records = this.readScope?.records
+    let value = records?.get(pointer)
+    if (!value) {
+      value = this.assertVerifiedRecord(this.adapter.readRecord(pointer.key), pointer.digest)
+      records?.set(pointer, value)
     }
-    const cached = this.cachedIndex()
-    if (cached) {
-      const pointer = cached.pointers.get(`${kind}:${id}`)
-      if (!pointer) return undefined
-      const value = this.assertVerifiedRecord(this.adapter.readRecord(pointer.key), pointer.digest)
-      return value.kind === kind ? value as RecordOf<K> : undefined
+    return value.kind === kind ? value as RecordOf<K> : undefined
+  }
+  private verifiedRecord<K extends RecordKind>(kind: K, id: string): RecordOf<K> | undefined {
+    const index = this.readIndex()
+    if (index) {
+      const pointer = index.pointers.get(`${kind}:${id}`)
+      return pointer ? this.readPointer(kind, pointer) : undefined
     }
     for (const manifest of this.adapter.manifests()) {
       const pointer = manifest.records.find(p => p.kind === kind && p.id === id)
       if (!pointer) continue
-      const value = this.assertVerifiedRecord(this.adapter.readRecord(pointer.key), pointer.digest)
-      if (value.kind === kind) return value as RecordOf<K>
+      const value = this.readPointer(kind, pointer)
+      if (value) return value
     }
     return undefined
   }
@@ -362,17 +513,123 @@ export class DomainRepository {
     return this.readSnapshot(() => {
       const value = this.verifiedRecord(kind, id)
       if (!value) return undefined
-      return structuredClone(read(value, this.readScope!.pointers.get(`${kind}:${id}`)!.digest))
+      return structuredClone(read(value, this.readScope!.index.pointers.get(`${kind}:${id}`)!.digest))
     })
+  }
+  /** @param kind Record tag. @param id Committed identity. @returns The owning aggregate, or absence for an unknown record. */
+  ownerOf(kind: RecordKind, id: string): string | undefined {
+    const index = this.readIndex()
+    if (index) return index.ownerByIdentity.get(`${kind}:${id}`)
+    return this.adapter.manifests().find(manifest => manifest.records.some(pointer => pointer.kind === kind && pointer.id === id))?.aggregateId
+  }
+  private pointersIn(aggregateId: string, kind: RecordKind): RecordPointer[] {
+    const manifest = this.currentManifest(aggregateId)
+    if (!manifest) return []
+    const byId = new Map<string, RecordPointer>()
+    for (const pointer of manifest.records) {
+      if (pointer.kind === kind && !byId.has(pointer.id)) byId.set(pointer.id, pointer)
+    }
+    return [...byId.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  }
+  /** @param aggregateId Owning aggregate. @param kind Record tag. @returns Committed IDs in ascending order without reading their bodies, or an empty array for an absent aggregate. */
+  recordIdsIn<K extends RecordKind>(aggregateId: string, kind: K): string[] {
+    return this.pointersIn(aggregateId, kind).map(pointer => pointer.id)
+  }
+  /** @param aggregateId Owning aggregate. @param kind Record tag. @returns Independent verified records in ascending ID order, or an empty array for an absent aggregate. */
+  listIn<K extends RecordKind>(aggregateId: string, kind: K): RecordOf<K>[] {
+    const records: RecordOf<K>[] = []
+    for (const pointer of this.pointersIn(aggregateId, kind)) {
+      const record = this.readPointer(kind, pointer)
+      if (record) records.push(structuredClone(record))
+    }
+    return records
+  }
+  /**
+   * @param aggregateId Owning aggregate.
+   * @param kind Record tag.
+   * @param predicate Synchronous predicate that neither mutates nor retains its input.
+   * @returns An independent copy of the first verified match in ascending ID order, or absence.
+   */
+  findIn<K extends RecordKind>(aggregateId: string, kind: K, predicate: (record: Readonly<RecordOf<K>>) => boolean): RecordOf<K> | undefined {
+    for (const pointer of this.pointersIn(aggregateId, kind)) {
+      const value = this.readPointer(kind, pointer)
+      if (value && predicate(value)) return structuredClone(value)
+    }
+    return undefined
+  }
+  /**
+   * @param aggregateId Owning aggregate.
+   * @param kind Record tag.
+   * @param read Synchronous projection of the verified record and digest. Return undefined to omit a record.
+   * @returns Independent projected values in ascending ID order, or an empty array for an absent aggregate.
+   */
+  projectIn<K extends RecordKind, T>(aggregateId: string, kind: K, read: (record: Readonly<RecordOf<K>>, digest: string) => T | undefined): T[] {
+    const projected: T[] = []
+    for (const pointer of this.pointersIn(aggregateId, kind)) {
+      const record = this.readPointer(kind, pointer)
+      if (!record) continue
+      const value = read(record, pointer.digest)
+      if (value !== undefined) projected.push(structuredClone(value))
+    }
+    return projected
   }
   /** @param kind Record tag. @returns Independent committed identities in stable order, without loading record bodies. */
   recordIds<K extends RecordKind>(kind: K): string[] {
-    const ids = this.readScope ? this.readScope.idsByKind.get(kind) ?? [] : this.cachedIndex()?.idsByKind.get(kind) ?? new Set(this.adapter.manifests().flatMap(manifest => manifest.records.filter(pointer => pointer.kind === kind).map(pointer => pointer.id)))
-    return [...ids].sort()
+    const index = this.readIndex()
+    if (!index) return [...new Set(this.adapter.manifests().flatMap(manifest => manifest.records.filter(pointer => pointer.kind === kind).map(pointer => pointer.id)))].sort()
+    let sorted = index.sortedIdsByKind.get(kind)
+    if (!sorted) {
+      sorted = [...(index.idsByKind.get(kind) ?? [])].sort()
+      index.sortedIdsByKind.set(kind, sorted)
+    }
+    return [...sorted]
   }
   /** @param kind Record tag. @returns Committed records in stable ID order. */
   list<K extends RecordKind>(kind: K): RecordOf<K>[] {
     return this.readSnapshot(() => this.recordIds(kind).map(id => this.get(kind, id)).filter((record): record is RecordOf<K> => record !== undefined))
+  }
+  /** @param kind Record tag. @param predicate Synchronous reader that neither mutates nor retains its input. @returns Independent matching records in stable ID order. */
+  filter<K extends RecordKind>(kind: K, predicate: (record: Readonly<RecordOf<K>>) => boolean): RecordOf<K>[] {
+    return this.readSnapshot(() => {
+      const matches: RecordOf<K>[] = []
+      for (const id of this.recordIds(kind)) {
+        const value = this.verifiedRecord(kind, id)
+        if (value && predicate(value)) matches.push(structuredClone(value))
+      }
+      return matches
+    })
+  }
+  /** @param kind Record tag. @param predicate Synchronous reader that neither mutates nor retains its input. @returns A copy of the first matching record, or absence. */
+  find<K extends RecordKind>(kind: K, predicate: (record: Readonly<RecordOf<K>>) => boolean): RecordOf<K> | undefined {
+    const found = this.firstMatch(kind, predicate)
+    return found ? structuredClone(found) : undefined
+  }
+  /** @param kind Record tag. @param predicate Synchronous reader that neither mutates nor retains its input. @returns Whether any committed record matches. */
+  some<K extends RecordKind>(kind: K, predicate: (record: Readonly<RecordOf<K>>) => boolean): boolean {
+    return this.firstMatch(kind, predicate) !== undefined
+  }
+  private firstMatch<K extends RecordKind>(kind: K, predicate: (record: Readonly<RecordOf<K>>) => boolean): RecordOf<K> | undefined {
+    return this.readSnapshot(() => {
+      for (const id of this.recordIds(kind)) {
+        const value = this.verifiedRecord(kind, id)
+        if (value && predicate(value)) return value
+      }
+      return undefined
+    })
+  }
+  /** @param kind Record tag. @param read Synchronous projection of the verified record and digest. Return undefined to omit a record. @returns Independent projections in stable ID order. */
+  projectAll<K extends RecordKind, T>(kind: K, read: (record: Readonly<RecordOf<K>>, digest: string) => T | undefined): T[] {
+    return this.readSnapshot(() => {
+      const projected: T[] = []
+      for (const id of this.recordIds(kind)) {
+        const value = this.verifiedRecord(kind, id)
+        if (!value) continue
+        const pointer = this.readScope!.index.pointers.get(`${kind}:${id}`)!
+        const result = read(value, pointer.digest)
+        if (result !== undefined) projected.push(structuredClone(result))
+      }
+      return projected
+    })
   }
   /** @param input Complete aggregate mutation. @returns Original operation receipt after durability. */
   commit(input: CommitInput): Promise<CommitResult> {
@@ -383,15 +640,16 @@ export class DomainRepository {
   }
   private async commitNow(input: CommitInput): Promise<CommitResult> {
     const requestDigest = contentDigest(input.request)
-    const manifests = this.adapter.manifests()
+    const index = this.cachedIndex()
+    const manifests = !index || index.sharedIdentities ? this.adapter.manifests() : undefined
+    const receiptManifest = this.receiptManifest(input.operationId, index, manifests)
+    const receipt = receiptManifest?.receipts[input.operationId]
     // Receipt lookup precedes revision checks: a retry uses its original revision.
-    for (const manifest of manifests) {
-      const receipt = manifest.receipts[input.operationId]
-      if (!receipt) continue
-      if (manifest.aggregateId !== input.aggregateId || receipt.requestDigest !== requestDigest) throw new CuratorError('operation-conflict', 'storage-commit', 'Operation ID was already used for different input.')
+    if (receipt) {
+      if (receiptManifest.aggregateId !== input.aggregateId || receipt.requestDigest !== requestDigest) throw new CuratorError('operation-conflict', 'storage-commit', 'Operation ID was already used for different input.')
       return structuredClone({ revision: receipt.revision, state: receipt.state })
     }
-    const current = this.manifest(input.aggregateId)
+    const current = index ? index.manifestsById.get(input.aggregateId) : manifests?.find(manifest => manifest.aggregateId === input.aggregateId)
     if ((current?.revision ?? 0) !== input.expectedRevision) throw new CuratorError('revision-conflict', 'storage-commit', 'The record changed; refresh before saving.', { retryable: true })
     const parsed = input.records.map(record => recordSchema.parse(record))
     const state = jsonSchema.parse(input.state)
@@ -402,14 +660,16 @@ export class DomainRepository {
       const identity = `${record.kind}:${record.id}`
       if (identities.has(identity)) throw new CuratorError('invalid-input', 'storage-commit', 'Duplicate record identity in one commit.')
       identities.add(identity)
-      if (!['style', 'draft', 'feedbackThread', 'run', 'request', 'suggestion'].includes(record.kind)) {
-        const previous = this.get(record.kind, record.id)
-        if (previous && contentDigest(previous) !== contentDigest(record)) throw new CuratorError('constraint-conflict', 'storage-commit', 'An immutable record cannot be replaced.')
-      }
-      for (const other of manifests) {
-        if (other.aggregateId !== input.aggregateId && other.records.some(p => p.kind === record.kind && p.id === record.id)) throw new CuratorError('constraint-conflict', 'storage-commit', 'Record belongs to another aggregate.')
-      }
       const digest = contentDigest(record)
+      if (!['style', 'draft', 'feedbackThread', 'run', 'request', 'suggestion'].includes(record.kind)) {
+        const previous = this.verifiedRecord(record.kind, record.id)
+        if (previous && contentDigest(previous) !== digest) throw new CuratorError('constraint-conflict', 'storage-commit', 'An immutable record cannot be replaced.')
+      }
+      const owner = index?.ownerByIdentity.get(identity)
+      const ownedElsewhere = manifests
+        ? manifests.some(other => other.aggregateId !== input.aggregateId && other.records.some(pointer => pointer.kind === record.kind && pointer.id === record.id))
+        : owner !== undefined && owner !== input.aggregateId
+      if (ownedElsewhere) throw new CuratorError('constraint-conflict', 'storage-commit', 'Record belongs to another aggregate.')
       const key = `${record.kind}-${digest.slice(10)}`
       const oldIndex = pointers.findIndex(p => p.kind === record.kind && p.id === record.id)
       if (oldIndex >= 0) pointers.splice(oldIndex, 1)
@@ -433,8 +693,12 @@ export class DomainRepository {
         if (stored) this.verifiedObjects.set(stored, pointer.digest)
       }
     }
-    await this.writeCommitted('manifest', () => this.adapter.writeManifest(manifest))
-    this.snapshotCache = undefined
+    try { await this.writeCommitted('manifest', () => this.adapter.writeManifest(manifest)) }
+    catch (error) {
+      this.snapshotCache = undefined
+      throw error
+    }
+    this.applyCommittedManifestToCache(current, manifest)
     return { revision, state: structuredClone(state) }
   }
   private async writeCommitted(operation: 'record' | 'manifest', write: () => Promise<void>): Promise<void> {
@@ -485,7 +749,7 @@ export class DomainRepository {
     return removed
   }
   /** Stop admission, drain committed writes, then close the storage domain. */
-  async close(): Promise<void> { this.closed = true; await this.chain; this.snapshotCache = undefined; await this.adapter.close() }
+  async close(): Promise<void> { this.closed = true; await this.chain; this.snapshotCache = undefined; this.prefetchLeases.clear(); await this.adapter.close() }
 }
 
 /** @param lockPath Profile-private file path. @returns Lifecycle disposer after exclusive acquisition. */

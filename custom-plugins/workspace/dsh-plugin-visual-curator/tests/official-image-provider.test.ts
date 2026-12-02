@@ -5,20 +5,34 @@ import sharp from 'sharp'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { LocalAttachmentStore } from '@deepseek-ai/dsh-attachment-local'
-import { LlmError, type ImageGenerationId, type ImageGenerationRequest } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { LlmError, type ImageGenerationId, type ImageGenerationRequest } from '@deepseek-ai/dsh-llm'
 import { storageFixture } from './helpers/storage-fixture.ts'
 import { resolveCurrentConfig } from '../src/host/config.ts'
 import { openOfficialImageProvider } from '../src/host/official-image-provider.ts'
 
-test('model catalog failures retain their code and HTTP reason instead of looking like unsupported image models', async () => {
+test('passive catalogs share the HTTP error until its expiry and reuse the recovered models for five minutes', async () => {
   const fixture = await storageFixture()
   const attachments = new LocalAttachmentStore(new Context(), { dshHome: fixture.root })
   const config = resolveCurrentConfig({ imageSources: { apiKeys: [{ id: 'key-one', label: 'Selected key', credentialRef: 'VISUAL_CURATOR_IMAGE_ONE' }] } })
-  const opened = await openOfficialImageProvider({ storage: fixture.facility, domainName: 'official_catalog_failure', attachments, credentials: { resolve: async () => ({ value: 'test-secret', source: 'fixture' }) }, config: () => config, report: error => { throw error }, fetch: async () => new Response(null, { status: 403 }) })
+  let now = 0, requests = 0
+  const opened = await openOfficialImageProvider({ storage: fixture.facility, domainName: 'official_catalog_failure', attachments, credentials: { resolve: async () => ({ value: 'test-secret', source: 'fixture' }) }, config: () => config, now: () => now, report: error => { throw error }, fetch: async () => ++requests === 1 ? new Response(null, { status: 403 }) : Response.json({ data: [{ id: 'gpt-image-2' }] }) })
   try {
-    await assert.rejects(opened.provider.listModels(), error => error instanceof LlmError && error.code === 'IMAGE_MODEL_CATALOG_FAILED' && error.message.includes('HTTP 403'))
-    const sources = await opened.provider.listSources?.()
-    assert.deepEqual(sources, [{ id: 'key-one', name: 'Selected key', available: true, models: [], modelError: 'IMAGE_MODEL_CATALOG_FAILED' }])
+    const sources = opened.catalog.listSources()
+    await assert.rejects(opened.catalog.listModels(), error => error instanceof LlmError && error.code === 'IMAGE_MODEL_CATALOG_FAILED' && error.message.includes('HTTP 403'))
+    const failedSource = [{ id: 'key-one', name: 'Selected key', available: true, models: [], modelError: 'IMAGE_MODEL_CATALOG_FAILED' }]
+    assert.deepEqual(await sources, failedSource)
+    now = 29_999
+    assert.deepEqual(await opened.catalog.listSources(), failedSource)
+    assert.equal(requests, 1)
+    now = 30_000
+    const models = [{ id: 'gpt-image-2', name: 'gpt-image-2' }]
+    assert.deepEqual(await opened.catalog.listModels(), models)
+    now += 299_999
+    assert.deepEqual(await opened.provider.listModels(), models)
+    assert.equal(requests, 2)
+    now++
+    assert.deepEqual(await opened.catalog.listModels(), models)
+    assert.equal(requests, 3)
   } finally { await opened.close(); await fixture.cleanup() }
 })
 
@@ -30,7 +44,10 @@ test('official edit sends the selected key, saves the returned image, and does n
   const config = resolveCurrentConfig({ imageSources: { apiKeys: [{ id: 'key-one', label: 'Personal key', credentialRef: 'VISUAL_CURATOR_IMAGE_ONE' }] } })
   let requests = 0, modelRequests = 0
   const opened = await openOfficialImageProvider({ storage: fixture.facility, domainName: 'official_image_test', attachments, credentials: { resolve: async () => ({ value: 'test-secret', source: 'fixture' }) }, config: () => config, report: error => { throw error }, fetch: async (url, init) => {
-    if (String(url).endsWith('/models')) { modelRequests++; return Response.json({ data: [{ id: 'gpt-image-2.5-sunburst' }, { id: 'gpt-image-2' }, { id: 'gpt-4.1' }] }) }
+    if (String(url).endsWith('/models')) {
+      if (++modelRequests === 1) return new Response(null, { status: 503 })
+      return Response.json({ data: [{ id: 'gpt-image-2.5-sunburst' }, { id: 'gpt-image-2' }, { id: 'gpt-4.1' }] })
+    }
     requests++
     assert.equal((init?.headers as Record<string, string>).Authorization, 'Bearer test-secret')
     const form = init?.body
@@ -41,12 +58,17 @@ test('official edit sends the selected key, saves the returned image, and does n
     assert.equal(form.getAll('image[]').length, 1)
     return Response.json({ data: [{ b64_json: pixels.toString('base64') }] })
   } })
+  const context = new Context(), llm = new LlmRuntime(context)
+  const unregister = llm.registerImageProvider('visual-curator-openai', opened.provider)
   try {
-    assert.deepEqual((await opened.provider.listModels()).map(model => model.id), ['gpt-image-2', 'gpt-image-2.5-sunburst'])
-    assert.deepEqual((await opened.provider.listSources!()).map(source => source.models?.map(model => model.id)), [['gpt-image-2', 'gpt-image-2.5-sunburst']])
+    await assert.rejects(opened.catalog.listModels(), { code: 'IMAGE_MODEL_CATALOG_FAILED' })
+    assert.equal((await opened.catalog.listSources())[0]?.modelError, 'IMAGE_MODEL_CATALOG_FAILED')
     assert.equal(modelRequests, 1)
     const request: ImageGenerationRequest = { id: brandString<ImageGenerationId>('official-once'), provider: 'visual-curator-openai', sourceId: 'key-one', model: 'gpt-image-2.5-sunburst', prompt: 'Extend the background', references: [reference], size: '1872x3328', quality: 'high', background: 'opaque', signal: new AbortController().signal }
-    const accepted = await opened.provider.start!(request)
+    const accepted = await llm.startImageGeneration(request)
+    assert.deepEqual((await opened.catalog.listModels()).map(model => model.id), ['gpt-image-2', 'gpt-image-2.5-sunburst'])
+    assert.deepEqual((await llm.listImageSources(request.provider)).map(source => source.models?.map(model => model.id)), [['gpt-image-2', 'gpt-image-2.5-sunburst']])
+    assert.equal(modelRequests, 2)
     const completed = await opened.provider.get!(accepted, { waitMs: 5000 })
     assert.equal(completed.state, 'succeeded')
     assert.equal(completed.images.length, 1)
@@ -55,7 +77,7 @@ test('official edit sends the selected key, saves the returned image, and does n
     await assert.rejects(opened.provider.start!({ ...request, background: 'transparent' }), { code: 'UNSUPPORTED_OPTION' })
     await assert.rejects(opened.provider.start!({ ...request, sourceId: 'missing', id: brandString<ImageGenerationId>('missing-key') }), { code: 'UNSUPPORTED_OPTION' })
     assert.equal(requests, 1)
-  } finally { await opened.close(); await fixture.cleanup() }
+  } finally { unregister(); await context.fiber.dispose(); await opened.close(); await fixture.cleanup() }
 })
 
 test('each official key exposes only its own image models', async () => {
@@ -77,6 +99,58 @@ test('each official key exposes only its own image models', async () => {
     assert.deepEqual((await opened.provider.listModels()).map(model => model.id), ['gpt-image-2', 'gpt-image-2.5-sunburst'])
     assert.equal(requests, 2)
   } finally { await opened.close(); await fixture.cleanup() }
+})
+
+test('one cancelled catalog reader leaves the shared lookup available and rotating the key starts a new lookup', async () => {
+  const fixture = await storageFixture()
+  const attachments = new LocalAttachmentStore(new Context(), { dshHome: fixture.root })
+  const config = resolveCurrentConfig({ imageSources: { apiKeys: [{ id: 'key-one', label: 'Selected key', credentialRef: 'VISUAL_CURATOR_IMAGE_ONE' }] } })
+  const entered = Promise.withResolvers<void>(), response = Promise.withResolvers<Response>()
+  let key = 'first-secret', requests = 0
+  const opened = await openOfficialImageProvider({ storage: fixture.facility, domainName: 'catalog_reader_cancellation', attachments, credentials: { resolve: async () => ({ value: key, source: 'fixture' }) }, config: () => config, report: error => { throw error }, fetch: async () => {
+    requests++
+    if (requests === 1) { entered.resolve(); return response.promise }
+    return new Response(null, { status: 403 })
+  } })
+  try {
+    const controller = new AbortController()
+    const reader = opened.catalog.listModels(controller.signal), sources = opened.catalog.listSources()
+    await entered.promise
+    controller.abort()
+    await assert.rejects(reader, { name: 'AbortError' })
+    response.resolve(Response.json({ data: [{ id: 'gpt-image-2' }] }))
+    assert.equal((await sources)[0]?.models?.[0]?.id, 'gpt-image-2')
+    assert.equal(requests, 1)
+    key = 'rotated-secret'
+    assert.equal((await opened.catalog.listSources())[0]?.modelError, 'IMAGE_MODEL_CATALOG_FAILED')
+    key = 'first-secret'
+    assert.equal((await opened.catalog.listModels())[0]?.id, 'gpt-image-2')
+    assert.equal(requests, 2)
+  } finally { response.resolve(Response.json({ data: [] })); await opened.close(); await fixture.cleanup() }
+})
+
+test('provider disposal aborts pending catalog reads and discards a late response', async () => {
+  const fixture = await storageFixture()
+  const attachments = new LocalAttachmentStore(new Context(), { dshHome: fixture.root })
+  const config = resolveCurrentConfig({ imageSources: { apiKeys: [{ id: 'key-one', label: 'Selected key', credentialRef: 'VISUAL_CURATOR_IMAGE_ONE' }] } })
+  const entered = Promise.withResolvers<AbortSignal>(), response = Promise.withResolvers<Response>()
+  let requests = 0
+  const opened = await openOfficialImageProvider({ storage: fixture.facility, domainName: 'closing_catalog', attachments, credentials: { resolve: async () => ({ value: 'first-secret', source: 'fixture' }) }, config: () => config, report: error => { throw error }, fetch: async (_, init) => {
+    requests++
+    assert.ok(init?.signal)
+    entered.resolve(init.signal)
+    return response.promise
+  } })
+  const read = opened.catalog.listModels(), signal = await entered.promise
+  const closing = opened.close()
+  try {
+    assert.equal(signal.aborted, true)
+    response.resolve(Response.json({ data: [{ id: 'gpt-image-2' }] }))
+    await assert.rejects(read, { name: 'AbortError' })
+    await closing
+    await assert.rejects(opened.catalog.listModels(), { name: 'AbortError' })
+    assert.equal(requests, 1)
+  } finally { response.resolve(Response.json({ data: [] })); await closing; await fixture.cleanup() }
 })
 
 test('an interrupted official request retains an unknown outcome and is never resent on recovery', async () => {

@@ -56,7 +56,7 @@ export function legacyManualInspection(domain: CuratorDomain, run: RunRecord, it
  * @returns Newest snapshot, all historical snapshots and whether list removal can proceed.
  */
 export function wallpaperBatch(domain: CuratorDomain, run: RunRecord) {
-  const spec = specOf(run), runs = domain.repository.list('run').filter(other => other.profileId === run.profileId
+  const spec = specOf(run), runs = domain.repository.filter('run', other => other.profileId === run.profileId
     && specOf(other).input.workflow === spec.input.workflow && specOf(other).input.sourceRunId === spec.input.sourceRunId)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
   const current = runs[0]!
@@ -130,7 +130,7 @@ export function wallpaperCanvasState(domain: CuratorDomain, run: RunRecord): {
 
   const slots = new Set(state.items.map(item => item.imageVersionId))
   const legacy = new Map<string, RunRecord>(), saved = new Map<string, WallpaperItem>()
-  const rows = domain.repository.list('run').filter(row => {
+  const rows = domain.repository.filter('run', row => {
     const input = specOf(row).input
     return input.workflow === legacyWallpaperDelivery && input.sourceRunId === run.id && input.wallpaperDelivery === true
       && input.archivedOutputId === undefined && input.wallpaperNode !== 'export' && dataOf(row).checkpoint.wallpaper !== undefined
@@ -164,10 +164,13 @@ export function savedBoundaryEvidence(domain: CuratorDomain, source: ImageVersio
   if (!key) return
   const repository = domain.repository
   return repository.readSnapshot(() => {
-    for (const run of repository.list('run')) {
-      if (run.id === currentRunId || run.profileId !== source.profileId) continue
+    const candidates = repository.filter('run', run => {
+      if (run.id === currentRunId || run.profileId !== source.profileId) return false
+      const { workflow } = specOf(run).input
+      return workflow === 'wallpaper-direct-v1' || workflow === 'wallpaper-v1' || workflow === legacyWallpaperDelivery
+    })
+    for (const run of candidates) {
       const spec = specOf(run)
-      if (!['wallpaper-direct-v1', 'wallpaper-v1', legacyWallpaperDelivery].some(workflow => spec.input.workflow === workflow)) continue
       for (const item of wallpaperRunState(domain, run).items) {
         if (!item.originalId || repository.get('imageVersion', item.originalId)?.blob.digest !== source.blob.digest) continue
         for (const attempt of item.attempts) {

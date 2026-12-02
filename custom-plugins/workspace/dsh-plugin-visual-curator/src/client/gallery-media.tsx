@@ -4,8 +4,10 @@
 /** Gallery placeholders and direct image previews use the existing ImageLightbox primitive. */
 import type { GalleryPhoto } from '../shared/gallery.ts'
 import type { WorkbenchText } from './workbench-locale.ts'
-import loadingArtwork from '../../assets/gallery-preview-loading-v1.webp'
+import { curatorArtworkUrl } from './artwork.ts'
 import { safeResourcePath } from './store.ts'
+
+const loadingArtwork = curatorArtworkUrl('gallery-preview-loading-v1.webp')
 
 /** @param path Optional authenticated Host path. @param fallback Original public source for older Hosts or explicit redirect mode. @returns Display URL relative to the application's mounted base. */
 export function galleryImageSource(path: string | undefined, fallback: string): string {

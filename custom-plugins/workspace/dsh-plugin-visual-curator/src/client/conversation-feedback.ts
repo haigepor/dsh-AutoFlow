@@ -31,12 +31,12 @@ interface FeedbackSession {
   dockObservers: number; preferredRunId?: string; selectedStop?: () => void
 }
 
-const grantSchema = z.object({ sessionToken: z.string().min(1), expiresAt: z.number(), pollIntervalMs: z.number().int().positive() })
+const grantSchema = z.object({ sessionToken: z.string().min(1), expiresAt: z.number(), pollIntervalMs: z.number().int().positive(), idlePollIntervalMs: z.number().int().positive().optional() })
 interface Observation {
   sessionId: string; runId?: string; observers: number; generation: number
   resultFilter: RunResultFilter; resultLimit: number
   grant?: z.infer<typeof grantSchema>; resultGrant?: string; interval?: number; controller?: AbortController; cancelTimer?: () => void
-  renewedResourceExpiry?: number
+  idleInterval?: number; hiddenPaused?: boolean; renewedResourceExpiry?: number
 }
 
 /** @param dependencies Authenticated reads and optional deterministic timer seam. @returns Shared per-Session/Run observation with bounded lifecycle and immutable snapshots. */
@@ -44,6 +44,21 @@ export function createConversationFeedback(dependencies: Pick<ClientTransport, '
   const sessions = new Map<string, FeedbackSession>()
   const observations = new Map<string, Observation>()
   const controls = new Set<AbortController>()
+  const page = typeof document === 'undefined' ? undefined : document
+  const activeTask = (status: ConversationRun['status'] | undefined) => status === 'created' || status === 'running' || status === 'pausing' || status === 'cancelling'
+  const visibilityChanged = () => {
+    for (const item of observations.values()) {
+      if (!item.observers) continue
+      if (page?.hidden && item.cancelTimer) {
+        item.cancelTimer(); delete item.cancelTimer
+        item.hiddenPaused = true
+      } else if (!page?.hidden && item.hiddenPaused && !item.controller) {
+        delete item.hiddenPaused
+        void read(item)
+      }
+    }
+  }
+  page?.addEventListener('visibilitychange', visibilityChanged)
   let disposed = false
   const schedule = dependencies.schedule ?? ((work, delay) => { const timer = setTimeout(work, delay); return () => clearTimeout(timer) })
   const key = (sessionId: string, runId?: string) => JSON.stringify([sessionId, runId ?? null])
@@ -110,6 +125,8 @@ export function createConversationFeedback(dependencies: Pick<ClientTransport, '
   async function read(item: Observation, append = false): Promise<void> {
     if (disposed || !item.observers || item.controller) return
     item.cancelTimer?.(); delete item.cancelTimer
+    if (page?.hidden) { item.hiddenPaused = true; return }
+    delete item.hiddenPaused
     const controller = new AbortController(), generation = item.generation
     item.controller = controller
     const current = () => !disposed && !controller.signal.aborted && item.observers > 0 && item.generation === generation
@@ -117,12 +134,14 @@ export function createConversationFeedback(dependencies: Pick<ClientTransport, '
     if (runId) {
       if (!session(item.sessionId).snapshot.runs[runId]?.run) publishRun(item.sessionId, runId, { freshness: 'loading' })
     } else if (!session(item.sessionId).snapshot.tasks) publishTasks(item.sessionId, { items: [], freshness: 'loading' })
-    let again = false, restartWindow = false, resourceExpiresAt: number | undefined
+    let again = false, idle = false, restartWindow = false, resourceExpiresAt: number | undefined
     try {
       if (!item.grant || item.grant.expiresAt <= Date.now()) {
         const grant = grantSchema.parse(await dependencies.invoke('session-open', { sessionId: item.sessionId }, controller.signal))
         if (!current()) return
         item.grant = grant; item.interval = grant.pollIntervalMs
+        if (grant.idlePollIntervalMs !== undefined) item.idleInterval = grant.idlePollIntervalMs
+        else delete item.idleInterval
       }
       if (runId) {
         // A renewed grant cannot extend a window containing URLs signed by the previous grant.
@@ -164,6 +183,9 @@ export function createConversationFeedback(dependencies: Pick<ClientTransport, '
           cancel(selectedObservation)
           void read(selectedObservation)
         }
+        const launch = list.launch
+        idle = !(list.tasks.some(task => activeTask(task.status)) || launch?.status === 'working' || launch?.stopping
+          || activeTask(launch?.runStatus) || activeTask(launch?.wallpaper?.status))
         again = true
       }
     } catch (error) {
@@ -182,7 +204,8 @@ export function createConversationFeedback(dependencies: Pick<ClientTransport, '
       if (current()) {
         delete item.controller
         if (restartWindow) void read(item)
-        else if (again && item.interval) item.cancelTimer = schedule(() => { delete item.cancelTimer; void read(item) }, item.interval)
+        else if (page?.hidden && (again || resourceExpiresAt !== undefined)) item.hiddenPaused = true
+        else if (again && item.interval) item.cancelTimer = schedule(() => { delete item.cancelTimer; void read(item) }, idle ? item.idleInterval ?? item.interval : item.interval)
         else if (resourceExpiresAt !== undefined && resourceExpiresAt > (item.renewedResourceExpiry ?? 0)) {
           const expiry = resourceExpiresAt
           item.cancelTimer = schedule(() => { delete item.cancelTimer; item.renewedResourceExpiry = expiry; void read(item) }, Math.max(1, expiry - Date.now() + 1))
@@ -274,6 +297,6 @@ export function createConversationFeedback(dependencies: Pick<ClientTransport, '
         if (item.observers) void read(item)
       }
     },
-    dispose() { disposed = true; for (const controller of controls) controller.abort(); controls.clear(); for (const item of observations.values()) cancel(item); observations.clear(); sessions.clear() },
+    dispose() { disposed = true; page?.removeEventListener('visibilitychange', visibilityChanged); for (const controller of controls) controller.abort(); controls.clear(); for (const item of observations.values()) cancel(item); observations.clear(); sessions.clear() },
   }
 }

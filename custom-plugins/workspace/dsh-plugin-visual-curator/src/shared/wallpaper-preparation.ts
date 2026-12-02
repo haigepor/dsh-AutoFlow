@@ -1,92 +1,11 @@
 /** Persisted source evidence and model submissions for a preparation preview. */
 import { z } from 'zod'
-import { cropTestBindingSchema, cropTestProposalSchema, cropTestRectSchema } from './crop-test.ts'
-import { wallpaperObservedSourceIntentSchema, wallpaperSourceMediumSchema } from './wallpaper-source-intent.ts'
 import { wallpaperPreparationRoleSkillsSchema, wallpaperPreparationRoleSkillsV2, wallpaperPreparationExpansionSkillV3, wallpaperPreparationCropSkillV3 } from './wallpaper-preparation-role-skills.ts'
 
-const text = z.string().trim().min(1).max(1200)
-const entityId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
-const normalizedRect = z.strictObject({
-  x: z.number().min(0).max(1), y: z.number().min(0).max(1),
-  width: z.number().positive().max(1), height: z.number().positive().max(1),
-}).refine(rect => rect.x + rect.width <= 1 && rect.y + rect.height <= 1, 'Rect must stay inside the oriented original.')
-const entity = z.strictObject({
-  entityId, name: text, role: z.enum(['primary', 'critical-part', 'supporting']),
-  safetyClass: z.enum(['general', 'automobile']), rect: normalizedRect,
-  evidence: text, sourceIntent: wallpaperObservedSourceIntentSchema,
-})
+import { calibrationInstructions, criticalSafetyInstructions } from './wallpaper-preparation-schemas.ts'
 
-/** Native batch root and its vision worker. Older batches reserve distinct IDs for the two roles. */
-export const wallpaperPreparationBindingSchema = cropTestBindingSchema.omit({ kind: true }).extend({
-  title: z.string().min(1), cropSessionId: z.string().uuid(), expansionSessionId: z.string().uuid(),
-})
-export type WallpaperPreparationBinding = z.infer<typeof wallpaperPreparationBindingSchema>
-
-/** Original-image observations usable by both crop and expansion. */
-export const wallpaperPreparationObservationSchema = z.strictObject({
-  mode: z.enum(['single', 'group', 'scene', 'abstract', 'uncertain']),
-  subject: text, evidence: text, sourceMedium: wallpaperSourceMediumSchema,
-  objectRoles: z.array(entity).max(24), uncertainties: z.array(text).max(16),
-}).superRefine((data, ctx) => {
-  if (new Set(data.objectRoles.map(row => row.entityId)).size !== data.objectRoles.length) {
-    ctx.addIssue({ code: 'custom', path: ['objectRoles'], message: 'Use a distinct entityId for every object.' })
-  }
-  if ((data.mode === 'single' || data.mode === 'group') && !data.objectRoles.some(row => row.role === 'primary')) {
-    ctx.addIssue({ code: 'custom', path: ['objectRoles'], message: 'Identify the main subject in a single or group composition.' })
-  }
-  if (data.objectRoles.some(row => row.safetyClass === 'automobile' && row.role === 'supporting')) {
-    ctx.addIssue({ code: 'custom', path: ['objectRoles'], message: 'A vehicle receiving automobile safety cannot be a supporting prop.' })
-  }
-})
-export type WallpaperPreparationObservation = z.infer<typeof wallpaperPreparationObservationSchema>
-
-const finding = z.strictObject({
-  id: z.string().min(1).max(64), result: z.enum(['clear', 'contains-subject', 'unknown']),
-  entityId: entityId.optional(), part: text.optional(),
-  rect: normalizedRect.optional().describe('Corrected complete source outline for a named entity visible in this strip. Original-frame clear can correct an underestimated box without claiming a source cutoff; discard clear cannot contain a correction.'),
-}).superRefine((value, ctx) => {
-  if (value.result !== 'clear' && !value.part) ctx.addIssue({ code: 'custom', path: ['part'], message: 'Name the visible part or uncertainty.' })
-  if (value.rect && (!value.entityId || !value.part || value.result === 'unknown' || value.result === 'clear' && !value.id.startsWith('original-'))) {
-    ctx.addIssue({ code: 'custom', path: ['rect'], message: 'A corrected rectangle must belong to a named subject found in the strip.' })
-  }
-})
-
-/** One decision per requested original-frame or discard strip. */
-export const wallpaperPreparationEdgesSchema = z.strictObject({ findings: z.array(finding).min(1).max(8), summary: text })
-export type WallpaperPreparationEdge = z.infer<typeof finding>
-export type WallpaperPreparationEdges = z.infer<typeof wallpaperPreparationEdgesSchema>
-
-/** The expansion worker adds the observed background facts only. */
-export const wallpaperPreparationExpansionSchema = z.strictObject({
-  backgroundBrief: z.strictObject({ version: z.literal('background-only-v1'), setting: text, light: text, palette: text, texture: text, perspective: text }),
-  summary: text,
-})
-export type WallpaperPreparationExpansion = z.infer<typeof wallpaperPreparationExpansionSchema>
-
-/** Phases shown on preparation canvases. Pixel publication follows a successful decision. */
-export const wallpaperPreparationPhaseSchema = z.enum([
-  'queued', 'observing', 'checking', 'cropping', 'planning-expansion',
-  'waiting-generation', 'crop-ready', 'expansion-ready', 'source-clipped', 'needs-evidence', 'failed',
-])
-const cropCheck = z.strictObject({ crop: cropTestRectSchema, findings: z.array(finding).max(4), summary: text })
-const preparationReceipt = z.strictObject({
-  requestId: z.string().min(1), childSessionId: z.string().uuid(), callId: z.string().min(1),
-  turn: z.number().int().nonnegative(), stage: z.enum(['observation', 'edges', 'expansion']),
-})
-const priorCrop = z.strictObject({
-  runId: z.string().min(1), previewId: z.string().min(1), crop: cropTestRectSchema,
-  subjectRegions: cropTestProposalSchema.options[0].shape.subjectRegions,
-})
-
-/** Previously published crop and source observations, already matched to the new input and template. */
-export type WallpaperPreparationPriorCrop = z.infer<typeof priorCrop>
-
-const calibrationInstructions = z.strictObject({
-  version: z.literal('wallpaper-preparation-calibration-v1'), text: z.string().min(1),
-})
-const criticalSafetyInstructions = z.strictObject({
-  version: z.enum(['wallpaper-preparation-critical-safety-v1', 'wallpaper-preparation-critical-safety-v2']), text: z.string().min(1),
-})
+export { wallpaperPreparationBindingSchema, wallpaperPreparationObservationSchema, wallpaperPreparationEdgesSchema, wallpaperPreparationExpansionSchema, wallpaperPreparationPhaseSchema, wallpaperPreparationItemSchema } from './wallpaper-preparation-schemas.ts'
+export type { WallpaperPreparationBinding, WallpaperPreparationObservation, WallpaperPreparationEdge, WallpaperPreparationEdges, WallpaperPreparationExpansion, WallpaperPreparationPriorCrop, WallpaperPreparationItem } from './wallpaper-preparation-schemas.ts'
 
 /** Inspect original pixels outside the projected safety area of the final placement. */
 export const wallpaperPreparationCriticalSafetyInstructions = criticalSafetyInstructions.parse({
@@ -113,28 +32,6 @@ export const wallpaperPreparationCalibrationInstructions = calibrationInstructio
     '原先的主体实体 ID、role 和 safetyClass 保持一一对应。用 evidence 简述重新核对的真实边缘，轮廓看不清时用 sourceIntent.visibility=uncertain。',
   ].join('\n'),
 })
-
-/** Same-source evidence saved before it influences placement or a provider operation. */
-export const wallpaperPreparationItemSchema = z.strictObject({
-  version: z.literal('wallpaper-preparation-v1'), revision: z.number().int().positive(),
-  sourceImageVersionId: z.string().min(1), sourceDigest: z.string().min(1),
-  phase: wallpaperPreparationPhaseSchema, requestId: z.string().min(1).optional(), summary: text.optional(),
-  observation: wallpaperPreparationObservationSchema.optional(), originalEdges: z.array(finding).max(4),
-  cropChecks: z.array(cropCheck).max(3), crop: cropTestRectSchema.optional(),
-  calibration: z.strictObject({
-    prior: priorCrop, originalObservation: wallpaperPreparationObservationSchema,
-    instructions: calibrationInstructions, completed: z.boolean(),
-  }).optional(),
-  criticalSafetyCheck: z.strictObject({
-    safeSourceRect: cropTestRectSchema, evidenceDigest: z.string().min(1), findings: z.array(finding).max(4),
-    instructions: criticalSafetyInstructions, summary: text,
-  }).optional(),
-  placementCheck: cropCheck.optional(),
-  expansion: wallpaperPreparationExpansionSchema.optional(), receipts: z.array(preparationReceipt),
-  previewId: z.string().min(1).optional(),
-  historicalPreview: z.strictObject({ runId: z.string().min(1), imageVersionId: z.string().min(1), generationId: z.string().min(1).optional() }).optional(),
-})
-export type WallpaperPreparationItem = z.infer<typeof wallpaperPreparationItemSchema>
 
 /** Each accepted run pins the full prompt and Skill text used by its native workers. */
 export const wallpaperPreparationInstructionsSchema = z.strictObject({

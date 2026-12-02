@@ -17,5 +17,10 @@ export const searchCropReadinessPolicySchema = z.strictObject({
   preserveReferenceSubject: z.boolean(),
 })
 
-/** Task-owned target geometry and additional matching requirement; absent for historical and search-only tasks. */
-export type SearchCropReadinessPolicy = z.infer<typeof searchCropReadinessPolicySchema>
+/** Target geometry for new linked searches whose subject policy is frozen separately. */
+export const searchCropReadinessGeometrySchema = searchCropReadinessPolicySchema.omit({ preserveReferenceSubject: true }).extend({
+  version: z.literal('lockscreen-crop-v2'),
+})
+
+/** Task-owned target geometry, with subject intent embedded only in the historical variant. */
+export type SearchCropReadinessPolicy = z.infer<typeof searchCropReadinessPolicySchema> | z.infer<typeof searchCropReadinessGeometrySchema>

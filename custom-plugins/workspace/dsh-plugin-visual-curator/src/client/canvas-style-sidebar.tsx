@@ -7,7 +7,9 @@ import type { StyleView } from './contract.ts'
 import type { WorkbenchText } from './workbench-locale.ts'
 import { createProfileSaveQueue, type ProfileSaveState } from './profile-save-queue.ts'
 import { isMatchingRule } from '../shared/reference-semantics.ts'
-import cover from '../../assets/canvas-style-cover-v1.webp'
+import { curatorArtworkUrl } from './artwork.ts'
+
+const cover = curatorArtworkUrl('canvas-style-cover-v1.webp')
 
 /** @param React Shell runtime. @param ui Native form controls. @returns An expandable style inspector retaining failed edits until retry. */
 export function createCanvasStyleSidebar(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {

@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { defineDomain, domainTable, type DomainFacility } from '@deepseek-ai/dsh-storage-domain'
-import { LlmError, assertUsableApiKey, type ImageGenerationProvider, type ImageGenerationModel, type ImageGenerationRequest, type ImageGenerationTask, type ImageGenerationId, type ImageGenerationTaskId, type GeneratedImage } from '@deepseek-ai/dsh-llm'
+import { LlmError, assertUsableApiKey, type ImageGenerationProvider, type ImageGenerationModel, type ImageGenerationSource, type ImageGenerationRequest, type ImageGenerationTask, type ImageGenerationId, type ImageGenerationTaskId, type GeneratedImage } from '@deepseek-ai/dsh-llm'
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import type { CuratorConfig } from './config.ts'
 
@@ -21,6 +21,21 @@ const storedTaskShape = z.strictObject({
 interface StoredTask { id: string; taskId: string; sourceId: string; credentialRef: string; model: string; digest: string; state: ImageGenerationTask['state']; updatedAt: number; images: GeneratedImage[]; error?: ImageGenerationTask['error'] }
 const storedTaskSchema = z.custom<StoredTask>(value => storedTaskShape.safeParse(value).success)
 
+type CatalogEntry =
+  | { kind: 'pending'; promise: Promise<ImageGenerationModel[]> }
+  | { kind: 'success'; expiresAt: number; models: ImageGenerationModel[] }
+  | { kind: 'failure'; expiresAt: number; error: LlmError }
+
+async function waitForCatalog<T>(read: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return read
+  const cancelled = Promise.withResolvers<never>()
+  const onAbort = () => cancelled.reject(signal.reason)
+  if (signal.aborted) onAbort()
+  else signal.addEventListener('abort', onAbort, { once: true })
+  try { return await Promise.race([read, cancelled.promise]) }
+  finally { signal.removeEventListener('abort', onAbort) }
+}
+
 async function readFile(attachments: Pick<AttachmentStore, 'readFileStream'>, ref: Parameters<AttachmentStore['readFileStream']>[0], signal: AbortSignal, limit: number): Promise<Uint8Array> {
   const chunks: Uint8Array[] = []; let size = 0
   for await (const chunk of attachments.readFileStream(ref, signal)) { size += chunk.byteLength; if (size > limit) throw new LlmError('An image input exceeds the supported size', 'UNSUPPORTED_OPTION'); chunks.push(chunk) }
@@ -36,7 +51,7 @@ async function readResponse(response: Response, limit: number): Promise<string> 
 
 /** Open one image-only provider and its profile-private durable task table.
  * @param options Profile services and current key profiles.
- * @returns Provider and drain function owned by the Visual Curator fiber.
+ * @returns Registered provider for job preflights, a catalog that briefly reuses failures for the options view, and a drain function.
  */
 export async function openOfficialImageProvider(options: {
   storage: Pick<DomainFacility, 'open'>
@@ -45,29 +60,52 @@ export async function openOfficialImageProvider(options: {
   credentials: Pick<CredentialProvider, 'resolve'>
   config(): CuratorConfig
   fetch?: typeof globalThis.fetch
+  now?: () => number
   report(error: Error): void
-}): Promise<{ provider: ImageGenerationProvider; close(): Promise<void> }> {
+}): Promise<{
+  provider: ImageGenerationProvider
+  catalog: {
+    listModels(signal?: AbortSignal): Promise<readonly ImageGenerationModel[]>
+    listSources(signal?: AbortSignal): Promise<readonly ImageGenerationSource[]>
+  }
+  close(): Promise<void>
+}> {
   const spec = defineDomain({ name: options.domainName, version: 1, tables: { tasks: domainTable<string, StoredTask>(storedTaskSchema) } })
   const domain = await options.storage.open(spec), tasks = domain.table('tasks')
   const running = new Map<string, { promise: Promise<void>; controller: AbortController }>()
-  const modelCache = new Map<string, { expiresAt: number; models: ImageGenerationModel[] }>()
-  let closing = false
-  const modelsFor = async (profile: CuratorConfig['imageSources']['apiKeys'][number], key: string): Promise<ImageGenerationModel[]> => {
-    const cacheId = `${profile.id}:${createHash('sha256').update(key).digest('hex')}`
-    const cached = modelCache.get(cacheId)
-    if (cached && cached.expiresAt > Date.now()) return cached.models
-    const response = await (options.fetch ?? fetch)('https://api.openai.com/v1/models', { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000), redirect: 'error' })
-    if (!response.ok) { await response.body?.cancel(); throw new LlmError(`OpenAI model listing failed (HTTP ${response.status})`, 'IMAGE_MODEL_CATALOG_FAILED') }
+  const modelCache = new Map<string, CatalogEntry>()
+  const lifetime = new AbortController()
+  const now = options.now ?? Date.now
+  const fetchModels = async (key: string): Promise<ImageGenerationModel[]> => {
+    const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(15_000)])
+    const response = await (options.fetch ?? fetch)('https://api.openai.com/v1/models', { headers: { Authorization: `Bearer ${key}` }, signal, redirect: 'error' })
+    if (!response.ok) { await response.body?.cancel(); throw new LlmError(`OpenAI model listing failed (HTTP ${response.status})`, 'IMAGE_MODEL_CATALOG_FAILED', { status: response.status }) }
     const parsed = modelsResult.safeParse(JSON.parse(await readResponse(response, 4 * 1024 * 1024)))
     if (!parsed.success) throw new LlmError('OpenAI returned an unsupported model catalog', 'IMAGE_MODEL_CATALOG_FAILED')
-    const models = [...new Set(parsed.data.data.map(item => item.id).filter(id => imageModelId.test(id)))].sort((left, right) => left === 'gpt-image-2' ? -1 : right === 'gpt-image-2' ? 1 : left.localeCompare(right)).map(id => ({ id, name: id }))
-    modelCache.set(cacheId, { expiresAt: Date.now() + 5 * 60_000, models })
-    return models
+    return [...new Set(parsed.data.data.map(item => item.id).filter(id => imageModelId.test(id)))].sort((left, right) => left === 'gpt-image-2' ? -1 : right === 'gpt-image-2' ? 1 : left.localeCompare(right)).map(id => ({ id, name: id }))
   }
-  const sourceModels = async (profile: CuratorConfig['imageSources']['apiKeys'][number]): Promise<ImageGenerationModel[]> => {
-    const secret = await options.credentials.resolve(credentialRef(profile.credentialRef))
-    if (!secret?.value) return []
-    return modelsFor(profile, assertUsableApiKey(secret.value, 'Visual Curator image source', profile.credentialRef))
+  const modelsFor = async (key: string, reuseFailure: boolean): Promise<ImageGenerationModel[]> => {
+    lifetime.signal.throwIfAborted()
+    const cacheId = createHash('sha256').update(key).digest('hex')
+    const cached = modelCache.get(cacheId)
+    if (cached?.kind === 'pending') return cached.promise
+    if (cached && cached.expiresAt > now()) {
+      if (cached.kind === 'success') return cached.models
+      if (reuseFailure) throw cached.error
+    }
+    const promise = fetchModels(key).then(models => {
+      lifetime.signal.throwIfAborted()
+      modelCache.set(cacheId, { kind: 'success', expiresAt: now() + 5 * 60_000, models })
+      return models
+    }, cause => {
+      lifetime.signal.throwIfAborted()
+      const error = cause instanceof LlmError && cause.code === 'IMAGE_MODEL_CATALOG_FAILED' ? cause
+        : new LlmError('OpenAI model listing failed', 'IMAGE_MODEL_CATALOG_FAILED', { cause })
+      modelCache.set(cacheId, { kind: 'failure', expiresAt: now() + (options.config().limits.imageCatalogFailureTtlMs ?? 0), error })
+      throw error
+    })
+    modelCache.set(cacheId, { kind: 'pending', promise })
+    return promise
   }
   for (const [id, task] of tasks.entries()) if (task.state === 'queued' || task.state === 'sent') {
     await tasks.put(id, { ...task, state: task.state === 'sent' ? 'outcome-unknown' : 'cancelled', updatedAt: Date.now(), error: task.state === 'sent'
@@ -115,25 +153,41 @@ export async function openOfficialImageProvider(options: {
       catch (failure) { options.report(failure instanceof Error ? failure : new Error('Image task state could not be saved.')) }
     }
   }
-  const provider: ImageGenerationProvider = {
-    async listModels() {
-      const catalogs = await Promise.allSettled(options.config().imageSources.apiKeys.map(sourceModels))
+  const catalogFor = (reuseFailure: boolean) => ({
+    async listModels(signal?: AbortSignal) {
+      signal?.throwIfAborted()
+      lifetime.signal.throwIfAborted()
+      const catalogs = await waitForCatalog(Promise.allSettled(options.config().imageSources.apiKeys.map(async profile => {
+        const secret = await options.credentials.resolve(credentialRef(profile.credentialRef))
+        signal?.throwIfAborted()
+        return secret?.value ? modelsFor(assertUsableApiKey(secret.value, 'Visual Curator image source', profile.credentialRef), reuseFailure) : []
+      })), signal)
+      lifetime.signal.throwIfAborted()
       const models = [...new Map(catalogs.flatMap(result => result.status === 'fulfilled' ? result.value : []).map(model => [model.id, model])).values()].sort((left, right) => left.id === 'gpt-image-2' ? -1 : right.id === 'gpt-image-2' ? 1 : left.id.localeCompare(right.id))
       const failed = catalogs.find(result => result.status === 'rejected')
       if (!models.length && failed?.status === 'rejected') throw failed.reason
       return models
     },
-    async listSources() {
-      return await Promise.all(options.config().imageSources.apiKeys.map(async profile => {
+    async listSources(signal?: AbortSignal) {
+      signal?.throwIfAborted()
+      lifetime.signal.throwIfAborted()
+      return await waitForCatalog(Promise.all(options.config().imageSources.apiKeys.map(async profile => {
         const secret = await options.credentials.resolve(credentialRef(profile.credentialRef))
+        signal?.throwIfAborted()
         if (!secret?.value) return { id: profile.id, name: profile.label, available: false, models: [] }
-        try { return { id: profile.id, name: profile.label, available: true, models: await modelsFor(profile, assertUsableApiKey(secret.value, 'Visual Curator image source', profile.credentialRef)) } }
-        catch (error) { return { id: profile.id, name: profile.label, available: true, models: [], modelError: error instanceof LlmError ? error.code : 'IMAGE_MODEL_CATALOG_FAILED' } }
-      }))
+        try { return { id: profile.id, name: profile.label, available: true, models: await modelsFor(assertUsableApiKey(secret.value, 'Visual Curator image source', profile.credentialRef), reuseFailure) } }
+        catch (error) {
+          lifetime.signal.throwIfAborted()
+          return { id: profile.id, name: profile.label, available: true, models: [], modelError: error instanceof LlmError ? error.code : 'IMAGE_MODEL_CATALOG_FAILED' }
+        }
+      })), signal)
     },
+  })
+  const provider: ImageGenerationProvider = {
+    ...catalogFor(false),
     async start(request) {
       request.signal.throwIfAborted()
-      if (closing || !request.sourceId) throw new LlmError('Select a configured OpenAI image source and model', 'UNSUPPORTED_OPTION')
+      if (lifetime.signal.aborted || !request.sourceId) throw new LlmError('Select a configured OpenAI image source and model', 'UNSUPPORTED_OPTION')
       const digest = createHash('sha256').update(JSON.stringify({ sourceId: request.sourceId, model: request.model, prompt: request.prompt, references: request.references.map(ref => ref.attachmentId), mask: request.mask?.attachmentId, size: request.size, quality: request.quality, background: request.background })).digest('hex')
       const existing = tasks.get(request.id)
       if (existing) { if (existing.digest !== digest) throw new LlmError('The image operation was reused with different input', 'UNSUPPORTED_OPTION'); return project(existing) }
@@ -142,7 +196,11 @@ export async function openOfficialImageProvider(options: {
       const secret = await options.credentials.resolve(credentialRef(profile.credentialRef))
       if (!secret?.value) throw new LlmError('The selected OpenAI API key is unavailable', 'UNSUPPORTED_OPTION')
       const key = assertUsableApiKey(secret.value, 'Visual Curator image source', profile.credentialRef)
-      if (!(await modelsFor(profile, key)).some(model => model.id === request.model)) throw new LlmError('The selected OpenAI image model is unavailable for this key', 'UNSUPPORTED_OPTION')
+      request.signal.throwIfAborted()
+      const models = await waitForCatalog(modelsFor(key, false), request.signal)
+      request.signal.throwIfAborted()
+      lifetime.signal.throwIfAborted()
+      if (!models.some(model => model.id === request.model)) throw new LlmError('The selected OpenAI image model is unavailable for this key', 'UNSUPPORTED_OPTION')
       const task: StoredTask = { id: request.id, taskId: request.id, sourceId: request.sourceId, credentialRef: profile.credentialRef, model: request.model, digest, state: 'queued', updatedAt: Date.now(), images: [] }
       await save(task)
       const controller = new AbortController(), promise = dispatch(request, task, key, controller)
@@ -177,5 +235,16 @@ export async function openOfficialImageProvider(options: {
       return task.images
     },
   }
-  return { provider, async close() { closing = true; for (const operation of running.values()) operation.controller.abort(); await Promise.allSettled([...running.values()].map(operation => operation.promise)); await domain.close() } }
+  return {
+    provider,
+    catalog: catalogFor(true),
+    async close() {
+      lifetime.abort()
+      const catalogs = [...modelCache.values()].flatMap(entry => entry.kind === 'pending' ? [entry.promise] : [])
+      modelCache.clear()
+      for (const operation of running.values()) operation.controller.abort()
+      await Promise.allSettled([...catalogs, ...[...running.values()].map(operation => operation.promise)])
+      await domain.close()
+    },
+  }
 }

@@ -17,7 +17,35 @@ const origin = 'https://unsplash.com'
 const visualSearchS3Origin = 'https://searched-images.s3.us-west-2.amazonaws.com'
 const environmentNames = new Set(['PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'CURL_CA_BUNDLE', 'LANG', 'LC_ALL'])
 const quote = (value: string) => `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
-const failed = (code = 'source-network-failed', retryable = false) => new MediaError(code, 'gallery', retryable, 'Unable to read the Unsplash gallery.', 'Check the account session and connection, then retry.')
+const failed = (code = 'source-network-failed', retryable = false, detail?: string) => new MediaError(code, 'gallery', retryable,
+  detail ? `Unable to read the Unsplash gallery. ${detail}` : 'Unable to read the Unsplash gallery.', 'Check the account session and connection, then retry.')
+
+const staticRoutes = new Set(['/napi/search/by_image/upload', '/napi/search/by_image', '/napi/search/photos', '/napi/me/bookmarks', '/napi/me'])
+const dynamicRoutes = [
+  [/^\/napi\/search\/by_image\/[A-Za-z0-9_-]+$/, '/napi/search/by_image/:id'],
+  [/^\/napi\/photos\/[A-Za-z0-9_-]+\/related$/, '/napi/photos/:id/related'],
+  [/^\/napi\/photos\/[A-Za-z0-9_-]+\/download$/, '/napi/photos/:id/download'],
+  [/^\/napi\/photos\/[A-Za-z0-9_-]+$/, '/napi/photos/:id'],
+  [/^\/napi\/users\/[A-Za-z0-9_-]+\/collections$/, '/napi/users/:username/collections'],
+  [/^\/napi\/collections\/[A-Za-z0-9_-]+\/photos$/, '/napi/collections/:id/photos'],
+] as const
+
+function safeRouteLabel(url: URL): string {
+  if (url.origin === visualSearchS3Origin) return 's3:visual-search-upload'
+  if (url.origin !== origin) return 'unsplash:other'
+  if (staticRoutes.has(url.pathname)) return url.pathname
+  return dynamicRoutes.find(([pattern]) => pattern.test(url.pathname))?.[1] ?? 'unsplash:other'
+}
+
+function safeContentType(raw: string | undefined): string {
+  const mime = raw?.split(';', 1)[0]?.trim().toLowerCase() ?? ''
+  return /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime) && mime.length <= 100 ? mime : 'unknown'
+}
+
+function protocolResponseError(method: 'GET' | 'POST', url: URL, response: { status: number; headers: Record<string, string> }): MediaError {
+  const detail = `${method} ${safeRouteLabel(url)} -> HTTP ${response.status} (${safeContentType(response.headers['content-type'])})`
+  return failed('source-protocol-error', false, detail)
+}
 const unavailableClientVersion = () => new MediaError('source-protocol-error', 'gallery', false, 'The Unsplash website client version could not be read.', 'Reconnect the gallery; if the website format changed, update the Visual Curator plugin.')
 const challengeSchema = z.object({ challenge: z.object({ id: z.string().min(1).max(256), randomData: z.string().min(1).max(4096), difficulty: z.number().int().min(1).max(8) }) })
 
@@ -96,7 +124,7 @@ export class CurlUnsplashTransport implements UnsplashTransport {
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value))
     return this.withUnsplashSession(bounds, async ({ jar, directory, signal, version }) => {
       const response = await this.checkedRead(url, jar, directory, bounds, signal, version)
-      if (!/^(application\/json|application\/[A-Za-z0-9.+-]+\+json)(?:;|$)/i.test(response.headers['content-type'] ?? '')) throw failed('source-protocol-error')
+      if (!/^(application\/json|application\/[A-Za-z0-9.+-]+\+json)(?:;|$)/i.test(response.headers['content-type'] ?? '')) throw protocolResponseError('GET', url, response)
       return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(response.bytes))
     })
   }
@@ -113,7 +141,7 @@ export class CurlUnsplashTransport implements UnsplashTransport {
         dataBinaryPath: requestPath,
         extraHeaders: ['Origin: https://unsplash.com', 'Content-Type: application/json'],
       })
-      if (!/^(application\/json|application\/[A-Za-z0-9.+-]+\+json)(?:;|$)/i.test(response.headers['content-type'] ?? '')) throw failed('source-protocol-error')
+      if (!/^(application\/json|application\/[A-Za-z0-9.+-]+\+json)(?:;|$)/i.test(response.headers['content-type'] ?? '')) throw protocolResponseError('POST', url, response)
       return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(response.bytes))
     })
   }
@@ -149,7 +177,7 @@ export class CurlUnsplashTransport implements UnsplashTransport {
         formStrings,
         formFiles: [`file=@${uploadPath};type=${file.mime};filename=${file.filename}`],
       })
-      if (response.status < 200 || response.status >= 300) throw failed('source-protocol-error')
+      if (response.status < 200 || response.status >= 300) throw protocolResponseError('POST', url, response)
       return new TextDecoder('utf-8', { fatal: true }).decode(response.bytes)
     } catch (error) {
       if (bounds.signal?.aborted) throw new MediaError('cancelled', 'gallery', false, 'Gallery request cancelled.', 'Open the gallery again to retry.')
@@ -231,7 +259,7 @@ export class CurlUnsplashTransport implements UnsplashTransport {
     if (response.status === 429) throw failed('source-rate-limited', true)
     if (response.status === 403) throw new MediaError('source-access-denied', 'gallery', false,
       'Unsplash 拒绝了图库请求（HTTP 403）。', '先在浏览器中核验 Unsplash 访问和账号连接，再手动重试；不要连续重复请求。')
-    if (response.status < 200 || response.status >= 300) throw failed('source-protocol-error')
+    if (response.status < 200 || response.status >= 300) throw protocolResponseError(options?.method ?? 'GET', url, response)
     return response
   }
 

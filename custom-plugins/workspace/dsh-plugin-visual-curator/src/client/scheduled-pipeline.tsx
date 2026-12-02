@@ -15,7 +15,7 @@ import { imageModelsForRoute, imageRouteReady, type ImageOptions } from './image
 import type { ScheduledPipelineProgressState } from './scheduled-pipeline-progress.ts'
 import {
   createScheduledPipelineOptionsCache, readRememberedScheduledPipeline, saveRememberedScheduledPipeline,
-  type ScheduledPipelineLoadedOptions, type ScheduledPipelineOptionsCache,
+  type ScheduledPipelineOptionsCache,
 } from './scheduled-pipeline-cache.ts'
 
 type Injected = {
@@ -214,95 +214,69 @@ export function createScheduledPipelineUi(React: typeof import('react'), ui: typ
     )
   }
 
+  function useOptions<T>(getSnapshot: () => T | null, load: (invoke: ClientTransport['invoke'], signal: AbortSignal, opts: { force: boolean }) => Promise<T>, invoke: ClientTransport['invoke'], enabled = true) {
+    const [value, setValue] = React.useState(getSnapshot)
+    const [status, setStatus] = React.useState<'loading' | 'ready' | 'failed'>('loading')
+    const [attempt, setAttempt] = React.useState(0)
+    const lastAttempt = React.useRef(attempt)
+    React.useEffect(() => {
+      if (!enabled) return
+      const controller = new AbortController()
+      const force = lastAttempt.current !== attempt
+      lastAttempt.current = attempt
+      setStatus('loading')
+      void load(invoke, controller.signal, { force }).then(next => {
+        if (controller.signal.aborted) return
+        setValue(next)
+        setStatus('ready')
+      }, () => {
+        if (!controller.signal.aborted) setStatus('failed')
+      })
+      return () => controller.abort()
+    }, [load, invoke, enabled, attempt])
+    return { value, status, retry: () => setAttempt(previous => previous + 1) }
+  }
+
   function Form({ initial, invoke, t, pipelineOptionsCache, onSave, onClose }: Pick<Injected, 'invoke' | 't' | 'pipelineOptionsCache'> & { initial?: ScheduledPipeline; onSave(value: ScheduledPipeline): void; onClose(): void }) {
     const cache = pipelineOptionsCache ?? fallbackCache
     const remembered = React.useMemo(() => (initial ? null : readRememberedScheduledPipeline()), [initial])
     const seed = initial ?? remembered
-    const cachedAtMount = cache.getSnapshot()
-    const [loaded, setLoaded] = React.useState<ScheduledPipelineLoadedOptions | null>(() => cachedAtMount)
-    const [reloadAttempt, setReloadAttempt] = React.useState(0)
+    const base = useOptions(cache.getBaseSnapshot, cache.loadBase, invoke)
+    const options = base.value?.options
+    const configuration = base.value?.configuration
     const [gradeS, setGradeS] = React.useState(() => (seed ? seed.grades.includes('S') : true))
     const [gradeA, setGradeA] = React.useState(() => (seed ? seed.grades.includes('A') : true))
     const [selectedImageKeys, setSelectedImageKeys] = React.useState<string[]>(() => (initial?.selectedImageKeys ? [...initial.selectedImageKeys] : []))
     const [dedupePolicy, setDedupePolicy] = React.useState<'skip-processed' | 'allow-repeat'>(() => seed?.dedupePolicy ?? 'skip-processed')
     const [maxImages, setMaxImages] = React.useState(() => (seed ? String(initial?.selectedImageKeys?.length ?? seed.maxImagesPerRun) : '5'))
-    const [targetPerImage, setTargetPerImage] = React.useState(() => (
-      seed
-        ? String(cachedAtMount ? Math.min(seed.targetCountPerImage, cachedAtMount.options.maxTargetCount) : seed.targetCountPerImage)
-        : String(cachedAtMount ? Math.min(4, cachedAtMount.options.maxTargetCount) : 4)
-    ))
-    const [workspaceId, setWorkspace] = React.useState(() => {
-      if (seed && (!cachedAtMount || cachedAtMount.options.workspaces.some(ws => ws.id === seed.workspaceId))) return seed.workspaceId
-      return cachedAtMount?.options.workspaces[0]?.id ?? ''
-    })
-    const [coordinator, setCoordinator] = React.useState(() => {
-      if (seed) {
-        const key = routeKey(seed.conversationModel)
-        if (!cachedAtMount || cachedAtMount.options.conversationModels.some(model => routeKey(model) === key)) return key
-      }
-      return cachedAtMount?.options.defaultConversationModel ? routeKey(cachedAtMount.options.defaultConversationModel) : ''
-    })
-    const [vision, setVision] = React.useState(() => {
-      if (seed) {
-        const key = routeKey(seed.visionModel)
-        if (!cachedAtMount || cachedAtMount.options.visionModels.some(model => routeKey({ provider: model.provider, model: model.id }) === key)) return key
-      }
-      if (cachedAtMount?.snapshot.configuration.visionConfigured) return routeKey(cachedAtMount.snapshot.configuration.vision)
-      const firstVision = cachedAtMount?.options.visionModels[0]
-      return firstVision ? routeKey({ provider: firstVision.provider, model: firstVision.id }) : ''
-    })
+    const [editedTarget, setTargetPerImage] = React.useState<string>()
+    const targetPerImage = editedTarget ?? String(Math.min(seed?.targetCountPerImage ?? 4, options?.maxTargetCount ?? Infinity))
+    const [editedWorkspace, setWorkspace] = React.useState<string>()
+    const workspaceId = editedWorkspace ?? initial?.workspaceId ?? options?.workspaces.find(ws => ws.id === seed?.workspaceId)?.id ?? options?.workspaces[0]?.id ?? ''
+    const [editedCoordinator, setCoordinator] = React.useState<string>()
+    const defaultCoordinator = options?.defaultConversationModel ?? options?.conversationModels[0]
+    const coordinatorRoute = initial?.conversationModel ?? options?.conversationModels.find(model => model.provider === seed?.conversationModel.provider && model.model === seed.conversationModel.model) ?? defaultCoordinator
+    const coordinator = editedCoordinator ?? (coordinatorRoute ? routeKey(coordinatorRoute) : '')
+    const [editedVision, setVision] = React.useState<string>()
+    const configuredVision = configuration?.visionConfigured ? configuration.vision : undefined
+    const visionFrom = (route?: { provider: string; model: string }) => options?.visionModels.find(model => model.provider === route?.provider && model.id === route.model)
+    const defaultVision = visionFrom(seed?.visionModel) ?? visionFrom(configuredVision) ?? options?.visionModels[0]
+    const vision = editedVision ?? (initial ? routeKey(initial.visionModel) : defaultVision ? routeKey({ provider: defaultVision.provider, model: defaultVision.id }) : '')
     const [effort, setEffort] = React.useState<'low' | 'medium' | 'high'>(() => seed?.reasoningEffort ?? 'high')
     const [brief, setBrief] = React.useState(() => seed?.taskBrief ?? t('scheduledPipelineDefaultBrief'))
     const [directCrop, setDirectCrop] = React.useState(() => (seed ? seed.directCrop : true))
-    const [imageRoute, setImageRoute] = React.useState<Pick<ImageOptions['settings'], 'imageProvider' | 'imageSourceId' | 'imageModel'> | undefined>(() => {
-      if (seed?.imageRoute) return seed.imageRoute
-      const settings = cachedAtMount?.imageOptions.settings
-      return settings ? { imageProvider: settings.imageProvider, imageSourceId: settings.imageSourceId, imageModel: settings.imageModel } : undefined
+    const images = useOptions(cache.getImageOptionsSnapshot, cache.loadImageOptions, invoke, directCrop)
+    const imageOptions = images.value
+    const [editedRoute, setImageRoute] = React.useState<Pick<ImageOptions['settings'], 'imageProvider' | 'imageSourceId' | 'imageModel'>>()
+    const defaultRoute = imageOptions?.settings ?? configuration?.wallpaperImage
+    const imageRoute = editedRoute ?? seed?.imageRoute ?? (defaultRoute && {
+      imageProvider: defaultRoute.imageProvider, imageSourceId: defaultRoute.imageSourceId, imageModel: defaultRoute.imageModel,
     })
     const [allowPartialDirectCrop, setAllowPartialDirectCrop] = React.useState(() => (seed ? seed.allowPartialDirectCrop : true))
-    const [error, setError] = React.useState('')
-
-    React.useEffect(() => {
-      const controller = new AbortController()
-      setError('')
-      void cache.load(invoke, controller.signal, { force: reloadAttempt > 0 }).then((next) => {
-        if (controller.signal.aborted) return
-        setLoaded(next)
-        setImageRoute(current => current ?? { imageProvider: next.imageOptions.settings.imageProvider, imageSourceId: next.imageOptions.settings.imageSourceId, imageModel: next.imageOptions.settings.imageModel })
-        if (!initial) {
-          setTargetPerImage(current => {
-            const parsedNum = Number(current)
-            if (Number.isSafeInteger(parsedNum) && parsedNum >= 1 && parsedNum <= next.options.maxTargetCount) return current
-            return String(Math.min(seed?.targetCountPerImage ?? 4, next.options.maxTargetCount))
-          })
-          setWorkspace(current => (
-            next.options.workspaces.some(ws => ws.id === current) ? current : (next.options.workspaces[0]?.id ?? '')
-          ))
-          setCoordinator(current => (
-            next.options.conversationModels.some(model => routeKey(model) === current)
-              ? current
-              : (next.options.defaultConversationModel ? routeKey(next.options.defaultConversationModel) : (next.options.conversationModels[0] ? routeKey(next.options.conversationModels[0]) : ''))
-          ))
-          setVision(current => {
-            if (next.options.visionModels.some(model => routeKey({ provider: model.provider, model: model.id }) === current)) return current
-            if (next.snapshot.configuration.visionConfigured) {
-              const configured = routeKey(next.snapshot.configuration.vision)
-              if (next.options.visionModels.some(model => routeKey({ provider: model.provider, model: model.id }) === configured)) return configured
-            }
-            const first = next.options.visionModels[0]
-            return first ? routeKey({ provider: first.provider, model: first.id }) : ''
-          })
-        }
-      }).catch(() => { if (!controller.signal.aborted && !cache.getSnapshot()) setError(t('scheduledFailed')) })
-      return () => controller.abort()
-    }, [cache, invoke, initial, seed, reloadAttempt])
-
-    const options = loaded?.options ?? null
-    const imageOptions = loaded?.imageOptions ?? null
     const imageProvider = imageOptions?.providers.find(provider => provider.id === imageRoute?.imageProvider)
     const imageSource = imageProvider?.sources.find(source => source.id === imageRoute?.imageSourceId)
     const imageModels = imageRoute ? imageModelsForRoute(imageOptions, imageRoute) : []
-    const imageReady = !!imageRoute?.imageSourceId && !!imageRoute.imageModel && imageRouteReady(imageOptions, imageRoute)
+    const imageReady = images.status !== 'failed' && !imageSource?.modelError && !!imageRoute?.imageSourceId && !!imageRoute.imageModel && imageRouteReady(imageOptions, imageRoute)
     const grades: ('S' | 'A')[] = [...(gradeS ? ['S' as const] : []), ...(gradeA ? ['A' as const] : [])]
     const selectedCoordinator = options?.conversationModels.find(model => routeKey(model) === coordinator)
     const selectedVision = options?.visionModels.find(model => routeKey({ provider: model.provider, model: model.id }) === vision)
@@ -331,7 +305,7 @@ export function createScheduledPipelineUi(React: typeof import('react'), ui: typ
               variant="primary"
               disabled={!valid}
               onClick={() => {
-                if (!selectedCoordinator || !selectedVision) return
+                if (!valid || !selectedCoordinator || !selectedVision) return
                 const value = scheduledPipelineSchema.parse({
                   version: 1,
                   grades,
@@ -363,9 +337,9 @@ export function createScheduledPipelineUi(React: typeof import('react'), ui: typ
         }
       >
         <div className="vc-sa-form">
-          {error && <div className="vc-sa-alert-row" role="alert"><p className="vc-sa-alert">{error}</p><ui.Button size="sm" variant="outline" onClick={() => setReloadAttempt(value => value + 1)}>{t('retry')}</ui.Button></div>}
+          {base.status === 'failed' && <div className="vc-sa-alert-row" role="alert"><p className="vc-sa-alert">{t('scheduledFailed')}</p><ui.Button size="sm" variant="outline" onClick={base.retry}>{t('retry')}</ui.Button></div>}
           {!options ? (
-            error ? null : <FormSkeleton label={t('scheduledLoading')} />
+            base.status === 'failed' ? null : <FormSkeleton label={t('scheduledLoading')} />
           ) : (
             <>
               <section className="vc-sa-section">
@@ -524,7 +498,16 @@ export function createScheduledPipelineUi(React: typeof import('react'), ui: typ
                       />
                     </div>
                   )}
-                  {directCrop && imageRoute && <>
+                  {directCrop && images.status === 'failed' && (
+                    <div className="vc-sa-alert-row">
+                      <p className="vc-sa-alert" role="alert">{t('scheduledPipelineImageOptionsFailed')}</p>
+                      <ui.Button size="sm" variant="outline" onClick={images.retry}>{t('retry')}</ui.Button>
+                    </div>
+                  )}
+                  {directCrop && !imageOptions && images.status !== 'failed' && (
+                    <div className="vc-sa-notice-row" role="status" aria-busy="true">{t('scheduledPipelineImageOptionsLoading')}</div>
+                  )}
+                  {directCrop && imageOptions && imageRoute && <>
                     <div className="vc-sa-image-route-row">
                       <label className="vc-sa-image-route-field">
                         <span className="vc-sa-row-label">{t('imageGenerationSource')}</span>
@@ -546,7 +529,10 @@ export function createScheduledPipelineUi(React: typeof import('react'), ui: typ
                     </div>
                     <SelectRow label={t('wallpaperImageModel')} value={imageRoute.imageModel} options={imageModels.map(model => ({ value: model.id, label: model.name }))} disabled={imageModels.length === 0} onChange={imageModel => setImageRoute({ ...imageRoute, imageModel })} />
                     <div className="vc-sa-notice-row"><span>{t('scheduledPipelineImageRouteFrozen')}</span></div>
-                    {!imageReady && <p className="vc-sa-alert" role="alert">{t('scheduledPipelineImageRouteUnavailable')}{imageSource?.modelError ? ` · ${imageSource.modelError}` : ''}</p>}
+                    {!imageReady && images.status !== 'failed' && <div className="vc-sa-alert-row">
+                      <p className="vc-sa-alert" role="alert">{t('scheduledPipelineImageRouteUnavailable')}{imageSource?.modelError ? ` · ${imageSource.modelError}` : ''}</p>
+                      {imageSource?.modelError && <ui.Button size="sm" variant="outline" disabled={images.status === 'loading'} onClick={images.retry}>{t('retry')}</ui.Button>}
+                    </div>}
                   </>}
                   <div className="vc-sa-notice-row">
                     <span className="vc-sa-notice-dot" aria-hidden="true" />

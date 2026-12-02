@@ -5,7 +5,9 @@
 import { galleryTaskActive, galleryTaskRecoverable, galleryTaskProgress, type GalleryTaskView } from '../shared/gallery-task.ts'
 import type { WorkbenchText } from './workbench-locale.ts'
 import { createBackgroundTaskCard } from './background-task-card.tsx'
-import recoveryArtwork from '../../assets/gallery-recovery-v2.webp'
+import { curatorArtworkUrl } from './artwork.ts'
+
+const recoveryArtwork = curatorArtworkUrl('gallery-recovery-v2.webp')
 
 function recoveryFailureMessage(code: string, stage: string, t: WorkbenchText, source?: GalleryTaskView['source']): string {
   switch (code) {

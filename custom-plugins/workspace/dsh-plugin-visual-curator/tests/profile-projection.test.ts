@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { z } from 'zod'
 import { profileProjectionFixture } from './helpers/profile-projection-fixture.ts'
 import { createCuratorStore } from '../src/client/store.ts'
-import { runSchema, requestSchema } from '../src/shared/model.ts'
+import { assessmentSchema, assetSchema, imageVersionSchema, runSchema, requestSchema, selectionSchema, type RecordKind } from '../src/shared/model.ts'
 import { contentDigest } from '../src/domain/repository.ts'
 import { dataOf, specOf, toJson } from '../src/host/runtime.ts'
 
@@ -24,6 +24,53 @@ test('workspace task summaries do not read unrelated model history for completed
     assert.equal(snapshot.runs.filter(run => run.runId.startsWith('completed-summary-')).length, 10)
     assert.ok(snapshot.runs.filter(run => run.runId.startsWith('completed-summary-')).every(run => run.continuation.reason === 'completed' && !run.continuation.allowed))
     assert.equal(requestClones, 0)
+  } finally { await f.cleanup() }
+})
+
+test('a compact workspace snapshot reads profile and feedback directories once and leaves unrelated result bodies untouched', async context => {
+  const f = await profileProjectionFixture(3, 2)
+  try {
+    const seed = f.repository.list('run')[0]!, profile = f.repository.list('modelProfile')[0]!, baseImage = f.domain.require('imageVersion', profile.references[0]!.reference.imageVersionId)
+    const asset = assetSchema.parse({ ...f.domain.require('asset', baseImage.assetId), id: 'snapshot-result-asset' })
+    const image = imageVersionSchema.parse({ ...baseImage, id: 'snapshot-result-image', assetId: asset.id })
+    const request = requestSchema.parse({ schemaVersion: 1, profileId: f.profileId, id: 'snapshot-result-request', createdAt: seed.createdAt, kind: 'request',
+      runId: 'snapshot-result-run', state: 'reserved', requestDigest: contentDigest('fixture-review'), data: { operation: 'review' } })
+    const data = dataOf(seed)
+    const run = runSchema.parse({ ...seed, id: request.runId, owner: { kind: 'profile' }, status: 'paused', outcome: undefined,
+      spec: toJson({ ...specOf(seed), kind: 'search', input: { targetCount: 1, taskBrief: 'Retain run metadata' }, fixed: {} }),
+      data: toJson({ ...data, budget: { ...data.budget, deadlineAt: Date.now() + 60_000 }, checkpoint: {}, counts: { qualified: 1 }, requestIds: [request.id] }) })
+    const assessment = assessmentSchema.parse({ schemaVersion: 1, profileId: f.profileId, id: 'snapshot-result-assessment', createdAt: seed.createdAt, kind: 'assessment',
+      runId: run.id, imageVersionId: image.id, stage: 'final', releaseId: profile.id, recipeId: profile.recipe.id, reviewBundleId: 'fixture-review', technicalStatus: 'completed', verdict: 'pass', ruleResults: [], cropPotential: 'direct', preferenceScores: {}, data: {} })
+    const selection = selectionSchema.parse({ schemaVersion: 1, profileId: f.profileId, id: 'snapshot-result-selection', createdAt: seed.createdAt, kind: 'selection',
+      runId: run.id, imageVersionId: image.id, assessmentId: assessment.id, qualification: 'auto-qualified', rank: 0, warnings: [] })
+    await f.repository.commit({ aggregateId: 'compact-snapshot-fixture', expectedRevision: 0, operationId: 'seed', request: {}, records: [asset, image, run, request, assessment, selection], state: {} })
+    const historicalImage = imageVersionSchema.parse({ ...image, id: 'historical-result-image' })
+    const historicalAssessment = assessmentSchema.parse({ ...assessment, id: 'historical-result-assessment', runId: 'historical-run', imageVersionId: historicalImage.id })
+    const historicalSelection = selectionSchema.parse({ ...selection, id: 'historical-result-selection', runId: 'historical-run', imageVersionId: historicalImage.id, assessmentId: historicalAssessment.id })
+    const historicalRecords = [historicalImage, historicalAssessment, historicalSelection]
+    await f.repository.commit({ aggregateId: 'run:historical-run', expectedRevision: 0, operationId: 'seed-history', request: {}, records: historicalRecords, state: {} })
+    const scans: RecordKind[] = [], touched: string[] = [], recordIds = f.repository.recordIds.bind(f.repository), read = f.adapter.readRecord.bind(f.adapter)
+    context.mock.method(f.repository, 'recordIds', (kind: RecordKind) => { scans.push(kind); return recordIds(kind) })
+    context.mock.method(f.adapter, 'readRecord', (key: string) => { const value = read(key); if (value) touched.push(value.id); return value })
+    const feedback = context.mock.method(f.domain, 'currentFeedback'), familyStatuses = context.mock.method(f.domain, 'familyConfirmationStatuses')
+    const snapshot = z.object({ collectionPaging: z.literal(true), images: z.array(z.json()), nextPageToken: z.string().optional(),
+      styles: z.array(z.object({ styleId: z.string(), modelProfile: z.object({ stale: z.boolean() }).optional() })),
+      runs: z.array(z.object({ runId: z.string(), status: z.string(), taskBrief: z.string(), counts: z.record(z.string(), z.number()), results: z.array(z.json()), resultSummary: z.json().optional(), continuation: z.json().optional() })) })
+    const compact = snapshot.parse(await f.action('snapshot', { includeStyleSamples: false, includeImages: false, includeRunSummaries: false, pageToken: 'unused' }))
+    assert.deepEqual(compact.images, [])
+    assert.equal(compact.nextPageToken, undefined)
+    assert.ok(compact.styles.filter(item => f.styleIds.includes(item.styleId)).every(item => item.modelProfile?.stale === false))
+    assert.deepEqual(compact.runs.find(item => item.runId === run.id), { runId: run.id, status: 'paused', taskBrief: 'Retain run metadata', counts: { qualified: 1 }, results: [] })
+    assert.equal(scans.filter(kind => kind === 'modelProfile').length, 1)
+    assert.equal(feedback.mock.callCount(), 1)
+    assert.equal(familyStatuses.mock.callCount(), 0)
+    assert.deepEqual(scans.filter(kind => ['assessment', 'imageVersion', 'asset', 'cropCandidate', 'selection', 'request'].includes(kind)), [])
+    const resultIds = [asset.id, image.id, request.id, assessment.id, selection.id]
+    assert.deepEqual(touched.filter(id => resultIds.some(resultId => resultId === id)), [])
+    const detail = z.object({ resultSummary: z.object({ selected: z.literal(1) }), continuation: z.object({ reason: z.literal('outcome-unknown'), allowed: z.literal(false) }), results: z.tuple([z.object({ imageVersionId: z.literal(image.id) })]) })
+    touched.length = 0
+    detail.parse(await f.action('run-get', { runId: run.id }))
+    assert.deepEqual(touched.filter(id => historicalRecords.some(record => record.id === id)), [])
   } finally { await f.cleanup() }
 })
 

@@ -1,7 +1,7 @@
 /** Requirements for organizing saved observations into a reviewable reference dataset. */
 
-/** @param partial Whether any frozen references still lack observations. @param roleAware Whether the task pins effective reference roles. @param preciseEvidence Whether the new task pins evidence-scoped exclusions. @returns Organization instructions; the supplied JSON schema owns field types and limits. */
-export function datasetOrganizationInstruction(partial: boolean, roleAware: boolean, preciseEvidence = false): string {
+/** @param partial Whether any frozen references still lack observations. @param roleAware Whether the task pins effective reference roles. @param preciseEvidence Whether the task pins evidence-scoped exclusions; omitted retains earlier exclusions. @param frameSkeleton Whether to retain positive-reference scene structure; omitted retains earlier organization instructions. @returns Organization instructions; the supplied JSON schema owns field types and limits. */
+export function datasetOrganizationInstruction(partial: boolean, roleAware: boolean, preciseEvidence = false, frameSkeleton = false): string {
   return [
     '你是参考图片数据集整理员。根据本次输入的全部逐图观察、人工判断和代表图像素，整理可复用、可审核的风格档案与候选图片匹配提示词。结果是参考数据，不是人工确认、模型训练或图片生成任务。',
     partial ? '覆盖范围尚不完整：只整理已有观察，明确缺少的覆盖与待验证结论，不声称已形成完整风格包。' : '覆盖范围完整：综合所有已保存观察，不能把最后一批或附带的少量代表图当成整个素材集。',
@@ -52,7 +52,14 @@ export function datasetOrganizationInstruction(partial: boolean, roleAware: bool
       '重复的同一车辆、同一场景、已处理结果不形成多份独立证据；整体正例与局部维度参考分别计入所选维度，禁止将色彩参考的主体和构图转化成要求。',
       '',
     ] : []),
-    preciseEvidence ? '八、输出前核对' : '七、输出前核对',
+    ...(frameSkeleton ? [
+      '八、正例画面结构',
+      '从适用正例的像素与已保存观察提取物理介质和环境、相机视点、主体可见范围与空间骨架：区分水下、水面、岸边，车外与车内视角，户外与摄影棚；区分全身、半身、仅头部、画框截断和自然遮挡。记录前景、主体、背景的层次关系、主体相对尺度和留白位置，不把共享色调或笼统氛围当成结构相同。',
+      '整体正例中清晰可见且可迁移的结构关系可整理为单一判据的 preferred 规则，并保留证据与适用分组；没有人工依据时不得升级为 required。仅选择色彩或光线的局部参考，不得派生主体、构图、视点或场景要求。未知关系保留不确定，互斥结构分别分组。',
+      'searchHints 使用 2 到 4 个英文单词，保留适用正例最有辨识力的介质、视点或空间线索，例如 otter underwater、underwater otter swimming、car dark forest road；详细的可见范围、层次与留白写入对应规则和 matchingPrompt。检索低产时可以缩短措辞或调整偶发细节，不能把水下改成水面或岸边、车外改成仪表盘、户外桌面改成白色摄影棚。',
+      '',
+    ] : []),
+    frameSkeleton ? '九、输出前核对' : preciseEvidence ? '八、输出前核对' : '七、输出前核对',
     '只返回符合 outputSchema 的一个完整 JSON 对象，不附 Markdown 围栏、说明段落或推理过程。所有描述使用简体中文，固定字段名与枚举保持原文。',
     '完整提供 name、summary、matchingPrompt、searchHints、avoidTerms、dimensions、conflicts、suggestedRules、negativeReasons、organization；空集合仍返回 []，共享规则的 groupId 返回 null。核对全部引用、反例覆盖、规则索引与适用性，保持文本简洁并遵守每个字符串最多 4096 字符，避免输出被截断。',
   ].join('\n')

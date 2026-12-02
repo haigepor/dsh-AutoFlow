@@ -32,6 +32,7 @@ import { wallpaperPlanningSourceSchema } from '../shared/direct-crop.ts'
 import { retainWallpaperRegions, retainWallpaperObjectRoles, wallpaperCanReinspectPlan, wallpaperPlanConcerns, wallpaperPlanDetailRect, wallpaperPlanDetailOutputSchema, resolveWallpaperPlanDetail } from '../shared/wallpaper-detail.ts'
 import { wallpaperVisionInput, wallpaperSourceCoordinateInstructions } from './wallpaper-vision.ts'
 import { wallpaperExecutionRecords } from './wallpaper-execution.ts'
+import { createPreviewLookup } from './projection.ts'
 import { findWallpaperResponse } from './wallpaper-requests.ts'
 import { reviewWallpaperPreview } from './wallpaper-preview-review.ts'
 import { claritySettingsSchema } from '../shared/clarity.ts'
@@ -72,7 +73,7 @@ import { historicalPreparationCrop, preparationPlacementChecks, preparationSafet
 import { saveExactWallpaperCrop, type CropTests } from './crop-test.ts'
 import type { CropTestSessions } from './native-crop-test-session.ts'
 import { resolveCurrentConfig, withWallpaperBatchVisionBudget, type CuratorConfig } from './config.ts'
-import { RunEngine, dataOf, executionSchema, specOf, toJson, safeFailure, type Worker, type WorkContext } from './runtime.ts'
+import { runAggregateId, RunEngine, dataOf, executionSchema, specOf, toJson, safeFailure, type Worker, type WorkContext } from './runtime.ts'
 import { originalRequestBounds, requestBounds, sourceIdentity, visionBounds } from './providers.ts'
 import { executionStandard } from './style-execution.ts'
 import { styleReviewBrief } from './review.ts'
@@ -301,8 +302,8 @@ export class WallpaperWorkflows {
     if (actor.kind !== 'human' || actor.profileId !== source.profileId || original.kind !== 'search' || source.status !== 'completed') throw new CuratorError('owner-denied', 'wallpaper-start', 'Choose a completed authorized image-search batch.')
     const reader: DomainActor = { ...actor, ...(source.owner.kind === 'session' ? { sessionId: source.owner.sessionId } : {}) }
     this.deps.engine.get(source.id, reader)
-    const qualified = [...new Set(this.deps.domain.repository.list('selection').filter(row => row.runId === source.id && row.qualification === 'auto-qualified').sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id)).map(row => row.imageVersionId))]
-    const assessments = this.deps.domain.repository.list('assessment').filter(row => row.runId === source.id)
+    const qualified = [...new Set(this.deps.domain.repository.listIn(runAggregateId(this.deps.domain.repository, source.id), 'selection').filter(row => row.runId === source.id && row.qualification === 'auto-qualified').sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id)).map(row => row.imageVersionId))]
+    const assessments = this.deps.domain.repository.listIn(runAggregateId(this.deps.domain.repository, source.id), 'assessment').filter(row => row.runId === source.id)
     const proposals = Object.fromEntries(input.imageVersionIds?.flatMap(id => {
       const rows = assessments.filter(row => row.imageVersionId === id)
       const assessment = rows.findLast(row => row.stage === 'final') ?? rows.at(-1)
@@ -313,7 +314,7 @@ export class WallpaperWorkflows {
     if (images.some(id => !qualified.includes(id) && !proposals[id])) throw new CuratorError('invalid-input', 'wallpaper-start', 'Choose a qualified image or a saved crop-potential candidate from this batch.')
     if (!images.length) throw new CuratorError('invalid-input', 'wallpaper-start', 'This batch has no qualified source images.')
     for (const id of images) this.deps.domain.authorizedImage(id, reader)
-    const existing = this.deps.domain.repository.list('run').find(run => isWallpaperRun(run) && specOf(run).input.operationId === input.operationId)
+    const existing = this.deps.domain.repository.find('run', run => isWallpaperRun(run) && specOf(run).input.operationId === input.operationId)
     if (existing) {
       const fixed = specOf(existing)
       if (fixed.input.sourceRunId !== input.sourceRunId || input.imageVersionIds && contentDigest(fixed.input.imageVersionIds) !== contentDigest(input.imageVersionIds) || (fixed.fixed.expansionTest === true) !== (input.stopAfter === 'expansion-preview') || input.settings && contentDigest(input.settings) !== contentDigest(fixed.fixed.wallpaperRequested ?? fixed.fixed.wallpaper)) throw new CuratorError('operation-conflict', 'wallpaper-start', 'This operation was accepted with different wallpaper inputs.')
@@ -369,7 +370,7 @@ export class WallpaperWorkflows {
       })
     }
     if (settings.processing.sourceInspection) Object.assign(fixed, { sourceInspectionInstructions: toJson(wallpaperSourceRiskPrompt) })
-    const unfinished = this.deps.domain.repository.list('run').find(run => isWallpaperRun(run) && ['created', 'running', 'pausing', 'paused', 'interrupted', 'cancelling'].includes(run.status) && specOf(run).input.sourceRunId === source.id && contentDigest(specOf(run).input.imageVersionIds) === contentDigest(images) && (specOf(run).fixed.expansionTest === true) === (input.stopAfter === 'expansion-preview') && contentDigest(specOf(run).fixed.wallpaper) === contentDigest(fixed.wallpaper) && contentDigest(specOf(run).config) === contentDigest(config))
+    const unfinished = this.deps.domain.repository.find('run', run => isWallpaperRun(run) && ['created', 'running', 'pausing', 'paused', 'interrupted', 'cancelling'].includes(run.status) && specOf(run).input.sourceRunId === source.id && contentDigest(specOf(run).input.imageVersionIds) === contentDigest(images) && (specOf(run).fixed.expansionTest === true) === (input.stopAfter === 'expansion-preview') && contentDigest(specOf(run).fixed.wallpaper) === contentDigest(fixed.wallpaper) && contentDigest(specOf(run).config) === contentDigest(config))
     if (unfinished) return { runId: unfinished.id }
     const batchAgents = this.deps.batchAgents?.()
     if (config.vision.backend === 'native' && !batchAgents) throw new CuratorError('configuration-required', 'wallpaper-start', 'The native batch agent is unavailable. Wait for the desktop services to finish loading.')
@@ -462,7 +463,7 @@ export class WallpaperWorkflows {
   private readRun(sourceRunId: string, actor: DomainActor, requestedRunId?: string) {
     const source = this.deps.domain.require('run', sourceRunId)
     this.deps.engine.get(sourceRunId, { ...actor, ...(source.owner.kind === 'session' ? { sessionId: source.owner.sessionId } : {}) })
-    const selected = requestedRunId ? this.deps.engine.get(requestedRunId, actor) : this.deps.domain.repository.list('run').find(run => isWallpaperRun(run) && (specOf(run).input.sourceRunId === sourceRunId || wallpaperSearchRunId(run) === sourceRunId))
+    const selected = requestedRunId ? this.deps.engine.get(requestedRunId, actor) : this.deps.domain.repository.find('run', run => isWallpaperRun(run) && (specOf(run).input.sourceRunId === sourceRunId || wallpaperSearchRunId(run) === sourceRunId))
     const run = selected && (requestedRunId ? selected : wallpaperBatch(this.deps.domain, selected).current)
     if (!run) return null
     if (!isWallpaperRun(run) || specOf(run).input.sourceRunId !== sourceRunId && wallpaperSearchRunId(run) !== sourceRunId) throw new CuratorError('owner-denied', 'wallpaper-read', 'This wallpaper task does not belong to the requested source batch.')
@@ -509,7 +510,7 @@ export class WallpaperWorkflows {
     const cropTest = sessionView('cropTest'), expansionSession = sessionView('expansionSession')
     const preparationSession = wallpaperPreparationBindingSchema.optional().parse(spec.fixed.wallpaperPreparation)
     const sourceImages: WallpaperView['sourceImages'] = {}, artifactDimensions: NonNullable<WallpaperView['artifactDimensions']> = {}
-    let previews: Map<string, ImageVersion> | undefined
+    const previewFor = createPreviewLookup(this.deps.domain.repository)
     for (const item of items) {
       if (!item.detailInspection && !item.framingConflict && spec.input.continuationKind === 'detail' && spec.input.inspectedImageId === item.imageVersionId) {
         const inspection = legacyManualInspection(this.deps.domain, run, item)
@@ -530,30 +531,28 @@ export class WallpaperWorkflows {
       }
       if (item.originalId) {
         const original = this.deps.domain.require('imageVersion', item.originalId)
-        previews ??= new Map(this.deps.domain.repository.list('imageVersion').flatMap(image => image.versionKind === 'preview' && image.parentImageVersionId && !image.processing?.requestedRect ? [[image.parentImageVersionId, image] as const] : []))
-        const preview = previews.get(original.id)
+        const preview = previewFor(original, run.id, false)
         const previewId = preview?.assetId === original.assetId ? preview.id : original.id
         sourceImages[original.id] = { width: original.geometry.width, height: original.geometry.height, previewPath: `/api/visual-curator/resource?${new URLSearchParams({ imageVersionId: previewId, ...(previewId === original.id ? { preview: 'thumbnail' } : {}), ...(token ? { sessionToken: token } : {}) })}` }
       }
     }
-    previews ??= new Map(this.deps.domain.repository.list('imageVersion').flatMap(image => image.versionKind === 'preview' && image.parentImageVersionId && !image.processing?.requestedRect ? [[image.parentImageVersionId, image] as const] : []))
     const liveModel = items.flatMap(item => {
       const request = this.liveModels.get(`${run.id}:${item.imageVersionId}`)
       return request ? [[item.imageVersionId, request] as const] : []
     })
     const workImageVersionId = wallpaperWorkImage(spec.input)
-    const requests = execution ? this.deps.domain.repository.list('request') : undefined
+    const requestsFor = (runId: string) => this.deps.domain.repository.listIn(runAggregateId(this.deps.domain.repository, runId), 'request')
     const planningOrigin = execution && spec.input.planningSource !== undefined ? wallpaperPlanningSourceSchema.parse(spec.input.planningSource) : undefined
     const completionOrigins = execution && spec.fixed.previewCompletion === true ? z.array(z.object({ runId: z.string() })).parse(spec.input.candidateSources).map(selection => {
       const parent = this.deps.engine.get(selection.runId, actor), parentInput = specOf(parent).input
       return parentInput.planningSource === undefined ? parent.id : wallpaperPlanningSourceSchema.parse(parentInput.planningSource).runId
     }) : []
-    const executionRecords = requests ? [
-      ...[...new Set(completionOrigins)].flatMap(origin => wallpaperExecutionRecords(requests, origin, items)
+    const executionRecords = execution ? [
+      ...[...new Set(completionOrigins)].flatMap(origin => wallpaperExecutionRecords(requestsFor(origin), origin, items)
         .filter(record => record.stage === 'planning').map(record => ({ ...record, reusedFromRunId: origin }))),
-      ...(planningOrigin?.layoutPolicy === 'current' ? wallpaperExecutionRecords(requests, this.deps.engine.get(planningOrigin.runId, actor).id, items)
+      ...(planningOrigin?.layoutPolicy === 'current' ? wallpaperExecutionRecords(requestsFor(this.deps.engine.get(planningOrigin.runId, actor).id), planningOrigin.runId, items)
         .filter(record => record.stage === 'planning').map(record => ({ ...record, reusedFromRunId: planningOrigin.runId })) : []),
-      ...wallpaperExecutionRecords(requests, run.id, items),
+      ...wallpaperExecutionRecords(requestsFor(run.id), run.id, items),
     ] : undefined
     const imageRetries = requestedRunId || canvas.status === 'cancelled' ? {} : Object.fromEntries(this.retryQueue(source.id)
       .filter(entry => entry.errorCode || !this.deps.domain.repository.get('run', this.deps.engine.operationRunId(entry.operationId, actor)))
@@ -565,9 +564,12 @@ export class WallpaperWorkflows {
     const batchSession = wallpaperBatchAgentBindingSchema.optional().parse(spec.fixed.wallpaperBatchAgent)
     return { ...(batchSession ? { batchSession } : {}), ...(inspectionSession ? { inspectionSession: { sessionId: inspectionSession.parentSessionId } } : {}), timing, runId: run.id, sourceRunId: source.id, status: canvas.status, ...(spec.fixed.expansionTest === true ? { expansionTest: true as const, previewReady: wallpaperExpansionPreviewCount(this.deps.domain, saved) } : {}), ...(spec.fixed.previewQualityReview === true ? { previewQualityReview: true as const } : {}), ...(spec.fixed.previewCompletion === true ? { previewCompletion: true as const } : {}), ...(cropTest ? { cropTest } : {}), ...(expansionSession ? { expansionSession } : {}), ...(preparationSession ? { preparationPreview: true as const, preparationSession: { sessionId: preparationSession.sessionId, cropSessionId: preparationSession.cropSessionId, expansionSessionId: preparationSession.expansionSessionId } } : {}), ...(workImageVersionId ? { workImageVersionId } : {}), imageRetries, settings, generationRetryLimit, ...(executionRecords ? { executionRecords } : {}), ...(liveModel.length ? { liveModel: Object.fromEntries(liveModel) } : {}), state: { ...saved, items }, resources, previewResources, artifactTimes, sourceImages, artifactDimensions,
       itemIndex: saved.items.map(item => {
-        const image = this.deps.domain.repository.get('imageVersion', item.originalId ?? item.imageVersionId), preview = previews.get(item.originalId ?? item.imageVersionId)
-        const sourceImage = this.deps.domain.repository.get('imageVersion', item.imageVersionId)
-        const thumbnail = preview && preview.assetId === image?.assetId ? preview : sourceImage?.blob.remoteSource ? sourceImage : image
+        const repository = this.deps.domain.repository
+        const image = repository.get('imageVersion', item.originalId ?? item.imageVersionId)
+        const candidate = image ? previewFor(image, run.id, false) : undefined
+        const preview = candidate && candidate.assetId === image?.assetId ? repository.get('imageVersion', candidate.id) : undefined
+        const sourceImage = repository.get('imageVersion', item.imageVersionId)
+        const thumbnail = preview ?? (sourceImage?.blob.remoteSource ? sourceImage : image)
         return { imageVersionId: item.imageVersionId, status: item.status, ...(item.failedStep ? { failedStep: item.failedStep } : {}), planned: !!item.attempts.at(-1) && !item.attempts.at(-1)!.checks.length && item.attempts.at(-1)!.plan.mode !== 'uncertain', canContinue: canContinueWallpaperItem(item, settings, generationRetryLimit), ...(thumbnail ? { previewPath: `/api/visual-curator/resource?${new URLSearchParams({ imageVersionId: thumbnail.id, ...(thumbnail.blob.remoteSource || thumbnail.versionKind !== 'preview' ? { preview: 'thumbnail' } : {}), ...(token ? { sessionToken: token } : {}) })}` } : {}) }
       }),
       downloads: Object.fromEntries(saved.items.map(item => [item.imageVersionId, wallpaperDownloadProgress(item, wallpaperImageWorkStatus({ status: canvas.status, workImageVersionId }, item.imageVersionId), this.downloads.read(run.id, item.imageVersionId))])),
@@ -789,7 +791,7 @@ export class WallpaperWorkflows {
       const target = state.items.findIndex(item => item.imageVersionId === input.imageAction!.imageVersionId)
       const item = state.items[target]
       if (!item) throw new CuratorError('constraint-conflict', 'wallpaper-image-action', 'Refresh before changing the selected image.')
-      const newer = this.deps.domain.repository.list('run').some(run => isWallpaperRun(run) && run.createdAt > old.createdAt && specOf(run).input.sourceRunId === state.sourceRunId && run.profileId === old.profileId && contentDigest(run.owner) === contentDigest(old.owner))
+      const newer = this.deps.domain.repository.some('run', run => isWallpaperRun(run) && run.createdAt > old.createdAt && specOf(run).input.sourceRunId === state.sourceRunId && run.profileId === old.profileId && contentDigest(run.owner) === contentDigest(old.owner))
       if (newer) throw new CuratorError('constraint-conflict', 'wallpaper-image-action', 'This batch has a newer continuation. Refresh before changing the selected image.')
       if (input.imageAction.action === 'cancel') {
         if (item.status === 'passed') throw new CuratorError('constraint-conflict', 'wallpaper-image-action', 'A qualified image has no unfinished processing to cancel.')
@@ -873,7 +875,7 @@ export class WallpaperWorkflows {
     if (input.decision) {
       const item = state.items.find(row => row.imageVersionId === input.decision!.imageVersionId)
       if (!item?.originalId || !item.attempts.length || !(['needs-review', 'technical-failed'].includes(item.status) || wallpaperPendingDecision(item))) throw new CuratorError('constraint-conflict', 'wallpaper-decision', 'Choose a saved image with an unresolved processing hold.')
-      const newer = this.deps.domain.repository.list('run').some(run => isWallpaperRun(run) && run.createdAt > old.createdAt && specOf(run).input.sourceRunId === state.sourceRunId && run.profileId === old.profileId && contentDigest(run.owner) === contentDigest(old.owner))
+      const newer = this.deps.domain.repository.some('run', run => isWallpaperRun(run) && run.createdAt > old.createdAt && specOf(run).input.sourceRunId === state.sourceRunId && run.profileId === old.profileId && contentDigest(run.owner) === contentDigest(old.owner))
       if (newer) throw new CuratorError('constraint-conflict', 'wallpaper-decision', 'This task has a newer continuation. Refresh before requesting a decision.')
       settings.decision = { ...(settings.decision ?? this.deps.config().wallpaper.decision ?? wallpaperDecisionSettingsSchema.parse({})), enabled: true }
       item.status = 'queued'
@@ -995,8 +997,7 @@ export class WallpaperWorkflows {
       const latest = item.attempts.at(-1)
       if (latest?.generation && !latest.outputId && !latest.generatedImageId && latest.generationReceipt?.state !== 'succeeded') continue
       if (!item.attempts.length && item.originalId && item.failedStep === 'planning') {
-        const requests = this.deps.domain.repository.list('request')
-        for (const record of planAncestors.flatMap(ancestor => requests.filter(record => record.runId === ancestor.id && record.state === 'committed'))) {
+        for (const record of planAncestors.flatMap(ancestor => this.deps.domain.repository.listIn(runAggregateId(this.deps.domain.repository, ancestor.id), 'request').filter(record => record.runId === ancestor.id && record.state === 'committed'))) {
           const saved = z.object({ bundle: z.object({ operation: z.literal('wallpaper-plan'), requestId: z.literal(`${record.runId}:${item.imageVersionId}:plan:1`) }), output: wallpaperPlanSchema }).safeParse(record.data)
           if (!saved.success || saved.data.output.imageVersionId !== item.originalId) continue
           try { wallpaperGeometry(this.deps.domain.require('imageVersion', item.originalId).geometry, saved.data.output, settings, settings.sourceIntentPolicy) }
@@ -3813,7 +3814,10 @@ export class WallpaperWorkflows {
       }
       // Continued batches retain the original review identity and record child-owned qualification.
       const parentId = typeof ctx.spec.input.continuationOf === 'string' ? ctx.spec.input.continuationOf : undefined
-      const qualifications = new Map(this.deps.domain.repository.list('selection').filter(row => row.qualification === 'auto-qualified' && (row.runId === ctx.runId || row.runId === parentId)).map(row => [`${row.runId}:${row.imageVersionId}`, row]))
+      const qualificationRuns = new Set(parentId ? [ctx.runId, parentId] : [ctx.runId])
+      const qualifications = new Map([...qualificationRuns].flatMap(id => this.deps.domain.repository.listIn(runAggregateId(this.deps.domain.repository, id), 'selection')
+        .filter(row => row.qualification === 'auto-qualified' && row.runId === id))
+        .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(row => [`${row.runId}:${row.imageVersionId}`, row]))
       const inherited: CuratorRecord[] = []
       const retained = ctx.spec.input.recheckAll === 'unresolved' && ctx.spec.fixed.initialWallpaperState
         ? new Set(wallpaperStateSchema.parse(ctx.spec.fixed.initialWallpaperState).items.filter(item => item.status === 'passed').map(item => item.imageVersionId)) : undefined
@@ -3997,7 +4001,7 @@ export class WallpaperWorkflows {
   private async evaluationRequest<T>(ctx: WorkContext, provider: StructuredVisionProvider, input: VisionInput, operation: 'wallpaper-plan' | 'wallpaper-review', schema: z.ZodType<T>): Promise<T> {
     input = await wallpaperVisionInput(input, this.deps.files, provider, ctx.spec.config.limits.previewMaxDimension, ctx.signal)
     input = { ...input, wallpaperOutputSchema: schema }
-    const bundle = toJson(provider.describeRequest(input, operation)), saved = this.deps.domain.repository.list('request').find(row => row.runId === ctx.runId && row.state === 'committed' && row.requestDigest === contentDigest(bundle))
+    const bundle = toJson(provider.describeRequest(input, operation)), saved = this.deps.domain.repository.findIn(runAggregateId(this.deps.domain.repository, ctx.runId), 'request', row => row.runId === ctx.runId && row.state === 'committed' && row.requestDigest === contentDigest(bundle))
     return saved ? schema.parse(z.object({ output: z.unknown() }).parse(saved.data).output) : await ctx.request('vision', bundle, async (signal, metadata) => provider.wallpaper(input, operation, visionBounds(ctx.spec.config, ctx, signal, metadata), schema))
   }
 
@@ -4008,7 +4012,16 @@ export class WallpaperWorkflows {
     let cached: ImageVersion | undefined
     if (item.originalId) cached = this.deps.domain.authorizedImage(item.originalId, actor).image
     else if (image.versionKind !== 'preview' && image.versionKind !== 'remote-reference') cached = image
-    else cached = this.deps.domain.repository.list('imageVersion').find(row => row.assetId === asset.id && row.parentImageVersionId === id && row.versionKind === 'normalized' && row.id.startsWith('wallpaper-original-'))
+    else {
+      const repository = this.deps.domain.repository
+      for (const candidateId of repository.recordIds('imageVersion')) {
+        if (!candidateId.startsWith('wallpaper-original-')) continue
+        const candidate = repository.get('imageVersion', candidateId)
+        if (candidate?.assetId !== asset.id || candidate.parentImageVersionId !== id || candidate.versionKind !== 'normalized') continue
+        cached = candidate
+        break
+      }
+    }
     if (cached) {
       await this.deps.files.read(cached.blob, ctx.signal)
       item.originalId = cached.id; item.download.retrying = false; item.download.reused = true; item.download.savedAt ??= new Date().toISOString(); item.download.byteLength ??= cached.blob.byteLength

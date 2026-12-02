@@ -2,11 +2,52 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { resolveConfig, resolveCurrentConfig, reviewerRevision, searchScreeningPolicySchema } from '../src/host/config.ts'
 
+test('current storage retry settings resolve independently of model and source retries', () => {
+  const legacy = resolveConfig({})
+  assert.equal(Object.hasOwn(legacy.limits, 'storageCommitRetryAttempts'), false)
+  assert.equal(Object.hasOwn(legacy.limits, 'storageCommitRetryDelayMs'), false)
+  const defaults = resolveCurrentConfig({ limits: { maxRetryAttempts: 0, retryDelayMs: 0 } }).limits
+  assert.equal(defaults.storageCommitRetryAttempts, 5)
+  assert.equal(defaults.storageCommitRetryDelayMs, 250)
+  for (const [attempts, delayMs] of [[0, 0], [3, 1200]] as const) {
+    const chosen = resolveCurrentConfig({ limits: { storageCommitRetryAttempts: attempts, storageCommitRetryDelayMs: delayMs } }).limits
+    assert.equal(chosen.storageCommitRetryAttempts, attempts)
+    assert.equal(chosen.storageCommitRetryDelayMs, delayMs)
+  }
+  for (const storageCommitRetryAttempts of [-1, 0.5, 11]) assert.throws(() => resolveCurrentConfig({ limits: { storageCommitRetryAttempts } }))
+  for (const storageCommitRetryDelayMs of [-1, 0.5, 10_001]) assert.throws(() => resolveCurrentConfig({ limits: { storageCommitRetryDelayMs } }))
+})
+
+test('only current settings default the passive image catalog failure cache', () => {
+  assert.equal(resolveConfig({}).limits.imageCatalogFailureTtlMs, undefined)
+  assert.equal(resolveCurrentConfig({}).limits.imageCatalogFailureTtlMs, 30_000)
+  assert.equal(resolveCurrentConfig({ limits: { imageCatalogFailureTtlMs: 0 } }).limits.imageCatalogFailureTtlMs, 0)
+  for (const imageCatalogFailureTtlMs of [-1, 0.5, 300_001]) assert.throws(() => resolveConfig({ limits: { imageCatalogFailureTtlMs } }))
+})
+
 test('crop-readiness defaults apply to new configuration while frozen settings and explicit off remain unchanged', () => {
   assert.equal(resolveConfig({}).searchCropReadiness, undefined)
   assert.deepEqual(resolveCurrentConfig({}).searchCropReadiness, { mode: 'prioritize', directBonus: 0.08, preserveReferenceSubject: true })
   assert.deepEqual(resolveCurrentConfig({ searchCropReadiness: { mode: 'off', directBonus: 0.03, preserveReferenceSubject: false } }).searchCropReadiness, { mode: 'off', directBonus: 0.03, preserveReferenceSubject: false })
   for (const searchCropReadiness of [{ mode: 'strict' }, { directBonus: -0.01 }, { directBonus: 1.01 }]) assert.throws(() => resolveCurrentConfig({ searchCropReadiness }))
+})
+
+test('visual retrieval defaults apply to current configuration and preserve explicit choices', () => {
+  const legacy = resolveConfig({})
+  const keys = ['searchVisualSeedLimit', 'searchRelatedSeedMinSimilarity', 'searchRelatedPerSeedLimit'] as const
+  for (const key of keys) assert.equal(Object.hasOwn(legacy.limits, key), false)
+  assert.equal(Object.hasOwn(legacy.source.unsplash, 'searchOrderBy'), false)
+
+  const current = resolveCurrentConfig(legacy)
+  assert.deepEqual(keys.map(key => current.limits[key]), [4, 0.7, 8])
+  assert.equal(current.source.unsplash.searchOrderBy, 'relevant')
+
+  const input = { limits: { searchVisualSeedLimit: 0, searchRelatedSeedMinSimilarity: 0, searchRelatedPerSeedLimit: 2 }, source: { unsplash: { searchOrderBy: 'editorial' } } }
+  for (const resolve of [resolveConfig, resolveCurrentConfig]) {
+    const chosen = resolve(input)
+    assert.deepEqual(keys.map(key => chosen.limits[key]), [0, 0, 2])
+    assert.equal(chosen.source.unsplash.searchOrderBy, 'editorial')
+  }
 })
 
 test('original imports default to 100 MiB without changing explicit limits or vision budgets', () => {

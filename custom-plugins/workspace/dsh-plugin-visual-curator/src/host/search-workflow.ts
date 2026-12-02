@@ -8,7 +8,7 @@ import { contentDigest } from '../domain/repository.ts'
 import type { CuratorDomain } from '../domain/curator.ts'
 import type { AssetFiles, ImageSourceProvider, SourcePage, SourceItem, HttpClient, StructuredVisionProvider } from '../media/index.ts'
 import type { CuratorConfig } from './config.ts'
-import { dataOf, toJson, safeFailure, type Worker, type WorkContext } from './runtime.ts'
+import { runAggregateId, dataOf, toJson, safeFailure, type Worker, type WorkContext } from './runtime.ts'
 import { originalRequestBounds, requestBounds, sourceIdentity } from './providers.ts'
 import { importedRecords } from './imports.ts'
 import { reviewImage, runActor } from './review.ts'
@@ -78,7 +78,7 @@ export function createSearchWorker(deps: SearchDependencies): Worker {
     const exhausted = (page: z.infer<typeof queryRemainderSchema>) => page.pageLoaded && page.nextCursor === null && page.pageIds.every(id => page.pageDone.includes(id))
     const locations = new Map<string, SourceItem>()
     const warnings = dataOf(ctx.current()).warnings
-    const selections = () => deps.domain.repository.list('selection').filter(item => item.runId === ctx.runId && item.qualification === 'auto-qualified')
+    const selections = () => deps.domain.repository.listIn(runAggregateId(deps.domain.repository, ctx.runId), 'selection').filter(item => item.runId === ctx.runId && item.qualification === 'auto-qualified')
     const save = async (records: CuratorRecord[] = []) => {
       const current = dataOf(ctx.current())
       await ctx.save('retrieving', { checkpoint: { ...current.checkpoint, search: toJson(state) }, counts: { ...current.counts, candidates: state.seenIds.length, distinct: state.seenDigests.length, qualified: selections().length, failedQueries: state.failedQueries, unavailable: state.issues.filter(issue => issue.category === 'unavailable').length, technicalFailed: state.issues.filter(issue => issue.category === 'technical').length, ...(state.excluded ? exclusionCounts(state.excluded) : {}) }, warnings }, records)
@@ -87,14 +87,14 @@ export function createSearchWorker(deps: SearchDependencies): Worker {
       const { image, asset } = deps.domain.authorizedImage(imageId, actor)
       if (original && !asset.originalBlob) throw new CuratorError('reference-unavailable', 'reviewing', 'The verified source original is unavailable.')
       const subject = original ? { ...image, blob: asset.originalBlob! } : image
-      const previous = deps.domain.repository.list('assessment').find(a => a.runId === ctx.runId && a.imageVersionId === imageId && a.stage === 'source')
+      const previous = deps.domain.repository.findIn(runAggregateId(deps.domain.repository, ctx.runId), 'assessment', a => a.runId === ctx.runId && a.imageVersionId === imageId && a.stage === 'source')
       const sourceAssessment = previous ?? (await reviewImage({ domain: deps.domain, files: deps.files, vision }, ctx, subject, release, 'source')).assessment
       if (!previous) await save([sourceAssessment])
       if (sourceAssessment.technicalStatus !== 'completed' || sourceAssessment.verdict !== 'pass') return
       if (!original) { if (sourceAssessment.cropPotential !== 'infeasible') await deps.crop(ctx, [imageId]); return }
       if (selections().some(selection => selection.imageVersionId === imageId)) return
       await ctx.save('reviewing', {})
-      const final = deps.domain.repository.list('assessment').find(a => a.runId === ctx.runId && a.imageVersionId === imageId && a.stage === 'final')
+      const final = deps.domain.repository.findIn(runAggregateId(deps.domain.repository, ctx.runId), 'assessment', a => a.runId === ctx.runId && a.imageVersionId === imageId && a.stage === 'final')
         ?? (await reviewImage({ domain: deps.domain, files: deps.files, vision }, ctx, subject, release, 'final')).assessment
       const records: CuratorRecord[] = [final]
       if (final.technicalStatus === 'completed' && final.verdict === 'pass') records.push(selectionSchema.parse({ schemaVersion: 1, profileId: actor.profileId, id: `selection-${contentDigest({ runId: ctx.runId, imageId, output: 'original' }).slice(10, 50)}`, createdAt: new Date().toISOString(), kind: 'selection', runId: ctx.runId, imageVersionId: imageId, assessmentId: final.id, qualification: 'auto-qualified', rank: selections().length, warnings: [] }))
@@ -111,7 +111,7 @@ export function createSearchWorker(deps: SearchDependencies): Worker {
           .map(page => ({ index: page.queryIndex, ids: page.pageIds, done: page.pageDone, empty: !page.pageIds.length && (page.pageLoaded || page.cursor !== null || page.seenCursors.length > 0) })),
         nextQuery: (state.queryIndex + (state.pageDone.length ? 1 : 0)) % input.queries.length, queryCount: input.queries.length,
         imageId: id => state.importedImages[`${sourceOwner.providerId}:${sourceOwner.accountIdentity}:${id}`],
-        assessments: deps.domain.repository.list('assessment').filter(item => item.runId === ctx.runId), selections: selections(),
+        assessments: deps.domain.repository.listIn(runAggregateId(deps.domain.repository, ctx.runId), 'assessment').filter(item => item.runId === ctx.runId), selections: selections(),
       })
       if (index === undefined) {
         if (pages.some(page => !exhausted(page))) return 'budget-exhausted'
@@ -223,7 +223,7 @@ export function createSearchWorker(deps: SearchDependencies): Worker {
       }
     }
     if (state.successfulPages === 0 && state.failedQueries > 0) throw new CuratorError('capability-unavailable', 'retrieving', 'All source queries failed. Saved results remain available.')
-    const technicalFailure = state.issues.some(issue => issue.category === 'technical') || deps.domain.repository.list('assessment').some(item => item.runId === ctx.runId && item.technicalStatus === 'failed')
+    const technicalFailure = state.issues.some(issue => issue.category === 'technical') || deps.domain.repository.findIn(runAggregateId(deps.domain.repository, ctx.runId), 'assessment', item => item.runId === ctx.runId && item.technicalStatus === 'failed') !== undefined
     return selections().length >= input.targetCount ? 'target-met' : state.failedQueries > 0 || technicalFailure ? 'partial-failure' : 'source-exhausted'
   }
 }

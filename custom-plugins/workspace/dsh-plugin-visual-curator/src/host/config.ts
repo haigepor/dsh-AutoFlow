@@ -32,11 +32,18 @@ export const limitsSchema = z.object({
   searchBoundaryScore: z.number().min(0).max(1).default(0.75), maxSearchBoundaryReviews: positive.default(10),
   searchMinSimilarity: z.number().min(0).max(1).default(0.55),
   searchMinCoreDimensionScore: z.number().min(0).max(1).default(0.35),
+  searchContactSheetMaxCandidates: z.number().int().min(0).max(24).optional(),
+  searchVisualSeedLimit: z.number().int().min(0).max(20).optional(),
+  searchRelatedSeedMinSimilarity: z.number().min(0).max(1).optional(),
+  searchRelatedPerSeedLimit: positive.max(20).optional(),
   maxConcurrentAnalyses: positive.max(16).default(5),
   retryDelayMs: z.number().int().min(0).max(60_000).default(1000),
+  storageCommitRetryAttempts: z.number().int().min(0).max(10).optional(),
+  storageCommitRetryDelayMs: z.number().int().min(0).max(10_000).optional(),
   maxProcessEvents: positive.max(2000).default(200), maxProcessTextChars: positive.max(200_000).default(12_000),
   processPollIntervalMs: positive.min(100).max(5000).default(500),
   idlePollIntervalMs: positive.min(500).max(300_000).optional(),
+  imageCatalogFailureTtlMs: z.number().int().min(0).max(300_000).optional(),
   analysisCacheTtlMs: z.number().int().nonnegative().default(60_000),
   analysisTaskCacheMaxEntries: z.number().int().min(0).max(4096).default(128), analysisTaskCacheMaxBytes: z.number().int().min(0).max(32 * 1024 * 1024).default(1024 * 1024),
   batchCacheTtlMs: z.number().int().min(0).max(3_600_000).default(60_000), batchCacheMaxViews: z.number().int().min(0).max(64).default(8),
@@ -72,6 +79,7 @@ export const sourceSettingsSchema = z.strictObject({
     curlBinary: z.string().min(1).default('curl'), connectTimeoutMs: positive.default(5000), readRetryAttempts: z.number().int().min(0).max(5).default(1), readRetryDelayMs: positive.default(1000),
     mediaDnsResolvers: z.array(z.string().url()).max(8).default(['https://dns.google/resolve', 'https://cloudflare-dns.com/dns-query']),
     mediaConnectAttempts: positive.max(16).default(6), mediaConnectTimeoutMs: positive.default(2000), mediaDnsCacheEntries: positive.max(1000).default(64), mediaDnsCacheTtlMs: positive.default(60_000), mediaDnsFailureTtlMs: positive.default(60_000),
+    searchOrderBy: z.enum(['relevant', 'editorial', 'latest']).optional(),
     previewTransport: z.enum(['host', 'redirect']).default('host'),
     previewConcurrency: positive.max(4).default(defaultPreviewConcurrency),
     previewCache: z.strictObject({ ttlMs: positive.default(previewCacheDefaults.ttlMs), maxEntries: positive.default(previewCacheDefaults.maxEntries), maxBytes: positive.default(previewCacheDefaults.maxBytes) }).default(() => ({ ...previewCacheDefaults })),
@@ -155,9 +163,17 @@ export function resolveCurrentConfig(input: unknown): CuratorConfig {
   const saved = settingsSchema.parse(input), config = resolveConfig(input)
   config.wallpaper.maxTechnicalGenerationRetries = wallpaperSettingsSchema.shape.maxTechnicalGenerationRetries.unwrap().default(1).parse(saved.wallpaper.maxTechnicalGenerationRetries)
   config.searchCropReadiness ??= searchCropReadinessSettingsSchema.parse({})
+  config.limits.searchContactSheetMaxCandidates ??= 20
+  config.limits.searchVisualSeedLimit ??= 4
+  config.limits.searchRelatedSeedMinSimilarity ??= 0.7
+  config.limits.searchRelatedPerSeedLimit ??= 8
+  config.source.unsplash.searchOrderBy ??= 'relevant'
+  config.limits.storageCommitRetryAttempts ??= 5
+  config.limits.storageCommitRetryDelayMs ??= 250
   applyWallpaperRecoveryLimits(config.wallpaper)
   config.searchScreening ??= searchScreeningSettingsSchema.parse({})
   config.limits.idlePollIntervalMs ??= 30_000
+  config.limits.imageCatalogFailureTtlMs ??= 30_000
   config.limits.originalDownloadTimeoutMs ??= 300_000
   config.limits.originalDownloadIdleTimeoutMs ??= 60_000
   config.vision.backend ??= 'native'

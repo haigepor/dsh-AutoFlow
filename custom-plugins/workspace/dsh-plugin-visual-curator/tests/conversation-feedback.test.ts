@@ -366,3 +366,42 @@ test('one dock subscription owns discovery and the selected Run, including exter
   close(); second(); assert.equal(timers.size, 0)
   store.dispose()
 })
+
+test('conversation polling backs off when settled and resumes immediately when visible', async t => {
+  const page = Object.assign(new EventTarget(), { hidden: false })
+  const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: page })
+  t.after(() => {
+    if (documentDescriptor) Object.defineProperty(globalThis, 'document', documentDescriptor)
+    else Reflect.deleteProperty(globalThis, 'document')
+  })
+  let reads = 0, status = 'completed'
+  let next: { poll: () => void; delay: number } | undefined
+  const queued = () => next
+  const store = createConversationFeedback({
+    schedule(poll, delay) { next = { poll, delay }; return () => { next = undefined } },
+    async invoke(operation) {
+      if (operation === 'session-open') return { sessionToken: 'fixture', expiresAt: Date.now() + 60_000, pollIntervalMs: 500, idlePollIntervalMs: 30_000 }
+      assert.equal(operation, 'conversation-runs')
+      reads++
+      return { sessionId: 'polling-session', tasks: [{ runId: 'run', kind: 'search', taskBrief: 'Fixture', status }] }
+    },
+  })
+  t.after(() => store.dispose())
+  const close = store.watchSession('polling-session')
+  t.after(close)
+  await setImmediate()
+  assert.equal(queued()?.delay, 30_000)
+  page.hidden = true
+  page.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(queued(), undefined)
+  store.refresh('polling-session')
+  await setImmediate()
+  assert.equal(reads, 1)
+  status = 'running'
+  page.hidden = false
+  page.dispatchEvent(new Event('visibilitychange'))
+  await setImmediate()
+  assert.equal(reads, 2)
+  assert.equal(queued()?.delay, 500)
+})

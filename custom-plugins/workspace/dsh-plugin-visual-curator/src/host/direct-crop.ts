@@ -28,7 +28,7 @@ import { CuratorError } from '../shared/errors.ts'
 import { remoteReferenceBlob } from '../media/remote-reference.ts'
 import type { AssetFiles } from '../media/assets.ts'
 import { withWallpaperBatchVisionBudget, type CuratorConfig } from './config.ts'
-import { dataOf, executionSchema, RunEngine, safeFailure, specOf, toJson } from './runtime.ts'
+import { runAggregateId, dataOf, executionSchema, RunEngine, safeFailure, specOf, toJson } from './runtime.ts'
 import { savedBoundaryEvidence, wallpaperBatch, wallpaperCanvasState, wallpaperRunState } from './wallpaper-state.ts'
 import { deleteTaskHistory, hiddenTaskIds } from './task-history.ts'
 import type { WallpaperWorkflows } from './wallpaper-workflow.ts'
@@ -109,7 +109,7 @@ export class DirectCropTasks {
     const config = structuredClone(searchSpec ? searchSpec.config : this.deps.config())
     if (input.reasoningEffort) config.vision = { ...config.vision, reasoningEffort: input.reasoningEffort }
     const selected = input.source.kind === 'local' ? input.source.files : input.source.kind === 'search'
-      ? this.deps.domain.repository.list('selection').filter(row => row.runId === search?.id && row.qualification === 'auto-qualified').map(row => ({ id: row.imageVersionId, title: '' }))
+      ? this.deps.domain.repository.projectIn(runAggregateId(this.deps.domain.repository, input.source.runId), 'selection', row => row.runId === search?.id && row.qualification === 'auto-qualified' ? { id: row.imageVersionId, title: '' } : undefined)
       : input.source.photos
     if (searchSpec && (allowPartialSearch ? selected.length === 0 : selected.length !== searchSpec.input.targetCount)) throw new CuratorError('constraint-conflict', 'direct-crop-start', 'The completed search must retain qualified results before cropping.')
     const native = this.deps.cropTestSessions?.()
@@ -410,7 +410,7 @@ export class DirectCropTasks {
   list(actor: DomainActor, offset = 0, runId?: string): { batches: DirectCropBatch[]; total: number; nextOffset?: number } {
     if (actor.kind !== 'human' || actor.profileId !== this.deps.domain.profileId) throw new CuratorError('owner-denied', 'direct-crop-list', 'Direct batches require the profile owner.')
     return this.deps.domain.repository.readSnapshot(() => {
-      const runs = this.deps.domain.repository.list('run').filter(isDirectCropRun)
+      const runs = this.deps.domain.repository.filter('run', isDirectCropRun)
       const continuations = new Map<string, RunRecord[]>()
       for (const run of runs) {
         const sourceRunId = specOf(run).input.sourceRunId
@@ -503,7 +503,7 @@ export class DirectCropTasks {
     const review = wallpaperAttemptReview(attempt)
     if (!item || !item.originalId || item.status !== 'passed' || !attempt || !review || wallpaperVerdict(review) !== 'pass' || attempt.checks.length || !attempt.outputId || attempt.preResolutionReview && attempt.preResolutionReview.finalId !== attempt.outputId) throw new CuratorError('constraint-conflict', 'direct-crop-output', 'The current output has no matching generated-image review and completed processing evidence.')
     if (!wallpaperCompositionEligible(attempt)) throw new CuratorError('constraint-conflict', 'direct-crop-output', 'Source-pasted compositions cannot qualify or export. Regenerate one complete provider canvas; historical files remain available for inspection.')
-    const latest = this.deps.domain.repository.list('run').filter(row => isDirectCropRun(row) && specOf(row).input.sourceRunId === state.sourceRunId).sort((a,b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))[0]
+    const latest = this.deps.domain.repository.filter('run', row => isDirectCropRun(row) && specOf(row).input.sourceRunId === state.sourceRunId).sort((a,b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))[0]
     if (latest?.id !== run.id) throw new CuratorError('revision-conflict', 'direct-crop-output', 'A newer task owns this image; inspect its latest result.')
     const legacy = canvas.legacy?.get(imageVersionId)
     if (legacy && (legacy.status !== 'completed' || specOf(legacy).input.wallpaperNode !== 'review' || specOf(legacy).input.reviewedOutputId !== attempt.outputId)) throw new CuratorError('constraint-conflict', 'direct-crop-output', 'The saved review must identify the exact delivered file.')

@@ -106,6 +106,13 @@ export function createCuratorStore(transport: ClientTransport) {
   const listeners = new Set<() => void>()
   let disposed = false, readSequence = 0, toastId = 0
   let refreshing: Promise<void> | undefined
+  let reloadController: AbortController | undefined
+  const invalidateSnapshot = () => {
+    ++readSequence
+    reloadController?.abort()
+    reloadController = undefined
+    refreshing = undefined
+  }
   let sessionOpening: { sessionId: string; work: Promise<void> } | undefined, sessionReadController: AbortController | undefined
   let scopeSequence = 0, ownerScopeSequence = 0
   let ownerView: (Pick<ClientState, 'referencePages' | 'galleryTasks' | 'analysisTasks' | 'styleId'> & { snapshot: CuratorSnapshot; savedAt: number }) | undefined
@@ -148,6 +155,8 @@ export function createCuratorStore(transport: ClientTransport) {
     const saved = previous.wallpaper
     const wallpaper = saved ? { runId: saved.runId, sourceRunId: saved.sourceRunId, total: saved.total, outputs: saved.outputs.map(output => ({ imageVersionId: output.imageVersionId, sourceImageVersionId: output.sourceImageVersionId })) } : saved
     return { ...run, ...(run.wallpaper === undefined && wallpaper !== undefined ? { wallpaper } : {}),
+      ...(run.resultSummary === undefined && previous.resultSummary !== undefined ? { resultSummary: previous.resultSummary } : {}),
+      ...(run.continuation === undefined && run.revision === previous.revision && run.status === previous.status && previous.continuation !== undefined ? { continuation: previous.continuation } : {}),
       ...(previous.resultFilter ? { resultFilter: previous.resultFilter } : {}), results: previous.results, ...(previous.pageToken ? { pageToken: previous.pageToken } : {}) }
   }
   const mergeImages = (fresh: ImageView[], previous: ImageView[]) => [...new Map([...previous, ...fresh].map(image => [image.referenceId ?? image.imageVersionId, image])).values()]
@@ -161,10 +170,10 @@ export function createCuratorStore(transport: ClientTransport) {
     const token = state.sessionToken, scope = scopeSequence
     try { return await transport.invoke(operation, token && operation !== 'session-open' ? { ...args, sessionToken: token } : args, signal) }
     catch (error) {
-      if (token && token === state.sessionToken && scope === scopeSequence && failure(error).code === 'owner-denied') {
+      if (!signal?.aborted && token && token === state.sessionToken && scope === scopeSequence && failure(error).code === 'owner-denied') {
         // 授权失效先撤下私有画面，再显示错误；旧请求不能重新发布这些资源。
-        ++scopeSequence; ++ownerScopeSequence; ownerView = undefined; analysisControlVersions.clear(); ++readSequence; stopRunReads(); runCache.clear(); runFirstCursors.clear(); runFilters.clear(); runVersions.clear(); referenceReads.clear()
-        stopFollow(); detailController?.abort(); abortInputs(); analysisCache.invalidate(); refreshing = undefined; taskRead = undefined
+        ++scopeSequence; ++ownerScopeSequence; ownerView = undefined; analysisControlVersions.clear(); invalidateSnapshot(); stopRunReads(); runCache.clear(); runFirstCursors.clear(); runFilters.clear(); runVersions.clear(); referenceReads.clear()
+        stopFollow(); detailController?.abort(); abortInputs(); analysisCache.invalidate(); taskRead = undefined
         publish({ ...analysisInitial, ...clearCrop(), sessionToken: '', scopeSessionId: '', snapshot: null, taskTarget: null, runId: '', previewId: '', selectedImageIds: [], galleryTasks: [], referencePages: {}, error: failure(error) })
       }
       throw error
@@ -440,13 +449,14 @@ export function createCuratorStore(transport: ClientTransport) {
     return request
   }
   async function reload(skipSelectedRuns = false, reuseReferences = false): Promise<void> {
-    if (state.scopeSessionId && !state.sessionToken) return
+    if (disposed || state.scopeSessionId && !state.sessionToken) return
     if (refreshing) return refreshing
-    const sequence = ++readSequence
+    const sequence = ++readSequence, controller = new AbortController()
+    reloadController = controller
     if (!state.snapshot) publish({ loading: true })
-    const request = invoke('snapshot', { includeStyleSamples: false }).then(async value => {
-      const snapshot = snapshotValue(value)
+    const request = invoke('snapshot', { includeStyleSamples: false, includeImages: false, includeRunSummaries: false }, controller.signal).then(async value => {
       if (disposed || sequence !== readSequence) return
+      const snapshot = snapshotValue(value)
       const previous = state.snapshot
       const retainCursor = previous && previous.images.length > snapshot.images.length && snapshot.nextPageToken === imagesFirstCursor
         && snapshot.images.every(image => previous.images.some(old => old.imageVersionId === image.imageVersionId))
@@ -469,7 +479,9 @@ export function createCuratorStore(transport: ClientTransport) {
       if (!skipSelectedRuns && state.cropRunId && state.cropRunId !== state.runId) await loadRun(state.cropRunId)
     }).catch(error => {
       if (!disposed && sequence === readSequence) publish({ loading: false, error: failure(error) })
-    }).finally(() => { if (refreshing === request) refreshing = undefined })
+    }).finally(() => {
+      if (reloadController === controller) { reloadController = undefined; refreshing = undefined }
+    })
     refreshing = request
     return request
   }
@@ -517,7 +529,7 @@ export function createCuratorStore(transport: ClientTransport) {
           const value = await invoke('style-get', { styleId: result.id })
           const style = styleValue(value, result.id)
           if (disposed || scope !== scopeSequence || !state.snapshot) return result
-          ++readSequence; refreshing = undefined
+          invalidateSnapshot()
           publish({ ...clearCrop(), snapshot: { ...state.snapshot, styles: [...state.snapshot.styles.filter(item => item.styleId !== style.styleId), style] }, styleId: style.styleId, workspace: 'styles', taskTarget: null, runId: '', runLoading: false, selectedImageIds: [], previewId: '', page: 0, toast: { id: ++toastId, success: true, code: 'saved' } })
           if (state.snapshot?.collectionPaging) await loadReferences(style.styleId)
           return result
@@ -528,7 +540,7 @@ export function createCuratorStore(transport: ClientTransport) {
         if (!result || typeof result !== 'object' || !('runId' in result) || result.runId !== deletedRun || !('deleted' in result) || result.deleted !== true) throw new Error('invalid-run-delete-response')
         if (disposed || scope !== scopeSequence || !state.snapshot) return result
         // 旧列表和详情不能把已删除记录重新加入页面；这里只删记录，不重新加载图片。
-        ++readSequence; refreshing = undefined; ++taskReadVersion; taskRead = undefined
+        invalidateSnapshot(); ++taskReadVersion; taskRead = undefined
         runVersions.set(deletedRun, (runVersions.get(deletedRun) ?? 0) + 1); runReads.delete(deletedRun)
         runFirstCursors.delete(deletedRun); runFilters.delete(deletedRun)
         const runs = state.snapshot.runs.filter(run => run.runId !== deletedRun)
@@ -554,7 +566,7 @@ export function createCuratorStore(transport: ClientTransport) {
         return result
       }
       // 提交前启动的轮询不能代替提交后的刷新，否则下一批仍会携带旧修订号。
-      ++readSequence; refreshing = undefined
+      invalidateSnapshot()
       publish({ toast: { id: ++toastId, success: true, code: 'saved' } })
       await reload(operation === 'style-create')
       return result
@@ -608,7 +620,7 @@ export function createCuratorStore(transport: ClientTransport) {
     if (!state.scopeSessionId && state.snapshot) ownerView = { snapshot: state.snapshot, styleId: state.styleId, referencePages: state.referencePages, galleryTasks: state.galleryTasks, analysisTasks: state.analysisTasks, savedAt: Date.now() }
     analysisCache.invalidate()
     const opening = ++scopeSequence, controller = new AbortController()
-    ++readSequence; refreshing = undefined; stopRunReads(); runFirstCursors.clear(); referenceReads.clear(); taskRead = undefined
+    invalidateSnapshot(); stopRunReads(); runFirstCursors.clear(); referenceReads.clear(); taskRead = undefined
     sessionReadController?.abort(); sessionReadController = controller
     stopFollow(); detailController?.abort(); detailRead = undefined; abortInputs()
     publish({ ...analysisInitial, ...clearCrop(), snapshot: null, loading: true, error: null, sessionToken: '', scopeSessionId: sessionId,
@@ -640,7 +652,7 @@ export function createCuratorStore(transport: ClientTransport) {
     const cached = ownerOnly && state.snapshot ? { snapshot: state.snapshot, styleId: state.styleId, galleryTasks: state.galleryTasks, analysisTasks: state.analysisTasks,
       referencePages: Object.fromEntries(Object.entries(state.referencePages).map(([id, page]) => [id, { ...page, loading: false }])) } : readOwnerView()
     analysisCache.invalidate()
-    ++readSequence; ++scopeSequence; refreshing = undefined; stopRunReads(); runFirstCursors.clear(); imagesFirstCursor = undefined
+    ++scopeSequence; invalidateSnapshot(); stopRunReads(); runFirstCursors.clear(); imagesFirstCursor = undefined
     sessionReadController?.abort(); sessionReadController = undefined; sessionOpening = undefined
     referenceReads.clear(); taskRead = undefined
     stopFollow(); detailController?.abort(); detailRead = undefined; abortInputs()
@@ -681,7 +693,7 @@ export function createCuratorStore(transport: ClientTransport) {
         const result = await invoke('config-save', args)
         if (!result || typeof result !== 'object' || !('configuration' in result) || !result.configuration || typeof result.configuration !== 'object' || !('revision' in result.configuration)) throw new Error('invalid-configuration-response')
         if (disposed || scope !== scopeSequence || !state.snapshot) return
-        ++readSequence; refreshing = undefined
+        invalidateSnapshot()
         publish({ snapshot: { ...state.snapshot, configuration: result.configuration as ConfigurationView }, toast: { id: ++toastId, success: true, code: 'saved' } })
       } catch (error) { if (!disposed && scope === scopeSequence) publish({ configError: failure(error) }); throw failure(error) }
       finally { if (scope === scopeSequence) publish({ configSaving: false }) }
@@ -804,7 +816,7 @@ export function createCuratorStore(transport: ClientTransport) {
       ++ownerScopeSequence; ownerView = undefined; analysisControlVersions.clear(); runCache.clear()
       analysisCache.invalidate()
       taskWorkspaceRevision = undefined
-      ++readSequence; ++scopeSequence; refreshing = undefined; stopRunReads(); runFirstCursors.clear(); imagesFirstCursor = undefined
+      ++scopeSequence; invalidateSnapshot(); stopRunReads(); runFirstCursors.clear(); imagesFirstCursor = undefined
       sessionReadController?.abort(); sessionReadController = undefined; sessionOpening = undefined
       referenceReads.clear(); taskRead = undefined
       stopFollow(); detailController?.abort(); detailRead = undefined; abortInputs()
@@ -812,7 +824,7 @@ export function createCuratorStore(transport: ClientTransport) {
         ...(state.sessionToken || state.scopeSessionId ? { sessionToken: '', scopeSessionId: '', runId: '', selectedImageIds: [], previewId: '' } : {}) })
       if (reloadSnapshot) void reload()
     },
-    dispose() { stopFollow(); detailController?.abort(); abortInputs(); analysisCache.invalidate(); ownerView = undefined; analysisControlVersions.clear(); runCache.clear(); disposed = true; ++readSequence; ++scopeSequence; ++ownerScopeSequence; sessionReadController?.abort(); stopRunReads(); listeners.clear() },
+    dispose() { stopFollow(); detailController?.abort(); abortInputs(); analysisCache.invalidate(); ownerView = undefined; analysisControlVersions.clear(); runCache.clear(); disposed = true; ++scopeSequence; ++ownerScopeSequence; invalidateSnapshot(); sessionReadController?.abort(); stopRunReads(); listeners.clear() },
   }
 }
 

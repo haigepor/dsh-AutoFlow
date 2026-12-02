@@ -11,7 +11,7 @@ import type { CuratorDomain } from '../domain/curator.ts'
 import { jsonSchema, type DomainActor, type Json, type ModelProfile, type RunRecord } from '../shared/model.ts'
 import { searchLaunchInputSchema, searchLaunchViewSchema, type SearchLaunchInput, type SearchLaunchView } from '../shared/search-launch.ts'
 import { CuratorError } from '../shared/errors.ts'
-import { executionSchema, safeFailure, specOf, dataOf, runFailure, readRunContinuation, toJson, type ExecutionSpec, type RunEngine, type Worker } from './runtime.ts'
+import { runAggregateId, executionSchema, safeFailure, specOf, dataOf, runFailure, readRunContinuation, toJson, type ExecutionSpec, type RunEngine, type Worker } from './runtime.ts'
 import type { NativeSearchSessions } from './native-search-session.ts'
 import type { AssetFiles } from '../media/index.ts'
 import { deliverSearchResults } from './search-results.ts'
@@ -38,10 +38,21 @@ const launchSchema = z.strictObject({
 })
 type Launch = z.infer<typeof launchSchema>
 const launchSummarySchema = z.object({
-  input: z.object({ operationId: z.string(), modelProfileId: z.string(), automation: z.object({ scheduleId: z.string() }).optional() }),
+  input: z.object({ operationId: z.string(), modelProfileId: z.string(), automation: z.object({ scheduleId: z.string() }).optional(),
+    executionMode: searchLaunchInputSchema.shape.executionMode, wallpaper: z.boolean().optional(), directCrop: z.boolean().optional() }),
   sessionId: z.string(), status: searchLaunchViewSchema.shape.status, stopRequested: z.boolean().optional(), createdAt: z.string(),
 })
 type LaunchSummary = z.infer<typeof launchSummarySchema>
+type LaunchIdentity = { sessionId: string; input: { operationId: string } }
+type LaunchViewIndex = {
+  searchRunsByLaunch: Map<string, RunRecord[]>
+  wallpaperRunsBySource: Map<string, RunRecord[]>
+  qualifiedByRun: Map<string, number>
+  hidden: ReadonlySet<string>
+}
+const runKindSchema = z.object({ kind: executionSchema.shape.kind })
+const launchKey = (value: LaunchIdentity) => `${value.sessionId}:${value.input.operationId}`
+const settledRecoveryRunStatuses = new Set<RunRecord['status']>(['completed', 'failed', 'cancelled', 'paused'])
 
 /** Each launch holds frozen inputs; UI disconnects never own these promises. */
 export class SearchLaunches {
@@ -87,28 +98,56 @@ export class SearchLaunches {
   private summaries(): LaunchSummary[] {
     return this.deps.domain.repository.projectManifestStates('search-launch:', item => launchSummarySchema.parse(item.state))
   }
-  private visibleSummaries(): LaunchSummary[] {
+  private launchViewIndex(values: readonly LaunchIdentity[]): LaunchViewIndex {
+    const repository = this.deps.domain.repository
+    const index: LaunchViewIndex = { searchRunsByLaunch: new Map(), wallpaperRunsBySource: new Map(), qualifiedByRun: new Map(), hidden: hiddenTaskIds(repository) }
+    if (!values.length) return index
+    const keys = new Set(values.map(launchKey)), sessions = new Set(values.map(value => value.sessionId))
+    const children: { id: string; sourceId: string }[] = []
+    for (const id of repository.recordIds('run')) {
+      const link = repository.project('run', id, run => {
+        const { kind } = runKindSchema.parse(run.spec)
+        if (kind === 'crop') {
+          const sourceId = wallpaperSearchRunId(run)
+          return sourceId ? { sourceId } : undefined
+        }
+        if (kind !== 'search' || run.owner.kind !== 'session' || !sessions.has(run.owner.sessionId)) return undefined
+        const searchLaunchId = specOf(run).fixed.searchLaunchId
+        if (typeof searchLaunchId !== 'string') return undefined
+        const key = `${run.owner.sessionId}:${searchLaunchId}`
+        return keys.has(key) ? { key } : undefined
+      })
+      if (link?.sourceId) children.push({ id, sourceId: link.sourceId })
+      if (!link?.key) continue
+      const runs = index.searchRunsByLaunch.get(link.key) ?? []
+      runs.push(this.deps.domain.require('run', id))
+      index.searchRunsByLaunch.set(link.key, runs)
+    }
+    const sources = new Set<string>([...index.searchRunsByLaunch.values()].flatMap(runs => runs.map(run => run.id)))
+    for (const { id, sourceId } of children) {
+      if (!sources.has(sourceId)) continue
+      const runs = index.wallpaperRunsBySource.get(sourceId) ?? []
+      runs.push(this.deps.domain.require('run', id))
+      index.wallpaperRunsBySource.set(sourceId, runs)
+    }
+    return index
+  }
+  private indexQualifications(index: LaunchViewIndex, values: readonly LaunchIdentity[]): void {
+    const runIds = new Set<string>(values.flatMap(value => (index.searchRunsByLaunch.get(launchKey(value)) ?? []).filter(run => !index.hidden.has(run.id)).map(run => run.id)))
+    if (!runIds.size) return
+    const repository = this.deps.domain.repository
+    for (const runId of runIds) {
+      const count = repository.projectIn(runAggregateId(repository, runId), 'selection', item => item.runId === runId && item.qualification === 'auto-qualified' ? 1 : undefined).length
+      if (count) index.qualifiedByRun.set(runId, count)
+    }
+  }
+  private visibleSummaries(summaries = this.summaries(), prepared?: LaunchViewIndex): LaunchSummary[] {
     return this.deps.domain.repository.readSnapshot(() => {
-      const hidden = hiddenTaskIds(this.deps.domain.repository), removed = hiddenLaunchIds(this.deps.domain.repository)
-      const byLaunch = new Map<string, string[]>()
-      for (const id of this.deps.domain.repository.recordIds('run')) {
-        const info = this.deps.domain.repository.project('run', id, run => {
-          if (run.owner.kind !== 'session') return null
-          const spec = specOf(run)
-          return spec.kind === 'search' && typeof spec.fixed.searchLaunchId === 'string'
-            ? { sessionId: run.owner.sessionId, launchId: spec.fixed.searchLaunchId }
-            : null
-        })
-        if (!info) continue
-        const key = `${info.sessionId}:${info.launchId}`
-        const list = byLaunch.get(key) ?? []
-        list.push(id)
-        byLaunch.set(key, list)
-      }
-      return this.summaries().filter(value => {
+      const index = prepared ?? this.launchViewIndex(summaries), removed = hiddenLaunchIds(this.deps.domain.repository)
+      return summaries.filter(value => {
         if (removed.has(value.input.operationId)) return false
-        const linked = byLaunch.get(`${value.sessionId}:${value.input.operationId}`)
-        return !linked?.length || linked.some(runId => !hidden.has(runId))
+        const linked = index.searchRunsByLaunch.get(launchKey(value))
+        return !linked?.length || linked.some(run => !index.hidden.has(run.id))
       })
     })
   }
@@ -144,12 +183,15 @@ export class SearchLaunches {
     this.writes.set(id, work)
     return work
   }
-  private searchRuns(value: Launch, saved?: RunRecord[]): RunRecord[] {
-    if (saved) return saved.filter(run => run.owner.kind === 'session' && run.owner.sessionId === value.sessionId && specOf(run).kind === 'search' && specOf(run).fixed.searchLaunchId === value.input.operationId)
+  private searchRuns(value: Launch): RunRecord[] {
     return this.deps.domain.repository.readSnapshot(() => {
       const matched: RunRecord[] = []
       for (const id of this.deps.domain.repository.recordIds('run')) {
-        const hit = this.deps.domain.repository.project('run', id, run => run.owner.kind === 'session' && run.owner.sessionId === value.sessionId && specOf(run).kind === 'search' && specOf(run).fixed.searchLaunchId === value.input.operationId)
+        const hit = this.deps.domain.repository.project('run', id, run => {
+          if (run.owner.kind !== 'session' || run.owner.sessionId !== value.sessionId) return false
+          const spec = specOf(run)
+          return spec.kind === 'search' && spec.fixed.searchLaunchId === value.input.operationId
+        })
         if (hit) matched.push(this.deps.domain.repository.get('run', id)!)
       }
       return matched
@@ -250,41 +292,28 @@ export class SearchLaunches {
     await this.publishPresentation(id)
     return this.view(this.read(id))
   }
-  private view(value: Launch): SearchLaunchView {
+  private view(value: Launch, prepared?: LaunchViewIndex, options?: { includeContinuation: boolean }): SearchLaunchView {
     return this.deps.domain.repository.readSnapshot(() => {
-      const hidden = hiddenTaskIds(this.deps.domain.repository)
-      const runs = this.searchRuns(value).filter(run => !hidden.has(run.id))
-      const runIds: string[] = runs.map(run => run.id)
-      const runIdSet = new Set(runIds)
-      let qualified = 0
-      if (runIdSet.size) {
-        for (const id of this.deps.domain.repository.recordIds('selection')) {
-          if (this.deps.domain.repository.project('selection', id, item => runIdSet.has(item.runId) && item.qualification === 'auto-qualified')) qualified++
-        }
-      }
+      const index = prepared ?? this.launchViewIndex([value])
+      if (!prepared) this.indexQualifications(index, [value])
+      const runs = (index.searchRunsByLaunch.get(launchKey(value)) ?? []).filter(run => !index.hidden.has(run.id))
+      const runIds = runs.map(run => run.id)
+      const qualified = runIds.reduce((total, id) => total + (index.qualifiedByRun.get(id) ?? 0), 0)
       const downloadLimitReached = runs.some(run => run.outcome === 'budget-exhausted' && dataOf(run).budget.downloadBytes >= specOf(run).config.limits.maxDownloadBytes)
       const runStatus = runs.length ? runs.every(run => run.status === 'completed') ? 'completed' : runs.some(run => run.status === 'running') ? 'running' : runs[0]!.status : undefined
       const delivery = this.deps.domain.repository.manifestStates(`search-delivery:${value.input.operationId}:`)[0]
       const directory = delivery ? z.object({ directory: z.string() }).parse(delivery.state).directory : undefined
-      let wallpaperRun: RunRecord | undefined
-      if (runIdSet.size) {
-        const candidates: RunRecord[] = []
-        for (const id of this.deps.domain.repository.recordIds('run')) {
-          if (this.deps.domain.repository.project('run', id, run => runIdSet.has(wallpaperSearchRunId(run) ?? ''))) {
-            candidates.push(this.deps.domain.repository.get('run', id)!)
-          }
-        }
-        wallpaperRun = candidates.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))[0]
-      }
+      const wallpaperRun = runIds.flatMap(id => index.wallpaperRunsBySource.get(id) ?? [])
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))[0]
       const state = wallpaperRun ? wallpaperRunState(this.deps.domain, wallpaperRun) : undefined
       const wallpaperSpec = wallpaperRun ? specOf(wallpaperRun) : undefined
-    const progress = state ? wallpaperProgress(state, wallpaperSpec ? wallpaperWorkImage(wallpaperSpec.input) : undefined, wallpaperRun?.status) : undefined
-    const previewOnly = wallpaperSpec?.fixed.expansionTest === true
-    const previewReady = previewOnly && state ? wallpaperExpansionPreviewCount(this.deps.domain, state) : 0
-    const wallpaper = wallpaperRun && state && progress ? { runId: wallpaperRun.id, ...(wallpaperSpec?.fixed.wallpaperBatchAgent ? { sessionId: wallpaperBatchAgentBindingSchema.parse(wallpaperSpec.fixed.wallpaperBatchAgent).sessionId } : {}), status: wallpaperRun.status, total: state.items.length, passed: progress.passed ?? 0, attention: progress.attention ?? 0, ...(previewOnly ? { stopAfter: 'expansion-preview', previewReady } : {}) } : undefined
-    const fault = value.status === 'stopped' ? undefined : this.faults.get(value.input.operationId) ?? value.error ?? (runs[0] ? runFailure(runs[0]) : value.status === 'accepted' ? this.deps.native()?.failure(value.sessionId, value.requestId) : undefined)
-    const sessionReady = this.sessionReady(value, runs)
-      return searchLaunchViewSchema.parse({ sessionReady, id: value.input.operationId, input: value.input, sessionId: value.sessionId, stage: value.stage, status: fault ? 'failed' : value.status, createdAt: value.createdAt, updatedAt: value.updatedAt, ...(value.datasetId ? { datasetId: value.datasetId } : {}), ...(value.negativeReferences ? { negativeReferences: { datasets: value.negativeReferences.datasets.length, references: value.negativeReferences.samples.length } } : {}), runIds, qualified, ...(wallpaper ? { wallpaper } : {}), ...(runs[0] ? { continuation: readRunContinuation(runs[0], this.deps.domain.repository) } : {}), ...(value.stopRequested && value.status !== 'stopped' ? { stopping: true } : {}), ...(downloadLimitReached ? { downloadLimitReached: true } : {}), ...(runStatus ? { runStatus } : {}), ...(directory ? { directory } : {}), ...(fault ? { error: fault } : {}), ...(this.presentationState.has(value.input.operationId) ? { presentation: this.presentationState.get(value.input.operationId) } : {}) })
+      const progress = state ? wallpaperProgress(state, wallpaperSpec ? wallpaperWorkImage(wallpaperSpec.input) : undefined, wallpaperRun?.status) : undefined
+      const previewOnly = wallpaperSpec?.fixed.expansionTest === true
+      const previewReady = previewOnly && state ? wallpaperExpansionPreviewCount(this.deps.domain, state) : 0
+      const wallpaper = wallpaperRun && state && progress ? { runId: wallpaperRun.id, ...(wallpaperSpec?.fixed.wallpaperBatchAgent ? { sessionId: wallpaperBatchAgentBindingSchema.parse(wallpaperSpec.fixed.wallpaperBatchAgent).sessionId } : {}), status: wallpaperRun.status, total: state.items.length, passed: progress.passed ?? 0, attention: progress.attention ?? 0, ...(previewOnly ? { stopAfter: 'expansion-preview', previewReady } : {}) } : undefined
+      const fault = value.status === 'stopped' ? undefined : this.faults.get(value.input.operationId) ?? value.error ?? (runs[0] ? runFailure(runs[0]) : value.status === 'accepted' ? this.deps.native()?.failure(value.sessionId, value.requestId) : undefined)
+      const sessionReady = this.sessionReady(value, runs)
+      return searchLaunchViewSchema.parse({ sessionReady, id: value.input.operationId, input: value.input, sessionId: value.sessionId, stage: value.stage, status: fault ? 'failed' : value.status, createdAt: value.createdAt, updatedAt: value.updatedAt, ...(value.datasetId ? { datasetId: value.datasetId } : {}), ...(value.negativeReferences ? { negativeReferences: { datasets: value.negativeReferences.datasets.length, references: value.negativeReferences.samples.length } } : {}), runIds, qualified, ...(wallpaper ? { wallpaper } : {}), ...(options?.includeContinuation !== false && runs[0] ? { continuation: readRunContinuation(runs[0], this.deps.domain.repository) } : {}), ...(value.stopRequested && value.status !== 'stopped' ? { stopping: true } : {}), ...(downloadLimitReached ? { downloadLimitReached: true } : {}), ...(runStatus ? { runStatus } : {}), ...(directory ? { directory } : {}), ...(fault ? { error: fault } : {}), ...(this.presentationState.has(value.input.operationId) ? { presentation: this.presentationState.get(value.input.operationId) } : {}) })
     })
   }
   /** @returns Existing native Workspace choices, or an explicit unavailable capability. */
@@ -302,17 +331,24 @@ export class SearchLaunches {
   }
   /** @param styleId Optional collection filter. @param pageSize Optional deployment-bounded recent window. @returns Durable launch progress with actual linked Run identities. */
   list(styleId?: string, pageSize?: number): SearchLaunchView[] {
-    return this.deps.domain.repository.readSnapshot(() => this.visibleSummaries()
-      .filter(value => !styleId || this.deps.domain.require('modelProfile', value.input.modelProfileId).styleId === styleId)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .slice(0, pageSize)
-      .map(value => this.view(this.read(value.input.operationId))))
+    return this.deps.domain.repository.readSnapshot(() => {
+      const candidates = this.summaries()
+      const index = this.launchViewIndex(candidates)
+      const visible = this.visibleSummaries(candidates, index)
+        .filter(value => !styleId || this.deps.domain.require('modelProfile', value.input.modelProfileId).styleId === styleId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, pageSize)
+      this.indexQualifications(index, visible)
+      return visible.map(value => this.view(this.read(value.input.operationId), index))
+    })
   }
   /** @param sessionId Session whose access the caller has already authenticated and authorized. @returns Only that Session's public launch progress, or undefined when it has no launch. */
   forSession(sessionId: string): SearchLaunchView | undefined {
     return this.deps.domain.repository.readSnapshot(() => {
-      const value = this.visibleSummaries().find(item => item.sessionId === sessionId)
-      return value ? this.view(this.read(value.input.operationId)) : undefined
+      const candidates = this.summaries().filter(item => item.sessionId === sessionId), index = this.launchViewIndex(candidates)
+      const value = this.visibleSummaries(candidates, index)[0]
+      if (!value) return undefined
+      this.indexQualifications(index, [value])
+      return this.view(this.read(value.input.operationId), index)
     })
   }
   /** @param raw Validated owner wire input. @returns Durable receipt; remaining work continues under the Host lifetime. */
@@ -343,11 +379,12 @@ export class SearchLaunches {
   scheduledProgress(scheduleId?: string) {
     return this.deps.domain.repository.readSnapshot(() => {
       const seen = new Set<string>()
-      const entries = this.visibleSummaries()
-        .filter(summary => {
-          const id = summary.input.automation?.scheduleId
-          return Boolean(id && (!scheduleId || id === scheduleId))
-        })
+      const candidates = this.summaries().filter(summary => {
+        const id = summary.input.automation?.scheduleId
+        return id !== undefined && (!scheduleId || id === scheduleId)
+      })
+      const index = this.launchViewIndex(candidates)
+      const visible = this.visibleSummaries(candidates, index)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .filter(summary => {
           const id = summary.input.automation!.scheduleId
@@ -355,11 +392,12 @@ export class SearchLaunches {
           seen.add(id)
           return true
         })
-        .map(summary => {
-          const launch = this.view(this.read(summary.input.operationId))
-          const run = launch.runIds.map(id => this.deps.domain.require('run', id)).at(-1)
-          return { launch, ...(run ? { run: { id: run.id, status: run.status, ...(run.outcome ? { outcome: run.outcome } : {}) } } : {}) }
-        })
+      this.indexQualifications(index, visible)
+      const entries = visible.map(summary => {
+        const launch = this.view(this.read(summary.input.operationId), index, { includeContinuation: false })
+        const run = index.searchRunsByLaunch.get(launchKey(summary))?.findLast(run => !index.hidden.has(run.id))
+        return { launch, ...(run ? { run: { id: run.id, status: run.status, ...(run.outcome ? { outcome: run.outcome } : {}) } } : {}) }
+      })
       return { entries }
     })
   }
@@ -583,7 +621,7 @@ ${searchQueryGuidance}
     if (value.stopRequested || value.status === 'stopped' || this.stopping.has(id)) return this.view(value)
     const runIds = this.searchRuns(value).map(run => run.id)
     const runIdSet = new Set<string>(runIds)
-    const childRuns = this.deps.domain.repository.list('run').filter(run => {
+    const childRuns = this.deps.domain.repository.filter('run', run => {
       const searchRunId = wallpaperSearchRunId(run)
       return searchRunId !== undefined && runIdSet.has(searchRunId)
     })
@@ -614,7 +652,7 @@ ${searchQueryGuidance}
     const cancelAfterAdmission = this.running.has(id) || this.admissions.has(id) || value.sessionReady === false
     value.stopRequested = true; value.status = 'working'; delete value.error
     await this.save(value)
-    const children = (runIds: string[]) => this.deps.domain.repository.list('run').filter(run => runIds.includes(wallpaperSearchRunId(run) ?? ''))
+    const children = (runIds: string[]) => this.deps.domain.repository.filter('run', run => runIds.includes(wallpaperSearchRunId(run) ?? ''))
     const stopChildren = (runIds: string[], wait: boolean) => children(runIds).map(run => this.deps.engine.control(run.id, 'cancel', { kind: 'human', id: 'profile-owner', profileId: this.deps.domain.profileId, ...(run.owner.kind === 'session' ? { sessionId: run.owner.sessionId } : {}) }, undefined, wait))
     const initialIds = this.searchRuns(value).map(run => run.id)
     // Cancel admitted work before joining launch preparation or a downstream handoff.
@@ -665,15 +703,32 @@ ${searchQueryGuidance}
   /** Resume unfinished admission using original identities, including an accepted but not logged inbox item. */
   recover(): void {
     if (!this.deps.native()) return
-    // Hidden batches retain their conversations; a missed terminal display must still recover.
-    for (const summary of this.summaries()) this.queueLaunchPresentation(this.read(summary.input.operationId))
-    for (const summary of this.visibleSummaries()) {
-      if (summary.status === 'stopped' || summary.status === 'failed') continue
-      const value = this.read(summary.input.operationId)
-      if (value.input.executionMode === 'agent-batch' && this.deps.batchReady?.() === false) continue
-      if (value.stopRequested) void this.stop(value.input.operationId).catch(error => this.faults.set(value.input.operationId, toJson(safeFailure(error))))
-      else this.schedule(value.input.operationId)
-    }
+    const { presentations, resumes, stops } = this.deps.domain.repository.readSnapshot(() => {
+      const summaries = this.summaries()
+      // Hidden workflows retain their conversations; a missed terminal display must still recover.
+      const presentations = summaries.filter(summary => summary.input.executionMode === 'workflow').map(summary => this.read(summary.input.operationId))
+      const candidates = summaries.filter(summary => summary.status !== 'stopped' && summary.status !== 'failed'
+        && (summary.input.executionMode !== 'agent-batch' || this.deps.batchReady?.() !== false))
+      const index = this.launchViewIndex(candidates)
+      const visible = this.visibleSummaries(candidates, index)
+      this.indexQualifications(index, visible.filter(summary => summary.status === 'accepted' && !summary.stopRequested && (summary.input.wallpaper || summary.input.directCrop)))
+      const stops = visible.filter(summary => summary.stopRequested).map(summary => summary.input.operationId)
+      const resumes = visible.filter(summary => !summary.stopRequested && (summary.status !== 'accepted' || this.hasPendingWork(summary, index))).map(summary => summary.input.operationId)
+      return { presentations, resumes, stops }
+    })
+    for (const value of presentations) this.queueLaunchPresentation(value)
+    for (const id of stops) void this.stop(id).catch(error => this.faults.set(id, toJson(safeFailure(error))))
+    for (const id of resumes) this.schedule(id)
+  }
+  private hasPendingWork(summary: LaunchSummary, index: LaunchViewIndex): boolean {
+    const runs = (index.searchRunsByLaunch.get(launchKey(summary)) ?? []).filter(run => !index.hidden.has(run.id))
+    if (!runs.length || runs.some(run => !settledRecoveryRunStatuses.has(run.status))) return true
+    if (!summary.input.wallpaper && !summary.input.directCrop) return false
+    return runs.some(run => {
+      if (!index.qualifiedByRun.get(run.id)) return false
+      const downstream = index.wallpaperRunsBySource.get(run.id)
+      return downstream?.length ? downstream.some(child => !settledRecoveryRunStatuses.has(child.status)) : run.status === 'completed'
+    })
   }
   /** @returns Settlement of Host-owned preparation before storage is closed. */
   async drain(): Promise<void> {

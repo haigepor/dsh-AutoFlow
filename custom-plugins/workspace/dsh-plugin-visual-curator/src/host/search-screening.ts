@@ -12,9 +12,10 @@ import { decodeVisionScreening, type VisionImage, type VisionInput, type VisionS
 import type { SourceItem } from '../media/source.ts'
 import { searchScreeningPolicySchema } from './config.ts'
 import { originalRequestBounds, requestBounds, sourceIdentity, visionBounds } from './providers.ts'
-import { dataOf, safeFailure, toJson, type Worker } from './runtime.ts'
+import { runAggregateId, dataOf, safeFailure, toJson, type Worker } from './runtime.ts'
+import { effectiveReviewReferenceRole } from './review-references.ts'
 import { referenceImages, reviewImage, runActor, styleReviewBrief } from './review.ts'
-import { storedSearchReviewEvidenceSchema } from '../media/search-review-evidence.ts'
+import { readReferenceSubjectStatus, storedSearchReviewEvidenceSchema } from '../media/search-review-evidence.ts'
 import { executionStandard } from './style-execution.ts'
 import { searchExclusionsSchema, sourceExclusion, imageExclusion, exclusionCounts } from './search-exclusions.ts'
 import { importedRecords } from './imports.ts'
@@ -22,7 +23,9 @@ import { chooseSearchQuery } from './search-query-plan.ts'
 import { searchScreeningCheckpointSchema, searchScreeningPublicLocationsSchema, searchScreeningPublicUrlSchema, searchScreeningState, searchSourceYieldsSchema, type SearchScreeningCheckpoint } from './search-screening-state.ts'
 import { createSearchCheckpointWriter, removeUncommittedSearchImports } from './search-checkpoint.ts'
 import { createSearchPreviewPixels } from './search-preview-pixels.ts'
-import { searchQualityPolicySchema, searchCandidateEligible, rankSearchCandidates, searchNeedsIndependentReview, reconcileSearchReviews, searchSimilarity } from './search-quality.ts'
+import { applyContactSheetCalibration, applyContactSheetStyleGate, composeSearchContactSheet } from './search-contact-sheet.ts'
+import { decodeContactSheetCalibration, decodeContactSheetStyleGate } from '../media/contact-sheet-calibration.ts'
+import { searchQualityPolicySchema, searchCandidateEligible, rankSearchCandidates, searchNeedsIndependentReview, reconcileSearchReviews, searchSimilarity, searchEvidencePolicy, searchRankScore } from './search-quality.ts'
 import type { SearchDependencies } from './search-workflow.ts'
 
 type Candidate = NonNullable<SearchScreeningCheckpoint['pool']>['candidates'][number]
@@ -57,6 +60,9 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
     const standard = executionStandard(styleStandardSchema.parse(ctx.spec.fixed.release), ctx.spec.fixed.executionRecipe)
     const source = await deps.source(ctx.spec.config), vision = await deps.vision(ctx.spec.config), media = deps.media(ctx.spec.config)
     const actor = runActor(ctx), owner = sourceIdentity(ctx.spec.config)
+    const finalBatchPolicy = quality?.version === 6 || quality?.version === 7 || quality?.version === 8 ? quality : undefined
+    let v8CalibrationStop: 'technical' | 'budget' | undefined
+    const cropReadiness = quality?.version === 5 ? quality.cropReadiness : finalBatchPolicy?.cropReadiness
     const referenceViews = quality && quality.version >= 2 ? await referenceImages(deps.domain, deps.files, standard, actor, ctx.signal, true) : []
     const previewPixels = preview && ctx.spec.fixed.previewPixelIdentity === 1 ? createSearchPreviewPixels(deps, ctx) : undefined
     let screeningPolicy: VisionScreeningPolicy | undefined
@@ -74,10 +80,14 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
       }
       screeningPolicy = { sharedRequiredRuleIds, alternativeGroups: [...groups].map(([groupId, requiredRuleIds]) => ({ groupId, requiredRuleIds })) }
     }
+    const screenReferences = quality && quality.version >= 4 && (!finalBatchPolicy || finalBatchPolicy.preserveReferenceSubject) && vision.config.supportsMultiImage && vision.config.maxImages > referenceViews.length ? referenceViews : []
+    const positiveReferenceIds = new Set(finalBatchPolicy ? standard.references.filter(ref => effectiveReviewReferenceRole(standard, ref) === 'positive').map(ref => ref.reference.imageVersionId) : [])
     if (quality && quality.version >= 4) {
-      screeningPolicy = { sharedRequiredRuleIds: screeningPolicy?.sharedRequiredRuleIds ?? [], alternativeGroups: screeningPolicy?.alternativeGroups ?? [], aestheticScreening: true }
+      const referenceSubjectIds = screenReferences.filter(ref => positiveReferenceIds.has(ref.imageVersionId)).map(ref => ref.imageVersionId)
+      screeningPolicy = { sharedRequiredRuleIds: screeningPolicy?.sharedRequiredRuleIds ?? [], alternativeGroups: screeningPolicy?.alternativeGroups ?? [],
+        ...(!finalBatchPolicy ? { aestheticScreening: true } : referenceSubjectIds.length ? { referenceSubjectIds } : {}) }
     }
-    const canRejectAtScreening = !screeningPolicy || screeningPolicy.aestheticScreening === true || screeningPolicy.sharedRequiredRuleIds.length > 0
+    const canRejectAtScreening = !screeningPolicy || screeningPolicy.aestheticScreening === true || !!screeningPolicy.referenceSubjectIds?.length || screeningPolicy.sharedRequiredRuleIds.length > 0
       || screeningPolicy.alternativeGroups.length > 0 && screeningPolicy.alternativeGroups.every(group => group.requiredRuleIds.length > 0)
     const exclusions = ctx.spec.fixed.searchExclusions === undefined ? undefined : searchExclusionsSchema.parse(ctx.spec.fixed.searchExclusions)
     const state = searchScreeningState(ctx.current()) ?? searchScreeningCheckpointSchema.parse({ version: 1, nextQuery: 0, nextPool: 0, pages: input.queries.map(() => ({ cursor: null, pageCursor: null, seenCursors: [], ids: [], exhausted: false })), queryCandidates: input.queries.map(() => []), seenIds: [], candidateCount: 0, seenDigests: [], excluded: {}, screened: {}, fallbacks: {}, importedImages: {}, deepDone: [], deepReviewed: 0, failedQueries: 0, sourceLimited: false, issues: [] })
@@ -130,28 +140,35 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
         })
       }
     }
-    const selections = () => deps.domain.repository.list('selection').filter(item => item.runId === ctx.runId && item.qualification === 'auto-qualified')
+    const repository = deps.domain.repository
+    const runAggregate = runAggregateId(repository, ctx.runId)
+    const selections = () => repository.listIn(runAggregate, 'selection').filter(item => item.runId === ctx.runId && item.qualification === 'auto-qualified')
     const finalAssessments = () => {
       const latest = new Map<string, Assessment>()
       const unavailable = new Set(state.issues.filter(issue => issue.category === 'unavailable' || ctx.spec.fixed.directCropAuto === true && issue.stage === 'lookup').map(issue => issue.imageVersionId))
-      for (const item of deps.domain.repository.list('assessment')) {
-        if (item.runId !== ctx.runId || item.stage !== 'final' || unavailable.has(item.imageVersionId)) continue
+      const final = repository.projectIn(runAggregate, 'assessment', item => item.runId === ctx.runId && item.stage === 'final' && !unavailable.has(item.imageVersionId) ? item : undefined)
+      for (const item of final) {
         const independent = z.object({ searchQuality: z.json().optional() }).parse(item.data).searchQuality
         if (!latest.has(item.imageVersionId) || independent !== undefined || item.technicalStatus === 'failed') latest.set(item.imageVersionId, item)
       }
       return [...latest.values()]
     }
+    const requiresIndependentReview = (item: Assessment) => !!quality
+      && (quality.version >= 2 && quality.version < 4 || searchNeedsIndependentReview(item, standard.recipe, quality.boundaryScore))
+      && z.object({ searchQuality: z.json().optional() }).parse(item.data).searchQuality === undefined
     const directionAssessments = () => {
       const latest = new Map(finalAssessments().map(item => [item.imageVersionId, item]))
-      for (const item of deps.domain.repository.list('assessment')) {
-        if (item.runId === ctx.runId && item.stage === 'source' && !latest.has(item.imageVersionId)) latest.set(item.imageVersionId, item)
-      }
+      const source = repository.projectIn(runAggregate, 'assessment', item => item.runId === ctx.runId && item.stage === 'source' && !latest.has(item.imageVersionId) ? item : undefined)
+      for (const item of source) if (!latest.has(item.imageVersionId)) latest.set(item.imageVersionId, item)
       return [...latest.values()]
     }
     const save = createSearchCheckpointWriter({ state, publicLocations, sourceYields }, async ({ state: snapshot, publicLocations: saved, sourceYields: yields }, records, stage) => {
-      snapshot.deepReviewed = new Set([...deps.domain.repository.list('assessment'), ...records.filter((record): record is Assessment => record.kind === 'assessment')].filter(item => item.runId === ctx.runId && item.technicalStatus === 'completed').map(item => item.imageVersionId)).size
+      const reviewed = repository.projectIn(runAggregate, 'assessment', item => item.runId === ctx.runId && item.technicalStatus === 'completed' ? item.imageVersionId : undefined)
+      const newlyReviewed = records.flatMap(item => item.kind === 'assessment' && item.runId === ctx.runId && item.technicalStatus === 'completed' ? [item.imageVersionId] : [])
+      snapshot.deepReviewed = new Set([...reviewed, ...newlyReviewed]).size
+      const selected = repository.projectIn(runAggregate, 'selection', item => item.runId === ctx.runId && item.qualification === 'auto-qualified' ? item.imageVersionId : undefined)
       const newSelections = records.flatMap(record => record.kind === 'selection' && record.runId === ctx.runId && record.qualification === 'auto-qualified' ? [record.imageVersionId] : [])
-      const qualified = new Set([...selections().map(record => record.imageVersionId), ...newSelections]).size
+      const qualified = new Set([...selected, ...newSelections]).size
       const counts = { candidates: snapshot.seenIds.length, distinct: snapshot.candidateCount, qualified,
         screeningReviewed: Object.keys(snapshot.screened).length, screeningRejected: Object.values(snapshot.screened).filter(item => item.decision === 'obvious-reject').length,
         screeningFallback: Object.keys(snapshot.fallbacks).length, deepReviewed: snapshot.deepReviewed, failedQueries: snapshot.failedQueries,
@@ -221,13 +238,12 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
       finally { const next = preparationQueue.shift(); if (next) next(); else preparing-- }
     }
     const screeningId = (id: string) => `screening-${contentDigest({ runId: ctx.runId, ...owner, providerAssetId: id }).slice(10, 50)}`
-    const screenReferences = screeningPolicy?.aestheticScreening && vision.config.supportsMultiImage && vision.config.maxImages > referenceViews.length ? referenceViews : []
     const screen = async (candidates: Candidate[], sequence: number): Promise<VisionScreening> => {
       const ids = candidates.map(item => screeningId(item.providerAssetId))
       const taskBrief = styleReviewBrief(standard, input.taskBrief)
       const rules = standard.rules.filter(rule => rule.check.kind === 'visual')
       const requestId = `screen-${contentDigest({ runId: ctx.runId, sequence, ids, standard: standard.contentDigest, taskBrief, rules, policy, promptVersion: screeningPolicy ? 'visual-curator-screening-v2' : 'visual-curator-screening-v1', ...(screeningPolicy ? { screeningPolicy } : {}), ...(screenReferences.length ? { references: screenReferences.map(ref => ref.digest) } : {}) }).slice(10, 50)}`
-      const saved = deps.domain.repository.list('request').find(request => {
+      const saved = repository.findIn(runAggregate, 'request', request => {
         if (request.runId !== ctx.runId || request.state !== 'committed') return false
         return z.object({ bundle: z.object({ requestId: z.literal(requestId), operation: z.literal('screen') }) }).safeParse(request.data).success
       })
@@ -254,7 +270,7 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
       const failed = prepared.find(result => result.status === 'rejected')
       if (failed?.status === 'rejected') throw failed.reason
       const images = [...prepared.flatMap(result => result.status === 'fulfilled' ? [result.value] : []), ...screenReferences]
-      const bundleInput: VisionInput = { requestId, taskBrief, rules, images, ...(quality?.version === 5 ? { cropReadiness: quality.cropReadiness } : {}), ...(screeningPolicy ? { screeningPolicy } : {}) }
+      const bundleInput: VisionInput = { requestId, taskBrief, rules, images, ...(cropReadiness ? { cropReadiness } : {}), ...(screeningPolicy ? { screeningPolicy } : {}) }
       const bundle = toJson(vision.describeRequest(bundleInput, 'screen'))
       return ctx.request('vision', bundle, (signal, recordMetadata, previous) => {
         const attemptInput = previous && ctx.visionSession ? { ...bundleInput, requestId: `${bundleInput.requestId}:retry:${previous.requestId}` } : bundleInput
@@ -308,14 +324,16 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
       } catch { return !ref.role.includes('negative') }
     }
     const seedVisualSearch = async () => {
-      const ref = referenceViews.find(item => item.bytes?.byteLength && isPositiveReference(item))
-      if (!quality || quality.version < 4 || typeof source.searchByImage !== 'function' || state.visualSearchDone || state.sourceLimited || !ref?.bytes?.byteLength || ctx.ledger.snapshot().search >= ctx.spec.config.limits.maxSearchPages) return
+      if (state.visualSearchDone) return
+      if (finalBatchPolicy?.visualSeedLimit === 0) { state.visualSearchDone = true; await save([], 'retrieving'); return }
+      const ref = referenceViews.find(item => item.bytes?.byteLength && (finalBatchPolicy ? positiveReferenceIds.has(item.imageVersionId) : isPositiveReference(item)))
+      if (!quality || quality.version < 4 || typeof source.searchByImage !== 'function' || state.sourceLimited || !ref?.bytes?.byteLength || ctx.ledger.snapshot().search >= ctx.spec.config.limits.maxSearchPages) return
       try {
         const bytes = await sharp(ref.bytes).autoOrient().resize({ width: 256, height: 256, fit: 'outside' }).toColourspace('srgb').jpeg({ quality: 80 }).toBuffer()
         const page = await ctx.request('search', toJson({ operation: 'visual-search', referenceImageId: ref.imageVersionId, providerId: owner.providerId, pageSize: qualityPageSize }), signal => source.searchByImage!({ bytes, mime: 'image/jpeg' }, qualityPageSize, { ...requestBounds(ctx.spec.config, ctx), signal }), result => ({ providerAssetIds: result.items.map(item => item.providerAssetId), nextCursor: result.nextCursor }))
         const ordered = orderPageItems(page.items)
         rememberPage(ordered)
-        const visualCap = Math.max(1, Math.min(10, policy.candidatePoolSize > qualityPageSize ? policy.candidatePoolSize - qualityPageSize : Math.floor(policy.candidatePoolSize / 2)))
+        const visualCap = finalBatchPolicy ? Math.min(finalBatchPolicy.visualSeedLimit, policy.candidatePoolSize) : Math.max(1, Math.min(10, policy.candidatePoolSize > qualityPageSize ? policy.candidatePoolSize - qualityPageSize : Math.floor(policy.candidatePoolSize / 2)))
         const queuedIds = new Set((state.relatedQueue ?? []).map(item => item.providerAssetId))
         state.visualAllowance = { remaining: visualCap, photographers: [] }
         for (const item of ordered) {
@@ -339,12 +357,12 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
       if (!state.pool) { state.pool = { sequence: state.nextPool++, candidates: [], filled: false }; await save([], 'retrieving') }
       const pool = state.pool
       const latestReviews = new Map<string, Assessment>()
-      for (const assessment of quality ? directionAssessments() : deps.domain.repository.list('assessment')) {
+      for (const assessment of quality ? directionAssessments() : repository.listIn(runAggregate, 'assessment')) {
         if (assessment.runId === ctx.runId && (assessment.stage === 'final' || !latestReviews.has(assessment.imageVersionId))) latestReviews.set(assessment.imageVersionId, assessment)
       }
       const assessments = [...latestReviews.values()].filter(item => item.technicalStatus === 'completed' && item.verdict !== 'needs-review')
       const reviewedImages = new Set(assessments.map(item => item.imageVersionId)), qualified = selections()
-      const rankingEvidence = quality ? { qualifiedImageIds: adaptive ? [] : assessments.filter(item => searchCandidateEligible(item, standard.recipe, quality)).map(item => item.imageVersionId) } : {}
+      const rankingEvidence = quality ? { qualifiedImageIds: adaptive && !finalBatchPolicy ? [] : assessments.filter(item => searchCandidateEligible(item, standard.recipe, quality)).map(item => item.imageVersionId) } : {}
       const admitCandidate = (id: string, queryIndex: number, pageCursor: string | null, origin: Candidate['origin'] = 'keyword'): boolean => {
         if (!state.seenIds.includes(id)) {
           if (state.seenIds.length >= ctx.spec.config.limits.maxCandidates) { state.sourceLimited = true; pool.filled = true; return false }
@@ -361,6 +379,7 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
           } else if (photographerCount < 2 && admissibleOrientation(location)) {
             pool.candidates.push({ providerAssetId: id, queryIndex, pageCursor, origin })
             if (origin === 'keyword') state.queryCandidates[queryIndex]?.push(id)
+            if (finalBatchPolicy && origin) (state.candidateOrigins ??= {})[id] = origin
             state.candidateCount++
             return true
           }
@@ -389,7 +408,8 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
         ctx.signal.throwIfAborted()
         if (adaptive && !state.pages.some(page => page.ids.length) && (!state.pages.some(untried) || revisedPageConsumed() || state.revisedFollowup !== undefined)) {
           if (pool.candidates.some(pendingReview)) { pool.filled = true; break }
-          if (rankSearchCandidates(finalAssessments(), standard.recipe, quality).length >= input.targetCount && await selectBest()) { pool.filled = true; break }
+          if ((finalBatchPolicy || rankSearchCandidates(finalAssessments(), standard.recipe, quality).length >= input.targetCount) && await selectBest(true, 'probe')) { pool.filled = true; break }
+          if (v8CalibrationStop) { pool.filled = true; break }
           if (await refineDirections()) {
             await drainRelated()
             continue
@@ -516,16 +536,16 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
         const asset = deps.domain.authorizedImage(image.id, actor).asset
         const subject = original ? { ...image, blob: asset.originalBlob! } : image
         if (!preview) {
-          const prior = deps.domain.repository.list('assessment').find(item => item.runId === ctx.runId && item.imageVersionId === image!.id && item.stage === 'source')
+          const prior = repository.findIn(runAggregate, 'assessment', item => item.runId === ctx.runId && item.imageVersionId === image!.id && item.stage === 'source')
           const sourceReview = prior ?? (await reviewImage({ ...deps, vision }, ctx, subject, standard, 'source')).assessment
           if (!prior) await save([sourceReview], 'reviewing')
           if (sourceReview.technicalStatus !== 'completed' || sourceReview.verdict !== 'pass') return undefined
           if (!original) { if (sourceReview.cropPotential !== 'infeasible') await deps.crop(ctx, [image.id]); return undefined }
         }
-        const prior = deps.domain.repository.list('assessment').find(item => item.runId === ctx.runId && item.imageVersionId === image!.id && item.stage === 'final')
+        const prior = repository.findIn(runAggregate, 'assessment', item => item.runId === ctx.runId && item.imageVersionId === image!.id && item.stage === 'final')
         const verifiedPreview = prior ? undefined : await previewPixels?.subject(image)
         if (!prior && previewPixels && !verifiedPreview) return undefined
-        const assessment = prior ?? (await reviewImage({ ...deps, vision, ...(quality?.version === 5 ? { cropReadiness: quality.cropReadiness } : {}), ...(verifiedPreview ? { subject: verifiedPreview } : {}), ...(quality && quality.version >= 2 ? { referenceViews, searchReview: { phase: 'initial' as const, ...(quality.version >= 4 ? { evidenceVersion: 3 as const } : quality.version === 3 ? { evidenceVersion: 2 as const } : {}) } } : {}) }, ctx, subject, standard, 'final')).assessment
+        const assessment = prior ?? (await reviewImage({ ...deps, vision, ...(cropReadiness ? { cropReadiness } : {}), ...(verifiedPreview ? { subject: verifiedPreview } : {}), ...(quality && quality.version >= 2 ? { referenceViews, searchReview: { phase: 'initial' as const, ...searchEvidencePolicy(quality) } } : {}) }, ctx, subject, standard, 'final')).assessment
         if (!prior) await save([assessment], 'reviewing')
         if (preview && ctx.spec.fixed.directCropAuto === true && assessment.verdict === 'pass') {
           checkingOriginal = true
@@ -545,21 +565,44 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
         return undefined
       }
     }
+    const styleGateCalibration = () => {
+      const calibration = state.contactSheetCalibration
+      return calibration && 'protocol' in calibration ? calibration : undefined
+    }
+    const styleGateRejected = (imageVersionId: string) => state.contactSheetExcludedIds?.includes(imageVersionId) === true
+    const styleGateFeedback = (imageIds?: ReadonlySet<string>) => {
+      const rejected = Object.values(styleGateCalibration()?.items ?? {}).filter(item => item.effectiveVerdict !== 'fit' && (!imageIds || imageIds.has(item.imageVersionId)))
+      const axes = ['viewpointAndMedium', 'subjectScaleAndVisibility', 'spatialAndSceneStructure', 'lightingPaletteAndCraft'] as const
+      return {
+        styleGateRejected: rejected.length,
+        styleGateAxisFailures: {
+          ...Object.fromEntries(axes.map(axis => [axis, {
+            mismatch: rejected.filter(item => item.axes[axis] === 'mismatch').length,
+            unknown: rejected.filter(item => item.axes[axis] === 'unknown').length,
+          }])),
+          reasons: rejected.map(item => item.reason).slice(0, 6),
+        },
+        styleGateReasons: rejected.map(item => item.reason).slice(0, 3),
+      }
+    }
     const expandRelatedSeeds = async (pageLimit = 2, selectedOnly?: ReadonlySet<string>): Promise<boolean> => {
-      if (!quality || quality.version < 4 || typeof source.related !== 'function' || state.sourceLimited || ctx.ledger.snapshot().search >= ctx.spec.config.limits.maxSearchPages || state.relatedQueue?.length) return false
-      const seedThreshold = Math.max(0.6, quality.minSimilarity ?? 0.55)
+      if (!quality || quality.version < 4 || v8CalibrationStop || typeof source.related !== 'function' || state.sourceLimited || ctx.ledger.snapshot().search >= ctx.spec.config.limits.maxSearchPages || state.relatedQueue?.length) return false
+      const seedThreshold = Math.max(finalBatchPolicy?.relatedSeedMinSimilarity ?? 0.6, quality.minSimilarity ?? 0.55)
       const expanded = new Set(state.relatedExpandedIds ?? [])
       const imageToProvider = new Map(Object.entries(state.importedImages).map(([providerAssetId, imageVersionId]) => [imageVersionId, providerAssetId]))
       const providerQuery = new Map<string, number>()
       state.queryCandidates.forEach((ids, queryIndex) => { for (const id of ids) providerQuery.set(id, queryIndex) })
       // A challenged seed may still lead to a useful neighbouring photo. Only the neighbour's own reviews qualify it.
-      const candidates = adaptive && !selectedOnly ? deps.domain.repository.list('assessment').filter(item => item.runId === ctx.runId && item.stage === 'final') : finalAssessments()
+      const candidates = !finalBatchPolicy && adaptive && !selectedOnly ? repository.listIn(runAggregate, 'assessment').filter(item => item.runId === ctx.runId && item.stage === 'final') : finalAssessments()
       const considered = new Set<string>(expanded)
       const seeds = rankSearchCandidates(candidates, standard.recipe, quality)
-        .filter(item => (!selectedOnly || selectedOnly.has(item.imageVersionId)) && searchSimilarity(item, standard.recipe) >= seedThreshold)
+        .filter(item => !styleGateRejected(item.imageVersionId) && (!selectedOnly || selectedOnly.has(item.imageVersionId)) && searchSimilarity(item, standard.recipe) >= seedThreshold
+          && (!finalBatchPolicy || !requiresIndependentReview(item) && item.ruleResults.filter(result => result.result === 'violated').length <= 1))
         .flatMap(item => {
           const providerAssetId = imageToProvider.get(item.imageVersionId)
           if (!providerAssetId || considered.has(providerAssetId)) return []
+          const origin = state.candidateOrigins?.[providerAssetId]
+          if (finalBatchPolicy && origin !== 'keyword' && origin !== 'visual') return []
           considered.add(providerAssetId)
           const root = providerQuery.get(providerAssetId) ?? state.sourceRoots?.[providerAssetId] ?? 'unknown'
           return [{ providerAssetId, root, queryIndex: typeof root === 'number' ? root : 0 }]
@@ -576,13 +619,17 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
           rememberPage(ordered)
           const seedPhotographer = locations.get(seed.providerAssetId)?.photographer ?? state.photographerByAssetId?.[seed.providerAssetId]
           const queuedIds = new Set((state.relatedQueue ?? []).map(item => item.providerAssetId))
+          let seedQueued = 0
           for (const item of ordered) {
+            if (finalBatchPolicy && seedQueued >= finalBatchPolicy.relatedPerSeedLimit) break
             if (state.seenIds.includes(item.providerAssetId) || queuedIds.has(item.providerAssetId) || !admissibleOrientation(item)) continue
             if (seedPhotographer && item.photographer === seedPhotographer) continue
+            if (finalBatchPolicy && sourceExclusion(exclusions, { ...owner, providerAssetId: item.providerAssetId })) continue
             ;(state.relatedQueue ??= []).push({ providerAssetId: item.providerAssetId, queryIndex: seed.queryIndex, pageCursor: null, origin: 'related' })
             ;(state.sourceRoots ??= {})[item.providerAssetId] = seed.root
             queuedIds.add(item.providerAssetId)
             queued++
+            seedQueued++
           }
         } catch (error) {
           if (fatal(error)) throw error
@@ -596,6 +643,7 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
       return queued > 0
     }
     const refineDirections = async (): Promise<boolean> => {
+      if (v8CalibrationStop) return false
       if (!adaptive && await expandRelatedSeeds()) return true
       if (adaptive && state.relatedQueue?.length) return false
       if (!ctx.refineSearch || state.sourceLimited || ctx.ledger.snapshot().search >= ctx.spec.config.limits.maxSearchPages) return false
@@ -603,10 +651,13 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
       if (state.pages.some(page => page.ids.length > 0) || state.pages.some(untried) && !(adaptive && (revisedPageConsumed() || state.revisedFollowup !== undefined))) return false
       const assessments = directionAssessments()
       const selected = new Set(selections().map(row => row.imageVersionId))
-      const eligible = adaptive ? rankSearchCandidates(finalAssessments(), standard.recipe, quality) : assessments.filter(item => quality ? searchCandidateEligible(item, standard.recipe, quality) : item.verdict === 'pass')
+      const eligible = (adaptive ? rankSearchCandidates(finalAssessments(), standard.recipe, quality) : assessments.filter(item => quality ? searchCandidateEligible(item, standard.recipe, quality) : item.verdict === 'pass')).filter(item => !styleGateRejected(item.imageVersionId))
+      const provisional = finalBatchPolicy ? eligible.filter(row => !requiresIndependentReview(row)) : eligible
+      const qualifiedForFeedback = finalBatchPolicy && !selected.size ? new Set(provisional.map(row => row.imageVersionId)) : selected
+      const subjectRejected = (rows: readonly Assessment[]) => rows.filter(item => readReferenceSubjectStatus(item.data) === 'mismatched').length
       const challenged = assessments.filter(row => z.object({ searchQuality: z.json().optional() }).parse(row.data).searchQuality !== undefined)
       const completed = assessments.filter(row => row.technicalStatus === 'completed').length
-      const evidence = [completed, Object.keys(state.screened).length, challenged.length, state.pages.filter(page => !untried(page)).length].join(':')
+      const evidence = [completed, Object.keys(state.screened).length, challenged.length, state.pages.filter(page => !untried(page)).length, ...(finalBatchPolicy?.version === 8 ? [state.contactSheetExcludedIds?.length ?? 0] : [])].join(':')
       if (adaptive) {
         if (selected.size >= input.targetCount) return false
         if (state.revisedProbe !== undefined) {
@@ -617,13 +668,13 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
         if (state.revisedFollowup !== undefined) {
           if (state.revisedFollowup === 'selected-seed') {
             state.revisedFollowup = 'review-neighbours'
-            if (await expandRelatedSeeds(1, selected)) return true
+            if (await expandRelatedSeeds(1, qualifiedForFeedback)) return true
           }
           delete state.revisedFollowup
           await save()
           if (state.pages.some(untried)) return false
         }
-        if (eligible.length >= input.targetCount) return false
+        if ((!finalBatchPolicy ? eligible.length : new Set(provisional.map(row => previewPixels?.identity(row.imageVersionId) ?? row.imageVersionId)).size) >= input.targetCount) return false
         const underperforming = eligible.length === 0 || challenged.some(row => !searchCandidateEligible(row, standard.recipe, quality))
         if (evidence === state.lastFeedbackEvidence) return expandRelatedSeeds(1)
         if (!underperforming) {
@@ -631,15 +682,19 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
           if (state.pages.some(page => !page.exhausted)) return false
         }
       }
-      const extra = await ctx.refineSearch(toJson({ qualified: adaptive ? selected.size : quality ? eligible.length : selected.size,
-        ...(adaptive ? { provisional: eligible.filter(row => !selected.has(row.imageVersionId)).length, remainingPages: ctx.spec.config.limits.maxSearchPages - ctx.ledger.snapshot().search,
-          visualQualified: Object.entries(state.sourceRoots ?? {}).filter(([id, root]) => root === 'visual' && selected.has(state.importedImages[id]!)).length } : {}), targetCount: input.targetCount, screenedRejected: Object.values(state.screened).filter(item => item.decision === 'obvious-reject').length, deepReviewed: completed,
+      const extra = await ctx.refineSearch(toJson({ qualified: adaptive ? selected.size : quality ? provisional.length : selected.size,
+        ...(finalBatchPolicy ? { subjectRejected: subjectRejected(assessments) } : {}),
+        ...(finalBatchPolicy?.version === 8 ? { styleGateRejected: styleGateFeedback().styleGateRejected, styleGateAxisFailures: styleGateFeedback().styleGateAxisFailures } : {}),
+        ...(adaptive ? { provisional: provisional.filter(row => !selected.has(row.imageVersionId)).length, remainingPages: ctx.spec.config.limits.maxSearchPages - ctx.ledger.snapshot().search,
+          visualQualified: Object.entries(state.sourceRoots ?? {}).filter(([id, root]) => root === 'visual' && qualifiedForFeedback.has(state.importedImages[id]!) && (!finalBatchPolicy || state.candidateOrigins?.[id] === 'visual')).length } : {}), targetCount: input.targetCount, screenedRejected: Object.values(state.screened).filter(item => item.decision === 'obvious-reject').length, deepReviewed: completed,
         directions: input.queries.map((query, index) => {
           const descendants = adaptive ? new Set(Object.entries(state.sourceRoots ?? {}).filter(([, root]) => root === index).flatMap(([id]) => state.importedImages[id] ? [state.importedImages[id]!] : [])) : new Set<string>()
-          const ids = new Set([...state.queryCandidates[index]!.map(id => state.importedImages[id]), ...descendants])
+          const ids = new Set([...state.queryCandidates[index]!.flatMap(id => state.importedImages[id] ? [state.importedImages[id]!] : []), ...descendants])
           const reviewed = assessments.filter(item => ids.has(item.imageVersionId))
-          return { query, candidates: state.queryCandidates[index]!.length, reviewed: reviewed.length, qualified: reviewed.filter(item => adaptive ? selected.has(item.imageVersionId) : quality ? searchCandidateEligible(item, standard.recipe, quality) : item.verdict === 'pass').length,
-            ...(adaptive ? { relatedReviewed: reviewed.filter(row => descendants.has(row.imageVersionId)).length, relatedQualified: [...descendants].filter(id => selected.has(id)).length } : {}),
+          return { query, candidates: state.queryCandidates[index]!.length, reviewed: reviewed.length, qualified: reviewed.filter(item => adaptive ? qualifiedForFeedback.has(item.imageVersionId) : quality ? searchCandidateEligible(item, standard.recipe, quality) : item.verdict === 'pass').length,
+            ...(adaptive ? { relatedReviewed: reviewed.filter(row => descendants.has(row.imageVersionId)).length, relatedQualified: [...descendants].filter(id => qualifiedForFeedback.has(id)).length } : {}),
+            ...(finalBatchPolicy ? { subjectRejected: subjectRejected(reviewed) } : {}),
+            ...(finalBatchPolicy?.version === 8 ? { styleGateRejected: styleGateFeedback(ids).styleGateRejected, styleGateReasons: styleGateFeedback(ids).styleGateReasons } : {}),
             failures: reviewed.flatMap(item => item.ruleResults.filter(result => result.result === 'violated' || result.result === 'unknown').map(result => ({ ruleId: result.ruleId, result: result.result, reason: result.reason }))).slice(0, policy.batchSize),
             similarities: reviewed.map(item => searchSimilarity(item, standard.recipe)) }
         }), issues: state.issues.map(issue => ({ code: issue.code, stage: issue.stage })) }))
@@ -661,7 +716,162 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
       await save()
       return true
     }
-    const selectBest = async (allowIndependent = true) => {
+    const calibrateFinalists = async (pool: readonly Assessment[], policy: NonNullable<typeof finalBatchPolicy> & { version: 7 }): Promise<number> => {
+      const reference = referenceViews.find(item => positiveReferenceIds.has(item.imageVersionId) && item.bytes?.byteLength)
+      if (!reference?.bytes || pool.length < 2 || pool.every(item => state.contactSheetCalibration?.scores[item.imageVersionId] !== undefined)) return 0
+      const fallback = () => {
+        if (!state.issues.some(issue => issue.candidateId === 'contact-sheet' && issue.code === 'contact-sheet-fallback')) {
+          state.issues.push({ candidateId: 'contact-sheet', stage: 'final', category: 'technical', code: 'contact-sheet-fallback' })
+        }
+        return 0
+      }
+      try {
+        const candidates: { imageVersionId: string; bytes: Uint8Array; mime: string }[] = []
+        for (const item of pool) {
+          ctx.signal.throwIfAborted()
+          const { image, asset } = deps.domain.authorizedImage(item.imageVersionId, actor)
+          if (previewPixels) {
+            const pixels = await previewPixels.subject(image)
+            if (pixels?.bytes) candidates.push({ imageVersionId: image.id, bytes: pixels.bytes, mime: pixels.mime })
+          } else if (original && asset.originalBlob) {
+            candidates.push({ imageVersionId: image.id, bytes: await deps.files.read(asset.originalBlob, ctx.signal), mime: asset.originalBlob.mime })
+          }
+        }
+        if (candidates.length < 2) return 0
+        const sheet = await composeSearchContactSheet({ bytes: reference.bytes, mime: reference.mime }, candidates, {
+          maxDimension: Math.min(2048, deps.files.limits.maxDimension, Math.floor(Math.sqrt(deps.files.limits.maxPixels))),
+          maxBytes: Math.min(vision.config.maxImageBytes, deps.files.limits.maxFileBytes),
+        })
+        ctx.signal.throwIfAborted()
+        const taskBrief = styleReviewBrief(standard, input.taskBrief)
+        const requestId = `calibrate-${contentDigest({ runId: ctx.runId, standard: standard.contentDigest, taskBrief, promptVersion: 'visual-curator-search-calibrate-v1', sheetDigest: sheet.sheetDigest, slots: sheet.slots }).slice(10, 50)}`
+        const saved = repository.findIn(runAggregate, 'request', request => request.runId === ctx.runId && request.state === 'committed'
+          && z.object({ bundle: z.object({ requestId: z.literal(requestId), operation: z.literal('calibrate-search') }) }).safeParse(request.data).success)
+        const receipt = await (async () => {
+          if (saved) {
+            const stored = z.object({ bundle: z.json(), output: z.json() }).safeParse(saved.data)
+            if (!stored.success || contentDigest(stored.data.bundle) !== saved.requestDigest) throw new CuratorError('reference-unavailable', 'search-calibration', 'The committed contact sheet response does not match its request.')
+            const image = z.object({ images: z.tuple([z.object({ digest: z.literal(sheet.sheetDigest), mime: z.literal('image/jpeg'), storedImage: z.object({ storageRef: z.string(), byteLength: z.literal(sheet.bytes.byteLength) }) })]) }).safeParse(stored.data.bundle)
+            if (!image.success) throw new CuratorError('reference-unavailable', 'search-calibration', 'The committed contact sheet image reference is invalid.')
+            const { digest, mime, storedImage } = image.data.images[0]
+            await deps.files.read({ digest, mime, ...storedImage }, ctx.signal)
+            try { return { digest: saved.requestDigest, result: decodeContactSheetCalibration(stored.data.output, sheet.slots) } }
+            catch (error) { throw new CuratorError('reference-unavailable', 'search-calibration', 'The committed calibration does not match its candidate slots.', { cause: error }) }
+          }
+          if (ctx.ledger.remainingVision() <= 0) return undefined
+          const { blob } = await deps.files.savePreviewEvidence(sheet.bytes, sheet.mime, ctx.signal)
+          const bundleInput = { requestId, taskBrief, rules: [], contactSheetSlots: sheet.slots,
+            images: [{ imageVersionId: requestId, bytes: sheet.bytes, mime: sheet.mime, digest: sheet.sheetDigest, role: 'search-contact-sheet', storedImage: { storageRef: blob.storageRef, byteLength: blob.byteLength } }],
+          }
+          const bundle = toJson(vision.describeRequest(bundleInput, 'calibrate-search'))
+          const result = await ctx.request('vision', bundle, (signal, recordMetadata, previous) => {
+            const attemptInput = previous && ctx.visionSession ? { ...bundleInput, requestId: `${requestId}:retry:${previous.requestId}` } : bundleInput
+            return vision.calibrateSearch(attemptInput, visionBounds(ctx.spec.config, ctx, signal, recordMetadata))
+          })
+          return { digest: contentDigest(bundle), result }
+        })()
+        if (!receipt) return fallback()
+        const { excludedIds, scores, tiers } = applyContactSheetCalibration(pool, receipt.result, standard.recipe, policy)
+        const excluded = new Set(state.contactSheetExcludedIds)
+        const previousSize = excluded.size
+        for (const id of excludedIds) excluded.add(id)
+        state.contactSheetExcludedIds = [...excluded]
+        const mergedScores = { ...state.contactSheetCalibration?.scores, ...scores }
+        for (const id of excluded) delete mergedScores[id]
+        const previousTiers = state.contactSheetCalibration && 'tiers' in state.contactSheetCalibration ? state.contactSheetCalibration.tiers : {}
+        state.contactSheetCalibration = { requestDigest: receipt.digest, summary: receipt.result.summary, scores: mergedScores, tiers: { ...previousTiers, ...tiers } }
+        return excluded.size - previousSize
+      } catch (error) {
+        const code = safeFailure(error).code
+        if (ctx.signal.aborted || ['cancelled', 'storage-commit-failed', 'owner-denied', 'reference-unavailable'].includes(code)) throw error
+        return fallback()
+      }
+    }
+    const calibrateFinalistsV8 = async (pool: readonly Assessment[], policy: Extract<NonNullable<typeof finalBatchPolicy>, { version: 8 }>): Promise<void> => {
+      if (v8CalibrationStop || !pool.length) return
+      const stop = (kind: 'technical' | 'budget') => {
+        v8CalibrationStop = kind
+        if (kind === 'budget') state.sourceLimited = true
+        const code = kind === 'budget' ? 'contact-sheet-budget-exhausted' : 'contact-sheet-gate-failed'
+        if (!state.issues.some(issue => issue.candidateId === 'contact-sheet' && issue.code === code)) {
+          state.issues.push({ candidateId: 'contact-sheet', stage: 'final', category: 'technical', code })
+        }
+      }
+      try {
+        const reference = referenceViews.find(item => positiveReferenceIds.has(item.imageVersionId) && item.bytes?.byteLength)
+        if (!reference?.bytes) { stop('technical'); return }
+        const candidates: { imageVersionId: string; bytes: Uint8Array; mime: string }[] = []
+        const plusImages = new Set<string>()
+        for (const item of pool) {
+          ctx.signal.throwIfAborted()
+          const { image, asset } = deps.domain.authorizedImage(item.imageVersionId, actor)
+          if (previewPixels) {
+            const pixels = await previewPixels.subject(image)
+            if (pixels?.bytes) candidates.push({ imageVersionId: image.id, bytes: pixels.bytes, mime: pixels.mime })
+          } else if (original && asset.originalBlob) {
+            candidates.push({ imageVersionId: image.id, bytes: await deps.files.read(asset.originalBlob, ctx.signal), mime: asset.originalBlob.mime })
+          }
+          if (preview && image.blob.remoteSource) {
+            try { if (new URL(image.blob.remoteSource.url).hostname === 'plus.unsplash.com') plusImages.add(image.id) }
+            catch (error) { /* An invalid remote URL grants no preview watermark exemption. */ }
+          }
+        }
+        if (candidates.length !== pool.length) { stop('technical'); return }
+        const sheet = await composeSearchContactSheet({ bytes: reference.bytes, mime: reference.mime }, candidates, {
+          minCandidates: 1,
+          maxDimension: Math.min(2048, deps.files.limits.maxDimension, Math.floor(Math.sqrt(deps.files.limits.maxPixels))),
+          maxBytes: Math.min(vision.config.maxImageBytes, deps.files.limits.maxFileBytes),
+        })
+        ctx.signal.throwIfAborted()
+        const plusSlots = sheet.slots.filter(slot => plusImages.has(slot.imageVersionId)).map(slot => slot.slot)
+        const taskBrief = styleReviewBrief(standard, input.taskBrief)
+        const requestId = `calibrate-v2-${contentDigest({ runId: ctx.runId, standard: standard.contentDigest, taskBrief, contactSheetProtocol: policy.contactSheetProtocol, sheetDigest: sheet.sheetDigest, slots: sheet.slots, plusSlots }).slice(10, 50)}`
+        const saved = repository.findIn(runAggregate, 'request', request => request.runId === ctx.runId && request.state === 'committed'
+          && z.object({ bundle: z.object({ requestId: z.literal(requestId), operation: z.literal('calibrate-search'), contactSheetProtocol: z.literal('style-gate-v2') }) }).safeParse(request.data).success)
+        const receipt = await (async () => {
+          if (saved) {
+            const stored = z.object({ bundle: z.json(), output: z.json() }).safeParse(saved.data)
+            if (!stored.success || contentDigest(stored.data.bundle) !== saved.requestDigest) throw new CuratorError('reference-unavailable', 'search-calibration', 'The committed style review does not match its request.')
+            const image = z.object({ images: z.tuple([z.object({ digest: z.literal(sheet.sheetDigest), mime: z.literal('image/jpeg'), storedImage: z.object({ storageRef: z.string(), byteLength: z.literal(sheet.bytes.byteLength) }) })]) }).safeParse(stored.data.bundle)
+            if (!image.success) throw new CuratorError('reference-unavailable', 'search-calibration', 'The committed contact sheet image reference is invalid.')
+            const { digest, mime, storedImage } = image.data.images[0]
+            try {
+              await deps.files.read({ digest, mime, ...storedImage }, ctx.signal)
+              return { digest: saved.requestDigest, result: decodeContactSheetStyleGate(stored.data.output, sheet.slots) }
+            } catch (error) {
+              if (ctx.signal.aborted || ['cancelled', 'storage-commit-failed', 'owner-denied'].includes(safeFailure(error).code)) throw error
+              throw new CuratorError('reference-unavailable', 'search-calibration', 'The committed style review or its contact sheet is unavailable.', { cause: error })
+            }
+          }
+          if (ctx.ledger.remainingVision() <= 0) { stop('budget'); return undefined }
+          const { blob } = await deps.files.savePreviewEvidence(sheet.bytes, sheet.mime, ctx.signal)
+          const bundleInput = { requestId, taskBrief, rules: [], contactSheetProtocol: policy.contactSheetProtocol, contactSheetSlots: sheet.slots,
+            ...(plusSlots.length ? { contactSheetUnsplashPlusSlots: plusSlots } : {}),
+            images: [{ imageVersionId: requestId, bytes: sheet.bytes, mime: sheet.mime, digest: sheet.sheetDigest, role: 'search-contact-sheet', storedImage: { storageRef: blob.storageRef, byteLength: blob.byteLength } }],
+          }
+          const bundle = toJson(vision.describeRequest(bundleInput, 'calibrate-search'))
+          const result = await ctx.request('vision', bundle, (signal, recordMetadata, previous) => {
+            const attemptInput = previous && ctx.visionSession ? { ...bundleInput, requestId: `${requestId}:retry:${previous.requestId}` } : bundleInput
+            return vision.calibrateSearchStyleGate(attemptInput, visionBounds(ctx.spec.config, ctx, signal, recordMetadata))
+          })
+          return { digest: contentDigest(bundle), result }
+        })()
+        if (!receipt) return
+        const applied = applyContactSheetStyleGate(pool, receipt.result, standard.recipe, policy)
+        const excluded = new Set([...state.contactSheetExcludedIds ?? [], ...applied.excludedIds])
+        const previous = styleGateCalibration()
+        const scores = { ...previous?.scores, ...applied.scores }
+        for (const id of excluded) delete scores[id]
+        state.contactSheetExcludedIds = [...excluded]
+        state.contactSheetCalibration = { protocol: policy.contactSheetProtocol, requestDigest: receipt.digest, summary: receipt.result.summary,
+          scores, verdicts: { ...previous?.verdicts, ...applied.verdicts }, items: { ...previous?.items, ...applied.items } }
+      } catch (error) {
+        const code = safeFailure(error).code
+        if (ctx.signal.aborted || ['cancelled', 'storage-commit-failed', 'owner-denied', 'reference-unavailable'].includes(code)) throw error
+        stop(code === 'budget-exhausted' ? 'budget' : 'technical')
+      }
+    }
+    const selectBest = async (allowIndependent = true, mode: 'probe' | 'commit' = 'commit') => {
       if (!quality) return false
       const skipped = new Set<string>()
       let boundaryReviews = finalAssessments().filter(item => {
@@ -680,37 +890,101 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
             const providerAssetId = providerByImage.get(imageVersionId)
             return providerAssetId ? locations.get(providerAssetId)?.photographer ?? state.photographerByAssetId?.[providerAssetId] : undefined
           }
-          const selectedPhotographers = new Set([...selected].flatMap(id => { const p = photographerOf(id); return p ? [p] : [] }))
+          const selectedPhotographers = () => new Set([...selected].flatMap(id => { const p = photographerOf(id); return p ? [p] : [] }))
+          const byPhotographer = (items: readonly Assessment[], photographers: Set<string>, count: number) => {
+            if (count <= 0) return []
+            const diverse: Assessment[] = [], repeats: Assessment[] = []
+            for (const item of items) {
+              const photographer = photographerOf(item.imageVersionId)
+              if (quality.version >= 4 && photographer && photographers.has(photographer)) { repeats.push(item); continue }
+              if (photographer) photographers.add(photographer)
+              diverse.push(item)
+              if (diverse.length === count) return diverse
+            }
+            return [...diverse, ...repeats].slice(0, count)
+          }
           const eligibleRanked = rankSearchCandidates(finalAssessments(), standard.recipe, quality).filter(item => {
-            if (selected.has(item.imageVersionId) || skipped.has(item.imageVersionId)) return false
+            if (selected.has(item.imageVersionId) || skipped.has(item.imageVersionId) || state.contactSheetExcludedIds?.includes(item.imageVersionId)) return false
             const identity = previewPixels ? previewPixels.identity(item.imageVersionId) : item.imageVersionId
             if (pixels.has(identity)) return false
             pixels.add(identity); return true
           })
           const remainingSlots = input.targetCount - selected.size
-          const diverse: Assessment[] = [], repeats: Assessment[] = []
-          for (const item of eligibleRanked) {
-            const photographer = photographerOf(item.imageVersionId)
-            if (quality.version >= 4 && photographer && selectedPhotographers.has(photographer)) repeats.push(item)
-            else { if (photographer) selectedPhotographers.add(photographer); diverse.push(item) }
-          }
-          const ranked = [...diverse, ...repeats].slice(0, remainingSlots)
+          const ranked = byPhotographer(eligibleRanked, selectedPhotographers(), remainingSlots)
           const requiredRuleIds = new Set(standard.rules.filter(rule => rule.strength === 'required').map(rule => rule.ruleId))
-          const requiresReview = (item: Assessment) => (quality.version >= 2 && quality.version < 4 || searchNeedsIndependentReview(item, standard.recipe, quality.boundaryScore)) && z.object({ searchQuality: z.json().optional() }).parse(item.data).searchQuality === undefined
+          const toSelect = (item: Assessment, rank: number) => selectionSchema.parse({ schemaVersion: 1, profileId: actor.profileId, id: `selection-${contentDigest({ runId: ctx.runId, imageId: item.imageVersionId, output: preview ? 'preview' : 'original' }).slice(10, 50)}`, createdAt: new Date().toISOString(), kind: 'selection', runId: ctx.runId, imageVersionId: item.imageVersionId, assessmentId: item.id, qualification: 'auto-qualified', rank, warnings: item.ruleResults.filter(result => result.result === 'violated').map(result => `preferred-rule:${result.ruleId}`) })
+          if (finalBatchPolicy && !inFlight.size && ranked.every(item => !requiresIndependentReview(item))) {
+            if (exhausted) throw exhausted.error
+            if (mode === 'probe' && ranked.length < remainingSlots && finalBatchPolicy.version !== 8) return false
+            const compareByBase = (a: Assessment, b: Assessment) => searchRankScore(b, standard.recipe, finalBatchPolicy) - searchRankScore(a, standard.recipe, finalBatchPolicy) || a.imageVersionId.localeCompare(b.imageVersionId, 'en')
+            let chosen = ranked
+            if (finalBatchPolicy.version === 8 && remainingSlots > 0) {
+              const verified = eligibleRanked.filter(item => !requiresIndependentReview(item))
+              const calibration = styleGateCalibration()
+              const fitted = verified.filter(item => calibration?.items[item.imageVersionId]?.effectiveVerdict === 'fit' && calibration.scores[item.imageVersionId] !== undefined)
+              const uncalibrated = verified.filter(item => calibration?.items[item.imageVersionId] === undefined)
+              if (allowIndependent && !v8CalibrationStop && fitted.length < remainingSlots && uncalibrated.length) {
+                await calibrateFinalistsV8(uncalibrated.slice(0, finalBatchPolicy.contactSheetMaxCandidates), finalBatchPolicy)
+                await save([], 'reviewing')
+                if (!v8CalibrationStop) continue
+              }
+              const current = styleGateCalibration()
+              const fits = verified.filter(item => !styleGateRejected(item.imageVersionId) && current?.items[item.imageVersionId]?.effectiveVerdict === 'fit' && current.scores[item.imageVersionId] !== undefined)
+              fits.sort((a, b) => current!.scores[b.imageVersionId]! - current!.scores[a.imageVersionId]! || compareByBase(a, b))
+              chosen = byPhotographer(fits, selectedPhotographers(), remainingSlots)
+            } else if (finalBatchPolicy.version === 7 && finalBatchPolicy.contactSheetMaxCandidates > 0 && remainingSlots > 0) {
+              const cap = finalBatchPolicy.contactSheetMaxCandidates
+              const verified = eligibleRanked.filter(item => !requiresIndependentReview(item))
+              const newlyExcluded = await calibrateFinalists(verified.slice(0, cap), finalBatchPolicy)
+              const excluded = new Set(state.contactSheetExcludedIds)
+              const survivingVerified = verified.filter(item => !excluded.has(item.imageVersionId))
+              const scores = state.contactSheetCalibration?.scores ?? {}
+              if (newlyExcluded > 0) {
+                await save([], 'reviewing')
+                if (mode === 'probe') {
+                  if (eligibleRanked.length - newlyExcluded < remainingSlots) return false
+                  continue
+                }
+                const replacements = survivingVerified.slice(0, cap)
+                if (replacements.length >= 2 && replacements.some(item => scores[item.imageVersionId] === undefined)) continue
+              }
+              const compareCalibrated = (a: Assessment, b: Assessment) => scores[b.imageVersionId]! - scores[a.imageVersionId]! || compareByBase(a, b)
+              const calibrated = survivingVerified.filter(item => scores[item.imageVersionId] !== undefined).sort(compareCalibrated)
+              const uncalibrated = survivingVerified.filter(item => scores[item.imageVersionId] === undefined)
+              const photographers = selectedPhotographers()
+              const fromCalibration = byPhotographer(calibrated, photographers, remainingSlots)
+              const fromBase = byPhotographer(uncalibrated, photographers, remainingSlots - fromCalibration.length)
+              const effectiveScore = (item: Assessment) => scores[item.imageVersionId] ?? searchRankScore(item, standard.recipe, finalBatchPolicy)
+              const compareEffective = (a: Assessment, b: Assessment) => effectiveScore(b) - effectiveScore(a) || compareByBase(a, b)
+              chosen = [...fromCalibration, ...fromBase].sort(compareEffective)
+            } else ranked.sort(compareByBase)
+            const full = chosen.length >= remainingSlots
+            if (mode === 'probe' && !full) return false
+            if (full) publicLocations.clear()
+            if (chosen.length) {
+              ctx.signal.throwIfAborted()
+              await save(chosen.map((item, index) => toSelect(item, selected.size + index)), 'reviewing')
+              // Reserve pixel identities only after the selection is committed.
+              for (const item of chosen) previewPixels?.admit(item.imageVersionId)
+            }
+            return full
+          }
           const records: CuratorRecord[] = []
-          for (const item of ranked.filter(item => !requiresReview(item))) {
+          if (!finalBatchPolicy) for (const item of ranked.filter(item => !requiresIndependentReview(item))) {
             if (previewPixels && !previewPixels.admit(item.imageVersionId)) { skipped.add(item.imageVersionId); continue }
-            records.push(selectionSchema.parse({ schemaVersion: 1, profileId: actor.profileId, id: `selection-${contentDigest({ runId: ctx.runId, imageId: item.imageVersionId, output: preview ? 'preview' : 'original' }).slice(10, 50)}`, createdAt: new Date().toISOString(), kind: 'selection', runId: ctx.runId, imageVersionId: item.imageVersionId, assessmentId: item.id, qualification: 'auto-qualified', rank: selected.size + records.length, warnings: item.ruleResults.filter(result => result.result === 'violated').map(result => `preferred-rule:${result.ruleId}`) }))
+            records.push(toSelect(item, selected.size + records.length))
           }
           if (records.length) {
             if (selected.size + records.length >= input.targetCount) publicLocations.clear()
             await save(records, 'reviewing')
             continue
           }
-          for (const assessment of ranked.filter(item => !exhausted && requiresReview(item) && !inFlight.has(item.imageVersionId))) {
+          let deferred = false
+          for (const assessment of ranked.filter(item => !exhausted && requiresIndependentReview(item) && !inFlight.has(item.imageVersionId))) {
             if (inFlight.size >= ctx.spec.config.limits.maxConcurrentRequests) break
             if (!allowIndependent || ctx.ledger.visionLimit() !== null && boundaryReviews >= quality.maxBoundaryReviews || ctx.ledger.remainingVision() <= 0) {
               await save([reconcileSearchReviews(assessment, undefined, standard.recipe, requiredRuleIds, quality)], 'reviewing')
+              deferred = true
               continue
             }
             boundaryReviews++
@@ -720,14 +994,15 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
                 const subject = previewPixels ? await previewPixels.subject(image) : undefined
                 if (previewPixels && !subject) return { kind: 'skipped', assessment }
                 const reviewedImage = original ? { ...image, blob: asset.originalBlob! } : image
-                const searchReview: VisionInput['searchReview'] = quality.version >= 2 ? { phase: 'challenge', ...(quality.version >= 4 ? { evidenceVersion: 3 as const } : quality.version === 3 ? { evidenceVersion: 2 as const } : {}), firstReview: { ruleResults: assessment.ruleResults, evidence: z.object({ searchEvidence: storedSearchReviewEvidenceSchema }).parse(assessment.data).searchEvidence } } : undefined
-                const second = (await reviewImage({ ...deps, vision, ...(quality.version === 5 ? { cropReadiness: quality.cropReadiness } : {}), reviewPurpose: 'search-independent', ...(subject ? { subject } : {}), ...(searchReview ? { referenceViews, searchReview } : {}) }, ctx, reviewedImage, standard, 'final')).assessment
+                const searchReview: VisionInput['searchReview'] = quality.version >= 2 ? { phase: 'challenge', ...searchEvidencePolicy(quality), firstReview: { ruleResults: assessment.ruleResults, evidence: z.object({ searchEvidence: storedSearchReviewEvidenceSchema }).parse(assessment.data).searchEvidence } } : undefined
+                const second = (await reviewImage({ ...deps, vision, ...(cropReadiness ? { cropReadiness } : {}), reviewPurpose: 'search-independent', ...(subject ? { subject } : {}), ...(searchReview ? { referenceViews, searchReview } : {}) }, ctx, reviewedImage, standard, 'final')).assessment
                 return { kind: 'reviewed', assessment, second }
               } catch (error) { return { kind: 'failed', assessment, error } }
             })())
           }
           if (!inFlight.size) {
             if (exhausted) throw exhausted.error
+            if (finalBatchPolicy && deferred) continue
             return selections().length >= input.targetCount
           }
           const result = await Promise.race(inFlight.values())
@@ -748,9 +1023,9 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
       } finally { await Promise.allSettled(inFlight.values()) }
     }
     const extendQualityWindow = () => {
-      if (!quality || state.sourceLimited || state.deepDone.length >= ctx.spec.config.limits.maxCandidates || ctx.ledger.remainingVision() <= 0) return false
+      if (!quality || v8CalibrationStop || state.sourceLimited || state.deepDone.length >= ctx.spec.config.limits.maxCandidates || ctx.ledger.remainingVision() <= 0) return false
       // Ranked matches count toward the shortfall even before the complete result set is published.
-      const confirmed = new Set([...selections().map(item => item.imageVersionId), ...rankSearchCandidates(finalAssessments(), standard.recipe, quality).map(item => item.imageVersionId)]).size
+      const confirmed = new Set([...selections().map(item => item.imageVersionId), ...rankSearchCandidates(finalAssessments(), standard.recipe, quality).filter(item => !styleGateRejected(item.imageVersionId)).map(item => item.imageVersionId)]).size
       reviewLimit = Math.min(ctx.spec.config.limits.maxCandidates, state.deepDone.length + Math.max(policy.batchSize, (input.targetCount - confirmed) * quality.candidateMultiplier))
       return true
     }
@@ -768,10 +1043,14 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
           await fillPool(first ? Math.min(batchSize, limit) : limit)
         }
         const pool = state.pool!
+        if (v8CalibrationStop) {
+          await selectBest(false)
+          return selections().length >= input.targetCount ? 'target-met' : state.sourceLimited ? 'budget-exhausted' : 'partial-failure'
+        }
         if (!pool.candidates.length) {
           if (state.candidateCount === 0 && state.failedQueries > 0) throw new MediaError('SOURCE_SEARCH_FAILED', 'retrieving', false,
             '图库检索发生技术错误，未获取到候选图片。已保存结果保留。', '检查图库连接和失败请求后，手动重试当前图片。')
-          if (quality && quality.version >= 4 && rankSearchCandidates(finalAssessments(), standard.recipe, quality).length >= input.targetCount && await selectBest()) return 'target-met'
+          if (quality && quality.version >= 4 && (finalBatchPolicy || rankSearchCandidates(finalAssessments(), standard.recipe, quality).length >= input.targetCount) && await selectBest(true, 'probe')) return 'target-met'
           if (await refineDirections()) continue
           await selectBest()
           if (selections().length >= input.targetCount) return 'target-met'
@@ -828,9 +1107,10 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
           } finally { await Promise.all(active) }
           if (timeLimited) { await selectBest(false); return selections().length >= input.targetCount ? 'target-met' : 'budget-exhausted' }
           if (state.deepDone.length >= reviewLimit) {
-            if (await selectBest()) return 'target-met'
+            if (await selectBest(true, 'probe')) return 'target-met'
             if (extendQualityWindow()) continue
-            await selectBest(ctx.ledger.remainingVision() > 0); return 'budget-exhausted'
+            await selectBest(ctx.ledger.remainingVision() > 0)
+            return selections().length >= input.targetCount ? 'target-met' : v8CalibrationStop === 'technical' && !state.sourceLimited ? 'partial-failure' : 'budget-exhausted'
           }
           if (!pool.filled) { await refineDirections(); continue }
         }
@@ -870,7 +1150,11 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
         }
         if (selections().length >= input.targetCount) return 'target-met'
         if (!pool.filled) continue
-        if (quality && quality.version >= 4 && rankSearchCandidates(finalAssessments(), standard.recipe, quality).length >= input.targetCount && await selectBest()) return 'target-met'
+        if (quality && quality.version >= 4 && (finalBatchPolicy || rankSearchCandidates(finalAssessments(), standard.recipe, quality).length >= input.targetCount) && await selectBest(true, 'probe')) return 'target-met'
+        if (v8CalibrationStop) {
+          await selectBest(false)
+          return selections().length >= input.targetCount ? 'target-met' : state.sourceLimited ? 'budget-exhausted' : 'partial-failure'
+        }
         for (const candidate of pool.candidates) locations.delete(candidate.providerAssetId)
         const buffered = new Set([...state.pages.flatMap(page => page.ids), ...(state.relatedQueue ?? []).map(item => item.providerAssetId)])
         for (const id of publicLocations.keys()) if (!buffered.has(id)) publicLocations.delete(id)
@@ -882,7 +1166,7 @@ export function createScreenedSearchWorker(deps: SearchDependencies): Worker {
     } catch (error) {
       const failure = safeFailure(error)
       if (quality && !ctx.signal.aborted && failure.code === 'budget-exhausted') {
-        const allowChallenge = failure.stage !== 'search-independent' && ctx.ledger.remainingVision() > 0 && !ctx.ledger.deadlineExpired()
+        const allowChallenge = quality.version !== 8 && failure.stage !== 'search-independent' && ctx.ledger.remainingVision() > 0 && !ctx.ledger.deadlineExpired()
         try { await selectBest(allowChallenge) }
         catch (inner) {
           if (allowChallenge && safeFailure(inner).code === 'budget-exhausted') await selectBest(false)

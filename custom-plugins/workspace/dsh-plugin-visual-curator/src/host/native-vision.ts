@@ -6,6 +6,7 @@ import type { AttachmentStore, ImageAttachmentRef, ImageMediaType, SaveImageAtta
 import { isAttachmentError } from '@deepseek-ai/dsh-attachment'
 import { StructuredVisionProvider, decodeVisionAnalysis, decodeOrganizedStyleSummary, decodeVisionReview, decodeVisionScreening, visionSearchPlanSchema, visionCropProposalSchema } from '../media/vision.ts'
 import type { VisionBounds, VisionInput, VisionRequestDescriptor } from '../media/vision.ts'
+import { decodeContactSheetCalibration, decodeContactSheetStyleGate } from '../media/contact-sheet-calibration.ts'
 import { encodeSummaryImages } from '../media/summary-image-aliases.ts'
 import type { HttpClient } from '../media/network.ts'
 import { MediaError, invalidInput } from '../media/errors.ts'
@@ -174,6 +175,10 @@ export class NativeVisionProvider extends StructuredVisionProvider {
           decodeVisionScreening(value, candidateIds, input.screeningPolicy, ignoredReferenceIds)
         }
         else if (operation === 'plan-search') visionSearchPlanSchema.parse(value)
+        else if (operation === 'calibrate-search' && input.contactSheetSlots) {
+          if (input.contactSheetProtocol === 'style-gate-v2') decodeContactSheetStyleGate(value, input.contactSheetSlots)
+          else decodeContactSheetCalibration(value, input.contactSheetSlots)
+        }
         else if (operation === 'propose-crop') visionCropProposalSchema.parse(value)
       }, this.describeOutputSchema(input, operation)))
       const content: ContentBlock[] = [{ type: 'text', text: descriptor.inputText }]

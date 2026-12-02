@@ -8,7 +8,7 @@ import { assetSchema, imageVersionSchema, assessmentSchema, selectionSchema, sty
 import { searchIssueSchema, type SearchIssue } from '../shared/search-feedback.ts'
 import { CuratorError } from '../shared/errors.ts'
 import { requestBounds, sourceIdentity } from './providers.ts'
-import { dataOf, safeFailure, toJson, type Worker } from './runtime.ts'
+import { runAggregateId, dataOf, safeFailure, toJson, type Worker } from './runtime.ts'
 import { executionStandard } from './style-execution.ts'
 import { reviewImage, runActor } from './review.ts'
 import type { SearchDependencies } from './search-workflow.ts'
@@ -44,7 +44,7 @@ export function createPreviewSearchWorker(deps: SearchDependencies): Worker {
       if (offset >= 0) page.offset = Math.min(page.offset, offset)
     }
     const locations = new Map<string, SourceItem>()
-    const selections = () => deps.domain.repository.list('selection').filter(item => item.runId === ctx.runId && item.qualification === 'auto-qualified')
+    const selections = () => deps.domain.repository.listIn(runAggregateId(deps.domain.repository, ctx.runId), 'selection').filter(item => item.runId === ctx.runId && item.qualification === 'auto-qualified')
     const save = createSearchCheckpointWriter(state, async (snapshot, records, stage) => {
       const data = dataOf(ctx.current())
       const selected = records.flatMap(record => record.kind === 'selection' && record.runId === ctx.runId && record.qualification === 'auto-qualified' ? [record.imageVersionId] : [])
@@ -58,7 +58,7 @@ export function createPreviewSearchWorker(deps: SearchDependencies): Worker {
         pages: state.pages.flatMap((page, index) => page.offset < page.ids.length || !page.exhausted && searchAvailable ? [{ index, ids: page.ids, done: page.ids.slice(0, page.offset), empty: !page.ids.length && (page.cursor !== null || page.seenCursors.length > 0) }] : []),
         nextQuery: state.nextQuery, queryCount: input.queries.length,
         imageId: id => state.importedImages[`${owner.providerId}:${owner.accountIdentity}:${id}`],
-        assessments: deps.domain.repository.list('assessment').filter(item => item.runId === ctx.runId), selections: selections(),
+        assessments: deps.domain.repository.listIn(runAggregateId(deps.domain.repository, ctx.runId), 'assessment').filter(item => item.runId === ctx.runId), selections: selections(),
       })
       if (index === undefined) return !searchAvailable && state.pages.some(page => !page.exhausted) || state.searchLimited ? 'budget-exhausted' : state.issues.length ? 'partial-failure' : 'source-exhausted'
       const page = state.pages[index]!, query = input.queries[index]!
@@ -108,7 +108,7 @@ export function createPreviewSearchWorker(deps: SearchDependencies): Worker {
             imageId = image.id; state.importedImages[identity] = image.id; await save([asset, image])
           }
           const image = deps.domain.authorizedImage(imageId, actor).image
-          const previous = deps.domain.repository.list('assessment').find(item => item.runId === ctx.runId && item.imageVersionId === image.id && item.stage === 'final')
+          const previous = deps.domain.repository.findIn(runAggregateId(deps.domain.repository, ctx.runId), 'assessment', item => item.runId === ctx.runId && item.imageVersionId === image.id && item.stage === 'final')
           const subject = previous ? undefined : await previewPixels?.subject(image)
           if (!previous && previewPixels && !subject) return
           const assessment = previous ?? (await reviewImage({ domain: deps.domain, files: deps.files, vision, ...(subject ? { subject } : {}) }, ctx, image, standard, 'final')).assessment

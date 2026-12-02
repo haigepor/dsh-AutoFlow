@@ -68,6 +68,122 @@ it('delegates prepared preview pixels and planning to a native task without a du
   } finally { await f.cleanup() }
 })
 
+it('validates exact contact sheet slot identities in the native askSession submission', async () => {
+  const f = await fixture()
+  try {
+    const sheet = { ...f.input.images[0]!, imageVersionId: 'sheet', role: 'search-contact-sheet' }
+    const first = { slot: '#01', imageVersionId: 'candidate-a' }
+    const second = { slot: '#02', imageVersionId: 'candidate-b' }
+    const contactSheetSlots = [first, second]
+    const a = { ...first, tier: 'A', styleCoherence: 0.9, wallpaperCraft: 0.8, reason: '统一的光线。' }
+    const b = { ...second, tier: 'C', styleCoherence: 0.5, wallpaperCraft: 0.6, reason: '主体位置偏低。' }
+    const expected = { summary: '两张候选的光线与构图不同。', items: [b, a] }
+    let submissions = 0
+    f.attachments.saveImages = async () => { throw new Error('The native task owns attachment persistence.') }
+    const result = await f.provider.calibrateSearch({ ...f.input, requestId: 'calibrate', images: [sheet], contactSheetSlots }, {
+      ...f.bounds,
+      schemaLocation: 'submission-tool-v1',
+      askSession: async (descriptor, images, _metadata, validate, outputSchema) => {
+        submissions++
+        assert.equal(descriptor.operation, 'calibrate-search')
+        assert.equal(descriptor.promptVersion, 'visual-curator-search-calibrate-v1')
+        assert.equal(descriptor.contactSheetProtocol, undefined)
+        assert.equal(descriptor.contactSheetUnsplashPlusSlots, undefined)
+        assert.deepEqual(descriptor.contactSheetSlots, contactSheetSlots)
+        assert.deepEqual(images, [sheet])
+        const payload = JSON.parse(descriptor.inputText)
+        assert.equal(payload.schemaLocation, 'submission-tool-v1')
+        assert.equal(payload.outputSchema, undefined)
+        assert.deepEqual(payload.input.contactSheetSlots, contactSheetSlots)
+        assert.deepEqual(payload.input.images, [{ imageVersionId: sheet.imageVersionId, digest: sheet.digest, mime: sheet.mime, role: sheet.role }])
+        assert.deepEqual(z.object({ required: z.array(z.string()) }).parse(outputSchema).required.sort(), ['items', 'summary'])
+        assert.ok(validate)
+        for (const invalid of [
+          [a],
+          [a, a],
+          [a, { ...b, slot: a.slot }],
+          [{ ...a, imageVersionId: b.imageVersionId }, { ...b, imageVersionId: a.imageVersionId }],
+          [a, { ...b, imageVersionId: 'foreign-candidate' }],
+          [a, { ...b, observationNote: 'Extra per-image field.' }],
+        ]) assert.throws(() => validate({ ...expected, items: invalid }), { code: 'vision-invalid-response' })
+        validate(expected)
+        return JSON.stringify(expected)
+      },
+    })
+    assert.deepEqual(result, expected)
+    assert.equal(submissions, 1)
+    assert.equal(f.adapter.calls.length, 0)
+    assert.equal(f.downloads, 0)
+  } finally { await f.cleanup() }
+})
+
+it('native absolute style comparison validates compact fields and preserves a zero-fit single-candidate result', async () => {
+  const f = await fixture()
+  try {
+    const contactSheetSlots = [{ slot: '#01', imageVersionId: 'candidate-a' }]
+    const sheet = { ...f.input.images[0]!, imageVersionId: 'sheet', role: 'search-contact-sheet' }
+    const input = { ...f.input, requestId: 'absolute-calibrate', images: [sheet], contactSheetSlots, contactSheetProtocol: 'style-gate-v2' as const, contactSheetUnsplashPlusSlots: ['#01'] }
+    const item = { ...contactSheetSlots[0]!, candidateVisualSummary: '水面上方俯拍一只小水獭。', axes: { viewpointAndMedium: 'mismatch', subjectScaleAndVisibility: 'partial', spatialAndSceneStructure: 'mismatch', lightingPaletteAndCraft: 'match' }, hasBlockingDefect: false, blockingDefectNote: null, verdict: 'mismatch', styleCoherence: 0.3, wallpaperCraft: 0.9, reason: '照片清晰，但介质和俯拍视角与水下参考图不同。' }
+    const expected = { summary: '没有可以替代参考图的候选。', items: [item] }
+    const result = await f.provider.calibrateSearchStyleGate(input, {
+      ...f.bounds, schemaLocation: 'submission-tool-v1',
+      askSession: async (descriptor, images, _metadata, validate, outputSchema) => {
+        assert.equal(descriptor.promptVersion, 'visual-curator-search-calibrate-v2')
+        assert.equal(descriptor.contactSheetProtocol, 'style-gate-v2')
+        assert.deepEqual(descriptor.contactSheetUnsplashPlusSlots, ['#01'])
+        assert.deepEqual(images, [sheet])
+        const payload = JSON.parse(descriptor.inputText)
+        assert.equal(payload.input.contactSheetProtocol, 'style-gate-v2')
+        assert.deepEqual(payload.input.contactSheetUnsplashPlusSlots, ['#01'])
+        assert.equal(payload.outputSchema, undefined)
+        assert.match(descriptor.instructions, /Anchor judgments absolutely to REF/)
+        assert.match(descriptor.instructions, /Zero fit results is a completely valid outcome/)
+        assert.match(descriptor.instructions, /REF is the upper-left reference cell, not candidate #01/)
+        assert.match(descriptor.instructions, /ONLY for confirmed Unsplash\+ preview slots \["#01"\]/)
+        const schema = z.object({ properties: z.object({ items: z.object({ items: z.object({ required: z.array(z.string()), additionalProperties: z.literal(false) }) }) }) }).parse(outputSchema)
+        assert.deepEqual(schema.properties.items.items.required.sort(), ['axes', 'blockingDefectNote', 'candidateVisualSummary', 'hasBlockingDefect', 'imageVersionId', 'reason', 'slot', 'styleCoherence', 'verdict', 'wallpaperCraft'])
+        assert.ok(validate)
+        for (const invalid of [
+          { ...expected, extra: 'No extra root fields.' },
+          { ...expected, items: [] },
+          { ...expected, items: [item, item] },
+          { ...expected, items: [{ ...item, imageVersionId: 'foreign' }] },
+          { ...expected, items: [{ ...item, slot: '#02' }] },
+          { ...expected, items: [{ ...item, tier: 'A' }] },
+          { ...expected, items: [{ ...item, axes: { ...item.axes, viewpointAndMedium: { status: 'mismatch' } } }] },
+          { ...expected, items: [{ ...item, verdict: 'A' }] },
+        ]) assert.throws(() => validate(invalid), { name: 'MediaError', code: 'vision-invalid-output', retryable: true })
+        validate(expected)
+        return JSON.stringify(expected)
+      },
+    })
+    assert.deepEqual(result, expected)
+    assert.equal(result.items.filter(row => row.verdict === 'fit').length, 0)
+    assert.equal(f.adapter.calls.length, 0)
+    assert.equal(f.downloads, 0)
+  } finally { await f.cleanup() }
+})
+
+it('style comparison grants only explicitly confirmed Unsplash+ slot exemptions and preserves legacy bounds', async () => {
+  const f = await fixture()
+  try {
+    const contactSheetSlots = [{ slot: '#01', imageVersionId: 'candidate-a' }]
+    const input: VisionInput = { ...f.input, contactSheetProtocol: 'style-gate-v2', contactSheetSlots }
+    const plain = f.provider.describeRequest(input, 'calibrate-search')
+    assert.match(plain.instructions, /Set hasBlockingDefect for visible added stock watermarks\/text overlays/)
+    assert.doesNotMatch(plain.instructions, /ONLY for confirmed|Do NOT treat tiled Unsplash/)
+    assert.equal(plain.contactSheetUnsplashPlusSlots, undefined)
+    const confirmed = f.provider.describeRequest({ ...input, contactSheetUnsplashPlusSlots: ['#01'] }, 'calibrate-search')
+    assert.match(confirmed.instructions, /This exemption does not cover other slots or genuine non-preview text overlays and watermarks/)
+    assert.notEqual(plain.inputText, confirmed.inputText)
+    assert.throws(() => f.provider.describeRequest({ ...input, contactSheetUnsplashPlusSlots: ['#02'] }, 'calibrate-search'), { code: 'invalid-input' })
+    assert.throws(() => f.provider.describeRequest({ ...input, contactSheetSlots: [] }, 'calibrate-search'), { code: 'invalid-input' })
+    assert.throws(() => f.provider.describeRequest({ ...input, contactSheetSlots: Array.from({ length: 25 }, (_, i) => ({ slot: `#${i}`, imageVersionId: `candidate-${i}` })) }, 'calibrate-search'), { code: 'invalid-input' })
+    const { contactSheetProtocol: _protocol, ...legacy } = input
+    assert.throws(() => f.provider.describeRequest(legacy, 'calibrate-search'), { code: 'invalid-input' })
+  } finally { await f.cleanup() }
+})
+
 it('retains available native response text when a local output callback throws an unclassified error', async () => {
   const f = await fixture()
   f.adapter.stream = async function* (): AsyncGenerator<StreamChunk> {
@@ -586,5 +702,32 @@ it('screen ignores reference images in askSession, skips duplicate attachment pe
     })
     assert.equal(savedImagesCalls, 0)
     assert.deepEqual(result.items.map(item => [item.imageVersionId, item.decision]), [['cand-a', 'deep-review'], ['cand-b', 'obvious-reject']])
+  } finally { await f.cleanup() }
+})
+
+it('native v2 single-slot submissions validate fit and zero-fit evidence before accepting a child response', async () => {
+  const f = await fixture()
+  try {
+    const slots = [{ slot: '#01', imageVersionId: 'candidate' }]
+    const input = { ...f.input, images: [f.input.images[0]!], contactSheetSlots: slots, contactSheetProtocol: 'style-gate-v2' as const }
+    for (const verdict of ['fit', 'mismatch', 'unknown'] as const) {
+      const item = { ...slots[0]!, candidateVisualSummary: '候选实景。', axes: { viewpointAndMedium: 'match', subjectScaleAndVisibility: 'match', spatialAndSceneStructure: 'match', lightingPaletteAndCraft: 'match' }, hasBlockingDefect: false, blockingDefectNote: null, verdict, styleCoherence: 0.8, wallpaperCraft: 0.9, reason: '比较当前像素。' }
+      const output = { summary: '逐项审查。', items: [item] }
+      const result = await f.provider.calibrateSearchStyleGate(input, {
+        ...f.bounds, schemaLocation: 'submission-tool-v1',
+        askSession: async (descriptor, images, _metadata, validateOutput, outputSchema) => {
+          assert.equal(descriptor.contactSheetProtocol, 'style-gate-v2')
+          assert.equal(images.length, 1)
+          assert.ok(outputSchema)
+          assert.doesNotThrow(() => validateOutput?.(output))
+          for (const patch of [{ tier: 'A' }, { imageVersionId: 'wrong' }, { hasBlockingDefect: true }, { axes: { ...item.axes, viewpointAndMedium: { status: 'match' } } }]) {
+            assert.throws(() => validateOutput?.({ ...output, items: [{ ...item, ...patch }] }), { code: 'vision-invalid-output', retryable: true })
+          }
+          return JSON.stringify(output)
+        },
+      })
+      assert.equal(result.items[0]!.verdict, verdict)
+    }
+    assert.equal(f.adapter.calls.length, 0)
   } finally { await f.cleanup() }
 })

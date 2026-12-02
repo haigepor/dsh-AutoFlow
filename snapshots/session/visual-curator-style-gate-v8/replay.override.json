@@ -1,0 +1,118 @@
+[
+  {
+    "kind": "chunks",
+    "chunks": [
+      {
+        "type": "block-start",
+        "index": 0,
+        "blockType": "tool-call"
+      },
+      {
+        "type": "tool-call-delta",
+        "index": 0,
+        "id": "v8-read-1",
+        "name": "visual_run_get",
+        "argumentsDelta": "{\"runId\":\"21c4381b39a7e0a4096087c9de64c26779e66bc1aa29903bbda69289cdb41012\",\"resultFilter\":\"selected\"}"
+      },
+      {
+        "type": "block-end",
+        "index": 0,
+        "block": {
+          "type": "tool-call",
+          "id": "v8-read-1",
+          "name": "visual_run_get",
+          "arguments": "{\"runId\":\"21c4381b39a7e0a4096087c9de64c26779e66bc1aa29903bbda69289cdb41012\",\"resultFilter\":\"selected\"}"
+        }
+      },
+      {
+        "type": "usage",
+        "usage": {
+          "inputTokens": 10,
+          "outputTokens": 5
+        }
+      },
+      {
+        "type": "finish",
+        "reason": {
+          "kind": "tool-calls"
+        }
+      }
+    ]
+  },
+  {
+    "kind": "chunks",
+    "chunks": [
+      {
+        "type": "block-start",
+        "index": 0,
+        "blockType": "tool-call"
+      },
+      {
+        "type": "tool-call-delta",
+        "index": 0,
+        "id": "v8-read-2",
+        "name": "visual_run_get",
+        "argumentsDelta": "{\"runId\":\"21c4381b39a7e0a4096087c9de64c26779e66bc1aa29903bbda69289cdb41012\",\"resultFilter\":\"rejected\"}"
+      },
+      {
+        "type": "block-end",
+        "index": 0,
+        "block": {
+          "type": "tool-call",
+          "id": "v8-read-2",
+          "name": "visual_run_get",
+          "arguments": "{\"runId\":\"21c4381b39a7e0a4096087c9de64c26779e66bc1aa29903bbda69289cdb41012\",\"resultFilter\":\"rejected\"}"
+        }
+      },
+      {
+        "type": "usage",
+        "usage": {
+          "inputTokens": 10,
+          "outputTokens": 5
+        }
+      },
+      {
+        "type": "finish",
+        "reason": {
+          "kind": "tool-calls"
+        }
+      }
+    ]
+  },
+  {
+    "kind": "chunks",
+    "chunks": [
+      {
+        "type": "block-start",
+        "index": 0,
+        "blockType": "text"
+      },
+      {
+        "type": "text-delta",
+        "index": 0,
+        "text": "Out of targetCount 2, only the underwater fit candidate was selected; the above-water mismatch and the compromise were excluded without backfilling, leaving the run source-exhausted."
+      },
+      {
+        "type": "block-end",
+        "index": 0,
+        "block": {
+          "type": "text",
+          "text": "Out of targetCount 2, only the underwater fit candidate was selected; the above-water mismatch and the compromise were excluded without backfilling, leaving the run source-exhausted."
+        }
+      },
+      {
+        "type": "usage",
+        "usage": {
+          "inputTokens": 10,
+          "outputTokens": 5
+        }
+      },
+      {
+        "type": "finish",
+        "reason": {
+          "kind": "stop"
+        }
+      }
+    ]
+  }
+]

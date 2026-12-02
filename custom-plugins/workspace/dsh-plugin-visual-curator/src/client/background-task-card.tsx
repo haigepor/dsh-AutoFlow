@@ -2,7 +2,9 @@
 /** @jsx React.createElement */
 /** Shared native artwork, progress and action layout for background operations. */
 import type { ReactNode } from 'react'
-import loadingArtwork from '../../assets/gallery-import-loading-v1.webp'
+import { curatorArtworkUrl } from './artwork.ts'
+
+const loadingArtwork = curatorArtworkUrl('gallery-import-loading-v1.webp')
 
 /** Presentation only; adapters own task semantics, localized copy and commands. */
 export interface BackgroundTaskCardProps {

@@ -3,6 +3,13 @@ import { z } from 'zod'
 import type { RunRecord } from '../shared/model.ts'
 import { galleryMediaUrlSchema } from '../shared/gallery.ts'
 import { searchIssueSchema } from '../shared/search-feedback.ts'
+import { contactSheetStyleGateItemSchema, contactSheetStyleGateVerdictSchema } from '../media/contact-sheet-calibration.ts'
+
+const contactSheetStyleGateAuditSchema = contactSheetStyleGateItemSchema.safeExtend({
+  modelVerdict: contactSheetStyleGateVerdictSchema,
+  effectiveVerdict: contactSheetStyleGateVerdictSchema,
+  axisContradiction: z.boolean(),
+})
 
 const decisionSchema = z.strictObject({ decision: z.enum(['obvious-reject', 'deep-review', 'uncertain']), reason: z.string() })
 const candidateSchema = z.strictObject({ providerAssetId: z.string().min(1), queryIndex: z.number().int().nonnegative(), pageCursor: z.string().nullable(), origin: z.enum(['visual', 'related', 'keyword']).optional() })
@@ -32,6 +39,7 @@ export const searchScreeningCheckpointSchema = z.strictObject({
   issues: z.array(searchIssueSchema),
   pool: z.strictObject({ sequence: z.number().int().nonnegative(), candidates: z.array(candidateSchema), filled: z.boolean() }).optional(),
   sourceRoots: z.record(z.string(), z.union([z.number().int().nonnegative(), z.literal('visual'), z.literal('unknown')])).optional(),
+  candidateOrigins: z.record(z.string(), candidateSchema.shape.origin.unwrap()).optional(),
   lastFeedbackEvidence: z.string().optional(),
   revisedProbe: z.number().int().nonnegative().optional(),
   revisedFollowup: z.enum(['selected-seed', 'review-neighbours']).optional(),
@@ -40,6 +48,17 @@ export const searchScreeningCheckpointSchema = z.strictObject({
   visualSearchDone: z.boolean().optional(),
   visualAllowance: z.strictObject({ remaining: z.number().int().nonnegative(), photographers: z.array(z.string()) }).optional(),
   photographerByAssetId: z.record(z.string(), z.string()).optional(),
+  contactSheetExcludedIds: z.array(z.string()).optional(),
+  contactSheetCalibration: z.union([
+    z.strictObject({
+      requestDigest: z.string(), summary: z.string(), scores: z.record(z.string(), z.number()), tiers: z.record(z.string(), z.enum(['A', 'B', 'C', 'D'])),
+    }),
+    z.strictObject({
+      protocol: z.literal('style-gate-v2'), requestDigest: z.string(), summary: z.string(),
+      scores: z.record(z.string(), z.number().finite()), verdicts: z.record(z.string(), contactSheetStyleGateVerdictSchema),
+      items: z.record(z.string(), contactSheetStyleGateAuditSchema),
+    }),
+  ]).optional(),
 })
 /** Frozen source positions and committed per-source decisions for one search. */
 export type SearchScreeningCheckpoint = z.infer<typeof searchScreeningCheckpointSchema>

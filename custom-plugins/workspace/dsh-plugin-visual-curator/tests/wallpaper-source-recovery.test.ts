@@ -16,7 +16,7 @@ import { importedRecords } from '../src/host/imports.ts'
 import { sourceIdentity } from '../src/host/providers.ts'
 import { assessmentSchema } from '../src/shared/model.ts'
 
-for (const direct of [false, true]) test(`replacement search preserves source rules and saved slots for ${direct ? 'search-origin direct cropping' : 'wallpaper cropping'}`, async () => {
+for (const [direct, version] of [[false, undefined], [true, 1], [true, 8]] as const) test(`replacement search preserves source rules and saved slots for ${direct ? `v${version} search-origin direct cropping` : 'wallpaper cropping'}`, async () => {
   const f = await serviceFixture(undefined, { maxSearchPages: direct ? 5 : 4 })
   const engine = new RunEngine(f.repository, f.jobs)
   try {
@@ -35,7 +35,7 @@ for (const direct of [false, true]) test(`replacement search preserves source ru
       spec.fixed.release = { id: 'direct-crop-style-is-not-the-search-standard' }
       spec.fixed.wallpaper = toJson(f.service.config.wallpaper)
       const frozen = specOf(parent)
-      parent.spec = toJson({ ...frozen, fixed: { ...frozen.fixed, searchQuality: { version: 1, candidateMultiplier: 3, boundaryScore: 1, maxBoundaryReviews: 1 } } })
+      parent.spec = toJson({ ...frozen, fixed: { ...frozen.fixed, searchQuality: version === 8 ? { version: 8, candidateMultiplier: 3, boundaryScore: 1, maxBoundaryReviews: 1, preserveReferenceSubject: true, visualSeedLimit: 0, relatedSeedMinSimilarity: 0.7, relatedPerSeedLimit: 8, contactSheetProtocol: 'style-gate-v2', contactSheetMaxCandidates: 24, scopedUnreadableCriteria: true, cropReadiness: { version: 'lockscreen-crop-v2', safeTopRatio: 0.25, targetAspectRatio: 0.5, directBonus: 0.08 } } : { version: 1, candidateMultiplier: 3, boundaryScore: 1, maxBoundaryReviews: 1 } } })
       parent.data = toJson({ ...dataOf(parent), checkpoint: { searchAgentPlans: [{ output: { queries: ['frozen native direction'] } }] } })
     }
     const prior = importedRecords(f.profileId, f.actor, await f.files.importBytes(f.referenceImage, 'image/png'), { kind: 'provider', ...sourceIdentity(f.service.config), providerAssetId: 'prior-rejected', description: 'Previously rejected source', obtainedAt: parent.createdAt })
@@ -47,7 +47,22 @@ for (const direct of [false, true]) test(`replacement search preserves source ru
     let calls = 0
     const run = await engine.create(spec, f.actor, async ctx => {
       const save = async (records = [] as import('../src/shared/model.ts').CuratorRecord[]) => ctx.save('retrieving', { checkpoint: { ...dataOf(ctx.current()).checkpoint, wallpaper: toJson(state) } }, records)
-      const deps = { domain: f.domain, files: f.files, source, media: { async request(url: string) { downloads.push(url); f.http.mode = url.endsWith('/rejected') ? 'reject-final' : 'pass'; return { status: 200, headers: { 'content-type': 'image/png' }, bytes } } }, vision: () => f.providers.vision(f.service.config) }
+      const deps = { domain: f.domain, files: f.files, source, media: { async request(url: string) { downloads.push(url); f.http.mode = url.endsWith('/rejected') ? 'reject-final' : 'pass'; return { status: 200, headers: { 'content-type': 'image/png' }, bytes } } }, vision: async () => {
+        const vision = await f.providers.vision(f.service.config)
+        if (version === 8) {
+          const review = vision.review.bind(vision)
+          vision.review = async (input, bounds) => {
+            assert.deepEqual(input.cropReadiness, { version: 'lockscreen-crop-v2', safeTopRatio: 0.25, targetAspectRatio: 0.5, directBonus: 0.08 })
+            assert.equal(input.searchReview?.evidenceVersion, 4)
+            assert.equal(input.searchReview?.referenceSubjectPolicy, 'match-reference')
+            assert.equal(input.searchReview?.scopeUnreadableCriteria, true)
+            const { searchReview: _omittedSearchReview, ...baseInput } = input
+            const output = await review(baseInput, bounds)
+            return { ...output, subjectFocus: output.subjectFocus ?? [], searchEvidence: { referenceComparisons: input.images.slice(1).map(image => ({ imageVersionId: image.imageVersionId, observation: 'Matching green scene.' })), ruleAudits: output.ruleResults.map(rule => ({ ruleId: rule.ruleId, criteria: [{ criterion: rule.ruleId, status: rule.status, observation: rule.reason }], consistency: 'consistent' as const, reason: rule.reason })), imageConcerns: [], referenceSubjectMatch: { referenceCoreSubject: 'landscape', candidateCoreSubject: 'landscape', status: 'matched' as const, reason: 'Same focal category.' } } }
+          }
+        }
+        return vision
+      } }
       const replacements = await recoverWallpaperSources(deps, ctx, state, f.actor, save)
       calls = replacements.length
       state.items.push({ imageVersionId: image.id, familyId: 'another-unavailable-source', status: 'technical-failed', failedStep: 'downloading', errorCode: 'original-source-restricted', edits: 0, attempts: [] })

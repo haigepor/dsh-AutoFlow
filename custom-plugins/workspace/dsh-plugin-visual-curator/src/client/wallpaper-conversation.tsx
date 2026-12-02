@@ -13,7 +13,7 @@ import {
 } from '../shared/wallpaper-preparation-session.ts'
 import {
   wallpaperPreparationEdgesSchema, wallpaperPreparationExpansionSchema, wallpaperPreparationObservationSchema,
-} from '../shared/wallpaper-preparation.ts'
+} from '../shared/wallpaper-preparation-schemas.ts'
 import type { WorkbenchText } from './workbench-locale.ts'
 import type { WallpaperPreparationChatView } from '../shared/wallpaper.ts'
 import type { createWallpaperChatProgress } from './wallpaper-chat-progress.ts'

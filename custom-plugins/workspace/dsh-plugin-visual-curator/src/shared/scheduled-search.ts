@@ -30,4 +30,4 @@ export function readScheduledSearch(prompt: string): ScheduledSearch {
   return scheduledSearchSchema.parse(JSON.parse(payload.slice(0, payload.indexOf('\n'))))
 }
 /** Safe progress for the automation page; no internal execution specification is exposed. */
-export const scheduledSearchProgressSchema = z.object({ pollIntervalMs: z.number().int().positive(), entries: z.array(z.object({ launch: searchLaunchViewSchema, run: z.object({ id: z.string(), status: runSchema.shape.status, outcome: runSchema.shape.outcome }).optional() })) })
+export const scheduledSearchProgressSchema = z.object({ pollIntervalMs: z.number().int().positive(), idlePollIntervalMs: z.number().int().positive().optional(), entries: z.array(z.object({ launch: searchLaunchViewSchema, run: z.object({ id: z.string(), status: runSchema.shape.status, outcome: runSchema.shape.outcome }).optional() })) })

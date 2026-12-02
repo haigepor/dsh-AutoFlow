@@ -195,9 +195,16 @@ test('connection reset suppresses an old response without cancelling durable Hos
   const first = deferred<CuratorSnapshot>(), second = deferred<CuratorSnapshot>()
   let calls = 0
   const operations: string[] = []
-  const store = createCuratorStore({ invoke: operation => { operations.push(operation); return ++calls === 1 ? first.promise : second.promise } })
+  const signals: (AbortSignal | undefined)[] = []
+  const store = createCuratorStore({ invoke: (operation, args, signal) => {
+    operations.push(operation); signals.push(signal)
+    assert.deepEqual(args, { includeStyleSamples: false, includeImages: false, includeRunSummaries: false })
+    return ++calls === 1 ? first.promise : second.promise
+  } })
   const oldRead = store.reload()
   store.reset()
+  assert.equal(signals[0]?.aborted, true)
+  assert.equal(signals[1]?.aborted, false)
   second.resolve({ ...snapshot(), configuration: { ...snapshot().configuration, revision: 'new-host' } })
   await second.promise; await Promise.resolve()
   first.resolve({ ...snapshot(), configuration: { ...snapshot().configuration, revision: 'stale-host' } })
@@ -205,6 +212,18 @@ test('connection reset suppresses an old response without cancelling durable Hos
   assert.equal(store.getSnapshot().snapshot?.configuration.revision, 'new-host')
   assert.deepEqual(operations, ['snapshot', 'snapshot'])
   store.dispose()
+})
+
+test('disposing aborts the current snapshot and a late response cannot publish a workspace', async () => {
+  const response = deferred<CuratorSnapshot>()
+  let signal: AbortSignal | undefined
+  const store = createCuratorStore({ invoke: (_operation, _args, lifetime) => { signal = lifetime; return response.promise } })
+  const loading = store.reload()
+  assert.equal(signal?.aborted, false)
+  store.dispose()
+  assert.equal(signal?.aborted, true)
+  response.resolve(snapshot()); await loading
+  assert.equal(store.getSnapshot().snapshot, null)
 })
 
 test('an idle reset rejects old responses without preloading, and the next workbench read loads fresh data', async () => {

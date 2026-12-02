@@ -96,6 +96,7 @@ export interface ScheduledPipelineDependencies {
   continueCrop?(runId: string, actor: DomainActor, signal: AbortSignal): Promise<{ runId: string }>
   signal: AbortSignal
   pollIntervalMs(): number
+  idlePollIntervalMs?(): number
   /** Resolve the profile image route once when a legacy template starts a new pipeline. */
   defaultImageRoute?(): ScheduledPipeline['imageRoute']
   /** Bounded per-pipeline image concurrency; defaults to 1 when omitted in minimal fixtures. */
@@ -278,14 +279,14 @@ export class ScheduledPipelines {
     const items = view.items.map(item => {
       const liveDownload = item.stage === 'importing' ? this.liveDownloadProgress.get(this.itemKeyId(record.id, item.key)) : undefined
       const baseItem = liveDownload ? { ...item, downloadProgress: liveDownload } : item.stage === 'importing' ? item : (({ downloadProgress: _dp, ...rest }) => rest)(item)
-      if (baseItem.stage === 'searching' && baseItem.searchSessionId) {
+      if (view.status === 'running' && baseItem.stage === 'searching' && baseItem.searchSessionId) {
         const liveSearch = this.deps.launches.forSession(baseItem.searchSessionId)
         if (liveSearch) {
           const liveRunId = liveSearch.runIds.at(-1)
           return { ...baseItem, qualifiedCount: liveSearch.qualified, ...(liveRunId ? { searchRunId: liveRunId } : {}) }
         }
       }
-      if (baseItem.stage === 'cropping' && baseItem.cropRunId) {
+      if (view.status === 'running' && baseItem.stage === 'cropping' && baseItem.cropRunId) {
         return { ...baseItem, ...this.cropSnapshot(baseItem.cropRunId) }
       }
       if (baseItem.stage === 'failed' && baseItem.analysisRunId) {
@@ -468,22 +469,24 @@ export class ScheduledPipelines {
 
   /** @param scheduleId Optional filter for one native Schedule task. @returns Latest run per schedule plus poll interval. */
   progress(scheduleId?: string) {
-    const projected = this.deps.domain.repository.projectManifestStates('scheduled-pipeline:', entry => {
-      const state = entry.state as Record<string, unknown>
-      return typeof state.id === 'string' && typeof state.scheduleId === 'string' && typeof state.createdAt === 'string'
-        ? { id: state.id, scheduleId: state.scheduleId, createdAt: state.createdAt }
-        : undefined
+    return this.deps.domain.repository.readSnapshot(() => {
+      const projected = this.deps.domain.repository.projectManifestStates('scheduled-pipeline:', entry => {
+        const state = entry.state as Record<string, unknown>
+        return typeof state.id === 'string' && typeof state.scheduleId === 'string' && typeof state.createdAt === 'string'
+          ? { id: state.id, scheduleId: state.scheduleId, createdAt: state.createdAt }
+          : undefined
+      })
+        .filter((item): item is { id: string; scheduleId: string; createdAt: string } => item !== undefined && (!scheduleId || item.scheduleId === scheduleId))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+      const seen = new Set<string>()
+      const entries: ScheduledPipelineView[] = []
+      for (const item of projected) {
+        if (seen.has(item.scheduleId)) continue
+        seen.add(item.scheduleId)
+        entries.push(this.toView(this.read(item.id)))
+      }
+      return { pollIntervalMs: this.deps.pollIntervalMs(), ...(this.deps.idlePollIntervalMs ? { idlePollIntervalMs: this.deps.idlePollIntervalMs() } : {}), entries }
     })
-      .filter((item): item is { id: string; scheduleId: string; createdAt: string } => item !== undefined && (!scheduleId || item.scheduleId === scheduleId))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
-    const seen = new Set<string>()
-    const entries: ScheduledPipelineView[] = []
-    for (const item of projected) {
-      if (seen.has(item.scheduleId)) continue
-      seen.add(item.scheduleId)
-      entries.push(this.toView(this.read(item.id)))
-    }
-    return { pollIntervalMs: this.deps.pollIntervalMs(), entries }
   }
 
   /** @param sessionId Coordinator Session whose user requested cancellation. @returns After every matching running or paused pipeline and its active child tasks settle as stopped. */

@@ -38,12 +38,11 @@ export class GalleryReferenceTasks {
 
   /** Recover confirmed batch receipts and expose unfinished work as interrupted, without replaying writes. */
   async initialize(): Promise<void> {
-    for (const manifest of this.domain.repository.manifests()) {
-      if (!manifest.aggregateId.startsWith('gallery-task:')) continue
+    for (const manifest of this.domain.repository.manifestStates('gallery-task:')) {
       const task = taskSchema.parse(manifest.state)
       this.domain.repository.assertProfile(task.profileId)
       this.tasks.set(task.id, task); this.revisions.set(task.id, manifest.revision)
-      this.inputs.set(task.id, inputSchema.parse(this.domain.repository.manifest(`gallery-task-input:${task.id}`)?.state))
+      this.inputs.set(task.id, inputSchema.parse(this.domain.repository.manifestState(`gallery-task-input:${task.id}`)?.state))
     }
     for (const task of this.tasks.values()) if (galleryTaskActive(task.status)) {
       if (task.referenceBatch) await this.update(task.id, { completed: task.completed + this.published(task), registered: 0, referenceBatch: undefined })

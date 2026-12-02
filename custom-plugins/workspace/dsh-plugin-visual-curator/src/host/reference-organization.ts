@@ -37,7 +37,7 @@ export class ReferenceOrganization {
     })
   }
   private async advance(value: Intent): Promise<Json> {
-    const runs = this.domain.repository.list('run').filter(run => specOf(run).kind === 'analyze' && specOf(run).input.styleId === value.styleId && (run.owner.kind === 'session' ? run.owner.sessionId === value.actor.sessionId : !value.actor.sessionId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+    const runs = this.domain.repository.filter('run', run => specOf(run).kind === 'analyze' && specOf(run).input.styleId === value.styleId && (run.owner.kind === 'session' ? run.owner.sessionId === value.actor.sessionId : !value.actor.sessionId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
     const same = runs.find(run => {
       const spec = specOf(run), draft = z.object({ id: z.string(), revision: z.number() }).parse(spec.fixed.draft)
       return draft.id === value.draftId && draft.revision === value.revision && spec.input.buildDataset === true && (spec.input.analysisScope === 'all' || spec.input.analysisScope === undefined)
@@ -71,7 +71,7 @@ export class ReferenceOrganization {
   }
   /** @param signal Stops further recovery admission when supplied; omission restores all eligible intents. @returns Recovery of recorded imports; failed analyses remain available for explicit continuation. */
   async recover(signal?: AbortSignal): Promise<void> {
-    for (const saved of this.domain.repository.manifests().filter(item => item.aggregateId.startsWith('reference-organization:'))) {
+    for (const saved of this.domain.repository.manifestStates('reference-organization:')) {
       signal?.throwIfAborted()
       const value = stateSchema.parse(saved.state)
       if (!value.pending) continue

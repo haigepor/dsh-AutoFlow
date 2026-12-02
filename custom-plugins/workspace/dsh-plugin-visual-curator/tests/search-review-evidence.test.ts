@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import sharp from 'sharp'
 import { z } from 'zod'
-import { decodeVisionReview, type VisionInput } from '../src/media/vision.ts'
+import { decodeVisionReview, decodeVisionScreening, visionReviewSchema, type VisionInput } from '../src/media/vision.ts'
 import { searchReviewEvidenceSchema, classifiedSearchReviewEvidenceSchema, aestheticSearchReviewEvidenceSchema, searchReviewIssues } from '../src/media/search-review-evidence.ts'
 import { referenceImages } from '../src/host/review.ts'
 import { serviceFixture } from './helpers/service-fixture.ts'
@@ -73,6 +73,77 @@ test('an inapplicable conditional clause does not invalidate supported applicabl
   assert.deepEqual(searchReviewIssues(evidence, results), [])
   const entirelyInapplicable = { ...evidence, ruleAudits: evidence.ruleAudits.map(audit => ({ ...audit, criteria: audit.criteria.filter(criterion => criterion.status === 'not-applicable') })) }
   assert.deepEqual(searchReviewIssues(entirelyInapplicable, results), ['search-evidence-conflict:daylight'])
+})
+
+test('v4 live and replayed search reviews require focal category evidence with or without a crop plan', () => {
+  const referenceSubjectMatch = {
+    referenceCoreSubject: 'vehicle',
+    candidateCoreSubject: 'vehicle',
+    status: 'matched',
+    reason: 'A vehicle is the focal point in the candidate and positive references.',
+  }
+  const ruleId = 'portrait-framing'
+  const reviewInput: VisionInput = { ...input, rules: [{ ruleId, statement: 'Frame the vehicle in portrait orientation.', dimension: 'composition', stage: 'final', strength: 'preferred' }] }
+  const raw = response()
+  const legacyEvidence = {
+    ...raw.searchEvidence,
+    ruleAudits: [{ ruleId, criteria: [{ criterion: 'portrait framing', status: 'violated', observation: 'The candidate is landscape.' }], consistency: 'consistent', reason: 'Landscape framing does not satisfy the requested portrait orientation.' }],
+  }
+  const cropPlan = {
+    cropRect: { x: 0.3, y: 0, width: 0.4, height: 1 },
+    protectedRegion: { x: 0.4, y: 0.5, width: 0.2, height: 0.3 },
+    repairableRuleIds: [ruleId],
+    reason: 'A portrait crop retains the whole vehicle below the clock.',
+  }
+  for (const cropOutput of [false, true]) {
+    const request = { ...reviewInput, ...(cropOutput ? {
+      candidatePotential: 'crop-potential-v1' as const,
+      cropReadiness: { version: 'lockscreen-crop-v2' as const, safeTopRatio: 0.31, targetAspectRatio: 0.56, directBonus: 0.08 },
+    } : {}) }
+    const legacy = {
+      ...raw,
+      ruleResults: [{ ruleId, status: 'violated', source: 'inferred', reason: 'The candidate is landscape.', evidenceImageVersionIds: ['candidate'] }],
+      cropPotential: 'crop-candidate',
+      searchEvidence: legacyEvidence,
+      ...(cropOutput ? { cropPlan } : {}),
+    }
+    const current = { ...legacy, searchEvidence: { ...legacy.searchEvidence, referenceSubjectMatch } }
+    const v4Input: VisionInput = { ...request, searchReview: { phase: 'initial', evidenceVersion: 4, referenceSubjectPolicy: 'match-reference' } }
+    const v3Input: VisionInput = { ...request, searchReview: { phase: 'initial', evidenceVersion: 3 } }
+
+    assert.deepEqual(decodeVisionReview(current, v4Input), current)
+    const savedCurrent = visionReviewSchema.parse(current)
+    assert.deepEqual(savedCurrent, current)
+    assert.deepEqual(decodeVisionReview(savedCurrent, v4Input), current)
+    assert.throws(() => decodeVisionReview(legacy, v4Input), { code: 'vision-invalid-output' })
+    const savedLegacy = visionReviewSchema.parse(legacy)
+    assert.throws(() => decodeVisionReview(savedLegacy, v4Input), { code: 'vision-invalid-output' })
+    assert.deepEqual(decodeVisionReview(legacy, v3Input), legacy)
+    assert.deepEqual(decodeVisionReview(savedLegacy, v3Input), legacy)
+  }
+})
+
+test('thumbnail subject rejection requires evidence from the candidate and an allowed positive reference', () => {
+  const policy = { sharedRequiredRuleIds: [], alternativeGroups: [], referenceSubjectIds: ['positive-reference'] }
+  const referenceSubjectMismatch = {
+    referenceImageVersionId: 'positive-reference',
+    evidenceImageVersionId: 'candidate',
+    referenceCoreSubject: 'otter',
+    candidateCoreSubject: 'human swimmer',
+    observation: 'The candidate shows a human swimmer in the center of the frame.',
+  }
+  const candidate = {
+    imageVersionId: 'candidate', decision: 'obvious-reject', reason: 'The focal category is different.', requiredViolations: [],
+  }
+  for (const [mismatch, expectedDecision] of [
+    [referenceSubjectMismatch, 'obvious-reject'],
+    [null, 'deep-review'],
+    [{ ...referenceSubjectMismatch, referenceImageVersionId: 'negative-reference' }, 'deep-review'],
+    [{ ...referenceSubjectMismatch, evidenceImageVersionId: 'another-candidate' }, 'deep-review'],
+  ] as const) {
+    const raw = { items: [{ ...candidate, referenceSubjectMismatch: mismatch }] }
+    assert.equal(decodeVisionScreening(raw, ['candidate'], policy).items[0]?.decision, expectedDecision)
+  }
 })
 
 test('bounded complete reference views fit the pixel budget without omitting references or changing originals', async () => {

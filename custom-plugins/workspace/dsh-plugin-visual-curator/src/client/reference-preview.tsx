@@ -3,9 +3,11 @@
 /** @jsxFrag React.Fragment */
 /** Original-ratio previews retain explicit loading, failure and manual retry states. */
 import type { WorkbenchText } from './workbench-locale.ts'
-import unavailableArtwork from '../../assets/reference-unavailable-v1.webp'
+import { curatorArtworkUrl } from './artwork.ts'
 import { sharedPreviewLoader, type PreviewLease } from './preview-loader.ts'
 import { sharedPreviewVisibility } from './preview-visibility.ts'
+
+const unavailableArtwork = curatorArtworkUrl('reference-unavailable-v1.webp')
 
 interface Props { src: string; href: string; alt: string; width: number; height: number; refreshKey: number; t: WorkbenchText; onPreview?: (() => void) | undefined; onSelect?: (() => void) | undefined; selected?: boolean; selectionDisabled?: boolean }
 

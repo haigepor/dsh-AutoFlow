@@ -6,10 +6,11 @@ import { SessionStore, SessionId } from '@deepseek-ai/dsh-session'
 import sharp from 'sharp'
 import { z } from 'zod'
 import { CuratorDomain } from '../src/domain/curator.ts'
-import { DomainRepository, MemoryDomainAdapter } from '../src/domain/repository.ts'
+import { contentDigest, DomainRepository, MemoryDomainAdapter } from '../src/domain/repository.ts'
 import { remoteReferenceBlob } from '../src/media/remote-reference.ts'
 import { assetSchema, imageVersionSchema, modelProfileSchema, recipeSchema, referenceSnapshotSchema, runSchema, selectionSchema, assessmentSchema, type DomainActor, type CuratorRecord } from '../src/shared/model.ts'
 import { freezeSearchExclusions, imageExclusion, searchHistoryRuns, searchSourceKey, sourceExclusion } from '../src/host/search-exclusions.ts'
+import { storageFixture } from './helpers/storage-fixture.ts'
 import { serviceFixture } from './helpers/service-fixture.ts'
 import { sourceIdentity } from '../src/host/providers.ts'
 import { dataOf, toJson } from '../src/host/runtime.ts'
@@ -69,8 +70,23 @@ test('history is collection scoped, ignores unreviewed candidates and requires t
   assert.equal(policy.digests[image.blob.digest], 'previous-selection')
 })
 
-test('Unsplash source rejections require equivalent task and review inputs and matching saved assessments', async () => {
-  const domain = new CuratorDomain(base.profileId, new DomainRepository(base.profileId, new MemoryDomainAdapter())), records: CuratorRecord[] = []
+test('Unsplash source rejections read matching assessments without opening other review histories', async t => {
+  const f = await storageFixture()
+  t.after(f.cleanup)
+  const reads: string[] = []
+  const openUnit = f.backend.kv.open.bind(f.backend.kv)
+  f.backend.kv.open = async descriptor => {
+    const unit = await openUnit(descriptor), read = unit.readRecordSync?.bind(unit)
+    if (read && descriptor.name.endsWith('_delta_v1')) unit.readRecordSync = (table, key) => {
+      if (table === 'records') reads.push(key)
+      return read(table, key)
+    }
+    return unit
+  }
+  const identity = { ...base, profileId: f.profileId }
+  const reader = f.actor
+  let opened = await f.open()
+  const keys = new Map<string, string>()
   const cases = [
     { id: 'source-rejected', technicalStatus: 'completed', verdict: 'reject', styleId: profile.styleId },
     { id: 'unknown', technicalStatus: 'completed', verdict: 'needs-review', styleId: profile.styleId },
@@ -80,25 +96,41 @@ test('Unsplash source rejections require equivalent task and review inputs and m
     { id: 'different-review', technicalStatus: 'completed', verdict: 'reject', styleId: profile.styleId, recipeId: 'another-recipe' },
   ]
   for (const [index, item] of cases.entries()) {
-    const asset = assetSchema.parse({ ...base, id: `asset-${item.id}`, kind: 'asset', familyId: item.id, source: { kind: 'provider', providerId: 'unsplash', providerAssetId: item.id, accountIdentity: 'old-account', description: 'Synthetic photo', obtainedAt: base.createdAt }, access: { kind: 'profile-library' }, exportPermission: 'references-only', groupingStatus: 'unreviewed' })
-    const image = imageVersionSchema.parse({ ...base, id: `image-${item.id}`, kind: 'imageVersion', assetId: asset.id, versionKind: 'normalized', blob: { digest: String(index + 1).repeat(64), byteLength: 1, mime: 'image/png', storageRef: `synthetic-${index}` }, geometry: { width: 1, height: 1, colorSpace: 'srgb', processorVersion: 'fixture' } })
-    const run = runSchema.parse({ ...base, id: `run-${item.id}`, kind: 'run', owner: { kind: 'profile' }, revision: 1, status: 'completed', stage: 'finalizing', spec: { kind: 'search', ...search, fixed: { ...(item.legacy ? {} : search.fixed), release: { ...profile, styleId: item.styleId } } }, data: {} })
-    const assessment = assessmentSchema.parse({ ...base, id: `assessment-${item.id}`, kind: 'assessment', imageVersionId: image.id, runId: run.id, stage: 'source', standard: { kind: profile.kind, id: profile.id, contentDigest: profile.contentDigest }, recipeId: item.recipeId ?? recipe.id, reviewBundleId: item.id, technicalStatus: item.technicalStatus, ...(item.verdict ? { verdict: item.verdict } : {}), ruleResults: [], cropPotential: 'unknown', preferenceScores: {}, data: {} })
-    records.push(asset, image, run, assessment)
+    const asset = assetSchema.parse({ ...identity, id: `asset-${item.id}`, kind: 'asset', familyId: item.id, source: { kind: 'provider', providerId: 'unsplash', providerAssetId: item.id, accountIdentity: 'old-account', description: 'Synthetic photo', obtainedAt: base.createdAt }, access: { kind: 'profile-library' }, exportPermission: 'references-only', groupingStatus: 'unreviewed' })
+    const image = imageVersionSchema.parse({ ...identity, id: `image-${item.id}`, kind: 'imageVersion', assetId: asset.id, versionKind: 'normalized', blob: { digest: String(index + 1).repeat(64), byteLength: 1, mime: 'image/png', storageRef: `synthetic-${index}` }, geometry: { width: 1, height: 1, colorSpace: 'srgb', processorVersion: 'fixture' } })
+    const run = runSchema.parse({ ...identity, id: `run-${item.id}`, kind: 'run', owner: { kind: 'profile' }, revision: 1, status: 'completed', stage: 'finalizing', spec: { kind: 'search', ...search, fixed: { ...(item.legacy ? {} : search.fixed), release: { ...profile, styleId: item.styleId } } }, data: {} })
+    const assessment = assessmentSchema.parse({ ...identity, id: `assessment-${item.id}`, kind: 'assessment', imageVersionId: image.id, runId: run.id, stage: 'source', standard: { kind: profile.kind, id: profile.id, contentDigest: profile.contentDigest }, recipeId: item.recipeId ?? recipe.id, reviewBundleId: item.id, technicalStatus: item.technicalStatus, ...(item.verdict ? { verdict: item.verdict } : {}), ruleResults: [], cropPotential: 'unknown', preferenceScores: {}, data: {} })
+    const records: CuratorRecord[] = [asset, image, run, assessment]
+    if (item.id === 'source-rejected' || item.id === 'other-style') {
+      const selectedAsset = assetSchema.parse({ ...asset, id: `asset-selected-${item.id}`, familyId: `selected-${item.id}`, source: { ...asset.source, providerAssetId: `selected-${item.id}` } })
+      const selectedImage = imageVersionSchema.parse({ ...image, id: `image-selected-${item.id}`, assetId: selectedAsset.id, blob: { ...image.blob, digest: (index + 10).toString(16).repeat(64), storageRef: `synthetic-selected-${index}` } })
+      records.push(selectedAsset, selectedImage, selectionSchema.parse({ ...identity, id: 'selected-' + item.id, kind: 'selection', runId: run.id, imageVersionId: selectedImage.id, assessmentId: assessment.id, qualification: 'auto-qualified', rank: 0, warnings: [] }))
+    }
+    for (const record of records) keys.set(record.id, `${record.kind}-${contentDigest(record).slice(10)}`)
+    await opened.repository.commit({ aggregateId: 'run:' + run.id, expectedRevision: 0, operationId: item.id, request: {}, records, state: {} })
   }
-  await domain.repository.commit({ aggregateId: 'history', expectedRevision: 0, operationId: 'history', request: {}, records, state: {} })
-  const history = searchHistoryRuns(domain, profile.styleId).map(run => ({ run, actor }))
+  await opened.close()
+  reads.length = 0
+  opened = await f.open()
+  const domain = f.domain(opened.repository)
+  const scopedHistory = searchHistoryRuns(domain, profile.styleId, search).map(run => ({ run, actor: reader }))
+  const scoped = freezeSearchExclusions(domain, profile, reader, scopedHistory, search)
+  assert.equal(sourceExclusion(scoped, { providerId: 'unsplash', providerAssetId: 'source-rejected', accountIdentity: 'new-account' }), 'previous-rejection')
+  assert.ok(reads.includes(keys.get('assessment-source-rejected')!))
+  for (const id of ['assessment-other-style', 'selected-other-style', 'assessment-legacy-unknown']) assert.ok(!reads.includes(keys.get(id)!), id)
+  const history = searchHistoryRuns(domain, profile.styleId).map(run => ({ run, actor: reader }))
   assert.deepEqual(new Set(history.map(({ run }) => run.id)), new Set(['run-source-rejected', 'run-legacy-unknown', 'run-different-review']))
-  const reason = (id: string, current = search) => sourceExclusion(freezeSearchExclusions(domain, profile, actor, history, current), { providerId: 'unsplash', providerAssetId: id, accountIdentity: 'new-account' })
+  const reason = (id: string, current = search) => sourceExclusion(freezeSearchExclusions(domain, profile, reader, history, current), { providerId: 'unsplash', providerAssetId: id, accountIdentity: 'new-account' })
   assert.equal(reason('source-rejected'), 'previous-rejection')
-  for (const id of ['unknown', 'technical', 'other-style', 'legacy-unknown', 'different-review']) assert.equal(reason(id), undefined)
+  assert.equal(reason('selected-source-rejected'), 'previous-selection')
+  for (const id of ['unknown', 'technical', 'other-style', 'selected-other-style', 'legacy-unknown', 'different-review']) assert.equal(reason(id), undefined)
   assert.equal(reason('source-rejected', { ...search, input: { taskBrief: 'Find distant vehicles.' } }), undefined)
   assert.equal(reason('source-rejected', { ...search, fixed: { ...search.fixed, output: { kind: 'preview' } } }), undefined)
   assert.equal(reason('source-rejected', { ...search, config: { ...search.config, vision: { ...search.config.vision, model: 'different-model' } } }), undefined)
   assert.equal(reason('source-rejected', { ...search, config: resolveConfig({ source: { provider: 'generic' } }) }), 'previous-rejection', 'Generic searches retain their existing history policy')
   const image = domain.require('imageVersion', 'image-source-rejected')
-  const accepted = referenceSnapshotSchema.parse({ reference: { ...base, id: 'accepted-reference', kind: 'reference', styleId: profile.styleId, imageVersionId: image.id, role: 'negative', intent: { kind: 'overall' }, context: {}, feedbackThreadIds: [] }, imageDigest: image.blob.digest, familyId: 'accepted', feedbackIds: ['accepted'], judgments: [{ feedbackId: 'accepted', value: 'accept' }] })
-  const revised = freezeSearchExclusions(domain, modelProfileSchema.parse({ ...profile, references: [accepted] }), actor, history, search)
+  const accepted = referenceSnapshotSchema.parse({ reference: { ...identity, id: 'accepted-reference', kind: 'reference', styleId: profile.styleId, imageVersionId: image.id, role: 'negative', intent: { kind: 'overall' }, context: {}, feedbackThreadIds: [] }, imageDigest: image.blob.digest, familyId: 'accepted', feedbackIds: ['accepted'], judgments: [{ feedbackId: 'accepted', value: 'accept' }] })
+  const revised = freezeSearchExclusions(domain, modelProfileSchema.parse({ ...profile, references: [accepted] }), reader, history, search)
   assert.equal(sourceExclusion(revised, { providerId: 'unsplash', providerAssetId: 'source-rejected', accountIdentity: 'new-account' }), 'reference')
 })
 

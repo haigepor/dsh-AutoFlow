@@ -10,7 +10,7 @@ import { CuratorError } from '../shared/errors.ts'
 import { assessmentSchema, cropCandidateSchema, dimensionSchema, humanActorSchema, imageVersionSchema, jsonSchema, styleStandardSchema, selectionSchema, usageSchema } from '../shared/model.ts'
 import type { Assessment, CuratorRecord, DomainActor, ImageVersion, Json, Rule, StyleStandard, UsageRevision } from '../shared/model.ts'
 import type { CuratorConfig } from './config.ts'
-import { dataOf, decideAssessment, rankedSelections, safeFailure, toJson } from './runtime.ts'
+import { runAggregateId, dataOf, decideAssessment, rankedSelections, safeFailure, toJson } from './runtime.ts'
 import type { WorkContext, Worker } from './runtime.ts'
 import { referenceImages, styleReviewBrief, visionImageInput } from './review.ts'
 import { decodeVisionReview } from '../media/vision.ts'
@@ -86,7 +86,7 @@ function uniqueImages(images: readonly VisionImage[]): VisionImage[] {
 
 function committedOutput(deps: CropWorkerDependencies, ctx: WorkContext, descriptor: Json): Json | undefined {
   const digest = contentDigest(descriptor)
-  const saved = deps.domain.repository.list('request').find(request => request.runId === ctx.runId && request.state === 'committed' && request.requestDigest === digest)
+  const saved = deps.domain.repository.findIn(runAggregateId(deps.domain.repository, ctx.runId), 'request', request => request.runId === ctx.runId && request.state === 'committed' && request.requestDigest === digest)
   if (saved === undefined) return undefined
   const envelope = z.object({ output: jsonSchema }).safeParse(saved.data)
   if (!envelope.success) throw new CuratorError('reference-unavailable', 'cropping', 'A committed visual response cannot be reconstructed.')
@@ -118,7 +118,7 @@ export function createCropWorker(deps: CropWorkerDependencies): Worker {
     const finalRules: VisionRule[] = [...release.rules.filter(rule => rule.check.kind === 'visual' && (rule.stage === 'final' || release.recipe.styleMatching && (focused ? rule.strength !== 'reference-only' : rule.strength === 'preferred'))).map(rule => ({ ...rule, stage: 'final' as const })), ...usageRules(usage)]
     const sourceRules = release.rules.filter(rule => rule.stage === 'source' && rule.check.kind === 'visual')
     const warnings = new Set(dataOf(ctx.current()).warnings)
-    const allSelections = () => deps.domain.repository.list('selection').filter(selection => selection.runId === ctx.runId)
+    const allSelections = () => deps.domain.repository.listIn(runAggregateId(deps.domain.repository, ctx.runId), 'selection').filter(selection => selection.runId === ctx.runId)
     const modelInput = async (input: VisionInput): Promise<VisionInput> => {
       if (ctx.spec.fixed.cropModelViews !== 'bounded-v1') return input
       const local = input.images.filter(image => image.bytes !== undefined)
@@ -194,7 +194,7 @@ export function createCropWorker(deps: CropWorkerDependencies): Worker {
         let sourceAssessment = state.sourceAssessmentId === undefined ? undefined : deps.domain.require('assessment', state.sourceAssessmentId)
         // 搜索已经审核同一原图及固定标准；裁图沿用这条已提交源审，终审仍检查实际裁后像素。
         if (sourceAssessment === undefined && ctx.spec.kind === 'search') {
-          sourceAssessment = deps.domain.repository.list('assessment').find(item => item.runId === ctx.runId && item.imageVersionId === imageId && item.stage === 'source'
+          sourceAssessment = deps.domain.repository.findIn(runAggregateId(deps.domain.repository, ctx.runId), 'assessment', item => item.runId === ctx.runId && item.imageVersionId === imageId && item.stage === 'source'
             && item.technicalStatus === 'completed' && item.recipeId === release.recipe.id && item.standard?.id === release.id && item.standard.contentDigest === release.contentDigest)
           if (sourceAssessment) { state.sourceAssessmentId = sourceAssessment.id; await save([], 'reviewing') }
         }

@@ -255,6 +255,15 @@ const continuationRequestSchema = z.object({ bundle: z.object({ operation: z.str
 const nativeRecoveryReceiptSchema = z.object({ transport: z.literal('native-batch-agent'), parentSessionId: z.string(), taskId: z.string() })
 type ContinuationRequest = Pick<RecordOf<'request'>, 'runId' | 'state' | 'data'>
 
+/**
+ * @param repository Owning profile’s committed records.
+ * @param runId Run whose records are being read.
+ * @returns The saved Run’s aggregate ID, or its canonical ID before its first commit.
+ */
+export function runAggregateId(repository: DomainRepository, runId: string): string {
+  return repository.ownerOf('run', runId) ?? `run:${runId}`
+}
+
 /** Read continuation facts only when the saved lifecycle requires request-outcome inspection.
  * @param run Saved authorized task.
  * @param repository Owning profile's committed records.
@@ -293,11 +302,11 @@ function runContinuationWithRequests(run: RunRecord, requests: (data: RunData) =
     const saved = continuationRequestSchema.safeParse(request.data)
     // An explicitly paused read-only call may be retried within its original spent quota.
     if (saved.success && request.state === 'outcome-unknown' && saved.data.error?.code === 'cancelled' && ['paused', 'interrupted'].includes(run.status)) return false
-    if (saved.success && run.status === 'failed' && spec.kind === 'search' && saved.data.error?.code === 'storage-commit-failed' && ['review', 'screen', 'plan-search'].includes(saved.data.bundle?.operation ?? saved.data.operation ?? '')) {
+    if (saved.success && run.status === 'failed' && spec.kind === 'search' && saved.data.error?.code === 'storage-commit-failed' && ['review', 'screen', 'plan-search', 'calibrate-search'].includes(saved.data.bundle?.operation ?? saved.data.operation ?? '')) {
       const receipt = nativeRecoveryReceiptSchema.safeParse(saved.data.metadata)
       if (receipt.success && run.owner.kind === 'session' && receipt.data.parentSessionId === run.owner.sessionId) return false
     }
-    return saved.success && (request.state === 'reserved' || saved.data.error?.outcome === 'unknown') && ['analyze', 'review', 'screen', 'summarize', 'plan-search', 'propose-crop'].includes(saved.data.bundle?.operation ?? saved.data.operation ?? '')
+    return saved.success && (request.state === 'reserved' || saved.data.error?.outcome === 'unknown') && ['analyze', 'review', 'screen', 'summarize', 'plan-search', 'propose-crop', 'calibrate-search'].includes(saved.data.bundle?.operation ?? saved.data.operation ?? '')
   })
   return unknown ? { allowed: false, reason: 'outcome-unknown' } : { allowed: true, reason: 'ready' }
 }
@@ -381,7 +390,7 @@ export class RunEngine {
       })
       if (['created', 'running', 'pausing', 'cancelling'].includes(run.status)) await this.update(run.id, old => {
         const data = dataOf(old)
-        const records = this.repository.list('request').filter(request => request.runId === old.id && request.state === 'reserved').map(request => ({ ...request, state: 'outcome-unknown' as const, data: toJson({ bundle: request.data, error: { code: 'cancelled', outcome: 'unknown' } }) }))
+        const records = this.repository.listIn(runAggregateId(this.repository, old.id), 'request').filter(request => request.runId === old.id && request.state === 'reserved').map(request => ({ ...request, state: 'outcome-unknown' as const, data: toJson({ bundle: request.data, error: { code: 'cancelled', outcome: 'unknown' } }) }))
         const paused = old.status === 'pausing'
         const spec = specOf(old)
         return { run: { ...old, status: old.status === 'cancelling' ? 'cancelled' : paused ? 'paused' : 'interrupted', data: toJson({ ...data, ...(paused ? { autoResume: false } : {}), ...(paused && spec.kind === 'analyze' ? { process: updateAnalysisProcess(data.process, { phase: 'paused' }, spec.config.limits, new Date().toISOString()) } : {}), warnings: [...data.warnings, 'Interrupted requests may have incurred charges; reserved quota is retained.'] }) }, records }
@@ -516,7 +525,7 @@ export class RunEngine {
       if (specOf(existing).specDigest !== spec.specDigest) throw new CuratorError('operation-conflict', 'run-start', 'The operation ID was used for a different task.')
       return existing
     }
-    if (spec.kind === 'analyze' && this.repository.list('run').some(run => specOf(run).kind === 'analyze' && specOf(run).input.styleId === spec.input.styleId && ['created', 'running', 'pausing', 'paused', 'cancelling', 'interrupted'].includes(run.status))) throw new CuratorError('constraint-conflict', 'analysis-start', 'This collection already has an unfinished analysis. Resume or cancel it before starting another.')
+    if (spec.kind === 'analyze' && this.repository.some('run', run => specOf(run).kind === 'analyze' && specOf(run).input.styleId === spec.input.styleId && ['created', 'running', 'pausing', 'paused', 'cancelling', 'interrupted'].includes(run.status))) throw new CuratorError('constraint-conflict', 'analysis-start', 'This collection already has an unfinished analysis. Resume or cancel it before starting another.')
     const predecessor = inheritedBudgetFrom ? this.get(inheritedBudgetFrom, actor) : undefined
     if (predecessor && (spec.input.continuationOf !== predecessor.id || ['created', 'running', 'pausing', 'cancelling'].includes(predecessor.status) || contentDigest(specOf(predecessor).config.limits) !== contentDigest(spec.config.limits) || taskTiming(specOf(predecessor)) !== taskTiming(spec))) throw new CuratorError('constraint-conflict', 'run-start', 'The continuation must retain its settled predecessor and frozen budget policy.')
     const initialBudget = predecessor ? dataOf(predecessor).budget : undefined
@@ -764,7 +773,7 @@ export class RunEngine {
       if (['created', 'running', 'pausing', 'cancelling'].includes(run.status)) return run
       if (run.status === 'completed') {
         if (spec.kind !== 'search') throw new CuratorError('invalid-input', 'run-resume', 'Only a completed search can retry its downstream handoff.')
-        if (runContinuation(run, this.repository.list('request')).reason === 'storage-restart') throw new CuratorError('storage-commit-failed', 'run-resume', 'Reopen the Host to verify storage before retrying the downstream handoff.')
+        if (runContinuation(run, this.repository.listIn(runAggregateId(this.repository, run.id), 'request')).reason === 'storage-restart') throw new CuratorError('storage-commit-failed', 'run-resume', 'Reopen the Host to verify storage before retrying the downstream handoff.')
         try { await this.onCompleted?.(run) }
         catch (error) {
           await this.update(id, old => ({ run: { ...old, data: toJson({ ...dataOf(old), checkpoint: { ...dataOf(old).checkpoint, postProcessingFailure: toJson(safeFailure(error)) } }) } }))
@@ -777,13 +786,13 @@ export class RunEngine {
         })
         return this.get(id, actor)
       }
-      if (spec.kind === 'analyze' && this.repository.list('run').some(other => other.id !== id && specOf(other).kind === 'analyze' && specOf(other).input.styleId === spec.input.styleId && ['created', 'running', 'pausing', 'cancelling'].includes(other.status))) throw new CuratorError('constraint-conflict', 'resume', 'This collection already has an active analysis.')
-      const continuation = runContinuation(run, this.repository.list('request'))
+      if (spec.kind === 'analyze' && this.repository.some('run', other => other.id !== id && specOf(other).kind === 'analyze' && specOf(other).input.styleId === spec.input.styleId && ['created', 'running', 'pausing', 'cancelling'].includes(other.status))) throw new CuratorError('constraint-conflict', 'resume', 'This collection already has an active analysis.')
+      const continuation = runContinuation(run, this.repository.listIn(runAggregateId(this.repository, run.id), 'request'))
       if (!continuation.allowed) throw new CuratorError(['deadline', 'vision-limit'].includes(continuation.reason) ? 'budget-exhausted' : 'invalid-input', 'run-resume', `This task cannot continue (${continuation.reason}). Saved inputs and results remain available.`)
       if (!worker || this.closed || this.stopIntents.has(id)) throw new CuratorError('invalid-input', 'resume', 'Only an unfinished recoverable task can resume.')
       let resumed = false
       await this.update(id, old => {
-        if (!runContinuation(old, this.repository.list('request')).allowed || this.stopIntents.has(id)) return { run: old }
+        if (!runContinuation(old, this.repository.listIn(runAggregateId(this.repository, old.id), 'request')).allowed || this.stopIntents.has(id)) return { run: old }
         resumed = true
         const { error: previousError, ...data } = dataOf(old)
         // 显式重试失败分析可获得新的单批重试窗口；原总额度、期限与回执均保留。

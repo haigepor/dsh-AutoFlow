@@ -196,7 +196,7 @@ test('mountScheduledSearch defaults S/A pipeline coordinators to low effort and 
   assert.equal(dispatchedActions.length, 1)
 })
 
-test('S/A pipeline modal remembers last saved config and caches loaded options with invalidation', async () => {
+test('S/A pipeline modal remembers the last saved configuration', () => {
   const store = new Map<string, string>()
   const storage = {
     getItem: (key: string) => store.get(key) ?? null,
@@ -208,48 +208,108 @@ test('S/A pipeline modal remembers last saved config and caches loaded options w
   // Malformed stored payload fails safe without throwing.
   store.set('vc:scheduled-pipeline:last-config:v1', '{bad-json')
   assert.equal(readRememberedScheduledPipeline(storage), null)
+})
 
-  let now = 1000
-  let calls = 0
-  const cache = createScheduledPipelineOptionsCache(() => now)
-  const invoke = async (operation: string) => {
-    calls += 1
-    if (operation === 'search-launch-options') {
-      return {
-        workspaces: [{ id: 'ws-1', title: 'Main', path: 'C:\\ws' }],
-        conversationModels: [{ provider: 'native', model: 'coordinator', label: 'Coordinator' }],
-        defaultConversationModel: { provider: 'native', model: 'coordinator' },
-        visionModels: [{ provider: 'native', providerName: 'Native', id: 'vision', name: 'Vision' }],
-        defaultTargetCount: 4,
-        maxTargetCount: 20,
-        agentBatchExecution: true,
-        previewSearch: true,
-      }
+const imageRoute = { imageProvider: 'visual-curator-openai', imageSourceId: 'key-1', imageModel: 'image-1' }
+
+function pipelineOptionResponse(operation: string) {
+  switch (operation) {
+    case 'search-launch-options': return {
+      workspaces: [{ id: 'ws-1', title: 'Main', path: 'C:\\ws' }],
+      conversationModels: [{ provider: 'native', model: 'coordinator', label: 'Coordinator' }],
+      defaultConversationModel: { provider: 'native', model: 'coordinator' },
+      visionModels: [{ provider: 'native', providerName: 'Native', id: 'vision', name: 'Vision' }],
+      defaultTargetCount: 4, maxTargetCount: 20, agentBatchExecution: true, previewSearch: true,
     }
-    if (operation === 'wallpaper-options') return {
-      settings: { imageProvider: 'visual-curator-openai', imageSourceId: 'key-1', imageModel: 'image-1' },
-      providers: [{ id: 'visual-curator-openai', name: 'API key', models: [{ id: 'image-1', name: 'Image' }], sources: [{ id: 'key-1', name: 'Saved key', available: true, models: [{ id: 'image-1', name: 'Image' }] }] }],
-      models: [{ provider: 'visual-curator-openai', id: 'image-1', name: 'Image' }],
+    case 'config-read': return { vision: { provider: 'native', model: 'vision' }, visionConfigured: true, wallpaperImage: imageRoute }
+    case 'wallpaper-options': return {
+      settings: imageRoute, providers: [{ id: 'visual-curator-openai', name: 'API key', models: [{ id: 'image-1', name: 'Image' }], sources: [{ id: 'key-1', name: 'Saved key', available: true }] }],
+      models: [{ id: 'image-1', name: 'Image' }],
     }
-    return { configuration: { vision: { provider: 'native', model: 'vision' }, visionConfigured: true } }
+    default: throw new Error(`Unexpected pipeline options operation ${operation}`)
   }
+}
 
-  assert.equal(cache.getSnapshot(), null)
-  const first = await cache.load(invoke as never)
-  assert.equal(calls, 3)
-  assert.equal(cache.getSnapshot(), first)
+test('S/A pipeline options share pending prefetches with reopened forms and isolate subscriber cancellation', async () => {
+  const calls: [string, object][] = []
+  const cache = createScheduledPipelineOptionsCache()
+  const baseGate = Promise.withResolvers<void>()
+  const imageGate = Promise.withResolvers<void>()
+  const invoke = async (operation: string, args: object, signal?: AbortSignal) => {
+    calls.push([operation, args])
+    await (operation === 'wallpaper-options' ? imageGate.promise : baseGate.promise)
+    signal?.throwIfAborted()
+    return pipelineOptionResponse(operation)
+  }
+  const form = new AbortController()
+  const opening = cache.loadBase(invoke, form.signal)
+  form.abort()
+  await assert.rejects(opening, { name: 'AbortError' })
+  const reopening = cache.loadBase(invoke)
+  const forced = cache.loadBase(invoke, undefined, { force: true })
+  assert.deepEqual(calls, [['search-launch-options', { executionMode: 'agent-batch' }], ['config-read', {}]])
+  const images = cache.loadImageOptions(invoke)
+  const concurrentImages = cache.loadImageOptions(invoke)
+  baseGate.resolve()
+  const base = await reopening
+  assert.equal(await forced, base)
+  assert.equal(cache.getBaseSnapshot(), base)
+  assert.deepEqual(base.configuration.wallpaperImage, imageRoute)
+  assert.equal(cache.getImageOptionsSnapshot(), null)
+  imageGate.resolve()
+  const catalog = await images
+  assert.equal(await concurrentImages, catalog)
+  assert.equal(cache.getImageOptionsSnapshot(), catalog)
+  assert.deepEqual(calls.slice(2), [['wallpaper-options', {}]])
+})
 
-  // Reopening within TTL reuses cached options with zero additional RPC calls.
-  now += 5000
-  const second = await cache.load(invoke as never)
-  assert.equal(second, first)
-  assert.equal(calls, 3)
-
-  // Invalidating (e.g. on model/credential change) clears cache and triggers fresh fetch.
+test('S/A pipeline options refresh expired groups independently and retain stale values through failed revalidation', async () => {
+  let now = 0
+  const cache = createScheduledPipelineOptionsCache(() => now)
+  const calls: string[] = []
+  const invoke = async (operation: string) => { calls.push(operation); return pipelineOptionResponse(operation) }
+  const first = await cache.loadBase(invoke)
+  now += 10_000
+  const images = await cache.loadImageOptions(invoke)
+  assert.equal(await cache.loadBase(invoke), first)
+  now += 6_000
+  assert.equal(await cache.loadImageOptions(invoke), images)
+  assert.deepEqual(calls, ['search-launch-options', 'config-read', 'wallpaper-options'])
+  const latest = await cache.loadBase(invoke)
+  assert.notEqual(latest, first)
+  assert.deepEqual(calls.slice(3), ['search-launch-options', 'config-read'])
   cache.invalidate()
-  assert.equal(cache.getSnapshot(), null)
-  await cache.load(invoke as never)
-  assert.equal(calls, 6)
+  assert.equal(cache.getBaseSnapshot(), latest)
+  assert.equal(cache.getImageOptionsSnapshot(), images)
+  const refresh = Promise.withResolvers<void>()
+  const pending = cache.loadBase(async operation => { await refresh.promise; return pipelineOptionResponse(operation) })
+  assert.equal(cache.getBaseSnapshot(), latest)
+  refresh.reject(new Error('offline'))
+  await assert.rejects(pending, /offline/)
+  assert.equal(cache.getBaseSnapshot(), latest)
+  assert.notEqual(await cache.loadBase(invoke), latest)
+  assert.notEqual(await cache.loadImageOptions(invoke), images)
+})
+
+test('S/A pipeline options clear both snapshots and discard late completions from the previous scope', async () => {
+  const cache = createScheduledPipelineOptionsCache()
+  const invoke = async (operation: string) => pipelineOptionResponse(operation)
+  await Promise.all([cache.loadBase(invoke), cache.loadImageOptions(invoke)])
+  cache.invalidate()
+  const oldGate = Promise.withResolvers<void>()
+  const oldRead = async (operation: string) => { await oldGate.promise; return pipelineOptionResponse(operation) }
+  const obsolete = Promise.allSettled([cache.loadBase(oldRead), cache.loadImageOptions(oldRead)])
+  cache.clear()
+  assert.equal(cache.getBaseSnapshot(), null)
+  assert.equal(cache.getImageOptionsSnapshot(), null)
+  const newBase = await cache.loadBase(invoke)
+  oldGate.resolve()
+  for (const outcome of await obsolete) {
+    assert.equal(outcome.status, 'rejected')
+    assert.equal(outcome.reason.name, 'AbortError')
+  }
+  assert.equal(cache.getBaseSnapshot(), newBase)
+  assert.equal(cache.getImageOptionsSnapshot(), null)
 })
 
 test('ScheduledPipelines pulls S/A only (S first), creates 1 dataset per image via real analysis, runs search -> partial direct crop, leaves upload pending, and keeps incomplete work eligible on rerun', async t => {

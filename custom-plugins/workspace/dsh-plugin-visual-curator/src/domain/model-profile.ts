@@ -6,7 +6,7 @@ import { contentDigest, fileChecksum } from './repository.ts'
 import { removedDatasetIds } from './dataset-removal.ts'
 import { analysisReferenceDigest } from './style-analysis.ts'
 import { styleAnalysisOf, type StyleAnalysis } from '../shared/style-analysis.ts'
-import { dimensionSchema, modelProfileSchema, profileExportSchema, recipeSchema, type DomainActor, type ModelProfile, type ProfileExport, type ReferenceSnapshot, type Rule, type RunRecord } from '../shared/model.ts'
+import { dimensionSchema, modelProfileSchema, profileExportSchema, recipeSchema, type DomainActor, type HumanFeedback, type ModelProfile, type ProfileExport, type ReferenceSnapshot, type Rule, type RunRecord } from '../shared/model.ts'
 import { CuratorError } from '../shared/errors.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { DatasetProgress, DatasetScope } from '../shared/datasets.ts'
@@ -130,13 +130,13 @@ export class ModelProfiles {
     this.authorize(profile, actor)
   }
 
-  /** @param profile Frozen selection. @param actor Authenticated reader. @param finalizingAnalysisRunId Internal owner Run allowed to seal its saved final analysis; omission requires completion. @returns Whether complete saved evidence still matches current references. */
-  isFresh(profile: ModelProfile, actor: DomainActor, finalizingAnalysisRunId?: string): boolean {
+  /** @param profile Frozen selection. @param actor Authenticated reader. @param finalizingAnalysisRunId Internal owner Run allowed to seal its saved final analysis; omission requires completion. @param currentFeedback Authorized feedback from the same read, when available. @returns Whether complete saved evidence still matches current references. */
+  isFresh(profile: ModelProfile, actor: DomainActor, finalizingAnalysisRunId?: string, currentFeedback?: readonly HumanFeedback[]): boolean {
     return this.domain.repository.readSnapshot(() => {
       this.authorize(profile, actor)
       const run = this.domain.require('run', profile.analysisRunId), result = styleAnalysisOf(run)
       const finalizing = finalizingAnalysisRunId === run.id && run.stage === 'finalizing' && run.status === 'running' && (run.owner.kind !== 'session' || run.owner.sessionId === actor.sessionId)
-      return (run.status === 'completed' && run.outcome === 'target-met' || finalizing) && !!result && this.fresh(result, actor)
+      return (run.status === 'completed' && run.outcome === 'target-met' || finalizing) && !!result && this.fresh(result, actor, currentFeedback)
     })
   }
 
@@ -177,8 +177,8 @@ export class ModelProfiles {
       })
       rule.supportRefs = support.map(id => references.find(ref => ref.reference.imageVersionId === id)!.reference.id)
       const explainedNegative = analysis.summary.negativeReasons?.some(reason => !reason.uncertain && reason.dimension === rule.dimension && proposed.counterImageVersionIds.includes(reason.imageVersionId) && references.some(ref => ref.reference.imageVersionId === reason.imageVersionId && ruleReferenceRole(rule, ref) === 'negative'))
-      const negativeEvidence = hasNegativeRuleEvidence(rule, references) && support.length === proposed.supportImageVersionIds.length && (analysis.summaryPromptVersion !== 'visual-curator-summary-v5' || explainedNegative === true)
-      if (rule.strength === 'required' && (!negativeEvidence || (analysis.summaryPromptVersion === 'visual-curator-summary-v4' || analysis.summaryPromptVersion === 'visual-curator-summary-v5'))) rule.strength = 'preferred'
+      const negativeEvidence = hasNegativeRuleEvidence(rule, references) && support.length === proposed.supportImageVersionIds.length && (analysis.summaryPromptVersion !== 'visual-curator-summary-v5' && analysis.summaryPromptVersion !== 'visual-curator-summary-v6' || explainedNegative === true)
+      if (rule.strength === 'required' && (!negativeEvidence || (analysis.summaryPromptVersion === 'visual-curator-summary-v4' || analysis.summaryPromptVersion === 'visual-curator-summary-v5' || analysis.summaryPromptVersion === 'visual-curator-summary-v6'))) rule.strength = 'preferred'
       const selection = analysis.summary.organization?.selections.find(item => item.ruleIndex === index)
       let groupId = selection?.groupId ?? null
       if (!analysis.summary.organization && support.length && (support.length < positiveIds.size || proposed.condition.trim())) {
@@ -335,11 +335,11 @@ export class ModelProfiles {
     return this.domain.require('profileExport', committed.id)
   }
 
-  private fresh(analysis: StyleAnalysis, actor: DomainActor): boolean {
+  private fresh(analysis: StyleAnalysis, actor: DomainActor, currentFeedback?: readonly HumanFeedback[]): boolean {
     const style = this.domain.require('style', analysis.styleId), draft = this.domain.require('draft', style.draftId)
     if (style.archived) return false
     const references = draft.referenceIds.map(id => this.domain.require('reference', id)), threads = new Set(references.flatMap(ref => ref.feedbackThreadIds))
-    const feedback = this.domain.currentFeedback(actor).filter(item => item.context.styleId === style.id && item.scope === 'style-candidate' && (threads.has(item.threadId) || draft.feedbackIds.includes(item.id)))
+    const feedback = (currentFeedback ?? this.domain.currentFeedback(actor)).filter(item => item.context.styleId === style.id && item.scope === 'style-candidate' && (threads.has(item.threadId) || draft.feedbackIds.includes(item.id)))
     return analysis.referenceDigest === analysisReferenceDigest(references, feedback.map(item => item.id))
   }
 
@@ -348,7 +348,7 @@ export class ModelProfiles {
     const access: ModelProfile['access'] = { kind: 'profile-library' }
     const rules = fields.options.filter(option => option.enabled).map(option => option.rule)
     const analysis = styleAnalysisOf(this.domain.require('run', fields.analysisRunId))
-    if (analysis?.summaryPromptVersion === 'visual-curator-summary-v5') fields = { ...fields, matchingPrompt: matchingPromptFromRules(fields.options, fields.groups) }
+    if (analysis?.summaryPromptVersion === 'visual-curator-summary-v5' || analysis?.summaryPromptVersion === 'visual-curator-summary-v6') fields = { ...fields, matchingPrompt: matchingPromptFromRules(fields.options, fields.groups) }
     const content = { styleId: fields.styleId, draftId: fields.draftId, draftRevision: fields.draftRevision, analysisRunId: fields.analysisRunId, referenceDigest: fields.referenceDigest, model: fields.model, matchingPrompt: fields.matchingPrompt, references: fields.references, recipe: fields.recipe, groups: fields.groups, options: fields.options, rules }
     const record = modelProfileSchema.parse({ schemaVersion: 1, profileId: this.domain.profileId, id: identity('model-profile', { operationId, content }), kind: 'modelProfile', createdAt: new Date().toISOString(), ...content, access, revision: revision + 1, contentDigest: contentDigest(content), ...(previous ? { previousProfileId: previous.id } : {}) })
     await this.domain.repository.commit({ aggregateId, expectedRevision: revision, operationId, request, records: [record], state: { profileId: record.id } })

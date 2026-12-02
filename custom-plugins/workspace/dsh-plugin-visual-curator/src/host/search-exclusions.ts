@@ -8,7 +8,7 @@ import { effectiveReviewReferenceRole } from './review-references.ts'
 import { searchScreeningCheckpointSchema } from './search-screening-state.ts'
 import { reviewerRevision, searchScreeningPolicySchema, settingsSchema } from './config.ts'
 import { sourceIdentity } from './providers.ts'
-import type { ExecutionSpec } from './runtime.ts'
+import { runAggregateId, type ExecutionSpec } from './runtime.ts'
 
 /** Exact sources can be current references, returned images, or previously rejected photos; no prior verdict is applied to a new image. */
 export const searchExclusionReasonSchema = z.enum(['negative-reference', 'reference', 'previous-selection', 'previous-rejection'])
@@ -58,12 +58,38 @@ function matchesRejection(assessment: Assessment, scope: NonNullable<ReturnType<
   return sameStandard && assessment.recipeId === standard.recipe.id && (output === 'original' || assessment.stage === (output === 'preview' ? 'final' : 'source'))
 }
 
-/** @param domain Profile records. @param styleId Exact collection. @returns Search Runs with saved selections, completed rejections, or conservative coarse exclusions in that collection. */
-export function searchHistoryRuns(domain: CuratorDomain, styleId: string): RunRecord[] {
-  const selected = new Set(domain.repository.list('selection').filter(row => row.qualification === 'auto-qualified').map(row => row.runId))
-  for (const assessment of domain.repository.list('assessment')) if (confirmedRejection(assessment)) selected.add(assessment.runId)
-  const scope = z.object({ kind: z.literal('search'), fixed: z.object({ release: z.object({ styleId: z.literal(styleId) }) }) })
-  return domain.repository.list('run').filter(run => scope.safeParse(run.spec).success && (selected.has(run.id) || coarseRejections(run).length > 0))
+type SearchInputs = Pick<ExecutionSpec, 'config' | 'input' | 'fixed'>
+
+function collectionScope(styleId: string) {
+  return z.object({ kind: z.literal('search'), fixed: z.object({ release: z.object({ styleId: z.literal(styleId) }) }) })
+}
+
+/** @param domain Profile records. @param styleId Exact collection. @returns Search runs in that collection, before checking saved decisions. */
+export function searchHistoryCandidates(domain: CuratorDomain, styleId: string): RunRecord[] {
+  const scope = collectionScope(styleId)
+  return domain.repository.filter('run', run => scope.safeParse(run.spec).success)
+}
+
+/** @param current Search inputs. Omit for the original unscoped history policy.
+ * @returns A predicate deciding which prior searches can contribute full-review rejections.
+ */
+export function searchHistoryReviews(current?: SearchInputs): (run: RunRecord) => boolean {
+  if (current?.config.source.provider !== 'unsplash') return () => true
+  const digest = reviewScope(current)?.digest
+  return run => digest !== undefined && reviewScope(run.spec)?.digest === digest
+}
+
+/** @param domain Profile records. @param styleId Exact collection. @param current Search inputs, or omission for unscoped rejection matching.
+ * @param candidates Optional authorized subset of the collection's runs. @returns Runs with saved selections, full rejections, or coarse exclusions.
+ */
+export function searchHistoryRuns(domain: CuratorDomain, styleId: string, current?: SearchInputs, candidates = searchHistoryCandidates(domain, styleId)): RunRecord[] {
+  const repository = domain.repository, includesReviews = searchHistoryReviews(current)
+  return repository.readSnapshot(() => candidates.filter(run => {
+    if (coarseRejections(run).length) return true
+    const aggregateId = runAggregateId(repository, run.id)
+    return repository.findIn(aggregateId, 'selection', row => row.runId === run.id && row.qualification === 'auto-qualified') !== undefined
+      || includesReviews(run) && repository.findIn(aggregateId, 'assessment', row => row.runId === run.id && confirmedRejection(row)) !== undefined
+  }))
 }
 
 /** @param domain Authorized records. @param standard Effective frozen references and rules. @param actor Reference reader. @param history Verified original readers for prior search Runs. @param current New search inputs; omitted when collecting the current parent Run's already reviewed sources for wallpaper recovery. @returns Detached exact identities with quality rejections limited to equivalent Unsplash reviews. */
@@ -83,9 +109,8 @@ export function freezeSearchExclusions(domain: CuratorDomain, standard: StyleSta
     const { image, asset } = domain.authorizedImage(reference.reference.imageVersionId, actor)
     add(image, asset, effectiveReviewReferenceRole(standard, reference) === 'negative' ? 'negative-reference' : 'reference')
   }
-  const scope = z.object({ kind: z.literal('search'), fixed: z.object({ release: z.object({ styleId: z.literal(standard.styleId) }) }) })
+  const scope = collectionScope(standard.styleId)
   const scopedHistory = history.filter(item => scope.safeParse(item.run.spec).success)
-  const readers = new Map<string, DomainActor>(scopedHistory.map(item => [item.run.id, item.actor]))
   const scopedRejections = current?.config.source.provider === 'unsplash'
   const currentScope = scopedRejections ? reviewScope(current) : undefined
   const matchingReviews = new Map<string, NonNullable<ReturnType<typeof reviewScope>>>()
@@ -93,20 +118,23 @@ export function freezeSearchExclusions(domain: CuratorDomain, standard: StyleSta
     const saved = reviewScope(run.spec)
     if (saved?.digest === currentScope.digest) matchingReviews.set(run.id, saved)
   }
-  for (const selection of domain.repository.list('selection')) {
-    const reader = readers.get(selection.runId)
-    if (!reader || selection.qualification !== 'auto-qualified') continue
-    const { image, asset } = domain.authorizedImage(selection.imageVersionId, reader)
-    add(image, asset, 'previous-selection')
-  }
-  for (const assessment of domain.repository.list('assessment')) {
-    const reader = readers.get(assessment.runId)
-    if (!reader || !confirmedRejection(assessment)) continue
-    const matching = matchingReviews.get(assessment.runId)
-    if (scopedRejections && (!matching || !matchesRejection(assessment, matching))) continue
-    const { image, asset } = domain.authorizedImage(assessment.imageVersionId, reader)
-    if (matching && image.versionKind !== (matching.output === 'preview' ? 'remote-reference' : 'normalized')) continue
-    add(image, asset, 'previous-rejection')
+  const repository = domain.repository
+  for (const { run, actor: reader } of scopedHistory) {
+    const aggregateId = runAggregateId(repository, run.id)
+    const selections = repository.projectIn(aggregateId, 'selection', row => row.runId === run.id && row.qualification === 'auto-qualified' ? row.imageVersionId : undefined)
+    for (const id of selections) {
+      const { image, asset } = domain.authorizedImage(id, reader)
+      add(image, asset, 'previous-selection')
+    }
+    const matching = matchingReviews.get(run.id)
+    if (scopedRejections && !matching) continue
+    const assessments = repository.projectIn(aggregateId, 'assessment', row =>
+      row.runId === run.id && confirmedRejection(row) && (!matching || matchesRejection(row, matching)) ? row.imageVersionId : undefined)
+    for (const id of assessments) {
+      const { image, asset } = domain.authorizedImage(id, reader)
+      if (matching && image.versionKind !== (matching.output === 'preview' ? 'remote-reference' : 'normalized')) continue
+      add(image, asset, 'previous-rejection')
+    }
   }
   for (const { run } of scopedHistory) {
     if (scopedRejections && (!currentScope?.screening || matchingReviews.get(run.id)?.screening !== currentScope.screening)) continue

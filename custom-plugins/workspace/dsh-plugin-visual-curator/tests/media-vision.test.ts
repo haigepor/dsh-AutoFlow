@@ -376,3 +376,49 @@ test('crop proposals distinguish impossible/uncertain results and reject out-of-
   assert.equal(uncertain.candidates[0]?.protectedContent, 'unknown')
   for (const candidates of [[candidate, candidate], [{ ...candidate, requestedRect: { x: 0.8, y: 0, width: 0.5, height: 1 } }]]) await assert.rejects(new CompatibleVisionProvider(config, new VisionFixture({ feasibility: 'feasible', reason: 'Candidate.', candidates })).proposeCrop(input, bounds), hasCode('vision-invalid-output'))
 })
+
+test('v2 single-slot HTTP calibration keeps strict fields, exact identities and scoped preview exemptions', async () => {
+  const slots = [{ slot: '#01', imageVersionId: 'candidate' }]
+  const input: VisionInput & { contactSheetSlots: typeof slots; contactSheetProtocol: 'style-gate-v2' } = {
+    ...await bundle(), images: [await image('sheet', 'contact-sheet')], contactSheetSlots: slots, contactSheetProtocol: 'style-gate-v2',
+  }
+  const item = { ...slots[0]!, candidateVisualSummary: '水下全身水獭。', axes: { viewpointAndMedium: 'match', subjectScaleAndVisibility: 'match', spatialAndSceneStructure: 'match', lightingPaletteAndCraft: 'partial' }, hasBlockingDefect: false, blockingDefectNote: null, verdict: 'fit', styleCoherence: 1, wallpaperCraft: 0, reason: '视角和画面结构一致。' }
+  const output = { summary: '符合参考系列。', items: [item] }
+  const http = new VisionFixture(output), provider = new CompatibleVisionProvider(config, http)
+  const descriptor = provider.describeRequest(input, 'calibrate-search')
+  assert.equal(descriptor.contactSheetProtocol, 'style-gate-v2')
+  assert.doesNotMatch(descriptor.instructions, /ONLY for confirmed Unsplash/)
+  assert.deepEqual(JSON.parse(descriptor.inputText).input.contactSheetSlots, slots)
+  assert.match(provider.describeRequest({ ...input, contactSheetUnsplashPlusSlots: ['#01'] }, 'calibrate-search').instructions, /ONLY for confirmed Unsplash\+ preview slots \["#01"\]/)
+  assert.throws(() => provider.describeRequest({ ...input, contactSheetUnsplashPlusSlots: ['#02'] }, 'calibrate-search'), { code: 'invalid-input' })
+  assert.deepEqual(await provider.calibrateSearchStyleGate(input, bounds), output)
+  assert.equal(http.requests.length, 1)
+  const { contactSheetProtocol: _omittedProtocol, ...withoutProtocol } = input
+  for (const invalid of [
+    withoutProtocol, { ...input, contactSheetSlots: [] },
+    { ...input, contactSheetSlots: Array.from({ length: 25 }, (_, index) => ({ slot: `#${index}`, imageVersionId: `c-${index}` })) },
+    { ...input, images: [input.images[0]!, await image('second-sheet', 'contact-sheet')] },
+  ]) assert.throws(() => provider.describeRequest(invalid, 'calibrate-search'), { code: 'invalid-input' })
+  for (const patch of [
+    { tier: 'A' }, { axes: { ...item.axes, viewpointAndMedium: { status: 'match' } } },
+    { imageVersionId: 'wrong' }, { hasBlockingDefect: true }, { unexpected: true },
+  ]) {
+    const malformed = { ...output, items: [{ ...item, ...patch }] }
+    await assert.rejects(new CompatibleVisionProvider(config, new VisionFixture(malformed)).calibrateSearchStyleGate(input, bounds), error => {
+      assert.ok(error instanceof MediaError)
+      assert.equal(error.code, 'vision-invalid-output')
+      assert.equal(error.retryable, true)
+      assert.deepEqual(error.diagnostics?.modelOutput, malformed)
+      assert.ok(error.diagnostics!.issues.length > 0)
+      return true
+    })
+  }
+})
+
+test('reference-v5 retains the precise reference-v4 response fields for both output modes', async () => {
+  const provider = new CompatibleVisionProvider(config, new VisionFixture({})), input = await bundle()
+  for (const analysisOutput of [undefined, 'observations-only'] as const) {
+    const outputOption = analysisOutput ? { analysisOutput } : {}
+    assert.deepEqual(provider.describeOutputSchema({ ...input, promptVersion: 'visual-curator-reference-v5', ...outputOption }, 'analyze'), provider.describeOutputSchema({ ...input, promptVersion: 'visual-curator-reference-v4', ...outputOption }, 'analyze'))
+  }
+})

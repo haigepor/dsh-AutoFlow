@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { assessmentSchema, imageVersionSchema, modelProfileSchema, recipeSchema, ruleSchema } from '../src/shared/model.ts'
 import { decodeVisionReview, type VisionInput, type VisionReview } from '../src/media/vision.ts'
 import { readSearchPotential, searchPotentialForReview } from '../src/host/search-potential.ts'
+import type { SearchQualityPolicy } from '../src/host/search-quality.ts'
 import { resultCategory } from '../src/shared/search-feedback.ts'
 import { searchCropPlanSchema } from '../src/shared/search-potential.ts'
 import { wallpaperStartSchema } from '../src/shared/wallpaper.ts'
@@ -57,6 +58,43 @@ test('potential does not bypass subject, task, evidence, unrepairable difference
   assert.equal(searchPotentialForReview({ ...proposalInput, assessment: depthFailure }), undefined)
   const required = { ...standard, rules: standard.rules.map(rule => rule.ruleId === 'depth' ? { ...rule, strength: 'required' as const } : rule) }
   assert.equal(searchPotentialForReview({ ...proposalInput, standard: required, assessment: depthFailure }), undefined)
+})
+
+for (const version of [6, 8] as const) test(`v${version} subject-preserving search proposes crops only for a recorded focal category match`, () => {
+  const baseQuality = {
+    candidateMultiplier: proposalInput.quality.candidateMultiplier,
+    boundaryScore: proposalInput.quality.boundaryScore,
+    maxBoundaryReviews: proposalInput.quality.maxBoundaryReviews,
+    minSimilarity: proposalInput.quality.minSimilarity,
+    minCoreDimensionScore: proposalInput.quality.minCoreDimensionScore,
+    visualSeedLimit: 4,
+    relatedSeedMinSimilarity: 0.8,
+    relatedPerSeedLimit: 3,
+  }
+  const buildQuality = (preserveReferenceSubject: boolean): SearchQualityPolicy => version === 8
+    ? { ...baseQuality, version: 8, contactSheetProtocol: 'style-gate-v2', contactSheetMaxCandidates: 24, scopedUnreadableCriteria: true, preserveReferenceSubject }
+    : { ...baseQuality, version: 6, preserveReferenceSubject }
+  const quality = buildQuality(true)
+  const subjectMatch = {
+    referenceCoreSubject: 'person',
+    candidateCoreSubject: 'person',
+    status: 'matched',
+    reason: 'A person is the focal point of the candidate and positive reference.',
+  }
+  const withSubjectMatch = (referenceSubjectMatch: typeof subjectMatch) => ({
+    ...proposalInput.assessment,
+    data: { searchEvidence: { referenceSubjectMatch } },
+  })
+  const matched = searchPotentialForReview({ ...proposalInput, quality, assessment: withSubjectMatch(subjectMatch) })
+  assert.deepEqual(matched?.cropRect, plan.cropRect)
+  assert.equal(searchPotentialForReview({ ...proposalInput, quality, assessment: withSubjectMatch({
+    referenceCoreSubject: 'person', candidateCoreSubject: 'empty courtyard', status: 'mismatched', reason: 'No person is visible.',
+  }) }), undefined)
+  assert.equal(searchPotentialForReview({ ...proposalInput, quality, assessment: withSubjectMatch({
+    referenceCoreSubject: 'person', candidateCoreSubject: 'obscured figure', status: 'unknown', reason: 'The figure is too small to identify.',
+  }) }), undefined)
+  assert.equal(searchPotentialForReview({ ...proposalInput, quality }), undefined)
+  assert.deepEqual(searchPotentialForReview({ ...proposalInput, quality: buildQuality(false) })?.cropRect, plan.cropRect)
 })
 
 test('legacy responses and whole-batch wallpaper admissions retain their original fields', () => {

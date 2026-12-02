@@ -39,7 +39,7 @@ export class WorkflowHistory {
       const stopped = await this.launches.stop(input.target.id, true, false)
       if (stopped.status !== 'stopped') throw new CuratorError('constraint-conflict', 'workflow-delete', 'The task could not stop. Its history remains visible.', { retryable: true })
       launchIds = [input.target.id]
-      sources = this.domain.repository.list('run').filter(run => run.owner.kind === 'session' && run.owner.sessionId === launch.sessionId && specOf(run).kind === 'search' && specOf(run).fixed.searchLaunchId === input.target.id)
+      sources = this.domain.repository.filter('run', run => run.owner.kind === 'session' && run.owner.sessionId === launch.sessionId && specOf(run).kind === 'search' && specOf(run).fixed.searchLaunchId === input.target.id)
     } else {
       const run = this.domain.require('run', input.target.id), spec = specOf(run), style = z.object({ styleId: z.string() }).safeParse(spec.fixed.release)
       if (run.profileId !== this.domain.profileId || !['search', 'crop'].includes(spec.kind) || spec.input.workflow === 'wallpaper-v1' || !style.success || style.data.styleId !== input.styleId) throw new CuratorError('owner-denied', 'workflow-delete', 'This workflow is unavailable in the selected collection.')
@@ -48,7 +48,7 @@ export class WorkflowHistory {
       sources = [run]
     }
     const sourceIds = new Set<string>(sources.map(run => run.id))
-    const linkedChildren = () => this.domain.repository.list('run').filter(run => { const spec = specOf(run); return spec.input.workflow === 'wallpaper-v1' && typeof spec.input.sourceRunId === 'string' && sourceIds.has(spec.input.sourceRunId) })
+    const linkedChildren = () => this.domain.repository.filter('run', run => { const spec = specOf(run); return spec.input.workflow === 'wallpaper-v1' && typeof spec.input.sourceRunId === 'string' && sourceIds.has(spec.input.sourceRunId) })
     const stopAll = async (runs: RunRecord[], wait: boolean) => {
       const results = await Promise.allSettled(runs.map(run => this.engine.control(run.id, 'cancel', { kind: 'human', id: 'profile-owner', profileId: this.domain.profileId, ...(run.owner.kind === 'session' ? { sessionId: run.owner.sessionId } : {}) }, undefined, wait)))
       const failure = results.find((item): item is PromiseRejectedResult => item.status === 'rejected')

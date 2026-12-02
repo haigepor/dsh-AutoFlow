@@ -17,18 +17,16 @@ export const scheduledPipelineOptionsSchema = z.object({
   previewSearch: z.literal(true),
 })
 
-export const scheduledPipelineConfigSnapshotSchema = z.object({
-  configuration: z.object({
-    vision: z.object({ provider: z.string(), model: z.string() }),
-    visionConfigured: z.boolean(),
-  }),
+const configurationSchema = z.object({
+  vision: z.object({ provider: z.string(), model: z.string() }),
+  visionConfigured: z.boolean(),
+  wallpaperImage: z.object({ imageProvider: z.string(), imageSourceId: z.string(), imageModel: z.string() }).optional(),
 })
 
-export interface ScheduledPipelineLoadedOptions {
+/** Choices and configuration required by the S/A pipeline form. */
+export interface ScheduledPipelineBaseOptions {
   readonly options: z.infer<typeof scheduledPipelineOptionsSchema>
-  readonly snapshot: z.infer<typeof scheduledPipelineConfigSnapshotSchema>
-  readonly imageOptions: ImageOptions
-  readonly loadedAt: number
+  readonly configuration: z.infer<typeof configurationSchema>
 }
 
 const STORAGE_KEY = 'vc:scheduled-pipeline:last-config:v1'
@@ -72,50 +70,74 @@ export function saveRememberedScheduledPipeline(value: ScheduledPipeline, storag
   }
 }
 
-/** In-memory SWR cache for modal options so repeated opens render immediately without re-fetching on every open. */
+type LoadOptions<T> = (invoke: ClientTransport['invoke'], signal?: AbortSignal, opts?: { force?: boolean }) => Promise<T>
+
+/** Each catalog retains its last successful read until the owning scope changes. */
 export interface ScheduledPipelineOptionsCache {
-  getSnapshot(): ScheduledPipelineLoadedOptions | null
-  load(invoke: ClientTransport['invoke'], signal?: AbortSignal, opts?: { force?: boolean }): Promise<ScheduledPipelineLoadedOptions>
+  getBaseSnapshot(): ScheduledPipelineBaseOptions | null
+  loadBase: LoadOptions<ScheduledPipelineBaseOptions>
+  getImageOptionsSnapshot(): ImageOptions | null
+  loadImageOptions: LoadOptions<ImageOptions>
+  /** Mark both catalogs stale and keep their last successful values available while refreshing. */
   invalidate(): void
+  /** Drop both catalogs and revoke outstanding reads belonging to the previous scope. */
+  clear(): void
 }
 
-/** @param now Clock injection for deterministic TTL tests. @returns Shared options cache for the S/A pipeline modal. */
-export function createScheduledPipelineOptionsCache(now: () => number = () => Date.now()): ScheduledPipelineOptionsCache {
-  let cached: ScheduledPipelineLoadedOptions | null = null
-  let inflight: Promise<ScheduledPipelineLoadedOptions> | null = null
-  let generation = 0
+function waitForSubscriber<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work
+  return new Promise((resolve, reject) => {
+    const cancel = () => reject(signal.reason)
+    signal.addEventListener('abort', cancel, { once: true })
+    if (signal.aborted) cancel()
+    void work.then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel))
+  })
+}
 
+function optionGroup<T>(now: () => number, read: (invoke: ClientTransport['invoke'], signal: AbortSignal) => Promise<T>) {
+  let snapshot: T | null = null
+  let freshUntil = 0
+  let pending: Promise<T> | undefined
+  let lifetime = new AbortController()
+
+  const load: LoadOptions<T> = async (invoke, signal, opts) => {
+    signal?.throwIfAborted()
+    if (!pending) {
+      if (snapshot !== null && !opts?.force && now() < freshUntil) return snapshot
+      const { signal: owner } = lifetime
+      freshUntil = 0
+      pending = read(invoke, owner).then(value => {
+        owner.throwIfAborted()
+        snapshot = value
+        freshUntil = now() + FRESH_TTL_MS
+        return value
+      }).finally(() => { if (!owner.aborted) pending = undefined })
+    }
+    return waitForSubscriber(pending, signal)
+  }
+  function invalidate() {
+    lifetime.abort()
+    lifetime = new AbortController()
+    freshUntil = 0
+    pending = undefined
+  }
+  return { getSnapshot: () => snapshot, load, invalidate, clear() { invalidate(); snapshot = null } }
+}
+
+/** @param now Clock for cache freshness. @returns Independent base and image catalog reads shared by the modal's consumers. */
+export function createScheduledPipelineOptionsCache(now: () => number = Date.now): ScheduledPipelineOptionsCache {
+  const base = optionGroup(now, async (invoke, signal) => {
+    const [options, configuration] = await Promise.all([
+      invoke('search-launch-options', { executionMode: 'agent-batch' }, signal),
+      invoke('config-read', {}, signal),
+    ])
+    return { options: scheduledPipelineOptionsSchema.parse(options), configuration: configurationSchema.parse(configuration) }
+  })
+  const images = optionGroup(now, async (invoke, signal) => imageOptionsSchema.parse(await invoke('wallpaper-options', {}, signal)))
   return {
-    getSnapshot: () => cached,
-    async load(invoke, signal, opts) {
-      const force = opts?.force === true
-      if (cached && !force && now() - cached.loadedAt < FRESH_TTL_MS) return cached
-      if (inflight && !force) return inflight
-      const capturedGeneration = generation
-      const fetchNow = (async () => {
-        const [rawOptions, rawSnapshot, rawImages] = await Promise.all([
-          invoke('search-launch-options', { executionMode: 'agent-batch' }, signal),
-          invoke('snapshot', { includeStyleSamples: false }, signal),
-          invoke('wallpaper-options', {}, signal),
-        ])
-        const next: ScheduledPipelineLoadedOptions = {
-          options: scheduledPipelineOptionsSchema.parse(rawOptions),
-          snapshot: scheduledPipelineConfigSnapshotSchema.parse(rawSnapshot),
-          imageOptions: imageOptionsSchema.parse(rawImages),
-          loadedAt: now(),
-        }
-        if (generation === capturedGeneration) cached = next
-        return next
-      })().finally(() => {
-        if (inflight === fetchNow) inflight = null
-      })
-      inflight = fetchNow
-      return fetchNow
-    },
-    invalidate() {
-      generation += 1
-      cached = null
-      inflight = null
-    },
+    getBaseSnapshot: base.getSnapshot, loadBase: base.load,
+    getImageOptionsSnapshot: images.getSnapshot, loadImageOptions: images.load,
+    invalidate() { base.invalidate(); images.invalidate() },
+    clear() { base.clear(); images.clear() },
   }
 }

@@ -8,7 +8,7 @@ import type { ClientActionInput } from '../client/contract.ts'
 import { CuratorError } from '../shared/errors.ts'
 import { configureSharpLimits } from '../media/sharp-limits.ts'
 import { bindSessionCancellation } from './session-cancellation.ts'
-import { createExecutionArtwork } from './artwork.ts'
+import { CURATOR_ARTWORK_FILES, createCuratorArtwork } from './artwork.ts'
 import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
 import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic'
 import type {} from '@deepseek-ai/dsh-plugin-manager'
@@ -100,7 +100,6 @@ export async function nativeContextScope(ctx: Context, config?: BasicCompactionC
  * @returns Settles after entry-point registration, and after recovery when background is false.
  */
 export async function mountCurator(ctx: Context, service: CuratorService, background = false): Promise<void> {
-  const executionArtwork = createExecutionArtwork()
   // 初始化可能立即恢复任务，必须先注册可控制这些任务的能力。
   ctx.effect(() => ctx.jobs.attachController('visual-curator'), 'Visual Curator profile jobs')
   ctx.effect(() => () => service.dispose(), 'Visual Curator task drain')
@@ -148,9 +147,18 @@ export async function mountCurator(ctx: Context, service: CuratorService, backgr
       return JSON.stringify({ ok: false, error: safeFailure(error) })
     }
   }), 'Visual Curator workbench actions')
-  ctx.inject(['connection'], route => route.effect(() => route.connection.fetch.register({
-    path: '/api/visual-curator/artwork/execution-empty-v1.webp', methods: ['GET', 'HEAD'], requestBody: 'buffered', fetch: executionArtwork,
-  }), 'Visual Curator execution artwork'))
+  ctx.inject(['connection'], route => route.effect(() => {
+    const disposers: (() => void)[] = []
+    try {
+      for (const file of CURATOR_ARTWORK_FILES) disposers.push(route.connection.fetch.register({
+        path: `/api/visual-curator/artwork/${file}`, methods: ['GET', 'HEAD'], requestBody: 'buffered', fetch: createCuratorArtwork(file),
+      }))
+    } catch (error) {
+      for (const dispose of disposers.reverse()) dispose()
+      throw error
+    }
+    return () => { for (const dispose of disposers.reverse()) dispose() }
+  }, 'Visual Curator artwork'))
   ctx.inject(['connection'], route => route.effect(() => route.connection.fetch.register({
     path: '/api/visual-curator/resource', methods: ['GET', 'HEAD'], requestBody: 'buffered', fetch: request => service.resource(request),
   }), 'Visual Curator private media and exports'))

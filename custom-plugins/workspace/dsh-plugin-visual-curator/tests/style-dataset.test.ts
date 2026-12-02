@@ -4,7 +4,11 @@ import sharp from 'sharp'
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
 import { serviceFixture } from './helpers/service-fixture.ts'
+import { createHash } from 'node:crypto'
 import { dataOf } from '../src/host/runtime.ts'
+import { referenceDetailInstruction } from '../src/host/analysis-selection.ts'
+import { datasetOrganizationInstruction } from '../src/host/dataset-organization-prompt.ts'
+import { searchQueryPlanningGuidanceV6, searchQueryPlanningGuidanceV8 } from '../src/host/search-guidance.ts'
 import { styleAnalysisSchema } from '../src/shared/style-analysis.ts'
 import { fileChecksum } from '../src/domain/repository.ts'
 import { createCuratorStore } from '../src/client/store.ts'
@@ -33,7 +37,8 @@ test('local API analysis summarizes every batch and exports traceable machine ob
     assert.equal(run.status, 'completed', JSON.stringify(dataOf(run).error))
     assert.deepEqual(f.http.operations, ['analyze:', 'analyze:', 'analyze:', 'summarize:'])
     const analysis = styleAnalysisSchema.parse(dataOf(run).checkpoint.styleAnalysis)
-    assert.equal(analysis.observationPromptVersion, 'visual-curator-reference-v4')
+    assert.equal(analysis.observationPromptVersion, 'visual-curator-reference-v5')
+    assert.equal(analysis.summaryPromptVersion, 'visual-curator-summary-v6')
     assert.equal(analysis.samples.length, 10)
     assert.equal(JSON.parse(f.http.summaryInputs[0]!).samples.length, 10)
     const instruction = z.object({ instruction: z.string() }).parse(JSON.parse(f.http.summaryInputs[0]!)).instruction
@@ -41,6 +46,11 @@ test('local API analysis summarizes every batch and exports traceable machine ob
     assert.match(instruction, /只有临床分支内适用且违反柔光判据的图片才是反证/)
     assert.match(instruction, /只有人工确认且 strength=required 的已启用规则才可表述为硬性检查/)
     assert.match(instruction, /不得在 matchingPrompt 新增硬性条件或把 preferred 升级为必选/)
+    assert.match(instruction, /物理介质和环境、相机视点、主体可见范围与空间骨架/)
+    assert.match(instruction, /preferred 规则.*没有人工依据时不得升级为 required/)
+    assert.match(instruction, /仅选择色彩或光线的局部参考，不得派生主体、构图、视点或场景要求/)
+    assert.match(instruction, /searchHints 使用 2 到 4 个英文单词/)
+    assert.match(instruction, /不能把水下改成水面或岸边、车外改成仪表盘、户外桌面改成白色摄影棚/)
     assert.equal(f.repository.list('suggestion').length, 1)
     assert.equal(f.domain.require('draft', f.domain.require('style', styleId).draftId).rules.length, 0)
     const snapshot = z.object({ styles: z.array(z.object({ analysis: z.object({ runId: z.string(), stale: z.boolean(), samples: z.array(z.unknown()) }) })) }).parse(await f.action('snapshot'))
@@ -60,11 +70,11 @@ test('local API analysis summarizes every batch and exports traceable machine ob
     assert.equal(content('samples.jsonl').trim().split('\n').length, 10)
     const profile = JSON.parse(content('style-profile.json'))
     assert.equal(profile.analysisRunId, run.id)
-    assert.equal(profile.observationPromptVersion, 'visual-curator-reference-v4')
+    assert.equal(profile.observationPromptVersion, 'visual-curator-reference-v5')
     assert.equal(profile.confirmedRules[0].ruleId, 'human-green')
     assert.equal(profile.modelSummary.status, 'unconfirmed')
     const rows = content('samples.jsonl').trim().split('\n').map(line => JSON.parse(line))
-    assert.ok(rows.every(row => row.observationPromptVersion === 'visual-curator-reference-v4'))
+    assert.ok(rows.every(row => row.observationPromptVersion === 'visual-curator-reference-v5'))
     const expected = JSON.parse(await readFile(new URL('./fixtures/style-dataset.expected.json', import.meta.url), 'utf8'))
     assert.deepEqual({ formatVersion: profile.formatVersion, purpose: profile.purpose, modelSummaryStatus: profile.modelSummary.status, model: profile.model, declaredModelVersion: profile.declaredModelVersion, validationStatus: profile.validation.status,
       files: exp.files.map(file => file.name), sampleCount: rows.length, sampleSources: [...new Set(rows.map(row => row.source))], roleCounts: { positive: rows.filter(row => row.importIntent.role === 'positive').length, negative: rows.filter(row => row.importIntent.role === 'negative').length },
@@ -143,4 +153,51 @@ for (const mode of ['foreign-summary-evidence', 'incomplete-analysis'] as const)
     assert.equal(dataOf(run).checkpoint.styleAnalysis, undefined)
     assert.equal(f.repository.list('suggestion').length, 0)
   } finally { await f.cleanup() }
+})
+
+test('new query and observation instructions preserve applicable reference scene structure', () => {
+  for (const preserveSubject of [false, true]) {
+    const guidance = searchQueryPlanningGuidanceV8(preserveSubject)
+    assert.match(guidance, /two to four words/)
+    assert.match(guidance, /positive references from their pixels/)
+    assert.match(guidance, /physical medium or environment, camera viewpoint, subject visibility/)
+    assert.match(guidance, /full body, half body, head only, or frame crop/)
+    assert.match(guidance, /foreground, subject and background layers, relative subject scale and empty space/)
+    assert.match(guidance, /otter underwater.*underwater otter swimming.*car dark forest road/)
+    assert.match(guidance, /must not drift from underwater to surface or shore, from an exterior car view to a dashboard, or from an outdoor table to a white studio/)
+    assert.match(guidance, /styleGateAxisFailures/)
+    assert.match(guidance, /zero acceptable candidates is a valid outcome/)
+    assert.match(guidance, /Color-and-lighting-only references do not authorize subject or composition requirements/)
+  }
+  assert.match(searchQueryPlanningGuidanceV8(true), /retaining|retain it when shortening/)
+  assert.match(searchQueryPlanningGuidanceV8(false), /without forcing incidental reference subjects/)
+  const detail = referenceDetailInstruction(true, true)
+  assert.match(detail, /AT MOST ONE entry for each dimension/)
+  assert.match(detail, /underwater, water surface or shore; outdoor or studio/)
+  assert.match(detail, /full body, half body, head only, frame crop and natural occlusion/)
+  assert.match(detail, /foreground, subject and background layers, relative subject scale/)
+  assert.match(detail, /position and extent of empty space/)
+  assert.match(detail, /do not add composition or subject preferences/)
+})
+
+test('historical query, reference and dataset prompt variants retain their exact replay text', () => {
+  const hash = (text: string) => createHash('sha256').update(text).digest('hex')
+  assert.deepEqual([false, true].map(value => hash(searchQueryPlanningGuidanceV6(value))), [
+    '29b831a445a517f223f1261b842a3af689e3413ea89f773f803008e75cdeaff4',
+    'ac8c258b84bf5fbfc4c47a3bc5e3a5b5f1cc8dfe9b7bf4f5e2f150b4ed8abb8e',
+  ])
+  assert.deepEqual([false, true].map(value => hash(referenceDetailInstruction(value))), [
+    '397d152681abc6b031d41941f3908931b1bd9175e7608800963001ad524fb6d1',
+    '85c5374632e99b3aaa95f1638b6d8f8da4351c897e3f679fda231dea7350e3d1',
+  ])
+  assert.deepEqual([false, true].flatMap(partial => [false, true].flatMap(roleAware => [false, true].map(precise => hash(datasetOrganizationInstruction(partial, roleAware, precise))))), [
+    'a091ee6c570dca2be3d9c3530c763244958c5683e5cc7894200c6edc541a5952',
+    '1d2cc883cba814f844135df2e94f1a348282185bbc641cc886897154dd4ad289',
+    'a304355c2195cf89c36a5fd4ad870f42087496a2db4fe9a519bb8b744cbe6d3a',
+    'c30570da0850a551fa0f30fd1d60b2b24fb0fab96018bc6039d1e404f11e7b9f',
+    '522903ce7961a6e3556bb1ff9dce8d40ddf9d98b5f809157d5abdc9502cb7e61',
+    '65284f1b45bd4af79074a61aaa54402c261408209d3bd907b0839e341034d70d',
+    '6bbdaf048da1d8840049649e40a371a8a661d15171926097be5ec2fc4c91741a',
+    'd804a6b3c763a43884ec272c3bf51e5ee78d4f2258c93800f3a600d662025e39',
+  ])
 })

@@ -23,31 +23,6 @@
 @media (pointer: coarse) {
   .vc-dialog[role='dialog'] :is(input, textarea, select) { font-size: 16px; }
 }
-.vc-reference-editor-modal { width: min(600px, 100%); max-height: 100%; color: var(--dsw-alias-label-primary); font: 13px/1.6 var(--dsw-font-family); }
-.vc-reference-editor-modal::before { background: var(--dsw-alias-bg-base); backdrop-filter: none; }
-.vc-reference-editor-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.vc-reference-editor { display: grid; gap: 20px; min-width: 0; }
-.vc-reference-editor-file { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; padding: 12px 16px; border: 1px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); }
-.vc-reference-editor-file > div { min-width: 0; }
-.vc-reference-editor-file > div > span, .vc-reference-editor-hint, .vc-reference-editor-dimension-heading, .vc-reference-editor-history { color: var(--dsw-alias-label-secondary); }
-.vc-reference-editor-file p { margin: 2px 0 0; font-weight: 500; }
-.vc-reference-editor-file > :last-child { flex: none; font-variant-numeric: tabular-nums; }
-.vc-reference-editor fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-.vc-reference-editor legend, .vc-reference-editor-reason > label { margin-bottom: 8px; padding: 0; color: var(--dsw-alias-label-primary); font-weight: 500; }
-.vc-reference-editor-segments { display: grid; width: 100%; }
-.vc-reference-editor-hint { margin: 8px 0 0; }
-.vc-reference-editor [hidden] { display: none; }
-.vc-reference-editor-dimension-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin: 12px 0 8px; }
-.vc-reference-editor-dimension-heading > :last-child { flex: none; font-variant-numeric: tabular-nums; }
-.vc-reference-editor-dimensions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.vc-reference-editor-dimensions > label { min-width: 0; margin: 0; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); }
-.vc-reference-editor-dimensions > label:has(input:checked) { border-color: var(--dsw-alias-link); }
-.vc-reference-editor-required { margin: 8px 0 0; color: var(--dsw-alias-label-secondary); }
-.vc-reference-editor-reason { display: grid; min-width: 0; }
-.vc-reference-editor textarea { width: 100%; min-height: 88px; box-sizing: border-box; resize: vertical; }
-.vc-reference-editor-history { margin: 0; padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l3); }
-.vc-reference-editor-footer { display: flex; justify-content: flex-end; gap: 8px; width: 100%; }
-@media (max-width: 480px) { .vc-reference-editor-dimensions { grid-template-columns: repeat(2, minmax(0, 1fr)); } .vc-reference-editor-file { align-items: flex-start; gap: 8px; padding: 12px; } .vc-reference-editor-file > :last-child { max-width: 45%; } }
 .vc-page-frame { box-sizing: border-box; display: flex; flex: 1; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; container: vc-frame / inline-size; }
 .vc-analysis-modal { --vc-chat-soft: color-mix(in srgb, var(--dsw-alias-label-primary) 3%, var(--dsw-alias-bg-base)); --vc-chat-line: color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent); width: min(1760px, 100%); height: min(1080px, 100%); max-height: 100%; padding: 0; gap: 0; display: flex; flex-direction: column; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); container: vc-process / inline-size; }
 /* 正文使用实色主题表面，图片列表不透入阅读区。 */

@@ -21,7 +21,7 @@ let config='';for await(const chunk of process.stdin)config+=chunk;
 const entries=config.trim().split('\\n').map(line=>{const i=line.indexOf(' = ');return [line.slice(0,i),JSON.parse(line.slice(i+3))]});
 const fields=Object.fromEntries(entries),headers=Object.fromEntries(entries.filter(([key])=>key==='header').map(([,value])=>{const i=value.indexOf(':');return [value.slice(0,i).toLowerCase(),value.slice(i+1).trim()]}));
 const url=new URL(fields.url),state=JSON.parse(readFileSync(statePath,'utf8'));
-const jar=readFileSync(fields.cookie,'utf8');
+const jar=fields.cookie?readFileSync(fields.cookie,'utf8'):'';
 appendFileSync(logPath,JSON.stringify({path:url.pathname,query:Object.fromEntries(url.searchParams),version:headers['x-client-version']??null,accept:headers.accept,userAgent:fields['user-agent'],verifiedCookie:jar.includes('site_check\\tfixture-verified')})+'\\n','utf8');
 if(url.pathname==='/'&&state.holdHomepage){process.send('bootstrap-paused');await new Promise(resolve=>process.once('message',resolve));process.disconnect()}
 let status=200,type='application/json',body;
@@ -31,6 +31,8 @@ if(url.pathname.startsWith('/napi/')){
  status=headers['x-client-version']===state.version?(state.apiStatus??200):403;
  body=JSON.stringify(url.pathname==='/napi/me'?{id:'fixture-person',username:'fixture_user',name:'Fixture',total_collections:1}:url.pathname.endsWith('/download')?{url:'https://images.unsplash.com/sample?download=true'}:{total:1,total_pages:1,results:[{id:'sample',width:1200,height:800,urls:{small:'https://images.unsplash.com/sample?w=400',regular:'https://images.unsplash.com/sample?w=1200',raw:'https://images.unsplash.com/sample'},premium:false}]});
 }
+const response=state.responses?.[url.pathname];
+if(response)({status,type,body}=response);
 if(body===undefined)process.exit(2);
 writeFileSync(fields.output,body,'utf8');writeFileSync(fields['dump-header'],'HTTP/1.1 '+status+' Fixture\\r\\ncontent-type: '+type+'\\r\\n\\r\\n','utf8');
 `
@@ -125,4 +127,41 @@ test('valid client metadata does not turn authentication or quota failures into 
   await assert.rejects(transport.request('/search/photos', { query: 'forest' }, bounds), { code: 'source-rate-limited' })
   assert.equal((await reads()).filter(request => request.path.startsWith('/napi/')).length, 2)
   assert.equal((await reads()).filter(request => request.path === '/').length, 1)
+}))
+
+test('protocol failures report only the method, fixed route, HTTP status and normalized MIME', async () => fixture(async ({ transport, state, save, reads }) => {
+  const privateId = 'fixture-private-id'
+  const privateKey = 'fixture-private-key'
+  const privateQuery = 'fixture-private-query'
+  const privateMime = 'fixture-private-mime'
+  const privateBody = 'fixture-private-body'
+  const resultsPath = `/search/by_image/${privateId}`
+  const uploadPath = `/${privateKey}`
+  state.responses = {
+    [`/napi${resultsPath}`]: { status: 502, type: `Text/Plain; metadata=${privateMime}`, body: privateBody },
+    '/napi/search/by_image': { status: 201, type: `Text/Json; metadata=${privateMime}`, body: privateBody },
+    [uploadPath]: { status: 400, type: `invalid MIME ${privateMime}`, body: privateBody },
+  }
+  await save()
+
+  const failures = [
+    [() => transport.request(resultsPath, { private: privateQuery }, bounds), 'GET /napi/search/by_image/:id -> HTTP 502 (text/plain)'],
+    [() => transport.postJson('/search/by_image', { upload: privateKey }, bounds), 'POST /napi/search/by_image -> HTTP 201 (text/json)'],
+    [() => transport.uploadPresigned(`https://searched-images.s3.us-west-2.amazonaws.com${uploadPath}?signature=${privateQuery}`, { key: privateKey }, { bytes: new Uint8Array([1]), mime: 'image/png', filename: 'synthetic.png' }, bounds),
+      'POST s3:visual-search-upload -> HTTP 400 (unknown)'],
+  ]
+  for (const [run, detail] of failures) {
+    await assert.rejects(run(), error => {
+      assert.equal(error.code, 'source-protocol-error')
+      assert.equal(error.stage, 'gallery')
+      assert.equal(error.retryable, false)
+      assert.equal(error.safeMessage, `Unable to read the Unsplash gallery. ${detail}`)
+      const serialized = `${error.stack}\n${JSON.stringify(error)}`
+      for (const secret of [privateId, privateKey, privateQuery, privateMime, privateBody, 'un_sesh', 'searched-images.s3.us-west-2.amazonaws.com']) {
+        assert.ok(!serialized.includes(secret), `Unexpected private text in error for ${detail}`)
+      }
+      return true
+    })
+  }
+  assert.deepEqual((await reads()).map(request => request.path), ['/', '/a/en-US/main.fixture.js', `/napi${resultsPath}`, '/napi/search/by_image', uploadPath])
 }))

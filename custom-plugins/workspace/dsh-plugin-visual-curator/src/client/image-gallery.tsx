@@ -3,7 +3,9 @@
 /** @jsxFrag React.Fragment */
 /** A filtered image sequence uses the native lightbox without changing task or collection ownership. */
 import type { WorkbenchText } from './workbench-locale.ts'
-import loadingArtwork from '../../assets/gallery-preview-loading-v1.webp'
+import { curatorArtworkUrl } from './artwork.ts'
+
+const loadingArtwork = curatorArtworkUrl('gallery-preview-loading-v1.webp')
 
 /** Already-authorized image locations and stable identities supplied by the current view. */
 export interface GalleryImage { id: string; path: string; name: string }

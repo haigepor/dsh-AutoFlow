@@ -7,7 +7,7 @@ import { contentDigest } from '../domain/repository.ts'
 import type { AssetFiles } from '../media/index.ts'
 import type { DomainActor } from '../shared/model.ts'
 import { CuratorError } from '../shared/errors.ts'
-import { specOf } from './runtime.ts'
+import { runAggregateId, specOf } from './runtime.ts'
 import { z } from 'zod'
 
 /** @param domain Authorized records. @param files Digest-verified private files. @param selectionId Final selection. @param actor Receiving Session. @returns Exact source-original bytes and MIME, never a preview. */
@@ -54,7 +54,7 @@ export async function deliverSearchResults(input: { domain: CuratorDomain; files
   if (!/^[a-zA-Z0-9-]+$/.test(launchId)) throw new CuratorError('invalid-input', 'search-delivery', 'The task directory identity is invalid.')
   const run = domain.require('run', runId)
   if (run.owner.kind !== 'session' || run.owner.sessionId !== sessionId || specOf(run).fixed.searchLaunchId !== launchId) throw new CuratorError('owner-denied', 'search-delivery', 'The search belongs to another launch.')
-  const selections = domain.repository.list('selection').filter(item => item.runId === runId && item.qualification === 'auto-qualified')
+  const selections = domain.repository.listIn(runAggregateId(domain.repository, runId), 'selection').filter(item => item.runId === runId && item.qualification === 'auto-qualified')
   if (!selections.length) return
   const canonical = await realpath(workspace.path)
   const identity = await stat(canonical)

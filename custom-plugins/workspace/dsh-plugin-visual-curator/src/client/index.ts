@@ -17,8 +17,7 @@ import * as React from 'react'
 import * as ui from '@deepseek-ai/dsh-client-ui-primitives'
 import css from './entry.css'
 import wallpaperConversationCss from './wallpaper-conversation.css'
-import taskMetricArtwork from '../../assets/task-metric-plates-v2.webp'
-import searchLaunchArtwork from '../../assets/search-launch-whale-maid-v1.webp'
+import { curatorArtworkUrl } from './artwork.ts'
 import { createTaskToolView } from './task-tool-view.tsx'
 import { createConversationTaskDock } from './conversation-task-dock.tsx'
 import { createCuratorStore } from './store.ts'
@@ -47,6 +46,9 @@ import { createScheduledSearchProgress } from './scheduled-search-progress.ts'
 import { createScheduledPipelineUi, selectScheduledPipeline, selectScheduledPipelineSummary } from './scheduled-pipeline.tsx'
 import { createScheduledPipelineProgress } from './scheduled-pipeline-progress.ts'
 import { createScheduledPipelineOptionsCache } from './scheduled-pipeline-cache.ts'
+
+const taskMetricArtwork = curatorArtworkUrl('task-metric-plates-v2.webp')
+const searchLaunchArtwork = curatorArtworkUrl('search-launch-whale-maid-v1.webp')
 
 type Page = 'settings' | 'panel' | 'conversation'
 type Result<T> = { ok: true; value: T } | { ok: false; error: object }
@@ -132,7 +134,8 @@ function createEntry() {
           },
         })
         const store = createCuratorStore(transport)
-        const scheduledProgress = createScheduledSearchProgress(transport.invoke)
+        const idlePollIntervalMs = () => store.getSnapshot().snapshot?.configuration.limits.idlePollIntervalMs
+        const scheduledProgress = createScheduledSearchProgress(transport.invoke, idlePollIntervalMs)
         ctx.effect(() => () => scheduledProgress.dispose(), 'Visual Curator scheduled search progress')
         const scheduledSearchInjection = () => ({ hooks: { scheduledSearchProgress: scheduledProgress }, invoke: transport.invoke, refreshScheduledSearch() { void scheduledProgress.refresh() }, openSession(id: string) {
           const workspace = ctx.get?.('uiWorkspace')
@@ -142,9 +145,18 @@ function createEntry() {
         ctx.slots.inject('schedule.task.templates.actions', () => ctx.slots.register({ name: 'schedule.task.templates.actions', id: 'visual-curator-search', locale: namespace, inject: scheduledSearchInjection }, scheduledSearch.Action))
         ctx.slots.inject('schedule.task.instructions.editor', () => ctx.slots.register({ name: 'schedule.task.instructions.editor', id: 'visual-curator-search', locale: namespace, select: selectScheduledSearch, inject: scheduledSearchInjection }, scheduledSearch.Editor))
         ctx.slots.inject('schedule.task.summary.content', () => ctx.slots.register({ name: 'schedule.task.summary.content', id: 'visual-curator-search', locale: namespace, select: selectScheduledSearchSummary, inject: scheduledSearchInjection }, scheduledSearch.Summary))
-        const scheduledPipelineProgress = createScheduledPipelineProgress(transport.invoke)
+        const scheduledPipelineProgress = createScheduledPipelineProgress(transport.invoke, idlePollIntervalMs)
         const pipelineOptionsCache = createScheduledPipelineOptionsCache()
-        ctx.effect(() => () => { scheduledPipelineProgress.dispose(); pipelineOptionsCache.invalidate() }, 'Visual Curator scheduled pipeline progress')
+        ctx.effect(() => {
+          let scope = store.getScopeId()
+          const unsubscribe = store.subscribe(() => {
+            const next = store.getScopeId()
+            if (next === scope) return
+            scope = next
+            pipelineOptionsCache.clear()
+          })
+          return () => { unsubscribe(); scheduledPipelineProgress.dispose(); pipelineOptionsCache.clear() }
+        }, 'Visual Curator scheduled pipeline state')
         const scheduledPipelineInjection = () => ({ hooks: { scheduledPipelineProgress }, invoke: transport.invoke, pipelineOptionsCache, refreshScheduledPipeline() { void scheduledPipelineProgress.refresh() }, openSession(id: string) {
           const workspace = ctx.get?.('uiWorkspace')
           if (!workspace) throw new Error('The native Workspace session entry is unavailable.')
@@ -346,19 +358,20 @@ function createEntry() {
           }
         }
         ctx.effect(() => {
-          const executionEmptyImage = new URL('api/visual-curator/artwork/execution-empty-v1.webp', document.baseURI).href
+          const executionEmptyImage = curatorArtworkUrl('execution-empty-v1.webp')
           const style = document.createElement('style'); style.textContent = css.replace('__VC_EXECUTION_EMPTY_ART__', executionEmptyImage).replace('__VC_TASK_METRIC_ART__', taskMetricArtwork).replace('__VC_SEARCH_LAUNCH_ART__', searchLaunchArtwork) + '\n' + wallpaperConversationCss; document.head.append(style)
           return () => style.remove()
         }, 'Visual Curator entry styles')
         ctx.effect(() => {
+          let timer: ReturnType<typeof setTimeout> | undefined, detailTimer: ReturnType<typeof setTimeout> | undefined, datasetTimer: ReturnType<typeof setTimeout> | undefined, polling = false, opening: Promise<void> | undefined
           const changed = ctx.remote.$on('plugin-manager/changed', () => { void sync() })
           const reset = ctx.on('connection/reset', () => {
-            ++sequence; feedback.reset(); batches.reset(); store.reset(workbenchObservers > 0); modelDirectory.reset(); pipelineOptionsCache.invalidate()
+            ++sequence; opening = undefined; feedback.reset(); batches.reset(); store.reset(false); modelDirectory.reset()
             for (const page of [...registrations.keys()]) remove(page)
+            clearPolling()
             void sync()
           })
           void sync()
-          let timer: ReturnType<typeof setTimeout> | undefined, detailTimer: ReturnType<typeof setTimeout> | undefined, datasetTimer: ReturnType<typeof setTimeout> | undefined, polling = false, opening: Promise<void> | undefined
           let referencing = store.getSnapshot().galleryTasks.some(task => galleryTaskActive(task.status))
           const hasWork = () => {
             const state = store.getSnapshot()
@@ -401,7 +414,10 @@ function createEntry() {
           const clearPolling = () => { clearTimeout(timer); clearTimeout(detailTimer); clearTimeout(datasetTimer); timer = detailTimer = datasetTimer = undefined }
           observationChanged = () => {
             if (!observed()) { clearPolling(); return }
-            if (!opening) opening = store.reload(false, true).finally(() => { opening = undefined; poll() })
+            if (!opening) {
+              const read = store.reload(false, true).finally(() => { if (opening === read) { opening = undefined; poll() } })
+              opening = read
+            }
             pollDetail(); pollDatasets()
           }
           const followReferences = store.subscribe(() => {

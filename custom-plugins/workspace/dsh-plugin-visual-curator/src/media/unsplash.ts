@@ -14,6 +14,22 @@ export interface UnsplashTransport {
   uploadPresigned?(url: string, fields: Readonly<Record<string, string>>, file: { bytes: Uint8Array; mime: string; filename: string }, bounds: RequestBounds): Promise<string>
 }
 
+type VisualSearchStep = 'upload-grant' | 's3-upload' | 'create-session' | 'fetch-results'
+
+function visualSearchProtocolError(message: string): MediaError {
+  return new MediaError('source-protocol-error', 'gallery', false, message, 'Refresh this gallery listing and retry.')
+}
+
+async function wrapVisualSearchStep<T>(step: VisualSearchStep, run: () => Promise<T>): Promise<T> {
+  try { return await run() }
+  catch (error) {
+    const prefix = `[visual-search:${step}] `
+    const failure = error instanceof MediaError ? error : visualSearchProtocolError('Unsplash returned an unexpected visual search response.')
+    if (failure.safeMessage.startsWith(prefix)) throw failure
+    throw new MediaError(failure.code, failure.stage, failure.retryable, `${prefix}${failure.safeMessage}`, failure.suggestedAction)
+  }
+}
+
 const identity = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)
 const urls = z.object({ small: z.string(), regular: z.string().optional(), full: z.string().optional(), raw: z.string().optional() })
 const photoSchema = z.object({ id: identity, width: z.number().int().positive(), height: z.number().int().positive(), urls,
@@ -122,22 +138,31 @@ export class UnsplashApi {
   async createVisualSearch(file: { bytes: Uint8Array; mime: string }, bounds: RequestBounds): Promise<string> {
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.mime) || file.bytes.byteLength === 0) throw invalidInput('Use a non-empty JPEG, PNG or WebP image for visual search.')
     if (!this.transport.postJson || !this.transport.uploadPresigned) throw new MediaError('capability-unavailable', 'gallery', false, 'The configured Unsplash transport does not support visual search uploads.', 'Use keyword search or update the transport.')
-    const grant = z.object({
-      url: z.string().url(),
-      method: z.literal('POST'),
-      fields: z.record(z.string().min(1), z.string()),
-    }).parse(await this.transport.request('/search/by_image/upload', { content_type: file.mime }, bounds))
-    const target = new URL(grant.url)
-    if (target.origin !== 'https://searched-images.s3.us-west-2.amazonaws.com' || target.port || target.username || target.password || target.hash) throw failure()
-    const expectedKey = grant.fields.key
-    if (!expectedKey || /[\r\n\0]/.test(expectedKey)) throw failure()
-    const ext = file.mime === 'image/png' ? 'png' : file.mime === 'image/webp' ? 'webp' : 'jpg'
-    const xml = await this.transport.uploadPresigned(grant.url, grant.fields, { bytes: file.bytes, mime: file.mime, filename: `reference.${ext}` }, bounds)
-    const keyMatch = /<Key>([^<]+)<\/Key>/.exec(xml)
-    const uploadedKey = keyMatch?.[1]?.trim() || expectedKey
-    if (uploadedKey !== expectedKey) throw failure()
-    const created = z.object({ uuid: identity }).parse(await this.transport.postJson('/search/by_image', { upload: uploadedKey }, bounds))
-    return created.uuid
+    const { postJson, uploadPresigned } = this.transport
+    const grant = await wrapVisualSearchStep('upload-grant', async () => {
+      const result = z.object({ url: z.string().url(), method: z.literal('POST'), fields: z.record(z.string().min(1), z.string()) })
+        .safeParse(await this.transport.request('/search/by_image/upload', { content_type: file.mime }, bounds))
+      if (!result.success) throw visualSearchProtocolError('Unsplash returned an invalid visual search upload grant.')
+      const target = new URL(result.data.url)
+      if (target.origin !== 'https://searched-images.s3.us-west-2.amazonaws.com' || target.port || target.username || target.password || target.hash) {
+        throw visualSearchProtocolError('Unsplash returned an unapproved visual search upload origin.')
+      }
+      const expectedKey = result.data.fields.key
+      if (!expectedKey || /[\r\n\0]/.test(expectedKey)) throw visualSearchProtocolError('The visual search upload grant has an invalid key.')
+      return { ...result.data, expectedKey }
+    })
+    const uploadedKey = await wrapVisualSearchStep('s3-upload', async () => {
+      const ext = file.mime === 'image/png' ? 'png' : file.mime === 'image/webp' ? 'webp' : 'jpg'
+      const xml = await uploadPresigned.call(this.transport, grant.url, grant.fields, { bytes: file.bytes, mime: file.mime, filename: `reference.${ext}` }, bounds)
+      const key = /<Key>([^<]+)<\/Key>/.exec(xml)?.[1]?.trim() || grant.expectedKey
+      if (key !== grant.expectedKey) throw visualSearchProtocolError('The visual search upload receipt does not match the grant.')
+      return key
+    })
+    return wrapVisualSearchStep('create-session', async () => {
+      const result = z.object({ uuid: identity }).safeParse(await postJson.call(this.transport, '/search/by_image', { upload: uploadedKey }, bounds))
+      if (!result.success) throw visualSearchProtocolError('Unsplash returned an invalid visual search session ID.')
+      return result.data.uuid
+    })
   }
 
   /** @param id Stable photo ID. @param bounds Request limits. @returns Fresh media locations with the same identity. */
@@ -199,7 +224,7 @@ export class UnsplashSourceProvider implements ImageSourceProvider {
   /** @param image Resized query image bytes and MIME. @param pageSize Requested page size. @param bounds Bounded request limits. @returns Visually similar Unsplash candidates. */
   async searchByImage(image: { bytes: Uint8Array; mime: string }, pageSize: number, bounds: RequestBounds): Promise<SourcePage> {
     const visualSearchId = await this.api.createVisualSearch(image, bounds)
-    const page = await this.api.photos({ kind: 'visual', visualSearchId }, null, pageSize, bounds)
+    const page = await wrapVisualSearchStep('fetch-results', () => this.api.photos({ kind: 'visual', visualSearchId }, null, pageSize, bounds))
     return { items: page.items.map(item => this.item(item)), nextCursor: page.nextCursor }
   }
   /** @param id Stable photo identity. @param bounds Request limits. @returns Refreshed original and preview locations. */

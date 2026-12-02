@@ -174,7 +174,7 @@ export class ServerReferences {
       if (state.available) {
         const primary = domain.repository.get('imageVersion', state.imageId)
         const asset = primary ? domain.repository.get('asset', primary.assetId) : undefined
-        const versions = asset ? domain.repository.list('imageVersion').filter(version => version.assetId === asset.id) : []
+        const versions = asset ? this.imageVersions(asset.id, `server-reference-image:${key}`) : []
         const previewBlob = versions.find(version => version.versionKind === 'preview')?.blob
         const normalizedBlob = versions.find(version => version.versionKind === 'normalized')?.blob
         const blob = previewBlob ?? primary?.blob ?? normalizedBlob ?? asset?.originalBlob
@@ -334,9 +334,26 @@ export class ServerReferences {
     }
   }
 
+  private imageVersions(assetId: string, imageAggregateId: string | undefined) {
+    const repository = this.getDomain().repository
+    return repository.readSnapshot(() => {
+      const owners = new Set([imageAggregateId, repository.ownerOf('asset', assetId)])
+      const versions = new Map<string, ReturnType<typeof repository.listIn<'imageVersion'>>[number]>()
+      for (const owner of owners) {
+        if (owner === undefined) continue
+        for (const version of repository.listIn(owner, 'imageVersion')) {
+          if (version.assetId === assetId && !versions.has(version.id)) versions.set(version.id, version)
+        }
+      }
+      return [...versions.values()].sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
+    })
+  }
+
   private imageBlobs(imageId: string) {
     const domain = this.getDomain(), image = domain.require('imageVersion', imageId), asset = domain.require('asset', image.assetId)
-    return [...(asset.originalBlob ? [asset.originalBlob] : []), ...domain.repository.list('imageVersion').filter(version => version.assetId === asset.id).map(version => version.blob)]
+    const versions = this.imageVersions(asset.id, domain.repository.ownerOf('imageVersion', imageId))
+    if (!versions.some(version => version.id === image.id)) versions.push(image)
+    return [...(asset.originalBlob ? [asset.originalBlob] : []), ...versions.map(version => version.blob)]
   }
 
   /** Check whether a previously imported server image still has all verified local blob files on disk.

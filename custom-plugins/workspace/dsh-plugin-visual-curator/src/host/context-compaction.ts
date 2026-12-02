@@ -8,7 +8,7 @@ import type { DomainRepository } from '../domain/repository.ts'
 import { contentDigest } from '../domain/repository.ts'
 import { MediaError } from '../media/errors.ts'
 import { CuratorError } from '../shared/errors.ts'
-import { toJson, type WorkContext } from './runtime.ts'
+import { runAggregateId, toJson, type WorkContext } from './runtime.ts'
 
 /** Profile services are resolved at the operation entry, never captured as a global current model. */
 export interface SummaryCompactionDependencies { llm?: Pick<LlmRuntime, 'prepareCall'>; compaction?: Pick<CompactionEngine, 'compactInput'> }
@@ -42,7 +42,7 @@ export async function compactStyleSummary(deps: SummaryCompactionDependencies, r
       maxOutputBytes: ctx.spec.config.limits.maxResponseBytes }, async (call, work) => {
       // 消息的进程内随机身份不影响模型输入；回执摘要采用其实际角色、来源和内容。
       const bundle = toJson({ operation: 'compact-input', config: call.config, messages: call.messages.map(({ id: _id, ...message }) => message) })
-      const cached = repository.list('request').find(request => request.runId === ctx.runId && request.state === 'committed' && request.requestDigest === contentDigest(bundle))
+      const cached = repository.findIn(runAggregateId(repository, ctx.runId), 'request', request => request.runId === ctx.runId && request.state === 'committed' && request.requestDigest === contentDigest(bundle))
       if (cached) return outputSchema.parse(z.object({ output: z.unknown() }).parse(cached.data).output)
       const startedAt = Date.now()
       return ctx.request('vision', bundle, (signal, record) => work(signal, metadata => record(toJson({ transport: 'native-llm', provider: call.config.provider, model: call.config.model, request: { config: call.config, messages: call.messages }, timing: { elapsedMs: Date.now() - startedAt }, ...metadata }))))

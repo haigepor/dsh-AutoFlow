@@ -177,6 +177,32 @@ test('a failed manifest keeps physical dependencies invisible to read scopes unt
   } finally { await repository.close() }
 })
 
+test('manifest retries publish after a temporary EPERM and preserve the checkpoint on exhaustion', async t => {
+  const adapter = new MemoryDomainAdapter()
+  const repository = new DomainRepository('snapshot-profile', adapter, () => ({ attempts: 3, delayMs: 1 }))
+  t.after(() => repository.close())
+  const writeManifest = adapter.writeManifest.bind(adapter)
+  let failures = 2
+  const writes = t.mock.method(adapter, 'writeManifest', async (manifest: Parameters<typeof writeManifest>[0]) => {
+    if (failures > 0) {
+      failures--
+      throw Object.assign(new Error('Injected replacement failure'), { code: 'EPERM' })
+    }
+    await writeManifest(manifest)
+  })
+  const commit = (expectedRevision: number, text: string) => repository.commit({ aggregateId: 'suggestions', expectedRevision, operationId: text, request: { text }, records: [suggestion(text)], state: { text } })
+  assert.deepEqual(await commit(0, 'acknowledged'), { revision: 1, state: { text: 'acknowledged' } })
+  assert.equal(writes.mock.callCount(), 3)
+
+  failures = 4
+  await assert.rejects(commit(1, 'unacknowledged'), { code: 'storage-commit-failed', retryable: true, storage: { operation: 'manifest', code: 'EPERM', attempts: 4, disposition: 'retryable' } })
+  assert.equal(writes.mock.callCount(), 7)
+  assert.equal(repository.receipt('unacknowledged'), undefined)
+  assert.equal(repository.get('suggestion', 'suggestion-one')?.text, 'acknowledged')
+  assert.equal(adapter.commits.get('suggestions')?.revision, 1)
+  assert.deepEqual(adapter.commits.get('suggestions')?.state, { text: 'acknowledged' })
+})
+
 test('absence in an empty read scope does not hide a record published before the next scope', async () => {
   const { repository, commit } = setup()
   try {

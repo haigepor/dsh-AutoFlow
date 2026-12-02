@@ -71,7 +71,7 @@ export function planReferenceAnalysis(domain: CuratorDomain, styleId: string, ac
   const inputs: Inputs = { ...current, recipe, analysisOutput: 'observations-only' }
   const imageIds = [...new Set(current.references.map(ref => ref.imageVersionId))], wanted = new Set(imageIds), currentDigest = imageInputDigests(inputs)
   const reused = new Map<string, z.infer<typeof reusedObservationSchema>>(), seen = new Set<string>()
-  const runs = domain.repository.list('run').filter(run => runVisibleToActor(run, actor)).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+  const runs = domain.repository.filter('run', run => runVisibleToActor(run, actor)).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
   const sources = runs.map(run => ({ run, spec: specOf(run) })).filter(({ spec }) => spec.kind === 'analyze' && spec.input.styleId === styleId)
   for (const { run, spec } of sources) {
     const data = dataOf(run), checkpoint = checkpointSchema.parse(data.checkpoint), done = new Set(checkpoint.analysisDoneImageIds)

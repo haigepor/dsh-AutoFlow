@@ -17,8 +17,10 @@ import { analysisNavigation } from './analysis-navigation.ts'
 import { createSelectField } from './select-field.tsx'
 import { analysisContextUsage, type AnalysisContextUsage } from './analysis-context.ts'
 import { createAnalysisVirtualList } from './analysis-virtual-list.ts'
-import sidebarArtwork from '../../assets/analysis-sidebar-accent-v1.webp'
+import { curatorArtworkUrl } from './artwork.ts'
 import { createAnalysisDiagnostics, analysisIssues, analysisCanContinue, analysisContinuationHint, analysisFailureSummary } from './analysis-diagnostics.tsx'
+
+const sidebarArtwork = curatorArtworkUrl('analysis-sidebar-accent-v1.webp')
 
 /** @param t Plugin locale. @param phase Task phase. @returns Localized phase name. */
 export function analysisPhaseLabel(t: WorkbenchText, phase: AnalysisTask['phase']): string {

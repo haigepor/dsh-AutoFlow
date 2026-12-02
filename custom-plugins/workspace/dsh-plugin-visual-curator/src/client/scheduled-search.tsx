@@ -35,7 +35,7 @@ export function createScheduledSearchUi(React: typeof import('react'), ui: typeo
     const datasetRequest = React.useRef<AbortController>()
     React.useEffect(() => {
       const controller = new AbortController()
-      void Promise.all([invoke('search-launch-options', { executionMode: 'agent-batch' }, controller.signal), invoke('snapshot', { includeStyleSamples: false }, controller.signal)]).then(([rawOptions, rawStyles]) => {
+      void Promise.all([invoke('search-launch-options', { executionMode: 'agent-batch' }, controller.signal), invoke('snapshot', { includeStyleSamples: false, includeImages: false, includeRunSummaries: false }, controller.signal)]).then(([rawOptions, rawStyles]) => {
         const loaded = optionsSchema.parse(rawOptions), snapshot = stylesSchema.parse(rawStyles), collections = snapshot.styles.filter(style => !style.archived)
         setOptions(loaded); setStyles(collections)
         if (!initial) { setCount(String(loaded.defaultTargetCount)); setStyleId(collections[0]?.styleId ?? ''); setWorkspace(loaded.workspaces[0]?.id ?? ''); setCoordinator(loaded.defaultConversationModel ? routeKey(loaded.defaultConversationModel) : ''); if (snapshot.configuration.visionConfigured) setVision(routeKey(snapshot.configuration.vision)) }

@@ -9,6 +9,7 @@ import { SessionStore } from '@deepseek-ai/dsh-session'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { serviceFixture } from './helpers/service-fixture.ts'
 import { searchLaunchInputSchema, searchLaunchViewSchema } from '../src/shared/search-launch.ts'
+import { scheduledSearchProgressSchema } from '../src/shared/scheduled-search.ts'
 import type { NativeSearchSessions } from '../src/host/native-search-session.ts'
 import type { SessionTaskSnapshot } from '@deepseek-ai/dsh-api-session-controller/types'
 import { taskPresentationSchema } from '../src/shared/task-presentation.ts'
@@ -17,7 +18,7 @@ import { AssetFiles } from '../src/media/index.ts'
 import { BudgetLedger, dataOf, specOf, toJson, type ExecutionSpec } from '../src/host/runtime.ts'
 import { SearchLaunches } from '../src/host/search-launch.ts'
 import { RunEngine } from '../src/host/runtime.ts'
-import { modelProfileSchema, profileExportSchema, runSchema, imageVersionSchema, assessmentSchema, selectionSchema, type RunRecord } from '../src/shared/model.ts'
+import { modelProfileSchema, profileExportSchema, runSchema, imageVersionSchema, assessmentSchema, selectionSchema, type RecordKind, type RunRecord } from '../src/shared/model.ts'
 import { ModelProfiles } from '../src/domain/model-profile.ts'
 import { readFileSync } from 'node:fs'
 import sharp from 'sharp'
@@ -30,6 +31,7 @@ import { wallpaperPromptBundle } from '../src/shared/wallpaper-prompts.ts'
 import { contentDigest } from '../src/domain/repository.ts'
 import type { WallpaperBatchAgents } from '../src/host/native-wallpaper-batch-agent.ts'
 import { searchQualityPolicySchema } from '../src/host/search-quality.ts'
+import { searchAgentSkillsV4 } from '../src/shared/search-agent.ts'
 
 class NativeFixture implements NativeSearchSessions {
   readonly presentations: SessionTaskSnapshot[] = []
@@ -60,6 +62,32 @@ class NativeFixture implements NativeSearchSessions {
   }
   async cancel(id: string) { if (this.fail === 'cancel') { this.fail = undefined; throw new Error('Cancel was not acknowledged') } this.cancelled.push(id) }
 }
+
+test('launch options read both model catalogs while task registrations are pending', async t => {
+  const native = new NativeFixture(), f = await serviceFixture(undefined, {}, { nativeSessions: native })
+  const context = new Context(), llm = new LlmRuntime(context)
+  const vision = Promise.withResolvers<void>(), registration = Promise.withResolvers<void>()
+  let visionReads = 0
+  class Catalog extends LlmAdapter {
+    override async listModels() { visionReads++; await vision.promise; return [] }
+    async *stream(): AsyncGenerator<StreamChunk> { throw new Error('Catalog reads cannot run inference') }
+  }
+  const remove = llm.registerAdapter(['fixture'], new Catalog()), models = t.mock.method(native, 'models')
+  f.host.llm = llm
+  const unregister = f.service.registerReadiness(registration.promise)
+  t.after(async () => { registration.resolve(); vision.resolve(); unregister(); remove(); await f.cleanup(); await context.fiber.dispose() })
+  await f.service.initialize()
+  const pending = f.action('search-launch-options', { executionMode: 'agent-batch' })
+  await new Promise<void>(resolve => setImmediate(resolve))
+  assert.equal(visionReads, 1)
+  assert.equal(models.mock.callCount(), 1)
+  vision.resolve()
+  const result = z.object({ conversationModelSelection: z.literal(true), workspaces: z.array(z.object({ id: z.string() })), visionModels: z.array(z.unknown()) }).parse(await pending)
+  assert.deepEqual(result.workspaces, [{ id: 'workspace' }])
+  const workflow = await f.action('search-launch-options', { executionMode: 'workflow' })
+  assert.ok(workflow && typeof workflow === 'object' && !('conversationModelSelection' in workflow))
+  assert.equal(models.mock.callCount(), 1)
+})
 
 async function wallpaperHandoffFixture(targetCount = 1, previewOnly = false) {
   const setupValue = await setup(), { f, native, input, profile, settled } = setupValue
@@ -229,26 +257,121 @@ async function setup(previewSource = false, negativeCount = 0, batchAgents?: Wal
   return { f, native, profile, styleId, input, settled }
 }
 
-for (const choice of [{ linked: true, mode: 'prioritize' }, { linked: false, mode: 'prioritize' }, { linked: true, mode: 'off' }] as const) test(`search admission freezes crop readiness only for linked=${choice.linked}, mode=${choice.mode}`, async () => {
+async function seedAcceptedSearch({ f, profile, input }: Awaited<ReturnType<typeof setup>>, options: {
+  status: RunRecord['status']; scheduleId?: string; executionMode?: 'workflow' | 'conversation'; wallpaper?: boolean; childStatus?: RunRecord['status']
+}) {
+  const id = randomUUID(), sessionId = `seeded-${id}`, requestId = `request-${id}`, createdAt = '2026-11-07T00:00:00.000Z'
+  const launchInput = searchLaunchInputSchema.parse({ ...input, operationId: id, executionMode: options.executionMode ?? 'conversation', ...(options.wallpaper ? { wallpaper: true } : {}),
+    ...(options.scheduleId ? { automation: { scheduleId: options.scheduleId, coordinatorSessionId: 'coordinator', deliveryMessageId: randomUUID() } } : {}) })
+  const spec: ExecutionSpec = { kind: 'search', config: f.service.config, input: { targetCount: input.targetCount }, fixed: { searchLaunchId: id, ...(options.wallpaper ? { wallpaperAuto: true } : {}) }, specDigest: contentDigest(id) }
+  const data = { attemptId: 'fixture-attempt', attempts: 1, budget: new BudgetLedger(spec.config.limits).snapshot(), checkpoint: {}, counts: { qualified: 1 }, warnings: [], requestIds: [], resultIds: [] }
+  const run = runSchema.parse({ schemaVersion: 1, profileId: f.profileId, id: `run-${id}`, kind: 'run', createdAt,
+    owner: { kind: 'session', sessionId }, revision: 1, status: options.status, stage: 'reviewing', ...(options.status === 'completed' ? { outcome: 'target-met' } : {}), spec: toJson(spec), data })
+  const selection = selectionSchema.parse({ schemaVersion: 1, profileId: f.profileId, id: `selection-${id}`, createdAt, kind: 'selection', runId: run.id,
+    imageVersionId: profile.references[0]!.reference.imageVersionId, assessmentId: 'saved-review', qualification: 'auto-qualified', rank: 0, warnings: [] })
+  const children = options.childStatus ? [runSchema.parse({ ...run, id: `wallpaper-${id}`, owner: { kind: 'profile' }, status: options.childStatus,
+    spec: toJson({ ...spec, kind: 'crop', input: { workflow: 'wallpaper-v1', sourceRunId: run.id }, fixed: {} }),
+    data: toJson({ ...data, checkpoint: { wallpaper: { version: 1, sourceRunId: run.id, skillVersion: 'fixture-skill', items: [] } } }) })] : []
+  await f.repository.commit({ aggregateId: `search-launch:${id}`, expectedRevision: 0, operationId: `seed-launch:${id}`, request: {}, records: [], state: toJson({ version: 1,
+    input: launchInput, requestDigest: contentDigest(id), sessionId, requestId, workspace: { id: 'workspace', title: 'Photos', path: f.root, device: 'fixture', inode: 'fixture' },
+    spec, stage: 'accepted', status: 'accepted', datasetId: input.datasetId, createdAt, updatedAt: createdAt, sessionReady: true }) })
+  await f.repository.commit({ aggregateId: `seeded-runs:${id}`, expectedRevision: 0, operationId: `seed-runs:${id}`, request: {}, records: [run, selection, ...children], state: {} })
+  return { id, sessionId, requestId, runId: run.id }
+}
+
+test('scheduled search counts visible Run selections without reading historical selections', async context => {
+  const fixture = await setup(), { f } = fixture
+  try {
+    const paused = await seedAcceptedSearch(fixture, { status: 'paused', scheduleId: 'schedule-a' })
+    const complete = await seedAcceptedSearch(fixture, { status: 'completed', scheduleId: 'schedule-b' })
+    const historical = selectionSchema.parse({ ...f.repository.list('selection')[0]!, id: 'historical-selection', runId: 'historical-run' })
+    await f.repository.commit({ aggregateId: 'run:historical-run', expectedRevision: 0, operationId: 'seed-history', request: {}, records: [historical], state: {} })
+    const scans: RecordKind[] = [], recordIds = f.repository.recordIds.bind(f.repository)
+    const historicalReads: string[] = [], read = f.adapter.readRecord.bind(f.adapter)
+    context.mock.method(f.repository, 'recordIds', (kind: RecordKind) => { scans.push(kind); return recordIds(kind) })
+    context.mock.method(f.adapter, 'readRecord', (key: string) => {
+      const value = read(key)
+      if (value?.id === historical.id) historicalReads.push(key)
+      return value
+    })
+    const { entries } = scheduledSearchProgressSchema.parse(await f.action('scheduled-search-progress'))
+    assert.deepEqual(Object.fromEntries(entries.map(({ launch, run }) => [launch.input.automation?.scheduleId, [launch.qualified, run?.id, run?.status, launch.continuation]])),
+      { 'schedule-a': [1, paused.runId, 'paused', undefined], 'schedule-b': [1, complete.runId, 'completed', undefined] })
+    assert.deepEqual(scans.filter(kind => kind === 'run' || kind === 'selection'), ['run'])
+    scans.length = 0
+    const listed = z.array(searchLaunchViewSchema).parse(await f.action('search-launch-list'))
+    assert.equal(listed.find(launch => launch.id === paused.id)?.continuation?.allowed, true)
+    assert.equal(listed.find(launch => launch.id === complete.id)?.continuation?.reason, 'completed')
+    assert.deepEqual(scans.filter(kind => kind === 'run' || kind === 'selection'), ['run'])
+    assert.deepEqual(historicalReads, [])
+  } finally { await f.cleanup() }
+})
+
+test('accepted launches recover missing handoffs without opening settled history or non-workflow presentations', async context => {
+  const fixture = await setup(), { f, native } = fixture
+  const restored = new SearchLaunches({ domain: f.domain, files: f.files, engine: new RunEngine(f.repository, f.jobs), signal: new AbortController().signal, native: () => native,
+    freeze: async () => { throw new Error('Saved launches must retain their frozen inputs') } })
+  try {
+    const settled = await seedAcceptedSearch(fixture, { status: 'completed' })
+    const failed = await seedAcceptedSearch(fixture, { status: 'failed', wallpaper: true })
+    const paused = await seedAcceptedSearch(fixture, { status: 'paused', wallpaper: true })
+    const cropped = await seedAcceptedSearch(fixture, { status: 'completed', wallpaper: true, childStatus: 'completed' })
+    const cancelled = await seedAcceptedSearch(fixture, { status: 'completed', wallpaper: true, childStatus: 'cancelled' })
+    const workflow = await seedAcceptedSearch(fixture, { status: 'completed', executionMode: 'workflow' })
+    const missingChild = await seedAcceptedSearch(fixture, { status: 'completed', wallpaper: true })
+    native.messages.push({ sessionId: missingChild.sessionId, requestId: missingChild.requestId, text: '', bytes: new Uint8Array() })
+    const readIds: string[] = [], manifestState = f.repository.manifestState.bind(f.repository)
+    context.mock.method(f.repository, 'manifestState', (aggregateId: string) => { readIds.push(aggregateId); return manifestState(aggregateId) })
+    const ensure = context.mock.method(native, 'ensure')
+    restored.recover(); await restored.drain()
+    assert.deepEqual(ensure.mock.calls.map(call => call.arguments[1]), [missingChild.sessionId])
+    assert.ok(readIds.includes(`search-launch:${workflow.id}`), 'Only workflows have a presentation to restore')
+    for (const launch of [settled, failed, paused, cropped, cancelled]) assert.ok(!readIds.includes(`search-launch:${launch.id}`))
+  } finally { await restored.drain(); await f.cleanup() }
+})
+
+for (const choice of [
+  { linked: false, settings: undefined, subject: true, geometry: undefined },
+  { linked: true, settings: { mode: 'prioritize', directBonus: 0.11, preserveReferenceSubject: false }, subject: false, geometry: { version: 'lockscreen-crop-v2', safeTopRatio: 1032 / 3280, targetAspectRatio: 1845 / 3280, directBonus: 0.11 } },
+  { linked: true, settings: { mode: 'off', directBonus: 0.08, preserveReferenceSubject: true }, subject: true, geometry: undefined },
+] as const) test(`search admission freezes v8 policy for linked=${choice.linked}, crop mode=${choice.settings?.mode ?? 'default'}`, async () => {
   const unexpected = async () => { throw new Error('The admission check must not dispatch search work.') }
-  const { f, native, input } = await setup(false, 0, { preflight: unexpected, ensure: unexpected, ask: unexpected, perform: unexpected, release: unexpected })
+  const { f, native, input } = await setup(true, 0, { preflight: unexpected, ensure: unexpected, ask: unexpected, perform: unexpected, release: unexpected })
   const gate = Promise.withResolvers<void>(), ensure = native.ensure.bind(native)
   native.ensure = async (target, id) => { await gate.promise; await ensure(target, id) }
   try {
-    assert.deepEqual(f.service.config.searchCropReadiness, { mode: 'prioritize', directBonus: 0.08, preserveReferenceSubject: true })
-    f.service.config.searchCropReadiness = { mode: choice.mode, directBonus: 0.08, preserveReferenceSubject: true }
+    if (choice.settings) f.service.config.searchCropReadiness = choice.settings
     await f.action('search-launch-start', { ...input, executionMode: 'agent-batch', ...(choice.linked ? { directCrop: true } : {}) })
-    const saved = z.object({ spec: z.object({ fixed: z.object({ searchQuality: searchQualityPolicySchema }) }) }).parse(f.repository.manifestState(`search-launch:${input.operationId}`)?.state)
-    const quality = saved.spec.fixed.searchQuality
-    assert.equal(quality.version, choice.linked && choice.mode === 'prioritize' ? 5 : 4)
-    if (quality.version === 5) {
-      assert.equal(quality.cropReadiness.safeTopRatio, 1032 / 3280)
-      assert.equal(quality.cropReadiness.targetAspectRatio, 1845 / 3280)
-      assert.equal(quality.cropReadiness.preserveReferenceSubject, true)
-    }
+    const frozenState = f.repository.manifestState(`search-launch:${input.operationId}`)?.state
+    const saved = z.object({ spec: z.object({ fixed: z.object({ searchQuality: searchQualityPolicySchema, searchSourceFilters: z.json(), searchAgentBatch: z.object({ skills: z.array(z.object({ name: z.string(), content: z.string() })) }) }) }) }).parse(frozenState)
+    assert.deepEqual(saved.spec.fixed.searchAgentBatch.skills, searchAgentSkillsV4.map(({ name, content }) => ({ name, content })))
+    const { searchQuality: quality, searchSourceFilters } = saved.spec.fixed
+    assert.equal(quality.version, 8)
+    assert.equal(quality.contactSheetProtocol, 'style-gate-v2')
+    assert.equal(quality.scopedUnreadableCriteria, true)
+    assert.equal(quality.contactSheetMaxCandidates, 20)
+    assert.equal(quality.preserveReferenceSubject, choice.subject)
+    assert.deepEqual(quality.cropReadiness, choice.geometry)
+    assert.deepEqual([quality.visualSeedLimit, quality.relatedSeedMinSimilarity, quality.relatedPerSeedLimit], [4, 0.7, 8])
+    assert.equal(quality.rejectInfeasibleCrop, choice.linked ? true : undefined)
+    assert.deepEqual(searchSourceFilters, choice.linked ? { orderBy: 'relevant', orientation: 'portrait' } : { orderBy: 'relevant' })
     const stopped = f.action('search-launch-stop', { id: input.operationId })
     gate.resolve(); await stopped
   } finally { gate.resolve(); await f.cleanup() }
+})
+
+test('style-gate admission rejects a disabled contact sheet before native work', async () => {
+  const unexpected = async () => { throw new Error('Invalid admission must not dispatch batch work.') }
+  const { f, native, input } = await setup(true, 0, { preflight: unexpected, ensure: unexpected, ask: unexpected, perform: unexpected, release: unexpected })
+  try {
+    f.service.config.limits.searchContactSheetMaxCandidates = 0
+    const runIds = f.repository.list('run').map(run => run.id)
+    await assert.rejects(f.action('search-launch-start', { ...input, executionMode: 'agent-batch' }), {
+      name: 'CuratorError', code: 'invalid-input', stage: 'search-start',
+    })
+    assert.deepEqual(native.created, [])
+    assert.deepEqual(f.repository.list('run').map(run => run.id), runIds)
+  } finally { await f.cleanup() }
 })
 
 for (const choice of ['explicit', 'same-model', 'different-model', 'unsupported'] as const) test(`visual effort is independently frozen at launch: ${choice}`, async () => {

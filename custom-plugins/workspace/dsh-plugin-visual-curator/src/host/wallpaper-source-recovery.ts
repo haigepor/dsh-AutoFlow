@@ -8,7 +8,7 @@ import { styleStandardSchema } from '../shared/model.ts'
 import type { WallpaperItem, WallpaperState } from '../shared/wallpaper.ts'
 import { wallpaperSourceRestricted } from '../shared/wallpaper.ts'
 import { CuratorError } from '../shared/errors.ts'
-import { dataOf, specOf, toJson, safeFailure, type WorkContext } from './runtime.ts'
+import { runAggregateId, dataOf, specOf, toJson, safeFailure, type WorkContext } from './runtime.ts'
 import { executionStandard } from './style-execution.ts'
 import { referenceImages, reviewImage } from './review.ts'
 import { importedRecords } from './imports.ts'
@@ -16,7 +16,7 @@ import { sourceIdentity, requestBounds } from './providers.ts'
 import { freezeSearchExclusions, searchExclusionsSchema, searchSourceKey } from './search-exclusions.ts'
 import { wallpaperVisionInput } from './wallpaper-vision.ts'
 import { wallpaperSearchRunId } from './wallpaper-state.ts'
-import { searchCandidateEligible, searchQualityPolicySchema, searchNeedsIndependentReview, reconcileSearchReviews } from './search-quality.ts'
+import { searchCandidateEligible, searchQualityPolicySchema, searchNeedsIndependentReview, reconcileSearchReviews, searchEvidencePolicy } from './search-quality.ts'
 import { storedSearchReviewEvidenceSchema } from '../media/search-review-evidence.ts'
 
 const checkpointSchema = z.object({ query: z.number().int().nonnegative(), cursor: z.string().nullable(), pageCursor: z.string().nullable().optional(), viewVersion: z.literal(1).optional(), seenCursors: z.array(z.string()), pending: z.array(z.string()), exhausted: z.boolean(), seen: z.array(z.string()), imported: z.record(z.string(), z.string()), issues: z.array(z.object({ sourceId: z.string(), code: z.string() })) })
@@ -32,6 +32,8 @@ export async function recoverWallpaperSources(deps: { domain: CuratorDomain; fil
   const searchOrigin = wallpaperSearchRunId(ctx.current()) !== undefined
   const standard = executionStandard(styleStandardSchema.parse(searchOrigin ? spec.fixed.release : ctx.spec.fixed.release), searchOrigin ? spec.fixed.executionRecipe : ctx.spec.fixed.executionRecipe)
   const quality = searchQualityPolicySchema.optional().parse(spec.fixed.searchQuality)
+  const finalBatchPolicy = quality?.version === 6 || quality?.version === 7 || quality?.version === 8 ? quality : undefined
+  const cropReadiness = finalBatchPolicy?.cropReadiness
   const rawSourceFilters = spec.fixed.searchSourceFilters === undefined ? undefined : z.strictObject({
     orientation: z.enum(['portrait', 'landscape', 'squarish']).optional(),
     orderBy: z.enum(['relevant', 'editorial', 'latest']).optional(),
@@ -43,7 +45,7 @@ export async function recoverWallpaperSources(deps: { domain: CuratorDomain; fil
     ...(rawSourceFilters.plus ? { plus: rawSourceFilters.plus } : {}),
   } : undefined
   const referenceViews = quality ? await referenceImages(deps.domain, deps.files, standard, actor, ctx.signal, true) : undefined
-  const reviewContext: WorkContext = { ...ctx, spec: { ...ctx.spec, input: { ...ctx.spec.input, ...(spec.input.taskBrief !== undefined ? { taskBrief: spec.input.taskBrief } : {}) }, fixed: { ...ctx.spec.fixed, ...(spec.fixed.output ? { output: spec.fixed.output } : {}) } } }
+  const reviewContext: WorkContext = { ...ctx, spec: { ...ctx.spec, input: { ...ctx.spec.input, ...(spec.input.taskBrief !== undefined ? { taskBrief: spec.input.taskBrief } : {}) }, fixed: { ...ctx.spec.fixed, ...(spec.fixed.output ? { output: spec.fixed.output } : {}), ...(finalBatchPolicy ? { searchQuality: spec.fixed.searchQuality! } : {}) } } }
   const frozen = spec.fixed.searchExclusions === undefined ? undefined : searchExclusionsSchema.parse(spec.fixed.searchExclusions)
   const sourceHistory = freezeSearchExclusions(deps.domain, standard, actor, [{ run: parent, actor }])
   const owner = sourceIdentity(ctx.spec.config), excluded = new Set([...Object.keys(frozen?.sources ?? {}), ...Object.keys(sourceHistory.sources)]), digests = new Set([...Object.keys(frozen?.digests ?? {}), ...Object.keys(sourceHistory.digests)])
@@ -104,7 +106,7 @@ export async function recoverWallpaperSources(deps: { domain: CuratorDomain; fil
         const created = importedRecords(actor.profileId, actor, imported, { kind: 'provider', ...owner, providerAssetId: sourceId, description: sourceId, obtainedAt: new Date().toISOString() })
         image = created.image; search.imported[sourceId] = image.id; await persist(created.records)
       }
-      let assessment = deps.domain.repository.list('assessment').findLast(row => row.runId === ctx.runId && row.imageVersionId === image.id && row.stage === 'final' && row.technicalStatus === 'completed')
+      let assessment = deps.domain.repository.listIn(runAggregateId(deps.domain.repository, ctx.runId), 'assessment').findLast(row => row.runId === ctx.runId && row.imageVersionId === image.id && row.stage === 'final' && row.technicalStatus === 'completed')
       const vision = await deps.vision()
       const prepareInput = async (input: VisionInput): Promise<VisionInput> => {
         const view = await wallpaperVisionInput({ ...input, images: input.images.filter(image => !!image.bytes) }, deps.files, vision, ctx.spec.config.limits.previewMaxDimension, ctx.signal)
@@ -112,17 +114,17 @@ export async function recoverWallpaperSources(deps: { domain: CuratorDomain; fil
       }
       if (!assessment) {
         const searchReview = quality && quality.version >= 2
-          ? { phase: 'initial' as const, ...(quality.version >= 4 ? { evidenceVersion: 3 as const } : quality.version === 3 ? { evidenceVersion: 2 as const } : {}) }
+          ? { phase: 'initial' as const, ...searchEvidencePolicy(quality) }
           : undefined
-        const reviewed = await reviewImage({ domain: deps.domain, files: deps.files, vision, prepareInput, ...(referenceViews ? { referenceViews } : {}), ...(searchReview ? { searchReview } : {}) }, reviewContext, image, standard, 'final')
+        const reviewed = await reviewImage({ domain: deps.domain, files: deps.files, vision, prepareInput, ...(cropReadiness ? { cropReadiness } : {}), ...(referenceViews ? { referenceViews } : {}), ...(searchReview ? { searchReview } : {}) }, reviewContext, image, standard, 'final')
         assessment = reviewed.assessment; await persist([assessment])
       }
       if (quality && assessment.verdict === 'pass' && z.object({ searchQuality: z.json().optional() }).parse(assessment.data).searchQuality === undefined && searchNeedsIndependentReview(assessment, standard.recipe, quality.boundaryScore)) {
         const firstEvidence = z.object({ searchEvidence: storedSearchReviewEvidenceSchema }).safeParse(assessment.data)
         const challengeSearchReview = quality.version >= 2 && firstEvidence.success
-          ? { phase: 'challenge' as const, ...(quality.version >= 4 ? { evidenceVersion: 3 as const } : quality.version === 3 ? { evidenceVersion: 2 as const } : {}), firstReview: { ruleResults: assessment.ruleResults, evidence: firstEvidence.data.searchEvidence } }
+          ? { phase: 'challenge' as const, ...searchEvidencePolicy(quality), firstReview: { ruleResults: assessment.ruleResults, evidence: firstEvidence.data.searchEvidence } }
           : undefined
-        const second = (await reviewImage({ domain: deps.domain, files: deps.files, vision, prepareInput, reviewPurpose: 'search-independent', ...(referenceViews ? { referenceViews } : {}), ...(challengeSearchReview ? { searchReview: challengeSearchReview } : {}) }, reviewContext, image, standard, 'final')).assessment
+        const second = (await reviewImage({ domain: deps.domain, files: deps.files, vision, prepareInput, reviewPurpose: 'search-independent', ...(cropReadiness ? { cropReadiness } : {}), ...(referenceViews ? { referenceViews } : {}), ...(challengeSearchReview ? { searchReview: challengeSearchReview } : {}) }, reviewContext, image, standard, 'final')).assessment
         assessment = reconcileSearchReviews(assessment, second, standard.recipe, undefined, quality); await persist([assessment])
       }
       const eligible = quality ? searchCandidateEligible(assessment, standard.recipe, quality) : assessment.verdict === 'pass'

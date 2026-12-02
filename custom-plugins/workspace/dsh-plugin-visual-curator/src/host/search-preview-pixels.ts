@@ -7,7 +7,7 @@ import type { VisionImage } from '../media/vision.ts'
 import { CuratorError } from '../shared/errors.ts'
 import { blobRefSchema, type ImageVersion } from '../shared/model.ts'
 import { requestBounds } from './providers.ts'
-import { toJson, type WorkContext } from './runtime.ts'
+import { runAggregateId, toJson, type WorkContext } from './runtime.ts'
 import type { SearchDependencies } from './search-workflow.ts'
 
 const receiptSchema = z.object({
@@ -20,7 +20,7 @@ type PreviewEvidence = Awaited<ReturnType<SearchDependencies['files']['savePrevi
 export function createSearchPreviewPixels(deps: Pick<SearchDependencies, 'domain' | 'files' | 'media'>, ctx: WorkContext) {
   const media = deps.media(ctx.spec.config), saved = new Map<string, PreviewEvidence>()
   const downloading = new Set<Promise<void>>()
-  for (const request of deps.domain.repository.list('request')) {
+  for (const request of deps.domain.repository.listIn(runAggregateId(deps.domain.repository, ctx.runId), 'request')) {
     if (request.runId !== ctx.runId || request.state !== 'committed') continue
     const receipt = receiptSchema.safeParse(request.data)
     if (!receipt.success || contentDigest(receipt.data.bundle) !== request.requestDigest) continue
@@ -33,7 +33,7 @@ export function createSearchPreviewPixels(deps: Pick<SearchDependencies, 'domain
     if (!evidence) throw new CuratorError('reference-unavailable', 'preview-review', 'The selected preview has no committed pixel evidence.')
     return evidence.pixelDigest
   }
-  const selected = new Set(deps.domain.repository.list('selection').filter(item => item.runId === ctx.runId && item.qualification === 'auto-qualified').map(item => fingerprint(item.imageVersionId)))
+  const selected = new Set(deps.domain.repository.listIn(runAggregateId(deps.domain.repository, ctx.runId), 'selection').filter(item => item.runId === ctx.runId && item.qualification === 'auto-qualified').map(item => fingerprint(item.imageVersionId)))
   return {
     async subject(image: ImageVersion): Promise<VisionImage | undefined> {
       let evidence = saved.get(image.id)

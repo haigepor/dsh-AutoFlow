@@ -131,6 +131,7 @@ export type ScheduledPipelineView = z.infer<typeof scheduledPipelineViewSchema>
 
 export const scheduledPipelineProgressSchema = z.object({
   pollIntervalMs: z.number().int().positive(),
+  idlePollIntervalMs: z.number().int().positive().optional(),
   entries: z.array(scheduledPipelineViewSchema),
 })
 

@@ -73,7 +73,36 @@ test('operations receive the original initialization failure', async t => {
   const service = new CuratorService(fixture.host, fixture.service.config, { openDomain: async () => { throw failure }, providers: fixture.providers })
   t.after(async () => { await service.dispose(); await fixture.cleanup() })
   await assert.rejects(service.initialize(), error => error === failure)
-  await assert.rejects(service.action({ operation: 'config-read', args: {} }, fixture.actor, new AbortController().signal), error => error === failure)
+  const signal = new AbortController().signal
+  await assert.rejects(service.action({ operation: 'config-read', args: {} }, fixture.actor, signal), error => error === failure)
+  await assert.rejects(service.action({ operation: 'style-create', args: { operationId: 'must-not-write', name: 'Unavailable collection' } }, fixture.actor, signal), error => error === failure)
+  await assert.rejects(service.whenReady(signal), error => error === failure)
+})
+
+test('read-only projections are available before recovery and native registration finish', { timeout: 15_000 }, async t => {
+  const fixture = await serviceFixture(), { service, repository } = fixture
+  const recovering = Promise.withResolvers<void>(), finishRecovery = Promise.withResolvers<void>(), finishRegistration = Promise.withResolvers<void>()
+  t.mock.method(ReferenceOrganization.prototype, 'recover', async () => { recovering.resolve(); await finishRecovery.promise })
+  t.after(async () => { finishRecovery.resolve(); finishRegistration.resolve(); await fixture.cleanup() })
+  const initialization = service.initialize(), signal = new AbortController().signal
+  const unregister = service.registerReadiness(service.whenInitialized(signal).then(() => finishRegistration.promise))
+  t.after(unregister)
+  let wrote = false, stopped = false, ready = false
+  const write = fixture.action('style-create', { operationId: 'after-recovery', name: 'New collection' }).then(() => { wrote = true })
+  const stop = service.stopSessionTasks(brandString<SessionId>('startup-test-session')).then(() => { stopped = true })
+  const complete = service.whenReady(signal).then(() => { ready = true })
+  await recovering.promise
+  const snapshot = await fixture.action('snapshot', { includeImages: false, includeRunSummaries: false, includeStyleSamples: false })
+  assert.ok(snapshot && typeof snapshot === 'object' && 'collectionPaging' in snapshot && snapshot.collectionPaging)
+  const config = await fixture.action('config-read')
+  assert.ok(config && typeof config === 'object' && 'revision' in config)
+  assert.equal(repository.recordIds('style').length, 0)
+  assert.deepEqual([wrote, stopped, ready], [false, false, false])
+  finishRecovery.resolve(); await initialization
+  assert.deepEqual([wrote, stopped, ready], [false, false, false], 'even completed recovery cannot bypass a pending native registration')
+  finishRegistration.resolve(); await Promise.all([write, stop, complete])
+  assert.deepEqual([wrote, stopped, ready], [true, true, true])
+  assert.equal(repository.list('style')[0]?.name, 'New collection')
 })
 
 test('background mounting registers entry points before storage finishes and keeps recovery controllable', { timeout: 15_000 }, async t => {

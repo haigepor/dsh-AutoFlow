@@ -6,11 +6,13 @@ import { readFile, readdir, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { z } from 'zod'
+import { contentDigest } from '../src/domain/repository.ts'
 import { ServerReferences } from '../src/host/server-references.ts'
 import type { HttpClient } from '../src/media/network.ts'
-import type { Json } from '../src/shared/model.ts'
+import { imageVersionSchema, type Json } from '../src/shared/model.ts'
 import { groupServerReferences, serverReferenceCatalogSchema, serverReferenceCredential, serverReferenceReceiptSchema } from '../src/shared/server-references.ts'
 import { serviceFixture } from './helpers/service-fixture.ts'
+import { storageFixture } from './helpers/storage-fixture.ts'
 
 const bucket = 'https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com'
 const host = 'https://workbench.example.test'
@@ -330,4 +332,48 @@ test('server references isolate preview fallback cache and self-heal poisoned ke
     assert.deepEqual(await f.files.read(assets[0]!.originalBlob!), f.referenceImage)
     assert.deepEqual(await readFile(keyCacheFile), f.referenceImage)
   } finally { await f.cleanup() }
+})
+
+test('saved server references verify local blobs without opening an unrelated version file', async t => {
+  const f = await fixture()
+  t.after(f.cleanup)
+  const storage = await storageFixture()
+  t.after(storage.cleanup)
+  const reads: string[] = []
+  const openUnit = storage.backend.kv.open.bind(storage.backend.kv)
+  storage.backend.kv.open = async descriptor => {
+    const unit = await openUnit(descriptor), read = unit.readRecordSync?.bind(unit)
+    if (read && descriptor.name.endsWith('_delta_v1')) unit.readRecordSync = (table, key) => {
+      if (table === 'records') reads.push(key)
+      return read(table, key)
+    }
+    return unit
+  }
+  f.authorize()
+  const catalog = z.object({ value: serverReferenceCatalogSchema }).parse(await (await f.data('server-reference-list')).json()).value
+  const selected = catalog.items.find(item => item.itemId === 'selected')!
+  const style = z.object({ id: z.string() }).parse(await f.action('style-create', { operationId: 'scope-style', name: 'Scoped reads' }))
+  await f.action('server-reference-import', { styleId: style.id, expectedRevision: 1, snapshotId: catalog.snapshotId, keys: [selected.key], role: 'positive', operationId: randomUUID() })
+  const aggregateId = 'server-reference-image:' + selected.key
+  const manifest = f.repository.manifestState(aggregateId)!
+  const images = f.repository.listIn(aggregateId, 'imageVersion').map(image => ({ ...image, profileId: storage.profileId }))
+  const assets = f.repository.listIn(aggregateId, 'asset').map(asset => ({ ...asset, profileId: storage.profileId }))
+  const unrelated = imageVersionSchema.parse({ ...images[0], id: 'unrelated', assetId: 'other-asset' })
+  const coldKey = 'imageVersion-' + contentDigest(unrelated).slice(10)
+  let opened = await storage.open()
+  await opened.repository.commit({ aggregateId, expectedRevision: 0, operationId: 'server-image', request: {}, records: [...assets, ...images], state: manifest.state })
+  await opened.repository.commit({ aggregateId: 'other', expectedRevision: 0, operationId: 'other-image', request: {}, records: [unrelated], state: {} })
+  await opened.close()
+  const signal = new AbortController().signal
+  for (const purpose of ['availability', 'preview']) {
+    reads.length = 0
+    opened = await storage.open()
+    const domain = storage.domain(opened.repository)
+    const saved = new ServerReferences(() => domain, f.files, f.host.credentials, () => f.service.config)
+    if (purpose === 'availability') assert.equal(await saved.hasAvailableImage(selected.key, signal), true)
+    else assert.ok((await saved.previewByKey(selected.key, storage.actor, signal)).bytes.length > 0)
+    assert.ok(reads.some(key => key.startsWith('imageVersion-')))
+    assert.ok(!reads.includes(coldKey))
+    await opened.close()
+  }
 })

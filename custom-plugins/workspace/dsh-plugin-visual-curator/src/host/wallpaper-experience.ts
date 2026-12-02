@@ -6,7 +6,7 @@ import type { DomainActor, RunRecord } from '../shared/model.ts'
 import { wallpaperExperienceSchema, wallpaperDistillationSchema, wallpaperStateSchema, wallpaperPromptBundleSchema, type WallpaperExperience, type WallpaperState } from '../shared/wallpaper.ts'
 import { wallpaperBaseSkill, wallpaperPromptBundle } from '../shared/wallpaper-prompts.ts'
 import type { CuratorConfig } from './config.ts'
-import { executionSchema, specOf, dataOf, toJson, type RunEngine, type Worker, type WorkContext } from './runtime.ts'
+import { runAggregateId, executionSchema, specOf, dataOf, toJson, type RunEngine, type Worker, type WorkContext } from './runtime.ts'
 import type { StructuredVisionProvider, VisionInput } from '../media/index.ts'
 import { visionBounds } from './providers.ts'
 import { CuratorError } from '../shared/errors.ts'
@@ -105,7 +105,7 @@ export class WallpaperExperienceStore {
     for (const row of state.cases.slice().reverse()) if (row.learningEligible && !holdout.has(row.familyId) && !trainingByFamily.has(row.familyId)) trainingByFamily.set(row.familyId, row)
     const training = [...trainingByFamily.values()]
     const fresh = training.filter(row => !used.has(row.familyId)), distill = fresh.length >= config.wallpaper.learningInterval
-    if (!config.wallpaper.learningEnabled || this.deps.domain.repository.list('run').some(run => specOf(run).fixed.wallpaperLearning === true && ['created', 'running', 'pausing', 'paused', 'interrupted'].includes(run.status))) return
+    if (!config.wallpaper.learningEnabled || this.deps.domain.repository.some('run', run => specOf(run).fixed.wallpaperLearning === true && ['created', 'running', 'pausing', 'paused', 'interrupted'].includes(run.status))) return
     const candidate = distill ? undefined : state.versions.slice().reverse().find(row => row.status === 'pending-evidence' && row.reason !== 'requires-new-generation' && row.reason !== 'benchmark-overlap')
     if (!distill && (!candidate || holdout.size < config.wallpaper.minBenchmarks)) return
     const chosen = (distill ? fresh : training).slice(0, config.wallpaper.learningInterval), benchmarks = state.cases.filter(row => row.benchmark).sort((a, b) => (a.confirmedAt ?? '').localeCompare(b.confirmedAt ?? ''))
@@ -142,7 +142,7 @@ export class WallpaperExperienceStore {
         const baseline = start.versions.find(row => row.id === ctx.spec.input.activeVersion)!
         if (!baseline) throw new CuratorError('reference-unavailable', 'wallpaper-distill', 'The frozen active guidance is unavailable.')
         const input: VisionInput = { wallpaperPrompt: prompts.distill, requestId: `${ctx.runId}:distill`, taskBrief: JSON.stringify(ctx.spec.input.caseEvidence), rules: [], images: [], usage: { templateVersion: 1, activeGuidance: baseline.content, maxGuidanceChars: config.wallpaper.maxSkillChars - baseSkill.length - 36, noNewGenerationForEvaluation: true } }
-        const bundle = toJson(provider.describeRequest(input, 'wallpaper-distill')), previous = this.deps.domain.repository.list('request').find(row => row.runId === ctx.runId && row.state === 'committed' && row.requestDigest === contentDigest(bundle))
+        const bundle = toJson(provider.describeRequest(input, 'wallpaper-distill')), previous = this.deps.domain.repository.findIn(runAggregateId(this.deps.domain.repository, ctx.runId), 'request', row => row.runId === ctx.runId && row.state === 'committed' && row.requestDigest === contentDigest(bundle))
         const proposal = previous ? wallpaperDistillationSchema.parse(z.object({ output: z.unknown() }).parse(previous.data).output) : await ctx.request('vision', bundle, async (signal, metadata) => wallpaperDistillationSchema.parse(await provider.wallpaper(input, 'wallpaper-distill', visionBounds(config, ctx, signal, metadata))))
         if (proposal.evidenceCaseIds.some(id => !caseIds.includes(id))) throw new CuratorError('invalid-input', 'wallpaper-distill', 'The proposed Skill cites an unavailable case.')
         const content = `${baseSkill}\n## Model-authored case guidance\n\n${proposal.guidance}\n`, id = contentDigest(content).slice(10)
