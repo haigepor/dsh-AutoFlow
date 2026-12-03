@@ -316,7 +316,7 @@ export const sv: Record<string, string> = {
   settingsOpenToolsTitle: 'Injicera sidopanel-öppningsverktyg för modellen',
   settingsOpenToolsDesc: 'När aktiverat kan modellen öppna filer, mappar och HTTP(S)-sidor i sidopanelen via sidebar_open-verktyget (av som standard)',
   settingsCustomCssTitle: 'Anpassad CSS',
-  settingsCustomCssPlaceholder: '/* t.ex. byt den nedre arbetsbänken till monospace-typsnittet */\n[data-dsh-bottom-panel] {\n  font-family: var(--dsw-font-mono);\n}',
+  settingsCustomCssPlaceholder: '/* t.ex. byt den nedre arbetsbänken till monospace-typsnittet */\n[data-dsh-bottom-panel] {\n  font-family: var(--ds-font-family-code);\n}',
   settingsSaveFailed: 'Kunde inte spara',
   settingsConflict: 'Inställningen ändrades i ett annat fönster — vänligen försök igen',
   binaryNoPreview: 'Denna filtyp kan inte förhandsgranskas',

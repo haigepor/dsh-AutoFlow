@@ -277,7 +277,7 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
 
   const catalogActions = <>
     {props.overridden && <Button variant={props.connecting === true ? 'outline' : 'ghost'} size={props.connecting === true ? 'md' : 'sm'}
-      className={props.connecting === true ? undefined : styles['linkButton']} disabled={props.disabled} onClick={reset}>
+      disabled={props.disabled} onClick={reset}>
       {props.t('resetModels')}
     </Button>}
     {props.connecting === true ? addAction : null}

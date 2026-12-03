@@ -12,6 +12,7 @@ const drawings = new Map([
   ['ui-chat/src/client/chat/TurnNavigator.module.css', '.mark'],
   ['ui-trajectory/src/client/TrajectoryToolbar.module.css', '.controlTrack'],
 ])
+const retainedRadii = JSON.parse(readFileSync(new URL('./expected/radius-exceptions.expected.json', import.meta.url), 'utf8')) as Record<string, string[]>
 
 /**
  * Find finite component radii that bypass the theme or reference an absent radius token.
@@ -38,7 +39,6 @@ describe('component radius scale', () => {
   })
 
   it('keeps client component radii on the shared scale with exact package-owned exceptions', () => {
-    const exceptions = JSON.parse(readFileSync(new URL('./expected/radius-exceptions.expected.json', import.meta.url), 'utf8')) as Record<string, string[]>
     const failures = Object.fromEntries(packageStylesheets()
       .filter(file => file.includes('/packages/client/') && file.includes('/src/') && !file.includes('/src/styles/'))
       .map((file): [string, string[]] => {
@@ -47,6 +47,14 @@ describe('component radius scale', () => {
           .filter(failure => drawing === undefined || !failure.startsWith(`${drawing}:`))
         return [file.slice(file.indexOf('/packages/client/') + '/packages/client/'.length), radii]
       }).filter(([, radii]) => radii.length > 0))
-    expect(failures).toEqual(exceptions)
+    expect(failures).toEqual(retainedRadii)
+  })
+
+  it('does not extend a retained radius to a new selector, property or value', () => {
+    const retained = retainedRadii['ui-deliverables/src/client/ChangedFiles.module.css']!
+    expect(unscaledRadii('.card { border-radius: 18px; }')).toEqual(retained)
+    expect(unscaledRadii('.other { border-radius: 18px; }')).not.toEqual(retained)
+    expect(unscaledRadii('.card { border-top-left-radius: 18px; }')).not.toEqual(retained)
+    expect(unscaledRadii('.card { border-radius: 17px; }')).not.toEqual(retained)
   })
 })

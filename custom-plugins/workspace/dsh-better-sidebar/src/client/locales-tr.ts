@@ -333,7 +333,7 @@ export const tr: Record<string, string> = {
   settingsOpenToolsTitle: 'Model için kenar çubuğu açma aracı enjekte et',
   settingsOpenToolsDesc: 'Etkinleştirildiğinde model, sidebar_open aracıyla kenar çubuğunda dosyaları, klasörleri ve HTTP(S) sayfalarını açabilir (varsayılan kapalı)',
   settingsCustomCssTitle: 'Özel CSS',
-  settingsCustomCssPlaceholder: '/* örn. alt çalışma tezgâhını eşaralıklı yazı tipine geçir */\n[data-dsh-bottom-panel] {\n  font-family: var(--dsw-font-mono);\n}',
+  settingsCustomCssPlaceholder: '/* örn. alt çalışma tezgâhını eşaralıklı yazı tipine geçir */\n[data-dsh-bottom-panel] {\n  font-family: var(--ds-font-family-code);\n}',
   settingsSaveFailed: 'Kaydetme başarısız',
   settingsConflict: 'Ayar başka bir pencerede değiştirildi — lütfen yeniden deneyin',
   binaryNoPreview: 'Bu dosya türü önizlenemiyor',

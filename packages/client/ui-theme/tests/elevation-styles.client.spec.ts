@@ -317,6 +317,12 @@ function wideFilledDividers(css: string): string[] {
   return wide
 }
 
+function hasRetainedWorkspaceDivider(css: string): boolean {
+  return parseRules(css).some(rule => rule.selectors.join(', ') === '.taskGroupList::before'
+    && rule.declarations.some(([property, value]) => property === 'width' && value === '1px')
+    && rule.declarations.some(([property, value]) => property === 'background' && value === 'var(--dsw-alias-border-l2)'))
+}
+
 describe('neutral solid borders are hairlines', () => {
   /**
    * Spinner ring tracks, keyed `<basename> <selector>`: the border is the
@@ -336,7 +342,7 @@ describe('neutral solid borders are hairlines', () => {
     expect(wideFilledDividers('.a { background: var(--dsw-alias-border-l2); height: 0.5px; }')).toEqual([])
   })
 
-  it('keeps shared hairlines and exact retained AutoFlow model-page borders', () => {
+  it('keeps shared hairlines and exact retained AutoFlow borders', () => {
     // Buttons, inputs, cards, and separators share the hairline weight;
     // dashed affordances and state-colored borders are out of scope.
     const wide = packageStylesheets().flatMap((file) => {
@@ -347,13 +353,22 @@ describe('neutral solid borders are hairlines', () => {
       return wideNeutralBorders(readFileSync(file, 'utf8'), exempt)
         .map(line => `${file} ${line}`)
     })
-    // 模型页已确认的 1px 边框逐项固定；新增选择器、属性或宽度仍会使检查失败。
+    // 已接受的 1px 边框逐项固定；新增选择器、属性或宽度仍会使检查失败。
     const retained = JSON.parse(readFileSync(new URL('./expected/autoflow-neutral-borders.expected.json', import.meta.url), 'utf8')) as Record<string, string[]>
     const actual = Object.fromEntries(packageStylesheets().map((file): [string, string[]] => {
       const rows = wide.filter(line => line.startsWith(file + ' ')).map(line => line.slice(file.length + 1))
       return [file.slice(file.indexOf('/packages/') + '/packages/'.length), rows]
     }).filter(([, rows]) => rows.length > 0))
     expect(actual).toEqual(retained)
+  })
+
+  it('does not extend a retained border to a new selector, property or value', () => {
+    const retained = JSON.parse(readFileSync(new URL('./expected/autoflow-neutral-borders.expected.json', import.meta.url), 'utf8')) as Record<string, string[]>
+    const expected = retained['client/ui-chat/src/client/chat/ContextInjectionRow.module.css']!
+    expect(wideNeutralBorders('.detail + .detail { border-top: 1px solid var(--dsw-alias-border-l3); }')).toEqual(expected)
+    expect(wideNeutralBorders('.other { border-top: 1px solid var(--dsw-alias-border-l3); }')).not.toEqual(expected)
+    expect(wideNeutralBorders('.detail + .detail { border-bottom: 1px solid var(--dsw-alias-border-l3); }')).not.toEqual(expected)
+    expect(wideNeutralBorders('.detail + .detail { border-top: 2px solid var(--dsw-alias-border-l3); }')).not.toEqual(expected)
   })
 
   it('rejects thick neutral inset strokes while allowing hairlines and state colors', () => {
@@ -374,13 +389,23 @@ describe('neutral solid borders are hairlines', () => {
     expect(wide).toEqual([])
   })
 
-  it('draws every filled divider line at 0.5px under packages/', () => {
+  it('keeps filled dividers at 0.5px except the retained Workspace tree line', () => {
     // A separator drawn as a filled box — 1px tall or wide with a border-token
     // background (menu separators, the conversation header seam, markdown hr,
     // vertical rails) — is the same hairline as a border. Visually-hidden 1px
     // clip boxes carry no border-token background and stay exempt.
     const wide = packageStylesheets().flatMap(file =>
-      wideFilledDividers(readFileSync(file, 'utf8')).map(line => `${file} ${line}`))
-    expect(wide).toEqual([])
+      wideFilledDividers(readFileSync(file, 'utf8')).map(line => `${file.split('/packages/')[1]} ${line}`))
+    expect(wide).toEqual(['client/ui-workspace/src/client/rows/WorkspaceBrowser.module.css .taskGroupList::before width: 1px'])
+    const source = readFileSync(new URL('../../ui-workspace/src/client/rows/WorkspaceBrowser.module.css', import.meta.url), 'utf8')
+    expect(hasRetainedWorkspaceDivider(source)).toBe(true)
+  })
+
+  it('does not retain a changed tree-line selector, width or surface', () => {
+    const source = '.taskGroupList::before { width: 1px; background: var(--dsw-alias-border-l2); }'
+    expect(hasRetainedWorkspaceDivider(source)).toBe(true)
+    expect(hasRetainedWorkspaceDivider(source.replace('.taskGroupList', '.other'))).toBe(false)
+    expect(hasRetainedWorkspaceDivider(source.replace('1px', '2px'))).toBe(false)
+    expect(hasRetainedWorkspaceDivider(source.replace('border-l2', 'border-l3'))).toBe(false)
   })
 })

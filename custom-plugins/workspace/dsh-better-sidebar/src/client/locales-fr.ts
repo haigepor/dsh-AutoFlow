@@ -326,7 +326,7 @@ export const fr: Record<string, string> = {
   settingsOpenToolsTitle: 'Injecter l\'outil d\'ouverture latérale pour le modèle',
   settingsOpenToolsDesc: 'Une fois activé, le modèle peut ouvrir des fichiers, dossiers et pages HTTP(S) dans la barre latérale via l\'outil sidebar_open (désactivé par défaut)',
   settingsCustomCssTitle: 'CSS personnalisé',
-  settingsCustomCssPlaceholder: '/* ex. : passer le plan de travail inférieur à la police monospace */\n[data-dsh-bottom-panel] {\n  font-family: var(--dsw-font-mono);\n}',
+  settingsCustomCssPlaceholder: '/* ex. : passer le plan de travail inférieur à la police monospace */\n[data-dsh-bottom-panel] {\n  font-family: var(--ds-font-family-code);\n}',
   settingsSaveFailed: 'Échec de l’enregistrement',
   settingsConflict: 'Les réglages ont été modifiés par une autre fenêtre, veuillez réessayer',
   binaryNoPreview: 'Ce type de fichier ne prend pas en charge l’aperçu',

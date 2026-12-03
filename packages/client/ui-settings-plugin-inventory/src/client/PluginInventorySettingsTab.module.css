@@ -105,14 +105,15 @@
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  box-shadow: var(--dsw-shadow-soft);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
+  border: 0;
+  box-shadow: var(--dsw-elevation-panel);
   border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-bg-layer-1);
 }
 
 .card[data-open='true'] {
-  border-color: var(--dsw-alias-border-l3);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
 }
 
 /* The other card in an expanded card's row keeps its own height instead of

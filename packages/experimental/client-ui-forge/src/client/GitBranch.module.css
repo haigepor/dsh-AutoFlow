@@ -23,8 +23,6 @@
 .trigger:focus-visible, .branchPicker:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color); outline-offset: 1px; }
 .branch { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dialog[role='dialog'] {
-  --dsw-specific-menu: var(--dsw-alias-bg-layer-1);
-  --dsw-menu-backdrop-filter: none;
   container: git-dialog / inline-size;
   width: min(560px, 100%);
   max-height: 100%;

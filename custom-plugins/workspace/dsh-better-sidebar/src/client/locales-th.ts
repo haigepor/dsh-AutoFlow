@@ -333,7 +333,7 @@ export const th: Record<string, string> = {
   settingsOpenToolsTitle: 'ฉีดเครื่องมือเปิดแถบด้านข้างสำหรับโมเดล',
   settingsOpenToolsDesc: 'เมื่อเปิดใช้ โมเดลสามารถเปิดไฟล์ โฟลเดอร์ และหน้า HTTP(S) ในแถบด้านข้างผ่านเครื่องมือ sidebar_open (ปิดเป็นค่าเริ่มต้น)',
   settingsCustomCssTitle: 'CSS ที่กำหนดเอง',
-  settingsCustomCssPlaceholder: '/* เช่น เปลี่ยนเวิร์กเบนช์ด้านล่างเป็นฟอนต์โมโนสเปซ */\n[data-dsh-bottom-panel] {\n  font-family: var(--dsw-font-mono);\n}',
+  settingsCustomCssPlaceholder: '/* เช่น เปลี่ยนเวิร์กเบนช์ด้านล่างเป็นฟอนต์โมโนสเปซ */\n[data-dsh-bottom-panel] {\n  font-family: var(--ds-font-family-code);\n}',
   settingsSaveFailed: 'บันทึกล้มเหลว',
   settingsConflict: 'การตั้งค่าถูกเปลี่ยนในหน้าต่างอื่น — โปรดลองอีกครั้ง',
   binaryNoPreview: 'ไม่สามารถพรีวิวประเภทไฟล์นี้ได้',

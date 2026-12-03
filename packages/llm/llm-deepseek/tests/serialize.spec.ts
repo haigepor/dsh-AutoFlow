@@ -363,8 +363,9 @@ describe('Messages request conversion', () => {
     expect(() => resolveAdapterOptions({ thinking: 'disabled', models: [{ id: MODEL, defaultReasoningEffort: 'high' }] })).toThrow(/not supported/)
   })
 
-  it('disables thinking for titles, passes temperature with thinking and refuses unsupported effort', () => {
-    expect(body([user()], { purpose: 'session-title', temperature: 0 })).toMatchObject({ thinking: { type: 'disabled' }, temperature: 0 })
+  it('retains selected title reasoning, passes temperature and refuses unsupported effort', () => {
+    expect(body([user()], { purpose: 'session-title', reasoningEffort: brandString<ReasoningEffortId>('low'), temperature: 0 }))
+      .toMatchObject({ thinking: { type: 'enabled' }, output_config: { effort: 'low' }, temperature: 0 })
     expect(body([user()], { reasoningEffort: brandString<ReasoningEffortId>('off'), temperature: 0 }))
       .toMatchObject({ thinking: { type: 'disabled' }, temperature: 0 })
     expect(body([user()], { temperature: 0 })).toMatchObject({ thinking: { type: 'enabled' }, temperature: 0 })
@@ -374,6 +375,15 @@ describe('Messages request conversion', () => {
     expect(() => serialize(options({ reasoningEffort: brandString<ReasoningEffortId>('high') }), disabled, [user()], new Map(), () => undefined)).toThrow(/effort/)
     const capped = resolveAdapterOptions({ models: [{ id: MODEL, maxTokens: 321 }] })
     expect(serialize(options(), capped, [user()], new Map(), () => undefined).max_tokens).toBe(321)
+  })
+
+  it('applies the same declared model efforts to title requests', () => {
+    const configured = resolveAdapterOptions({ models: [{ id: MODEL, reasoningEfforts: ['low'], defaultReasoningEffort: 'low' }] })
+    const request = serialize(options({ purpose: 'session-title' }), configured, [user()], new Map(), () => undefined)
+    expect(request.thinking).toEqual({ type: 'enabled' })
+    expect(request.output_config).toEqual({ effort: 'low' })
+    expect(() => serialize(options({ purpose: 'session-title', reasoningEffort: brandString<ReasoningEffortId>('off') }),
+      configured, [user()], new Map(), () => undefined)).toThrow(expect.objectContaining({ code: 'UNSUPPORTED_REASONING_EFFORT' }))
   })
 
   it.each([

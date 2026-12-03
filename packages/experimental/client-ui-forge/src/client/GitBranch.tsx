@@ -180,7 +180,7 @@ export function GitBranch({
         <IconChevronDownOutlineRegular size={12} />
       </button>
     </Tooltip>
-    <Modal open={open} title={title} onClose={close} headless className={clsx(css.dialog, hasChanges && css.withChanges)}>
+    <Modal open={open} title={title} onClose={close} surface="opaque" headless className={clsx(css.dialog, hasChanges && css.withChanges)}>
       <div className={css.body} data-forge-git-panel="" aria-busy={pending || loading}>
         <header className={css.header}>
           <h2>{title}</h2>

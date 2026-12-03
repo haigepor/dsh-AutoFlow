@@ -73,6 +73,13 @@ function unpairedFullRound(css: string): string[] {
     .map(rule => `${rule.selectors.join(', ')}: ${rule.declarations.find(([name]) => name === 'border-radius')?.[1]}`)
 }
 
+const retainedFullRound = [
+  'client/ui-chat/src/client/chat/AssistantMarkdown.module.css .root .body blockquote::before: 999px',
+  'client/ui-chat/src/client/chat/TurnNavigator.module.css .mark::before: 999px',
+  'client/ui-plugin-manager/src/client/PluginManagerPage.module.css .bundleExampleArrow: 50%',
+  'client/ui-schedule/src/client/TaskManagerPage.module.css .rowState: 999px',
+]
+
 describe('full-round radii keep circular corners', () => {
   it('rejects a full-round radius without the pairing', () => {
     expect(unpairedFullRound('.a { border-radius: 50%; }')).toEqual(['.a: 50%'])
@@ -87,9 +94,15 @@ describe('full-round radii keep circular corners', () => {
     const unpaired = packageStylesheets().flatMap(file =>
       unpairedFullRound(readFileSync(file, 'utf8')).map(selectors => `${file.split('/packages/')[1]} ${selectors}`))
     // These retained decorations follow the global corner preference, including superellipse.
-    expect(unpaired).toEqual([
-      'client/ui-chat/src/client/chat/AssistantMarkdown.module.css .root .body blockquote::before: 999px',
-      'client/ui-plugin-manager/src/client/PluginManagerPage.module.css .bundleExampleArrow: 50%',
-    ])
+    expect(unpaired).toEqual(retainedFullRound)
+  })
+
+  it('does not extend retained decorations to new selectors or changed radii', () => {
+    const file = 'client/ui-chat/src/client/chat/TurnNavigator.module.css'
+    const retained = (source: string) => unpairedFullRound(source)
+      .every(value => retainedFullRound.includes(`${file} ${value}`))
+    expect(retained('.mark::before { border-radius: 999px; }')).toBe(true)
+    expect(retained('.other::before { border-radius: 999px; }')).toBe(false)
+    expect(retained('.mark::before { border-radius: 1000px; }')).toBe(false)
   })
 })

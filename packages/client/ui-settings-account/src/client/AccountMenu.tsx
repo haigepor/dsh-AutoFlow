@@ -39,7 +39,7 @@ export function AccountMenu({
   return <div className={css.root}>
     {signInNotice > 0 && <Toast key={signInNotice} text={t('modelSignInRequired')} onDone={() => { setSignInNotice(0) }} />}
     {expiryNotice && <Toast text={t('sessionExpired')} onDone={() => { setExpiryNotice(false) }} />}
-    <div className={css.notifications} hidden={!wide}>{renderSlot('settings.launcher.notifications', {
+    <div hidden={!wide}>{renderSlot('settings.launcher.notifications', {
       active: signedIn && !account.desktopOnboardingVisible && !account.onboarding, openAccount,
     })}</div>
     <Tooltip disabled={settingsOpen} label={t('settings')} shortcutKeys={settingsShortcut?.keys}>

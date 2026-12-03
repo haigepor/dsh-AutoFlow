@@ -331,7 +331,7 @@ export const nl: Record<string, string> = {
   settingsOpenToolsTitle: 'Zijbalk-openen-tool voor het model injecteren',
   settingsOpenToolsDesc: 'Indien ingeschakeld kan het model bestanden, mappen en HTTP(S)-pagina\'s in de zijbalk openen via de sidebar_open-tool (standaard uit)',
   settingsCustomCssTitle: 'Aangepaste CSS',
-  settingsCustomCssPlaceholder: '/* bijv. zet de onderste werkbank op het monospace-lettertype */\n[data-dsh-bottom-panel] {\n  font-family: var(--dsw-font-mono);\n}',
+  settingsCustomCssPlaceholder: '/* bijv. zet de onderste werkbank op het monospace-lettertype */\n[data-dsh-bottom-panel] {\n  font-family: var(--ds-font-family-code);\n}',
   settingsSaveFailed: 'Opslaan mislukt',
   settingsConflict: 'De instelling is in een ander venster gewijzigd — probeer het opnieuw',
   binaryNoPreview: 'Dit bestandstype kan niet worden gepreviewed',

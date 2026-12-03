@@ -324,7 +324,7 @@ export const it: Record<string, string> = {
   settingsOpenToolsTitle: 'Iniettare lo strumento di apertura della barra laterale per il modello',
   settingsOpenToolsDesc: 'Se attivato, il modello può aprire file, cartelle e pagine HTTP(S) nella barra laterale tramite lo strumento sidebar_open (disattivato per impostazione predefinita)',
   settingsCustomCssTitle: 'CSS personalizzato',
-  settingsCustomCssPlaceholder: '/* es. passa la workbench inferiore al carattere monospace */\n[data-dsh-bottom-panel] {\n  font-family: var(--dsw-font-mono);\n}',
+  settingsCustomCssPlaceholder: '/* es. passa la workbench inferiore al carattere monospace */\n[data-dsh-bottom-panel] {\n  font-family: var(--ds-font-family-code);\n}',
   settingsSaveFailed: 'Salvataggio non riuscito',
   settingsConflict: 'L’impostazione è stata modificata in un’altra finestra — riprovi',
   binaryNoPreview: 'Questo tipo di file non può essere visualizzato in anteprima',

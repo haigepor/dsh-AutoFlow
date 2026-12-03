@@ -57,6 +57,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .entry { transition: none; }
-  .entry:hover,
   .entry:active { transform: none; }
+
+  @media (hover: hover) {
+    .entry:hover { transform: none; }
+  }
 }

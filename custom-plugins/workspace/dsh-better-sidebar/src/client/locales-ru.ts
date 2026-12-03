@@ -330,7 +330,7 @@ export const ru: Record<string, string> = {
   settingsOpenToolsTitle: 'Внедрить инструмент открытия в боковой панели для модели',
   settingsOpenToolsDesc: 'Если включено, модель может открывать файлы, папки и HTTP(S)-страницы в боковой панели с помощью инструмента sidebar_open (по умолчанию выключено)',
   settingsCustomCssTitle: 'Пользовательский CSS',
-  settingsCustomCssPlaceholder: '/* напр.: переключить нижнюю панель на моноширинный шрифт */\n[data-dsh-bottom-panel] {\n  font-family: var(--dsw-font-mono);\n}',
+  settingsCustomCssPlaceholder: '/* напр.: переключить нижнюю панель на моноширинный шрифт */\n[data-dsh-bottom-panel] {\n  font-family: var(--ds-font-family-code);\n}',
   settingsSaveFailed: 'Не удалось сохранить',
   settingsConflict: 'Настройки были изменены в другом окне — повторите',
   binaryNoPreview: 'Этот тип файла не поддерживает предпросмотр',

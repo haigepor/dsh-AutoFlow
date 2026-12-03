@@ -11,6 +11,7 @@ interface ModalBaseProps {
   onClose: () => void
   title: string
   tone?: 'warning'
+  surface?: 'glass' | 'opaque'
   description?: string
   children?: ReactNode
   footer?: ReactNode
@@ -34,6 +35,7 @@ type ModalProps = ModalBaseProps & (
  * dialog, Escape belongs to that menu first.
  * @param props.title - dialog heading (aria-label in every mode).
  * @param props.tone - warning adds an amber title icon and compact title-to-body spacing; ignored for headless dialogs.
+ * @param props.surface - card material; glass by default, opaque uses the page surface without backdrop sampling.
  * @param props.closeLabel - localized accessible close-button label.
  * @param props.description - optional supporting sentence under the title.
  * @param props.children - dialog body; mark its initial-focus control with
@@ -52,7 +54,7 @@ type ModalProps = ModalBaseProps & (
  */
 export function Modal({
   open, onClose, title, closeLabel, description, children, footer, className, contentClassName,
-  onKeyDownCapture, headless = false, backdropBlur = true, closeOnBackdropClick = true, shortcutModal, tone,
+  onKeyDownCapture, headless = false, backdropBlur = true, closeOnBackdropClick = true, shortcutModal, tone, surface = 'glass',
 }: ModalProps) {
   const dialog = useRef<HTMLDivElement>(null)
   useModalLayer(dialog, open, onClose)
@@ -66,7 +68,7 @@ export function Modal({
         ref={dialog}
         tabIndex={-1}
         data-shortcut-modal={shortcutModal}
-        className={clsx(css.dialog, !headless && tone === 'warning' && css.warning, className)}
+        className={clsx(css.dialog, surface === 'opaque' && css.opaque, !headless && tone === 'warning' && css.warning, className)}
         role="dialog"
         aria-modal="true"
         aria-label={title}

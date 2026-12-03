@@ -334,7 +334,7 @@ export const ar: Record<string, string> = {
   settingsOpenToolsTitle: 'حقن أداة فتح الشريط الجانبي للنموذج',
   settingsOpenToolsDesc: 'عند التفعيل، يمكن للنموذج فتح الملفات والمجلدات وصفحات HTTP(S) في الشريط الجانبي عبر أداة sidebar_open (معطّل افتراضياً)',
   settingsCustomCssTitle: 'CSS مخصّص',
-  settingsCustomCssPlaceholder: '/* مثال: استخدام الخط أحادي العرض في منصة العمل السفلية */\n[data-dsh-bottom-panel] {\n  font-family: var(--dsw-font-mono);\n}',
+  settingsCustomCssPlaceholder: '/* مثال: استخدام الخط أحادي العرض في منصة العمل السفلية */\n[data-dsh-bottom-panel] {\n  font-family: var(--ds-font-family-code);\n}',
   settingsSaveFailed: 'فشل الحفظ',
   settingsConflict: 'تغيّر الإعداد في نافذة أخرى — يُرجى إعادة المحاولة',
   binaryNoPreview: 'لا يمكن معاينة هذا النوع من الملفات',

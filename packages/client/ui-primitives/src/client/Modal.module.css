@@ -78,6 +78,11 @@
   animation: modalMaterialEnter var(--dsw-modal-enter-duration) var(--dsw-modal-enter-easing) backwards;
 }
 
+.opaque::before {
+  background: var(--dsw-alias-bg-layer-1);
+  backdrop-filter: none;
+}
+
 .content, .footer {
   animation: modalContentEnter var(--dsw-modal-enter-duration) var(--dsw-modal-enter-easing) backwards;
 }

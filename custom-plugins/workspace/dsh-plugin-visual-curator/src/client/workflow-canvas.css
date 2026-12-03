@@ -1327,7 +1327,7 @@
 .vc-image-storage-details code { display: block; margin-top: 4px; overflow-wrap: anywhere; }
 .vc-image-storage-transfer > .vc-image-storage-directory-heading, .vc-image-storage-transfer > progress { width: 100%; }
 .vc-search-agent-tasks { display: grid; gap: 8px; max-height: 280px; overflow: auto; }
-.vc-search-agent-task { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--dsw-alias-line-border); padding: 8px 0; min-width: 0; }
+.vc-search-agent-task { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--dsw-alias-border-l3); padding: 8px 0; min-width: 0; }
 .vc-search-agent-task > div { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
 .vc-search-agent-task > div > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vc-search-agent-task > code { flex-basis: 100%; overflow-wrap: anywhere; }

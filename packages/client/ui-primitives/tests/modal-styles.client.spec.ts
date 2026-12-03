@@ -2,9 +2,15 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-const css = readFileSync(new URL('../src/Modal.module.css', import.meta.url), 'utf8')
+const css = readFileSync(new URL('../src/client/Modal.module.css', import.meta.url), 'utf8')
 
 describe('Modal entry material', () => {
+  it('owns opaque card material without changing the shared menu tokens', () => {
+    const opaque = /\.opaque::before\s*\{([^}]*)\}/.exec(css)?.[1]
+    expect(opaque).toContain('background: var(--dsw-alias-bg-layer-1)')
+    expect(opaque).toContain('backdrop-filter: none')
+    expect(opaque).not.toMatch(/--dsw-(?:specific-menu|menu-backdrop-filter)\s*:/)
+  })
   it('keeps the material ancestor from becoming an opacity backdrop root', () => {
     const entry = /@keyframes modalEnter\s*\{([\s\S]*?)\n\}/.exec(css)?.[1]
     expect(entry).toBeDefined()

@@ -20,7 +20,11 @@ The target is fixed at [dsh-v0.2.3-alpha.3](https://github.com/deepseek-ai/deeps
 | Custom plugins | Migrate Visual Curator tools and cold observations, Codex image budgets, Style Prompt and Boot Animation to the alpha.3 APIs. Their source declares alpha.3 compatibility; independent plugin version numbers and remote releases do not change. |
 | Persistence | Keep all committed Session generations and finalized acknowledgements. Generated persistence verification reports 71 roots matching 38 history records. |
 
-Generated API, slot, configuration, dependency, tool and persistence references belong to the merged source. Verification logs distinguish integration regressions from failures reproduced at the saved pre-upgrade checkpoint. Native batch execution, model settings, desktop updates, source builds and isolated browser acceptance are recorded separately; an integration does not publish or install a desktop package.
+Shared styles use the current semantic tokens without changing the local palette or sidebar glyphs. Empty queue and goal contribution anchors reserve no composer space; populated contributions remain visible. Field explanations stay anchored while a model dialog scrolls, including narrow windows. Git dialogs select an opaque Modal surface without overriding nested menu materials.
+
+DeepSeek title requests serialize the reasoning effort selected before dispatch. Credential revocation cancels native search as well as generation and file operations; a failing credential-error callback preserves the original request error.
+
+Generated API, slot, configuration, dependency, tool and persistence references belong to the merged source. Verification logs distinguish integration regressions from failures reproduced at the saved pre-upgrade checkpoint. Native batch execution, model settings, desktop updates, source builds and isolated browser acceptance are recorded separately; an integration does not publish or install a desktop package. The candidate remains on the isolated integration branch while Visual Curator changes continue on `main-new`; writeback requires that work to stop and its final delta to be reconciled.
 
 ## `dsh-v0.2.2-rc.3` integration (2026-11-16)
 

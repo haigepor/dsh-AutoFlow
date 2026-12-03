@@ -394,7 +394,7 @@
 }
 
 .selectedRow {
-  border-color: var(--dsw-alias-border-main);
+  border-color: var(--dsw-alias-border-l2);
   background: var(--dsw-alias-interactive-bg-hover);
 }
 

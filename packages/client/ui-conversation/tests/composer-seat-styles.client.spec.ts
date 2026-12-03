@@ -71,3 +71,10 @@ describe('composer statistics row styles', () => {
     expect(trigger).toMatch(/padding:\s*1px 8px;/)
   })
 })
+
+describe('composer context visibility', () => {
+  it('hides retained contribution anchors when none contains rendered content', () => {
+    const selector = ".composerContext:not(:has(> :global([data-slot='conversation.input.context']) > :global([data-slot-item]):not(:empty)))"
+    expect(rule(conversationCss, selector)).toMatch(/display:\s*none;/)
+  })
+})

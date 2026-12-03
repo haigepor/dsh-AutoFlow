@@ -78,7 +78,7 @@ const scrollbarRules = parseRules(scrollbarCss)
 const sorted = (names: Iterable<string>): string[] => [...names].sort()
 
 /** Last value one selector declares for a property. */
-function declaration(rules: CssRule[], property: string, selectorPart: string): string | undefined {
+function declaration(rules: readonly CssRule[], property: string, selectorPart: string): string | undefined {
   return rules
     .filter(rule => rule.selectors.includes(selectorPart))
     .flatMap(rule => rule.declarations)
@@ -210,6 +210,39 @@ function isNonScrollingBackground(file: string, rule: CssRule, token: string): b
   }
   return key === 'client/ui-settings-models/src/client/ProviderConnect.module.css .page .footer'
     && token === '--dsw-specific-conversation-fill' && declarations.size === 1
+}
+
+/** Exact transparent scroll containers whose scrollbar material is owned by a parent component. */
+const HOSTED_SCROLLERS = new Map([
+  ['client/ui-sidebar-right/src/client/tabs/guide/GuideBody.module.css', ['.guide']],
+  ['client/ui-sidebar-terminal/src/client/terminal.module.css', ['.empty']],
+  ['experimental/client-ui-forge/src/client/GitBranch.module.css', ['.content', '.files']],
+])
+
+/** Sidebar bodies inherit Dockkit's l2 pair; the Git dialog inherits opaque Modal's l1 surface. */
+function inheritsDeclaredScrollbars(
+  file: string, rules: readonly CssRule[], dockkit: readonly CssRule[], modal: readonly CssRule[],
+): boolean {
+  const owner = file.slice(file.indexOf('/packages/') + '/packages/'.length)
+  const selectors = HOSTED_SCROLLERS.get(owner)
+  if (selectors === undefined) return false
+  const scrollers = rules.filter(rule => rule.declarations.some(([property, value]) =>
+    OVERFLOW_PROPERTIES.includes(property) && /\b(?:auto|scroll)\b/.test(value)))
+  if (scrollers.length !== selectors.length || !scrollers.every((rule, index) => rule.selectors.join(', ') === selectors[index])) return false
+  if (rules.some(rule => rule.selectors.some(selector => selectors.includes(selector)) && rule.declarations.some(([property]) =>
+    SURFACE_PROPERTIES.includes(property) || COLOUR_INDIRECTIONS.has(property)))) return false
+  if (owner === 'experimental/client-ui-forge/src/client/GitBranch.module.css') {
+    return declaration(modal, 'background', '.opaque::before') === 'var(--dsw-alias-bg-layer-1)'
+      && declaration(modal, 'backdrop-filter', '.opaque::before') === 'none'
+      && !modal.some(rule => rule.declarations.some(([property]) => COLOUR_INDIRECTIONS.has(property)))
+  }
+  return ['.paneBody', '.floatBody'].every((selector) => {
+    const host = dockkit.find(rule => rule.selectors.includes(selector)
+      && rule.declarations.some(([property, value]) => OVERFLOW_PROPERTIES.includes(property) && /\b(?:auto|scroll)\b/.test(value)))
+    if (host === undefined) return false
+    const values = new Map(host.declarations)
+    return [...COLOUR_INDIRECTIONS].every(property => values.get(property) === ELEVATED_REBIND.get(property))
+  })
 }
 
 for (const file of packageStylesheets()) {
@@ -461,6 +494,36 @@ describe('scrollbar.css rendering paths', () => {
 })
 
 describe('elevated surface rebinds', () => {
+  it('requires exact sidebar scroll ownership and complete pairs in both Dockkit body hosts', () => {
+    const file = fileURLToPath(new URL('../../ui-sidebar-right/src/client/tabs/guide/GuideBody.module.css', import.meta.url)).replaceAll('\\', '/')
+    const guide = '.guide { overflow-y: auto; }'
+    const pair = '--dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2); --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);'
+    const hosts = `.paneBody { overflow: auto; ${pair} } .floatBody { overflow: auto; ${pair} }`
+    expect(inheritsDeclaredScrollbars(file, parseRules(guide), parseRules(hosts), [])).toBe(true)
+    const terminal = file.replace('ui-sidebar-right/src/client/tabs/guide/GuideBody', 'ui-sidebar-terminal/src/client/terminal')
+    expect(inheritsDeclaredScrollbars(terminal, parseRules('.empty { overflow: auto; }'), parseRules(hosts), [])).toBe(true)
+    expect(inheritsDeclaredScrollbars(file.replace('ui-sidebar-right', 'ui-other'), parseRules(guide), parseRules(hosts), [])).toBe(false)
+    expect(inheritsDeclaredScrollbars(file, parseRules(guide.replace('.guide', '.other')), parseRules(hosts), [])).toBe(false)
+    expect(inheritsDeclaredScrollbars(file, parseRules(guide + '.other { overflow: auto; }'), parseRules(hosts), [])).toBe(false)
+    expect(inheritsDeclaredScrollbars(file, parseRules(guide + '.guide { background: var(--dsw-alias-bg-base); }'), parseRules(hosts), [])).toBe(false)
+    expect(inheritsDeclaredScrollbars(file, parseRules(guide), parseRules(hosts.replace('.floatBody', '.other')), [])).toBe(false)
+    expect(inheritsDeclaredScrollbars(file, parseRules(guide), parseRules(hosts.replace('--dsh-scrollbar-thumb-hover', '--other')), [])).toBe(false)
+    expect(inheritsDeclaredScrollbars(file, parseRules(guide), parseRules(hosts.replace('--dsw-alias-scrollbar-bg-l2', '--dsw-alias-scrollbar-bg-l1')), [])).toBe(false)
+  })
+
+  it('requires exact Git scroll ownership and the opaque Modal base surface', () => {
+    const file = fileURLToPath(new URL('../../../experimental/client-ui-forge/src/client/GitBranch.module.css', import.meta.url)).replaceAll('\\', '/')
+    const scrollers = '.content { overflow: auto; } .files { overflow: auto; }'
+    const modal = '.opaque::before { background: var(--dsw-alias-bg-layer-1); backdrop-filter: none; }'
+    expect(inheritsDeclaredScrollbars(file, parseRules(scrollers), [], parseRules(modal))).toBe(true)
+    expect(inheritsDeclaredScrollbars(file, parseRules(scrollers.replace('.files', '.other')), [], parseRules(modal))).toBe(false)
+    expect(inheritsDeclaredScrollbars(file, parseRules(scrollers + '.other { overflow: auto; }'), [], parseRules(modal))).toBe(false)
+    expect(inheritsDeclaredScrollbars(file, parseRules(scrollers + '.files { background: var(--dsw-alias-bg-layer-2); }'), [], parseRules(modal))).toBe(false)
+    expect(inheritsDeclaredScrollbars(file, parseRules(scrollers), [], parseRules(modal.replace('bg-layer-1', 'bg-layer-2')))).toBe(false)
+    expect(inheritsDeclaredScrollbars(file, parseRules(scrollers), [], parseRules(modal.replace('backdrop-filter: none', 'backdrop-filter: blur(16px)')))).toBe(false)
+    expect(inheritsDeclaredScrollbars(file, parseRules(scrollers), [], parseRules(modal + '.dialog { --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2); }'))).toBe(false)
+  })
+
   it('distinguishes exact fixed icons and sticky chrome from growing or scrolling elevated surfaces', () => {
     const file = fileURLToPath(new URL('../../ui-settings-models/src/client/ModelsDirectory.module.css', import.meta.url)).replaceAll('\\', '/')
     const rule = (source: string): CssRule => parseRules(source)[0]!
@@ -556,24 +619,19 @@ describe('elevated surface rebinds', () => {
     expect(elevatedSurfaces).not.toContain('--dsw-alias-bg-layer-1')
   })
 
-  it('every sheet that scrolls on an elevated surface rebinds', () => {
-    // The failure this closes: a scroll container on an elevated surface that
-    // nobody remembered to rebind renders the l1 thumb, which differs from l2
-    // only in the dark palette and only for that one surface — invisible both in
-    // review and in a light-palette screenshot. Four sheets shipped that way
-    // (ui-primitives Menu, InputBar, QuestionComposer, TodoPanel) and review
-    // caught them by hand, which is what this replaces.
-    //
-    // Surface-level, not element-level: the elevated card and the descendant
-    // that scrolls are separate rules, and CSS text does not say which contains
-    // which. What keeps that from over-reporting is the token FAMILY: only
-    // `--dsw-alias-bg-*` and `--dsw-specific-*` name a surface, so a floating
-    // button or an inline code span reaching the same rung is out of scope
-    // (ChatView's `.toBottom`, CodeBlock's banner). Geometry cannot make that
-    // call — a floating button carries a radius, a shadow, and a fixed size.
+  it('every elevated scroll surface has a local or declared host rebind', () => {
+    // CSS alone cannot connect a transparent scroll container to its ancestor.
+    // The coarse file scan requires a local pair unless exact scroll selectors
+    // declare a checked parent material; elevated sibling chrome does not own
+    // those scrollbars.
+    const dockkit = parseRules(readFileSync(new URL('../../ui-dockkit/src/client/components/dockkit.module.css', import.meta.url), 'utf8'))
+    const modal = parseRules(readFileSync(new URL('../../ui-primitives/src/client/Modal.module.css', import.meta.url), 'utf8'))
+    const missing: { file: string; surfaces: string[] }[] = []
     for (const [file, surfaces] of sheetSurfaces) {
       if (!surfaces.scrolls || surfaces.rebindsElevation) continue
-      expect([...surfaces.elevated], `${file} scrolls on an elevated surface without rebinding`).toEqual([])
+      if (inheritsDeclaredScrollbars(file, parseRules(readFileSync(file, 'utf8')), dockkit, modal)) continue
+      if (surfaces.elevated.size > 0) missing.push({ file, surfaces: sorted(surfaces.elevated) })
     }
+    expect(missing, 'elevated scroll surfaces without a local or declared host rebind').toEqual([])
   })
 })

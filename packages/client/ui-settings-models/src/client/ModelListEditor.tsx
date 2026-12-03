@@ -414,11 +414,10 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   const catalogActions = <>
     {props.overridden === true && props.onReset !== undefined && <Button
       variant={props.connecting === true ? 'outline' : 'ghost'} size={props.connecting === true ? 'md' : 'sm'}
-      className={props.connecting === true ? undefined : styles['linkButton']} disabled={disabled} onClick={() => { rowState.reset(); props.onReset?.() }}>
+      disabled={disabled} onClick={() => { rowState.reset(); props.onReset?.() }}>
       {t('resetModels')}
     </Button>}
     <Button variant={props.connecting === true ? 'outline' : 'ghost'} size={props.connecting === true ? 'md' : 'sm'}
-      className={props.connecting === true ? undefined : styles['linkButton']}
       disabled={disabled || busy || !askable || props.probeBlocked !== undefined}
       title={props.probeBlocked !== undefined ? t(props.probeBlocked) : askable ? undefined : t('fetchNeedsBaseUrl')}
       icon={props.connecting === true ? <IconRefreshOutlineRegular size={16} /> : undefined}

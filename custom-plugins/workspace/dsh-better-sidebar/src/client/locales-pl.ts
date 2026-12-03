@@ -335,7 +335,7 @@ export const pl: Record<string, string> = {
   settingsOpenToolsTitle: 'Wstrzyknij narzędzie otwierania panelu bocznego dla modelu',
   settingsOpenToolsDesc: 'Po włączeniu model może otwierać pliki, foldery i strony HTTP(S) w panelu bocznym za pomocą narzędzia sidebar_open (domyślnie wyłączone)',
   settingsCustomCssTitle: 'Niestandardowe CSS',
-  settingsCustomCssPlaceholder: '/* np. przełącz dolny warsztat na czcionkę o stałej szerokości */\n[data-dsh-bottom-panel] {\n  font-family: var(--dsw-font-mono);\n}',
+  settingsCustomCssPlaceholder: '/* np. przełącz dolny warsztat na czcionkę o stałej szerokości */\n[data-dsh-bottom-panel] {\n  font-family: var(--ds-font-family-code);\n}',
   settingsSaveFailed: 'Zapis nie powiódł się',
   settingsConflict: 'Ustawienie zmienione w innym oknie — spróbuj ponownie',
   binaryNoPreview: 'Tego typu pliku nie można wyświetlić w podglądzie',

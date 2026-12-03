@@ -91,7 +91,7 @@ export function ApiKeyInput({ value, saved, invalid = false, t, icon, ...props }
   }
   return (
     <div
-      className={`${styles['keyInput']} ${saved === undefined ? '' : styles['savedKeyInput']}`}
+      className={styles['keyInput']}
       onBlur={(event) => {
         // The reveal button belongs to the field. A deactivated window keeps the
         // input, so a key copied in another window can be pasted on return.

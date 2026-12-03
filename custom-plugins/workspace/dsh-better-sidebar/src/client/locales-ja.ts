@@ -333,7 +333,7 @@ export const ja: Record<string, string> = {
   settingsOpenToolsTitle: 'モデルにサイドバー開くツールを注入',
   settingsOpenToolsDesc: 'オンにすると、モデルは sidebar_open ツールでサイドバーにファイル・フォルダー・HTTP(S) ページを開ける（デフォルトオフ）',
   settingsCustomCssTitle: 'カスタム CSS',
-  settingsCustomCssPlaceholder: '/* 例：下部ワークベンチを等幅フォントにする */\n[data-dsh-bottom-panel] {\n  font-family: var(--dsw-font-mono);\n}',
+  settingsCustomCssPlaceholder: '/* 例：下部ワークベンチを等幅フォントにする */\n[data-dsh-bottom-panel] {\n  font-family: var(--ds-font-family-code);\n}',
   settingsSaveFailed: '保存に失敗',
   settingsConflict: '設定が別のウィンドウで変更されました、再試行してください',
   binaryNoPreview: 'このファイル形式はプレビューできません',

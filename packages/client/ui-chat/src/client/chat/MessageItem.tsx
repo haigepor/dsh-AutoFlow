@@ -288,7 +288,6 @@ export function PendingSteeringBubble({ content, loadImage, renderFactorySlot, t
         <MessageIconActions
           text={text}
           clock="start"
-          className={css.actions}
           t={t}
         />
       )}
@@ -344,7 +343,6 @@ export function PendingSubmissionBubble({ submission, loadImage, renderFactorySl
           text={text}
           time={submission.time}
           clock="start"
-          className={css.actions}
           t={t}
         />
       )}
@@ -382,7 +380,6 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
           text={text}
           time={data.time}
           clock="start"
-          className={css.actions}
           t={t}
         />
       )}

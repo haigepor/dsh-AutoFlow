@@ -333,7 +333,7 @@ export const vi: Record<string, string> = {
   settingsOpenToolsTitle: 'Tiêm công cụ mở thanh bên cho mô hình',
   settingsOpenToolsDesc: 'Khi bật, mô hình có thể mở tệp, thư mục và trang HTTP(S) trong thanh bên qua công cụ sidebar_open (mặc định tắt)',
   settingsCustomCssTitle: 'CSS tùy chỉnh',
-  settingsCustomCssPlaceholder: '/* vd: đổi bàn làm việc dưới sang phông chữ đơn cách */\n[data-dsh-bottom-panel] {\n  font-family: var(--dsw-font-mono);\n}',
+  settingsCustomCssPlaceholder: '/* vd: đổi bàn làm việc dưới sang phông chữ đơn cách */\n[data-dsh-bottom-panel] {\n  font-family: var(--ds-font-family-code);\n}',
   settingsSaveFailed: 'Lưu thất bại',
   settingsConflict: 'Cài đặt đã bị sửa bởi cửa sổ khác, vui lòng thử lại',
   binaryNoPreview: 'Loại tệp này không hỗ trợ xem trước',

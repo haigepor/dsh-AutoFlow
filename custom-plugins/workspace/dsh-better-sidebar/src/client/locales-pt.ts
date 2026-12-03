@@ -316,7 +316,7 @@ export const pt: Record<string, string> = {
   settingsOpenToolsTitle: 'Injetar a ferramenta de abertura na barra lateral para o modelo',
   settingsOpenToolsDesc: 'Quando ativado, o modelo pode abrir arquivos, pastas e páginas HTTP(S) na barra lateral pela ferramenta sidebar_open (desativado por padrão)',
   settingsCustomCssTitle: 'CSS personalizado',
-  settingsCustomCssPlaceholder: '/* ex.: use a fonte monoespaçada na bancada inferior */\n[data-dsh-bottom-panel] {\n  font-family: var(--dsw-font-mono);\n}',
+  settingsCustomCssPlaceholder: '/* ex.: use a fonte monoespaçada na bancada inferior */\n[data-dsh-bottom-panel] {\n  font-family: var(--ds-font-family-code);\n}',
   settingsSaveFailed: 'Falha ao salvar',
   settingsConflict: 'A configuração foi alterada em outra janela — tente novamente',
   binaryNoPreview: 'Este tipo de arquivo não pode ser pré-visualizado',

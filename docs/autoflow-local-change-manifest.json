@@ -13,6 +13,17 @@
     "overlapPaths": 902,
     "renameDetection": false
   },
+  "postIntegrationReview": {
+    "reviewDate": "2026-12-04",
+    "branch": "codex/integrate-dsh-023a3-20261203",
+    "officialCapabilityGroups": 48,
+    "officialSourceAndConfigFiles": 4239,
+    "styleAuditSourceFiles": 4890,
+    "unresolvedSemanticTokens": 0,
+    "unresolvedLiteralCssModuleClasses": 0,
+    "dynamicCssBindingsReviewed": 22,
+    "writeback": "held-while-main-new-visual-curator-work-continues"
+  },
   "historicalSnapshot": {
     "snapshotDate": "2026-11-16",
     "officialRef": "dsh-v0.2.2-rc.3",

@@ -31,14 +31,14 @@
 
 .helpPanel {
   position: fixed;
-  top: max(12px, calc(anchor(bottom) + 6px));
+  top: calc(anchor(bottom) + 6px);
   bottom: 12px;
-  left: max(12px, anchor(left));
+  left: anchor(left);
   right: 12px;
   justify-self: start;
   align-self: start;
   height: fit-content;
-  position-try-fallbacks: --dsh-field-help-above, --dsh-field-help-window;
+  position-try-fallbacks: --dsh-field-help-above, --dsh-field-help-wide-below, --dsh-field-help-wide-above, --dsh-field-help-window;
   z-index: 1100;
   box-sizing: border-box;
   width: min(300px, calc(100vw - 24px));
@@ -51,10 +51,28 @@
 
 @position-try --dsh-field-help-above {
   top: 12px;
-  bottom: max(12px, calc(anchor(top) + 6px));
+  bottom: calc(anchor(top) + 6px);
+  left: anchor(left);
+  right: 12px;
+  justify-self: start;
+  align-self: end;
+}
+
+@position-try --dsh-field-help-wide-below {
+  top: calc(anchor(bottom) + 6px);
+  bottom: 12px;
   left: 12px;
-  right: max(12px, anchor(right));
-  justify-self: end;
+  right: 12px;
+  justify-self: safe end;
+  align-self: start;
+}
+
+@position-try --dsh-field-help-wide-above {
+  top: 12px;
+  bottom: calc(anchor(top) + 6px);
+  left: 12px;
+  right: 12px;
+  justify-self: safe end;
   align-self: end;
 }
 

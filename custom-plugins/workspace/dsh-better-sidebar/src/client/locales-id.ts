@@ -331,7 +331,7 @@ export const id: Record<string, string> = {
   settingsOpenToolsTitle: 'Suntik alat buka sidebar untuk model',
   settingsOpenToolsDesc: 'Saat diaktifkan, model dapat membuka file, folder, dan halaman HTTP(S) di sidebar melalui alat sidebar_open (nonaktif secara default)',
   settingsCustomCssTitle: 'CSS kustom',
-  settingsCustomCssPlaceholder: '/* mis. ganti workbench bawah ke font monospace */\n[data-dsh-bottom-panel] {\n  font-family: var(--dsw-font-mono);\n}',
+  settingsCustomCssPlaceholder: '/* mis. ganti workbench bawah ke font monospace */\n[data-dsh-bottom-panel] {\n  font-family: var(--ds-font-family-code);\n}',
   settingsSaveFailed: 'Gagal menyimpan',
   settingsConflict: 'Pengaturan diubah di jendela lain — silakan coba lagi',
   binaryNoPreview: 'Tipe berkas ini tidak dapat dipratinjau',

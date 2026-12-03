@@ -85,7 +85,7 @@ function renderContent(props: FactoryComponentPropsOf<'conversation.chat.user.co
           <span className={css.longTextCardAction}>{t('message.longText.read')}</span>
         </Button>
       </Tooltip>}
-      {showBubble && <UserMessageBubble className={css.bubble} data-message-bubble="" data-text-interaction-source="">
+      {showBubble && <UserMessageBubble data-message-bubble="" data-text-interaction-source="">
         {!compactText && ('facts' in props
           ? renderFactorySlot('conversation.user.text', { text, facts: props.facts, interactive: props.interactive ?? false, ellipsis: props.ellipsis ?? false })
           : text)}

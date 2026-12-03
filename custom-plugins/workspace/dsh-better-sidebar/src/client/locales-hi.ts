@@ -333,7 +333,7 @@ export const hi: Record<string, string> = {
   settingsOpenToolsTitle: 'मॉडल के लिए साइडबार ओपन टूल इंजेक्ट करें',
   settingsOpenToolsDesc: 'चालू होने पर, मॉडल sidebar_open टूल से साइडबार में फ़ाइलें, फ़ोल्डर और HTTP(S) पेज खोल सकता है (डिफ़ॉल्ट रूप से बंद)',
   settingsCustomCssTitle: 'कस्टम CSS',
-  settingsCustomCssPlaceholder: '/* उदा.: निचले वर्कबेंच को मोनोस्पेस फ़ॉन्ट पर लाएँ */\n[data-dsh-bottom-panel] {\n  font-family: var(--dsw-font-mono);\n}',
+  settingsCustomCssPlaceholder: '/* उदा.: निचले वर्कबेंच को मोनोस्पेस फ़ॉन्ट पर लाएँ */\n[data-dsh-bottom-panel] {\n  font-family: var(--ds-font-family-code);\n}',
   settingsSaveFailed: 'सहेजना विफल',
   settingsConflict: 'सेटिंग दूसरी विंडो में बदली — कृपया पुनः प्रयास करें',
   binaryNoPreview: 'इस फ़ाइल प्रकार का पूर्वावलोकन नहीं हो सकता',

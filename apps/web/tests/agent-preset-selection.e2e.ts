@@ -266,6 +266,15 @@ describe('web e2e: agent-preset selection', () => {
     await page.getByRole('button', { name: 'Standard mode', exact: true }).waitFor({ timeout: 10_000 })
     await expect.poll(() => livePreset(scaffold)).toBe('standard')
 
+    const hero = page.locator('[data-hero-workspace-row]')
+    const context = page.locator('[data-composer-context]')
+    await context.locator('[data-slot-item]').first().waitFor({ state: 'attached' })
+    expect(await context.isVisible()).toBe(false)
+    const cardTop = await page.locator('[data-composer-card]').evaluate(card => card.getBoundingClientRect().top)
+    const controlsBottom = await hero.getByRole('button').evaluateAll(buttons =>
+      Math.max(...buttons.map(button => button.getBoundingClientRect().bottom)))
+    expect(cardTop - controlsBottom).toBeGreaterThanOrEqual(6)
+
     await openSettings(page, 'en')
     await codingTools.click()
     await expect.poll(() => codingTools.getAttribute('aria-checked')).toBe('true')

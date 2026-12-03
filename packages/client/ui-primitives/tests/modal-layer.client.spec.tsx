@@ -8,6 +8,16 @@ import { Menu, MenuItemButton } from '../src/client/Menu.tsx'
 
 afterEach(cleanup)
 
+it('keeps glass as the default and selects opaque material only for the requested card', () => {
+  const view = render(<Modal open title="Review" closeLabel="Close" onClose={() => {}} />)
+  const dialog = screen.getByRole('dialog', { name: 'Review' })
+  expect(dialog.className).not.toContain('opaque')
+  view.rerender(<Modal open title="Review" closeLabel="Close" onClose={() => {}} surface="opaque" />)
+  expect(dialog.className).toContain('opaque')
+  view.rerender(<Modal open title="Review" closeLabel="Close" onClose={() => {}} />)
+  expect(dialog.className).not.toContain('opaque')
+})
+
 it('can retain a sign-in modal on mask clicks while keeping its close button available', () => {
   const onClose = vi.fn()
   const view = render(<Modal open title="Sign in" closeLabel="Close" closeOnBackdropClick={false} onClose={onClose} />)

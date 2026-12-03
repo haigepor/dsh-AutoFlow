@@ -53,15 +53,17 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
     }
     const auth = await this.dependencies.resolveAuth(connection, connection.baseURL)
     if (auth === undefined) throw this.missingCredential(connection, request.provider)
-    const body = { model: request.model,
-      max_tokens: connection.models.find(model => model.id === request.model)?.maxTokens ?? connection.maxTokens,
-      messages: [{ role: 'user', content: [{ type: 'text', text: `Perform a web search for the query: ${request.query}` }] }],
-      tools: [{ type: 'web_search_20250305', name: 'web_search' }], thinking: { type: 'disabled' } }
-    request.recordRequest({ api: 'deepseek-messages', body })
+    const live = auth.revoked === undefined ? request.signal : AbortSignal.any([request.signal, auth.revoked])
     try {
+      live.throwIfAborted()
+      const body = { model: request.model,
+        max_tokens: connection.models.find(model => model.id === request.model)?.maxTokens ?? connection.maxTokens,
+        messages: [{ role: 'user', content: [{ type: 'text', text: `Perform a web search for the query: ${request.query}` }] }],
+        tools: [{ type: 'web_search_20250305', name: 'web_search' }], thinking: { type: 'disabled' } }
+      request.recordRequest({ api: 'deepseek-messages', body })
       const response = await fetch(`${messagesApiRoot(connection.baseURL)}/messages`, { method: 'POST', redirect: 'error',
         headers: { ...auth.headers, ...attributionHeaders(), 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        body: JSON.stringify(body), signal: AbortSignal.any([request.signal, AbortSignal.timeout(connection.streamIdleTimeoutMs)]) })
+        body: JSON.stringify(body), signal: AbortSignal.any([live, AbortSignal.timeout(connection.streamIdleTimeoutMs)]) })
       if (!response.ok) {
         let detail: unknown
         try { detail = await response.json() } catch (_invalidProviderErrorJson) { /* HTTP 状态保留为主要错误。 */ }
@@ -74,7 +76,15 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
       const result = mapAnthropicResponse(payload as Parameters<typeof mapAnthropicResponse>[0])
       return { ...result.content === undefined ? {} : { content: result.content }, sources: result.sources.slice(0, request.maxResults),
         truncated: result.truncated || result.sources.length > request.maxResults }
-    } catch (error) { throw await auth.onRequestError?.(error) ?? error }
+    } catch (error) {
+      if (auth.onRequestError !== undefined) {
+        let mapped: unknown
+        try { mapped = await auth.onRequestError(error) }
+        catch (_credentialUpdateFailed) { throw error }
+        throw mapped
+      }
+      throw error
+    }
   }
   override imageRequestPricing(_provider: string, model: string) {
     return imagePricing(this.dependencies.options(), model, this.imageAccess)

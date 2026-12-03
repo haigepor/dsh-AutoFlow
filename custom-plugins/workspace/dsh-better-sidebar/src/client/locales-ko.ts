@@ -325,7 +325,7 @@ export const ko: Record<string, string> = {
   settingsOpenToolsTitle: '모델에 사이드바 열기 도구 주입',
   settingsOpenToolsDesc: '켜면 모델이 sidebar_open 도구로 사이드바에서 파일·폴더·HTTP(S) 페이지를 열 수 있습니다(기본 꺼짐)',
   settingsCustomCssTitle: '사용자 지정 CSS',
-  settingsCustomCssPlaceholder: '/* 예: 하단 워크벤치를 고정폭 글꼴로 변경 */\n[data-dsh-bottom-panel] {\n  font-family: var(--dsw-font-mono);\n}',
+  settingsCustomCssPlaceholder: '/* 예: 하단 워크벤치를 고정폭 글꼴로 변경 */\n[data-dsh-bottom-panel] {\n  font-family: var(--ds-font-family-code);\n}',
   settingsSaveFailed: '저장 실패',
   settingsConflict: '설정이 다른 창에서 수정되었습니다. 다시 시도하세요',
   binaryNoPreview: '이 파일 형식은 미리보기를 지원하지 않습니다',

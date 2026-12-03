@@ -348,7 +348,7 @@ export const zhTW: Record<string, string> = {
   settingsOpenToolsTitle: '為模型注入側邊欄開啟工具',
   settingsOpenToolsDesc: '開啟後，模型可透過 sidebar_open 工具在側邊欄主動開啟檔案、資料夾和 HTTP(S) 網頁（預設關閉）',
   settingsCustomCssTitle: '自訂 CSS',
-  settingsCustomCssPlaceholder: '/* 例：底部工作台面板換用等寬字體 */\n[data-dsh-bottom-panel] {\n  font-family: var(--dsw-font-mono);\n}',
+  settingsCustomCssPlaceholder: '/* 例：底部工作台面板換用等寬字體 */\n[data-dsh-bottom-panel] {\n  font-family: var(--ds-font-family-code);\n}',
   settingsSaveFailed: '儲存失敗',
   settingsConflict: '設定已被其他視窗修改，請重試',
   binaryNoPreview: '此檔案類型不支援預覽',

@@ -1,0 +1,8 @@
+{
+  "id": "deepseek-request-effort-cancellation",
+  "category": "fixes",
+  "text": {
+    "en": "DeepSeek title requests respect the selected reasoning effort. Revoking credentials also cancels native search, and authentication callbacks no longer hide the original request error.",
+    "zh-CN": "DeepSeek 标题请求遵循选定的推理档位。撤销凭据时同步取消原生搜索，认证回调失败不再掩盖原始请求错误。"
+  }
+}

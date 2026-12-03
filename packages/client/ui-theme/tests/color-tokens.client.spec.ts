@@ -1,5 +1,6 @@
 /** Feature client styles color through ui-theme aliases, never static palette steps or literal colors. */
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import { packageFiles, parseRules } from './stylesheet-scan.ts'
 
@@ -50,6 +51,27 @@ function colorViolations(css: string): string[] {
       || [...value.matchAll(LITERAL_COLOR)].some(([literal = '']) => !transparentLiteral(literal))
     ))
     .map(([property, value]) => `${rule.selectors.join(', ')} { ${property}: ${value} }`))
+}
+
+/** Return unresolved theme variables, following a fallback only when its primary variable is absent. */
+function unresolvedTokens(value: string, declared: ReadonlySet<string>): string[] {
+  const missing: string[] = []
+  for (let index = 0; index < value.length; index++) {
+    if (!value.startsWith('var(', index)) continue
+    let depth = 1, end = index + 4, comma = -1
+    for (; end < value.length && depth > 0; end++) {
+      if (value[end] === '(') depth++
+      if (value[end] === ')') depth--
+      if (value[end] === ',' && depth === 1 && comma === -1) comma = end
+    }
+    const name = value.slice(index + 4, comma === -1 ? end - 1 : comma).trim()
+    if (!declared.has(name)) {
+      if (comma !== -1) missing.push(...unresolvedTokens(value.slice(comma + 1, end - 1), declared))
+      if (comma === -1 && name.startsWith('--dsw-')) missing.push(name)
+    }
+    index = end - 1
+  }
+  return missing
 }
 
 /** Stylesheets, scripts and manifests under packages/, collected in one directory walk shared by every test. */
@@ -108,7 +130,29 @@ it('keeps feature stylesheets on alias tokens', () => {
   expect(failures).toEqual([])
 })
 
-it('keeps static palette steps out of feature scripts', () => {
+it('rejects missing theme variables while accepting usable literal and declared fallbacks', () => {
+  const declared = new Set(['--dsw-alias-label-primary'])
+  expect(unresolvedTokens('var(--dsw-alias-label-error)', declared)).toEqual(['--dsw-alias-label-error'])
+  expect(unresolvedTokens('var(--optional, var(--dsw-alias-label-error))', declared)).toEqual(['--dsw-alias-label-error'])
+  expect(unresolvedTokens('var(--optional, var(--dsw-alias-label-primary))', declared)).toEqual([])
+  expect(unresolvedTokens('var(--optional, transparent)', declared)).toEqual([])
+  expect(unresolvedTokens('var(--dsw-alias-label-primary, var(--unused-fallback))', declared)).toEqual([])
+})
+
+it('resolves theme variables used by built-in and custom workspace stylesheets', () => {
+  const customRoot = fileURLToPath(new URL('../../../../custom-plugins/workspace/', import.meta.url))
+  const files = [...stylesheets, ...packageFiles(name => name.endsWith('.css'), customRoot)]
+    .filter(file => file.includes('/src/'))
+  const rules = files.map(file => ({ file, rules: parseRules(readFileSync(file, 'utf8')) }))
+  const declared = new Set(rules.flatMap(source => source.rules.flatMap(rule => rule.declarations
+    .map(([property]) => property).filter(property => property.startsWith('--')))))
+  const missing = rules.flatMap(source => source.rules.flatMap(rule => rule.declarations.flatMap(([property, value]) =>
+    unresolvedTokens(value, declared).map(name => `${source.file}: ${rule.selectors.join(', ')} { ${property}: ${name} }`))))
+  expect(missing).toEqual([])
+})
+
+// The complete source-corpus read shares host I/O with concurrent suites.
+it('keeps static palette steps out of feature scripts', { timeout: 20_000 }, () => {
   const files = scripts.filter(file => !file.endsWith('.d.ts') && featureSource(file))
   expect(files.length).toBeGreaterThan(0)
   expect(files.filter(file => readFileSync(file, 'utf8').includes('--dsw-static-'))).toEqual([])

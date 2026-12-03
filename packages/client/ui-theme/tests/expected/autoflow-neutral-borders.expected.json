@@ -1,4 +1,11 @@
 {
+  "client/ui-chat/src/client/chat/ContextInjectionRow.module.css": [
+    ".detail + .detail border-top: 1px solid var(--dsw-alias-border-l3)"
+  ],
+  "client/ui-chat/src/client/chat/TurnTriggerNodeView.module.css": [
+    ".header::before, .header::after border-top: 1px solid var(--dsw-alias-border-l3)",
+    ".detail + .detail border-top: 1px solid var(--dsw-alias-border-l3)"
+  ],
   "client/ui-settings-models/src/client/ModelsDirectory.module.css": [
     ".tabs border-bottom: 1px solid var(--dsw-alias-border-l3)",
     ".count border: 1px solid var(--dsw-alias-border-l3)",
@@ -45,5 +52,17 @@
     ".loginBrand border: 1px solid var(--dsw-alias-border-l3)",
     ".external border: 1px solid var(--dsw-alias-border-l3)",
     ".manual border-top: 1px solid var(--dsw-alias-border-l3)"
+  ],
+  "client/ui-sidebar-right/src/client/tabs/guide/GuideBody.module.css": [
+    ".hero border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l3) 72%, transparent)",
+    ".entry border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l3) 58%, transparent)",
+    ".entryIcon border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l3) 42%, transparent)"
+  ],
+  "client/ui-sidebar-terminal/src/client/TerminalGuide.module.css": [
+    ".entry border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l3) 58%, transparent)",
+    ".icon border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l3) 42%, transparent)"
+  ],
+  "client/ui-subagent/src/client/sidebar-chat/SidebarChat.module.css": [
+    ".navigation border-bottom: 1px solid var(--dsw-alias-border-l3)"
   ]
 }

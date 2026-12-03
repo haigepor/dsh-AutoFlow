@@ -6,7 +6,7 @@ import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { ThemeRuntime, type ThemeSnapshot, type ThemeSettings } from '../src/client/index.ts'
 import type { Shortcuts, ShortcutContext, ShortcutFixedInput, ShortcutGesture, ShortcutPlatform } from '@deepseek-ai/dsh-client-shortcuts/client'
-import { normalizeBinding, presentBinding } from '@deepseek-ai/dsh-client-shortcuts/protocol'
+import { bindingKey, normalizeBinding, presentBinding } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import { ShortcutRegistry } from '../../shortcuts/src/client/registry.ts'
 /** Deliver the keyboard service's arbitrated input while keeping its real catalog and bindings. */
 function fontKeyboard(ctx: Context, runtime: Shortcuts['runtime'] = 'desktop', platform: ShortcutPlatform = 'macos') {
@@ -55,13 +55,26 @@ async function keyboardTheme(host = stubConfigForm<ThemeSettings>(), platform: S
   return { theme: ctx.get('theme') as ThemeRuntime, keyboard, events, host }
 }
 
+function expectFontCommands(registry: ShortcutRegistry, platform: ShortcutPlatform): void {
+  const primaryAlt = platform === 'macos' ? 'alt+meta' : 'control+alt'
+  const primaryAltShift = platform === 'macos' ? 'alt+shift+meta' : 'control+alt+shift'
+  expect(registry.fixedCatalog.getSnapshot().map(command => ({
+    id: command.id, bindings: command.bindings.map(bindingKey),
+  }))).toEqual([
+    { id: 'fontSize.increase', bindings: [`${primaryAlt}+Equal`, `${primaryAltShift}+Equal`] },
+    { id: 'fontSize.decrease', bindings: [`${primaryAlt}+Minus`] },
+  ])
+}
+
 describe('native application zoom ownership', () => {
   it.each(['macos', 'windows', 'linux'] as const)('leaves native zoom keys on %s without changing font preferences', async (platform) => {
     const { theme, keyboard, events, host } = await keyboardTheme(undefined, platform)
     const before = theme.getTheme().fontSizes
-    for (const code of ['Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0']) keyboard.press({ code })
-    keyboard.press({ code: 'Equal', shift: true })
-    expect(keyboard.registry.fixedCatalog.getSnapshot()).toEqual([])
+    for (const code of ['Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0']) {
+      expect(keyboard.press({ code })).not.toHaveBeenCalled()
+    }
+    expect(keyboard.press({ code: 'Equal', shift: true })).not.toHaveBeenCalled()
+    expectFontCommands(keyboard.registry, platform)
     expect(theme.getTheme().fontSizes).toEqual(before)
     expect(host.mutate).not.toHaveBeenCalled()
     expect(host.set).not.toHaveBeenCalled()
@@ -83,7 +96,7 @@ describe('native application zoom ownership', () => {
     ctx.provide('locale', new LocaleRuntime(ctx))
     const keyboard = fontKeyboard(ctx)
     await ctx.plugin({ apply: (scope) => { scope.provide('theme', new ThemeRuntime(scope, stubConfigForm<ThemeSettings>().scope)) } }).await()
-    expect(keyboard.registry.fixedCatalog.getSnapshot()).toEqual([])
+    expectFontCommands(keyboard.registry, 'macos')
     await ctx.fiber.dispose()
     expect(keyboard.registry.fixedCatalog.getSnapshot()).toEqual([])
   })

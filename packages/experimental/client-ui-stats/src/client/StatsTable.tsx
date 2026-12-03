@@ -989,7 +989,7 @@ export function TotalsRow({ totals, full, t, now }: TotalsRowProps): ReactElemen
   return (
     <tr className={css.totalsRow} title={full ? t('totals.full.title') : t('totals.window.title')}>
       <td colSpan={2} className={css.totalsLabel}>
-        <span className={css.totalsTitle}>{full ? t('totals.full') : t('totals.window')}</span>
+        <span>{full ? t('totals.full') : t('totals.window')}</span>
         <span className={css.totalsMeta}>{` · ${t('summary', { turns: totals.turnCount, steps: totals.stepCount })}`}</span>
       </td>
       <td className={css.turnMetric} />

@@ -51,24 +51,15 @@
   "ui-chat/src/client/chat/MessageItem.module.css": [
     ".fileCard: border-radius: 16px"
   ],
-  "ui-chat/src/client/chat/TurnTriggerNodeView.module.css": [
-    ".root: border-radius: 16px"
-  ],
   "ui-conversation/src/client/skeleton/InputBar.module.css": [
     ".card: border-radius: 22px"
   ],
-  "ui-conversation/src/client/skeleton/TodoPanel.module.css": [
-    ".root: border-radius: 24px"
-  ],
-  "ui-dockkit/src/components/dockkit.module.css": [
+  "ui-dockkit/src/client/components/dockkit.module.css": [
     ".menu: border-radius: 8px",
     ".float: border-radius: 20px"
   ],
   "ui-input-trigger/src/client/MenuView.module.css": [
     ".itemIcon img: border-radius: 5px"
-  ],
-  "ui-jobs/src/client/JobListAction.module.css": [
-    ".rowLineLive: border-radius: 10px"
   ],
   "ui-message-feedback/src/client/FeedbackDialog.module.css": [
     ".chip: border-radius: 14px"
@@ -79,16 +70,19 @@
     ".registry: border-radius: 12px",
     ".bundleExample: border-radius: 16px"
   ],
-  "ui-primitives/src/HoverCard.module.css": [
+  "ui-primitives/src/client/HoverCard.module.css": [
     ".card: border-radius: 12px",
     ".preview: border-radius: 12px"
   ],
-  "ui-primitives/src/Modal.module.css": [
+  "ui-primitives/src/client/Modal.module.css": [
     ".dialog: border-radius: 24px"
   ],
   "ui-schedule/src/client/TaskMenu.module.css": [
     ".list: border-radius: 16px",
     ".item: border-radius: 8px"
+  ],
+  "ui-schedule/src/client/TaskManagerPage.module.css": [
+    ".row: border-radius: 16px"
   ],
   "ui-settings-account/src/client/AccountSection.module.css": [
     ".card, .balanceCard: border-radius: 10px"
@@ -113,10 +107,14 @@
     ".tab:focus-visible: border-radius: 10px"
   ],
   "ui-sidebar-right/src/client/tabs/guide/GuideBody.module.css": [
-    ".entry: border-radius: 24px"
+    ".guide: --dsl-guide-entry-radius: 12px",
+    ".hero: border-radius: 14px",
+    ".entryIcon: border-radius: 8px"
   ],
   "ui-sidebar-terminal/src/client/TerminalGuide.module.css": [
-    ".entry: border-radius: 24px"
+    ".entry: border-radius: var(--dsl-guide-entry-radius, 12px)",
+    ".icon: border-radius: 8px",
+    ".trigger: border-radius: 6px"
   ],
   "ui-subagent/src/client/SubagentReadOnlyComposer.module.css": [
     ".frame: border-radius: 14px"
@@ -125,9 +123,6 @@
     ".card: border-radius: 12px"
   ],
   "ui-user-questions/src/client/PlanReviewPanel.module.css": [
-    ".card: border-radius: 20px"
-  ],
-  "ui-user-questions/src/client/QuestionComposer.module.css": [
     ".card: border-radius: 20px"
   ]
 }

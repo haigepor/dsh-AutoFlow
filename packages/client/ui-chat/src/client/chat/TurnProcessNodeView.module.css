@@ -47,6 +47,11 @@
   font-size: var(--dsh-content-font-size-secondary, 13px);
 }
 
+.durationNumber {
+  font-family: var(--ds-font-family-code);
+  font-variant-numeric: tabular-nums;
+}
+
 .errorStatus {
   flex: 0 0 auto;
   max-width: 55%;

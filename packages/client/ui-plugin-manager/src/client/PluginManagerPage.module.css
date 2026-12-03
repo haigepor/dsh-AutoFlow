@@ -1372,6 +1372,13 @@ label.registryOption {
   min-width: 0;
 }
 
+.packagePreview {
+  display: block;
+  align-self: center;
+  max-width: 100%;
+  height: auto;
+}
+
 /* The failed screen's actions beside the details toggle: change the registry, retry. */
 .wizardActions {
   display: flex;

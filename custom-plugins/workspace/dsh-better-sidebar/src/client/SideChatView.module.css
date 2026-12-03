@@ -58,7 +58,7 @@
   flex: 0 1 auto;
   min-width: 0;
   padding: 1px 8px;
-  border: 1px solid var(--dsw-alias-hairline);
+  border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 999px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
@@ -113,9 +113,9 @@
   padding: 6px 14px;
   border: none;
   border-radius: 999px;
-  background: var(--dsw-alias-button-info-fill, var(--dsw-alias-accent));
+  background: var(--dsw-alias-button-info-fill, var(--dsw-alias-state-business-primary));
   color: var(--dsw-alias-button-info-label, var(--dsw-alias-accent-ink, #fff));
-  font: var(--dsw-font-s-13);
+  font: var(--dsw-font-xs-13);
   cursor: pointer;
   transition: opacity 100ms ease-out;
 }
@@ -143,7 +143,7 @@
   flex: none;
   padding: 4px 12px;
   font: var(--dsw-font-xxs-12);
-  color: var(--dsw-alias-danger);
+  color: var(--dsw-alias-state-error-primary);
 }
 
 /* A provider/agent failure INSIDE the transcript (a failed attempt or a
@@ -152,10 +152,10 @@
 .sidechatErrorRow {
   align-self: stretch;
   padding: 6px 10px;
-  border: 1px solid var(--dsw-alias-danger);
+  border: 1px solid var(--dsw-alias-state-error-primary);
   border-radius: 8px;
   font: var(--dsw-font-xxs-12);
-  color: var(--dsw-alias-danger);
+  color: var(--dsw-alias-state-error-primary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -321,7 +321,7 @@
 }
 
 .sidechatRowMono {
-  font-family: var(--dsw-font-mono);
+  font-family: var(--ds-font-family-code);
 }
 
 .sidechatRowMeta {
@@ -330,19 +330,19 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--dsw-font-mono);
+  font-family: var(--ds-font-family-code);
   color: var(--dsw-alias-label-tertiary);
 }
 
 .sidechatRowFailed .sidechatRowLabel,
 .sidechatRowFailed .sidechatRowMeta {
-  color: var(--dsw-alias-danger);
+  color: var(--dsw-alias-state-error-primary);
 }
 
 .sidechatRowBody {
   margin: 2px 0 4px 7px;
   padding: 2px 0 2px 10px;
-  border-left: 1px solid var(--dsw-alias-hairline);
+  border-left: 1px solid var(--dsw-alias-border-l2);
 }
 
 .sidechatRowProse {
@@ -358,7 +358,7 @@
   margin: 0;
   padding: 4px 0;
   font: var(--dsw-font-xxs-12);
-  font-family: var(--dsw-font-mono);
+  font-family: var(--ds-font-family-code);
   color: var(--dsw-alias-label-secondary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -367,7 +367,7 @@
 }
 
 .sidechatRowCode + .sidechatRowCode {
-  border-top: 1px solid var(--dsw-alias-hairline);
+  border-top: 1px solid var(--dsw-alias-border-l2);
 }
 
 /* Host Block atoms (terminal/diff/read) inside a row body draw their own
@@ -521,7 +521,7 @@
   gap: 4px;
   margin: 0 8px 8px;
   padding: 8px 8px 6px 14px;
-  border: 1px solid var(--dsw-alias-border-l2-darkmode-thin, var(--dsw-alias-hairline));
+  border: 1px solid var(--dsw-alias-border-l2-darkmode-thin, var(--dsw-alias-border-l2));
   border-radius: 16px;
   background: var(--dsw-specific-input-major, var(--dsw-alias-bg-base));
   box-shadow: var(--dsw-shadow-lv2, none);
@@ -596,7 +596,7 @@
   padding: 0;
   border: none;
   border-radius: 50%;
-  background: var(--dsw-alias-button-info-fill, var(--dsw-alias-accent));
+  background: var(--dsw-alias-button-info-fill, var(--dsw-alias-state-business-primary));
   color: var(--dsw-alias-button-info-label, var(--dsw-alias-accent-ink, #fff));
   cursor: pointer;
   /* send ⇄ stop swap: keyed remount plays this, hover only fades. */

@@ -310,7 +310,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         disabled={profileDisabled}
         onBusyChange={setListBusy}
       />
-      <section className={connectStyles['advanced']}>
+      <section>
         <Button variant="ghost" size="sm" className={connectStyles['advancedToggle']}
           aria-label={t('providerAdvanced')} aria-expanded={advancedVisible} aria-controls={advancedId} onClick={() => { setAdvancedOpen(value => !value) }}>
           <IconSettingsOutlineRegular size={16} />{t('providerAdvanced')}<IconChevronRightOutlineRegular size={14} />
