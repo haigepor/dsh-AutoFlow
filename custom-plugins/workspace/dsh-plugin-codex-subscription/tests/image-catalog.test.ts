@@ -1,11 +1,12 @@
 /** Publication, account permission and uncertain upstream routing remain separate. */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { type AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { parseOfficialImageModels, imageProbeVerdict } from '../src/host/image-catalog.ts'
 import { imageProbeQuotaAllowed } from '../src/host/accounts/quota.ts'
 import type { ImageTask } from '../src/host/images/types.ts'
 import type { AccountUsage } from '../src/shared/accounts.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 test('official image discovery accepts model links only from the authoritative index', () => {
   const models = parseOfficialImageModels(`<a href="/api/docs/models/gpt-image-2.6-sunburst">Latest</a>
@@ -19,7 +20,7 @@ test('official image discovery accepts model links only from the authoritative i
 })
 
 test('a successful invalid-model control and ignored dimensions never verify subscription access', () => {
-  const attachmentId = AttachmentId('sha256:' + 'a'.repeat(64))
+  const attachmentId = brandString<AttachmentId>('sha256:' + 'a'.repeat(64))
   const task: ImageTask = { id: 'probe', model: 'gpt-image-2.6-sunburst', prompt: 'Probe', owner: { kind: 'gateway', keyId: 'probe-owner' },
     state: 'succeeded', createdAt: 1, updatedAt: 2, deadlineAt: 100, assets: [{ id: 'asset', mimeType: 'image/png', original: { attachmentId, name: 'probe.png', bytes: 1 },
       preview: { attachmentId, mediaType: 'image/png', width: 1536, height: 1024, bytes: 1 } }] }

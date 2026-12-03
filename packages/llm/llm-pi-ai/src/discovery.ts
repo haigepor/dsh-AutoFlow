@@ -1,3 +1,4 @@
+import { brandString } from '@deepseek-ai/dsh-brand'
 /**
  * Answering "which models can this provider serve?" for the configuration
  * surface's "fetch available models" action.
@@ -23,8 +24,9 @@
  * @module dsh-llm-pi-ai/discovery
  */
 
-import { INVALID_CREDENTIAL_CODE, LlmError, normalizeApiKey, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
-import type { LlmDiscoveredModel, LlmModelDiscoveryOperation } from '@deepseek-ai/dsh-llm'
+import { normalizeApiKey } from '@deepseek-ai/dsh-credentials'
+import { INVALID_CREDENTIAL_CODE, LlmError } from '@deepseek-ai/dsh-llm'
+import type { LlmDiscoveredModel, LlmModelDiscoveryOperation, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import { attributionHeaders } from '@deepseek-ai/dsh-llm'
 import { catalogModels } from './catalog.ts'
 import { getSupportedThinkingLevels } from './models.ts'
@@ -349,7 +351,7 @@ export async function discoverModels(
         ...model.reasoning ? { reasoningWireValues: Object.fromEntries(getSupportedThinkingLevels(model).map(level =>
           [level, model.thinkingLevelMap?.[level] ?? (level === 'off' ? null : level)])),
         reasoning: { efforts: getSupportedThinkingLevels(model).map(level => ({
-          id: ReasoningEffortId(level), name: level,
+          id: brandString<ReasoningEffortId>(level), name: level,
         })) } } : {},
       }))
     }

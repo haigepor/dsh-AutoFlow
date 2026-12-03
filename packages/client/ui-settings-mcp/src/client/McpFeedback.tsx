@@ -1,5 +1,5 @@
 /** Global feedback survives closing the settings section. */
-import { Button, Modal, StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Modal, StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { McpFeedbackProps } from './contract.ts'
 
 /** @param props - shared operation state, restart action and locale. @returns transient feedback and explicit restart confirmation. */

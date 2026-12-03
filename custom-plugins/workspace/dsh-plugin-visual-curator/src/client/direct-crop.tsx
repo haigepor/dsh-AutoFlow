@@ -95,7 +95,7 @@ const settled = (batch: DirectCropBatch) => batch.removable
 const running = (status: string) => ['created', 'running', 'pausing', 'cancelling'].includes(status)
 
 /** @param React Shared Host runtime. @param ui Existing project primitives. @returns Direct workbench and source picker. */
-export function createDirectCropPage(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createDirectCropPage(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   const ServerQueue = createServerQueue(React, ui), Canvas = createDirectCropCanvas(React, ui), GalleryPicker = createGalleryReferenceDialog(React, ui)
   const SelectField = createSelectField(React, ui)
   const { Button, Modal, Input, Tag, StateDot, Checkbox, Menu } = ui

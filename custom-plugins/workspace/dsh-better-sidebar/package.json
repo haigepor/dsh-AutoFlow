@@ -35,7 +35,8 @@
     "./icon": "./icon.svg"
   },
   "engines": {
-    "node": ">=20"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "0.2.3-alpha.3"
   },
   "packageManager": "pnpm@11.7.0",
   "dsh": {
@@ -100,8 +101,9 @@
     "@deepseek-ai/dsh-subagent": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
     "@huanlin/dsh-plugin-better-locale": "^0.1.0",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "@deepseek-ai/dsh-brand": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@huanlin/dsh-plugin-better-locale": {
@@ -174,7 +176,7 @@
     "@deepseek-ai/dsh-settings": "workspace:*",
     "@deepseek-ai/dsh-subagent": "workspace:*",
     "@deepseek-ai/dsh-system-prompt": "workspace:*",
-    "@deepseek-ai/dsh-tool-executor-ptc": "workspace:*",
+    "@deepseek-ai/dsh-tool-registry-ptc": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
     "@deepseek-ai/dsh-user-approval": "workspace:*",
     "@deepseek-ai/dsh-util-code-language": "workspace:*",
@@ -187,8 +189,8 @@
     "@total-typescript/shoehorn": "0.1.2",
     "@types/mdast": "^4.0.4",
     "@types/node": "^24.0.0",
-    "@types/react": "~18.3.1",
-    "@types/react-dom": "~18.3.1",
+    "@types/react": "~19.3.2",
+    "@types/react-dom": "~19.3.0",
     "@types/ws": "^8.5.10",
     "anser": "^2.3.5",
     "diff": "^9.0.0",
@@ -211,8 +213,8 @@
     "micromark-util-sanitize-uri": "^2.0.1",
     "micromark-util-symbol": "^2.0.1",
     "micromark-util-types": "^2.0.2",
-    "react": "^18.2.0",
-    "react-dom": "18.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "shiki": "^4.3.1",
     "simple-icons": "^16.32.0",
     "tsdown": "^0.22.2",
@@ -221,7 +223,8 @@
     "unrun": "^0.2.39",
     "vite-tsconfig-paths": "^6.1.1",
     "vitest": "^4.1.8",
-    "zustand": "~4.4.7"
+    "zustand": "~4.4.7",
+    "@deepseek-ai/dsh-brand": "workspace:*"
   },
   "icon": "./icon.svg",
   "private": true

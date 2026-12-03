@@ -11,7 +11,7 @@ const manualCredentialPrefix = 'VISUAL_CURATOR_SERVER_MANUAL_'
 type PageLoadMode = 'server-load-more' | 'server-load-all' | 'server-select-all'
 
 /** @param React Host runtime. @param ui Existing controls. @returns Server connection and queue dialog. */
-export function createServerQueue(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createServerQueue(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   const { Button, Modal, Input, TextArea, Checkbox, Tag, StateDot } = ui
   const SelectField = createSelectField(React, ui)
   function ServerPreview({ src, t }: { src?: string | undefined; t: WorkbenchText }) {
@@ -35,7 +35,7 @@ export function createServerQueue(React: typeof import('react'), ui: typeof impo
     const lifetime = React.useRef(new AbortController()), loaded = React.useRef(false)
     const alive = React.useRef(true), version = React.useRef(0), id = React.useId()
     const requesting = React.useRef(false), scrollRoot = React.useRef<HTMLDivElement>(null)
-    const pageRequest = React.useRef<{ mode: PageLoadMode }>()
+    const pageRequest = React.useRef<{ mode: PageLoadMode } | undefined>(undefined)
     const restoreSettings = (value: ServerQueueView['settings']) => {
       setSettings(value); setOrigins(value.allowedMediaOrigins.join('\n')); setManualToken(''); setTokenWritten(false)
       if (value.auth.kind === 'postman') { setAuthSource('postman'); setPostmanPath(value.auth.path) }

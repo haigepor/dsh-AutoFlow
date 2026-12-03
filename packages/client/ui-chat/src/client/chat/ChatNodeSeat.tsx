@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { JsonBlock } from '@deepseek-ai/dsh-client-ui-primitives'
+import { JsonBlock } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ConversationLocationDataStore, ConversationTurnDataMap } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ChatInputPresentationOwnerProps, ChatNodeHookContext, ChatNodeOwnerProps, ChatFlowSlotProps, UsePresentation } from '../contract/slots.ts'
@@ -10,6 +10,7 @@ import { isAtOrOutside } from '../contract/group-tree.ts'
 import { turnProcessAlwaysOpen } from '../contract/turn-process.ts'
 import { turnProcessOpen } from '../stores.ts'
 import { hiddenOrCollapsing } from './flow-motion.ts'
+import { stepRunsGrouped } from './step-process.ts'
 import css from './ChatView.module.css'
 
 interface ChatNodeSeatProps extends ChatNodeOwnerProps, Pick<ChatInputPresentationOwnerProps, 'agentPreset' | 'parentSessionId'> {
@@ -74,7 +75,7 @@ export const ChatLogicalGroupNode = memo(function ChatLogicalGroupNode({
  */
 export const ChatNodeSeat = memo(function ChatNodeSeat({
   nodeKey, groupPart, useChatNode, useChatNodeProcess, usePresentation,
-  cwd, openFile, inspectCall, forkAt, readOnly,
+  cwd, openFile, inspectCall, inspectRequest, forkAt, readOnly,
   loadImage, useStore, actions, renderSlot, renderSlotChain, t, useChatNodeBottom, deferCollapse, useGroupAction,
   agentPreset, parentSessionId, inputNotifications, expandProcess,
 }: ChatNodeSeatProps) {
@@ -156,6 +157,11 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       disclosureReset.set(disclosureReset.getSnapshot() + 1)
     }
   }, [processMember, processHidden, wrapperRef, disclosureReset])
+  const turnOpen = routedNode?.location.kind === 'turn' || routedNode?.location.kind === 'step'
+    ? routedNode.location.turn.status === 'open'
+    : false
+  const stepRunsGroupedHere = usePresentation(policy =>
+    stepRunsGrouped(policy.stepGrouping, turnOpen, bottom === true && deferCollapse))
   const owner = useMemo<ChatNodeOwnerProps | null>(() => node === undefined
     ? null
     : {
@@ -163,14 +169,16 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       cwd,
       openFile,
       inspectCall,
+      inspectRequest,
       forkAt,
       readOnly,
       loadImage,
       turnProcess,
+      stepRunsGrouped: stepRunsGroupedHere,
       ...(inputNotifications === undefined ? {} : { inputNotifications }),
     }, [
-    node, groupPart, cwd, openFile, inspectCall, forkAt, readOnly,
-    loadImage, turnProcess, inputNotifications,
+    node, groupPart, cwd, openFile, inspectCall, inspectRequest, forkAt, readOnly,
+    loadImage, turnProcess, inputNotifications, stepRunsGroupedHere,
   ])
   if (routedNode === undefined || owner === null || inputNotifications?.length === 0
     || (routedNode.kind === 'turn-process'

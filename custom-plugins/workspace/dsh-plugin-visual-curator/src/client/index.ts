@@ -7,9 +7,9 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { ISidebarRight, SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
-import type { ConversationNodeDefinition, UiConversation } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { ConversationNodeDefinition, UiConversation, WorkspaceSelectedHandler } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import * as React from 'react'
-import * as ui from '@deepseek-ai/dsh-client-ui-primitives'
+import * as ui from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './entry.css'
 import wallpaperConversationCss from './wallpaper-conversation.css'
 import { createCuratorTransport } from './transport.ts'
@@ -58,6 +58,7 @@ interface EntryContext {
   }
   layout: { panelInfo: { getSnapshot(): { activePanelId: string | null } }; selectPanel(id: string | null, options?: { fullWindow?: boolean }): void }
   sessions: Pick<ISessions, 'retain' | 'list'>
+  uiWorkspace: { openWorkspace: WorkspaceSelectedHandler }
   uiConversation: Pick<UiConversation, 'binding'> & {
     views: { register(view: { target: string; create(): { empty: null; replace(): null; apply(): null } }): () => void }
     events: { register<State>(definition: ConversationNodeDefinition<State>): () => void }
@@ -69,7 +70,7 @@ function createEntry() {
     const BatchConversation = createWallpaperBatchSidebar(React)
     const NativeExecution = createNativeExecution(React)
     return {
-      inject: ['slots', 'locale', 'remote', 'remote.pluginManager', 'remote.credentials', 'layout', 'uiConversation', 'sessions'],
+      inject: ['slots', 'locale', 'remote', 'remote.pluginManager', 'remote.credentials', 'layout', 'uiConversation', 'sessions', 'uiWorkspace'],
       apply(ctx: EntryContext) {
         const namespace = 'visualCuratorEntry', panel = 'visual-curator-page'
         ctx.effect(() => ctx.locale.register(namespace, { en, zh }), 'Visual Curator entry locale')
@@ -92,7 +93,7 @@ function createEntry() {
         } : undefined
         if (batchSidebar && sidebarTypes) {
           ctx.effect(() => sidebarTypes.register({ id: wallpaperBatchSidebarKind, kind: wallpaperBatchSidebarKind, title: () => t('preparationPreviewRoot'), keepMounted: true }), 'Visual Curator native batch conversation type')
-          ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({ name: 'sidebar.right.pane.tab', key: wallpaperBatchSidebarKind, locale: namespace }, BatchConversation))
+          ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({ name: 'sidebar.right.pane.tab', key: wallpaperBatchSidebarKind, locale: namespace, inject: () => ({ openWorkspace: ctx.uiWorkspace.openWorkspace }) }, BatchConversation))
         }
         const readLifetime = new AbortController()
         const transport = createCuratorTransport({ baseUrl: document.baseURI, signal: readLifetime.signal, fetch: (input, init) => fetch(input, init) })

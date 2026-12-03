@@ -1,5 +1,5 @@
 /** Global operation notice survives leaving skill settings. */
-import { Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SkillFeedbackProps } from './contract.ts'
 /**
  * @param props - shared operation state and locale.

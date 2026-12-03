@@ -1,33 +1,20 @@
+/** Theme CSS is compiled into module resources; DPR presentation follows the plugin lifetime. */
 import type { Context } from '@deepseek-ai/cordis'
-import base from '../styles/base.css?inline'
-import cornerShape from '../styles/corner-shape.css?inline'
-import designPlatform from '../styles/design-platform.css?inline'
-import officialPalette from '../styles/official-palette.css?inline'
-import focus from '../styles/focus.css?inline'
-import onboarding from '../styles/onboarding.css?inline'
-import scrollbar from '../styles/scrollbar.css?inline'
-import gradientShadowText from '../styles/gradient-shadow-text.css?inline'
-import shiki from '../styles/shiki.css?inline'
-import personalization from '../styles/personalization.css?inline'
+import '../styles/base.css'
+import '../styles/corner-shape.css'
+import '../styles/design-platform.css'
+import '../styles/official-palette.css'
+import '../styles/focus.css'
+import '../styles/onboarding.css'
+import '../styles/scrollbar.css'
+import '../styles/gradient-shadow-text.css'
+import '../styles/shiki.css'
+import '../styles/personalization.css'
 
-const PLUGIN_ID = '@deepseek-ai/dsh-client-ui-theme'
 const HAIRLINE_WIDTH = '--dsh-hairline-width'
 
-const STYLES = [
-  ['base.css', base],
-  ['corner-shape.css', cornerShape],
-  ['design-platform.css', designPlatform],
-  ['official-palette.css', officialPalette],
-  ['focus.css', focus],
-  ['onboarding.css', onboarding],
-  ['scrollbar.css', scrollbar],
-  ['gradient-shadow-text.css', gradientShadowText],
-  ['shiki.css', shiki],
-  ['personalization.css', personalization],
-] as const
-
 /**
- * Mount global theme sheets; window-backed documents also publish the DPR-aware stroke width.
+ * Publish the current document's DPR-aware stroke width for the theme plugin lifetime.
  * @param ctx - Owning plugin context.
  */
 export function installThemeStyles(ctx: Context): void {
@@ -55,14 +42,4 @@ export function installThemeStyles(ctx: Context): void {
       else root.style.setProperty(HAIRLINE_WIDTH, previousWidth, previousPriority)
     }
   }, 'ui-theme: DPR-aware hairline width')
-  for (const [name, css] of STYLES) {
-    ctx.effect(() => {
-      const tag = document.createElement('style')
-      tag.dataset.plugin = PLUGIN_ID
-      tag.dataset.pluginCss = `${PLUGIN_ID}/${name}`
-      tag.textContent = css
-      document.head.appendChild(tag)
-      return () => { tag.remove() }
-    }, `ui-theme: ${name} stylesheet`)
-  }
 }

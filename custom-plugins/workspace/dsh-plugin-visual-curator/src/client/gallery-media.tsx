@@ -16,7 +16,7 @@ export function galleryImageSource(path: string | undefined, fallback: string): 
 }
 
 /** @param React Host React runtime. @param ui Project primitives. @returns Stable gallery media components. */
-export function createGalleryMedia(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createGalleryMedia(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   function GallerySkeleton({ kind, count, label, referenceGrid = false }: { kind: 'folders' | 'photos'; count: number; label: string; referenceGrid?: boolean }) {
     return <div className="vc-gallery-skeleton" role="status" aria-label={label}><span className="vc-sr-only">{label}</span><div className={referenceGrid ? 'vc-image-grid vc-reference-grid' : kind === 'folders' ? 'vc-gallery-folders' : 'vc-gallery-photos'} aria-hidden="true">{Array.from({ length: count }, (_, index) => <div key={index} className={`vc-gallery-skeleton-card vc-gallery-skeleton-${kind}`}><div className="vc-gallery-skeleton-fill vc-gallery-skeleton-image" /><div className="vc-gallery-skeleton-copy"><span className="vc-gallery-skeleton-fill" /><span className="vc-gallery-skeleton-fill" /></div></div>)}</div></div>
   }

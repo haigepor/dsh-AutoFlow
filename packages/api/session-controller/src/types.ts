@@ -7,9 +7,9 @@ import type {
   ImageAttachmentLimits, ImageAttachmentRef, ImageMediaType,
 } from '@deepseek-ai/dsh-attachment'
 import type { Branded } from '@deepseek-ai/dsh-brand'
-import type { LlmAttemptId, MessageId } from '@deepseek-ai/dsh-llm/brand'
+import type { LlmAttemptId, MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { LlmModelBadge, TextBlock } from '@deepseek-ai/dsh-llm'
-import type { SessionId, SessionSeq, SessionSeqCursor } from '@deepseek-ai/dsh-session/types'
+import type { SessionId, SessionOrigin, SessionSeq, SessionSeqCursor } from '@deepseek-ai/dsh-session/types'
 import type { SessionProjectionMap, SessionProjectionSummaryExcluded, SessionProjectionSummaryValues } from '@deepseek-ai/dsh-session-projection/types'
 import type { Principal } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -41,13 +41,12 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'sessionDeletion/cleanup-failed': { readonly sessionId: SessionId; readonly deleted: true }
   }
 }
+export type { SessionListMetadata } from '@deepseek-ai/dsh-session-query/types'
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
     /** Eligible latest failed turn/end for an empty prompt, or null. */
     conversationContinuation: SessionSeq | null
-    /** Persisted facts used to summarize a Session without activating it. */
-    sessionListMetadata: SessionListMetadata
     /**
      * Image-intake limits enforced by the Session prompt endpoint. Boot
      * constant, excluded from Session summary payloads: every Session shares
@@ -55,14 +54,6 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
      */
     imageLimits: SessionProjectionSummaryExcluded<ImageAttachmentLimits>
   }
-}
-
-/** Persisted hints used to summarize a cold Session. */
-export interface SessionListMetadata {
-  /** Whether the folded prefix contains neither a turn nor a registered background job. */
-  readonly blank: boolean
-  /** Latest human-authored prompt time in the folded prefix. */
-  readonly lastPromptAt: number | null
 }
 
 /**
@@ -189,7 +180,7 @@ export interface SessionSummary {
   readonly running: boolean
   readonly blank: boolean
   readonly parentSessionId?: SessionId
-  readonly origin?: 'subagent'
+  readonly origin?: SessionOrigin
   readonly cwd?: string
   readonly projections?: SessionProjectionHints
 }
@@ -347,6 +338,8 @@ export interface SessionForkRequest {
   readonly atSeq?: number
   /** False asks the Host to check for required migration before forking. Defaults to true. */
   readonly allowMigration?: boolean
+  /** Durable classification of the child; omission creates an ordinary Session. */
+  readonly origin?: 'side'
 }
 
 /** Identity of a newly forked Session. */
@@ -473,7 +466,7 @@ export interface SessionWireHeader {
   readonly parentSession?: SessionId
   /** Whether the Session contains a fork-inherited prefix. */
   readonly isSeeded: boolean
-  readonly origin?: 'subagent'
+  readonly origin?: SessionOrigin
   readonly delegationDepth?: number
   readonly agentPreset?: string
 }

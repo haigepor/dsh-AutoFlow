@@ -11,7 +11,7 @@ const { meta: _zhMetadata, ...zh } = zhResource
 
 
   const React = require('react')
-  const { Button, StateDot, IconChevronRightOutlineRegular } = require('@deepseek-ai/dsh-client-ui-primitives')
+  const { Button, StateDot, IconChevronRightOutlineRegular } = require('@deepseek-ai/dsh-client-ui-primitives/client')
   export const inject = ['slots', 'locale', 'remote', 'remote.pluginManager']
 export function apply(ctx) {
     const namespace = 'betterSidebarUpdater'

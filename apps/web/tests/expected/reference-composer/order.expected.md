@@ -1,6 +1,8 @@
 - banner:
   - button "Collapse view tabs" [expanded]
   - navigation "Session hierarchy": Reference order target
+  - button "Session panel"
+  - button "Hide task and plan cards" [pressed]
   - button "More actions"
   - button "Open right sidebar"
   - tablist "Session views":

@@ -46,7 +46,7 @@ function historyGeneration(state: CanvasState, graph: CanvasDocument, id: NodeId
 }
 
 /** @param React Host React runtime. @param ui Host controls. @returns Stable page and app-wide operation notices. */
-export function createCanvasWorkbench(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createCanvasWorkbench(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   const { Button, Input, TextArea, Checkbox, StateDot, AnimatedCollapse, Menu, MenuItemButton, Tooltip, ZoomControls, Modal } = ui
   function Wire(props: EdgeProps<FlowEdge>) {
     const [path] = getBezierPath(props)

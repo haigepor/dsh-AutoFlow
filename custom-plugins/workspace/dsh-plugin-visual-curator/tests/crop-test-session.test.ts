@@ -14,7 +14,7 @@ import DefaultModel from '@deepseek-ai/dsh-agent-default-model'
 import AgentPresets from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { LlmAdapter, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
+import { type ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import RemoteAccess from '@deepseek-ai/dsh-api-remote-access'
 import SessionController from '@deepseek-ai/dsh-api-session-controller'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
@@ -84,7 +84,7 @@ test('native workflow reuses crop tool receipts and exact expansion replies acro
         return
       }
       proposals.add(text)
-      yield { type: 'tool-call-delta', index: 0, id: ToolCallId(`crop-tool-${calls.length}`), name: CROP_TEST_TOOL, argumentsDelta: JSON.stringify({
+      yield { type: 'tool-call-delta', index: 0, id: brandString<ToolCallId>(`crop-tool-${calls.length}`), name: CROP_TEST_TOOL, argumentsDelta: JSON.stringify({
         kind: 'crop', left: 0, top: 0, width: 369, summary: 'Centered subject with clear margins.',
         subjectRegions: [{ name: 'subject', role: 'subject', safetyClass: 'general', rect: { x: 0.3, y: 0.3, width: 0.4, height: 0.4 } }],
       }) }

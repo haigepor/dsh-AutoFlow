@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
-import { TaskStatusIcon } from '../src/TaskStatusIcon.tsx'
+import { TaskStatusIcon } from '../src/client/TaskStatusIcon.tsx'
 
 afterEach(cleanup)
 

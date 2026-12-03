@@ -1,5 +1,5 @@
 /** Shared skill metadata and resource directory display. */
-import { IconCodeOutlineRegular, IconFolderOpenOutlineRegular, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconCodeOutlineRegular, IconFolderOpenOutlineRegular, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ManagedSkill, ManagedSkillDetail, SkillFileEntry } from '@deepseek-ai/dsh-skill-manager/types'
 import type { SkillSettingsProps } from './contract.ts'
 import css from './SkillSettings.module.css'

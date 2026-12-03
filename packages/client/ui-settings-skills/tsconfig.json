@@ -48,7 +48,7 @@
       "path": "../../util/brand"
     },
     {
-      "path": "../ui-workspace"
+      "path": "../ui-workspace/tsconfig.client.json"
     },
     {
       "path": "../ui-conversation/tsconfig.client.json"

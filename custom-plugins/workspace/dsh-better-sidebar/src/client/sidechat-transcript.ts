@@ -30,7 +30,7 @@
  * disclosure row over the call — its delivery cards come from the turn-tail
  * deliverables, not from the call itself.)
  */
-import type { DiffHunk, ReadBlockLine } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { DiffHunk, ReadBlockLine } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SidebarHistoryEntry } from '../context-types.ts'
 import { isContextInjectionMessage, SIDE_BOUNDARY_PROMPT } from '../sidechat-core.ts'
 

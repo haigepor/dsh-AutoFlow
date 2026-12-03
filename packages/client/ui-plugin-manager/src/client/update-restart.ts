@@ -1,5 +1,5 @@
 /** Authenticated Web recovery after the owning launcher replaces its Host. */
-import { waitForAbortableDelay } from '@deepseek-ai/dsh-client-ui-primitives'
+import { waitForAbortableDelay } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** Wait for work to finish before requesting one plugin restart; closing its card does not cancel this operation.
  * @param attempt Carrier-owned idle check and restart request; false defers without interrupting work.

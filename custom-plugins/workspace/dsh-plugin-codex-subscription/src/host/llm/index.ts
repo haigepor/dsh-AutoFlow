@@ -55,7 +55,8 @@ export class CodexPoolAdapter extends LlmAdapter {
   override providerRetryPolicy(provider: string) { this.check(provider); return this.retryPolicy }
   override imageRequestTarget(provider: string, _model: string, image: ImageAttachmentRef) {
     this.check(provider)
-    return { ...requestImageDimensions(image.width, image.height, this.config.requestImagePixelBudget), maxBytes: this.config.requestImageMaxBytes }
+    const maxImageBytes = Math.min(this.config.requestImageMaxBytes, Math.floor(this.config.maxRequestImageBytes / this.config.requestImageBudgetCount / 4) * 3)
+    return { ...requestImageDimensions(image.width, image.height, this.config.requestImagePixelBudget), maxImageBytes, imageTargetBytes: maxImageBytes }
   }
 
   private check(provider: string): void {
@@ -78,7 +79,7 @@ export class CodexPoolAdapter extends LlmAdapter {
       headers: { originator: 'codex_cli_rs', 'User-Agent': `codex_cli_rs/${this.accounts.options.clientVersion}` },
       maxRequestImageBytes: this.config.maxRequestImageBytes, requestImagePixelBudget: this.config.requestImagePixelBudget,
       maxRequestImages: this.config.maxRequestImages, imageOffloadCountQuantum: this.config.imageOffloadCountQuantum,
-      requestImageMaxBytes: this.config.requestImageMaxBytes, retryPolicy: this.retryPolicy,
+      requestImageBudgetCount: this.config.requestImageBudgetCount, maxImageBytes: this.config.requestImageMaxBytes, retryPolicy: this.retryPolicy,
       modelErrors: new Map(), configuredMaxTokens: new Map(), configuredReasoningEfforts: snapshot.defaults,
       configuredNativeWebSearch: new Map(snapshot.views.flatMap(view => nativeSearch || view.nativeWebSearch !== undefined
         ? [[view.id, nativeSearch || view.nativeWebSearch === true] as const] : [])) }

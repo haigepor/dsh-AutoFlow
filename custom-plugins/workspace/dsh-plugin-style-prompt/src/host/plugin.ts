@@ -12,8 +12,9 @@ import { StylePromptService } from './service.ts'
 import { CanvasService } from './canvas-service.ts'
 import { openCanvasRepository } from './canvas-repository.ts'
 import { canvasActionSchema, assetId, runId, nodeId } from '../shared/canvas.ts'
-import { AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { type AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { nativeRef } from './native-model.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 export { Config }
 export const name = 'dsh-plugin-style-prompt'
@@ -90,7 +91,7 @@ export async function apply(ctx: Context, input: z.input<typeof Config>): Promis
       if (params.get('original') === '1') {
         const original = node?.originals[index]
         if (!original) throw new StylePromptError('missing-record')
-        const iterator = ctx.attachments.readFileStream({ ...original, attachmentId: AttachmentId(original.attachmentId) }, request.signal)[Symbol.asyncIterator]()
+        const iterator = ctx.attachments.readFileStream({ ...original, attachmentId: brandString<AttachmentId>(original.attachmentId) }, request.signal)[Symbol.asyncIterator]()
         const stream = new ReadableStream<Uint8Array>({ async pull(controller) { const next = await iterator.next(); if (next.done) controller.close(); else controller.enqueue(next.value) }, async cancel() { await iterator.return?.() } })
         return new Response(stream, { headers: { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(original.name)}`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } })
       }

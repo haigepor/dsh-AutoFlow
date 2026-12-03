@@ -13,7 +13,7 @@ import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import {
-  SESSION_FORMAT_VERSION, SessionId as sessionId, type SessionEvent, type SessionHeader, type SessionId,
+  SESSION_FORMAT_VERSION, type SessionId as sessionId, type SessionEvent, type SessionHeader, type SessionId,
 } from '@deepseek-ai/dsh-session'
 import { SUBAGENT_DESCRIPTOR_VERSION } from '@deepseek-ai/dsh-subagent'
 import { createSystemMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -24,6 +24,7 @@ import {
 import { openSettings,
   connectFreshWorkspace, newEnglishPage, saveFailureShot, writeComposerDraft,
 } from './support.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/agent-preset-selection', import.meta.url))
 const HERO_EXPECTED = join(SNAPSHOT_DIR, 'hero.expected.md')
@@ -33,7 +34,7 @@ const HEADER_EXPECTED = join(SNAPSHOT_DIR, 'header.expected.md')
 const MODE = webSnapshotMode()
 const SEED_ID = 'agent-preset-selection-web-e2e'
 const SEED_TIME = 1784974100000
-const SEEDED_CHILD_ID = sessionId('agent-preset-selection-child')
+const SEEDED_CHILD_ID = brandString<sessionId>('agent-preset-selection-child')
 const SEEDED_CHILD_CREATED_AT = 1784974100100
 /** A project skill only a preset that mounts `skill-filesystem` can discover. */
 const SKILL_NAME = 'preset-catalog-demo'
@@ -269,9 +270,9 @@ describe('web e2e: agent-preset selection', () => {
     await codingTools.click()
     await expect.poll(() => codingTools.getAttribute('aria-checked')).toBe('true')
     await dialog.getByRole('button', { name: 'Agent presets' }).click()
-    await dialog.getByRole('button', { name: 'New task default: Standard mode' }).waitFor({ timeout: 10_000 })
+    await dialog.locator('[data-agent-preset-id="standard"]').getByText('Default', { exact: true }).waitFor({ timeout: 10_000 })
     expect(await dialog.getByRole('switch').count()).toBe(0)
-    await dialog.getByRole('button', { name: 'Set as new task default: Minimal mode' }).waitFor({ timeout: 10_000 })
+    await dialog.locator('[data-agent-preset-id="minimal"]').getByRole('button').waitFor({ timeout: 10_000 })
     await dialog.getByRole('button', { name: 'Back', exact: true }).click()
 
     const snapshot = await captureStableAria(page, '[class*="heroWorkspaceRow"]', scaffold.workspaceCwd)
@@ -382,8 +383,9 @@ describe('web e2e: agent-preset selection', () => {
     await openSettings(page, 'en')
     const dialog = page.locator('[data-settings-page]')
     await dialog.getByRole('button', { name: 'Agent presets' }).click()
-    await dialog.getByRole('button', { name: 'Set as new task default: Minimal mode' }).click()
-    await dialog.getByRole('button', { name: 'New task default: Minimal mode' }).waitFor({ timeout: 10_000 })
+    await dialog.locator('[data-agent-preset-id="minimal"]').getByRole('button').click()
+    await dialog.getByRole('button', { name: 'Set as new task default', exact: true }).click()
+    await dialog.getByText('New task default', { exact: true }).waitFor({ timeout: 10_000 })
     await expect.poll(() => livePreset(scaffold), { timeout: 15_000 }).toBe('minimal')
     await dialog.getByRole('button', { name: 'General', exact: true }).click()
     const developerTools = dialog.getByRole('switch', { name: 'Show coding view' })
@@ -426,8 +428,8 @@ describe('web e2e: agent-preset selection', () => {
     await reopenedDeveloperTools.click()
     await expect.poll(() => reopenedDeveloperTools.getAttribute('aria-checked')).toBe('true')
     await reopened.getByRole('button', { name: 'Agent presets' }).click()
-    await reopened.getByRole('button', { name: 'New task default: Standard mode' }).waitFor({ timeout: 10_000 })
-    await reopened.getByRole('button', { name: 'Set as new task default: Minimal mode' }).waitFor({ timeout: 10_000 })
+    await reopened.locator('[data-agent-preset-id="standard"]').getByText('Default', { exact: true }).waitFor({ timeout: 10_000 })
+    await reopened.locator('[data-agent-preset-id="minimal"]').getByRole('button').waitFor({ timeout: 10_000 })
     await reopened.getByRole('button', { name: 'Back', exact: true }).click()
     await expect.poll(() => livePreset(scaffold, newSessionId), { timeout: 15_000 }).toBe('standard')
     await page.getByRole('button', { name: 'Standard mode' }).waitFor({ timeout: 10_000 })
@@ -500,8 +502,8 @@ it.each([false, true])('starts Creator from Plugins with Coding Tools=%s without
     expect(creator.session.header.agentPreset).toBe('cordis')
     expect(scaffold.ctx.sessionProjections.checkpoint(creator.session).agentPreset?.val).toBe('cordis')
     expect(scaffold.ctx.agentPresets.composedPreset(creator.ctx)).toBe('cordis')
-    expect(scaffold.ctx.tools.schemas(creator).map(tool => tool.name))
-      .toEqual(expect.arrayContaining(['cordis_inspect_list', 'cordis_inspect_query', 'plugin_manager']))
+    expect(scaffold.ctx.tools.getAll(creator).map(tool => tool.name))
+      .toEqual(expect.arrayContaining(['cordis_inspect', 'plugin_manager']))
     // The Session starts under Creator; a chip selection after the list updates records no switch.
     expect(creator.session.snapshotEvents().filter(event => event.type === 'agent-preset/selected')).toEqual([])
     expect(creator.session.snapshotEvents().some(event => event.type === 'user/message' || event.type === 'turn/start')).toBe(false)

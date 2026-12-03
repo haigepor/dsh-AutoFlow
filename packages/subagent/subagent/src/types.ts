@@ -13,6 +13,14 @@ import type { ContentBlock, MessageId } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 
+/** Current concurrency capacity of one subagent tree; observing it reserves no slots. */
+export interface SubagentCapacity {
+  /** Occupied slots, including starting, resident, and stopping children; excludes the root. */
+  readonly running: number
+  /** Minimum of the host maximum and active root registrations; running may exceed it after a limit is lowered. */
+  readonly limit: number
+}
+
 /** Identifies one subagent residency epoch across its lifecycle event pair. */
 export type SubagentRunId = Branded<'SubagentRunId'>
 
@@ -73,20 +81,8 @@ export interface SubagentMemberNames {
   readonly parent?: string
 }
 
-/** Process-local admission limits and occupied slots for one live subagent tree. */
-export interface SubagentCapacity {
-  /** Current host-configured upper bound for each tree. */
-  readonly globalLimit: number
-  /** Minimum of the tree root's active registrations; absent when none were registered. */
-  readonly rootLimit?: number
-  /** Minimum of the global and registered root limits. */
-  readonly effectiveLimit: number
-  /** Published activations and startup reservations that have not finished releasing their resources. */
-  readonly activeCount: number
-}
-
 /**
- * Authority under which one interrupt request is admitted. `user` is a trusted
+ * Authority under which a child control operation is admitted. `user` is a trusted
  * host operation; Remote callers need permission on the target Session before
  * invoking it. `ancestor` carries an exact live Agent in the target's creation ancestry.
  */
@@ -164,7 +160,7 @@ export interface SubagentStartRequest {
   readonly agentPreset?: string
   /** Optional short display label persisted with a session-backed child. */
   readonly label?: string
-  /** Content delivered as the child's user message. */
+  /** Initial task; local continuable children record it as a message from the parent agent. */
   readonly prompt: ContentBlock[]
   /**
    * The spawning agent. Its effective directory supplies the default cwd;
@@ -182,8 +178,8 @@ export interface SubagentStartRequest {
   /**
    * Optional host-Agent provider, model, reasoning-effort, and output-token
    * overrides. Requires {@link SubagentCapabilities.agentOptions}; in-process
-   * providers merge them over the parent Agent's options when they create the
-   * child, while the DSH SDK provider merges them over its instance defaults
+   * providers resolve them against the parent's current model choice and
+   * output-token limit, while the DSH SDK provider merges them over its instance defaults
    * before initializing the separate child runtime.
    */
   readonly agentOptions?: AgentOptions
@@ -237,9 +233,10 @@ export interface ContinuableCreateRequest {
  */
 export interface ContinuableCreateSpec {
   /**
-   * Completed-turn prefix of the parent's log to seed the child session with,
-   * or absent for a fresh child. Same durable contract as
-   * `CreateAgentOptions.seed`: contiguous from seq 0, lossless JSON, balanced.
+   * Unmodified completed-turn prefix of the parent's log, contiguous from seq
+   * 0 with lossless JSON and balanced steps and turns; absent for a fresh child.
+   * The manager uses its length as the fork cut and stores the prefix as
+   * supplied, so a transformed prefix would diverge from the parent history.
    */
   readonly seed?: readonly SessionEvent[]
 }

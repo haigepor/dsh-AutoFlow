@@ -1,6 +1,6 @@
 /** Shared labelled selectors for skills filters and dialog fields. */
 import { useState } from 'react'
-import { Button, IconChevronDownOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconChevronDownOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './SkillSettings.module.css'
 
 /** Select an explicit option through the shared, portaled Menu.

@@ -1,14 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { type AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { imageTaskSchema } from '../src/host/tasks/repository.ts'
 import { imageAttachmentAdapter } from '../src/host/images/attachments.ts'
 import type { ImageAsset, ImageTask } from '../src/host/images/types.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64')
 const asset: ImageAsset = { id: 'asset', mimeType: 'image/png',
-  original: { attachmentId: AttachmentId('original'), bytes: png.length, name: 'generated.png' },
-  preview: { attachmentId: AttachmentId('preview'), mediaType: 'image/png', bytes: 25, width: 1, height: 1 } }
+  original: { attachmentId: brandString<AttachmentId>('original'), bytes: png.length, name: 'generated.png' },
+  preview: { attachmentId: brandString<AttachmentId>('preview'), mediaType: 'image/png', bytes: 25, width: 1, height: 1 } }
 const task: ImageTask = { id: 'task', owner: { kind: 'gateway', keyId: 'local-client' }, state: 'succeeded', prompt: 'One square',
   model: 'gpt-image-2', createdAt: 1, updatedAt: 2, deadlineAt: 3, assets: [asset] }
 

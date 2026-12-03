@@ -1,0 +1,109 @@
+.tabs {
+  --segmented-tabs-inset: 4px;
+
+  position: relative;
+  display: grid;
+  padding: var(--segmented-tabs-inset);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-module-platform);
+}
+
+.indicator {
+  position: absolute;
+  inset: var(--segmented-tabs-inset) auto var(--segmented-tabs-inset) var(--segmented-tabs-inset);
+  box-sizing: border-box;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-3);
+  transition: transform 180ms ease;
+  pointer-events: none;
+}
+
+.tab {
+  position: relative;
+  justify-content: center;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--dsw-radius-md);
+  font-size: 14px;
+  line-height: 20px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  transition: color 180ms ease;
+}
+
+.tab[aria-selected='true'] {
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .tab:hover:not(:disabled) {
+    background: transparent;
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.tab[aria-selected='true'] {
+  font-weight: 500;
+}
+
+.tabs[data-size='sm'] {
+  --segmented-tabs-inset: 2px;
+
+  border-radius: calc(var(--dsw-radius-md) + var(--segmented-tabs-inset));
+}
+
+.tabs[data-size='sm'] .tab {
+  height: 30px;
+}
+
+.tab:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.underline {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  display: flex;
+  gap: 36px;
+  max-width: 100%;
+  padding: 0 0 0 8px;
+  overflow: auto hidden;
+  border-radius: 0;
+  background: transparent;
+}
+
+.underline .indicator {
+  inset: auto auto 0 0;
+  height: 2px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--dsw-alias-state-business-primary);
+  transition: transform 180ms ease, width 180ms ease;
+}
+
+.underline .tab {
+  flex: none;
+  height: auto;
+  padding: 0 0 9px;
+  border-radius: 0;
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+@media (hover: hover) {
+
+.underline .tab:hover { color: var(--dsw-alias-label-primary); }
+}
+.underline .tab[aria-selected='true'] { color: var(--dsw-alias-state-business-primary); font-weight: 500; }
+
+@media (prefers-reduced-motion: reduce) {
+  .indicator, .underline .indicator,
+  .tab {
+    transition: none;
+  }
+}

@@ -1,6 +1,6 @@
 /** Redacted MCP JSON viewing, editing, and merge import in the existing modal material. */
 import { useState } from 'react'
-import { Button, CodeEditor, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, CodeEditor, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { McpSettingsProps } from './contract.ts'
 import { configurationJson, type McpJsonSnapshot, type McpJsonSaveResult } from './configuration-json.ts'
 import { McpSkeleton } from './McpSkeleton.tsx'

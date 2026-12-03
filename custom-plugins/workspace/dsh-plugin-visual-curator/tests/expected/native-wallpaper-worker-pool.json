@@ -24,6 +24,20 @@
         "preservedHead": true
       },
       {
+        "task": "request-cross-second",
+        "previous": "request-cross-first",
+        "operation": "replace",
+        "completeSources": true,
+        "preservedHead": true
+      },
+      {
+        "task": "request-cross-third",
+        "previous": "request-cross-second",
+        "operation": "replace",
+        "completeSources": true,
+        "preservedHead": true
+      },
+      {
         "task": "request-cross-third",
         "previous": "request-cross-second",
         "operation": "replace",

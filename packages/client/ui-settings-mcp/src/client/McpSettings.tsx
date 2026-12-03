@@ -1,6 +1,6 @@
 /** MCP settings list and detail remain in the existing settings content column. */
 import { useState } from 'react'
-import { Button, FieldHelp, IconCodeOutlineRegular, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, Switch, Tag, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, FieldHelp, IconCodeOutlineRegular, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, Switch, Tag, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { McpSettingsProps } from './contract.ts'
 import type { McpServerRow } from '../types.ts'
 import { McpEditor } from './McpEditor.tsx'

@@ -1,13 +1,14 @@
 /** Protocol-independent model capabilities and reasoning choices. */
-import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm/types'
 import type { LlmModelBadge, LlmModelInfo, LlmResolvedModelInfo, LlmModelReasoningInfo } from '@deepseek-ai/dsh-llm'
 import type { DeepSeekCatalogModel, DeepSeekConnectionOptions } from './types.ts'
 import { nativeWebSearchEnabled } from '@deepseek-ai/dsh-llm/native-web-search'
 
-const OFF_REASONING_EFFORT = ReasoningEffortId('off')
-const LOW_REASONING_EFFORT = ReasoningEffortId('low')
-const HIGH_REASONING_EFFORT = ReasoningEffortId('high')
-const MAX_REASONING_EFFORT = ReasoningEffortId('max')
+const OFF_REASONING_EFFORT = brandString<ReasoningEffortId>('off')
+const LOW_REASONING_EFFORT = brandString<ReasoningEffortId>('low')
+const HIGH_REASONING_EFFORT = brandString<ReasoningEffortId>('high')
+const MAX_REASONING_EFFORT = brandString<ReasoningEffortId>('max')
 /** Protocol effort identifiers shared by configuration validation and model metadata. */
 export const DEEPSEEK_REASONING_EFFORTS = ['off', 'low', 'high', 'max'] as const
 const REASONING_EFFORTS = [

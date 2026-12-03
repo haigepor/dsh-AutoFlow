@@ -10,7 +10,7 @@ import css from '../../assets/workbench.css'
 import logoImage from '../../assets/plugin-logo-v2.webp'
 
 window.__ModuleLoader__.load({ id: 'dsh-plugin-afp', factory(require) {
-  const React = require('react'), primitives = require('@deepseek-ai/dsh-client-ui-primitives')
+  const React = require('react'), primitives = require('@deepseek-ai/dsh-client-ui-primitives/client')
   const { Switch, Input, Button, StateDot, Tag, Checkbox, Toast, Menu, MenuSurface, SegmentedControl, Tooltip, Modal, GlideHighlight, DisclosureRow, TextShimmer, AnimatedCollapse, useDismissOnOutsidePointer } = primitives
   const { createPortal } = require('react-dom')
   const icons = Object.fromEntries(['IconSearchOutlineRegular', 'IconFolderCloseRegular', 'IconFlatListOutlineRegular',

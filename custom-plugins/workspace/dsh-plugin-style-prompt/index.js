@@ -278,12 +278,12 @@ ${note.en}`),
 
 // src/host/native-model.ts
 import { createHash as createHash2 } from "node:crypto";
-import { AttachmentId } from "@deepseek-ai/dsh-attachment";
 import { BlockAssembler, LlmError } from "@deepseek-ai/dsh-llm";
 import { z as z3 } from "zod";
+import { brandString as brandString2 } from "@deepseek-ai/dsh-brand";
 function nativeRef(reference) {
   const { name: name2, originalDimensions, ...fields2 } = reference.attachment;
-  return { ...fields2, attachmentId: AttachmentId(fields2.attachmentId), ...name2 === void 0 ? {} : { name: name2 }, ...originalDimensions === void 0 ? {} : { originalDimensions } };
+  return { ...fields2, attachmentId: brandString2(fields2.attachmentId), ...name2 === void 0 ? {} : { name: name2 }, ...originalDimensions === void 0 ? {} : { originalDimensions } };
 }
 async function listModels(dependencies, signal) {
   const results = await Promise.all(dependencies.llm.listProviders().map(async (provider) => {
@@ -550,16 +550,16 @@ var StylePromptService = class {
 // src/host/canvas-service.ts
 import { createHash as createHash4, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { brandString as brandString3 } from "@deepseek-ai/dsh-brand";
+import { brandString as brandString4 } from "@deepseek-ai/dsh-brand";
 
 // src/shared/canvas.ts
 import { z as z5 } from "zod";
-import { brandString as brandString2 } from "@deepseek-ai/dsh-brand";
+import { brandString as brandString3 } from "@deepseek-ai/dsh-brand";
 var id2 = z5.string().min(1).max(100).regex(/^[\w.:-]+$/);
-var canvasId = id2.transform((value) => brandString2(value));
-var nodeId = id2.transform((value) => brandString2(value));
-var assetId = id2.transform((value) => brandString2(value));
-var runId = id2.transform((value) => brandString2(value));
+var canvasId = id2.transform((value) => brandString3(value));
+var nodeId = id2.transform((value) => brandString3(value));
+var assetId = id2.transform((value) => brandString3(value));
+var runId = id2.transform((value) => brandString3(value));
 var bilingualDraft = z5.strictObject({ zh: z5.string().max(1600), en: z5.string().max(1600) });
 var position = z5.strictObject({ x: z5.number().finite(), y: z5.number().finite() });
 var common = { id: nodeId, title: z5.string().max(100), position, width: z5.number().min(260).max(1e3).optional(), height: z5.number().min(160).max(1600).optional() };
@@ -1076,7 +1076,7 @@ var CanvasService = class {
         const requestId = taskIdSchema.parse(randomUUID());
         await this.update(id3, node.id, { taskId: requestId, imageRequest: { route: node.route, prompt: prompt2, size: node.size, quality: node.quality, references } });
         const imageSignal = AbortSignal.any([signal, AbortSignal.timeout(this.config.imageTimeoutMs)]);
-        const generated = await this.dependencies.llm.generateImages({ id: brandString3(requestId), ...node.route, prompt: prompt2, references: references.map(nativeRef), size: node.size, quality: node.quality, signal: imageSignal }).catch((error) => {
+        const generated = await this.dependencies.llm.generateImages({ id: brandString4(requestId), ...node.route, prompt: prompt2, references: references.map(nativeRef), size: node.size, quality: node.quality, signal: imageSignal }).catch((error) => {
           if (imageSignal.aborted && !signal.aborted) throw new StylePromptError("request-timeout");
           throw error;
         });
@@ -1193,7 +1193,7 @@ async function openCanvasRepository(facility, profilePath) {
 }
 
 // src/host/plugin.ts
-import { AttachmentId as AttachmentId2 } from "@deepseek-ai/dsh-attachment";
+import { brandString as brandString5 } from "@deepseek-ai/dsh-brand";
 var name = "dsh-plugin-style-prompt";
 var inject = ["profileContext", "storageDomain", "attachments", "llm", "pluginManager", "connection"];
 async function apply(ctx, input) {
@@ -1282,7 +1282,7 @@ async function apply(ctx, input) {
       if (params.get("original") === "1") {
         const original = node?.originals[index];
         if (!original) throw new StylePromptError("missing-record");
-        const iterator = ctx.attachments.readFileStream({ ...original, attachmentId: AttachmentId2(original.attachmentId) }, request.signal)[Symbol.asyncIterator]();
+        const iterator = ctx.attachments.readFileStream({ ...original, attachmentId: brandString5(original.attachmentId) }, request.signal)[Symbol.asyncIterator]();
         const stream = new ReadableStream({ async pull(controller) {
           const next = await iterator.next();
           if (next.done) controller.close();

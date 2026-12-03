@@ -1,4 +1,4 @@
-/** Discover package-owned experimental Session records without adding persistence schema roots. */
+/** Discover experimental and workspace-plugin Session records without adding persistence schema roots. */
 
 import { globSync, readFileSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
@@ -53,7 +53,7 @@ export function collectPluginRecords(scanRoot: string): PluginRecordEntry[] {
   const violations: string[] = []
   const seen = new Map<string, string>()
   let owningDeclaration: string | undefined
-  const files = globSync('packages/*/*/src/**/*.{ts,tsx,mts,cts}', { cwd: scanRoot })
+  const files = globSync(['packages/*/*/src/**/*.{ts,tsx,mts,cts}', 'custom-plugins/workspace/*/src/**/*.{ts,tsx,mts,cts}'], { cwd: scanRoot })
     .map(file => file.split(sep).join('/')).sort()
   for (const file of files) {
     const text = readFileSync(resolve(scanRoot, file), 'utf8')
@@ -94,9 +94,11 @@ export function collectPluginRecords(scanRoot: string): PluginRecordEntry[] {
         violations.push(`${where} must augment declare module '${SESSION_TYPES_MODULE}'.`)
         return
       }
-      const namespace = owner === undefined ? undefined : experimentalPackageRecordNamespace(owner)
-      if (!file.startsWith('packages/experimental/') || owner === undefined || namespace === undefined) {
-        violations.push(`${where} must belong to a package declared experimental by the package naming policy.`)
+      const custom = file.startsWith('custom-plugins/workspace/') && owner?.startsWith('dsh-plugin-') === true
+      const namespace = owner === undefined ? undefined
+        : custom ? owner.slice('dsh-plugin-'.length) : experimentalPackageRecordNamespace(owner)
+      if ((!file.startsWith('packages/experimental/') && !custom) || owner === undefined || namespace === undefined) {
+        violations.push(`${where} must belong to an experimental package or an independently versioned dsh-plugin workspace package.`)
         return
       }
       const prefix = `plugin:${namespace}/`

@@ -1,8 +1,8 @@
 /** Session-independent answer content sharing Chat's Markdown vocabulary and typography. */
 import { memo, useMemo } from 'react'
-import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots'
-import { MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { MarkdownFileMentions, MarkdownPathImages } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { MarkdownFileMentions, MarkdownPathImages } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { markdownLabels } from '../markdown-labels.ts'
 import css from './AssistantMarkdown.module.css'
 

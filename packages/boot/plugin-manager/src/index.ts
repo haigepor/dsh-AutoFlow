@@ -40,6 +40,8 @@ import { dependencySpec, InvalidInstallSpecError, parseInstallSpec, pinnedGitOri
 import { attributeFailure, normalizeRegistry, NPMMIRROR_REGISTRY, registryPlan } from './registry.ts'
 import { flatten, readPluginFeatureEnabled, writePluginEnabled, writePluginEnabledBatch } from './patch.ts'
 import { incompatiblePlugin, ManagementFailure } from './failure.ts'
+import { PluginManagerError, readProfileState } from './error.ts'
+import { installPluginReference } from './plugin-reference.ts'
 import { approveBuilds, recordPendingBuilds } from './build-approval.ts'
 import { checkGitConnection, checkGithubConnection, type GithubConnectionFailure } from './github-connection.ts'
 import { cacheBundleUpdate, discoverBundleUpdate, updateCacheDirectory, validateBundleArchive, type UpdateLimits } from './github-updates.ts'
@@ -60,6 +62,7 @@ import type {
 } from './types.ts'
 export type * from './types.ts'
 export { classifyInstallFailure, type InstallFailureFacts } from './install-failure.ts'
+export { PluginManagerError, type PluginManagerErrorCode } from './error.ts'
 export { InvalidInstallSpecError, parseInstallSpec, pinnedGitOrigin, type ParsedInstallSpec } from './install-spec.ts'
 
 /** The pnpm executable, registries, and limits for diagnostics, lookups and connection checks. */
@@ -204,7 +207,7 @@ function messageOf(error: unknown): string { return error instanceof Error ? err
 
 /** An expected refusal keeps its code; anything else becomes an operation error carrying its exact diagnostic. */
 function managementError(error: unknown): ManagementError {
-  if (error instanceof UnsupportedBundlePlatformError) return { code: 'unsupported-platform' }
+  if (error instanceof UnsupportedBundlePlatformError) return { code: 'unsupported-platform', platforms: [...error.platforms] }
   if (!(error instanceof ManagementFailure)) return { code: 'operation-error', diagnostic: messageOf(error) }
   return { code: error.code, ...error.incompatible === undefined ? {} : { incompatible: error.incompatible } }
 }
@@ -599,6 +602,15 @@ export class PluginManager extends TypertRemoteService {
         return () => { remove(); if (timer !== undefined) clearInterval(timer) }
       }, 'plugin-manager: periodic update checks')
     })
+    ctx.effect(() => installPluginReference(
+      ctx,
+      {
+        listBundles: names => Promise.resolve().then(() => this.listing(new Set(names))),
+        readInventory: () => readPluginInventory(ctx),
+        bundleDir: name => resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir),
+        profile: this.profile,
+      },
+    ), 'plugin-manager: plugin references')
     ctx.inject(['connection'], (scope) => {
       scope.effect(() => scope.connection.fetch.register({
         path: DETAIL_FILE_PATH, methods: ['GET'], requestBody: 'buffered', fetch: request => this.serveDetailFile(request),
@@ -948,6 +960,8 @@ export class PluginManager extends TypertRemoteService {
   /** Read current plugins, including why a row cannot be changed through the profile patch.
    * Concurrent callers share an enumeration until it settles or inventory changes; each receives an owned snapshot.
    * @returns Current runtime entries with persistent patch targets.
+   * @throws {PluginManagerError} `PLUGIN_MANAGER_PROFILE_READ_FAILED` to in-process callers when the profile patches
+   *   cannot be read; Remote callers receive `gateway/internal`.
    */
   @Remote
   async listPlugins(): Promise<PluginInfo[]> {
@@ -964,7 +978,7 @@ export class PluginManager extends TypertRemoteService {
   }
 
   private async readPlugins(): Promise<PluginInfo[]> {
-    const rows = flatten(composeEntries([readProfilePatches('dsh', this.profile)]))
+    const rows = readProfileState(() => flatten(composeEntries([readProfilePatches('dsh', this.profile)])))
     const snapshot = await readPluginInventory(this.ctx)
     this.abort.signal.throwIfAborted()
     return snapshot.entries.map((entry) => {
@@ -988,6 +1002,8 @@ export class PluginManager extends TypertRemoteService {
    * Concurrent callers share an enumeration until it settles or inventory changes; each receives an owned snapshot.
    * @returns Package versions, manifest descriptions, the installable spec of profile dependencies, rows, optional
    * display metadata, activation selections, whether the installation offers the bundle, and removal availability.
+   * @throws {PluginManagerError} `PLUGIN_MANAGER_PROFILE_READ_FAILED` to in-process callers when a profile or
+   *   installation manifest cannot be read; Remote callers receive `gateway/internal`.
    */
   @Remote
   async listBundles(): Promise<BundleInfo[]> {
@@ -1008,10 +1024,18 @@ export class PluginManager extends TypertRemoteService {
     return structuredClone(snapshot)
   }
 
+  /** Read update-eligible rows for named bundle references without loading unrelated bundles. */
+  private async listing(only?: ReadonlySet<string>): Promise<BundleInfo[]> {
+    return (await this.readBundles(true, only)).map((bundle) => {
+      const target = updateRefusal(bundle, bundle.name)
+      return typeof target === 'string' ? bundle : { ...bundle, update: target.kind }
+    })
+  }
+
   /** Bundle inventory before update eligibility; release checks skip localized display metadata.
    * Disposal prevents subsequent feature-config initialization and icon publication.
    */
-  private async readBundles(displayMetadata: boolean): Promise<Omit<BundleInfo, 'update'>[]> {
+  private async readBundles(displayMetadata: boolean, only?: ReadonlySet<string>): Promise<Omit<BundleInfo, 'update'>[]> {
     this.abort.signal.throwIfAborted()
     const revision = this.inventoryRevision
     const icons = new Map<string, PluginIcon>()
@@ -1022,14 +1046,17 @@ export class PluginManager extends TypertRemoteService {
       icons.set(url, image)
       return url
     }
-    const manifest = readProfileManifest('dsh', this.profile.dir)
-    const exemptions = readProfileVersionExemptions(this.profile.dir)
+    const { manifest, exemptions, installation } = readProfileState(() => ({
+      manifest: readProfileManifest('dsh', this.profile.dir),
+      exemptions: readProfileVersionExemptions(this.profile.dir),
+      installation: JSON.parse(readFileSync(this.profile.installAnchor, 'utf8')) as InstallationManifest,
+    }))
     const selected = bundleSelection(manifest)
     const recorded = manifest.dependencies ?? {}
     const dependencies = Object.keys(recorded)
-    const installation = JSON.parse(readFileSync(this.profile.installAnchor, 'utf8')) as InstallationManifest
     const catalog = new Map(OFFICIAL_ON_DEMAND_CATALOG.map(entry => [entry.packageName, entry]))
     const names = [...new Set([...selected, ...dependencies, ...Object.keys(installation.dependencies ?? {}), ...catalog.keys()])]
+      .filter(name => only?.has(name) ?? true)
     const bundles: Omit<BundleInfo, 'update'>[] = []
     const runtimeVersion = getDshRuntimeVersion()
     for (const name of names) {
@@ -1142,7 +1169,7 @@ export class PluginManager extends TypertRemoteService {
     this.abort.signal.throwIfAborted()
     // 一次完整列表替换资源表，避免反复刷新累积旧图标；未启用的组合包也拥有图标。
     if (displayMetadata) {
-      if (revision === this.inventoryRevision) this.iconAssets = icons
+      if (only === undefined && revision === this.inventoryRevision) this.iconAssets = icons
       // A superseded read still returns its snapshot; retain those URLs until the next fresh inventory.
       else for (const [url, image] of icons) this.iconAssets.set(url, image)
     }
@@ -1230,7 +1257,7 @@ export class PluginManager extends TypertRemoteService {
    */
   @Remote
   async listVersions(name: string, options?: ListVersionsOptions, signal?: AbortSignal): Promise<PluginVersionList> {
-    const target = updateRefusal((await this.listBundles()).find(bundle => bundle.name === name), name)
+    const target = updateRefusal((await this.listing(new Set([name]))).find(bundle => bundle.name === name), name)
     if (typeof target === 'string') return { status: 'refused', problem: 'not-updatable', reason: target, attempts: [] }
     if (target.kind === 'git') return { status: 'refused', problem: 'not-updatable', reason: `${name} is installed from Git, which lists no versions`, attempts: [] }
     const plan = registryPlan(this.registryFor(name, options?.registry), await this.registries())
@@ -1282,18 +1309,22 @@ export class PluginManager extends TypertRemoteService {
    * @param name Installed profile dependency name.
    * @param version Exact version newer than the installed one.
    * @param options The registry asked first, as for `listVersions`; the Git spec of `version`, required for and accepted
-   * only by a bundle `listBundles` lists with `update: 'git'`; and the request id naming the progress and the target
-   * installation's logs and cancellation.
+   * only by a bundle `listBundles` lists with `update: 'git'`; the request id naming the progress and the target
+   * installation's logs and cancellation; and the pending build scripts to allow, saved before anything is removed.
    * @returns The versions, the last step that ran with its result, and the reinstallation when one ran.
    */
   @Remote
   async updateBundle(name: string, version: string, options?: UpdateBundleOptions): Promise<PluginUpdateResult> {
+    if (this.abort.signal.aborted) return {
+      from: '', to: version, step: 'check',
+      result: { changed: false, application: 'failed', stage: 'install', target: name, error: managementError(this.abort.signal.reason) },
+    }
     const requestId = options?.requestId
     const announce = (step: PluginUpdateStep): void => {
       if (requestId !== undefined) this.ownerContext.emit('plugin-manager/update-state', { requestId, step })
     }
     announce('checking')
-    const target = updateRefusal((await this.listBundles()).find(item => item.name === name), name)
+    const target = updateRefusal((await this.listing(new Set([name]))).find(item => item.name === name), name)
     const from = typeof target === 'string' ? '' : target.installed
     const refusedBefore = (error: ManagementError): PluginUpdateResult => ({
       from, to: version, step: 'check',
@@ -1310,14 +1341,33 @@ export class PluginManager extends TypertRemoteService {
     if ('code' in planned) return refusedBefore(planned)
     const { spec, registry, saveExact } = planned
     const { enabled } = bundle
+    const approved = options?.approvedBuilds
+    // The approval is saved before anything is removed: `pnpm remove` drops the undecided entries it would decide.
+    const approve = async (): Promise<ManagementError | undefined> => {
+      if (approved === undefined) return undefined
+      try {
+        await withFileLock(join(this.profile.dir, 'package.json'), async () => {
+          // A manager disposed while the update was checked writes nothing.
+          this.abort.signal.throwIfAborted()
+          await approveBuilds(this.profile.dir, approved)
+        }, { waitMs: this.lockWaitMs })
+      }
+      catch (error) { return managementError(error) }
+      return undefined
+    }
     // A lock timeout or disposal rejects instead of reporting; it reads as the failed step it is.
     const settled = (stage: ChangeResult['stage'], target: string, operation: Promise<ChangeResult>): Promise<ChangeResult> =>
       operation.catch((error: unknown) => ({ changed: false, application: 'failed', stage, target, error: managementError(error) }))
-    const installTarget = (): Promise<ChangeResult> => settled('install', spec, this.installBundle(spec, {
-      saveExact, enabled, expected: { name, version },
-      ...registry === undefined ? {} : { registry }, ...requestId === undefined ? {} : { requestId },
-    }))
+    const installTarget = async (): Promise<ChangeResult> => {
+      const result = await settled('install', spec, this.installBundle(spec, {
+        saveExact, enabled, expected: { name, version },
+        ...registry === undefined ? {} : { registry }, ...requestId === undefined ? {} : { requestId },
+      }))
+      return approved === undefined ? result : { ...result, approvedBuilds: approved }
+    }
     if (this.ownerContext.get('hmr') === undefined) {
+      const refusal = await approve()
+      if (refusal !== undefined) return refusedBefore(refusal)
       announce('installing')
       return { from, to: version, step: 'install', result: await installTarget() }
     }
@@ -1332,6 +1382,8 @@ export class PluginManager extends TypertRemoteService {
         },
       }
     }
+    const refusal = await approve()
+    if (refusal !== undefined) return refusedBefore(refusal)
     // The removed version is installed again where it came from, else over the configured plan, as its removal asks.
     const previousRegistry = this.installedFrom.get(name)
     announce('removing')
@@ -1815,7 +1867,7 @@ export class PluginManager extends TypertRemoteService {
   removeBundle(name: string): Promise<ChangeResult> {
     return this.change(async (result) => {
       const installed = await this.configure(async () => {
-        const bundle = (await this.listBundles()).find(item => item.name === name)
+        const bundle = (await this.listing(new Set([name]))).find(item => item.name === name)
         if (bundle === undefined || !bundle.removable) throw new ManagementFailure('not-removable')
         if (this.ownerContext.get('hmr') === undefined && (this.profile.startedBundles.includes(name)
           || (bundle.error === undefined && this.bundleRows(name).some(row => [...this.ctx.loader.entries()]
@@ -2043,7 +2095,9 @@ export class PluginManager extends TypertRemoteService {
     let settled: ChangeResult
     try {
       settled = await withFileLock(join(this.profile.dir, 'package.json'), async () => {
-        this.abort.signal.throwIfAborted()
+        if (this.abort.signal.aborted) {
+          throw new PluginManagerError('plugin-manager: the manager is disposed; retry after the Host reloads it', 'PLUGIN_MANAGER_UNAVAILABLE')
+        }
         const before = this.diskState()
         const result: ChangeResult = { ...request, changed: false,
           ...this.ownerContext.get('hmr') === undefined ? { application: 'restart-required', restartReason: 'no-hmr' }

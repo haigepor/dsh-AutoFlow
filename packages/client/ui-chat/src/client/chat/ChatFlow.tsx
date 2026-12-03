@@ -30,7 +30,7 @@ export const ChatFlow = memo(function ChatFlow({
   useChatNodeProcess, useChatGroup, useChatProcessStatus, usePresentation,
   useConnectionState,
   useStore, actions, renderSlot, renderSlotChain, renderFactorySlot, t, useGroupAction, useGroupHeaderAction,
-  cwd, openFile, inspectCall, forkAt, loadImage, readOnly, expandProcess,
+  cwd, openFile, inspectCall, inspectRequest, forkAt, loadImage, readOnly, expandProcess,
 }: ChatFlowSlotProps) {
   const nodeStore = useChat(snapshot => snapshot.nodes)
   const running = useSession(snapshot => snapshot.running)
@@ -55,7 +55,7 @@ export const ChatFlow = memo(function ChatFlow({
   const seatProps = {
     nodeStore, useChatNode, useChatNodeBottom, useChatNodeProcess, usePresentation,
     useStore, actions, renderSlot, renderSlotChain, t, useGroupAction, deferCollapse, agentPreset, parentSessionId,
-    cwd, openFile, inspectCall, forkAt, loadImage, readOnly, expandProcess,
+    cwd, openFile, inspectCall, inspectRequest, forkAt, loadImage, readOnly, expandProcess,
   }
   const notifications = inputNotificationGroups(entries, key => nodeStore.get(key))
   const rows = entries.map((entry) => {

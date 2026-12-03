@@ -30,6 +30,8 @@ const DEFAULT_GIT_PACKAGES = new Set([
   '@deepseek-ai/dsh-experimental-tool-worktree',
   '@deepseek-ai/dsh-experimental-forge',
   '@deepseek-ai/dsh-experimental-forge-github',
+  '@deepseek-ai/dsh-forge-gitlab',
+  '@deepseek-ai/dsh-sandbox-policy-git',
   '@deepseek-ai/dsh-experimental-forge-session',
   '@deepseek-ai/dsh-experimental-client-ui-forge',
 ])
@@ -74,7 +76,7 @@ export function verifyDefaultProductIsolation(root: string): ProductIsolationRes
   const directories = new Map<string, Package>()
   const display = (path: string): string => relative(root, path).replaceAll('\\', '/')
   for (const path of globSync([
-    'apps/*/package.json', 'packages/*/*/package.json', 'vendor/*/package.json',
+    'apps/*/package.json', 'packages/*/*/package.json', 'vendor/*/package.json', 'vendor/im/*/package.json',
     'native/system/packages/*/package.json', 'python/sdk-runtime/package.json',
     'custom-plugins/workspace/*/package.json',
     'custom-plugins/workspace/*/updater/package.json',
@@ -231,7 +233,7 @@ export function verifyDefaultProductIsolation(root: string): ProductIsolationRes
           failures.push(`${display(filename)}: included composition must contain an entry array`)
           return
         }
-        const entries = applyEntryPatches(content as EntryOptions[], entry.config.patches as PatchOptions[] | undefined, () => {})
+        const entries = applyEntryPatches(content as EntryOptions[], entry.config.patches as PatchOptions[] | undefined, () => {}).data
         scanEntries(entries, filename, true, nestedStack)
       }
     }

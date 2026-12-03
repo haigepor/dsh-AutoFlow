@@ -5,7 +5,7 @@
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
 import type { ChatNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { ConversationNodeDefinition } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/surface'
 import { z } from 'zod'
 import {
@@ -295,7 +295,7 @@ export function wallpaperStagePresentation(state: ReceiptEvidence, t: WorkbenchT
 }
 
 /** @param React Shared client runtime. @param ui Native controls. @returns Native Chat rows and their per-image presentation. */
-export function createWallpaperConversationRows(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createWallpaperConversationRows(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   function StageHeading({ stage, t }: { stage: RecordedRequest['stage']; t: WorkbenchText }) {
     const Icon = stage === 'expansion' ? ui.IconSparkleRegular
       : stage === 'observation' || stage === 'calibrate-observation' ? ui.IconSearchOutlineRegular

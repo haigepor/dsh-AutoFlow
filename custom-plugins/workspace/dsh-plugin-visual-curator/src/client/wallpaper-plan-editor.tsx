@@ -22,7 +22,7 @@ type PreviewDrag = { pointerId: number; x: number; y: number; view: Preview; a: 
 type Drag = { pointerId: number; x: number; y: number; plan: WallpaperPlan; region?: number; resize: boolean }
 
 /** @param React Shared application runtime. @param ui Existing form and button primitives. @returns A template-aligned editor whose pointer moves stay in a local draft. */
-export function createWallpaperPlanEditor(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createWallpaperPlanEditor(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   const SelectField = createSelectField(React, ui)
   function NumberField({ label, value, change, step = 'any', min, max }: { label: string; value: number; change(value: number): void; step?: string; min?: number; max?: number }) {
     const [text, setText] = React.useState(String(value))

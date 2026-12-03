@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { ImageGenerationSkeleton } from '../src/ImageGenerationSkeleton.tsx'
-import { loadingRegions } from '../src/image-loading-dots.ts'
+import { ImageGenerationSkeleton } from '../src/client/ImageGenerationSkeleton.tsx'
+import { loadingRegions } from '../src/client/image-loading-dots.ts'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 

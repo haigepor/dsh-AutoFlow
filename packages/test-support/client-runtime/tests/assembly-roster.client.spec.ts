@@ -45,7 +45,10 @@ describe('graphFromRoster', () => {
     const b = { apply() {} }
     const modules = target.create({
       boot: graphFromRoster(ROWS),
-      staticModules: { '@x/a': a, '@x/b': b },
+      staticModules: [
+        { id: '@x/a', factory: () => a },
+        { id: '@x/b', factory: () => b },
+      ],
       loadBundle: async (url) => { loaded.push(url) },
     })
     await expect(modules.import('@x/a')).resolves.toBe(a)
@@ -106,7 +109,7 @@ describe('ClientRoster', () => {
   })
 
   it('closure treats the platform seed modules as satisfied without a row', () => {
-    const seeded = { name: 'seeded', inject: ['@deepseek-ai/dsh-client-ui-primitives', 'react', 'a'], immediately: false }
+    const seeded = { name: 'seeded', inject: ['@deepseek-ai/dsh-client-ui-primitives/client', 'react', 'a'], immediately: false }
     expect(ClientRoster.of([A, seeded]).closure(['seeded']).rows.map(row => row.name)).toEqual(['a', 'seeded'])
   })
 })

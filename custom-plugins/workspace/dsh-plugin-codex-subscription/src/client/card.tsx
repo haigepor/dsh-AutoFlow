@@ -1,5 +1,5 @@
 /** Image process disclosures and the Session gallery share the same task resource. */
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ToolCallPhaseProps, ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
 import { imageSessionAddress } from './resource.ts'
@@ -16,7 +16,7 @@ export type ConversationImageProps = Pick<PropsRuntime<'conversation.chat.node',
   'node' | 'sessionId' | 'useResource' | 'useDisclosure' | 'inspectCall'> & PropsLocale<'codexImages'> & ImageCardInjected
 type MediaProps = Pick<ConversationImageProps, 'mediaUrl' | 't'>
 type ReactRuntime = typeof import('react')
-type Primitives = Pick<typeof import('@deepseek-ai/dsh-client-ui-primitives'),
+type Primitives = Pick<typeof import('@deepseek-ai/dsh-client-ui-primitives/client'),
   'Modal' | 'FileTypeIcon' | 'ImageGenerationSkeleton' | 'DisclosureRow' | 'IconCloseOutlineRegular' | 'IconInspectOutlineRegular'>
 
 /** Build stable component identities once from the shell's React and Modal instances.

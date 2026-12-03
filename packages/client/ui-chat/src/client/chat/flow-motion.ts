@@ -538,7 +538,7 @@ function useFlowTransition(motion: FlowMotionRows | undefined, grow?: 'scoped' |
  */
 export function useFlowHidden(
   hidden: boolean, reveal: () => void, motion: FlowMotionRows | undefined, animateDisclosure = false,
-): RefObject<HTMLDivElement> {
+): RefObject<HTMLDivElement | null> {
   return useSearchableHidden(hidden, reveal, useFlowTransition(motion, animateDisclosure ? 'disclosure' : undefined))
 }
 

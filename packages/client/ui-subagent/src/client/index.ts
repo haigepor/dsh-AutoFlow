@@ -7,6 +7,8 @@ import {
   SubagentCatalogAction, SubagentCatalogControl, SubagentCatalogFooter, SubagentCatalogSidebar, SubagentCatalogTitle, SubagentHeaderLineage,
   type SubagentCatalogInjected, type SubagentCatalogActionInjected,
 } from './SubagentHeaderLineage.tsx'
+import { SubagentsProgress, SubagentsRunningIndicator, SubagentsSection } from './SubagentsSection.tsx'
+import { createSubagentsSectionStore } from './subagents-store.ts'
 import {
   SubagentReadOnlyComposer, type SubagentReadOnlyMatch,
 } from './SubagentReadOnlyComposer.tsx'
@@ -16,28 +18,34 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
+import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type SubagentKey } from './locales.ts'
 export type * from './slots.ts'
 export type { SubagentChatResource } from './sidebar-chat/index.tsx'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Subagent catalog and read-only composer copy. */
     'subagent': SubagentKey
   }
 }
 
-export type {
-  SubagentCatalogActionProps, SubagentCatalogInjected, SubagentCatalogActionInjected, SubagentHeaderLineageProps,
-} from './SubagentHeaderLineage.tsx'
+export type { SubagentCatalogInjected } from './SubagentHeaderLineage.tsx'
+export type { SubagentHeaderLineageProps } from './SubagentHeaderLineage.tsx'
+export type { SubagentsProgressProps, SubagentsRunningIndicatorProps, SubagentsSectionProps } from './SubagentsSection.tsx'
 export type {
   SubagentReadOnlyComposerProps, SubagentReadOnlyMatch,
 } from './SubagentReadOnlyComposer.tsx'
 
-/** Required services for subagent presentation and navigation. */
-export const inject = ['sessions', 'uiWorkspace', 'slots', 'locale', 'sidebarRight']
+/**
+ * Required services for subagent presentation and navigation. `uiSession.sessionStatus` provides the
+ * `useSessionStatus` hook the lineage header and the Session panel entries render with, so the plugin unloads and
+ * reloads with it.
+ */
+export const inject = ['sessions', 'uiWorkspace', 'slots', 'locale', 'sidebarRight', 'uiSession.sessionStatus']
 
 /** Claim the composer when the child mode does not allow follow-ups. */
 function selectReadOnlySubagent(owner: ComposerChainProps): SubagentReadOnlyMatch | null {
@@ -49,11 +57,13 @@ function selectReadOnlySubagent(owner: ComposerChainProps): SubagentReadOnlyMatc
 }
 
 /**
- * Client plugin body: register the subagent catalog and read-only composer seats.
+ * Client plugin body: register the breadcrumb switcher, the Session panel
+ * subagents section, and the read-only composer.
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-subagent: dictionaries')
+  const t = ctx.locale.bind(NS)
   const catalogActions = (_parentSessionId: SessionId): SubagentCatalogInjected => ({
     openChild(address: SubagentAddress) {
       ctx.uiWorkspace.openSession(address)
@@ -151,6 +161,30 @@ export function apply(ctx: ClientContext): void {
       }),
     }, SubagentCatalogAction),
   )
+  ctx.slots.inject('conversation.session.panel.section', function* () {
+    yield ctx.slots.register({
+      name: 'conversation.session.panel.section',
+      id: 'subagents',
+      // After change requests (100), before shared tasks (250).
+      order: 200,
+      label: () => t('section.title'),
+      locale: NS,
+      store: createSubagentsSectionStore(),
+      inject: catalogActions,
+    }, SubagentsSection)
+    yield ctx.slots.register({
+      name: 'conversation.session.panel.section.actions',
+      key: 'subagents',
+      locale: NS,
+    }, SubagentsProgress)
+  })
+  ctx.slots.inject('conversation.session.panel.indicator', () => ctx.slots.register({
+    name: 'conversation.session.panel.indicator',
+    id: 'subagents.running',
+    // Below an attention mark, which paints above running dots.
+    order: 10,
+    locale: NS,
+  }, SubagentsRunningIndicator))
   ctx.slots.inject(
     'conversation.composer',
     () => ctx.slots.register({

@@ -1,5 +1,5 @@
 /** Client-side registry letting plugins report actively running background tasks bound to ScheduleIds. */
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Reversible registration seam for plugin-owned automation execution state. */
 export interface ScheduleActivityRegistry {

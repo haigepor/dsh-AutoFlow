@@ -1,5 +1,5 @@
 /** One loading summary above the image card; original reasoning and calls stay in the shared disclosure. */
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
 import { imageSessionAddress } from './resource.ts'
@@ -18,7 +18,7 @@ const PHRASES = ['phraseImagine', 'phraseInspiration', 'phraseDescribe', 'phrase
  * @param ui Existing image-file icon primitive.
  * @returns A process-header renderer with task-local phrases and owned timer cleanup.
  */
-export function createImageProcessStatus(React: typeof import('react'), ui: Pick<typeof import('@deepseek-ai/dsh-client-ui-primitives'), 'FileTypeIcon'>) {
+export function createImageProcessStatus(React: typeof import('react'), ui: Pick<typeof import('@deepseek-ai/dsh-client-ui-primitives/client'), 'FileTypeIcon'>) {
   function Phrase({ value }: { value: string }) {
     const [displayed, setDisplayed] = React.useState(value), [leaving, setLeaving] = React.useState(false)
     React.useEffect(() => {

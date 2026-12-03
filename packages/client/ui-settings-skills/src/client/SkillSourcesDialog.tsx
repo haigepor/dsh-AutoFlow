@@ -8,7 +8,7 @@ import {
   Modal,
   Tag,
   Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ManagedDirectory } from '@deepseek-ai/dsh-skill-manager/types'
 import type { SkillSettingsProps } from './contract.ts'
 import css from './SkillSettings.module.css'

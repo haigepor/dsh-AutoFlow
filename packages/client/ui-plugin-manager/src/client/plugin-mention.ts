@@ -1,7 +1,7 @@
 /** Profile bundles exposed as atomic `@` references; submission requires an enabled bundle. */
 import type { BundleInfo } from '@deepseek-ai/dsh-plugin-manager/types'
 import type { LocalizedText } from '@deepseek-ai/dsh-package-manifest'
-import { PluginArtworkDefault, type IconProps } from '@deepseek-ai/dsh-client-ui-primitives'
+import { PluginArtworkDefault, type IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ClientSessionContext, InputTriggerSource, ReferenceInsert } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import { createElement, useState, type ComponentType } from 'react'
 import type { PluginManagerLocaleKey } from './locales.ts'

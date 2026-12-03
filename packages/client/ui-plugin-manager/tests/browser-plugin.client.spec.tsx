@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
+import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import assert from 'node:assert/strict'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -9,7 +9,7 @@ import { InputTriggerService } from '@deepseek-ai/dsh-client-ui-input-trigger/cl
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ILayout, PanelInfo } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
+import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { allowAllAccess, StaticRemoteAccess, TestRemote, usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
 import * as settings from '@deepseek-ai/dsh-client-ui-settings/client'
 import { apply, inject, NS, PANEL_ID } from '../src/client/index.ts'
@@ -18,6 +18,8 @@ import { PluginRefreshToast, type PluginRefreshToastFace } from '../src/client/P
 import { PluginsPanelIcon } from '../src/client/PluginsPanelIcon.tsx'
 import type { PluginManagerFace } from '../src/client/manager-store.ts'
 import type { createNavigationStore } from '../src/client/navigation-store.ts'
+import type { PluginsSettingsLinkInjected } from '../src/client/PluginsSettingsLink.tsx'
+import type { ClientSyncFace } from '../src/client/PluginManagerPage.tsx'
 
 usePinnedBrowserLanguages('zh-CN')
 beforeEach(() => { localStorage.clear() })
@@ -93,6 +95,9 @@ async function bench(allows: ((action: string) => boolean) | 'switchable' = () =
   })
   const panelInfo = createSnapshotStore<PanelInfo>({ activePanelId: null })
   const selectPanel = vi.fn<ILayout['selectPanel']>((activePanelId) => { panelInfo.set({ activePanelId }) })
+  const clientSync = createSnapshotStore({ syncing: false, failures: [] as { id: string; message: string }[] })
+  const retryClient = vi.fn(() => Promise.resolve())
+  ctx.provide('modules', { entries: { state: clientSync, retry: retryClient } })
   ctx.provide('layout', { panelInfo, selectPanel, beginNavigation: () => new AbortController().signal,
     toggleSidebar: vi.fn(), openRightbar: vi.fn(), closeRightbar: vi.fn() })
   // These registration tests never invoke the new-session action; its services only satisfy injection.
@@ -100,7 +105,7 @@ async function bench(allows: ((action: string) => boolean) | 'switchable' = () =
   for (const name of ['uiWorkspace', 'sessions', 'conversation'] as const) new NavigationHolder(ctx, name)
   await ctx.plugin(InputTriggerService).await()
   await ctx.plugin(settings).await()
-  return { ctx, slots: ctx.get('slots') as SlotRegistry, locale, list, remote, selectPanel, panelInfo, access }
+  return { ctx, slots: ctx.get('slots') as SlotRegistry, locale, list, remote, selectPanel, panelInfo, access, clientSync, retryClient }
 }
 
 function declare(slots: SlotRegistry): () => void {
@@ -164,6 +169,42 @@ describe('ui-plugin-manager browser plugin', () => {
     expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' } })
     expect(face.hooks.pluginManager.getSnapshot().install.open).toBe(false)
     expect(b.list).not.toHaveBeenCalled()
+  })
+
+  it('keeps a Settings entry that opens the Plugins list while the page is registered', async () => {
+    const b = await bench()
+    const removeRoot = b.slots.register({
+      name: 'root',
+      children: {
+        'main': { kind: 'keyed', scope: 'root' },
+        'shell.overlay': { kind: 'list', scope: 'root' },
+        'sidebar.panellist': { kind: 'list', scope: 'root' },
+        'settings.section': { kind: 'list', scope: 'root' },
+      },
+    } as never, () => null)
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const link = b.slots.entries('settings.section')[0]!
+    expect(link.options).toMatchObject({ id: PANEL_ID, order: 15 })
+    expect(resolveSlotLabel(link.options.label)).toBe('插件管理')
+    const navigation = (b.slots.entries('main')[0]!.store as ReturnType<typeof createNavigationStore>).create()
+    navigation.actions.setView({ kind: 'more' })
+    const linkInjected: object = link.inject!()
+    ;(linkInjected as PluginsSettingsLinkInjected).openPlugins()
+    expect(b.panelInfo.getSnapshot().activePanelId).toBe(PANEL_ID)
+    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' } })
+    // The page reads this page's client synchronization from the module system and retries through it.
+    const pageInjected: object = b.slots.entries('main')[0]!.inject!()
+    const sync = pageInjected as ClientSyncFace
+    expect(sync.hooks.clientSync).toBe(b.clientSync)
+    sync.retryClient()
+    expect(b.retryClient).toHaveBeenCalledOnce()
+    const logged = vi.spyOn(b.ctx.logger('ui-plugin-manager'), 'error')
+    b.retryClient.mockRejectedValueOnce(new Error('retry failed'))
+    sync.retryClient()
+    await vi.waitFor(() => { expect(b.retryClient).toHaveBeenCalledTimes(2) })
+    removeRoot()
+    expect(b.slots.entries('settings.section')).toEqual([])
+    logged.mockRestore()
   })
 
   it('shares refresh failures with the overlay after navigation and releases both registrations across reloads', async () => {
@@ -261,7 +302,8 @@ describe('ui-plugin-manager browser plugin', () => {
     const unread = () => { throw new Error('The sidebar icon must not read application state') }
     const glyph = render(<PluginsPanelIcon size={18} active={false}
       usePanelInfo={unread} useSessions={unread} useSessionStatus={unread} useSessionRetainInfo={unread}
-      useWorkspaces={unread} useContextMenu={contextMenuHook()} useResource={unread} {...allowAllAccess} />)
+      useWorkspaces={unread} useContextMenu={contextMenuHook()} useResource={unread} {...allowAllAccess} {...responsiveHooks()}
+      {...themeHooks()} />)
     expect(glyph.container.querySelector('svg')?.getAttribute('width')).toBe('18')
     expect(icon.options).toMatchObject({ id: PANEL_ID, order: 0 })
     expect(icon.locale).toBe(NS)
@@ -291,7 +333,7 @@ describe('ui-plugin-manager browser plugin', () => {
     b.locale.setLocale('en')
     expect(face.resolveText(text)).toBe('Local tools')
     b.locale.setLocale('zh')
-    expect(face.hooks.configLedger.getSnapshot()).toEqual({ items: [], bundles: new Set(), rows: new Set() })
+    expect(face.hooks.configLedger.getSnapshot()).toEqual({ items: [], bundles: new Set(), rows: new Set(), sections: [] })
     // A Host change before the first render is not a reason to read.
     b.remote.emit('plugin-manager/changed', [{ reason: 'install' }])
     b.ctx.emit('connection/reset')

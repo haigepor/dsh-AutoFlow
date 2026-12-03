@@ -67,6 +67,8 @@ AFP is a separate custom plugin. Its source, descriptions and profile choices re
 
 Role-specific font controls belong to Appearance; General must not duplicate them. Review pending-write echoes and legacy preference fallbacks. ChatFlow and UserText own conversation rendering; feature packages register their own nodes rather than restoring the removed node list or adding domain parsing to primitives. Better Sidebar uses Host Connection admission instead of the removed webRuntime service. Account model catalogs remain read-only, and environment/OAuth authentication must not be replaced with an API-key-only form.
 
+The alpha.3 integration uses `main-new` as its working branch. Review the settings-section factory, query-owned Session summaries, captured tool registry and admitted system-prompt sections together with their custom consumers. Codex image resizing uses a fixed byte-budget divisor; Visual Curator cold reads own and dispose Session observations. Preserve both submitted-history recall and the conversation facet recall API.
+
 Product-use validation includes custom workspace bundles and their updater directories. Preserve the handwritten source aliases outside the generated tsconfig region; JavaScript with adjacent declarations is traced through its actual JavaScript source. Check the custom bundles together with the shipped profile instead of treating their installed output as source evidence.
 
 The artifact build compiles AFP and Better Sidebar after the Client bundle and waits for both before Web. Keep the build graph tests and commands aligned with this fork-specific dependency order; separately successful package builds do not verify the aggregate graph.

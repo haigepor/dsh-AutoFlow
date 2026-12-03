@@ -1,6 +1,6 @@
 /** Measured archive progress and ongoing feedback for checks and installation. */
 import type { ReactNode } from 'react'
-import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
+import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './PluginUpdateActivity.module.css'
 
 /**

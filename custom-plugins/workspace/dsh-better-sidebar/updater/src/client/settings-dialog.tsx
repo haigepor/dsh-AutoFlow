@@ -1,6 +1,6 @@
 /** Local dialog chrome uses shared controls, material and focus management. */
 import type { ReactNode } from 'react'
-import { Button, Modal, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Modal, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './settings-dialog.module.css'
 
 /** Render local chrome with the shared Escape, focus trap and return-focus behavior.

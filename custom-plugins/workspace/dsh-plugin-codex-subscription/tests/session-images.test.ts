@@ -1,11 +1,12 @@
 /** Session attachment references are resolved before an image task can dispatch. */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { type AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { resolveSessionImage } from '../src/host/images/session-references.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
-const ref = { attachmentId: AttachmentId('uploaded-image'), mediaType: 'image/png' as const, bytes: 4, width: 1, height: 1 }
+const ref = { attachmentId: brandString<AttachmentId>('uploaded-image'), mediaType: 'image/png' as const, bytes: 4, width: 1, height: 1 }
 const session = { id: 'own-session', deriveMessages: () => [createUserMessage({ content: [{ type: 'image', attachment: ref }], source: { kind: 'user' } })] }
 const signal = () => new AbortController().signal
 
@@ -22,7 +23,7 @@ test('uploaded image IDs and latest resolve only from this Session with bounded 
 })
 
 test('previous generated original and preview IDs resolve through owned task assets, never arbitrary store IDs', async () => {
-  const asset = { id: 'asset', mimeType: 'image/png' as const, original: { attachmentId: AttachmentId('original'), bytes: 4, name: 'original.png' }, preview: ref }
+  const asset = { id: 'asset', mimeType: 'image/png' as const, original: { attachmentId: brandString<AttachmentId>('original'), bytes: 4, name: 'original.png' }, preview: ref }
   const images = { list: async (owner: { kind: string; sessionId?: string }) => owner.sessionId === session.id ? [{ id: 'task', assets: [asset] }] : [],
     readAsset: async (_task: string, _asset: string, owner: { kind: string; sessionId?: string }) => { assert.equal(owner.sessionId, session.id); return { data: Uint8Array.of(1, 2, 3, 4), mimeType: 'image/png' as const } } }
   const attachments = { readImage: async () => { throw new Error('Generated originals must use their task authorization') } }

@@ -1,6 +1,6 @@
 /** Props supplied by the settings slot and registration-owned archive operations. */
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ArchiveKey } from './locales.ts'
 import type { ArchiveOperations } from './operations.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
@@ -9,7 +9,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { ArchivePreferences } from '../types.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap { 'settings.archive': ArchiveKey }
 }
 

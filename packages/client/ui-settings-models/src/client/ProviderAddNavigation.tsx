@@ -1,6 +1,6 @@
 /** Provider setup reuses the Models page heading and underline navigation. */
 import type { ReactNode } from 'react'
-import { SegmentedTabs, type SegmentedTab } from '@deepseek-ai/dsh-client-ui-primitives'
+import { SegmentedTabs, type SegmentedTab } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import artwork from './assets/catalog-whale-maid-v1.webp'
 import type { ModelsKey } from './locales.ts'
 import { FieldHelp } from './FieldHelp.tsx'

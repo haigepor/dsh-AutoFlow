@@ -6,16 +6,17 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
+import { bindSnapshotSelector, responsiveHooks, type ResponsiveHookOptions } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionListState, SessionRetainInfo, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
-import { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { AgentPresetLabel } from '../src/client/AgentPresetLabel.tsx'
 import type { AgentPresetLabelProps } from '../src/client/AgentPresetLabel.tsx'
 import { AgentPresetSeat } from '../src/client/AgentPresetSeat.tsx'
 import type { AgentPresetSeatProps } from '../src/client/AgentPresetSeat.tsx'
 import type { AgentPresetSeatState } from '../src/client/seat-store.ts'
 import { en } from '../src/client/locales.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 afterEach(cleanup)
 
@@ -45,6 +46,7 @@ function renderSeat(
   select: () => Promise<string | undefined> = () => Promise.resolve(undefined),
   session?: { id: string; retainInfo: SessionRetainInfo | undefined },
   enabled = true,
+  responsive: ResponsiveHookOptions = {},
 ) {
   const store = createSnapshotStore<AgentPresetSeatState>({ ...SEAT_READY, ...state })
   const developerTools = createSnapshotStore(enabled)
@@ -58,7 +60,8 @@ function renderSeat(
   }
   const props = {
     ...actions,
-    sessionId: session === undefined ? undefined : SessionId(session.id),
+    ...responsiveHooks(responsive),
+    sessionId: session === undefined ? undefined : brandString<SessionId>(session.id),
     useDeveloperTools: bindSnapshotSelector(developerTools),
     useAgentPresetSeat: bindSnapshotSelector(store),
     useSessionRetainInfo: session === undefined
@@ -77,7 +80,7 @@ function renderLabel(
 ) {
   // The chip and the label read the same roster, metadata included.
   const store = createSnapshotStore<AgentPresetSeatState>({ ...SEAT_READY, ...roster })
-  const sessionId = SessionId('s1')
+  const sessionId = brandString<SessionId>('s1')
   const current: SessionSummary | undefined = summary === undefined ? undefined : {
     id: sessionId, displayTitle: 's1', updatedAt: 0, running: false, retainedBy: {}, ...summary,
   }
@@ -298,7 +301,6 @@ describe('a refused switch', () => {
 describe('the chip introduce cue', () => {
   afterEach(() => {
     vi.useRealTimers()
-    vi.unstubAllGlobals()
   })
 
   /** Character spans carry inline animation delays; nothing else does. */
@@ -307,7 +309,6 @@ describe('the chip introduce cue', () => {
   }
 
   it('reveals a long Latin name inside the shared window, then acknowledges', () => {
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })))
     vi.useFakeTimers()
     const actions = renderSeat({
       current: 'creator',
@@ -333,7 +334,6 @@ describe('the chip introduce cue', () => {
   })
 
   it('keeps the per-tick cap for a short CJK name', () => {
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })))
     vi.useFakeTimers()
     renderSeat({
       current: 'creator',
@@ -349,7 +349,6 @@ describe('the chip introduce cue', () => {
   })
 
   it('starts a one-character name with no stagger at all', () => {
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })))
     vi.useFakeTimers()
     const actions = renderSeat({
       current: 'creator',
@@ -363,15 +362,14 @@ describe('the chip introduce cue', () => {
   })
 
   it('skips the run under reduced motion and acknowledges at once', () => {
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })))
-    const actions = renderSeat({ introduce: true })
+    const actions = renderSeat({ introduce: true }, undefined, undefined, true,
+      { matches: query => query === '(prefers-reduced-motion: reduce)' })
 
     expect(actions.introduced).toHaveBeenCalledTimes(1)
     expect(delayedChars()).toHaveLength(0)
   })
 
   it('acknowledges an empty staged name without arming a run', () => {
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })))
     const actions = renderSeat({
       current: 'creator',
       options: [{ id: 'creator', name: '' }],

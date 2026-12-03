@@ -10,7 +10,7 @@ export const zoomLabels = {
   pt: { in: 'Ampliar a aplicação', out: 'Reduzir a aplicação', reset: 'Repor o zoom da aplicação' },
 } as const
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Native whole-application zoom commands. */
     'shortcuts.zoom': keyof typeof zoomLabels.zh

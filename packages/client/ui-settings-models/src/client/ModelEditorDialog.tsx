@@ -1,6 +1,6 @@
 /** Shared dialog frame for catalog models and provider model drafts. */
 import type { ReactNode } from 'react'
-import { Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ModelsKey } from './locales.ts'
 import styles from './ModelsDirectory.module.css'
 

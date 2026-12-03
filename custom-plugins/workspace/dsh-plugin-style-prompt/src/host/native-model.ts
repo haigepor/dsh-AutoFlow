@@ -1,10 +1,11 @@
 /** Registered model calls use native attachment projection and preserve the exact auxiliary request before dispatch. */
 import { createHash } from 'node:crypto'
-import { AttachmentId, type AttachmentStore, type ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import { type AttachmentId, type AttachmentStore, type ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { BlockAssembler, LlmError, type LlmRuntime, type ContentBlock, type TokenUsage } from '@deepseek-ai/dsh-llm'
 import { z } from 'zod'
 import { StylePromptError, type Reference, type Route, type CallRecord, type Models } from '../shared/model.ts'
 import type { Config } from './config.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 /** Services resolved from the active DSH profile, without a private API endpoint or credential store. */
 export interface ModelDependencies {
@@ -15,7 +16,7 @@ export interface ModelDependencies {
 /** @param reference Persisted attachment metadata. @returns Native branded reference. */
 export function nativeRef(reference: Reference): ImageAttachmentRef {
   const { name, originalDimensions, ...fields } = reference.attachment
-  return { ...fields, attachmentId: AttachmentId(fields.attachmentId), ...(name === undefined ? {} : { name }), ...(originalDimensions === undefined ? {} : { originalDimensions }) }
+  return { ...fields, attachmentId: brandString<AttachmentId>(fields.attachmentId), ...(name === undefined ? {} : { name }), ...(originalDimensions === undefined ? {} : { originalDimensions }) }
 }
 
 /** @param dependencies Current model registry. @param signal Read lifetime. @returns Image-capable routes and separately reported unavailable providers. */

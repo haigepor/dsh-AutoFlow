@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { LlmAdapter, LlmError, type GenerateOptions, type StreamChunk, type ImageGenerationRequest } from '@deepseek-ai/dsh-llm'
-import { AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { type AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { canvasId, nodeId, assetId, runId, starterCanvas, nodeFingerprint, canConnect, validateCanvas, newNode, canvasSchema, canvasAssetInventorySchema, canvasRunSchema, type CanvasDocument, type CanvasAsset, type CanvasRun, type CanvasId, type AssetId, type RunId } from '../src/shared/canvas.ts'
 import { CanvasService } from '../src/host/canvas-service.ts'
 import { StylePromptService } from '../src/host/service.ts'
@@ -15,6 +15,7 @@ import { taskIdSchema } from '../src/shared/model.ts'
 import { compileQuick } from '../src/shared/compose.ts'
 import { observation, newInput, memoryRepository, pixels, route } from './fixture.ts'
 import { enCanvas, zhCanvas } from '../src/client/canvas-locale.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 function memoryCanvas(): CanvasRepository {
   const documents = new Map<CanvasId, CanvasDocument>(), assets = new Map<AssetId, CanvasAsset>(), runs = new Map<RunId, CanvasRun>()
@@ -37,7 +38,7 @@ class Adapter extends LlmAdapter {
 async function fixture(configInput: Partial<Config> = {}) {
   const ctx = new Context(), llm = new LlmRuntime(ctx), adapter = new Adapter(), tasks = memoryRepository(), repository = memoryCanvas()
   const unregister = llm.registerAdapter([route.provider], adapter)
-  const preview = { attachmentId: AttachmentId('canvas-image'), mediaType: 'image/png' as const, bytes: pixels.length, width: 32, height: 24, name: 'image.png' }
+  const preview = { attachmentId: brandString<AttachmentId>('canvas-image'), mediaType: 'image/png' as const, bytes: pixels.length, width: 32, height: 24, name: 'image.png' }
   const attachments = { saveImages: async (images: readonly { name?: string }[]) => images.map(image => ({ ...preview, ...(image.name ? { name: image.name } : {}) })), readImage: async () => ({ data: pixels, ref: preview }) }
   const requests: ImageGenerationRequest[] = []
   let waitForAbort = false
@@ -45,7 +46,7 @@ async function fixture(configInput: Partial<Config> = {}) {
     requests.push(request)
     if (request.prompt === 'FAIL') throw new LlmError('fixture failure', 'IMAGE_GENERATION_FAILED')
     if (waitForAbort) await new Promise<void>((_resolve, reject) => { if (request.signal.aborted) reject(request.signal.reason); else request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true }) })
-    return [{ preview, original: { attachmentId: AttachmentId('original-image'), name: 'original.png', bytes: pixels.length } }]
+    return [{ preview, original: { attachmentId: brandString<AttachmentId>('original-image'), name: 'original.png', bytes: pixels.length } }]
   } })
   const config = Config.parse({ pollIntervalMs: 250, ...configInput }), legacy = new StylePromptService(tasks, { llm, attachments }, config, () => { throw new Error('unexpected legacy storage failure') })
   const service = new CanvasService(repository, legacy, tasks, { llm, attachments }, config, () => { throw new Error('unexpected canvas storage failure') })

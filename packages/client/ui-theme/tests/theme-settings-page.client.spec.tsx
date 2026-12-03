@@ -2,7 +2,7 @@
 /** Appearance rows preserve the runtime choices and delegate menu selections. */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { ThemeSettingsPage, type ThemeSettingsPageProps } from '../src/client/ThemeSettingsPage.tsx'
 import { createThemePageStore, type ThemePageState } from '../src/client/settings-store.ts'

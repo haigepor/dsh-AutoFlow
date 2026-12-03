@@ -185,7 +185,7 @@ describe('translucent menu surfaces pair fill and filter', () => {
 
   it('keeps backdrop filtering on background layers when descendants use fixed positioning', () => {
     const surfaces = [
-      ['packages/client/ui-primitives/src/MenuSurface.module.css', '.surface', '.material'],
+      ['packages/client/ui-primitives/src/client/MenuSurface.module.css', '.surface', '.material'],
       ['packages/extensions/ui-cordis/src/client/CordisPanel.module.css', '.panel', '.panel::before'],
     ] as const
     const files = packageStylesheets()

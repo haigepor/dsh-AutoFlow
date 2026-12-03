@@ -14,25 +14,29 @@
  * that would empty the list is refused.
  *
  * A provider that cannot be interrogated (an unreachable endpoint, a protocol
- * with no readable listing) is not a dead end: the failure is shown next to the
- * rows the user can still fill in by hand.
+ * with no readable listing) is not a dead end: the failure is shown under the
+ * section heading, beside the action that asked and whether or not the list is
+ * folded, above the rows the user can still fill in by hand.
  */
 
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-api-remotes/client'
-import { AnimatedRows, Button, IconRefreshOutlineRegular, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
-import { formatCapacity, parseCapacity } from './DeepSeekModelsEditor.tsx'
+import { AnimatedRows, Button, IconRefreshOutlineRegular, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { formatCapacity, modelRowFailures, parseCapacity } from './DeepSeekModelsEditor.tsx'
+import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { ModelsOperations } from './operations.ts'
-import type { DeepSeekModelDraft } from './DeepSeekModelsEditor.tsx'
+import type { DeepSeekModelDraft, ModelRowFailures } from './DeepSeekModelsEditor.tsx'
 import type { en } from './locales.ts'
+import { validateReasoningEfforts } from './ModelReasoningEfforts.tsx'
 import { ModelRow } from './ModelRow.tsx'
 import { AddModelButton } from './AddModelButton.tsx'
 import { ProviderModelTable } from './ProviderModelTable.tsx'
 import type { ModelReasoningOptions } from './model-reasoning.ts'
+import { AnimatedDisclosure } from './AnimatedDisclosure.tsx'
 import { ModelCatalogHeading } from './ModelCatalogHeading.tsx'
-import { useModelRows } from './useModelRows.ts'
-import type { CapacityField } from './useModelRows.ts'
+import { shownFailures, useModelRows } from './useModelRows.ts'
+import type { CapacityField, ModelRowField } from './useModelRows.ts'
 import styles from './ModelsSection.module.css'
 import connectStyles from './ProviderConnect.module.css'
 import emptyArtwork from './assets/provider-empty-whale-maid-v1.webp'
@@ -90,9 +94,8 @@ export interface ModelListEditorProps {
   /** Installed provider whose catalog supplies defaults without endpoint I/O. */
   catalogProvider?: string | undefined
   /**
-   * Reasoning levels a hand-declared route's rows may declare in
-   * `reasoningEfforts`, in escalation order; absent or empty shows no
-   * reasoning control, leaving a catalog model's levels to the catalog.
+   * Reasoning levels the rows may declare in `reasoningEfforts`, in
+   * escalation order; absent or empty shows no reasoning control.
    */
   reasoningLevels?: readonly string[] | undefined
   /** Whether the route's protocol accepts only {@link reasoningLevels}, each sent under its own name. */
@@ -101,6 +104,12 @@ export interface ModelListEditorProps {
   defaultInput?: readonly string[] | undefined
   /** Whether the user layer currently owns the whole array; absent on a create. */
   overridden?: boolean
+  /** Whether the heading folds the list; a card that requires a model passes `false`. */
+  collapsible?: boolean
+  /** Count of the card's refused saves; each one marks the fields that fail on their rows. */
+  attempt: number
+  /** What the card's last save refused about the list as a whole, shown under the heading. */
+  listFailure?: string | undefined
   /** Replace the drafted rows. */
   onChange: (models: ModelDraft[]) => void
   /** Remove the user-owned array and return to inheritance; absent on a create. */
@@ -208,7 +217,16 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   // flight opens checked rather than being removed by a stale selection.
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set())
   const [candidateQuery, setCandidateQuery] = useState('')
-  const rowState = useModelRows(models, onChange, disabled)
+  const failures = modelRowFailures(models)
+  // A row whose reasoning levels the adapter refuses explains itself in its own
+  // control, so a refused save only has to unfold it.
+  const reasoningOnly = props.reasoningLevelsOnly === true ? props.reasoningLevels : undefined
+  const failing = failures.map((row, index): ReadonlySet<ModelRowField> => {
+    const reasoningFails = props.reasoningLevels !== undefined && props.reasoningLevels.length > 0
+      && validateReasoningEfforts([models[index]], reasoningOnly) !== undefined
+    return new Set<ModelRowField>([...row.keys(), ...reasoningFails ? ['reasoning' as const] : []])
+  })
+  const rowState = useModelRows(models, onChange, disabled, { attempt: props.attempt, failing })
 
   const editCapacity = (index: number, field: CapacityField, text: string): void => {
     rowState.edit(index, field, text)
@@ -284,6 +302,10 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   const isPicked = (id: string): boolean => pickedByDefault(id) !== flipped.has(id)
 
   const activeCandidates = candidates ?? []
+  const candidateIndex = useMemo(
+    () => new TextSearchIndex(candidates ?? [], candidate => ({ fuzzy: [candidate.id, candidate.name] })),
+    [candidates],
+  )
   const listed = new Set(activeCandidates.map(candidate => candidate.id))
   // An unchecked candidate leaves the list. A row the listing does not name,
   // including a half-typed row without an id, is outside the picker and stays.
@@ -316,11 +338,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
     })
   }
 
-  const normalizedCandidateQuery = candidateQuery.trim().toLowerCase()
-  const visibleCandidates = normalizedCandidateQuery.length === 0
-    ? activeCandidates
-    : activeCandidates.filter(candidate => candidate.id.toLowerCase().includes(normalizedCandidateQuery)
-      || candidate.name?.toLowerCase().includes(normalizedCandidateQuery) === true)
+  const visibleCandidates = candidateIndex.search(candidateQuery)
   const allVisibleCandidatesPicked = visibleCandidates.length > 0
     && visibleCandidates.every(candidate => isPicked(candidate.id))
 
@@ -338,7 +356,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
     })
   }
 
-  const modelRows = rowState.rows.map(({ model, key, expanded, order }, index) => (
+  const modelRows = rowState.rows.map(({ model, key, expanded, order, marked }, index) => (
     props.onlyIndex !== undefined && index !== props.onlyIndex ? null : <ModelRow
       key={key}
       row={{ model, key, order }}
@@ -357,8 +375,11 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
       reasoningInherited={catalog?.find(entry => entry.id === textOf(model, 'id'))?.reasoning}
       reasoningLevels={props.reasoningLevels}
       reasoningLevelsOnly={props.reasoningLevelsOnly}
-      expanded={props.onlyIndex !== undefined || expanded}
+      expanded={props.onlyIndex !== undefined
+        || expanded && (props.connecting !== true || index === rowState.rows.findIndex(row => row.expanded))}
+      refusalAttempt={index === rowState.rows.findIndex(row => row.marked.size > 0) ? props.attempt : 0}
       single={props.onlyIndex !== undefined}
+      failures={shownFailures(marked, failures[index] as ModelRowFailures)}
       disabled={disabled}
       t={t}
       contextWindow={{
@@ -387,7 +408,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   // draft with neither has nothing to ask about.
   const addAction = props.onlyIndex === undefined ? <AddModelButton
     connecting={props.connecting === true} disabled={disabled} t={t}
-    onAdd={() => { rowState.append(newModel('', props.reasoningLevelsOnly === true), props.connecting === true) }} /> : null
+    onAdd={() => { rowState.append(newModel('', props.reasoningLevelsOnly === true), true) }} /> : null
 
   const askable = probe.provider !== undefined || (probe.baseURL !== undefined && probe.baseURL.length > 0)
   const catalogActions = <>
@@ -408,52 +429,58 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   </>
   return (
     <section className={`${styles['modelCatalog']} ${props.connecting === true ? connectStyles['catalog'] : ''}`} data-connection={props.connecting === true} aria-label={t('models')}>
+      {props.listFailure === undefined ? null : <p role="alert" className={styles['error']}>{props.listFailure}</p>}
       {props.onlyIndex === undefined && <div className={`${styles['modelListHead']} ${props.connecting === true ? connectStyles['catalogHeading'] : ''}`}>
-        <ModelCatalogHeading t={t} overridden={props.overridden} />
+        <ModelCatalogHeading t={t} overridden={props.overridden === false && catalogProvider === undefined ? undefined : props.overridden}
+          {...props.collapsible === false ? {} : {
+            expanded: rowState.listOpen, onToggle: () => { rowState.setListOpen(!rowState.listOpen) },
+          }} />
         {props.connecting === true ? <div className={connectStyles['catalogActions']}>{catalogActions}</div> : catalogActions}
       </div>}
-      {props.connecting === true ? <>
-        {models.length === 0 && props.overridden === false && <div className={connectStyles['defaultCatalog']}>
-          <p>{t('providerDefaultModels')}{catalog === undefined || catalog.length === 0 ? '' : ` · ${t('providerModelCount').replace('{count}', String(catalog.length))}`}</p>
-        </div>}
-        <ProviderModelTable t={t}>
-          {models.length > 0 ? modelRows : props.overridden === false && catalog !== undefined && catalog.length > 0
-            ? catalog.slice(0, 3).map(model => <tr key={model.id}>
-              <td><div className={connectStyles['previewIdentity']}>
-                <span>{model.name ?? model.id}</span>
-                {model.name !== undefined && model.name !== model.id && <code>{model.id}</code>}
-              </div></td>
-              <td><div className={connectStyles['compactTags']}>
-                {(model.inputModalities ?? ['text']).includes('image') && <Tag tone="info">{t('modelInputImage')}</Tag>}
-                {(model.inputModalities ?? ['text']).includes('text') && <Tag tone="success">{t('modelInputText')}</Tag>}
-              </div></td>
-              <td className={connectStyles['tableCapacity']}>{model.contextWindow === undefined ? t('directoryInherited') : formatCapacity(model.contextWindow)}</td>
-              <td><span className={connectStyles['inherited']}>{t('directoryInherited')}</span></td>
-            </tr>)
-            : <tr><td colSpan={4} className={connectStyles['tableEmpty']}>
-              {props.overridden === false ? t('modelsInherited') : <div className={connectStyles['emptyContent']}>
-                <img src={emptyArtwork} width={80} height={80} alt="" aria-hidden="true" draggable={false} />
-                <p>{props.emptyMessage ?? t('modelsEmpty')}</p>
-              </div>}
-            </td></tr>}
-        </ProviderModelTable>
-      </> : <>
-        {models.length === 0 && <p className={styles['modelEmpty']}>{props.emptyMessage ?? t('modelsEmpty')}</p>}
-        <AnimatedRows className={styles['modelList'] as string} rowKeys={rowState.rows.map(row => String(row.key))} ready resetKey="" data-model-list>
-          {models.length > 0 && props.onlyIndex === undefined ? (
-            <div className={styles['modelTableHead']} aria-hidden="true">
-              <span>{t('modelOrder')}</span>
-              <span>{t('modelId')}</span>
-              <span>{t('modelName')}</span>
-              <span>{t('modelReasoning')}</span>
-              <span>{t('modelActions')}</span>
-            </div>
-          ) : null}
-          {modelRows}
-        </AnimatedRows>
-      </>}
-      {props.connecting === true ? null : addAction}
       {failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}
+      <AnimatedDisclosure open={props.collapsible === false || rowState.listOpen}>
+        {props.connecting === true ? <>
+          {models.length === 0 && props.overridden === false && <div className={connectStyles['defaultCatalog']}>
+            <p>{t('providerDefaultModels')}{catalog === undefined || catalog.length === 0 ? '' : ` · ${t('providerModelCount').replace('{count}', String(catalog.length))}`}</p>
+          </div>}
+          <ProviderModelTable t={t}>
+            {models.length > 0 ? modelRows : props.overridden === false && catalog !== undefined && catalog.length > 0
+              ? catalog.slice(0, 3).map(model => <tr key={model.id}>
+                <td><div className={connectStyles['previewIdentity']}>
+                  <span>{model.name ?? model.id}</span>
+                  {model.name !== undefined && model.name !== model.id && <code>{model.id}</code>}
+                </div></td>
+                <td><div className={connectStyles['compactTags']}>
+                  {(model.inputModalities ?? ['text']).includes('image') && <Tag tone="info">{t('modelInputImage')}</Tag>}
+                  {(model.inputModalities ?? ['text']).includes('text') && <Tag tone="success">{t('modelInputText')}</Tag>}
+                </div></td>
+                <td className={connectStyles['tableCapacity']}>{model.contextWindow === undefined ? t('directoryInherited') : formatCapacity(model.contextWindow)}</td>
+                <td><span className={connectStyles['inherited']}>{t('directoryInherited')}</span></td>
+              </tr>)
+              : <tr><td colSpan={4} className={connectStyles['tableEmpty']}>
+                {props.overridden === false && catalogProvider !== undefined ? t('modelsInherited') : <div className={connectStyles['emptyContent']}>
+                  <img src={emptyArtwork} width={80} height={80} alt="" aria-hidden="true" draggable={false} />
+                  <p>{props.emptyMessage ?? t('modelsEmpty')}</p>
+                </div>}
+              </td></tr>}
+          </ProviderModelTable>
+        </> : <>
+          {models.length === 0 && <p className={styles['modelEmpty']}>{props.emptyMessage ?? t('modelsEmpty')}</p>}
+          <AnimatedRows className={styles['modelList'] as string} rowKeys={rowState.rows.map(row => String(row.key))} ready resetKey="" data-model-list>
+            {models.length > 0 && props.onlyIndex === undefined ? (
+              <div className={styles['modelTableHead']} aria-hidden="true">
+                <span>{t('modelOrder')}</span>
+                <span>{t('modelId')}</span>
+                <span>{t('modelName')}</span>
+                <span>{t('modelReasoning')}</span>
+                <span>{t('modelActions')}</span>
+              </div>
+            ) : null}
+            {modelRows}
+          </AnimatedRows>
+        </>}
+        {props.connecting === true ? null : addAction}
+      </AnimatedDisclosure>
       <Modal
         open={candidates !== undefined}
         onClose={closePicker}

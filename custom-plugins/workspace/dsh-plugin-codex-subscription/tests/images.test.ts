@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { type AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { AccountRejected } from '../src/host/accounts/record.ts'
 import { ImageService } from '../src/host/images/service.ts'
 import { ImageServiceError } from '../src/host/images/errors.ts'
@@ -8,12 +8,13 @@ import { assertPublicImageUrl, decodeImageDataUrl } from '../src/host/images/rem
 import type { ImageAssetRecord, ImageOwner, ImageServiceOptions, ImageTask, ImageTaskRepository } from '../src/host/images/types.ts'
 import { parseImageAssetId, parseImageTaskId } from '../src/host/images/ids.ts'
 import { imageTaskSchema } from '../src/host/tasks/repository.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64')
 const owner: ImageOwner = { kind: 'session', sessionId: 'session-one', toolCallId: 'generate-one' }
 const asset: ImageAssetRecord = { id: parseImageAssetId('asset-one'), mimeType: 'image/png',
-  original: { attachmentId: AttachmentId('original-one'), bytes: png.length, name: 'original.png' },
-  preview: { attachmentId: AttachmentId('preview-one'), mediaType: 'image/png', bytes: png.length, width: 1, height: 1 } }
+  original: { attachmentId: brandString<AttachmentId>('original-one'), bytes: png.length, name: 'original.png' },
+  preview: { attachmentId: brandString<AttachmentId>('preview-one'), mediaType: 'image/png', bytes: png.length, width: 1, height: 1 } }
 
 async function fixture(overrides: Partial<ImageServiceOptions> = {}, initial: ImageTask[] = []) {
   const records = new Map(initial.map(task => { const record = imageTaskSchema.parse(task); return [record.id, record] }))

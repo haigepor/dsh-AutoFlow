@@ -74,7 +74,7 @@ export function sourcingFailure(error: unknown, fallback: Parameters<WorkbenchTe
 }
 
 /** @param React Shared React runtime. @param ui Shared controls. @returns The Style Skill library and editor. */
-export function createSourcingSkills(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createSourcingSkills(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   const { Button, Input, TextArea, Modal, SegmentedTabs, Tag, StateDot, Tooltip } = ui
   const SelectField = createSelectField(React, ui)
 
@@ -136,7 +136,7 @@ export function createSourcingSkills(React: typeof import('react'), ui: typeof i
       focusTarget?.focus({ preventScroll: true })
       rosterReturnId.current = null
     }, [chosen, pending])
-    const returnFocus = React.useRef<{ opener: HTMLElement; scroller: HTMLElement; left: number; top: number }>()
+    const returnFocus = React.useRef<{ opener: HTMLElement; scroller: HTMLElement; left: number; top: number } | undefined>(undefined)
     const closePreview = React.useCallback(() => setPreview(undefined), [])
     React.useEffect(() => {
       if (preview || !returnFocus.current) return

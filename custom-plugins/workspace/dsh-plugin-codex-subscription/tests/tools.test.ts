@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
-import { AttachmentId } from '@deepseek-ai/dsh-attachment'
-import { LlmAdapter, ToolCallId, createUserMessage, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { SessionId } from '@deepseek-ai/dsh-session'
+import { type AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { LlmAdapter, type ToolCallId, createUserMessage, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { type SessionId } from '@deepseek-ai/dsh-session'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createImageTools, imageToolValue, renderImageToolValue } from '../src/host/images/tools.ts'
 import type { ImageOwner, ImagesFacade, ImageTask } from '../src/host/images/types.ts'
@@ -13,11 +13,12 @@ import { ConversationNodeAssembler } from '@deepseek-ai/dsh-client-ui-conversati
 import type { ConversationViewDefinition, ConversationViewNode } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { imageConversationDefinition, imageTurnDefinition } from '../src/client/conversation.ts'
 import { z } from 'zod'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 const task: ImageTask = { id: 'recorded-image-task', state: 'succeeded', owner: { kind: 'session', sessionId: 'image-session', toolCallId: 'generate' },
   prompt: 'A green square', model: 'gpt-image-2', createdAt: 1, updatedAt: 2, deadlineAt: 300001, accountKey: 'never-expose-account',
-  assets: [{ id: 'image-one', mimeType: 'image/png', original: { attachmentId: AttachmentId('original-image'), bytes: 1000, name: 'square.png' },
-    preview: { attachmentId: AttachmentId('preview-image'), mediaType: 'image/png', bytes: 100, width: 64, height: 64 } }] }
+  assets: [{ id: 'image-one', mimeType: 'image/png', original: { attachmentId: brandString<AttachmentId>('original-image'), bytes: 1000, name: 'square.png' },
+    preview: { attachmentId: brandString<AttachmentId>('preview-image'), mediaType: 'image/png', bytes: 100, width: 64, height: 64 } }] }
 
 function verifyOwner(owner: ImageOwner): void {
   if (owner.kind !== 'session' || owner.sessionId !== 'image-session') throw new ImageServiceError('image-task-not-found', 'The image task is unavailable to this caller.')
@@ -37,7 +38,7 @@ test('canonical image rendering persists capability choice and keeps originals s
 })
 
 function call(id: string, name: string, args: object): StreamChunk[] {
-  const callId = ToolCallId(id), encoded = JSON.stringify(args)
+  const callId = brandString<ToolCallId>(id), encoded = JSON.stringify(args)
   return [{ type: 'block-start', index: 0, blockType: 'tool-call' }, { type: 'tool-call-delta', index: 0, id: callId, name, argumentsDelta: encoded },
     { type: 'block-end', index: 0, block: { type: 'tool-call', id: callId, name, arguments: encoded } }, { type: 'finish', reason: { kind: 'tool-calls' } }]
 }
@@ -98,7 +99,7 @@ test('real AgentLoop records image tools, canonical metadata, owner refusal, val
         { type: 'block-end', index: 0, block: { type: 'text', text: 'The image is saved.' } }, { type: 'finish', reason: { kind: 'stop' } }],
     ]
     ctx.llm.registerAdapter(['recorded-images'], new RecordedAdapter(script))
-    const agent = await harness.create(SessionId('image-session'), { provider: 'recorded-images', model: 'recorded-model' })
+    const agent = await harness.create(brandString<SessionId>('image-session'), { provider: 'recorded-images', model: 'recorded-model' })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Generate a green square and inspect the saved image.' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     assert.equal(script.length, 0, JSON.stringify(agent.session.snapshotEvents().slice(-4)))
@@ -155,6 +156,6 @@ test('real AgentLoop records image tools, canonical metadata, owner refusal, val
     projection.flush()
     assert.equal(displayedImages().length, 1,
       'recorded generation metadata restores its image even when the call start is outside the loaded window')
-    assert.equal(ctx.tools.schemas().some(tool => tool.name.startsWith('codex_image_')), false)
+    assert.equal(ctx.tools.getAll().some(tool => tool.name.startsWith('codex_image_')), false)
   } finally { await ctx.fiber.dispose() }
 })

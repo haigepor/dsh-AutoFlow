@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-llm",
   "description": "Provider-neutral LLM service interface for the DeepSeek Harness",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -22,14 +22,6 @@
       "types": "./lib/types/types.d.ts",
       "default": "./lib/types/types.js"
     },
-    "./native-web-search": {
-      "types": "./lib/types/native-web-search.d.ts",
-      "default": "./lib/types/native-web-search.js"
-    },
-    "./brand": {
-      "types": "./lib/types/brand.d.ts",
-      "default": "./lib/types/brand.js"
-    },
     "./message": {
       "types": "./lib/types/message.d.ts",
       "default": "./lib/types/message.js"
@@ -48,7 +40,11 @@
     },
     "./src/*": "./src/*",
     "./package.json": "./package.json",
-    "./locale/*.json": "./locale/*.json"
+    "./locale/*.json": "./locale/*.json",
+    "./native-web-search": {
+      "types": "./lib/types/native-web-search.d.ts",
+      "default": "./lib/types/native-web-search.js"
+    }
   },
   "files": [
     "locale/*.json",

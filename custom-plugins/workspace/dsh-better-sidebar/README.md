@@ -7,6 +7,8 @@ kind: "package-bundle"
 
 English | [中文](README.zh.md)
 
+This source targets AutoFlow based on DSH `0.2.3-alpha.3`.
+
 ## Summary
 
 This workspace contains the upstream Better Sidebar v0.28.2 source snapshot and the independently loaded [updater](updater/README.md). It contributes file editing, Git changes, tasks and side chat through the existing right-sidebar registration API, and owns a bottom workbench. The application supplies authentication for `/sidebar` HTTP and WebSocket requests independently of either bundle.

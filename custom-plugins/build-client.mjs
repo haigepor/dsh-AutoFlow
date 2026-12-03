@@ -14,7 +14,7 @@ export async function buildClient({ root, output }) {
   const workbench = resolve(root, 'src/client/lazy-workbench.tsx')
   const options = {
     absWorkingDir: root, bundle: true, write: false, format: 'cjs', platform: 'browser', target: 'es2022',
-    external: ['react', 'react-dom', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'],
+    external: ['react', 'react-dom', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives/client'],
     loader: { '.css': 'text', '.webp': 'dataurl', '.png': 'dataurl' }, minify: true, legalComments: 'none',
     supported: { 'template-literal': false },
     plugins: [{

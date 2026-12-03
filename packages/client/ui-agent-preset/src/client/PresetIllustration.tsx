@@ -1,6 +1,6 @@
 /** Fixed Humation character badges for built-in and custom presets, distinct from random-seed Subagent plates. */
 import type { ReactNode } from 'react'
-import { AgentAvatar, type AgentAvatarRecipe } from '@deepseek-ai/dsh-client-ui-primitives'
+import { AgentAvatar, type AgentAvatarRecipe } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './AgentPresetSection.module.css'
 
 type PresetArtKind = 'standard' | 'ptc' | 'minimal' | 'cordis' | 'afp-curator' | 'custom'

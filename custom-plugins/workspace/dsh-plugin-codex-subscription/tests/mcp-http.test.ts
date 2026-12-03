@@ -1,11 +1,12 @@
 /** MCP tests exercise the official HTTP SDK adapter and gateway-bound tool ownership. */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { type AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { z } from 'zod'
 import { startRelay } from '../src/host/relay/server.ts'
 import type { RelayConfig } from '../src/host/relay/types.ts'
 import type { ImageTask } from '../src/host/images/types.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 const config: RelayConfig = { host: '127.0.0.1', port: 0, gatewayKeys: [{ id: 'first', secret: 'gateway-key-first-12345' }, { id: 'second', secret: 'gateway-key-second-12345' }], allowedOrigins: [], maxRequestBytes: 4096, maxResponseBytes: 1024 * 1024, requestTimeoutMs: 5000, imageWaitMs: 50, assetUrlTtlMs: 60000, maxConcurrentRequests: 8, maxSocketConnections: 4, maxSocketQueuedTurns: 2, maxSocketHistoryBytes: 1048576 }
 
@@ -24,7 +25,7 @@ async function rpc(origin: string, key: string, method: string, params: object):
 
 test('MCP lists real tools and returns saved images only to the submitting gateway key', async () => {
   let task: ImageTask | undefined
-  const attachmentId = AttachmentId('b'.repeat(64))
+  const attachmentId = brandString<AttachmentId>('b'.repeat(64))
   const relay = await startRelay(config, {
     listModels: async () => [], requestResponses: async () => { throw new Error('unused') },
     images: {
@@ -66,7 +67,7 @@ test('MCP rejects oversized JSON before invoking an image generation', async () 
 
 test('Magpie MCP arguments and pending metadata work, and oversized images retain signed downloads', async () => {
   let task: ImageTask | undefined, received: unknown
-  const attachmentId = AttachmentId('c'.repeat(64))
+  const attachmentId = brandString<AttachmentId>('c'.repeat(64))
   const relay = await startRelay({ ...config, maxResponseBytes: 2048 }, {
     listModels: async () => [], requestResponses: async () => { throw new Error('unused') },
     images: {

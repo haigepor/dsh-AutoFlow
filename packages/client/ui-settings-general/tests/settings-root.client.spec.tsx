@@ -1,18 +1,20 @@
 // @vitest-environment jsdom
-import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
+import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
+import { createDocumentPortal } from '@deepseek-ai/dsh-client-ui-renderer/src/client/document-portal.tsx'
 import type { ShortcutCatalogEntry, ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
-import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useEffect, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createSettingsShellStore } from '../src/client/shell-store.ts'
 import { allowAllAccess, bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
-import { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SettingsRootComponentProps } from '../src/client/shell-contract.ts'
 import { SettingsRoot } from '../src/client/SettingsRoot.tsx'
 import { en, zh } from '../src/client/locales.ts'
 import type { DesktopUpdateView } from '../src/types.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 // Every fixture carries the resource hook the resources plugin merges into GlobalStandardProps.
 const useResource = (() => ({ status: 'none' as const, value: undefined, failure: undefined, reload: () => {} })) as GlobalStandardProps['useResource']
@@ -40,6 +42,7 @@ type Step = { id: string; order: number }
 /** Slot-content stand-ins: the shell renders whatever the seats contribute. */
 const SEAT_CONTENT: Record<string, string> = {
   'settings.trigger': 'Settings',
+  'settings.notice': 'Account notice',
   'settings.header': 'Settings Title',
   'settings.action': 'Open configuration file',
   'settings.close': 'Close',
@@ -49,6 +52,9 @@ type AttentionSnapshot = Parameters<Parameters<SettingsRootComponentProps['useSe
 type ConnectionSnapshot = Parameters<Parameters<SettingsRootComponentProps['useConnectionState']>[0]>[0]
 const noAttention: AttentionSnapshot = new Map()
 const useSessionStatus: SettingsRootComponentProps['useSessionStatus'] = selector => selector(noAttention)
+
+/** The renderer's portal into this test document, as a mounted Slot receives it. */
+const Portal = createDocumentPortal(document)
 
 function mount({
   shortcuts = [],
@@ -92,7 +98,7 @@ function mount({
     },
   )
   const renderSlot = renderSlotMock as never as SettingsRootComponentProps['renderSlot']
-  const activeId = SessionId('active-session')
+  const activeId = brandString<SessionId>('active-session')
   const sessions: SessionListState = {
     ids: [activeId],
     byId: {
@@ -119,6 +125,7 @@ function mount({
     useWorkspaces: unusedHook,
     ...allowAllAccess,
     useContextMenu: contextMenuHook(),
+    ...responsiveHooks({ portal: Portal }), ...themeHooks(),
     wide,
     reconnect,
     openSettings: (id) => { shell.actions.openSection(id ?? 'general') },
@@ -164,6 +171,7 @@ function mount({
     desktopUpdate = next
     view.rerender(<SettingsRoot {...props} />)
   }
+  const setWide = (next: boolean) => { view.rerender(<SettingsRoot {...props} wide={next} />) }
   const setShortcuts = (next: readonly ShortcutCatalogEntry[]) => {
     shortcuts = next
     view.rerender(<SettingsRoot {...props} />)
@@ -183,7 +191,7 @@ function mount({
   }
   return {
     view, store: shell, renderSlot: renderSlotMock, bump, listeners, reconnect, setConnectionState,
-    setDesktopUpdate, setShortcuts, setOnboardingActive, setMainView,
+    setDesktopUpdate, setWide, setShortcuts, setOnboardingActive, setMainView,
   }
 }
 
@@ -332,6 +340,23 @@ describe('SettingsRoot onboarding', () => {
     const { renderSlot } = mount({ mainView: false })
     expect(renderSlot.mock.calls.some(call => call[0] === 'settings.onboarding')).toBe(true)
   })
+
+  it('paints no takeover chrome of its own around the mounted step', () => {
+    // The chrome (mask, opaque stage, #root inert) belongs to the step via
+    // the step-owned dialog surface — a mounted-but-deciding step that
+    // renders null must show and block nothing (the reload white-flash fix;
+    // onboarding-surface.spec.tsx pins the primitive's half).
+    const appRoot = document.createElement('div')
+    appRoot.id = 'root'
+    document.body.append(appRoot)
+    const { view } = mount()
+    expect(view.container.querySelector('[class*="onboarding"]')).toBeNull()
+    expect(document.body.querySelector('[class*="onboarding"]')).toBeNull()
+    expect(appRoot.inert).not.toBe(true)
+    view.unmount()
+    appRoot.remove()
+  })
+
 })
 
 it('explicitly reopens one onboarding editor during an existing session', () => {
@@ -379,4 +404,26 @@ it('passes current Settings key labels to the launcher and removes them when unb
 
   setShortcuts([{ ...row, keys: [], aria: undefined, binding: null, modified: true }])
   expect(launcher()).not.toHaveProperty('settingsShortcut')
+})
+
+it('renders the notice row before the launcher row and opens the requested section', () => {
+  const { renderSlot, store } = mount({ rows: [{ id: 'general', order: 0, label: 'General' }, { id: 'account', order: 1, label: 'Account' }] })
+  const notice = screen.getByText('Account notice').parentElement!
+  expect(notice.nextElementSibling?.contains(screen.getByRole('button', { name: 'Settings' }))).toBe(true)
+  const owner = renderSlot.mock.calls.find(call => call[0] === 'settings.notice')!
+  act(() => { (owner[1] as { openSettings: (sectionId?: string) => void }).openSettings('account') })
+  expect(screen.getByRole('button', { name: 'Settings' }).getAttribute('aria-current')).toBe('page')
+  expect(store.getSnapshot()).toEqual({ open: true, activeId: 'account' })
+})
+
+it('hides the notice row in the collapsed rail and keeps the same node', () => {
+  const { setWide } = mount()
+  const notice = screen.getByText('Account notice').parentElement!
+  expect(notice.hidden).toBe(false)
+  setWide(false)
+  expect(screen.getByText('Account notice').parentElement).toBe(notice)
+  expect(notice.hidden).toBe(true)
+  setWide(true)
+  expect(screen.getByText('Account notice').parentElement).toBe(notice)
+  expect(notice.hidden).toBe(false)
 })

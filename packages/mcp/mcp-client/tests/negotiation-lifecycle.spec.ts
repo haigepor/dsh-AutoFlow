@@ -1,5 +1,6 @@
 /** Real SDK probe ownership, failed negotiation recovery, and subprocess quiescence. */
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { once } from 'node:events'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -12,7 +13,8 @@ import { StreamableHTTPClientTransport, type Transport } from '@modelcontextprot
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import { startConnection, resolveReconnectPolicy } from '../src/connection.ts'
+import { startConnection } from '../src/connection.ts'
+import { resolveReconnectPolicy } from '../src/reconnect-policy.ts'
 import { McpStatusCell } from '../src/status.ts'
 import { Config } from '../src/index.ts'
 
@@ -28,9 +30,10 @@ const fixture = fileURLToPath(new URL('./fixtures/negotiation-lifecycle.mjs', im
 async function connection(factory: () => Transport, retry: boolean) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   const errors: string[] = []
   const warns: string[] = []
   ctx.logger.error = (message: unknown) => { errors.push(String(message)) }

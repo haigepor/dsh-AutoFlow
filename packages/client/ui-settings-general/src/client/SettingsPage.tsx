@@ -4,7 +4,7 @@ import clsx from 'clsx'
 import {
   IconChevronLeftOutlineMedium, IconPanelLeftOutlineRegular,
   IconSearchOutlineRegular, IconCloseOutlineRegular, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SettingsPageComponentProps, SettingsSearchRow } from './shell-contract.ts'
 import { SettingsNavIcon } from './SettingsNavIcon.tsx'
 import css from './SettingsPage.module.css'
@@ -21,7 +21,7 @@ function sectionGroup(id: string): 'preferences' | 'agent' | 'apps' {
  * @returns The two-column page.
  */
 export function SettingsPage({
-  renderSlot, useSections, useSearchEntries, useStore, actions, closeSettings, t,
+  renderSlot, renderFactorySlot, useSections, useSearchEntries, useStore, actions, closeSettings, t,
 }: SettingsPageComponentProps) {
   const rows = useSections(snapshot => snapshot)
   const entries = useSearchEntries(snapshot => snapshot)
@@ -199,7 +199,7 @@ export function SettingsPage({
         <div ref={scrollRef} className={css.options} data-settings-section={shown?.id}
           style={{ paddingInlineStart: 'var(--dsh-settings-inset-start)', paddingInlineEnd: 'var(--dsh-settings-inset-end)', paddingBlockStart: 'var(--dsh-settings-inset-top)' }}>
           <div key={shown?.id} ref={bodyRef} className={clsx(css.optionBody, leaving && css.leaving)}>
-            {shown !== undefined && renderSlot('settings.section', { close: () => { closeSettings(false) } }, { only: shown.id })}
+            {shown !== undefined && renderFactorySlot('settings.section.view', { id: shown.id, close: () => { closeSettings(false) } })}
           </div>
           {shown?.id !== 'mcp' && shown?.id !== 'models' && shown?.id !== 'skills' && <footer className={css.actions}>{renderSlot('settings.action', {})}</footer>}
         </div>

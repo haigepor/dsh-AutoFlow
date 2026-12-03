@@ -3,7 +3,7 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { ResourceProvider } from '@deepseek-ai/dsh-client-resources/client'
 import { imageSessionViewSchema, type ImageSessionView } from '../shared/image-view.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface ResourceProtocolMap { 'codex-images': ImageSessionView }
 }
 declare module '@deepseek-ai/dsh-typert-protocol' {

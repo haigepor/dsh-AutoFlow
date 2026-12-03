@@ -7,26 +7,29 @@
   },
   "files": [
     "src/index.ts",
-    "src/checkout-actions.ts",
-    "src/commit-message.ts",
+    "src/branch-name.ts",
     "src/commit-range.ts",
     "src/diff.ts",
     "src/git.ts",
     "src/local-diff.ts",
+    "src/local-write.ts",
     "src/layers.ts",
+    "src/lens-version.ts",
+    "src/lenses.ts",
     "src/panel.ts",
     "src/parse.ts",
     "src/patch-cache.ts",
+    "src/restore.ts",
     "src/review-cache.ts",
     "src/states.ts",
     "src/types.ts",
+    "src/viewer-lists.ts",
     "src/wildmatch.ts",
-    "src/worktree.ts"
+    "src/worktree.ts",
+    "src/checkout-actions.ts",
+    "src/commit-message.ts"
   ],
   "references": [
-    {
-      "path": "../../llm/llm"
-    },
     {
       "path": "../../../vendor/cordis"
     },
@@ -73,6 +76,9 @@
       "path": "../../typert/protocol"
     },
     {
+      "path": "../../util/brand"
+    },
+    {
       "path": "../../util/timeout"
     },
     {
@@ -86,6 +92,9 @@
     },
     {
       "path": "../worktree"
+    },
+    {
+      "path": "../../llm/llm"
     }
   ]
 }

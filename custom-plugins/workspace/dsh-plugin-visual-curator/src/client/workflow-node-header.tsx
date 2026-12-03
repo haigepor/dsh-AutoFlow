@@ -5,7 +5,7 @@ import type { WorkbenchText } from './workbench-locale.ts'
 import type { WorkflowPhase } from './workflow-node-state.ts'
 
 /** @param React Shared renderer. @param ui Existing design primitives. @returns The common draggable workflow header. */
-export function createWorkflowNodeHeader(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createWorkflowNodeHeader(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   return function WorkflowNodeHeader({ phase, title, subtitle, ordinal, collapsed, onToggle, onReset, contentId, t }: {
     phase: WorkflowPhase; title: string; subtitle: string; ordinal: number; collapsed: boolean; onToggle(): void; onReset?: (() => void) | undefined; contentId?: string | undefined; t: WorkbenchText
   }) {

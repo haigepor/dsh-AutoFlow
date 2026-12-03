@@ -18,7 +18,7 @@ import { createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import {
   SESSION_FORMAT_VERSION,
   Session,
-  SessionId,
+  type SessionId,
 } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-title'
 import {
@@ -31,6 +31,7 @@ import {
   type WebScaffold,
 } from './scaffold.ts'
 import { newEnglishPage, saveFailureShot } from './support.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/markdown-wide-table', import.meta.url))
 const GEOMETRY_EXPECTED = fileURLToPath(
@@ -49,6 +50,7 @@ const FILL_MARKER = 'MWT_FILL_C1'
 const WIDE_MARKER = 'MWT_WIDE_C01'
 const LONG_CELL_MARKER = 'MWT_LONGCELL_F1'
 const SHORT_MARKER = 'MWT_SHORT_C1'
+const LISTED_MARKER = 'MWT_LISTED_C1'
 const MARKERS = [FILL_MARKER, WIDE_MARKER, LONG_CELL_MARKER]
 /** Golden-facing names, in {@link MARKERS} order. */
 const TABLE_NAMES = ['fill', 'wide', 'long-cell']
@@ -65,7 +67,7 @@ const WIDTHS = [1680, 1100, 640]
 /** A sentence long enough that three of them cannot sit unwrapped in the 748px column. */
 const SENTENCE = 'This cell carries one full sentence so the unwrapped table is far wider than the message column.'
 /** Unbroken path-like token (no scheme, so GFM does not autolink it and no anchor joins the tab order). */
-const LONG_TOKEN = 'workspace/deepseek-harness/packages/client/ui-primitives/src/markdown/render.tsx/'.repeat(3)
+const LONG_TOKEN = 'workspace/deepseek-harness/packages/client/ui-primitives/src/client/markdown/render.tsx/'.repeat(3)
 const CJK_SENTENCE = '这个单元格包含一段较长的中文说明，用来验证长内容在窄列宽下按最小可读宽度换行而不是把列压缩到无法阅读。'
 
 /** The assistant markdown includes fitting and overflowing wide tables. */
@@ -93,6 +95,12 @@ function tablesMarkdown(): string {
     `| ${wideRow(1).join(' | ')} |`,
     `| ${wideRow(2).join(' | ')} |`,
     '',
+    '- A list item holds a short wide table:',
+    '',
+    `  | ${LISTED_MARKER} | C2 | C3 | C4 |`,
+    '  | --- | --- | --- | --- |',
+    '  | 1 | 2 | 3 | 4 |',
+    '',
     `| ${LONG_CELL_MARKER} | Value |`,
     '| --- | --- |',
     `| path | ${LONG_TOKEN} |`,
@@ -104,7 +112,7 @@ function tablesMarkdown(): string {
 
 /** Build one closed session fixture carrying the tables. */
 function wideTableFixture(): string {
-  const session = Session.create(SessionId('markdown-wide-table-source'))
+  const session = Session.create(brandString<SessionId>('markdown-wide-table-source'))
   const eventTimeOrigin = new Date().setHours(12, 0, 0, 0)
   session.append('turn/start', { turn: 1 })
   const user = session.append('user/message', createUserMessage({
@@ -161,14 +169,16 @@ interface TableReading {
   height: number
   /** Renderer marked a many-column table with the `md-table-wide` scroll hook. */
   wideHook: boolean
-  /** Resolved lead padding, which must not shift the table from the message axis. */
+  /** Wrapper left x, used to check the preserved message alignment. */
+  wrapperLeft: number
+  /** Resolved wrapper padding preserves the message alignment. */
   paddingLeft: number
   /** The table's own left x, for the content-alignment relation. */
   tableLeft: number
 }
 
-/** Read all three tables' relations in one pass. */
-function readTables(page: Page): Promise<TableReading[]> {
+/** Read the relations of the tables named by `markers` in one pass. */
+function readTables(page: Page, markers: string[] = MARKERS): Promise<TableReading[]> {
   return page.evaluate((markers) => {
     const wrappers = [...document.querySelectorAll<HTMLElement>('[class*="tableScroll"]')]
     return markers.map((marker) => {
@@ -182,11 +192,12 @@ function readTables(page: Page): Promise<TableReading[]> {
         clientWidth: wrapper.clientWidth,
         height: wrapper.getBoundingClientRect().height,
         wideHook: wrapper.classList.contains('md-table-wide'),
-        paddingLeft: Number.parseFloat(getComputedStyle(wrapper).paddingLeft),
+        paddingLeft: parseFloat(getComputedStyle(wrapper).paddingLeft),
+        wrapperLeft: wrapper.getBoundingClientRect().left,
         tableLeft: table.getBoundingClientRect().left,
       }
     })
-  }, MARKERS)
+  }, markers)
 }
 
 /** A sweep stop: the three tables' readings at one viewport width. */
@@ -342,6 +353,21 @@ describe('web e2e: markdown tables remain in the column and scroll internally', 
     const narrowest = stops[stops.length - 1]!
     expect(narrowest.tables[0]!.height).toBeGreaterThan(widest.tables[0]!.height)
     expect(narrowest.tables[2]!.height).toBeGreaterThan(widest.tables[2]!.height)
+    expect(tripwire.pageErrors).toEqual([])
+  }, 120_000)
+
+  it('keeps a wide table in a list at the list indentation', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-markdown-wide-table-listed'))
+    await sweep()
+    await settleAt(1680)
+    const [fill, listed] = await readTables(page, [FILL_MARKER, LISTED_MARKER])
+    const itemLeft = await page.locator('li', { hasText: LISTED_MARKER }).evaluate((item) => {
+      const style = getComputedStyle(item)
+      return item.getBoundingClientRect().left + Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.borderLeftWidth)
+    })
+    expect(listed!.wrapperLeft).toBeGreaterThan(fill!.tableLeft + 8)
+    expect(Math.abs(listed!.wrapperLeft - itemLeft)).toBeLessThan(1.5)
+    expect(Math.abs(listed!.tableLeft - itemLeft)).toBeLessThan(1.5)
     expect(tripwire.pageErrors).toEqual([])
   }, 120_000)
 

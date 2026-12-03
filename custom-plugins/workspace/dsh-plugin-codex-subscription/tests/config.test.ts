@@ -8,10 +8,12 @@ import { apply } from '../src/host/plugin.ts'
 test('defaults the rc.1 image request count and rejects an oversized offload step before mounting', async () => {
   const config = Config({})
   assert.equal(config.maxRequestImages, 50)
+  assert.equal(config.requestImageBudgetCount, 20)
   assert.equal(config.imageOffloadCountQuantum, undefined)
   const ctx = new Context()
   try {
     await assert.rejects(apply(ctx, Config({ maxRequestImages: 2, imageOffloadCountQuantum: 3 })), /must not exceed maxRequestImages/)
+    await assert.rejects(apply(ctx, Config({ maxRequestImageBytes: 79, requestImageBudgetCount: 20 })), /must allow four base64 bytes/)
     assert.equal(ctx.get('codexSubscription'), undefined)
   } finally { await ctx.fiber.dispose() }
 })

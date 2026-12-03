@@ -118,8 +118,10 @@ export interface SidebarSessionStore {
  * Host request admission plus the client transport recovery face.
  */
 export interface SidebarConnectionService {
-  /** Public Host/Origin and authentication policy (DSH 0.2.0-rc.2+). */
-  requestRejection(request: { headers: Record<string, string | string[] | undefined> }): 401 | 403 | undefined
+  /** Public Host/Origin and live Peer admission. Only an owner may use sidebar routes. */
+  admit(request: { headers: Record<string, string | string[] | undefined> }):
+    | { readonly peer: { readonly principal: { readonly kind: string } } }
+    | { readonly rejection: 401 | 403 | 503 }
   state: {
     getSnapshot(): 'connected' | 'disconnected' | 'connecting' | undefined
     subscribe(listener: () => void): () => void

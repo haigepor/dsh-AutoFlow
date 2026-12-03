@@ -7,6 +7,8 @@ kind: "package-bundle"
 
 English | [中文](README.zh.md)
 
+This source targets AutoFlow based on DSH `0.2.3-alpha.3`.
+
 ## Summary
 
 An independent npm bundle for DSH profiles. Read tools, visual refresh, remote writes, six Skills and three workbench entry positions can be selected independently. Defaults enable all three Agent capability groups, all six Skills and the global panel; the settings entry and conversation tab start disabled. Remote writes still require a plan and explicit confirmation. All page positions show the same profile-owned tasks and reports. Closing a page or switching sessions does not stop a task.

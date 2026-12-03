@@ -6,13 +6,14 @@ import { fromAny } from '@total-typescript/shoehorn'
  * the standalone dsh-file-trace plugin).
  */
 import { describe, expect, it } from 'vitest'
-import { createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
+import { createToolResultMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import { extractFileOps, knownContentBefore, parseReadContent, parseReadLines } from '../src/client/changes/ops.ts'
 import { buildChangeTree, type ChangeNode } from '../src/client/changes/change-tree.ts'
 import { diffLines, buildDiffSegments, coalesceInline, diffInline } from '../src/client/diff/rows.ts'
 import { langOfPath, scanLine } from '../src/client/diff/highlight.ts'
 import type { GitStatusEntry } from '../src/client/api.ts'
 import type { SidebarSessionEvent } from '../src/context-types.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 /** One synthetic session event. */
 function ev(type: string, seq: number, time: number, data: Record<string, unknown>): SidebarSessionEvent {
@@ -145,7 +146,7 @@ describe('extractFileOps', () => {
 
   it('reads the tool/result message dsh-llm actually produces (producer round-trip)', () => {
     const message = createToolResultMessage({
-      callId: ToolCallId('r'),
+      callId: brandString<ToolCallId>('r'),
       content: [{ type: 'text', text: 'produced file body' }],
       isError: false,
     })

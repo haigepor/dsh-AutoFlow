@@ -9,7 +9,8 @@
   "description": "AFP photo curation for DSH Agents: resumable visual dry-runs and approved private-collection writes",
   "type": "module",
   "engines": {
-    "node": "^22.19.0 || >=24.0.0"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "0.2.3-alpha.3"
   },
   "exports": {
     ".": "./index.js",

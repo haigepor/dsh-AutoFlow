@@ -7,6 +7,8 @@ kind: "package-bundle"
 
 [English](README.md) | 中文
 
+本源码面向基于 DSH `0.2.3-alpha.3` 的 AutoFlow。
+
 ## Summary
 
 这是安装到 DSH profile 的独立 npm 组合包。只读工具、视觉刷新、远端写入、六个 Skill 和三个操作台入口分别开关。默认开启三项 Agent 工具能力组、六个 Skill 和全局面板；设置入口和会话 Tab 默认关闭。远端写入仍须经过写入计划和明确确认。所有入口显示同一 profile 的任务与报告，切换会话或关闭页面不会停止任务。

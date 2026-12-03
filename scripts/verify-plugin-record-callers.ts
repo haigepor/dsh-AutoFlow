@@ -21,11 +21,11 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { collectPluginRecords } from './plugin-record-catalog.ts'
-import { faceConfigs } from './ts-project.ts'
+import { faceConfigs, repositoryConfigHost } from './ts-project.ts'
 
 const root = resolve(import.meta.dirname, '..')
 
@@ -37,6 +37,9 @@ export const OWNER_FILE = 'packages/core/session/src/index.ts'
 
 /** Production source under this prefix may call the restricted function. */
 export const EXPERIMENTAL_PREFIX = 'packages/experimental/'
+
+/** Independently versioned AutoFlow plugins own their optional record schemas. */
+const CUSTOM_PLUGIN_PREFIX = 'custom-plugins/workspace/'
 
 /** This gate and its spec name the restricted function to find it. */
 const GATE_FILES: ReadonlySet<string> = new Set([
@@ -111,7 +114,8 @@ export function isTestFile(file: string): boolean {
  * entry export list.
  */
 export function isAdmittedCaller(file: string): boolean {
-  return file.startsWith(EXPERIMENTAL_PREFIX) || file === OWNER_FILE || isTestFile(file) || GATE_FILES.has(file)
+  return file.startsWith(EXPERIMENTAL_PREFIX) || file.startsWith(CUSTOM_PLUGIN_PREFIX)
+    || file === OWNER_FILE || isTestFile(file) || GATE_FILES.has(file)
     || file === DEPENDENCY_POLICY_FILE || file === ENTRY_EXPORT_LIST_FILE
 }
 
@@ -182,14 +186,15 @@ export function checkPluginRecordCallers(files: ReadonlyMap<string, string>): Pl
  * The compiler reads production sources only, so test map augmentations cannot widen the writer.
  * @param repoRoot - checkout holding the compiler face and record declarations.
  * @param files - tracked and unignored repository sources.
- * @returns compiler errors in experimental production consumers, including undeclared write keys.
+ * @returns compiler errors in production plugin consumers, including undeclared write keys.
  */
 export function checkDeclaredPluginRecordWrites(
   repoRoot: string,
   files: ReadonlyMap<string, string>,
 ): PluginRecordCaller[] {
   const declared = new Set(collectPluginRecords(repoRoot).map(record => record.name))
-  const candidates = [...files.keys()].filter(file => file.startsWith(EXPERIMENTAL_PREFIX) && !isTestFile(file)
+  const candidates = [...files.keys()].filter(file => (file.startsWith(EXPERIMENTAL_PREFIX) || file.startsWith(CUSTOM_PLUGIN_PREFIX))
+    && !isTestFile(file)
     && findPluginRecordReferences(file, files.get(file) ?? '').length > 0)
   if (candidates.length === 0) return []
   const remaining = new Set(candidates)
@@ -197,52 +202,63 @@ export function checkDeclaredPluginRecordWrites(
   for (const face of ['host', 'client'] as const) {
     if (remaining.size === 0) break
     const configs = faceConfigs(repoRoot, face)
-    const roots = new Set<string>()
-    for (const config of configs.byPath.values()) {
-      for (const file of config.fileNames) {
-        if (!isTestFile(relative(repoRoot, file).replaceAll('\\', '/'))) roots.add(resolve(file))
-      }
+    const projects = new Map(configs.byPath)
+    for (const file of remaining) {
+      if (!file.startsWith(CUSTOM_PLUGIN_PREFIX)) continue
+      const configPath = resolve(repoRoot, file.split('/').slice(0, 3).join('/'), `tsconfig.${face}.json`)
+      if (!existsSync(configPath) || projects.has(configPath)) continue
+      const config = ts.getParsedCommandLineOfConfigFile(configPath, {}, repositoryConfigHost)
+      if (config === undefined || config.errors.length > 0) throw new Error(`cannot parse plugin compiler config: ${configPath}`)
+      projects.set(configPath, config)
     }
-    const admitted = candidates.filter(file => roots.has(resolve(repoRoot, file)))
-    if (admitted.length === 0) continue
-    for (const file of admitted) remaining.delete(file)
-    const consumers = new Set(admitted.map(file => file.split('/').slice(0, 3).join('/')))
-    const program = ts.createProgram([...roots], {
-      ...configs.root.options,
-      noEmit: true,
-      composite: false,
-      incremental: false,
-    })
-    const owner = program.getSourceFile(resolve(repoRoot, 'packages/core/session/src/types.ts'))
-    const map = owner?.statements.find((node): node is ts.InterfaceDeclaration =>
-      ts.isInterfaceDeclaration(node) && node.name.text === 'PluginRecordMap')
-    if (map === undefined) throw new Error('production compiler did not load the owning PluginRecordMap')
-    for (const member of program.getTypeChecker().getTypeAtLocation(map).getProperties()) {
-      if (declared.has(member.name)) continue
-      const declaration = member.declarations?.[0]
-      if (declaration === undefined) throw new Error(`plugin record has no source declaration: ${member.name}`)
-      const source = declaration.getSourceFile()
-      violations.push({
-        file: relative(repoRoot, source.fileName).replaceAll('\\', '/'),
-        line: source.getLineAndCharacterOfPosition(declaration.getStart(source)).line + 1,
-        text: declaration.getText(source),
-        reason: `record ${member.name} is visible to production but has no production catalogue declaration`,
+    // A leaf owns its source semantics; the aggregate may also include the other compiler face.
+    for (const [, config] of [...projects].sort(([left], [right]) => right.length - left.length)) {
+      const roots = new Set(config.fileNames.filter(file => !isTestFile(relative(repoRoot, file).replaceAll('\\', '/'))).map(file => resolve(file)))
+      const admitted = [...remaining].filter(file => roots.has(resolve(repoRoot, file)))
+      if (admitted.length === 0) continue
+      for (const file of admitted) remaining.delete(file)
+      const consumers = new Set(admitted.map(file => file.split('/').slice(0, 3).join('/')))
+      const paths = config.options.paths ?? configs.root.options.paths
+      const program = ts.createProgram([...roots], {
+        ...config.options,
+        ...(paths === undefined ? {} : { paths: Object.fromEntries(Object.entries(paths)
+          .map(([name, targets]) => [name, targets.map(target => resolve(repoRoot, target))])) }),
+        rootDir: repoRoot,
+        noEmit: true,
+        composite: false,
+        incremental: false,
       })
-    }
-    for (const file of roots) {
-      const local = relative(repoRoot, file).replaceAll('\\', '/')
-      if (!consumers.has(local.split('/').slice(0, 3).join('/'))) continue
-      const source = program.getSourceFile(file)
-      if (source === undefined) throw new Error(`plugin record caller source was not loaded: ${local}`)
-      for (const diagnostic of program.getSemanticDiagnostics(source)) {
-        if (diagnostic.category !== ts.DiagnosticCategory.Error) continue
-        const line = source.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line
+      const owner = program.getSourceFile(resolve(repoRoot, 'packages/core/session/src/types.ts'))
+      const map = owner?.statements.find((node): node is ts.InterfaceDeclaration =>
+        ts.isInterfaceDeclaration(node) && node.name.text === 'PluginRecordMap')
+      if (map === undefined) throw new Error('production compiler did not load the owning PluginRecordMap')
+      for (const member of program.getTypeChecker().getTypeAtLocation(map).getProperties()) {
+        if (declared.has(member.name)) continue
+        const declaration = member.declarations?.[0]
+        if (declaration === undefined) throw new Error(`plugin record has no source declaration: ${member.name}`)
+        const source = declaration.getSourceFile()
         violations.push({
-          file: local,
-          line: line + 1,
-          text: source.text.split(/\r?\n/u)[line]?.trim() ?? '',
-          reason: ts.flattenDiagnosticMessageText(diagnostic.messageText, ' '),
+          file: relative(repoRoot, source.fileName).replaceAll('\\', '/'),
+          line: source.getLineAndCharacterOfPosition(declaration.getStart(source)).line + 1,
+          text: declaration.getText(source),
+          reason: `record ${member.name} is visible to production but has no production catalogue declaration`,
         })
+      }
+      for (const file of roots) {
+        const local = relative(repoRoot, file).replaceAll('\\', '/')
+        if (!consumers.has(local.split('/').slice(0, 3).join('/'))) continue
+        const source = program.getSourceFile(file)
+        if (source === undefined) throw new Error(`plugin record caller source was not loaded: ${local}`)
+        for (const diagnostic of program.getSemanticDiagnostics(source)) {
+          if (diagnostic.category !== ts.DiagnosticCategory.Error) continue
+          const line = source.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line
+          violations.push({
+            file: local,
+            line: line + 1,
+            text: source.text.split(/\r?\n/u)[line]?.trim() ?? '',
+            reason: ts.flattenDiagnosticMessageText(diagnostic.messageText, ' '),
+          })
+        }
       }
     }
   }
@@ -281,7 +297,7 @@ function main(): void {
   const files = readRepositorySources()
   const callers = [...checkPluginRecordCallers(files), ...checkDeclaredPluginRecordWrites(root, files)]
   if (callers.length === 0) {
-    console.log('verify-plugin-record-callers: production callers are experimental and record keys are catalogued.')
+    console.log('verify-plugin-record-callers: experimental and workspace plugin callers use catalogued record keys.')
     return
   }
   console.error('verify-plugin-record-callers: invalid production record callers.\n')

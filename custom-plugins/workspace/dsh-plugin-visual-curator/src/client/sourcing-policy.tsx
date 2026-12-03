@@ -22,7 +22,7 @@ const outcomes = [
 ] as const
 
 /** @param React Shared React runtime. @param ui Shared controls. @returns The read-only policy page. */
-export function createSourcingPolicy(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createSourcingPolicy(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   const { Tag } = ui
   return function SourcingPolicy({ t }: { t: WorkbenchText }) {
     return <article className="vc-sourcing-policy">

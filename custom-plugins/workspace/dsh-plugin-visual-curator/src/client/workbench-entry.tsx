@@ -1,6 +1,6 @@
 /** The registered entry keeps chunk failures local and leaves the live workbench stores mounted. */
 import * as React from 'react'
-import * as ui from '@deepseek-ai/dsh-client-ui-primitives'
+import * as ui from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WorkbenchPageProps } from './lazy-workbench.tsx'
 import { sharedPreviewLoader } from './preview-loader.ts'
 

@@ -20,7 +20,7 @@ interface SettingsProps {
 }
 
 /** @param React Shared React runtime. @param ui Shared controls. @returns The crop settings view. */
-export function createCropSettings(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createCropSettings(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   const { Button, DisclosureRow, Input, Modal, SegmentedTabs, StateDot, Tag } = ui
   const GallerySettings = createGallerySettings(React, ui), SelectField = createSelectField(React, ui)
   return function Configuration({ config, actions, t, panel, onPanelChange, saving, saveError, useVisionModels }: SettingsProps) {

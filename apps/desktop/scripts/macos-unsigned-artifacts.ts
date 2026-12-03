@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { createReadStream, lstatSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { desktopBuildRecordFilename } from './desktop-auto-update-environment.mjs'
+import { desktopBuildRecordFilename } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import { validateDesktopBuildVersion } from './desktop-build-version.mjs'
 import { resolveDesktopBuildCommit } from './desktop-build-commit.mjs'
 

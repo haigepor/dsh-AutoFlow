@@ -19,13 +19,13 @@ import * as Connection from '@deepseek-ai/dsh-client-connection'
 import FileUploads from '@deepseek-ai/dsh-client-file-upload'
 import Commands from '@deepseek-ai/dsh-commands'
 import Credentials from '@deepseek-ai/dsh-credentials-local'
-import { createUserMessage, LlmAdapter, LlmError, ReasoningEffortId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
+import { createUserMessage, LlmAdapter, LlmError, type ReasoningEffortId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { type ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import { deriveEventMessage, foldSurface, type SessionId } from '@deepseek-ai/dsh-session'
 import * as Persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionQuery from '@deepseek-ai/dsh-session-query-sqlite'
-import SessionTitles from '@deepseek-ai/dsh-session-title'
+import SessionTitles, { foldSessionTitle } from '@deepseek-ai/dsh-session-title'
 import Storage from '@deepseek-ai/dsh-storage'
 import * as Domains from '@deepseek-ai/dsh-storage-domain'
 import * as JsonStorage from '@deepseek-ai/dsh-storage-json'
@@ -41,7 +41,7 @@ import { wallpaperInspectionToolSchema } from '../src/host/wallpaper-inspection-
 import { CuratorError } from '../src/shared/errors.ts'
 import { MediaError } from '../src/media/errors.ts'
 
-const taskBoard = z.object({ model: z.object({ provider: z.string(), model: z.string(), reasoningEffort: z.string().optional() }), capacity: z.object({ effectiveLimit: z.number(), activeCount: z.number() }), producerComplete: z.boolean(), releaseId: z.string().optional(), tasks: z.array(z.object({ taskId: z.string(), status: z.string(), label: z.string(), reasoningEffort: z.string().optional(), riskSummary: z.string().optional(), childSessionId: z.string().optional(), modelRoute: z.object({ provider: z.string(), model: z.string() }).optional(), reusableChildren: z.array(z.object({ childSessionId: z.string(), previousTaskId: z.string() })).optional() })) })
+const taskBoard = z.object({ model: z.object({ provider: z.string(), model: z.string(), reasoningEffort: z.string().optional() }), capacity: z.object({ limit: z.number(), running: z.number() }), producerComplete: z.boolean(), releaseId: z.string().optional(), tasks: z.array(z.object({ taskId: z.string(), status: z.string(), label: z.string(), reasoningEffort: z.string().optional(), riskSummary: z.string().optional(), childSessionId: z.string().optional(), modelRoute: z.object({ provider: z.string(), model: z.string() }).optional(), reusableChildren: z.array(z.object({ childSessionId: z.string(), previousTaskId: z.string() })).optional() })) })
 const metadata = z.object({ phase: z.string(), taskId: z.string(), requestId: z.string(), userRevision: z.number(), childSessionId: z.string().optional(), commitCallId: z.string().optional(), turn: z.number().optional(), modelRequests: z.number(), replayed: z.boolean().optional(), reusedFromTaskId: z.string().optional(), failure: z.object({ code: z.string() }).optional(), worker: z.object({ displayName: z.string(), imageIndexes: z.array(z.number()), imageVersionIds: z.array(z.string()) }).optional(),
   recovery: z.object({ code: z.enum(['MALFORMED_RESPONSE', 'INVALID_ARGS']), status: z.enum(['retrying', 'recovered', 'exhausted', 'failed']), attempt: z.number(), limit: z.number(), childSessionId: z.string(), claimId: z.string(), turn: z.number(), step: z.number() }).optional(),
   timing: z.object({ queuedAt: z.number(), dispatchedAt: z.number().optional(), claimedAt: z.number().optional(), requests: z.array(z.object({ startedAt: z.number(), endedAt: z.number().optional(), firstOutputAt: z.number().optional(), finish: z.string().optional(), provider: z.string(), model: z.string() })) }).optional() })
@@ -65,7 +65,7 @@ test('a conversational native main delegates across images, corrects tool errors
   let reusableCase: { binding: WallpaperBatchAgentBinding; sourceImageVersionId: string; finalChild: string; record: unknown } | undefined
   let searchCaseBinding: WallpaperBatchAgentBinding | undefined
   class Adapter extends LlmAdapter {
-    override async resolveModel(provider: string, id: string) { return { provider, id, name: id, inputModalities: ['image' as const], context: { contextWindow: 100000 }, reasoning: { efforts: ['low', 'medium', 'high'].map(id => ({ id: ReasoningEffortId(id), name: id })), defaultEffort: ReasoningEffortId('medium') } } }
+    override async resolveModel(provider: string, id: string) { return { provider, id, name: id, inputModalities: ['image' as const], context: { contextWindow: 100000 }, reasoning: { efforts: ['low', 'medium', 'high'].map(id => ({ id: brandString<ReasoningEffortId>(id), name: id })), defaultEffort: brandString<ReasoningEffortId>('medium') } } }
     override async listModels(provider: string) { return [await this.resolveModel(provider, 'vision')] }
     async *stream(options: GenerateOptions): AsyncGenerator<StreamChunk> {
       requests.push(options)
@@ -73,7 +73,7 @@ test('a conversational native main delegates across images, corrects tool errors
       const aliases: Record<string, string> = { list_visual_tasks: 'list_wallpaper_tasks', claim_visual_task: 'claim_wallpaper_task', submit_visual_evidence: 'submit_wallpaper_evidence', execute_visual_operation: 'execute_wallpaper_operation', finish_visual_batch: 'finish_wallpaper_batch' }
       const actualTools = options.tools?.map(tool => tool.name) ?? []
       const tools = actualTools.map(name => aliases[name] ?? name)
-      const call = (name: string, args: object, index = 0): StreamChunk => ({ type: 'tool-call-delta', index, id: ToolCallId(`batch-${requests.length}-${index}`), name: Object.keys(aliases).find(alias => aliases[alias] === name && actualTools.includes(alias)) ?? name, argumentsDelta: JSON.stringify(args) })
+      const call = (name: string, args: object, index = 0): StreamChunk => ({ type: 'tool-call-delta', index, id: brandString<ToolCallId>(`batch-${requests.length}-${index}`), name: Object.keys(aliases).find(alias => aliases[alias] === name && actualTools.includes(alias)) ?? name, argumentsDelta: JSON.stringify(args) })
       if (tools.includes('list_wallpaper_tasks')) {
         if (mainBehavior.get(options.sessionId) === 'failure') throw new LlmError('The fixture model route is unavailable.', 'UNSUPPORTED_OPTION')
         if (mainBehavior.get(options.sessionId) === 'stale-wait-once' || mainBehavior.get(options.sessionId) === 'stale-wait-always') {
@@ -96,7 +96,7 @@ test('a conversational native main delegates across images, corrects tool errors
           for (const task of board.tasks.filter(task => task.label === 'complex source' || task.label.startsWith('source '))) {
             assert.equal(task.riskSummary, task.label === 'complex source' ? 'Host: complex relationships; high reasoning suggested.' : 'Host: clear independent crop measurement; low reasoning suggested.')
           }
-          if (board.producerComplete && board.capacity.activeCount === 0) {
+          if (board.producerComplete && board.capacity.running === 0) {
             if (mainBehavior.get(options.sessionId) === 'wait-empty') {
               mainBehavior.delete(options.sessionId)
               yield call('wait_agent', { timeout_ms: 120000 })
@@ -111,7 +111,7 @@ test('a conversational native main delegates across images, corrects tool errors
             yield call('finish_wallpaper_batch', { releaseId: board.releaseId })
             yield { type: 'finish', reason: { kind: 'tool-calls' } }; return
           }
-          const ready = board.tasks.filter(task => task.status === 'ready').slice(0, Math.max(0, board.capacity.effectiveLimit - board.capacity.activeCount))
+          const ready = board.tasks.filter(task => task.status === 'ready').slice(0, Math.max(0, board.capacity.limit - board.capacity.running))
           mainLast.set(options.sessionId, 'dispatch')
           const first = ready.find(task => task.label === 'source 0')
           if (first && options.sessionId === mainId && !invalidModelSelectionSubmitted) {
@@ -120,7 +120,7 @@ test('a conversational native main delegates across images, corrects tool errors
             yield { type: 'finish', reason: { kind: 'tool-calls' } }; return
           }
           const continuation = board.tasks.find(task => (task.status === 'claimed' || task.status === 'dispatched') && task.childSessionId && !resumed.has(task.taskId))
-          if (continuation && board.capacity.activeCount === 0) {
+          if (continuation && board.capacity.running === 0) {
             resumed.add(continuation.taskId)
             yield tools.includes('dispatch_visual_task') ? call('dispatch_visual_task', { taskId: continuation.taskId }) : call('send_message', { agent: continuation.childSessionId, message: `Continue frozen taskId=${continuation.taskId}; do not claim another task.` })
             yield { type: 'finish', reason: { kind: 'tool-calls' } }; return
@@ -197,6 +197,10 @@ test('a conversational native main delegates across images, corrects tool errors
       }
       if (step === 0 && text.includes('label=source unclaimed')) { yield { type: 'text-delta', index: 0, text: 'No claim was made.' }; yield { type: 'finish', reason: { kind: 'stop' } }; return }
       if (step === 0) {
+        if (text.includes('label=source cross-first')) {
+          const worker = owner.agents.get(options.sessionId); assert.ok(worker)
+          worker.ctx.systemPrompt.section({ name: 'cross-image-retained-guidance', order: 105, text: 'Keep source-specific evidence separate across assignments.' })
+        }
         const poolIndex = /label=source pool-(\d+)/.exec(text)?.[1]
         if (poolIndex !== undefined) {
           poolAssignments.add(taskId)
@@ -254,7 +258,7 @@ test('a conversational native main delegates across images, corrects tool errors
           && (group === 'format-exhausted' || group === 'format-exhausted-two' || step === 1)
         if (malformed) {
           if (group === 'format-other-error') { yield { type: 'finish', reason: { kind: 'error', failure: { code: 'TIMEOUT', message: 'Fixture upstream timeout.' } } }; return }
-          yield { type: 'tool-call-delta', index: 0, id: ToolCallId(`malformed-${requests.length}`), name: tools.includes('execute_wallpaper_operation') ? 'execute_wallpaper_operation' : 'submit_wallpaper_evidence', argumentsDelta: '{"group":"not-a-complete-json-object"' }
+          yield { type: 'tool-call-delta', index: 0, id: brandString<ToolCallId>(`malformed-${requests.length}`), name: tools.includes('execute_wallpaper_operation') ? 'execute_wallpaper_operation' : 'submit_wallpaper_evidence', argumentsDelta: '{"group":"not-a-complete-json-object"' }
           yield { type: 'finish', reason: { kind: 'error', failure: { code: 'MALFORMED_RESPONSE', message: 'Tool call arguments are not valid JSON.' } } }; return
         }
         if (group === 'typed-source-failure' && step > 1) {
@@ -347,7 +351,7 @@ test('a conversational native main delegates across images, corrects tool errors
       },
     })
     const save = async (value: unknown) => { receipts.push(metadata.parse(value)) }
-    const budget = async (value: WallpaperBatchModelRequest) => { budgets.push(value); const caller = owner.agents.get(brandString<SessionId>(value.sessionId)); assert.ok(caller); assert.ok(owner.subagents.capacityOf(caller).activeCount <= 6) }
+    const budget = async (value: WallpaperBatchModelRequest) => { budgets.push(value); const caller = owner.agents.get(brandString<SessionId>(value.sessionId)); assert.ok(caller); assert.ok(owner.subagents.capacityOf(caller).running <= 6) }
     await t.test('six actual children overlap across seven images and the main model refills the released slot', async () => {
       const results = await Promise.all(Array.from({ length: 7 }, (_, index) => service.ask(binding, input(String(index)), signal, save, undefined, budget)))
       assert.deepEqual(results, Array.from({ length: 7 }, (_, index) => ({ group: String(index), complete: true })))
@@ -437,9 +441,10 @@ test('a conversational native main delegates across images, corrects tool errors
       const finishTurn = mainEvents.find(event => event.type === 'turn/end' && event.data.turn === finish.data.turn); assert.ok(finishTurn?.type === 'turn/end')
       const children = await Promise.all(['source-0', 'source-1', 'source-6'].map(async role => {
         const task = tasks.find(task => task.imageVersionId === role); assert.ok(task?.childSessionId)
-        return owner.sessionQuery.inspectSession(brandString<SessionId>(task.childSessionId), session => {
+        return (async (sessionId: SessionId) => {
+        using observation = await owner.sessionQuery.observeSession(sessionId, { signal: signal, projectionMode: 'none' })
           const events: unknown[] = [], calls = new Map<string, { alias: string; name: string }>()
-          const raw = session.snapshotEvents(), header = raw.find(event => event.type === 'request/header'); assert.ok(header?.type === 'request/header')
+          const raw = observation.events, header = raw.find(event => event.type === 'request/header'); assert.ok(header?.type === 'request/header')
           for (const event of raw) {
             if (event.type === 'tool/call') {
               const call = { alias: `call-${calls.size + 1}`, name: event.data.name }
@@ -454,7 +459,7 @@ test('a conversational native main delegates across images, corrects tool errors
               const committed = z.object({ kind: z.literal('wallpaper-batch-commit-v1'), bindingVersion: z.string(), taskId: z.string(), claimId: z.string(), childSessionId: z.string(), requestId: z.string(), result: z.object({ group: z.string(), complete: z.boolean() }) }).safeParse(event.data.meta)
               if (committed.success) {
                 assert.equal(committed.data.claimId, task.claimId)
-                assert.equal(committed.data.childSessionId, session.id)
+                assert.equal(committed.data.childSessionId, observation.header.id)
                 assert.equal(task.commitCallId, event.data.message.source.callId)
                 assert.equal(task.turn, event.data.turn)
               }
@@ -466,8 +471,9 @@ test('a conversational native main delegates across images, corrects tool errors
             }
             if (event.type === 'turn/end') events.push({ type: event.type, reason: event.data.reason.kind })
           }
-          return { role, parent: roles.get(session.header.parentSession ?? ''), preset: session.header.agentPreset, model: header.data.header.config, events }
-        }, signal)
+          return { role, parent: roles.get(observation.header.parentSession ?? ''), preset: observation.header.agentPreset, model: header.data.header.config, events }
+
+      })(brandString<SessionId>(task.childSessionId))
       }))
       const policy = [...new Set(mainEvents.flatMap(event => event.type === 'system/message' ? event.data.message.content.flatMap(part => part.type === 'text' ? part.text.split('\n') : []) : [])
         .filter(line => ['你是本批次唯一', '按Host提供', '主代理负责', '任务板没有'].some(prefix => line.startsWith(prefix))))]
@@ -530,7 +536,7 @@ test('a conversational native main delegates across images, corrects tool errors
         childModelRequests: requests.filter(request => request.sessionId === task.childSessionId).length,
         tools: events.filter(event => event.type === 'tool/call').map(event => event.data.name),
         state: task.status, failureCode: task.errorCode, sourceOperations,
-        activeChildren: owner.subagents.capacityOf(main).activeCount,
+        activeChildren: owner.subagents.capacityOf(main).running,
       }, JSON.parse(await readFile(new URL('./expected/native-source-failure.json', import.meta.url), 'utf8')))
       await service.release(bound, signal)
     })
@@ -571,7 +577,7 @@ test('a conversational native main delegates across images, corrects tool errors
         dispatchCalls: main.session.snapshotEvents().filter(event => event.type === 'tool/call' && event.data.name === 'dispatch_visual_task').length,
         tasks: Object.values(state.tasks).map(task => ({ status: task.status, errorCode: task.errorCode })),
         failureCodes: failedReceipts.filter(receipt => receipt.phase === 'failed').map(receipt => receipt.failure?.code),
-        activeChildren: owner.subagents.capacityOf(main).activeCount,
+        activeChildren: owner.subagents.capacityOf(main).running,
         siblingResult,
       }
       assert.deepEqual(recorded, JSON.parse(await readFile(new URL('./expected/native-search-startup-timeout.json', import.meta.url), 'utf8')))
@@ -770,7 +776,7 @@ test('a conversational native main delegates across images, corrects tool errors
       for (const row of actual.filter(row => row.role !== 'evidence')) assert.deepEqual(row, row.role === 'main' ? { role: 'main', ...controls.coordination } : { role: 'operation', ...controls.operation })
       const main = owner.agents.get(brandString<SessionId>(bound.sessionId)); assert.ok(main)
       assert.equal(main.model.current()?.reasoningEffort, 'low')
-      main.model.select({ provider: 'fixture', model: 'vision', reasoningEffort: ReasoningEffortId('high') })
+      main.model.select({ provider: 'fixture', model: 'vision', reasoningEffort: brandString<ReasoningEffortId>('high') })
       assert.equal(main.model.current()?.reasoningEffort, 'high')
       const beforeLateNotice = requests.length
       main.followup(createUserMessage({ source: { kind: 'visual-curator-batch', update: { kind: 'binding', binding: bound } }, content: [{ type: 'text', text: 'A late saved batch notice does not request new work.' }] }))
@@ -804,7 +810,7 @@ test('a conversational native main delegates across images, corrects tool errors
       const first = receipts.findLast(receipt => receipt.requestId === 'request-capacity-first' && receipt.phase === 'settled')
       const second = receipts.findLast(receipt => receipt.requestId === 'request-capacity-next' && receipt.phase === 'settled')
       assert.ok(first?.childSessionId && second?.childSessionId)
-      const recorded = { first: 'completed', second: 'completed', correctedActiveCount: board.capacity.activeCount, readyTasks: board.tasks.filter(task => task.status === 'ready').length, reusedChild: first.childSessionId === second.childSessionId, source: correction.data.source.kind }
+      const recorded = { first: 'completed', second: 'completed', correctedActiveCount: board.capacity.running, readyTasks: board.tasks.filter(task => task.status === 'ready').length, reusedChild: first.childSessionId === second.childSessionId, source: correction.data.source.kind }
       assert.deepEqual(recorded, JSON.parse(await readFile(new URL('expected/native-dispatch-recovery.json', import.meta.url), 'utf8')))
     })
     await t.test('a coordinator that ignores the unchanged correction fails visibly instead of leaving a ready task idle', async () => {
@@ -841,8 +847,12 @@ test('a conversational native main delegates across images, corrects tool errors
       await service.release(bound, signal)
       const receipt = receipts.findLast(receipt => receipt.requestId === 'request-review-diagnostic' && receipt.phase !== 'reserved')
       assert.ok(receipt?.childSessionId)
-      const failures = await owner.sessionQuery.inspectSession(brandString<SessionId>(receipt.childSessionId), session => session.snapshotEvents().flatMap(event => event.type === 'tool/result' && event.data.message.isError
-        ? [{ code: event.data.error?.code, text: event.data.message.content.flatMap(part => part.type === 'text' ? [part.text] : []) }] : []), signal)
+      const failures = await (async (sessionId: SessionId) => {
+        using observation = await owner.sessionQuery.observeSession(sessionId, { signal: signal, projectionMode: 'none' })
+return observation.events.flatMap(event => event.type === 'tool/result' && event.data.message.isError
+        ? [{ code: event.data.error?.code, text: event.data.message.content.flatMap(part => part.type === 'text' ? [part.text] : []) }] : [])
+
+      })(brandString<SessionId>(receipt.childSessionId))
       const expected: unknown = JSON.parse(await readFile(new URL('expected/native-review-diagnostic.json', import.meta.url), 'utf8'))
       assert.deepEqual(failures, expected)
       assert.equal(receipt.recovery?.attempt, 1)
@@ -946,8 +956,9 @@ test('a conversational native main delegates across images, corrects tool errors
         else if (scenario.group === 'format-cancelled') await assert.rejects(service.release(bounded, currentSignal), error => error === cancelled)
         else await service.release(bounded, currentSignal)
         const receipt = receipts.findLast(receipt => receipt.requestId === `request-${scenario.group}` && receipt.phase !== 'reserved'); assert.ok(receipt?.childSessionId, scenario.group)
-        const summary = await owner.sessionQuery.inspectSession(brandString<SessionId>(receipt.childSessionId), session => {
-          const events = session.snapshotEvents(), calls = events.filter(event => event.type === 'tool/call')
+        const summary = await (async (sessionId: SessionId) => {
+        using observation = await owner.sessionQuery.observeSession(sessionId, { signal: signal, projectionMode: 'none' })
+          const events = observation.events, calls = events.filter(event => event.type === 'tool/call')
           const malformed = events.filter(event => event.type === 'assistant/attempt').filter(event => event.data.stream.some(frame => frame.type === 'chunk' && frame.chunk.type === 'finish' && frame.chunk.reason.kind === 'error' && frame.chunk.reason.failure.code === 'MALFORMED_RESPONSE'))
           const notices = events.flatMap(event => event.type === 'user/message' && event.data.source.kind === 'visual-curator-batch' && event.data.source.update.kind === 'evidence-format-recovery'
             ? [{ status: event.data.source.update.recovery.status, attempt: event.data.source.update.recovery.attempt, limit: event.data.source.update.recovery.limit, text: event.data.content.filter(part => part.type === 'text').map(part => part.text).join('\n') }] : [])
@@ -959,16 +970,17 @@ test('a conversational native main delegates across images, corrects tool errors
           if (scenario.result === 'completed') {
             assert.equal(submissions.length, 1)
             assert.ok(malformed.every(event => event.data.turn === submissions[0]?.data.turn && event.data.step === submissions[0]?.data.step))
-            const retryRequest = requests.filter(request => request.sessionId === session.id).at(-1); assert.ok(retryRequest)
+            const retryRequest = requests.filter(request => request.sessionId === observation.header.id).at(-1); assert.ok(retryRequest)
             if (malformed.length) assert.ok(retryRequest.messages.flatMap(message => message.content).some(part => part.type === 'text' && part.text.includes('原子代理格式恢复 1/1')))
             else assert.equal(notices.length, 0)
           } else assert.equal(submissions.length, 0)
-          return { group: scenario.group, limit: scenario.limit ?? null, result: scenario.result, physicalModels: requests.filter(request => request.sessionId === session.id).length,
+          return { group: scenario.group, limit: scenario.limit ?? null, result: scenario.result, physicalModels: requests.filter(request => request.sessionId === observation.header.id).length,
             claimed: calls.filter(event => event.data.name === 'claim_wallpaper_task').length, malformedAttempts: malformed.length, submissions: submissions.length,
             toolErrors: events.flatMap(event => event.type === 'tool/result' && event.data.message.isError ? [event.data.error?.code ?? 'tool-error'] : []),
             recovery: receipt.recovery ? { status: receipt.recovery.status, attempt: receipt.recovery.attempt, limit: receipt.recovery.limit } : null,
             failure: receipt.failure?.code ?? null, notices }
-        }, signal)
+
+      })(brandString<SessionId>(receipt.childSessionId))
         assert.equal(summary.physicalModels, scenario.models, scenario.group)
         recorded.push(summary)
         if (scenario.group === 'format-recovered') {
@@ -1071,10 +1083,11 @@ test('a conversational native main delegates across images, corrects tool errors
       const checkpoint = wallpaperBatchAgentProjection.stateSchema.parse(events.slice(0, split).reduce(wallpaperBatchAgentProjection.apply, wallpaperBatchAgentProjection.init(main.session.header)))
       assert.deepEqual(events.slice(split).reduce(wallpaperBatchAgentProjection.apply, checkpoint), board)
       const taskNames = new Map(Object.values(board.tasks).map(task => [task.taskId, task.requestId]))
-      const childEvents = await owner.sessionQuery.inspectSession(brandString<SessionId>(firstReceipt.childSessionId), session => {
-        assert.equal(session.header.parentSession, main.id)
+      const childEvents = await (async (sessionId: SessionId) => {
+        using observation = await owner.sessionQuery.observeSession(sessionId, { signal: signal, projectionMode: 'none' })
+        assert.equal(observation.header.parentSession, main.id)
         const calls = new Map<string, string>(), recorded: unknown[] = []
-        for (const event of session.snapshotEvents()) {
+        for (const event of observation.events) {
           if (event.type === 'tool/call') {
             calls.set(event.data.callId, event.data.name)
             const args: unknown = JSON.parse(event.data.arguments)
@@ -1089,7 +1102,8 @@ test('a conversational native main delegates across images, corrects tool errors
           if (event.type === 'turn/end') recorded.push({ type: event.type, reason: event.data.reason.kind })
         }
         return recorded
-      }, signal)
+
+      })(brandString<SessionId>(firstReceipt.childSessionId))
       const record = { policy: events.flatMap(event => event.type === 'system/message' ? event.data.message.content.flatMap(part => part.type === 'text' ? part.text.split('\n').filter(line => line.startsWith('ready任务列出')) : []) : []).at(-1),
         assignments: Object.values(board.tasks).map(task => ({ request: task.requestId, image: task.imageVersionId, kind: task.kind, stage: task.stage, userRevision: task.userRevision, model: task.modelRoute, status: task.status, reusedFrom: task.reusedFromTaskId ? taskNames.get(task.reusedFromTaskId) : null })), childEvents,
         rejectedIncompatibleDelivery: events.some(event => event.type === 'tool/result' && event.data.message.isError && event.data.message.content.some(part => part.type === 'text' && part.text.includes('not an idle compatible candidate'))) }
@@ -1100,8 +1114,8 @@ test('a conversational native main delegates across images, corrects tool errors
       const bound = await service.preflight({ backend: 'native', provider: 'fixture', model: 'vision' }, 10, signal)
       await service.ensure(bound, 'Cross-image native workers', signal, budget, { runId: 'cross-image-workers', resumePausedTasks: false, stopDisposition: () => 'paused' })
       const main = owner.agents.get(brandString<SessionId>(bound.sessionId)); assert.ok(main)
-      assert.equal(owner.subagents.capacityOf(main).effectiveLimit, 8, 'The stricter actual global limit wins over a new batch limit of ten.')
-      assert.equal(owner.subagents.capacityOf(root).rootLimit, 6, 'Existing batches keep their frozen capacity.')
+      assert.equal(owner.subagents.capacityOf(main).limit, 8, 'The stricter actual global limit wins over a new batch limit of ten.')
+      assert.equal(owner.subagents.capacityOf(root).limit, 6, 'Existing batches keep their frozen capacity.')
       const first = { ...input('cross-first'), imageIndex: 1, descriptor: { ...input('cross-first').descriptor, requestControls: { maxTokens: 1536, temperature: 0.1 } } }
       await service.ask(bound, first, signal, save)
       await owner.subagents.waitForTreeWork(main); await main.whenIdle()
@@ -1129,28 +1143,37 @@ test('a conversational native main delegates across images, corrects tool errors
       const taskNames = new Map(Object.values(board.tasks).map(task => [task.taskId, task.requestId]))
       const oldTask = board.tasks[firstReceipt.taskId], newTask = board.tasks[secondReceipt.taskId]; assert.ok(oldTask?.claimId && newTask?.claimId)
       assert.notEqual(newTask.claimId, oldTask.claimId)
-      const recording = await owner.sessionQuery.inspectSession(brandString<SessionId>(thirdReceipt.childSessionId), session => {
-        assert.equal(session.header.parentSession, main.id)
-        assert.equal(owner.sessionTitle.get(session)?.title, '壁纸规划 · 图片 1、2、3')
-        const raw = session.snapshotEvents(), visible = session.deriveMessages()
+      const recording = await (async (sessionId: SessionId) => {
+        using observation = await owner.sessionQuery.observeSession(sessionId, { signal: signal, projectionMode: 'none' })
+        const surface = foldSurface(observation.events)
+        const visibleMessages = surface.nodes.flatMap(seq => {
+          const event = observation.events[seq]; assert.ok(event)
+          const message = deriveEventMessage(event, surface.projectedMessages)
+          return message === null ? [] : [message]
+        })
+        assert.equal(observation.header.parentSession, main.id)
+        assert.equal(foldSessionTitle(observation.events)?.title, '壁纸规划 · 图片 1、2、3')
+        const raw = observation.events, visible = visibleMessages
         const visibleText = visible.flatMap(message => message.content).filter(part => part.type === 'text').map(part => part.text).join('\n')
         assert.equal(visibleText.includes('group=cross-first'), false)
         assert.equal(visibleText.includes('group=cross-second'), false)
         assert.ok(raw.some(event => event.type === 'tool/result' && event.data.message.source.callId === firstReceipt.commitCallId))
         assert.ok(raw.some(event => event.type === 'tool/result' && event.data.message.source.callId === secondReceipt.commitCallId))
         const transitions = raw.flatMap(event => event.type === 'user/message' && event.data.source.kind === 'visual-curator-worker-task' ? [{ task: taskNames.get(event.data.source.taskId), previous: taskNames.get(event.data.source.previousTaskId), operation: event.surfaceOp === 'append' ? 'append' : event.surfaceOp.op,
-          completeSources: event.surfaceOp !== 'append' && event.sourceEventSeqs?.includes(event.surfaceOp.startSeq) === true && event.sourceEventSeqs.includes(event.surfaceOp.endSeq), preservedHead: session.surface.nodes[0] !== event.seq }] : [])
-        assert.equal(transitions.length, 2)
+          completeSources: event.surfaceOp !== 'append' && event.sourceEventSeqs?.includes(event.surfaceOp.startSeq) === true && event.sourceEventSeqs.includes(event.surfaceOp.endSeq), preservedHead: surface.nodes[0] !== event.seq }] : [])
+        assert.equal(transitions.length, 4)
         assert.ok(transitions.every(transition => transition.operation === 'replace' && transition.completeSources && transition.preservedHead))
-        return { originalParentPreserved: session.header.parentSession === main.id, title: owner.sessionTitle.get(session)?.title,
+        return { originalParentPreserved: observation.header.parentSession === main.id, title: foldSessionTitle(observation.events)?.title,
           transitions, visibleImages: visible.flatMap(message => message.content).flatMap(part => part.type === 'image' ? [{ name: part.attachment.name, width: part.attachment.width, height: part.attachment.height }] : []),
           rawCommits: raw.filter(event => event.type === 'tool/result' && z.object({ kind: z.literal('wallpaper-batch-commit-v1') }).safeParse(event.data.meta).success).length,
           rejectedStaleCalls: raw.filter(event => event.type === 'tool/result' && event.data.message.isError).map(event => event.type === 'tool/result' ? event.data.error?.code : undefined) }
-      }, signal)
+
+      })(brandString<SessionId>(thirdReceipt.childSessionId))
       const headers = requests.filter(request => request.sessionId === firstReceipt.childSessionId).map(request => {
         const text = request.messages.flatMap(message => message.content).filter(part => part.type === 'text').map(part => part.text).join('\n')
         const taskId = [...text.matchAll(/taskId=([\w:-]+)/g)].at(-1)?.[1]; assert.ok(taskId)
         const group = taskNames.get(taskId)
+        if (group !== 'request-cross-first') assert.ok(text.includes('Keep source-specific evidence separate across assignments.'))
         if (group === 'request-cross-first') { assert.equal(request.maxTokens, 1536); assert.equal(request.temperature, 0.1) }
         if (group === 'request-cross-second') { assert.equal(request.maxTokens, 3072); assert.equal(request.temperature, 0.2) }
         if (group === 'request-cross-third') { assert.equal(request.maxTokens, undefined); assert.equal(request.temperature, undefined) }
@@ -1222,7 +1245,7 @@ test('a conversational native main delegates across images, corrects tool errors
         await waiting.promise
         await main.whenIdle()
         assert.equal(requests.filter(request => request.sessionId === main.id).length, callsBefore)
-        assert.equal(owner.subagents.capacityOf(main).activeCount, 1)
+        assert.equal(owner.subagents.capacityOf(main).running, 1)
         assert.equal(main.session.snapshotEvents().filter(event => event.type === 'tool/call' && event.data.name === 'subagent').length, 1)
         resumedClose = true; continueClose.resolve()
         await next
@@ -1235,7 +1258,7 @@ test('a conversational native main delegates across images, corrects tool errors
           ? event.data.content.flatMap(part => part.type === 'text' ? [z.object({ dispatchSnapshot: taskBoard }).parse(JSON.parse(part.text)).dispatchSnapshot] : []) : [])
           .find(board => board.tasks.some(task => task.taskId === second.taskId && task.status === 'ready'))
         assert.ok(snapshot, 'The freed-slot request receives its current task without a status lookup.')
-        assert.equal(snapshot.capacity.activeCount, 0)
+        assert.equal(snapshot.capacity.running, 0)
         assert.ok(snapshot.tasks.find(task => task.taskId === second.taskId)?.reusableChildren?.some(child => child.childSessionId === first.childSessionId))
         await service.release(bound, signal)
       } finally { resumedClose = true; continueClose.resolve(); hostSessions(owner.sessions).flush = nativeFlush; stop() }
@@ -1274,11 +1297,19 @@ test('a conversational native main delegates across images, corrects tool errors
       assert.equal(after?.childSessionId, before.childSessionId)
       assert.equal(after?.inputVersion, 'paused-second-source-v2')
       assert.ok(main.session.snapshotEvents().some(event => event.type === 'user/message' && event.data.source.kind === 'visual-curator-dispatch-check'), 'An inactive saved claim must not be left waiting after pause resumption.')
-      await owner.sessionQuery.inspectSession(brandString<SessionId>(before.childSessionId), session => {
-        const transitions = session.snapshotEvents().filter(event => event.type === 'user/message' && event.data.source.kind === 'visual-curator-worker-task' && event.data.source.taskId === targetTask)
+      await (async (sessionId: SessionId) => {
+        using observation = await owner.sessionQuery.observeSession(sessionId, { signal: signal, projectionMode: 'none' })
+        const surface = foldSurface(observation.events)
+        const visibleMessages = surface.nodes.flatMap(seq => {
+          const event = observation.events[seq]; assert.ok(event)
+          const message = deriveEventMessage(event, surface.projectedMessages)
+          return message === null ? [] : [message]
+        })
+        const transitions = observation.events.filter(event => event.type === 'user/message' && event.data.source.kind === 'visual-curator-worker-task' && event.data.source.taskId === targetTask)
         assert.equal(transitions.length, 1, 'Resuming an existing claim keeps its already accepted current-image evidence surface.')
-        assert.deepEqual(session.deriveMessages().flatMap(message => message.content).flatMap(part => part.type === 'image' ? [part.attachment.name] : []), ['source-pause-cross-second'])
-      }, signal)
+        assert.deepEqual(visibleMessages.flatMap(message => message.content).flatMap(part => part.type === 'image' ? [part.attachment.name] : []), ['source-pause-cross-second'])
+
+      })(brandString<SessionId>(before.childSessionId))
       await service.release(bound, signal)
     })
     await t.test('ten actual native slots admit ten tasks and the eleventh waits then reuses a released worker', async () => {
@@ -1290,13 +1321,13 @@ test('a conversational native main delegates across images, corrects tool errors
         let peak = 0
         await native.ensure(bound, 'Ten native worker slots', signal, async value => {
           const caller = context.agents.get(brandString<SessionId>(value.sessionId)); assert.ok(caller)
-          const active = context.subagents.capacityOf(caller).activeCount
+          const active = context.subagents.capacityOf(caller).running
           peak = Math.max(peak, active); assert.ok(active <= 10)
         }, { runId: 'ten-slot-batch', resumePausedTasks: false, stopDisposition: () => 'cancelled' })
         const main = context.agents.get(brandString<SessionId>(bound.sessionId)); assert.ok(main)
         const results = Promise.all(Array.from({ length: 11 }, (_, index) => native.ask(bound, { ...input(`pool-${index}`), imageIndex: index + 1 }, signal, save)))
         await poolEntered.promise
-        assert.equal(context.subagents.capacityOf(main).activeCount, 10)
+        assert.equal(context.subagents.capacityOf(main).running, 10)
         const initial = main.session.snapshotEvents().reduce(wallpaperBatchAgentProjection.apply, wallpaperBatchAgentProjection.init(main.session.header))
         assert.equal(Object.values(initial.tasks).filter(task => task.status === 'dispatched').length, 10)
         assert.equal(Object.values(initial.tasks).filter(task => task.status === 'ready').length, 1)
@@ -1306,7 +1337,7 @@ test('a conversational native main delegates across images, corrects tool errors
         const firstGate = poolGates[Number(firstIndex)]; assert.ok(firstGate); firstGate.resolve()
         await poolRefilled.promise
         assert.equal(poolAssignments.size, 11)
-        assert.ok(context.subagents.capacityOf(main).activeCount <= 10)
+        assert.ok(context.subagents.capacityOf(main).running <= 10)
         for (const gate of poolGates) gate.resolve()
         assert.equal((await results).length, 11)
         await context.subagents.waitForTreeWork(main); await main.whenIdle()
@@ -1539,7 +1570,7 @@ test('a conversational native main delegates across images, corrects tool errors
         const coldReceipts: z.infer<typeof metadata>[] = []
         await native.ensure(reuse.binding, 'Restore per-image worker', signal, async value => {
           const caller = restarted.agents.get(brandString<SessionId>(value.sessionId)); assert.ok(caller)
-          assert.ok(restarted.subagents.capacityOf(caller).activeCount <= 6)
+          assert.ok(restarted.subagents.capacityOf(caller).running <= 6)
         }, { runId: 'worker-reuse-restored', resumePausedTasks: true, stopDisposition: () => 'cancelled' })
         const beforeColdWorker = requests.length
         await native.ask(reuse.binding, request, signal, async value => { coldReceipts.push(metadata.parse(value)) })

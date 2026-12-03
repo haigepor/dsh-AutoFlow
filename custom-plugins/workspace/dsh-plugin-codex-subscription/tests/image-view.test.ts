@@ -1,16 +1,17 @@
 /** Session card projections keep private account data out of browser task resources. */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { type AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { ImageTask } from '../src/host/images/types.ts'
 import { projectImageSession } from '../src/host/images/view.ts'
 import { imageSessionViewSchema } from '../src/shared/image-view.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 function task(id: string, sessionId: string): ImageTask {
   return { id, owner: { kind: 'session', sessionId, toolCallId: `call-${id}` }, state: 'succeeded', prompt: 'private prompt',
     model: 'gpt-image-2', createdAt: 1, updatedAt: 2, deadlineAt: 3, accountKey: 'private-account',
-    assets: [{ id: `asset-${id}`, mimeType: 'image/png', original: { attachmentId: AttachmentId('original'), bytes: 10, name: 'result.png' },
-      preview: { attachmentId: AttachmentId('preview'), mediaType: 'image/png', bytes: 5, width: 128, height: 128 } }] }
+    assets: [{ id: `asset-${id}`, mimeType: 'image/png', original: { attachmentId: brandString<AttachmentId>('original'), bytes: 10, name: 'result.png' },
+      preview: { attachmentId: brandString<AttachmentId>('preview'), mediaType: 'image/png', bytes: 5, width: 128, height: 128 } }] }
 }
 
 test('session projections exclude other sessions and private account fields', () => {

@@ -4,7 +4,7 @@
 import type { CanvasWorkbenchProps } from './canvas-workbench.tsx'
 
 /** @param React Shared application React. @param ui Shared controls. @returns The persistent canvas notice component. */
-export function createCanvasNotice(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createCanvasNotice(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   return function Notice({ useWorkspace, actions, t }: Pick<CanvasWorkbenchProps, 'useWorkspace' | 'actions' | 't'>) {
     const state = useWorkspace(), notice = state.notice
     if (!notice) return null

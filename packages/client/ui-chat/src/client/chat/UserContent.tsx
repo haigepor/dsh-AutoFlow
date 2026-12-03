@@ -1,7 +1,7 @@
 /** Reusable user contents inside a caller-owned message row. */
 import { Fragment, useState } from 'react'
-import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots'
-import { Button, fileExtension, FileTypeIcon, fileSizeText, JsonBlock, Modal, Tooltip, UserMessageBubble } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { Button, fileExtension, FileTypeIcon, fileSizeText, JsonBlock, Modal, Tooltip, UserMessageBubble } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { LongMessageText } from './LongMessageReader.tsx'
 import readerCss from './LongMessageReader.module.css'
 import css from './MessageItem.module.css'

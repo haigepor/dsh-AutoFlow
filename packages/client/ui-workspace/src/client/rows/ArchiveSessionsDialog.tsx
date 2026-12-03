@@ -1,6 +1,6 @@
 /** Bulk archive confirmations shared by Workspace menus and the ungrouped bucket. */
 import { useState } from 'react'
-import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceActionRequest, WorkspaceBrowserProps } from '../contract/slots.ts'

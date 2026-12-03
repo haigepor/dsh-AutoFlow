@@ -73,6 +73,8 @@ export interface Config {
   maxRequestImageBytes: number
   maxRequestImages: number
   imageOffloadCountQuantum?: number
+  /** Fixed divisor of the total image-byte budget, independent of the request image count. */
+  requestImageBudgetCount: number
   requestImagePixelBudget: number
   requestImageMaxBytes: number
   options: { get(): unknown }
@@ -92,6 +94,7 @@ export const Config = Schema.object({
   maxRequestImageBytes: Schema.natural().min(1).default(32 * 1024 * 1024),
   maxRequestImages: Schema.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(50),
   imageOffloadCountQuantum: Schema.natural().min(1).max(Number.MAX_SAFE_INTEGER),
+  requestImageBudgetCount: Schema.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(20),
   requestImagePixelBudget: Schema.natural().min(1).default(80_000_000),
   requestImageMaxBytes: Schema.natural().min(1).default(20 * 1024 * 1024),
   options: Schema.any().default({}).volatile(),

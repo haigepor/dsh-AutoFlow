@@ -5,8 +5,8 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": "^22.19.0 || >=24.0.0",
-    "dsh": "0.2.2-alpha.2 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "0.2.3-alpha.3"
   },
   "exports": {
     ".": "./index.js",
@@ -63,11 +63,10 @@
       "platform": "web",
       "immediately": true,
       "inject": [
-        "slots",
-        "locale",
-        "remote",
-        "remote.pluginManager",
-        "layout"
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-layout"
       ]
     }
   },
@@ -80,7 +79,7 @@
   },
   "dependencies": {
     "@xyflow/react": "12.12.1",
-    "react-dom": "~18.3.1",
+    "react-dom": "^19.3.1",
     "zod": "^4.4.3"
   },
   "peerDependencies": {
@@ -108,10 +107,14 @@
     "@deepseek-ai/dsh-storage-domain": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "@types/node": "^22.20.1",
-    "@types/react": "~18.3.1",
+    "@types/react": "~19.3.2",
     "esbuild": "0.28.1",
-    "react": "~18.3.1",
+    "react": "^19.3.1",
     "tsx": "^4.23.13",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "@deepseek-ai/dsh-client-ui-renderer": "workspace:*",
+    "@deepseek-ai/dsh-client-locale": "workspace:*",
+    "@deepseek-ai/dsh-api-remotes": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-layout": "workspace:*"
   }
 }

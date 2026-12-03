@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
-import { FieldHelp } from '../src/FieldHelp.tsx'
+import { FieldHelp } from '../src/client/FieldHelp.tsx'
 
 afterEach(cleanup)
 

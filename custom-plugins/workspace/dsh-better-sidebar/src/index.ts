@@ -108,7 +108,7 @@ export interface SidebarFsLevel {
 }
 
 /** Services required before mounting: routes, sessions, native request admission, and tools. */
-export const inject = ['webServer', 'sessions', 'connection', 'tools']
+export const inject = ['webServer', 'sessions', 'connection', 'connection.authentication', 'tools']
 
 /** Content types for the media route, by extension. */
 const MEDIA_TYPES: Record<string, string> = {
@@ -1408,7 +1408,10 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
   const resolved = resolveSidebarConfig(config)
   // Connection owns both deployment trust and authentication; never infer or
   // bypass its policy from invocation flags or a copied trust list.
-  const fence = (req: SidebarHttpRequest): boolean => ctx.connection.requestRejection(req) === undefined
+  const fence = (req: SidebarHttpRequest): boolean => {
+    const admission = ctx.connection.admit(req)
+    return 'peer' in admission && admission.peer.principal.kind === 'owner'
+  }
   // The model-facing open-request registry: queues `sidebar_open` requests
   // per session and pushes them to connected sidebar views over the
   // `/sidebar/ws/agent-opens` socket.

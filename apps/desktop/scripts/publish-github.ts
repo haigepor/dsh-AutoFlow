@@ -9,7 +9,7 @@ import { desktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { loadDesktopPackageEnvironment } from './desktop-package-environment.mjs'
 import { prepareDesktopGithubPublication, type DesktopGithubPublication } from './desktop-github-publication.ts'
 import { desktopStaticPolicyFilename, type DesktopPolicyTarget } from '../src/static-update-policy.ts'
-import { resolveDesktopUpdateChannel } from './desktop-auto-update-environment.mjs'
+import { resolveDesktopUpdateChannel } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 
 const PAGES_BRANCH = 'desktop-updates'
 

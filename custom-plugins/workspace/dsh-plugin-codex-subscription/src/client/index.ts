@@ -18,7 +18,7 @@ const browser = window as Window & DshWindow
 if (!browser.__ModuleLoader__) throw new Error('Codex image UI requires the client module loader.')
 browser.__ModuleLoader__.load({ id: 'dsh-plugin-codex-subscription', factory(require) {
   const React = require('react') as typeof import('react')
-  const ui = require('@deepseek-ai/dsh-client-ui-primitives') as typeof import('@deepseek-ai/dsh-client-ui-primitives')
+  const ui = require('@deepseek-ai/dsh-client-ui-primitives/client') as typeof import('@deepseek-ai/dsh-client-ui-primitives/client')
   const { ToolCard, ConversationCard } = createImageCard(React, ui)
   const ProcessStatus = createImageProcessStatus(React, ui)
   return { inject: ['slots', 'locale', 'resources', 'uiConversation', 'remote', 'remote.pluginManager'], apply(ctx: Context) {

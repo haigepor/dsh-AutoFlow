@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import './control-row-dom.ts'
+import { syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply as applyMenus, inject as injectMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import { fireEvent, waitFor } from '@testing-library/react'
-import type { HocShare, SlotMap, PropsRuntime, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HocShare, SlotMap, PropsRuntime, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { ISession } from '@deepseek-ai/dsh-api-session-controller/client'
 import {
@@ -11,11 +12,11 @@ import {
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { apply, inject, type ViewTab } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import { apply, inject, type ConversationShellInjected, type ViewTab } from '@deepseek-ai/dsh-client-ui-conversation/client'
 
 usePinnedBrowserLanguages('zh-CN')
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
     'spec.embedded-parent': { kind: 'single'; scope: 'session' }
   }
@@ -37,14 +38,14 @@ async function bench(options: { declareConversation?: boolean } = {}) {
   runtime.ctx.provide('locale', locale)
   runtime.slots.installLocale(locale)
   runtime.ctx.provide('shortcuts', { catalog: createSnapshotStore([]) })
-  await runtime.mount({ inject: [...injectMenus], apply: applyMenus })
+  await runtime.mount({ inject: [...injectMenus], apply: applyMenus }, syncedConfig({ resolutionTimeoutMs: 1000 }))
   if (options.declareConversation !== false) {
     await runtime.root.declare({
       'main': { kind: 'keyed', scope: 'root' },
-      'settings.general.item': { kind: 'list', scope: 'root' },
+      'settings.general.group.interaction.item': { kind: 'list', scope: 'root' },
     }, (_props: { renderSlot?: unknown }) => null)
   }
-  const feature = await runtime.mount({ inject: [...inject], apply })
+  const feature = await runtime.mount({ inject: [...inject], apply }, syncedConfig({ busyEnter: 'queue', maxConcurrentFileUploads: 2 }))
   if (options.declareConversation !== false) runtime.renderRoot()
   return { runtime, feature, developerTools }
 }
@@ -107,13 +108,14 @@ describe('target-neutral Conversation apply wiring', () => {
 
     await b.runtime.root.declare({
       'main': { kind: 'keyed', scope: 'root' },
-      'settings.general.item': { kind: 'list', scope: 'root' },
+      'settings.general.group.interaction.item': { kind: 'list', scope: 'root' },
     }, (_props: { renderSlot?: unknown }) => null)
     b.runtime.renderRoot()
     expect(b.runtime.slots.entries('main').map(row => row.options.key)).toEqual(['conversation'])
     expect(b.runtime.slots.entries('main.conversation')).toHaveLength(1)
-    expect(b.runtime.slots.spec('main.conversation'))
-      .toEqual({ kind: 'single', scope: 'session-maybe' })
+    const shell = b.runtime.slots.spec('main.conversation') as { inject: ConversationShellInjected }
+    expect(shell.inject.openWorkspace).toBeTypeOf('function')
+    expect(shell).toEqual({ kind: 'single', scope: 'session-maybe', inject: shell.inject })
     expect(b.runtime.factoryOf('conversation.content').slots)
       .toMatchObject({ views: { scope: 'session' } })
     expect(b.runtime.slots.entries('conversation.session')).toHaveLength(1)
@@ -168,7 +170,7 @@ describe('target-neutral Conversation apply wiring', () => {
     await b.runtime.root.declare({
       'main': { kind: 'keyed', scope: 'root' },
       'spec.embedded-parent': { kind: 'single', scope: 'session' },
-    }, ({ renderFactorySlot, SessionProvider }) => <SessionProvider session={reference}>{renderFactorySlot('conversation.content', { variant: 'embedded', phase: 'active', hero: false, readOnly: {} })}</SessionProvider>)
+    }, ({ renderFactorySlot, SessionProvider }) => <SessionProvider session={reference}>{renderFactorySlot('conversation.content', { variant: 'embedded', phase: 'active', hero: false, readOnly: {}, onWorkspaceSelected: async () => {} })}</SessionProvider>)
     b.runtime.slots.register({ name: 'conversation.view', id: 'chat' }, ({ sessionId }) => <span>{sessionId} native history</span>)
     b.runtime.slots.register({ name: 'conversation.view.frame', id: 'nested-worker' }, ({ sessionId, children, renderFactorySlot }: PropsRuntime<'conversation.view.frame'> & HocShare<SlotMap['conversation.view.frame']> & PropsRenderFactories) => sessionId !== parent ? children : renderFactorySlot('conversation.embedded-session', {
       targetSessionId: sameSession ? parent : SID, interactive: false, expandProcess: true,
@@ -234,7 +236,7 @@ describe('target-neutral Conversation apply wiring', () => {
     expect(header?.store).toBe(session?.store)
     expect(b.runtime.slots.spec('conversation.composer'))
       .toEqual({ kind: 'chain', scope: 'session' })
-    expect(b.runtime.slots.entries('settings.general.item').map(row => row.options.id))
+    expect(b.runtime.slots.entries('settings.general.group.interaction.item').map(row => row.options.id))
       .toEqual(['composer-enter'])
     await b.runtime.dispose()
   })

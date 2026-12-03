@@ -3,5 +3,5 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write custom-plugins/workspace/dsh-boot-animation/README.md
 /autoflow-boot-animation:
-  en: 48a2423d9456c50f
-  zh: a30267986dd629e7
+  en: 5fcb24f7ab500246
+  zh: 5b14cf1e275be471

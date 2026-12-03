@@ -1,6 +1,6 @@
 /** Companion-owned controls consume the live descriptor data without depending on upstream CSS hashes. */
 import { useState, type ComponentProps, type ReactNode } from 'react'
-import { Button, Input, Menu, Switch, IconChevronDownOutlineRegular, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Input, Menu, Switch, IconChevronDownOutlineRegular, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SettingsBody as UpstreamBody } from '../../../src/client/SideCardSection.tsx'
 import type { SidebarSettingToggle } from '../../../src/client/service.ts'
 import { t } from '../../../src/client/locales.ts'

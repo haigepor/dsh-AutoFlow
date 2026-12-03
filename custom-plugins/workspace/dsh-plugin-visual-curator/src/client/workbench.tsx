@@ -1,5 +1,5 @@
 /** The workbench keeps image sourcing and direct crop drafts mounted across navigation. */
-import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { createDirectCropPage, type DirectCropInvoke } from './direct-crop.tsx'
 import { createCropSettings } from './crop-settings.tsx'
 import { createImageStorageDialog } from './image-storage.tsx'
@@ -45,7 +45,7 @@ export interface WorkbenchProps extends PropsRenderFactories {
 type View = 'search' | 'skills' | 'direct' | 'policy' | 'settings'
 
 /** @param React Shared React runtime. @param ui Shared controls. @param loadPreview Profile-owned preview loader. @returns The Visual Curator workbench. */
-export function createWorkbench(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives'), loadPreview: typeof sharedPreviewLoader.load) {
+export function createWorkbench(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client'), loadPreview: typeof sharedPreviewLoader.load) {
   const DirectCropPage = createDirectCropPage(React, ui)
   const Settings = createCropSettings(React, ui)
   const ImageStorageDialog = createImageStorageDialog(React, ui, loadPreview)

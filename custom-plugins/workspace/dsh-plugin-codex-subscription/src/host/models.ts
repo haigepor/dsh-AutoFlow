@@ -2,8 +2,9 @@
 import { z } from 'zod'
 import type { Model, ModelThinkingLevel, ThinkingLevelMap } from '@earendil-works/pi-ai'
 import type { CodexModelView } from './accounts/types.ts'
-import { ReasoningEffortId, type LlmDiscoveredModel } from '@deepseek-ai/dsh-llm'
+import { type ReasoningEffortId, type LlmDiscoveredModel } from '@deepseek-ai/dsh-llm'
 import { nativeWebSearchEnabled } from '@deepseek-ai/dsh-llm/native-web-search'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 const positive = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
 const entrySchema = z.object({ slug: z.string().min(1).max(256).optional(), id: z.string().min(1).max(256).optional(),
@@ -39,8 +40,8 @@ export function resolveModelSettings(input?: unknown): ModelSettings { return se
 export function codexDiscoveryView(model: CodexModelView): LlmDiscoveredModel {
   const efforts = model.reasoningEfforts ?? []
   return { id: model.id, name: model.name, api: 'openai-codex-responses', ...model.nativeWebSearch === undefined ? {} : { nativeWebSearch: model.nativeWebSearch }, contextWindow: model.contextWindow, maxTokens: model.maxTokens, inputModalities: [...model.input],
-    ...(efforts.some(effort => effort !== 'off') ? { reasoning: { efforts: efforts.map(effort => ({ id: ReasoningEffortId(effort), name: effort })),
-      ...(model.defaultReasoningEffort === undefined ? {} : { defaultEffort: ReasoningEffortId(model.defaultReasoningEffort) }) } } : {}) }
+    ...(efforts.some(effort => effort !== 'off') ? { reasoning: { efforts: efforts.map(effort => ({ id: brandString<ReasoningEffortId>(effort), name: effort })),
+      ...(model.defaultReasoningEffort === undefined ? {} : { defaultEffort: brandString<ReasoningEffortId>(model.defaultReasoningEffort) }) } } : {}) }
 }
 
 function levelOf(value: string): ModelThinkingLevel | undefined {

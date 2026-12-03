@@ -8,8 +8,8 @@
  */
 import type { ConnectionState } from '@deepseek-ai/dsh-client-connection/client'
 import type {
-  HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime,
-} from '@deepseek-ai/dsh-client-ui-slots'
+  HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime,
+} from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: pulls ui-sidebar's SlotMap merge (the 'sidebar.settings' entry)
 // into every program that sees this contract.
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
@@ -82,6 +82,7 @@ export type SettingsRootComponentProps =
   PropsRuntime<'sidebar.settings'>
   & PropsRenderSlots<
     | 'settings.launcher'
+    | 'settings.notice'
     | 'settings.trigger'
     | 'settings.onboarding'
   >
@@ -92,7 +93,8 @@ export type SettingsRootComponentProps =
 /** Main-panel settings page with the existing section and action seats. */
 export type SettingsPageComponentProps =
   PropsRuntime<'main'>
-  & PropsRenderSlots<'settings.header' | 'settings.action' | 'settings.close' | 'settings.section' | 'settings.section.icon'>
+  & PropsRenderSlots<'settings.header' | 'settings.action' | 'settings.close' | 'settings.section.icon'>
+  & PropsRenderFactories
   & InjectFace<SettingsRootInjected>
   & PropsLocale<'settings'>
   & PropsStore<ReturnType<typeof createSettingsShellStore>>

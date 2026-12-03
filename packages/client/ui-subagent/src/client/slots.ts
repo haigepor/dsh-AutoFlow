@@ -3,7 +3,7 @@
 /** Right-sidebar page kind scoped to the parent Session. */
 export const SUBAGENT_CATALOG_KIND = 'subagentcatalog'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
     /** Content below the root Session's subagent tree. */
     'conversation.session.header.actions.subagent.footer': {

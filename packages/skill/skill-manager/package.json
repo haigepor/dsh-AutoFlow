@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-skill-manager",
   "description": "Profile skill inventory, invocation policy, imports and recoverable repository updates",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "type": "module",
   "license": "MIT",
   "publishConfig": {

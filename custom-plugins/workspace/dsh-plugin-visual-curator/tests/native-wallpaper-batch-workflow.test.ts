@@ -18,8 +18,8 @@ import * as Connection from '@deepseek-ai/dsh-client-connection'
 import FileUploads from '@deepseek-ai/dsh-client-file-upload'
 import Commands from '@deepseek-ai/dsh-commands'
 import Credentials from '@deepseek-ai/dsh-credentials-local'
-import { createUserMessage, LlmAdapter, ReasoningEffortId, type GenerateOptions, type ImageGenerationRequest, type ImageGenerationTask, type ImageGenerationTaskId, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
+import { createUserMessage, LlmAdapter, type ReasoningEffortId, type GenerateOptions, type ImageGenerationRequest, type ImageGenerationTask, type ImageGenerationTaskId, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { type ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import * as Persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionQuery from '@deepseek-ai/dsh-session-query-sqlite'
@@ -73,7 +73,7 @@ test('formal native direct crop preserves receipts through preview, full review 
     reason: 'Retain the source object and extend only its uniform background.', editPrompt: 'Continue the same blue background around the fixed source object without moving, scaling or redrawing the existing object.',
   })
   class Adapter extends LlmAdapter {
-    override async resolveModel(provider: string, id: string) { return { provider, id, name: id, inputModalities: ['image' as const], context: { contextWindow: 100000 }, reasoning: { efforts: ['low', 'medium', 'high'].map(id => ({ id: ReasoningEffortId(id), name: id })), defaultEffort: ReasoningEffortId('medium') } } }
+    override async resolveModel(provider: string, id: string) { return { provider, id, name: id, inputModalities: ['image' as const], context: { contextWindow: 100000 }, reasoning: { efforts: ['low', 'medium', 'high'].map(id => ({ id: brandString<ReasoningEffortId>(id), name: id })), defaultEffort: brandString<ReasoningEffortId>('medium') } } }
     override async listModels(provider: string) { return [await this.resolveModel(provider, 'vision')] }
     async *stream(options: GenerateOptions): AsyncGenerator<StreamChunk> {
       assert.ok(options.sessionId)
@@ -93,7 +93,7 @@ test('formal native direct crop preserves receipts through preview, full review 
       const controls = options.sessionId === binding.sessionId ? binding.nativeAgentControls?.coordination : claimOnly || assigned?.kind === 'operation' ? binding.nativeAgentControls?.operation : assigned?.requestControls ?? undefined
       assert.equal(options.maxTokens, controls?.maxTokens, 'Coordination and claim/operation requests have explicit caps; claimed evidence uses its current descriptor.')
       if (controls) { if (!claimOnly && 'reasoningEffort' in controls) assert.equal(options.reasoningEffort, controls.reasoningEffort); assert.equal(options.temperature, controls.temperature) }
-      const call = (name: string, args: object, index = 0): StreamChunk => ({ type: 'tool-call-delta', index, id: ToolCallId(`formal-${requests.length}-${index}`), name, argumentsDelta: JSON.stringify(args) })
+      const call = (name: string, args: object, index = 0): StreamChunk => ({ type: 'tool-call-delta', index, id: brandString<ToolCallId>(`formal-${requests.length}-${index}`), name, argumentsDelta: JSON.stringify(args) })
       const texts = options.messages.flatMap(message => message.content).flatMap(part => part.type === 'text' ? [part.text] : [])
       const currentTaskId = [...texts.join('\n').matchAll(/taskId=([\w:-]+)/gu)].at(-1)?.[1]
       if (tools.includes('list_wallpaper_tasks')) {
@@ -443,7 +443,11 @@ test('formal native direct crop preserves receipts through preview, full review 
         if (item.status !== (mode === 'repair' ? 'passed' : 'needs-review')) {
           const main = hostSessions(owner.sessions).get(brandString<SessionId>(binding.sessionId)); assert.ok(main)
           const board = main.snapshotEvents().reduce(wallpaperBatchAgentProjection.apply, wallpaperBatchAgentProjection.init(main.header))
-          for (const childId of new Set(Object.values(board.tasks).flatMap(task => task.childSessionId ? [task.childSessionId] : []))) toolErrors.push(await owner.sessionQuery.inspectSession(brandString<SessionId>(childId), session => session.snapshotEvents().flatMap(event => event.type === 'tool/result' && event.data.message.isError ? event.data.message.content.flatMap(part => part.type === 'text' ? [part.text.slice(0,1200)] : []) : []), t.signal))
+          for (const childId of new Set(Object.values(board.tasks).flatMap(task => task.childSessionId ? [task.childSessionId] : []))) toolErrors.push(await (async () => {
+        using observation = await owner.sessionQuery.observeSession(brandString<SessionId>(childId), { signal: t.signal, projectionMode: 'none' })
+return observation.events.flatMap(event => event.type === 'tool/result' && event.data.message.isError ? event.data.message.content.flatMap(part => part.type === 'text' ? [part.text.slice(0,1200)] : []) : [])
+
+      })())
         }
         assert.equal(item.status, mode === 'repair' ? 'passed' : 'needs-review', JSON.stringify({ reason: item.reason, toolErrors }))
         assert.equal(images.length - beforeImages, mode === 'repair' ? 1 : 0)
@@ -475,7 +479,11 @@ test('formal native direct crop preserves receipts through preview, full review 
       const main = hostSessions(owner.sessions).get(brandString<SessionId>(binding.sessionId)); assert.ok(main)
       const board = main.snapshotEvents().reduce(wallpaperBatchAgentProjection.apply, wallpaperBatchAgentProjection.init(main.header))
       const errors: unknown[] = []
-      if (item.status !== 'passed') for (const childId of new Set(Object.values(board.tasks).flatMap(task => task.childSessionId ? [task.childSessionId] : []))) errors.push(await owner.sessionQuery.inspectSession(brandString<SessionId>(childId), session => session.snapshotEvents().flatMap(event => event.type === 'tool/result' && event.data.message.isError ? event.data.message.content.flatMap(part => part.type === 'text' ? [part.text.slice(0,1800)] : []) : []), t.signal))
+      if (item.status !== 'passed') for (const childId of new Set(Object.values(board.tasks).flatMap(task => task.childSessionId ? [task.childSessionId] : []))) errors.push(await (async () => {
+        using observation = await owner.sessionQuery.observeSession(brandString<SessionId>(childId), { signal: t.signal, projectionMode: 'none' })
+return observation.events.flatMap(event => event.type === 'tool/result' && event.data.message.isError ? event.data.message.content.flatMap(part => part.type === 'text' ? [part.text.slice(0,1800)] : []) : [])
+
+      })())
       assert.equal(item.status, 'passed', JSON.stringify({ reason: item.reason, code: item.errorCode, errors }))
       assert.equal(item.sourceSegmentation?.version, 'mediapipe-interactive-v3')
       assert.equal(item.sourceSegmentation?.structure?.version, 'entity-structure-v2')

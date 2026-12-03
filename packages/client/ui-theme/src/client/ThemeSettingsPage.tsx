@@ -3,8 +3,8 @@ import { useState, type ReactNode } from 'react'
 import {
   IconChevronDownOutlineRegular, IconDarkOutlineRegular, IconFollowsystemOutlineRegular,
   IconLightOutlineRegular, IconRefreshOutlineRegular, Menu,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   GLIDE_DURATIONS,
   type AccentPreset, type CornerPreset, type FontFamily, type GlideDuration,
@@ -80,7 +80,7 @@ function AppearanceRow<Value extends string | number>({ id, title, description, 
  */
 export function ThemeSettingsPage({
   t, useStore, setTheme, setThemeSet, setFontFamily, setCorners, setGlideDuration, resetAppearance,
-  setRoleFontSize, setRoleFontFamily,
+  setRoleFontSize, setRoleFontFamily, useDocumentPortal, useDocumentViewport, useTheme,
 }: ThemeSettingsPageProps) {
   const state = useStore(snapshot => snapshot)
   // 旧字体只在仍被使用时展示；浏览页面不会改写已有偏好。
@@ -130,7 +130,8 @@ export function ThemeSettingsPage({
       options={fonts.map(value => ({ value,
         label: <span className={css.fontSample} data-font={value}>{t(`preset.font.${value}.label`)}</span>,
       }))} onSelect={setFontFamily} />
-    <FontSettingsGroup t={t} useStore={useStore} setFontSize={setRoleFontSize} setFontFamily={setRoleFontFamily} />
+    <FontSettingsGroup useDocumentPortal={useDocumentPortal} useDocumentViewport={useDocumentViewport}
+      useTheme={useTheme} t={t} useStore={useStore} setFontSize={setRoleFontSize} setFontFamily={setRoleFontFamily} />
     <AppearanceRow id="appearance-radius-heading" title={t('preset.radiusHeading')} description={t('corners.description')}
       label={t(`preset.radius.${radius}.label`)} selected={radius}
       options={RADII.map(value => ({ value, label: t(`preset.radius.${value}.label`) }))} onSelect={setCorners} />

@@ -1,5 +1,5 @@
 /** Per-model native search selection with automatic catalog matching and explicit overrides. */
-import { Button, Checkbox } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Checkbox } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { nativeWebSearchEnabled, nativeWebSearchMode } from '@deepseek-ai/dsh-llm/native-web-search'
 import type { DeepSeekModelDraft } from './DeepSeekModelsEditor.tsx'
 import type { ModelsKey } from './locales.ts'

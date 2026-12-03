@@ -13,7 +13,7 @@ import { CustomProviderCard } from '../src/client/CustomProviderCard.tsx'
 import { ProviderEditor } from '../src/client/ProviderEditor.tsx'
 import { formatCapacity, parseCapacity } from '../src/client/DeepSeekModelsEditor.tsx'
 import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/client/settings-mirror.ts'
-import { ModelsSettingsStore, deriveKeyRef, protocolChoices, reasoningLevelChoices } from '../src/client/store.ts'
+import { ModelsSettingsStore, PI_AI_PROFILE_PATH, deriveKeyRef, protocolChoices, reasoningLevelChoices } from '../src/client/store.ts'
 import { createModelsOperations } from '../src/client/operations.ts'
 import type { ModelsOperations } from '../src/client/operations.ts'
 import { en } from '../src/client/locales.ts'
@@ -51,6 +51,7 @@ const PiAiConfig = Schema.object({
       name: Schema.string(),
       contextWindow: Schema.number(),
       maxTokens: Schema.number(),
+      defaultReasoningEffort: Schema.union(LEVELS),
       reasoningEfforts: Schema.union([
         Schema.const(false),
         Schema.dict(Schema.union([Schema.string(), Schema.const(null)]), Schema.union(LEVELS)),
@@ -273,10 +274,43 @@ function openCustomMode(): void {
 /** Open the capacity controls unless the model editor is already visible. */
 function expandModel(index: number): void {
   const trigger = screen.getByLabelText(`${en.modelAdvanced} ${index}`)
-  if (trigger.getAttribute('aria-haspopup') !== 'dialog'
-    || screen.queryByRole('textbox', { name: `${en.contextWindow} ${index}` }) === null) {
+  if (trigger.getAttribute('aria-expanded') !== 'true') {
     fireEvent.click(trigger)
   }
+}
+
+/** The row of one model, folded or unfolded. */
+function modelRow(index: number): HTMLElement {
+  const row = screen.getByLabelText(`${en.modelAdvanced} ${index}`).closest<HTMLElement>('[data-row-key]')
+  if (row === null) throw new Error(`no model row ${index}`)
+  return row
+}
+
+/** The reason a refused save put under one model-row field, inside that field's label; `undefined` while the field is not marked. */
+function markOf(label: string): string | undefined {
+  const field = screen.getByLabelText(label)
+  if (field.getAttribute('aria-invalid') !== 'true') return undefined
+  const reason = field.ownerDocument.getElementById(field.getAttribute('aria-describedby') ?? '')
+  return reason?.textContent ?? undefined
+}
+
+/** The labels of the fields the page marks invalid, in document order. */
+function invalidFields(): (string | null)[] {
+  return [...document.querySelectorAll('[aria-invalid="true"]')].map(el => el.getAttribute('aria-label'))
+}
+
+/** The labels of the fields on the page, in document order, leaving out those inside a folded section. */
+function shownFields(): (string | null)[] {
+  return [...document.querySelectorAll('input,select')]
+    .filter(el => el.closest('[hidden], [aria-hidden="true"]') === null)
+    .map(el => el.getAttribute('aria-label'))
+}
+
+/** The notes-and-actions row holding the button `label`. */
+function footerOf(label: string): HTMLElement {
+  const footer = buttonNamed(label).closest<HTMLElement>('[class*="editorFooter"]')
+  if (footer === null) throw new Error(`"${label}" is outside a footer`)
+  return footer
 }
 
 /** The button carrying `label`, typed so its disabled/title state is readable. */
@@ -296,10 +330,10 @@ function within_(scope: HTMLElement, label: string): HTMLElement {
 describe('protocolChoices', () => {
   it('reads the protocols out of the namespace schema and nothing else', async () => {
     const { namespace } = scriptedFace()
-    expect(protocolChoices(namespace, settingsSchema)).toEqual(PROTOCOLS)
-    expect(protocolChoices(undefined, settingsSchema)).toEqual([])
+    expect(protocolChoices(namespace, PI_AI_PROFILE_PATH, settingsSchema)).toEqual(PROTOCOLS)
+    expect(protocolChoices(undefined, PI_AI_PROFILE_PATH, settingsSchema)).toEqual([])
     const plain = { ...namespace, schema: JSON.parse(JSON.stringify(Schema.object({}).toJSON())) as JsonValue }
-    expect(protocolChoices(plain, settingsSchema)).toEqual([])
+    expect(protocolChoices(plain, PI_AI_PROFILE_PATH, settingsSchema)).toEqual([])
     await Promise.resolve()
   })
 })
@@ -307,17 +341,17 @@ describe('protocolChoices', () => {
 describe('reasoningLevelChoices', () => {
   it('reads the levels out of the reasoningEfforts key schema and nothing else', () => {
     const { namespace } = scriptedFace()
-    expect(reasoningLevelChoices(namespace, settingsSchema)).toEqual(LEVELS)
-    expect(reasoningLevelChoices(undefined, settingsSchema)).toEqual([])
+    expect(reasoningLevelChoices(namespace, PI_AI_PROFILE_PATH, settingsSchema)).toEqual(LEVELS)
+    expect(reasoningLevelChoices(undefined, PI_AI_PROFILE_PATH, settingsSchema)).toEqual([])
     const plain = { ...namespace, schema: JSON.parse(JSON.stringify(Schema.object({}).toJSON())) as JsonValue }
-    expect(reasoningLevelChoices(plain, settingsSchema)).toEqual([])
+    expect(reasoningLevelChoices(plain, PI_AI_PROFILE_PATH, settingsSchema)).toEqual([])
     const withoutDict = Schema.object({
       providers: Schema.dict(Schema.object({
         models: Schema.array(Schema.object({ reasoningEfforts: Schema.union([Schema.const(false)]) })),
       })),
     })
     const falseOnly = { ...namespace, schema: JSON.parse(JSON.stringify(withoutDict.toJSON())) as JsonValue }
-    expect(reasoningLevelChoices(falseOnly, settingsSchema)).toEqual([])
+    expect(reasoningLevelChoices(falseOnly, PI_AI_PROFILE_PATH, settingsSchema)).toEqual([])
   })
 })
 
@@ -368,10 +402,105 @@ describe('model list editing', () => {
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
     fireEvent.change(screen.getByLabelText(`${en.modelId} 2`), { target: { value: 'dup' } })
 
+    // Nothing is reported while typing, and the action stays available.
+    expect(buttonNamed(en.apply).disabled).toBe(false)
+    expect(invalidFields()).toEqual([])
+
     // The create card refuses this in place; an edited route must not have to
-    // learn it from the host's refusal instead.
-    expect(screen.getByText(`${en.model} 2: ${en.modelIdDuplicate}`)).toBeTruthy()
-    expect(buttonNamed(en.apply).disabled).toBe(true)
+    // learn it from the host's refusal instead. The reason sits under the
+    // field it is about, which takes the keyboard.
+    fireEvent.click(screen.getByText(en.apply))
+    expect(markOf(`${en.modelId} 2`)).toBe(en.modelIdDuplicate)
+    expect(invalidFields()).toEqual([`${en.modelId} 2`])
+    expect(modelRow(2).hasAttribute('data-invalid')).toBe(true)
+    expect(modelRow(1).hasAttribute('data-invalid')).toBe(false)
+    expect(document.activeElement).toBe(screen.getByLabelText(`${en.modelId} 2`))
+    expect(footerOf(en.apply).querySelector('p')).toBeNull()
+    expect(mutate).not.toHaveBeenCalled()
+  })
+
+  it('unfolds the model list and the row a refused save names, and leaves the passing rows folded', async () => {
+    const { mutate } = await mountEditor({
+      providers: { openai: { baseURL: 'https://proxy.example/v1', models: [{ id: 'same' }, { id: 'same' }] } },
+    })
+    const models = screen.getByRole('button', { name: en.models })
+    fireEvent.click(models)
+    expect(models.getAttribute('aria-expanded')).toBe('false')
+
+    fireEvent.click(screen.getByText(en.apply))
+
+    expect(models.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByLabelText(`${en.modelAdvanced} 2`).getAttribute('aria-expanded')).toBe('true')
+    expect(markOf(`${en.modelId} 2`)).toBe(en.modelIdDuplicate)
+    expect(document.activeElement).toBe(screen.getByLabelText(`${en.modelId} 2`))
+    expect(screen.getByLabelText(`${en.modelAdvanced} 1`).getAttribute('aria-expanded')).toBe('false')
+    expect(modelRow(1).hasAttribute('data-invalid')).toBe(false)
+    expect(mutate).not.toHaveBeenCalled()
+
+    // Folded again, the row still says it holds a refused field, and the
+    // reason is back under the field when the row unfolds.
+    fireEvent.click(screen.getByLabelText(`${en.modelAdvanced} 2`))
+    expect(within(modelRow(2)).queryByRole('textbox', { name: `${en.contextWindow} 2` })).toBeNull()
+    expect(modelRow(2).getAttribute('data-invalid')).toBe('true')
+    expandModel(2)
+    expect(markOf(`${en.modelId} 2`)).toBe(en.modelIdDuplicate)
+
+    // Meeting the requirement removes the mark at once.
+    fireEvent.change(screen.getByLabelText(`${en.modelId} 2`), { target: { value: 'other' } })
+    expect(invalidFields()).toEqual([])
+    expect(modelRow(2).hasAttribute('data-invalid')).toBe(false)
+  })
+
+  it('shows a failure that appears after a refused save only at the next refused save', async () => {
+    const { mutate } = await mountEditor({
+      providers: { openai: { baseURL: 'https://proxy.example/v1', models: [{ id: 'kept' }] } },
+    })
+    fireEvent.click(screen.getByRole('button', { name: en.addModel }))
+    fireEvent.click(screen.getByText(en.apply))
+    expect(markOf(`${en.modelId} 2`)).toBe(en.modelIdRequired)
+
+    // Neither a row added afterwards nor a field broken afterwards is reported yet.
+    fireEvent.click(screen.getByRole('button', { name: en.addModel }))
+    fireEvent.change(screen.getByLabelText(`${en.modelName} 2`), { target: { value: 'Second' } })
+    fireEvent.change(screen.getByLabelText(`${en.maxTokens} 2`), { target: { value: 'abc' } })
+    expect(invalidFields()).toEqual([`${en.modelId} 2`])
+    expect(modelRow(3).hasAttribute('data-invalid')).toBe(false)
+
+    // A row the last refused save marked is cleared by the next one once it passes.
+    fireEvent.change(screen.getByLabelText(`${en.modelId} 2`), { target: { value: 'second' } })
+    fireEvent.change(screen.getByLabelText(`${en.maxTokens} 2`), { target: { value: '' } })
+    fireEvent.click(screen.getByLabelText(`${en.modelAdvanced} 2`))
+    fireEvent.click(screen.getByText(en.apply))
+    expect(invalidFields()).toEqual([`${en.modelId} 3`])
+    expect(markOf(`${en.modelId} 3`)).toBe(en.modelIdRequired)
+    expect(screen.getByLabelText(`${en.modelAdvanced} 2`).getAttribute('aria-expanded')).toBe('false')
+    expect(modelRow(2).hasAttribute('data-invalid')).toBe(false)
+    expect(document.activeElement).toBe(screen.getByLabelText(`${en.modelId} 3`))
+    expect(mutate).not.toHaveBeenCalled()
+  })
+
+  it('marks every refused field of one row, each with its own reason', async () => {
+    const { mutate } = await mountEditor({
+      providers: { openai: { baseURL: 'https://proxy.example/v1', models: [{ id: 'kept' }] } },
+    })
+    expandModel(1)
+    fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText(`${en.contextWindow} 1`), { target: { value: '64 KiB' } })
+    fireEvent.change(screen.getByLabelText(`${en.maxTokens} 1`), { target: { value: '-1' } })
+
+    fireEvent.click(screen.getByText(en.apply))
+
+    expect(markOf(`${en.modelId} 1`)).toBe(en.modelIdRequired)
+    expect(markOf(`${en.contextWindow} 1`)).toBe(en.modelContextInvalid)
+    expect(markOf(`${en.maxTokens} 1`)).toBe(en.modelMaxTokensInvalid)
+    expect(markOf(`${en.modelName} 1`)).toBeUndefined()
+    expect(document.activeElement).toBe(screen.getByLabelText(`${en.modelId} 1`))
+
+    // Each mark goes with its own fault; the row stays marked while one is left.
+    fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'kept' } })
+    fireEvent.change(screen.getByLabelText(`${en.contextWindow} 1`), { target: { value: '64K' } })
+    expect(invalidFields()).toEqual([`${en.maxTokens} 1`])
+    expect(modelRow(1).hasAttribute('data-invalid')).toBe(true)
     expect(mutate).not.toHaveBeenCalled()
   })
 
@@ -408,10 +537,20 @@ describe('model list editing', () => {
 
     // Silently dropping it would store a route sized differently from what the
     // field shows, so the text stays put and the write is refused instead.
+    expect(buttonNamed(en.apply).disabled).toBe(false)
+    fireEvent.click(screen.getByText(en.apply))
     expect(screen.getByLabelText<HTMLInputElement>(`${en.maxTokens} 1`).value).toBe('abc')
-    expect(screen.getByText(`${en.model} 1: ${en.modelMaxTokensInvalid}`)).toBeTruthy()
-    expect(buttonNamed(en.apply).disabled).toBe(true)
+    expect(markOf(`${en.maxTokens} 1`)).toBe(en.modelMaxTokensInvalid)
+    expect(document.activeElement).toBe(screen.getByLabelText(`${en.maxTokens} 1`))
     expect(mutate).not.toHaveBeenCalled()
+
+    // A readable count clears the mark, and the same action then writes.
+    fireEvent.change(screen.getByLabelText(`${en.maxTokens} 1`), { target: { value: '8K' } })
+    expect(markOf(`${en.maxTokens} 1`)).toBeUndefined()
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
+    expect(firstMutate(mutate).ops[0]?.value).toEqual([{ id: 'm', maxTokens: 8000,
+      reasoningEfforts: { low: 'low', medium: 'medium', high: 'high', max: 'max' }, defaultReasoningEffort: 'high' }])
   })
 
   it('spells a stored capacity back the way it is typed', async () => {
@@ -459,6 +598,56 @@ describe('model list editing', () => {
     // says so; taking it over is an explicit act, not a side effect of opening.
     expectFieldHelp(en.models, en.modelsInherited)
     expect(screen.queryByText(en.resetModels)).toBeNull()
+
+    // A first row makes the list the user's, which the heading row then states
+    // beside the action that hands it back.
+    fireEvent.click(screen.getByRole('button', { name: en.addModel }))
+    expect(screen.queryByText(en.modelsInherited)).toBeNull()
+    expectFieldHelp(en.models, en.modelsCustomized)
+    fireEvent.click(screen.getByRole('button', { name: en.resetModels }))
+    expectFieldHelp(en.models, en.modelsInherited)
+    expect(screen.queryByText(en.modelsCustomized)).toBeNull()
+  })
+
+  it('says nothing under the empty list of a route with no catalog to inherit', async () => {
+    await mountSection({
+      providers: { 'acme-gateway': { api: 'openai-completions', baseURL: 'https://gateway.acme.example/v1' } },
+      declaredRoutes: ['acme-gateway'],
+    })
+    openEditor('acme-gateway')
+
+    expect(screen.getByRole('button', { name: en.addModel })).toBeTruthy()
+    expect(screen.queryByText(en.modelsInherited)).toBeNull()
+    expect(screen.queryByText(en.modelsCustomized)).toBeNull()
+  })
+
+  it('opens with the model list in view and the advanced settings folded', async () => {
+    await mountEditor({
+      providers: { openai: { baseURL: 'https://proxy.example/v1', models: [{ id: 'kept' }] } },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: en.customized }))
+    const models = screen.getByRole('button', { name: en.models })
+    const advanced = screen.getByRole('button', { name: en.customized })
+    expect(models.getAttribute('aria-expanded')).toBe('true')
+    expect(advanced.getAttribute('aria-expanded')).toBe('false')
+    expect(shownFields()).toEqual([en.keyInput, `${en.modelId} 1`, `${en.modelName} 1`])
+    expect(screen.queryByRole('textbox', { name: en.baseUrl })).toBeNull()
+
+    fireEvent.click(advanced)
+    expect(advanced.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: en.baseUrl }).value).toBe('https://proxy.example/v1')
+
+    // Folding the list hides its rows and keeps the heading row's actions; an
+    // unfolded row is still unfolded when the list comes back.
+    expandModel(1)
+    fireEvent.click(models)
+    expect(models.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('button', { name: en.addModel })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: `${en.modelId} 1` })).toBeNull()
+    expect(screen.getByRole('button', { name: en.fetchModels })).toBeTruthy()
+    fireEvent.click(models)
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: `${en.modelId} 1` }).value).toBe('kept')
   })
 
 
@@ -477,7 +666,7 @@ describe('model list editing', () => {
     expandModel(2)
     fireEvent.click(screen.getByLabelText(`${en.removeModel} 1`))
 
-    // 'second' now sits at position 1 and keeps its capacities open; 'third'
+    // 'second' now sits at position 1 and keeps its fields open; 'third'
     // moved to position 2 and stays folded.
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 1`).value).toBe('second')
     expect(screen.queryByLabelText(`${en.contextWindow} 1`)).not.toBeNull()
@@ -522,6 +711,26 @@ describe('model list editing', () => {
       .toContainEqual({ op: 'unset', path: ['providers', 'openai', 'models'] })
   })
 
+  it('declares reasoning levels on a catalog route model and stores them in its models list', async () => {
+    const { mutate } = await mountSection({
+      providers: { openai: { apiKeyEnv: 'OPENAI_API_KEY', models: [{ id: 'gpt-5', name: 'GPT-5' }] } },
+    })
+    openEditor('openai')
+    expandModel(1)
+    const levels = within(screen.getByLabelText(`${en.reasoningSupported} 1`))
+    for (const button of levels.queryAllByRole('button', { pressed: true })) {
+      if (button.textContent !== en.reasoningHigh + ' · high') fireEvent.click(button)
+    }
+    const high = levels.getByRole('button', { name: en.reasoningHigh + ' · high' })
+    if (high.getAttribute('aria-pressed') !== 'true') fireEvent.click(high)
+    fireEvent.click(screen.getByRole('button', { name: en.providerModelDone }))
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
+    expect(firstMutate(mutate).ops).toEqual([{
+      op: 'set', path: ['providers', 'openai', 'models'],
+      value: [{ id: 'gpt-5', name: 'GPT-5', reasoningEfforts: { high: 'high' } }],
+    }])
+  })
 })
 
 describe('capacity spellings', () => {
@@ -655,7 +864,7 @@ describe('endpoint interrogation', () => {
     })
 
     fireEvent.click(screen.getByText(en.fetchModels))
-    await screen.findByText(en.fetchTitle)
+    await screen.findByRole('dialog')
     expect(screen.queryByRole('checkbox', { name: 'Fresh' })).toBeNull()
     // Configured rows stay checked until the person explicitly removes them.
     const boxes = screen.getAllByRole<HTMLInputElement>('checkbox')
@@ -663,9 +872,12 @@ describe('endpoint interrogation', () => {
     fireEvent.click(screen.getByRole<HTMLInputElement>('checkbox', { name: 'fresh' }))
     fireEvent.click(screen.getByText(en.fetchAdopt))
 
+    // An adopted model joins the list folded, named by its ID and display name.
+    expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 2`).value).toBe('fresh')
+    expect(within(modelRow(2)).queryByRole('textbox', { name: `${en.contextWindow} 2` })).toBeNull()
+    expandModel(2)
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 2`).value).toBe('fresh')
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelName} 2`).value).toBe('Fresh')
-    expandModel(2)
     expect(screen.getByLabelText<HTMLInputElement>(`${en.contextWindow} 2`).value).toBe('4096')
     expect(screen.getByLabelText<HTMLInputElement>(`${en.maxTokens} 2`).value).toBe('2048')
 
@@ -747,7 +959,7 @@ describe('endpoint interrogation', () => {
     expect(adopt.disabled).toBe(false)
     fireEvent.click(adopt)
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 1`).value).toBe('c')
-    expect(screen.queryByLabelText(`${en.modelId} 2`)).toBeNull()
+    expect(screen.queryByLabelText(`${en.modelAdvanced} 2`)).toBeNull()
   })
 
   it('lists a repeated candidate id once and starts it checked beside a blank row', async () => {
@@ -759,9 +971,10 @@ describe('endpoint interrogation', () => {
     await screen.findByText(en.fetchTitle)
     expect(screen.getAllByRole<HTMLInputElement>('checkbox', { name: 'x' }).map(box => box.checked)).toEqual([true])
     fireEvent.click(screen.getByText(en.fetchAdopt))
+    // The blank row keeps its fields open; the adopted model joins it folded.
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 1`).value).toBe('')
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 2`).value).toBe('x')
-    expect(screen.queryByLabelText(`${en.modelId} 3`)).toBeNull()
+    expect(screen.queryByLabelText(`${en.modelAdvanced} 3`)).toBeNull()
   })
 
   it('keeps the rows editable when the provider cannot be interrogated', async () => {
@@ -782,6 +995,23 @@ describe('endpoint interrogation', () => {
     await mountEditor({ discover: empty })
     fireEvent.click(screen.getByText(en.fetchModels))
     await screen.findByText(en.fetchEmpty)
+  })
+
+  it('reports a failed fetch while the model section is folded', async () => {
+    const empty = vi.fn(() => Promise.resolve(ok([])))
+    await mountEditor({ discover: empty })
+    fireEvent.click(screen.getByRole('button', { name: en.models }))
+    expect(screen.queryByRole('button', { name: en.addModel })).toBeNull()
+
+    fireEvent.click(screen.getByText(en.fetchModels))
+    const failure = await screen.findByText(en.fetchEmpty)
+    expect(failure.closest('[hidden]')).toBeNull()
+
+    // Unfolding leaves it where it is: under the heading, above the rows.
+    fireEvent.click(screen.getByRole('button', { name: en.models }))
+    expect(failure.isConnected).toBe(true)
+    expect(failure.compareDocumentPosition(screen.getByRole('button', { name: en.addModel }))
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('can be asked for a configured route even with no endpoint', async () => {
@@ -830,7 +1060,7 @@ describe('endpoint interrogation', () => {
     expect(screen.queryByRole('textbox', { name: `${en.contextWindow} 1` })).toBeNull()
     expandModel(1)
     expect(screen.getByLabelText(`${en.contextWindow} 1`)).toBeTruthy()
-    expandModel(1)
+    fireEvent.click(screen.getByLabelText(`${en.modelAdvanced} 1`))
     expect(screen.queryByRole('textbox', { name: `${en.contextWindow} 1` })).toBeNull()
   })
 
@@ -1149,11 +1379,22 @@ describe('hand-declared providers', () => {
     openEditor('acme-gateway')
     chooseGeminiProtocol()
 
-    expect(screen.getByText(en.keyRequired)).toBeTruthy()
-    expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).required).toBe(true)
-    expect(buttonNamed(en.apply).disabled).toBe(true)
-    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'gemini-key' } })
+    // A requirement still to meet reads as guidance until a save is refused for it.
+    const key = screen.getByLabelText<HTMLInputElement>(en.keyInput)
+    expect(screen.getByText(en.keyRequired).className).toMatch(/advancedHint/)
+    expect(key.required).toBe(true)
+    expect(key.getAttribute('aria-invalid')).toBe('false')
+    expect(buttonNamed(en.apply).disabled).toBe(false)
+    fireEvent.click(screen.getByText(en.apply))
+    expect(screen.getByText(en.keyRequired).className).toMatch(/error/)
+    expect(key.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(key)
+    expect(mutate).not.toHaveBeenCalled()
+    expect(set).not.toHaveBeenCalled()
+
+    fireEvent.change(key, { target: { value: 'gemini-key' } })
     expect(screen.queryByText(en.keyRequired)).toBeNull()
+    expect(key.getAttribute('aria-invalid')).toBe('false')
     fireEvent.click(screen.getByText(en.apply))
     await waitFor(() => { expect(set).toHaveBeenCalledOnce() })
     expect(firstMutate(mutate).ops).toContainEqual(
@@ -1170,8 +1411,8 @@ describe('hand-declared providers', () => {
     expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).required).toBe(false)
   })
 
-  it('blocks a protocol switch that the route\'s inherited reasoning levels would break', async () => {
-    await mountSection({
+  it('refuses a protocol switch that the route\'s inherited reasoning levels would break', async () => {
+    const { mutate } = await mountSection({
       providers: { 'acme-gateway': {
         apiKeyEnv: 'ACME_KEY', api: 'openai-completions', baseURL: 'https://acme.test/v1',
         models: [{ id: 'm', reasoningEfforts: { off: null, high: 'high' } }],
@@ -1182,7 +1423,14 @@ describe('hand-declared providers', () => {
     })
     openEditor('acme-gateway')
     chooseGeminiProtocol()
-    expect(buttonNamed(en.apply).disabled).toBe(true)
+    expect(buttonNamed(en.apply).disabled).toBe(false)
+    expect(screen.getByLabelText(`${en.modelAdvanced} 1`).getAttribute('aria-expanded')).toBe('false')
+
+    // The refused save unfolds the inherited row, whose reasoning control says what the protocol refuses.
+    fireEvent.click(screen.getByText(en.apply))
+    expect(screen.getByLabelText(`${en.modelAdvanced} 1`).getAttribute('aria-expanded')).toBe('true')
+    expect(within(screen.getByRole('group', { name: `${en.modelReasoning} 1` })).getByText(en.modelReasoningLevelsOnly)).toBeTruthy()
+    expect(mutate).not.toHaveBeenCalled()
   })
 
   it('renames a declared route and falls back to its id when the name is cleared', async () => {
@@ -1314,12 +1562,13 @@ describe('hand-declared providers', () => {
   })
 
   it.each([
-    ['blocks a hand-declared route', true],
-    ['leaves a catalog route to the adapter', false],
-  ])('%s whose stored reasoning levels the adapter refuses', async (_label, declared) => {
-    // Only a hand-declared route's rows edit reasoning levels, so only there
-    // can the card name the row and offer the switch that repairs it.
-    await mountSection({
+    ['a hand-declared route', true],
+    ['a catalog route', false],
+  ])('refuses to save %s whose stored reasoning levels the adapter refuses', async (_label, declared) => {
+    // The adapter refuses the same declarations on both kinds of route, and
+    // both edit them, so a refused save unfolds the row, whose reasoning
+    // control names the fault beside the switch that repairs it.
+    const { mutate } = await mountEditor({
       providers: {
         'acme-gateway': {
           api: 'openai-completions',
@@ -1327,12 +1576,27 @@ describe('hand-declared providers', () => {
         },
       },
       declaredRoutes: declared ? ['acme-gateway'] : [],
-    })
-    openEditor('acme-gateway')
+    }, 'acme-gateway')
+    const toggle = screen.getByLabelText(`${en.modelAdvanced} 1`)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(buttonNamed(en.apply).disabled).toBe(false)
 
-    const refusal = `${en.model} 1: ${en.modelReasoningNeedsLevel}`
-    expect(screen.queryByText(refusal) !== null).toBe(declared)
-    expect(buttonNamed(en.apply).disabled).toBe(declared)
+    fireEvent.click(screen.getByText(en.apply))
+
+    // The row's four fields pass, so none is marked: its reasoning levels are the only fault.
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(within(screen.getByLabelText(`${en.reasoningSupported} 1`)).getByText(en.reasoningNeedsLevel)).toBeTruthy()
+    expect(invalidFields()).toEqual([])
+    expect(modelRow(1).hasAttribute('data-invalid')).toBe(false)
+    expect(mutate).not.toHaveBeenCalled()
+
+    // Turning the levels off repairs the row, and the same action then writes it.
+    fireEvent.click(within(screen.getByLabelText(`${en.reasoningSupported} 1`)).getByRole('button', { name: en.reasoningOff + ' · off' }))
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
+    expect(firstMutate(mutate).ops).toEqual([{
+      op: 'set', path: ['providers', 'acme-gateway', 'models'], value: [{ id: 'acme-large', reasoningEfforts: false }],
+    }])
   })
 
   it('retries only the key after the profile landed, and reports the provider on cancel', async () => {
@@ -1389,30 +1653,39 @@ describe('hand-declared providers', () => {
     expect(onClose).toHaveBeenCalledWith(true)
   })
 
-  it('never contradicts a filled-in field with the next gate\u2019s copy', () => {
-    mountCard()
+  it('never contradicts a filled-in field when a create is refused for another one', () => {
+    const { mutate } = mountCard()
     const routeField = screen.getByLabelText(en.customRoute)
     fireEvent.change(routeField, { target: { value: '2' } })
     fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://acme.test/v1' } })
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
     fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'm' } })
 
-    // The route field explains itself right under the input; the shared line
-    // must stay silent rather than falling through to "no models yet" while
-    // the list above plainly has one.
+    // The route field explains itself right under the input, before and after
+    // the refused create; the endpoint and the list, which are filled in, are
+    // not reported.
     expect(screen.getByText(en.customRouteInvalid)).toBeTruthy()
+    fireEvent.click(screen.getByText(en.create))
+    expect(invalidFields()).toEqual([en.customRoute])
+    expect(document.activeElement).toBe(routeField)
+    expect(screen.queryByText(en.customNeedsBaseUrl)).toBeNull()
     expect(screen.queryByText(en.customNeedsModels)).toBeNull()
+    expect(mutate).not.toHaveBeenCalled()
 
-    // Fixing the route hands the line back to the gate that is actually unmet.
+    // Fixing the route leaves nothing reported.
     fireEvent.change(routeField, { target: { value: 'acme' } })
+    expect(invalidFields()).toEqual([])
     expect(screen.queryByText(en.customNeedsModels)).toBeNull()
     expect(buttonNamed(en.create).disabled).toBe(false)
   })
 
-  it('refuses a route id whose derived credential reference would be illegal', () => {
-    mountCard()
+  it('refuses a route id whose derived credential reference would be illegal', async () => {
+    const { mutate, onClose } = mountCard()
     const routeField = screen.getByLabelText(en.customRoute)
     fireEvent.change(routeField, { target: { value: 'https://acme.test/v1' } })
+    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://acme.test/v1' } })
+    fireEvent.click(screen.getByRole('button', { name: en.addModel }))
+    fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'm' } })
 
     // Without this check a digit-leading id passes the card and fails at the
     // credential seam with a raw regular expression: the
@@ -1420,10 +1693,32 @@ describe('hand-declared providers', () => {
     // POSIX shell identifier, which cannot start with a digit.
     fireEvent.change(routeField, { target: { value: '123' } })
     expect(screen.getByText(en.customRouteInvalid)).toBeTruthy()
-    expect(buttonNamed(en.create).disabled).toBe(true)
+    expect(routeField.getAttribute('aria-invalid')).toBe('true')
+    fireEvent.click(screen.getByText(en.create))
+    expect(document.activeElement).toBe(routeField)
+    expect(mutate).not.toHaveBeenCalled()
 
     fireEvent.change(routeField, { target: { value: 'a1' } })
     expect(screen.queryByText(en.customRouteInvalid)).toBeNull()
+    expect(routeField.getAttribute('aria-invalid')).toBe('false')
+    fireEvent.click(screen.getByText(en.create))
+    await waitFor(() => { expect(onClose).toHaveBeenCalledWith(true) })
+    expect(firstMutate(mutate).ops[0]?.path).toEqual(['providers', 'a1'])
+  })
+
+  it('refuses a route id another provider already uses', () => {
+    const { mutate } = mountCard()
+    const routeField = screen.getByLabelText(en.customRoute)
+    fireEvent.change(routeField, { target: { value: 'openai' } })
+    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://acme.test/v1' } })
+    fireEvent.click(screen.getByRole('button', { name: en.addModel }))
+    fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'm' } })
+
+    expect(screen.getByText(en.customRouteTaken)).toBeTruthy()
+    expect(routeField.getAttribute('aria-invalid')).toBe('true')
+    fireEvent.click(screen.getByText(en.create))
+    expect(document.activeElement).toBe(routeField)
+    expect(mutate).not.toHaveBeenCalled()
   })
 
   it('styles a rejected route id as a fault and its guidance as a hint', () => {
@@ -1452,7 +1747,11 @@ describe('hand-declared providers', () => {
       expect(screen.getByLabelText(en.baseUrl).getAttribute('aria-invalid')).toBe('true')
       expect(buttonNamed(en.fetchModels).disabled).toBe(true)
       expect(buttonNamed(en.fetchModels).title).toBe(en.customBaseUrlInvalid)
-      expect(buttonNamed(en.create).disabled).toBe(true)
+      // The address is filled in, so a refused create adds no "needs an address" beside the syntax fault.
+      fireEvent.click(screen.getByText(en.create))
+      expect(invalidFields()).toEqual([en.baseUrl])
+      expect(document.activeElement).toBe(screen.getByLabelText(en.baseUrl))
+      expect(screen.queryByText(en.customNeedsBaseUrl)).toBeNull()
       expect(discover).not.toHaveBeenCalled()
       expect(mutate).not.toHaveBeenCalled()
     },
@@ -1516,25 +1815,91 @@ describe('hand-declared providers', () => {
     }
   })
 
-  it('guides an empty model list without showing premature validation errors', () => {
-    mountCard()
-    fireEvent.change(screen.getByLabelText(en.customRoute), { target: { value: 'acme' } })
+  it('marks each unmet requirement on its own field when a create is refused, and nothing once it is met', async () => {
+    const { mutate, set, onClose } = mountCard()
+    const routeField = screen.getByLabelText(en.customRoute)
+    const baseUrl = screen.getByLabelText(en.baseUrl)
+    const models = screen.getByRole('region', { name: en.models })
 
-    expect(screen.queryByText(en.customNeedsBaseUrl)).toBeNull()
-    expect(screen.getByText(en.providerModelsEmpty)).toBeTruthy()
-    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://acme.test/v1' } })
-    expect(screen.queryByText(en.customNeedsModels)).toBeNull()
-
-    // Satisfied: the shared line disappears rather than rendering empty.
-    fireEvent.click(screen.getByRole('button', { name: en.addModel }))
-    fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'acme-large' } })
-    expect(screen.queryByText(en.customNeedsBaseUrl)).toBeNull()
-    expect(screen.queryByText(en.customNeedsModels)).toBeNull()
+    // An untouched card reports nothing and offers the action.
     expect(buttonNamed(en.create).disabled).toBe(false)
+    expect(invalidFields()).toEqual([])
+    expectFieldHelp(en.customRoute, en.customRouteHint)
+    fireEvent.change(routeField, { target: { value: '' } })
+
+    fireEvent.click(screen.getByText(en.create))
+
+    // A blank id is no valid id, so it is refused in the words of an invalid one.
+    expect(markOf(en.customRoute)).toBe(en.customRouteInvalid)
+    expect(screen.queryByText(en.customRouteHint)).toBeNull()
+    expect(markOf(en.baseUrl)).toBe(en.customNeedsBaseUrl)
+    // The missing model is reported under the Models heading, above the rows.
+    const needsModels = within(models).getByText(en.customNeedsModels)
+    expect(needsModels.className).toMatch(/error/)
+    expect(needsModels.compareDocumentPosition(within(models).getByRole('button', { name: en.addModel }))
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // The key is optional on this protocol, so it is not among them.
+    expect(invalidFields()).toEqual([en.baseUrl, en.customRoute])
+    expect(document.activeElement).toBe(baseUrl)
+    expect(footerOf(en.create).querySelector('[class*="error"]')).toBeNull()
+    expect(mutate).not.toHaveBeenCalled()
+    expect(set).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+
+    // Each mark goes when its own requirement is met, and the others stay.
+    fireEvent.change(routeField, { target: { value: 'acme' } })
+    expect(screen.queryByText(en.customRouteInvalid)).toBeNull()
+    expectFieldHelp(en.customRoute, en.customRouteHint)
+    expect(invalidFields()).toEqual([en.baseUrl])
+    expect(screen.getByText(en.customNeedsModels)).toBeTruthy()
+
+    // An address of spaces alone is reported once, as no valid URL.
+    fireEvent.change(baseUrl, { target: { value: '   ' } })
+    expect(markOf(en.baseUrl)).toBe(en.customBaseUrlInvalid)
+    expect(screen.getAllByText(en.customBaseUrlInvalid)).toHaveLength(1)
+
+    fireEvent.change(baseUrl, { target: { value: 'https://acme.test/v1' } })
+    expect(screen.queryByText(en.customNeedsBaseUrl)).toBeNull()
+    expect(invalidFields()).toEqual([])
+    expect(screen.getByText(en.customNeedsModels)).toBeTruthy()
+
+    // The list has a row now. That the row has no id yet appeared after the
+    // refused create, so it waits for the next one.
+    fireEvent.click(screen.getByRole('button', { name: en.addModel }))
+    expect(screen.queryByText(en.customNeedsModels)).toBeNull()
+    expect(invalidFields()).toEqual([])
+    expect(modelRow(1).hasAttribute('data-invalid')).toBe(false)
+
+    fireEvent.click(screen.getByText(en.create))
+    expect(markOf(`${en.modelId} 1`)).toBe(en.modelIdRequired)
+    expect(invalidFields()).toEqual([`${en.modelId} 1`])
+    expect(document.activeElement).toBe(screen.getByLabelText(`${en.modelId} 1`))
+    expect(mutate).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'acme-large' } })
+    expect(invalidFields()).toEqual([])
+    fireEvent.click(screen.getByText(en.create))
+    await waitFor(() => { expect(onClose).toHaveBeenCalledWith(true) })
+    expect(mutate).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the required model list in view and says nothing about the missing model until a create is refused', () => {
+    mountCard()
+
+    // A provider cannot be created without a model, so the heading does not fold the list.
+    const models = screen.getByRole('region', { name: en.models })
+    expect(screen.queryByRole('button', { name: en.models })).toBeNull()
+    expect(within(models).getByRole('button', { name: en.addModel })).toBeTruthy()
+    expect(within(models).getByRole('button', { name: en.fetchModels })).toBeTruthy()
+
+    // The empty list has no catalog to fall back on and no owner to restore.
+    expect(within(models).queryByRole('alert')).toBeNull()
+    expect(screen.queryByText(en.modelsCustomized)).toBeNull()
+    expect(screen.queryByText(en.resetModels)).toBeNull()
   })
 
   it('refuses to create while a capacity is unreadable', () => {
-    mountCard()
+    const { mutate } = mountCard()
     fireEvent.change(screen.getByLabelText(en.customRoute), { target: { value: 'acme' } })
     fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://acme.test/v1' } })
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
@@ -1542,8 +1907,12 @@ describe('hand-declared providers', () => {
     expandModel(1)
     fireEvent.change(screen.getByLabelText(`${en.contextWindow} 1`), { target: { value: '64 KiB' } })
 
-    expect(screen.getByText(`${en.model} 1: ${en.modelContextInvalid}`)).toBeTruthy()
-    expect(buttonNamed(en.create).disabled).toBe(true)
+    expect(buttonNamed(en.create).disabled).toBe(false)
+    fireEvent.click(screen.getByText(en.create))
+    expect(markOf(`${en.contextWindow} 1`)).toBe(en.modelContextInvalid)
+    expect(invalidFields()).toEqual([`${en.contextWindow} 1`])
+    expect(document.activeElement).toBe(screen.getByLabelText(`${en.contextWindow} 1`))
+    expect(mutate).not.toHaveBeenCalled()
   })
 
   it('keeps each half-typed capacity with its own row across a removal', () => {
@@ -1557,33 +1926,47 @@ describe('hand-declared providers', () => {
       // Deliberately mid-word: the buffer exists so text like this survives.
       fireEvent.change(screen.getByLabelText(`${en.contextWindow} ${String(at)}`),
         { target: { value: `${String(at)}.` } })
+      fireEvent.click(screen.getByRole('button', { name: en.providerModelDone }))
     }
 
     // Removing the middle row: the one before keeps its position and text, the
     // one after moves down carrying its own, and the removed row's text goes.
     fireEvent.click(screen.getByLabelText(`${en.removeModel} 2`))
+    expandModel(1)
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 1`).value).toBe('first')
     expect(screen.getByLabelText<HTMLInputElement>(`${en.contextWindow} 1`).value).toBe('1.')
+    fireEvent.click(screen.getByRole('button', { name: en.providerModelDone }))
+    expandModel(2)
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 2`).value).toBe('third')
     expect(screen.getByLabelText<HTMLInputElement>(`${en.contextWindow} 2`).value).toBe('3.')
   })
 
-  it('refuses two models sharing one id', () => {
-    mountCard()
+  it('refuses two models sharing one id', async () => {
+    const { mutate, onClose } = mountCard()
     fireEvent.change(screen.getByLabelText(en.customRoute), { target: { value: 'acme' } })
     fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://acme.test/v1' } })
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
-    fireEvent.click(screen.getByRole('button', { name: en.addModel }))
     fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'same' } })
+    fireEvent.click(screen.getByRole('button', { name: en.providerModelDone }))
+    fireEvent.click(screen.getByRole('button', { name: en.addModel }))
     fireEvent.change(screen.getByLabelText(`${en.modelId} 2`), { target: { value: 'same' } })
+    // Folded, the second row shows no field for a reason to sit under.
+    fireEvent.click(screen.getByRole('button', { name: en.providerModelDone }))
 
-    // The adapter refuses a duplicate outright, so the form must not offer to
-    // write one.
-    expect(screen.getByText(`${en.model} 2: ${en.modelIdDuplicate}`)).toBeTruthy()
-    expect(buttonNamed(en.create).disabled).toBe(true)
+    // The adapter refuses a duplicate outright, so the form does not write
+    // one: it unfolds the row that repeats the id and marks the field.
+    fireEvent.click(screen.getByText(en.create))
+    expect(markOf(`${en.modelId} 2`)).toBe(en.modelIdDuplicate)
+    expect(invalidFields()).toEqual([`${en.modelId} 2`])
+    expect(modelRow(2).hasAttribute('data-invalid')).toBe(true)
+    expect(document.activeElement).toBe(screen.getByLabelText(`${en.modelId} 2`))
+    expect(mutate).not.toHaveBeenCalled()
 
     fireEvent.change(screen.getByLabelText(`${en.modelId} 2`), { target: { value: 'other' } })
-    expect(buttonNamed(en.create).disabled).toBe(false)
+    expect(invalidFields()).toEqual([])
+    fireEvent.click(screen.getByText(en.create))
+    await waitFor(() => { expect(onClose).toHaveBeenCalledWith(true) })
+    expect(firstMutate(mutate).ops[0]?.value).toMatchObject({ models: [{ id: 'same' }, { id: 'other' }] })
   })
 
   it('creates a model with no capacities, which the route\u2019s fallbacks size', async () => {
@@ -1602,26 +1985,37 @@ describe('hand-declared providers', () => {
     expect(firstMutate(mutate).ops[0]?.value).toMatchObject({ models: [{ id: 'bare' }] })
   })
 
-  it('refuses to create until the route, endpoint, and a model are usable', () => {
-    mountCard()
-    expect(buttonNamed(en.create).disabled).toBe(true)
+  it('refuses to create until the route, endpoint, and a model are usable', async () => {
+    const { mutate, onClose } = mountCard()
+    const create = (): void => { fireEvent.click(screen.getByText(en.create)) }
 
     fireEvent.change(screen.getByLabelText(en.customRoute), { target: { value: 'Acme Gateway' } })
     expect(screen.getByText(en.customRouteInvalid)).toBeTruthy()
     fireEvent.change(screen.getByLabelText(en.customRoute), { target: { value: 'openai' } })
     expect(screen.getByText(en.customRouteTaken)).toBeTruthy()
 
+    // Each requirement is named only by the create it stops.
     fireEvent.change(screen.getByLabelText(en.customRoute), { target: { value: 'acme' } })
     expect(screen.queryByText(en.customNeedsBaseUrl)).toBeNull()
+    create()
+    expect(screen.getByText(en.customNeedsBaseUrl)).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByLabelText(en.baseUrl))
     fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://acme.test/v1' } })
-    expect(screen.getByText(en.providerModelsEmpty)).toBeTruthy()
-    expect(buttonNamed(en.create).disabled).toBe(true)
+    expect(screen.getByText(en.customNeedsModels)).toBeTruthy()
+    create()
+    expect(screen.getByText(en.customNeedsModels)).toBeTruthy()
+    // The list has no field of its own to take the keyboard.
+    expect(invalidFields()).toEqual([])
 
     // A model row with no id is not a model.
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
-    expect(buttonNamed(en.create).disabled).toBe(true)
+    create()
+    expect(markOf(`${en.modelId} 1`)).toBe(en.modelIdRequired)
+    expect(mutate).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'm' } })
-    expect(buttonNamed(en.create).disabled).toBe(false)
+    create()
+    await waitFor(() => { expect(onClose).toHaveBeenCalledWith(true) })
+    expect(mutate).toHaveBeenCalledOnce()
   })
 
   it('surfaces a refused write without closing', async () => {
@@ -1763,9 +2157,21 @@ describe('hand-declared providers', () => {
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
     fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'gemini-pro' } })
 
-    expect(screen.getByText(en.keyRequired)).toBeTruthy()
-    expect(buttonNamed(en.create).disabled).toBe(true)
-    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'gemini-key' } })
+    // A requirement still to meet reads as guidance; the create it stops turns it into a fault on the field.
+    const key = screen.getByLabelText<HTMLInputElement>(en.keyInput)
+    expect(screen.getByText(en.keyRequired).className).toMatch(/advancedHint/)
+    expect(key.required).toBe(true)
+    expect(key.getAttribute('aria-invalid')).toBe('false')
+    expect(buttonNamed(en.create).disabled).toBe(false)
+    fireEvent.click(screen.getByText(en.create))
+    expect(screen.getByText(en.keyRequired).className).toMatch(/error/)
+    expect(invalidFields()).toEqual([en.keyInput])
+    expect(document.activeElement).toBe(key)
+    expect(mutate).not.toHaveBeenCalled()
+
+    fireEvent.change(key, { target: { value: 'gemini-key' } })
+    expect(screen.queryByText(en.keyRequired)).toBeNull()
+    expect(invalidFields()).toEqual([])
     fireEvent.click(screen.getByText(en.create))
 
     await waitFor(() => { expect(onClose).toHaveBeenCalledWith(true) })
@@ -1777,8 +2183,9 @@ describe('hand-declared providers', () => {
     mountCard()
     chooseGeminiProtocol()
     fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: '   ' } })
-    expect(screen.getByText(en.keyRequired)).toBeTruthy()
+    expect(screen.getByText(en.keyRequired).className).toMatch(/advancedHint/)
     expect(screen.queryByText(en.keyBlankNew)).toBeNull()
+    expect(screen.getByLabelText(en.keyInput).getAttribute('aria-invalid')).toBe('false')
   })
 
   it('offers a Gemini model only the levels the protocol accepts', () => {
@@ -1804,13 +2211,18 @@ describe('hand-declared providers', () => {
 
     // A hand-declared route reaches the same judgement as an edited one, so a
     // key that no header can carry never becomes a profile plus a bad secret.
-    expect(screen.getByText(en.keyIllegalCharacters)).toBeTruthy()
-    expect(buttonNamed(en.create).disabled).toBe(true)
+    // The fault is on the field as soon as it is typed.
+    const key = screen.getByLabelText(en.keyInput)
+    expect(screen.getByText(en.keyIllegalCharacters).className).toMatch(/error/)
+    expect(key.getAttribute('aria-invalid')).toBe('true')
+    expect(buttonNamed(en.create).disabled).toBe(false)
+    fireEvent.click(screen.getByText(en.create))
+    expect(document.activeElement).toBe(key)
     expect(mutate).not.toHaveBeenCalled()
     expect(set).not.toHaveBeenCalled()
   })
 
-  it('stays silent about the other gates when only the key is refused', () => {
+  it('stays silent about the other requirements when only the key is refused', () => {
     mountCard()
 
     fireEvent.change(screen.getByLabelText(en.customRoute), { target: { value: 'acme-gateway' } })
@@ -1818,12 +2230,15 @@ describe('hand-declared providers', () => {
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
     fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'acme-large' } })
     fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'sk-\u{1F600}' } })
+    fireEvent.click(screen.getByText(en.create))
 
-    // Route, endpoint, and models are all satisfied, so answering with the
-    // next unmet gate would print a second, false fault beside the real one.
+    // Route, endpoint, and models are all satisfied, so reporting one of
+    // them would print a second, false fault beside the real one.
     expect(screen.getByText(en.keyIllegalCharacters)).toBeTruthy()
+    expect(invalidFields()).toEqual([en.keyInput])
     expect(screen.queryByText(en.customNeedsModels)).toBeNull()
     expect(screen.queryByText(en.customNeedsBaseUrl)).toBeNull()
+    expect(screen.queryByText(en.customRouteInvalid)).toBeNull()
   })
 
   it('tells a whitespace-only key what a blank field means on a create card', () => {
@@ -1837,10 +2252,13 @@ describe('hand-declared providers', () => {
 
     // There is no stored key to keep here, so the blank case says the thing
     // that is true of a route being declared: it may authenticate elsewhere.
-    expect(screen.getByText(en.keyBlankNew)).toBeTruthy()
+    expect(screen.getByText(en.keyBlankNew).className).toMatch(/error/)
     expect(screen.queryByText(en.keyBlank)).toBeNull()
     expect(buttonNamed(en.fetchModels).title).toBe(en.keyBlankNew)
-    expect(buttonNamed(en.create).disabled).toBe(true)
+    expect(buttonNamed(en.create).disabled).toBe(false)
+    fireEvent.click(screen.getByText(en.create))
+    expect(invalidFields()).toEqual([en.keyInput])
+    expect(document.activeElement).toBe(screen.getByLabelText(en.keyInput))
     expect(mutate).not.toHaveBeenCalled()
   })
 
@@ -1888,37 +2306,46 @@ describe('API key field', () => {
     expect(ops.some(op => op.op === 'unset' && op.path.includes('baseURL'))).toBe(true)
   })
 
-  it('blocks submit and names the field when the key holds only whitespace', async () => {
-    const { mutate, set } = await mountSection()
+  /** Press Apply on a card whose key field already names a fault, and expect the save refused on that field. */
+  function expectKeyRefused(wire: { mutate: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn> }): void {
+    const key = screen.getByLabelText(en.keyInput)
+    expect(key.getAttribute('aria-invalid')).toBe('true')
+    expect(buttonNamed(en.apply).disabled).toBe(false)
+    fireEvent.click(screen.getByText(en.apply))
+    expect(invalidFields()).toEqual([en.keyInput])
+    expect(document.activeElement).toBe(key)
+    expect(wire.mutate).not.toHaveBeenCalled()
+    expect(wire.set).not.toHaveBeenCalled()
+  }
+
+  it('refuses the save and names the field when the key holds only whitespace', async () => {
+    const wire = await mountSection()
     openEditor('openai')
 
     fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: '   ' } })
 
     expect(screen.getByText(en.keyBlank)).toBeTruthy()
-    expect(buttonNamed(en.apply).disabled).toBe(true)
-    expect(mutate).not.toHaveBeenCalled()
-    expect(set).not.toHaveBeenCalled()
+    expectKeyRefused(wire)
   })
 
-  it('blocks submit when the key contains characters no header can carry', async () => {
-    const { set } = await mountSection()
+  it('refuses the save when the key contains characters no header can carry', async () => {
+    const wire = await mountSection()
     openEditor('openai')
 
     fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'sk-\u{1F600}' } })
 
     expect(screen.getByText(en.keyIllegalCharacters)).toBeTruthy()
-    expect(buttonNamed(en.apply).disabled).toBe(true)
-    expect(set).not.toHaveBeenCalled()
+    expectKeyRefused(wire)
   })
 
-  it('blocks submit when a whole NAME=value line was pasted', async () => {
-    await mountSection()
+  it('refuses the save when a whole NAME=value line was pasted', async () => {
+    const wire = await mountSection()
     openEditor('openai')
 
     fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'OPENAI_API_KEY=sk-abc' } })
 
     expect(screen.getByText(en.keyIllegalCharacters)).toBeTruthy()
-    expect(buttonNamed(en.apply).disabled).toBe(true)
+    expectKeyRefused(wire)
   })
 
   it('trims a padded key before storing it', async () => {

@@ -1,13 +1,19 @@
-/** Shared model fields and actions for both adapter catalog editors. */
+/**
+ * One model of either adapter catalog editor. A folded row is a line of text
+ * that names the model and is the drag source for reordering, marked by six
+ * dots at its start while the pointer is on it; unfolding it replaces the
+ * text with the fields, and an unfolded row is not dragged. A field the card's
+ * last save refused is marked invalid with the reason under it.
+ */
 
 import type { DragEvent, InputHTMLAttributes, ReactNode } from 'react'
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconEditOutlineRegular,
   IconCodeOutlineRegular, IconContextInjectionOutlineRegular, IconSendOutlineRegular, Input,
   IconTrashOutlineRegular, Menu, Tag, Tooltip, useRowDragPreview,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { DeepSeekModelDraft } from './DeepSeekModelsEditor.tsx'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { DeepSeekModelDraft, ModelFailureField } from './DeepSeekModelsEditor.tsx'
 import type { ModelsKey } from './locales.ts'
 import { ModelInputTypes } from './ModelInputTypes.tsx'
 import { ModelCapabilities } from './ModelCapabilities.tsx'
@@ -58,6 +64,10 @@ interface ModelRowProps {
   /** Whether the route's protocol accepts only {@link reasoningLevels}, each sent under its own name. */
   reasoningLevelsOnly?: boolean | undefined
   expanded: boolean
+  /** Refused save that focuses this row, or zero when another row owns focus. */
+  refusalAttempt?: number
+  /** The fields the card's last save refused that still fail, each with its message key. */
+  failures: ReadonlyMap<ModelFailureField, ModelsKey>
   disabled: boolean
   t: (key: ModelsKey) => string
   contextWindow: CapacityInput
@@ -75,7 +85,7 @@ function rowHalf(event: DragEvent<HTMLElement>): 'before' | 'after' {
 }
 
 /**
- * Render model fields with the display name in the expanded area of narrow rows.
+ * Render one model row, folded or unfolded.
  * @param props - drafted fields and their owning editor's actions.
  * @returns one model entry in its owning editor.
  */
@@ -85,10 +95,22 @@ export function ModelRow(props: ModelRowProps): ReactNode {
   const preview = useRowDragPreview(styles['modelDragPreview'] as string)
   const entryRef = useRef<HTMLDivElement>(null)
   const formRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (props.compact === true && props.refusalAttempt !== undefined && props.refusalAttempt > 0) {
+      formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+    }
+  }, [props.compact, props.refusalAttempt, props.expanded])
   const panelId = useId()
   const [contextMenuOpen, setContextMenuOpen] = useState(false)
+  const refusal = (field: ModelFailureField): { input: InputHTMLAttributes<HTMLInputElement> & { 'data-modal-autofocus'?: '' }; reason: ReactNode } => {
+    const key = props.failures.get(field)
+    if (key === undefined) return { input: {}, reason: null }
+    const id = `${panelId}-${field}-failure`
+    return { input: { 'aria-invalid': true, 'aria-describedby': id, 'data-modal-autofocus': '' }, reason: <span id={id} className={styles['error']}>{t(key)}</span> }
+  }
   const dragProps = {
     'data-row-key': key,
+    'data-invalid': props.failures.size > 0 || undefined,
     'data-dragging': order.dragging || undefined,
     'data-drop-target': order.dragging ? undefined : order.target,
     onDragOver: (event: DragEvent<HTMLElement>): void => {
@@ -116,7 +138,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
       const label = t(field === 'id' ? 'modelId' : 'modelName')
       const attributes: InputHTMLAttributes<HTMLInputElement> = {
         type: 'text', value: typeof model[field] === 'string' ? model[field] : '', placeholder: label,
-        'aria-label': `${label} ${String(position)}`, disabled,
+        'aria-label': `${label} ${String(position)}`, disabled, ...refusal(field).input,
         onFocus: !detailed && field === 'name' && !props.expanded ? props.onToggle : undefined,
         onChange: (event) => {
           const value = event.target.value
@@ -131,6 +153,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
         {detailed ? <Input {...attributes} className={styles['modelTextInput'] as string}
           icon={field === 'id' ? <IconCodeOutlineRegular size={16} /> : <ProviderFieldIcon kind="name" />} />
           : <input {...attributes} className={styles['input']} />}
+        {refusal(field).reason}
       </Field>
     })
   )
@@ -148,7 +171,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
     (['contextWindow', 'maxTokens'] as const).map((field) => {
       const attributes: InputHTMLAttributes<HTMLInputElement> = {
         type: 'text', inputMode: 'numeric', value: props[field].value, placeholder: props[field].placeholder,
-        'aria-label': `${t(field)} ${String(position)}`, disabled,
+        'aria-label': `${t(field)} ${String(position)}`, disabled, ...refusal(field).input,
         onChange: (event) => { props[field].onChange(event.target.value) }, onBlur: props[field].onBlur,
       }
       const input = <input {...attributes} className={styles['input']} />
@@ -176,6 +199,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
                 <IconChevronDownOutlineRegular size={14} />
               </button>} />
           </div> : detailed ? <Input {...attributes} className={styles['modelTextInput'] as string} icon={<IconSendOutlineRegular size={16} />} /> : input}
+          {refusal(field).reason}
         </Field>
       )
     })
@@ -186,7 +210,8 @@ export function ModelRow(props: ModelRowProps): ReactNode {
       showHelp={detailed} t={t} onChange={props.onChange} />
   )
   const capabilityFields = (
-    props.reasoningOptions === undefined && props.reasoningLevels !== undefined && props.reasoningLevels.length > 0
+    (props.reasoningOptions === undefined || props.reasoningLevelsOnly === true)
+      && props.reasoningLevels !== undefined && props.reasoningLevels.length > 0
       ? <ModelReasoningEfforts model={model} levels={props.reasoningLevels} position={position}
         levelsOnly={props.reasoningLevelsOnly === true}
         disabled={disabled} t={t} onChange={props.onChange} />
@@ -262,7 +287,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
       <td><div className={connectStyles['tableActions']}>
         <Button variant="ghost" size="sm" icon={<IconEditOutlineRegular size={14} />}
           aria-label={`${t('modelAdvanced')} ${String(position)}`} aria-describedby={`${panelId}-identity`}
-          aria-haspopup="dialog" disabled={disabled} onClick={props.onToggle}>{t('edit')}</Button>
+          aria-haspopup="dialog" aria-expanded={props.expanded} disabled={disabled} onClick={props.onToggle}>{t('edit')}</Button>
         <Tooltip label={t('removeModel')} portal><Button variant="ghost" size="sm" className={`${styles['iconButton']} ${connectStyles['tableRemove']}`}
           aria-label={`${t('removeModel')} ${String(position)}`} disabled={disabled} onClick={props.onRemove}><IconTrashOutlineRegular size={14} /></Button></Tooltip>
       </div>

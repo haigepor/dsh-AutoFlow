@@ -2,13 +2,13 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, IconPlusOutlineRegular, IconTrashOutlineRegular, Modal, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, IconPlusOutlineRegular, IconTrashOutlineRegular, Modal, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { LlmNativeAuth, SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
 // Type-only: pulls this package's SlotMap merge (the two Models child slots).
 import type {} from './slot-contract.ts'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
-import { deriveKeyRef, protocolChoices, reasoningLevelChoices } from './store.ts'
+import { deriveKeyRef, PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, reasoningLevelChoices } from './store.ts'
 import { modelReasoningOptions } from './model-reasoning.ts'
 import type { ModelsSettingsStore, ProviderRow } from './store.ts'
 import type { ModelsOperations } from './operations.ts'
@@ -107,7 +107,7 @@ interface CatalogDraft {
 /** Values that vary around the shared provider-editor rendering. */
 interface ProviderEditorRenderProps extends Pick<
   ProviderEditorProps,
-  'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose'
+  'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'hideTitle'
 > {
   target: EditorTarget
   modelEdit?: ModelEditTarget | undefined
@@ -123,10 +123,11 @@ interface ProviderEditorRenderProps extends Pick<
 function renderProviderEditor({ target, row, ...props }: ProviderEditorRenderProps): ReactNode {
   return (
     <ProviderEditor
-      key={`${target.settingsNs}:${target.provider}:${props.modelEdit?.index ?? 'connection'}`}
+      key={[target.settingsNs, ...target.settingsPath, props.modelEdit?.index ?? 'connection'].join('\n')}
       provider={target.provider}
       displayName={target.displayName}
       settingsPath={target.settingsPath}
+      adapterNs={row.adapterNs}
       {...target.declared === true ? { declared: true } : {}}
       {...target.defaultBaseURL === undefined ? {} : { defaultBaseURL: target.defaultBaseURL }}
       {...target.baseURLEnv === undefined ? {} : { baseURLEnv: target.baseURLEnv }}
@@ -170,17 +171,20 @@ export async function removeProviderProfile(
 }
 
 /**
- * Whether a whole-section provider still needs its first key: an unconfigured
- * credential opens the setup card instead of showing a row. This is the
- * first-run posture alone — a user who can already reach some provider gets an
- * ordinary row with the missing-key dot, since nothing here is blocking them.
+ * Whether a provider configured in its adapter's whole section still needs its
+ * first key: an unconfigured credential opens the setup card instead of
+ * showing a row. A profile at a path inside a section, or a pi-ai provider
+ * row, is one that somebody added, and waits for its key as an ordinary row.
+ * This is the first-run posture alone — a user who can already reach some
+ * provider gets an ordinary row with the missing-key dot, since nothing here
+ * is blocking them.
  * @param row - the joined provider row.
  * @param anyUsable - whether any joined row can already serve requests.
  * @returns whether to render the setup card.
  */
 export function needsSetup(row: ProviderRow, anyUsable: boolean): boolean {
   if (anyUsable || row.entry.provider === 'deepseek-account') return false
-  if (row.entry.settingsPath.length > 0) return false
+  if (row.entry.settingsPath.length > 0 || row.adapterNs !== row.entry.settingsNs) return false
   return row.credential?.configured !== true
 }
 
@@ -401,9 +405,9 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   // Hand-declared routes live in the pi-ai namespace, which is also the only
   // one whose schema names the protocols one may speak; without it mounted
   // there is nothing to declare and the mode is not offered.
-  const piAi = state.namespaces.get('llm-pi-ai')
-  const protocols = protocolChoices(piAi, schema)
-  const reasoningLevels = reasoningLevelChoices(piAi, schema)
+  const piAi = state.namespaces.get(PI_AI_ADAPTER_NS)
+  const protocols = protocolChoices(piAi, PI_AI_PROFILE_PATH, schema)
+  const reasoningLevels = reasoningLevelChoices(piAi, PI_AI_PROFILE_PATH, schema)
   // Each mode is offered while its namespace is mounted and enabled while it
   // has something to offer; the card shows the chosen mode where both are
   // offered, else the only one there is. A mode's panel is mounted while it is
@@ -442,6 +446,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     return row.entry.provider === 'deepseek-official' && namespace !== undefined ? providerResetTarget(row, namespace, state.rows) : undefined
   }
   const openDelete = (row: ProviderRow): void => {
+    if (controller.store.getSnapshot().status !== 'ready') return
     const reset = resetFor(row)
     setDeleteFailure(undefined)
     setDeleteTarget({ ...targetOf(row), ...(reset === undefined ? {} : { reset }) })
@@ -517,7 +522,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                     : renderSlot(
                       'settings.models.provider-card',
                       { provider: addRow.entry, configured: addRow.configured, keyConfigured: keyConfiguredOf(addRow) },
-                      { entryKey: addRow.entry.settingsNs },
+                      { entryKey: addRow.adapterNs },
                     )}
                 </div>
               )
@@ -590,7 +595,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
             {renderSlot(
               'settings.models.provider-card',
               { provider: selected.entry, configured: selected.configured, keyConfigured: keyConfiguredOf(selected) },
-              { entryKey: selected.entry.settingsNs },
+              { entryKey: selected.adapterNs },
             )}
           </div>
         )
@@ -604,14 +609,15 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
         <div className={directoryStyles['pageHeading']}>
           {pageHeader}
           {directoryTab !== 'subscription' && (catalogOffered || customOffered) && <Button ref={addTriggerRef} variant="primary" icon={<IconPlusOutlineRegular size={16} />}
-            disabled={!state.writable || switchLocked || (!catalogEnabled && !customEnabled)}
-            onClick={() => { pageTransition.transition(() => {
-              const first = addable[0]
-              const initial: AddMode = catalogEnabled ? 'catalog' : 'custom'
-              setSavedTarget(undefined); setModelEdit(undefined)
-              setEditing(first === undefined ? undefined : targetOf(first.row))
-              setAddMode(initial); setVisited(new Set([initial])); setAddOpen(true)
-            }) }}>{t('add')}</Button>}
+            disabled={state.status !== 'ready' || !state.writable || switchLocked || (!catalogEnabled && !customEnabled)}
+            onClick={() => { if (controller.store.getSnapshot().status !== 'ready') return
+              pageTransition.transition(() => {
+                const first = addable[0]
+                const initial: AddMode = catalogEnabled ? 'catalog' : 'custom'
+                setSavedTarget(undefined); setModelEdit(undefined)
+                setEditing(first === undefined ? undefined : targetOf(first.row))
+                setAddMode(initial); setVisited(new Set([initial])); setAddOpen(true)
+              }) }}>{t('add')}</Button>}
         </div>
         {state.status === 'error' && <div><p role="alert" className={styles['error']}>{state.error}</p>
           <button type="button" className={styles['secondaryButton']} onClick={() => { void controller.load() }}>{t('retry')}</button></div>}
@@ -629,6 +635,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
         <ModelsDirectory state={state} schema={schema} t={t} tab={directoryTab} onTabChange={setDirectoryTab} renderSlot={renderSlot}
           onRetry={() => { void controller.load() }}
           onEdit={(row, model) => {
+            if (controller.store.getSnapshot().status !== 'ready') return
             if (row.entry.provider === 'autoflow-codex') { setDirectoryTab('subscription'); return }
             setSavedTarget(undefined); setModelEdit(model); setEditing(targetOf(row))
           }}

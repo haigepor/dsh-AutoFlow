@@ -12,7 +12,7 @@ import {
   Modal,
   SegmentedTabs,
   Tag,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ManagedSkill, ManagedSkillDetail, SkillUpdatePreview } from '@deepseek-ai/dsh-skill-manager/types'
 import type { SkillSettingsProps } from './contract.ts'
 import { SkillStructure, SkillMetadata } from './SkillPreview.tsx'

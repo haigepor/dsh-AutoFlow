@@ -4,7 +4,7 @@ import type { ComponentType, CSSProperties, ReactNode } from 'react'
 import {
   IconCompareSplitOutlineRegular, IconProjectAddOutlineRegular, IconProps, IconSearchOutlineRegular,
   IconWarningTriangleOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HeroSuggestionPrefillOutcome, HeroSuggestionsProps } from '../contract/slots.ts'
 import type { HeroSuggestionsKey } from '../suggestion-locales.ts'
 import css from './HeroSuggestions.module.css'

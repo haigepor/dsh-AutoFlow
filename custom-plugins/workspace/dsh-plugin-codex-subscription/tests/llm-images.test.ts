@@ -2,14 +2,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { type AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { ImageGenerationId, ImageGenerationRequest } from '@deepseek-ai/dsh-llm'
 import { imageLlmProvider } from '../src/host/images/llm.ts'
 import type { ImagesFacade, ImageTask } from '../src/host/images/types.ts'
 
 function fixture() {
-  const preview = { attachmentId: AttachmentId('preview'), mediaType: 'image/png' as const, bytes: 3, width: 1, height: 1 }
-  const original = { attachmentId: AttachmentId('original'), name: 'original.png', bytes: 3 }
+  const preview = { attachmentId: brandString<AttachmentId>('preview'), mediaType: 'image/png' as const, bytes: 3, width: 1, height: 1 }
+  const original = { attachmentId: brandString<AttachmentId>('original'), name: 'original.png', bytes: 3 }
   let submitted = 0, cancelled = 0, waiting = false
   let captured: Parameters<ImagesFacade['submit']>[0] | undefined, selectedAccount: string | undefined
   const owner = { kind: 'gateway' as const, keyId: 'llm-operation:operation' }

@@ -8,9 +8,6 @@
     "src"
   ],
   "references": [
-    { "path": "../../web/web" },
-    { "path": "../../credentials/credentials" },
-    { "path": "../../credentials/deepseek-account" },
     {
       "path": "../../../vendor/cosmokit"
     },
@@ -58,6 +55,9 @@
     },
     {
       "path": "../../settings/settings"
+    },
+    {
+      "path": "../../web/web"
     }
   ]
 }

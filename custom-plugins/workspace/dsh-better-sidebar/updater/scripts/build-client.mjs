@@ -7,7 +7,7 @@ export async function buildClient() {
   const result = await build({ absWorkingDir: fileURLToPath(new URL('../', import.meta.url)), entryPoints: ['src/client/index.js'], outfile: 'client.js',
     // 独立插件共享 document，保留 CSS Modules 的文件名前缀，避免短类名与其他插件碰撞。
     bundle: true, write: false, minifyWhitespace: true, minifySyntax: true, minifyIdentifiers: false, format: 'cjs', platform: 'browser', target: 'es2022', legalComments: 'none',
-    external: ['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'],
+    external: ['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives/client'],
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' } })
   const script = result.outputFiles.find(file => file.path.endsWith('.js')).text
   const css = result.outputFiles.find(file => file.path.endsWith('.css'))?.text ?? ''

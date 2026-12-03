@@ -1,6 +1,6 @@
 /** Locally bundled provider marks from Magpie; aliases identify explicit provider routes. */
 import type { ReactNode } from 'react'
-import { IconGlobeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconGlobeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import bedrockColor from './assets/providers/bedrock-color.svg'
 import anthropic from './assets/providers/anthropic.svg'
 import azureColor from './assets/providers/azure-color.svg'

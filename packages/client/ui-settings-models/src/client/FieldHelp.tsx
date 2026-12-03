@@ -1,5 +1,5 @@
 /** Model help labels adapt to the shared click-open help primitive. */
-import { FieldHelp as SharedFieldHelp } from '@deepseek-ai/dsh-client-ui-primitives'
+import { FieldHelp as SharedFieldHelp } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ModelsKey } from './locales.ts'
 
 /**

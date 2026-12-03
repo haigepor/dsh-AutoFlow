@@ -10,13 +10,13 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
   AgentAvatar, Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconRefreshOutlineRegular, IconUsersOutlineRegular,
   IconCheckOutlineRegular, MenuSurface, relativeTime, StateDot, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { HostObservable, InjectFace, FactoryComponentPropsOf, PropsLocale, PropsRenderFactories, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { HostObservable, InjectFace, FactoryComponentPropsOf, PropsLocale, PropsRenderFactories, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { NS } from './locales.ts'
 import { subagentChatAddress } from './sidebar-chat/index.tsx'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-token-meter/client'
-import type {} from '@deepseek-ai/dsh-agent-team/client'
+import type {} from '@deepseek-ai/dsh-agent-team/types'
 import type {} from './slots.ts'
 import css from './SubagentHeaderLineage.module.css'
 

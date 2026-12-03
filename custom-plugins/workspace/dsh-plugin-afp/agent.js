@@ -15,8 +15,8 @@ export function apply(ctx) {
   const sync = () => {
     if (changing) return
     // Agents inherit this preset's tools; an allowlist here would mask those too.
-    const names = ctx.root.tools.schemas().map(tool => tool.name)
-      .filter(name => !name.startsWith('afp_') && !workflowTools.has(name)).sort()
+    const names = ctx.tools.getAll().map(tool => tool.name)
+      .filter(name => name !== 'run_code' && !name.startsWith('afp_') && !workflowTools.has(name)).sort()
     const key = JSON.stringify(names)
     if (key === lastNames) return
     changing = true

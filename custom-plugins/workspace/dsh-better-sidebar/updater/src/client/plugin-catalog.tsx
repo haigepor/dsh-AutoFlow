@@ -1,6 +1,6 @@
 /** Local catalog presentation; commands are copied for manual installation. */
 import { useEffect, useRef, useState } from 'react'
-import { Button, Input, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Input, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { BetterSidebarService } from '../../../src/client/service.ts'
 import { PLUGIN_TOPIC_URL, type PluginEntry } from '../../../src/client/plugins-shared.ts'
 import { builtinTabPlugins } from '../../../src/client/plugins-tabs.ts'

@@ -1,8 +1,8 @@
 /** React island for shell dialogs; snapshots enter through the existing main-owned render adapter. */
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
-import { ICON_SYMBOLS, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/src/icons/index.tsx'
-import type { IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives/src/icons/artwork.ts'
+import { ICON_SYMBOLS, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/src/client/icons/index.tsx'
+import type { IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives/src/client/icons/artwork.ts'
 import { createPortal } from 'react-dom'
 import '@deepseek-ai/dsh-client-ui-theme/src/styles/base.css'
 import '@deepseek-ai/dsh-client-ui-theme/src/styles/gradient-shadow-text.css'

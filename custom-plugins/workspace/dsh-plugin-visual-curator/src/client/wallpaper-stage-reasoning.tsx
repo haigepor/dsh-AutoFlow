@@ -2,7 +2,7 @@
 /** @jsx React.createElement */
 /** @jsxFrag React.Fragment */
 /** Match each live model request to the active image step and render it with native reasoning content. */
-import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { wallpaperImageWorkStatus, type WallpaperItem, type WallpaperLiveModel, type WallpaperView } from '../shared/wallpaper.ts'
 import type { WallpaperPreparationItem } from '../shared/wallpaper-preparation.ts'
 import type { WorkbenchText } from './workbench-locale.ts'
@@ -61,7 +61,7 @@ export function wallpaperStageModelActivity(view: WallpaperView, item: Wallpaper
 }
 
 /** @param React Shared runtime. @param ui Native primitives. @returns A bounded model activity disclosure for image workflow cards. */
-export function createWallpaperStageReasoning(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createWallpaperStageReasoning(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   function ReasoningClock({ startedAt, running, elapsedMs, label }: { startedAt: number; running: boolean; elapsedMs?: number | undefined; label: string }) {
     const secondsSinceStart = () => Math.max(0, Math.floor((!running && elapsedMs !== undefined ? elapsedMs : Date.now() - startedAt) / 1000))
     const [seconds, setSeconds] = React.useState(secondsSinceStart)

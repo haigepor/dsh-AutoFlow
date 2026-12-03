@@ -7,12 +7,12 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { allowAllAccess, bindSnapshotSelector, contextMenuHook, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, bindSnapshotSelector, contextMenuHook, makeTranslate, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
-import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session/client'
+import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import { HeroSuggestions } from '../src/client/skeleton/HeroSuggestions.tsx'
 import type { HeroSuggestionsProps } from '../src/client/contract/slots.ts'
 import { zh } from '../src/client/suggestion-locales.ts'
@@ -34,7 +34,7 @@ function noPendingInteraction() {
 
 function mount(prefill: HeroSuggestionsProps['prefill'], draftPresent = false) {
   const props: HeroSuggestionsProps = {
-    ...allowAllAccess,
+    ...allowAllAccess, ...responsiveHooks(), ...themeHooks(),
     useContextMenu: contextMenuHook(),
     draftPresent,
     prefill,

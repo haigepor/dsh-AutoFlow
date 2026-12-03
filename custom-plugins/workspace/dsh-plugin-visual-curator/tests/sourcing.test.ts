@@ -8,9 +8,9 @@ import { setImmediate } from 'node:timers/promises'
 import sharp from 'sharp'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { ReasoningEffortId, type LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
+import { type ReasoningEffortId, type LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
 import { NativeVisionProvider } from '../src/host/native-vision.ts'
-import { SessionId, SessionStore } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionStore } from '@deepseek-ai/dsh-session'
 import { z } from 'zod'
 import { CuratorDomain } from '../src/domain/curator.ts'
 import { contentDigest, DomainRepository, MemoryDomainAdapter } from '../src/domain/repository.ts'
@@ -945,7 +945,7 @@ test('built-in previews redirect to remote links through owner access and reject
       assert.equal((await response.arrayBuffer()).byteLength, 0)
     }
   }
-  const sessions = new SessionStore(new Context()), sessionId = SessionId('builtin-sample-session')
+  const sessions = new SessionStore(new Context()), sessionId = brandString<SessionId>('builtin-sample-session')
   sessions.create(sessionId, { meta: { cwd: f.root } })
   f.host.sessions.get = id => sessions.get(id)
   const { sessionToken } = z.object({ sessionToken: z.string() }).parse(await f.action('session-open', { sessionId }))
@@ -1281,7 +1281,7 @@ for (const orientation of ['any', 'landscape', 'squarish'] as const) test(`onlin
 
 test('preview effort resolves exact supported levels without changing original defaults', async t => {
   const config = resolveConfig({ vision: { backend: 'native', provider: 'fixture', model: 'registered', reasoningEffort: 'high' } })
-  let info: LlmResolvedModelInfo = { provider: 'fixture', id: 'registered', name: 'Registered', reasoning: { efforts: ['medium', 'high'].map(id => ({ id: ReasoningEffortId(id), name: id })) } }
+  let info: LlmResolvedModelInfo = { provider: 'fixture', id: 'registered', name: 'Registered', reasoning: { efforts: ['medium', 'high'].map(id => ({ id: brandString<ReasoningEffortId>(id), name: id })) } }
   const provider = new NativeVisionProvider(config, {
     llm: { async prepareCall() { assert.fail('Effort resolution must not send a model request') }, async resolveModelInfo(route, model) { assert.equal(route, 'fixture'); assert.equal(model, 'registered'); return info } },
     attachments: { async saveImages() { assert.fail('No attachment writes during lookup') }, async readImage() { assert.fail('No attachment reads during lookup') } },

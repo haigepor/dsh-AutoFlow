@@ -11,7 +11,7 @@ import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/t
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { HarnessError, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { HarnessError, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import { ToolArgsError, ToolContextUnavailableError, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { randomUUID } from 'node:crypto'
 import { access, realpath } from 'node:fs/promises'
@@ -115,7 +115,7 @@ export async function createCropTestSessions(ctx: Context, accept: AcceptProposa
   ctx.effect(() => async () => { await Promise.all([...boundTools.values()].map(stop => stop())); boundTools.clear() }, 'Visual Curator crop-test scoped tools')
   await ctx.effect(async () => presets.register({
     id: CROP_TEST_PRESET, name: 'Visual Curator crop test', inCatalog: false,
-    plugins: [{ name: '@deepseek-ai/dsh-tool-executor-native' }],
+    plugins: [{ name: '@deepseek-ai/dsh-tool-registry-native' }],
   }), 'Visual Curator crop-test preset')
   await ctx.effect(async () => presets.register({
     id: EXPANSION_TEST_PRESET, name: 'Visual Curator expansion test', inCatalog: false, plugins: [],
@@ -143,7 +143,7 @@ export async function createCropTestSessions(ctx: Context, accept: AcceptProposa
   }
 
   function selectModel(agent: Agent, binding: CropTestBinding, reasoningEffort = binding.reasoningEffort): void {
-    agent.model.select({ provider: binding.provider, model: binding.model, ...(reasoningEffort ? { reasoningEffort: ReasoningEffortId(reasoningEffort) } : {}) })
+    agent.model.select({ provider: binding.provider, model: binding.model, ...(reasoningEffort ? { reasoningEffort: brandString<ReasoningEffortId>(reasoningEffort) } : {}) })
   }
 
   function requestState(agent: Agent, requestId: string): RequestStatus {
@@ -202,7 +202,7 @@ export async function createCropTestSessions(ctx: Context, accept: AcceptProposa
       await access(workspacePath, constants.W_OK)
       await requireVisionModel(llm, selected.provider, selected.model, signal)
       const effort = preferred?.provider === selected.provider && preferred.model === selected.model ? vision.reasoningEffort : undefined
-      const resolved = await llm.resolveCallConfig({ ...selected, ...(effort ? { reasoningEffort: ReasoningEffortId(effort) } : {}) }, signal)
+      const resolved = await llm.resolveCallConfig({ ...selected, ...(effort ? { reasoningEffort: brandString<ReasoningEffortId>(effort) } : {}) }, signal)
       signal.throwIfAborted()
       return { ...selected, workspaceId: workspace.id, workspacePath, ...(resolved.reasoningEffort ? { reasoningEffort: resolved.reasoningEffort } : {}) }
     },

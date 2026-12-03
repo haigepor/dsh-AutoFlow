@@ -46,6 +46,8 @@
 }
 
 .lead {
+  width: 16px;
+  height: 16px;
   display: grid;
   flex: none;
   place-items: center;

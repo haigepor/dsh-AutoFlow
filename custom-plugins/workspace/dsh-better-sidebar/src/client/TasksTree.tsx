@@ -4,7 +4,7 @@ import clsx from 'clsx'
 import {
   AgentAvatar, Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular,
   IconLoadingOutlineRegular, StateDot,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TasksAgentNode, TasksFoldNode, TasksNode, TasksWorkflowNode } from './tasks-model.ts'
 import { workflowNodeState } from './tasks-model.ts'
 import {

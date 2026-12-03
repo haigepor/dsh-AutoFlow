@@ -44,6 +44,20 @@ function augmentation(members: string, heritage = ''): string {
 const ENTRY = "    /** Retains a bridge entry. */\n    'plugin:bridge/entry': SavedEntry"
 
 describe('plugin record declarations', () => {
+  it('catalogs workspace plugin records and rejects another plugin namespace', () => {
+    const source = 'custom-plugins/workspace/dsh-plugin-bridge/src/records.ts'
+    const root = fixture({
+      'custom-plugins/workspace/dsh-plugin-bridge/package.json': '{"name":"dsh-plugin-bridge"}',
+      [source]: augmentation(ENTRY),
+    })
+    expect(collectPluginRecords(root)).toEqual([{
+      name: 'plugin:bridge/entry', owner: 'dsh-plugin-bridge', payload: 'SavedEntry',
+      doc: 'Retains a bridge entry.', source,
+    }])
+    put(root, source, augmentation(ENTRY.replace('plugin:bridge/', 'plugin:other/')))
+    expect(() => collectPluginRecords(root)).toThrow("must use 'plugin:bridge/<name>'")
+  })
+
   it.each(Object.entries(EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS))('retains the persisted namespace for %s', (directory, owner) => {
     const namespace = directory.split('/').at(-1)!
     const source = `${directory}/src/records.ts`
@@ -114,7 +128,7 @@ describe('plugin record declarations', () => {
       'packages/core/bridge/package.json': '{"name":"@deepseek-ai/dsh-experimental-bridge"}',
       'packages/core/bridge/src/records.ts': augmentation(ENTRY),
     })
-    expect(() => collectPluginRecords(root)).toThrow('must belong to a package declared experimental')
+    expect(() => collectPluginRecords(root)).toThrow('must belong to an experimental package')
   })
 
   it('requires the types module augmentation and verifiable package ownership', () => {

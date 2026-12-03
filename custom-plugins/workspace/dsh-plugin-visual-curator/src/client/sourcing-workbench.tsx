@@ -27,7 +27,7 @@ const candidateLabels = {
 } as const
 const candidateTones = {
   passed: 'success', blocked: 'danger', 'style-rejected': 'neutral', 'needs-review': 'warning', pending: 'info', error: 'danger',
-} as const satisfies Record<SourcingStatus, import('@deepseek-ai/dsh-client-ui-primitives').TagTone>
+} as const satisfies Record<SourcingStatus, import('@deepseek-ai/dsh-client-ui-primitives/client').TagTone>
 const runLabels = { running: 'sourcingRunRunning', complete: 'sourcingRunComplete', stopped: 'sourcingRunStopped', error: 'sourcingRunError' } as const
 const runDotStates = { running: 'ongoing', complete: 'done', stopped: 'idle', error: 'error' } as const
 const orientationLabels = { portrait: 'sourcingOrientationPortrait', any: 'sourcingOrientationAny', landscape: 'sourcingOrientationLandscape', squarish: 'sourcingOrientationSquarish' } as const
@@ -78,7 +78,7 @@ function canAcceptStyle(candidate: SourcingCandidate) {
 }
 
 /** @param React Shared React runtime. @param ui Shared controls. @returns Sourcing pages. */
-export function createSourcingWorkbench(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createSourcingWorkbench(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   const { Button, Checkbox, Input, Modal, SegmentedTabs, StateDot, Tag } = ui
   const SelectField = createSelectField(React, ui)
   const PotentialTag = createSourcingPotentialTag(React, ui)

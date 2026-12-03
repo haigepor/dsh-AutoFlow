@@ -1,5 +1,5 @@
 /** The final Session menu action hides an idle row from this browser's sidebar without changing its log. */
-import { IconTrashOutlineRegular, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconTrashOutlineRegular, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DismissSessionInjected, SessionMenuItemProps } from '../contract/slots.ts'
 
 /** Menu row (order 500): hide an idle Session from this browser sidebar and offer Undo in the shared notice. */

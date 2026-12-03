@@ -17,7 +17,7 @@ const gibibyte = 1024 ** 3
 const size = (bytes: number) => bytes >= gibibyte ? `${(bytes / gibibyte).toFixed(3)} GiB` : `${(bytes / 1024 ** 2).toFixed(2)} MiB`
 
 /** @param React Shared React instance. @param ui Existing modal and form primitives. @param loadPreview Profile-owned preview loader. @returns Storage management dialog. */
-export function createImageStorageDialog(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives'), loadPreview: typeof sharedPreviewLoader.load) {
+export function createImageStorageDialog(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client'), loadPreview: typeof sharedPreviewLoader.load) {
   const ReferencePreview = createReferencePreview(React, ui, loadPreview)
   const imageUrl = (id: string, thumbnail = false) => new URL(`api/visual-curator/resource?${new URLSearchParams({ storageFileId: id, ...(thumbnail ? { preview: 'thumbnail' } : {}) })}`, document.baseURI).href
   return function ImageStorageDialog({ invoke, actions, configuration, t, onClose, onChanged }: { invoke: DirectCropInvoke; actions: WorkbenchProps['actions']; configuration: ConfigurationView; t: WorkbenchText; onClose(): void; onChanged(): void }) {
@@ -28,7 +28,7 @@ export function createImageStorageDialog(React: typeof import('react'), ui: type
     const [deleteMode, setDeleteMode] = React.useState<'selected' | 'all' | null>(null)
     const [deleteStep, setDeleteStep] = React.useState(1), [deleteText, setDeleteText] = React.useState('')
     const [destination, setDestination] = React.useState('')
-    const migrationRequest = React.useRef<{ operationId: string; directory: string; sourceDirectory: string; confirm: true }>()
+    const migrationRequest = React.useRef<{ operationId: string; directory: string; sourceDirectory: string; confirm: true } | undefined>(undefined)
     const [error, setError] = React.useState(''), [notice, setNotice] = React.useState(''), [limit, setLimit] = React.useState(''), [confirming, setConfirming] = React.useState(false)
     const lifetime = React.useRef(new AbortController()), id = React.useId()
     const failureText = (failure: unknown, fallback: 'imageStorageReadError' | 'imageStorageCleanError' | 'imageStorageSaveError' | 'imageStorageMoveError') => {

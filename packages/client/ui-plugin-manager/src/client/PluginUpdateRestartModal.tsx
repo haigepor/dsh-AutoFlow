@@ -1,8 +1,8 @@
 /** Installed plugin updates apply automatically while their dismissible card reports progress. */
 import { useEffect, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { Button, IconCloseOutlineRegular, IconInfoOutlineRegular, IconRefreshOutlineRegular, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, IconCloseOutlineRegular, IconInfoOutlineRegular, IconRefreshOutlineRegular, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PluginManagerFace } from './manager-store.ts'
 import { hasPendingPluginUpdate } from './manager-store.ts'
 import { packageText } from './presentation.ts'

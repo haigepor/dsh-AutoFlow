@@ -1,15 +1,15 @@
 /** Download presentation using the shared controls; privileged operations stay in the shell preload. */
 import { useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives/src/Button.tsx'
-import { Input } from '@deepseek-ai/dsh-client-ui-primitives/src/Input.tsx'
-import { Menu } from '@deepseek-ai/dsh-client-ui-primitives/src/Menu.tsx'
-import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives/src/StateDot.tsx'
-import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/src/Tag.tsx'
-import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/src/Tooltip.tsx'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/src/client/Button.tsx'
+import { Input } from '@deepseek-ai/dsh-client-ui-primitives/src/client/Input.tsx'
+import { Menu } from '@deepseek-ai/dsh-client-ui-primitives/src/client/Menu.tsx'
+import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives/src/client/StateDot.tsx'
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/src/client/Tag.tsx'
+import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/src/client/Tooltip.tsx'
 import { IconChevronDownOutlineRegular, IconClockOutlineRegular, IconDownloadOutlineRegular,
   IconGaugeOutlineRegular, IconGlobeOutlineRegular, IconInfoOutlineRegular, IconPauseOutlineRegular,
-  IconPlayOutlineRegular, IconRefreshOutlineRegular, IconShieldOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/src/icons/index.tsx'
+  IconPlayOutlineRegular, IconRefreshOutlineRegular, IconShieldOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/src/client/icons/index.tsx'
 import type { DesktopUpdateState } from '../update-state.ts'
 import { DESKTOP_RELEASE_NOTE_CATEGORIES } from '../update-release-notes.ts'
 import { formatDesktopMessage, type DesktopMessages } from '../locale.ts'

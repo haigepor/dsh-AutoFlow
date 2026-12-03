@@ -3,14 +3,15 @@ import { z } from 'zod'
 import { mkdir } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
-import { AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { type AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { defineDomain, domainTable, type DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { imageTaskEvidenceSchema, imageGenerationIdSchema, type ImageTask, type ImageTaskRecord, type ImageTaskRepository } from '../images/types.ts'
 import { parseImageAssetId, parseImageTaskId, type ImageTaskId } from '../images/ids.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 const id = z.string().min(1).max(256)
 const opaqueId = id.regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/)
-const attachmentId = id.transform(value => AttachmentId(value))
+const attachmentId = id.transform(value => brandString<AttachmentId>(value))
 const dimensions = z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).strict()
 const mediaType = z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 const fileRef = z.object({ attachmentId, name: z.string(), bytes: z.number().int().nonnegative() }).strict()

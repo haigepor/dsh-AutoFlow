@@ -1,6 +1,6 @@
 /** Configuration restart waits for the launcher's replacement Host before reloading the browser. */
 import type { ClientRemote } from '@deepseek-ai/dsh-api-remotes/client'
-import { waitForAbortableDelay } from '@deepseek-ai/dsh-client-ui-primitives'
+import { waitForAbortableDelay } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 type RestartStatus = Extract<Awaited<ReturnType<ClientRemote['pluginManager']['restartStatus']>>, { ok: true }>['value']
 

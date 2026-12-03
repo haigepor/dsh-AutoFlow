@@ -62,7 +62,7 @@ import {
   type MenuEntry,
   type ReadBlockLabels,
   type TerminalBlockLabels,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { markdownTextProps } from './markdown-labels.tsx'
 import { rewriteProseLocalImageUrls } from './markdown-images.ts'
 import { hostTransportBase } from './desktop-env.ts'

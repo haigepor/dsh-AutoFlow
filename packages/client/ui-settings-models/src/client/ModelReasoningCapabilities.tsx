@@ -1,7 +1,7 @@
 /** Per-model effort subsets and advanced wire mappings. */
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { Menu, IconChevronDownOutlineRegular, IconThinkOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Menu, IconChevronDownOutlineRegular, IconThinkOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { FieldHelp } from './FieldHelp.tsx'
 import type { LlmModelReasoningInfo } from '@deepseek-ai/dsh-api-remotes/client'
 import type { DeepSeekModelDraft } from './DeepSeekModelsEditor.tsx'

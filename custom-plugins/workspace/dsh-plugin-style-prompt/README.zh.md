@@ -7,6 +7,8 @@ kind: "package-bundle"
 
 [English](README.md) | 中文
 
+本源码面向基于 DSH `0.2.3-alpha.3` 的 AutoFlow。
+
 ## Summary
 
 风格提示词提供 React Flow 画布，组织参考图片、风格分析、规则选择、新画面、双语提示词和图片生成。模型与附件复用当前 profile 的服务。生图需要明确注册的图片提供方；支持图片输入不代表能输出图片。画布和 Codex Subscription 集成使用配套的 AutoFlow Host 构建。

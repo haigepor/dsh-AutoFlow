@@ -1,12 +1,18 @@
 /** Profile-owned OpenAI image edits with durable, non-replayable operation receipts. */
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
+import { credentialRef, normalizeApiKey, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { defineDomain, domainTable, type DomainFacility } from '@deepseek-ai/dsh-storage-domain'
-import { LlmError, assertUsableApiKey, type ImageGenerationProvider, type ImageGenerationModel, type ImageGenerationSource, type ImageGenerationRequest, type ImageGenerationTask, type ImageGenerationId, type ImageGenerationTaskId, type GeneratedImage } from '@deepseek-ai/dsh-llm'
+import { LlmError, type ImageGenerationProvider, type ImageGenerationModel, type ImageGenerationSource, type ImageGenerationRequest, type ImageGenerationTask, type ImageGenerationId, type ImageGenerationTaskId, type GeneratedImage } from '@deepseek-ai/dsh-llm'
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import type { CuratorConfig } from './config.ts'
+
+function imageApiKey(raw: string, ref: string): string {
+  const checked = normalizeApiKey(raw)
+  if (checked.ok) return checked.value
+  throw new LlmError(`Visual Curator image source: ${ref} ${checked.reason === 'empty' ? 'is blank' : 'contains characters no HTTP header can carry'}; replace it with the raw OpenAI API key in image source settings.`, 'INVALID_CREDENTIAL')
+}
 
 export const officialImageProviderId = 'visual-curator-openai'
 const imageModelId = /^gpt-image-(?:2(?:$|[-.])|[3-9](?:$|[-.]))/
@@ -160,7 +166,7 @@ export async function openOfficialImageProvider(options: {
       const catalogs = await waitForCatalog(Promise.allSettled(options.config().imageSources.apiKeys.map(async profile => {
         const secret = await options.credentials.resolve(credentialRef(profile.credentialRef))
         signal?.throwIfAborted()
-        return secret?.value ? modelsFor(assertUsableApiKey(secret.value, 'Visual Curator image source', profile.credentialRef), reuseFailure) : []
+        return secret?.value ? modelsFor(imageApiKey(secret.value, profile.credentialRef), reuseFailure) : []
       })), signal)
       lifetime.signal.throwIfAborted()
       const models = [...new Map(catalogs.flatMap(result => result.status === 'fulfilled' ? result.value : []).map(model => [model.id, model])).values()].sort((left, right) => left.id === 'gpt-image-2' ? -1 : right.id === 'gpt-image-2' ? 1 : left.id.localeCompare(right.id))
@@ -175,7 +181,7 @@ export async function openOfficialImageProvider(options: {
         const secret = await options.credentials.resolve(credentialRef(profile.credentialRef))
         signal?.throwIfAborted()
         if (!secret?.value) return { id: profile.id, name: profile.label, available: false, models: [] }
-        try { return { id: profile.id, name: profile.label, available: true, models: await modelsFor(assertUsableApiKey(secret.value, 'Visual Curator image source', profile.credentialRef), reuseFailure) } }
+        try { return { id: profile.id, name: profile.label, available: true, models: await modelsFor(imageApiKey(secret.value, profile.credentialRef), reuseFailure) } }
         catch (error) {
           lifetime.signal.throwIfAborted()
           return { id: profile.id, name: profile.label, available: true, models: [], modelError: error instanceof LlmError ? error.code : 'IMAGE_MODEL_CATALOG_FAILED' }
@@ -195,7 +201,7 @@ export async function openOfficialImageProvider(options: {
       if (!profile) throw new LlmError('The selected OpenAI API key profile is unavailable', 'UNSUPPORTED_OPTION')
       const secret = await options.credentials.resolve(credentialRef(profile.credentialRef))
       if (!secret?.value) throw new LlmError('The selected OpenAI API key is unavailable', 'UNSUPPORTED_OPTION')
-      const key = assertUsableApiKey(secret.value, 'Visual Curator image source', profile.credentialRef)
+      const key = imageApiKey(secret.value, profile.credentialRef)
       request.signal.throwIfAborted()
       const models = await waitForCatalog(modelsFor(key, false), request.signal)
       request.signal.throwIfAborted()

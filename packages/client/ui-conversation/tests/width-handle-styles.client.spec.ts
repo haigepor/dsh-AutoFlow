@@ -7,10 +7,32 @@ const conversationCss = readFileSync(fileURLToPath(new URL(
   import.meta.url,
 )), 'utf8')
 
-describe('conversation width styles', () => {
-  it('leaves the reserved scrollbar gutter free of width handles', () => {
-    expect(conversationCss).toMatch(/\.scrollBody\s*\{[^}]*scrollbar-gutter:\s*stable;/s)
-    expect(conversationCss).not.toContain('.widthHandle')
+/** Return one stylesheet rule body for an exact class selector. */
+function rule(css: string, selector: string): string {
+  const match = new RegExp(`\\${selector}\\s*\\{([^}]*)\\}`, 's').exec(css)
+  expect(match, `missing ${selector} rule`).not.toBeNull()
+  return match?.[1] ?? ''
+}
+
+describe('conversation width handle styles', () => {
+  it('keeps the gutter hit target narrow', () => {
+    for (const side of ['left', 'right']) {
+      expect(conversationCss).toMatch(new RegExp(`\\.widthHandle\\[data-side='${side}'\\]\\s*\\{[^}]*width:\\s*min\\(\\s*10px`, 's'))
+    }
+  })
+
+  it('keeps the hover indicator compact', () => {
+    const indicator = rule(conversationCss, '.widthHandle::after')
+    expect(indicator).toMatch(/width:\s*2px/)
+    expect(indicator).toContain('var(--dsw-alias-scrollbar-bg-l1)')
+    expect(indicator).not.toContain('var(--dsw-alias-scrollbar-hover-l1)')
+    expect(indicator).toContain('var(--dsh-width-handle-pointer-y, 50%) - 36px')
+    expect(indicator).toContain('var(--dsh-width-handle-pointer-y, 50%) + 36px')
+  })
+
+  it('keeps one stacking rank below the composer in every drag state', () => {
+    expect(rule(conversationCss, '.widthHandle')).toMatch(/z-index:\s*0;/)
+    expect(conversationCss).not.toMatch(/\.widthHandle\[[^\]]*\][^{]*\{[^}]*z-index/s)
   })
 
   it('does not subtract right-rail clearance twice from the measured scrollport width', () => {
@@ -22,8 +44,8 @@ describe('conversation width styles', () => {
       + String.raw`calc\(100cqi - var\(--dsh-conversation-rail-clearance, 0px\)\)\s*\);`,
     ))
     expect(bodyRule).toMatch(new RegExp(
-      String.raw`--dsh-chat-content-width:\s*clamp\(\s*0px,\s*calc\(var\(--dsh-chat-available-width\) - `
-      + String.raw`var\(--dsh-chat-column-gutter\)\),\s*920px\s*\);`,
+      String.raw`--dsh-chat-content-width-resolved:\s*var\(--dsh-chat-user-width,\s*clamp\(\s*0px,\s*calc\(var\(--dsh-chat-available-width\) - `
+      + String.raw`var\(--dsh-chat-column-gutter\)\),\s*920px\s*\)\s*\);`,
     ))
     expect(bodyRule).not.toMatch(/--dsh-chat-content-width:[^;]*--dsh-conversation-rail-clearance/)
 

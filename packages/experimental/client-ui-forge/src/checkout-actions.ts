@@ -91,7 +91,7 @@ export async function commitFiles(
   // A staged deletion or rename has already removed its old path from the index, so `add` cannot name it again.
   const stage = [...new Set(selected.flatMap(file => file.index === 'D' && file.worktree === ' ' ? []
     : file.worktree === 'R' && file.originalPath !== null ? [file.originalPath, file.path] : [file.path]))]
-  const git = gitIn(ctx, config, session, status.root, signal, 'write')
+  const git = gitIn(ctx, config, session, status.root, signal, { purpose: 'write' })
   if (stage.length > 0) await git('add', ['add', '--all', '--', ...stage])
   await git('commit', ['commit', '--only', '-m', message, '--', ...names])
 }
@@ -112,7 +112,7 @@ export async function pushBranch(
     throw new RemoteError('forgePanel/git-invalid', 'Push requires a committed branch and a configured remote', {})
   }
   const destination = status.upstream?.startsWith(`${remote}/`) === true ? status.upstream.slice(remote.length + 1) : status.branch
-  const git = gitIn(ctx, config, session, status.root, signal, 'write')
+  const git = gitIn(ctx, config, session, status.root, signal, { purpose: 'write' })
   await git('push', ['push', '--porcelain', '--no-follow-tags', '--set-upstream', '--', remote, `HEAD:refs/heads/${destination}`])
 }
 
@@ -129,7 +129,7 @@ export async function switchBranch(
   ctx: Context, config: GitConfig, session: Session, status: ForgeGitStatus, branch: string, signal: AbortSignal,
 ): Promise<void> {
   if (status.files.length > 0) throw new RemoteError('forgePanel/git-invalid', 'Commit or otherwise handle uncommitted changes before switching branches', {})
-  const git = gitIn(ctx, config, session, status.root, signal, 'write')
+  const git = gitIn(ctx, config, session, status.root, signal, { purpose: 'write' })
   const found = await git('branch', ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], [0, 1])
   if (found.exitCode !== 0) throw new RemoteError('forgePanel/git-invalid', 'The selected local branch no longer exists', {})
   await git('switch', ['switch', '--no-guess', '--', branch])

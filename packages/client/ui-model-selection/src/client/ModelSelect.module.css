@@ -132,6 +132,10 @@
   --dsh-model-option-selected-hover: color-mix(in srgb, var(--dsw-alias-state-business-primary) 20%, var(--dsh-model-menu-surface));
 }
 
+.settingsMenu {
+  width: min(240px, calc(100vw - 24px));
+}
+
 .status,
 .empty {
   padding: 8px;
@@ -390,7 +394,7 @@
   flex: 0 0 auto;
   width: 12px;
   height: 12px;
-  color: var(--dsw-alias-menu-icon);
+  color: var(--dsw-alias-label-tertiary);
 }
 .modelMenu {
   box-sizing: border-box;

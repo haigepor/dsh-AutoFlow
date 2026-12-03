@@ -1,6 +1,6 @@
 /** Recovery delays release both browser resources on completion and owner cancellation. */
 import { afterEach, expect, it, vi } from 'vitest'
-import { waitForAbortableDelay } from '../src/abortable-delay.ts'
+import { waitForAbortableDelay } from '../src/client/abortable-delay.ts'
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 

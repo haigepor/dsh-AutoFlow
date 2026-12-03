@@ -9,7 +9,9 @@
  * surface. Application zoom is owned by the desktop shortcut adapter.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import type { BoundActions } from '@deepseek-ai/dsh-client-ui-slots'
+import type { BoundActions, RootStandardSourceContribution, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
+import type { NormalizedBinding } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 // Type-only: the ctx.configForms Context merge. Cross-plugin collaboration
 // goes through the service, never a value import (client bundle purity gate).
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -20,7 +22,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { ThemeSettingsPageInjected } from './ThemeSettingsPage.tsx'
 import { ThemeSettingsPage } from './ThemeSettingsPage.tsx'
 import { createThemePageStore } from './settings-store.ts'
-import { ICON_SYMBOLS, type IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives'
+import { ICON_SYMBOLS, type IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { installIconSprite, type IconReplacements } from './icon-sprite.ts'
 import { installThemeStyles } from './styles.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type ThemeKey } from './locales.ts'
@@ -49,10 +51,27 @@ export type { FontFamilies, FontRole, FontSizes } from '../theme-settings.ts'
 /** Namespace owning this feature's settings-row copy. */
 export const SETTINGS_NS = 'settings.theme'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The Appearance settings row's copy. */
     'settings.theme': ThemeKey
+  }
+  interface GlobalStandardProps {
+    /**
+     * Select from the current theme snapshot; the component rerenders when the selected value changes. A plugin whose
+     * components read it injects `theme`, so it starts after the prop is published and unloads when it is withdrawn.
+     *
+     * Branch light and dark presentation only on `active.colorScheme` (`'light' | 'dark'`): `preference` may be
+     * `system`, and `active.id` may name a registered custom theme. To follow palette changes, select `s => s.active`:
+     * it is a new object when the theme switches or a token override layer changes. Without override layers a font
+     * size or font list change keeps the same object; while a layer exists every change, including a font change,
+     * yields a new one. Read color values from an element's computed style, not from `active.tokens`, which holds only
+     * a custom theme's overrides.
+     * @param selector - derives the value the component uses from the snapshot.
+     * @param isEqual - optional equality for the selected value; `Object.is` when omitted.
+     * @returns the selected value for the current snapshot.
+     */
+    useTheme: SnapshotSelectorHook<ThemeSnapshot>
   }
 }
 
@@ -248,6 +267,7 @@ export class ThemeRuntime {
     }
     ctx.effect(() => host.subscribe(() => { this.adopt() }), 'ui-theme: settings scope adoption')
     this.adopt()
+    installFontSizeShortcuts(ctx, (delta) => { this.adjustFontSizes(delta) })
   }
 
   /**
@@ -313,6 +333,29 @@ export class ThemeRuntime {
     this.fontSizes = Object.freeze({ ...this.fontSizes, [role]: px })
     this.fontSize = this.fontSizes.text
     this.persist(spec.field, px)
+    this.publish()
+  }
+
+  /** Step text, code and terminal sizes in one persisted mutation, bounded by each role's range. */
+  private adjustFontSizes(delta: 1 | -1): void {
+    const fontSizes = { ...this.fontSizes }
+    const fields: Record<string, number> = {}
+    for (const role of FONT_ROLES) {
+      const { field, min, max } = FONT_SIZE_SPECS[role]
+      const px = Math.max(min, Math.min(max, fontSizes[role] + delta))
+      if (px === fontSizes[role]) continue
+      fontSizes[role] = px
+      fields[field] = px
+    }
+    const ops = Object.entries(fields).map(([field, value]) => ({ op: 'set' as const, path: [field], value }))
+    if (ops.length === 0) return
+    this.fontSizes = Object.freeze(fontSizes)
+    this.fontSize = fontSizes.text
+    for (const [field, value] of Object.entries(fields)) this.pendingValues.set(field, value)
+    void this.host.mutate(ops).then(
+      () => { this.settleWrites(fields) },
+      () => { this.settleWrites(fields) },
+    )
     this.publish()
   }
 
@@ -743,6 +786,39 @@ function dynamicToken(name: string): ThemeTokenInspection {
   }
 }
 
+/** Register desktop font-size keys when keyboard and locale services are available. */
+function installFontSizeShortcuts(ctx: ClientContext, adjust: (delta: 1 | -1) => void): void {
+  ctx.inject(['shortcuts', 'locale'], (scope) => {
+    if (scope.shortcuts.runtime !== 'desktop') return
+    const t = scope.locale.bind(SETTINGS_NS)
+    const combinations: { binding: NormalizedBinding; delta: 1 | -1 }[] = []
+    // Fixed bindings drive both reservation and matching.
+    for (const [direction, code, delta] of [['increase', 'Equal', 1], ['decrease', 'Minus', -1]] as const) {
+      const binding = { code, modifiers: ['primary', 'alt'] as const }
+      const bindings = direction === 'increase'
+        ? [binding, { code, modifiers: ['primary', 'alt', 'shift'] as const }] as const : [binding] as const
+      for (const candidate of bindings) {
+        combinations.push({ binding: scope.shortcuts.describeBinding(candidate).binding as NormalizedBinding, delta })
+      }
+      scope.effect(() => scope.shortcuts.registerFixed({
+        id: `fontSize.${direction}` as ShortcutCommandId, label: () => t(`fontSize.text.${direction}`),
+        keys: scope.shortcuts.describeBinding(binding).keys,
+        bindings, group: 'application',
+      }), `ui-theme: ${direction} font size reference`)
+    }
+    scope.effect(() => scope.shortcuts.observeFixedInput((input) => {
+      if (input.type === 'reset') return
+      const { gesture, context } = input
+      if (gesture.composing || gesture.defaultPrevented || gesture.repeat || context.region === 'terminal') return
+      const matched = combinations.find(({ binding }) => binding.code === gesture.code
+        && (['control', 'alt', 'shift', 'meta'] as const).every(modifier => gesture[modifier] === binding.modifiers.includes(modifier)))
+      if (matched === undefined) return
+      input.consume()
+      adjust(matched.delta)
+    }), 'ui-theme: font size input')
+  })
+}
+
 /**
  * Required services: settings transport plus slots/locale for the Appearance
  * row. `remote` carries the forwarded settings invalidation that
@@ -751,9 +827,11 @@ function dynamicToken(name: string): ThemeTokenInspection {
 export const inject = ['slots', 'locale', 'remote', 'configForms']
 
 /**
- * Client plugin body: provide the theme service and register the
- * feature-owned Appearance and font settings rows into the General section's item
- * slot (a feature owns its settings surface).
+ * Client plugin body: publish the `useTheme` standard prop, provide the theme
+ * service, and register the feature-owned Appearance and font settings rows
+ * into the General section's item slot (a feature owns its settings surface).
+ * Desktop font-size shortcuts share all three font-size settings when the
+ * keyboard service is available.
  * @param ctx - client cordis context.
  */
 export function apply(ctx: ClientContext): void {
@@ -761,6 +839,15 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(SETTINGS_NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-theme: settings row dictionaries')
   const host = ctx.configForms.get<ThemeSettings>(THEME_SETTINGS_NAMESPACE)
   const theme = new ThemeRuntime(ctx, host)
+  // Published before the service, so a plugin that injects `theme` always finds `useTheme`.
+  ctx.slots.provideRoot({
+    hooks: {
+      theme: {
+        getSnapshot: () => theme.getTheme(),
+        subscribe: listener => ctx.on('theme/change', () => { listener() }),
+      },
+    },
+  } satisfies RootStandardSourceContribution)
   ctx.provide('theme', theme)
   installIconSprite(ctx, theme.getTheme().active.icons)
 

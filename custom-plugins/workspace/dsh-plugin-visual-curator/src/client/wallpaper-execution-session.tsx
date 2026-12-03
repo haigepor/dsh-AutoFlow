@@ -5,7 +5,7 @@
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
-import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { createWallpaperCanvas } from './wallpaper-canvas.tsx'
 import type { WorkbenchText } from './workbench-locale.ts'
 import { describeWallpaperPreparationRequest } from './wallpaper-conversation.tsx'
@@ -80,7 +80,7 @@ export function wallpaperExecutionSessions(control: Pick<Control, 'value' | 'ite
 }
 
 /** @param React Shared runtime. @param ui Existing controls. @returns Navigation and live native conversation shared by both canvases. */
-export function createWallpaperExecutionSession(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createWallpaperExecutionSession(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   const StageReasoning = createWallpaperStageReasoning(React, ui)
   function usePane(scope: string) {
     const [state, setState] = React.useState<{ scope: string; phase: 'closed' | 'open' | 'closing'; role: WallpaperExecutionRole; transcript?: boolean; worker?: (WallpaperWorkerSession & { imageVersionId?: string | undefined }) | undefined }>({ scope, phase: 'closed', role: 'root' })
@@ -255,7 +255,7 @@ export function createWallpaperExecutionSession(React: typeof import('react'), u
     if (!target) return null
     const style: import('react').CSSProperties & { '--vc-session-width': string } = { '--vc-session-width': `${pane.width}px` }
     return <div className="vc-crop-test-session-shell" data-pane-state={pane.phase} data-overlay={pane.overlay || undefined} style={style}
-      aria-hidden={pane.phase !== 'open' || undefined} {...pane.phase === 'open' ? {} : { inert: '' }}
+      aria-hidden={pane.phase !== 'open' || undefined} inert={pane.phase !== 'open'}
       onAnimationEnd={event => { if (event.target === event.currentTarget && pane.phase === 'closing') pane.finishClose() }}>
       <aside id={pane.id} ref={pane.panel} tabIndex={-1} className="vc-crop-test-session" aria-label={t(role === 'root' ? 'preparationPreviewRoot' : role === 'crop' ? 'preparationPreviewCropReceipt' : 'preparationPreviewExpansionReceipt')}
         data-resizing={pane.resizing || undefined} onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); pane.close() } }}>

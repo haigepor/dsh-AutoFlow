@@ -123,6 +123,8 @@ export interface PoolAdapterOptions {
   maxRequestImageBytes: number
   maxRequestImages: number
   imageOffloadCountQuantum: number
+  /** Fixed divisor of the total image-byte budget, independent of the request image count. */
+  requestImageBudgetCount: number
   requestImagePixelBudget: number
   requestImageMaxBytes: number
   resolveAttachments?: PiAiAdapterOptions['resolveAttachments']

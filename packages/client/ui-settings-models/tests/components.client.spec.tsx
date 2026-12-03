@@ -2,7 +2,7 @@ import { es, fr, de, ru, pt } from '../src/client/locales.ts'
 // @vitest-environment jsdom
 /** Section, setup-card, and hand-written editor behavior over a scripted wire face. */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Schema from '@deepseek-ai/schemastery'
 import { Context } from '@deepseek-ai/cordis'
 import { bindSnapshotSelector, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
@@ -14,11 +14,12 @@ import {
   ModelsSection, needsSetup, providerCopy, providerTargetLabel, removeProviderProfile,
 } from '../src/client/ModelsSection.tsx'
 import type { ModelsSectionInjected, ModelsSectionProps } from '../src/client/ModelsSection.tsx'
+import { protocolLabel } from '../src/client/protocol-label.ts'
 import { ApiKeyInput } from '../src/client/ApiKeyInput.tsx'
 import { ProviderEditor, pathOps } from '../src/client/ProviderEditor.tsx'
 import type { ProviderEditorProps } from '../src/client/ProviderEditor.tsx'
 import {
-  DeepSeekModelsEditor, formatCapacity, modelDrafts, parseCapacity, validateDeepSeekModels,
+  DeepSeekModelsEditor, formatCapacity, modelDrafts, modelRowFailures, parseCapacity, validateDeepSeekModels,
 } from '../src/client/DeepSeekModelsEditor.tsx'
 import { apiKeyFailure } from '../src/client/apiKey.ts'
 import { providerResetTarget, resetProviderConfiguration } from '../src/client/provider-reset.ts'
@@ -29,10 +30,29 @@ import type { ModelsOperations } from '../src/client/operations.ts'
 import type { ProviderRow } from '../src/client/store.ts'
 import { en } from '../src/client/locales.ts'
 import { settingsSchema } from './settings-schema.client.ts'
+import { EditorFooter } from '../src/client/EditorFooter.tsx'
 
-afterEach(cleanup)
+beforeEach(() => { vi.spyOn(document, 'hasFocus').mockReturnValue(true) })
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 const t: ModelsSectionInjected['t'] = key => en[key]
+
+it('keeps header actions without an empty sticky footer and shows a refused save beside the card', () => {
+  const target = document.createElement('div')
+  document.body.append(target)
+  const props = {
+    t, busy: false, submitDisabled: false,
+    submitLabelKey: 'apply' as const, submitBusyLabelKey: 'applying' as const,
+    onCancel: vi.fn(), onSubmit: vi.fn(), actionsTarget: target, sticky: true,
+  }
+  const view = render(<EditorFooter {...props}>{null}</EditorFooter>)
+  expect(within(target).getByRole('button', { name: en.apply })).toBeTruthy()
+  expect(view.container.querySelector('[class*="editorFooter"]')).toBeNull()
+  view.rerender(<EditorFooter {...props}><p role="alert">Save refused</p></EditorFooter>)
+  expect(view.getByRole('alert').textContent).toBe('Save refused')
+  expect(view.container.querySelector('[class*="editorFooterSticky"]')).toBeNull()
+  target.remove()
+})
 const OPENAI_TARGET = { provider: 'openai', displayName: 'openai' }
 const openaiCopy = (template: string): string => providerCopy(template, OPENAI_TARGET)
 const DEEPSEEK_TARGET = { provider: 'deepseek-official', displayName: 'DeepSeek' }
@@ -46,8 +66,38 @@ function expectFieldHelp(title: string, text: string): void {
 }
 
 /** Open one row's capacity disclosure (1-based, as the labels read). */
+/** One model row's fold button (1-based, as the labels read). */
+function rowToggle(position: number): HTMLElement {
+  return screen.getByLabelText(`${en.modelAdvanced} ${String(position)}`)
+}
+
+/** Unfold one model row, where its fields live; a row that is already unfolded stays so. */
 function expandRow(position: number): void {
-  fireEvent.click(screen.getByLabelText(`${en.modelAdvanced} ${String(position)}`))
+  const toggle = rowToggle(position)
+  if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
+}
+
+/** The footer of the one editor card on the page, found by its commit label: its notes and its two actions. */
+function editorFooter(submitLabel: string = en.apply): HTMLElement {
+  const footer = screen.getByText(submitLabel).closest<HTMLElement>('[class*="editorFooter"]')
+  if (footer === null) throw new Error('the editor card has no footer')
+  return footer
+}
+
+/** The notes of the one editor card on the page: what its footer says before its actions. */
+function editorNotes(submitLabel: string = en.apply): string | null {
+  return editorFooter(submitLabel).querySelector('[class*="editorNotes"]')?.textContent ?? null
+}
+
+/**
+ * The reason a refused save put under one model field: the text the invalid
+ * input is described by, inside the input's own label. Null while the field is
+ * not marked.
+ */
+function refusalOf(field: HTMLElement): string | null {
+  if (field.getAttribute('aria-invalid') !== 'true') return null
+  const reason = field.ownerDocument.getElementById(field.getAttribute('aria-describedby') ?? '')
+  return reason?.textContent ?? null
 }
 
 /** Choose a catalog provider through the same menu the page exposes. */
@@ -61,15 +111,16 @@ function capacityInputs(label: string): HTMLInputElement[] {
   return screen.getAllByLabelText<HTMLInputElement>(new RegExp(label))
 }
 
-const PiAiConfig = Schema.object({
-  providers: Schema.dict(Schema.object({
-    apiKeyEnv: Schema.string().role('credential-ref'),
-    api: Schema.union(['openai-completions', 'openai-responses', 'anthropic-messages']),
-    baseURL: Schema.string(),
-    reasoning: Schema.union(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
-    headers: Schema.dict(Schema.string()),
-  })),
+/** Form of one pi-ai route's profile: a dict entry of the adapter row, and the whole form of a provider row. */
+const PiAiProfile = Schema.object({
+  apiKeyEnv: Schema.string().role('credential-ref'),
+  api: Schema.union(['openai-completions', 'openai-responses', 'anthropic-messages']),
+  baseURL: Schema.string(),
+  reasoning: Schema.union(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
+  headers: Schema.dict(Schema.string()),
 })
+
+const PiAiConfig = Schema.object({ providers: Schema.dict(PiAiProfile) })
 
 const DeepSeekConfig = Schema.object({
   apiKeyEnv: Schema.string().role('credential-ref'),
@@ -306,6 +357,12 @@ function authHelpText(): string | null {
   return screen.getByRole('dialog', { name: en.keyInput }).querySelector('p')?.textContent ?? null
 }
 
+/** Open the input of a saved key through its replace action. */
+function replaceSavedKey(): HTMLInputElement {
+  fireEvent.click(screen.getByRole('button', { name: en.keyReplace }))
+  return screen.getByLabelText<HTMLInputElement>(en.keyInput)
+}
+
 /** One recorded child-slot dispatch: seat name, owner share, kind options. */
 type RenderSlotCall = [name: string, owner: Record<string, unknown>, opts?: { entryKey?: string }]
 
@@ -465,7 +522,7 @@ describe('ModelsSection', () => {
     await screen.findByRole('button', { name: openaiCopy(en.editProvider) })
     expect(view.container.querySelector('[data-models-skeleton]')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: openaiCopy(en.editProvider) }))
-    const input = screen.getByLabelText<HTMLInputElement>(en.keyInput)
+    const input = replaceSavedKey()
     fireEvent.change(input, { target: { value: 'sk-draft' } })
     scripted.face.llm.listProviders.mockRejectedValueOnce(new Error('directory unavailable'))
     await act(async () => { await controller.load() })
@@ -523,7 +580,9 @@ describe('ModelsSection', () => {
     fireEvent.click(screen.getByRole('button', { name: `${en.modelAdvanced} 1` }))
     fireEvent.change(screen.getByLabelText(`${en.contextWindow} 1`), { target: { value: 'unreadable' } })
     fireEvent.click(screen.getByRole('button', { name: en.providerModelDone }))
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.apply }).disabled).toBe(true)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.apply }).disabled).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: en.apply }))
+    fireEvent.click(screen.getByRole('button', { name: en.providerModelDone }))
     expect(screen.getByText(`${en.model} 1: ${en.modelContextInvalid}`)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: `${en.modelAdvanced} 1` }))
     expect(screen.getByLabelText<HTMLInputElement>(`${en.contextWindow} 1`).value).toBe('unreadable')
@@ -655,7 +714,7 @@ describe('ModelsSection', () => {
     await mountFace(scripted)
     expect(screen.getByRole('alert').textContent).toBe(failure)
     fireEvent.click(screen.getByRole('button', { name: openaiCopy(en.editProvider) }))
-    expect(await screen.findByLabelText(en.keyInput)).toBeTruthy()
+    expect(screen.getByRole('button', { name: en.keyReplace })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: en.cancel }))
     expect(screen.getByRole('button', { name: en.add })).toBeTruthy()
   })
@@ -733,9 +792,16 @@ describe('ModelsSection', () => {
       { provider: 'deepseek-official', displayName: 'DeepSeek', settingsNs: 'llm-deepseek', settingsPath: [], active: true },
       { provider: 'openai', displayName: 'openai', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'openai'], active: true },
     ].map(({ active: _active, ...entry }) => entry)
-    face.llm.listConfigurableProviders.mockImplementation(() => Promise.resolve(remoteOk(directory)))
+    const answer = Promise.withResolvers<ReturnType<typeof remoteOk<typeof directory>>>()
+    face.llm.listConfigurableProviders.mockImplementation(() => answer.promise)
+    // The refresh first renders its loading frame over the previous directory, which still has the row.
+    let refresh: Promise<void> | undefined
+    await act(async () => { refresh = controller.load() })
     renderSlot.mockClear()
-    await act(async () => { await controller.load() })
+    await act(async () => {
+      answer.resolve(remoteOk(directory))
+      await refresh
+    })
     // The draft card is still open while its row is gone from the directory.
     expect(screen.getByLabelText(en.keyInput)).toBeTruthy()
     renderSlot.mockClear()
@@ -786,6 +852,7 @@ describe('ModelsSection', () => {
       entry,
       configured: true,
       removable: false,
+      adapterNs: 'llm-deepseek',
       apiKeyEnv: 'X',
       credential,
     })
@@ -793,6 +860,9 @@ describe('ModelsSection', () => {
     expect(needsSetup(row({ configured: true, writable: true }), false)).toBe(false)
     const nested = { ...row(undefined), entry: { ...entry, settingsPath: ['providers', 'x'] } }
     expect(needsSetup(nested, false)).toBe(false)
+    // A pi-ai provider row is one that a composition layer added, so it waits for its key as an ordinary row.
+    const providerRow = { ...row(undefined), entry: { ...entry, settingsNs: 'hub-team' }, adapterNs: 'llm-pi-ai' }
+    expect(needsSetup(providerRow, false)).toBe(false)
     // A user who can already reach some provider is not in the first-run
     // posture, so nothing on the page opens itself.
     expect(needsSetup(row(undefined), true)).toBe(false)
@@ -847,6 +917,7 @@ describe('ModelsSection', () => {
     }))
     const { face, mutate } = scriptedFace({ set })
     const onClose = vi.fn()
+    const onSubmitCredential = vi.fn()
     const { ProviderEditor } = await import('../src/client/ProviderEditor.tsx')
 
     render(<ProviderEditor
@@ -866,6 +937,7 @@ describe('ModelsSection', () => {
       submitLabelKey="onboardingSave"
       submitBusyLabelKey="onboardingSaving"
       onClose={onClose}
+      onSubmitCredential={onSubmitCredential}
     />)
 
     const key = screen.getByLabelText<HTMLInputElement>(en.keyInput)
@@ -875,18 +947,36 @@ describe('ModelsSection', () => {
     expect(save.disabled).toBe(true)
     expect(screen.getByText(en.onboardingLater)).toBeTruthy()
     expect(screen.queryByText(en.customized)).toBeNull()
+    expect(screen.queryByText(en.models)).toBeNull()
     expect(screen.queryByLabelText(en.baseUrl)).toBeNull()
+    // A form this short never scrolls its actions out of view, so its footer does not stick.
+    expect(editorFooter(en.onboardingSave).className).not.toContain('editorFooterSticky')
 
     fireEvent.change(key, { target: { value: '   ' } })
     expect(screen.getByText(en.keyRequired)).toBeTruthy()
     expect(key.getAttribute('aria-invalid')).toBe('true')
     expect(save.disabled).toBe(true)
 
+    // An ill-formed key leaves Save available; pressing it stores nothing and
+    // returns the keyboard to the field.
+    fireEvent.change(key, { target: { value: 'DEEPSEEK_API_KEY=sk-onboarding' } })
+    expect(screen.getByText(en.keyIllegalCharacters)).toBeTruthy()
+    expect(key.getAttribute('aria-invalid')).toBe('true')
+    expect(save.disabled).toBe(false)
+    save.focus()
+    fireEvent.click(save)
+    expect(document.activeElement).toBe(key)
+    expect(onSubmitCredential).not.toHaveBeenCalled()
+    expect(set).not.toHaveBeenCalled()
+
     fireEvent.change(key, { target: { value: '  sk-onboarding  ' } })
     expect(screen.queryByText(en.keyRequired)).toBeNull()
+    expect(screen.queryByText(en.keyIllegalCharacters)).toBeNull()
+    expect(key.getAttribute('aria-invalid')).toBe('false')
     expect(save.disabled).toBe(false)
     fireEvent.click(save)
 
+    expect(onSubmitCredential).toHaveBeenCalledOnce()
     expect(await screen.findByText(en.onboardingSaving)).toBeTruthy()
     expect(set).toHaveBeenCalledWith('DEEPSEEK_API_KEY', 'sk-onboarding')
     expect(mutate).not.toHaveBeenCalled()
@@ -984,6 +1074,7 @@ describe('ModelsSection', () => {
     expectFieldHelp(en.baseUrl, en.deepSeekEndpointHint)
     fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'sk-messages-test' } })
     fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://messages.example/anthropic' } })
+    expandRow(1)
     fireEvent.change(screen.getByLabelText(`${en.modelName} 1`), { target: { value: 'Messages Flash' } })
     fireEvent.click(screen.getByText(en.apply))
     await waitFor(() => { expect(set).toHaveBeenCalledWith('DEEPSEEK_API_KEY', 'sk-messages-test') })
@@ -1003,13 +1094,85 @@ describe('ModelsSection', () => {
   it('rejects duplicate DeepSeek model ids before writing', async () => {
     const { mutate } = await mountDeepSeekFields()
     fireEvent.click(screen.getByText(en.customized))
-    fireEvent.click(screen.getByRole('button', { name: en.addModel }))
-    const ids = screen.getAllByLabelText(new RegExp(en.modelId))
-    fireEvent.change(ids[2] as HTMLInputElement, { target: { value: 'deepseek-v4-flash' } })
-    fireEvent.click(screen.getByText(en.apply))
+    fireEvent.click(screen.getByText(en.addModel))
+    const id = screen.getByLabelText<HTMLInputElement>(`${en.modelId} 3`)
+    fireEvent.change(id, { target: { value: 'deepseek-v4-flash' } })
+    // Nothing is marked while the row is typed, and Apply stays available.
+    expect(refusalOf(id)).toBeNull()
+    expect(screen.queryByText(en.modelIdDuplicate)).toBeNull()
+    expect(screen.getByText<HTMLButtonElement>(en.apply).disabled).toBe(false)
 
-    await screen.findByText(`Model 3: ${en.modelIdDuplicate}`)
+    fireEvent.click(screen.getByText(en.apply))
+    // The refused field says why under its own input and takes the keyboard;
+    // the footer that stays in view names no row.
+    expect(refusalOf(id)).toBe(en.modelIdDuplicate)
+    expect(id.closest('[data-row-key]')?.hasAttribute('data-invalid')).toBe(true)
+    expect(document.activeElement).toBe(id)
+    expect(editorNotes()).toBe('')
+    expect(editorFooter().className).toContain('editorFooterSticky')
     expect(mutate).not.toHaveBeenCalled()
+
+    fireEvent.change(id, { target: { value: 'deepseek-v4-max' } })
+    expect(refusalOf(id)).toBeNull()
+    expect(screen.queryByText(en.modelIdDuplicate)).toBeNull()
+    expect(id.closest('[data-row-key]')?.hasAttribute('data-invalid')).toBe(false)
+  })
+
+  it('marks every refused model field on its own row, unfolds what hides them, and writes once each is fixed', async () => {
+    const { mutate } = await mountDeepSeekFields({
+      mutate: vi.fn(() => Promise.resolve(remoteOk(wireNamespaces()[0]))),
+    })
+    fireEvent.click(screen.getByText(en.customized))
+    const field = (label: string, position: number) => screen.getByLabelText<HTMLInputElement>(`${label} ${String(position)}`)
+    const marked = () => [...document.querySelectorAll('[data-row-key]')].map(row => row.hasAttribute('data-invalid'))
+    // An output cap nobody can read on a row that is folded again, a row with
+    // no ID, and a row repeating the first row's ID, all under a folded list.
+    expandRow(2)
+    fireEvent.change(field(en.maxTokens, 2), { target: { value: 'plenty' } })
+    fireEvent.click(rowToggle(2))
+    fireEvent.click(screen.getByText(en.addModel))
+    fireEvent.click(screen.getByText(en.addModel))
+    fireEvent.change(field(en.modelId, 4), { target: { value: 'deepseek-v4-flash' } })
+    fireEvent.click(screen.getByRole('button', { name: en.models }))
+    expect(marked()).toEqual([false, false, false, false])
+
+    fireEvent.click(screen.getByText(en.apply))
+    expect(mutate).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: en.models }).getAttribute('aria-expanded')).toBe('true')
+    // A row that passes stays folded and unmarked.
+    expect(rowToggle(1).getAttribute('aria-expanded')).toBe('false')
+    expect(marked()).toEqual([false, true, true, true])
+    expect(refusalOf(field(en.maxTokens, 2))).toBe(en.modelMaxTokensInvalid)
+    expect(refusalOf(field(en.contextWindow, 2))).toBeNull()
+    expect(refusalOf(field(en.modelId, 3))).toBe(en.modelIdRequired)
+    expect(refusalOf(field(en.modelId, 4))).toBe(en.modelIdDuplicate)
+    expect(document.activeElement).toBe(field(en.maxTokens, 2))
+
+    // Each mark leaves with its own fault.
+    fireEvent.change(field(en.maxTokens, 2), { target: { value: '64K' } })
+    expect(marked()).toEqual([false, false, true, true])
+    fireEvent.change(field(en.modelId, 3), { target: { value: 'private-preview' } })
+    expect(marked()).toEqual([false, false, false, true])
+    expect(refusalOf(field(en.modelId, 4))).toBe(en.modelIdDuplicate)
+    fireEvent.change(field(en.modelId, 4), { target: { value: 'private-preview-2' } })
+    expect(document.querySelector('[aria-invalid="true"]')).toBeNull()
+
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
+    expect(mutate.mock.calls[0]).toEqual([
+      'llm-deepseek',
+      [{
+        op: 'set',
+        path: ['models'],
+        value: [
+          DEFAULT_DEEPSEEK_MODELS[0],
+          { ...DEFAULT_DEEPSEEK_MODELS[1], maxTokens: 64_000 },
+          { id: 'private-preview' },
+          { id: 'private-preview-2' },
+        ],
+      }],
+      0,
+    ])
   })
 
   it('validates every adapter-owned model catalog invariant', () => {
@@ -1034,6 +1197,25 @@ describe('ModelsSection', () => {
     expect(validateDeepSeekModels([{ id: 'model', maxTokens: 0 }]))
       .toEqual({ index: 0, key: 'modelMaxTokensInvalid' })
     expect(validateDeepSeekModels([{ id: 'model', maxTokens: 8192 }])).toBeUndefined()
+  })
+
+  it('reports every failing field of every row, and the first of them as the catalog failure', () => {
+    const models = [
+      { id: 'model', name: '', maxTokens: 0 },
+      { id: 'fine', contextWindow: 131_072 },
+      { id: ' model ', contextWindow: 1.5, maxTokens: null },
+      {},
+    ]
+    expect(modelRowFailures(models).map(row => [...row])).toEqual([
+      [['name', 'modelNameInvalid'], ['maxTokens', 'modelMaxTokensInvalid']],
+      [],
+      [['id', 'modelIdDuplicate'], ['contextWindow', 'modelContextInvalid'], ['maxTokens', 'modelMaxTokensInvalid']],
+      [['id', 'modelIdRequired']],
+    ])
+    expect(validateDeepSeekModels(models)).toEqual({ index: 0, key: 'modelNameInvalid' })
+    // A value that is not a list has no rows to refuse.
+    expect(modelRowFailures(undefined)).toEqual([])
+    expect(modelRowFailures('models')).toEqual([])
   })
 
   it('reads context windows written as counts, thousands, or millions', () => {
@@ -1074,7 +1256,6 @@ describe('ModelsSection', () => {
     const { mutate } = await mountDeepSeekFields({
       mutate: vi.fn(() => Promise.resolve(remoteOk(wireNamespaces()[0]))),
     })
-    fireEvent.click(screen.getByText(en.customized))
     expandRow(1)
     expandRow(2)
     const windows = capacityInputs(en.contextWindow)
@@ -1124,8 +1305,17 @@ describe('ModelsSection', () => {
     expect((windows[0] as HTMLInputElement).value).toBe('1 gazillion')
 
     fireEvent.click(screen.getByText(en.apply))
-    await screen.findByText(`Model 1: ${en.modelContextInvalid}`)
     expect(mutate).not.toHaveBeenCalled()
+    // The reason sits under the text it refuses, which takes the keyboard.
+    expect(refusalOf(windows[0] as HTMLInputElement)).toBe(en.modelContextInvalid)
+    expect(refusalOf(windows[1] as HTMLInputElement)).toBeNull()
+    expect(document.activeElement).toBe(windows[0])
+    expect((windows[0] as HTMLInputElement).value).toBe('1 gazillion')
+    expect(editorNotes()).toBe('')
+
+    fireEvent.change(windows[0] as HTMLInputElement, { target: { value: '512K' } })
+    expect(refusalOf(windows[0] as HTMLInputElement)).toBeNull()
+    expect(screen.queryByText(en.modelContextInvalid)).toBeNull()
   })
 
   it.each([
@@ -1199,7 +1389,7 @@ describe('ModelsSection', () => {
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
     expandRow(1)
     expandRow(2)
-    expandRow(3)
+    expect(rowToggle(3).getAttribute('aria-expanded')).toBe('true')
     fireEvent.change(windows()[0] as HTMLInputElement, { target: { value: 'top text' } })
     fireEvent.blur(windows()[0] as HTMLInputElement)
     fireEvent.change(windows()[2] as HTMLInputElement, { target: { value: 'bottom text' } })
@@ -1226,7 +1416,6 @@ describe('ModelsSection', () => {
     const { mutate } = await mountDeepSeekFields({
       mutate: vi.fn(() => Promise.resolve(remoteOk(wireNamespaces()[0]))),
     })
-    fireEvent.click(screen.getByText(en.customized))
     expandRow(1)
     const windows = capacityInputs(en.contextWindow)
     fireEvent.change(windows[0] as HTMLInputElement, { target: { value: 'garbage' } })
@@ -1249,7 +1438,6 @@ describe('ModelsSection', () => {
     const { mutate } = await mountDeepSeekFields({
       mutate: vi.fn(() => Promise.resolve(remoteOk(wireNamespaces()[0]))),
     })
-    fireEvent.click(screen.getByText(en.customized))
     expandRow(1)
     expandRow(2)
     // The profile's own cap is the placeholder both rows inherit.
@@ -1263,7 +1451,7 @@ describe('ModelsSection', () => {
     fireEvent.click(screen.getAllByLabelText(new RegExp(en.removeModel))[0] as HTMLElement)
     expect(screen.getByLabelText<HTMLInputElement>(`${en.maxTokens} 1`).value).toBe('64K')
     // The disclosure closes on a second press.
-    expandRow(1)
+    fireEvent.click(rowToggle(1))
     const folded = screen.getByLabelText(`${en.maxTokens} 1`).closest('[aria-hidden="true"]')
     expect(folded).toBeTruthy()
     expect((folded as HTMLElement).inert).toBe(true)
@@ -1307,11 +1495,17 @@ describe('ModelsSection', () => {
       defaultMaxTokens={undefined}
       t={t}
       disabled={true}
+      attempt={0}
       onChange={vi.fn()}
       onReset={vi.fn()}
     />)
+    // A folded row without an ID reads as the field's own name, marked as a
+    // stand-in; pressing the text unfolds the row as its button does.
+    const unnamed = screen.getByLabelText<HTMLInputElement>(`${en.modelId} 1`)
+    expect(unnamed.placeholder).toBe(en.modelId)
+    fireEvent.click(rowToggle(1))
+    expect(rowToggle(1).getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 1`).value).toBe('')
-    expandRow(1)
     expect(screen.getByLabelText<HTMLInputElement>(`${en.contextWindow} 1`).placeholder)
       .toBe(en.contextWindowPlaceholder)
     expect(screen.getByLabelText<HTMLInputElement>(`${en.maxTokens} 1`).placeholder)
@@ -1322,15 +1516,15 @@ describe('ModelsSection', () => {
     const { mutate } = await mountDeepSeekFields({
       mutate: vi.fn(() => Promise.resolve(remoteOk(wireNamespaces()[0]))),
     })
-    fireEvent.click(screen.getByText(en.customized))
     fireEvent.click(screen.getAllByLabelText(new RegExp(en.removeModel))[0] as HTMLElement)
     fireEvent.click(screen.getByLabelText(new RegExp(en.removeModel)))
     expect(screen.getByText(en.modelsEmpty)).toBeTruthy()
+    expectFieldHelp(en.models, en.modelsCustomized)
     fireEvent.click(screen.getByText(en.resetModels))
     expectFieldHelp(en.models, en.modelsInherited)
 
-    const names = screen.getAllByLabelText(new RegExp(en.modelName))
     expandRow(1)
+    const names = screen.getAllByLabelText(new RegExp(en.modelName))
     const windows = capacityInputs(en.contextWindow)
     fireEvent.change(names[0] as HTMLInputElement, { target: { value: '' } })
     fireEvent.change(windows[0] as HTMLInputElement, { target: { value: '' } })
@@ -1444,9 +1638,9 @@ describe('ModelsSection', () => {
   it('edits a pi-ai profile with the curated fields only', async () => {
     const { mutate } = await mountSection()
     fireEvent.click(screen.getByRole('button', { name: openaiCopy(en.editProvider) }))
-    // The field names the profile's reference; a stored value stays hidden.
-    const editorKey = await screen.findByLabelText<HTMLInputElement>(en.keyInput)
-    expect(editorKey.placeholder).toBe('••••••••')
+    // The saved key shows only its preview; no input holds a stored value.
+    expect(await screen.findByText('••••••••')).toBeTruthy()
+    expect(screen.queryByLabelText(en.keyInput)).toBeNull()
     // pi-ai carries Base URL too: the stored override shows as the value and
     // the effective profile endpoint, ahead of the catalog's, as its placeholder.
     const url = screen.getByLabelText<HTMLInputElement>(en.baseUrl)
@@ -1631,9 +1825,8 @@ describe('ModelsSection', () => {
     const { face, set } = await mountSection()
     face.credentials.describe.mockImplementation(() => Promise.resolve(remoteFail('down', 'gateway/internal')))
     fireEvent.click(screen.getByRole('button', { name: openaiCopy(en.editProvider) }))
-    const editorKey = await screen.findByLabelText<HTMLInputElement>(en.keyInput)
-    expect(editorKey.placeholder).toBe('••••••••')
-    fireEvent.change(editorKey, { target: { value: 'sk-live' } })
+    expect(await screen.findByText('••••••••')).toBeTruthy()
+    fireEvent.change(replaceSavedKey(), { target: { value: 'sk-live' } })
     fireEvent.click(screen.getByText(en.apply))
     await waitFor(() => { expect(set).toHaveBeenCalledTimes(1) })
   })
@@ -1768,7 +1961,8 @@ describe('ModelsSection', () => {
     const { mutate } = await mountSection()
     const edit = screen.getByRole('button', { name: openaiCopy(en.editProvider) })
     fireEvent.click(edit)
-    await waitFor(() => { expect(screen.queryAllByLabelText(en.keyInput).length).toBe(1) })
+    expect(screen.getByRole('button', { name: en.keyReplace })).toBeTruthy()
+    replaceSavedKey()
     fireEvent.click(edit)
     expect(screen.queryAllByLabelText(en.keyInput)).toHaveLength(1)
     fireEvent.click(screen.getByText(en.cancel))
@@ -2252,30 +2446,26 @@ describe('apiKeyFailure', () => {
   })
 })
 
-it.each(['file', 'env', 'project-env', 'user-env'] as const)('shows the existing authentication with a blank input for source %s', (source) => {
+it.each(['env', 'project-env', 'user-env'] as const)('shows the environment authentication with a blank input for source %s', (source) => {
   renderPiAiEditor('openai', piAiNamespaceWith('openai', { apiKeyEnv: 'OPENAI_API_KEY' }), {
-    credential: { configured: true, source, writable: true, ...source === 'file' ? { masked: '••••••••' } : {} },
+    credential: { configured: true, source, writable: true },
   })
   const hint = en.keyFallbackDetected.replace('{hint}', 'OPENAI_API_KEY')
   const input = screen.getByLabelText<HTMLInputElement>(en.keyInput)
   expect(screen.queryByText(/^API key source:/)).toBeNull()
-  if (source === 'file') expect(screen.getByText(en.keySaved)).toBeTruthy()
-  else expect(screen.getAllByText(hint)).toHaveLength(1)
+  expect(screen.getAllByText(hint)).toHaveLength(1)
   expect(input.value).toBe('')
-  expect(input.placeholder)
-    .toBe(source === 'file' ? '••••••••' : en.keyPlaceholderFallback.replace('{hint}', 'OPENAI_API_KEY'))
+  expect(input.placeholder).toBe(en.keyPlaceholderFallback.replace('{hint}', 'OPENAI_API_KEY'))
   fireEvent.change(input, { target: { value: 'new-key' } })
   expect(screen.queryByText(hint)).toBeNull()
   expect(screen.queryByText(/^API key source:/)).toBeNull()
-  if (source === 'file') {
-    expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe(en.keyReplacePending)
-  } else {
-    expect(screen.queryByText(en.keyReplacePending)).toBeNull()
-    expect(input.getAttribute('aria-describedby')).toBeNull()
-  }
+  expect(input.getAttribute('aria-describedby')).toBeNull()
+  // Without a saved key the field has no read-only form to return to.
+  fireEvent.blur(input)
+  expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(true)
+  expect(screen.getByLabelText(en.keyInput)).toBe(input)
   fireEvent.change(input, { target: { value: '' } })
-  if (source === 'file') expect(screen.getByText(en.keyRemovePendingEnvironment.replace('{hint}', 'OPENAI_API_KEY'))).toBeTruthy()
-  else expect(screen.getAllByText(hint)).toHaveLength(1)
+  expect(screen.getAllByText(hint)).toHaveLength(1)
 })
 
 it.each([
@@ -2284,30 +2474,139 @@ it.each([
   ['google', `AIzaS${'•'.repeat(8)}wxyz`],
   ['deepseek', `sk-abcde${'•'.repeat(8)}wxyz`],
   ['acme-gateway', `vendor_abcde${'•'.repeat(8)}wxyz`],
-] as const)('protects the saved %s key and reveals only its replacement', (provider, masked) => {
+] as const)('shows the saved %s key read-only and edits its replacement on request', (provider, masked) => {
   renderPiAiEditor(provider, piAiNamespaceWith(provider, { apiKeyEnv: 'TEAM_API_KEY' }), {
     credential: { configured: true, source: 'file', writable: true, masked },
   })
-  const input = screen.getByLabelText<HTMLInputElement>(en.keyInput)
+  expect(screen.getByText(masked)).toBeTruthy()
+  expect(screen.queryByLabelText(en.keyInput)).toBeNull()
+  expect(document.querySelector('[id$="-credential-hint"]')).toBeNull()
+  const input = replaceSavedKey()
+  expect(document.activeElement).toBe(input)
   expect(input.value).toBe('')
   expect(input.type).toBe('password')
-  expect(input.placeholder).toBe(masked)
-  expect(screen.queryByRole('button', { name: 'Clear saved key' })).toBeNull()
+  expect(input.placeholder).toBe(en.keyReplacementPlaceholder)
   expect(screen.queryByRole('button', { name: en.keyReveal })).toBeNull()
-  expect(fireEvent.copy(input)).toBe(false)
-  expect(fireEvent.cut(input)).toBe(false)
+  // Focus leaving the untouched input restores the preview.
+  fireEvent.blur(input)
+  expect(screen.queryByLabelText(en.keyInput)).toBeNull()
+  expect(screen.getByText(masked)).toBeTruthy()
+  const draft = replaceSavedKey()
+  fireEvent.change(draft, { target: { value: 'replacement-key' } })
+  expect(draft.getAttribute('aria-describedby')).toBeNull()
+  // Pressing the reveal button leaves focus in the input, and focus moving to it stays in the field.
+  const reveal = screen.getByRole('button', { name: en.keyReveal })
+  expect(fireEvent.mouseDown(reveal)).toBe(false)
+  fireEvent.blur(draft, { relatedTarget: reveal })
+  fireEvent.click(reveal)
+  expect(draft.type).toBe('text')
+  expect(draft.value).toBe('replacement-key')
+  fireEvent.blur(draft)
+  expect(screen.queryByLabelText(en.keyInput)).toBeNull()
+  expect(screen.getByText('•'.repeat('replacement-key'.length))).toBeTruthy()
+  // The reopened input still holds the draft, masked again.
+  const reopened = replaceSavedKey()
+  expect(reopened.value).toBe('replacement-key')
+  expect(reopened.type).toBe('password')
+  // An emptied draft keeps the saved key.
+  fireEvent.change(reopened, { target: { value: '' } })
+  expect(reopened.placeholder).toBe(en.keyReplacementPlaceholder)
+  expect(document.querySelector('[id$="-credential-hint"]')).toBeNull()
+  fireEvent.blur(reopened)
+  expect(screen.getByText(masked)).toBeTruthy()
+})
+
+it('keeps the input of a saved key while the window is deactivated', () => {
+  renderPiAiEditor('openai', piAiNamespaceWith('openai', { apiKeyEnv: 'OPENAI_API_KEY' }), {
+    credential: { configured: true, source: 'file', writable: true, masked: '••••••••' },
+  })
+  const input = replaceSavedKey()
+  const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+  try {
+    fireEvent.blur(input)
+    expect(screen.getByLabelText(en.keyInput)).toBe(input)
+    hasFocus.mockReturnValue(true)
+    fireEvent.blur(input)
+    expect(screen.queryByLabelText(en.keyInput)).toBeNull()
+  } finally {
+    hasFocus.mockRestore()
+  }
+})
+
+it('returns a valid replacement to read-only text with Enter and focuses the replace action', () => {
+  renderPiAiEditor('openai', piAiNamespaceWith('openai', { apiKeyEnv: 'OPENAI_API_KEY' }), {
+    credential: { configured: true, source: 'file', writable: true, masked: '••••••••' },
+  })
+  const input = replaceSavedKey()
   fireEvent.change(input, { target: { value: 'replacement-key' } })
-  expect(screen.queryByText(en.keySaved)).toBeNull()
-  expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe(en.keyReplacePending)
-  fireEvent.click(screen.getByRole('button', { name: en.keyReveal }))
-  expect(input.type).toBe('text')
-  expect(input.value).toBe('replacement-key')
-  expect(fireEvent.copy(input)).toBe(true)
-  expect(fireEvent.cut(input)).toBe(true)
-  fireEvent.change(input, { target: { value: '' } })
-  expect(screen.getByText(en.keyRemovePendingEnvironment.replace('{hint}', 'TEAM_API_KEY'))).toBeTruthy()
-  expect(input.placeholder).toBe(en.keyPlaceholderFallback.replace('{hint}', 'TEAM_API_KEY'))
-  expect(screen.queryByLabelText(en.keyReveal)).toBeNull()
+  // Other keys and an IME confirmation leave the input open.
+  expect(fireEvent.keyDown(input, { key: 'a' })).toBe(true)
+  expect(fireEvent.keyDown(input, { key: 'Enter', isComposing: true })).toBe(true)
+  expect(screen.getByLabelText(en.keyInput)).toBe(input)
+  expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false)
+  expect(screen.queryByLabelText(en.keyInput)).toBeNull()
+  expect(screen.getByText('•'.repeat('replacement-key'.length))).toBeTruthy()
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: en.keyReplace }))
+})
+
+it('keeps the input and its error when a failing replacement loses focus, and refuses its save there', () => {
+  const { face, set } = scriptedFace()
+  const closed = vi.fn()
+  render(<ProviderEditor provider="openai" displayName="OpenAI"
+    namespace={piAiNamespaceWith('openai', { apiKeyEnv: 'OPENAI_API_KEY' })}
+    settingsPath={['providers', 'openai']} schema={settingsSchema} operations={operationsWith(face)}
+    t={t} readOnly={false} onClose={closed}
+    credential={{ configured: true, source: 'file', writable: true, masked: '••••••••' }} />)
+  const input = replaceSavedKey()
+  fireEvent.change(input, { target: { value: '"sk-abc"' } })
+  expect(input.getAttribute('aria-invalid')).toBe('true')
+  fireEvent.blur(input)
+  expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(true)
+  expect(screen.getByLabelText(en.keyInput)).toBe(input)
+  expect(screen.getByText(en.keyIllegalCharacters)).toBeTruthy()
+  // The refused save writes nothing and returns the keyboard to the input that stayed open.
+  input.blur()
+  fireEvent.click(screen.getByRole('button', { name: en.apply }))
+  expect(document.activeElement).toBe(input)
+  expect(set).not.toHaveBeenCalled()
+  expect(closed).not.toHaveBeenCalled()
+  fireEvent.change(input, { target: { value: 'sk-abc' } })
+  fireEvent.blur(input)
+  expect(screen.queryByLabelText(en.keyInput)).toBeNull()
+  expect(screen.queryByText(en.keyIllegalCharacters)).toBeNull()
+})
+
+it('shows a key the route\'s protocol requires as a hint, and as an error once Apply was refused for it', async () => {
+  const { face, set, mutate } = scriptedFace()
+  const closed = vi.fn()
+  render(<ProviderEditor provider="gemini-gateway" displayName="Gemini gateway" declared
+    namespace={piAiNamespaceWith('gemini-gateway', { api: 'google-generative-ai', baseURL: 'https://gemini.example/v1beta' })}
+    settingsPath={['providers', 'gemini-gateway']} schema={settingsSchema} operations={operationsWith(face)}
+    t={t} readOnly={false} onClose={closed} />)
+  const key = screen.getByLabelText<HTMLInputElement>(en.keyInput)
+  const apply = screen.getByRole<HTMLButtonElement>('button', { name: en.apply })
+  // A requirement still to meet: stated, not yet a fault, and no reason to hold Apply.
+  expect(key.required).toBe(true)
+  expect(key.getAttribute('aria-invalid')).toBe('false')
+  expect(screen.getByText(en.keyRequired).className).toContain('advancedHint')
+  expect(apply.disabled).toBe(false)
+
+  fireEvent.click(apply)
+  expect(screen.getByText(en.keyRequired).className).toContain('error')
+  expect(key.getAttribute('aria-invalid')).toBe('true')
+  expect(document.activeElement).toBe(key)
+  expect(mutate).not.toHaveBeenCalled()
+  expect(set).not.toHaveBeenCalled()
+
+  fireEvent.change(key, { target: { value: 'gemini-key' } })
+  expect(screen.queryByText(en.keyRequired)).toBeNull()
+  expect(key.getAttribute('aria-invalid')).toBe('false')
+  fireEvent.click(apply)
+  await waitFor(() => { expect(closed).toHaveBeenCalledWith(true) })
+  expect(set).toHaveBeenCalledExactlyOnceWith('GEMINI_GATEWAY_API_KEY', 'gemini-key')
+  expect(mutate.mock.calls).toEqual([[
+    'llm-pi-ai', [{ op: 'set', path: ['providers', 'gemini-gateway', 'apiKeyEnv'], value: 'GEMINI_GATEWAY_API_KEY' }], 0,
+  ]])
 })
 
 it('hides the reveal control and masks a disabled key draft', () => {
@@ -2319,50 +2618,58 @@ it('hides the reveal control and masks a disabled key draft', () => {
   expect(document.querySelector('input')?.type).toBe('password')
 })
 
-it('does not invent a preview when the credential provider omits it', () => {
+it('disables the saved-key actions of a disabled field', () => {
+  render(<ApiKeyInput value="" t={t} disabled saved={{ masked: '••••••••', clear: vi.fn() }} />)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: en.keyReplace }).disabled).toBe(true)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: en.keyClear }).disabled).toBe(true)
+})
+
+it('shows a fixed mask when the credential provider omits the preview', () => {
   renderPiAiEditor('openai', piAiNamespaceWith('openai', { apiKeyEnv: 'OPENAI_API_KEY' }), {
     credential: { configured: true, source: 'file', writable: true },
   })
-  const input = screen.getByLabelText<HTMLInputElement>(en.keyInput)
-  expect(input.value).toBe('')
-  expect(input.placeholder).toBe('')
-  expect(screen.getByText(en.keySaved)).toBeTruthy()
-  expect(screen.queryByRole('button', { name: en.keyReveal })).toBeNull()
+  expect(screen.getByText('•'.repeat(8))).toBeTruthy()
+  expect(screen.queryByLabelText(en.keyInput)).toBeNull()
+  expect(screen.getByRole('button', { name: en.keyReplace })).toBeTruthy()
 })
 
-it.each(['Backspace', 'Delete'])('stages whole saved-key deletion with %s and can cancel it', async (key) => {
+it('stages saved-key deletion with the clear action and can cancel it', async () => {
   const { unset } = await mountSection()
   const edit = () => screen.getByRole('button', { name: openaiCopy(en.editProvider) })
   fireEvent.click(edit())
-  let input = screen.getByLabelText<HTMLInputElement>(en.keyInput)
-  expect(input.placeholder).toBe('••••••••')
-  fireEvent.keyDown(input, { key: 'ArrowLeft' })
-  expect(input.placeholder).toBe('••••••••')
-  fireEvent.keyDown(input, { key })
+  expect(screen.getByText('••••••••')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en.keyClear }))
+  const input = screen.getByLabelText<HTMLInputElement>(en.keyInput)
+  expect(document.activeElement).toBe(input)
   expect(input.placeholder).toBe(en.keyPlaceholderFallback.replace('{hint}', 'OPENAI_API_KEY'))
-  expect(screen.getByText(en.keyRemovePendingEnvironment.replace('{hint}', 'OPENAI_API_KEY'))).toBeTruthy()
+  // Only the placeholder speaks for the cleared field; no hint sits below it.
+  expect(document.querySelector('[id$="-credential-hint"]')).toBeNull()
+  expect(input.getAttribute('aria-describedby')).toBeNull()
+  // A staged removal has no read-only form.
+  fireEvent.blur(input)
+  expect(screen.getByLabelText(en.keyInput)).toBe(input)
   expect(unset).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: en.cancel }))
   expect(unset).not.toHaveBeenCalled()
   fireEvent.click(edit())
-  input = screen.getByLabelText<HTMLInputElement>(en.keyInput)
-  expect(input.placeholder).toBe('••••••••')
-  fireEvent.keyDown(input, { key })
+  expect(screen.getByText('••••••••')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en.keyClear }))
   fireEvent.click(screen.getByRole('button', { name: en.apply }))
   await waitFor(() => { expect(unset).toHaveBeenCalledExactlyOnceWith('OPENAI_API_KEY') })
 })
 
-it('keeps a saved read-only credential masked when deletion is unavailable', () => {
+it('offers no clear action when the credential store refuses writes', () => {
   renderPiAiEditor('openai', piAiNamespaceWith('openai', { apiKeyEnv: 'OPENAI_API_KEY' }), {
     credential: { configured: true, source: 'file', writable: false, masked: '••••••••' },
   })
-  const input = screen.getByLabelText<HTMLInputElement>(en.keyInput)
-  fireEvent.keyDown(input, { key: 'Delete' })
-  expect(input.placeholder).toBe('••••••••')
-  expect(screen.queryByText(en.keyRemovePending)).toBeNull()
+  expect(screen.getByText('••••••••')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: en.keyClear })).toBeNull()
+  const input = replaceSavedKey()
   fireEvent.change(input, { target: { value: 'replacement' } })
   fireEvent.change(input, { target: { value: '' } })
-  expect(input.placeholder).toBe('••••••••')
+  fireEvent.blur(input)
+  expect(screen.getByText('••••••••')).toBeTruthy()
+  expect(screen.queryByText(en.keyRemovePending)).toBeNull()
 })
 
 it('keeps a hidden OAuth reference out of the saved API-key controls', () => {
@@ -2372,8 +2679,8 @@ it('keeps a hidden OAuth reference out of the saved API-key controls', () => {
   const input = screen.getByLabelText<HTMLInputElement>(en.keyInput)
   expect(input.value).toBe('')
   expect(input.placeholder).toBe(en.keyPlaceholder)
-  fireEvent.keyDown(input, { key: 'Delete' })
-  expect(screen.queryByText(en.keyRemovePending)).toBeNull()
+  expect(screen.queryByRole('button', { name: en.keyReplace })).toBeNull()
+  expect(screen.queryByRole('button', { name: en.keyClear })).toBeNull()
 })
 
 it.each([
@@ -2388,11 +2695,11 @@ it.each([
     settingsPath={['providers', provider]} schema={settingsSchema} operations={operationsWith(face)}
     t={t} readOnly={false} onClose={closed} {...nativeAuth === undefined ? {} : { nativeAuth }}
     credential={{ configured: true, source: 'file', writable: true, masked: '••••••••' }} />)
-  fireEvent.keyDown(screen.getByLabelText(en.keyInput), { key: 'Delete' })
+  fireEvent.click(screen.getByRole('button', { name: en.keyClear }))
   const envRef = removesReference && nativeAuth !== undefined ? nativeAuth.env[0] : ref
   expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).placeholder)
     .toBe(en.keyPlaceholderFallback.replace('{hint}', envRef))
-  expect(screen.getByText(en.keyRemovePendingEnvironment.replace('{hint}', envRef))).toBeTruthy()
+  expect(document.querySelector('[id$="-credential-hint"]')).toBeNull()
   fireEvent.click(screen.getByText(en.customized))
   expect(screen.getByRole<HTMLButtonElement>('button', { name: en.fetchModels }).disabled).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: en.apply }))
@@ -2404,13 +2711,28 @@ it.each([
   else expect(mutate).not.toHaveBeenCalled()
 })
 
-it('keeps the clear hint generic when native authentication has no visible environment reference', () => {
+it.each([
+  ['detected', { configured: true, source: 'env', writable: true }],
+  ['missing', { configured: false, writable: true }],
+] as const)('shows no hint for a cleared key whose environment fallback is %s', (_label, check) => {
+  renderPiAiEditor('google', piAiNamespaceWith('google', { apiKeyEnv: 'GOOGLE_API_KEY' }), {
+    nativeAuth: { env: ['GEMINI_API_KEY'], oauth: false },
+    credential: { configured: true, source: 'file', writable: true, masked: '••••••••' },
+    credentialChecks: { GEMINI_API_KEY: check },
+  })
+  fireEvent.click(screen.getByRole('button', { name: en.keyClear }))
+  expect(document.querySelector('[id$="-credential-hint"]')).toBeNull()
+  expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).placeholder)
+    .toBe(en.keyPlaceholderFallback.replace('{hint}', 'GEMINI_API_KEY'))
+})
+
+it('shows no hint after clearing when native authentication has no visible environment reference', () => {
   renderPiAiEditor('openai', piAiNamespaceWith('openai', { apiKeyEnv: 'OPENAI_API_KEY' }), {
     nativeAuth: { env: [], oauth: false },
     credential: { configured: true, source: 'file', writable: true, masked: '••••••••' },
   })
-  fireEvent.keyDown(screen.getByLabelText(en.keyInput), { key: 'Delete' })
-  expect(screen.getByText(en.keyRemovePending)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en.keyClear }))
+  expect(document.querySelector('[id$="-credential-hint"]')).toBeNull()
   expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).placeholder).toBe(en.keyPlaceholder)
 })
 
@@ -2424,11 +2746,12 @@ it.each(['cancel', 'replace'])('keeps authentication unchanged after refused del
     settingsPath={['providers', 'google']} schema={settingsSchema} operations={operationsWith(face)}
     t={t} readOnly={false} onClose={closed} nativeAuth={{ env: ['GEMINI_API_KEY'], oauth: false }}
     credential={{ configured: true, source: 'file', writable: true, masked: '••••••••' }} />)
-  fireEvent.keyDown(screen.getByLabelText(en.keyInput), { key: 'Delete' })
+  fireEvent.click(screen.getByRole('button', { name: en.keyClear }))
   fireEvent.click(screen.getByRole('button', { name: en.apply }))
   await screen.findByText('credential store locked')
   expect(mutate).not.toHaveBeenCalled()
-  expect(screen.getByText(en.keyRemovePendingEnvironment.replace('{hint}', 'GEMINI_API_KEY'))).toBeTruthy()
+  expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).placeholder)
+    .toBe(en.keyPlaceholderFallback.replace('{hint}', 'GEMINI_API_KEY'))
   if (action === 'cancel') {
     fireEvent.click(screen.getByRole('button', { name: en.cancel }))
     expect(closed).toHaveBeenCalledWith(false)
@@ -2454,7 +2777,7 @@ it.each(['retry', 'close'])('reports a completed deletion when settings fail, th
     settingsPath={['providers', 'google']} schema={settingsSchema} operations={operationsWith(face)}
     t={t} readOnly={false} onClose={closed} nativeAuth={{ env: ['GEMINI_API_KEY'], oauth: false }}
     credential={{ configured: true, source: 'file', writable: true, masked: '••••••••' }} />)
-  fireEvent.keyDown(screen.getByLabelText(en.keyInput), { key: 'Delete' })
+  fireEvent.click(screen.getByRole('button', { name: en.keyClear }))
   fireEvent.click(screen.getByRole('button', { name: en.apply }))
   await screen.findByText('settings locked')
   expect(screen.getByText(en.keyRemoveApplied)).toBeTruthy()
@@ -2479,7 +2802,7 @@ it('clears the selected reference when refreshed metadata names a different cred
     t, readOnly: false, onClose: vi.fn(), credential: { configured: true, source: 'file', writable: true, masked: '••••••••' },
   }
   const view = render(<ProviderEditor {...props} />)
-  fireEvent.keyDown(screen.getByLabelText(en.keyInput), { key: 'Delete' })
+  fireEvent.click(screen.getByRole('button', { name: en.keyClear }))
   view.rerender(<ProviderEditor {...props} namespace={piAiNamespaceWith('openai', { apiKeyEnv: 'NEW_KEY' })} />)
   fireEvent.click(screen.getByRole('button', { name: en.apply }))
   await waitFor(() => { expect(unset).toHaveBeenCalledExactlyOnceWith('OLD_KEY') })
@@ -2492,7 +2815,7 @@ it('clears the detected native key instead of an unused derived reference', asyn
     settingsPath={['providers', 'google']} schema={settingsSchema} operations={operationsWith(face)}
     t={t} readOnly={false} onClose={vi.fn()} nativeAuth={{ env: ['GEMINI_API_KEY'], oauth: false }}
     credentialChecks={{ GEMINI_API_KEY: { configured: true, source: 'file', writable: true, masked: '••••••••' } }} />)
-  fireEvent.keyDown(screen.getByLabelText(en.keyInput), { key: 'Delete' })
+  fireEvent.click(screen.getByRole('button', { name: en.keyClear }))
   fireEvent.click(screen.getByRole('button', { name: en.apply }))
   await waitFor(() => { expect(unset).toHaveBeenCalledExactlyOnceWith('GEMINI_API_KEY') })
   expect(mutate).not.toHaveBeenCalled()
@@ -2512,7 +2835,7 @@ it('refreshes a blank editor from saved credentials to environment detection wit
   const { face, controller } = await mountSection()
   const reads = face.credentials.describe.mock.calls.length
   fireEvent.click(screen.getByRole('button', { name: openaiCopy(en.editProvider) }))
-  expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).placeholder).toBe('••••••••')
+  expect(screen.getByText('••••••••')).toBeTruthy()
   expect(screen.queryByText(/^API key source:/)).toBeNull()
   expect(screen.queryByText(/Env var detected/)).toBeNull()
   expect(face.credentials.describe).toHaveBeenCalledTimes(reads)
@@ -2718,4 +3041,357 @@ it.each([es, fr, de, ru, pt])('keeps capacity examples in translated validation 
       expect(parseCapacity(token!)).toBeGreaterThan(0)
     }
   }
+})
+
+async function withProviderRows(scripted = scriptedFace(), team = 'hub-team') {
+  const view = (ns: string, base: Record<string, JsonValue>, value: Record<string, JsonValue>): SettingsNamespaceView => ({
+    ns, schema: JSON.parse(JSON.stringify(PiAiProfile.toJSON())) as JsonValue, value, base, user: {},
+    autoGenerate: false, applies: 'live', secrets: [], revision: 0,
+  })
+  const gateway = (displayName: string, baseURL: string): Record<string, JsonValue> =>
+    ({ displayName, apiKeyEnv: 'TEAM_KEY', api: 'anthropic-messages', baseURL })
+  const namespaces = [
+    ...wireNamespaces(),
+    // Neither the bundles nor the profile patch configure a row that a later layer adds.
+    view('hub-team', {}, gateway('Team Gateway', 'https://hub.example/v1')),
+    view('hub-team-2', {}, gateway('Team Gateway 2', 'https://hub-2.example/v1')),
+    view('bundle-team', gateway('Bundle Gateway', 'https://bundle.example/v1'), gateway('Bundle Gateway', 'https://bundle.example/v1')),
+  ]
+  scripted.face.settings.describe.mockResolvedValue(remoteOk({ writable: true, hasDocument: false, namespaces }))
+  const directory = await scripted.face.llm.listConfigurableProviders()
+  scripted.face.llm.listConfigurableProviders.mockResolvedValue(remoteOk([
+    // A second call moves `team-gateway` to another row instead of listing the route twice.
+    ...directory.value.filter(entry => entry.provider !== 'team-gateway' && entry.provider !== 'bundle-gateway'),
+    { provider: 'team-gateway', displayName: 'Team Gateway', settingsNs: team, settingsPath: [], declared: true },
+    { provider: 'bundle-gateway', displayName: 'Bundle Gateway', settingsNs: 'bundle-team', settingsPath: [], declared: true },
+  ]))
+  return scripted
+}
+
+const TEAM_TARGET = { provider: 'team-gateway', displayName: 'Team Gateway' }
+const BUNDLE_TARGET = { provider: 'bundle-gateway', displayName: 'Bundle Gateway' }
+
+describe('Provider rows and refresh admission', () => {
+  it('lays out a pi-ai provider row as a pi-ai route with the config it runs with, and offers no removal', async () => {
+    const { controller, mutate } = await mountFace(await withProviderRows())
+    const rows = new Map(controller.store.getSnapshot().rows.map(row => [row.entry.provider, row]))
+    expect(rows.get('team-gateway')).toMatchObject({ configured: true, removable: false, adapterNs: 'llm-pi-ai', apiKeyEnv: 'TEAM_KEY' })
+    expect(rows.get('bundle-gateway')).toMatchObject({ configured: true, removable: false, adapterNs: 'llm-pi-ai' })
+    expect(screen.queryByRole('button', { name: providerCopy(en.removeProvider, TEAM_TARGET) })).toBeNull()
+
+    const edit = screen.getByRole('button', { name: providerCopy(en.editProvider, TEAM_TARGET) })
+    fireEvent.click(edit)
+    const card = screen.getByRole('region', { name: en.providerDetails })
+    fireEvent.click(within(card).getByText(en.providerAdvanced))
+    // The profile's own layers say nothing about a row that a later layer adds, so a cleared field returns to the
+    // running value; the protocols offered are the ones of the row's own form.
+    const url = within(card).getByLabelText<HTMLInputElement>(en.baseUrl)
+    expect([url.value, url.placeholder, url.disabled]).toEqual(['', 'https://hub.example/v1', false])
+    expect(within(card).getByLabelText<HTMLInputElement>(en.customDisplayName).placeholder).toBe('Team Gateway')
+    const protocol = within(card).getByRole('button', { name: en.customApi })
+    expect(protocol.textContent).toBe(protocolLabel(t, 'anthropic-messages'))
+    fireEvent.click(protocol)
+    expect(screen.getAllByRole('menuitem').map(option => option.textContent)).toEqual(
+      ['openai-completions', 'openai-responses', 'anthropic-messages'].map(choice => protocolLabel(t, choice)),
+    )
+    expect(mutate).not.toHaveBeenCalled()
+  })
+
+  it('stores a key typed for a pi-ai provider row under the reference the row names, without a settings write', async () => {
+    const { mutate, set } = await mountFace(await withProviderRows())
+    const edit = screen.getByRole('button', { name: providerCopy(en.editProvider, TEAM_TARGET) })
+    fireEvent.click(edit)
+    const card = screen.getByRole('region', { name: en.providerDetails })
+    fireEvent.change(within(card).getByLabelText<HTMLInputElement>(en.keyInput), { target: { value: 'sk-team' } })
+    fireEvent.click(within(card).getByText(en.apply))
+    await waitFor(() => { expect(set).toHaveBeenCalledWith('TEAM_KEY', 'sk-team') })
+    expect(mutate).not.toHaveBeenCalled()
+  })
+
+  it('writes an edited field of a pi-ai provider row at the root of the row\'s own namespace', async () => {
+    const { mutate } = await mountFace(await withProviderRows())
+    expect(screen.queryByRole('button', { name: providerCopy(en.removeProvider, BUNDLE_TARGET) })).toBeNull()
+    const edit = screen.getByRole('button', { name: providerCopy(en.editProvider, BUNDLE_TARGET) })
+    fireEvent.click(edit)
+    const card = screen.getByRole('region', { name: en.providerDetails })
+    fireEvent.click(within(card).getByText(en.providerAdvanced))
+    const url = within(card).getByLabelText<HTMLInputElement>(en.baseUrl)
+    // A bundle's row keeps the composed base as the layer a cleared field returns to.
+    expect([url.value, url.placeholder]).toEqual(['', 'https://bundle.example/v1'])
+    fireEvent.change(url, { target: { value: 'https://bundle.example/v2' } })
+    fireEvent.click(within(card).getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
+    // The row's whole config section is the profile, so the field is addressed at the root of the row's namespace.
+    expect(mutate.mock.calls[0]).toEqual(['bundle-team', [{ op: 'set', path: ['baseURL'], value: 'https://bundle.example/v2' }], 0])
+  })
+
+  it('starts a fresh draft when another provider row begins to serve the route being edited', async () => {
+    const scripted = await withProviderRows()
+    const { controller } = await mountFace(scripted)
+    const edit = screen.getByRole('button', { name: providerCopy(en.editProvider, TEAM_TARGET) })
+    fireEvent.click(edit)
+    const card = within(screen.getByRole('region', { name: en.providerDetails }))
+    fireEvent.click(card.getByText(en.providerAdvanced))
+    const url = (): HTMLInputElement => card.getByLabelText<HTMLInputElement>(en.baseUrl)
+    fireEvent.change(url(), { target: { value: 'https://typed.example/v1' } })
+    expect(url().value).toBe('https://typed.example/v1')
+
+    // The same route is now served by another row: a draft typed against the first row's config must not be
+    // written into the second row's namespace.
+    await withProviderRows(scripted, 'hub-team-2')
+    await act(async () => { await controller.load() })
+    fireEvent.click(card.getByText(en.providerAdvanced))
+    expect([url().value, url().placeholder]).toEqual(['', 'https://hub-2.example/v1'])
+  })
+
+  it('keeps the credential state unconfirmed when its redacted read fails', async () => {
+    const scripted = scriptedFace()
+    scripted.face.credentials.describe.mockResolvedValue(remoteFail('credentials unavailable', 'gateway/internal'))
+    await mountFace(scripted)
+    const edit = screen.getByRole('button', { name: openaiCopy(en.editProvider) })
+    fireEvent.click(edit)
+    const row = within(screen.getByRole('region', { name: en.providerDetails }))
+    expect(row.getByText(en.keyFallbackUnchecked)).toBeTruthy()
+    expect(row.queryByText(en.keyFallbackMissing.replace('{hint}', 'OPENAI_API_KEY'))).toBeNull()
+  })
+
+  it('waits for the current snapshot when a setup surface remounts during refresh', async () => {
+    const { view, controller, face, mirror, mutate } = await mountFirstRun()
+    view.unmount()
+    const before = controller.store.getSnapshot().namespaces.get('llm-deepseek')!
+    mirror.acceptView({
+      ...before,
+      value: { apiKeyEnv: 'DEEPSEEK_API_KEY', baseURL: 'https://current.example', models: DEFAULT_DEEPSEEK_MODELS },
+      user: { baseURL: 'https://current.example' },
+      revision: 1,
+    })
+    const read = Promise.withResolvers<RemoteResult<Record<string, CredentialInfo>>>()
+    const started = Promise.withResolvers<undefined>()
+    face.credentials.describe.mockImplementationOnce(() => { started.resolve(undefined); return read.promise })
+    let refreshing: Promise<void> | undefined
+    try {
+      await act(async () => { refreshing = controller.load(); await started.promise })
+      expect(controller.store.getSnapshot().namespaces.get('llm-deepseek')?.revision).toBe(0)
+      render(<ModelsSection
+        controller={controller}
+        useSnapshot={bindSnapshotSelector(controller.store)}
+        operations={operationsWith(face)}
+        schema={settingsSchema}
+        t={t}
+        renderSlot={() => null}
+      />)
+      expect(screen.getByRole('heading', { name: en.title })).toBeTruthy()
+      expect(screen.queryByLabelText(en.keyInput)).toBeNull()
+      expect(screen.queryByRole('button', { name: en.add })).toBeNull()
+    } finally {
+      await act(async () => { read.resolve(remoteOk({})); await refreshing })
+    }
+    fireEvent.click(screen.getByRole('tab', { name: en.providers }))
+    fireEvent.click(screen.getByRole('button', { name: deepSeekCopy(en.editProvider) }))
+    await screen.findByLabelText(en.keyInput)
+    const url = screen.getByLabelText<HTMLInputElement>(en.baseUrl)
+    expect(url.value).toBe('https://current.example')
+    fireEvent.change(url, { target: { value: 'https://next.example' } })
+    fireEvent.click(screen.getByRole('button', { name: en.apply }))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledWith(
+      'llm-deepseek', [{ op: 'set', path: ['baseURL'], value: 'https://next.example' }], 1,
+    ) })
+    await screen.findByText(deepSeekCopy(en.savedProvider))
+  })
+
+  it('waits for the current snapshot when reopening after a failed directory read', async () => {
+    const { controller, face, mirror, mutate } = await mountFirstRun()
+    const oldKey = screen.getByLabelText<HTMLInputElement>(en.keyInput)
+    fireEvent.change(oldKey, { target: { value: 'sk-discarded-on-error' } })
+    fireEvent.click(screen.getByRole('button', { name: en.cancel }))
+    face.llm.listProviders.mockResolvedValueOnce(remoteFail('directory unavailable', 'gateway/internal'))
+    await act(async () => { await controller.load() })
+    expect(screen.queryByLabelText(en.keyInput)).toBeNull()
+    expect(screen.getByRole('alert').textContent).toBe('directory unavailable')
+    const before = controller.store.getSnapshot().namespaces.get('llm-deepseek')!
+    mirror.acceptView({
+      ...before,
+      value: { apiKeyEnv: 'DEEPSEEK_API_KEY', baseURL: 'https://recovered.example', models: DEFAULT_DEEPSEEK_MODELS },
+      user: { baseURL: 'https://recovered.example' },
+      revision: 2,
+    })
+    const read = Promise.withResolvers<RemoteResult<Record<string, CredentialInfo>>>()
+    const started = Promise.withResolvers<undefined>()
+    const describe = face.credentials.describe.getMockImplementation()!
+    face.credentials.describe.mockImplementation((refs) => {
+      if (refs.length > 1) { started.resolve(undefined); return read.promise }
+      return describe(refs)
+    })
+    const load = vi.spyOn(controller, 'load')
+    try {
+      fireEvent.click(screen.getByRole('button', { name: en.retry }))
+      await act(async () => { await started.promise })
+      expect(load).toHaveBeenCalledOnce()
+      expect(controller.store.getSnapshot()).toMatchObject({ status: 'loading' })
+      expect(controller.store.getSnapshot().namespaces.get('llm-deepseek')?.revision).toBe(0)
+      expect(screen.getByRole('heading', { name: en.title })).toBeTruthy()
+      expect(screen.queryByLabelText(en.keyInput)).toBeNull()
+    } finally {
+      await act(async () => { read.resolve(remoteOk({})); await load.mock.results[0]?.value })
+      load.mockRestore()
+    }
+    fireEvent.click(screen.getByRole('button', { name: deepSeekCopy(en.editProvider) }))
+    const key = await screen.findByLabelText<HTMLInputElement>(en.keyInput)
+    expect(key).not.toBe(oldKey)
+    expect(key.value).toBe('')
+    const url = screen.getByLabelText<HTMLInputElement>(en.baseUrl)
+    expect(url.value).toBe('https://recovered.example')
+    fireEvent.change(url, { target: { value: 'https://after-retry.example' } })
+    fireEvent.click(screen.getByRole('button', { name: en.apply }))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledWith(
+      'llm-deepseek', [{ op: 'set', path: ['baseURL'], value: 'https://after-retry.example' }], 2,
+    ) })
+    await screen.findByText(deepSeekCopy(en.savedProvider))
+  })
+
+  it('preserves a mounted setup draft while its current refresh is pending', async () => {
+    const { controller, face } = await mountFirstRun()
+    const key = screen.getByLabelText<HTMLInputElement>(en.keyInput)
+    fireEvent.change(key, { target: { value: 'sk-unsaved-setup-draft' } })
+    const read = Promise.withResolvers<RemoteResult<Record<string, CredentialInfo>>>()
+    face.credentials.describe.mockImplementationOnce(() => read.promise)
+    let refreshing: Promise<void> | undefined
+    try {
+      act(() => { refreshing = controller.load() })
+      expect(screen.getByLabelText(en.keyInput)).toBe(key)
+      expect(key.value).toBe('sk-unsaved-setup-draft')
+    } finally {
+      await act(async () => { read.resolve(remoteOk({})); await refreshing })
+    }
+    expect(screen.getByLabelText(en.keyInput)).toBe(key)
+    expect(key.value).toBe('sk-unsaved-setup-draft')
+  })
+
+  it('checks current readiness before opening an editor and preserves an open draft during refresh', async () => {
+    const { controller } = await mountSection()
+    const edit = screen.getByRole('button', { name: deepSeekCopy(en.editProvider) })
+    const ready = controller.store.getSnapshot()
+    const snapshot = vi.spyOn(controller.store, 'getSnapshot').mockReturnValue({ ...ready, status: 'loading' })
+    try {
+      fireEvent.click(edit)
+      expect(screen.queryByLabelText(en.keyInput)).toBeNull()
+    } finally {
+      snapshot.mockRestore()
+    }
+    fireEvent.click(edit)
+    const key = await screen.findByLabelText(en.keyInput)
+    fireEvent.change(key, { target: { value: 'sk-unsaved-draft' } })
+    act(() => { controller.store.update((state) => { state.status = 'loading' }) })
+    expect((key as HTMLInputElement).value).toBe('sk-unsaved-draft')
+    expect(screen.queryByRole('button', { name: deepSeekCopy(en.editProvider) })).toBeNull()
+    expect(screen.queryByRole('button', { name: openaiCopy(en.editProvider) })).toBeNull()
+    // The card's own Cancel still dismisses it during the refresh.
+    fireEvent.click(screen.getByText(en.cancel))
+    expect(screen.queryByLabelText(en.keyInput)).toBeNull()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: deepSeekCopy(en.editProvider) }).disabled).toBe(true)
+  })
+
+  it('checks current readiness before adding or starting removal from rendered rows', async () => {
+    const { controller, mutate, unset } = await mountSection()
+    const add = screen.getByRole('button', { name: en.add })
+    const remove = screen.getByRole('button', { name: openaiCopy(en.removeProvider) })
+    const ready = controller.store.getSnapshot()
+    const snapshot = vi.spyOn(controller.store, 'getSnapshot').mockReturnValue({ ...ready, status: 'loading' })
+    try {
+      fireEvent.click(add)
+      fireEvent.click(remove)
+      expect(screen.queryByLabelText(en.provider)).toBeNull()
+      expect(screen.queryByRole('dialog', { name: openaiCopy(en.deleteTitle) })).toBeNull()
+      expect(mutate).not.toHaveBeenCalled()
+      expect(unset).not.toHaveBeenCalled()
+    } finally {
+      snapshot.mockRestore()
+    }
+    fireEvent.click(add)
+    expect(screen.getByLabelText(en.provider)).toBeTruthy()
+  })
+
+  it('blocks new Add and Remove actions while a joined refresh retains an open add draft', async () => {
+    const { controller, face } = await mountSection()
+    const add = screen.getByRole<HTMLButtonElement>('button', { name: en.add })
+    const remove = screen.getByRole<HTMLButtonElement>('button', { name: openaiCopy(en.removeProvider) })
+    const read = Promise.withResolvers<RemoteResult<Record<string, CredentialInfo>>>()
+    face.credentials.describe.mockImplementationOnce(() => read.promise)
+    let refreshing: Promise<void> | undefined
+    try {
+      act(() => { refreshing = controller.load() })
+      expect(add.disabled).toBe(true)
+      expect(remove.disabled).toBe(true)
+      expect(screen.getByText('openai')).toBeTruthy()
+      fireEvent.click(add)
+      fireEvent.click(remove)
+      expect(screen.queryByLabelText(en.provider)).toBeNull()
+      expect(screen.queryByRole('dialog', { name: openaiCopy(en.deleteTitle) })).toBeNull()
+    } finally {
+      await act(async () => {
+        read.resolve(remoteOk({ OPENAI_API_KEY: { configured: true, writable: true } }))
+        await refreshing
+      })
+    }
+    fireEvent.click(add)
+    const key = await screen.findByLabelText<HTMLInputElement>(en.keyInput)
+    fireEvent.change(key, { target: { value: 'sk-unsaved-add-draft' } })
+    act(() => { controller.store.update((state) => { state.status = 'loading' }) })
+    expect(key.value).toBe('sk-unsaved-add-draft')
+    fireEvent.click(screen.getByRole('button', { name: en.cancel }))
+    expect(screen.queryByLabelText(en.keyInput)).toBeNull()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.add }).disabled).toBe(true)
+  })
+
+  it('waits for saved credential confirmation before removing its managed key', async () => {
+    const configured = new Set(['DEEPSEEK_API_KEY'])
+    const set = vi.fn((ref: string) => { configured.add(ref); return Promise.resolve(remoteOk(undefined)) })
+    const scripted = scriptedFace({ set })
+    const read = Promise.withResolvers<RemoteResult<Record<string, CredentialInfo>>>()
+    const started = Promise.withResolvers<undefined>()
+    let holdJoin = false
+    const answer = (refs: string[]): RemoteResult<Record<string, CredentialInfo>> => remoteOk(
+      Object.fromEntries(refs.map(ref => [ref, { configured: configured.has(ref), writable: true }])),
+    )
+    scripted.face.credentials.describe.mockImplementation((refs: string[]) => {
+      if (holdJoin && refs.length > 1) { started.resolve(undefined); return read.promise }
+      return Promise.resolve(answer(refs))
+    })
+    const { controller, unset, mutate } = await mountFace(scripted)
+    fireEvent.click(screen.getByRole('button', { name: openaiCopy(en.editProvider) }))
+    const key = await screen.findByLabelText<HTMLInputElement>(en.keyInput)
+    fireEvent.change(key, { target: { value: 'sk-new-managed-key' } })
+    holdJoin = true
+    try {
+      fireEvent.click(screen.getByRole('button', { name: en.apply }))
+      await act(async () => { await started.promise })
+      expect(configured.has('OPENAI_API_KEY')).toBe(true)
+      expect(controller.store.getSnapshot().rows.find(row => row.entry.provider === 'openai')?.credential?.configured).toBe(false)
+      const remove = screen.getByRole<HTMLButtonElement>('button', { name: openaiCopy(en.removeProvider) })
+      expect(remove.disabled).toBe(true)
+      fireEvent.click(remove)
+      expect(screen.queryByRole('dialog', { name: openaiCopy(en.deleteTitle) })).toBeNull()
+      holdJoin = false
+      await act(async () => { read.resolve(answer(['DEEPSEEK_API_KEY', 'OPENAI_API_KEY'])) })
+      await screen.findByText(openaiCopy(en.savedProvider))
+      fireEvent.click(remove)
+      const dialog = screen.getByRole('dialog', { name: openaiCopy(en.deleteTitle) })
+      expect(dialog.textContent).toContain(openaiCopy(en.deleteDescriptionWithCredential))
+      fireEvent.click(within(dialog).getByRole('button', { name: openaiCopy(en.deleteConfirm) }))
+      await waitFor(() => { expect(unset).toHaveBeenCalledWith('OPENAI_API_KEY') })
+      await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
+      await waitFor(() => { expect(screen.queryByRole('dialog', { name: openaiCopy(en.deleteTitle) })).toBeNull() })
+    } finally {
+      holdJoin = false
+      await act(async () => { read.resolve(answer(['DEEPSEEK_API_KEY', 'OPENAI_API_KEY'])) })
+    }
+  })
+
+  it('dispatches a provider-row extension to its adapter namespace', async () => {
+    const { renderSlot } = await mountFace(await withProviderRows())
+    fireEvent.click(screen.getByRole('button', { name: providerCopy(en.editProvider, TEAM_TARGET) }))
+    expect(cardSeatCalls(renderSlot)).toContainEqual(['team-gateway', true, false, 'llm-pi-ai'])
+    expect(renderSlot.mock.calls.filter(call => call[0] === 'settings.models.footer'))
+      .toContainEqual(['settings.models.footer', {}])
+  })
 })

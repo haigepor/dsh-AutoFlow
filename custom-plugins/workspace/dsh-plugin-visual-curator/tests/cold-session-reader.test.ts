@@ -4,14 +4,15 @@ import test from 'node:test'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
-import { SessionStore, SessionId, SessionSeq, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { SessionStore, type SessionId, SessionSeq, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { z } from 'zod'
 import { serviceFixture } from './helpers/service-fixture.ts'
 import { importedRecords } from '../src/host/imports.ts'
 import type { Limits } from '../src/host/config.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
-const ownSession = SessionId('persisted-owner'), otherSession = SessionId('persisted-other')
+const ownSession = brandString<SessionId>('persisted-owner'), otherSession = brandString<SessionId>('persisted-other')
 const grantSchema = z.object({ sessionToken: z.string(), expiresAt: z.number() })
 
 async function coldFixture(limits: Partial<Limits> = {}) {

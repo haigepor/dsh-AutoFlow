@@ -111,7 +111,7 @@ export class DesktopProjectManager {
       name: 'desktop', dir: profile.dir, patchPath: profile.patchPath, installAnchor,
       cwd: process.cwd(), home: resolve(this.paths.profile, '..', '..'),
       startedBundles: profile.layers.map(layer => layer.packageName),
-      overlays: [], telemetryDisabledEnv: process.env.DSH_TELEMETRY_DISABLED,
+      overlayPaths: [], telemetryDisabledEnv: process.env.DSH_TELEMETRY_DISABLED,
     }, profile)])
     const config: unknown = entries.find(row => row.name === '@deepseek-ai/dsh-client-ui-theme' && !row.disabled)?.config
     const preference = typeof config === 'object' && config !== null && 'preference' in config ? config.preference : undefined

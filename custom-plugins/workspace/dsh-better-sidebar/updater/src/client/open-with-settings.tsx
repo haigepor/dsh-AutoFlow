@@ -1,5 +1,5 @@
 /** Local presentation of the built-in editor's existing openWith configuration. */
-import { Button, Input, Switch, Tooltip, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Input, Switch, Tooltip, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { isValidCustomEditor, newCustomEditorId, parseOpenWithConfig, type CustomEditor, type OpenWithConfig } from '../../../src/client/open-with.ts'
 import { t } from '../../../src/client/locales.ts'
 import css from './settings-fields.module.css'

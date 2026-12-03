@@ -1,9 +1,10 @@
 /** Native image tools return canonical JSON and pure, replayable attachment presentations. */
-import { AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { type AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { defineTool, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { ImageOwner, ImagesFacade, ImageTask } from './types.ts'
 import { ImageServiceError } from './errors.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 const outputSchema = { type: 'object', additionalProperties: false, properties: {
   taskId: { type: 'string', required: true }, state: { type: 'string', enum: ['queued', 'sent', 'succeeded', 'failed', 'cancelled', 'outcome-unknown'], required: true },
@@ -46,7 +47,7 @@ export function imageToolValue(task: ImageTask, includeImages: boolean) {
  */
 export function renderImageToolValue(value: ReturnType<typeof imageToolValue>): ContentBlock[] {
   return [{ type: 'text', text: JSON.stringify(value) }, ...(value.includeImages ? value.assets.map(asset => ({ type: 'image' as const,
-    attachment: { attachmentId: AttachmentId(asset.attachmentId), mediaType: asset.mimeType, bytes: asset.bytes,
+    attachment: { attachmentId: brandString<AttachmentId>(asset.attachmentId), mediaType: asset.mimeType, bytes: asset.bytes,
       width: asset.width, height: asset.height, name: asset.name },
   })) : [])]
 }

@@ -1,6 +1,6 @@
 /** The complete canvas and page artwork arrive only when a registered workbench is opened. */
 import * as React from 'react'
-import * as ui from '@deepseek-ai/dsh-client-ui-primitives'
+import * as ui from '@deepseek-ai/dsh-client-ui-primitives/client'
 import flowCss from '@xyflow/react/dist/style.css'
 import workflowCss from './workflow-canvas.css'
 import workbenchCss from './workbench.css'

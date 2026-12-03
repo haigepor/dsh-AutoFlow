@@ -6,15 +6,16 @@
  */
 
 import type { ReactNode } from 'react'
-import { AnimatedRows, Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { AnimatedRows, Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { en } from './locales.ts'
 import { ModelRow } from './ModelRow.tsx'
 import { AddModelButton } from './AddModelButton.tsx'
 import { ProviderModelTable } from './ProviderModelTable.tsx'
 import { validateModelReasoning } from './model-reasoning.ts'
 import type { ModelReasoningOptions } from './model-reasoning.ts'
+import { AnimatedDisclosure } from './AnimatedDisclosure.tsx'
 import { ModelCatalogHeading } from './ModelCatalogHeading.tsx'
-import { useModelRows } from './useModelRows.ts'
+import { shownFailures, useModelRows } from './useModelRows.ts'
 import type { CapacityField } from './useModelRows.ts'
 import styles from './ModelsSection.module.css'
 import connectStyles from './ProviderConnect.module.css'
@@ -75,6 +76,12 @@ export interface DeepSeekModelsValidationFailure {
   | 'modelMaxTokensInvalid' | 'reasoningNeedsLevel' | 'reasoningDefaultInvalid' | 'reasoningWireInvalid'
 }
 
+/** A model row field a validation failure names. */
+export type ModelFailureField = 'id' | 'name' | 'contextWindow' | 'maxTokens'
+
+/** One row's failures: each refused field with its message key, in the row's reading order. */
+export type ModelRowFailures = ReadonlyMap<ModelFailureField, DeepSeekModelsValidationFailure['key']>
+
 /** Convert a schema-validated catalog value into records without dropping hidden fields. */
 export function modelDrafts(value: unknown): DeepSeekModelDraft[] {
   if (!Array.isArray(value)) return []
@@ -85,37 +92,50 @@ export function modelDrafts(value: unknown): DeepSeekModelDraft[] {
 }
 
 /**
+ * Check every row against the adapter constraints that the serialized schema
+ * cannot express, so a card can mark each refused field where it is.
+ * @param value - `models` value as drafted.
+ * @returns one entry per row, empty for a row the adapter will accept.
+ */
+export function modelRowFailures(value: unknown): ModelRowFailures[] {
+  const seen = new Set<string>()
+  return modelDrafts(value).map((model) => {
+    const failures = new Map<ModelFailureField, DeepSeekModelsValidationFailure['key']>()
+    // Compared trimmed: surrounding whitespace is a paste artifact the adapter
+    // would never match, and an untrimmed compare lets `model ` slip past the
+    // duplicate check against its own twin.
+    const id = model['id']
+    const trimmed = typeof id === 'string' ? id.trim() : ''
+    if (trimmed.length === 0) failures.set('id', 'modelIdRequired')
+    else if (seen.has(trimmed)) failures.set('id', 'modelIdDuplicate')
+    else seen.add(trimmed)
+    const name = model['name']
+    if (name !== undefined && (typeof name !== 'string' || name.length === 0)) failures.set('name', 'modelNameInvalid')
+    const contextWindow = model['contextWindow']
+    if (contextWindow !== undefined
+      && (typeof contextWindow !== 'number' || !Number.isInteger(contextWindow) || contextWindow <= 0)) {
+      failures.set('contextWindow', 'modelContextInvalid')
+    }
+    const maxTokens = model['maxTokens']
+    if (maxTokens !== undefined
+      && (typeof maxTokens !== 'number' || !Number.isInteger(maxTokens) || maxTokens <= 0)) {
+      failures.set('maxTokens', 'modelMaxTokensInvalid')
+    }
+    return failures
+  })
+}
+
+/**
  * Validate adapter constraints that the serialized schema cannot express.
  * @param value - user-owned `models` value, or undefined while inherited.
  * @returns the first invalid row, or undefined when the adapter will accept it.
  */
 export function validateDeepSeekModels(value: unknown): DeepSeekModelsValidationFailure | undefined {
   if (value === undefined) return undefined
-  const models = modelDrafts(value)
-  const seen = new Set<string>()
-  for (const [index, model] of models.entries()) {
-    // Compared trimmed: surrounding whitespace is a paste artifact the adapter
-    // would never match, and an untrimmed compare lets `model ` slip past the
-    // duplicate check against its own twin.
-    const id = model['id']
-    const trimmed = typeof id === 'string' ? id.trim() : undefined
-    if (trimmed === undefined || trimmed.length === 0) return { index, key: 'modelIdRequired' }
-    if (seen.has(trimmed)) return { index, key: 'modelIdDuplicate' }
-    seen.add(trimmed)
-    const name = model['name']
-    if (name !== undefined && (typeof name !== 'string' || name.length === 0)) {
-      return { index, key: 'modelNameInvalid' }
-    }
-    const contextWindow = model['contextWindow']
-    if (contextWindow !== undefined
-      && (typeof contextWindow !== 'number' || !Number.isInteger(contextWindow) || contextWindow <= 0)) {
-      return { index, key: 'modelContextInvalid' }
-    }
-    const maxTokens = model['maxTokens']
-    if (maxTokens !== undefined
-      && (typeof maxTokens !== 'number' || !Number.isInteger(maxTokens) || maxTokens <= 0)) {
-      return { index, key: 'modelMaxTokensInvalid' }
-    }
+  for (const [index, failures] of modelRowFailures(value).entries()) {
+    for (const key of failures.values()) return { index, key }
+  }
+  for (const [index, model] of modelDrafts(value).entries()) {
     const reasoningFailure = Array.isArray(model['reasoningEfforts']) || model['defaultReasoningEffort'] !== undefined
       ? validateModelReasoning(model, Array.isArray(model['reasoningEfforts'])) : undefined
     if (reasoningFailure !== undefined) return { index, key: reasoningFailure }
@@ -143,6 +163,8 @@ export interface DeepSeekModelsEditorProps {
   t: (key: keyof typeof en) => string
   /** Disable every mutation. */
   disabled: boolean
+  /** Count of the card's refused saves; each one marks the fields that fail on their rows. */
+  attempt: number
   /** Replace the user-owned array after one visible edit. */
   onChange: (models: DeepSeekModelDraft[]) => void
   /** Remove the user-owned array and return to inheritance. */
@@ -156,7 +178,10 @@ export interface DeepSeekModelsEditorProps {
  * @returns the catalog editor.
  */
 export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNode {
-  const rowState = useModelRows(props.models, props.onChange, props.disabled)
+  const failures = modelRowFailures(props.models)
+  const rowState = useModelRows(props.models, props.onChange, props.disabled, {
+    attempt: props.attempt, failing: failures.map(row => new Set(row.keys())),
+  })
 
   const update = (index: number, key: CatalogField, value: unknown): void => {
     const next = props.models.map((model, at) => {
@@ -213,7 +238,7 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
     onBlur: () => { settleCapacity(index, field) },
   })
 
-  const modelRows = rowState.rows.map(({ model, key, expanded, order }, index) => {
+  const modelRows = rowState.rows.map(({ model, key, expanded, order, marked }, index) => {
     if (props.onlyIndex !== undefined && index !== props.onlyIndex) return null
     const capacities = {
       contextWindow: capacityInput(model, index, 'contextWindow', props.defaultContextWindow),
@@ -227,8 +252,11 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
       total={props.models.length}
       inputField="inputModalities"
       reasoningOptions={props.reasoningOptions}
-      expanded={props.onlyIndex !== undefined || expanded}
+      expanded={props.onlyIndex !== undefined
+        || expanded && (props.connecting !== true || index === rowState.rows.findIndex(row => row.expanded))}
+      refusalAttempt={index === rowState.rows.findIndex(row => row.marked.size > 0) ? props.attempt : 0}
       single={props.onlyIndex !== undefined}
+      failures={shownFailures(marked, failures[index] as ModelRowFailures)}
       disabled={props.disabled}
       t={props.t}
       {...capacities}
@@ -245,7 +273,7 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
 
   const addAction = props.onlyIndex === undefined ? <AddModelButton
     connecting={props.connecting === true} disabled={props.disabled} t={props.t}
-    onAdd={() => { rowState.append({ id: '' }, props.connecting === true) }} /> : null
+    onAdd={() => { rowState.append({ id: '' }, true) }} /> : null
 
   const catalogActions = <>
     {props.overridden && <Button variant={props.connecting === true ? 'outline' : 'ghost'} size={props.connecting === true ? 'md' : 'sm'}
@@ -258,25 +286,28 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
   return (
     <section className={`${styles['modelCatalog']} ${props.connecting === true ? connectStyles['catalog'] : ''}`} data-connection={props.connecting === true} aria-label={props.t('models')}>
       {props.onlyIndex === undefined && <div className={`${styles['modelListHead']} ${props.connecting === true ? connectStyles['catalogHeading'] : ''}`}>
-        <ModelCatalogHeading t={props.t} overridden={props.overridden} />
+        <ModelCatalogHeading t={props.t} overridden={props.overridden}
+          expanded={rowState.listOpen} onToggle={() => { rowState.setListOpen(!rowState.listOpen) }} />
         {props.connecting === true ? <div className={connectStyles['catalogActions']}>{catalogActions}</div> : catalogActions}
       </div>}
-      {props.connecting === true ? <ProviderModelTable t={props.t}>
-        {props.models.length > 0 ? modelRows : <tr><td colSpan={4} className={connectStyles['tableEmpty']}>{props.t('modelsEmpty')}</td></tr>}
-      </ProviderModelTable> : <>
-        <AnimatedRows className={styles['modelList'] as string} rowKeys={rowState.rows.map(row => String(row.key))} ready resetKey="" data-model-list>
-          {props.models.length === 0 && <p className={styles['modelEmpty']}>{props.t('modelsEmpty')}</p>}
-          {props.onlyIndex === undefined && <div className={styles['modelTableHead']} aria-hidden="true">
-            <span>{props.t('modelOrder')}</span>
-            <span>{props.t('modelId')}</span>
-            <span>{props.t('modelName')}</span>
-            <span>{props.t('modelReasoning')}</span>
-            <span>{props.t('modelActions')}</span>
-          </div>}
-          {modelRows}
-        </AnimatedRows>
-      </>}
-      {props.connecting === true ? null : addAction}
+      <AnimatedDisclosure open={rowState.listOpen}>
+        {props.connecting === true ? <ProviderModelTable t={props.t}>
+          {props.models.length > 0 ? modelRows : <tr><td colSpan={4} className={connectStyles['tableEmpty']}>{props.t('modelsEmpty')}</td></tr>}
+        </ProviderModelTable> : <>
+          <AnimatedRows className={styles['modelList'] as string} rowKeys={rowState.rows.map(row => String(row.key))} ready resetKey="" data-model-list>
+            {props.models.length === 0 && <p className={styles['modelEmpty']}>{props.t('modelsEmpty')}</p>}
+            {props.onlyIndex === undefined && <div className={styles['modelTableHead']} aria-hidden="true">
+              <span>{props.t('modelOrder')}</span>
+              <span>{props.t('modelId')}</span>
+              <span>{props.t('modelName')}</span>
+              <span>{props.t('modelReasoning')}</span>
+              <span>{props.t('modelActions')}</span>
+            </div>}
+            {modelRows}
+          </AnimatedRows>
+        </>}
+        {props.connecting === true ? null : addAction}
+      </AnimatedDisclosure>
     </section>
   )
 }

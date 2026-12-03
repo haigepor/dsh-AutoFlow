@@ -1,7 +1,7 @@
 /** Lifecycle-bound native sidebar entry; all business callbacks are injected into React components. */
 import type { ComponentType } from 'react'
 import * as React from 'react'
-import * as ui from '@deepseek-ai/dsh-client-ui-primitives'
+import * as ui from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { CanvasWorkbenchProps } from './canvas-workbench.tsx'
 import { createCanvasNotice } from './canvas-notice.tsx'
 import { createCanvasTransport, createCanvasWorkspace } from './canvas-workspace.ts'

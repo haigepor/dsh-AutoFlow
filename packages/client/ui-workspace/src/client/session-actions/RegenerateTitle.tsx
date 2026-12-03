@@ -1,5 +1,5 @@
 /** Explicit title refresh action; pending state outlives the menu. */
-import { IconRefreshOutlineRegular, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconRefreshOutlineRegular, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { RegenerateTitleInjected, SessionMenuItemProps } from '../contract/slots.ts'
 
 /**

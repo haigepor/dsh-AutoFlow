@@ -14,20 +14,21 @@ import type { Browser, Locator, Page, Request } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed, onTestFinished } from 'vitest'
 import { basename, join } from 'node:path'
-import { SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import {
   acknowledgeReloadConnectionLoss, assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
   launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
 import { openSettings as openSettingsShell, ZH_BROWSER_LOCALE, saveFailureShot } from './support.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/settings-chrome', import.meta.url))
-const DIALOG_EXPECTED = join(SNAPSHOT_DIR, 'dialog.expected.md')
 const PLUGINS_EXPECTED = join(SNAPSHOT_DIR, 'plugins.expected.md')
 const PLUGIN_INSTANCES_EXPECTED = join(SNAPSHOT_DIR, 'plugin-instances.expected.md')
+const PLUGIN_ROW_SELECTOR = '[data-plugin-scope="preset"] [data-plugin-entry="tool-subagent"]'
+const DIALOG_EXPECTED = join(SNAPSHOT_DIR, 'dialog.expected.md')
 // The English fallback surface: a browser naming no shipped language.
 const DIALOG_EN_EXPECTED = join(SNAPSHOT_DIR, 'dialog-en.expected.md')
-const PLUGIN_ROW_SELECTOR = '[data-plugin-scope="preset"] [data-plugin-entry="tool-subagent"]'
 const MODE = webSnapshotMode()
 const SCREENSHOTS = 'screenshots/collapse-timing-settings'
 const SCREENSHOT_DIR = fileURLToPath(new URL(`../../../.artifacts/${SCREENSHOTS}`, import.meta.url))
@@ -220,6 +221,26 @@ describe('web e2e: settings page and General preferences', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
+  it('leaves Settings for the sidebar Plugins page from the Plugin management entry', async () => {
+    const linkPage = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
+    onTestFinished(() => linkPage.close())
+    onTestFailed(() => saveSettingsFailureShot(linkPage, 'settings-plugins-link'))
+    const linkConsole = watchConsole(linkPage)
+    await linkPage.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await openSettings(linkPage, 'zh')
+    const dialog = linkPage.locator('[data-settings-page]')
+    const sections = await dialog.locator('[data-settings-nav-row]').evaluateAll(rows => rows.map(row => row.getAttribute('aria-label')))
+    expect(sections.indexOf('Agent 预设')).toBe(sections.indexOf('模型') + 1)
+    expect(sections.indexOf('插件管理')).toBe(sections.indexOf('内置插件') + 1)
+    await dialog.getByRole('button', { name: '插件管理', exact: true }).click()
+    await expect.poll(() => dialog.count(), { timeout: 5_000 }).toBe(0)
+    const pluginsEntry = linkPage.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true })
+    await expect.poll(() => pluginsEntry.getAttribute('aria-current'), { timeout: 10_000 }).toBe('page')
+    await linkPage.locator('[data-plugin-panel]').getByRole('heading', { name: '插件', exact: true }).waitFor({ timeout: 10_000 })
+    expect(linkConsole.pageErrors).toEqual([])
+    expect(linkConsole.warnings).toEqual([])
+  })
+
   it('scrolls overflowing section navigation independently of the title and settings content', async () => {
     const overflowPage = await browser.newPage({ viewport: { width: 1280, height: 768 }, locale: ZH_BROWSER_LOCALE })
     onTestFinished(() => overflowPage.close())
@@ -271,7 +292,7 @@ describe('web e2e: settings page and General preferences', () => {
     const console = watchConsole(phone)
     await phone.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await openSettings(phone, 'zh')
-    const dialog = phone.getByRole('dialog', { name: '设置', exact: true })
+    const dialog = phone.locator('[data-settings-page]')
     await dialog.waitFor({ timeout: 10_000 })
     await dialog.getByRole('button', { name: '通用设置', exact: true }).waitFor({ timeout: 10_000 })
 
@@ -281,7 +302,7 @@ describe('web e2e: settings page and General preferences', () => {
     // The rail reads left to right on one line instead of stacking.
     const navigation = dialog.getByRole('navigation')
     const list = navigation.locator('[class*="_navList"]')
-    const cells = navigation.getByRole('button')
+    const cells = navigation.locator('[data-settings-nav-row]')
     const first = await cells.first().boundingBox()
     const second = await cells.nth(1).boundingBox()
     expect(first).not.toBeNull()
@@ -304,21 +325,24 @@ describe('web e2e: settings page and General preferences', () => {
 
     // Tapping a cell swaps the page, and a General row keeps its label and
     // control on one line rather than stacking.
-    await cells.nth(1).click()
-    await expect.poll(() => cells.nth(1).getAttribute('aria-current')).toBe('true')
-    await expect.poll(() => dialog.getByText('权限', { exact: true }).count()).toBe(0)
-    await cells.first().click()
-    await expect.poll(() => dialog.getByText('权限', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
-    const permissionRow = dialog.getByText('权限', { exact: true }).locator('..')
+    await navigation.getByRole('button', { name: '外观主题', exact: true }).click()
+    await expect.poll(() => navigation.getByRole('button', { name: '外观主题', exact: true }).getAttribute('aria-current')).toBe('page')
+    await expect.poll(() => dialog.getByText('会话默认权限', { exact: true }).count()).toBe(0)
+    await navigation.getByRole('button', { name: '通用设置', exact: true }).click()
+    await expect.poll(() => dialog.getByText('会话默认权限', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
+    const permissionRow = dialog.getByText('会话默认权限', { exact: true }).locator('..')
     const permissionBox = await permissionRow.boundingBox()
     const controlBox = await dialog.getByRole('button', { name: '工作区内修改' }).boundingBox()
     expect(controlBox).not.toBeNull()
     expect(permissionBox).not.toBeNull()
     expect(controlBox!.y).toBeLessThan(permissionBox!.y + permissionBox!.height)
 
-    // The Appearance cubes share one row instead of wrapping to two.
+    // The local Appearance mode buttons stay together in one row.
+    await navigation.getByRole('button', { name: '外观主题', exact: true }).click()
     const cubes = dialog.getByRole('button', { name: /浅色|深色|跟随系统/ })
+    await cubes.first().waitFor()
     const cubeBoxes = await cubes.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top))
+    expect(cubeBoxes).toHaveLength(3)
     expect(new Set(cubeBoxes.map(top => Math.round(top))).size).toBe(1)
 
     await cells.first().focus()
@@ -332,25 +356,30 @@ describe('web e2e: settings page and General preferences', () => {
     expect(Math.round(lastBox!.x)).toBeGreaterThanOrEqual(0)
     expect(Math.round(lastBox!.x + lastBox!.width)).toBeLessThanOrEqual(390)
     await last.click()
-    await expect.poll(() => last.getAttribute('aria-current')).toBe('true')
-    await phone.keyboard.press('Escape')
+    await expect.poll(() => last.getAttribute('aria-current')).toBe('page')
+    await dialog.getByRole('button', { name: '返回', exact: true }).click()
     await dialog.waitFor({ state: 'hidden' })
     await openSettings(phone, 'zh')
-    const active = dialog.locator('[aria-current="true"]')
+    const active = dialog.locator('[aria-current="page"]')
     expect(await active.textContent()).toBe('通用设置')
     expect(await active.evaluate(el => el === document.activeElement)).toBe(true)
 
-    const close = dialog.getByRole('button', { name: '关闭', exact: true })
+    const close = dialog.getByRole('button', { name: '返回', exact: true })
     const closeBox = await close.boundingBox()
-    expect(closeBox!.width).toBe(28)
+    expect(closeBox!.width).toBeGreaterThanOrEqual(28)
     expect(closeBox!.x).toBeGreaterThanOrEqual(0)
     expect(closeBox!.y).toBeGreaterThanOrEqual(0)
     expect(closeBox!.x + closeBox!.width).toBeLessThanOrEqual(390)
     expect(closeBox!.y + closeBox!.height).toBeLessThanOrEqual(844)
     await close.click()
     await dialog.waitFor({ state: 'hidden' })
-    const trigger = phone.getByRole('button', { name: '账号菜单', exact: true })
-    await expect.poll(() => trigger.evaluate(el => el === document.activeElement)).toBe(true)
+    await phone.locator('[data-sidebar-drawer][data-sidebar-collapsed]').waitFor()
+    const reopen = phone.locator('[data-shell-leading]').getByRole('button', { name: '打开侧边栏', exact: true })
+    await reopen.focus()
+    await phone.keyboard.press('Enter')
+    const trigger = phone.getByRole('button', { name: '设置', exact: true })
+    await trigger.waitFor()
+    expect(await trigger.isEnabled()).toBe(true)
 
     expect(console.pageErrors).toEqual([])
     expect(console.warnings).toEqual([])
@@ -359,7 +388,7 @@ describe('web e2e: settings page and General preferences', () => {
   it('stores Permission as the default for future sessions without changing an existing session', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-settings-permission'))
     const createSession = async (id: string) => {
-      const handle = await scaffold.ctx.agents.create({ sessionId: SessionId(id) })
+      const handle = await scaffold.ctx.agents.create({ sessionId: brandString<SessionId>(id) })
       onTestFinished(() => handle.dispose())
       return handle.agent.session
     }
@@ -470,7 +499,7 @@ describe('web e2e: settings page and General preferences', () => {
       })
       expect(state).toEqual({
         attr: true,
-        background: 'rgb(27, 27, 26)',
+        background: 'rgb(21, 21, 23)',
         colorScheme: 'dark',
       })
     } finally {
@@ -823,7 +852,7 @@ describe('web e2e: settings page and General preferences', () => {
     await page.reload({ waitUntil: 'load' })
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
     acknowledgeReloadConnectionLoss(tripwire, warningStart)
-    const enTrigger = page.getByRole('button', { name: 'Account menu' })
+    const enTrigger = page.getByRole('button', { name: 'Settings', exact: true })
     await enTrigger.waitFor({ timeout: 10_000 })
 
     // A Chinese browser on another port still receives the explicit English
@@ -963,8 +992,8 @@ describe('web e2e: settings page and General preferences', () => {
       'dialog.expected.md',
       'collapse-timing-en.expected.md',
       'collapse-timing-zh.expected.md',
-      'plugin-instances.expected.md',
       'plugins.expected.md',
+      'plugin-instances.expected.md',
     ])
   })
 })

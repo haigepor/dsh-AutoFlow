@@ -1,5 +1,5 @@
 /** Operation notices survive leaving settings or restoring and opening a session. */
-import { Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ArchiveFeedbackProps } from './contract.ts'
 
 /** @param props - shared operation state and localized copy. @returns the current transient notice. */

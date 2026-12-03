@@ -137,6 +137,7 @@ describe('verify-plugin-record-callers', () => {
   it('admits experimental source, the owner, tests, this gate, the dependency policy, and the entry export list', () => {
     for (const file of [
       EXPERIMENTAL,
+      'custom-plugins/workspace/example/src/index.ts',
       OWNER_FILE,
       DEPENDENCY_POLICY_FILE,
       ENTRY_EXPORT_LIST_FILE,
@@ -146,7 +147,7 @@ describe('verify-plugin-record-callers', () => {
       'scripts/verify-plugin-record-callers.spec.ts',
       'scripts/verify-plugin-record-callers.ts',
     ]) expect(isAdmittedCaller(file), file).toBe(true)
-    for (const file of [RELEASE, 'packages/core/session/src/surface.ts', 'scripts/tool.ts', 'apps/web/src/main.ts']) {
+    for (const file of [RELEASE, 'packages/core/session/src/surface.ts', 'scripts/tool.ts', 'apps/web/src/main.ts', 'custom-plugins/other/src/index.ts']) {
       expect(isAdmittedCaller(file), file).toBe(false)
     }
   })
@@ -260,6 +261,25 @@ describe('verify-plugin-record-callers', () => {
     const root = declaredRepository('export {}\n')
     rmSync(join(root, 'tsconfig.host.json'))
     expect(checkDeclaredPluginRecordWrites(root, readRepositorySources(root))).toEqual([])
+  })
+
+  it('checks a workspace plugin in its declared Host compiler and rejects undeclared keys', () => {
+    const directory = 'custom-plugins/workspace/dsh-plugin-local'
+    const writer = `${directory}/src/write.ts`
+    const root = declaredRepository('export {}\n', {
+      [`${directory}/package.json`]: '{"name":"dsh-plugin-local"}',
+      [`${directory}/tsconfig.host.json`]: JSON.stringify({
+        compilerOptions: { module: 'NodeNext', moduleResolution: 'NodeNext', strict: true, noEmit: true },
+        include: ['src/**/*.ts'],
+      }),
+      [`${directory}/src/types.ts`]: "export {}\ndeclare module '@deepseek-ai/dsh-session/types' {\n  interface PluginRecordMap {\n    /** Retains local state. */\n    'plugin:local/state': { value: number }\n  }\n}\n",
+      [writer]: "import { appendPluginRecord } from '@deepseek-ai/dsh-session'\nappendPluginRecord({}, 'plugin:local/state', { value: 1 })\n",
+    })
+    expect(checkDeclaredPluginRecordWrites(root, readRepositorySources(root))).toEqual([])
+    writeFileSync(join(root, writer), "import { appendPluginRecord } from '@deepseek-ai/dsh-session'\nappendPluginRecord({}, 'plugin:local/missing', {})\n")
+    const errors = checkDeclaredPluginRecordWrites(root, readRepositorySources(root))
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toMatchObject({ file: writer, reason: expect.stringContaining('not assignable') })
   })
 
   it('rejects a test declaration imported transitively by production', () => {

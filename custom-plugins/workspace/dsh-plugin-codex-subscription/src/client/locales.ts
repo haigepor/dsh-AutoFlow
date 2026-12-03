@@ -31,6 +31,6 @@ export const zh: Record<keyof typeof en, string> = {
 }
 export type ImageCopyKey = keyof typeof en
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap { codexImages: ImageCopyKey }
 }

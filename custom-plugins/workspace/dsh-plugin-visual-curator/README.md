@@ -7,6 +7,8 @@ kind: "package-bundle"
 
 English | [中文](README.zh.md)
 
+This source targets AutoFlow based on DSH `0.2.3-alpha.3`.
+
 ## Summary
 
 Use **Find images** to review local files or candidates from Unsplash Web NAPI against a saved visual style and fixed admission rules. Send passing originals to **Direct crop** to make wallpapers. Direct crop also accepts originals through its own import routes. The workbench keeps originals, plans, outputs and review evidence together. Export approved clean PNGs or send approved server outputs back through the server connection.

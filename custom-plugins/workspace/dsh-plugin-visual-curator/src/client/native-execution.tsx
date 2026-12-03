@@ -4,14 +4,14 @@
 /** Native worker history at the existing batch entry; Host scheduling stays unchanged. */
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { HocShare, SlotMap, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HocShare, SlotMap, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '../shared/native-execution.ts'
 import type { en } from './workbench-locale.ts'
 
 type Props = PropsRuntime<'conversation.view.frame'> & HocShare<SlotMap['conversation.view.frame']> & PropsRenderFactories & PropsLocale<'visualCuratorEntry'>
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap { visualCuratorEntry: keyof typeof en }
 }
 

@@ -7,6 +7,8 @@ export interface WebSearchResultItem {
   type: string
   url: string
   title?: string | null
+  /** Provider-supplied excerpt; citations supply it when absent or empty. */
+  snippet?: string | null
   /** Provider-supplied page age/recency string (mapped to `publishedAt`). */
   page_age?: string | null
 }
@@ -91,7 +93,7 @@ export function mapAnthropicResponse(response: AnthropicResponse): WebSearchResu
     for (const item of block.content ?? []) {
       if (item.type !== 'web_search_result' || item.url.length === 0 || seen.has(item.url)) continue
       seen.add(item.url)
-      const snippet = snippets.get(item.url)
+      const snippet = item.snippet != null && item.snippet.length > 0 ? item.snippet : snippets.get(item.url)
       sources.push({
         url: item.url,
         ...item.title != null && item.title.length > 0 ? { title: item.title } : {},

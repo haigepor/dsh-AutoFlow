@@ -18,7 +18,7 @@ export function wallpaperGuidePixels(rect: WallpaperInspectionGuides['safe'], di
 
 
 /** @param React Shared renderer. @param ui Existing modal, controls and loading components. @returns A read-only image inspector with image-pixel zoom and pointer panning. */
-export function createWallpaperImageViewer(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createWallpaperImageViewer(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   const SelectField = createSelectField(React, ui)
   // Tick spacing follows screen pixels; values remain in the selected document's pixels.
   function rulerTicks(length: number, origin: number, pixelsPerUnit: number) {
@@ -43,7 +43,7 @@ export function createWallpaperImageViewer(React: typeof import('react'), ui: ty
     const [basis, setBasis] = React.useState<'image' | 'template'>('image')
     const [selectedGuide, selectGuide] = React.useState('safe')
     const [cursor, setCursor] = React.useState<{ x: number; y: number }>()
-    const drag = React.useRef<{ pointer: number; x: number; y: number; panX: number; panY: number }>()
+    const drag = React.useRef<{ pointer: number; x: number; y: number; panX: number; panY: number } | undefined>(undefined)
     const size = natural ?? dimensions
     const coordinateSize = coordinates && basis === 'template' ? guides : size
     const guideRows = guides ? [{ id: 'safe', name: t('wallpaperInspectorSafe'), rect: guides.safe, layer: 'safe' as const }, ...guides.regions] : []

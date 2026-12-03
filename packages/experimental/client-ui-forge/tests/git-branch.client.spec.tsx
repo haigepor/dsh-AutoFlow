@@ -32,15 +32,15 @@ async function fixture(status = STATUS, running = false) {
     generate: vi.fn(async (): Promise<RemoteResult<string>> => ({ ok: true, value: 'Update tracked content' })),
     viewChanges: vi.fn(), viewCheckout: vi.fn(), report: vi.fn(), t: makeTranslate(en),
     worktree: {
-      request: vi.fn(async () => true), cancel: vi.fn(async () => true),
-      branches: vi.fn(async () => ({ current: 'main', branches: ['main', 'release'] })),
+      request: vi.fn(async (): Promise<'accepted'> => 'accepted'), cancel: vi.fn(async () => true),
+      bases: vi.fn(async () => ({ ok: true as const, value: { current: { ref: 'refs/heads/main', name: 'main' }, defaults: [], local: [{ ref: 'refs/heads/release', name: 'release' }], remotes: [] } })),
     },
   } satisfies GitBranchProps
   render(<GitBranch {...props} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Git branch: main' }))
   if (status.files.length > 0) await screen.findByRole('checkbox', { name: 'tracked.txt' })
   else await screen.findByText(en['git.clean'])
-  await waitFor(() => { expect(screen.getByRole('button', { name: en.refresh }).hasAttribute('disabled')).toBe(false) })
+  await waitFor(() => { expect(screen.getByRole('button', { name: en['diff.refresh'] }).hasAttribute('disabled')).toBe(false) })
   return { ...props, panel }
 }
 
@@ -60,11 +60,11 @@ it('offers worktree creation inside the Git dialog without repeating the current
   act(() => { f.panel.set({ state: ready({ worktree: worktree({ editable: true }) }), disconnected: false }) })
   expect(screen.queryByRole('button', { name: 'Current branch: main' })).toBeNull()
   fireEvent.click(screen.getByRole('checkbox', { name: en['worktree.label'] }))
-  await waitFor(() => { expect(f.worktree.request).toHaveBeenCalledWith('main') })
-  act(() => { f.panel.set({ state: ready({ worktree: worktree({ editable: true, request: { from: 'release' } }) }), disconnected: false }) })
+  await waitFor(() => { expect(f.worktree.request).toHaveBeenCalledWith('refs/heads/main', null) })
+  act(() => { f.panel.set({ state: ready({ worktree: worktree({ editable: true, request: { from: 'refs/heads/release', name: null } }) }), disconnected: false }) })
   fireEvent.click(screen.getByRole('button', { name: 'From release' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: 'mainCurrent' }))
-  await waitFor(() => { expect(f.worktree.request).toHaveBeenLastCalledWith('main') })
+  await waitFor(() => { expect(f.worktree.request).toHaveBeenLastCalledWith('refs/heads/main', null) })
   fireEvent.click(screen.getByRole('checkbox', { name: en['worktree.label'] }))
   await waitFor(() => { expect(f.worktree.cancel).toHaveBeenCalledOnce() })
 })

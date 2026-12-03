@@ -17,8 +17,8 @@ import * as Connection from '@deepseek-ai/dsh-client-connection'
 import FileUploads from '@deepseek-ai/dsh-client-file-upload'
 import Commands from '@deepseek-ai/dsh-commands'
 import Credentials from '@deepseek-ai/dsh-credentials-local'
-import { LlmAdapter, ReasoningEffortId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
+import { LlmAdapter, type ReasoningEffortId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { type ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import * as Persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionQuery from '@deepseek-ai/dsh-session-query-sqlite'
 import SessionTitles from '@deepseek-ai/dsh-session-title'
@@ -106,14 +106,14 @@ test('a reused visual worker resets explicit effort back to the model default', 
   const observed: string[] = [], children = new Set<string>()
   class Adapter extends LlmAdapter {
     override async resolveModel(provider: string, id: string) { return { provider, id, name: id, inputModalities: ['image' as const], context: { contextWindow: 100000 },
-      reasoning: { efforts: ['low', 'medium', 'high'].map(effort => ({ id: ReasoningEffortId(effort), name: effort })), defaultEffort: ReasoningEffortId('medium') } } }
+      reasoning: { efforts: ['low', 'medium', 'high'].map(effort => ({ id: brandString<ReasoningEffortId>(effort), name: effort })), defaultEffort: brandString<ReasoningEffortId>('medium') } } }
     override async listModels(provider: string) { return [await this.resolveModel(provider, 'vision')] }
     async *stream(options: GenerateOptions): AsyncGenerator<StreamChunk> {
       const text = options.messages.flatMap(message => message.content).filter(part => part.type === 'text').map(part => part.text).join('\n')
       const tag = /input-tag=([\w-]+)/.exec(text)?.[1]; assert.ok(tag)
       assert.equal(options.reasoningEffort, tag === 'effort-default' ? 'medium' : tag.slice('effort-'.length))
       observed.push(tag)
-      yield { type: 'tool-call-delta', index: 0, id: ToolCallId('submit-' + tag), name: 'submit_wallpaper_evidence', argumentsDelta: JSON.stringify({ proposal: { tag, imageName: 'img-' + tag } }) }
+      yield { type: 'tool-call-delta', index: 0, id: brandString<ToolCallId>('submit-' + tag), name: 'submit_wallpaper_evidence', argumentsDelta: JSON.stringify({ proposal: { tag, imageName: 'img-' + tag } }) }
       yield { type: 'finish', reason: { kind: 'tool-calls' } }
     }
   }
@@ -151,7 +151,7 @@ test('preclaimed-coordinator-v1 uses native main delegation with pre-claimed 1-t
     override async resolveModel(provider: string, id: string) {
       return {
         provider, id, name: id, inputModalities: ['image' as const], context: { contextWindow: 100000 },
-        reasoning: { efforts: ['low', 'medium', 'high'].map(effort => ({ id: ReasoningEffortId(effort), name: effort })), defaultEffort: ReasoningEffortId('medium') },
+        reasoning: { efforts: ['low', 'medium', 'high'].map(effort => ({ id: brandString<ReasoningEffortId>(effort), name: effort })), defaultEffort: brandString<ReasoningEffortId>('medium') },
       }
     }
     override async listModels(provider: string) { return [await this.resolveModel(provider, 'vision')] }
@@ -168,12 +168,12 @@ test('preclaimed-coordinator-v1 uses native main delegation with pre-claimed 1-t
           mainSummaryCalls++
           assert.ok(text.includes('"batchSummary"'), 'Expected structured batchSummary payload at final release.')
           yield { type: 'text-delta', index: 0, text: '本批次 4 项规划与 1 项本地扩图已全部完成。' }
-          yield { type: 'tool-call-delta', index: 1, id: ToolCallId(`finish-${callCounter}`), name: 'finish_wallpaper_batch', argumentsDelta: JSON.stringify({ releaseId }) }
+          yield { type: 'tool-call-delta', index: 1, id: brandString<ToolCallId>(`finish-${callCounter}`), name: 'finish_wallpaper_batch', argumentsDelta: JSON.stringify({ releaseId }) }
           yield { type: 'finish', reason: { kind: 'tool-calls' } }
           return
         }
         const boardSchema = z.object({
-          capacity: z.object({ activeCount: z.number(), effectiveLimit: z.number() }),
+          capacity: z.object({ running: z.number(), limit: z.number() }),
           tasks: z.array(z.object({
             taskId: z.string(), status: z.string(), label: z.string(),
             reusableChildren: z.array(z.object({ childSessionId: z.string() })).optional(),
@@ -196,7 +196,7 @@ test('preclaimed-coordinator-v1 uses native main delegation with pre-claimed 1-t
           yield { type: 'finish', reason: { kind: 'stop' } }
           return
         }
-        const slots = Math.max(0, board.capacity.effectiveLimit - board.capacity.activeCount)
+        const slots = Math.max(0, board.capacity.limit - board.capacity.running)
         const ready = board.tasks.filter(task => task.status === 'ready' && !mainDispatched.has(task.taskId)).slice(0, slots)
         if (!ready.length) {
           yield { type: 'text-delta', index: 0, text: '当前并发已满，等待子智能体完成通知。' }
@@ -212,10 +212,10 @@ test('preclaimed-coordinator-v1 uses native main delegation with pre-claimed 1-t
           if (reuse) {
             usedReuse.add(reuse.childSessionId)
             mainReuseCalls++
-            yield { type: 'tool-call-delta', index: idx++, id: ToolCallId(`send-${callCounter}-${idx}`), name: 'send_message', argumentsDelta: JSON.stringify({ agent: reuse.childSessionId, message: `请处理 taskId=${task.taskId}（${task.label}）。` }) }
+            yield { type: 'tool-call-delta', index: idx++, id: brandString<ToolCallId>(`send-${callCounter}-${idx}`), name: 'send_message', argumentsDelta: JSON.stringify({ agent: reuse.childSessionId, message: `请处理 taskId=${task.taskId}（${task.label}）。` }) }
           } else if (tools.includes('subagent')) {
             mainSubagentCalls++
-            yield { type: 'tool-call-delta', index: idx++, id: ToolCallId(`spawn-${callCounter}-${idx}`), name: 'subagent', argumentsDelta: JSON.stringify({ description: task.label, prompt: `请处理 taskId=${task.taskId}（${task.label}）。` }) }
+            yield { type: 'tool-call-delta', index: idx++, id: brandString<ToolCallId>(`spawn-${callCounter}-${idx}`), name: 'subagent', argumentsDelta: JSON.stringify({ description: task.label, prompt: `请处理 taskId=${task.taskId}（${task.label}）。` }) }
           } else {
             mainDispatched.delete(task.taskId)
           }
@@ -244,7 +244,7 @@ test('preclaimed-coordinator-v1 uses native main delegation with pre-claimed 1-t
         yield { type: 'finish', reason: { kind: 'stop' } }
         return
       }
-      yield { type: 'tool-call-delta', index: 0, id: ToolCallId(`submit-${callCounter}`), name: 'submit_wallpaper_evidence', argumentsDelta: JSON.stringify(args) }
+      yield { type: 'tool-call-delta', index: 0, id: brandString<ToolCallId>(`submit-${callCounter}`), name: 'submit_wallpaper_evidence', argumentsDelta: JSON.stringify(args) }
       yield { type: 'finish', reason: { kind: 'tool-calls' } }
     }
   }
@@ -328,7 +328,7 @@ test('host-direct-v1 retains zero-coordinator dispatch with pre-claimed children
     override async resolveModel(provider: string, id: string) {
       return {
         provider, id, name: id, inputModalities: ['image' as const], context: { contextWindow: 100000 },
-        reasoning: { efforts: ['low', 'medium', 'high'].map(effort => ({ id: ReasoningEffortId(effort), name: effort })), defaultEffort: ReasoningEffortId('medium') },
+        reasoning: { efforts: ['low', 'medium', 'high'].map(effort => ({ id: brandString<ReasoningEffortId>(effort), name: effort })), defaultEffort: brandString<ReasoningEffortId>('medium') },
       }
     }
     override async listModels(provider: string) { return [await this.resolveModel(provider, 'vision')] }
@@ -341,14 +341,14 @@ test('host-direct-v1 retains zero-coordinator dispatch with pre-claimed children
         const releaseId = /releaseId=([\w-]+)/.exec(text)?.[1]
         assert.ok(releaseId)
         yield { type: 'text-delta', index: 0, text: '历史直派模式汇总完成。' }
-        yield { type: 'tool-call-delta', index: 1, id: ToolCallId(`hd-fin-${callCounter}`), name: 'finish_wallpaper_batch', argumentsDelta: JSON.stringify({ releaseId }) }
+        yield { type: 'tool-call-delta', index: 1, id: brandString<ToolCallId>(`hd-fin-${callCounter}`), name: 'finish_wallpaper_batch', argumentsDelta: JSON.stringify({ releaseId }) }
         yield { type: 'finish', reason: { kind: 'tool-calls' } }
         return
       }
       const images = options.messages.flatMap(message => message.content).filter(part => part.type === 'image')
       const taskLabel = /input-tag=([\w-]+)/.exec(text)?.[1]
       assert.ok(taskLabel)
-      yield { type: 'tool-call-delta', index: 0, id: ToolCallId(`hd-sub-${callCounter}`), name: 'submit_wallpaper_evidence', argumentsDelta: JSON.stringify({ proposal: { tag: taskLabel, imageName: images[0]!.attachment.name } }) }
+      yield { type: 'tool-call-delta', index: 0, id: brandString<ToolCallId>(`hd-sub-${callCounter}`), name: 'submit_wallpaper_evidence', argumentsDelta: JSON.stringify({ proposal: { tag: taskLabel, imageName: images[0]!.attachment.name } }) }
       yield { type: 'finish', reason: { kind: 'tool-calls' } }
     }
   }
@@ -405,7 +405,7 @@ test('visual-search-v1 with host-direct-v1 dispatches without main turns, hides 
     override async resolveModel(provider: string, id: string) {
       return {
         provider, id, name: id, inputModalities: ['image' as const], context: { contextWindow: 100000 },
-        reasoning: { efforts: ['low', 'medium', 'high'].map(effort => ({ id: ReasoningEffortId(effort), name: effort })), defaultEffort: ReasoningEffortId('medium') },
+        reasoning: { efforts: ['low', 'medium', 'high'].map(effort => ({ id: brandString<ReasoningEffortId>(effort), name: effort })), defaultEffort: brandString<ReasoningEffortId>('medium') },
       }
     }
     override async listModels(provider: string) { return [await this.resolveModel(provider, 'vision')] }
@@ -421,7 +421,7 @@ test('visual-search-v1 with host-direct-v1 dispatches without main turns, hides 
         const releaseId = /releaseId=([\w-]+)/.exec(text)?.[1]
         assert.ok(releaseId)
         yield { type: 'text-delta', index: 0, text: '找图直派汇总完成。' }
-        yield { type: 'tool-call-delta', index: 1, id: ToolCallId(`shd-fin-${callCounter}`), name: 'finish_visual_batch', argumentsDelta: JSON.stringify({ releaseId }) }
+        yield { type: 'tool-call-delta', index: 1, id: brandString<ToolCallId>(`shd-fin-${callCounter}`), name: 'finish_visual_batch', argumentsDelta: JSON.stringify({ releaseId }) }
         yield { type: 'finish', reason: { kind: 'tool-calls' } }
         return
       }
@@ -432,7 +432,7 @@ test('visual-search-v1 with host-direct-v1 dispatches without main turns, hides 
       const images = options.messages.flatMap(message => message.content).filter(part => part.type === 'image')
       const taskLabel = /input-tag=([\w-]+)/.exec(text)?.[1]
       assert.ok(taskLabel)
-      yield { type: 'tool-call-delta', index: 0, id: ToolCallId(`shd-sub-${callCounter}`), name: 'submit_visual_evidence', argumentsDelta: JSON.stringify({ proposal: { tag: taskLabel, imageName: images[0]!.attachment.name } }) }
+      yield { type: 'tool-call-delta', index: 0, id: brandString<ToolCallId>(`shd-sub-${callCounter}`), name: 'submit_visual_evidence', argumentsDelta: JSON.stringify({ proposal: { tag: taskLabel, imageName: images[0]!.attachment.name } }) }
       yield { type: 'finish', reason: { kind: 'tool-calls' } }
     }
   }

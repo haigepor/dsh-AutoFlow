@@ -86,7 +86,15 @@
   line-height: 18px;
 }
 
-.heading:has(.statusText) .text {
+.pending {
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--dsw-alias-label-tertiary);
+  border-radius: 2px;
+}
+
+.heading[data-has-status] .text {
   flex-basis: 12em;
 }
 

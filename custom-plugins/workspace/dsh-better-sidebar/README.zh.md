@@ -7,6 +7,8 @@ kind: "package-bundle"
 
 [English](README.md) | 中文
 
+本源码面向基于 DSH `0.2.3-alpha.3` 的 AutoFlow。
+
 ## Summary
 
 本工作区包含上游增强侧栏 v0.28.2 源码快照和独立装载的[更新器](updater/README.zh.md)。插件通过现有右侧栏注册接口提供文件编辑、Git 变更、任务和侧边对话，并拥有底部工作台。应用独立于两个组合包，为 `/sidebar` HTTP 和 WebSocket 请求提供鉴权。

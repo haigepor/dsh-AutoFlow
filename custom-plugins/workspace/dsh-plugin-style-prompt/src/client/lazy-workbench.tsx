@@ -1,6 +1,6 @@
 /** Canvas code and styles load only while the Style Prompt page is mounted. */
 import * as React from 'react'
-import * as ui from '@deepseek-ai/dsh-client-ui-primitives'
+import * as ui from '@deepseek-ai/dsh-client-ui-primitives/client'
 import flowCss from '@xyflow/react/dist/style.css'
 import css from './canvas.css'
 import { createCanvasWorkbench, type CanvasWorkbenchProps } from './canvas-workbench.tsx'

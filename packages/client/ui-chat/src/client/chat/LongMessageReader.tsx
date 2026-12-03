@@ -1,6 +1,6 @@
 /** Read original user text in the existing Session right sidebar. */
-import { Button, FileTypeIcon, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, FileTypeIcon, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { MessageIconActions } from './MessageIconActions.tsx'
 import css from './LongMessageReader.module.css'
 

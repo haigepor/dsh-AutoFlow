@@ -10,7 +10,7 @@ import {
   IconLightOutlineMedium,
   IconAppsAddOutlineMedium,
   LinkIconMedium,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** @param props - owning section id. @returns A monochrome 16px navigation glyph. */
 export function SettingsNavIcon({ id }: { id: string }) {

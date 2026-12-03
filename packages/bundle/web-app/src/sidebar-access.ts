@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-client-connection'
 
 /** Services required before the guard can be registered. */
-export const inject = ['webServer', 'connection']
+export const inject = ['webServer', 'connection', 'connection.authentication']
 
 /** Loader identity of the Web-owned Sidebar authentication adapter. */
 export const name = 'better-sidebar-access'
@@ -14,5 +14,10 @@ export const name = 'better-sidebar-access'
  * @param ctx - Web composition context carrying the shared authentication service.
  */
 export function apply(ctx: Context): void {
-  ctx.effect(() => ctx.webServer.registerRequestGuard('/sidebar', request => ctx.connection.requestRejection(request)), 'Better Sidebar authentication')
+  ctx.effect(() => ctx.webServer.registerRequestGuard('/sidebar', (request) => {
+    const admission = ctx.connection.admit(request)
+    if ('rejection' in admission) return admission.rejection
+    if (admission.peer.principal.kind !== 'owner') return 403
+    return undefined
+  }), 'Better Sidebar authentication')
 }

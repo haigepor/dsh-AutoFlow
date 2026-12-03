@@ -1,6 +1,6 @@
 /** Local settings presentation, bundled with the companion so official sidebar updates cannot replace it. */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, Switch, IconPlusOutlineRegular, IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Switch, IconPlusOutlineRegular, IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SideCardSectionProps } from '../../../src/client/SideCardSection.tsx'
 import { SettingsBody } from './settings-fields.tsx'
 import { PluginListBody, type PluginKind } from './plugin-catalog.tsx'

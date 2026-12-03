@@ -35,6 +35,23 @@ async function fakeGh(): Promise<string> {
   return path
 }
 
+it('sends multiline GraphQL through stdin and keeps its variables as literal arguments', async () => {
+  const script = join(root, 'capture.cjs')
+  await writeFile(script, "let input = ''; process.stdin.setEncoding('utf8'); process.stdin.on('data', chunk => { input += chunk }); process.stdin.on('end', () => { process.stdout.write(JSON.stringify({ args: process.argv.slice(2), input })) });\n")
+  const command = join(root, process.platform === 'win32' ? 'gh.cmd' : 'gh')
+  await writeFile(command, process.platform === 'win32'
+    ? `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`
+    : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`)
+  await chmod(command, 0o755)
+  const run = ghRunner({ ghCommand: command, timeoutMs: 5_000, maxOutputBytes: 10_000 })
+  const query = 'query($name: String!) {\n  viewer { login }\n}'
+  const result = await run(['api', 'graphql', '--hostname', 'github.com', '-f', `query=${query}`, '-f', 'name=literal'], new AbortController().signal)
+  expect(result.exitCode).toBe(0)
+  expect(JSON.parse(result.stdout)).toEqual({
+    args: ['api', 'graphql', '--hostname', 'github.com', '-F', 'query=@-', '-f', 'name=literal'], input: query,
+  })
+})
+
 describe.skipIf(process.platform === 'win32')('gh runner', () => {
   it('delivers review JSON through stdin without interpreting shell syntax', async () => {
     const run = ghRunner({ ghCommand: await fakeGh(), timeoutMs: 5_000, maxOutputBytes: 10_000 })

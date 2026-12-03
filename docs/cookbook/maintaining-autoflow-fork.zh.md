@@ -67,6 +67,8 @@ AFP 是独立的自定义插件，其源码、描述和 profile 选择仍由该�
 
 按角色配置字体归属外观页，通用设置不重复展示；核对待完成写入的回传及旧偏好回退。ChatFlow 和 UserText 负责会话渲染；功能包注册自己的节点，不恢复旧节点列表，也不向基础组件添加领域解析。Better Sidebar 使用 Host Connection 请求检查，替代已移除的 webRuntime 服务。账号模型目录保持只读，不把环境/OAuth 认证替换成仅 API 密钥表单。
 
+alpha.3 集成使用 `main-new` 作为工作分支。设置分区工厂、查询服务拥有的 Session 摘要、已捕获的工具注册表与已接纳的系统提示词分段，需要连同自定义消费方一起审查。Codex 图片缩放使用固定字节预算除数；Visual Curator 冷会话读取拥有并释放 Session 观察。已提交输入历史与 conversation facet 的回溯 API 均须保留。
+
 产品依赖检查包含自定义 workspace 组合包及其更新器目录。保留 tsconfig 生成区域之外的手工源码别名；带相邻类型声明的 JavaScript 按实际 JavaScript 源文件追踪。将自定义组合包与发布 profile 一起检查，不把安装输出当作源码证据。
 
 产物构建在 Client bundle 完成后编译 AFP 和 Better Sidebar，Web 等待两者完成。构建图测试及命令须覆盖这一本地依赖顺序；各包分别构建成功不能证明聚合构建图已经验证。

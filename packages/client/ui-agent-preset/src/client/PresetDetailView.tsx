@@ -4,9 +4,9 @@ import type { KeyboardEvent, ReactNode } from 'react'
 import {
   Button, CodeBlock, IconCheckOutlineRegular, IconChevronLeftOutlineRegular, IconCopyOutlineRegular,
   IconInfoOutlineRegular, IconListPenOutlineRegular, MarkdownText, SegmentedTabs, Tag, useClipboardCopy,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AgentPresetRow } from '@deepseek-ai/dsh-agent-preset-registry/types'
 import type { AgentPresetSettingsKey } from './locales.ts'
 import { presetDisplayText } from './locales.ts'

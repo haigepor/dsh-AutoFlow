@@ -41,6 +41,7 @@ describe('web e2e: shortcut reference', () => {
       const dialog = page.getByRole('dialog', { name: title, exact: true })
       await dialog.waitFor()
       const referenceNode = await dialog.elementHandle()
+      if (referenceNode === null) throw new Error('Expected the mounted referenceNode element')
       expect(await page.getByRole('dialog').count()).toBe(2)
       expect(await dialog.locator('footer').count()).toBe(1)
       const resetAll = dialog.getByRole('button', { name: locale === 'zh-CN' ? '恢复全部默认' : 'Restore all defaults', exact: true })

@@ -3,7 +3,7 @@
 /** Shared menu-backed choices with optional HTML form validation. */
 
 /** @param React Shell React. @param ui Existing primitives. @returns Stable field component using the shared Menu. */
-export function createSelectField(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createSelectField(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   const { Menu, Button } = ui
   return function SelectField({ label, value, options, disabled = false, required = false, validationMessage, menuClassName, matchAnchorWidth = false, onChange }: {
     label: string; value: string; options: readonly { value: string; label: string }[]; disabled?: boolean; required?: boolean; validationMessage?: string; menuClassName?: string; matchAnchorWidth?: boolean; onChange(value: string): void

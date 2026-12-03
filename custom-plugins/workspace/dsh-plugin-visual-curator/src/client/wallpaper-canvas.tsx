@@ -21,7 +21,7 @@ import { createWallpaperPlanEditor } from './wallpaper-plan-editor.tsx'
 import { wallpaperImageHistory, wallpaperReviewBoundaryEstimate, wallpaperReviewReasons } from './wallpaper-history.ts'
 import { shortWallpaperSummary } from './wallpaper-conversation.tsx'
 import { wallpaperGeometry } from '../shared/wallpaper-geometry.ts'
-import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { WallpaperLiveConversation } from './wallpaper-live-conversation.ts'
 import { createWallpaperStageReasoning, wallpaperStageModelActivity } from './wallpaper-stage-reasoning.tsx'
 import { imageWorkflowGallery, imageWorkflowDetail, imageWorkflowPreviousReview, imageWorkflowClarity, imageWorkflowArtifact, imageWorkflowStageReached, imageWorkflowPresentationStages, imageWorkflowDecisionRecord, planningWindowStart, planningImagePhase, imageNavigationPageSize, imageWorkflowPhase, imageWorkflowStagePhase, type ImageWorkflowStage } from './workflow-image-branches.ts'
@@ -69,7 +69,7 @@ function planValidationMessage(plan: WallpaperPlan, view: WallpaperView, origina
  * @param ui Native components.
  * @returns Wallpaper observation, nodes and dialogs with scoped lifetimes.
  */
-export function createWallpaperCanvas(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createWallpaperCanvas(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   const StageReasoning = createWallpaperStageReasoning(React, ui)
   const SelectField = createSelectField(React, ui)
   const ImageViewer = createWallpaperImageViewer(React, ui)
@@ -1029,7 +1029,7 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
     const [selectedRevision, selectRevision] = React.useState<number | null>(item?.attempts.at(-1)?.revision ?? null)
     const [compareOriginal, setCompareOriginal] = React.useState(true)
     const [inspectionTab, selectInspectionTab] = React.useState<'review' | 'events'>('review')
-    const versionLayout = React.useRef<HTMLDivElement>(null), versionDrag = React.useRef<{ pointer: number; x: number; width: number; max: number; next: number }>()
+    const versionLayout = React.useRef<HTMLDivElement>(null), versionDrag = React.useRef<{ pointer: number; x: number; width: number; max: number; next: number } | undefined>(undefined)
     const [versionLimit, limitVersionWidth] = React.useState(360)
     React.useEffect(() => {
       const element = versionLayout.current

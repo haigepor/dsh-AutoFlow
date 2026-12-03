@@ -12,7 +12,7 @@ const React = require('react'), { act } = React, { createRoot } = require('react
 
 test('the unopened entry shares one lazy page, retries failed loading, and retains its injected actions', async () => {
   const compiled = await build({
-    stdin: { contents: "export {WorkbenchEntry} from './src/client/workbench-entry.tsx'; export {sharedPreviewLoader} from './src/client/preview-loader.ts'; export {createReferencePreview} from './src/client/reference-preview.tsx'; export * as ui from '@deepseek-ai/dsh-client-ui-primitives'", resolveDir: root, loader: 'ts' },
+    stdin: { contents: "export {WorkbenchEntry} from './src/client/workbench-entry.tsx'; export {sharedPreviewLoader} from './src/client/preview-loader.ts'; export {createReferencePreview} from './src/client/reference-preview.tsx'; export * as ui from '@deepseek-ai/dsh-client-ui-primitives/client'", resolveDir: root, loader: 'ts' },
     outfile: resolve(root, 'tests/workbench-entry-memory.cjs'), bundle: true, write: false, platform: 'node', format: 'cjs',
     external: ['react', 'react/*', 'react-dom', 'react-dom/*'], loader: { '.css': 'empty', '.webp': 'empty' },
     plugins: [{ name: 'lazy-page-transport', setup(api) {

@@ -22,7 +22,7 @@ function photoScope(source: ReferenceSource): GalleryPhotoScope {
 }
 
 /** @param React Shell React runtime. @param ui Project-owned primitives. @returns Stable collection reference dialog. */
-export function createGalleryReferenceDialog(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createGalleryReferenceDialog(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   const { Button, Modal, Checkbox, Tag, StateDot, Input, Tooltip } = ui
   const { GallerySkeleton, GalleryPhotoPreview, GalleryLoadMore } = createGalleryMedia(React, ui)
   return function GalleryReferenceDialog({ config, actions, t, onClose, onManageAccounts, onSelect }: Props) {

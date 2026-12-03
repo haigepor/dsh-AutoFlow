@@ -7,6 +7,9 @@
   },
   "references": [
     {
+      "path": "../../util/text-search"
+    },
+    {
       "path": "../../util/package-manifest"
     },
     {
@@ -37,7 +40,10 @@
       "path": "../ui-primitives"
     },
     {
-      "path": "../ui-input-trigger/tsconfig.client.json"
+      "path": "../ui-conversation/tsconfig.client.json"
+    },
+    {
+      "path": "../modules"
     },
     {
       "path": "../ui-renderer"
@@ -56,6 +62,9 @@
     },
     {
       "path": "../product-analytics/tsconfig.client.json"
+    },
+    {
+      "path": "../ui-input-trigger/tsconfig.client.json"
     }
   ],
   "include": [

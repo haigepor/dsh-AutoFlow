@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AnimatedCollapse } from '../src/AnimatedCollapse.tsx'
+import { AnimatedCollapse } from '../src/client/AnimatedCollapse.tsx'
 
 it('retains closed form controls and their DOM selection when keepMounted is enabled', () => {
   const { rerender } = render(<AnimatedCollapse open keepMounted><textarea defaultValue="saved answer" /></AnimatedCollapse>)

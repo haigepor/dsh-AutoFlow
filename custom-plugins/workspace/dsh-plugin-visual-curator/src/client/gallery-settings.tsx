@@ -15,7 +15,7 @@ interface Props {
 }
 
 /** @param React Shell runtime. @param ui Shared primitives. @returns Stable account-gallery settings component. */
-export function createGallerySettings(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createGallerySettings(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   const { Button, Input, Tag, StateDot, Menu, Modal, SegmentedTabs } = ui
   const { GallerySkeleton, GalleryLoadMore } = createGalleryMedia(React, ui)
   return function GallerySettings({ config, actions, t, saveSource }: Props) {

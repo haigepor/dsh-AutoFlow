@@ -18,8 +18,8 @@ import * as Connection from '@deepseek-ai/dsh-client-connection'
 import FileUploads from '@deepseek-ai/dsh-client-file-upload'
 import Commands from '@deepseek-ai/dsh-commands'
 import Credentials from '@deepseek-ai/dsh-credentials-local'
-import { createUserMessage, LlmAdapter, ReasoningEffortId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
+import { createUserMessage, LlmAdapter, type ReasoningEffortId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { type ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import * as Persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionQuery from '@deepseek-ai/dsh-session-query-sqlite'
@@ -62,7 +62,7 @@ test('native inspection workers keep isolated Sessions and recover through the n
   class Adapter extends LlmAdapter {
     override async resolveModel(provider: string, id: string) {
       return { provider, id, name: id, inputModalities: ['image' as const], context: { contextWindow: 100000 },
-        reasoning: { efforts: ['low', 'medium'].map(id => ({ id: ReasoningEffortId(id), name: id })), defaultEffort: ReasoningEffortId('medium') },
+        reasoning: { efforts: ['low', 'medium'].map(id => ({ id: brandString<ReasoningEffortId>(id), name: id })), defaultEffort: brandString<ReasoningEffortId>('medium') },
       }
     }
     override async listModels(provider: string) { return [await this.resolveModel(provider, 'vision')] }
@@ -91,7 +91,7 @@ test('native inspection workers keep isolated Sessions and recover through the n
         return
       }
       yield { type: 'reasoning-delta', index: 0, text: 'Measured supplied edge pixels.' }
-      yield { type: 'tool-call-delta', index: 1, id: ToolCallId(`inspection-${calls.length}`), name: mode === 'unknown-tool' && attempt === 1 ? 'bash' : 'structured_output',
+      yield { type: 'tool-call-delta', index: 1, id: brandString<ToolCallId>(`inspection-${calls.length}`), name: mode === 'unknown-tool' && attempt === 1 ? 'bash' : 'structured_output',
         argumentsDelta: JSON.stringify(mode === 'framing-missing' ? attempt === 1 ? missingFraming : correctedFraming : { group: groupId, complete: mode === 'invalid' && attempt === 1 ? 'unknown-value' : true }),
       }
       yield { type: 'finish', reason: { kind: 'tool-calls' } }
@@ -173,7 +173,11 @@ test('native inspection workers keep isolated Sessions and recover through the n
       for (const receipt of settled) {
         assert.equal(receipt.modelRequests, 1)
         assert.ok(receipt.nativeMessageId)
-        const child = await owner.sessionQuery.inspectSession(brandString<SessionId>(receipt.childSessionId), session => ({ header: session.header, events: session.snapshotEvents() }), signal)
+        const child = await (async () => {
+        using observation = await owner.sessionQuery.observeSession(brandString<SessionId>(receipt.childSessionId), { signal: signal, projectionMode: 'none' })
+return ({ header: observation.header, events: observation.events })
+
+      })()
         assert.equal(child.header.origin, 'subagent')
         assert.equal(child.header.parentSession, binding.parentSessionId)
         assert.equal(child.events.filter(event => event.type === 'assistant/message').length, 1)
@@ -190,7 +194,11 @@ test('native inspection workers keep isolated Sessions and recover through the n
         assert.equal(receipt?.phase, 'settled')
         assert.equal(receipt?.modelRequests, 2)
         assert.ok(receipt)
-        const events = await owner.sessionQuery.inspectSession(brandString<SessionId>(receipt.childSessionId), session => session.snapshotEvents(), signal)
+        const events = await (async () => {
+        using observation = await owner.sessionQuery.observeSession(brandString<SessionId>(receipt.childSessionId), { signal: signal, projectionMode: 'none' })
+return observation.events
+
+      })()
         if (correctionMode !== 'failure-recovery') {
           assert.equal(events.filter(event => event.type === 'step/start').length, 2)
           const toolResults = events.filter(event => event.type === 'tool/result')
@@ -256,7 +264,11 @@ test('native inspection workers keep isolated Sessions and recover through the n
       assert.equal(receipts.at(-1)?.modelRequests, 2)
       const receipt = receipts.at(-1)
       assert.ok(receipt)
-      const events = await owner.sessionQuery.inspectSession(brandString<SessionId>(receipt.childSessionId), session => session.snapshotEvents(), signal)
+      const events = await (async () => {
+        using observation = await owner.sessionQuery.observeSession(brandString<SessionId>(receipt.childSessionId), { signal: signal, projectionMode: 'none' })
+return observation.events
+
+      })()
       const toolResults = events.filter(event => event.type === 'tool/result')
       assert.equal(toolResults.length, 2)
       assert.equal(toolResults[0]?.data.message.isError, true)

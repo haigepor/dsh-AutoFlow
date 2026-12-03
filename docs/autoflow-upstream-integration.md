@@ -2,7 +2,25 @@
 
 English | [中文](autoflow-upstream-integration.zh.md)
 
-This record owns AutoFlow's upstream integration decisions. The current target is `dsh-v0.2.2-rc.3`; earlier sections retain historical context. The [path manifest](autoflow-local-change-manifest.json) retains an earlier comparison snapshot and historical paths; the [maintenance map](cookbook/maintaining-autoflow-fork.md) locates custom implementations to protect.
+This record owns AutoFlow's upstream integration decisions. The current target is `dsh-v0.2.3-alpha.3`; earlier sections retain historical context. The [path manifest](autoflow-local-change-manifest.json) retains an earlier comparison snapshot and historical paths; the [maintenance map](cookbook/maintaining-autoflow-fork.md) locates custom implementations to protect.
+
+## `dsh-v0.2.3-alpha.3` integration (2026-12-03)
+
+The target is fixed at [dsh-v0.2.3-alpha.3](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.3-alpha.3), compared with the previously integrated `dsh-v0.2.2-rc.3`. The official increment contains 3511 commits and 11106 paths; 902 paths overlap the 3978 pre-upgrade custom paths, with rename detection disabled. The integration starts from `main-new`, including its saved uncommitted work, in `codex/integrate-dsh-023a3-20261203`. Initial source and mirror references have separate rollback branches listed in the [manifest](autoflow-local-change-manifest.json); raw patches and untracked files are preserved outside Git.
+
+| Area | Integration decision |
+| --- | --- |
+| Runtime and packages | Adopt the official tool registry, incremental system-prompt sections, branded identifiers, Session observations and new package layout; migrate local callers rather than restoring removed APIs. Node follows the official `^24.22.3 || >=26.13.1` requirement. |
+| Sessions and collaboration | Adopt Session inspection, read/unread metadata, query-owned list projections, prompt and model interfaces; retain explicit-title priority, local archive/delete controls, background-task visibility and root-aware subagent capacity. Worker reuse preserves every admitted system section while replacing previous-task messages and images. |
+| Models | Adopt provider-row readiness, saved credential masks, field-specific refused-save feedback, retry controls and fixed image-byte targets. Retain the model-first two-column provider setup, focused model dialogs, native search, image generation and local reasoning controls. |
+| Settings and appearance | Use the shared settings-section factory while retaining full-window settings, local palettes, materials, spacing, icons and 14/11/13px font defaults. Conversation-width controls use the new behavior within local gutters. Font-size shortcuts add Alt/Option to avoid colliding with whole-window zoom. |
+| Plugins and MCP | Adopt asynchronous plugin inventories, current profile APIs and MCP OAuth; retain read-only Settings inventory and the separate editable Plugins page. Dynamic MCP management and profile editing retain distinct owning services. |
+| Git and workspace | Adopt review, local changes, worktree naming/base selection and recent/search behavior; retain composer Git actions, title regeneration, browser row dismissal and complete batch archive. |
+| Desktop | Adopt parent-owned private Host authentication and the new Electron runtime. Retain manually confirmed installation, resumable downloads, startup animation, window zoom, saved update channels and GitHub/Pages publication. |
+| Custom plugins | Migrate Visual Curator tools and cold observations, Codex image budgets, Style Prompt and Boot Animation to the alpha.3 APIs. Their source declares alpha.3 compatibility; independent plugin version numbers and remote releases do not change. |
+| Persistence | Keep all committed Session generations and finalized acknowledgements. Generated persistence verification reports 71 roots matching 38 history records. |
+
+Generated API, slot, configuration, dependency, tool and persistence references belong to the merged source. Verification logs distinguish integration regressions from failures reproduced at the saved pre-upgrade checkpoint. Native batch execution, model settings, desktop updates, source builds and isolated browser acceptance are recorded separately; an integration does not publish or install a desktop package.
 
 ## `dsh-v0.2.2-rc.3` integration (2026-11-16)
 

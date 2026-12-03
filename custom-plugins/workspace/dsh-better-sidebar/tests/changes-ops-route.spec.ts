@@ -1,10 +1,11 @@
 import { Context as CordisContext } from '@deepseek-ai/cordis'
 import { SessionStore } from '@deepseek-ai/dsh-session'
-import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import type {} from '@deepseek-ai/dsh-tool-executor-ptc/types'
+import { type ToolCallId } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import { describe, expect, it } from 'vitest'
 import { createChangesOpsApi } from '../src/changes-ops.ts'
 import type { Context } from '../src/context-types.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 describe('changes.ops waiting form', () => {
   it('parks an empty window and answers a real seq-0 event promptly', async () => {
@@ -28,7 +29,7 @@ describe('changes.ops waiting form', () => {
       session.append('tool/call', {
         turn: 0,
         step: 0,
-        callId: ToolCallId('first-call'),
+        callId: brandString<ToolCallId>('first-call'),
         name: 'write',
         arguments: JSON.stringify({ file_path: 'hello.txt', content: 'hello' }),
       })
@@ -51,9 +52,9 @@ describe('changes.ops waiting form', () => {
       const at = () => ({
         turn: 0,
         step: 0,
-        rootCallId: ToolCallId('root'),
-        parentCallId: ToolCallId('root'),
-        subCallId: ToolCallId('root:ptc:1'),
+        rootCallId: brandString<ToolCallId>('root'),
+        parentCallId: brandString<ToolCallId>('root'),
+        subCallId: brandString<ToolCallId>('root:ptc:1'),
         name: 'write',
       })
       session.append('tool/ptc-dispatch-start', { ...at(), arguments: { file_path: 'notes.txt', content: 'x' } })

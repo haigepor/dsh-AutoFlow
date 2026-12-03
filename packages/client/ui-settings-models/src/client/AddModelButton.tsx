@@ -1,5 +1,5 @@
 /** Add-model action shared by the provider setup table and settings catalog. */
-import { Button, IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ModelsKey } from './locales.ts'
 import styles from './ModelsSection.module.css'
 

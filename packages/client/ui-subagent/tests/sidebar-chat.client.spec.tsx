@@ -1,3 +1,4 @@
+import { fromAny } from '@total-typescript/shoehorn'
 // @vitest-environment jsdom
 import type { ReactNode } from 'react'
 import { cleanup, fireEvent, render } from '@testing-library/react'
@@ -15,7 +16,7 @@ import { SessionSeq, type SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import {
   ConversationSlotPanel, FixedChatConversationView, parseSubagentChatAddress,
-  registerSidebarChat, subagentChatAddress, SUBAGENT_CHAT_ID, type SidebarChatTabProps, type SubagentChatResource,
+  registerSidebarChat, sessionChatAddress, subagentChatAddress, SUBAGENT_CHAT_ID, type SidebarChatTabProps, type SubagentChatResource,
 } from '../src/client/sidebar-chat/index.tsx'
 import { SidebarChatTab } from '../src/client/sidebar-chat/index.tsx'
 import { en } from '../src/client/locales.ts'
@@ -44,6 +45,12 @@ describe('Sidebar chat address', () => {
       .toEqual({ ...ADDRESS, mode: 'unknown' })
   })
 
+  it('addresses a root Session without a routing query', () => {
+    const resource = sessionChatAddress(CHILD)
+    expect(resource).toBe('dsh-resource://subagentchat/session/child%231')
+    expect(parseSubagentChatAddress(resource)).toBe(CHILD)
+  })
+
   it.each([
     'not an address',
     'https://chat/session/child?parent=parent&mode=continuable',
@@ -53,6 +60,7 @@ describe('Sidebar chat address', () => {
     'dsh-resource://subagentchat/session/child?parent=&mode=continuable',
     'dsh-resource://subagentchat/session/child?parent=parent&mode=invalid',
     'dsh-resource://subagentchat/session/%?parent=parent&mode=continuable',
+    'dsh-resource://subagentchat/session/%',
   ])('rejects %s', (address) => {
     expect(parseSubagentChatAddress(address)).toBeUndefined()
   })
@@ -61,12 +69,12 @@ describe('Sidebar chat address', () => {
 describe('Sidebar chat registration', () => {
   it('registers the resource, tab, and child slot and retains the child for the resource lifetime', async () => {
     const release = vi.fn()
-    const reference = {
+    const reference = fromAny<SessionReference, unknown>({
       sessionId: CHILD,
       ready: Promise.resolve(undefined),
       release,
       [Symbol.dispose]: release,
-    } as unknown as SessionReference
+    })
     const retain = vi.fn(() => reference)
     const using = vi.fn(() => Promise.resolve())
     const refreshProjections = vi.fn(() => Promise.resolve())
@@ -84,8 +92,10 @@ describe('Sidebar chat registration', () => {
     let provider: ResourceProvider<'subagentchat'> | undefined
     let definition: SidebarRightTabDefinition | undefined
     const registrations: { options: Record<string, unknown>; component: unknown }[] = []
-    const ctx = {
-      sessions: { retain, using, refreshProjections, list } as unknown as ISessions,
+    const disposers: (() => void)[] = []
+    const openWorkspace = vi.fn(() => Promise.resolve())
+    const ctx = fromAny<Context, unknown>({
+      sessions: fromAny<ISessions, unknown>({ retain, using, refreshProjections, list }),
       resources: { register: (value: ResourceProvider<'subagentchat'>) => { provider = value; return () => {} } },
       sidebarRightTabs: { register: (value: SidebarRightTabDefinition) => { definition = value; return () => {} } },
       slots: {
@@ -96,9 +106,27 @@ describe('Sidebar chat registration', () => {
         },
       },
       effect: (install: () => unknown) => { install(); return () => {} },
-    } as unknown as Context
+    })
+    const childSnapshot = list.getSnapshot
+    list.getSnapshot = () => {
+      const snapshot = childSnapshot()
+      return { ...snapshot, byId: { ...snapshot.byId, [PARENT]: { ...snapshot.byId[CHILD]!, displayTitle: 'Root title', projectionValues: {} } } }
+    }
 
-    registerSidebarChat(ctx, (key: string) => key === 'sidebar.chat' ? 'Chat' : key)
+    const openResource = vi.fn()
+    let onScreen: SessionId | undefined = PARENT
+    registerSidebarChat(
+      Object.assign(ctx, {
+        uiWorkspace: { openWorkspace },
+        sidebarRight: { openResource, mounted: { getSnapshot: () => onScreen } },
+        effect: (install: () => (() => void) | undefined) => {
+          const dispose = install()
+          if (dispose !== undefined) disposers.push(dispose)
+          return () => {}
+        },
+      }),
+      (key: string) => key === 'sidebar.chat' ? 'Chat' : key,
+    )
 
     expect(definition?.id).toBe(SUBAGENT_CHAT_ID)
     expect(definition?.kind).toBe('subagentchat')
@@ -122,22 +150,56 @@ describe('Sidebar chat registration', () => {
     listState = { ...listState, byId: {} }
     expect(definition?.title(subagentChatAddress(ADDRESS))).toBe('Crop and edge check')
     expect(definition?.title(subagentChatAddress({ ...ADDRESS, childSessionId: 'unknown' as SessionId }))).toBe('unknown')
+    expect(definition?.title(sessionChatAddress(PARENT))).toBe('Root title')
     expect(definition?.title('invalid')).toBe('Chat')
     expect(registrations.map(entry => entry.options.name)).toEqual([
       'sidebar.right.pane.tab.title',
       'sidebar.right.pane.tab',
       'sidebar.chat.conversation',
+      'shell.overlay',
     ])
-    const inject = registrations.at(-1)?.options.inject
+    const inject = registrations.find(registration => registration.options.name === 'sidebar.chat.conversation')?.options.inject
     if (typeof inject !== 'function') throw new Error('Missing child history recovery action')
     inject().retryHistory(CHILD)
     expect(using).toHaveBeenCalledWith(CHILD, { source: 'sidebarChat' }, expect.any(Function))
+    // A dropped root Session opens in the on-screen Session's Sidebar column.
+    const drop = registrations.find(registration => registration.options.name === 'shell.overlay')?.options.inject as () => {
+      hooks: { sessionDrag: { getSnapshot: () => { sessionId: SessionId } | undefined } }
+      openAside: (sessionId: SessionId, paneId?: string) => void
+    }
+    drop().openAside(CHILD)
+    expect(openResource).toHaveBeenCalledWith(sessionChatAddress(CHILD), { kind: 'subagentchat', destination: 'sidebar' })
+    drop().openAside(CHILD, 'pane-2')
+    expect(openResource).toHaveBeenLastCalledWith(sessionChatAddress(CHILD), { kind: 'subagentchat', paneId: 'pane-2' })
+    onScreen = undefined
+    drop().openAside(CHILD)
+    expect(openResource).toHaveBeenCalledTimes(2)
+    onScreen = PARENT
+    // The tracker compares the dragged row with the Sidebar's on-screen Session and stops listening on disposal.
+    const dragStart = (): void => {
+      const event = new Event('dragstart', { bubbles: true })
+      Object.defineProperty(event, 'dataTransfer', { value: { getData: () => CHILD } })
+      document.body.dispatchEvent(event)
+    }
+    dragStart()
+    expect(drop().hooks.sessionDrag.getSnapshot()?.sessionId).toBe(CHILD)
+    document.body.dispatchEvent(new Event('dragend', { bubbles: true }))
+    for (const dispose of disposers) dispose()
+    dragStart()
+    expect(drop().hooks.sessionDrag.getSnapshot()).toBeUndefined()
+    // A Workspace picked in the child's Hero opens as the main Session, as it does in the main Conversation.
+    const children = registrations.find(registration => registration.options.name === 'sidebar.right.pane.tab')?.options.children as {
+      'sidebar.chat.conversation': { inject: { openWorkspace: (workspaceId: string, adopt: () => void) => Promise<void> } }
+    }
+    const adopt = vi.fn()
+    await children['sidebar.chat.conversation'].inject.openWorkspace('workspace-1', adopt)
+    expect(openWorkspace).toHaveBeenCalledWith('workspace-1', adopt)
 
     const controller = new AbortController()
     const stream = provider!.open(subagentChatAddress(ADDRESS), { signal: controller.signal })[Symbol.asyncIterator]()
     expect(await stream.next()).toEqual({ done: false, value: { ok: true, value: { address: ADDRESS, reference } } })
     expect(refreshProjections).not.toHaveBeenCalled()
-    expect(retain).toHaveBeenCalledWith(ADDRESS, { source: 'sidebarChat', signal: controller.signal })
+    expect(retain).toHaveBeenCalledWith(ADDRESS, { source: 'sidebarChat', facets: { conversation: true }, signal: controller.signal })
     const completion = stream.next()
     await Promise.resolve()
     controller.abort()
@@ -171,13 +233,13 @@ describe('Sidebar chat components', () => {
     const renderSlot = vi.fn(() => <span>child conversation</span>)
     const openTab = vi.fn(), close = vi.fn()
     let params: { catalogPaneId?: PaneId; readOnly?: boolean } | undefined = undefined
-    const props = {
+    const props = fromAny<SidebarChatTabProps, unknown>({
       useTabInfo: () => ({ tab: { contentId: subagentChatAddress(ADDRESS), navigation: { params }, actions: { openTab, close } } }),
       useResource: () => snapshot,
       SessionProvider,
       renderSlot,
       t: makeTranslate(en),
-    } as unknown as SidebarChatTabProps
+    })
     const view = render(<SidebarChatTab {...props} />)
     expect(view.getByRole('status').textContent).toBe('Loading subagent conversation…')
     expect(renderSlot).not.toHaveBeenCalled()
@@ -190,7 +252,8 @@ describe('Sidebar chat components', () => {
     view.rerender(<SidebarChatTab {...props} />)
     expect(view.queryByRole('alert')).toBeNull()
     expect(view.getByText('child conversation')).toBeTruthy()
-    expect(SessionProvider).toHaveBeenCalledWith(expect.objectContaining({ session: reference }), {})
+    // React 18 passes a legacy context object as a second argument; React 19 passes none.
+    expect(SessionProvider.mock.lastCall?.[0]).toEqual(expect.objectContaining({ session: reference }))
     expect(renderSlot).toHaveBeenCalledWith('sidebar.chat.conversation', {})
 
     snapshot = {
@@ -257,22 +320,23 @@ describe('Sidebar chat components', () => {
   ])('derives the $name embedded phase and fixes the local view to Chat', ({ session: patch, summaryBlank, expected, readOnly }) => {
     const snapshot = { ...sessionSnapshot(CHILD), ...patch } as SessionSnapshot
     const renderFactorySlot = vi.fn(() => <span>embedded conversation</span>)
+    const openWorkspace = vi.fn()
     const retryHistory = vi.fn()
-    const view = render(<ConversationSlotPanel {...({
+    const view = render(<ConversationSlotPanel {...(fromAny<Parameters<typeof ConversationSlotPanel>[0], unknown>({
       sessionId: CHILD,
       useSession: (select: (value: SessionSnapshot) => unknown) => select(snapshot),
       useConversation: (select: (value: { activeTargets: ReadonlySet<string> }) => unknown) => select({ activeTargets: new Set() }),
-      useSessions: (select: (value: SessionListState) => unknown) => select({
+      useSessions: (select: (value: SessionListState) => unknown) => select(fromAny<SessionListState, unknown>({
         ids: [], byId: { [CHILD]: { blank: summaryBlank } }, phase: 'ready', projectionsBySession: {}, jobsBySession: {},
-      } as unknown as SessionListState),
+      })),
       renderFactorySlot,
       ...(readOnly ? { readOnly } : {}),
-      retryHistory,
+      retryHistory, openWorkspace,
       t: makeTranslate(en),
-    } as unknown as Parameters<typeof ConversationSlotPanel>[0])} />)
+    }))} />)
     expect(renderFactorySlot).toHaveBeenCalledWith(
       'conversation.content',
-      { variant: 'embedded', ...expected, ...(readOnly ? { readOnly: {} } : {}) },
+      { variant: 'embedded', ...expected, onWorkspaceSelected: openWorkspace, ...(readOnly ? { readOnly: {} } : {}) },
       { slots: { views: FixedChatConversationView } },
     )
     const retry = view.queryByRole('button', { name: 'Retry loading history' })
@@ -288,7 +352,7 @@ describe('Sidebar chat components', () => {
 
   it('routes the fixed local view through the ordinary Conversation Session slot', () => {
     const renderSlot = vi.fn(() => null)
-    render(<FixedChatConversationView {...({ renderSlot } as unknown as ConversationViewsProps)} />)
+    render(<FixedChatConversationView {...(fromAny<ConversationViewsProps, unknown>({ renderSlot }))} />)
     expect(renderSlot).toHaveBeenCalledWith('conversation.session', { view: 'chat' })
   })
 })

@@ -34,7 +34,7 @@ import {
   type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { Button, IconCloseFillRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconCloseFillRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createFrameBatcher } from './frame-batcher.ts'
 import { t } from './locales.ts'
 import css from './FloatingWindow.module.css'
@@ -82,7 +82,7 @@ export interface FloatingWindowProps {
    * The scrollable body element, for callers that follow a live tail. The
    * caller scrolls it; the window owns its size and its overflow.
    */
-  bodyRef?: RefObject<HTMLDivElement>
+  bodyRef?: RefObject<HTMLDivElement | null>
   /**
    * How the body stacks its children. `scroll` (default) flows them from the
    * top inside the scrolling box — right for a log or a table. `fill` makes

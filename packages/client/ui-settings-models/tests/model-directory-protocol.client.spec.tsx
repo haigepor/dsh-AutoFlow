@@ -17,7 +17,8 @@ function mount(settingsNs: string, api?: string, chinese = false) {
   }, applies: 'live', autoGenerate: false, secrets: [], revision: 0 }
   const state: ModelsSettingsState = { status: 'ready', error: null, credentialError: null, writable: true,
     namespaces: new Map([[settingsNs, namespace]]), rows: [{ entry: { provider: 'custom-route', displayName: 'GPT gateway',
-      settingsNs, settingsPath: [], active: true }, configured: true, removable: false, apiKeyEnv: undefined, credential: undefined }] }
+      settingsNs, settingsPath: [], active: true }, adapterNs: settingsNs, configured: true, removable: false,
+    apiKeyEnv: undefined, credential: undefined }] }
   const copy = chinese ? zh : en
   return render(<ModelsDirectory state={state} schema={settingsSchema} t={key => copy[key]}
     onEdit={() => {}} onRemove={() => {}} onRetry={() => {}} removable={() => false} />)

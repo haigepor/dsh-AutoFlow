@@ -5,12 +5,12 @@ import { basename, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { ImageMediaType } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type {} from '@deepseek-ai/dsh-compaction-image-offload'
-import { createUserMessage, HarnessError, ReasoningEffortId, type ContentBlock } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, HarnessError, type ReasoningEffortId, type ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-session-query'
@@ -101,7 +101,7 @@ type Work = { binding: WallpaperPreparationBinding; request: WallpaperPreparatio
 function roleRoute(binding: WallpaperPreparationBinding) {
   return {
     provider: binding.provider, model: binding.model,
-    ...(binding.reasoningEffort ? { reasoningEffort: ReasoningEffortId(binding.reasoningEffort) } : {}),
+    ...(binding.reasoningEffort ? { reasoningEffort: brandString<ReasoningEffortId>(binding.reasoningEffort) } : {}),
   }
 }
 
@@ -177,7 +177,13 @@ export async function createWallpaperPreparationSessions(ctx: Context): Promise<
     }
     const live = native.sessions.get(id)
     if (live) return read(live)
-    if (await native.persistence.stat(id, { signal })) return native.query.inspectSession(id, read, signal)
+    if (!await native.persistence.stat(id, { signal })) return
+    using observed = await native.query.observeSession(id, { signal, projectionMode: 'none' })
+    const preset = observed.events.reduce(agentPresetProjectionDefinition.apply, agentPresetProjectionDefinition.init(observed.header))
+    if (observed.header.origin !== 'subagent' || observed.header.parentSession !== work.binding.sessionId || preset !== worker.preset) {
+      throw new CuratorError('owner-denied', 'wallpaper-preparation-session', 'The reserved specialist belongs to another workflow.')
+    }
+    return observed.events.reduce<WallpaperPreparationSessionState>((state, event) => wallpaperPreparationSessionProjection.apply(state, event), wallpaperPreparationSessionProjection.init(observed.header))
   }
 
   function watch(id: SessionId, signal: AbortSignal) {
@@ -313,11 +319,11 @@ export async function createWallpaperPreparationSessions(ctx: Context): Promise<
   await ctx.effect(async () => native.presets.register({
     id: WALLPAPER_PREPARATION_PRESET, name: 'Visual Curator',
     description: 'Coordinate wallpaper subject, crop and expansion preparation.',
-    plugins: [{ name: '@deepseek-ai/dsh-tool-executor-native' }],
+    plugins: [{ name: '@deepseek-ai/dsh-tool-registry-native' }],
   }), 'Wallpaper preparation Lead preset')
   for (const [role, id] of Object.entries(wallpaperSpecialistPresets)) {
     await ctx.effect(async () => native.presets.register({
-      id, name: `Visual Curator wallpaper ${role} specialist`, inCatalog: false, plugins: [{ name: '@deepseek-ai/dsh-tool-executor-native' }],
+      id, name: `Visual Curator wallpaper ${role} specialist`, inCatalog: false, plugins: [{ name: '@deepseek-ai/dsh-tool-registry-native' }],
     }), `Wallpaper preparation ${role} preset`)
   }
   for (const skill of [...Object.values(wallpaperPreparationRoleSkills), ...Object.values(wallpaperPreparationRoleSkillsV2), wallpaperPreparationExpansionSkillV3]) {
@@ -405,7 +411,7 @@ export async function createWallpaperPreparationSessions(ctx: Context): Promise<
       await access(workspacePath, constants.W_OK)
       await requireVisionModel(llm, selected.provider, selected.model, signal)
       const effort = preferred?.provider === selected.provider && preferred.model === selected.model ? vision.reasoningEffort : undefined
-      const resolved = await llm.resolveCallConfig({ ...selected, ...(effort ? { reasoningEffort: ReasoningEffortId(effort) } : {}) }, signal)
+      const resolved = await llm.resolveCallConfig({ ...selected, ...(effort ? { reasoningEffort: brandString<ReasoningEffortId>(effort) } : {}) }, signal)
       return { ...selected, workspaceId: workspace.id, workspacePath, ...(resolved.reasoningEffort ? { reasoningEffort: resolved.reasoningEffort } : {}) }
     },
     async ensure(binding, signal) {

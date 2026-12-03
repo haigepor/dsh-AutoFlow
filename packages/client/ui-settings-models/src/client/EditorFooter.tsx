@@ -10,12 +10,17 @@
  * Cancel refuses input only while a commit is in flight, never because the card
  * is disabled: a card the deployment cannot write to must still be dismissable.
  *
+ * The card's notes — what blocks the commit, or what the last one was refused
+ * for — render inside the row, before the actions. A sticky row stays at the
+ * scroll edge of the page while its card is taller than the page, so the notes
+ * and the actions are read together wherever the card is scrolled to.
+ *
  * @module dsh-client-ui-settings-models/client/EditorFooter
  */
 
-import type { ReactNode } from 'react'
+import { Children, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Button, IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
 import connectStyles from './ProviderConnect.module.css'
@@ -44,12 +49,16 @@ export interface EditorFooterProps {
   onCancel: () => void
   /** Run the card's commit. */
   onSubmit: () => void
+  /** Keep the row at the scroll edge of the page while the card is taller than the page. */
+  sticky?: boolean
+  /** Notes shown before the actions: what blocks the commit or refused the last one. */
+  children?: ReactNode
 }
 
 /**
- * Render one provider card's action row.
- * @param props - the labels, commit gating, and handlers the owning card supplies.
- * @returns the cancel/commit row.
+ * Render the notes and the action row.
+ * @param props - labels, commit state, the two actions, and the card's notes as children.
+ * @returns the footer.
  */
 export function EditorFooter(props: EditorFooterProps): ReactNode {
   const { t } = props
@@ -74,5 +83,12 @@ export function EditorFooter(props: EditorFooterProps): ReactNode {
       </Button>
     </div>
   )
-  return props.actionsTarget == null ? actions : createPortal(actions, props.actionsTarget)
+  const notes = Children.toArray(props.children)
+  const footer = props.actionsTarget != null && notes.length === 0 ? null : (
+    <div className={`${styles['editorFooter']} ${props.sticky === true && props.actionsTarget == null ? styles['editorFooterSticky'] : ''}`}>
+      <div className={styles['editorNotes']}>{notes}</div>
+      {props.actionsTarget == null ? actions : null}
+    </div>
+  )
+  return props.actionsTarget == null ? footer : <>{footer}{createPortal(actions, props.actionsTarget)}</>
 }

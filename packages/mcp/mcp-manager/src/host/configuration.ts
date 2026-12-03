@@ -1,6 +1,7 @@
 /** Raw configuration edits retain expressions and credentials that the user did not replace. */
 import { isDeepStrictEqual } from 'node:util'
-import { Config, resolveReconnectPolicy, type Config as McpConfig } from '@deepseek-ai/dsh-mcp-client'
+import { Config, type Config as McpConfig } from '@deepseek-ai/dsh-mcp-client'
+import { resolveReconnectPolicy } from '@deepseek-ai/dsh-mcp-client/reconnect-policy'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import type { McpServerDraft, McpSettingsErrorCode } from '../types.ts'
 

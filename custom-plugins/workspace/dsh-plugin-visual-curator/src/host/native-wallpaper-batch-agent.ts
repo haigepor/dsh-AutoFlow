@@ -5,12 +5,13 @@ import { access, realpath } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { type AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createUserMessage, LlmError, ReasoningEffortId, type ContentBlock } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, LlmError, type ReasoningEffortId, type ContentBlock } from '@deepseek-ai/dsh-llm'
 import { appendPluginRecord, pluginRecordOf, type SessionId, type UserMessage } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import { nativeExecutionTaskSchema, type NativeExecutionTask } from '../shared/native-execution.ts'
+import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import { assertObjectJsonSchema, ToolArgsError, validateJsonSchemaValue, type ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
@@ -74,7 +75,7 @@ export const wallpaperBatchAgentBindingSchema = z.strictObject({
 export type WallpaperBatchAgentBinding = z.infer<typeof wallpaperBatchAgentBindingSchema>
 
 const evidenceFormatRecoverySchema = z.strictObject({
-  code: z.enum(['MALFORMED_RESPONSE', 'INVALID_ARGS', 'NO_TOOL_CALL']), status: z.enum(['retrying', 'recovered', 'exhausted', 'failed']),
+  code: z.enum(['MALFORMED_RESPONSE', 'INVALID_TOOL_ARGUMENTS', 'INVALID_ARGS', 'NO_TOOL_CALL']), status: z.enum(['retrying', 'recovered', 'exhausted', 'failed']),
   attempt: z.number().int().nonnegative(), limit: z.number().int().min(0).max(2),
   childSessionId: z.string(), claimId: z.string(), turn: z.number().int(), step: z.number().int(),
 })
@@ -310,7 +311,7 @@ export interface WallpaperBatchAgents {
 
 type RequestTiming = { startedAt: number; endedAt?: number; firstOutputAt?: number; firstReasoningAt?: number; firstTextAt?: number; firstToolAt?: number; finish?: string; provider: string; model: string; reasoningEffort?: string; maxTokens?: number; temperature?: number }
 type Pending = { resolve(value: Json): void; reject(error: unknown): void; onMetadata?: OnMetadata; onDelta?: (delta: VisionDelta) => void; onRequest?: OnRequest; onTaskRequest?: OnTaskRequest; validateOutput?: (value: unknown) => void; execute?: (signal: AbortSignal) => Promise<Json>; startedAt: number; dispatchedAt?: number; claimedAt?: number; requests: RequestTiming[]; resumeAssigned: boolean }
-type Runtime = { binding: WallpaperBatchAgentBinding; agent: Agent; stopCapacity: () => void; stopSearchTools?: () => void; onRequest?: OnRequest; sharedAccounting?: boolean; execution?: WallpaperBatchExecution; signal?: AbortSignal; produced?: boolean; dispatchCheck?: string; hostOps?: Set<AbortController>; failed?: { error: unknown; settled: Promise<void> }; release?: { id: string; consumed: boolean; turn?: number; settling: boolean; summaryComplete: boolean; stopAbort(): void; resolve(): void; reject(error: unknown): void } }
+type Runtime = { binding: WallpaperBatchAgentBinding; agent: Agent; stopCapacity: () => void; stopSearchTools?: () => void; stopSpawnTools?: () => void; onRequest?: OnRequest; sharedAccounting?: boolean; execution?: WallpaperBatchExecution; signal?: AbortSignal; produced?: boolean; dispatchCheck?: string; hostOps?: Set<AbortController>; failed?: { error: unknown; settled: Promise<void> }; release?: { id: string; consumed: boolean; turn?: number; settling: boolean; summaryComplete: boolean; stopAbort(): void; resolve(): void; reject(error: unknown): void } }
 const MAIN_INSTRUCTIONS = [
   '你是本批次唯一的主代理，直接与用户对话，统筹所有图片。每次协调请求附带的最新dispatchSnapshot包含模型路由、实际并发和可复用候选，直接据此派发，不先调用list_agents再派发；只有快照缺失或工具回执明确冲突时才调用list_wallpaper_tasks刷新。已派发的工作不要再次读取任务板确认。多个独立ready任务应在同一轮回复中并行派发：优先按reusableChildren用send_message复用，没有兼容空闲子代理才用subagent新建；每条调用只分派一个taskId，新任务先claim_wallpaper_task，恢复原claim的任务直接继续；调用数不得超过剩余并发slot，不要逐个等待完成才派下一个。依赖与新任务只由Host提供；只有一个ready复审时只派一个，不得按并发上限硬拆单项任务或让一个子代理包办多个任务。没有可执行任务时结束当前回合，等Host新任务或原生完成通知，不为每张图另建主代理。',
   '按Host提供的riskSummary、stage、label和reasoningEffort建议选择思考强度；明确局部核对用low，只有Host明确指出复杂关系或证据风险时才提高。若设置reasoning_effort，必须同时提供当前task.modelRoute（历史任务缺省取LIST.model）中的provider和model；也可将provider、model、reasoning_effort三项一起省略以继承配置，禁止只提交reasoning_effort。不要限制上下文或输出容量。',
@@ -327,7 +328,7 @@ const PRECLAIMED_MAIN_INSTRUCTIONS = [
   '你是本批次的原生统筹主代理，直接与用户对话，统筹所有图片。每次协调请求附带的最新dispatchSnapshot包含模型路由、实际并发和可复用空闲子代理，直接据此派发，不要先调用list_wallpaper_tasks；只有快照缺失或工具回执冲突时才读取任务板。',
   '每轮派发或收到子智能体阶段结果时，先用1到2句简洁自然的中文向用户同步当前各图进展与本轮安排（例如哪几张图正在规划/复审、哪些已完成或出现异常），然后在同一轮回复中并行调用可用工具（send_message 或当 subagentToolAvailable 为 true 时用 subagent）分派所有可并行的ready任务（调用数不超过剩余slot），不要逐个等待。',
   '每个evidence任务会在你调用subagent或send_message后由Host自动预领并注入真实原图/裁片、冻结要求与submit_wallpaper_evidence提交工具；你在prompt或message里只需准确包含taskId=<任务ID>与简短中文任务说明，无需指示子代理先调claim_wallpaper_task。',
-  '优先按reusableChildren用send_message复用空闲子代理；当dispatchSnapshot.subagentToolAvailable为false时，本步只开放send_message，请直接按reusableChildren复用，不要尝试调用subagent；仅当subagentToolAvailable为true且无兼容候选时才用subagent新建（若显式提供reasoning_effort，须与task.modelRoute的provider和model一同提供，或将三项全部省略由Host按冻结配置注入）。扩图与生图等本地操作由Host直接完成，无需主代理派发。',
+  '优先按reusableChildren用send_message复用空闲子代理；当dispatchSnapshot.subagentToolAvailable为false时，本轮只允许send_message复用，请直接按reusableChildren复用，不要尝试调用subagent；仅当subagentToolAvailable为true且无兼容候选时才用subagent新建（若显式提供reasoning_effort，须与task.modelRoute的provider和model一同提供，或将三项全部省略由Host按冻结配置注入）。扩图与生图等本地操作由Host直接完成，无需主代理派发。',
   '没有可执行ready任务且producer尚未结束时，直接结束本轮等待子智能体完成通知或Host新任务，不调用wait_agent空等。只有收到producer-finished且所有子智能体收束后，才用简洁清晰的中文总结本批次全部结果，并立即调用finish_wallpaper_batch(releaseId)。',
 ].join('\n')
 const SEARCH_MAIN_INSTRUCTIONS = '你是找图批次的唯一主代理。按最新dispatchSnapshot或list_visual_tasks选择Host已受理的taskId，只调用dispatch_visual_task派发或继续该任务；Host负责容量、兼容代理复用和冻结模型路由。独立任务可在同一回复内逐项派发，完成一项即可补位。只使用本步公布的工具；历史Skill中的手工代理创建和消息派发由当前派发工具执行。无可派发任务时结束回合等待原生通知。Host拥有游标、去重、候选池、独立像素复核、资格和数量裁决，不得改变规则或自行宣布图片合格。只有producer完成且子代理收束后，才简短汇总并调用finish_visual_batch。'
@@ -374,7 +375,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
       track((async () => {
         const signal = root.signal ? AbortSignal.any([root.signal, lifetime.signal]) : lifetime.signal
         const capacity = native.subagents.capacityOf(root.agent)
-        const slots = Math.max(0, capacity.effectiveLimit - capacity.activeCount)
+        const slots = Math.max(0, capacity.limit - capacity.running)
         if (slots === 0) return
         const ready = Object.values(stateOf(root).tasks).filter(row => row.status === 'ready' && pending.has(row.taskId) && !dispatchReservations.has(row.taskId) && !awaitingReusableEnd(root, row)).slice(0, slots)
         if (!ready.length) return
@@ -388,13 +389,13 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
         if (signal.aborted || root.failed || root.release) return
         const currentCapacity = native.subagents.capacityOf(root.agent)
         const stillReady = tasks.filter(row => stateOf(root).tasks[row.taskId]?.status === 'ready' && pending.has(row.taskId) && !dispatchReservations.has(row.taskId))
-        if (!stillReady.length || currentCapacity.activeCount >= currentCapacity.effectiveLimit) return
+        if (!stillReady.length || currentCapacity.running >= currentCapacity.limit) return
         const subagentToolAvailable = stillReady.some(row => row.spawnAllowed)
         const snapshot = toJson({ dispatchSnapshot: { model: { provider: root.binding.provider, model: root.binding.model, reasoningEffort: root.binding.reasoningEffort }, capacity: currentCapacity, producerComplete: false, waiting: false, subagentToolAvailable, tasks: stillReady } })
         const labels = stillReady.map(row => row.label).join('、')
         const steerText = subagentToolAvailable
           ? `有 ${stillReady.length} 项任务已就绪（${labels}），请按下方 dispatchSnapshot 并行派发。`
-          : `有 ${stillReady.length} 项任务已就绪（${labels}），均有可复用空闲子代理（本步 subagent 工具未开放），请直接按 dispatchSnapshot 中的 reusableChildren 调用 send_message 并行派发。`
+          : `有 ${stillReady.length} 项任务已就绪（${labels}），均有可复用空闲子代理（本轮不允许创建新子代理），请直接按 dispatchSnapshot 中的 reusableChildren 调用 send_message 并行派发。`
         root.agent.steer(createUserMessage({
           source: { kind: 'visual-curator-dispatch-board' },
           content: [
@@ -417,7 +418,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
       { type: 'text', text: `Current taskId=${task.taskId}; claimId=${claimId}; inputVersion=${task.inputVersion}. This task is already claimed by the Host; do not call ${names.CLAIM}. Inspect the attached images directly and call ${names.SUBMIT} once with your complete structured result (never output raw JSON as plain text).\n${nativeToolInstructions(task.instructions, names.SUBMIT)}\n${task.inputText}${userNotes}` },
       ...task.images.flatMap((image, index) => [
         { type: 'text' as const, text: `Image ${index + 1}: ${JSON.stringify({ imageVersionId: image.name ?? '', ...(image.role ? { role: image.role } : {}) })}` },
-        { type: 'image' as const, attachment: { attachmentId: AttachmentId(image.attachmentId), mediaType: image.mediaType, bytes: image.bytes, width: image.width, height: image.height, ...(image.name === undefined ? {} : { name: image.name }), ...(image.originalDimensions === undefined ? {} : { originalDimensions: image.originalDimensions }) } },
+        { type: 'image' as const, attachment: { attachmentId: brandString<AttachmentId>(image.attachmentId), mediaType: image.mediaType, bytes: image.bytes, width: image.width, height: image.height, ...(image.name === undefined ? {} : { name: image.name }), ...(image.originalDimensions === undefined ? {} : { originalDimensions: image.originalDimensions }) } },
       ]),
     ]
   }
@@ -434,7 +435,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
           const signal = root.signal ? AbortSignal.any([root.signal, lifetime.signal]) : lifetime.signal
           while (!signal.aborted && !root.failed && !root.release) {
             const capacity = native.subagents.capacityOf(root.agent)
-            if (capacity.activeCount >= capacity.effectiveLimit) break
+            if (capacity.running >= capacity.limit) break
             const board = stateOf(root)
             const resumable = Object.values(board.tasks).find(task => {
               if (!pending.get(task.taskId)?.resumeAssigned || (task.status !== 'claimed' && task.status !== 'dispatched') || !task.childSessionId || dispatchReservations.has(task.taskId)) return false
@@ -474,7 +475,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
                   dispatches.set(childId, { root, agent: child, taskId: ready.taskId })
                   claims.set(childId, { root, agent: child, taskId: ready.taskId, claimId })
                   selectWorkerEffort(child, claimedTask)
-                  await installSubmit(child, root, claimedTask, claimId)
+                  installSubmit(child, root, claimedTask, claimId)
                   native.titles.rename(child.session, workerInfo(root, claimedTask).displayName)
                   await flush(child)
                 }
@@ -487,7 +488,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
                   await native.subagents.startActivation({
                     provider: 'spawn', parent: root.agent, agentPreset: CHILD_PRESET, label: ready.label,
                     prompt: preClaimedPromptBlocks(root, ready, claimId),
-                    agentOptions: { ...(ready.modelRoute ?? { provider: root.binding.provider, model: root.binding.model }), reasoningEffort: ready.reasoningEffort === undefined ? undefined : ReasoningEffortId(ready.reasoningEffort) },
+                    agentOptions: { ...(ready.modelRoute ?? { provider: root.binding.provider, model: root.binding.model }), reasoningEffort: ready.reasoningEffort === undefined ? undefined : brandString<ReasoningEffortId>(ready.reasoningEffort) },
                     maxDepth: 1, signal: AbortSignal.any([signal, activationTimeout]), delivery: 'caller',
                   }).catch(async (error: unknown) => {
                     if (signal.aborted || !activationTimeout.aborted) throw error
@@ -518,21 +519,51 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
   }
   type ReusableChildObservation = { taskId: string; commitCallId: string; eligible: boolean; route?: { provider: string; model: string; reasoningEffort?: string } }
   const reusableChildCache = new Map<SessionId, ReusableChildObservation>()
-  const submissions = new WeakMap<Agent, { taskId: string; dispose: () => Promise<void> }>()
+  const submissions = new WeakMap<Agent, { taskId: string; dispose: () => void }>()
+  const agentTools = new WeakMap<Agent, AgentToolRegistry>()
   const lifetime = new AbortController()
   const initializing = new Map<SessionId, { binding: WallpaperBatchAgentBinding; signal: AbortSignal; onRequest?: OnRequest; execution?: WallpaperBatchExecution }>()
 
-  await ctx.effect(async () => presets.register({ id: CHILD_PRESET, name: 'Visual Curator task worker', inCatalog: false, plugins: [{ name: '@deepseek-ai/dsh-tool-executor-native' }] }), 'Wallpaper batch worker preset')
+  await ctx.effect(async () => presets.register({ id: CHILD_PRESET, name: 'Visual Curator task worker', inCatalog: false, plugins: [{ name: '@deepseek-ai/dsh-tool-registry-native' }] }), 'Wallpaper batch worker preset')
   await ctx.effect(async () => presets.register({ id: MAIN_PRESET, name: 'Visual Curator batch', plugins: [
-    { name: '@deepseek-ai/dsh-tool-executor-native' },
+    { name: '@deepseek-ai/dsh-tool-registry-native' },
     { name: '@deepseek-ai/dsh-tool-subagent', config: { provider: 'spawn', toolName: 'subagent', modelSelection: true, agentPreset: CHILD_PRESET, allowedAgentPresets: [CHILD_PRESET], maxDepth: 1 } },
     { name: '@deepseek-ai/dsh-tool-subagent-control' },
   ] }), 'Wallpaper conversational batch preset')
 
+  function toolsFor(agent: Agent): AgentToolRegistry {
+    const current = agentTools.get(agent)
+    if (current !== undefined) return current
+    const registry = new AgentToolRegistry()
+    agentTools.set(agent, registry)
+    agent.ctx.effect(() => agent.ctx.tools.include(registry), 'Visual task tool registry')
+    return registry
+  }
+  function refreshAgentTools(agent: Agent): void {
+    const registry = agentTools.get(agent)
+    if (registry === undefined) return
+    const root = roots.get(agent.id)
+    const binding = root?.binding ?? claims.get(agent.id)?.root.binding ?? dispatches.get(agent.id)?.root.binding
+    const names = binding === undefined ? { LIST, CLAIM } : taskTools(binding)
+    registry.set(agent, registry.getAll().filter(tool => {
+      if (tool.name === names.LIST) return root === undefined || !isHostDirect(root)
+      if (tool.name === DISPATCH) return root?.onRequest !== undefined && root.release === undefined && !isHostDirect(root)
+      if (tool.name === names.CLAIM) return !claims.has(agent.id)
+      return true
+    }).map(tool => tool.name))
+  }
   async function flush(agent: Agent) {
     if (!await native.sessions.flush(agent.session)) throw new CuratorError('storage-commit-failed', 'wallpaper-batch-agent', 'The native batch conversation could not be saved.')
   }
   const stateOf = (root: Runtime) => projection.stateOf(root.agent.session)
+  function setSpawnAvailable(root: Runtime, available: boolean): void {
+    if (available) {
+      root.stopSpawnTools?.()
+      delete root.stopSpawnTools
+      return
+    }
+    root.stopSpawnTools ??= root.agent.ctx.tools.restrict({ deny: ['subagent'] })
+  }
   function restrictSearchDispatch(root: Runtime) {
     if (root.binding.protocol !== 'visual-search-v1' || root.stopSearchTools) return
     root.stopSearchTools = root.agent.ctx.tools.restrict({ deny: ['subagent', 'send_message', 'wait_agent', 'interrupt_agent'] })
@@ -576,6 +607,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
     })
   }
   function update(root: Runtime, value: Update, wake = false, dispatchSnapshot?: Json) {
+    refreshAgentTools(root.agent)
     if (value.kind === 'dispatched' || value.kind === 'claimed') {
       const waiter = pending.get(value.taskId)
       if (waiter) {
@@ -588,8 +620,8 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
       return
     }
     const message = createUserMessage({ source: { kind: 'visual-curator-batch', update: value }, content: [{ type: 'text', text: taskText(root.binding, value.kind === 'producer-finished'
-      ? (native.subagents.capacityOf(root.agent).activeCount === 0
-        ? `All Host task producers and native children have already settled (activeCount=0). Do not call wait_agent or ${LIST}. Immediately summarize the batch briefly and call ${FINISH} with releaseId=${value.releaseId}.`
+      ? (native.subagents.capacityOf(root.agent).running === 0
+        ? `All Host task producers and native children have already settled (running=0). Do not call wait_agent or ${LIST}. Immediately summarize the batch briefly and call ${FINISH} with releaseId=${value.releaseId}.`
         : `All Host task producers finished. After native children settle, summarize the batch and call ${FINISH} with releaseId=${value.releaseId}.`)
       : value.kind === 'batch-finished' ? 'The native batch execution is settled; the conversation remains available for user input.' : value.kind === 'execution-started' ? 'The current Run execution is attached; wait for its actual tasks before delegating.' : value.kind === 'worker-controls' ? 'The worker request records its inherited output controls before applying the current claim or evidence limits.' : value.kind === 'main-controls' ? 'The coordination request records its inherited output controls before applying the frozen batch override.' : value.kind === 'binding' ? 'The native wallpaper batch configuration is ready.' : value.kind === 'queued'
       ? `Wallpaper task ready: ${value.task.taskId}; image=${value.task.imageVersionId}; stage=${value.task.stage}; ${value.task.label}. ${dispatchSnapshot ? 'Use the attached dispatchSnapshot to delegate; refresh list_wallpaper_tasks only when it is stale or more work remains after completion.' : 'Read list_wallpaper_tasks and delegate it.'}`
@@ -662,7 +694,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
       && (claims.get(brandString<SessionId>(prior.childSessionId))?.taskId === prior.taskId || dispatches.get(brandString<SessionId>(prior.childSessionId))?.taskId === prior.taskId))
   }
   function selectWorkerEffort(agent: Agent, task: Task) {
-    if (task.modelRoute) agent.model.select({ ...task.modelRoute, ...(task.reasoningEffort === undefined ? {} : { reasoningEffort: ReasoningEffortId(task.reasoningEffort) }) })
+    if (task.modelRoute) agent.model.select({ ...task.modelRoute, ...(task.reasoningEffort === undefined ? {} : { reasoningEffort: brandString<ReasoningEffortId>(task.reasoningEffort) }) })
   }
   function workerInfo(root: Runtime, task: Task) {
     const assigned = Object.values(stateOf(root).tasks).filter(prior => prior.childSessionId === task.childSessionId)
@@ -758,23 +790,24 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
       } catch (error) { failed = { error: failed ? new AggregateError([failed.error, error], 'The batch stopped and its cleanup failed.') : error } }
       release.stopAbort()
       root.stopSearchTools?.(); delete root.stopSearchTools
-      delete root.onRequest; delete root.execution; delete root.signal; delete root.release
+      setSpawnAvailable(root, true); delete root.onRequest; delete root.execution; delete root.signal; delete root.release
       delete root.failed
+      refreshAgentTools(root.agent)
       if (isPreclaimedCoordinator(root) && root.binding.reasoningEffort) {
-        root.agent.model.select({ provider: root.binding.provider, model: root.binding.model, reasoningEffort: ReasoningEffortId(root.binding.reasoningEffort) })
+        root.agent.model.select({ provider: root.binding.provider, model: root.binding.model, reasoningEffort: brandString<ReasoningEffortId>(root.binding.reasoningEffort) })
       }
       if (failed) release.reject(failure(failed.error))
       else release.resolve()
     })())
   }
-  async function installSubmit(agent: Agent, root: Runtime, task: Task, claimId: string) {
+  function installSubmit(agent: Agent, root: Runtime, task: Task, claimId: string) {
     const { SUBMIT, EXECUTE } = taskTools(root.binding)
     const previous = submissions.get(agent)
     if (previous?.taskId === task.taskId) return
-    if (previous) await previous.dispose()
+    if (previous) previous.dispose()
     const parameters: unknown = task.kind === 'evidence' ? task.outputSchema : { type: 'object', properties: {}, additionalProperties: false }
     assertObjectJsonSchema(parameters)
-    const dispose = agent.ctx.effect(() => agent.ctx.tools.register({
+    const dispose = agent.ctx.effect(() => toolsFor(agent).register({
       name: task.kind === 'evidence' ? SUBMIT : EXECUTE, description: task.kind === 'evidence' ? 'Submit complete pixel evidence for the current claim using only this tool’s declared parameters. Task identity is already bound to the claim.' : 'Execute the current claimed wallpaper operation once through the existing business provider.',
       parameters: { ...parameters }, output: { schema: { type: 'object', additionalProperties: true }, render: () => [{ type: 'text', text: 'Wallpaper task receipt recorded.' }], presentationMeta: (_args, value) => value },
       async execute(rawArgs, exec) {
@@ -820,6 +853,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
       },
     }), 'Wallpaper claimed task submission')
     submissions.set(agent, { taskId: task.taskId, dispose })
+    refreshAgentTools(agent)
   }
   async function operation(root: Runtime, taskId: string, signal: AbortSignal) {
     const execute = pending.get(taskId)?.execute
@@ -840,7 +874,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
     await flush(agent)
     if (stopped()) return false
     const limit = task.nativeEvidenceFormatRetries ?? 0, used = task.formatRecovery?.claimId === claimId ? task.formatRecovery.attempt : 0
-    if (limit === 0 && (code === 'MALFORMED_RESPONSE' || code === 'NO_TOOL_CALL')) return false
+    if (limit === 0 && (code === 'MALFORMED_RESPONSE' || code === 'INVALID_TOOL_ARGUMENTS' || code === 'NO_TOOL_CALL')) return false
     const recovery: z.infer<typeof evidenceFormatRecoverySchema> = { code, status: used < limit ? 'retrying' : 'exhausted', attempt: used < limit ? used + 1 : used, limit, childSessionId: agent.id, claimId, turn, step }
     const recorded: Update = { kind: 'evidence-format-recovery', taskId, recovery }
     update(root, recorded)
@@ -877,7 +911,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
       return !child || child.status === 'idle' && child.inbox.nextTurn.length === 0 && child.inbox.nextStep.length === 0
     }).map(task => task.taskId))
     const capacity = native.subagents.capacityOf(root.agent), producerComplete = board.releaseId !== undefined && board.releaseId !== board.finishedReleaseId
-    const actionable = capacity.activeCount < capacity.effectiveLimit && Object.values(board.tasks).some(task => {
+    const actionable = capacity.running < capacity.limit && Object.values(board.tasks).some(task => {
       if (!pending.has(task.taskId)) return false
       if (task.status === 'ready') return !!reuse.get(task.taskId)?.length || !awaitingReusableEnd(root, task)
       return resumable.has(task.taskId)
@@ -886,7 +920,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
       waiting: !!root.onRequest && !root.release?.summaryComplete && !producerComplete && !actionable,
       tasks: Object.values(board.tasks).map(task => ({ taskId: task.taskId, requestId: task.requestId, imageVersionId: task.imageVersionId, target: task.target, imageIndex: task.imageIndex, stage: task.stage, label: task.label, reasoningEffort: task.reasoningEffort, modelRoute: task.modelRoute, riskSummary: task.riskSummary, kind: task.kind, status: task.status, hostAttached: pending.has(task.taskId), childSessionId: task.childSessionId, resumeRequired: resumable.has(task.taskId), inputVersion: task.inputVersion, error: task.error,
         ...(task.childSessionId === undefined ? {} : { worker: workerInfo(root, task) }),
-        ...(task.status === 'ready' ? { reusableChildren: reuse.get(task.taskId), spawnAllowed: pending.has(task.taskId) && capacity.activeCount < capacity.effectiveLimit && !reuse.get(task.taskId)?.length && !awaitingReusableEnd(root, task) } : {}), ...(task.reusedFromTaskId === undefined ? {} : { reusedFromTaskId: task.reusedFromTaskId }),
+        ...(task.status === 'ready' ? { reusableChildren: reuse.get(task.taskId), spawnAllowed: pending.has(task.taskId) && capacity.running < capacity.limit && !reuse.get(task.taskId)?.length && !awaitingReusableEnd(root, task) } : {}), ...(task.reusedFromTaskId === undefined ? {} : { reusedFromTaskId: task.reusedFromTaskId }),
         ...(task.formatRecovery ? { recovery: task.formatRecovery } : {}),
         summary: task.status === 'completed' ? task.kind === 'evidence' ? 'Host请求的像素证据已提交，真实工具回执已保存。' : '现有业务操作的真实回执已保存。' : undefined,
         receipt: task.commitCallId === undefined ? undefined : { childSessionId: task.childSessionId, commitCallId: task.commitCallId, turn: task.turn } })) }
@@ -925,7 +959,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
         await flush(spawnRoot.agent)
         const claimedTask = stateOf(spawnRoot).tasks[spawnTask.taskId] ?? spawnTask
         if (isPreclaimedCoordinator(spawnRoot)) pendingPreClaimPrompt.set(agent.id, { root: spawnRoot, task: claimedTask, claimId })
-        await installSubmit(agent, spawnRoot, claimedTask, claimId)
+        installSubmit(agent, spawnRoot, claimedTask, claimId)
         native.titles.rename(agent.session, workerInfo(spawnRoot, claimedTask).displayName)
         await flush(agent)
         await metadata(spawnRoot, claimedTask, 'running')
@@ -938,7 +972,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
           if (task.status === 'claimed' && task.claimId) {
             claims.set(agent.id, { root, agent, taskId: task.taskId, claimId: task.claimId })
             if (usesPreClaim(root)) selectWorkerEffort(agent, task)
-            await installSubmit(agent, root, task, task.claimId)
+            installSubmit(agent, root, task, task.claimId)
           }
         }
       }
@@ -965,10 +999,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
     const coordinationSkill = includeSkill ? binding?.skills?.find(skill => skill.name === (binding.protocol === 'visual-analysis-v1' ? 'visual-analysis-coordination' : 'visual-search-coordination'))?.content : undefined
     agent.ctx.systemPrompt.section({ name: 'visual-curator-batch-role', order: 100, text: managedSearch ? [coordinationSkill, roleInstructions].filter(text => text !== undefined).join('\n') : roleInstructions + (includeSkill ? `\n${coordinationSkill ?? ''}` : '') })
     if (preset === MAIN_PRESET) {
-      let releaseSpawnRestriction: (() => void) | undefined
       agent.ctx.on('agent/pre-step', async (payload, next) => {
-        releaseSpawnRestriction?.()
-        releaseSpawnRestriction = undefined
         const root = roots.get(agent.id)
         if (!root) return next()
         const tasks = Object.values(stateOf(root).tasks)
@@ -1008,7 +1039,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
         if (!root.onRequest || root.release || root.failed || !notificationsOnly) return next()
         const board = await readTaskBoard(root, payload.signal)
         const subagentToolAvailable = managedSearch || board.tasks.some(task => task.spawnAllowed)
-        if (!subagentToolAvailable) releaseSpawnRestriction = agent.ctx.tools.restrict({ deny: ['subagent'] })
+        setSpawnAvailable(root, subagentToolAvailable)
         // Receipts stay logged; only dispatchable work warrants another physical model request.
         if (board.waiting) return { kind: 'enter', messages: [] }
         const decision = await next()
@@ -1066,7 +1097,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
       agent.ctx.on('tools/pre-execute', async (exec, next) => {
         if (exec.name === 'wait_agent') {
           const root = roots.get(agent.id)
-          if (root?.onRequest && native.subagents.capacityOf(agent).activeCount === 0) return { kind: 'deny', reason: root.release
+          if (root?.onRequest && native.subagents.capacityOf(agent).running === 0) return { kind: 'deny', reason: root.release
             ? `All native children are inactive and the Host producer has finished. There is no pending child update to await. Use the saved task results and ${finishTool} for the current releaseId.`
             : 'No native child is active. End this turn and await a new Host task instead of waiting for a nonexistent child update.' }
           return next()
@@ -1080,14 +1111,14 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
         const capacity = native.subagents.capacityOf(agent)
         const ready = Object.values(stateOf(root).tasks).some(task => task.status === 'ready' && pending.has(task.taskId) && !dispatchReservations.has(task.taskId))
         // The registry captures this marker while creating the successful result; wrapper-authored flags are discarded.
-        if (!ready || capacity.activeCount + dispatchReservations.size >= capacity.effectiveLimit) {
+        if (!ready || capacity.running + dispatchReservations.size >= capacity.limit) {
           // Independent Host versions expose the dispatch view separately from the leaf context.
           if (!('concludeTurn' in exec) || typeof exec.concludeTurn !== 'function') throw new CuratorError('capability-unavailable', 'native-batch-turn', 'This Host cannot conclude a native dispatch turn.')
           exec.concludeTurn()
         }
         return next()
       })
-      agent.ctx.effect(() => agent.ctx.tools.register({ name: listTool, description: 'Read frozen task subjects, model routes, receipts and actual native tree capacity. Tasks with hostAttached=false are retained history: do not dispatch or wait for them. An empty board concludes this turn; wait for native notifications.', parameters: { type: 'object', properties: {}, additionalProperties: false },
+      agent.ctx.effect(() => toolsFor(agent).register({ name: listTool, description: 'Read frozen task subjects, model routes, receipts and actual native tree capacity. Tasks with hostAttached=false are retained history: do not dispatch or wait for them. An empty board concludes this turn; wait for native notifications.', parameters: { type: 'object', properties: {}, additionalProperties: false },
         output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
         async execute(_args, exec) {
           const root = roots.get(agent.id)
@@ -1096,8 +1127,8 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
           if (board.waiting) exec.concludeTurn()
           return toJson(board)
         },
-      }, { when: () => { const root = roots.get(agent.id); return !root || !isHostDirect(root) } }), 'Wallpaper batch task board')
-      if (managedSearch) agent.ctx.effect(() => agent.ctx.tools.register({
+      }), 'Wallpaper batch task board')
+      if (managedSearch) agent.ctx.effect(() => toolsFor(agent).register({
         name: DISPATCH, description: 'Dispatch one current Host-attached taskId from the task board. The Host reuses a compatible idle native child, resumes a saved claim, or creates a child with the frozen model route and capacity. No worker id, prompt or model fields are needed. A deferred receipt means end this turn and await a native notification.',
         parameters: { type: 'object', required: ['taskId'], properties: { taskId: { type: 'string' } }, additionalProperties: false },
         output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }], presentationMeta: (_args, value) => value },
@@ -1107,7 +1138,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
           const task = stateOf(root).tasks[taskId]
           if (!task || !pending.has(taskId)) throw new ToolArgsError(['Select one Host-attached taskId from the current task board.'])
           const board = await readTaskBoard(root, exec.signal)
-          if (native.subagents.capacityOf(agent).activeCount >= board.capacity.effectiveLimit || dispatchReservations.has(taskId)) {
+          if (native.subagents.capacityOf(agent).running >= board.capacity.limit || dispatchReservations.has(taskId)) {
             exec.concludeTurn()
             return { taskId, action: 'deferred' }
           }
@@ -1135,7 +1166,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
             }
             const activationTimeout = AbortSignal.timeout(60_000)
             const started = await native.subagents.startActivation({ provider: 'spawn', parent: agent, agentPreset: CHILD_PRESET, label: task.label, prompt: [{ type: 'text', text: prompt }],
-              agentOptions: { ...(task.modelRoute ?? { provider: root.binding.provider, model: root.binding.model }), reasoningEffort: task.reasoningEffort === undefined ? undefined : ReasoningEffortId(task.reasoningEffort) },
+              agentOptions: { ...(task.modelRoute ?? { provider: root.binding.provider, model: root.binding.model }), reasoningEffort: task.reasoningEffort === undefined ? undefined : brandString<ReasoningEffortId>(task.reasoningEffort) },
               maxDepth: 1, signal: AbortSignal.any([exec.signal, activationTimeout]), delivery: 'parent' }).catch(async (error: unknown) => {
               if (exec.signal.aborted || !activationTimeout.aborted) throw error
               const failure = new MediaError('NATIVE_CHILD_STARTUP_TIMEOUT', 'native-batch-dispatch', false,
@@ -1151,13 +1182,13 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
             if (childId !== undefined) reuseReservations.delete(childId)
           }
         },
-      }, { when: () => { const root = roots.get(agent.id); return root?.onRequest !== undefined && !root.release && !isHostDirect(root) } }), 'Search native task dispatch')
-      agent.ctx.effect(() => agent.ctx.tools.register({ name: finishTool, description: 'Conclude the current batch execution after all native children settle; the conversation remains available.',
+      }), 'Search native task dispatch')
+      agent.ctx.effect(() => toolsFor(agent).register({ name: finishTool, description: 'Conclude the current batch execution after all native children settle; the conversation remains available.',
         parameters: { type: 'object', required: ['releaseId'], properties: { releaseId: { type: 'string' } }, additionalProperties: false },
         output: { schema: { type: 'object', additionalProperties: true }, render: () => [{ type: 'text', text: 'Batch execution settled.' }], presentationMeta: (_args, value) => value },
         async execute(args, exec) {
           const { releaseId } = z.object({ releaseId: z.string() }).parse(args), root = roots.get(agent.id)
-          if (!root || stateOf(root).releaseId !== releaseId || native.subagents.capacityOf(agent).activeCount !== 0
+          if (!root || stateOf(root).releaseId !== releaseId || native.subagents.capacityOf(agent).running !== 0
             || Object.values(stateOf(root).tasks).some(task => pending.has(task.taskId) && (task.status === 'ready' || task.status === 'dispatched' || task.status === 'claimed'))) throw new ToolArgsError(['Wait for all batch tasks and native children before finishing this release.'])
           exec.concludeTurn()
           return { kind: 'wallpaper-batch-finished-v1', releaseId }
@@ -1208,7 +1239,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
               physicalRequests.set(child, 0)
               dispatches.set(childSessionId, { root, agent: child, taskId: task.taskId })
               claims.set(childSessionId, { root, agent: child, taskId: task.taskId, claimId })
-              await installSubmit(child, root, claimedTask, claimId)
+              installSubmit(child, root, claimedTask, claimId)
               native.titles.rename(child.session, workerInfo(root, claimedTask).displayName)
               await flush(child)
             }
@@ -1220,8 +1251,8 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
       })
     } else {
       agent.ctx.on('agent/request-error', async ({ failure: rejected, signal, turn, step }, next) => {
-        if (rejected.code !== 'MALFORMED_RESPONSE') return next()
-        return await recoverEvidenceFormat(agent, 'MALFORMED_RESPONSE', turn, step, signal) ? { kind: 'retry' } : undefined
+        if (rejected.code !== 'MALFORMED_RESPONSE' && rejected.code !== 'INVALID_TOOL_ARGUMENTS') return next()
+        return await recoverEvidenceFormat(agent, rejected.code, turn, step, signal) ? { kind: 'retry' } : undefined
       }, { prepend: true })
       agent.ctx.on('agent/turn-stopping', async ({ signal, turn }) => {
         const claim = claims.get(agent.id)
@@ -1260,31 +1291,37 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
         }
         const currentTask = currentRoot && Object.values(stateOf(currentRoot).tasks).find(task => task.childSessionId === agent.id && (task.status === 'claimed' || task.status === 'dispatched'))
         if (currentRoot && currentTask) {
-          const previous = submissions.get(agent)
-          if (previous && previous.taskId !== currentTask.taskId) { await previous.dispose(); submissions.delete(agent) }
           if (currentTask.reusedFromTaskId && workerContext.stateOf(agent.session).taskId !== currentTask.taskId) {
-            // Native system-prompt projection reserves surface node zero. Replace complete prior tool chains together.
-            const retired = agent.session.surface.nodes.slice(1), startSeq = retired[0], endSeq = retired.at(-1)
+            const nodes = agent.session.surface.nodes
+            const promptNodes = new Set(agent.session.surface.systemNodes.map(node => node.seq))
+            const runs: Array<typeof nodes> = []
+            let start: number | undefined
+            for (const [index, seq] of nodes.entries()) {
+              if (promptNodes.has(seq)) {
+                if (start !== undefined) runs.push(nodes.slice(start, index))
+                start = undefined
+                continue
+              }
+              if (start === undefined) start = index
+            }
+            if (start !== undefined) runs.push(nodes.slice(start))
             const content: ContentBlock[] = usesPreClaim(currentRoot) && currentTask.status === 'claimed' && currentTask.claimId
               ? [{ type: 'text', text: `Previous task context cleared for taskId=${currentTask.taskId}; rely only on the following assignment and attachments.` }]
               : [{ type: 'text', text: `New independent wallpaper assignment: taskId=${currentTask.taskId}; imageVersionId=${currentTask.imageVersionId}; stage=${currentTask.stage}; inputVersion=${currentTask.inputVersion}. Call ${claimTool} for this task before inspecting or submitting. Only its current attachments and strict submission fields apply.` }]
-            agent.session.append('user/message', createUserMessage({ source: { kind: 'visual-curator-worker-task', taskId: currentTask.taskId, previousTaskId: currentTask.reusedFromTaskId }, content }),
-            startSeq === undefined || endSeq === undefined ? { surfaceOp: 'append' } : { surfaceOp: { op: 'replace', startSeq, endSeq }, sourceEventSeqs: retired })
+            // Prompt sections can be interleaved with prior task history; retire each complete non-prompt run.
+            for (const [index, retired] of runs.entries()) {
+              const startSeq = retired[0], endSeq = retired.at(-1)
+              if (startSeq === undefined || endSeq === undefined) continue
+              agent.session.append('user/message', createUserMessage({ source: { kind: 'visual-curator-worker-task', taskId: currentTask.taskId, previousTaskId: currentTask.reusedFromTaskId },
+                content: index === runs.length - 1 ? content : [{ type: 'text', text: 'Previous task context retired.' }] }),
+              { surfaceOp: { op: 'replace', startSeq, endSeq }, sourceEventSeqs: [...retired] })
+            }
+            if (runs.length === 0) agent.session.append('user/message', createUserMessage({ source: { kind: 'visual-curator-worker-task', taskId: currentTask.taskId, previousTaskId: currentTask.reusedFromTaskId }, content }), { surfaceOp: 'append' })
             await flush(agent)
             replaced = true
           }
           if (!dispatches.has(agent.id)) dispatches.set(agent.id, { root: currentRoot, agent, taskId: currentTask.taskId })
-          if (currentTask.status === 'claimed' && currentTask.claimId) {
-            if (!claims.has(agent.id)) claims.set(agent.id, { root: currentRoot, agent, taskId: currentTask.taskId, claimId: currentTask.claimId })
-            if (usesPreClaim(currentRoot)) selectWorkerEffort(agent, currentTask)
-            if (submissions.get(agent)?.taskId !== currentTask.taskId) {
-              await flush(currentRoot.agent)
-              await installSubmit(agent, currentRoot, currentTask, currentTask.claimId)
-              native.titles.rename(agent.session, workerInfo(currentRoot, currentTask).displayName)
-              await flush(agent)
-              await metadata(currentRoot, currentTask, 'running')
-            }
-          }
+
         }
         const claim = claims.get(agent.id), task = claim && stateOf(claim.root).tasks[claim.taskId]
         // A failed operation is terminal; a new active assignment may still reuse this child.
@@ -1322,12 +1359,12 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
           ? { ...decision, ...(dropIncomingStub ? { messages: [] } : {}), startsRequestSeries: true }
           : decision
       })
-      agent.ctx.effect(() => agent.ctx.tools.register({ name: claimTool, description: 'Claim only the assigned taskId. Replace old task context with its frozen subject, instructions, actual images and exact submission tool.',
+      agent.ctx.effect(() => toolsFor(agent).register({ name: claimTool, description: 'Claim only the assigned taskId. Replace old task context with its frozen subject, instructions, actual images and exact submission tool.',
         parameters: { type: 'object', required: ['taskId'], properties: { taskId: { type: 'string' } }, additionalProperties: false },
         output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => {
           const loaded = z.object({ taskId: z.string(), claimId: z.string(), inputVersion: z.string(), instructions: z.string(), inputText: z.string(), userInstructions: z.array(z.string()), images: z.array(imageSchema) }).parse(value)
           return [{ type: 'text', text: `Task context (not submission parameters): taskId=${loaded.taskId}; claimId=${loaded.claimId}; inputVersion=${loaded.inputVersion}. Submit evidence using only the current submission tool's declared fields (never output raw JSON as plain text).\n` + nativeToolInstructions(loaded.instructions, names.SUBMIT) + '\n' + loaded.inputText + '\nAdditional user instructions for this claim:\n' + loaded.userInstructions.join('\n') },
-            ...loaded.images.map(image => ({ type: 'image' as const, attachment: { attachmentId: AttachmentId(image.attachmentId), mediaType: image.mediaType, bytes: image.bytes, width: image.width, height: image.height, ...(image.name === undefined ? {} : { name: image.name }), ...(image.originalDimensions === undefined ? {} : { originalDimensions: image.originalDimensions }) } }))]
+            ...loaded.images.map(image => ({ type: 'image' as const, attachment: { attachmentId: brandString<AttachmentId>(image.attachmentId), mediaType: image.mediaType, bytes: image.bytes, width: image.width, height: image.height, ...(image.name === undefined ? {} : { name: image.name }), ...(image.originalDimensions === undefined ? {} : { originalDimensions: image.originalDimensions }) } }))]
         }, presentationMeta: (_args, value) => toJson({ kind: 'wallpaper-batch-claim-v1', taskId: z.object({ taskId: z.string() }).parse(value).taskId }) },
         async execute(args) {
           const { taskId } = z.object({ taskId: z.string() }).parse(args), root = rootFor(agent)
@@ -1341,7 +1378,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
             update(root, { kind: 'claimed', taskId, childSessionId: agent.id, claimId, userRevision: task.userRevision, userInstructions: task.userInstructions })
             await flush(root.agent)
             claims.set(agent.id, { root, agent, taskId, claimId })
-            await installSubmit(agent, root, task, claimId)
+            installSubmit(agent, root, task, claimId)
             const claimed = stateOf(root).tasks[taskId]
             if (!claimed) throw new Error('The accepted native claim is unavailable.')
             native.titles.rename(agent.session, workerInfo(root, claimed).displayName)
@@ -1350,8 +1387,9 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
             return toJson({ taskId, claimId, instructions: task.instructions, inputText: task.inputText, images: task.images, userInstructions: task.userInstructions, inputVersion: task.inputVersion, userRevision: task.userRevision })
           } finally { reservations.delete(taskId) }
         },
-      }, { when: () => !claims.has(agent.id) }), 'Wallpaper batch source claim')
+      }), 'Wallpaper batch source claim')
     }
+    refreshAgentTools(agent)
   }
   ctx.on('agent/created', async ({ agent }) => { await bindAgent(agent); return undefined })
   ctx.on('tools/result', exec => {
@@ -1526,7 +1564,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
           const error = root.failed?.error ?? (event.data.reason.kind === 'error' ? LlmError.fromFailure(event.data.reason.error) : new CuratorError('cancelled', 'wallpaper-batch-agent', 'The native main conversation was stopped; saved progress is retained.'))
           if (root.onRequest || root.release) track(failRoot(root, error, event.data.reason.kind === 'aborted' ? stopDisposition(root) : undefined))
           if (root.release) settleRelease(root, { success: false, error })
-        } else if (root.release?.consumed && native.subagents.capacityOf(root.agent).activeCount === 0) {
+        } else if (root.release?.consumed && native.subagents.capacityOf(root.agent).running === 0) {
           settleRelease(root, root.release.turn === event.data.turn && event.data.reason.kind === 'completed'
             ? { success: true }
             : { success: false, error: new CuratorError('operation-conflict', 'wallpaper-batch-agent', 'The native main turn ended without a completed batch-summary receipt. Saved progress is retained.') })
@@ -1555,6 +1593,8 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
             if (preClaim) preClaimed.delete(task.taskId)
             update(parent, { kind: 'claimed', taskId: task.taskId, childSessionId: child.id, claimId: preClaimId, userRevision: board.userRevision, userInstructions: board.userInstructions })
             claims.set(child.id, { root: parent, agent: child, taskId: task.taskId, claimId: preClaimId })
+            const claimedTask = stateOf(parent).tasks[task.taskId] ?? task
+            installSubmit(child, parent, claimedTask, preClaimId)
             if (isPreclaimedCoordinator(parent)) {
               selectWorkerEffort(child, task)
               const claimedTask = stateOf(parent).tasks[task.taskId] ?? task
@@ -1604,7 +1644,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
   ctx.on('agent/disposed', ({ agent }) => {
     reusableChildCache.delete(agent.id)
     const root = roots.get(agent.id)
-    if (root?.agent === agent) { root.stopSearchTools?.(); root.stopCapacity(); roots.delete(agent.id) }
+    if (root?.agent === agent) { root.stopSearchTools?.(); root.stopSpawnTools?.(); root.stopCapacity(); roots.delete(agent.id) }
   })
   ctx.effect(() => async () => {
     for (const timer of preclaimedWakeTimers.values()) clearTimeout(timer)
@@ -1668,7 +1708,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
           schedulePreclaimedWake(root)
         } else {
           const capacity = native.subagents.capacityOf(root.agent)
-          const slots = Math.max(0, capacity.effectiveLimit - capacity.activeCount)
+          const slots = Math.max(0, capacity.limit - capacity.running)
           if (slots === 0 || awaitingReusableEnd(root, task)) {
             update(root, { kind: 'queued', task }, false)
           } else {
@@ -1679,7 +1719,8 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
               reusableChildren: await reusableChildren(root, row, signal, probed) })))
             signal.throwIfAborted()
             const currentCapacity = native.subagents.capacityOf(root.agent)
-            const waiting = currentCapacity.activeCount >= currentCapacity.effectiveLimit || awaitingReusableEnd(root, task)
+            const waiting = currentCapacity.running >= currentCapacity.limit || awaitingReusableEnd(root, task)
+            if (!waiting) setSpawnAvailable(root, tasks.some(row => row.reusableChildren.length === 0))
             update(root, { kind: 'queued', task }, !waiting, waiting ? undefined : toJson({ dispatchSnapshot: { model: { provider: root.binding.provider, model: root.binding.model, reasoningEffort: root.binding.reasoningEffort }, capacity: currentCapacity, producerComplete: false, waiting, tasks } }))
           }
         }
@@ -1707,11 +1748,13 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
       if (existingHeader && (!existingHeader.cwd || resolve(await realpath(existingHeader.cwd)) !== resolve(workspacePath))) throw new CuratorError('owner-denied', 'wallpaper-batch-agent', 'The search conversation does not belong to the selected workspace directory.')
       await access(workspacePath, constants.W_OK)
       await requireVisionModel(llm, vision.provider, vision.model, signal)
-      const route = await llm.resolveCallConfig({ provider: vision.provider, model: vision.model, ...(vision.reasoningEffort ? { reasoningEffort: ReasoningEffortId(vision.reasoningEffort) } : {}) }, signal)
-      if (controls) for (const control of [controls.coordination, controls.operation]) await llm.resolveCallConfig({ provider: route.provider, model: route.model, reasoningEffort: ReasoningEffortId(control.reasoningEffort) }, signal)
+      const route = await llm.resolveCallConfig({ provider: vision.provider, model: vision.model, ...(vision.reasoningEffort ? { reasoningEffort: brandString<ReasoningEffortId>(vision.reasoningEffort) } : {}) }, signal)
+      if (controls) for (const control of [controls.coordination, controls.operation]) await llm.resolveCallConfig({ provider: route.provider, model: route.model, reasoningEffort: brandString<ReasoningEffortId>(control.reasoningEffort) }, signal)
       let existingBinding = existingId ? roots.get(existingId)?.binding : undefined
       if (existingId && !existingBinding) {
-        existingBinding = await native.query.inspectSession(existingId, session => structuredClone(projection.stateOf(session).binding), signal)
+        using observed = await native.query.observeSession(existingId, { signal, projectionMode: 'none' })
+        const board = observed.events.reduce<Board>((state, event) => wallpaperBatchAgentProjection.apply(state, event), wallpaperBatchAgentProjection.init(observed.header))
+        existingBinding = structuredClone(board.binding)
       }
       return wallpaperBatchAgentBindingSchema.parse({ version: 'native-batch-agent-v1', sessionId: existingId ?? randomUUID(), workspaceId: workspace.id, workspacePath, provider: route.provider, model: route.model, ...(route.reasoningEffort ? { reasoningEffort: route.reasoningEffort } : {}), maxActiveSubagents, ...(controls ? { nativeAgentControls: controls } : {}), ...(dispatchMode ? { dispatchMode } : {}), ...(existingBinding?.protocol ? { ...existingBinding, maxActiveSubagents } : {}) })
     },
@@ -1728,7 +1771,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
           const effort = binding.dispatchMode === 'host-direct-v1'
             ? binding.reasoningEffort ?? binding.nativeAgentControls?.coordination.reasoningEffort
             : binding.nativeAgentControls?.coordination.reasoningEffort ?? binding.reasoningEffort
-          existing.agent.model.select({ provider: binding.provider, model: binding.model, ...(effort ? { reasoningEffort: ReasoningEffortId(effort) } : {}) })
+          existing.agent.model.select({ provider: binding.provider, model: binding.model, ...(effort ? { reasoningEffort: brandString<ReasoningEffortId>(effort) } : {}) })
           update(existing, { kind: 'binding', binding })
         }
         if (onRequest) existing.onRequest = onRequest
@@ -1758,7 +1801,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
       const effort = binding.dispatchMode === 'host-direct-v1'
         ? binding.reasoningEffort ?? binding.nativeAgentControls?.coordination.reasoningEffort
         : binding.nativeAgentControls?.coordination.reasoningEffort ?? binding.reasoningEffort
-      agent.model.select({ provider: binding.provider, model: binding.model, ...(effort ? { reasoningEffort: ReasoningEffortId(effort) } : {}) })
+      agent.model.select({ provider: binding.provider, model: binding.model, ...(effort ? { reasoningEffort: brandString<ReasoningEffortId>(effort) } : {}) })
       const root: Runtime = roots.get(id) ?? { binding, agent, stopCapacity: native.subagents.registerRootCapacity(agent, binding.maxActiveSubagents) }
       root.binding = binding
       if (onRequest) root.onRequest = onRequest

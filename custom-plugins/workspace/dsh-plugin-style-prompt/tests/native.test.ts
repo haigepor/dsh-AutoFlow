@@ -3,14 +3,15 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { Context } from '@deepseek-ai/cordis'
-import LlmRuntime, { LlmAdapter, ReasoningEffortId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { AttachmentId } from '@deepseek-ai/dsh-attachment'
+import LlmRuntime, { LlmAdapter, type ReasoningEffortId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { type AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { StylePromptService } from '../src/host/service.ts'
 import { Config } from '../src/host/config.ts'
 import { actionSchema, taskIdSchema, type TaskRecord, type Reference } from '../src/shared/model.ts'
 import { NativeModel, type ModelDependencies } from '../src/host/native-model.ts'
 import { compileQuick } from '../src/shared/compose.ts'
 import { analysisId, memoryRepository, observation, pixels, route, newInput } from './fixture.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 class Adapter extends LlmAdapter {
   readonly calls: GenerateOptions[] = []
@@ -18,7 +19,7 @@ class Adapter extends LlmAdapter {
   mode: 'success' | 'invalid' | 'truncated' | 'waiting' | 'text' = 'success'
   generation = false
   maxTokens: number | undefined
-  override async resolveModel() { return { provider: route.provider, id: route.model, name: 'Fixture vision', inputModalities: this.mode === 'text' ? ['text'] as const : ['image', 'text'] as const, ...(this.maxTokens === undefined ? {} : { defaultMaxTokens: this.maxTokens }), reasoning: { efforts: [{ id: ReasoningEffortId('high'), name: 'High' }], defaultEffort: ReasoningEffortId('high') } } }
+  override async resolveModel() { return { provider: route.provider, id: route.model, name: 'Fixture vision', inputModalities: this.mode === 'text' ? ['text'] as const : ['image', 'text'] as const, ...(this.maxTokens === undefined ? {} : { defaultMaxTokens: this.maxTokens }), reasoning: { efforts: [{ id: brandString<ReasoningEffortId>('high'), name: 'High' }], defaultEffort: brandString<ReasoningEffortId>('high') } } }
   async *stream(options: GenerateOptions): AsyncGenerator<StreamChunk> {
     this.calls.push(options); this.started.resolve()
     if (this.mode === 'waiting') {
@@ -36,7 +37,7 @@ class Adapter extends LlmAdapter {
 function fixture() {
   const ctx = new Context(), llm = new LlmRuntime(ctx), adapter = new Adapter(), repository = memoryRepository()
   const unregister = llm.registerAdapter([route.provider], adapter)
-  const attachment = { attachmentId: AttachmentId('fixture-image'), mediaType: 'image/png' as const, bytes: pixels.length, width: 1, height: 1, name: 'reference.png' }
+  const attachment = { attachmentId: brandString<AttachmentId>('fixture-image'), mediaType: 'image/png' as const, bytes: pixels.length, width: 1, height: 1, name: 'reference.png' }
   const dependencies: ModelDependencies = { llm, attachments: { saveImages: async () => [attachment], readImage: async () => ({ data: pixels, ref: attachment }) } }
   const service = new StylePromptService(repository, dependencies, Config.parse({}), () => { throw new Error('unexpected storage failure') })
   const start = () => service.action(actionSchema.parse({ operation: 'analyze', input: { id: analysisId, route, dimensions: ['texture', 'color'], files: [{ name: 'reference.png', mediaType: 'image/png', base64: pixels.toString('base64') }] } }), new AbortController().signal)

@@ -1,7 +1,7 @@
 /** Standalone host for a live native Conversation. */
 import { useEffect, useState } from 'react'
 import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { FactoryComponentPropsOf, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { FactoryComponentPropsOf, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
   interface SessionReferenceSourceMap {
@@ -43,7 +43,7 @@ export function EmbeddedConversation({
  * @returns the native transcript or interactive Conversation content.
  */
 export function EmbeddedConversationBody({
-  requestId, turn, expandProcess, interactive, renderFactorySlot,
+  requestId, turn, expandProcess, interactive, renderFactorySlot, onWorkspaceSelected,
 }: PropsRuntime<'conversation.embedded-session.body'> & PropsRenderFactories) {
   const focus = {
     ...(requestId === undefined ? {} : { requestId }),
@@ -51,7 +51,7 @@ export function EmbeddedConversationBody({
     ...(expandProcess === undefined ? {} : { expandProcess }),
   }
   return renderFactorySlot('conversation.content', {
-    variant: 'embedded', phase: 'active', hero: false,
+    variant: 'embedded', phase: 'active', hero: false, onWorkspaceSelected,
     ...(interactive ? { focus } : { readOnly: focus }),
   })
 }

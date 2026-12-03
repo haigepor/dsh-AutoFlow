@@ -1,6 +1,6 @@
 /** Prepare a new skill-authoring conversation without sending a model request. */
 import { useState } from 'react'
-import { Button, IconInfoOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconInfoOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SkillSettingsProps } from './contract.ts'
 import { SkillChoice } from './SkillChoice.tsx'
 import css from './SkillSettings.module.css'

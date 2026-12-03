@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { manifest } from '@humation/assets-humation-1/embedded'
-import { agentAvatarArtwork, scopedAvatarSvg } from '../src/agent-avatar.ts'
+import { agentAvatarArtwork, scopedAvatarSvg } from '../src/client/agent-avatar.ts'
 
 describe('agent avatar artwork', () => {
   it('stops both the busy rotation and morph transition for reduced motion', () => {
-    const css = readFileSync(fileURLToPath(new URL('../src/AgentAvatar.module.css', import.meta.url)), 'utf8')
+    const css = readFileSync(fileURLToPath(new URL('../src/client/AgentAvatar.module.css', import.meta.url)), 'utf8')
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*animation: none;[\s\S]*transition: none;/u)
     expect(css).toContain('transition-duration: 1.4s')
   })

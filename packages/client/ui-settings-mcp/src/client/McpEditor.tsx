@@ -1,6 +1,6 @@
 /** Local form draft; saved credentials use explicit keep markers instead of returned values. */
 import { useId, useRef, useState } from 'react'
-import { AnimatedCollapse, Button, Input, Menu, Switch, TextArea, IconChevronRightOutlineRegular, IconPlusOutlineRegular, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { AnimatedCollapse, Button, Input, Menu, Switch, TextArea, IconChevronRightOutlineRegular, IconPlusOutlineRegular, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { McpServerDraft } from '../types.ts'
 import type { McpSettingsProps } from './contract.ts'
 import css from './McpSettings.module.css'

@@ -51,10 +51,17 @@ export class GhOutputLimitError extends Error {
  */
 export function ghRunner(config: GhConfig): GhRunner {
   return async (args, signal, input) => {
-    const result = await execa(config.ghCommand, args, {
+    // gh reads the query verbatim from stdin; multiline argv is refused on Windows.
+    const query = args[0] === 'api' && args[1] === 'graphql'
+      ? args.find(arg => arg.startsWith('query=')) : undefined
+    const queryIndex = query === undefined ? -1 : args.indexOf(query)
+    const commandArgs = query === undefined ? args
+      : [...args.slice(0, queryIndex - 1), '-F', 'query=@-', ...args.slice(queryIndex + 1)]
+    const commandInput = query === undefined ? input : query.slice('query='.length)
+    const result = await execa(config.ghCommand, commandArgs, {
       env: { ...scrubbedParentEnv(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_PAGER: '', NO_COLOR: '1', CLICOLOR: '0' },
       extendEnv: false,
-      ...input === undefined ? { stdin: 'ignore' as const } : { input },
+      ...commandInput === undefined ? { stdin: 'ignore' as const } : { input: commandInput },
       reject: false,
       timeout: config.timeoutMs,
       cancelSignal: signal,

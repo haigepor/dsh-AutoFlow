@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { apply } from '../src/index.ts'
 import type { SidebarHttpRequest, SidebarWebRoute, SidebarWebUpgradeRoute } from '../src/context-types.ts'
 
-/** No retired webRuntime service: rc.2 and newer both expose Connection admission. */
-function mount(initialRejection: 401 | 403 | undefined = undefined) {
+/** The fixture grants an owner Peer or a current Connection rejection. */
+function mount(initialRejection: 401 | 403 | 503 | undefined = undefined) {
   let rejection = initialRejection
-  const connection = { requestRejection: vi.fn((_request: SidebarHttpRequest) => rejection) }
+  const connection = { admit: vi.fn((_request: SidebarHttpRequest) => rejection === undefined ? { peer: { principal: { kind: 'owner' } } } : { rejection }) }
   const routes: SidebarWebRoute[] = []
   const upgrades: SidebarWebUpgradeRoute[] = []
   const effects: Array<() => void> = []
@@ -30,7 +30,7 @@ function mount(initialRejection: 401 | 403 | undefined = undefined) {
     connection,
     routes,
     upgrades,
-    setRejection: (next: 401 | 403 | undefined) => { rejection = next },
+    setRejection: (next: 401 | 403 | 503 | undefined) => { rejection = next },
     cleanup: () => { for (const cleanup of effects) cleanup() },
   }
 }
@@ -72,14 +72,14 @@ describe('native Connection admission', () => {
       const { res, out } = response()
       await mounted.routes.find(route => route.path === '/sidebar/api')!.handler(req, res)
       expect(out.status).toBe(200)
-      expect(mounted.connection.requestRejection).toHaveBeenCalledExactlyOnceWith(req)
-      expect(mounted.connection.requestRejection.mock.contexts[0]).toBe(mounted.connection)
+      expect(mounted.connection.admit).toHaveBeenCalledExactlyOnceWith(req)
+      expect(mounted.connection.admit.mock.contexts[0]).toBe(mounted.connection)
     } finally {
       mounted.cleanup()
     }
   })
 
-  it.each([401, 403] as const)('refuses native %s on every HTTP route and WebSocket before consuming data', async (rejection) => {
+  it.each([401, 403, 503] as const)('refuses native %s on every HTTP route and WebSocket before consuming data', async (rejection) => {
     const mounted = mount(rejection)
     try {
       expect(mounted.routes.map(route => route.path)).toEqual([
@@ -95,7 +95,7 @@ describe('native Connection admission', () => {
         await route.handler(input.req, res)
         expect(out.status, route.path).toBe(403)
         expect(input.reads(), route.path).toBe(0)
-        expect(mounted.connection.requestRejection).toHaveBeenLastCalledWith(input.req)
+        expect(mounted.connection.admit).toHaveBeenLastCalledWith(input.req)
       }
       for (const route of mounted.upgrades) {
         const input = request(route.path)
@@ -103,18 +103,18 @@ describe('native Connection admission', () => {
         await route.handler(input.req, socket, new Uint8Array())
         expect(socket.destroy, route.path).toHaveBeenCalledOnce()
         expect(input.reads(), route.path).toBe(0)
-        expect(mounted.connection.requestRejection).toHaveBeenLastCalledWith(input.req)
+        expect(mounted.connection.admit).toHaveBeenLastCalledWith(input.req)
       }
-      expect(mounted.connection.requestRejection).toHaveBeenCalledTimes(10)
+      expect(mounted.connection.admit).toHaveBeenCalledTimes(10)
     } finally {
       mounted.cleanup()
     }
   })
 
-  it.each([null, false, 0, ''])('does not treat an unexpected falsy verdict (%s) as admission', async (verdict) => {
+  it.each(['guest', 'session'])('refuses an authenticated non-owner Peer (%s) before reading data', async (kind) => {
     const mounted = mount()
     try {
-      mounted.connection.requestRejection.mockReturnValue(verdict as never)
+      mounted.connection.admit.mockReturnValue({ peer: { principal: { kind } } })
       for (const route of mounted.routes) {
         const input = request(route.path)
         const { res, out } = response()
@@ -137,7 +137,7 @@ describe('native Connection admission', () => {
   it('has no old-host fallback when native admission is missing', async () => {
     const mounted = mount()
     try {
-      Reflect.deleteProperty(mounted.connection, 'requestRejection')
+      Reflect.deleteProperty(mounted.connection, 'admit')
       const input = request('/sidebar/api/session.cwd')
       const { res, out } = response()
       await expect(mounted.routes.find(route => route.path === '/sidebar/api')!.handler(input.req, res)).rejects.toThrow(TypeError)
@@ -164,7 +164,7 @@ describe('native Connection admission', () => {
         const { res, out } = response()
         await mounted.routes.find(route => route.path === '/sidebar/file')!.handler(req, res)
         expect(out.status).toBe(403)
-        expect(mounted.connection.requestRejection).toHaveBeenLastCalledWith(req)
+        expect(mounted.connection.admit).toHaveBeenLastCalledWith(req)
         expect(req.headers).toBe(headers)
       }
     } finally {
@@ -183,7 +183,7 @@ describe('native Connection admission', () => {
         await route.handler(req, res)
         expect(out.status).toBe(expected)
       }
-      expect(mounted.connection.requestRejection).toHaveBeenCalledTimes(4)
+      expect(mounted.connection.admit).toHaveBeenCalledTimes(4)
     } finally {
       mounted.cleanup()
     }

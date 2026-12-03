@@ -5,14 +5,15 @@ import {
   Button, IconClockOutlineRegular, IconCloseOutlineRegular, IconEllipsisOutlineRegular, IconPlusOutlineRegular,
   IconSearchOutlineRegular, IconTrashOutlineRegular, IconChevronDownOutlineRegular, IconEditOutlineRegular,
   Input, Menu, MenuItemButton, Modal, ReferenceIconRegular, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { HostObservable, InjectFace, PropsLocale, PropsRuntime, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { HostObservable, InjectFace, PropsLocale, PropsRuntime, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { newTaskDraft } from './TaskEditorFields.tsx'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { ScheduleId, ScheduleCatalogEntry, ScheduleCreateRequest } from '@deepseek-ai/dsh-schedule/client'
 import type { TaskCreateOutcome } from './TaskDetail.tsx'
 import type { TaskEditorStoreProps } from './editor-store.ts'
 import { taskNextRunAt, taskSessionId } from './task-record.ts'
+import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { CatalogSnapshot } from './catalog-source.ts'
 import { CatalogFeedback } from './CatalogFeedback.tsx'
 import { TaskDetail, useTaskDetail, type TaskDetailInjected, type TaskDetailTab } from './TaskDetail.tsx'
@@ -21,6 +22,7 @@ import { useRelativeClock } from './relative-clock.ts'
 import { formatScheduleFrequency, nextRunParts, taskName, zoneLabel } from './schedule-format.ts'
 import type { FrequencyZone } from './schedule-format.ts'
 import { ScheduleEmptyIllustration } from './ScheduleEmptyIllustration.tsx'
+import { ScheduleRecommendations } from './ScheduleRecommendations.tsx'
 import css from './TaskManagerPage.module.css'
 
 /** Injected catalog and task actions for the management page. */
@@ -34,6 +36,12 @@ export interface TaskManagerInjected extends TaskDetailInjected {
    * schedule it, using the existing new-conversation action.
    */
   readonly onNewTask: () => void
+  /**
+   * Start a new Session with a recommended task's request prefilled, through
+   * the same new-conversation action as `onNewTask`.
+   * @param prompt - the recommendation's localized request.
+   */
+  readonly onUseRecommendation: (prompt: string) => void
   /**
    * Remove every ended Host task, after this page has confirmed the action.
    *
@@ -66,7 +74,9 @@ const NOOP_SUBSCRIBE = () => () => {}
  * @returns the searchable task list beside the selected task's detail.
  */
 export function TaskManagerPage(props: TaskManagerPageProps) {
-  const { useCatalog, useSessions, useSessionStatus, activity, onNewTask, onClearEnded, onRetry, onCreateTask, t } = props
+  const {
+    useCatalog, useSessions, useSessionStatus, activity, onNewTask, onUseRecommendation, onClearEnded, onRetry, onCreateTask, t,
+  } = props
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
   const [manualOpen, setManualOpen] = useState(false)
   const catalog = useCatalog(snapshot => snapshot)
@@ -120,20 +130,18 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
     () => records.filter(record => record.status === 'ended' && !isTaskRunning(record)).length,
     [records, sessions, sessionStatuses, activePluginIds],
   )
-  const rows = useMemo(() => {
-    const query = search.trim().toLowerCase()
-    return records.filter((record) => {
+  const rowIndex = useMemo(() => new TextSearchIndex(
+    records.filter((record) => {
       const running = isTaskRunning(record)
-      const matchesFilter = statusFilter === 'all'
-        || (statusFilter === 'active' ? (record.status === 'active' || running) : (record.status === statusFilter && !running))
-      return matchesFilter
-        && (record.prompt.toLowerCase().includes(query)
-          || (taskSessionId(record) ?? '').toLowerCase().includes(query)
-          || taskName(record).toLowerCase().includes(query))
-    }).toSorted((left, right) =>
-      Date.parse(taskNextRunAt(left)) - Date.parse(taskNextRunAt(right)))
-  }, [records, search, statusFilter, sessions, sessionStatuses, activePluginIds])
+      return statusFilter === 'all'
+        || (statusFilter === 'active' ? record.status === 'active' || running : record.status === statusFilter && !running)
+    }).toSorted((left, right) => Date.parse(taskNextRunAt(left)) - Date.parse(taskNextRunAt(right))),
+    record => ({ fuzzy: [taskName(record)], substring: [taskSessionId(record), record.prompt] }),
+  ), [records, statusFilter, sessions, sessionStatuses, activePluginIds])
+  const rows = useMemo(() => rowIndex.search(search), [rowIndex, search])
 
+  const showRecommendations = status === 'ready' && rows.length === 0 && search.trim() === ''
+    && (statusFilter === 'active' || statusFilter === 'all')
   const emptyTitle = search.trim() !== '' ? 'list.noMatches'
     : statusFilter === 'paused' ? 'list.emptyPaused'
       : statusFilter === 'ended' ? 'list.emptyInactive'
@@ -325,7 +333,7 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
                 </Tooltip>}
               />}
             </div>
-            <div className={css.list}>
+            <div className={clsx(css.list, showRecommendations && css.listWithRecommendations)}>
               {selected === undefined && <CatalogFeedback status={status} populated={rows.length > 0} onRetry={onRetry} t={t} />}
               {status === 'ready' && rows.length === 0 && <div className={css.empty} role="status">
                 <ScheduleEmptyIllustration className={css.emptyIllustration} />
@@ -334,6 +342,7 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
                   {t('empty.action')}
                 </Button>
               </div>}
+              {showRecommendations && <ScheduleRecommendations t={t} onUse={onUseRecommendation} />}
               <ul className={css.listRows} aria-label={t('list.label')} aria-busy={status === 'loading'}>
                 {rows.map((record) => {
                   // One pair per row: the same absolute stamp and distance reach

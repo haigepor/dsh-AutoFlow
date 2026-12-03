@@ -163,6 +163,7 @@ async function exerciseComposer(page: Page): Promise<string[]> {
   await expect.poll(() => input.textContent()).toBe('alpha BET!A gamma')
   observations.push(`- typing replaces the restored selection and resumes at the restored caret: ${await input.textContent()}`)
   const retained = await input.elementHandle()
+  if (retained === null) throw new Error('Expected the mounted retained element')
   const beforeResize = await selectionState(page)
   for (const width of [390, 768, 1680]) {
     await page.setViewportSize({ width, height: 1000 })

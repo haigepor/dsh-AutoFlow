@@ -1,14 +1,14 @@
 /** Model-first catalog and provider navigation built from the shared settings snapshot. */
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { focusWithoutRing } from '@deepseek-ai/dsh-client-ui-primitives'
-import { Button, Input, Menu, SegmentedTabs, Tag, Tooltip, IconChevronDownOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular, IconSearchOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { focusWithoutRing } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, Input, Menu, SegmentedTabs, Tag, Tooltip, IconChevronDownOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular, IconSearchOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DeepSeekModelDraft } from './DeepSeekModelsEditor.tsx'
 import { directoryProtocol, modelDirectory, type ModelDirectoryGroup } from './model-directory.ts'
 import { protocolLabel } from './protocol-label.ts'
 import type { ModelsSettingsState, ProviderRow } from './store.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import type { ModelsKey } from './locales.ts'
-import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { providerCopy } from './ModelsSection.tsx'
 import { modelReasoningLevels } from './model-reasoning.ts'
 import { ProviderBrandIcon } from './ProviderBrandIcon.tsx'
@@ -94,7 +94,7 @@ export function ModelsDirectory({
             if (group !== undefined) addModel(group)
           }}
           anchor={<Button ref={addTrigger} variant="outline" icon={<IconPlusOutlineRegular size={16} />}
-            disabled={!state.writable || editable.length === 0 || state.status === 'loading'}
+            disabled={!state.writable || editable.length === 0 || state.status !== 'ready'}
             aria-haspopup="menu" aria-expanded={addOpen} onClick={() => { if (selected?.editable === true) addModel(selected); else setAddOpen(value => !value) }}>
             {t('addModel')}</Button>} />
       </div>
@@ -113,7 +113,7 @@ export function ModelsDirectory({
         </div>
         {groups.filter(group => group.row.catalogError !== undefined).map(group => <div role="alert" className={styles['hint']} key={group.row.entry.provider}>
           {group.row.entry.displayName}: {group.row.catalogError}
-          <Button variant="ghost" size="sm" disabled={state.status === 'loading'} onClick={onRetry}>{t('retry')}</Button></div>)}
+          <Button variant="ghost" size="sm" disabled={state.status !== 'ready'} onClick={onRetry}>{t('retry')}</Button></div>)}
         <div className={styles['tableScroll']}>
           <table className={styles['table']} aria-label={t('modelDirectory')}>
             <thead><tr><th scope="col">{t('directoryModel')}</th><th scope="col">{t('provider')}</th><th scope="col">{t('directoryProtocol')}</th><th scope="col">{t('directoryCapabilities')}</th><th scope="col">{t('contextWindow')}</th><th scope="col">{t('modelActions')}</th></tr></thead>
@@ -145,7 +145,7 @@ export function ModelsDirectory({
                   <span>{compactCapacity.format(context)}</span><small>{exactCapacity.format(context)} {t('directoryTokens')}</small>
                 </div> : <span className={styles['hint']}>{t('directoryInherited')}</span>}</td>
                 <td>{group.editable ? <Button className={styles['editAction']} variant="ghost" size="sm" icon={<IconEditOutlineRegular size={14} />}
-                  disabled={!state.writable || state.status === 'loading'}
+                  disabled={!state.writable || state.status !== 'ready'}
                   aria-label={`${t('edit')} ${modelId}`} onClick={() => { onEdit(group.row, { models: group.models, index }) }}>{t('edit')}</Button>
                   : <span className={styles['hint']}>{t('directoryManaged')}</span>}</td>
               </tr>
@@ -192,9 +192,9 @@ export function ModelsDirectory({
           </div>
           {row.entry.error !== undefined && <p role="alert">{row.entry.error}</p>}
           <div className={styles['providerActions']}>
-            <Button variant="outline" size="sm" icon={<IconEditOutlineRegular size={14} />} data-provider-row disabled={state.status === 'loading'} aria-label={providerCopy(t('editProvider'), row.entry)} onClick={() => { onEdit(row) }}>{t('providerDetails')}</Button>
+            <Button variant="outline" size="sm" icon={<IconEditOutlineRegular size={14} />} data-provider-row disabled={state.status !== 'ready'} aria-label={providerCopy(t('editProvider'), row.entry)} onClick={() => { onEdit(row) }}>{t('providerDetails')}</Button>
             {removable(row) && <Tooltip label={providerCopy(t(row.entry.provider === 'deepseek-official' ? 'resetProvider' : 'removeProvider'), row.entry)} portal>
-              <Button className={styles['providerRemove']} variant="ghost" size="sm" disabled={!state.writable || state.status === 'loading'} icon={<IconTrashOutlineRegular size={16} />}
+              <Button className={styles['providerRemove']} variant="ghost" size="sm" disabled={!state.writable || state.status !== 'ready'} icon={<IconTrashOutlineRegular size={16} />}
                 aria-label={providerCopy(t(row.entry.provider === 'deepseek-official' ? 'resetProvider' : 'removeProvider'), row.entry)} onClick={() => { onRemove(row) }} />
             </Tooltip>}
           </div>

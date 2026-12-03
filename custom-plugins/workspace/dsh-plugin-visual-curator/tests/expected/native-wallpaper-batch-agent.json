@@ -20,8 +20,12 @@
         "reasoningEffort": "low",
         "isError": true,
         "modelText": [
-          "Error: child LLM `reasoning_effort` requires both `provider` and `model`; supply both or omit all three fields"
-        ]
+          "Error: invalid arguments: child LLM `reasoning_effort` requires both `provider` and `model`; supply both or omit all three fields. Call `list_subagent_models`, if available, to see the routes you may select."
+        ],
+        "error": {
+          "name": "ToolArgsError",
+          "code": "INVALID_ARGS"
+        }
       },
       {
         "tool": "subagent",

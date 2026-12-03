@@ -7,6 +7,8 @@ kind: "package-bundle"
 
 English | [中文](README.zh.md)
 
+This source targets AutoFlow based on DSH `0.2.3-alpha.3`.
+
 ## Summary
 
 Style Prompt provides a React Flow canvas for reference images, style analysis, rule selection, new scenes, bilingual prompts and image generation. It uses the profile's configured LLM providers and attachments. Image generation requires an explicitly registered image provider; image input support alone does not imply image output. The canvas and Codex Subscription integration use the matching AutoFlow Host build.

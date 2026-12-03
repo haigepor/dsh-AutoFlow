@@ -1,12 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import LlmRuntime, { LlmAdapter, ToolCallId } from '@deepseek-ai/dsh-llm'
-import type { NativeWebSearchRequest } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
-import type { Agent } from '@deepseek-ai/dsh-agent'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import { LlmAdapter, type NativeWebSearchRequest, type ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import WebRuntime from '@deepseek-ai/dsh-web'
 import * as ToolWeb from '../src/index.ts'
 
@@ -14,12 +12,8 @@ describe('web tool native model routing', () => {
   it('uses the initiating model, records its input before dispatch and keeps source-card metadata', async () => {
     const ctx = new Context(), dispatched = vi.fn()
     try {
-      await ctx.plugin(LlmRuntime); await ctx.plugin(SessionStore); await ctx.plugin(ToolRuntime)
-      await ctx.plugin(NativeToolExecutor)
-      await ctx.plugin(SystemPrompt); await ctx.plugin(WebRuntime)
-      const session = ctx.sessions.create(SessionId('native-search-fixture'))
-      session.append('turn/start', { turn: 1 })
-      session.append('request/context', { provider: 'fixture', model: 'native-model' })
+      await mountAgentLoopTestDependencies(ctx)
+      await ctx.plugin(WebRuntime)
       class NativeAdapter extends LlmAdapter {
         override resolveModel(provider: string, model: string) {
           return Promise.resolve({ provider, id: model, name: model, nativeWebSearch: true })
@@ -34,15 +28,16 @@ describe('web tool native model routing', () => {
       }
       ctx.llm.registerAdapter(['fixture'], new NativeAdapter())
       await ctx.plugin(ToolWeb)
-      const agent = { id: session.id, ctx, session } as Agent
+      const loop = await mountAgentLoopTestHarness(ctx)
+      const agent = await loop.create(brandString<SessionId>('native-search-fixture'), { provider: 'fixture', model: 'native-model' })
+      const session = agent.session
+      session.append('turn/start', { turn: 1 })
+      session.append('request/context', { provider: 'fixture', model: 'native-model' })
       const signal = new AbortController().signal
-      const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'fixture', model: 'native-model' }, signal })
-      let result
-      try {
-        const batch = await ctx.tools.execute({ calls: [{ type: 'tool-call', id: ToolCallId('native-search-call'), name: 'web_search',
-          arguments: JSON.stringify({ queries: ['current projects'] }) }], agent, toolSet, signal })
-        result = batch.results[0]?.result
-      } finally { toolSet.dispose() }
+      const toolStep = ToolStep.capture(ctx.tools, agent)
+      const batch = await ctx.tools.execute({ calls: [{ type: 'tool-call', id: brandString<ToolCallId>('native-search-call'), name: 'web_search',
+        arguments: JSON.stringify({ queries: ['current projects'] }) }], agent, toolStep, signal })
+      const result = batch.results[0]?.result
       expect(result, JSON.stringify(result)).toMatchObject({ isError: false })
       expect(dispatched).toHaveBeenCalledWith('fixture', 'native-model')
       expect(result).toMatchObject({ isError: false, meta: { sources: [{ url: 'https://example.com/current', title: 'Current source' }] } })

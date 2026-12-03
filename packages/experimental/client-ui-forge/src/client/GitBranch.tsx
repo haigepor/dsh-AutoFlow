@@ -6,8 +6,8 @@ import {
   IconInfoOutlineRegular, IconSearchOutlineRegular, IconSparkleRegular, IconUploadOutlineRegular, IconWorkspaceTreeOutlineRegular,
   Input, Menu, MenuItemButton,
   Modal, StateDot, TextArea, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ForgeBranches, ForgeGitStatus, ForgeGitTarget } from '../types.ts'
@@ -211,8 +211,8 @@ export function GitBranch({
                       </MenuItemButton>
                     ))}
             </Menu>
-            <Tooltip label={t('refresh')} portal side="top">
-              <Button size="sm" variant="outline" className={css.iconAction} aria-label={t('refresh')} disabled={pending || loading}
+            <Tooltip label={t('diff.refresh')} portal side="top">
+              <Button size="sm" variant="outline" className={css.iconAction} aria-label={t('diff.refresh')} disabled={pending || loading}
                 icon={<RefreshGlyph busy={loading} size={14} />} onClick={() => { void reload(new AbortController().signal) }} />
             </Tooltip>
             <Button size="sm" variant="outline" onClick={() => { close(); viewChanges() }}>{t('git.changes')}</Button>

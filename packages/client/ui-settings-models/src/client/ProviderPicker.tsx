@@ -1,7 +1,7 @@
 /** Searchable built-in provider directory using the shared menu controls. */
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconSearchOutlineRegular, Input, Menu, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconSearchOutlineRegular, Input, Menu, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ModelsKey } from './locales.ts'
 import { ProviderBrandIcon } from './ProviderBrandIcon.tsx'
 import styles from './ModelsSection.module.css'

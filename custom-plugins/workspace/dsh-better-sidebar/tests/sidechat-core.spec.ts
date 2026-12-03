@@ -7,7 +7,7 @@ import { fromAny } from '@total-typescript/shoehorn'
  * the preset resolution.
  */
 import { describe, expect, it } from 'vitest'
-import { createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
+import { createToolResultMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SidebarHistoryEntry, SidebarSessionEvent, SidebarSessionSummary } from '../src/context-types.ts'
 import type { AssistantLiveChunk } from '../src/assistant-live.ts'
 import {
@@ -31,6 +31,7 @@ import {
   SIDE_LABEL_PREFIX,
   type SeedEvent,
 } from '../src/sidechat-core.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 /** One 0.1.6-era tool/result message: a user-role message whose single
  *  `tool-result` content block nests the result blocks and carries `isError`. */
@@ -289,7 +290,7 @@ describe('buildOpenTurnSnapshot', () => {
     // createToolResultMessage is the producer of every live tool/result row:
     // the fixture shapes above must match what it emits, not a guess.
     const message = createToolResultMessage({
-      callId: ToolCallId('c1'),
+      callId: brandString<ToolCallId>('c1'),
       content: [{ type: 'text', text: 'produced body' }],
       isError: false,
     })

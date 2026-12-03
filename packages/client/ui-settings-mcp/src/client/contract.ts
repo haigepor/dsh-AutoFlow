@@ -1,11 +1,11 @@
 /** Slot-derived MCP settings inputs and the feature's resource protocols. */
-import type { InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { McpServerDetail, McpServerDraft, McpServerList, McpServerRow } from '../types.ts'
 import type { createMcpSettingsStore } from './store.ts'
 import type { McpLocaleKey } from './locales.ts'
 import type { McpJsonSnapshot, McpJsonSaveResult } from './configuration-json.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap { 'settings.mcp': McpLocaleKey }
   interface ResourceProtocolMap {
     'mcp-servers': McpServerList

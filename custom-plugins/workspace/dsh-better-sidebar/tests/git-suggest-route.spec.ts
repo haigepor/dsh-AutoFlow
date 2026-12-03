@@ -208,7 +208,7 @@ function mount(setup: {
     },
     logger: { info: () => {}, warn: () => {} },
     profileContext: undefined,
-    connection: { requestRejection: () => undefined },
+    connection: { admit: () => ({ peer: { principal: { kind: 'owner' } } }) },
     webServer: {
       register: (route: SidebarWebRoute) => { routes.push(route); return () => {} },
       registerUpgrade: (_route: SidebarWebUpgradeRoute) => () => {},

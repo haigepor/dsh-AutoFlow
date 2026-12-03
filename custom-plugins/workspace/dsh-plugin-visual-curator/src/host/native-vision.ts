@@ -1,6 +1,6 @@
 /** Native LLM dispatch owns no retries; the durable curator task remains the attempt owner. */
 import { createHash } from 'node:crypto'
-import { BlockAssembler, LlmError, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { BlockAssembler, LlmError, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, GenerateOptions, LlmFailure, LlmRuntime, PreparedLlmCall, TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { AttachmentStore, ImageAttachmentRef, ImageMediaType, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { isAttachmentError } from '@deepseek-ai/dsh-attachment'
@@ -11,6 +11,7 @@ import { MediaError, invalidInput } from '../media/errors.ts'
 import { parseModelJson } from '../shared/model-json.ts'
 import type { CuratorConfig } from './config.ts'
 import { toJson } from './runtime.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 /** Capabilities resolved by the profile, with no private HTTP model adapter. */
 export interface NativeVisionDependencies {
@@ -88,7 +89,7 @@ export class NativeVisionProvider extends StructuredVisionProvider {
     try {
       const prepared = await this.dependencies.llm.prepareCall({ provider: this.provider, model: this.config.model,
         ...(this.useModelDefaults ? {} : { temperature: this.config.temperature, maxTokens: this.config.maxOutputTokens }),
-        ...(effort ? { reasoningEffort: ReasoningEffortId(effort) } : {}), ...controls }, signal)
+        ...(effort ? { reasoningEffort: brandString<ReasoningEffortId>(effort) } : {}), ...controls }, signal)
       if (!prepared.inputModalities?.includes('image')) throw new MediaError('capability-unavailable', 'vision-preflight', false, 'The native model route does not declare image input.', 'Select an image-capable model in the project model settings.')
       return prepared
     } catch (error) {

@@ -3,7 +3,7 @@
 import { createRef } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { TextArea } from '../src/TextArea.tsx'
+import { TextArea } from '../src/client/TextArea.tsx'
 
 afterEach(cleanup)
 

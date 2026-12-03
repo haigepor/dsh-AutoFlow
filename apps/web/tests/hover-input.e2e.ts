@@ -214,6 +214,7 @@ it.each([false, true])('keeps actions and focus usable with touch=%s across layo
   await input.press('Home')
   await input.press('Shift+End')
   const element = await input.elementHandle()
+  if (element === null) throw new Error('Expected the mounted element element')
   const selection = () => input.evaluate(node => ({
     focused: document.activeElement === node,
     text: node.textContent,

@@ -8,7 +8,7 @@ import { installModelSelection, type Agent, type AgentHandle } from '@deepseek-a
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { ReasoningEffortId, type ContentBlock } from '@deepseek-ai/dsh-llm'
+import { type ReasoningEffortId, type ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-session-title'
@@ -79,7 +79,7 @@ export async function createWallpaperInspectionSessions(ctx: Context): Promise<W
 
   await ctx.effect(async () => native.presets.register({
     id: WALLPAPER_INSPECTION_PRESET, name: 'Visual Curator source inspection', inCatalog: false,
-    plugins: [{ name: '@deepseek-ai/dsh-tool-executor-native' }],
+    plugins: [{ name: '@deepseek-ai/dsh-tool-registry-native' }],
   }), 'Wallpaper source inspection preset')
 
   ctx.on('agent/created', ({ agent }) => {
@@ -163,7 +163,7 @@ export async function createWallpaperInspectionSessions(ctx: Context): Promise<W
       await requireVisionModel(native.llm, vision.provider, vision.model, signal)
       const route = await native.llm.resolveCallConfig({
         provider: vision.provider, model: vision.model,
-        ...(vision.reasoningEffort ? { reasoningEffort: ReasoningEffortId(vision.reasoningEffort) } : {}),
+        ...(vision.reasoningEffort ? { reasoningEffort: brandString<ReasoningEffortId>(vision.reasoningEffort) } : {}),
       }, signal)
       return {
         version: 'native-inspection-v1', parentSessionId: randomUUID(), workspaceId: workspace.id, workspacePath,
@@ -192,7 +192,7 @@ export async function createWallpaperInspectionSessions(ctx: Context): Promise<W
       }
       const parent = parentFor(binding)
       parent.model.select({ provider: binding.provider, model: binding.model,
-        ...(binding.reasoningEffort ? { reasoningEffort: ReasoningEffortId(binding.reasoningEffort) } : {}),
+        ...(binding.reasoningEffort ? { reasoningEffort: brandString<ReasoningEffortId>(binding.reasoningEffort) } : {}),
       })
       await workspace.attachSession(id)
       await native.controller.rename({ sessionId: id, title })
@@ -251,7 +251,7 @@ export async function createWallpaperInspectionSessions(ctx: Context): Promise<W
           parent, provider: 'spawn', delivery: 'caller', childId, label: request.label,
           name: `inspect-${childId.slice(0, 12)}`, agentPreset: WALLPAPER_INSPECTION_PRESET,
           agentOptions: { provider: binding.provider, model: binding.model,
-            ...(effort ? { reasoningEffort: ReasoningEffortId(effort) } : {}),
+            ...(effort ? { reasoningEffort: brandString<ReasoningEffortId>(effort) } : {}),
           },
           outputSchema: request.outputSchema, prompt, signal,
           ...(depth === undefined ? {} : { maxDepth: Math.min(1, depth) }),

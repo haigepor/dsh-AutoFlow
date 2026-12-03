@@ -7,7 +7,8 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { LlmAdapter, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import * as SubagentSpawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import { textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import SubagentRuntime, { type SubagentCapacity } from '../src/index.ts'
@@ -43,9 +44,9 @@ async function setup() {
     id: 'root-capacity-fixture', name: 'cordis:include',
     config: { path: new URL('./fixtures/root-capacity/cordis.yml', import.meta.url).href },
   }])
-  for (const entry of ctx.loader.entries()) await entry.fiber?.await()
+  await ctx.loader.await()
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agents.create({ sessionId: SessionId('capacity-root'), agentOptions: { provider: 'mock', model: 'mock' } })
+  const parent = await ctx.agents.create({ sessionId: brandString<SessionId>('capacity-root'), agentOptions: { provider: 'mock', model: 'mock' } })
   const start = (root: Agent = parent.agent, provider = 'spawn') => ctx.subagents.startActivation({
     provider, parent: root, delivery: 'caller', label: 'Capacity work',
     prompt: [{ type: 'text', text: 'Complete this independent task.' }], signal: new AbortController().signal,
@@ -59,14 +60,14 @@ it('admits six registered slots, rejects a seventh and admits again after settle
   onTestFinished(unregister)
   expectTypeOf(ctx.subagents.capacityOf(parent.agent)).toEqualTypeOf<SubagentCapacity>()
   const children = await Promise.all(Array.from({ length: 6 }, () => start()))
-  expect(ctx.subagents.capacityOf(parent.agent)).toEqual({ globalLimit: 8, rootLimit: 6, effectiveLimit: 6, activeCount: 6 })
+  expect(ctx.subagents.capacityOf(parent.agent)).toEqual({ limit: 6, running: 6 })
   await expect(start()).rejects.toMatchObject({ code: 'ACTIVATION_LIMIT_REACHED' })
   adapter.release.resolve(undefined)
   await Promise.all(children.map(child => child.result))
-  expect(ctx.subagents.capacityOf(parent.agent).activeCount).toBe(0)
+  expect(ctx.subagents.capacityOf(parent.agent).running).toBe(0)
   const resumed = await start()
   await resumed.result
-  expect(ctx.subagents.capacityOf(parent.agent).activeCount).toBe(0)
+  expect(ctx.subagents.capacityOf(parent.agent).running).toBe(0)
 })
 
 it('shares registered capacity with nested callers while leaving another root unchanged', async () => {
@@ -77,12 +78,12 @@ it('shares registered capacity with nested callers while leaving another root un
   const child = ctx.agents.get(first.childId)
   if (child === undefined) throw new Error('the accepted local child must be resident')
   const nested = await start(child)
-  expect(ctx.subagents.capacityOf(child)).toEqual({ globalLimit: 8, rootLimit: 2, effectiveLimit: 2, activeCount: 2 })
+  expect(ctx.subagents.capacityOf(child)).toEqual({ limit: 2, running: 2 })
   await expect(start(child)).rejects.toMatchObject({ code: 'ACTIVATION_LIMIT_REACHED' })
   expect(() => ctx.subagents.registerRootCapacity(child, 1)).toThrow(expect.objectContaining({ code: 'UNAUTHORIZED' }))
-  const other = await ctx.agents.create({ sessionId: SessionId('independent-capacity-root'), agentOptions: { provider: 'mock', model: 'mock' } })
+  const other = await ctx.agents.create({ sessionId: brandString<SessionId>('independent-capacity-root'), agentOptions: { provider: 'mock', model: 'mock' } })
   const independent = await start(other.agent)
-  expect(ctx.subagents.capacityOf(other.agent)).toEqual({ globalLimit: 8, effectiveLimit: 8, activeCount: 1 })
+  expect(ctx.subagents.capacityOf(other.agent)).toEqual({ limit: 8, running: 1 })
   adapter.release.resolve(undefined)
   await Promise.all([first.result, nested.result, independent.result])
 })
@@ -94,12 +95,12 @@ it('combines registrations by minimum and withdraws each contribution with its o
   const owner = await ctx.plugin(function tighterCapacity(scope) {
     scope.effect(() => subagents.registerRootCapacity(parent.agent, 3), 'Root capacity registration')
   })
-  expect(ctx.subagents.capacityOf(parent.agent)).toEqual({ globalLimit: 8, rootLimit: 3, effectiveLimit: 3, activeCount: 0 })
+  expect(ctx.subagents.capacityOf(parent.agent)).toEqual({ limit: 3, running: 0 })
   six()
   six()
-  expect(ctx.subagents.capacityOf(parent.agent).effectiveLimit).toBe(3)
+  expect(ctx.subagents.capacityOf(parent.agent).limit).toBe(3)
   await owner.dispose()
-  expect(ctx.subagents.capacityOf(parent.agent)).toEqual({ globalLimit: 8, effectiveLimit: 8, activeCount: 0 })
+  expect(ctx.subagents.capacityOf(parent.agent)).toEqual({ limit: 8, running: 0 })
 })
 
 it('a lower registration refuses new work without cancelling occupied slots', async () => {
@@ -108,7 +109,7 @@ it('a lower registration refuses new work without cancelling occupied slots', as
   onTestFinished(initial)
   const first = await start(), second = await start()
   const lower = ctx.subagents.registerRootCapacity(parent.agent, 1)
-  expect(ctx.subagents.capacityOf(parent.agent)).toEqual({ globalLimit: 8, rootLimit: 1, effectiveLimit: 1, activeCount: 2 })
+  expect(ctx.subagents.capacityOf(parent.agent)).toEqual({ limit: 1, running: 2 })
   expect(ctx.agents.get(first.childId)).toBeDefined()
   expect(ctx.agents.get(second.childId)).toBeDefined()
   await expect(start()).rejects.toMatchObject({ code: 'ACTIVATION_LIMIT_REACHED' })
@@ -123,7 +124,7 @@ it('never raises the host limit even when a root registration is larger', async 
   const unregister = ctx.subagents.registerRootCapacity(parent.agent, 10)
   onTestFinished(unregister)
   const children = await Promise.all(Array.from({ length: 8 }, () => start()))
-  expect(ctx.subagents.capacityOf(parent.agent)).toEqual({ globalLimit: 8, rootLimit: 10, effectiveLimit: 8, activeCount: 8 })
+  expect(ctx.subagents.capacityOf(parent.agent)).toEqual({ limit: 8, running: 8 })
   await expect(start()).rejects.toMatchObject({ code: 'ACTIVATION_LIMIT_REACHED' })
   adapter.release.resolve(undefined)
   await Promise.all(children.map(child => child.result))
@@ -143,12 +144,12 @@ it('counts an unpublished reservation and releases it after Agent creation fails
   onTestFinished(() => create.mockRestore())
   const failure = start().catch((error: unknown) => error)
   await entered.promise
-  expect(ctx.subagents.capacityOf(parent.agent)).toEqual({ globalLimit: 8, rootLimit: 1, effectiveLimit: 1, activeCount: 1 })
+  expect(ctx.subagents.capacityOf(parent.agent)).toEqual({ limit: 1, running: 1 })
   await expect(start()).rejects.toMatchObject({ code: 'ACTIVATION_LIMIT_REACHED' })
   fail.resolve(undefined)
   expect(await failure).toMatchObject({ message: 'Agent creation failed' })
   create.mockRestore()
-  expect(ctx.subagents.capacityOf(parent.agent).activeCount).toBe(0)
+  expect(ctx.subagents.capacityOf(parent.agent).running).toBe(0)
   const replacement = await start()
   adapter.release.resolve(undefined)
   await replacement.result
@@ -162,13 +163,13 @@ it('registers only exact live roots and does not transfer limits to a same-id re
   await parent.dispose()
   expect(() => ctx.subagents.registerRootCapacity(parent.agent, 6)).toThrow(expect.objectContaining({ code: 'UNAUTHORIZED' }))
   const replacement = await ctx.agents.create({ sessionId: parent.agent.id, agentOptions: { provider: 'mock', model: 'mock' } })
-  expect(ctx.subagents.capacityOf(replacement.agent)).toEqual({ globalLimit: 8, effectiveLimit: 8, activeCount: 0 })
+  expect(ctx.subagents.capacityOf(replacement.agent)).toEqual({ limit: 8, running: 0 })
   unregister()
-  expect(ctx.subagents.capacityOf(replacement.agent).effectiveLimit).toBe(8)
+  expect(ctx.subagents.capacityOf(replacement.agent).limit).toBe(8)
 })
 
 it.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])('rejects invalid root capacity %s at registration', async (limit) => {
   const { ctx, parent } = await setup()
   expect(() => ctx.subagents.registerRootCapacity(parent.agent, limit)).toThrow(expect.objectContaining({ code: 'INVALID_CAPACITY' }))
-  expect(ctx.subagents.capacityOf(parent.agent)).toEqual({ globalLimit: 8, effectiveLimit: 8, activeCount: 0 })
+  expect(ctx.subagents.capacityOf(parent.agent)).toEqual({ limit: 8, running: 0 })
 })

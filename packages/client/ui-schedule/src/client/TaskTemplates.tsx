@@ -1,5 +1,5 @@
 /** Plugin-owned task instructions inside the native timing and management form. */
-import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots'
+import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ScheduleCatalogEntry } from '@deepseek-ai/dsh-schedule/client'
 import css from './TaskManagerPage.module.css'
 
@@ -14,7 +14,7 @@ export interface TaskInstructionsInput {
   onChange(value: string): void
   task?: ScheduleCatalogEntry | undefined
 }
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotFactoryMap {
     /** Optional template choices on the native automation page. */
     'schedule.task.templates': { scope: 'root'; props: { onSelect(template: TaskTemplateSelection): void }; children: { 'schedule.task.templates.actions': { kind: 'list'; scope: 'root' } } }

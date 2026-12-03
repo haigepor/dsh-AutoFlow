@@ -7,9 +7,9 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { WebSocketServer } from 'ws'
 import { brandString, type Branded } from '@deepseek-ai/dsh-brand'
-import { createAssistantMessage, createToolResultMessage, createUserMessage, expandAssistantStream, BlockAssembler, ReasoningEffortId, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { createAssistantMessage, createToolResultMessage, createUserMessage, expandAssistantStream, BlockAssembler, type ReasoningEffortId, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { Context } from '@deepseek-ai/cordis'
-import { SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
 import type { CredentialRecord } from '@deepseek-ai/dsh-credentials'
@@ -56,7 +56,7 @@ function fixture(reply?: (headers: Headers) => Response, directory?: (headers: H
     loginTimeoutMs: 1000, tokenTimeoutMs: 1000, sessionAffinityLimit: 8, modelCooldownLimit: 8, cooldownMs: 1000, baseUrl: 'https://chatgpt.fixture.invalid/backend-api', clientVersion: 'fixture', discoveryTtlMs: 5000 }
   const accounts = new CodexAccounts(options)
   const poolOptions: PoolAdapterOptions = { provider, displayName: 'Fixture subscription', baseUrl: options.baseUrl, timeoutMs: 1000, streamIdleTimeoutMs: 1000,
-    maxRequestImageBytes: 1000000, maxRequestImages: 50, imageOffloadCountQuantum: 10,
+    maxRequestImageBytes: 1000000, maxRequestImages: 50, requestImageBudgetCount: 20, imageOffloadCountQuantum: 10,
     requestImagePixelBudget: 1000000, requestImageMaxBytes: 1000000 }
   const adapter = new CodexPoolAdapter(accounts, poolOptions)
   const seed = async (ids: string[]) => {
@@ -72,6 +72,19 @@ const request = (sessionId = 'fixture-session'): GenerateOptions => ({ provider,
   messages: [{ role: 'user', content: [{ type: 'text', text: 'fixture question' }] }], sessionId: brandString<Branded<'SessionId'>>(sessionId),
   tools: [{ name: 'lookup', description: 'fixture lookup', parameters: { type: 'object', properties: { index: { type: 'number' } } } }] })
 async function collect(stream: AsyncIterable<StreamChunk>) { const assembler = new BlockAssembler(); for await (const chunk of stream) assembler.push(chunk); return assembler }
+
+test('image targets share a fixed base64 allocation independently of the retained image count', () => {
+  const f = fixture()
+  const image = { attachmentId: brandString<import('@deepseek-ai/dsh-attachment').AttachmentId>('budget-image'), mediaType: 'image/png', bytes: 1_000_000, width: 2000, height: 2000 }
+  assert.deepEqual(f.adapter.imageRequestTarget(provider, model, image), {
+    width: 1000, height: 1000, maxImageBytes: 37_500, imageTargetBytes: 37_500,
+  })
+  const limited = new CodexPoolAdapter(f.accounts, { ...f.poolOptions, requestImageMaxBytes: 10_000 })
+  assert.equal(limited.imageRequestTarget(provider, model, image).maxImageBytes, 10_000)
+  const fewer = new CodexPoolAdapter(f.accounts, { ...f.poolOptions, maxRequestImages: 1, imageOffloadCountQuantum: 1 })
+  assert.deepEqual(fewer.imageRequestTarget(provider, model, image), f.adapter.imageRequestTarget(provider, model, image))
+  f.accounts.dispose()
+})
 
 test('native search uses a scheduled Codex account and exposes source URLs without a DeepSeek credential', async () => {
   const search = { type: 'web_search_call', id: 'ws_native_fixture', status: 'completed', action: { type: 'search', sources: [{ type: 'url', url: 'https://github.com/trending' }] } }
@@ -250,7 +263,7 @@ test('real AgentLoop records a redacted native refusal with status, retry hint a
     await f.seed(['a']); await mountAgentLoopTestDependencies(ctx)
     const harness = await mountAgentLoopTestHarness(ctx)
     ctx.effect(() => ctx.llm.registerAdapter([provider], f.adapter), 'recorded native subscription')
-    const agent = await harness.create(SessionId('subscription-quota-session'), { provider, model })
+    const agent = await harness.create(brandString<SessionId>('subscription-quota-session'), { provider, model })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Record the quota refusal.' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     const events = agent.session.snapshotEvents()
@@ -348,7 +361,7 @@ test('a newly discovered Codex model with explicit capabilities runs through the
     const prepared = await f.adapter.prepareCall(provider, future)
     assert.equal(prepared.model.context?.contextWindow, 65536)
     assert.deepEqual(prepared.model.reasoning?.efforts.map(effort => effort.id), ['high', 'max'])
-    const answer = await collect(prepared.stream({ ...request(), model: future, reasoningEffort: ReasoningEffortId('max') }))
+    const answer = await collect(prepared.stream({ ...request(), model: future, reasoningEffort: brandString<ReasoningEffortId>('max') }))
     assert.equal(answer.finish?.kind, 'tool-calls')
     assert.equal(f.requests[0]?.payload.model, future)
     assert.equal(JSON.stringify(f.requests[0]?.payload.reasoning).includes('max'), true)

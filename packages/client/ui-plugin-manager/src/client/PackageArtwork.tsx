@@ -1,6 +1,6 @@
 /** Manifest artwork shared by plugin cards, rows and update completion. */
 import { useState, type ReactNode } from 'react'
-import { PluginArtworkDefault, PluginArtworkSubagent } from '@deepseek-ai/dsh-client-ui-primitives'
+import { PluginArtworkDefault, PluginArtworkSubagent } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './PluginManagerPage.module.css'
 
 /**

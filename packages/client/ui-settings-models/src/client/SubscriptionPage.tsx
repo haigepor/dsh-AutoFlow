@@ -1,7 +1,7 @@
 /** Subscription accounts use the Models page's controls, theme and owner-bound action callbacks. */
 import { useEffect, useId, useState, type ReactNode } from 'react'
-import { AnimatedCollapse, Button, Input, Modal, StateDot, Switch, Tag, Toast, Tooltip, IconChevronDownOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots'
+import { AnimatedCollapse, Button, Input, Modal, StateDot, Switch, Tag, Toast, Tooltip, IconChevronDownOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SubscriptionController } from './subscription-controller.ts'
 import type { SubscriptionAccount, SubscriptionWindow } from './subscription-api.ts'
 import type { ModelsKey } from './locales.ts'

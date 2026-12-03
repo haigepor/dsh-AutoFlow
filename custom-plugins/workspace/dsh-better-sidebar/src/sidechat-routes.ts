@@ -22,8 +22,8 @@
  *   AgentRegistry.resume, composing the preset the child recorded.
  */
 import { randomUUID } from 'node:crypto'
-import { createUserMessage, ReasoningEffortId, type ContentBlock, type UserMessage } from '@deepseek-ai/dsh-llm'
-import type { MessageId } from '@deepseek-ai/dsh-llm/brand'
+import { createUserMessage, type ReasoningEffortId, type ContentBlock, type UserMessage } from '@deepseek-ai/dsh-llm'
+import type { MessageId } from '@deepseek-ai/dsh-llm'
 import {
   installModelSelection,
   type Agent,
@@ -67,6 +67,7 @@ import {
 import type { AssistantLiveBuffer } from './assistant-live.ts'
 import { requireString, SidebarError } from './wire.ts'
 import { readPersistedSession } from './session-store.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 /**
  * The plugin's producer-owned message source kind. Message sources are a
@@ -482,7 +483,7 @@ function brandedSelection(selection: SidechatModelSelection): {
     model: selection.model,
     ...(selection.reasoningEffort === undefined
       ? {}
-      : { reasoningEffort: ReasoningEffortId(selection.reasoningEffort) }),
+      : { reasoningEffort: brandString<ReasoningEffortId>(selection.reasoningEffort) }),
   }
 }
 
@@ -533,7 +534,7 @@ async function normalizeSelection(
       model: requested.model,
       ...(requested.reasoningEffort === undefined
         ? {}
-        : { reasoningEffort: ReasoningEffortId(requested.reasoningEffort) }),
+        : { reasoningEffort: brandString<ReasoningEffortId>(requested.reasoningEffort) }),
     }) as { provider?: unknown; model?: unknown; reasoningEffort?: unknown } | null
   } catch (error) {
     throw new SidebarError(
@@ -661,7 +662,7 @@ export function buildSidechatApi(ctx: Context, live?: AssistantLiveBuffer): Side
       // question. The marker keeps `ownEvents()` at the end-seed boundary, so
       // the inherited inbox replays to empty.
       const targetEffort = parentSelection !== undefined
-        ? (parentSelection.reasoningEffort === undefined ? undefined : ReasoningEffortId(parentSelection.reasoningEffort))
+        ? (parentSelection.reasoningEffort === undefined ? undefined : brandString<ReasoningEffortId>(parentSelection.reasoningEffort))
         : parent.options.reasoningEffort
       const childAgentOptions: CreateAgentOptions['agentOptions'] = {
         ...parent.options,

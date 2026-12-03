@@ -1,6 +1,6 @@
 /** Legacy external Session contributions shared by the row, header, and More trigger. */
 import { useMemo } from 'react'
-import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { deriveFlat } from '../tree.ts'
 
 type Props = Pick<PropsRuntime<'contextMenu.content'>, 'target' | 'dismiss' | 'useSessions' | 'useSessionStatus'>

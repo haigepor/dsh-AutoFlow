@@ -56,7 +56,7 @@ it('selects AFP manually or by plugin mention, completes a native tool turn and 
     expect(roster.find(row => row.id === 'afp-curator')?.name).toBeUndefined()
     expect(roster.find(row => row.id === 'afp-curator')?.broken).toBeUndefined()
     await using afpScope = await scaffold.ctx.agentPresets.acquireScope('afp-curator')
-    expect(scaffold.ctx.tools.schemas(afpScope.key).map(tool => tool.name)).toContain('afp_collection_plan')
+    expect(scaffold.ctx.tools.getAll(afpScope.key).map(tool => tool.name)).toContain('afp_collection_plan')
     browser = await chromium.launch()
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'zh-CN' })
     await page.addInitScript(() => { localStorage.setItem('dsh.locale', 'zh') })
@@ -112,8 +112,9 @@ it('selects AFP manually or by plugin mention, completes a native tool turn and 
     expect(afpNames.filter(name => !name.startsWith('afp_'))).toEqual([
       'ask_user_question', 'job_kill', 'job_list', 'job_output', 'read', 'skill', 'todo_write',
     ])
-    expect(firstAfpRequest.messages[0]?.content.some(block => block.type === 'text'
-      && block.text.includes('AFP photo search and curation specialist'))).toBe(true)
+    expect(firstAfpRequest.messages.filter(message => message.role === 'system')
+      .some(message => message.content.some(block => block.type === 'text'
+        && block.text.includes('AFP photo search and curation specialist')))).toBe(true)
     const contextBudget = (request: GenerateOptions) => {
       // The repository token meter uses four characters per token, plus framing.
       const system = request.messages.filter(message => message.role === 'system')
@@ -133,7 +134,7 @@ it('selects AFP manually or by plugin mention, completes a native tool turn and 
     await page.getByRole('button', { name: '标准模式', exact: true }).waitFor()
     expect(scaffold.ctx.agents.get(sessionId)).toBe(agent)
     expect(agent.session.snapshotEvents().slice(0, events.length)).toEqual(events)
-    const standardNames = scaffold.ctx.tools.schemas(agent).map(tool => tool.name)
+    const standardNames = scaffold.ctx.tools.getAll(agent).map(tool => tool.name)
     expect(standardNames).not.toContain('afp_operation_apply')
     expect(standardNames).toContain('afp_photo_search_start')
     expect(standardNames).toEqual(expect.arrayContaining(adapter.requests[0]!.tools!.map(tool => tool.name)))

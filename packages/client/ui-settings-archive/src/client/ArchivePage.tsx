@@ -5,10 +5,10 @@ import {
   IconArchiveOutlineRegular, IconUnarchiveOutlineRegular, IconSearchOutlineRegular,
   IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconFolderCloseRegular,
   IconPinOutlineRegular, IconPinFillRegular, IconTrashOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { SessionStatus } from '@deepseek-ai/dsh-client-ui-session/client'
+import type { SessionStatus } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { ArchivePageProps } from './contract.ts'
 import type { ArchiveKey } from './locales.ts'
 import { matchesDates, presetDates, sortSessions, type ArchiveDates } from './view.ts'

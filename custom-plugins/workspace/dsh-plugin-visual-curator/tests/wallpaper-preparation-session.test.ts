@@ -24,7 +24,7 @@ import Commands from '@deepseek-ai/dsh-commands'
 import * as ImageOffload from '@deepseek-ai/dsh-compaction-image-offload'
 import Credentials from '@deepseek-ai/dsh-credentials-local'
 import { LlmAdapter, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
+import { type ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import * as Persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionQuery from '@deepseek-ai/dsh-session-query-sqlite'
@@ -100,7 +100,7 @@ for (const mode of ['legacy', 'unified'] as const) test(`native preparation runs
         return
       }
       yield {
-        type: 'tool-call-delta', index: 0, id: ToolCallId(`test-${calls.length}`), name: tool.name,
+        type: 'tool-call-delta', index: 0, id: brandString<ToolCallId>(`test-${calls.length}`), name: tool.name,
         argumentsDelta: JSON.stringify(tool.name === wallpaperDispatchTool ? { requestId } : { requestId, stage, proposal }),
       }
       yield { type: 'finish', reason: { kind: 'tool-calls' } }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { allowAllAccess, bindSnapshotSelector, contextMenuHook, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, bindSnapshotSelector, contextMenuHook, makeTranslate, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { ScheduleCatalogEntry, ScheduleDeliveryReceipt, ScheduleId } from '@deepseek-ai/dsh-schedule/client'
@@ -88,11 +88,11 @@ describe('TaskManagerPage live session and plugin activity binding', () => {
       useSessionStatus: select => select(new Map()),
       useSessionRetainInfo: () => undefined,
       useResource: () => { throw new Error('The task manager does not load document resources') },
-      ...allowAllAccess,
+      ...allowAllAccess, ...responsiveHooks(), ...themeHooks(),
       useContextMenu: contextMenuHook(),
       activity: activity.observable,
       t: makeTranslate(zh),
-      onNewTask: vi.fn(),
+      onNewTask: vi.fn(), onUseRecommendation: vi.fn(),
       onClearEnded: vi.fn(async () => {}),
       onCreateTask: vi.fn<TaskManagerPageProps['onCreateTask']>(async () => ({ failed: 'host.createError' })),
       onDelete: vi.fn<TaskManagerPageProps['onDelete']>(async () => 'deleted'),

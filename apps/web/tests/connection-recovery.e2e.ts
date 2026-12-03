@@ -60,6 +60,7 @@ it.each([false, true])('retains the mounted application across WebSocket recover
   }
   await expect.poll(() => readyFrames).toBeGreaterThan(0)
   const root = await page.locator('[data-slot="root"]').elementHandle()
+  if (root === null) throw new Error('Expected the mounted root element')
   expect(root).not.toBeNull()
   let navigations = 0
   page.on('framenavigated', () => { navigations++ })

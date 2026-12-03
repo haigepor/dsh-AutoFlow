@@ -11,7 +11,7 @@ import Hmr from '@deepseek-ai/dsh-hmr'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import LlmRuntime, { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -41,7 +41,7 @@ async function fixture() {
   writeFileSync(join(bundle, 'cordis.patch.yml'), JSON.stringify([{ insert: Object.keys(plugins).map(name => ({ id: name, name: `cordis:${name}`, ...name === 'agentLoop' ? { config: { agents: [] } } : {} })) }]), 'utf8')
   writeFileSync(join(dir, 'cordis.yml'), '[]\n', 'utf8')
   const restart = vi.fn()
-  const profile: ProfileContext = { name: 'test', startedBundles: ['core'], dir, patchPath: join(dir, 'cordis.patch.yml'), installAnchor: join(home, 'package.json'), cwd: home, home, overlays: [], telemetryDisabledEnv: undefined, restart }
+  const profile: ProfileContext = { name: 'test', startedBundles: ['core'], dir, patchPath: join(dir, 'cordis.patch.yml'), installAnchor: join(home, 'package.json'), cwd: home, home, overlayPaths: [],  telemetryDisabledEnv: undefined, restart }
   const ctx = await boot('mcp-test', join(dir, 'cordis.yml'), readProfilePatches('mcp-test', profile), (ctx) => {
     ctx.provide('profileContext', profile)
     ctx.provide('appReady', { onReady: (listener: () => void) => { listener(); return () => {} } })
@@ -82,12 +82,12 @@ it('adds, edits while disabled, enables, restarts and disables MCP without repla
   await send()
   expect(adapter.requests.at(-1)?.tools?.map(tool => tool.name)).toContain('mcp__demo__ping')
   expect(server.calls).toEqual(['ping'])
-  const tools = ctx.tools.schemas(agent).filter(tool => tool.name === 'mcp__demo__ping')
+  const tools = ctx.tools.getAll(agent).filter(tool => tool.name === 'mcp__demo__ping')
   expect(tools).toHaveLength(1)
   const beforeRestart = server.authorization.length
   expect(await ctx.mcpSettings.restart(detail.id)).toMatchObject({ status: 'saved', server: { phase: 'connected' } })
   expect(server.authorization.length).toBeGreaterThan(beforeRestart)
-  expect(ctx.tools.schemas(agent).filter(tool => tool.name === 'mcp__demo__ping')).toHaveLength(1)
+  expect(ctx.tools.getAll(agent).filter(tool => tool.name === 'mcp__demo__ping')).toHaveLength(1)
   expect(await ctx.mcpSettings.setEnabled(detail.id, false)).toMatchObject({ status: 'saved', server: { phase: 'disabled', tools: [] } })
   await send()
   expect(adapter.requests.at(-1)?.tools?.map(tool => tool.name) ?? []).not.toContain('mcp__demo__ping')

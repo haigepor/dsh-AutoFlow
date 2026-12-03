@@ -5,7 +5,7 @@
 import { createWorkflowNodeHeader } from './workflow-node-header.tsx'
 import { ReactFlow, Background, MiniMap, Panel, Handle, Position, type Node, type NodeProps, type ReactFlowInstance } from '@xyflow/react'
 import type { ReactNode } from 'react'
-import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ServerTransferView } from '../shared/server-queue.ts'
 import type { DirectCropBatch } from '../shared/direct-crop.ts'
 import type { CropTestProposal } from '../shared/crop-test.ts'
@@ -100,7 +100,7 @@ function preparationStagePhase(stage: ImageWorkflowStage, item: WallpaperItem | 
 }
 
 /** @param React Host runtime. @param ui Existing primitives. @returns A standalone crop canvas sharing saved plan and review controls. */
-export function createDirectCropCanvas(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createDirectCropCanvas(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   const wallpaper = createWallpaperCanvas(React, ui), useLayout = createWorkflowCanvasLayout(React), Wire = createWorkflowEdge(React)
   const StageReasoning = createWallpaperStageReasoning(React, ui)
   const Execution = createWallpaperExecutionSession(React, ui)
@@ -351,7 +351,7 @@ export function createDirectCropCanvas(React: typeof import('react'), ui: typeof
         {paused && <ui.Button size="sm" variant="outline" disabled={control.busy} onClick={() => control.control('resume')}>{t(control.batchCommand === 'resume' ? 'wallpaperResuming' : 'wallpaperResume')}</ui.Button>}
         {sessionAction}
       </div>
-    </section> : control.value && <wallpaper.TaskStatus control={control} t={t}>{sessionAction}</wallpaper.TaskStatus>}{(testFlow || !control.value) && control.error && <p role="alert" className="vc-notice">{t(testMode ? 'cropTestFailed' : 'wallpaperFailed')}</p>}<div ref={pane.surface} className="vc-workflow-surface" data-loading={navigationLoading || undefined} aria-busy={navigationLoading}><div className="vc-direct-flow" aria-hidden={navigationLoading || canvasCovered || undefined} {...canvasCovered ? { inert: '' } : {}}>
+    </section> : control.value && <wallpaper.TaskStatus control={control} t={t}>{sessionAction}</wallpaper.TaskStatus>}{(testFlow || !control.value) && control.error && <p role="alert" className="vc-notice">{t(testMode ? 'cropTestFailed' : 'wallpaperFailed')}</p>}<div ref={pane.surface} className="vc-workflow-surface" data-loading={navigationLoading || undefined} aria-busy={navigationLoading}><div className="vc-direct-flow" aria-hidden={navigationLoading || canvasCovered || undefined} inert={canvasCovered}>
       <wallpaper.ImageNavigator control={control} t={t} onSelect={() => { restored.current = true }} />
       <div className="vc-workflow-canvas vc-direct-canvas"><ReactFlow<FlowNode, WorkflowEdge> nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onInit={value => { flow.current = value; setFlowReady(true) }} defaultViewport={layout.initialViewport ?? { x: 64, y: 100, zoom: 0.85 }} minZoom={0.15} maxZoom={1.5} nodesConnectable={false} deleteKeyCode={null} onNodesChange={changes => { for (const change of changes) { if (change.type === 'position' && change.position) layout.move(change.id, change.position); if (change.type === 'dimensions' && change.dimensions) layout.measure(change.id, change.dimensions) } }} onNodeDragStart={() => setDragging(true)} onNodeDragStop={() => { setDragging(false); layout.reconcile(flow.current?.getViewport(), nodes.map(node => node.id), automatic) }} onMoveEnd={(_event, at) => layout.save(at)}>
         <Background gap={24} size={1} /><MiniMap pannable zoomable /><Panel position="bottom-left"><div className="vc-flow-toolbar">{!testFlow && <wallpaper.StepHistory control={control} t={t} value={inspected} onChange={stage => { setHistory(control.item ? { image: control.item.imageVersionId, revision: control.attempt?.revision, stage } : undefined); if (stage) void flow.current?.fitView({ nodes: [{ id: fixedImageWorkflowNodeId(lane, stage) }], padding: 0.15, maxZoom: 1 }) }} />}<div className="vc-flow-camera-controls"><ui.Button size="sm" variant="outline" aria-label={t('directCropZoomOut')} onClick={() => { void flow.current?.zoomOut({ duration: 220 }) }}>−</ui.Button><ui.Button size="sm" variant="outline" className="vc-flow-focus" onClick={focusCurrent}>{t('directCropRestore')}</ui.Button><ui.Button size="sm" variant="outline" aria-label={t('directCropZoomIn')} onClick={() => { void flow.current?.zoomIn({ duration: 220 }) }}>+</ui.Button></div><ui.Button size="sm" variant="outline" onClick={() => { layout.place(automatic, true); requestAnimationFrame(() => { void flow.current?.fitView({ padding: 0.15, maxZoom: 0.9 }) }) }}>{t('workflowArrange')}</ui.Button></div></Panel>

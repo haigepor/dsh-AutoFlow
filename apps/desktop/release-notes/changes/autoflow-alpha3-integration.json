@@ -1,0 +1,8 @@
+{
+  "id": "autoflow-alpha3-integration",
+  "category": "features",
+  "text": {
+    "en": "Adds Session inspection, conversation width controls, MCP authorization and Git worktree review while retaining AutoFlow appearance, plugin workflows and manually confirmed desktop updates.",
+    "zh-CN": "新增会话检查、对话宽度调节、MCP 授权及 Git 工作树审阅，保留 AutoFlow 外观、插件工作流和桌面更新安装前的手动确认。"
+  }
+}

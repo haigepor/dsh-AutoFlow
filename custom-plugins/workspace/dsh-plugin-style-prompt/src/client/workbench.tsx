@@ -20,7 +20,7 @@ export interface WorkbenchProps {
 }
 
 /** @param React Application React runtime. @param ui Shared primitives. @returns Stable page and app-wide notice components. */
-export function createWorkbench(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
+export function createWorkbench(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
   const { Button, TextArea, Checkbox, Pill, Tag, StateDot, Toast, Menu, SegmentedTabs, DisclosureRow, AnimatedCollapse } = ui
   function SelectField({ label, placeholder = label, value, options, disabled, onChange }: { label: string; placeholder?: string; value: string; options: { value: string; label: string }[]; disabled: boolean; onChange(value: string): void }) {
     const [open, setOpen] = React.useState(false)

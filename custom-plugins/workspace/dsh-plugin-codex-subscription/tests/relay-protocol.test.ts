@@ -1,11 +1,12 @@
 /** Public gateway protocol tests use injected transport and durable-task stand-ins. */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { type AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { startRelay } from '../src/host/relay/server.ts'
 import { chatRequest, ChatStream } from '../src/host/relay/chat.ts'
 import type { RelayConfig, RelayDependencies } from '../src/host/relay/types.ts'
 import type { ImageInput, ImageOwner, ImageTask } from '../src/host/images/types.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 const config: RelayConfig = { host: '127.0.0.1', port: 0, gatewayKeys: [{ id: 'one', secret: 'gateway-key-one-123456' }, { id: 'two', secret: 'gateway-key-two-123456' }], allowedOrigins: [], maxRequestBytes: 1024 * 1024, maxResponseBytes: 1024 * 1024, requestTimeoutMs: 5000, imageWaitMs: 50, assetUrlTtlMs: 60000, maxConcurrentRequests: 8, maxSocketConnections: 4, maxSocketQueuedTurns: 2, maxSocketHistoryBytes: 1048576 }
 const authorization = { Authorization: `Bearer ${config.gatewayKeys[0]?.secret}`, 'Content-Type': 'application/json' }
@@ -134,7 +135,7 @@ test('chat streaming refuses a final value that contradicts already emitted byte
 
 test('images accept multipart edits, return original bytes and enforce signed-download task ownership', async () => {
   let accepted: ImageInput | undefined
-  const attachmentId = AttachmentId('a'.repeat(64))
+  const attachmentId = brandString<AttachmentId>('a'.repeat(64))
   const task = (owner: ImageOwner): ImageTask => ({ id: 'image-task', owner, state: 'succeeded', prompt: 'test', model: 'image-model', createdAt: 1000, updatedAt: 1000, deadlineAt: 5000, assets: [{ id: 'asset', mimeType: 'image/png', original: { attachmentId, bytes: 3, name: 'image.png' }, preview: { attachmentId, bytes: 3, mediaType: 'image/png', width: 1, height: 1 } }] })
   const dependencies: RelayDependencies = { requestResponses: async () => upstream(), listModels: async () => [], images: { submit: async (input, owner) => { accepted = input; return task(owner) }, getResult: async (_id, owner) => task(owner) }, readAsset: async (_task, _asset, owner) => { if (owner.kind !== 'gateway' || owner.keyId !== 'one') throw new Error('Forbidden'); return { data: Buffer.from('png'), mimeType: 'image/png' } } }
   const relay = await startRelay(config, dependencies)

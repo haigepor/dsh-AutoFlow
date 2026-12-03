@@ -92,7 +92,7 @@ function recordCode(value: string): string {
 
 /**
  * Render the standalone current-source plugin record catalog without expanding payload types.
- * @param records - validated experimental package record declarations.
+ * @param records - validated experimental and workspace plugin record declarations.
  * @param locale - language of the page's headings and explanatory prose.
  * @returns the complete Markdown page, including its language switcher and main catalog link.
  */

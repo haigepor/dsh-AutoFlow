@@ -1,7 +1,7 @@
 /** Protocol choice rendered with the same menu surface as other settings menus. */
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { IconChevronDownOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconChevronDownOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ModelsKey } from './locales.ts'
 import { protocolLabel } from './protocol-label.ts'
 import styles from './ModelsSection.module.css'

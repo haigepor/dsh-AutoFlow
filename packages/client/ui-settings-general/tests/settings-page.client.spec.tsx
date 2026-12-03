@@ -22,13 +22,13 @@ function mount(rows: readonly SettingsSectionRow[] = [
   shell.actions.open()
   const closeSettings = vi.fn()
   const openDocument = vi.fn()
-  const renderSlot = vi.fn(((name: string, _props: object, opts?: { only?: string }) => {
-    if (name === 'settings.section') return <div data-testid={`section-${opts?.only}`}><h2 id="font-heading">Font</h2></div>
+  const renderSlot = vi.fn(((name: string) => {
     if (name === 'settings.close') return 'Back'
     if (name === 'settings.header') return 'Settings'
     if (name === 'settings.action') return <button onClick={openDocument}>Open configuration file</button>
     return null
   }) as SettingsPageComponentProps['renderSlot'])
+  const renderFactorySlot = vi.fn(((name: string, props: { id: string }) => name === 'settings.section.view' ? <div data-testid={`section-${props.id}`}><h2 id="font-heading">Font</h2></div> : null) as SettingsPageComponentProps['renderFactorySlot'])
   const props = {
     useStore: bindSnapshotSelector(shell), actions: shell.actions,
     useSections: (select: (value: readonly SettingsSectionRow[]) => readonly SettingsSectionRow[]) => select(rows),
@@ -36,10 +36,10 @@ function mount(rows: readonly SettingsSectionRow[] = [
       { id: 'font', sectionId: 'models', label: 'Font', target: '#font-heading' },
       { id: 'language', sectionId: 'general', label: 'Language' },
     ]),
-    closeSettings, renderSlot, t: makeTranslate(en),
+    closeSettings, renderSlot, renderFactorySlot, t: makeTranslate(en),
   } as SettingsPageComponentProps
   const view = render(<SettingsPage {...props} />)
-  return { shell, closeSettings, openDocument, renderSlot, view }
+  return { shell, closeSettings, openDocument, renderSlot, renderFactorySlot, view }
 }
 
 describe('SettingsPage', () => {
@@ -51,7 +51,7 @@ describe('SettingsPage', () => {
   })
 
   it('renders section navigation and the settings action slot without a dialog', () => {
-    const { renderSlot, openDocument } = mount()
+    const { renderSlot, renderFactorySlot, openDocument } = mount()
     expect(document.querySelector('[data-settings-page]')).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByRole('navigation', { name: 'Settings' })).toBeTruthy()
@@ -64,8 +64,8 @@ describe('SettingsPage', () => {
     expect(document.querySelector('[data-settings-page] footer')).toBeTruthy()
     expect(renderSlot).toHaveBeenCalledWith('settings.action', {})
     expect(screen.getByTestId('section-general')).toBeTruthy()
-    const sectionCall = vi.mocked(renderSlot).mock.calls.find(call => call[0] === 'settings.section')
-    expect(sectionCall?.[2]).toEqual({ only: 'general' })
+    const sectionCall = vi.mocked(renderFactorySlot).mock.calls.find(call => call[0] === 'settings.section.view')
+    expect(sectionCall?.[1]).toMatchObject({ id: 'general' })
     const owner = sectionCall?.[1]
     expect(owner !== undefined && 'close' in owner && typeof owner.close === 'function').toBe(true)
   })
@@ -114,7 +114,8 @@ describe('SettingsPage', () => {
       useSections: (select: (value: readonly SettingsSectionRow[]) => readonly SettingsSectionRow[]) => select(onlyGeneral),
       useSearchEntries: (select: (value: readonly object[]) => readonly object[]) => select([]),
       closeSettings: vi.fn(),
-      renderSlot: ((name: string, _props: object, opts?: { only?: string }) => name === 'settings.section' ? <div data-testid={`section-${opts?.only}`} /> : null) as SettingsPageComponentProps['renderSlot'],
+      renderSlot: () => null,
+      renderFactorySlot: ((name: string, props: { id: string }) => name === 'settings.section.view' ? <div data-testid={`section-${props.id}`} /> : null) as SettingsPageComponentProps['renderFactorySlot'],
       t: makeTranslate(en),
     } as SettingsPageComponentProps
     view.rerender(<SettingsPage {...props} />)

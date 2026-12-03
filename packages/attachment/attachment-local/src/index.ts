@@ -26,12 +26,14 @@ import {
 } from './file-store.ts'
 import { readRequestImageFile, requestImageVariantId } from './request-image.ts'
 import { imagePreviewVersion, readPreviewImage } from './preview-image.ts'
+import type { RequestImageResizePolicy } from './request-image.ts'
 
 export { canPassThroughNormalization, normalizeImage } from './normalization.ts'
 export type { NormalizedImage, NormalizationPolicy } from './normalization.ts'
 export { commitPreparedImageFile, prepareImageFile, readImageFile, saveImageFile, validateImageFile } from './store.ts'
 export type { PreparedImageFile } from './store.ts'
 export { readRequestImageFile, requestImageVariantId } from './request-image.ts'
+export type { RequestImageResizePolicy } from './request-image.ts'
 
 /** Default maximum encoded bytes for one submitted image; oversized sources are refused, not shrunk. */
 export const DEFAULT_MAX_IMAGE_BYTES = 50 * 1024 * 1024
@@ -70,6 +72,9 @@ const DEFAULT_PREVIEW_IMAGE_MAX_DIMENSION = 1024
 /** Default encoded byte ceiling of static display previews. */
 const DEFAULT_PREVIEW_IMAGE_MAX_BYTES = 1024 * 1024
 
+const DEFAULT_REQUEST_IMAGE_MIN_SHRINK_FACTOR = 1.1
+const DEFAULT_REQUEST_IMAGE_BYTE_HEADROOM = 0.95
+
 /** Local attachment backend configuration. */
 export interface Config {
   /** Explicit harness home; omitted follows `DSH_HOME`, then `~/.dsh`. */
@@ -101,6 +106,10 @@ export interface Config {
   previewImageMaxDimension?: number
   /** Static display preview encoded byte ceiling; unmet targets reject without original fallback. */
   previewImageMaxBytes?: number
+  /** Minimum long-edge shrink divisor after a request image exceeds its hard byte limit; must be greater than one. Default: 1.1. */
+  requestImageMinShrinkFactor?: number
+  /** Fraction of the hard byte limit used to estimate the next request-image size; in (0, 1]. Default: 0.95. */
+  requestImageByteHeadroom?: number
 }
 
 function abortReason(signal: AbortSignal): Error {
@@ -177,6 +186,8 @@ export class LocalAttachmentStore extends AttachmentStore {
     previewImageMaxPixels: z.number().step(1).min(1).default(DEFAULT_PREVIEW_IMAGE_MAX_PIXELS),
     previewImageMaxDimension: z.number().step(1).min(1).default(DEFAULT_PREVIEW_IMAGE_MAX_DIMENSION),
     previewImageMaxBytes: z.number().step(1).min(1).default(DEFAULT_PREVIEW_IMAGE_MAX_BYTES),
+    requestImageMinShrinkFactor: z.number().min(1 + Number.EPSILON).max(Number.MAX_VALUE).default(DEFAULT_REQUEST_IMAGE_MIN_SHRINK_FACTOR),
+    requestImageByteHeadroom: z.number().min(Number.MIN_VALUE).max(1).default(DEFAULT_REQUEST_IMAGE_BYTE_HEADROOM),
     imageCompressionConcurrency: z.number().step(1).min(1).max(MAX_IMAGE_COMPRESSION_CONCURRENCY)
       .default(DEFAULT_IMAGE_COMPRESSION_CONCURRENCY),
   })
@@ -191,6 +202,7 @@ export class LocalAttachmentStore extends AttachmentStore {
   override readonly imagePreviewVersion: string
   /** Resolved instance-level compression limit. */
   readonly imageCompressionConcurrency: number
+  private readonly requestImageResizePolicy: Readonly<RequestImageResizePolicy>
   private readonly cacheRoot: string
   private readonly compression: CompressionLimiter
   private readonly requestInflight = new Map<string, SharedRequest<RequestImageAttachment>>()
@@ -220,6 +232,15 @@ export class LocalAttachmentStore extends AttachmentStore {
       maxBytes: config.previewImageMaxBytes ?? DEFAULT_PREVIEW_IMAGE_MAX_BYTES,
     })
     this.imagePreviewVersion = imagePreviewVersion(this.imageLimits, this.previewPolicy)
+    const minShrinkFactor = config.requestImageMinShrinkFactor ?? DEFAULT_REQUEST_IMAGE_MIN_SHRINK_FACTOR
+    const byteHeadroom = config.requestImageByteHeadroom ?? DEFAULT_REQUEST_IMAGE_BYTE_HEADROOM
+    if (!Number.isFinite(minShrinkFactor) || minShrinkFactor <= 1) {
+      throw new Error('attachment-local: requestImageMinShrinkFactor must be a finite number greater than one')
+    }
+    if (!Number.isFinite(byteHeadroom) || byteHeadroom <= 0 || byteHeadroom > 1) {
+      throw new Error('attachment-local: requestImageByteHeadroom must be a finite number in (0, 1]')
+    }
+    this.requestImageResizePolicy = Object.freeze({ minShrinkFactor, byteHeadroom })
     const compressionConcurrency = config.imageCompressionConcurrency ?? DEFAULT_IMAGE_COMPRESSION_CONCURRENCY
     if (!Number.isSafeInteger(compressionConcurrency)
       || compressionConcurrency < 1
@@ -307,7 +328,7 @@ export class LocalAttachmentStore extends AttachmentStore {
     signal: AbortSignal | undefined,
   ): Promise<RequestImageAttachment> {
     signal?.throwIfAborted()
-    const variantId = requestImageVariantId(ref, target)
+    const variantId = requestImageVariantId(ref, target, this.requestImageResizePolicy)
     const key = String(variantId)
     let operation = this.requestInflight.get(key)
     if (operation?.controller.signal.aborted) {
@@ -320,6 +341,7 @@ export class LocalAttachmentStore extends AttachmentStore {
           this.cacheRoot,
           stored ?? await this.readImage(ref, sharedSignal),
           target,
+          this.requestImageResizePolicy,
           sharedSignal,
         )
         return request

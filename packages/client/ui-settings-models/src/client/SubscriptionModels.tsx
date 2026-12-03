@@ -1,6 +1,6 @@
 /** Manual text/image choices share one account pool and keep native capabilities authoritative. */
 import { useId, useState } from 'react'
-import { Button, Input, Menu, Modal, SegmentedTabs, StateDot, Switch, Tag, Tooltip, IconChevronDownOutlineRegular, IconCodeOutlineRegular, IconDatabaseOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Input, Menu, Modal, SegmentedTabs, StateDot, Switch, Tag, Tooltip, IconChevronDownOutlineRegular, IconCodeOutlineRegular, IconDatabaseOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SubscriptionCatalogEntry } from './subscription-api.ts'
 import type { SubscriptionState, SubscriptionController } from './subscription-controller.ts'
 import type { ModelsKey } from './locales.ts'

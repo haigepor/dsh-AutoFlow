@@ -7,7 +7,7 @@ import { fromAny } from '@total-typescript/shoehorn'
  * pairing, and orphan failed results.
  */
 import { describe, expect, it } from 'vitest'
-import { createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
+import { createToolResultMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SidebarHistoryEntry, SidebarSessionEvent } from '../src/context-types.ts'
 import { SIDE_BOUNDARY_PREFIX, SIDE_BOUNDARY_PROMPT, SIDE_INJECTION_SOURCE_KIND } from '../src/sidechat-core.ts'
 import {
@@ -17,6 +17,7 @@ import {
   transcriptRows,
   type SidechatTranscriptRow,
 } from '../src/client/sidechat-transcript.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 /** One history entry (event + optional view). */
 function entry(event: SidebarSessionEvent): SidebarHistoryEntry {
@@ -165,7 +166,7 @@ describe('transcriptRows', () => {
 
   it('reads the tool/result message dsh-llm actually produces (producer round-trip)', () => {
     const message = createToolResultMessage({
-      callId: ToolCallId('c1'),
+      callId: brandString<ToolCallId>('c1'),
       // A literal block array: the producer takes real ContentBlocks, not the
       // loose `unknown[]` the log fixtures above are written with.
       content: [{ type: 'text', text: 'produced output' }],

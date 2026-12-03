@@ -203,7 +203,7 @@ export function createWallpaperLiveConversation(
         stopDiscovery?.()
         // Preparation reserves specialist IDs before the Lead creates the corresponding Session.
         try {
-          reference = sessions.retain(target, { source: 'visualCuratorCanvas', signal: abort.signal })
+          reference = sessions.retain(target, { source: 'visualCuratorCanvas', facets: { conversation: true }, signal: abort.signal })
         } catch (_error) {
           // The Session was removed or its Controller shut down between discovery and retention.
           stop()

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 const require = createRequire(import.meta.url)
 const React = require('react')
 const { renderToStaticMarkup } = require('react-dom/server')
-const result = await build({ entryPoints: [fileURLToPath(new URL('../src/client/settings-fields.tsx', import.meta.url))], outfile: 'fields.js', bundle: true, write: false, format: 'cjs', platform: 'node', external: ['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'], loader: { '.module.css': 'local-css' } })
+const result = await build({ entryPoints: [fileURLToPath(new URL('../src/client/settings-fields.tsx', import.meta.url))], outfile: 'fields.js', bundle: true, write: false, format: 'cjs', platform: 'node', external: ['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives/client'], loader: { '.module.css': 'local-css' } })
 const script = result.outputFiles.find(file => file.path.endsWith('.js')).text
 
 function fixture() {
@@ -23,7 +23,7 @@ function fixture() {
     IconCloseOutlineRegular: () => React.createElement('svg'),
   }
   const module = { exports: {} }
-  runInNewContext(script, { module, exports: module.exports, require: id => id === '@deepseek-ai/dsh-client-ui-primitives' ? primitives : require(id) })
+  runInNewContext(script, { module, exports: module.exports, require: id => id === '@deepseek-ai/dsh-client-ui-primitives/client' ? primitives : require(id) })
   return { ...module.exports, menus, inputs }
 }
 
