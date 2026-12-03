@@ -1,31 +1,26 @@
 import { serverQueueEn, serverQueueZh } from './server-queue-locale.ts'
 import { directCropEn, directCropZh } from './direct-crop-locale.ts'
-import { feedbackEn, feedbackZh } from './search-feedback-locale.ts'
-import { referenceEditEn, referenceEditZh } from './reference-edit-locale.ts'
-import { datasetEn, datasetZh } from './dataset-locale.ts'
-import { scheduledSearchEn, scheduledSearchZh } from './scheduled-search-locale.ts'
 import { workflowCanvasEn, workflowCanvasZh } from './workflow-canvas-locale.ts'
 import { wallpaperEn, wallpaperZh } from './wallpaper-locale.ts'
 import { wallpaperPlanEditorEn, wallpaperPlanEditorZh } from './wallpaper-plan-editor-locale.ts'
 import { wallpaperConversationEn, wallpaperConversationZh } from './wallpaper-conversation-locale.ts'
 /** Workbench copy is owned by the plugin locale, including native control labels. */
 import { executionEn, executionZh } from './execution-locale.ts'
-import { presentationEn, presentationZh } from './task-presentation-locale.ts'
+import { sourcingEn, sourcingZh } from './sourcing-locale.ts'
 export const en = {
+  ...sourcingEn,
+  configurationLoadError: 'Unable to read crop settings.',
+  taskOpenPreview: 'Open preview', taskRunInformation: 'Task details', taskReading: 'Reading saved progress', taskExpand: 'Show results', taskCollapse: 'Hide results',
   taskPotential: 'Crop potential', taskNoPotential: 'No saved crop-potential candidates.', taskPotentialHint: 'Proposed crop; the original and final output still need review.', taskPotentialPlan: 'Crop proposal', taskPotentialDimensions: 'Expected crop pixels', taskPotentialEstimated: 'Source dimensions not yet verified', taskPotentialUnresolved: 'Remaining differences', taskPotentialRepairable: 'Crop-repairable rules', taskPotentialProtected: 'Visible subject to preserve', taskPotentialCrop: 'Acquire original and crop',
   profileSubjectIntent: 'Use subject-focused wording', profileSubjectIntentHint: 'Keep the subject category and dominance. Clothing, pose and position remain preferences unless explicitly required.', profileSubjectIntentDraft: 'The same kind of subject as the reference should clearly dominate the image. Clothing, pose and exact position may vary.',
   workflowPartial: 'Partially processed', workflowStorageFull: 'Image storage limit reached', workflowSearchCount: 'Matched {count}/{total}',
-  ...scheduledSearchEn,
   searchAgentPlanning: 'Search planning', searchAgentRetrieval: 'Parallel retrieval', searchAgentTasks: 'Tasks', searchAgentMain: 'Batch conversation',
   ...directCropEn,
   ...serverQueueEn,
-  ...referenceEditEn,
-  ...presentationEn,
   inputSummaryCoverage: 'Saved observations: {observed}/{total} images. This request attaches {pixels} representative images for visual comparison; the attachments are not the full observation scope.',
   searchLaunchRequired: 'Choose or enter {field}',
   searchLaunchModelConfigured: 'Configured route · {model}',
   searchLaunchModelPlaceholder: 'Choose a vision model',
-  ...datasetEn,
   ...workflowCanvasEn,
   ...wallpaperEn,
   ...wallpaperPlanEditorEn,
@@ -58,7 +53,6 @@ export const en = {
   analysisChangedHint: 'Some analyzed images need updating because their rules, judgments or image processing changed. Analyzing pending images will include these updates. Switching models preserves saved observations.',
   analysisPlanChanged: 'Analysis could not start. Refresh the image counts and check the model settings before retrying.',
 
-  ...feedbackEn,
   searchLaunchTitle: 'Start image search', searchLaunchOnlySearch: 'Find images only (preview links)', searchLaunchWallpaper: 'Make wallpapers', searchLaunchWallpaperPreview: 'Expansion preview (stop here)', searchLaunchPreviewsReady: 'Previews ready', searchLaunchExpansionPreviewHint: 'Acquire originals, plan the subjects and safe area, then crop and extend backgrounds as needed. Stop at saved previews; no quality review, upscaling or export.', searchLaunchWorkspace: 'Workspace', searchLaunchNoWorkspace: 'Choose an existing native Workspace to create the conversation.', searchLaunchWorkspaceUnavailable: 'The original Workspace is unavailable. Choose a Workspace to start a new task.', searchLaunchChooseWorkspace: 'Choose another Workspace',
   searchLaunchDefaultBrief: 'Find images matching {name} using the selected dataset.', searchLaunchOutput: 'Output', searchLaunchOriginal: 'Keep original images', searchLaunchSized: 'Use a size preset',
   searchLaunchDatasetAuto: 'Use the confirmed profile and selected dataset', searchLaunchAutoHint: 'Start creates a new conversation, attaches the selected dataset and sends this task.',
@@ -70,7 +64,7 @@ export const en = {
   modelInputTokens: 'Input tokens', modelOutputTokens: 'Output tokens', modelCacheRead: 'Cache read', modelCacheUnknown: 'Not reported',
   analysisContextUsage: 'Context usage', analysisContextLatest: 'Latest analysis request', analysisContextRetained: 'Last reported request', analysisContextUpdating: 'This request has not reported usage; showing the last measured request', analysisContextUsed: 'Used tokens',
   analysisContextIncludes: 'Includes input and output for this request', analysisContextPending: 'Waiting for this request’s reported usage', analysisContextUnrecorded: 'Model capacity was not recorded for this request',
-  configuredModel: 'Configured vision model', managedModelsHint: 'Choose an image-capable model for analysis and review. Existing tasks keep their original model.', managedModelsShared: 'Uses the project model connection and reasoning defaults', manageModels: 'Open settings', modelsEmpty: 'No image-capable model is configured. Enable image input in Settings → Models.', modelsLoadError: 'Unable to read configured models. Refresh to retry.', modelsPartial: 'Some providers are unavailable. Other configured models remain selectable.', modelUnavailable: 'The previous selection is unavailable. Select a configured model.', visionOptions: 'Analysis parameters',
+  configuredModel: 'Configured vision model', managedModelsHint: 'Choose an image-capable model for crop planning and review. Existing tasks keep their original model.', managedModelsShared: 'Uses the project model connection and reasoning defaults', manageModels: 'Open settings', modelsEmpty: 'No image-capable model is configured. Enable image input in Settings → Models.', modelsLoadError: 'Unable to read configured models. Refresh to retry.', modelsPartial: 'Some providers are unavailable. Other configured models remain selectable.', modelUnavailable: 'The previous selection is unavailable. Select a configured model.', visionOptions: 'Vision settings',
   modelBackend: 'Model backend', nativeLlm: 'Native LLM', compatibleLlm: 'Compatible HTTP interface', nativeProvider: 'Native provider route', nativeLlmHint: 'Use a provider route and image-capable model already configured in the project model settings. Credentials, streaming and image normalization use the native services.',
   ...executionEn,
   currentProfile: 'Current profile', profileReady: 'Ready', referencePurpose: 'References define the style. Searches match candidates against the current profile.',
@@ -171,7 +165,7 @@ export const en = {
   galleryPublicHint: "Search the full library without an account",
   galleryDefault: "Default",
   galleryDefaultSearch: "Default search account",
-  gallerySetDefault: "Use for search",
+  gallerySetDefault: 'Set as default account',
   galleryNoAccounts: "Connect an account to see its collections and bookmarks.",
   galleryReconnect: "Reconnect",
   galleryRemove: "Remove connection",
@@ -384,20 +378,19 @@ export const en = {
 }
 /** Chinese text has exactly the same keys as the English dictionary. */
 export const zh: typeof en = {
+  ...sourcingZh,
+  configurationLoadError: '无法读取裁剪设置',
+  taskOpenPreview: '打开预览', taskRunInformation: '任务详情', taskReading: '正在读取已保存进度', taskExpand: '展开结果', taskCollapse: '收起结果',
   taskPotential: '裁剪潜力', taskNoPotential: '暂无已保存的裁剪潜力候选', taskPotentialHint: '裁剪提案；取得原图并通过成品复审后才计为合格', taskPotentialPlan: '裁剪提案', taskPotentialDimensions: '预计裁后像素', taskPotentialEstimated: '原图尺寸尚未核验', taskPotentialUnresolved: '仍有差异', taskPotentialRepairable: '可由裁剪修复的规则', taskPotentialProtected: '需完整保留的可见主体', taskPotentialCrop: '取原图并裁剪',
   profileSubjectIntent: '改为主体题材描述', profileSubjectIntentHint: '主体类别和主导性保留；衣装、动作与位置作为偏好，明确必选的要求仍严格执行。', profileSubjectIntentDraft: '参考图中的同类主体清晰突出，画面以该主体为主；具体动作、衣装与位置可变化。',
   workflowPartial: '部分完成', workflowStorageFull: '图片存储额度已满', workflowSearchCount: '找图 {count}/{total}',
-  ...scheduledSearchZh,
   searchAgentPlanning: '检索方向规划', searchAgentRetrieval: '多方向协作检索', searchAgentTasks: '项任务', searchAgentMain: '批次主会话',
   ...directCropZh,
   ...serverQueueZh,
-  ...referenceEditZh,
-  ...presentationZh,
   inputSummaryCoverage: '逐图观察已覆盖 {observed}/{total} 张；本次附带 {pixels} 张代表图供视觉比对，附图数量不代表完整观察范围',
   searchLaunchRequired: '请填写或选择{field}',
   searchLaunchModelConfigured: '当前配置 · {model}',
   searchLaunchModelPlaceholder: '请选择视觉模型',
-  ...datasetZh,
   ...workflowCanvasZh,
   ...wallpaperZh,
   ...wallpaperPlanEditorZh,
@@ -430,7 +423,6 @@ export const zh: typeof en = {
   analysisChangedHint: '部分已分析图片的规则、判断或图片处理方式发生变化，分析待处理图片时也会更新这些结果；切换模型会保留已有观察',
   analysisPlanChanged: '分析未能启动，请刷新图片数量并检查模型设置后重试',
 
-  ...feedbackZh,
   searchLaunchTitle: '开始找图', searchLaunchOnlySearch: '仅找图（预览链接）', searchLaunchWallpaper: '制作壁纸', searchLaunchWallpaperPreview: '扩图预览（到此停止）', searchLaunchPreviewsReady: '预览就绪', searchLaunchExpansionPreviewHint: '获取原图，完成主体与安全区规划、裁剪及必要扩图；保存预览即停止，不接质量复审或导出', searchLaunchWorkspace: '工作区', searchLaunchNoWorkspace: '请选择已有原生工作区，新会话将在其中创建。', searchLaunchWorkspaceUnavailable: '原任务工作区不可用，请重新选择工作区后发起新任务', searchLaunchChooseWorkspace: '重新选择工作区',
   searchLaunchDefaultBrief: '按照所选数据集寻找符合「{name}」风格的图片。', searchLaunchOutput: '输出方式', searchLaunchOriginal: '保留原图', searchLaunchSized: '按用途预设尺寸',
   searchLaunchDatasetAuto: '使用已确认的画像与所选数据集', searchLaunchAutoHint: '开始后会新建会话、附加所选数据集并按本次需求执行找图。',
@@ -442,7 +434,7 @@ export const zh: typeof en = {
   modelInputTokens: '输入 token', modelOutputTokens: '输出 token', modelCacheRead: '缓存读取', modelCacheUnknown: '服务未返回',
   analysisContextUsage: '上下文占用', analysisContextLatest: '最近分析请求', analysisContextRetained: '上次已报告的请求', analysisContextUpdating: '本次请求尚未报告用量，显示上次已报告的占用量', analysisContextUsed: '已用 token',
   analysisContextIncludes: '包含本次请求的输入与输出', analysisContextPending: '等待服务返回本次用量', analysisContextUnrecorded: '本次请求未记录模型容量',
-  configuredModel: '已配置的视觉模型', managedModelsHint: '选择支持图片输入的模型，用于分析与复审。已有任务继续使用原模型', managedModelsShared: '连接与推理默认值沿用项目模型设置', manageModels: '打开设置', modelsEmpty: '暂无可用视觉模型，请在设置 → 模型中配置并启用图片输入', modelsLoadError: '读取已配置模型失败，请刷新重试', modelsPartial: '部分供应商暂不可用，其他已配置模型仍可选择', modelUnavailable: '原模型当前不可用，请重新选择已配置模型', visionOptions: '分析参数',
+  configuredModel: '已配置的视觉模型', managedModelsHint: '选择支持图片输入的模型，用于裁剪规划和复核。已有任务继续使用原模型', managedModelsShared: '连接与推理默认值沿用项目模型设置', manageModels: '打开设置', modelsEmpty: '暂无可用视觉模型，请在设置 → 模型中配置并启用图片输入', modelsLoadError: '读取已配置模型失败，请刷新重试', modelsPartial: '部分供应商暂不可用，其他已配置模型仍可选择', modelUnavailable: '原模型当前不可用，请重新选择已配置模型', visionOptions: '视觉设置',
   modelBackend: '模型调用方式', nativeLlm: '原生 LLM', compatibleLlm: '兼容 HTTP 接口', nativeProvider: '原生供应商标识', nativeLlmHint: '填写项目模型设置中已有的供应商标识，并选择支持图片的模型。凭据、流式输出和图片处理复用原生服务。',
   ...executionZh,
   currentProfile: '当前画像', profileReady: '已就绪', referencePurpose: '参考图片用于提炼风格，找图时将按当前画像匹配候选',
@@ -543,7 +535,7 @@ export const zh: typeof en = {
   galleryPublicHint: "无需账号即可搜索全站图片",
   galleryDefault: "默认",
   galleryDefaultSearch: "默认搜图账号",
-  gallerySetDefault: "设为搜图来源",
+  gallerySetDefault: '设为默认账号',
   galleryNoAccounts: "连接账号后，可查看该账号的收藏夹与收藏图片",
   galleryReconnect: "更新会话",
   galleryRemove: "移除连接",

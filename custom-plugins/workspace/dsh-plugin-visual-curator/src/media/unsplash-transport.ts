@@ -112,8 +112,8 @@ export class CurlUnsplashTransport implements UnsplashTransport {
   private cookies: string
   private nextAddress: string | undefined
   private clientVersion: Promise<string> | undefined
-  /** @param secret Account Cookie header or Netscape cookie content; absent permits public search. @param options Validated executable, user agent, connection timeout and read retry budget. */
-  constructor(secret: string | undefined, private readonly options: { curlBinary: string; userAgent: string; connectTimeoutMs: number; maxRetryAttempts: number }) {
+  /** @param secret Account Cookie header or Netscape cookie content; absent permits public search. @param options Validated executable, user agent, connection timeout, read retry budget and manual access-check policy. */
+  constructor(secret: string | undefined, private readonly options: { curlBinary: string; userAgent: string; connectTimeoutMs: number; maxRetryAttempts: number; stopOnAccessCheck?: boolean }) {
     this.cookies = secret ? normalizeCookie(secret) : ''
   }
 
@@ -238,6 +238,7 @@ export class CurlUnsplashTransport implements UnsplashTransport {
     if (response.status === 401 || response.status === 200 && !/json/i.test(response.headers['content-type'] ?? '')) {
       const text = response.bytes.toString('utf8'), match = /<script[^>]*id="anubis_challenge"[^>]*>([\s\S]*?)<\/script>/.exec(text)
       if (match) {
+        if (this.options.stopOnAccessCheck) throw failed('source-access-check')
         const { challenge } = challengeSchema.parse(JSON.parse(match[1]!)), digestPrefix = '0'.repeat(challenge.difficulty)
         const started = performance.now()
         let nonce = 0, digest = ''

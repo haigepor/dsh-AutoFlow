@@ -1,20 +1,18 @@
 ---
 kind: upgrade-guide
-description: Native Visual Curator analysis, search and direct crop no longer enforce model-call count limits.
+description: Native Visual Curator direct crop continues counting model calls without enforcing the configured model-call ceiling.
 ---
 
-# Native image-workflow call limits
+# Native direct-crop call limits
 
 English | [中文](guide.zh.md)
 
 ## Change
 
-Native Visual Curator analysis, search and direct crop count main, child and compaction requests without stopping at `limits.maxVisionCalls`. Native search also continues query planning beyond `limits.maxSearchPlanningRounds` and required independent reviews beyond `limits.maxSearchBoundaryReviews`. Existing source-page, candidate, download and concurrency quotas remain enforced. Matching rules, scoring and independent-review requirements remain in force.
-
-Resuming a saved native analysis, search or direct crop uses this admission policy while retaining its counters and frozen image requirements. Compatible-provider requests retain their configured model-call ceilings. No stored records require conversion.
+Native direct crop counts model requests without stopping at `limits.maxVisionCalls`. This admission policy also applies when eligible saved native direct crops resume with their existing counters and frozen image requirements. Compatible-provider requests retain their configured model-call ceilings. Download and concurrency limits still apply. Existing records require no conversion.
 
 ## Migration
 
-1. Update the Host and Visual Curator together, then restart the Profile when its current work is paused or finished. Keep `vision.provider`, `vision.model` and credential references. Existing call-limit fields remain useful for workflows that enforce them.
-2. Review `limits.maxSearchPages`, `limits.maxCandidates`, `limits.maxDownloadBytes`, `limits.maxConcurrentRequests` and `limits.maxBatchSubagents` before enabling scheduled native searches. A finite `maxVisionCalls` value does not impose a native model-call ceiling.
-3. Start a native task, or open its owning Session before resuming paused or interrupted work. Confirm that the task board reports `budget.limit: null` while physical-call counters continue increasing. Completed partial Runs remain readable; start a new batch for additional work. See the [plugin reference](../../../../custom-plugins/workspace/dsh-plugin-visual-curator/README.md) for dispatch and result-selection behavior.
+1. Update the Host and Visual Curator together, then restart the profile when its current work is paused or finished. Keep `vision.provider`, `vision.model` and credential references. Keep `limits.maxVisionCalls` for compatible-provider requests.
+2. Review `limits.maxDownloadBytes`, `limits.maxConcurrentRequests` and `limits.maxBatchSubagents` for new direct batches. These limits still apply even when the native model-call ceiling is disabled.
+3. Start a native direct-crop batch or resume an eligible saved batch from its owning session. Confirm that the native task board reports `budget.limit: null` and that physical-call counters increase as work runs. Completed partial runs remain readable. Start a new direct batch for additional work. See the [plugin reference](../../../../custom-plugins/workspace/dsh-plugin-visual-curator/README.md#wallpaper-workflow).

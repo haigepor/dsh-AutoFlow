@@ -4,7 +4,7 @@
 /** Original-ratio previews retain explicit loading, failure and manual retry states. */
 import type { WorkbenchText } from './workbench-locale.ts'
 import { curatorArtworkUrl } from './artwork.ts'
-import { sharedPreviewLoader, type PreviewLease } from './preview-loader.ts'
+import type { sharedPreviewLoader, PreviewLease } from './preview-loader.ts'
 import { sharedPreviewVisibility } from './preview-visibility.ts'
 
 const unavailableArtwork = curatorArtworkUrl('reference-unavailable-v1.webp')
@@ -12,7 +12,7 @@ const unavailableArtwork = curatorArtworkUrl('reference-unavailable-v1.webp')
 interface Props { src: string; href: string; alt: string; width: number; height: number; refreshKey: number; t: WorkbenchText; onPreview?: (() => void) | undefined; onSelect?: (() => void) | undefined; selected?: boolean; selectionDisabled?: boolean }
 
 /** @param React Host runtime. @param ui Existing project controls. @param loadPreview Profile-owned loader, shared with the entry when the page is a separate chunk. @returns A source-scoped preview opening the owner gallery or a native single-image dialog. */
-export function createReferencePreview(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives'), loadPreview = sharedPreviewLoader.load) {
+export function createReferencePreview(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives'), loadPreview: typeof sharedPreviewLoader.load) {
   function Preview({ src, href, alt, width, height, refreshKey, t, onPreview, onSelect, selected, selectionDisabled }: Props) {
     const [previewOpen, setPreviewOpen] = React.useState(false)
     const frame = React.useRef<HTMLDivElement>(null), currentUrl = React.useRef(''), failedAttempt = React.useRef<number | undefined>(undefined)

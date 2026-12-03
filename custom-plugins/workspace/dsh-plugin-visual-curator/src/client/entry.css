@@ -2635,3 +2635,16 @@ body:has([role='dialog'][aria-modal='true']) .vc-analysis-complete::before { ani
 .vc-scheduled-row-progress { line-height: 20px; overflow-wrap: anywhere; }
 .vc-scheduled-row-progress[data-status='running'] { color: var(--dsw-alias-label-primary); }
 .vc-scheduled-row-catalog { color: var(--dsw-alias-label-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.vc-crop-workbench-header { display: flex; justify-content: space-between; flex-wrap: wrap; padding-block: 6px; }
+.vc-crop-workbench-title { display: flex; align-items: center; min-inline-size: 0; gap: 8px; }
+.vc-crop-workbench-title h1 { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.vc-crop-workbench-header .vc-command-actions { margin-inline-start: auto; flex-wrap: wrap; }
+.vc-crop-workbench-body, .vc-crop-workbench-settings { flex: 1; min-inline-size: 0; min-block-size: 0; }
+.vc-crop-workbench-body:not([hidden]) { display: flex; flex-direction: column; }
+.vc-crop-workbench-settings { overflow: auto; padding: 20px 24px; }
+.vc-gallery-settings-preview { display: block; inline-size: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+@container vc-frame (max-width: 600px) {
+  .vc-crop-workbench-header { padding-inline: 12px; }
+  .vc-crop-workbench-settings { padding: 12px; }
+}

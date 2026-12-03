@@ -6,16 +6,16 @@ import { z } from 'zod'
 import type { ReactNode } from 'react'
 import { wallpaperAttemptReview, wallpaperCompositionEligible, wallpaperCanCancel, wallpaperImageWorkStatus, wallpaperPendingDecision, wallpaperExperienceSchema, wallpaperPlanSchema, wallpaperSettingsSchema, wallpaperViewSchema, wallpaperFailedStep, wallpaperVerdict, wallpaperBackgroundReview, wallpaperDownloadProgress, type WallpaperDownloadProgress, type WallpaperExperience, type WallpaperView, type WallpaperPlan, type WallpaperReview } from '../shared/wallpaper.ts'
 import { wallpaperGenerationCount, wallpaperGenerationOutcomeUnknown, wallpaperUnconfirmedSourceEdges } from '../shared/wallpaper.ts'
-import { backgroundResolutionSettingsSchema } from '../shared/background-resolution.ts'
-import type { SearchBatch } from '../shared/search-batches.ts'
+import type { DirectCropBatch } from '../shared/direct-crop.ts'
 import type { Json } from './contract.ts'
 import { jsonSchema } from '../shared/model.ts'
 import type { WorkbenchText } from './workbench-locale.ts'
+import { createSourcingPotentialTag } from './sourcing-adaptation.tsx'
 import { safeResourcePath } from './store.ts'
 import { wallpaperStage, workflowPhaseKeys, type WallpaperStep, type WorkflowPhase } from './workflow-node-state.ts'
 import { createWallpaperImageViewer, wallpaperGuidePixels, type WallpaperInspectionGuides } from './wallpaper-image-viewer.tsx'
 import { createSelectField } from './select-field.tsx'
-import { defaultImageModel, imageModelsForRoute, imageOptionsSchema, imageRouteReady, type ImageOptions } from './image-sources.ts'
+import { imageOptionsSchema } from './image-sources.ts'
 import { wallpaperRecovery, wallpaperBatchCanContinue, wallpaperCanDecide, wallpaperCanQueueRetry } from './wallpaper-recovery.ts'
 import { createWallpaperPlanEditor } from './wallpaper-plan-editor.tsx'
 import { wallpaperImageHistory, wallpaperReviewBoundaryEstimate, wallpaperReviewReasons } from './wallpaper-history.ts'
@@ -27,7 +27,7 @@ import { createWallpaperStageReasoning, wallpaperStageModelActivity } from './wa
 import { imageWorkflowGallery, imageWorkflowDetail, imageWorkflowPreviousReview, imageWorkflowClarity, imageWorkflowArtifact, imageWorkflowStageReached, imageWorkflowPresentationStages, imageWorkflowDecisionRecord, planningWindowStart, planningImagePhase, imageNavigationPageSize, imageWorkflowPhase, imageWorkflowStagePhase, type ImageWorkflowStage } from './workflow-image-branches.ts'
 
 /** Narrow operations used by canvas observation and explicit owner actions. */
-export type WallpaperOperation = 'local-reference-pick' | 'direct-crop-replace' | 'wallpaper-read' | 'wallpaper-start' | 'wallpaper-options' | 'wallpaper-control' | 'wallpaper-continue' | 'wallpaper-plan-update' | 'wallpaper-experience' | 'wallpaper-experience-action' | 'wallpaper-case'
+export type WallpaperOperation = 'local-reference-pick' | 'direct-crop-replace' | 'wallpaper-read' | 'wallpaper-options' | 'wallpaper-control' | 'wallpaper-continue' | 'wallpaper-plan-update' | 'wallpaper-experience' | 'wallpaper-experience-action' | 'wallpaper-case'
 /** Native transport retains the current authenticated profile and never accepts caller-supplied actors. */
 export type WallpaperInvoke = (operation: WallpaperOperation, args: Record<string, Json>, signal?: AbortSignal) => Promise<unknown>
 
@@ -81,8 +81,8 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
   }
   type CropPreview = { stage: 'original' | 'planning' | 'rendering'; label: string }
   type Preview = { src: string; crop?: CropPreview | undefined }
-  function useWallpaper(batch: SearchBatch | undefined, invoke: WallpaperInvoke | undefined, pollMs: number, pageSize: number, refreshKey = 0, windowSize = 1, pinnedRunId?: string, execution = false) {
-    const sourceId = batch && (batch.kind === 'search' || 'directCrop' in batch && batch.directCrop === true) ? batch.runId : '', enabled = !!invoke, latest = React.useRef(invoke); latest.current = invoke
+  function useWallpaper(batch: DirectCropBatch | undefined, invoke: WallpaperInvoke | undefined, pollMs: number, pageSize: number, refreshKey = 0, windowSize = 1, pinnedRunId?: string, execution = false) {
+    const sourceId = batch?.runId ?? '', enabled = !!invoke, latest = React.useRef(invoke); latest.current = invoke
     const current = React.useRef(sourceId); current.current = sourceId
     const [task, setTask] = React.useState<WallpaperView | null>(null), [page, setPage] = React.useState({ sourceId, offset: 0 }), [revision, refresh] = React.useState(0)
     const [resolvedPage, setResolvedPage] = React.useState<{ sourceId: string; runId: string | undefined; offset: number }>()
@@ -90,8 +90,8 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
     const windowStart = planningWindowStart(offset, windowSize)
     const [actionNotice, setActionNotice] = React.useState('')
     const [batchCommand, setBatchCommand] = React.useState<'pause' | 'resume' | 'cancel'>()
-    const [busy, setBusy] = React.useState(false), [error, setError] = React.useState(false), [settingsOpen, setSettingsOpen] = React.useState(false)
-    const [settings, setSettings] = React.useState(() => wallpaperSettingsSchema.parse({})), [models, setModels] = React.useState<{ id: string; name: string }[]>([]), [providers, setProviders] = React.useState<ImageOptions['providers']>([])
+    const [busy, setBusy] = React.useState(false), [error, setError] = React.useState(false)
+    const [settings, setSettings] = React.useState(() => wallpaperSettingsSchema.parse({}))
     const [preview, setImagePreview] = React.useState<Preview | null>(null), [planText, setPlanText] = React.useState<string | null>(null)
     const setPreview = (src: string | null, crop?: CropPreview) => setImagePreview(src ? { src, crop } : null)
     const [imageMenu, setImageMenu] = React.useState<{ src: string; x: number; y: number; origin: HTMLElement } | null>(null)
@@ -100,7 +100,7 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
     const [experience, setExperience] = React.useState<WallpaperExperience | null>(null), [experienceOpen, setExperienceOpen] = React.useState(false)
     const [sample, setSample] = React.useState<z.infer<typeof caseReply> | null>(null), [viewed, setViewed] = React.useState(false)
     const alive = React.useRef(true)
-    const working = React.useRef(false), operation = React.useRef({ sourceId, id: crypto.randomUUID() }), mutation = React.useRef({ key: '', id: '' })
+    const working = React.useRef(false), mutation = React.useRef({ key: '', id: '' })
     const [selectedRevision, setRevision] = React.useState({ image: '', revision: 0 })
     React.useEffect(() => { setDetails(null); setHistoryOpen(false) }, [sourceId, offset])
     const mutationId = (key: string) => { if (mutation.current.key !== key) mutation.current = { key, id: crypto.randomUUID() }; return mutation.current.id }
@@ -129,7 +129,7 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
               const src = resource(updated ?? value.itemIndex?.find(image => image.imageVersionId === imageId)?.previewPath)
               return src === previous.src ? previous : src ? { ...previous, src } : null
             })
-            poll = value ? active(value.status) || ['completed', 'failed'].includes(value.status) && Object.values(value.imageRetries ?? {}).some(retry => retry.status === 'queued') || Object.values(value.generationReceipts ?? {}).some(state => state === 'queued' || state === 'sent') || Object.values(value.serverTransfers ?? {}).some(transfer => transfer.status === 'uploading' || transfer.status === 'waiting' && transfer.current === true) : active(batch?.wallpaper?.status ?? '') || !!batch?.wallpaperRequested && !batch.postProcessingError && (active(batch.status) || batch.status === 'completed' && batch.matched > 0)
+            poll = value ? active(value.status) || ['completed', 'failed'].includes(value.status) && Object.values(value.imageRetries ?? {}).some(retry => retry.status === 'queued') || Object.values(value.generationReceipts ?? {}).some(state => state === 'queued' || state === 'sent') || Object.values(value.serverTransfers ?? {}).some(transfer => transfer.status === 'uploading' || transfer.status === 'waiting' && transfer.current === true) : active(batch?.wallpaper?.status ?? '') || !!batch && !batch.postProcessingError && (active(batch.status) || batch.status === 'completed' && batch.matched > 0)
           }
         }
         catch (error) { if (!controller.signal.aborted) { setError(true); if (renewedExpiry !== undefined) poll = false } }
@@ -151,8 +151,8 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
       document.addEventListener('visibilitychange', visibility)
       void read()
       return () => { controller.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', visibility) }
-    }, [sourceId, pinnedRunId, windowStart, windowSize, execution, revision, pollMs, refreshKey, enabled, batch?.status, batch?.matched, batch?.wallpaperRequested, batch?.wallpaper?.runId, batch?.wallpaper?.status, batch?.postProcessingError])
-    React.useEffect(() => { setBusy(false); setBatchCommand(undefined); setError(false); setSettingsOpen(false); setPlanText(null); setPreview(null); setImageMenu(null); setExperienceOpen(false); setSample(null) }, [sourceId])
+    }, [sourceId, pinnedRunId, windowStart, windowSize, execution, revision, pollMs, refreshKey, enabled, batch?.status, batch?.matched, batch?.wallpaper?.runId, batch?.wallpaper?.status, batch?.postProcessingError])
+    React.useEffect(() => { setBusy(false); setBatchCommand(undefined); setError(false); setPlanText(null); setPreview(null); setImageMenu(null); setExperienceOpen(false); setSample(null) }, [sourceId])
     const work = async (callback: (call: WallpaperInvoke) => Promise<void>) => {
       if (!latest.current || working.current) return
       working.current = true
@@ -167,11 +167,9 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
     const preparationSession = task?.sourceRunId === sourceId && (!pinnedRunId || task.runId === pinnedRunId) ? task.preparationSession : undefined
     const attempt = (selectedRevision.image === item?.imageVersionId ? item?.attempts.find(row => row.revision === selectedRevision.revision) : undefined) ?? item?.attempts.at(-1)
     const detailAttempt = detailVersion?.image === item?.imageVersionId ? item?.attempts.find(row => row.revision === detailVersion?.revision) ?? attempt : attempt
-    return { loading: !!sourceId && enabled && (resolvedPage?.sourceId !== sourceId || resolvedPage?.runId !== pinnedRunId || resolvedPage?.offset !== windowStart), value, item, cropTestSession, preparationSession, attempt, detailAttempt, setRevision: (value: { image: string; revision: number }) => setRevision(value), setDetailRevision: (value: { image: string; revision: number }) => setDetailVersion(value), sourceId, downloads: task?.sourceRunId === sourceId && (!pinnedRunId || task.runId === pinnedRunId) ? task.downloads ?? {} : {}, itemIndex: task?.sourceRunId === sourceId ? task.itemIndex : undefined, total: task?.sourceRunId === sourceId ? task.total : batch?.matched ?? 0, sourceCount: batch?.matched ?? 0, pageSize: Math.max(1, pageSize), windowStart, windowSize, enabled: !!invoke, busy, batchCommand, error, actionNotice, offset, settings, models, providers, settingsOpen, setSettingsOpen, setSettings, preview, setPreview, imageMenu, setImageMenu, openImageMenu: (src: string, event: import('react').MouseEvent<HTMLElement>) => { event.preventDefault(); event.stopPropagation(); setImageMenu({ src, x: event.clientX, y: event.clientY, origin: event.currentTarget }) }, planText, setPlanText, details, historyOpen, setHistoryOpen, experience, experienceOpen, setExperienceOpen, sample, setSample, viewed, setViewed,
+    return { loading: !!sourceId && enabled && (resolvedPage?.sourceId !== sourceId || resolvedPage?.runId !== pinnedRunId || resolvedPage?.offset !== windowStart), value, item, cropTestSession, preparationSession, attempt, detailAttempt, setRevision: (value: { image: string; revision: number }) => setRevision(value), setDetailRevision: (value: { image: string; revision: number }) => setDetailVersion(value), sourceId, downloads: task?.sourceRunId === sourceId && (!pinnedRunId || task.runId === pinnedRunId) ? task.downloads ?? {} : {}, itemIndex: task?.sourceRunId === sourceId ? task.itemIndex : undefined, total: task?.sourceRunId === sourceId ? task.total : batch?.matched ?? 0, sourceCount: batch?.matched ?? 0, pageSize: Math.max(1, pageSize), windowStart, windowSize, enabled: !!invoke, busy, batchCommand, error, actionNotice, offset, settings, preview, setPreview, imageMenu, setImageMenu, openImageMenu: (src: string, event: import('react').MouseEvent<HTMLElement>) => { event.preventDefault(); event.stopPropagation(); setImageMenu({ src, x: event.clientX, y: event.clientY, origin: event.currentTarget }) }, planText, setPlanText, details, historyOpen, setHistoryOpen, experience, experienceOpen, setExperienceOpen, sample, setSample, viewed, setViewed,
       setDetails(kind: WallpaperStep | 'clarity' | 'detail' | 'decision' | null, revision?: number) { setDetailVersion(kind && revision !== undefined && item ? { image: item.imageVersionId, revision } : undefined); setDetails(kind) },
       page(at: number) { const next = Math.max(0, at); if (next !== offset) { setPlanText(null); setDetails(null); setPreview(null); setImageMenu(null) } setPage({ sourceId, offset: next }) },
-      openSettings() { void work(async call => { const result = settingsReply.parse(await call('wallpaper-options', {})); if (current.current === sourceId) { operation.current = { sourceId, id: crypto.randomUUID() }; setSettings(result.settings); setModels(result.models); setProviders(result.providers); setSettingsOpen(true) } }) },
-      start() { const parsed = wallpaperSettingsSchema.safeParse(settings); if (!parsed.success) { setError(true); return } void work(async call => { await call('wallpaper-start', { operationId: operation.current.id, sourceRunId: sourceId, settings: jsonSchema.parse(parsed.data) }); if (current.current === sourceId) setSettingsOpen(false) }) },
       control(command: 'pause' | 'resume' | 'cancel') {
         if (!value) return
         void work(async call => {
@@ -258,7 +256,7 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
     </div>
   }
 
-  function ImageNavigator({ control, batch, t, onSelect }: { control: Controller; batch?: SearchBatch | undefined; t: WorkbenchText; onSelect(): void }) {
+  function ImageNavigator({ control, batch, t, onSelect }: { control: Controller; batch?: DirectCropBatch | undefined; t: WorkbenchText; onSelect(): void }) {
     const total = control.total || batch?.matched || batch?.images.length || 0
     const panel = React.useRef<HTMLElement>(null), drag = React.useRef<{ pointer: number; x: number; width: number; max: number } | null>(null)
     const widthKey = 'visual-curator:image-navigation-width:v1'
@@ -621,12 +619,25 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
       </div>
     </section>{summaryOpen && <ui.Modal open title={t('taskRunInformation')} onClose={() => setSummaryOpen(false)} closeLabel={t('close')}><div className="vc-task-summary-dialog">{summary}</div></ui.Modal>}{control.actionNotice && <p role="alert" className="vc-notice">{control.actionNotice}</p>}{control.error && <p role="alert" className="vc-notice">{t('wallpaperFailed')}</p>}</React.Fragment>
   }
+  const PotentialTag = createSourcingPotentialTag(React, ui)
+  function SourcingNote({ control, stage, t }: { control: Controller; stage: ImageWorkflowStage; t: WorkbenchText }) {
+    const { value, item } = control
+    if (!item || !value?.sourcingNotes || (stage !== 'original' && stage !== 'planning')) return null
+    const notes = value.sourcingNotes
+    const note = (item.originalId ? notes[item.originalId] : undefined) ?? notes[item.imageVersionId]
+    if (!note) return null
+    return <section className="vc-node-model-conclusion">
+      <div className="vc-flow-facts"><span>{t('sourcingAdaptationHint')}</span><PotentialTag potential={note.potential} t={t} /></div>
+      <p>{note.hint}</p>
+    </section>
+  }
   function UpcomingStepCard({ control, stage, t, waitingLabel }: { control: Controller; stage: ImageWorkflowStage; t: WorkbenchText; waitingLabel?: string | undefined }) {
     const previous = control.item ? imageWorkflowPreviousReview(control.item, control.attempt) : undefined
     const review = wallpaperAttemptReview(previous)
     const settings = stage === 'geometry' ? control.value?.settings : undefined
     return <div className="vc-flow-node-body vc-upcoming-step nodrag nopan">
       <strong>{previous ? t('wallpaperWaitingRework') : waitingLabel ?? t('wallpaperNextWaiting')}</strong>
+      <SourcingNote control={control} stage={stage} t={t} />
       {settings && <small className="vc-flow-muted">{t('wallpaperGeometryTarget')} {settings.width} × {settings.height} · {t('cropTestSafeArea')} {settings.safe.width} × {settings.safe.height}</small>}
       {previous && review && control.value && <section className="vc-stage-issue"><strong>{t('directCropPreviousReview')} · {t('wallpaperAttempt')} {previous.revision}</strong><p>{wallpaperReviewReasons(review, control.value.settings, t).join('；')}</p></section>}
     </div>
@@ -745,6 +756,7 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
     const showGallery = !enhancing && (stage !== 'final' || qualified) && imageWorkflowGallery(stage, item, attempt).some(slide => resource(value.resources[slide.id]))
     return <div className="vc-flow-node-body vc-image-step-card nodrag nopan nowheel" data-step={stage}><div className="vc-image-step-content">
       {showGallery ? <StageGallery key={item.imageVersionId + ':' + stage + ':' + attempt?.revision} stage={stage} control={control} t={t} showEvidence={stage !== 'reviewing'} /> : <ImageStepPreview preview={preview} full={full} label={previewLabel} waiting={kind === 'rendering' && !attempt?.outputId && item.status === 'rendering' && ['running', 'pausing', 'paused', 'interrupted'].includes(workStatus)} generating={kind === 'rendering' && !!attempt?.needsOutpaint && !!attempt.generation && !id && item.status === 'rendering'} enhancing={enhancing} progress={resolutionProgress} moving={moving} control={control} t={t} />}
+      <SourcingNote control={control} stage={stage} t={t} />
       {sourcePreview && <small className="vc-flow-muted">{t('wallpaperOriginalPreview')}</small>}
       {stage === 'planning' && attempt?.detailAnalysis && <small className="vc-flow-muted">{t(attempt.detailAnalysis.outcome === 'ready-for-edit' ? 'directCropDetailReady' : attempt.detailAnalysis.outcome === 'resolved' ? 'directCropDetailResolved' : attempt.detailAnalysis.outcome === 'violated' ? 'directCropDetailViolated' : 'directCropDetailUnresolved')}</small>}
       {ownIssue && stage !== 'reviewing' && !item.framingConflict && <section className="vc-stage-issue" role="alert"><strong>{t(item.reason === 'edit-limit' || item.reason === 'rework-limit' ? 'wallpaperLimitsStopped' : 'workflowStageFailure')}</strong><p>{issueMessage(item, t)}</p>{item.errorCode && <code>{item.errorCode}</code>}</section>}
@@ -1132,8 +1144,6 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
     const benchmarks = new Set(experience?.cases.filter(row => row.benchmark).map(row => row.familyId)).size
     const newFamilies = new Set(experience?.cases.filter(row => row.learningEligible && !experience.distilledFamilyIds.includes(row.familyId)).map(row => row.familyId)).size
     React.useEffect(() => { setCasePage(0) }, [control.sourceId, control.experienceOpen])
-    const numberFields = [['topBuffer', 'wallpaperTopBuffer', 0, 256], ['sideOverflow', 'wallpaperSideOverflow', 0, 258], ['bottomOverflow', 'wallpaperBottomOverflow', 0, 562], ['maxReworks', 'wallpaperReworks', 0, 5], ['maxEditsPerImage', 'wallpaperMaxEdits', 0, 5]] as const
-    const field = ([key, label, min, max]: (typeof numberFields)[number]) => <label key={key}><span>{t(label)}</span><input type="number" inputMode="numeric" step={1} min={min} max={max} value={control.settings[key]} onChange={event => control.setSettings({ ...control.settings, [key]: Number(event.currentTarget.value) })} /></label>
     const versionReason = (reason: string) => t(reason === 'benchmark-overlap' ? 'wallpaperOverlap' : reason === 'requires-new-generation' ? 'wallpaperNeedsGeneration' : reason === 'no-demonstrated-improvement' ? 'wallpaperNoImprovement' : reason === 'fixed-benchmarks-improved' ? 'wallpaperImproved' : 'wallpaperAwaitingBenchmarks')
     return <>
       <ui.Modal open={control.historyOpen} onClose={() => control.setHistoryOpen(false)} title={`${t('wallpaperImage')} ${control.offset + 1} · ${t('wallpaperHistoryTitle')}`} closeLabel={t('close')} className="vc-dialog vc-wallpaper-modal vc-image-history-modal" contentClassName="vc-image-history-shell">
@@ -1145,17 +1155,6 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
         {control.details === 'decision' ? <DecisionCard control={control} t={t} detailed /> : control.details === 'detail' ? <DetailInspectionCard control={control} t={t} detailed /> : control.item && ['needs-review', 'technical-failed'].includes(control.item.status) && control.attempt === control.item.attempts.at(-1) && control.details !== 'planning' && control.details !== 'rendering' && control.details !== 'clarity' && control.details !== 'reviewing' && wallpaperFailedStep(control.item) === control.details ? <FailureDetails control={control} t={t} /> : control.details === 'planning' ? <PlanningDetails control={control} t={t} /> : control.details === 'rendering' ? <RenderingDetails control={control} t={t} /> : control.details === 'reviewing' ? <ReviewDetails control={control} t={t} /> : control.details === 'clarity' ? <ClarityDetails control={control} t={t} /> : control.details && <WallpaperNode kind={control.details} control={control} t={t} single />}
         {control.details === 'reviewing' && control.attempt?.outputId && <p className="vc-flow-muted">{t('wallpaperReviewCurrentHint')}</p>}
         </div></div>
-      </ui.Modal>
-      <ui.Modal open={control.settingsOpen} onClose={() => control.setSettingsOpen(false)} title={t('wallpaperSettings')} closeLabel={t('close')} className="vc-dialog vc-wallpaper-modal vc-wallpaper-settings-modal" contentClassName="vc-wallpaper-settings-shell" footer={<div className="vc-wallpaper-dialog-actions"><ui.Button variant="outline" onClick={() => control.setSettingsOpen(false)}>{t('close')}</ui.Button><ui.Button variant="primary" disabled={control.busy || !imageRouteReady({ providers: control.providers }, control.settings)} onClick={control.start}>{t('wallpaperStartBatch')}</ui.Button></div>}>
-        <div className="vc-wallpaper-settings-content">
-          <div className="vc-wallpaper-output-summary"><div><span>{t('wallpaperOutputSpec')}</span><strong>{control.settings.width} × {control.settings.height}</strong></div><div><span>{t('wallpaperSafeSpec')}</span><strong>{control.settings.safe.width} × {control.settings.safe.height}</strong></div></div>
-          <p className="vc-flow-muted">{t('wallpaperAllResults')} · {control.sourceCount}</p>
-          <section className="vc-wallpaper-settings-section"><h3>{t('wallpaperSafeSection')}</h3><div className="vc-wallpaper-fields vc-wallpaper-safe-fields">{numberFields.slice(0, 3).map(field)}</div></section>
-          <section className="vc-wallpaper-settings-section"><h3>{t('wallpaperRetrySection')}</h3><div className="vc-wallpaper-fields">{numberFields.slice(3).map(field)}</div></section>
-          <section className="vc-wallpaper-settings-section"><h3>{t('wallpaperModelSection')}</h3><label className="vc-wallpaper-field"><span>{t('imageGenerationSource')}</span><SelectField label={t('imageGenerationSource')} value={control.settings.imageProvider} options={control.providers.map(provider => ({ value: provider.id, label: provider.name }))} onChange={imageProvider => control.setSettings({ ...control.settings, imageProvider, imageSourceId: '', imageModel: '' })} /></label><label className="vc-wallpaper-field"><span>{t('imageGenerationAccount')}</span><SelectField label={t('imageGenerationAccount')} value={control.settings.imageSourceId} options={[...(control.settings.imageProvider === 'autoflow-codex' ? [{ value: '', label: t('imageGenerationAutomaticAccount') }] : []), ...(control.providers.find(provider => provider.id === control.settings.imageProvider)?.sources ?? []).map(source => ({ value: source.id, label: `${source.name}${!source.available ? ` · ${t('unconfigured')}` : source.modelError ? ` · ${t('modelsLoadError')}` : ''}` }))]} onChange={imageSourceId => { const route = { imageProvider: control.settings.imageProvider, imageSourceId }; control.setSettings({ ...control.settings, imageSourceId, imageModel: defaultImageModel({ providers: control.providers }, route) }) }} /></label><label className="vc-wallpaper-field"><span>{t('wallpaperImageModel')}</span><SelectField label={t('wallpaperImageModel')} value={control.settings.imageModel} options={[{ value: '', label: t('wallpaperAutomaticModel') }, ...imageModelsForRoute({ providers: control.providers }, control.settings).map(model => ({ value: model.id, label: model.name }))]} onChange={imageModel => control.setSettings({ ...control.settings, imageModel })} /></label>{!imageModelsForRoute({ providers: control.providers }, control.settings).length && <p className="vc-flow-muted">{t('wallpaperNoImageModel')}</p>}</section>
-          <section className="vc-wallpaper-settings-section"><ui.Checkbox label={t('wallpaperBackgroundResolution')} checked={control.settings.imageProvider !== 'visual-curator-openai' && (control.settings.backgroundResolution?.enabled ?? true)} disabled={control.settings.imageProvider === 'visual-curator-openai'} onChange={enabled => control.setSettings({ ...control.settings, backgroundResolution: backgroundResolutionSettingsSchema.parse({ ...control.settings.backgroundResolution, enabled }) })} /><p className="vc-flow-muted">{t(control.settings.imageProvider === 'visual-curator-openai' ? 'imageGenerationNativeSizeHint' : 'wallpaperBackgroundResolutionHint')}</p></section>
-          {control.error && <p role="alert" className="vc-notice">{t('wallpaperInvalidSettings')}</p>}
-        </div>
       </ui.Modal>
       <ui.Modal open={control.planText !== null} onClose={() => control.setPlanText(null)} title={t('wallpaperEditPlan')} closeLabel={t('close')} className="vc-dialog vc-wallpaper-modal vc-plan-modal" contentClassName="vc-plan-modal-shell" footer={<div className="vc-plan-modal-footer">
         <div className="vc-plan-modal-validation" role={planMessage || control.error || !editorPlan ? 'alert' : 'status'}><ui.StateDot state={planMessage || control.error || !editorPlan ? 'error' : 'idle'} /><span>{t(planMessage ?? (control.error || !editorPlan ? 'wallpaperInvalidPlan' : !editorSource ? 'wallpaperPlanUnchecked' : 'wallpaperEditorReady'))}</span></div>
@@ -1196,5 +1195,5 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
       <ImageDialogs control={control} t={t} />
     </>
   }
-  return { useWallpaper, WallpaperNode, PlanningImageCard, ImageNavigator, ImageStepCard, DecisionCard, UpcomingStepCard, StepHistory, DownloadProgress, TaskElapsed, TaskStatus, Dialogs, ImageDialogs, ReviewTechnicalIssue, resource }
+  return { useWallpaper, WallpaperNode, PlanningImageCard, ImageNavigator, ImageStepCard, DecisionCard, UpcomingStepCard, SourcingNote, StepHistory, DownloadProgress, TaskElapsed, TaskStatus, Dialogs, ImageDialogs, ReviewTechnicalIssue, resource }
 }

@@ -3,6 +3,7 @@
 /** @jsxFrag React.Fragment */
 /** Human-confirmed cleanup retains every committed original, derivative and hidden historical reference. */
 import { z } from 'zod'
+import type { sharedPreviewLoader } from './preview-loader.ts'
 import { createReferencePreview } from './reference-preview.tsx'
 import { imageStorageViewSchema, imageStorageCleanedSchema, imageStorageCatalogSchema, type ImageStorageCatalog, type ImageStorageView } from '../shared/image-storage.ts'
 import type { DirectCropInvoke } from './direct-crop.tsx'
@@ -15,9 +16,9 @@ const directoryReply = z.union([z.strictObject({ directory: z.string() }), z.str
 const gibibyte = 1024 ** 3
 const size = (bytes: number) => bytes >= gibibyte ? `${(bytes / gibibyte).toFixed(3)} GiB` : `${(bytes / 1024 ** 2).toFixed(2)} MiB`
 
-/** @param React Shared React instance. @param ui Existing modal and form primitives. @returns Storage management dialog. */
-export function createImageStorageDialog(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
-  const ReferencePreview = createReferencePreview(React, ui)
+/** @param React Shared React instance. @param ui Existing modal and form primitives. @param loadPreview Profile-owned preview loader. @returns Storage management dialog. */
+export function createImageStorageDialog(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives'), loadPreview: typeof sharedPreviewLoader.load) {
+  const ReferencePreview = createReferencePreview(React, ui, loadPreview)
   const imageUrl = (id: string, thumbnail = false) => new URL(`api/visual-curator/resource?${new URLSearchParams({ storageFileId: id, ...(thumbnail ? { preview: 'thumbnail' } : {}) })}`, document.baseURI).href
   return function ImageStorageDialog({ invoke, actions, configuration, t, onClose, onChanged }: { invoke: DirectCropInvoke; actions: WorkbenchProps['actions']; configuration: ConfigurationView; t: WorkbenchText; onClose(): void; onChanged(): void }) {
     const [view, setView] = React.useState<ImageStorageView | null>(null), [busy, setBusy] = React.useState<'read' | 'clean' | 'save' | 'pick' | 'move' | 'files' | 'delete' | null>('read')

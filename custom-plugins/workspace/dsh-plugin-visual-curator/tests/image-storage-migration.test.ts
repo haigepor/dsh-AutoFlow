@@ -45,7 +45,7 @@ test('migration preserves image identities and hidden history, removes verified 
     const added = await f.files.importBytes(f.http.image)
     assert.deepEqual(await readFile(join(target, added.originalBlob.storageRef)), f.http.image, 'Later imports use the selected directory')
     await f.service.dispose()
-    restarted = new CuratorService(f.host, f.service.config, { providers: f.providers, openDomain: async files => new CuratorDomain(f.profileId, new DomainRepository(f.profileId, f.adapter), { verifyImage: async value => { await files.verifyReference(value.blob) } }) })
+    restarted = new CuratorService(f.host, f.service.config, { providers: f.providers, openDomain: async files => new CuratorDomain(f.profileId, new DomainRepository(f.profileId, f.adapter)) })
     await restarted.initialize()
     const value = imageStorageViewSchema.parse(await restarted.action({ operation: 'image-storage-read', args: {} }, f.actor, new AbortController().signal))
     assert.equal(value.directory, target)
@@ -97,7 +97,7 @@ test('a legacy failed preparation resumes the same operation with historical gap
     await mkdir(target); await prepareStorageDirectory(target, source, f.profileId, source)
     await f.repository.commit({ aggregateId: 'image-storage-location:v1', expectedRevision: 0, operationId: id, request: {}, records: [], state: toJson({ version: 1, directory: source, usage, migration: { id, status: 'failed', phase: 'preparing', sourceDirectory: source, targetDirectory: target, totalFiles: 0, totalBytes: 0, copiedFiles: 0, copiedBytes: 0, verifiedFiles: 0, verifiedBytes: 0, removedFiles: 0, removedBytes: 0, files: [], autoResume: false, errorCode: 'reference-unavailable' } }) })
     await f.service.dispose()
-    restarted = new CuratorService(f.host, f.service.config, { providers: f.providers, openDomain: async files => new CuratorDomain(f.profileId, new DomainRepository(f.profileId, f.adapter), { verifyImage: async value => { await files.verifyReference(value.blob) } }) })
+    restarted = new CuratorService(f.host, f.service.config, { providers: f.providers, openDomain: async files => new CuratorDomain(f.profileId, new DomainRepository(f.profileId, f.adapter)) })
     await restarted.initialize()
     await restarted.action({ operation: 'image-storage-migration-resume', args: { id } }, f.actor, new AbortController().signal)
     await f.jobs.drain()
@@ -165,7 +165,7 @@ test('host interruption preserves source images and startup resumes the durable 
     await entered.promise
     const stopped = f.service.dispose(); release.resolve(); await stopped
     assert.deepEqual(await readFile(join(source, image.originalBlob.storageRef)), f.referenceImage)
-    restarted = new CuratorService(f.host, f.service.config, { providers: f.providers, openDomain: async files => new CuratorDomain(f.profileId, new DomainRepository(f.profileId, f.adapter), { verifyImage: async value => { await files.verifyReference(value.blob) } }) })
+    restarted = new CuratorService(f.host, f.service.config, { providers: f.providers, openDomain: async files => new CuratorDomain(f.profileId, new DomainRepository(f.profileId, f.adapter)) })
     await restarted.initialize(); await f.jobs.drain()
     const view = imageStorageViewSchema.parse(await restarted.action({ operation: 'image-storage-read', args: {} }, f.actor, new AbortController().signal))
     assert.equal(view.directory, target); assert.equal(view.migration?.status, 'completed')

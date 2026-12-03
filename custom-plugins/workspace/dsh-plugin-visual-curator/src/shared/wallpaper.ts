@@ -1,3 +1,4 @@
+import { sourcingNotesSchema } from './sourcing.ts'
 import { sourceSegmentationEvidenceSchema } from './segmentation.ts'
 /** Versioned wallpaper settings, inferred scene evidence and resumable per-image progress. */
 import { z } from 'zod'
@@ -16,7 +17,6 @@ import { backgroundResolutionSettingsSchema, backgroundResolutionStateSchema } f
 import { wallpaperDecisionSettingsSchema, wallpaperDecisionRecordSchema } from './wallpaper-decision.ts'
 import { wallpaperBoundaryReviewNeeded, wallpaperClockContrastSchema, wallpaperProcessingSchema, wallpaperRepairPolicySchema, wallpaperGenerativeRepair, wallpaperPracticalAcceptance } from './wallpaper-policy.ts'
 import { wallpaperEdgeRepairEvidenceSchema, wallpaperFindingSchema, wallpaperFindingBlocksEditing, wallpaperRetainedUncertaintySchema } from './wallpaper-evidence.ts'
-import { styleMatchSchema } from './style-matching.ts'
 import { blobRefSchema, pixelRectSchema, runSchema, type Json, type RunRecord } from './model.ts'
 import { wallpaperCandidatePlacement, wallpaperObjectProtectionRegions, wallpaperProtectedBounds, wallpaperSourceRetryPlan } from './wallpaper-geometry.ts'
 import { formatLayoutFocusContainmentError, layoutFocusOverflows, type SourceDimensions } from './wallpaper-validation-diagnostics.ts'
@@ -371,6 +371,7 @@ export const wallpaperReviewV2Schema = wallpaperReviewSchema.extend({
   styleResults: z.array(z.strictObject({ ruleId: text, result: z.enum(['satisfied', 'violated', 'unknown', 'not-applicable']), reason: text, evidenceImageVersionIds: z.array(id) })),
 })
 /** V2 stored reviews retain the original model style opinion and the Host-derived fixed-policy result. */
+const styleMatchSchema = z.object({ policyVersion: z.literal('rule-coverage-v2'), verdict: z.enum(['matched', 'not-matched', 'unknown']), groupId: z.string().nullable(), satisfiedWeightRatio: z.number().min(0).max(1).nullable(), reasonCodes: z.array(z.string()) })
 export const wallpaperStoredReviewV2Schema = wallpaperReviewV2Schema.extend({ styleMatch: styleMatchSchema, modelStyleCheck: check })
 const subjectExtent = z.strictObject({ extent: z.enum(['complete', 'cut-off', 'occluded', 'not-applicable', 'unknown']), reason: text, imageVersionId: id })
 /** Independent whole-subject observations cannot be replaced by protected-region geometry or a favorable style score. */
@@ -928,6 +929,7 @@ export type WallpaperLiveModel = z.infer<typeof wallpaperLiveModelSchema>
 
 /** Read-only authorized canvas state, with image resources resolved by the existing resource endpoint. */
 export const wallpaperViewSchema = z.object({
+  sourcingNotes: sourcingNotesSchema.optional(),
   executionRecords: z.array(wallpaperExecutionRecordSchema).optional(),
   cropTest: cropTestViewSchema.optional(),
   preparationPreview: z.literal(true).optional(),

@@ -15,8 +15,6 @@ import { createDirectCropCanvas } from './direct-crop-canvas.tsx'
 import { serverImportViewSchema, type ServerImportView } from '../shared/server-queue.ts'
 import { defaultImageModel, imageModelsForRoute, imageOptionsSchema, imageRouteReady, type ImageOptions } from './image-sources.ts'
 import { createSelectField } from './select-field.tsx'
-import { createImageStorageDialog } from './image-storage.tsx'
-export { directCropVisible, directCropWorkspaceKey } from './workspace-mode.ts'
 
 /** Direct UI operations remain authenticated native actions, not a public server API. */
 export type DirectCropInvoke = (operation: string, args: Record<string, Json>, signal?: AbortSignal) => Promise<unknown>
@@ -99,10 +97,12 @@ const running = (status: string) => ['created', 'running', 'pausing', 'cancellin
 /** @param React Shared Host runtime. @param ui Existing project primitives. @returns Direct workbench and source picker. */
 export function createDirectCropPage(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
   const ServerQueue = createServerQueue(React, ui), Canvas = createDirectCropCanvas(React, ui), GalleryPicker = createGalleryReferenceDialog(React, ui)
-  const SelectField = createSelectField(React, ui), ImageStorageDialog = createImageStorageDialog(React, ui)
+  const SelectField = createSelectField(React, ui)
   const { Button, Modal, Input, Tag, StateDot, Checkbox, Menu } = ui
-  return function DirectCropPage({ configuration, actions, t, onBack, onManageAccounts, renderFactorySlot }: { configuration: ConfigurationView; actions: WorkbenchProps['actions']; t: WorkbenchText; onBack(): void; onManageAccounts(): void } & Pick<WorkbenchProps, 'renderFactorySlot'>) {
-    const scope = actions.directScope!(), key = `visual-curator:direct-route:${scope}`, invoke = actions.directCrop!
+  return function DirectCropPage({ configuration, actions, t, refreshKey, visible, focusRun, onManageAccounts, renderFactorySlot }: { configuration: ConfigurationView; actions: WorkbenchProps['actions']; t: WorkbenchText; refreshKey: number; visible: boolean; focusRun?: { runId: string; token: number }; onManageAccounts(): void } & Pick<WorkbenchProps, 'renderFactorySlot'>) {
+    const scope = configuration.ownerScopeId, key = `visual-curator:direct-route:${scope}`, invoke = actions.directCrop
+    const focusRunId = focusRun?.runId, focusToken = focusRun?.token
+    const appliedFocusToken = React.useRef<number | undefined>(undefined)
     const [route, setRoute] = React.useState<z.infer<typeof routeSchema>>(() => {
       try { return routeSchema.parse(JSON.parse(window.localStorage.getItem(key) ?? '{}')) }
       catch (error) { return { runId: '' } }
@@ -139,7 +139,6 @@ export function createDirectCropPage(React: typeof import('react'), ui: typeof i
     const cropTestWorkspace = selectedWorkspace ?? cropTest?.workspaceId ?? cropTestOptions?.defaultWorkspaceId
     const cropTestModel = cropTest?.model ?? cropTestOptions?.defaultModel
     const cropTestCanStart = !!cropTestOptions?.workspaces.some(workspace => workspace.id === cropTestWorkspace) && !!cropTestOptions.models.some(option => option.provider === cropTestModel?.provider && option.model === cropTestModel?.model)
-    const [storageOpen, setStorageOpen] = React.useState(false)
     const busy = pending !== null
     const imagePreferencesKey = `visual-curator:direct-image-routes:${scope}`
     const [imagePreferences, setImagePreferences] = React.useState(() => {
@@ -199,6 +198,7 @@ export function createDirectCropPage(React: typeof import('react'), ui: typeof i
       return () => controller.abort()
     }, [!!selection, configuration.revision, cropTestOptionsRevision, invoke])
     React.useEffect(() => {
+      if (!visible) return
       const controller = new AbortController(); let timer: ReturnType<typeof setTimeout> | undefined, reading = false
       const read = async () => {
         if (reading || document.hidden || controller.signal.aborted) return
@@ -207,21 +207,33 @@ export function createDirectCropPage(React: typeof import('react'), ui: typeof i
         try {
           const reply = listSchema.parse(await invoke('direct-crop-list', {}, controller.signal))
           let rows = reply.batches
-          if (selectedId.current && !rows.some(item => item.runId === selectedId.current)) {
-            const selected = listSchema.parse(await invoke('direct-crop-list', { runId: selectedId.current }, controller.signal))
+          const focusPending = focusRunId && focusToken !== undefined && focusToken !== appliedFocusToken.current
+          const requestedId = focusPending ? focusRunId : selectedId.current
+          if (requestedId && !rows.some(item => item.runId === requestedId)) {
+            const selected = listSchema.parse(await invoke('direct-crop-list', { runId: requestedId }, controller.signal))
             rows = [...rows, ...selected.batches]
           }
           if (controller.signal.aborted || version !== listVersion.current) return
           setBatches(previous => { const merged = loadedPages.current.size ? [...rows, ...previous.filter(item => !rows.some(row => row.runId === item.runId))] : rows; return JSON.stringify(previous) === JSON.stringify(merged) ? previous : merged }); setNextOffset(previous => loadedPages.current.size ? previous : reply.nextOffset); setReadError(''); setLoading(false); setBatchTotal(reply.total)
+          if (focusPending) {
+            if (rows.some(item => item.runId === focusRunId)) {
+              appliedFocusToken.current = focusToken
+              setRoute(current => current.runId === focusRunId ? current : { runId: focusRunId })
+              setExported(null)
+              setError('')
+            } else {
+              setReadError(t('directCropReadError'))
+            }
+          }
           setImports(previous => JSON.stringify(previous) === JSON.stringify(reply.imports) ? previous : reply.imports)
           if (awaitingImport || reply.imports.some(item => item.status === 'importing') || rows.some(item => running(item.wallpaper?.status ?? item.status))) timer = setTimeout(() => { void read() }, configuration.limits.pollIntervalMs)
         } catch (failure) { if (!controller.signal.aborted) { setReadError(directCropFailure(t, failure, 'directCropReadError')); setLoading(false) } }
         finally { reading = false }
       }
-      const visible = () => { clearTimeout(timer); if (!document.hidden) void read() }
-      document.addEventListener('visibilitychange', visible); void read()
-      return () => { controller.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', visible) }
-    }, [invoke, revision, configuration.limits.pollIntervalMs, t, awaitingImport])
+      const visibilityChanged = () => { clearTimeout(timer); if (!document.hidden) void read() }
+      document.addEventListener('visibilitychange', visibilityChanged); void read()
+      return () => { controller.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', visibilityChanged) }
+    }, [invoke, revision, refreshKey, visible, focusRunId, focusToken, configuration.limits.pollIntervalMs, t, awaitingImport])
     const choose = (source: DirectSelection, test?: DirectCropStart['cropTest'] | 'expansion' | 'preparation') => {
       request.current = null; retryAction.current = null; setLocalDetails(new Map()); setSelection(source)
       setSelectedWorkspace(undefined)
@@ -461,7 +473,7 @@ export function createDirectCropPage(React: typeof import('react'), ui: typeof i
     }
     const pageId = React.useId()
     return <section className="vc-direct-page" data-vc-direct-crop aria-label={t('directCrop')}>
-      <header className="vc-direct-pagebar" data-batch-open={!!batch || undefined}><div><Button size="sm" variant="ghost" onClick={() => batch ? setRoute({ runId: '' }) : onBack()}><ui.IconChevronLeftOutlineRegular size={16} />{t(batch ? 'directCropBatches' : 'directCropBack')}</Button><span className="vc-direct-page-title" title={batch?.name}>{batch ? batch.name : t('directCrop')}</span><Tag tone="neutral">{t(batch?.previewCompletion ? 'previewCompletionTitle' : batch?.preparationPreview ? 'preparationPreview' : batch?.previewQualityReview ? 'previewQualityReview' : batch?.cropTest ? 'cropTest' : batch?.expansionTest ? 'expansionTest' : 'directCropTemplate')}</Tag></div><div>
+      <header className="vc-direct-pagebar" data-batch-open={!!batch || undefined}><div><>{batch && <Button size="sm" variant="ghost" onClick={() => setRoute({ runId: '' })}><ui.IconChevronLeftOutlineRegular size={16} />{t('directCropBatches')}</Button>}<h2 className="vc-direct-page-title">{batch?.name ?? t('directCropBatches')}</h2>{batch && <Tag tone="neutral">{t(batch?.previewCompletion ? 'previewCompletionTitle' : batch?.preparationPreview ? 'preparationPreview' : batch?.previewQualityReview ? 'previewQualityReview' : batch?.cropTest ? 'cropTest' : batch?.expansionTest ? 'expansionTest' : 'directCropTemplate')}</Tag>}</></div><div>
         {batch ? !batch.preparationPreview && !batch.cropTest && !batch.expansionTest && !batch.previewQualityReview && <Button size="sm" variant="outline" disabled={busy || !batch.wallpaper?.passed} onClick={() => { void exportBatch() }}>{t('directCropExport')}</Button> : <>
           <Button hidden variant="outline" disabled={busy} onClick={() => choose({ kind: 'local', files: [] }, 'preparation')}>{t('preparationPreview')}</Button>
           <Button hidden variant="outline" disabled={busy} onClick={() => choose({ kind: 'local', files: [] }, {})}>{t('cropTest')}</Button>
@@ -482,14 +494,12 @@ export function createDirectCropPage(React: typeof import('react'), ui: typeof i
             anchor={<Button className="vc-direct-main-action" variant="primary" disabled={busy} aria-haspopup="menu" aria-expanded={importMenuOpen} onClick={() => setImportMenuOpen(value => !value)}><ui.IconPlusOutlineRegular size={16} />{t('directCropAddImages')}<ui.IconChevronDownOutlineRegular size={12} /></Button>}
           /></>}
         {batch?.origin === 'server' && <Button size="sm" variant="outline" onClick={() => setServerOpen(true)}>{t('serverQueue')}</Button>}
-        <Button className="vc-direct-main-action" variant="outline" onClick={() => setStorageOpen(true)}><ui.IconFolderOpenOutlineRegular size={14} />{t('imageStorageTitle')}</Button>
-        <Button variant="ghost" size="sm" disabled={loading || busy} onClick={reloadBatches}><ui.IconRefreshOutlineRegular size={14} />{t('refresh')}</Button>
       </div></header>
       {readError && <div className="vc-notice" role="alert">{readError}<Button size="sm" onClick={() => refresh(value => value + 1)}>{t('retry')}</Button></div>}
       {error && !selection && <div className="vc-notice" role="alert">{error}{retryAction.current && <Button size="sm" disabled={busy} onClick={() => { const retry = retryAction.current; if (retry === 'file' || retry === 'folders') void local(retry); else if (retry === 'export') void exportBatch(); else if (retry === 'more') void more() }}>{t('retry')}</Button>}</div>}
       {exported && <div className="vc-direct-export-status" role="status"><span>{t('directCropExported').replace('{count}', String(exported.files))} · {t('directCropExcluded').replace('{count}', String(exported.excluded))}</span><code>{exported.directory}</code></div>}
       {!configuration.visionConfigured && !batch?.preparationPreview && !batch?.cropTest && !batch?.expansionTest && !batch?.previewQualityReview && !choosingVisionSession && <div className="vc-notice">{t('directCropModelRequired')}</div>}
-      {batch ? <Canvas key={batch.runId} refreshKey={revision} onServer={() => setServerOpen(true)} batch={batch} invoke={invoke} scope={scope} pollMs={configuration.limits.pollIntervalMs} pageSize={configuration.limits.pageSize} t={t} imageVersionId={route.imageVersionId} onImage={onImage} onTask={onTask} reviewPreviews={reviewPreviews} actionPending={busy} reviewStarting={pending === 'preview-review'} liveConversation={actions.liveConversation} batchSidebar={actions.batchSidebar} renderFactorySlot={renderFactorySlot} /> : <div className="vc-direct-batches">
+      {batch ? <Canvas key={batch.runId} refreshKey={revision + refreshKey} onServer={() => setServerOpen(true)} batch={batch} invoke={invoke} scope={scope} pollMs={configuration.limits.pollIntervalMs} pageSize={configuration.limits.pageSize} t={t} imageVersionId={route.imageVersionId} onImage={onImage} onTask={onTask} reviewPreviews={reviewPreviews} actionPending={busy} reviewStarting={pending === 'preview-review'} liveConversation={actions.liveConversation} batchSidebar={actions.batchSidebar} renderFactorySlot={renderFactorySlot} /> : <div className="vc-direct-batches">
         <div className="vc-direct-table-toolbar"><div><Checkbox checked={allChecked} label={t('directCropSelectVisible')} disabled={busy || !selectable.length} onChange={checkVisible} /><span role="status">{t('directCropSelectionCount').replace('{selected}', String(checkedRows.length)).replace('{total}', String(batchTotal + imports.length + admissionRows.length))}</span>{checkedRows.length > 0 && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setCheckedIds(new Set())}>{t('directCropClearSelection')}</Button>}</div><div><Button size="sm" variant="outline" disabled={busy || !checkedRows.length} onClick={() => openRemoval('selected', checkedRows)}><ui.IconTrashOutlineRegular size={14} />{t('directCropDeleteSelected')}</Button><Button size="sm" variant="ghost" className="vc-direct-delete-all" disabled={busy || !batchTotal && !imports.length} onClick={() => { void prepareAll() }}>{preparingAll && <StateDot state="ongoing" />}{t(preparingAll ? 'directCropDeletePreparing' : 'directCropDeleteAll')}</Button></div></div>
         {deleteNotice && !deleteTarget && <p className="vc-direct-delete-notice" role="status">{deleteNotice}</p>}
         {deleteError && !deleteTarget && <p className="vc-notice" role="alert">{deleteError}</p>}
@@ -529,8 +539,7 @@ export function createDirectCropPage(React: typeof import('react'), ui: typeof i
         </div>
       </Modal>
       {serverOpen && <ServerQueue saveCredential={actions.saveCredential} ready={configuration.visionConfigured} invoke={invoke} t={t} pollMs={configuration.limits.pollIntervalMs} limit={configuration.limits.maxImportFiles} onClose={() => { setServerOpen(false); refresh(value => value + 1) }} onSelected={value => choose({ kind: 'server', ...value })} onStarted={runId => { setServerOpen(false); setLoading(true); setRoute({ runId: '' }); refresh(value => value + 1) }} />}
-      {galleryOpen && <GalleryPicker purpose="originals" config={configuration} actions={actions} t={t} onClose={() => setGalleryOpen(false)} onManageAccounts={() => { setGalleryOpen(false); onManageAccounts() }} onSelect={(accountId, photos) => choose({ kind: 'gallery', accountId, photos: photos.map(photo => ({ id: photo.id, title: photo.title, width: photo.width, height: photo.height, referenceUrl: photo.referenceUrl, thumbnailUrl: photo.thumbnailUrl })) })} />}
-      {storageOpen && <ImageStorageDialog configuration={configuration} actions={actions} invoke={invoke} t={t} onClose={() => setStorageOpen(false)} onChanged={() => refresh(value => value + 1)} />}
+      {galleryOpen && <GalleryPicker config={configuration} actions={actions} t={t} onClose={() => setGalleryOpen(false)} onManageAccounts={() => { setGalleryOpen(false); onManageAccounts() }} onSelect={(accountId, photos) => choose({ kind: 'gallery', accountId, photos: photos.map(photo => ({ id: photo.id, title: photo.title, width: photo.width, height: photo.height, referenceUrl: photo.referenceUrl, thumbnailUrl: photo.thumbnailUrl })) })} />}
       <Modal open={!!selection} onClose={closeImport} title={t(choosingPreparation ? 'preparationPreview' : choosingCropTest ? 'cropTest' : choosingExpansionTest ? 'expansionTest' : 'directCropImport')} closeLabel={t('close')} className="vc-dialog vc-direct-import-modal" footer={<div className="vc-direct-dialog-actions"><Button variant="outline" onClick={closeImport}>{t('cancel')}</Button><Button variant="primary" disabled={busy || !files.length || files.some(file => !!file.issue) || !name.trim() || choosingVisionSession && (files.length > configuration.limits.maxImportFiles || !cropTestCanStart) || !choosingVisionSession && !configuration.visionConfigured || !canStartWithImageRoute} onClick={() => { void start() }}>{busy && <StateDot state="ongoing" />}{t(choosingPreparation ? 'preparationPreviewStart' : choosingCropTest ? 'cropTestStart' : choosingExpansionTest ? 'expansionTestStart' : selection?.kind === 'server' ? 'serverStart' : 'directCropStart')}</Button></div>}>
         <div className="vc-direct-import-body">
           <label className="vc-direct-name" htmlFor={pageId + '-name'}>{t('directCropName')}<Input id={pageId + '-name'} value={name} disabled={busy} maxLength={160} onChange={event => setName(event.currentTarget.value)} /></label>

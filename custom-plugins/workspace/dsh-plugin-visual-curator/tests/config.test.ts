@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { resolveConfig, resolveCurrentConfig, reviewerRevision, searchScreeningPolicySchema } from '../src/host/config.ts'
+import { resolveConfig, resolveCurrentConfig, configRevision } from '../src/host/config.ts'
+import { projectConfiguration } from '../src/host/projection.ts'
 
 test('current storage retry settings resolve independently of model and source retries', () => {
   const legacy = resolveConfig({})
@@ -25,29 +26,15 @@ test('only current settings default the passive image catalog failure cache', ()
   for (const imageCatalogFailureTtlMs of [-1, 0.5, 300_001]) assert.throws(() => resolveConfig({ limits: { imageCatalogFailureTtlMs } }))
 })
 
-test('crop-readiness defaults apply to new configuration while frozen settings and explicit off remain unchanged', () => {
-  assert.equal(resolveConfig({}).searchCropReadiness, undefined)
-  assert.deepEqual(resolveCurrentConfig({}).searchCropReadiness, { mode: 'prioritize', directBonus: 0.08, preserveReferenceSubject: true })
-  assert.deepEqual(resolveCurrentConfig({ searchCropReadiness: { mode: 'off', directBonus: 0.03, preserveReferenceSubject: false } }).searchCropReadiness, { mode: 'off', directBonus: 0.03, preserveReferenceSubject: false })
-  for (const searchCropReadiness of [{ mode: 'strict' }, { directBonus: -0.01 }, { directBonus: 1.01 }]) assert.throws(() => resolveCurrentConfig({ searchCropReadiness }))
-})
-
-test('visual retrieval defaults apply to current configuration and preserve explicit choices', () => {
-  const legacy = resolveConfig({})
-  const keys = ['searchVisualSeedLimit', 'searchRelatedSeedMinSimilarity', 'searchRelatedPerSeedLimit'] as const
-  for (const key of keys) assert.equal(Object.hasOwn(legacy.limits, key), false)
-  assert.equal(Object.hasOwn(legacy.source.unsplash, 'searchOrderBy'), false)
-
-  const current = resolveCurrentConfig(legacy)
-  assert.deepEqual(keys.map(key => current.limits[key]), [4, 0.7, 8])
-  assert.equal(current.source.unsplash.searchOrderBy, 'relevant')
-
-  const input = { limits: { searchVisualSeedLimit: 0, searchRelatedSeedMinSimilarity: 0, searchRelatedPerSeedLimit: 2 }, source: { unsplash: { searchOrderBy: 'editorial' } } }
-  for (const resolve of [resolveConfig, resolveCurrentConfig]) {
-    const chosen = resolve(input)
-    assert.deepEqual(keys.map(key => chosen.limits[key]), [0, 0, 2])
-    assert.equal(chosen.source.unsplash.searchOrderBy, 'editorial')
-  }
+test('sourcing retrieval defaults and explicit choices share the current limits', () => {
+  const current = resolveCurrentConfig({})
+  assert.equal(current.limits.sourcingDefaultSearchMode, 'hybrid')
+  assert.equal(current.limits.sourcingDefaultTargetPassedCount, 10)
+  assert.equal(current.limits.sourcingVisualSeedLimit, 3)
+  const chosen = resolveCurrentConfig({ limits: { sourcingDefaultSearchMode: 'keyword', sourcingDefaultTargetPassedCount: 7, sourcingVisualSeedLimit: 2 } })
+  assert.equal(chosen.limits.sourcingDefaultSearchMode, 'keyword')
+  assert.equal(chosen.limits.sourcingDefaultTargetPassedCount, 7)
+  assert.equal(chosen.limits.sourcingVisualSeedLimit, 2)
 })
 
 test('original imports default to 100 MiB without changing explicit limits or vision budgets', () => {
@@ -82,20 +69,6 @@ test('current wallpaper limits upgrade the former defaults once and retain expli
   assert.throws(() => resolveConfig({ wallpaper: { maxEditsPerImage: 6 } }))
 })
 
-test('new searches resolve bounded pools without changing legacy reviewer or frozen configuration', () => {
-  const legacy = resolveConfig({})
-  assert.equal('searchScreening' in legacy, false)
-  assert.deepEqual(resolveConfig(JSON.parse(JSON.stringify(legacy))), legacy)
-  const current = resolveCurrentConfig(legacy)
-  assert.deepEqual(current.searchScreening, { candidatePoolSize: 50, batchSize: 6, maxScreeningImageEdge: 384 })
-  const alternate = resolveCurrentConfig({ ...current, searchScreening: { candidatePoolSize: 100, batchSize: 4, maxScreeningImageEdge: 512 } })
-  assert.equal(reviewerRevision(alternate), reviewerRevision(current))
-  assert.equal(resolveCurrentConfig({ searchScreening: { enabled: false } }).searchScreening?.enabled, false)
-  assert.deepEqual(searchScreeningPolicySchema.parse({ version: 1, ...alternate.searchScreening }), { version: 1, candidatePoolSize: 100, batchSize: 4, maxScreeningImageEdge: 512 })
-  for (const searchScreening of [{ candidatePoolSize: 30 }, { batchSize: 0 }, { batchSize: 17 }, { maxScreeningImageEdge: 127 }, { maxScreeningImageEdge: 1025 }]) assert.throws(() => resolveCurrentConfig({ searchScreening }))
-  assert.throws(() => searchScreeningPolicySchema.parse({ version: 1 }))
-})
-
 test('batch view cache limits have validated deployment defaults and support disabling', () => {
   assert.equal(resolveConfig({}).limits.batchCacheTtlMs, 60000)
   assert.equal(resolveConfig({}).limits.batchCacheMaxViews, 8)
@@ -118,15 +91,15 @@ test('gallery cache deployment limits default independently and reject non-posit
   for (const cache of [{ ttlMs: 0 }, { maxPages: -1 }, { maxBytes: 0 }]) assert.throws(() => resolveConfig({ source: { unsplash: { cache } } }))
 })
 
-test('reasoning effort is optional, validated and part of the reviewer identity', () => {
+test('reasoning effort is optional, validated and part of the configuration revision', () => {
   const plain = resolveConfig({})
   assert.equal('reasoningEffort' in plain.vision, false)
   const low = resolveConfig({ vision: { reasoningEffort: 'low' } })
   assert.equal(low.vision.reasoningEffort, 'low')
-  assert.notEqual(reviewerRevision(low), reviewerRevision(plain))
+  assert.notEqual(configRevision(low), configRevision(plain))
   const reset = resolveConfig({ vision: { ...low.vision, reasoningEffort: null } })
   assert.equal('reasoningEffort' in reset.vision, false)
-  assert.equal(reviewerRevision(reset), reviewerRevision(plain))
+  assert.equal(configRevision(reset), configRevision(plain))
   assert.throws(() => resolveConfig({ vision: { reasoningEffort: 'unsupported' } }))
 })
 
@@ -166,30 +139,12 @@ test('allowed media and local vision destinations accept only canonical origins 
   assert.equal(config.vision.localOrigin, 'http://127.0.0.1:8080')
 })
 
-test('reviewer identity changes with model sampling, output limits and reference selection', () => {
-  const base = resolveConfig({ vision: { endpoint: 'https://vision.example.test/chat', model: 'vision-a', vendorVersion: 'version-a' } })
-  const identity = reviewerRevision(base)
-  assert.equal(reviewerRevision(resolveConfig(structuredClone(base))), identity)
-  for (const limits of [{ visionTemperature: 0.5 }, { maxVisionOutputTokens: base.limits.maxVisionOutputTokens + 1 },
-    { maxReferenceImages: base.limits.maxReferenceImages + 1 }, { maxReferenceBytes: base.limits.maxReferenceBytes + 1 }]) {
-    assert.notEqual(reviewerRevision(resolveConfig({ ...base, limits: { ...base.limits, ...limits } })), identity)
-  }
-  assert.notEqual(reviewerRevision(resolveConfig({ ...base, vision: { ...base.vision, model: 'vision-b' } })), identity)
-  assert.notEqual(reviewerRevision(resolveConfig({ ...base, vision: { ...base.vision, vendorVersion: 'version-b' } })), identity)
-  assert.equal(reviewerRevision(resolveConfig({ ...base, limits: { ...base.limits, pollIntervalMs: 3000, pageSize: 30, deadlineMs: base.limits.deadlineMs + 1 } })), identity)
-})
-test('dataset cache budgets are independently configurable and may disable reuse', () => {
-  const defaults = resolveConfig({}).limits
-  assert.deepEqual([defaults.datasetCacheTtlMs, defaults.datasetCacheMaxViews, defaults.datasetCacheMaxBytes], [60000, 8, 16 * 1024 * 1024])
-  const disabled = resolveConfig({ limits: { datasetCacheTtlMs: 0, datasetCacheMaxViews: 0, datasetCacheMaxBytes: 0 } }).limits
-  assert.deepEqual([disabled.datasetCacheTtlMs, disabled.datasetCacheMaxViews, disabled.datasetCacheMaxBytes], [0, 0, 0])
-  for (const limits of [{ datasetCacheTtlMs: -1 }, { datasetCacheTtlMs: 3600001 }, { datasetCacheMaxViews: 65 }, { datasetCacheMaxBytes: -1 }, { datasetCacheMaxBytes: 128 * 1024 * 1024 + 1 }]) assert.throws(() => resolveConfig({ limits }))
-})
 
-test('analysis task summaries use validated entry and byte limits without retaining complete runs', () => {
-  const limits = resolveConfig({}).limits
-  assert.deepEqual([limits.analysisTaskCacheMaxEntries, limits.analysisTaskCacheMaxBytes], [128, 1024 * 1024])
-  const disabled = resolveConfig({ limits: { analysisTaskCacheMaxEntries: 0, analysisTaskCacheMaxBytes: 0 } }).limits
-  assert.deepEqual([disabled.analysisTaskCacheMaxEntries, disabled.analysisTaskCacheMaxBytes], [0, 0])
-  for (const limits of [{ analysisTaskCacheMaxEntries: -1 }, { analysisTaskCacheMaxEntries: 4097 }, { analysisTaskCacheMaxBytes: -1 }, { analysisTaskCacheMaxBytes: 32 * 1024 * 1024 + 1 }]) assert.throws(() => resolveConfig({ limits }))
+test('legacy search settings load without affecting current settings or the public projection', () => {
+  const saved = { searchScreening: { enabled: false, candidatePoolSize: 50, batchSize: 6 }, searchCropReadiness: { mode: 'off' }, compaction: { enabled: true } }
+  assert.deepEqual(resolveConfig(saved), resolveConfig({}))
+  const config = resolveCurrentConfig(saved)
+  assert.deepEqual(config, resolveCurrentConfig({}))
+  const view = projectConfiguration(config, 'fixture', { source: true, vision: true })
+  for (const key of Object.keys(saved)) assert.equal(Object.hasOwn(view, key), false)
 })

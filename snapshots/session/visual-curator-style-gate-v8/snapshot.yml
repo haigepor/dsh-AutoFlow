@@ -1,11 +1,12 @@
 version: 1
 scenario: visual-curator-style-gate-v8
 profile: headless
-composition: visual-curator-style-gate-v8
+composition: visual-curator-current
 recording: authored
+sessionFormat:
+  version: 4
+  coverage: [retired-tools]
 header:
-  class: visual-curator-style-gate-v8
-  pin: true
-  changes: 0
+  class: visual-curator-current
 replay:
   override: true

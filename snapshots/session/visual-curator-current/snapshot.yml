@@ -1,0 +1,10 @@
+version: 1
+scenario: visual-curator-current
+profile: headless
+composition: visual-curator-current
+recording: authored
+header:
+  class: visual-curator-current
+  pin: true
+replay:
+  override: true

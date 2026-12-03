@@ -32,7 +32,7 @@ export function originalRequestBounds(config: CuratorConfig, context: Pick<WorkC
 
 /** @param config Frozen limits. @param context Durable owner. @param signal Attempt cancellation. @param onMetadata Durable native request recorder. @returns Native and legacy bounds sharing one download budget. */
 export function visionBounds(config: CuratorConfig, context: WorkContext, signal: AbortSignal, onMetadata: (metadata: Json) => Promise<void>): VisionBounds {
-  return { ...requestBounds(config, context), signal, onMetadata, ...(context.visionSession ? { askSession: context.visionSession, schemaLocation: 'submission-tool-v1' as const } : {}), reserveDownload: async requested => {
+  return { ...requestBounds(config, context), signal, onMetadata, reserveDownload: async requested => {
     const maxBytes = Math.min(requested, context.ledger.remainingBytes())
     if (maxBytes <= 0) throw new CuratorError('budget-exhausted', 'vision-images', 'The saved image download budget is exhausted.')
     await context.ledger.reserve('download', maxBytes)
@@ -87,18 +87,19 @@ export class ProviderFactory {
   }
   /** Drain profile-owned DNS requests without disposing native LLM or credential services. */
   async dispose(): Promise<void> { await Promise.all([...this.mediaClients.values()].map(client => client.dispose())); this.mediaClients.clear() }
-  /** @param config Frozen deployment settings. @param accountId Saved account, or absent for public search. @param provisionalRef Human-only connection check. @param provisionalCookie Unsaved session used only during that check. @returns An isolated Web API client. */
-  async gallery(config: CuratorConfig, accountId?: string, provisionalRef?: string, provisionalCookie?: string): Promise<UnsplashApi> {
+  /** @param config Frozen deployment settings. @param accountId Saved account, or absent for public search. @param provisionalRef Human-only connection check. @param provisionalCookie Unsaved session used only during that check. @param options Whether website access checks must stop for manual completion. @returns An isolated Web API client. */
+  async gallery(config: CuratorConfig, accountId?: string, provisionalRef?: string, provisionalCookie?: string, options?: { stopOnAccessCheck?: boolean }): Promise<UnsplashApi> {
+    const stopOnAccessCheck = options?.stopOnAccessCheck === true
     const account = accountId ? config.source.unsplash.accounts.find(item => item.id === accountId) : undefined
     if (accountId && !account) throw new CuratorError('invalid-input', 'gallery', 'The selected gallery account is unavailable.')
     const ref = provisionalRef ?? account?.credentialRef
     const credential = provisionalCookie === undefined && ref ? await this.credentials.resolve(credentialRef(ref)) : undefined
     if (ref && !credential && provisionalCookie === undefined) throw new CuratorError('configuration-required', 'gallery', 'Save this gallery account session in credentials first.')
     const secret = provisionalCookie ?? credential?.value
-    const key = accountId ?? provisionalRef ?? 'public', signature = createHash('sha256').update(JSON.stringify({ secret, curlBinary: config.source.unsplash.curlBinary, userAgent: config.source.unsplash.userAgent, connectTimeoutMs: config.source.unsplash.connectTimeoutMs, readRetryAttempts: config.source.unsplash.readRetryAttempts })).digest('hex')
+    const key = `${accountId ?? provisionalRef ?? 'public'}${stopOnAccessCheck ? ':stop-on-access-check' : ''}`, signature = createHash('sha256').update(JSON.stringify({ secret, stopOnAccessCheck, curlBinary: config.source.unsplash.curlBinary, userAgent: config.source.unsplash.userAgent, connectTimeoutMs: config.source.unsplash.connectTimeoutMs, readRetryAttempts: config.source.unsplash.readRetryAttempts })).digest('hex')
     const cached = this.galleryClients.get(key)
     if (cached?.signature === signature) return cached.api
-    const api = new UnsplashApi(new CurlUnsplashTransport(secret, { ...config.source.unsplash, maxRetryAttempts: config.source.unsplash.readRetryAttempts }))
+    const api = new UnsplashApi(new CurlUnsplashTransport(secret, { ...config.source.unsplash, maxRetryAttempts: config.source.unsplash.readRetryAttempts, ...(stopOnAccessCheck ? { stopOnAccessCheck: true } : {}) }))
     this.galleryClients.set(key, { signature, api })
     return api
   }

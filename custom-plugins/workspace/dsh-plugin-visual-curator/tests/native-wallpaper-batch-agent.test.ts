@@ -1,3 +1,4 @@
+import { hostSessions } from './helpers/host-sessions.ts'
 /** Scripted models exercise the shipped native main loop, delegation tools, image claims and authoritative receipts. */
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -1197,9 +1198,9 @@ test('a conversational native main delegates across images, corrects tool errors
       await service.ensure(bound, 'Wait for native completion before reuse', signal, budget)
       const main = owner.agents.get(brandString<SessionId>(bound.sessionId)); assert.ok(main)
       const waiting = Promise.withResolvers<void>()
-      const closing = Promise.withResolvers<void>(), continueClose = Promise.withResolvers<void>(), nativeFlush = owner.sessions.flush.bind(owner.sessions)
+      const closing = Promise.withResolvers<void>(), continueClose = Promise.withResolvers<void>(), nativeFlush = hostSessions(owner.sessions).flush.bind(hostSessions(owner.sessions))
       let closingChild: SessionId | undefined, resumedClose = false
-      owner.sessions.flush = async session => {
+      hostSessions(owner.sessions).flush = async session => {
         const saved = await nativeFlush(session)
         if (session.id === closingChild && !resumedClose) { closing.resolve(); await continueClose.promise }
         return saved
@@ -1237,7 +1238,7 @@ test('a conversational native main delegates across images, corrects tool errors
         assert.equal(snapshot.capacity.activeCount, 0)
         assert.ok(snapshot.tasks.find(task => task.taskId === second.taskId)?.reusableChildren?.some(child => child.childSessionId === first.childSessionId))
         await service.release(bound, signal)
-      } finally { resumedClose = true; continueClose.resolve(); owner.sessions.flush = nativeFlush; stop() }
+      } finally { resumedClose = true; continueClose.resolve(); hostSessions(owner.sessions).flush = nativeFlush; stop() }
     })
     await t.test('a paused cross-image claim resumes with its current pixels and original claim without a second context reset', async () => {
       const abort = new AbortController(), currentSignal = AbortSignal.any([signal, abort.signal])

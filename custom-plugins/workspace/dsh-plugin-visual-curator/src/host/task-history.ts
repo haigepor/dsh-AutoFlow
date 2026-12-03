@@ -3,19 +3,14 @@ import { z } from 'zod'
 import type { DomainRepository } from '../domain/repository.ts'
 import type { RunRecord } from '../shared/model.ts'
 import { CuratorError } from '../shared/errors.ts'
-import { workflowHistoryMarkerSchema } from '../shared/workflow-history.ts'
 
 const prefix = 'task-history-hidden:'
+const legacyWorkflowHistoryMarkerSchema = z.object({ runIds: z.array(z.string()) })
 const stateSchema = z.strictObject({ runId: z.string().min(1), hidden: z.literal(true) })
 
 /** @param repository Authorized profile repository. @returns Hidden run IDs used only by history listings. */
 export function hiddenTaskIds(repository: DomainRepository): ReadonlySet<string> {
-  return new Set(repository.manifests([prefix, 'workflow-history-hidden:']).flatMap(manifest => manifest.aggregateId.startsWith(prefix) ? [stateSchema.parse(manifest.state).runId] : workflowHistoryMarkerSchema.parse(manifest.state).runIds))
-}
-
-/** @param repository Authorized profile repository. @returns Launches removed with their associated workflow records. */
-export function hiddenLaunchIds(repository: DomainRepository): ReadonlySet<string> {
-  return new Set(repository.manifests('workflow-history-hidden:').flatMap(manifest => workflowHistoryMarkerSchema.parse(manifest.state).launchIds))
+  return new Set(repository.manifests([prefix, 'workflow-history-hidden:']).flatMap(manifest => manifest.aggregateId.startsWith(prefix) ? [stateSchema.parse(manifest.state).runId] : legacyWorkflowHistoryMarkerSchema.parse(manifest.state).runIds))
 }
 
 /** @param repository Owning profile. @param run Already-authorized list entry. @param operationId Idempotent human action. @param current Authorized current snapshot when this entry aggregates revisions; the caller checks execution blockers. @returns Durable deletion receipt; saved results remain addressable. */

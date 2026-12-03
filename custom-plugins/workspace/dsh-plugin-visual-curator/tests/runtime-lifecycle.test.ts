@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { JobRegistry, JobHooks, JobId } from '@deepseek-ai/dsh-jobs'
-import { DomainRepository, MemoryDomainAdapter, contentDigest } from '../src/domain/index.ts'
+import { DomainRepository, MemoryDomainAdapter, contentDigest } from '../src/domain/repository.ts'
 import { RunEngine, BudgetLedger, dataOf, specOf, toJson, type ExecutionSpec } from '../src/host/runtime.ts'
 import { settingsSchema, limitsSchema } from '../src/host/config.ts'
 import { requestSchema, type DomainActor, type RunRecord } from '../src/shared/model.ts'
@@ -37,6 +37,22 @@ function spec(): ExecutionSpec {
 }
 
 describe('durable run lifecycle', () => {
+  it('reads frozen settings from runs saved with the retired search review fields', async () => {
+    const { engine, jobs } = setup()
+    const initial = await engine.create(spec(), human, async () => 'target-met')
+    await jobs.hooks[0]!.done
+    const saved = engine.get(initial.id, human)
+    const legacyConfig = {
+      limits: { maxVisionCalls: 5, maxRetryAttempts: 0 },
+      searchScreening: { enabled: true },
+      searchCropReadiness: { enabled: true },
+    }
+    const legacy = { ...saved, spec: toJson({ ...spec(), config: legacyConfig }) }
+    assert.deepEqual(specOf(legacy), { ...spec(), config: settingsSchema.parse({ limits: legacyConfig.limits }) })
+    assert.deepEqual(legacy.spec, toJson({ ...spec(), config: legacyConfig }))
+    const unknown = { ...saved, spec: toJson({ ...spec(), config: { ...legacyConfig, unexpected: true } }) }
+    assert.throws(() => specOf(unknown), /unexpected/)
+  })
   it('retains the exact spec/checkpoint and creates a new attempt after pause', async () => {
     const { engine, jobs } = setup()
     const entered = deferred(), wait = deferred()

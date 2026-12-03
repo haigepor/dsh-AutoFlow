@@ -1,6 +1,6 @@
 /** Observe saved preparation progress once per open batch conversation. */
 import { wallpaperPreparationChatViewSchema, type WallpaperPreparationChatView } from '../shared/wallpaper.ts'
-import type { ClientTransport } from './store.ts'
+import type { ClientTransport } from './transport.ts'
 
 type Progress = { view?: WallpaperPreparationChatView; unavailable?: true }
 const loading: Progress = {}

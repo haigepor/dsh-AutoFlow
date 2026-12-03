@@ -4,10 +4,8 @@ import { BlockAssembler, LlmError, ReasoningEffortId } from '@deepseek-ai/dsh-ll
 import type { ContentBlock, GenerateOptions, LlmFailure, LlmRuntime, PreparedLlmCall, TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { AttachmentStore, ImageAttachmentRef, ImageMediaType, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { isAttachmentError } from '@deepseek-ai/dsh-attachment'
-import { StructuredVisionProvider, decodeVisionAnalysis, decodeOrganizedStyleSummary, decodeVisionReview, decodeVisionScreening, visionSearchPlanSchema, visionCropProposalSchema } from '../media/vision.ts'
+import { StructuredVisionProvider } from '../media/vision.ts'
 import type { VisionBounds, VisionInput, VisionRequestDescriptor } from '../media/vision.ts'
-import { decodeContactSheetCalibration, decodeContactSheetStyleGate } from '../media/contact-sheet-calibration.ts'
-import { encodeSummaryImages } from '../media/summary-image-aliases.ts'
 import type { HttpClient } from '../media/network.ts'
 import { MediaError, invalidInput } from '../media/errors.ts'
 import { parseModelJson } from '../shared/model-json.ts'
@@ -77,6 +75,14 @@ export class NativeVisionProvider extends StructuredVisionProvider {
     if (!effort) return await super.maximumReasoningEffort(signal)
     return effort
   }
+  /** @param preferred Requested preview effort. @param signal Registry lookup lifetime. @returns Supported effort, or undefined for models without reasoning controls. */
+  override async resolveReasoningEffort(preferred: string, signal?: AbortSignal): Promise<string | undefined> {
+    const resolve = this.dependencies.llm.resolveModelInfo
+    if (!resolve) return await super.resolveReasoningEffort(preferred, signal)
+    const info = await resolve.call(this.dependencies.llm, this.provider, this.config.model, signal)
+    const efforts = info.reasoning?.efforts ?? []
+    return efforts.find(effort => effort.id === preferred)?.id ?? efforts[0]?.id
+  }
   private async prepare(signal?: AbortSignal, reasoningEffort?: string, controls?: VisionInput['requestControls']): Promise<PreparedLlmCall> {
     const effort = reasoningEffort ?? this.config.reasoningEffort
     try {
@@ -94,7 +100,6 @@ export class NativeVisionProvider extends StructuredVisionProvider {
 
   protected async invoke(input: VisionInput, operation: VisionRequestDescriptor['operation'], bounds: VisionBounds): Promise<unknown> {
     const descriptor = this.describeRequest(input, operation, bounds.schemaLocation), startedAt = Date.now()
-    bounds.onPhase?.('preparing')
     const signal = AbortSignal.any(bounds.signal ? [bounds.signal] : [])
     let firstOutputMs: number | undefined, firstReasoningMs: number | undefined, firstTextMs: number | undefined, usage: TokenUsage | undefined, terminal = false, streamStarted = false
     let preparationQueueMs = 0, prepareImagesMs = 0, modelStartedAt: number | undefined
@@ -108,7 +113,6 @@ export class NativeVisionProvider extends StructuredVisionProvider {
       preparationQueueMs = Date.now() - startedAt
       const prepared = await this.prepare(signal, input.reasoningEffort, input.requestControls)
       if (input.wallpaperPrompt?.version === 'wallpaper-generation-brief-v1' && prepared.config.reasoningEffort !== input.reasoningEffort) throw new MediaError('capability-unavailable', 'generation-brief', false, 'The requested prompt-preparation reasoning effort was not applied.', 'Check the selected reviewer route; authoring cannot silently reduce its requested reasoning level.')
-      const localImages: typeof input.images[number][] = []
       const inputs: SaveImageAttachment[] = [], sources: { imageVersionId: string; sourceDigest: string; byteDigest: string }[] = []
       const refsByIndex = new Map<number, ImageAttachmentRef>(), missing: { index: number; key: string }[] = []
       let totalBytes = 0, downloadedBytes = 0
@@ -121,8 +125,6 @@ export class NativeVisionProvider extends StructuredVisionProvider {
           totalBytes += verified.data.byteLength
           if (totalBytes > this.config.maxImageBytes) throw invalidInput('The native image bundle exceeds the configured byte budget.')
           refsByIndex.set(sources.length, verified.ref)
-          const { remoteSource: _remote, ...local } = image
-          localImages.push({ ...local, bytes: verified.data, mime: verified.ref.mediaType })
           sources.push({ imageVersionId: image.imageVersionId, sourceDigest: image.digest, byteDigest: cached.byteDigest })
           continue
         }
@@ -137,8 +139,6 @@ export class NativeVisionProvider extends StructuredVisionProvider {
           bytes = response.bytes; mime = mediaType(response.headers['content-type'])
           downloadedBytes += bytes.byteLength
         } else { bytes = image.bytes; mime = mediaType(image.mime) }
-        const { remoteSource: _remote, ...local } = image
-        localImages.push({ ...local, bytes, mime })
         totalBytes += bytes.byteLength
         if (!bytes.byteLength || totalBytes > this.config.maxImageBytes || Buffer.byteLength(descriptor.instructions + descriptor.inputText) + Math.ceil(totalBytes / 3) * 4 > this.config.maxRequestBytes) throw invalidInput('The native image bundle exceeds the configured byte budget.')
         inputs.push({ data: bytes, mediaType: mime, name: image.imageVersionId })
@@ -147,51 +147,27 @@ export class NativeVisionProvider extends StructuredVisionProvider {
       }
       await reservation?.settle(downloadedBytes)
       if (Buffer.byteLength(descriptor.instructions + descriptor.inputText) + Math.ceil(totalBytes / 3) * 4 > this.config.maxRequestBytes) throw invalidInput('The native image bundle exceeds the configured request byte budget.')
-      if (!bounds.askSession) {
-        const admitted = inputs.length ? await this.dependencies.attachments.saveImages(inputs) : []
-        for (let index = 0; index < missing.length; index++) {
-          const target = missing[index]!, attachment = admitted[index]!
-          refsByIndex.set(target.index, attachment)
-          this.imageCache.delete(target.key); this.imageCache.set(target.key, { attachment, byteDigest: sources[target.index]!.byteDigest })
-          while (this.imageCache.size > this.cacheLimit) this.imageCache.delete(this.imageCache.keys().next().value!)
-        }
+      const admitted = inputs.length ? await this.dependencies.attachments.saveImages(inputs) : []
+      for (let index = 0; index < missing.length; index++) {
+        const target = missing[index]!, attachment = admitted[index]!
+        refsByIndex.set(target.index, attachment)
+        this.imageCache.delete(target.key); this.imageCache.set(target.key, { attachment, byteDigest: sources[target.index]!.byteDigest })
+        while (this.imageCache.size > this.cacheLimit) this.imageCache.delete(this.imageCache.keys().next().value!)
       }
       const refs = [...refsByIndex].sort(([left], [right]) => left - right).map(([, attachment]) => attachment)
       signal.throwIfAborted()
       prepareImagesMs = Date.now() - startedAt - preparationQueueMs
       preparedImages.resolve()
-      if (bounds.askSession) return parseModelJson(await bounds.askSession(descriptor, localImages, bounds.onMetadata, value => {
-        if (operation === 'analyze') decodeVisionAnalysis(value, input.images.map(image => image.imageVersionId), input.analysisOutput)
-        else if (operation === 'summarize') {
-          const { imageAliases } = encodeSummaryImages(input.taskBrief, input.images.map(image => image.imageVersionId), input.summaryEvidenceIds)
-          const summary = decodeOrganizedStyleSummary(value, Object.keys(imageAliases), imageAliases)
-          bounds.validateSummary?.(summary)
-        }
-        else if (operation === 'review') decodeVisionReview(value, input)
-        else if (operation === 'screen') {
-          const hasCandidateRole = input.images.some(image => image.role === 'screening-candidate')
-          const candidateIds = (hasCandidateRole ? input.images.filter(image => image.role === 'screening-candidate') : input.images).map(image => image.imageVersionId)
-          const ignoredReferenceIds = hasCandidateRole ? new Set(input.images.filter(image => image.role !== 'screening-candidate').map(image => image.imageVersionId)) : undefined
-          decodeVisionScreening(value, candidateIds, input.screeningPolicy, ignoredReferenceIds)
-        }
-        else if (operation === 'plan-search') visionSearchPlanSchema.parse(value)
-        else if (operation === 'calibrate-search' && input.contactSheetSlots) {
-          if (input.contactSheetProtocol === 'style-gate-v2') decodeContactSheetStyleGate(value, input.contactSheetSlots)
-          else decodeContactSheetCalibration(value, input.contactSheetSlots)
-        }
-        else if (operation === 'propose-crop') visionCropProposalSchema.parse(value)
-      }, this.describeOutputSchema(input, operation)))
       const content: ContentBlock[] = [{ type: 'text', text: descriptor.inputText }]
       for (let index = 0; index < refs.length; index++) {
         const image = input.images[index]!, attachment = refs[index]!
-        content.push({ type: 'text', text: JSON.stringify({ imageVersionId: descriptor.imageAliases?.[image.imageVersionId] ?? image.imageVersionId, digest: image.digest, role: image.role }) }, { type: 'image', attachment })
+        content.push({ type: 'text', text: JSON.stringify({ imageVersionId: image.imageVersionId, digest: image.digest, role: image.role }) }, { type: 'image', attachment })
       }
       const options: GenerateOptions = { ...prepared.config, system: descriptor.instructions, messages: [{ role: 'user', content }], signal }
       const base = { transport: 'native-llm', provider: this.provider, model: this.config.model, ...(prepared.context ? { context: prepared.context } : {}), request: { config: prepared.config, system: options.system, messages: options.messages }, images: sources.map((source, index) => ({ ...source, attachment: refs[index] })) }
       const metadata = () => toJson({ ...base, ...(usage ? { usage } : {}), timing: { startedAt: new Date(startedAt).toISOString(), elapsedMs: Date.now() - startedAt, preparationQueueMs, prepareImagesMs, ...(modelStartedAt === undefined ? {} : { modelElapsedMs: Date.now() - modelStartedAt }), firstOutputMs, firstReasoningMs, firstTextMs }, ...(terminal ? { finish: assembler.finish } : {}) })
       // 原生附件与实际参数先落盘，之后才允许发送模型请求。
       await bounds.onMetadata?.(metadata())
-      bounds.onPhase?.('analyzing')
       let outputBytes = 0
       modelStartedAt = Date.now()
       streamStarted = true

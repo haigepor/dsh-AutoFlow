@@ -1,3 +1,4 @@
+import { hostSessions } from './helpers/host-sessions.ts'
 /** Uses real native turns, image upload admission, workspace storage and Session restart. */
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -233,7 +234,7 @@ test('native workflow reuses crop tool receipts and exact expansion replies acro
       let cancellationDone = false
       const cancellation = replayed.sessions.cancel(binding).then(() => { cancellationDone = true })
       await cancellationAborted.promise
-      assert.equal(await replayed.owner.sessions.flush(cropAgent.session), true)
+      assert.equal(await hostSessions(replayed.owner.sessions).flush(cropAgent.session), true)
       await nextEventLoop()
       assert.equal(cancellationDone, false, 'A persisted Session does not mean its active turn finished')
       assert.notEqual(cropAgent.status, 'idle')

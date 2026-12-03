@@ -2,6 +2,7 @@
 /** @jsx React.createElement */
 /** @jsxFrag React.Fragment */
 /** Project recorded wallpaper requests and receipts into readable native Chat rows. */
+import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
 import type { ChatNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { ConversationNodeDefinition } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'

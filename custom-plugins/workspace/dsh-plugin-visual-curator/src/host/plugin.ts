@@ -1,7 +1,6 @@
 /** Independent profile provider; all registrations and in-flight work leave with its Cordis fiber. */
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
-import { mountScheduledSearch } from './scheduled-search.ts'
 import { CuratorService } from './service.ts'
 import { Config } from './config.ts'
 import type { ClientActionInput } from '../client/contract.ts'
@@ -14,8 +13,6 @@ import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic'
 import type {} from '@deepseek-ai/dsh-plugin-manager'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-skill'
-import { searchAgentSkills } from '../shared/search-agent.ts'
-import { analysisAgentSkills } from '../shared/analysis-agent.ts'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type { JobOutcome } from '@deepseek-ai/dsh-jobs'
 
@@ -29,10 +26,9 @@ declare module '@deepseek-ai/cordis' {
 
 /** Convert expected failures into safe fields without copying upstream messages.
  * @param error Operation rejection.
- * @returns JSON-safe failure fields for authenticated Client and Agent callers.
+ * @returns JSON-safe failure fields for authenticated Client callers.
  */
 export function safeFailure(error: unknown) {
-  // The optional tools row and provider are separate ESM bundles, so class identity is not shared.
   if (error instanceof Error && 'code' in error && typeof error.code === 'string' && 'stage' in error && typeof error.stage === 'string'
     && 'safeMessage' in error && typeof error.safeMessage === 'string' && 'suggestedAction' in error && typeof error.suggestedAction === 'string') {
     return { code: error.code, stage: error.stage, retryable: 'retryable' in error && error.retryable === true,
@@ -58,8 +54,6 @@ export async function apply(ctx: Context, input: unknown = {}): Promise<void> {
   const service = new CuratorService(scope, read())
   ctx.on('loader/volatile-update', () => service.updateConfiguration(read()))
   await mountCurator(scope, service, true)
-  mountScheduledSearch(scope)
-  ctx.inject(['sessionController', 'workspaceRegistry', 'fileUploads', 'sessionTitle', 'tools'], owner => afterCuratorReady(owner, service, signal => service.restoreSearchLaunches(signal)))
   ctx.inject(['sessionController', 'sessionPersistence', 'workspaceRegistry', 'fileUploads', 'agents', 'agentPresets', 'sessionProjections', 'tools'], owner => afterCuratorReady(owner, service, signal => service.restoreCropTestSessions(scope, signal)))
   ctx.inject(['sessionController', 'sessionPersistence', 'sessionQuery', 'sessionTitle', 'workspaceRegistry', 'agents', 'agentPresets', 'sessionProjections', 'tools', 'subagents', 'skills'], owner => afterCuratorReady(owner, service, signal => service.restoreWallpaperPreparationSessions(scope, signal)))
   ctx.inject(['sessionController', 'sessionPersistence', 'workspaceRegistry', 'agents', 'agentPresets', 'sessions', 'llm', 'subagents', 'attachments'], owner => afterCuratorReady(owner, service, signal => service.restoreWallpaperInspectionSessions(scope, signal)))
@@ -118,10 +112,6 @@ export async function mountCurator(ctx: Context, service: CuratorService, backgr
     try { await service.initialize() } catch (error) { await service.dispose(); throw error }
   }
   ctx.provide('visualCurator', service)
-  ctx.inject(['skills'], owner => owner.effect(() => {
-    const disposers = [...searchAgentSkills, ...analysisAgentSkills].map(skill => owner.skills.register({ ...skill, source: 'bundled', provider: 'dsh-plugin-visual-curator' }))
-    return () => { for (const dispose of disposers) dispose() }
-  }, 'Visual Curator native search Skills'))
   ctx.inject(['skills'], owner => afterCuratorReady(owner, service, () => { owner.effect(() => {
     let current = service.wallpaperSkill(), dispose = owner.skills.register({ name: 'visual-wallpaper-composition', source: 'bundled', provider: 'dsh-plugin-visual-curator', description: 'Identify arbitrary visual subjects, plan lock-screen wallpaper layouts, preserve originals and inspect actual final pixels.', content: current.content })
     const stop = service.subscribeWallpaperSkill(() => {
@@ -161,13 +151,10 @@ export async function mountCurator(ctx: Context, service: CuratorService, backgr
   }, 'Visual Curator artwork'))
   ctx.inject(['connection'], route => route.effect(() => route.connection.fetch.register({
     path: '/api/visual-curator/resource', methods: ['GET', 'HEAD'], requestBody: 'buffered', fetch: request => service.resource(request),
-  }), 'Visual Curator private media and exports'))
+  }), 'Visual Curator private media'))
   ctx.inject(['connection'], route => route.effect(() => route.connection.fetch.register({
     path: '/api/visual-curator/data', methods: ['POST'], requestBody: 'buffered', fetch: request => service.data(request),
   }), 'Visual Curator paginated workspace data'))
-  ctx.inject(['connection'], route => route.effect(() => route.connection.fetch.register({
-    path: '/api/visual-curator/analysis-stream', methods: ['POST'], requestBody: 'buffered', fetch: request => service.followAnalysis(request),
-  }), 'Visual Curator live analysis output'))
   ctx.inject(['connection'], route => route.effect(() => route.connection.fetch.register({
     path: '/api/visual-curator/wallpaper-model-stream', methods: ['POST'], requestBody: 'buffered', fetch: request => service.followWallpaperModel(request),
   }), 'Visual Curator live wallpaper model output'))

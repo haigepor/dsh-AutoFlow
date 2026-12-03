@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.2-rc.3/visual-curator-image-storage-deletion/guide.md
+/:
+  en: 84fa963a6dea301e
+  zh: 367531ae56d4fa6d
+/visual-curator-image-storage-deletion:
+  en: ff61ab92fe0b3dd3
+  zh: 3010da3309b35e66
+/visual-curator-image-storage-deletion/change:
+  en: f8ad0e76b975b0ad
+  zh: e694d244eb793c40
+/visual-curator-image-storage-deletion/migration:
+  en: 96e995a837aeaf7c
+  zh: 7fce9b22d231cb4d

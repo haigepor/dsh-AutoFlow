@@ -7,21 +7,38 @@ import { fileURLToPath } from 'node:url'
 import { readFile } from 'node:fs/promises'
 import { build } from 'esbuild'
 import { JSDOM } from 'jsdom'
+import { documentarySkill } from '../src/shared/sourcing.ts'
 import { wallpaperSettingsSchema } from '../src/shared/wallpaper.ts'
 
 const expected = JSON.parse(await readFile(new URL('./fixtures/direct-crop-import.expected.json', import.meta.url), 'utf8'))
 const root = fileURLToPath(new URL('../', import.meta.url)), require = createRequire(import.meta.url)
+const bootDom = new JSDOM('<!doctype html><html><body></body></html>')
+const bootKeys = ['window', 'document']
+const bootPrevious = new Map(bootKeys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
+Object.assign(globalThis, { window: bootDom.window, document: bootDom.window.document })
 const React = require('react'), { act } = React, { createRoot } = require('react-dom/client')
-const names = ['SegmentedTabs', 'Modal', 'Button', 'Input', 'Tag', 'StateDot', 'Menu', 'Checkbox', 'Tooltip', 'TextArea']
-const contents = names.map(name => `import {${name}} from '../../../packages/client/ui-primitives/src/${name}.tsx'`).join('\n') + `\nexport const ui={${names.join(',')}}; export {createDirectCropPage,directCropVisible,directCropWorkspaceKey} from './src/client/direct-crop.tsx'; export {createServerQueue} from './src/client/server-queue.tsx'; export {zh} from './src/client/workbench-locale.ts'`
+bootDom.window.close()
+for (const [key, descriptor] of bootPrevious) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key] }
+const names = ['SegmentedTabs', 'Modal', 'Button', 'Input', 'Tag', 'StateDot', 'Menu', 'Checkbox', 'Tooltip', 'TextArea', 'Pill', 'DisclosureRow', 'ImageLightbox']
+const contents = names.map(name => `import {${name}} from '../../../packages/client/ui-primitives/src/${name}.tsx'`).join('\n') + `\nexport const ui={${names.join(',')}}; export {createDirectCropPage} from './src/client/direct-crop.tsx'; export {createServerQueue} from './src/client/server-queue.tsx'; export {createSourcingWorkbench} from './src/client/sourcing-workbench.tsx'; export {createSourcingSkills} from './src/client/sourcing-skills.tsx'; export {createSourcingPolicy} from './src/client/sourcing-policy.tsx'; export {createCropSettings} from './src/client/crop-settings.tsx'; export {createImageStorageDialog} from './src/client/image-storage.tsx'; export {zh} from './src/client/workbench-locale.ts'`
 const compiled = await build({ stdin: { contents, resolveDir: root, loader: 'ts' }, outfile: resolve(root, 'tests/direct-crop-memory.cjs'), bundle: true, write: false, external: ['react', 'react/*', 'react-dom', 'react-dom/*'], platform: 'node', format: 'cjs', loader: { '.css': 'empty', '.webp': 'empty' }, logLevel: 'silent' })
 const filename = resolve(root, 'tests/direct-crop-memory.cjs'), capsule = new Module(filename)
 capsule.filename = filename; capsule.paths = Module._nodeModulePaths(dirname(filename)); capsule._compile(compiled.outputFiles.find(file => file.path.endsWith('.cjs')).text, filename)
-const { ui: primitives, createDirectCropPage, directCropVisible, directCropWorkspaceKey, createServerQueue, zh } = capsule.exports
+const { ui: primitives, createDirectCropPage: createPage, createServerQueue, zh } = capsule.exports
 const imageConfig = { wallpaperImage: { imageProvider: 'autoflow-codex', imageSourceId: '', imageModel: '' }, imageSources: { apiKeys: [] } }
 const imageOptions = { settings: wallpaperSettingsSchema.parse({}), models: [{ id: 'gpt-image-1.5', name: 'GPT Image' }], providers: [{ id: 'autoflow-codex', name: 'Codex', models: [{ id: 'gpt-image-1.5', name: 'GPT Image' }], sources: [] }, { id: 'visual-curator-openai', name: 'OpenAI API', models: [{ id: 'gpt-image-2', name: 'GPT Image 2' }], sources: [{ id: 'key-one', name: 'Personal key', available: true, models: [{ id: 'gpt-image-2', name: 'GPT Image 2' }] }] }] }
 // Decorative icons do not own form semantics in this isolated DOM check.
 const ui = { ...primitives, ...Object.fromEntries(['IconPlusOutlineRegular', 'IconFolderOpenOutlineRegular', 'IconChevronLeftOutlineRegular', 'IconChevronRightOutlineRegular', 'IconChevronDownOutlineRegular', 'IconRefreshOutlineRegular', 'IconBrowseOutlineRegular', 'IconTrashOutlineRegular', 'IconSearchOutlineRegular', 'IconPinOutlineRegular', 'IconInfoOutlineRegular', 'IconCloseOutlineRegular'].map(name => [name, () => React.createElement('span', { 'aria-hidden': true })])) }
+
+function createDirectCropPage(react, controls) {
+  const Page = createPage(react, controls)
+  return function FixturePage(props) {
+    return react.createElement(Page, {
+      visible: true, refreshKey: 0, onManageAccounts() {}, ...props,
+      configuration: { ownerScopeId: props.actions.directScope(), ...props.configuration },
+    })
+  }
+}
 
 test('image catalogs preload, survive dialog reopening and ignore late replies after switching sources', async () => {
   const keys = ['window', 'document', 'HTMLElement', 'HTMLButtonElement', 'MutationObserver', 'Element', 'getComputedStyle', 'IS_REACT_ACT_ENVIRONMENT'], old = new Map(keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
@@ -287,9 +304,6 @@ test('direct import requires no collection, retains selection after failure and 
   const button = label => [...document.querySelectorAll('button')].find(element => element.textContent === label)
   const menuItem = label => [...document.querySelectorAll('[role="menuitem"]')].find(element => element.textContent === label)
   try {
-    assert.equal(directCropVisible('profile-a'), false)
-    window.localStorage.setItem(directCropWorkspaceKey('profile-a'), 'direct')
-    assert.equal(directCropVisible('profile-a'), true); assert.equal(directCropVisible('profile-b'), false)
     await act(async () => rendered.render(React.createElement(React.StrictMode, null, React.createElement(Page, { configuration, actions, t: key => zh[key], onBack() {} }))))
     assert(document.body.textContent.includes(zh.directCropEmpty))
     await act(async () => button(zh.directCropAddImages).click())
@@ -321,7 +335,7 @@ test('direct import requires no collection, retains selection after failure and 
     assert.equal(document.querySelector('[role="dialog"]'), null, 'A failed admission stays in the table instead of reopening its dialog')
     assert.equal(document.querySelectorAll('[role="alert"]').length, 1, 'The import error is displayed once in its table row')
     assert.equal(document.querySelector('.vc-direct-admission-message').textContent, expected.startError)
-    await act(async () => button(zh.refresh).click())
+    await act(async () => rendered.render(React.createElement(React.StrictMode, null, React.createElement(Page, { configuration, actions, t: key => zh[key], refreshKey: 1 }))))
     assert(document.querySelector('[role="alert"]').textContent.includes(zh.directCropStartError), 'Successful background reads cannot erase admission errors')
     for (const stage of ['wallpaper-batch-workspace', 'crop-test-workspace']) {
       fail = { code: 'configuration-required', stage }
@@ -533,7 +547,7 @@ test('server selection confirms generation settings before admission and shows p
     await act(async () => button(zh.directCropEditImport).click())
     await act(async () => button(zh.cancel).click())
     assert.equal(document.querySelector('.vc-direct-import-modal'), null, 'Cancel also dismisses an edited failed admission')
-    await act(async () => button(zh.refresh).click())
+    await act(async () => rendered.render(React.createElement(Page, { configuration, actions, t: key => zh[key], refreshKey: 1 })))
     assert.equal(document.querySelector('.vc-direct-import-modal'), null)
     await act(async () => button(zh.retry).click())
     assert.equal(document.querySelector('[role="dialog"]'), null)
@@ -573,13 +587,13 @@ test('batch table confirms removal, retains unknown outcomes for retry and ignor
   assert(document.querySelector('[role="dialog"]').textContent.includes(zh.directCropDeleteHint));assert(!document.querySelector('.vc-direct-flow'))
   assert.equal(calls.filter(c=>c.operation==='direct-crop-delete').length,0)
   await act(async()=>button(zh.cancel).click());assert.equal(document.querySelector('[role="dialog"]'),null)
-  hold=true;await act(async()=>button(zh.refresh).click());assert(late)
+  hold=true;await act(async()=>rendered.render(React.createElement(Page,{configuration,actions,t:key=>zh[key],refreshKey:1})));assert(late)
   await act(async()=>remove(rows[0]).click());await act(async()=>button(zh.directCropDeleteConfirm).click())
   assert(document.querySelector('[role="alert"]').textContent.includes(zh.directCropDeleteError));assert.equal(button(zh.directCropDeleteConfirm).disabled,false)
   await act(async()=>button(zh.directCropDeleteConfirm).click())
   const deletions=calls.filter(c=>c.operation==='direct-crop-delete');assert.equal(deletions.length,2);assert.equal(deletions[0].args.operationId,deletions[1].args.operationId)
   assert.equal(document.querySelector('[role="dialog"]'),null)
-  await act(async()=>late({batches:rows,total:rows.length}));await act(async()=>button(zh.refresh).click())
+  await act(async()=>late({batches:rows,total:rows.length}));await act(async()=>rendered.render(React.createElement(Page,{configuration,actions,t:key=>zh[key],refreshKey:2})))
   assert.deepEqual([...document.querySelectorAll('.vc-direct-batch-name')].map(e=>e.textContent),expected.remainingNames)
   assert.equal(calls.filter(c=>c.operation==='direct-crop-start').length,0)
  }finally{await act(async()=>rendered.unmount());dom.window.close();for(const key of keys){const descriptor=old.get(key);if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key]}}
@@ -980,7 +994,7 @@ test('direct page shows and polls a background import with no batches, preserves
     await act(async () => button(zh.close).click())
     assert.equal(document.querySelector('[role="dialog"]'), null); assert(document.querySelector('[data-server-import="background-batch"]'))
     entry = { ...entry, status: 'interrupted', saved: 1, receivedBytes: 0 }
-    await act(async () => button(zh.refresh).click())
+    await act(async () => rendered.render(React.createElement(Page, { ...props, refreshKey: 1 })))
     assert.equal(document.querySelector('[data-server-import] progress').value, 1)
     assert(document.querySelector('[data-server-import]').textContent.includes(zh.serverImportInterrupted))
     await act(async () => rendered.unmount()); rendered = createRoot(document.getElementById('root'))
@@ -991,7 +1005,7 @@ test('direct page shows and polls a background import with no batches, preserves
     assert(document.querySelector('[data-server-import]').textContent.includes(zh.serverImportPhaseRunning))
     assert.equal(calls.some(call => call.operation === 'server-queue-start'), false)
     entry = { ...entry, status: 'failed', errorCode: 'source-protocol-error' }
-    await act(async () => button(zh.refresh).click())
+    await act(async () => rendered.render(React.createElement(Page, { ...props, refreshKey: 2 })))
     assert(document.querySelector('[data-server-import]').textContent.includes(zh.serverImportChanged))
   } finally { await act(async () => rendered.unmount()); dom.window.close(); for (const key of keys) { const descriptor = old.get(key); if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key] } }
 })
@@ -1064,11 +1078,11 @@ test('import image choices persist across openings, source changes and remounts 
   }
 })
 
-test('image storage opens from the page and requires an explicit second confirmation before cleanup', async () => {
+test('storage dialog confirms cleanup and retains migration state across reopenings', async () => {
   const keys = ['window', 'document', 'HTMLElement', 'HTMLButtonElement', 'MutationObserver', 'Element', 'getComputedStyle', 'IS_REACT_ACT_ENVIRONMENT'], previous = new Map(keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
   const dom = new JSDOM('<div id="root"></div>', { url: 'https://isolated.example/', pretendToBeVisual: true })
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, HTMLButtonElement: dom.window.HTMLButtonElement, MutationObserver: dom.window.MutationObserver, Element: dom.window.Element, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true })
-  const rendered = createRoot(document.getElementById('root')), Page = createDirectCropPage(React, ui), cleanRequests = [], moveRequests = [], resumeRequests = []
+  const rendered = createRoot(document.getElementById('root')), Storage = capsule.exports.createImageStorageDialog(React, ui, async src => ({ url: src, release() {} })), cleanRequests = [], moveRequests = [], resumeRequests = []
   let storage = { directory: 'C:/isolated-profile/visual-curator', revision: 'preview-before', usedBytes: 4 * 1024 ** 3 - 1000, limitBytes: 4 * 1024 ** 3, retainedBytes: 4 * 1024 ** 3 - 1000 - 1024 ** 2, reclaimableBytes: 1024 ** 2, reclaimableFiles: 2, cleanupAllowed: true }
   const configuration = { ...imageConfig, revision: 'storage-config', visionConfigured: true, limits: { maxImportFiles: 20, maxImportBytes: 20 * 1024 * 1024, pollIntervalMs: 60000 }, source: { unsplash: { accounts: [] } } }
   const actions = { directScope: () => 'storage-profile', directCrop: async (operation, args) => {
@@ -1081,6 +1095,12 @@ test('image storage opens from the page and requires an explicit second confirma
     if (operation === 'image-storage-clean') { cleanRequests.push(args); storage = { ...storage, revision: 'preview-after', usedBytes: storage.retainedBytes, reclaimableBytes: 0, reclaimableFiles: 0, freedBytes: 1024 ** 2, freedFiles: 2 }; return storage }
     throw new Error('Unexpected operation')
   } }
+  function Page({ configuration, actions, t }) {
+    const [open, setOpen] = React.useState(false)
+    return React.createElement(React.Fragment, null,
+      React.createElement('button', { onClick: () => setOpen(true) }, t('imageStorageTitle')),
+      open && React.createElement(Storage, { configuration, actions, invoke: actions.directCrop, t, onClose: () => setOpen(false), onChanged() {} }))
+  }
   const button = label => [...document.querySelectorAll('button')].find(element => element.textContent === label)
   try {
     await act(async () => rendered.render(React.createElement(Page, { configuration, actions, t: key => zh[key], onBack() {} })))
@@ -1181,4 +1201,735 @@ test('import dialog defaults reasoning effort to high and forwards user selectio
     await act(async () => rendered.unmount()); dom.window.close()
     for (const key of keys) { const descriptor = previous.get(key); if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key] }
   }
+})
+
+test('sourcing status and potential filters intersect, update counts and preserve unrated history', async t => {
+  const { rendered, controls } = sourcingDom(t)
+  const { SourcingWorkspace } = capsule.exports.createSourcingWorkbench(React, controls)
+  const pass = { decision: 'pass', evidence: 'The fixture shows the required features.' }
+  const candidates = [
+    ['portrait', 'passed', 'ready'], ['horizontal', 'passed', 'crop-outpaint'], ['historical', 'passed'],
+    ['attire', 'blocked', 'crop-outpaint'], ['truncated', 'style-rejected', 'unsuitable'],
+  ].map(([id, status, potential]) => ({ id, name: id, status, reviewStage: 'original', review: {
+    policy: { R1: status === 'blocked' ? { ...pass, decision: 'fail' } : pass, R2: pass, R3: pass, R4: pass }, style: pass,
+    ...(potential && { adaptation: { potential, hint: `Guidance for ${id}.` } }),
+  } }))
+  const run = { id: 'fixture', skill: documentarySkill, query: 'portrait', mode: 'local', createdAt: '2026-01-01T00:00:00.000Z', status: 'complete', hasMore: false, candidates }
+  const actions = { async directCrop(operation) {
+    if (operation === 'sourcing-runs-list') return { runs: [run], pollIntervalMs: 30000 }
+    if (operation === 'sourcing-skills-list') return { skills: [], unsplashConfigured: true, unsplashAuthorized: true }
+    throw new Error(`Unexpected operation ${operation}`)
+  } }
+  await act(async () => rendered.render(React.createElement(SourcingWorkspace, { view: 'search', refreshKey: 0, actions, t: key => zh[key] })))
+  const cards = () => [...document.querySelectorAll('.vc-sourcing-candidate-name')].map(element => element.textContent)
+  const pill = (group, label, count) => {
+    const region = document.querySelector(`[aria-label="${zh[group]}"][role="${group === 'sourcingReviewStatus' ? 'tablist' : 'group'}"]`)
+    const button = [...region.querySelectorAll('button')].find(element => element.textContent === `${zh[label]} ${count}`)
+    assert.ok(button, `${label} should show ${count} in ${region.textContent}`)
+    return button
+  }
+  assert.deepEqual(cards(), ['portrait', 'horizontal', 'historical', 'attire', 'truncated'])
+  await act(async () => pill('sourcingReviewStatus', 'sourcingPassed', 3).click())
+  await act(async () => pill('sourcingPotential', 'sourcingCropOutpaint', 1).click())
+  assert.deepEqual(cards(), ['horizontal'])
+  assert.equal(document.querySelector('.vc-sourcing-candidate input[type="checkbox"]'), null)
+  await act(async () => pill('sourcingReviewStatus', 'sourcingBlocked', 1).click())
+  assert.deepEqual(cards(), ['attire'])
+  assert.equal(document.querySelector('.vc-sourcing-candidate input[type="checkbox"]'), null)
+  await act(async () => pill('sourcingPotential', 'sourcingReady', 0).click())
+  assert.deepEqual(cards(), [])
+  assert.equal(document.querySelector('.vc-sourcing-empty p').textContent, zh.sourcingNoMatches)
+  await act(async () => pill('sourcingPotential', 'sourcingAllPotential', 1).click())
+  await act(async () => pill('sourcingReviewStatus', 'sourcingPassed', 3).click())
+  assert.deepEqual(cards(), ['portrait', 'horizontal', 'historical'])
+})
+
+test('sourcing sample strip and library use remote URLs and retain the local resource fallback', async t => {
+  const { rendered, controls } = sourcingDom(t)
+  const SourcingSkills = capsule.exports.createSourcingSkills(React, controls)
+  const thumbnailUrl = 'https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/05/28/1124336825.jpg?x-oss-process=image/resize,m_lfit,w_480/format,webp'
+  const previewUrl = 'https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/05/28/1124336825.jpg?x-oss-process=image/resize,m_lfit,w_1600/format,webp'
+  const skill = { ...documentarySkill, samples: [
+    { imageId: 'remote-sample', name: 'Remote sample', role: 'positive', grade: 'S', thumbnailUrl, previewUrl },
+    { imageId: 'local sample', name: 'Local sample', role: 'positive', grade: 'A' },
+  ] }
+  const actions = { async directCrop(operation) { throw new Error(`Unexpected operation ${operation}`) } }
+  await act(async () => rendered.render(React.createElement(SourcingSkills, { skills: [skill], actions, t: key => zh[key], onChanged() {}, onDeleted() {}, onUseSkill() {}, onRefresh() {} })))
+  assert(document.querySelector('.vc-skills-roster-button'))
+  await act(async () => document.querySelector('[data-sourcing-skill-id="' + skill.id + '"]').click())
+  const assertThumbnails = selector => {
+    const thumbnails = [...document.querySelectorAll(selector + ' .vc-sample-thumbnail img')]
+    assert.equal(thumbnails.length, 2)
+    assert.equal(thumbnails[0].getAttribute('src'), thumbnailUrl)
+    assert.equal(thumbnails[1].getAttribute('src'), '/api/visual-curator/resource?imageVersionId=local+sample&preview=thumbnail')
+  }
+  assertThumbnails('.vc-skills-sample-strip-grid')
+  await act(async () => document.querySelector('.vc-skills-sample-strip-grid .vc-sample-thumbnail').click())
+  assert.equal(document.querySelector('[role="dialog"] img').getAttribute('src'), previewUrl)
+  await act(async () => document.querySelector('[role="dialog"] button[aria-label="' + zh.close + '"]').click())
+  const samplesTab = [...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.startsWith(zh.sourcingSkillTabSamples))
+  await act(async () => samplesTab.click())
+  assert.equal(samplesTab.getAttribute('aria-selected'), 'true')
+  assertThumbnails('.vc-skills-library-grid')
+  await act(async () => [...document.querySelectorAll('.vc-skills-library-grid .vc-sample-thumbnail')][1].click())
+  assert.equal(document.querySelector('[role="dialog"] img').getAttribute('src'), '/api/visual-curator/resource?imageVersionId=local+sample')
+})
+
+
+function sourcingDom(t) {
+  const dom = new JSDOM('<div id="root"></div>', { url: 'https://isolated.example/', pretendToBeVisual: true })
+  class ResizeObserver { observe() {} unobserve() {} disconnect() {} }
+  const globals = { requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window), Node: dom.window.Node, ResizeObserver, window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, HTMLButtonElement: dom.window.HTMLButtonElement, HTMLInputElement: dom.window.HTMLInputElement, MutationObserver: dom.window.MutationObserver, Element: dom.window.Element, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true }
+  const previous = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
+  Object.assign(globalThis, globals)
+  const rendered = createRoot(document.getElementById('root'))
+  t.after(async () => {
+    try { await act(async () => rendered.unmount()) } finally {
+      dom.window.close()
+      for (const [key, descriptor] of previous) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key] }
+    }
+  })
+  const controls = new Proxy(ui, { get(target, name) { return typeof name === 'string' && name.startsWith('Icon') ? () => null : target[name] } })
+  return { dom, rendered, controls }
+}
+
+test('saved Skills show a grouped roster, open details and return from an empty draft', async t => {
+  const { rendered, controls } = sourcingDom(t)
+  const Skills = capsule.exports.createSourcingSkills(React, controls)
+  const builtin = { ...documentarySkill, id: 'warm-human-life' }
+  const another = { ...documentarySkill, id: 'another-skill', criteria: { ...documentarySkill.criteria, name: 'Another style', queries: ['first phrase', 'second phrase'] }, samples: [{ imageId: 'another-image', name: 'Another sample', role: 'positive', grade: 'A' }] }
+  const skills = [builtin, another], used = []
+  const props = { skills, actions: { async directCrop() { assert.fail('Selecting and creating drafts do not mutate saved Skills') } }, t: key => zh[key], onChanged() {}, onDeleted() {}, onUseSkill: skill => used.push(skill.id), onRefresh() {} }
+  const button = label => [...document.querySelectorAll('button')].find(element => element.textContent === label)
+  const entry = id => document.querySelector('[data-sourcing-skill-id="' + id + '"]')
+  const name = () => document.querySelector('.vc-skills-editor input')
+  await act(async () => rendered.render(React.createElement(Skills, props)))
+  assert.equal(document.querySelector('.vc-skills-editor'), null)
+  assert.equal(document.querySelector('button[aria-label="' + zh.sourcingSelectSkill + '"]'), null)
+  const groups = [...document.querySelectorAll('.vc-skills-group')]
+  assert.equal(groups.length, 2)
+  assert.notEqual(entry(builtin.id).closest('.vc-skills-group'), entry(another.id).closest('.vc-skills-group'))
+  assert.equal(document.querySelectorAll('.vc-skills-roster-button').length, 3)
+  assert(entry(another.id).textContent.includes(another.criteria.name))
+  assert(entry(another.id).textContent.includes(zh.sourcingSkillQueryCount.replace('{count}', '2')))
+  assert(entry(another.id).textContent.includes(zh.sourcingSkillSampleCount.replace('{count}', '1')))
+  await act(async () => entry(another.id).click())
+  assert.equal(name().value, another.criteria.name)
+  assert.equal(document.querySelector('.vc-skills-sample-strip-grid .vc-sample-thumbnail img').getAttribute('src'), '/api/visual-curator/resource?imageVersionId=another-image&preview=thumbnail')
+  await act(async () => button(zh.sourcingUseSkill).click())
+  assert.deepEqual(used, [another.id])
+  const criteriaTab = [...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent === zh.sourcingSkillTabCriteria)
+  const samplesTab = [...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.startsWith(zh.sourcingSkillTabSamples))
+  assert.equal(criteriaTab.getAttribute('aria-selected'), 'true')
+  await act(async () => samplesTab.click())
+  assert.equal(samplesTab.getAttribute('aria-selected'), 'true')
+  assert.equal(document.querySelector('.vc-skills-editor').closest('[role="tabpanel"]').hidden, true)
+  assert.equal(document.querySelectorAll('.vc-skills-library-grid .vc-sample-thumbnail').length, 1)
+  await act(async () => button(zh.sourcingSkills).click())
+  assert.equal(document.querySelectorAll('.vc-skills-roster-button').length, 3)
+  await act(async () => entry('new').click())
+  assert.equal(name().value, '')
+  assert.equal(document.querySelector('.vc-skills-editor textarea').value, '')
+  assert.equal(button(zh.sourcingUseSkill), undefined)
+  assert.equal(button(zh.sourcingAddSamples).disabled, true)
+  assert.equal(document.querySelector('.vc-skills-samples-empty').textContent, zh.sourcingSaveBeforeSamples)
+  await act(async () => button(zh.sourcingSkills).click())
+  await act(async () => entry(builtin.id).click())
+  assert.equal(name().value, builtin.criteria.name)
+  assert.equal(document.querySelectorAll('.vc-skills-sample-strip-grid .vc-sample-thumbnail').length, Math.min(6, builtin.samples.length))
+})
+
+test('sourcing sessions switch immediately and allow a new task while another task is running', async t => {
+  const { rendered, controls } = sourcingDom(t)
+  const { SourcingWorkspace } = capsule.exports.createSourcingWorkbench(React, controls)
+  const first = { id: 'first-session', skill: documentarySkill, query: 'Running portrait search', mode: 'unsplash-api', createdAt: '2026-01-01T00:00:00.000Z', status: 'running', hasMore: false, targetPassedCount: 5, candidates: [{ id: 'first-candidate', name: 'First session candidate', status: 'passed' }] }
+  const second = { ...first, id: 'second-session', query: 'Completed landscape search', status: 'complete', candidates: [{ id: 'second-candidate', name: 'Second session candidate', status: 'passed' }] }
+  const anotherSkill = { ...documentarySkill, id: 'parallel-skill', criteria: { ...documentarySkill.criteria, name: 'Another search style', queries: ['A new style query'] } }
+  const third = { ...first, id: 'third-session', skill: anotherSkill, query: anotherSkill.criteria.queries[0], candidates: [{ id: 'third-candidate', name: 'New session candidate', status: 'pending' }] }
+  const reading = Promise.withResolvers(), calls = []
+  t.after(() => reading.resolve({ run: second }))
+  const actions = { async directCrop(operation, args, signal) {
+    calls.push({ operation, args, signal })
+    if (operation === 'sourcing-skills-list') return { skills: [documentarySkill, anotherSkill] }
+    if (operation === 'sourcing-runs-list') return { runs: [first, second], pollIntervalMs: 30000 }
+    if (operation === 'sourcing-run-read') { assert.equal(args.id, second.id); return reading.promise }
+    if (operation === 'sourcing-run-start') return { run: third }
+    assert.fail('Unexpected operation: ' + operation)
+  } }
+  const button = label => [...document.querySelectorAll('button')].find(element => element.textContent === label)
+  const sessions = () => [...document.querySelectorAll('.vc-sourcing-session-item')]
+  const sidebar = () => document.querySelector('.vc-sourcing-inspector')
+  const names = () => [...document.querySelectorAll('.vc-sourcing-candidate-name')].map(element => element.textContent)
+  const field = key => document.querySelector('button[aria-label="' + zh[key] + '"]')
+  await act(async () => rendered.render(React.createElement(SourcingWorkspace, { view: 'search', refreshKey: 0, actions, t: key => zh[key] })))
+  assert.equal(sidebar().dataset.open, 'true')
+  assert.equal(sidebar().querySelector('h3').textContent, zh.sourcingSessions)
+  assert.equal(sessions().length, 2)
+  assert.equal(sessions()[0].dataset.active, 'true')
+  assert(sessions()[0].querySelector('[aria-label="' + zh.sourcingRunRunning + '"]'))
+  assert(sessions()[0].textContent.includes(documentarySkill.criteria.name))
+  assert.equal(sessions()[0].querySelector('.vc-sourcing-session-progress').textContent, '1/5')
+  assert.equal(document.querySelector('.vc-sourcing-running-count').textContent, zh.sourcingRunningCount.replace('{count}', '1'))
+  const options = document.querySelector('.vc-sourcing-command-options')
+  for (const key of ['sourcingSkill', 'sourcingSearchMode', 'sourcingSeedSample', 'sourcingOrientation', 'sourcingTargetPassed']) assert(options.contains(field(key)), key)
+  assert.equal(options.contains(document.querySelector('.vc-sourcing-source-tabs')), false)
+  await act(async () => sessions()[1].querySelector('.vc-sourcing-session-open').click())
+  assert.deepEqual(names(), [second.candidates[0].name])
+  assert.equal(sessions()[1].dataset.active, 'true')
+  assert.equal(document.querySelector('.vc-sourcing-command-input input').disabled, false)
+  assert.equal(field('sourcingSkill').disabled, false)
+  assert.equal(button(zh.sourcingStart).disabled, false)
+  await act(async () => field('sourcingSkill').click())
+  await act(async () => [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === anotherSkill.criteria.name).click())
+  assert.equal(document.querySelector('.vc-sourcing-command-input input').value, anotherSkill.criteria.queries[0])
+  await act(async () => button(zh.sourcingStart).click())
+  const starts = calls.filter(call => call.operation === 'sourcing-run-start')
+  assert.equal(starts.length, 1)
+  assert.equal(starts[0].args.skillId, anotherSkill.id)
+  assert.equal(starts[0].args.query, anotherSkill.criteria.queries[0])
+  assert.equal(sessions().length, 3)
+  assert.equal(sessions().find(item => item.textContent.includes(first.query)).dataset.status, 'running')
+  assert.deepEqual(names(), [third.candidates[0].name])
+  assert.equal(button(zh.sourcingStart).disabled, false)
+  await act(async () => reading.resolve({ run: second }))
+  assert.deepEqual(names(), [third.candidates[0].name], 'A delayed read refreshes its task without replacing the newly selected task')
+  await act(async () => document.querySelector('.vc-sourcing-candidate-open').click())
+  assert(sidebar().textContent.includes(third.candidates[0].name))
+  assert.equal(sidebar().querySelector('.vc-sourcing-session-list'), null)
+  await act(async () => button(zh.sourcingBackToSessions).click())
+  assert.equal(sidebar().dataset.open, 'true')
+  assert.equal(sidebar().querySelector('h3').textContent, zh.sourcingSessions)
+  assert.equal(sessions().length, 3)
+  await act(async () => document.querySelector('.vc-sourcing-inspector-close').click())
+  assert.equal(sidebar().dataset.open, 'false')
+  const toggle = document.querySelector('.vc-sourcing-inspector-toggle')
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false')
+  assert.equal(document.activeElement, toggle)
+  await act(async () => toggle.click())
+  assert.equal(sidebar().dataset.open, 'true')
+  assert.equal(sessions().length, 3)
+})
+
+test('online sourcing supports custom target counts and hides local image controls', async t => {
+  const { rendered, controls } = sourcingDom(t)
+  const { SourcingWorkspace } = capsule.exports.createSourcingWorkbench(React, controls)
+  const calls = []
+  const actions = { async directCrop(operation, args) {
+    calls.push({ operation, args })
+    if (operation === 'sourcing-skills-list') return { skills: [documentarySkill] }
+    if (operation === 'sourcing-runs-list') return { runs: [], pollIntervalMs: 30000 }
+    if (operation === 'sourcing-run-start') return { run: { id: 'online-run', skill: documentarySkill, query: args.query, mode: args.mode, createdAt: '2026-01-01T00:00:00.000Z', status: 'complete', hasMore: false, candidates: [] } }
+    assert.fail('Unexpected operation: ' + operation)
+  } }
+  const button = label => [...document.querySelectorAll('button')].find(element => element.textContent === label)
+  await act(async () => rendered.render(React.createElement(SourcingWorkspace, { view: 'search', refreshKey: 0, actions, t: key => zh[key] })))
+  assert.equal(zh.sourcingUnsplash, 'Unsplash')
+  assert.equal(document.querySelector('.vc-sourcing-command-banner'), null)
+  assert.equal(document.querySelector('input[type="password"]'), null)
+  assert.equal(button(zh.sourcingStart).disabled, false)
+  await act(async () => button(zh.sourcingStart).click())
+  const starts = calls.filter(call => call.operation === 'sourcing-run-start')
+  assert.equal(starts.length, 1)
+  assert.equal(document.querySelector('.vc-sourcing-orientation-picker').textContent, zh.sourcingOrientationPortrait)
+  assert.equal(starts[0].args.targetPassedCount, 10)
+  assert.equal(starts[0].args.searchMode, 'hybrid')
+  assert.equal('seedImageId' in starts[0].args, false)
+  assert.equal(starts[0].args.orientation, 'portrait')
+  assert.equal(starts[0].args.mode, 'unsplash-api')
+  assert.equal(starts[0].args.skillId, documentarySkill.id)
+  assert.equal(starts[0].args.query, documentarySkill.criteria.queries[0])
+  assert.equal(typeof starts[0].args.operationId, 'string')
+  const target = document.querySelector('button[aria-label="' + zh.sourcingTargetPassed + '"]')
+  assert.equal(target.textContent, zh.sourcingTargetCount.replace('{count}', '10'))
+  await act(async () => target.click())
+  assert.deepEqual([...document.querySelectorAll('[role="menuitem"]')].map(item => item.textContent), ['5', '10', '15', '20'].map(count => zh.sourcingTargetCount.replace('{count}', count)).concat(zh.sourcingSinglePage))
+  await act(async () => [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === zh.sourcingSinglePage).click())
+  await act(async () => button(zh.sourcingStart).click())
+  assert.equal('targetPassedCount' in calls.filter(call => call.operation === 'sourcing-run-start')[1].args, false)
+  assert.equal(document.querySelector('.vc-sourcing-source-tabs'), null)
+  assert.equal([...document.querySelectorAll('[role="tab"]')].some(tab => tab.textContent === zh.sourcingLocal), false)
+  await act(async () => target.click())
+  const custom = document.querySelector('.vc-target-custom-input')
+  const setNumber = async value => act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(custom, value)
+    custom.dispatchEvent(new window.Event('input', { bubbles: true }))
+    custom.dispatchEvent(new window.Event('change', { bubbles: true }))
+  })
+  await setNumber('12')
+  assert.equal(button(zh.sourcingApply).disabled, false)
+  await setNumber('0')
+  assert.equal(button(zh.sourcingApply).disabled, true)
+  await setNumber('99')
+  assert.equal(button(zh.sourcingApply).disabled, true)
+  await setNumber('12')
+  assert.equal(button(zh.sourcingApply).disabled, false)
+  await act(async () => button(zh.sourcingApply).click())
+  assert.equal(target.textContent, zh.sourcingTargetCount.replace('{count}', '12'))
+  await act(async () => button(zh.sourcingStart).click())
+  assert.equal(calls.filter(call => call.operation === 'sourcing-run-start')[2].args.targetPassedCount, 12)
+})
+
+test('crop settings expose vision, gallery and image generation tabs', async t => {
+  const { rendered, controls } = sourcingDom(t)
+  const Settings = capsule.exports.createCropSettings(React, controls)
+  const config = { ...imageConfig, revision: 'settings-three-tabs', vision: { backend: 'native', provider: 'fixture', model: 'vision' }, visionConfigured: true, sourceConfigured: false, source: { provider: 'unsplash', unsplash: { accounts: [] } }, limits: { requestTimeoutMs: 10000, maxRetryAttempts: 1, deadlineMs: 60000 } }
+  const actions = { imageOptions: async () => imageOptions, async loadVisionModels() { assert.fail('Ready catalog is already loaded') } }
+  function Page() {
+    const [panel, onPanelChange] = React.useState('vision')
+    return React.createElement(Settings, { panel, onPanelChange, config, actions, t: key => zh[key], saving: false, saveError: null, useVisionModels: select => select({ status: 'ready', value: { models: [{ provider: 'fixture', providerName: 'Fixture', id: 'vision', name: 'Vision' }], unavailable: [] } }) })
+  }
+  await act(async () => rendered.render(React.createElement(Page)))
+  const tabs = () => [...document.querySelectorAll('.vc-settings-tabs [role="tab"]')]
+  assert.deepEqual(tabs().map(tab => tab.textContent), [zh.vision, zh.gallery, zh.imageGenerationSource])
+  assert.equal(document.querySelector('.vc-settings').dataset.panel, 'vision')
+  await act(async () => tabs()[1].click())
+  assert.equal(document.querySelector('.vc-settings').dataset.panel, 'source')
+  assert(document.querySelector('.vc-gallery-settings'))
+  await act(async () => tabs()[2].click())
+  assert.equal(document.querySelector('.vc-settings').dataset.panel, 'image')
+  assert(document.querySelector('.vc-image-settings-grid'))
+  assert.equal(tabs().length, 3)
+  assert.equal(document.querySelector('[data-panel="unsplash"]'), null)
+  assert.equal(zh.sourcingSettingsIntro.includes('API'), false)
+})
+
+
+test('sourcing seed menu sorts positive samples, forwards choices and clears them when changing Skills', async t => {
+  const { rendered, controls } = sourcingDom(t)
+  const { SourcingWorkspace } = capsule.exports.createSourcingWorkbench(React, controls)
+  const skill = { ...documentarySkill, samples: [
+    { imageId: 'ungraded', name: 'Ungraded example', role: 'positive' },
+    { imageId: 'negative', name: 'Excluded example', role: 'negative', grade: 'S' },
+    { imageId: 'a-sample', name: 'A example', role: 'positive', grade: 'A' },
+    { imageId: 's-sample', name: 'S example with a very long descriptive filename', role: 'positive', grade: 'S' },
+  ] }
+  const emptySkill = { ...documentarySkill, id: 'empty-skill', criteria: { ...documentarySkill.criteria, name: 'No examples' } }
+  const calls = []
+  const actions = { async directCrop(operation, args) {
+    if (operation === 'sourcing-skills-list') return { skills: [skill, emptySkill] }
+    if (operation === 'sourcing-runs-list') return { runs: [], pollIntervalMs: 30000 }
+    if (operation === 'sourcing-run-start') {
+      calls.push(args)
+      return { run: { id: 'seed-run', skill, query: args.query, mode: args.mode, searchMode: args.searchMode, createdAt: '2026-01-01T00:00:00.000Z', status: 'complete', hasMore: false, candidates: [] } }
+    }
+    assert.fail('Unexpected operation: ' + operation)
+  } }
+  const button = label => [...document.querySelectorAll('button')].find(element => element.textContent === label)
+  const field = key => document.querySelector('button[aria-label="' + zh[key] + '"]')
+  const choose = async (key, label) => {
+    await act(async () => field(key).click())
+    await act(async () => [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === label).click())
+  }
+  function Page() {
+    const [view, setView] = React.useState('search')
+    return React.createElement(SourcingWorkspace, { view, refreshKey: 0, actions, t: key => zh[key], onEditSkills: () => setView('skills'), onSearch: () => setView('search') })
+  }
+  await act(async () => rendered.render(React.createElement(Page)))
+  assert.equal(field('sourcingSearchMode').textContent, zh.sourcingSearchHybrid)
+  assert.equal(field('sourcingSeedSample').textContent, zh.sourcingSeedAutomatic)
+  await act(async () => field('sourcingSeedSample').click())
+  const items = [...document.querySelectorAll('[role="menuitem"]')]
+  assert.deepEqual(items.map(item => item.textContent), [zh.sourcingSeedAutomatic, 'S · ' + skill.samples[3].name, 'A · A example', zh.sourcingSampleUngraded + ' · Ungraded example'])
+  await act(async () => items[2].click())
+  await choose('sourcingOrientation', zh.sourcingOrientationLandscape)
+  await act(async () => button(zh.sourcingStart).click())
+  assert.equal(calls[0].searchMode, 'hybrid')
+  assert.equal(calls[0].seedImageId, 'a-sample')
+  assert.equal(calls[0].orientation, 'landscape')
+  await choose('sourcingSearchMode', zh.sourcingSearchKeyword)
+  assert.equal(field('sourcingSeedSample'), null)
+  await act(async () => button(zh.sourcingStart).click())
+  assert.equal(calls[1].searchMode, 'keyword')
+  assert.equal('seedImageId' in calls[1], false)
+  assert.equal(calls[1].orientation, 'landscape')
+  await choose('sourcingSearchMode', zh.sourcingSearchVisual)
+  await act(async () => button(zh.sourcingStart).click())
+  assert.equal(calls[2].searchMode, 'visual')
+  assert.equal(calls[2].seedImageId, 'a-sample')
+  await choose('sourcingSkill', emptySkill.criteria.name)
+  assert.equal(field('sourcingSeedSample').textContent, zh.sourcingSeedAutomatic)
+  assert.equal(button(zh.sourcingStart).disabled, true)
+  assert.equal(document.querySelector('.vc-sourcing-command [role="status"]').textContent, zh.sourcingVisualNeedsSample)
+  await choose('sourcingSkill', skill.criteria.name)
+  assert.equal(field('sourcingSeedSample').textContent, zh.sourcingSeedAutomatic)
+  assert.equal(button(zh.sourcingStart).disabled, false)
+  await choose('sourcingSeedSample', 'S · ' + skill.samples[3].name)
+  await act(async () => button(zh.sourcingEditSkills).click())
+  await act(async () => document.querySelector('[data-sourcing-skill-id="' + skill.id + '"]').click())
+  await act(async () => button(zh.sourcingUseSkill).click())
+  assert.equal(field('sourcingSeedSample').textContent, zh.sourcingSeedAutomatic)
+})
+
+test('sourcing visual mode without positive samples disables search while keyword and hybrid remain available', async t => {
+  const { rendered, controls } = sourcingDom(t)
+  const { SourcingWorkspace } = capsule.exports.createSourcingWorkbench(React, controls)
+  const skill = { ...documentarySkill, samples: [{ imageId: 'negative-only', name: 'Counterexample', role: 'negative', grade: 'S' }] }
+  const actions = { async directCrop(operation) {
+    if (operation === 'sourcing-skills-list') return { skills: [skill] }
+    if (operation === 'sourcing-runs-list') return { runs: [], pollIntervalMs: 30000 }
+    assert.fail('No search should be submitted: ' + operation)
+  } }
+  await act(async () => rendered.render(React.createElement(SourcingWorkspace, { view: 'search', refreshKey: 0, actions, t: key => zh[key] })))
+  const start = () => document.querySelector('.vc-sourcing-command-submit')
+  const mode = () => document.querySelector('button[aria-label="' + zh.sourcingSearchMode + '"]')
+  const chooseMode = async label => {
+    await act(async () => mode().click())
+    await act(async () => [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === label).click())
+  }
+  assert.equal(start().disabled, false)
+  await chooseMode(zh.sourcingSearchVisual)
+  assert.equal(start().disabled, true)
+  assert.equal(document.querySelector('.vc-sourcing-command [role="status"]').textContent, zh.sourcingVisualNeedsSample)
+  await act(async () => document.querySelector('.vc-sourcing-command').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
+  await chooseMode(zh.sourcingSearchKeyword)
+  assert.equal(start().disabled, false)
+  assert.equal(document.querySelector('.vc-sourcing-command [role="status"]'), null)
+  await chooseMode(zh.sourcingSearchHybrid)
+  assert.equal(start().disabled, false)
+})
+
+test('sourcing retrieval tags and notices render and similar actions forward candidate ids from cards and inspector', async t => {
+  const { rendered, controls } = sourcingDom(t)
+  const { SourcingWorkspace } = capsule.exports.createSourcingWorkbench(React, controls)
+  const candidates = [
+    { id: 'both-candidate', name: 'Both candidate', status: 'passed', retrievalSource: 'both', canFindRelated: true },
+    { id: 'visual-candidate', name: 'Visual candidate', status: 'passed', retrievalSource: 'visual' },
+    { id: 'keyword-candidate', name: 'Keyword candidate', status: 'blocked', retrievalSource: 'keyword', canFindRelated: true },
+    { id: 'related-candidate', name: 'Related candidate', status: 'passed', retrievalSource: 'related', canFindRelated: true },
+  ]
+  const run = { id: 'related-run', skill: documentarySkill, query: 'Portrait', mode: 'unsplash-api', searchMode: 'hybrid', retrievalNotice: 'visual-fallback-keyword', createdAt: '2026-01-01T00:00:00.000Z', status: 'complete', hasMore: false, candidates }
+  const related = Promise.withResolvers(), calls = []
+  const actions = { async directCrop(operation, args) {
+    if (operation === 'sourcing-skills-list') return { skills: [documentarySkill] }
+    if (operation === 'sourcing-runs-list') return { runs: [run], pollIntervalMs: 30000 }
+    if (operation === 'sourcing-run-related') {
+      calls.push(args)
+      return calls.length === 1 ? related.promise : { run: { ...run, status: 'running', retrievalNotice: 'no-positive-samples' } }
+    }
+    assert.fail('Unexpected operation: ' + operation)
+  } }
+  await act(async () => rendered.render(React.createElement(SourcingWorkspace, { view: 'search', refreshKey: 0, actions, t: key => zh[key] })))
+  assert(document.querySelector('.vc-sourcing-run-strip').textContent.includes(zh.sourcingSearchHybrid))
+  assert.equal(document.querySelector('.vc-sourcing-run-strip + [role="status"]').textContent, zh.sourcingVisualFallbackKeyword)
+  const cards = [...document.querySelectorAll('.vc-sourcing-candidate')]
+  for (const [index, key] of ['sourcingRetrievalBoth', 'sourcingRetrievalVisual', 'sourcingRetrievalKeyword', 'sourcingRetrievalRelated'].entries()) assert(cards[index].textContent.includes(zh[key]))
+  const similar = scope => [...scope.querySelectorAll('button')].find(button => button.textContent === zh.sourcingFindSimilar)
+  assert.equal(similar(cards[1]), undefined)
+  assert.equal(similar(cards[2]), undefined)
+  await act(async () => similar(cards[0]).click())
+  assert.deepEqual(calls, [{ id: run.id, candidateId: candidates[0].id }])
+  assert.equal(similar(cards[0]).disabled, true)
+  assert.equal(similar(cards[3]).disabled, true)
+  await act(async () => related.resolve({ run }))
+  await act(async () => cards[3].querySelector('.vc-sourcing-candidate-open').click())
+  const inspector = document.querySelector('.vc-sourcing-inspector')
+  assert(inspector.textContent.includes(zh.sourcingRetrievalRelated))
+  assert.equal(similar(inspector).disabled, false)
+  await act(async () => similar(inspector).click())
+  assert.deepEqual(calls[1], { id: run.id, candidateId: candidates[3].id })
+  assert.equal(similar(inspector), undefined)
+  assert.equal(similar(cards[0]), undefined)
+  assert.equal(document.querySelector('.vc-sourcing-run-strip + [role="status"]').textContent, zh.sourcingNoPositiveSamplesFallback)
+})
+
+
+test('sourcing target progress, status tabs and uniform card actions preserve inspector attribution', async t => {
+  const { rendered, controls, dom } = sourcingDom(t)
+  const { SourcingWorkspace } = capsule.exports.createSourcingWorkbench(React, controls)
+  const pass = { decision: 'pass', evidence: 'Clothing covers the required areas.' }
+  const candidates = [
+    { id: 'selected-candidate', name: 'A long descriptive candidate name', status: 'passed', photographer: 'Fixture photographer', photographerUrl: 'https://unsplash.com/@fixture', photoUrl: 'https://unsplash.com/photos/fixture', canFindRelated: true, retrievalSource: 'both' },
+    { id: 'unclear-candidate', name: 'Unclear style', status: 'needs-review', review: { policy: { R1: pass, R2: pass, R3: pass, R4: pass }, style: { decision: 'unclear', evidence: 'Style needs an owner decision.' } } },
+  ]
+  let run = { id: 'target-run', skill: documentarySkill, query: 'Portrait', mode: 'unsplash-api', createdAt: '2026-01-01T00:00:00.000Z', status: 'running', hasMore: false, targetPassedCount: 5, candidates }
+  const calls = []
+  const actions = { async directCrop(operation, args) {
+    if (operation === 'sourcing-skills-list') return { skills: [documentarySkill] }
+    if (operation === 'sourcing-runs-list') return { runs: [run], pollIntervalMs: 30000 }
+    if (operation === 'sourcing-candidate-decide') { calls.push(args); return { run: { ...run, candidates: candidates.map(candidate => candidate.id === args.candidateId ? { ...candidate, status: 'passed', styleAccepted: true } : candidate) } } }
+    assert.fail('Unexpected operation: ' + operation)
+  } }
+  const props = refreshKey => ({ view: 'search', refreshKey, actions, t: key => zh[key] })
+  const progress = () => document.querySelector('.vc-sourcing-target-progress').textContent
+  const format = key => zh[key].replace('{passed}', '1').replace('{target}', '5')
+  await act(async () => rendered.render(React.createElement(SourcingWorkspace, props(0))))
+  assert.equal(progress(), format('sourcingTargetProgress'))
+  assert.equal(document.querySelector('.vc-sourcing-topbar .vc-sourcing-heading p'), null)
+  assert.equal(document.querySelector('.vc-sourcing-command').firstElementChild.className, 'vc-sourcing-command-input-row')
+  assert(document.querySelector('.vc-sourcing-run-strip .vc-sourcing-selection'))
+  const tabs = () => [...document.querySelectorAll('.vc-sourcing-status-tabs [role="tab"]')]
+  assert(tabs().some(tab => tab.textContent.startsWith(zh.sourcingPending)))
+  assert.equal(tabs().some(tab => tab.textContent.startsWith(zh.sourcingError)), false)
+  assert.equal(document.querySelector('.vc-sourcing-status-tabs').dataset.size, 'sm')
+  run = { ...run, status: 'complete' }
+  await act(async () => rendered.render(React.createElement(SourcingWorkspace, props(1))))
+  assert.equal(progress(), format('sourcingTargetLimit'))
+  assert.equal(tabs().some(tab => tab.textContent.startsWith(zh.sourcingPending)), false)
+  let cards = [...document.querySelectorAll('.vc-sourcing-candidate')]
+  assert.equal(cards[0].querySelector('.vc-sourcing-candidate-name').title, candidates[0].name)
+  assert.equal(cards[0].querySelector('.vc-sourcing-credit'), null)
+  assert.equal(cards[0].querySelector('a'), null)
+  assert.equal(cards[0].querySelector('input[type="checkbox"]'), null)
+  assert.equal(cards[0].querySelector('.vc-sourcing-candidate-footer button').textContent, zh.sourcingFindSimilar)
+  const selectionButtons = () => [...document.querySelectorAll('.vc-sourcing-selection button')]
+  assert.equal(selectionButtons().some(button => button.textContent === zh.sourcingClearSelection), false)
+  await act(async () => cards[0].dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true })))
+  assert.equal(cards[0].dataset.selected, 'true')
+  assert(selectionButtons().some(button => button.textContent === zh.sourcingClearSelection))
+  assert.equal(cards[0].querySelector('input[type="checkbox"]').checked, true)
+  await act(async () => selectionButtons().find(button => button.textContent === zh.sourcingClearSelection).click())
+  assert.equal(cards[0].querySelector('input[type="checkbox"]'), null)
+  const details = cards[1].querySelector('.vc-sourcing-candidate-footer button')
+  assert.equal(details.textContent, zh.sourcingDetails)
+  await act(async () => details.click())
+  assert.equal(document.querySelector('.vc-sourcing-inspector').dataset.open, 'true')
+  assert(document.querySelector('.vc-sourcing-inspector').textContent.includes(candidates[1].name))
+  await act(async () => cards[0].querySelector('.vc-sourcing-candidate-open').click())
+  const credit = document.querySelector('.vc-sourcing-inspector .vc-sourcing-credit')
+  assert(credit.textContent.includes(candidates[0].photographer))
+  assert.equal(credit.querySelectorAll('a').length, 2)
+  await act(async () => [...cards[1].querySelectorAll('button')].find(button => button.textContent === zh.sourcingAcceptStyle).click())
+  assert.deepEqual(calls, [{ id: run.id, candidateId: candidates[1].id }])
+  run = { ...run, candidates: Array.from({ length: 5 }, (_, index) => ({ ...candidates[0], id: 'reached-' + index })) }
+  await act(async () => rendered.render(React.createElement(SourcingWorkspace, props(2))))
+  assert.equal(progress(), zh.sourcingTargetReached.replace('{passed}', '5').replace('{target}', '5'))
+  await act(async () => tabs()[0].dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
+  assert.equal(tabs()[1].getAttribute('aria-selected'), 'true')
+  assert.equal(document.getElementById(tabs()[1].getAttribute('aria-controls')).getAttribute('aria-labelledby'), tabs()[1].id)
+})
+
+
+test('sourcing sidebar supports bounded pointer and keyboard resizing and inert collapse', async t => {
+  const { rendered, controls, dom } = sourcingDom(t)
+  const { SourcingWorkspace } = capsule.exports.createSourcingWorkbench(React, controls)
+  const actions = { async directCrop(operation) {
+    if (operation === 'sourcing-skills-list') return { skills: [documentarySkill] }
+    if (operation === 'sourcing-runs-list') return { runs: [], pollIntervalMs: 30000 }
+    assert.fail(operation)
+  } }
+  await act(async () => rendered.render(React.createElement(SourcingWorkspace, { view: 'search', refreshKey: 0, actions, t: key => zh[key] })))
+  const handle = document.querySelector('.vc-sourcing-inspector-resizer')
+  const page = document.querySelector('.vc-sourcing-search-page')
+  const width = () => page.style.getPropertyValue('--vc-sourcing-inspector')
+  const key = async key => act(async () => handle.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })))
+  await key('ArrowLeft'); assert.equal(width(), '328px')
+  await key('ArrowRight'); assert.equal(width(), '312px')
+  const pointer = (type, x) => {
+    const event = new dom.window.MouseEvent(type, { clientX: x, button: 0, bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'pointerId', { value: 1 })
+    return event
+  }
+  await act(async () => handle.dispatchEvent(pointer('pointerdown', 800)))
+  await act(async () => window.dispatchEvent(pointer('pointermove', 100)))
+  assert.equal(width(), '560px')
+  await act(async () => window.dispatchEvent(pointer('pointerup', 1000)))
+  assert.equal(width(), '240px')
+  assert.equal(window.localStorage.getItem('vc.sourcing.inspectorWidth'), '240')
+  await key('Home'); assert.equal(width(), '312px')
+  await act(async () => document.querySelector('.vc-sourcing-inspector-close').click())
+  const aside = document.querySelector('.vc-sourcing-inspector')
+  assert.equal(aside.getAttribute('aria-hidden'), 'true')
+  assert.equal(aside.inert, true)
+  assert.equal(handle.tabIndex, -1)
+})
+
+test('sourcing sample dialog navigates, edits grades, removes samples and restores focus', async t => {
+  const { rendered, controls } = sourcingDom(t)
+  const Skills = capsule.exports.createSourcingSkills(React, controls)
+  const calls = []
+  let skill = { ...documentarySkill, samples: [
+    { imageId: 'sample-one', name: 'First sample', role: 'positive', grade: 'S' },
+    { imageId: 'sample-two', name: 'Second sample', role: 'positive', grade: 'A' },
+  ] }
+  const actions = { async directCrop(operation, args) {
+    calls.push({ operation, args })
+    skill = { ...skill, revision: skill.revision + 1, samples: operation === 'sourcing-skill-remove-sample' ? skill.samples.filter(sample => sample.imageId !== args.imageId) : skill.samples.map(sample => sample.imageId === args.imageId ? { ...sample, grade: args.grade } : sample) }
+    return { skill }
+  } }
+  function Page() {
+    const [saved, setSaved] = React.useState(skill)
+    return React.createElement(Skills, { skills: [saved], actions, t: key => zh[key], onChanged: setSaved, onDeleted() {}, onUseSkill() {}, onRefresh() {} })
+  }
+  await act(async () => rendered.render(React.createElement(Page)))
+  await act(async () => document.querySelector('[data-sourcing-skill-id="' + skill.id + '"]').click())
+  assert(document.querySelector('.vc-skills-criteria-grid'))
+  await act(async () => document.querySelector('.vc-sample-thumbnail').click())
+  assert(document.querySelector('.vc-sample-preview-aside').textContent.includes(zh.sourcingSkillSampleFile))
+  await act(async () => document.querySelector('.vc-sample-preview-next').click())
+  assert(document.querySelector('[role="dialog"] img').src.includes('sample-two'))
+  await act(async () => document.querySelector('.vc-sample-preview-previous').click())
+  const grade = document.querySelector('.vc-sample-preview-aside .vc-select-trigger')
+  await act(async () => grade.click())
+  await act(async () => [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === 'A').click())
+  assert.equal(calls[0].args.grade, 'A')
+  assert(document.querySelector('[role="dialog"]'))
+  await act(async () => document.querySelector('.vc-sample-preview-remove').click())
+  assert(document.querySelector('[role="dialog"] img').src.includes('sample-two'))
+  await act(async () => document.querySelector('.vc-sample-preview-remove').click())
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+  assert.equal(document.activeElement, document.querySelector('.vc-skills-detail-title-row h2'))
+})
+
+test('sourcing policy separates rules, review stages and outcomes', async t => {
+  const { rendered, controls } = sourcingDom(t)
+  const Policy = capsule.exports.createSourcingPolicy(React, controls)
+  await act(async () => rendered.render(React.createElement(Policy, { t: key => zh[key] })))
+  assert(document.querySelector('.vc-policy-scope-bar'))
+  assert.equal(document.querySelectorAll('.vc-policy-rules-sheet > li').length, 4)
+  assert.equal(document.querySelectorAll('.vc-policy-pipeline > li').length, 3)
+  assert.equal(document.querySelectorAll('.vc-policy-outcome-card').length, 3)
+})
+
+
+test('sourcing searches omit duplicate permission by default and submit it only when checked', async t => {
+  const { rendered, controls } = sourcingDom(t)
+  const { SourcingWorkspace } = capsule.exports.createSourcingWorkbench(React, controls)
+  const calls = [], reads = []
+  const actions = { async directCrop(operation, args) {
+    if (operation === 'sourcing-skills-list') { reads.push(operation); return { skills: [documentarySkill] } }
+    if (operation === 'sourcing-runs-list') { reads.push(operation); return { runs: [], pollIntervalMs: 30000 } }
+    assert.equal(operation, 'sourcing-run-start')
+    calls.push(args)
+    return { run: { id: 'duplicate-run-' + calls.length, skill: documentarySkill, query: args.query, mode: args.mode, createdAt: '2026-01-01T00:00:00.000Z', status: 'complete', hasMore: false, candidates: [], ...(args.allowDuplicates ? { allowDuplicates: true } : {}) } }
+  } }
+  await act(async () => rendered.render(React.createElement(SourcingWorkspace, { view: 'search', refreshKey: 0, actions, t: key => zh[key] })))
+  const checkbox = () => document.querySelector('.vc-sourcing-dedup-controls input[type="checkbox"]')
+  const start = () => document.querySelector('.vc-sourcing-command-submit')
+  assert.equal(checkbox().checked, false)
+  assert.equal(checkbox().closest('label').textContent, zh.sourcingAllowDuplicates)
+  assert.deepEqual(reads.sort(), ['sourcing-runs-list', 'sourcing-skills-list'])
+  await act(async () => start().click())
+  assert.equal(Object.hasOwn(calls[0], 'allowDuplicates'), false)
+  await act(async () => checkbox().click())
+  await act(async () => start().click())
+  assert.equal(calls[1].allowDuplicates, true)
+  assert(document.querySelector('.vc-sourcing-run-meta').textContent.includes(zh.sourcingAllowDuplicatesBadge))
+  assert.notEqual(calls[0].operationId, calls[1].operationId)
+  await act(async () => checkbox().click())
+  await act(async () => start().click())
+  assert.equal(Object.hasOwn(calls[2], 'allowDuplicates'), false)
+  assert.equal(document.querySelector('.vc-sourcing-run-meta').textContent.includes(zh.sourcingAllowDuplicatesBadge), false)
+})
+
+test('sourcing skipped counts explain empty completed searches while running and legacy runs keep their messages', async t => {
+  const { rendered, controls } = sourcingDom(t)
+  const { SourcingWorkspace } = capsule.exports.createSourcingWorkbench(React, controls)
+  let run = { id: 'skipped-run', skill: documentarySkill, query: 'Portrait', mode: 'unsplash-api', createdAt: '2026-01-01T00:00:00.000Z', status: 'complete', hasMore: false, candidates: [], skippedDuplicateCount: 17 }
+  const actions = { async directCrop(operation) {
+    if (operation === 'sourcing-skills-list') return { skills: [documentarySkill] }
+    assert.equal(operation, 'sourcing-runs-list')
+    return { runs: [run], pollIntervalMs: 30000 }
+  } }
+  const render = refreshKey => act(async () => rendered.render(React.createElement(SourcingWorkspace, { view: 'search', refreshKey, actions, t: key => zh[key] })))
+  await render(0)
+  assert.equal(document.querySelector('.vc-sourcing-skipped-tag').textContent, zh.sourcingSkippedDuplicates.replace('{count}', '17'))
+  assert.equal(document.querySelector('.vc-sourcing-empty p').textContent, zh.sourcingAllSkippedEmpty.replace('{count}', '17'))
+  run = { ...run, status: 'running' }
+  await render(1)
+  assert.equal(document.querySelector('.vc-sourcing-empty p').textContent, zh.sourcingNoResults)
+  run = { ...run, status: 'complete', candidates: [{ id: 'new-candidate', name: 'New image', status: 'passed' }] }
+  await render(2)
+  assert.equal(document.querySelectorAll('.vc-sourcing-candidate').length, 1)
+  assert.equal(document.querySelector('.vc-sourcing-skipped-tag').textContent, zh.sourcingSkippedDuplicates.replace('{count}', '17'))
+  const { skippedDuplicateCount, ...legacy } = run
+  run = { ...legacy, candidates: [] }
+  await render(3)
+  assert.equal(document.querySelector('.vc-sourcing-skipped-tag'), null)
+  assert.equal(document.querySelector('.vc-sourcing-empty p').textContent, zh.sourcingEmptyResults)
+})
+
+test('sourcing history reset requires confirmation and reports pending, failure, cleared and empty results', async t => {
+  const { rendered, controls } = sourcingDom(t)
+  const { SourcingWorkspace } = capsule.exports.createSourcingWorkbench(React, controls)
+  const alternate = { ...documentarySkill, id: 'alternate-style', criteria: { ...documentarySkill.criteria, name: 'Alternate style' } }
+  const calls = [], reset = Promise.withResolvers()
+  let fail = true, cleared = 4
+  const actions = { async directCrop(operation, args) {
+    if (operation === 'sourcing-skills-list') return { skills: [documentarySkill, alternate] }
+    if (operation === 'sourcing-runs-list') return { runs: [], pollIntervalMs: 30000 }
+    if (operation === 'sourcing-skill-reset-history') {
+      calls.push(args)
+      if (fail) throw new Error('Isolated reset failure')
+      if (calls.length === 2) return reset.promise
+      return { reset: true, cleared }
+    }
+    assert.equal(operation, 'sourcing-run-start')
+    return { run: { id: 'reset-search', skill: documentarySkill, query: args.query, mode: args.mode, createdAt: '2026-01-01T00:00:00.000Z', status: 'complete', hasMore: false, candidates: [] } }
+  } }
+  const props = { view: 'search', refreshKey: 0, actions, t: key => zh[key] }
+  const open = () => document.querySelector('.vc-sourcing-dedup-controls button')
+  const dialogButton = label => [...document.querySelectorAll('[role="dialog"] button')].find(button => button.textContent === label)
+  const notice = () => [...document.querySelectorAll('.vc-notice[role="status"]')].map(element => element.textContent)
+  await act(async () => rendered.render(React.createElement(SourcingWorkspace, props)))
+  assert.equal(open().getAttribute('aria-label'), zh.sourcingResetHistory)
+  await act(async () => open().click())
+  assert(document.querySelector('[role="dialog"]').textContent.includes(zh.sourcingResetHistoryConfirm.replace('{name}', documentarySkill.criteria.name)))
+  await act(async () => dialogButton(zh.cancel).click())
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+  assert.deepEqual(calls, [])
+  await act(async () => open().click())
+  await act(async () => dialogButton(zh.sourcingResetHistory).click())
+  assert.equal(document.querySelector('[role="dialog"] [role="alert"]').textContent, zh.sourcingResetHistoryError)
+  assert.deepEqual(calls, [{ id: documentarySkill.id }])
+  fail = false
+  await act(async () => dialogButton(zh.sourcingResetHistory).click())
+  assert.equal(dialogButton(zh.sourcingResetHistory).disabled, true)
+  assert.equal(dialogButton(zh.cancel).disabled, true)
+  assert.equal(open().disabled, true)
+  await act(async () => reset.resolve({ reset: true, cleared }))
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+  assert(notice().includes(zh.sourcingResetHistoryDone.replace('{name}', documentarySkill.criteria.name).replace('{count}', '4')))
+  await act(async () => document.querySelector('button[aria-label="' + zh.sourcingSkill + '"]').click())
+  await act(async () => [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === alternate.criteria.name).click())
+  assert.deepEqual(notice(), [])
+  cleared = 0
+  await act(async () => open().click())
+  await act(async () => dialogButton(zh.sourcingResetHistory).click())
+  assert.deepEqual(calls.at(-1), { id: alternate.id })
+  assert(notice().includes(zh.sourcingResetHistoryEmpty.replace('{name}', alternate.criteria.name)))
+  await act(async () => document.querySelector('.vc-sourcing-command-submit').click())
+  assert.deepEqual(notice(), [])
+})
+
+test('saved built-in and custom Skill details reset dedup history without changing criteria, samples or drafts', async t => {
+  const { rendered, controls } = sourcingDom(t)
+  const Skills = capsule.exports.createSourcingSkills(React, controls)
+  const builtin = { ...documentarySkill, id: 'warm-human-life' }
+  const custom = { ...documentarySkill, id: 'custom-history-style', criteria: { ...documentarySkill.criteria, name: 'Custom style' } }
+  const calls = []
+  let fail = true, cleared = 2
+  const props = { skills: [builtin, custom], t: key => zh[key], actions: { async directCrop(operation, args) {
+    assert.equal(operation, 'sourcing-skill-reset-history')
+    calls.push(args)
+    if (fail) throw new Error('Isolated reset failure')
+    return { reset: true, cleared }
+  } }, onChanged() { assert.fail('Resetting history does not change a Skill') }, onDeleted() { assert.fail('Resetting history does not delete a Skill') }, onUseSkill() {}, onRefresh() { assert.fail('Resetting history does not reload Skills') } }
+  const button = label => [...document.querySelectorAll('button')].find(element => element.textContent === label)
+  const confirmButton = () => [...document.querySelectorAll('[role="dialog"] button')].find(element => element.textContent === zh.sourcingResetHistory)
+  const notice = () => [...document.querySelectorAll('.vc-skills-detail .vc-notice[role="status"]')].map(element => element.textContent)
+  await act(async () => rendered.render(React.createElement(Skills, props)))
+  await act(async () => document.querySelector('[data-sourcing-skill-id="' + builtin.id + '"]').click())
+  const name = document.querySelector('.vc-skills-editor input')
+  await act(async () => { Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(name, 'Unsaved history draft'); name.dispatchEvent(new window.Event('input', { bubbles: true })) })
+  await act(async () => button(zh.sourcingResetHistory).click())
+  assert(document.querySelector('[role="dialog"]').textContent.includes(builtin.criteria.name))
+  await act(async () => button(zh.cancel).click())
+  assert.deepEqual(calls, [])
+  await act(async () => button(zh.sourcingResetHistory).click())
+  await act(async () => confirmButton().click())
+  assert.equal(document.querySelector('[role="dialog"] [role="alert"]').textContent, zh.sourcingResetHistoryError)
+  assert.deepEqual(calls, [{ id: builtin.id }])
+  fail = false
+  await act(async () => confirmButton().click())
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+  assert(notice().includes(zh.sourcingResetHistoryDone.replace('{name}', builtin.criteria.name).replace('{count}', '2')))
+  assert.equal(document.querySelector('.vc-skills-editor input').value, 'Unsaved history draft')
+  await act(async () => button(zh.sourcingSkills).click())
+  await act(async () => document.querySelector('[data-sourcing-skill-id="' + custom.id + '"]').click())
+  assert.deepEqual(notice(), [])
+  cleared = 0
+  await act(async () => button(zh.sourcingResetHistory).click())
+  await act(async () => confirmButton().click())
+  assert.deepEqual(calls.at(-1), { id: custom.id })
+  assert(notice().includes(zh.sourcingResetHistoryEmpty.replace('{name}', custom.criteria.name)))
 })

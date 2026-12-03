@@ -60,7 +60,7 @@ export class FixtureHttp implements HttpClient {
 }
 
 /** @param directory Optional already-private dsh profile path for browser fixtures. @param limits Validated deployment limits for the scenario. @param selection Same-process external adapter fixtures. @param sourceSettings Source settings for account and provider cases. @returns Real service, inspectable records and safe teardown. */
-export async function serviceFixture(directory?: string, limits: Partial<Limits> = {}, selection: Pick<CuratorServiceDependencies, 'nativeSessions' | 'inspectionSessions' | 'pickLocalPaths' | 'galleryApi' | 'galleryMedia' | 'launchGalleryLogin' | 'serverReferenceHttp'> = {}, sourceSettings: Partial<CuratorConfig['source']> = {}) {
+export async function serviceFixture(directory?: string, limits: Partial<Limits> = {}, selection: Pick<CuratorServiceDependencies, 'inspectionSessions' | 'pickLocalPaths' | 'galleryApi' | 'galleryMedia' | 'launchGalleryLogin'> = {}, sourceSettings: Partial<CuratorConfig['source']> = {}) {
   // Windows 临时目录可能使用 8.3 别名；夹具与生产预检使用相同的真实路径。
   const root = directory ?? await realpath(await mkdtemp(join(tmpdir(), 'visual-service-')))
   const profileId = createHash('sha256').update(resolve(root)).digest('hex')
@@ -74,7 +74,7 @@ export async function serviceFixture(directory?: string, limits: Partial<Limits>
   let domain!: CuratorDomain
   let mediaFiles!: AssetFiles
   const providers = { source: async () => source, vision: async (config: CuratorConfig) => provider(config), media: () => http }
-  const service = new CuratorService(host, config, { ...selection, openDomain: async files => { mediaFiles = files; domain = new CuratorDomain(profileId, repository, { verifyImage: async image => { await files.verifyReference(image.blob) } }); return domain }, providers })
+  const service = new CuratorService(host, config, { ...selection, openDomain: async files => { mediaFiles = files; domain = new CuratorDomain(profileId, repository); return domain }, providers })
   const actor: DomainActor = { kind: 'human', id: 'fixture-owner', profileId }
   const action = async (operation: string, args: Record<string, Json> = {}) => service.action({ operation, args }, actor, new AbortController().signal)
   return { root, profileId, service, jobs, http, providers, adapter, referenceImage, repository, actor, action, host, get domain() { return domain }, get files() { return mediaFiles }, cleanup: async () => { await service.dispose(); if (!directory) await rm(root, { recursive: true, force: true }) } }

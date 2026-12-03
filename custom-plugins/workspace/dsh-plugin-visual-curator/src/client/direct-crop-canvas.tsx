@@ -178,6 +178,7 @@ export function createDirectCropCanvas(React: typeof import('react'), ui: typeof
           <ui.Button size="sm" variant="outline" onClick={() => openSession(preparationPreview ? 'crop' : 'root')}>{t(preparationPreview ? 'preparationPreviewCropProcess' : 'cropTestOpenSession')}</ui.Button>
         </div>}
       </>}
+      <wallpaper.SourcingNote stage={stage} control={control} t={t} />
       {stage === 'rendering' && (preview && thumbnail ? <>
         <CropTestPreview src={thumbnail} full={preview} size={value.settings} safe={value.settings.safe} label={t(previewLabel)} kind={stage} control={control} t={t} />
         <div className="vc-flow-facts"><strong>{nativeSize && `${nativeSize.width} × ${nativeSize.height} px`}</strong><span className="vc-crop-test-safe-label">{t('cropTestSafeArea')}</span></div>

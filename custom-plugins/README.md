@@ -26,7 +26,7 @@ Develop maintained plugin bundles under `workspace/`, with independently version
 
 - [AFP curation](workspace/dsh-plugin-afp/README.md): photo search, visual curation, and local installation steps.
 - [AFP releases](workspace/dsh-plugin-afp/release/README.md): versioned GitHub artifacts and the reusable release procedure.
-- [Visual Curator](workspace/dsh-plugin-visual-curator/README.md): versioned styles, human feedback, image search and reviewed crops, carried with the application.
+- [Visual Curator](workspace/dsh-plugin-visual-curator/README.md) reviews local and authorized Unsplash candidates with reusable sourcing Skills, and imports local, gallery and server originals for independently reviewed wallpapers. The application carries this bundle.
 - [Style Prompt](workspace/dsh-plugin-style-prompt/README.md): installation-supplied reference-style analysis through configured APIs and differentiated prompts for manual image generation.
 - [Architecture](architecture.md): package layout, feature declarations, UI placement, file lifecycle, and distribution rules.
 

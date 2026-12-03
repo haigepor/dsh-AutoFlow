@@ -3,33 +3,44 @@ import test, { mock } from 'node:test'
 import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
 import dns from 'node:dns/promises'
+import { randomUUID } from 'node:crypto'
 import { syncBuiltinESMExports } from 'node:module'
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { setTimeout as delay } from 'node:timers/promises'
+import { setImmediate, setTimeout as delay } from 'node:timers/promises'
 import { CurlUnsplashTransport, unsplashClientScript, unsplashClientVersion } from '../src/media/unsplash-transport.ts'
 import { UnsplashApi } from '../src/media/unsplash.ts'
+import { serviceFixture } from './helpers/service-fixture.ts'
 
 const revision = 'a'.repeat(40)
 const bounds = { maxBytes: 1_000_000, timeoutMs: 10_000, maxRedirects: 3 }
 const bundle = version => `self.client.headers.set("x-client-version",version); const version="${version}";`
 const curlProcess = `
 import {readFileSync,writeFileSync,appendFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 const [statePath,logPath]=process.argv.slice(1);
 let config='';for await(const chunk of process.stdin)config+=chunk;
 const entries=config.trim().split('\\n').map(line=>{const i=line.indexOf(' = ');return [line.slice(0,i),JSON.parse(line.slice(i+3))]});
 const fields=Object.fromEntries(entries),headers=Object.fromEntries(entries.filter(([key])=>key==='header').map(([,value])=>{const i=value.indexOf(':');return [value.slice(0,i).toLowerCase(),value.slice(i+1).trim()]}));
 const url=new URL(fields.url),state=JSON.parse(readFileSync(statePath,'utf8'));
 const jar=fields.cookie?readFileSync(fields.cookie,'utf8'):'';
-appendFileSync(logPath,JSON.stringify({path:url.pathname,query:Object.fromEntries(url.searchParams),version:headers['x-client-version']??null,accept:headers.accept,userAgent:fields['user-agent'],verifiedCookie:jar.includes('site_check\\tfixture-verified')})+'\\n','utf8');
+const proofCookie=jar.includes('anubis_proof\\tfixture-verified');
+appendFileSync(logPath,JSON.stringify({path:url.pathname,query:Object.fromEntries(url.searchParams),version:headers['x-client-version']??null,accept:headers.accept,userAgent:fields['user-agent'],verifiedCookie:jar.includes('site_check\\tfixture-verified'),proofCookie,accountCookie:jar.includes('un_sesh\\tfixture-private'),method:fields.request??'GET',body:fields['data-binary']?JSON.parse(readFileSync(fields['data-binary'].slice(1),'utf8')):null})+'\\n','utf8');
 if(url.pathname==='/'&&state.holdHomepage){process.send('bootstrap-paused');await new Promise(resolve=>process.once('message',resolve));process.disconnect()}
 let status=200,type='application/json',body;
-if(url.pathname==='/'){type='text/html';body=state.html;appendFileSync(fields['cookie-jar'],'unsplash.com\\tFALSE\\t/\\tTRUE\\t0\\tsite_check\\tfixture-verified\\n','utf8')}
+if(url.pathname==='/'){type='text/html';body=state.html;if(!state.challengePaths?.includes('/')||proofCookie)appendFileSync(fields['cookie-jar'],'unsplash.com\\tFALSE\\t/\\tTRUE\\t0\\tsite_check\\tfixture-verified\\n','utf8')}
 if(url.pathname.startsWith('/a/')){type='text/javascript';body=state.script}
 if(url.pathname.startsWith('/napi/')){
  status=headers['x-client-version']===state.version?(state.apiStatus??200):403;
  body=JSON.stringify(url.pathname==='/napi/me'?{id:'fixture-person',username:'fixture_user',name:'Fixture',total_collections:1}:url.pathname.endsWith('/download')?{url:'https://images.unsplash.com/sample?download=true'}:{total:1,total_pages:1,results:[{id:'sample',width:1200,height:800,urls:{small:'https://images.unsplash.com/sample?w=400',regular:'https://images.unsplash.com/sample?w=1200',raw:'https://images.unsplash.com/sample'},premium:false}]});
+}
+if(state.challengePaths?.includes(url.pathname)&&!proofCookie){status=state.challengeStatus??401;type='text/html';body='<script id="anubis_challenge" type="application/json">'+JSON.stringify({rules:{algorithm:'fast',difficulty:state.challenge.difficulty},challenge:state.challenge})+'</script>'}
+if(url.pathname==='/.within.website/x/cmd/anubis/api/pass-challenge'){
+ const digest=createHash('sha256').update(state.challenge.randomData+url.searchParams.get('nonce')).digest('hex');
+ const valid=url.searchParams.get('id')===state.challenge.id&&url.searchParams.get('response')===digest&&digest.startsWith('0'.repeat(state.challenge.difficulty))&&Number(url.searchParams.get('elapsedTime'))>0&&url.searchParams.get('responseMode')==='ok';
+ status=valid&&!state.rejectProof?200:403;type='text/plain';body='';
+ if(status===200)appendFileSync(fields['cookie-jar'],'unsplash.com\\tFALSE\\t/\\tTRUE\\t0\\tanubis_proof\\tfixture-verified\\n','utf8');
 }
 const response=state.responses?.[url.pathname];
 if(response)({status,type,body}=response);
@@ -37,10 +48,10 @@ if(body===undefined)process.exit(2);
 writeFileSync(fields.output,body,'utf8');writeFileSync(fields['dump-header'],'HTTP/1.1 '+status+' Fixture\\r\\ncontent-type: '+type+'\\r\\n\\r\\n','utf8');
 `
 
-async function fixture(run) {
+async function fixture(run, options = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'unsplash-transport-test-'))
   const statePath = join(directory, 'state.json'), logPath = join(directory, 'reads.jsonl')
-  const state = { html: '<script defer src="/a/en-US/main.fixture.js"></script>', script: bundle(revision), version: revision }
+  const state = { html: '<script defer src="/a/en-US/main.fixture.js"></script>', script: bundle(revision), version: revision, challenge: { id: 'fixture-challenge', randomData: 'fixture-random', difficulty: 2 } }
   await writeFile(statePath, JSON.stringify(state), 'utf8')
   await writeFile(logPath, '', 'utf8')
   const spawn = childProcess.spawn
@@ -52,7 +63,7 @@ async function fixture(run) {
   })
   const dnsMock = mock.method(dns, 'lookup', async () => [{ address: '151.101.65.181', family: 4 }])
   syncBuiltinESMExports()
-  const transport = new CurlUnsplashTransport('un_sesh=fixture-private', { curlBinary: 'curl', userAgent: 'fixture-browser', connectTimeoutMs: 1000, maxRetryAttempts: 1 })
+  const transport = new CurlUnsplashTransport('un_sesh=fixture-private', { curlBinary: 'curl', userAgent: 'fixture-browser', connectTimeoutMs: 1000, maxRetryAttempts: 1, ...options })
   try {
     await run({ transport, state, paused: () => bootstrap.promise, save: () => writeFile(statePath, JSON.stringify(state), 'utf8'), reads: async () => (await readFile(logPath, 'utf8')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) })
   } finally {
@@ -68,25 +79,86 @@ test('main script discovery accepts only one fixed first-party asset and one ver
   for (const source of [`const version="${revision}"`, 'headers.set("x-client-version",version)', `${bundle(revision)};const other="${'b'.repeat(40)}"`]) assert.throws(() => unsplashClientVersion(source), { code: 'source-protocol-error' })
 })
 
-test('identity, search and download requests share the discovered client version and verified session', async () => fixture(async ({ transport, reads }) => {
+test('identity, search and download requests share the solved challenge and discovered client version', async () => fixture(async ({ transport, state, save, reads }) => {
+  state.challengePaths = ['/']; await save()
   const api = new UnsplashApi(transport)
   const me = await api.me(bounds)
   const photos = await api.photos({ kind: 'search', query: 'woman wildflower meadow' }, null, 20, bounds)
   const download = await api.download('sample', bounds, photos.items[0].referenceUrl)
   const requests = await reads()
+  const proof = requests.find(request => request.path.endsWith('/pass-challenge'))
+  assert.match(proof.query.elapsedTime, /^[1-9]\d*$/)
   assert.equal(requests.every(request => request.userAgent === 'fixture-browser'), true)
-  assert.equal(requests.filter(request => request.path.startsWith('/napi/')).every(request => request.version === revision && request.verifiedCookie), true)
-  const actual = { user: me.username, photoIds: photos.items.map(photo => photo.id), download, requests: requests.map(({ path, query, version, accept }) => ({ path, query, version: version === null ? null : 'current-site-version', accept })) }
+  assert.equal(requests.every(request => request.accountCookie), true)
+  assert.equal(requests.filter(request => request.path.startsWith('/napi/')).every(request => request.version === revision && request.verifiedCookie && request.proofCookie), true)
+  const actual = { user: me.username, photoIds: photos.items.map(photo => photo.id), download, requests: requests.map(({ path, query, version, accept }) => ({ path, query: path.endsWith('/pass-challenge') ? { ...query, elapsedTime: 'positive-ms' } : query, version: version === null ? null : 'current-site-version', accept })) }
   assert.deepEqual(actual, JSON.parse(await readFile(new URL('./fixtures/unsplash-client-bootstrap.expected.json', import.meta.url), 'utf8')))
 }))
 
-test('concurrent first searches wait for one bootstrap and inherit its completed access check', async () => fixture(async ({ transport, reads }) => {
+test('concurrent first searches wait for one challenge proof and inherit its verified cookie', async () => fixture(async ({ transport, state, save, reads }) => {
+  state.challengePaths = ['/']; await save()
   await Promise.all([1, 2, 3].map(page => transport.request('/search/photos', { query: 'forest', page, per_page: 20 }, bounds)))
   const requests = await reads()
-  assert.equal(requests.filter(request => request.path === '/').length, 1)
+  assert.equal(requests.filter(request => request.path === '/').length, 2)
+  assert.equal(requests.filter(request => request.path.endsWith('/pass-challenge')).length, 1)
   assert.equal(requests.filter(request => request.path.startsWith('/a/')).length, 1)
   assert.deepEqual(requests.filter(request => request.path.startsWith('/napi/')).map(request => request.query.page).sort(), ['1', '2', '3'])
-  assert.equal(requests.filter(request => request.path.startsWith('/napi/')).every(request => request.verifiedCookie), true)
+  assert.equal(requests.filter(request => request.path.startsWith('/napi/')).every(request => request.verifiedCookie && request.proofCookie && request.accountCookie), true)
+}))
+
+for (const method of ['GET', 'POST']) test(`a ${method} NAPI challenge replays the original request with its version and verified cookie`, async () => fixture(async ({ transport, state, save, reads }) => {
+  await transport.request('/me', {}, bounds)
+  const path = method === 'GET' ? '/search/photos' : '/search/by_image'
+  state.challengePaths = [`/napi${path}`]; state.challengeStatus = method === 'GET' ? 401 : 200; await save()
+  const result = method === 'GET'
+    ? await transport.request(path, { query: 'forest & lake', page: 2, per_page: 20 }, bounds)
+    : await transport.postJson(path, { upload: 'fixture-upload-key' }, bounds)
+  assert.equal(result.results[0].id, 'sample')
+  const requests = await reads(), attempts = requests.filter(request => request.path === `/napi${path}`)
+  assert.equal(attempts.length, 2)
+  assert.deepEqual(attempts.map(request => request.proofCookie), [false, true])
+  assert.equal(attempts.every(request => request.version === revision && request.method === method && request.accountCookie), true)
+  assert.deepEqual(attempts.map(({ query, body }) => ({ query, body })), Array(2).fill(method === 'GET' ? { query: { query: 'forest & lake', page: '2', per_page: '20' }, body: null } : { query: {}, body: { upload: 'fixture-upload-key' } }))
+  assert.equal(requests.find(request => request.path.endsWith('/pass-challenge')).query.redir, method === 'GET' ? '/napi/search/photos?query=forest+%26+lake&page=2&per_page=20' : '/napi/search/by_image')
+  assert.equal(requests.filter(request => request.path === '/').length, 1)
+}))
+
+test('a rejected challenge proof stops before replaying or sending a NAPI request', async () => fixture(async ({ transport, state, save, reads }) => {
+  state.challengePaths = ['/']; state.rejectProof = true; await save()
+  await assert.rejects(transport.request('/search/photos', { query: 'forest' }, bounds), { code: 'source-access-check', retryable: false })
+  assert.deepEqual((await reads()).map(request => request.path), ['/', '/.within.website/x/cmd/anubis/api/pass-challenge'])
+}))
+
+test('explicit manual access checks stop without computing or submitting a proof', async () => fixture(async ({ transport, state, save, reads }) => {
+  state.challengePaths = ['/']; await save()
+  await assert.rejects(transport.request('/search/photos', { query: 'forest' }, bounds), { code: 'source-access-check', retryable: false })
+  assert.deepEqual((await reads()).map(request => request.path), ['/'])
+}, { stopOnAccessCheck: true }))
+
+test('Find images solves the challenge through the default gallery factory without an API key', async () => fixture(async ({ state, save, reads }) => {
+  state.challengePaths = ['/']; await save()
+  const f = await serviceFixture(undefined, { pageSize: 1, maxCandidates: 1, maxVisionCalls: 1 }, {
+    galleryMedia: { async request() { return { status: 200, headers: { 'content-type': 'image/png' }, bytes: f.http.image } } },
+  })
+  const observation = { decision: 'pass', evidence: 'The synthetic fixture contains no people.' }
+  f.http.request = async () => ({ status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ policy: { R1: observation, R2: observation, R3: observation, R4: observation }, style: observation, adaptation: { potential: 'ready', hint: 'Keep the synthetic fixture frame.' } }) }, finish_reason: 'stop' }] })) })
+  try {
+    await f.service.initialize()
+    const id = randomUUID(), deadline = performance.now() + bounds.timeoutMs
+    await f.action('sourcing-run-start', { operationId: id, skillId: 'documentary', query: 'forest', mode: 'unsplash-api' })
+    let { run } = await f.action('sourcing-run-read', { id })
+    while (run.status === 'running' && performance.now() < deadline) {
+      await setImmediate()
+      run = (await f.action('sourcing-run-read', { id })).run
+    }
+    assert.equal(run.status, 'complete')
+    assert.equal(run.issue, undefined)
+    assert.equal(run.candidates.length, 1)
+    assert.equal(run.candidates[0].status, 'passed')
+    const requests = await reads()
+    assert.equal(requests.filter(request => request.path.endsWith('/pass-challenge')).length, 1)
+    assert.equal(requests.find(request => request.path === '/napi/search/photos').proofCookie, true)
+  } finally { await f.cleanup() }
 }))
 
 test('a cancelled metadata waiter settles without cancelling or waiting for the bootstrap owner', async () => fixture(async ({ transport, state, save, paused, reads }) => {

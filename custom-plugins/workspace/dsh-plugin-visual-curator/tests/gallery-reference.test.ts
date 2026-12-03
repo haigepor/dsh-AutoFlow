@@ -1,14 +1,10 @@
-/** Collection selection spans every provider page and imports only the explicit selection. */
+/** Collection selection spans every provider page. */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { GalleryPhotoId, GalleryPhoto } from '../src/shared/gallery.ts'
-import { readCollectionPhotos, importGalleryReferences, filterGalleryPhotos } from '../src/client/gallery-reference.ts'
-import { createCuratorStore } from '../src/client/store.ts'
-import { resultId } from '../src/client/workbench-actions.ts'
-import { serviceFixture } from './helpers/service-fixture.ts'
-import { UnsplashApi } from '../src/media/unsplash.ts'
+import { readCollectionPhotos, filterGalleryPhotos } from '../src/client/gallery-reference.ts'
 
 const photo = (id: string): GalleryPhoto => ({ id: brandString<GalleryPhotoId>(id), title: id, width: 20, height: 10, thumbnailUrl: 'https://images.unsplash.com/preview', referenceUrl: 'https://images.unsplash.com/ref', pageUrl: '', photographer: '', photographerUrl: '', premium: false })
 
@@ -103,82 +99,4 @@ test('changed cursors, repeated pages, selection limits and cancellation cannot 
   const lifetime = new AbortController(); lifetime.abort()
   let called = false
   await assert.rejects(readCollectionPhotos(async () => { called = true; return { items: [], nextCursor: null } }, { maxFiles: 10, signal: lifetime.signal }), { name: 'AbortError' }); assert.equal(called, false)
-})
-test('deselected photos never download and configured batches refresh collection revisions', async () => {
-  const downloaded: string[] = []
-  const api = new UnsplashApi({ request: async path => { const id = path.split('/').at(-1)!; return { id, width: 20, height: 10, urls: { small: `https://images.unsplash.com/${id}`, regular: `https://images.unsplash.com/${id}` } } } })
-  const f = await serviceFixture(undefined, { maxImportFiles: 2 }, { galleryApi: async () => api, galleryMedia: { request: async url => { downloaded.push(url); return { status: 200, headers: { 'content-type': 'image/png' }, bytes: f.http.image } } } })
-  await f.service.initialize()
-  const store = createCuratorStore({ invoke: f.action })
-  try {
-    const styleId = resultId(await store.execute('style-create', { operationId: 'style', name: 'Collection import' }))
-    const selection = ['one', 'two', 'skip', 'three', 'four'].filter(id => id !== 'skip')
-    const rows = await importGalleryReferences(store, { styleId, photoIds: selection, role: 'negative', batchSize: 2 }, () => {}, new AbortController().signal)
-    assert.deepEqual(rows.map(row => row.status), ['imported', 'imported', 'imported', 'imported'])
-    assert.equal(downloaded.length, 4); assert.equal(downloaded.some(url => url.includes('skip')), false)
-    assert.equal(f.repository.list('reference').length, 4)
-    assert.equal(store.getSnapshot().snapshot!.styles[0]!.referenceIds.length, 4)
-    assert.ok(f.repository.list('reference').every(reference => reference.role === 'negative'))
-    assert.deepEqual({ imported: rows.map(row => row.photoId), statuses: rows.map(row => row.status), references: f.repository.list('reference').length, role: 'negative', downloadedDeselectedPhoto: downloaded.some(url => url.includes('skip')) }, JSON.parse(await readFile(new URL('./fixtures/gallery-collection-selection.expected.json', import.meta.url), 'utf8')))
-  } finally { store.dispose(); await f.cleanup() }
-})
-test('stopping after an acknowledged batch preserves success and leaves later selections undispatched', async () => {
-  const f = await serviceFixture(); await f.service.initialize()
-  const store = createCuratorStore({ invoke: f.action }), lifetime = new AbortController()
-  try {
-    const styleId = resultId(await store.execute('style-create', { operationId: 'style', name: 'Stop between batches' }))
-    let calls = 0
-    const actions = { getSnapshot: store.getSnapshot, execute: async (_operation: string, args: import('../src/client/contract.ts').ActionArgs) => {
-      calls++; lifetime.abort()
-      return { results: (args.photoIds as string[]).map(name => ({ name, ok: true })) }
-    } }
-    const rows = await importGalleryReferences(actions, { styleId, photoIds: ['a', 'b', 'c'], role: 'positive', batchSize: 2 }, () => {}, lifetime.signal)
-    assert.equal(calls, 1); assert.deepEqual(rows.map(row => row.status), ['imported', 'imported', 'skipped'])
-  } finally { store.dispose(); await f.cleanup() }
-})
-test('an unknown batch result stops later batches and never reports success', async () => {
-  const f = await serviceFixture(); await f.service.initialize()
-  const store = createCuratorStore({ invoke: f.action })
-  try {
-    const styleId = resultId(await store.execute('style-create', { operationId: 'style', name: 'Unknown batch' }))
-    let calls = 0
-    const actions = { getSnapshot: store.getSnapshot, execute: async () => { calls++; return undefined } }
-    const rows = await importGalleryReferences(actions, { styleId, photoIds: ['a', 'b', 'c'], role: 'positive', batchSize: 2 }, () => {}, new AbortController().signal)
-    assert.equal(calls, 1); assert.deepEqual(rows.map(row => row.status), ['unconfirmed', 'unconfirmed', 'skipped'])
-  } finally { store.dispose(); await f.cleanup() }
-})
-
-test('remote reference progress is visible before its receipt and cancellation retains only the acknowledged prefix', { timeout: 10000 }, async () => {
-  const f = await serviceFixture(); await f.service.initialize()
-  const store = createCuratorStore({ invoke: f.action }), lifetime = new AbortController()
-  let finish = () => {}, active = false, imports = 0, cancelRequests = 0, sawProgress = false
-  const response = new Promise<void>(resolve => { finish = resolve })
-  try {
-    const styleId = resultId(await store.execute('style-create', { operationId: 'remote-progress-style', name: 'Remote progress' }))
-    const actions = { getSnapshot: store.getSnapshot, execute: async (_operation: string, args: import('../src/client/contract.ts').ActionArgs) => {
-      imports++; active = true
-      assert.equal(args.mode, 'remote-reference')
-      await response
-      return { results: [{ name: 'a', ok: true }, { name: 'b', ok: false, error: { code: 'cancelled' } }] }
-    }, galleryRead: async (operation: string) => {
-      if (operation === 'gallery-import-cancel') { cancelRequests++; finish(); return { state: 'cancelling' } }
-      return { state: active ? 'active' : 'idle', phase: 'referencing', rows: active ? [{ name: 'a', ok: true }] : [] }
-    } }
-    const rows = await importGalleryReferences(actions, { styleId, photoIds: ['a', 'b', 'c'], role: 'positive', batchSize: 2 }, rows => {
-      if (rows[0]?.status === 'registered') { sawProgress = true; lifetime.abort() }
-    }, lifetime.signal, { pollIntervalMs: 1, controlTimeoutMs: 1000 })
-    assert.deepEqual({ sawProgress, imports, cancelRequests, statuses: rows.map(row => row.status) }, JSON.parse(await readFile(new URL('./fixtures/gallery-reference-cancel.expected.json', import.meta.url), 'utf8')))
-  } finally { lifetime.abort(); finish(); store.dispose(); await f.cleanup() }
-})
-
-test('an older Host refusing reference controls cannot fall back to downloading selected photos', async () => {
-  const f = await serviceFixture(); await f.service.initialize()
-  const store = createCuratorStore({ invoke: f.action })
-  try {
-    const styleId = resultId(await store.execute('style-create', { operationId: 'old-host-style', name: 'Older Host' }))
-    let writes = 0
-    const actions = { getSnapshot: store.getSnapshot, execute: async (_operation: string, args: import('../src/client/contract.ts').ActionArgs) => { writes++; return { results: (args.photoIds as string[]).map(name => ({ name, ok: true })) } }, galleryRead: async () => { throw Object.assign(new Error('Control unavailable'), { code: 'owner-denied' }) } }
-    const rows = await importGalleryReferences(actions, { styleId, photoIds: ['a', 'b', 'c'], role: 'positive', batchSize: 2 }, () => {}, new AbortController().signal, { pollIntervalMs: 10, controlTimeoutMs: 1000 })
-    assert.deepEqual({ writes, statuses: rows.map(row => row.status), errorCode: rows[0]?.errorCode }, JSON.parse(await readFile(new URL('./fixtures/gallery-reference-host-guard.expected.json', import.meta.url), 'utf8')))
-  } finally { store.dispose(); await f.cleanup() }
 })

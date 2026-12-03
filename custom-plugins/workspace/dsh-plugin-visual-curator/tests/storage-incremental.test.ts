@@ -10,25 +10,29 @@ import { suggestionSchema, type CuratorRecord } from '../src/shared/model.ts'
 import { storageFixture as fixture } from './helpers/storage-fixture.ts'
 
 const suggestion = (profileId: string, text: string, id = 'suggestion') => suggestionSchema.parse({ schemaVersion: 1, profileId, createdAt: '2026-11-07T00:00:00.000Z', kind: 'suggestion', id, status: 'pending', author: { kind: 'agent', sourceId: 'fixture' }, text, feedbackIds: [] })
+const save = (repository: DomainRepository, id: string, text: string, revision = 0, operationId = id) => {
+  const record = suggestion(repository.profileId, text, id)
+  return repository.commit({ aggregateId: `record:${id}`, expectedRevision: revision, operationId, request: { text }, records: [record], state: { id } }).then(() => record)
+}
 const recordKey = (record: CuratorRecord) => `${record.kind}-${contentDigest(record).slice(10)}`
 
 test('new and edited records survive reopen without rewriting the legacy unit', async () => {
   const f = await fixture()
   try {
     const base = await f.legacy()
-    const original = await f.domain(base).createStyle({ operationId: 'old-style', name: 'Original' }, f.actor)
+    const original = await save(base, 'old-style', 'Original')
     await base.close()
     const before = await readFile(f.path, 'utf8')
     let opened = await f.open()
     const input = { operationId: 'new-style', name: 'Incremental' }
-    const created = await f.domain(opened.repository).createStyle(input, f.actor)
-    await f.domain(opened.repository).saveDraft({ operationId: 'edit-original', styleId: original.id, expectedRevision: 1, rules: [], referenceIds: [], feedbackIds: [], conflicts: [] }, f.actor)
+    const created = await save(opened.repository, input.operationId, input.name)
+    await save(opened.repository, original.id, 'Edited', 1, 'edit-original')
     assert.ok(await readFile(f.path, 'utf8') === before, 'small writes must not serialize and replace the legacy file')
     await opened.close()
     opened = await f.open()
-    assert.equal(opened.repository.get('style', original.id)?.revision, 2)
-    assert.equal((await f.domain(opened.repository).createStyle(input, f.actor)).id, created.id)
-    assert.equal(opened.repository.list('style').length, 2)
+    assert.equal(opened.repository.get('suggestion', original.id)?.text, 'Edited')
+    assert.equal((await save(opened.repository, input.operationId, input.name)).id, created.id)
+    assert.equal(opened.repository.list('suggestion').length, 2)
     await opened.close()
   } finally { await f.cleanup() }
 })
@@ -46,13 +50,13 @@ test('a failed incremental manifest hides its dependencies and the same operatio
     let opened = await f.open()
     const input = { operationId: 'retry-style', name: 'Retry' }
     fail = true
-    await assert.rejects(f.domain(opened.repository).createStyle(input, f.actor), { code: 'storage-commit-failed' })
-    assert.equal(opened.repository.list('style').length, 0)
+    await assert.rejects(save(opened.repository, input.operationId, input.name), { code: 'storage-commit-failed' })
+    assert.equal(opened.repository.list('suggestion').length, 0)
     await opened.close()
     opened = await f.open()
-    assert.equal(opened.repository.list('style').length, 0)
-    await f.domain(opened.repository).createStyle(input, f.actor)
-    assert.equal(opened.repository.list('style').length, 1)
+    assert.equal(opened.repository.list('suggestion').length, 0)
+    await save(opened.repository, input.operationId, input.name)
+    assert.equal(opened.repository.list('suggestion').length, 1)
     await opened.close()
   } finally { await f.cleanup() }
 })
@@ -61,10 +65,10 @@ test('a legacy writer changing the frozen base is rejected instead of mixing inc
   const f = await fixture()
   try {
     const base = await f.legacy()
-    await f.domain(base).createStyle({ operationId: 'seed', name: 'Seed' }, f.actor); await base.close()
+    await save(base, 'seed', 'Seed'); await base.close()
     const opened = await f.open(); await opened.close()
     const oldWriter = await f.legacy()
-    await f.domain(oldWriter).createStyle({ operationId: 'old-binary-write', name: 'Changed base' }, f.actor); await oldWriter.close()
+    await save(oldWriter, 'old-binary-write', 'Changed base'); await oldWriter.close()
     await assert.rejects(f.open(), { code: 'reference-unavailable' })
   } finally { await f.cleanup() }
 })
@@ -245,14 +249,14 @@ test('repository commit serialization restores a released old hash after the pre
 test('selective incremental hydration supports an explicit SQLite route and retains the frozen JSON base', async () => {
   const f = await fixture('sqlite')
   try {
-    const legacy = await f.legacy(), original = await f.domain(legacy).createStyle({ operationId: 'legacy', name: 'Frozen base' }, f.actor); await legacy.close()
+    const legacy = await f.legacy(), original = await save(legacy, 'legacy', 'Frozen base'); await legacy.close()
     const before = await readFile(f.path, 'utf8')
     let opened = await f.open()
-    const created = await f.domain(opened.repository).createStyle({ operationId: 'sqlite-style', name: 'SQLite style' }, f.actor)
+    const created = await save(opened.repository, 'sqlite-style', 'SQLite style')
     await opened.close(); opened = await f.open()
-    assert.equal(opened.repository.get('style', original.id)?.name, 'Frozen base')
+    assert.equal(opened.repository.get('suggestion', original.id)?.text, 'Frozen base')
     assert.equal(opened.repository.get('style', created.id)?.name, 'SQLite style')
-    assert.equal((await f.domain(opened.repository).createStyle({ operationId: 'sqlite-style', name: 'SQLite style' }, f.actor)).id, created.id)
+    assert.equal((await save(opened.repository, 'sqlite-style', 'SQLite style')).id, created.id)
     assert.equal(await readFile(f.path, 'utf8'), before); await opened.close()
   } finally { await f.cleanup() }
 })
@@ -297,18 +301,17 @@ test('pruneOrphanRecords deletes unreferenced record files while keeping manifes
   const f = await fixture()
   try {
     const opened = await f.open()
-    const domain = f.domain(opened.repository)
-    const style = await domain.createStyle({ operationId: 'orphan-style', name: 'Orphan Cleanup Style' }, f.actor)
-    await domain.saveDraft({ operationId: 'orphan-draft-1', styleId: style.id, expectedRevision: 1, rules: [], referenceIds: [], feedbackIds: [], conflicts: [] }, f.actor)
-    await domain.saveDraft({ operationId: 'orphan-draft-2', styleId: style.id, expectedRevision: 2, rules: [], referenceIds: [], feedbackIds: [], conflicts: [] }, f.actor)
+    const original = await save(opened.repository, 'orphan', 'Original')
+    await save(opened.repository, original.id, 'First edit', 1, 'orphan-edit-1')
+    await save(opened.repository, original.id, 'Final edit', 2, 'orphan-edit-2')
     const recordsDir = join(f.root, `${f.source.name}_delta_v1`, 'records')
     const beforeFiles = (await readdir(recordsDir)).filter(file => file.endsWith('.json'))
-    assert.ok(beforeFiles.length >= 4, `expected overwritten historical records before pruning, got ${beforeFiles.length}`)
+    assert.ok(beforeFiles.length >= 3, `expected overwritten historical records before pruning, got ${beforeFiles.length}`)
     const removed = await opened.repository.pruneOrphanRecords()
     assert.ok(removed >= 1, `expected at least 1 orphan record pruned, got ${removed}`)
     const afterFiles = (await readdir(recordsDir)).filter(file => file.endsWith('.json'))
     assert.equal(afterFiles.length, beforeFiles.length - removed)
-    assert.equal(opened.repository.get('style', style.id)?.name, 'Orphan Cleanup Style')
+    assert.equal(opened.repository.get('suggestion', original.id)?.text, 'Final edit')
     await opened.close()
   } finally { await f.cleanup() }
 })

@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.2-rc.3/visual-curator-native-call-limits/guide.md
 /:
-  en: 5e18d490a2ca42fe
-  zh: 3bbee01de0b261ae
-/native-image-workflow-call-limits:
-  en: 6ff3f9ddb53c90d1
-  zh: 4bf6a3d293ee9802
-/native-image-workflow-call-limits/change:
-  en: 2e2a64207408a93d
-  zh: 920eed868dd7119b
-/native-image-workflow-call-limits/migration:
-  en: f34960e9b5e71592
-  zh: 1e14cce0f36698c6
+  en: cfa099274b4b72dd
+  zh: c731703b3f07bba7
+/native-direct-crop-call-limits:
+  en: ea27199cc47eae12
+  zh: 93e11960a6703afb
+/native-direct-crop-call-limits/change:
+  en: c750e7bfb664851b
+  zh: 7a1a73776b5faeb0
+/native-direct-crop-call-limits/migration:
+  en: ac7bd525c289a902
+  zh: 3b9b9cd25bc23106

@@ -11,9 +11,7 @@ import { CuratorError, curatorFailureSchema } from '../shared/errors.ts'
 import type { RunContinuation } from '../shared/run-continuation.ts'
 import { MediaError } from '../media/errors.ts'
 import { jsonSchema, runSchema, requestSchema, type Json, type RunRecord, type DomainActor, type CuratorRecord, type RecordOf } from '../shared/model.ts'
-import { settingsSchema, type Limits } from './config.ts'
-import { analysisProcessSchema, type AnalysisProcess, type ProcessUpdate, type AnalysisStreamFrame, type AnalysisContinuation } from '../shared/analysis-process.ts'
-import { updateAnalysisProcess } from './analysis-process.ts'
+import { savedRunSettingsSchema, type Limits } from './config.ts'
 import { wallpaperSettingsSchema } from '../shared/wallpaper.ts'
 import { directCropMetadataSchema } from '../shared/direct-crop.ts'
 
@@ -23,7 +21,7 @@ export type BudgetCounters = z.infer<typeof countersSchema>
 
 /** Native model tasks delegate timing to their LLM adapter; compatible HTTP tasks retain plugin deadlines. */
 export type TaskTiming = 'bounded' | 'native-model'
-/** @param spec Frozen task kind and selected route. @returns The timing policy shared by execution, requests and continuation reads. */
+/** @param spec Frozen task kind and selected route. @returns The timing policy shared by execution and continuation reads. */
 export function taskTiming(spec: Pick<ExecutionSpec, 'kind' | 'config'>): TaskTiming {
   const vision = spec.config.vision
   return vision.backend === 'native' || vision.provider && vision.backend !== 'compatible' ? 'native-model' : 'bounded'
@@ -106,15 +104,14 @@ export function decideAssessment(results: readonly { strength: string; result: s
 export function rankedSelections<T extends { id: string; score: number }>(items: readonly T[]): T[] { return [...items].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id, 'en')) }
 
 export const executionSchema = z.strictObject({
-  kind: z.enum(['search', 'crop', 'analyze', 'evaluate', 'export']), config: settingsSchema,
+  kind: z.enum(['search', 'crop', 'analyze', 'evaluate', 'export']), config: savedRunSettingsSchema,
   input: z.record(z.string(), jsonSchema), fixed: z.record(z.string(), jsonSchema), specDigest: z.string(),
 })
 export type ExecutionSpec = z.infer<typeof executionSchema>
 
-type QueueLane = 'analysis' | 'local-crop' | `local-crop:${string}`
+type QueueLane = 'local-crop' | `local-crop:${string}`
 
 function queueLane(spec: ExecutionSpec): QueueLane | undefined {
-  if (spec.kind === 'analyze') return 'analysis'
   if (spec.input.workflow === 'wallpaper-direct-v1' && directCropMetadataSchema.safeParse(spec.fixed.directCrop).data?.origin === 'local') {
     const main = z.object({ sessionId: z.string().min(1) }).optional().parse(spec.fixed.wallpaperBatchAgent ?? spec.fixed.cropTest ?? spec.fixed.wallpaperPreparation ?? spec.fixed.expansionSession)
     return main ? `local-crop:${main.sessionId}` : 'local-crop'
@@ -125,7 +122,9 @@ const runDataSchema = z.strictObject({
   jobId: z.string().optional(), attemptId: z.string(), attempts: z.number().int().positive(),
   budget: countersSchema, checkpoint: z.record(z.string(), jsonSchema), counts: z.record(z.string(), z.number()),
   warnings: z.array(z.string()), resultIds: z.array(z.string()), requestIds: z.array(z.string()),
-  autoResume: z.boolean().optional(), process: analysisProcessSchema.optional(),
+  autoResume: z.boolean().optional(),
+  // Keep the process payload from historical Runs when shared recovery updates their status.
+  process: jsonSchema.optional(),
   error: curatorFailureSchema.optional(),
 })
 export type RunData = z.infer<typeof runDataSchema>
@@ -219,33 +218,6 @@ function jobProgress(stage: RunRecord['stage'], counts: RunData['counts'], targe
   if (typeof target === 'number' && counts[matchKey] === undefined) parts.push(`Target ${target}`)
   return parts.join(' · ')
 }
-/** @param run Authorized saved analysis. @param prepared Spec and data already validated from this record during the same read. @param now Evaluation time; live controls use the current clock. @returns Explicit continuation eligibility under its original budget and terminal state. */
-export function analysisContinuation(run: RunRecord, prepared?: { spec: ExecutionSpec; data: RunData }, now = Date.now()): AnalysisContinuation {
-  const spec = prepared?.spec ?? specOf(run), data = prepared?.data ?? dataOf(run)
-  return analysisContinuationFromFacts({ kind: spec.kind, status: run.status, retryable: data.error?.retryable === true, errorCode: data.error?.code, errorStage: data.error?.stage, deadlineAt: taskTiming(spec) === 'native-model' ? null : data.budget.deadlineAt,
-    observed: data.counts.observed ?? 0, total: Array.isArray(spec.fixed.references) ? spec.fixed.references.length : 0, buildDataset: spec.input.buildDataset === true,
-    hasSummary: data.checkpoint.styleAnalysis !== undefined, vision: data.budget.vision, maxVisionCalls: modelCallLimit(spec) }, now)
-}
-/** Minimal continuation inputs; a null deadline delegates analysis timing to the native model adapter. */
-export interface AnalysisContinuationFacts { kind: ExecutionSpec['kind']; status: RunRecord['status']; retryable: boolean; errorCode?: string | undefined; errorStage?: string | undefined; deadlineAt: number | null; observed: number; total: number; buildDataset: boolean; hasSummary: boolean; vision: number; maxVisionCalls: number | null }
-/** @param facts Validated run facts. @param now Evaluation clock; live task controls evaluate eligibility afresh. @returns The same continuation decision used by task controls and read-only summaries. */
-export function analysisContinuationFromFacts(facts: AnalysisContinuationFacts, now = Date.now()): AnalysisContinuation {
-  const denied = (reason: AnalysisContinuation['reason']): AnalysisContinuation => ({ allowed: false, reason })
-  if (facts.kind !== 'analyze') return denied('unavailable')
-  if (['created', 'running', 'pausing', 'cancelling'].includes(facts.status)) return denied('active')
-  if (facts.status === 'completed') return denied('completed')
-  if (facts.status === 'cancelled') return denied('cancelled')
-  // Older model-format failures were saved as non-retryable even though their observations remain usable.
-  // Pausing older workers could misreport their saved summary as a dataset conflict; adoption still verifies current references.
-  const savedDatasetConflict = facts.hasSummary && facts.errorCode === 'revision-conflict' && facts.errorStage === 'dataset-export'
-  if (facts.status === 'failed' && !facts.retryable && !savedDatasetConflict && !['vision-invalid-output', 'vision-output-truncated'].includes(facts.errorCode ?? '')) return denied('not-retryable')
-  if (!['paused', 'interrupted', 'failed'].includes(facts.status)) return denied('unavailable')
-  if (facts.deadlineAt !== null && now >= facts.deadlineAt) return denied('deadline')
-  const needsVision = facts.observed < facts.total || facts.buildDataset && !facts.hasSummary
-  if (needsVision && facts.maxVisionCalls !== null && facts.vision >= facts.maxVisionCalls) return denied('vision-limit')
-  return { allowed: true, reason: 'ready' }
-}
-
 /** @param run Saved authorized task. @param requests Its request receipts. @param now Evaluation time; display checkpoints use their saved time, live controls use the current clock. @returns Recovery under the original quota; native search evidence can reattach after storage failure, while other unresolved outcomes require attention. */
 export function runContinuation(run: RunRecord, requests: readonly RecordOf<'request'>[], now = Date.now()): RunContinuation {
   return runContinuationWithRequests(run, () => requests, now)
@@ -289,7 +261,7 @@ export function readRunContinuation(run: RunRecord, repository: DomainRepository
 function runContinuationWithRequests(run: RunRecord, requests: (data: RunData) => readonly ContinuationRequest[], now: number): RunContinuation {
   const spec = specOf(run), data = dataOf(run)
   if (runFailure(run, data)?.storage?.disposition === 'restart-required') return { allowed: false, reason: 'storage-restart' }
-  if (spec.kind === 'analyze') return analysisContinuation(run, undefined, now)
+  if (spec.kind === 'analyze') return { allowed: false, reason: 'unavailable' }
   if (['created', 'running', 'pausing', 'cancelling'].includes(run.status)) return { allowed: false, reason: 'active' }
   if (run.status === 'cancelled') return { allowed: false, reason: 'cancelled' }
   if (run.status === 'completed') return { allowed: spec.kind === 'search' && data.checkpoint.postProcessingFailure !== undefined, reason: spec.kind === 'search' && data.checkpoint.postProcessingFailure !== undefined ? 'ready' : 'completed' }
@@ -310,19 +282,15 @@ function runContinuationWithRequests(run: RunRecord, requests: (data: RunData) =
   })
   return unknown ? { allowed: false, reason: 'outcome-unknown' } : { allowed: true, reason: 'ready' }
 }
-interface LiveRun { run: RunRecord; controller: AbortController; pauseAdmissions: AbortController; completion: Promise<JobOutcome>; command: 'pause' | 'cancel' | 'interrupt' | undefined }
+interface LiveRun { run: RunRecord; controller: AbortController; completion: Promise<JobOutcome>; command: 'pause' | 'cancel' | 'interrupt' | undefined }
 
 /** Parser feedback belongs to one failed attempt of the same saved request. */
 export interface PreviousRequestFailure { requestId: string; code: string; issues: readonly string[] }
 
 /** Workers expose committed checkpoints and bounded live provider output. */
 export interface WorkContext {
-  /** New search batches delegate actual model calls through their native task tree. */
-  visionSession?: import('../media/vision.ts').VisionBounds['askSession']
   /** A claimed child invokes one Host-owned retrieval and atomic page commit. */
   visualOperation?: (request: import('./native-wallpaper-batch-agent.ts').WallpaperBatchOperation, work: (signal: AbortSignal) => Promise<void>) => Promise<void>
-  /** Bounded feedback may add directions while preserving all original quotas and rules. */
-  refineSearch?: (feedback: Json) => Promise<string[]>
   readonly runId: string
   readonly signal: AbortSignal
   readonly spec: ExecutionSpec
@@ -330,7 +298,6 @@ export interface WorkContext {
   /** Reject new phases after an accepted pause or cancellation; committed responses remain available. */
   checkAdmission(): void
   current(): RunRecord
-  report(update: ProcessUpdate): void
   /** Function patches read committed data inside the Run's serial queue and must have no side effects. */
   save(stage: NonNullable<RunRecord['stage']>, patch: Partial<RunData> | ((current: RunData) => Partial<RunData>), records?: CuratorRecord[]): Promise<void>
   /** Submit a durable request. delegatedVision leaves execution capacity to the native Agent tree; omission uses the Host provider slots. reservedVision omits the first logical reservation when actual requests are charged separately. skipSearchPageQuota keeps single-item metadata lookups from consuming gallery page search quotas. */
@@ -343,9 +310,6 @@ export class RunEngine {
   private readonly live = new Map<string, LiveRun>()
   private readonly chains = new Map<string, Promise<void>>()
   private readonly queued = new Map<string, { worker: Worker; lane: QueueLane }>()
-  private readonly processes = new Map<string, AnalysisProcess>()
-  private readonly processLimits = new Map<string, Limits>()
-  private readonly processListeners = new Map<string, Set<(frame: AnalysisStreamFrame) => void>>()
   private readonly stopIntents = new Set<string>()
   private visionRequests = 0
   private readonly requestWaiters: { signal: AbortSignal; limit: number; resolve: () => void; reject: (error: unknown) => void; abort: () => void }[] = []
@@ -356,7 +320,7 @@ export class RunEngine {
   /** Whether queued workers, live jobs or completion callbacks can still publish image files. */
   get busy(): boolean { return this.live.size > 0 || this.queued.size > 0 || this.completionReplays.size > 0 }
   /** @param repository Durable task owner. @param jobs Host job dispatch. @param audit Optional Session request logger. @param capacity Current Host admission limits; standalone engines without them use frozen task limits. @param onCompleted Idempotent downstream handoff after a completed checkpoint. @param onSettled Organization callback after terminal workers release their execution slot. @param onCommitted Schedules presentation from durable facts without dispatching work. */
-  constructor(readonly repository: DomainRepository, private readonly jobs: Pick<JobRegistry, 'start'>, private readonly audit?: (run: RunRecord, request: RecordOf<'request'>) => void, private readonly capacity?: Pick<Limits, 'maxConcurrentAnalyses' | 'maxConcurrentRequests'>, private readonly onCompleted?: (run: RunRecord) => Promise<void>, private readonly onSettled?: (run: RunRecord) => Promise<void>, private readonly onCommitted?: (run: RunRecord) => void) {}
+  constructor(readonly repository: DomainRepository, private readonly jobs: Pick<JobRegistry, 'start'>, private readonly audit?: (run: RunRecord, request: RecordOf<'request'>) => void, private readonly capacity?: Pick<Limits, 'maxConcurrentRequests'>, private readonly onCompleted?: (run: RunRecord) => Promise<void>, private readonly onSettled?: (run: RunRecord) => Promise<void>, private readonly onCommitted?: (run: RunRecord) => void) {}
   authorize(run: RunRecord, actor: DomainActor): void {
     if (actor.profileId !== run.profileId || (run.owner.kind === 'profile' && actor.kind === 'agent') || (run.owner.kind === 'session' && actor.sessionId !== run.owner.sessionId)) throw new CuratorError('owner-denied', 'authorization', 'This task belongs to another owner.')
   }
@@ -375,7 +339,6 @@ export class RunEngine {
       await this.repository.commit({ aggregateId: `run:${id}`, expectedRevision: revision, operationId: randomUUID(), request: run, records: [run, ...(updated.records ?? [])], state: { runId: id, presentationUpdatedAt: new Date().toISOString() }, pruneReceipts: true })
       const live = this.live.get(id)
       if (live) live.run = run
-      this.broadcast(run, true)
       this.onCommitted?.(run)
     })
     this.chains.set(id, next.catch(() => {})); await next
@@ -392,60 +355,13 @@ export class RunEngine {
         const data = dataOf(old)
         const records = this.repository.listIn(runAggregateId(this.repository, old.id), 'request').filter(request => request.runId === old.id && request.state === 'reserved').map(request => ({ ...request, state: 'outcome-unknown' as const, data: toJson({ bundle: request.data, error: { code: 'cancelled', outcome: 'unknown' } }) }))
         const paused = old.status === 'pausing'
-        const spec = specOf(old)
-        return { run: { ...old, status: old.status === 'cancelling' ? 'cancelled' : paused ? 'paused' : 'interrupted', data: toJson({ ...data, ...(paused ? { autoResume: false } : {}), ...(paused && spec.kind === 'analyze' ? { process: updateAnalysisProcess(data.process, { phase: 'paused' }, spec.config.limits, new Date().toISOString()) } : {}), warnings: [...data.warnings, 'Interrupted requests may have incurred charges; reserved quota is retained.'] }) }, records }
+        return { run: { ...old, status: old.status === 'cancelling' ? 'cancelled' : paused ? 'paused' : 'interrupted', data: toJson({ ...data, ...(paused ? { autoResume: false } : {}), warnings: [...data.warnings, 'Interrupted requests may have incurred charges; reserved quota is retained.'] }) }, records }
       })
     }
-  }
-  /** Continue only analysis tasks carrying explicit automatic recovery intent, using their saved spec.
-   * @param worker The analysis worker owned by the newly initialized service.
-   * @param ready Whether this Run's native services have attached.
-   */
-  async resumeAnalyses(worker: Worker, ready: (run: RunRecord) => boolean = () => true): Promise<void> {
-    const task = this.admissions.then(async () => {
-      for (const run of this.repository.list('run')) {
-        if (this.closed || run.status !== 'interrupted' || specOf(run).kind !== 'analyze' || dataOf(run).autoResume !== true || !ready(run)) continue
-        let resumed = false
-        await this.update(run.id, old => {
-          if (this.stopIntents.has(old.id) || old.status !== 'interrupted' || dataOf(old).autoResume !== true) return { run: old }
-          resumed = true
-          return { run: { ...old, status: 'created', data: toJson({ ...dataOf(old), attempts: dataOf(old).attempts + 1, attemptId: randomUUID() }) } }
-        })
-        if (resumed && !this.stopIntents.has(run.id)) await this.enqueue(this.repository.get('run', run.id)!, worker)
-      }
-    })
-    this.admissions = task.then(() => {}, () => {})
-    await task
-  }
-  /** @param run Saved authorized task. @param saved Data already validated from this record during the same read. @returns Latest bounded output, including uncommitted stream chunks. */
-  process(run: RunRecord, saved?: RunData): AnalysisProcess | undefined { return this.processes.get(run.id) ?? (saved ?? dataOf(run)).process }
-  /** @param runId Authorized run identity. @returns Its current in-memory phase, without parsing or copying saved model output. */
-  processPhase(runId: RunRecord['id']): AnalysisProcess['phase'] | undefined { return this.processes.get(runId)?.phase }
-  /** @param id Task identity. @param actor Authenticated owner. @param listener Queues bounded frames without performing work in the model callback. @returns Idempotent subscription disposer. */
-  subscribeProcess(id: string, actor: DomainActor, listener: (frame: AnalysisStreamFrame) => void): () => void {
-    const run = this.get(id, actor)
-    if (specOf(run).kind !== 'analyze') throw new CuratorError('invalid-input', 'analysis-follow', 'Choose an analysis task.')
-    const listeners = this.processListeners.get(id) ?? new Set<(frame: AnalysisStreamFrame) => void>()
-    this.processListeners.set(id, listeners); listeners.add(listener)
-    return () => { listeners.delete(listener); if (!listeners.size) this.processListeners.delete(id) }
-  }
-  private broadcast(run: RunRecord, checkpoint: boolean): void {
-    const listeners = this.processListeners.get(run.id)
-    if (!listeners?.size) return
-    const process = this.process(run), frame = { runId: run.id, status: run.status, ...(process ? { process } : {}), checkpoint }
-    for (const listener of listeners) listener(frame)
-  }
-  private report(id: string, update: ProcessUpdate): void {
-    // 执行者只在提交成功后更新此副本；逐 token 展示不重复读取和校验完整任务。
-    const run = this.live.get(id)?.run ?? this.repository.get('run', id)!, limits = this.processLimits.get(id) ?? specOf(run).config.limits
-    this.processLimits.set(id, limits)
-    this.processes.set(id, updateAnalysisProcess(this.process(run), update, limits, new Date().toISOString()))
-    this.broadcast(run, false)
   }
   private async enqueue(run: RunRecord, worker: Worker): Promise<void> {
     const lane = queueLane(specOf(run))
     if (!lane) { this.schedule(run, worker); return }
-    if (lane === 'analysis') this.report(run.id, { phase: 'queued' })
     this.queued.set(run.id, { worker, lane })
     await this.drain()
   }
@@ -466,16 +382,14 @@ export class RunEngine {
       if (this.closed) break
       if (blocked.has(lane)) continue
       const run = this.repository.get('run', id)!
-      const capacity = lane === 'analysis' ? this.capacity?.maxConcurrentAnalyses ?? specOf(run).config.limits.maxConcurrentAnalyses : 1
       const count = active.get(lane) ?? 0
-      if (count >= capacity) { blocked.add(lane); continue }
+      if (count >= 1) { blocked.add(lane); continue }
       this.queued.delete(id)
       try { this.schedule(run, worker); active.set(lane, count + 1) }
       catch (error) {
         // 调度拒绝只终结对应任务；后续排队项及已完成任务不承担这个失败。
-        if (lane === 'analysis') this.report(id, { phase: 'failed' })
-        await this.update(id, old => ({ run: ['cancelled', 'completed', 'failed'].includes(old.status) ? old : { ...old, status: 'failed', data: toJson({ ...dataOf(old), autoResume: false, error: safeFailure(error), process: this.process(old) }) } }))
-        this.processes.delete(id); this.processLimits.delete(id); this.stopIntents.delete(id)
+        await this.update(id, old => ({ run: ['cancelled', 'completed', 'failed'].includes(old.status) ? old : { ...old, status: 'failed', data: toJson({ ...dataOf(old), autoResume: false, error: safeFailure(error) }) } }))
+        this.stopIntents.delete(id)
       }
     }
   }
@@ -525,11 +439,10 @@ export class RunEngine {
       if (specOf(existing).specDigest !== spec.specDigest) throw new CuratorError('operation-conflict', 'run-start', 'The operation ID was used for a different task.')
       return existing
     }
-    if (spec.kind === 'analyze' && this.repository.some('run', run => specOf(run).kind === 'analyze' && specOf(run).input.styleId === spec.input.styleId && ['created', 'running', 'pausing', 'paused', 'cancelling', 'interrupted'].includes(run.status))) throw new CuratorError('constraint-conflict', 'analysis-start', 'This collection already has an unfinished analysis. Resume or cancel it before starting another.')
     const predecessor = inheritedBudgetFrom ? this.get(inheritedBudgetFrom, actor) : undefined
     if (predecessor && (spec.input.continuationOf !== predecessor.id || ['created', 'running', 'pausing', 'cancelling'].includes(predecessor.status) || contentDigest(specOf(predecessor).config.limits) !== contentDigest(spec.config.limits) || taskTiming(specOf(predecessor)) !== taskTiming(spec))) throw new CuratorError('constraint-conflict', 'run-start', 'The continuation must retain its settled predecessor and frozen budget policy.')
     const initialBudget = predecessor ? dataOf(predecessor).budget : undefined
-    const run = runSchema.parse({ schemaVersion: 1, profileId: actor.profileId, id, createdAt: now, kind: 'run', owner: actor.sessionId ? { kind: 'session', sessionId: actor.sessionId } : { kind: 'profile' }, revision: 1, status: 'created', stage: null, spec: toJson(spec), data: toJson({ attemptId: randomUUID(), attempts: 1, budget: new BudgetLedger(spec.config.limits, initialBudget, Date.now, taskTiming(spec), modelCallLimit(spec)).snapshot(), checkpoint: {}, counts: {}, warnings: [], resultIds: [], requestIds: [], ...(spec.kind === 'analyze' || spec.kind === 'search' && (spec.fixed.workflowExecution === true || spec.fixed.searchAgentBatch !== undefined) || (spec.input.workflow === 'wallpaper-v1' || spec.input.workflow === 'wallpaper-direct-v1') || spec.fixed.wallpaperLearning === true ? { autoResume: true } : {}) }) })
+    const run = runSchema.parse({ schemaVersion: 1, profileId: actor.profileId, id, createdAt: now, kind: 'run', owner: actor.sessionId ? { kind: 'session', sessionId: actor.sessionId } : { kind: 'profile' }, revision: 1, status: 'created', stage: null, spec: toJson(spec), data: toJson({ attemptId: randomUUID(), attempts: 1, budget: new BudgetLedger(spec.config.limits, initialBudget, Date.now, taskTiming(spec), modelCallLimit(spec)).snapshot(), checkpoint: {}, counts: {}, warnings: [], resultIds: [], requestIds: [], ...(spec.kind === 'search' && (spec.fixed.workflowExecution === true || spec.fixed.searchAgentBatch !== undefined) || (spec.input.workflow === 'wallpaper-v1' || spec.input.workflow === 'wallpaper-direct-v1') || spec.fixed.wallpaperLearning === true ? { autoResume: true } : {}) }) })
     await this.repository.commit({ aggregateId: `run:${id}`, expectedRevision: 0, operationId: id, request: run, records: [run], state: { runId: id, presentationUpdatedAt: now } })
     this.onCommitted?.(run)
     if (this.closed) {
@@ -543,7 +456,7 @@ export class RunEngine {
   }
   private schedule(saved: RunRecord, worker: Worker): void {
     const controller = new AbortController(), spec = specOf(saved)
-    const live: LiveRun = { run: saved, controller, pauseAdmissions: new AbortController(), command: undefined, completion: Promise.resolve({ status: 'completed' }) }
+    const live: LiveRun = { run: saved, controller, command: undefined, completion: Promise.resolve({ status: 'completed' }) }
     this.live.set(saved.id, live)
     try {
       this.jobs.start({ kind: 'visual-curator', label: `Visual curator: ${spec.kind}`, ...(saved.owner.kind === 'session' ? { owner: brandString<SessionId>(saved.owner.sessionId) } : {}), outputLimitBytes: 16_384,
@@ -567,18 +480,13 @@ export class RunEngine {
       activeLedger = ledger
       const remaining = ledger.remainingTimeMs()
       const executionSignal = remaining === undefined ? live.controller.signal : AbortSignal.any([live.controller.signal, AbortSignal.timeout(Math.max(1, remaining))])
-      // 暂停只撤回尚未受理的请求；已持久化预留的请求及其检查点继续使用执行信号。
-      const admissionSignal = AbortSignal.any([executionSignal, live.pauseAdmissions.signal])
-      const checkAdmission = () => {
-        if (spec.kind === 'analyze' && this.repository.get('run', id)!.status === 'pausing') live.pauseAdmissions.abort()
-        admissionSignal.throwIfAborted()
-      }
-      const save = async (stage: NonNullable<RunRecord['stage']>, patch: Partial<RunData> | ((data: RunData) => Partial<RunData>), records: CuratorRecord[] = [], beforeSave?: () => void) => {
-        executionSignal.throwIfAborted(); beforeSave?.()
+      const checkAdmission = () => executionSignal.throwIfAborted()
+      const save = async (stage: NonNullable<RunRecord['stage']>, patch: Partial<RunData> | ((data: RunData) => Partial<RunData>), records: CuratorRecord[] = []) => {
+        checkAdmission()
         await this.update(id, old => {
-          executionSignal.throwIfAborted(); beforeSave?.()
+          checkAdmission()
           const current = dataOf(old)
-          const data = { ...current, ...typeof patch === 'function' ? patch(current) : patch, budget: ledger.snapshot(), ...(this.process(old) ? { process: this.process(old) } : {}) }
+          const data = { ...current, ...typeof patch === 'function' ? patch(current) : patch, budget: ledger.snapshot() }
           return { run: { ...old, stage, data: toJson(data) }, records }
         })
         const committed = this.repository.get('run', id)!
@@ -586,17 +494,17 @@ export class RunEngine {
       }
       const ctx: WorkContext = {
         runId: id, signal: executionSignal, spec, ledger,
-        current: () => this.repository.get('run', id)!, report: update => this.report(id, update),
+        current: () => this.repository.get('run', id)!,
         save, checkAdmission,
         request: async <T>(kind: 'vision' | 'search' | 'download', bundle: Json, work: (signal: AbortSignal, recordMetadata: (metadata: Json) => Promise<void>, previous?: PreviousRequestFailure) => Promise<T>, summarize?: (result: T) => Json, options?: { reservedVision?: boolean; delegatedVision?: boolean; skipSearchPageQuota?: boolean }): Promise<T> => {
           checkAdmission()
           // 用持久化的失败回执计算余量，服务重启不能重新获得同一批的重试次数。
           const digest = contentDigest(bundle)
-          const currentData = dataOf(ctx.current()), savedMarker = requestSchema.shape.id.optional().safeParse(currentData.checkpoint.requestRetryAfterRequestId ?? currentData.checkpoint.analysisRetryAfterRequestId)
-          if (!savedMarker.success) throw new CuratorError('reference-unavailable', 'analysis-resume', 'The saved continuation request is invalid.')
+          const currentData = dataOf(ctx.current()), savedMarker = requestSchema.shape.id.optional().safeParse(currentData.checkpoint.requestRetryAfterRequestId)
+          if (!savedMarker.success) throw new CuratorError('reference-unavailable', 'request-history', 'The saved continuation request is invalid.')
           const marker = savedMarker.data
           const markerIndex = marker === undefined ? -1 : currentData.requestIds.indexOf(marker)
-          if (marker !== undefined && markerIndex < 0) throw new CuratorError('reference-unavailable', 'analysis-resume', 'The saved continuation request is unavailable.')
+          if (marker !== undefined && markerIndex < 0) throw new CuratorError('reference-unavailable', 'request-history', 'The saved continuation request is unavailable.')
           const retryIds = marker === undefined ? undefined : new Set(currentData.requestIds.slice(markerIndex + 1))
           let previousFailure: PreviousRequestFailure | undefined
           const previousFailures = currentData.requestIds.flatMap(requestId => {
@@ -613,12 +521,12 @@ export class RunEngine {
           for (let retry = previousFailures.length; ; retry++) {
             checkAdmission()
             if (retry > 0) {
-              try { await waitForRetry(spec.config.limits.retryDelayMs * retry, undefined, { signal: admissionSignal }) }
-              catch (error) { admissionSignal.throwIfAborted(); throw error }
+              try { await waitForRetry(spec.config.limits.retryDelayMs * retry, undefined, { signal: executionSignal }) }
+              catch (error) { executionSignal.throwIfAborted(); throw error }
             }
             const wallpaper = spec.input.workflow === 'wallpaper-v1' || spec.input.workflow === 'wallpaper-direct-v1'
             const concurrency = wallpaper ? wallpaperSettingsSchema.parse(spec.fixed.wallpaper).concurrency : this.capacity?.maxConcurrentRequests ?? spec.config.limits.maxConcurrentRequests
-            const release = kind === 'vision' && !options?.delegatedVision ? await this.acquireVision(concurrency, admissionSignal) : () => {}
+            const release = kind === 'vision' && !options?.delegatedVision ? await this.acquireVision(concurrency, executionSignal) : () => {}
             try {
               checkAdmission()
               if (kind === 'search' && options?.skipSearchPageQuota) {
@@ -626,15 +534,9 @@ export class RunEngine {
               } else if (!(kind === 'vision' && options?.reservedVision && (retry === 0 || options.delegatedVision))) {
                 await ledger.reserve(kind)
               }
-              if (retry > 0 && kind === 'vision' && spec.kind === 'analyze') {
-                const previous = this.process(ctx.current())?.messages?.at(-1)
-                ctx.report({ phase: previous?.kind === 'summary' ? 'summarizing' : 'analyzing', resetOutput: true, ...(previous ? { imageIds: previous.imageIds, ...(previous.batch !== undefined ? { batch: previous.batch } : {}) } : {}) })
-              }
               const requestId = randomUUID(), stamp = new Date().toISOString()
               const request = requestSchema.parse({ schemaVersion: 1, profileId: saved.profileId, id: requestId, createdAt: stamp, kind: 'request', runId: id, state: 'reserved', requestDigest: contentDigest(bundle), data: bundle })
-              await save(ctx.current().stage ?? 'planning', data => ({ requestIds: [...data.requestIds, requestId] }), [request], checkAdmission)
-              // 使用实际预留记录关联响应，重试和恢复不能按批次数或返回顺序猜测归属。
-              if (kind === 'vision' && spec.kind === 'analyze') ctx.report({ phase: this.process(ctx.current())?.phase ?? 'preparing', requestId: request.id })
+              await save(ctx.current().stage ?? 'planning', data => ({ requestIds: [...data.requestIds, requestId] }), [request])
               let metadata: Json | undefined
               const recordMetadata = async (value: Json) => {
                 metadata = value
@@ -663,7 +565,6 @@ export class RunEngine {
                 const failure = safeFailure(error)
                 const diagnostics = error instanceof MediaError && error.diagnostics ? jsonSchema.safeParse(error.diagnostics) : undefined
                 previousFailure = { requestId: request.id, code: failure.code, issues: error instanceof MediaError ? error.diagnostics?.issues ?? [] : [] }
-                if (kind === 'vision' && spec.kind === 'analyze' && failure.retryable && retry < spec.config.limits.maxRetryAttempts) ctx.report({ phase: 'retrying' })
                 await ctx.save(ctx.current().stage ?? 'planning', {}, [{ ...request, state: 'outcome-unknown', data: toJson({ bundle, error: failure, ...(metadata === undefined ? {} : { metadata }), ...(diagnostics?.success ? { diagnostics: diagnostics.data } : {}) }) }])
                 if (!failure.retryable || retry >= spec.config.limits.maxRetryAttempts) throw error
               }
@@ -672,24 +573,21 @@ export class RunEngine {
         },
       }
       const outcome = await worker(ctx)
-      executionSignal.throwIfAborted()
-      if (spec.kind === 'analyze') { checkAdmission(); this.report(id, { phase: 'completed' }) }
-      await this.update(id, old => ({ run: { ...old, status: 'completed', stage: 'finalizing', outcome, data: toJson({ ...dataOf(old), ...(this.process(old) ? { process: this.process(old) } : {}) }) } }))
+      checkAdmission()
+      await this.update(id, old => ({ run: { ...old, status: 'completed', stage: 'finalizing', outcome } }))
       await this.completeDownstream(id)
       return { status: 'completed', result: JSON.stringify({ runId: id, outcome }) }
     } catch (error) {
-      const cancelled = live.controller.signal.aborted || live.pauseAdmissions.signal.aborted && error === live.pauseAdmissions.signal.reason
+      const cancelled = live.controller.signal.aborted
       if (!cancelled && (error instanceof CuratorError && error.code === 'budget-exhausted' || activeLedger?.deadlineExpired())) {
-        if (specOf(this.repository.get('run', id)!).kind === 'analyze') this.report(id, { phase: 'failed' })
-        await this.update(id, old => ({ run: { ...old, status: 'completed', outcome: 'budget-exhausted', data: toJson({ ...dataOf(old), ...(this.process(old) ? { process: this.process(old) } : {}), warnings: [...dataOf(old).warnings, 'Task budget exhausted; committed results remain available.'] }) } }))
+        await this.update(id, old => ({ run: { ...old, status: 'completed', outcome: 'budget-exhausted', data: toJson({ ...dataOf(old), warnings: [...dataOf(old).warnings, 'Task budget exhausted; committed results remain available.'] }) } }))
         await this.completeDownstream(id)
         return { status: 'completed', result: JSON.stringify({ runId: id, outcome: 'budget-exhausted' }) }
       }
-      this.report(id, { phase: cancelled ? live.command === 'pause' ? 'paused' : live.command === 'interrupt' ? 'interrupted' : 'cancelled' : 'failed' })
-      await this.update(id, old => ({ run: { ...old, status: cancelled ? live.command === 'pause' ? 'paused' : live.command === 'interrupt' ? 'interrupted' : 'cancelled' : 'failed', data: toJson({ ...dataOf(old), ...(live.command === 'cancel' ? { autoResume: false } : {}), process: this.process(old), ...(cancelled ? {} : { error: safeFailure(error) }) }) } }))
+      await this.update(id, old => ({ run: { ...old, status: cancelled ? live.command === 'pause' ? 'paused' : live.command === 'interrupt' ? 'interrupted' : 'cancelled' : 'failed', data: toJson({ ...dataOf(old), ...(live.command === 'cancel' ? { autoResume: false } : {}), ...(cancelled ? {} : { error: safeFailure(error) }) }) } }))
       return { status: cancelled ? 'killed' : 'failed', detail: cancelled ? live.command ?? 'cancelled' : safeFailure(error).code }
     } finally {
-      this.live.delete(id); this.processes.delete(id); this.processLimits.delete(id); this.stopIntents.delete(id)
+      this.live.delete(id); this.stopIntents.delete(id)
       const settled = this.repository.get('run', id)
       if (!this.closed && settled && ['completed', 'failed', 'cancelled'].includes(settled.status)) await this.onSettled?.(settled)
       await this.drain()
@@ -786,18 +684,17 @@ export class RunEngine {
         })
         return this.get(id, actor)
       }
-      if (spec.kind === 'analyze' && this.repository.some('run', other => other.id !== id && specOf(other).kind === 'analyze' && specOf(other).input.styleId === spec.input.styleId && ['created', 'running', 'pausing', 'cancelling'].includes(other.status))) throw new CuratorError('constraint-conflict', 'resume', 'This collection already has an active analysis.')
       const continuation = runContinuation(run, this.repository.listIn(runAggregateId(this.repository, run.id), 'request'))
-      if (!continuation.allowed) throw new CuratorError(['deadline', 'vision-limit'].includes(continuation.reason) ? 'budget-exhausted' : 'invalid-input', 'run-resume', `This task cannot continue (${continuation.reason}). Saved inputs and results remain available.`)
+      if (!continuation.allowed) throw new CuratorError(continuation.reason === 'deadline' ? 'budget-exhausted' : 'invalid-input', 'run-resume', `This task cannot continue (${continuation.reason}). Saved inputs and results remain available.`)
       if (!worker || this.closed || this.stopIntents.has(id)) throw new CuratorError('invalid-input', 'resume', 'Only an unfinished recoverable task can resume.')
       let resumed = false
       await this.update(id, old => {
         if (!runContinuation(old, this.repository.listIn(runAggregateId(this.repository, old.id), 'request')).allowed || this.stopIntents.has(id)) return { run: old }
         resumed = true
         const { error: previousError, ...data } = dataOf(old)
-        // 显式重试失败分析可获得新的单批重试窗口；原总额度、期限与回执均保留。
+        // The retry window starts after the last receipt. The original total quota still applies.
         const retryAfterRequestId = old.status === 'failed' ? data.requestIds.at(-1) : undefined
-        return { run: { ...old, status: 'created', data: toJson({ ...data, ...(spec.kind === 'analyze' || spec.kind === 'search' || (spec.input.workflow === 'wallpaper-v1' || spec.input.workflow === 'wallpaper-direct-v1') || spec.fixed.wallpaperLearning === true ? { autoResume: true, ...(retryAfterRequestId ? { checkpoint: { ...data.checkpoint, ...(spec.kind === 'analyze' ? { analysisRetryAfterRequestId: retryAfterRequestId } : { requestRetryAfterRequestId: retryAfterRequestId }) } } : {}) } : previousError ? { error: previousError } : {}), attempts: data.attempts + 1, attemptId: randomUUID() }) } }
+        return { run: { ...old, status: 'created', data: toJson({ ...data, ...(spec.kind === 'search' || (spec.input.workflow === 'wallpaper-v1' || spec.input.workflow === 'wallpaper-direct-v1') || spec.fixed.wallpaperLearning === true ? { autoResume: true, ...(retryAfterRequestId ? { checkpoint: { ...data.checkpoint, requestRetryAfterRequestId: retryAfterRequestId } } : {}) } : previousError ? { error: previousError } : {}), attempts: data.attempts + 1, attemptId: randomUUID() }) } }
       })
       if (!resumed || this.stopIntents.has(id)) return this.get(id, actor)
       await this.enqueue(this.repository.get('run', id)!, worker)
@@ -819,8 +716,7 @@ export class RunEngine {
       live.command = command
       try { await this.update(id, old => ({ run: ['completed', 'failed', 'cancelled'].includes(old.status) ? old : { ...old, status: command === 'pause' ? 'pausing' : 'cancelling', data: toJson({ ...dataOf(old), autoResume: false }) } })) }
       catch (error) { if (live.command === command) live.command = previousCommand; throw error }
-      if (command === 'pause' && specOf(run).kind === 'analyze') live.pauseAdmissions.abort()
-      else live.controller.abort()
+      live.controller.abort()
       if (wait) await live.completion
     } else if (command === 'pause' && run.status === 'created' && this.queued.has(id)) {
       const queuedWorker = this.queued.get(id)!
@@ -833,10 +729,7 @@ export class RunEngine {
       }
     } else if (command === 'cancel' && ['paused', 'interrupted', 'created'].includes(run.status)) {
       this.queued.delete(id)
-      this.report(id, { phase: 'cancelled' })
-      await this.update(id, old => ({ run: { ...old, status: 'cancelled', data: toJson({ ...dataOf(old), autoResume: false, process: this.process(old) }) } }))
-      this.processes.delete(id)
-      this.processLimits.delete(id)
+      await this.update(id, old => ({ run: { ...old, status: 'cancelled', data: toJson({ ...dataOf(old), autoResume: false }) } }))
       this.stopIntents.delete(id)
       if (!this.closed) await this.onSettled?.(this.get(id, actor))
     }
@@ -848,12 +741,12 @@ export class RunEngine {
     this.closed = true
     await this.admissions
     await this.drainTail
-    for (const id of this.queued.keys()) await this.update(id, old => ({ run: { ...old, status: 'interrupted', data: toJson({ ...dataOf(old), process: this.process(old) }) } }))
+    for (const id of this.queued.keys()) await this.update(id, old => ({ run: { ...old, status: 'interrupted' } }))
     this.queued.clear()
     const live = [...this.live.entries()]
     for (const [id, task] of live) {
       const spec = specOf(this.repository.get('run', id)!)
-      if (task.command !== 'cancel' && task.command !== 'pause') task.command = ['analyze', 'search'].includes(spec.kind) || spec.input.workflow === 'wallpaper-v1' || spec.input.workflow === 'wallpaper-direct-v1' ? 'interrupt' : 'cancel'
+      if (task.command !== 'cancel' && task.command !== 'pause') task.command = spec.kind === 'search' || spec.input.workflow === 'wallpaper-v1' || spec.input.workflow === 'wallpaper-direct-v1' ? 'interrupt' : 'cancel'
       task.controller.abort()
     }
     const settled = await Promise.allSettled(live.map(([, task]) => task.completion))

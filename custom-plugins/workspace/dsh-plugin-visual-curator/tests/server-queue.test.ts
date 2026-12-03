@@ -408,7 +408,7 @@ test('checksum changes and unapproved source locations stop before processing or
 test('the server dialog reads the authenticated HTTP route instead of the bounded native action channel', async () => {
   const f = await serviceFixture(); await f.service.initialize()
   try {
-    const transport = createCuratorTransport({ baseUrl: 'https://desktop.example.test/', signal: new AbortController().signal, action: async () => { throw new Error('Unexpected native action fallback') }, fetch: async (input, init) => f.service.data(new Request(input, init)) })
+    const transport = createCuratorTransport({ baseUrl: 'https://desktop.example.test/', signal: new AbortController().signal, fetch: async (input, init) => f.service.data(new Request(input, init)) })
     const value = serverQueueViewSchema.parse(await transport.invoke('server-queue-read', {}))
     assert.equal(value.total, 0); assert.equal(value.settings.baseUrl, '')
     await assert.rejects(transport.invoke('server-queue-import-retry', { runId: 'missing-isolated-import' }), error => !(error instanceof Error && error.message === 'Unexpected native action fallback'))

@@ -1,3 +1,4 @@
+import { hostSessions } from './helpers/host-sessions.ts'
 /** Real service/worker/native delegation with scripted external models; this does not accept visual image quality. */
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -79,13 +80,13 @@ test('formal native direct crop preserves receipts through preview, full review 
       const run = f.repository.list('run').find(run => ['running', 'pausing', 'cancelling'].includes(run.status))
       assert.ok(run, 'Every native physical request belongs to an admitted formal Run')
       const binding = wallpaperBatchAgentBindingSchema.parse(specOf(run).fixed.wallpaperBatchAgent)
-      const session = owner.sessions.get(options.sessionId); assert.ok(session)
+      const session = hostSessions(owner.sessions).get(options.sessionId); assert.ok(session)
       assert.ok(session.id === binding.sessionId || session.header.parentSession === binding.sessionId)
       const tools = options.tools?.map(tool => tool.name) ?? []
       requests.push({ runId: run.id, sessionId: options.sessionId, tools })
       if (interruptedRoots.has(options.sessionId)) throw new CuratorError('budget-exhausted', 'fixture-model', 'Scripted controller budget failure after provider completion.')
       assert.ok(dataOf(run).budget.vision >= requests.filter(request => request.runId === run.id).length, 'The worker ensure callback reserves the real Run budget before native dispatch')
-      const main = owner.sessions.get(brandString<SessionId>(binding.sessionId)); assert.ok(main)
+      const main = hostSessions(owner.sessions).get(brandString<SessionId>(binding.sessionId)); assert.ok(main)
       const board = main.snapshotEvents().reduce(wallpaperBatchAgentProjection.apply, wallpaperBatchAgentProjection.init(main.header))
       const assigned = Object.values(board.tasks).findLast(task => task.childSessionId === options.sessionId)
       const claimOnly = options.sessionId !== binding.sessionId && assigned?.status !== 'claimed'
@@ -220,7 +221,7 @@ test('formal native direct crop preserves receipts through preview, full review 
   owner.effect(() => owner.llm.registerAdapter(['fixture'], new Adapter()))
   owner.on('tools/execute', async (exec, next) => {
     if (exec.name === 'execute_wallpaper_operation' && exec.agent?.session.header.parentSession) {
-      const parent = owner.sessions.get(exec.agent.session.header.parentSession)
+      const parent = hostSessions(owner.sessions).get(exec.agent.session.header.parentSession)
       if (parent) {
         const board = parent.snapshotEvents().reduce(wallpaperBatchAgentProjection.apply, wallpaperBatchAgentProjection.init(parent.header))
         const task = Object.values(board.tasks).find(task => task.childSessionId === exec.agent?.id && task.status === 'claimed')
@@ -360,7 +361,7 @@ test('formal native direct crop preserves receipts through preview, full review 
     const complete = f.domain.require('run', completeId), saved = dataOf(complete)
     const item = wallpaperStateSchema.parse(saved.checkpoint.wallpaper).items[0]; assert.ok(item)
     assert.equal(complete.status, 'completed', JSON.stringify(saved.error))
-    const main = owner.sessions.get(brandString<SessionId>(wallpaperBatchAgentBindingSchema.parse(specOf(complete).fixed.wallpaperBatchAgent).sessionId)); assert.ok(main)
+    const main = hostSessions(owner.sessions).get(brandString<SessionId>(wallpaperBatchAgentBindingSchema.parse(specOf(complete).fixed.wallpaperBatchAgent).sessionId)); assert.ok(main)
     const board = main.snapshotEvents().reduce(wallpaperBatchAgentProjection.apply, wallpaperBatchAgentProjection.init(main.header))
     assert.equal(item.status, 'passed', JSON.stringify({ reason: item.reason, errors: Object.values(board.tasks).filter(task => task.status === 'failed').map(task => task.error) }))
     assert.equal(images.length, beforeImages + 1)
@@ -440,7 +441,7 @@ test('formal native direct crop preserves receipts through preview, full review 
         assert.equal(saved.repair?.stop, mode === 'repair' ? 'complete' : mode === 'timeout' ? 'time-limit' : mode === 'exhaust' || mode === 'zero' ? 'round-limit' : 'no-correction')
         const toolErrors: unknown[] = []
         if (item.status !== (mode === 'repair' ? 'passed' : 'needs-review')) {
-          const main = owner.sessions.get(brandString<SessionId>(binding.sessionId)); assert.ok(main)
+          const main = hostSessions(owner.sessions).get(brandString<SessionId>(binding.sessionId)); assert.ok(main)
           const board = main.snapshotEvents().reduce(wallpaperBatchAgentProjection.apply, wallpaperBatchAgentProjection.init(main.header))
           for (const childId of new Set(Object.values(board.tasks).flatMap(task => task.childSessionId ? [task.childSessionId] : []))) toolErrors.push(await owner.sessionQuery.inspectSession(brandString<SessionId>(childId), session => session.snapshotEvents().flatMap(event => event.type === 'tool/result' && event.data.message.isError ? event.data.message.content.flatMap(part => part.type === 'text' ? [part.text.slice(0,1200)] : []) : []), t.signal))
         }
@@ -471,7 +472,7 @@ test('formal native direct crop preserves receipts through preview, full review 
       await f.jobs.drain()
       const run = f.domain.require('run', id), item = wallpaperStateSchema.parse(dataOf(run).checkpoint.wallpaper).items[0]; assert.ok(item)
       const binding = wallpaperBatchAgentBindingSchema.parse(specOf(run).fixed.wallpaperBatchAgent)
-      const main = owner.sessions.get(brandString<SessionId>(binding.sessionId)); assert.ok(main)
+      const main = hostSessions(owner.sessions).get(brandString<SessionId>(binding.sessionId)); assert.ok(main)
       const board = main.snapshotEvents().reduce(wallpaperBatchAgentProjection.apply, wallpaperBatchAgentProjection.init(main.header))
       const errors: unknown[] = []
       if (item.status !== 'passed') for (const childId of new Set(Object.values(board.tasks).flatMap(task => task.childSessionId ? [task.childSessionId] : []))) errors.push(await owner.sessionQuery.inspectSession(brandString<SessionId>(childId), session => session.snapshotEvents().flatMap(event => event.type === 'tool/result' && event.data.message.isError ? event.data.message.content.flatMap(part => part.type === 'text' ? [part.text.slice(0,1800)] : []) : []), t.signal))

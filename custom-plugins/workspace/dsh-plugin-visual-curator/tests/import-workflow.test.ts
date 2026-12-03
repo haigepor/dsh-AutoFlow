@@ -40,12 +40,11 @@ test('imports a large camera JPEG without overflowing Base64 validation', async 
     for (let index = 0; index < pixels.length; index++) { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; pixels[index] = state >>> 24 }
     const bytes = await sharp(pixels, { raw: { width: 3072, height: 2048, channels: 3 } }).jpeg({ quality: 90 }).toBuffer()
     assert.ok(bytes.length > 4_000_000 && bytes.length < 20 * 1024 * 1024)
-    const { id: styleId } = z.object({ id: z.string() }).parse(await f.action('style-create', { operationId: 'style', name: 'Camera JPEG' }))
-    const input = { operationId: 'large-jpeg', styleId, expectedRevision: 1, files: [{ name: 'DSC-camera.JPG', mime: 'image/jpeg', base64: bytes.toString('base64'), role: 'positive', intent: 'overall', dimensions: [] }] }
-    const result = z.object({ results: z.array(z.object({ ok: z.boolean(), error: z.unknown().optional() })) }).parse(await f.action('reference-import', input))
-    assert.equal(result.results[0]?.ok, true, JSON.stringify(result))
-    assert.equal(f.domain.require('draft', f.domain.require('style', styleId).draftId).referenceIds.length, 1)
-    assert.equal(f.http.operations.length, 0, 'import must not dispatch a paid vision request')
+    const decoded = decodeUpload(bytes.toString('base64'), f.service.config.limits.maxImportBytes)
+    const imported = await f.files.importBytes(decoded, 'image/jpeg')
+    assert.equal(imported.originalBlob.byteLength, bytes.length)
+    assert.deepEqual(await f.files.read(imported.originalBlob), bytes)
+    assert.equal(f.http.operations.length, 0)
   } finally { await f.cleanup() }
 })
 

@@ -1,0 +1,15 @@
+- id: tool-bash
+  disabled: true
+- id: tool-pwsh
+  disabled: true
+- insert:
+    - id: visual-curator-retired-tools
+      name: ../../../custom-plugins/workspace/dsh-plugin-visual-curator/src/host/tools.ts
+      config:
+        group: all
+    - id: visual-curator-retired-skill
+      name: ../../../custom-plugins/workspace/dsh-plugin-visual-curator/src/host/skill.ts
+      config:
+        skill: visual-image-search
+    - id: visual-curator-replay-context
+      name: ./replay-context.ts

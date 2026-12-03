@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { serviceFixture } from './helpers/service-fixture.ts'
 import { assetSchema, imageVersionSchema, runSchema, type CuratorRecord } from '../src/shared/model.ts'
 import { wallpaperSettingsSchema, wallpaperStateSchema, wallpaperViewSchema } from '../src/shared/wallpaper.ts'
+import { importedRecords } from '../src/host/imports.ts'
 import { toJson } from '../src/host/runtime.ts'
 import { largeWallpaperView } from './fixtures/wallpaper-transport.ts'
 
@@ -14,9 +15,8 @@ test('single-item wallpaper reads retain full counts and history while paging on
   const f = await serviceFixture(undefined, { pageSize: 20 })
   try {
     await f.service.initialize()
-    const { id: styleId } = z.object({ id: z.string() }).parse(await f.action('style-create', { operationId: 'detail-style', name: 'Wallpaper detail window' }))
-    await f.action('reference-import', { operationId: 'detail-reference', styleId, expectedRevision: 1, files: [{ name: 'source.png', mime: 'image/png', base64: f.http.image.toString('base64'), role: 'positive', intent: 'overall', dimensions: [] }] })
-    const original = f.repository.list('imageVersion').find(image => image.versionKind === 'normalized')!, saved = largeWallpaperView(), records: CuratorRecord[] = []
+    const imported = importedRecords(f.profileId, f.actor, await f.files.importBytes(f.http.image, 'image/png'), { kind: 'local-import', description: 'source.png' })
+    const original = imported.image, saved = largeWallpaperView(), records: CuratorRecord[] = []
     const statuses = ['passed', 'needs-review', 'technical-failed', 'queued'] as const
     const items = Array.from({ length: 20 }, (_, index) => {
       const id = `detail-image-${index}`
@@ -33,7 +33,7 @@ test('single-item wallpaper reads retain full counts and history while paging on
     const source = runSchema.parse({ ...base, id: 'detail-source', spec: toJson({ kind: 'search', config: f.service.config, input: { targetCount: 20 }, fixed: {}, specDigest: 'detail-source' }), data })
     const state = { ...saved.state, sourceRunId: source.id, items }
     const child = runSchema.parse({ ...base, id: 'detail-child', spec: toJson({ kind: 'crop', config: f.service.config, input: { workflow: 'wallpaper-v1', sourceRunId: source.id }, fixed: { wallpaper: saved.settings }, specDigest: 'detail-child' }), data: { ...data, checkpoint: { wallpaper: state } } })
-    await f.repository.commit({ aggregateId: 'wallpaper-detail-window', expectedRevision: 0, operationId: 'seed-detail-window', request: {}, records: [...records, source, child], state: {} })
+    await f.repository.commit({ aggregateId: 'wallpaper-detail-window', expectedRevision: 0, operationId: 'seed-detail-window', request: {}, records: [...imported.records, ...records, source, child], state: {} })
     const read = async (args: { limit?: number; offset?: number } = {}) => {
       const response = await f.service.data(new Request('https://owner.example/api/visual-curator/data', { method: 'POST', body: JSON.stringify({ operation: 'wallpaper-read', args: { sourceRunId: source.id, ...args } }) }))
       assert.equal(response.status, 200)
@@ -75,9 +75,8 @@ test('a fresh wallpaper HTTP read replaces expired Session URLs without extendin
   sessions.create(sessionId, { meta: { cwd: f.root } }); f.host.sessions.get = id => sessions.get(id)
   try {
     await f.service.initialize()
-    const { id: styleId } = z.object({ id: z.string() }).parse(await f.action('style-create', { operationId: 'expiry-style', name: 'Expiry fixture' }))
-    await f.action('reference-import', { operationId: 'expiry-reference', styleId, expectedRevision: 1, files: [{ name: 'source.png', mime: 'image/png', base64: f.http.image.toString('base64'), role: 'positive', intent: 'overall', dimensions: [] }] })
-    const original = f.repository.list('imageVersion').find(image => image.versionKind === 'normalized')!, originalAsset = f.domain.require('asset', original.assetId)
+    const imported = importedRecords(f.profileId, f.actor, await f.files.importBytes(f.http.image, 'image/png'), { kind: 'local-import', description: 'source.png' })
+    const original = imported.image, originalAsset = f.domain.require('asset', original.assetId)
     const asset = assetSchema.parse({ ...originalAsset, id: 'session-wallpaper-asset', familyId: 'session-wallpaper-family', access: { kind: 'session-run', sessionId } })
     const image = imageVersionSchema.parse({ ...original, id: 'session-wallpaper-image', assetId: asset.id })
     const base = { schemaVersion: 1, profileId: f.profileId, createdAt: '2026-11-06T00:00:00.000Z', kind: 'run', revision: 1, status: 'completed', stage: 'reviewing' }

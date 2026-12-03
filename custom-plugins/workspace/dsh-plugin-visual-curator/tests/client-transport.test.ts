@@ -4,44 +4,68 @@ import { createCuratorTransport } from '../src/client/transport.ts'
 import { largeWallpaperExperience, largeWallpaperView } from './fixtures/wallpaper-transport.ts'
 
 test('large workspace reads use the authenticated data route instead of bounded action text', async () => {
-  const operations: string[] = [], paths: string[] = []
-  const largeValue = { styles: [{ name: 'large collection', observations: 'x'.repeat(30_000) }] }
+  const paths: string[] = []
+  const largeValue = { items: [{ name: 'large crop batch', detail: 'x'.repeat(30_000) }] }
   const transport = createCuratorTransport({ baseUrl: 'https://owner.example/dsh/', signal: new AbortController().signal,
-    action: async operation => { operations.push(operation); return { ok: true, value: { id: 'created' } } },
     fetch: async (url, init) => { paths.push(String(url)); assert.equal(init?.credentials, 'same-origin'); return Response.json({ ok: true, value: largeValue }) },
   })
-  assert.deepEqual(await transport.invoke('snapshot', {}), largeValue)
-  assert.deepEqual(await transport.invoke('run-get', { runId: 'run' }), largeValue)
-  assert.deepEqual(await transport.invoke('run-control', { runId: 'run', command: 'pause' }), largeValue)
-  assert.deepEqual(await transport.invoke('export-get', { exportId: 'export' }), largeValue)
-  assert.deepEqual(await transport.invoke('style-create', {}), { id: 'created' })
-  assert.deepEqual(operations, ['style-create'])
+  assert.deepEqual(await transport.invoke('direct-crop-list', {}), largeValue)
+  assert.deepEqual(await transport.invoke('wallpaper-read', { runId: 'run' }), largeValue)
+  assert.deepEqual(await transport.invoke('wallpaper-control', { runId: 'run', command: 'pause' }), largeValue)
+  assert.deepEqual(await transport.invoke('image-storage-files', {}), largeValue)
+  await assert.rejects(transport.invoke('style-create', {}), /visual-curator-operation-unavailable/)
   assert.deepEqual(paths, Array(4).fill('https://owner.example/dsh/api/visual-curator/data'))
 })
 
-test('data read failures retain safe Host errors and never retry through the action route', async () => {
-  const error = { code: 'owner-denied', safeMessage: '', suggestedAction: '' }
+test('configuration read failures retain the safe Host error and issue one data request', async () => {
+  const error = { code: 'owner-denied', safeMessage: 'Settings are unavailable.', suggestedAction: 'Reconnect.' }
+  const requests: string[] = []
   const transport = createCuratorTransport({ baseUrl: 'https://owner.example/', signal: new AbortController().signal,
-    action: async () => { throw new Error('read must not fall back to actions') }, fetch: async () => Response.json({ ok: false, error }, { status: 400 }),
+    fetch: async (url, options) => {
+      requests.push(String(url))
+      assert.deepEqual(JSON.parse(String(options?.body)), { operation: 'config-read', args: {} })
+      return Response.json({ ok: false, error }, { status: 403 })
+    },
   })
-  await assert.rejects(transport.invoke('snapshot', {}), error)
+  await assert.rejects(transport.invoke('config-read', {}), error)
+  assert.deepEqual(requests, ['https://owner.example/api/visual-curator/data'])
+})
+
+test('sourcing reads and crop handoff send authenticated JSON through the data route', async () => {
+  const run = { id: 'sourcing-run' }
+  const handoff = { id: run.id, operationId: 'handoff-retry-key', name: 'Batch', candidateIds: ['candidate'] }
+  const receipt = { runId: 'crop-batch' }
+  const bodies: string[] = []
+  const transport = createCuratorTransport({ baseUrl: 'https://owner.example/dsh/', signal: new AbortController().signal,
+    fetch: async (url, options) => {
+      assert.equal(String(url), 'https://owner.example/dsh/api/visual-curator/data')
+      assert.equal(options?.credentials, 'same-origin')
+      assert.equal(options?.cache, 'no-store')
+      bodies.push(String(options?.body))
+      return Response.json({ ok: true, value: bodies.length === 1 ? { run } : receipt })
+    },
+  })
+  assert.deepEqual(await transport.invoke('sourcing-run-read', { id: run.id }), { run })
+  assert.deepEqual(await transport.invoke('sourcing-handoff-crop', handoff), receipt)
+  assert.deepEqual(bodies.map(body => JSON.parse(body)), [
+    { operation: 'sourcing-run-read', args: { id: run.id } },
+    { operation: 'sourcing-handoff-crop', args: handoff },
+  ])
 })
 
 test('gallery responses and account validation use an authenticated cancellable route without action truncation', async () => {
   const abort = new AbortController(), received: string[] = []
   const transport = createCuratorTransport({ baseUrl: 'https://owner.example/', signal: abort.signal,
-    action: async () => { throw new Error('Gallery data must not use action text') },
     fetch: async (url, options) => { received.push(String(url)); assert.equal(options?.credentials, 'same-origin'); return Response.json({ ok: true, value: { items: [], nextCursor: null } }) },
   })
-  for (const operation of ['gallery-validate', 'gallery-collections', 'gallery-photos', 'gallery-import', 'gallery-login-start', 'gallery-login-status', 'gallery-login-retry', 'gallery-login-finish', 'gallery-login-cancel']) await transport.invoke(operation, {})
-  assert.deepEqual(received, Array(9).fill('https://owner.example/api/visual-curator/gallery'))
+  for (const operation of ['gallery-validate', 'gallery-collections', 'gallery-photos', 'gallery-login-start', 'gallery-login-status', 'gallery-login-retry', 'gallery-login-finish', 'gallery-login-cancel']) await transport.invoke(operation, {})
+  assert.deepEqual(received, Array(8).fill('https://owner.example/api/visual-curator/gallery'))
 })
 
 test('system picker uses the dedicated route and cancels with its page lifetime', async () => {
   const lifetime = new AbortController(), page = new AbortController()
   let receivedSignal: AbortSignal | undefined
   const transport = createCuratorTransport({ baseUrl: 'https://owner.example/dsh/', signal: lifetime.signal,
-    action: async () => { throw new Error('system picker must not use bounded actions') },
     fetch: async (url, init) => { assert.equal(String(url), 'https://owner.example/dsh/api/visual-curator/local-reference'); receivedSignal = init?.signal ?? undefined; return Response.json({ ok: true, value: { files: [], cancelled: true } }) },
   })
   assert.deepEqual(await transport.invoke('local-reference-pick', { kind: 'file', title: 'Pick' }, page.signal), { files: [], cancelled: true })
@@ -55,7 +79,6 @@ test('wallpaper views, experience and owner actions use authenticated JSON beyon
   assert.ok(Buffer.byteLength(JSON.stringify({ ok: true, value: view })) > 27890)
   assert.ok(Buffer.byteLength(JSON.stringify({ ok: true, value: experience })) > 16384)
   const transport = createCuratorTransport({ baseUrl: 'https://owner.example/dsh/', signal: new AbortController().signal,
-    action: async () => { throw new Error('Wallpaper must not use bounded plugin action text') },
     fetch: async (url, options) => {
       assert.equal(String(url), 'https://owner.example/dsh/api/visual-curator/data'); assert.equal(options?.credentials, 'same-origin'); assert.equal(options?.cache, 'no-store')
       const request = JSON.parse(String(options?.body)); calls.push(request)
@@ -64,7 +87,7 @@ test('wallpaper views, experience and owner actions use authenticated JSON beyon
   })
   assert.deepEqual(await transport.invoke('wallpaper-read', { sourceRunId: 'search', offset: 0 }), view)
   assert.deepEqual(await transport.invoke('wallpaper-experience', {}), experience)
-  for (const operation of ['wallpaper-start', 'wallpaper-options', 'wallpaper-control', 'wallpaper-continue', 'wallpaper-plan-update', 'wallpaper-experience-action', 'wallpaper-case']) await transport.invoke(operation, { operationId: 'stable-owner-action' })
+  for (const operation of ['direct-crop-start', 'wallpaper-options', 'wallpaper-control', 'wallpaper-continue', 'wallpaper-plan-update', 'wallpaper-experience-action', 'wallpaper-case']) await transport.invoke(operation, { operationId: 'stable-owner-action' })
   assert.equal(calls.length, 9)
   assert.ok(calls.slice(2).every(call => call.args.operationId === 'stable-owner-action'))
 })
@@ -74,7 +97,6 @@ test('wallpaper HTTP failures preserve errors, cancellation and explicit retry i
   const failure = { code: 'owner-denied', safeMessage: 'Unavailable', suggestedAction: 'Refresh' }
   let mode: 'error' | 'abort' | 'unknown' | 'success' = 'error', received: AbortSignal | null | undefined
   const transport = createCuratorTransport({ baseUrl: 'https://owner.example/', signal: lifetime.signal,
-    action: async () => { throw new Error('Wallpaper must never fall back to action text') },
     fetch: async (_url, options) => {
       bodies.push(String(options?.body)); received = options?.signal
       if (mode === 'error') return Response.json({ ok: false, error: failure }, { status: 400 })
@@ -93,4 +115,20 @@ test('wallpaper HTTP failures preserve errors, cancellation and explicit retry i
   mode = 'success'; assert.deepEqual(await transport.invoke('wallpaper-continue', args), { runId: 'same-accepted-run' })
   assert.equal(bodies.length, 4, 'No automatic mutation retry is dispatched')
   assert.equal(bodies[2], bodies[3], 'An explicit retry retains the exact operation identity')
+})
+
+test('wallpaper reasoning streams authenticated text snapshots in order', async () => {
+  const request = { runId: 'run', imageVersionId: 'image', requestId: 'request' }
+  const frames: string[] = []
+  const transport = createCuratorTransport({
+    baseUrl: 'https://owner.example/dsh/', signal: new AbortController().signal,
+    fetch: async (url, options) => {
+      assert.equal(String(url), 'https://owner.example/dsh/api/visual-curator/wallpaper-model-stream')
+      assert.equal(options?.credentials, 'same-origin')
+      assert.deepEqual(JSON.parse(String(options?.body)), { operation: 'wallpaper-model-follow', args: request })
+      return new Response('data: "first"\n\ndata: "first and second"\n\n', { headers: { 'content-type': 'text/event-stream; charset=utf-8' } })
+    },
+  })
+  await transport.followWallpaperModel(request, text => frames.push(text), new AbortController().signal)
+  assert.deepEqual(frames, ['first', 'first and second'])
 })

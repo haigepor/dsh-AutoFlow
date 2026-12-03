@@ -9,9 +9,9 @@ import { build } from 'esbuild'
 import { JSDOM } from 'jsdom'
 
 const root=fileURLToPath(new URL('../',import.meta.url)),require=createRequire(import.meta.url),React=require('react'),{act}=React,{createRoot}=require('react-dom/client')
-const compiled=await build({stdin:{contents:"export {createWallpaperExecutionSession,wallpaperExecutionSessions} from './src/client/wallpaper-execution-session.tsx'; export {createTaskHistory} from './src/client/task-history.tsx'; export {createCanvasTaskDialog} from './src/client/canvas-task-dialog.tsx'; export {createConversationTaskDock} from './src/client/conversation-task-dock.tsx'; export {conversationRunSchema} from './src/client/conversation-feedback.ts'; export {createWallpaperPlanEditor} from './src/client/wallpaper-plan-editor.tsx'; export {createWallpaperCanvas} from './src/client/wallpaper-canvas.tsx'; export {wallpaperSettingsSchema} from './src/shared/wallpaper.ts'; export {zh} from './src/client/workbench-locale.ts';",resolveDir:root,loader:'ts'},bundle:true,write:false,loader:{'.webp':'dataurl'},packages:'external',platform:'node',format:'cjs',logLevel:'silent'})
+const compiled=await build({stdin:{contents:"export {createWallpaperExecutionSession,wallpaperExecutionSessions} from './src/client/wallpaper-execution-session.tsx'; export {createWallpaperPlanEditor} from './src/client/wallpaper-plan-editor.tsx'; export {createWallpaperCanvas} from './src/client/wallpaper-canvas.tsx'; export {wallpaperSettingsSchema} from './src/shared/wallpaper.ts'; export {zh} from './src/client/workbench-locale.ts';",resolveDir:root,loader:'ts'},bundle:true,write:false,loader:{'.webp':'dataurl'},packages:'external',platform:'node',format:'cjs',logLevel:'silent'})
 const filename=resolve(root,'tests/task-dialog-memory.cjs'),capsule=new Module(filename);capsule.filename=filename;capsule.paths=Module._nodeModulePaths(dirname(filename));capsule._compile(compiled.outputFiles[0].text,filename)
-const {createCanvasTaskDialog,createConversationTaskDock,conversationRunSchema,zh}=capsule.exports,h=React.createElement,t=key=>zh[key]
+const {zh}=capsule.exports,h=React.createElement,t=key=>zh[key]
 const ui=new Proxy({
  Modal:({open,title,children,className,footer})=>open?h('div',{role:'dialog',className},h('h2',null,title),children,footer):null,
  Button:React.forwardRef(({children,size,variant,...props},ref)=>h('button',{...props,ref},children)),
@@ -92,63 +92,6 @@ test('image navigation projects the local pause without replacing saved stages o
  assert.equal(first.status,'rendering')
 }))
 
-test('task details group the core metrics and hide the previous task while another read is pending',()=>environment(async({paint,doc})=>{
- const Dialog=createCanvasTaskDialog(React,ui),first={runId:'first',kind:'search',status:'completed',stage:'reviewing',taskBrief:'First task',createdAt:'2026-11-09T00:00:00Z',counts:{candidates:50,deepReviewed:10,qualified:5,distinct:50,technicalFailed:0},requests:75,warnings:[]}
- let finish
- const read=async id=>id==='first'?first:new Promise(resolve=>{finish=resolve})
- const props={open:true,runId:'first',read,pollMs:60000,t,onClose(){}}
- await paint(h(Dialog,props))
- assert.equal(doc.querySelectorAll('.vc-canvas-task-primary > div').length,3)
- assert.deepEqual([...doc.querySelectorAll('.vc-canvas-task-section h3')].map(e=>e.textContent),[zh.workflowTaskRequirements,zh.workflowTaskProgress,zh.workflowTaskDiagnostics])
- assert.equal(doc.querySelector('.vc-canvas-task-record').open,false)
- await paint(h(Dialog,{...props,runId:'second'}))
- assert(!doc.body.textContent.includes('First task'));assert(doc.body.textContent.includes(zh.busy))
- await act(async()=>finish({...first,runId:'second',taskBrief:'Second task'}))
- assert(doc.body.textContent.includes('Second task'));assert(!doc.body.textContent.includes('First task'))
-}))
-
-test('minimizing and restoring the task card preserves progress and does not operate on its task',()=>environment(async({paint,doc})=>{
- const Dock=createConversationTaskDock(React,ui),calls=[]
- const state={tasks:{items:[{runId:'run',kind:'search',status:'running',revision:1,taskBrief:'Search task'}]},selectedRunId:'run',runs:{run:{freshness:'current',run:{status:'running',revision:1,outputKind:'preview',counts:{},results:[],resultSummary:{selected:5,target:10,candidates:50,needsReview:0}}}}}
- const noop=()=>calls.push('unexpected operation')
- await paint(h(Dock,{sessionId:'session',t,useFeedback:select=>select(state),selectTask:noop,refreshTask:noop,openTask:noop,stopTask:noop,filterTask:noop,loadMoreTask:noop}))
- await act(async()=>doc.querySelector('button[aria-label="'+zh.taskMinimize+'"]').click())
- const compact=doc.querySelector('[data-capsule]');assert(compact);assert(compact.textContent.includes('5 / 10'));assert(!compact.textContent.includes(zh.taskStopBackground))
- await act(async()=>doc.querySelector('button[aria-label="'+zh.taskRestore+'"]').click())
- assert(!doc.querySelector('[data-capsule]'));assert(doc.querySelector('.vc-conversation-task-metrics'));assert.deepEqual(calls,[])
-}))
-
-test('a failed launch retains its error state when minimized before any search Run exists',()=>environment(async({paint,doc})=>{
- const Dock=createConversationTaskDock(React,ui),calls=[]
- const state={tasks:{items:[],launch:{id:'launch',status:'failed',stage:'accepted',input:{taskBrief:'Retained search requirements',targetCount:1},error:{safeMessage:'The conversation failed.'}}},runs:{}}
- const noop=()=>calls.push('unexpected operation')
- await paint(h(Dock,{sessionId:'session',t,useFeedback:select=>select(state),selectTask:noop,refreshTask:noop,openTask:noop,stopTask:noop,filterTask:noop,loadMoreTask:noop}))
- assert(doc.body.textContent.includes('The conversation failed.'))
- await act(async()=>doc.querySelector('button[aria-label="'+zh.taskMinimize+'"]').click())
- const compact=doc.querySelector('[data-capsule]');assert(compact);assert(compact.textContent.includes(zh.failed))
- assert.equal(compact.querySelector('[data-state]').getAttribute('data-state'),'error')
- assert.deepEqual(calls,[])
-}))
-
-test('wallpaper goals follow the child production and final review instead of completed source search',()=>environment(async({paint,doc})=>{
- const Dock=createConversationTaskDock(React,ui),actual=[],calls=[]
- const cases=[{status:'running',passed:0,complete:false},{status:'paused',passed:0,complete:false},{status:'completed',passed:0,complete:false},{status:'completed',passed:1,complete:false},{status:'completed',passed:2,complete:true}]
- for(const value of cases){
-  const run=conversationRunSchema.parse({runId:'run',owner:{kind:'session',sessionId:'session'},launchId:'949d1789-e443-4ba7-b3d0-9f34f7a3392e',kind:'search',status:'completed',outputKind:'preview',counts:{qualified:2},warnings:[],results:[],resultSummary:{selected:2,target:2,candidates:50,needsReview:0},wallpaperRequired:true,workflowComplete:value.complete,wallpaper:{runId:'wallpaper',sourceRunId:'run',status:value.status,total:2,passed:value.passed,complete:value.complete,attentionTotal:value.status==='completed'&&!value.complete?2-value.passed:0}})
-  const state={tasks:{items:[{runId:'run',kind:'search',status:'completed',taskBrief:'Wallpaper goal'}]},selectedRunId:'run',runs:{run:{freshness:'current',run}}}
-  await paint(h(Dock,{key:JSON.stringify(value),sessionId:'session',t,useFeedback:select=>select(state),selectTask(){},refreshTask(){},openTask:async id=>{calls.push(id)},stopTask(){},filterTask(){calls.push('source-filter')},loadMoreTask(){}}))
-  const header=doc.querySelector('.vc-conversation-task-header'),metric=doc.querySelector('[data-result="selected"]')
-  actual.push({status:value.status,passed:value.passed,label:header.textContent.replace(zh.searchKind,''),state:header.querySelector('[data-state]').getAttribute('data-state'),metric:metric.textContent})
-  await act(async()=>metric.click())
-  await act(async()=>doc.querySelector('button[aria-label="'+zh.taskMinimize+'"]').click())
-  const compact=doc.querySelector('[data-capsule]')
-  assert(compact.textContent.includes(value.passed+' / 2'))
-  assert.equal(compact.querySelector('[data-state]').getAttribute('data-state'),actual.at(-1).state)
- }
- assert.deepEqual(actual,JSON.parse(await readFile(new URL('./fixtures/conversation-wallpaper-progress.expected.json',import.meta.url),'utf8')))
- assert.deepEqual(calls,['run','run','run','run','run'], 'the entry refreshes the source before resolving its latest wallpaper child')
-}))
-
 test('plan editor explains every guide and protection role without changing saved evidence',()=>environment(async({paint,doc})=>{
  const Editor=capsule.exports.createWallpaperPlanEditor(React,ui),changes=[]
  const plan={version:1,imageVersionId:'original',mode:'single',subject:'Visible car',evidence:'Saved observation',priorities:['Preserve wheels'],anchors:[],truncations:[],uncertainties:['Unresolved observation'],regions:[{name:'Whole car',role:'subject',rect:{x:0.1,y:0.7,width:0.8,height:0.2}}],placement:{left:105,top:395,scale:0.43},reason:'Saved reason'}
@@ -220,33 +163,6 @@ test('image history dialog shows saved milestones and selects the requested revi
  await act(async()=>[...doc.querySelectorAll('.vc-image-history-actions button')].find(button=>button.textContent===zh.wallpaperHistoryViewRevision).click())
  assert.deepEqual(selected,[{image:'source',revision:1}]);assert.deepEqual(closed,[false])
 }))
-test('saved wallpaper results start one current-policy review and retain ordinary crop actions',()=>environment(async({paint,doc})=>{
- const History=capsule.exports.createTaskHistory(React,ui),calls=[],selectedIds=[]
- let finish
- const image={imageVersionId:'final-image',name:'Existing wallpaper',previewPath:'/api/visual-curator/resource?imageVersionId=final-image',width:1845,height:3280,selection:{kind:'selected',warnings:[]},verdict:'pass'}
- const run={runId:'old-wallpaper',kind:'crop',taskBrief:'Existing wallpaper',createdAt:'2026-11-09T00:00:00Z',status:'completed',revision:2,counts:{},warnings:[],results:[image],wallpaperTask:true}
- const props={runs:[run],selected:run,snapshot:{styles:[]},t,loading:false,actions:{execute:async(...args)=>{calls.push(args);return new Promise(resolve=>{finish=resolve})},loadRun:async()=>{},openAnalysis(){}},onSelect:id=>selectedIds.push(id),report:work=>{void work()}}
- await paint(h(History,props))
- await act(async()=>[...doc.querySelectorAll('button')].find(e=>e.textContent===zh.taskImageDetails).click())
- const button=[...doc.querySelectorAll('button')].find(e=>e.textContent===zh.wallpaperReviewCurrent)
- assert(button);assert(doc.body.textContent.includes(zh.wallpaperReviewCurrentHint))
- await act(async()=>{button.click();button.click()})
- assert.equal(calls.length,1);assert.equal(calls[0][0],'wallpaper-continue');assert.equal(calls[0][1].runId,'old-wallpaper');assert.deepEqual(calls[0][1].review,{outputId:'final-image'});assert(calls[0][1].operationId)
- await act(async()=>finish({runId:'new-review'}))
- assert.deepEqual(selectedIds,['new-review']);assert(!doc.querySelector('[role="dialog"]'))
- await paint(h(History,{...props,selected:{...run,wallpaperTask:false}}))
- await act(async()=>[...doc.querySelectorAll('button')].find(e=>e.textContent===zh.taskImageDetails).click())
- assert(![...doc.querySelectorAll('button')].some(e=>e.textContent===zh.wallpaperReviewCurrent))
-}))
-test('task inspection offers an explicit results route without starting work',()=>environment(async({paint,doc})=>{
- const Dialog=createCanvasTaskDialog(React,ui),opened=[]
- const task={runId:'saved-source',kind:'search',status:'completed',taskBrief:'Saved source',createdAt:'2026-11-09T00:00:00Z',counts:{},requests:0,warnings:[]}
- await paint(h(Dialog,{open:true,runId:task.runId,read:async()=>task,pollMs:60000,t,onClose(){},onOpenResults:()=>opened.push(task.runId)}))
- const button=[...doc.querySelectorAll('button')].find(button=>button.textContent===zh.workflowTaskResults)
- assert(button);assert.equal(button.disabled,false)
- await act(async()=>button.click());assert.deepEqual(opened,['saved-source'])
-}))
-
 test('Ctrl wheel changes only preview framing and fit restores the saved crop coordinates',()=>environment(async({paint,doc})=>{
  const Editor=capsule.exports.createWallpaperPlanEditor(React,ui),changes=[]
  const plan={version:1,imageVersionId:'original',mode:'single',subject:'Visible car',evidence:'Saved observation',priorities:[],anchors:[],truncations:[],uncertainties:[],regions:[{name:'Whole car',role:'subject',rect:{x:0.1,y:0.7,width:0.8,height:0.2}}],placement:{left:105,top:395,scale:0.43},reason:'Saved reason'}

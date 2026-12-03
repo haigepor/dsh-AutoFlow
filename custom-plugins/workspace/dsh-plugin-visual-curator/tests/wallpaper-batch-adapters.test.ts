@@ -29,7 +29,7 @@ async function fixture(t: TestContext, imageCount = 1) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'curator-batch-adapters-')))
   const files = new AssetFiles(directory, { maxFileBytes: 1_000_000, maxPixels: 1_000_000, maxDimension: 3280, previewMaxDimension: 720, maxStorageBytes: 10_000_000 })
   const repository = new DomainRepository('batch-adapters', new MemoryDomainAdapter())
-  const domain = new CuratorDomain('batch-adapters', repository, { verifyImage: image => files.verifyReference(image.blob) })
+  const domain = new CuratorDomain('batch-adapters', repository)
   t.after(async () => { await repository.close(); await rm(directory, { recursive: true, force: true }) })
   const config = settingsSchema.parse({ limits: { maxVisionCalls: 40 } })
   const binding: WallpaperBatchAgentBinding = { version: 'native-batch-agent-v1', sessionId: randomUUID(), workspaceId: 'fixture-workspace',
@@ -57,7 +57,7 @@ async function fixture(t: TestContext, imageCount = 1) {
   await repository.commit({ aggregateId: `run:${run.id}`, expectedRevision: 0, operationId: 'run', request: {}, records: [run], state: {} })
   let saving = Promise.resolve()
   const ctx: WorkContext = {
-    runId: run.id, spec, signal: new AbortController().signal, ledger, current: () => run, checkAdmission() {}, report() {},
+    runId: run.id, spec, signal: new AbortController().signal, ledger, current: () => run, checkAdmission() {},
     request: async () => { throw new Error('these adapters must not dispatch compatible HTTP requests') },
     save(stage, patch, records: CuratorRecord[] = []) {
       saving = saving.then(async () => {

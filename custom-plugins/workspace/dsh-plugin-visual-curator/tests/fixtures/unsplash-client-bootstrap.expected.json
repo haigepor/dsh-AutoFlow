@@ -4,6 +4,8 @@
   "download": "https://images.unsplash.com/sample?download=true",
   "requests": [
     { "path": "/", "query": {}, "version": null, "accept": "text/html" },
+    { "path": "/.within.website/x/cmd/anubis/api/pass-challenge", "query": { "id": "fixture-challenge", "response": "000f871fe54ea96c51b4c68cc3f8cdd9b0d2bcc1a5ba4f622c5180a86278990d", "nonce": "172", "elapsedTime": "positive-ms", "redir": "/", "responseMode": "ok" }, "version": null, "accept": "application/json, text/plain, */*" },
+    { "path": "/", "query": {}, "version": null, "accept": "text/html" },
     { "path": "/a/en-US/main.fixture.js", "query": {}, "version": null, "accept": "*/*" },
     { "path": "/napi/me", "query": {}, "version": "current-site-version", "accept": "application/json, text/plain, */*" },
     { "path": "/napi/search/photos", "query": { "query": "woman wildflower meadow", "page": "1", "per_page": "20" }, "version": "current-site-version", "accept": "application/json, text/plain, */*" },

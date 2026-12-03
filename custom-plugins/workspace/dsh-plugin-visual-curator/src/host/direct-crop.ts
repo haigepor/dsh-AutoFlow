@@ -1,4 +1,3 @@
-import type { SearchOriginals } from './search-originals.ts'
 import { isSourceSegmentationV3Like, wallpaperSegmentationPrompts, wallpaperSegmentationPromptsV2, wallpaperSegmentationPromptsV3 } from '../shared/segmentation.ts'
 /** Direct-original admissions and reads never create collection references or synthetic searches. */
 import { randomUUID } from 'node:crypto'
@@ -10,7 +9,8 @@ import { wallpaperPromptPreparationPolicySchema, wallpaperGenerationBriefPrompt 
 import type { CuratorDomain } from '../domain/curator.ts'
 import { contentDigest } from '../domain/repository.ts'
 import { importedRecords } from './imports.ts'
-import { directCropStartSchema, directCropDeleteSchema, directCropStopDeleteSchema, directCropMetadataSchema, directCropBatchSchema, previewQualityReviewStartSchema, type DirectCropBatch, type DirectCropStopDeleteReceipt } from '../shared/direct-crop.ts'
+import { directCropStartSchema, sourcingDirectCropStartSchema, directCropDeleteSchema, directCropStopDeleteSchema, directCropMetadataSchema, directCropBatchSchema, previewQualityReviewStartSchema, type DirectCropBatch, type DirectCropStart, type DirectCropStopDeleteReceipt, type SourcingDirectCropStart } from '../shared/direct-crop.ts'
+import { sourcingPolicyVersion } from '../shared/sourcing.ts'
 import { cropTestBindingSchema } from '../shared/crop-test.ts'
 import { cropTestPrompts } from '../shared/crop-test-prompts.ts'
 import { wallpaperPreparationBindingSchema, wallpaperPreparationInstructions } from '../shared/wallpaper-preparation.ts'
@@ -23,7 +23,7 @@ import { applyWallpaperConcurrency, wallpaperWorkImage, wallpaperProgress, wallp
 import { wallpaperPracticalInstructions, completeCanvasWallpaperPrompts, wallpaperBaseSkill, wallpaperExpansionPreviewPrompt, wallpaperCategoryExpansionPreviewPrompt, wallpaperIdentityExpansionPreviewPrompt, wallpaperSupportingExpansionPreviewPrompt } from '../shared/wallpaper-prompts.ts'
 import { wallpaperCategoryCompositionSkill, wallpaperBottomBalancedCompositionSkill, wallpaperFocalSubjectCompositionSkill, wallpaperFocalContextCompositionSkill, wallpaperUsableReviewSkill, wallpaperEntityEdgeScopeSkill } from '../shared/wallpaper-preparation-role-skills.ts'
 import { wallpaperGeometry, fitWallpaperPlacement } from '../shared/wallpaper-geometry.ts'
-import { assetSchema, imageVersionSchema, type DomainActor, type CuratorRecord, type RunRecord } from '../shared/model.ts'
+import { assetSchema, imageVersionSchema, type DomainActor, type CuratorRecord, type ImageVersion, type RunRecord } from '../shared/model.ts'
 import { CuratorError } from '../shared/errors.ts'
 import { remoteReferenceBlob } from '../media/remote-reference.ts'
 import type { AssetFiles } from '../media/assets.ts'
@@ -43,10 +43,44 @@ export interface DirectCropDependencies {
   preparationSessions?(): WallpaperPreparationSessions | undefined
   batchAgents?(): WallpaperBatchAgents | undefined
   imageModels?(provider: string, sourceId: string): Promise<readonly { id: string }[]>
+  /** @param stage Checkpoint for the exact pixels. @param image Committed pixels to review. @param actor Profile owner. @param signal Review lifetime. @returns Completion only when the immutable policy passes. Required for sourcing batches. */
+  reviewSourcing?(stage: 'original' | 'final', image: ImageVersion, actor: DomainActor, signal: AbortSignal): Promise<void>
 }
+
+type CropSelection = { kind: 'direct'; raw: unknown } | { kind: 'sourcing'; input: SourcingDirectCropStart }
+type AdmittedInput = Omit<DirectCropStart, 'source'> & { source: DirectCropStart['source'] | { kind: 'sourcing'; photos: { id: string }[] } }
 
 /** @param run Saved execution. @returns Whether it explicitly owns direct-original processing. */
 export function isDirectCropRun(run: RunRecord): boolean { return specOf(run).input.workflow === 'wallpaper-direct-v1' }
+
+/** @param domain Profile records. @param run Direct-crop root or continuation. @returns Whether the current, root or predecessor spec requires sourcing review. */
+export function requiresSourcingReview(domain: CuratorDomain, run: RunRecord): boolean {
+  if (!isDirectCropRun(run)) return false
+  const read = (id: string): RunRecord | undefined => {
+    const related = domain.repository.get('run', id)
+    return related && related.profileId === run.profileId && isDirectCropRun(related) ? related : undefined
+  }
+  const rootId = specOf(run).input.sourceRunId
+  const root = typeof rootId === 'string' && rootId !== run.id ? read(rootId) : undefined
+  const visited = new Set<string>()
+  let current: RunRecord | undefined = run
+  while (current && !visited.has(current.id)) {
+    const spec = specOf(current)
+    const policy = spec.fixed.sourcingPolicy
+    if (policy !== undefined) {
+      if (policy !== sourcingPolicyVersion) throw new CuratorError('capability-unavailable', 'sourcing-policy', 'This batch requires an unavailable sourcing policy.')
+      return true
+    }
+    visited.add(current.id)
+    const next = spec.input.continuationOf
+    current = typeof next === 'string' ? read(next) : undefined
+  }
+  if (!root || visited.has(root.id)) return false
+  const policy = specOf(root).fixed.sourcingPolicy
+  if (policy === undefined) return false
+  if (policy !== sourcingPolicyVersion) throw new CuratorError('capability-unavailable', 'sourcing-policy', 'This batch requires an unavailable sourcing policy.')
+  return true
+}
 
 /** Batch admission is serialized; durable per-file receipts retain successful originals across retries. */
 export class DirectCropTasks {
@@ -54,10 +88,29 @@ export class DirectCropTasks {
   constructor(private readonly deps: DirectCropDependencies) {}
 
   /** @param raw Explicit original selection. @param actor Authenticated human. @param signal Admission lifetime. @returns Stable root task identity. */
-  start(raw: unknown, actor: DomainActor, signal: AbortSignal, originals?: SearchOriginals): Promise<{ runId: string }> {
-    const work = this.admissions.then(() => this.startNow(raw, actor, signal, originals))
+  start(raw: unknown, actor: DomainActor, signal: AbortSignal): Promise<{ runId: string }> {
+    return this.admit(() => this.startNow({ kind: 'direct', raw }, actor, signal))
+  }
+
+  /** @param input Trusted selection of archived originals. @param actor Profile owner. @param signal Admission lifetime.
+   * @returns Stable direct-crop root for the frozen image selection after sourcing review.
+   */
+  startSourcing(input: SourcingDirectCropStart, actor: DomainActor, signal: AbortSignal): Promise<{ runId: string }> {
+    const frozen = structuredClone(input)
+    return this.admit(() => this.startNow({ kind: 'sourcing', input: frozen }, actor, signal))
+  }
+
+  private admit<T>(operation: () => Promise<T>): Promise<T> {
+    const work = this.admissions.then(operation)
     this.admissions = work.then(() => {}, () => {})
     return work
+  }
+
+  private async reviewSourcing(stage: 'original' | 'final', image: ImageVersion, actor: DomainActor, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    if (!this.deps.reviewSourcing) throw new CuratorError('capability-unavailable', 'sourcing-policy', 'Sourcing review is unavailable. No image can pass without an exact review.')
+    await this.deps.reviewSourcing(stage, image, actor, signal)
+    signal.throwIfAborted()
   }
   /** Replace one source in a settled batch; the preceding run retains its original, edits and outputs.
    * @param raw Current task, selected image and one local file. @param actor Authenticated profile owner. @param signal Import lifetime.
@@ -68,6 +121,7 @@ export class DirectCropTasks {
       if (actor.kind !== 'human' || actor.profileId !== this.deps.domain.profileId) throw new CuratorError('owner-denied', 'direct-crop-replace', 'Replacement requires the authenticated profile owner.')
       const input = z.strictObject({ runId: z.string(), imageVersionId: z.string(), operationId: z.string(), file: z.strictObject({ path: z.string().min(1), name: z.string().min(1) }) }).parse(raw)
       const old = this.deps.engine.get(input.runId, actor)
+      if (requiresSourcingReview(this.deps.domain, old)) throw new CuratorError('constraint-conflict', 'direct-crop-replace', 'Send another reviewed original from sourcing to create a new batch.')
       const fixed = specOf(old).fixed
       if (fixed.cropTest !== undefined || fixed.wallpaperPreparation !== undefined || fixed.expansionTest === true || fixed.previewQualityReview === true) throw new CuratorError('constraint-conflict', 'direct-crop-replace', 'Import a new test to use a different original.')
       if (!isDirectCropRun(old) || ['created', 'running', 'pausing', 'cancelling', 'cancelled'].includes(old.status)) throw new CuratorError('constraint-conflict', 'direct-crop-replace', 'Pause or finish the current direct batch before replacing one original.')
@@ -87,31 +141,29 @@ export class DirectCropTasks {
     this.admissions = work.then(() => {}, () => {})
     return work
   }
-  private async startNow(raw: unknown, actor: DomainActor, signal: AbortSignal, originals?: SearchOriginals) {
+  private async startNow(selection: CropSelection, actor: DomainActor, signal: AbortSignal) {
     if (actor.kind !== 'human' || actor.profileId !== this.deps.domain.profileId) throw new CuratorError('owner-denied', 'direct-crop-start', 'Direct cropping requires the authenticated profile owner.')
-    const input = directCropStartSchema.parse(raw), inputDigest = contentDigest(input)
-    const search = input.source.kind === 'search' ? this.deps.domain.require('run', input.source.runId) : undefined
-    const searchSpec = search ? specOf(search) : undefined
-    const allowPartialSearch = searchSpec?.fixed.directCropAllowPartial === true
-    const searchOutcomeEligible = allowPartialSearch
-      ? ['target-met', 'source-exhausted', 'partial-failure', 'budget-exhausted'].includes(search?.outcome ?? '')
-      : search?.outcome === 'target-met'
-    if (search && (specOf(search).kind !== 'search' || search.status !== 'completed' || !searchOutcomeEligible)) throw new CuratorError('constraint-conflict', 'direct-crop-start', 'Complete the requested image search before cropping its results.')
+    let input: AdmittedInput
+    let sourcingNotes: SourcingDirectCropStart['sourcingNotes']
+    if (selection.kind === 'sourcing') {
+      const handoff = sourcingDirectCropStartSchema.parse(selection.input)
+      input = { operationId: handoff.operationId, name: handoff.name, source: { kind: 'sourcing', photos: handoff.imageIds.map(id => ({ id })) } }
+      sourcingNotes = handoff.sourcingNotes
+    } else {
+      input = directCropStartSchema.parse(selection.raw)
+    }
+    const sourcing = input.source.kind === 'sourcing'
+    const inputDigest = contentDigest(input)
     const owner: DomainActor = { kind: 'human', id: actor.id, profileId: actor.profileId }
-    const reader = { ...owner, ...(search?.owner.kind === 'session' ? { sessionId: search.owner.sessionId } : {}) }
-    if (search) this.deps.engine.authorize(search, reader)
     const runId = this.deps.engine.operationRunId(input.operationId, owner), prior = this.deps.domain.repository.get('run', runId)
     if (prior) {
       this.deps.engine.get(runId, owner)
-      if (!isDirectCropRun(prior) || directCropMetadataSchema.parse(specOf(prior).fixed.directCrop).inputDigest !== inputDigest) throw new CuratorError('operation-conflict', 'direct-crop-start', 'The operation identity was used for different originals.')
+      if (!isDirectCropRun(prior) || specOf(prior).fixed.sourcingPolicy !== (sourcing ? sourcingPolicyVersion : undefined) || directCropMetadataSchema.parse(specOf(prior).fixed.directCrop).inputDigest !== inputDigest) throw new CuratorError('operation-conflict', 'direct-crop-start', 'The operation identity was used for different originals.')
       return { runId }
     }
-    const config = structuredClone(searchSpec ? searchSpec.config : this.deps.config())
+    const config = structuredClone(this.deps.config())
     if (input.reasoningEffort) config.vision = { ...config.vision, reasoningEffort: input.reasoningEffort }
-    const selected = input.source.kind === 'local' ? input.source.files : input.source.kind === 'search'
-      ? this.deps.domain.repository.projectIn(runAggregateId(this.deps.domain.repository, input.source.runId), 'selection', row => row.runId === search?.id && row.qualification === 'auto-qualified' ? { id: row.imageVersionId, title: '' } : undefined)
-      : input.source.photos
-    if (searchSpec && (allowPartialSearch ? selected.length === 0 : selected.length !== searchSpec.input.targetCount)) throw new CuratorError('constraint-conflict', 'direct-crop-start', 'The completed search must retain qualified results before cropping.')
+    const selected = input.source.kind === 'local' ? input.source.files : input.source.photos
     const native = this.deps.cropTestSessions?.()
     const preparationNative = this.deps.preparationSessions?.()
     if (input.expansionSession && !input.expansionTest) throw new CuratorError('invalid-input', 'direct-crop-start', 'Choose expansion testing to bind an expansion Session.')
@@ -137,13 +189,8 @@ export class DirectCropTasks {
     const batchAgents = this.deps.batchAgents?.()
     if (config.vision.backend === 'native' && !batchAgents) throw new CuratorError('configuration-required', 'direct-crop-start', 'The native batch agent is unavailable. Wait for the desktop services to finish loading.')
     const batchSubagentLimit = Math.min(config.limits.maxBatchSubagents, config.limits.maxConcurrentRequests)
-    const searchBinding = search ? wallpaperBatchAgentBindingSchema.safeParse(dataOf(search).checkpoint.searchAgentBinding) : undefined
-    const reuseSessionId = search?.owner.kind === 'session' && !searchBinding?.success ? search.owner.sessionId : undefined
     const batchAgent = config.vision.backend === 'native' && batchAgents
-      ? await batchAgents.preflight(config.vision, batchSubagentLimit, signal, reuseSessionId, resolveWallpaperProcessing(config.wallpaper.processing, config.vision.backend, 'direct-crop-v1').nativeAgentControls, input.workspaceId, 'host-direct-v1') : undefined
-    if (batchAgent && searchBinding?.success) {
-      Object.assign(batchAgent, { workspaceId: searchBinding.data.workspaceId, workspacePath: searchBinding.data.workspacePath })
-    }
+      ? await batchAgents.preflight(config.vision, batchSubagentLimit, signal, undefined, resolveWallpaperProcessing(config.wallpaper.processing, config.vision.backend, 'direct-crop-v1').nativeAgentControls, input.workspaceId, 'host-direct-v1') : undefined
     const selectedWorkspace = visionSession ?? cropTest
     if (batchAgent && selectedWorkspace) Object.assign(batchAgent, { workspaceId: selectedWorkspace.workspaceId, workspacePath: selectedWorkspace.workspacePath })
     if (selected.length > config.limits.maxImportFiles || new Set(selected.map(file => 'path' in file ? file.path : file.id)).size !== selected.length) throw new CuratorError('invalid-input', 'direct-crop-start', 'Select a bounded set of distinct originals.')
@@ -155,19 +202,25 @@ export class DirectCropTasks {
     const images: string[] = []
     for (const [index, file] of selected.entries()) {
       signal.throwIfAborted()
+      if (sourcing && 'id' in file) {
+        const { image, asset } = this.deps.domain.authorizedImage(file.id, owner)
+        if (image.versionKind !== 'normalized' || image.parentImageVersionId || image.blob.remoteSource || image.blob.localSource || !asset.originalBlob || asset.originalBlob.remoteSource || asset.originalBlob.localSource) {
+          throw new CuratorError('constraint-conflict', 'sourcing-original', 'Choose an original archived by sourcing before starting a crop batch.')
+        }
+        await this.reviewSourcing('original', image, owner, signal)
+        images.push(image.id)
+        continue
+      }
       const aggregateId = `direct-original:${runId}:${index}`, receipt = this.deps.domain.repository.manifest(aggregateId)
       if (receipt) {
         const saved = z.object({ inputDigest: z.literal(inputDigest), imageId: z.string() }).parse(receipt.state)
-        this.deps.domain.authorizedImage(saved.imageId, reader); images.push(saved.imageId); continue
+        this.deps.domain.authorizedImage(saved.imageId, owner); images.push(saved.imageId); continue
       }
       let records: CuratorRecord[], imageId: string
       if ('path' in file) {
         const imported = await this.deps.files.importFile(file.path, signal)
         const saved = importedRecords(actor.profileId, owner, imported, { kind: 'local-import', description: file.name }, 'bytes-allowed')
         records = saved.records; imageId = saved.image.id
-      } else if (input.source.kind === 'search') {
-        this.deps.domain.authorizedImage(file.id, reader)
-        records = []; imageId = file.id
       } else if (input.source.kind === 'server') {
         const imported = this.deps.domain.authorizedImage(file.id, owner)
         if (imported.asset.source.kind !== 'provider' || imported.asset.source.providerId !== 'oppo-server-v1' || imported.image.versionKind !== 'normalized' || !imported.asset.originalBlob) throw new CuratorError('owner-denied', 'direct-crop-start', 'Choose an original imported by the server queue.')
@@ -177,7 +230,7 @@ export class DirectCropTasks {
         const photo = input.source.photos.find(photo => photo.id === file.id)!
         const base = { schemaVersion: 1, profileId: actor.profileId, createdAt: new Date().toISOString() }, accountId = input.source.accountId
         const blob = remoteReferenceBlob({ providerId: 'unsplash', photoId: photo.id, accountId, url: photo.referenceUrl, thumbnailUrl: photo.thumbnailUrl })
-        const asset = assetSchema.parse({ ...base, kind: 'asset', id: randomUUID(), familyId: `remote-unsplash:${contentDigest(file.id).slice(10)}`, source: { kind: 'provider', providerId: 'unsplash', providerAssetId: file.id, accountIdentity: accountId, description: file.title || file.id, obtainedAt: base.createdAt }, access: { kind: 'profile-library' }, exportPermission: 'bytes-allowed', exportConfirmedBy: { kind: 'authenticated-human', id: actor.id, confirmationMethod: 'import-confirmation', confirmedAt: base.createdAt }, groupingStatus: 'unreviewed' })
+        const asset = assetSchema.parse({ ...base, kind: 'asset', id: randomUUID(), familyId: `remote-unsplash:${contentDigest(file.id).slice(10)}`, source: { kind: 'provider', providerId: 'unsplash', providerAssetId: file.id, accountIdentity: accountId, description: photo.title || file.id, obtainedAt: base.createdAt }, access: { kind: 'profile-library' }, exportPermission: 'bytes-allowed', exportConfirmedBy: { kind: 'authenticated-human', id: actor.id, confirmationMethod: 'import-confirmation', confirmedAt: base.createdAt }, groupingStatus: 'unreviewed' })
         const image = imageVersionSchema.parse({ ...base, kind: 'imageVersion', id: randomUUID(), assetId: asset.id, versionKind: 'remote-reference', blob, geometry: { width: photo.width, height: photo.height, colorSpace: 'unverified', processorVersion: 'direct-gallery-source-v1' } })
         records = [asset, image]; imageId = image.id
       }
@@ -236,6 +289,7 @@ export class DirectCropTasks {
     const planningSource = input.planningSource
     const seed = planningSource && (() => {
       const previous = this.deps.engine.get(planningSource.runId, owner)
+      if (requiresSourcingReview(this.deps.domain, previous)) throw new CuratorError('constraint-conflict', 'direct-crop-start', 'Use the sourced batch to continue processing its saved original.')
       if (!isDirectCropRun(previous) || !['completed', 'paused', 'interrupted'].includes(previous.status)) throw new CuratorError('constraint-conflict', 'direct-crop-start', 'Choose a stopped direct-original task with a saved plan.')
       const state = wallpaperRunState(this.deps.domain, previous)
       const item = state.items.find(row => row.imageVersionId === planningSource.imageVersionId)
@@ -281,10 +335,12 @@ export class DirectCropTasks {
     })()
     const compositionSkill = settings.compositionPolicy?.version === 'category-aware-v2' ? settings.processing.supportingContinuation !== undefined ? wallpaperFocalContextCompositionSkill : wallpaperFocalSubjectCompositionSkill : wallpaperCategoryCompositionSkill
     const prompts = completeCanvasWallpaperPrompts(settings, !!settings.sourceIntentPolicy, true, practical)
-    const normalized = { workflow: 'wallpaper-direct-v1', operationId: input.operationId, sourceRunId: runId, ...(search ? { searchSourceRunId: search.id } : {}), imageVersionIds: images, targetCount: images.length, taskBrief: compositionSkill === wallpaperFocalContextCompositionSkill ? '将同一原图适配固定锁屏画布。先确定主角或自然主角组合，保留完整可见结构、原貌与场景关系；主角优先布局，陪衬保持合理连续，沿用冻结尺寸和分类安全区规则。' : settings.compositionPolicy ? compositionSkill.content : practical ? wallpaperPracticalInstructions : wallpaperGenerativeRepair(settings) ? wallpaperRepairInstructions : '忠于指定原图；保留现有主体、关键结构、颜色、材质和标识；允许经局部核实的画框边缘自然扩图，新增部位必须独立复审；严格遵守主体安全区与画面质量要求' }
+    const normalized = { workflow: 'wallpaper-direct-v1', operationId: input.operationId, sourceRunId: runId, imageVersionIds: images, targetCount: images.length, taskBrief: compositionSkill === wallpaperFocalContextCompositionSkill ? '将同一原图适配固定锁屏画布。先确定主角或自然主角组合，保留完整可见结构、原貌与场景关系；主角优先布局，陪衬保持合理连续，沿用冻结尺寸和分类安全区规则。' : settings.compositionPolicy ? compositionSkill.content : practical ? wallpaperPracticalInstructions : wallpaperGenerativeRepair(settings) ? wallpaperRepairInstructions : '忠于指定原图；保留现有主体、关键结构、颜色、材质和标识；允许经局部核实的画框边缘自然扩图，新增部位必须独立复审；严格遵守主体安全区与画面质量要求' }
     if (seed && planningSource) Object.assign(normalized, { planningSource: toJson(planningSource), retryImageId: planningSource.imageVersionId, retryImageStep: 'planning', retryImageRevision: String(planningSource.revision) })
-    const fixed = { ...(search?.owner.kind === 'session' ? { sourceSessionId: search.owner.sessionId } : {}), resolutionPolicy: 'resize-only-v1', ...(settings.processing?.sourceSegmentation ? { segmentationPrompts: toJson(isSourceSegmentationV3Like(settings.processing.sourceSegmentation.version) ? wallpaperSegmentationPromptsV3 : settings.processing.sourceSegmentation.version === 'mediapipe-interactive-v2' ? wallpaperSegmentationPromptsV2 : wallpaperSegmentationPrompts) } : {}), finalReviewPolicy: 'final-output-v1', reviewOrder: 'generation-before-resolution-v1', generationPrompt: toJson(wallpaperGenerationBriefPrompt), generationPromptPolicy: toJson(wallpaperPromptPreparationPolicySchema.parse(config.vision.wallpaperPromptPreparation ?? {})), directCrop: toJson({ version: 'direct-crop-v1', name: input.name, origin: input.source.kind, inputDigest }), directPolicy: toJson({ version: wallpaperGenerativeRepair(settings) ? 'subject-repair-v1' : 'source-faithful-v2', promptDigest: contentDigest(prompts) }), prompts: toJson(prompts), promptDigest: contentDigest(prompts), wallpaper: toJson(settings), skill: settings.compositionPolicy ? { id: compositionSkill.name, content: compositionSkill.content } : { id: 'direct-original-base-v1', content: practical ? wallpaperPracticalInstructions : wallpaperGenerativeRepair(settings) ? wallpaperRepairInstructions : wallpaperBaseSkill } }
+    const fixed = { resolutionPolicy: 'resize-only-v1', ...(settings.processing?.sourceSegmentation ? { segmentationPrompts: toJson(isSourceSegmentationV3Like(settings.processing.sourceSegmentation.version) ? wallpaperSegmentationPromptsV3 : settings.processing.sourceSegmentation.version === 'mediapipe-interactive-v2' ? wallpaperSegmentationPromptsV2 : wallpaperSegmentationPrompts) } : {}), finalReviewPolicy: 'final-output-v1', reviewOrder: 'generation-before-resolution-v1', generationPrompt: toJson(wallpaperGenerationBriefPrompt), generationPromptPolicy: toJson(wallpaperPromptPreparationPolicySchema.parse(config.vision.wallpaperPromptPreparation ?? {})), directCrop: toJson({ version: 'direct-crop-v1', name: input.name, origin: sourcing ? 'search' : input.source.kind, inputDigest }), directPolicy: toJson({ version: wallpaperGenerativeRepair(settings) ? 'subject-repair-v1' : 'source-faithful-v2', promptDigest: contentDigest(prompts) }), prompts: toJson(prompts), promptDigest: contentDigest(prompts), wallpaper: toJson(settings), skill: settings.compositionPolicy ? { id: compositionSkill.name, content: compositionSkill.content } : { id: 'direct-original-base-v1', content: practical ? wallpaperPracticalInstructions : wallpaperGenerativeRepair(settings) ? wallpaperRepairInstructions : wallpaperBaseSkill } }
     const pipeline = { ...fixed, completeCanvasPolicy: 'provider-canvas-v1', reviewOrder: !practical && settings.processing.reviewStages === 'native-and-final-v1' ? 'generation-before-resolution-v1' : 'final-output-only-v1', ...(practical ? { completeCanvasInputPolicy: 'sole-original-v1', nativeSeamScreen: 'positioned-edge-v4', adaptedFramingReviewGuide: 'same-pixels-v1', sourceEdgeContext: 'whole-entity-v1', sourceEdgeScopeSkill: toJson(wallpaperEntityEdgeScopeSkill), criticalBoundaryReview: 'localized-entity-context-v3', actionPartMeasurement: 'paired-crops-v1', scenePlacementRule: 'focal-target-v3', redrawPlacementCrop: 'single-core-v1' } : {}), ...(input.expansionTest ? { expansionTest: true } : {}), generationPromptPolicy: toJson({ ...wallpaperPromptPreparationPolicySchema.parse(config.vision.wallpaperPromptPreparation ?? {}), enabled: false }) }
+    if (sourcing) Object.assign(pipeline, { sourcingPolicy: sourcingPolicyVersion })
+    if (sourcingNotes && Object.keys(sourcingNotes).length) Object.assign(pipeline, { sourcingNotes: toJson(sourcingNotes) })
     if (settings.processing.sourceInspection) Object.assign(pipeline, { sourceInspectionInstructions: toJson(wallpaperSourceRiskPrompt) })
     if (seed) Object.assign(pipeline, { initialWallpaperState: toJson(seed) })
     if (batchAgent) Object.assign(pipeline, { wallpaperBatchAgent: toJson(batchAgent) })
@@ -296,7 +352,7 @@ export class DirectCropTasks {
     })
     const frozenConfig = withWallpaperBatchVisionBudget(config, settings, images.length)
     const spec = executionSchema.parse({ kind: 'crop', config: frozenConfig, input: normalized, fixed: pipeline, specDigest: contentDigest({ kind: 'crop', config: frozenConfig, input: normalized, fixed: pipeline }) })
-    return { runId: (await this.deps.engine.create(spec, owner, this.deps.wallpaper.worker(originals), input.operationId)).id }
+    return { runId: (await this.deps.engine.create(spec, owner, this.deps.wallpaper.worker(), input.operationId)).id }
   }
 
   /** @param raw Saved previews and explicit completion choice. @param actor Profile owner. @param signal Admission lifetime. @returns A new review or full-processing task, preserving its source previews. */
@@ -324,6 +380,7 @@ export class DirectCropTasks {
     let template: WallpaperSettings | undefined
     for (const selection of input.sources) {
       const sourceRun = this.deps.engine.get(selection.runId, actor), { fixed } = specOf(sourceRun)
+      if (requiresSourcingReview(this.deps.domain, sourceRun)) throw new CuratorError('constraint-conflict', 'wallpaper-preview-review', 'Use the sourced batch to finish its review and processing.')
       const preparationRun = fixed.wallpaperPreparation !== undefined
       if (!isDirectCropRun(sourceRun) || sourceRun.status !== 'completed' || !preparationRun && fixed.expansionTest !== true && fixed.cropTest === undefined) throw new CuratorError('invalid-input', 'wallpaper-preview-review', 'Choose a completed crop or expansion test with saved previews.')
       const settings = wallpaperSettingsSchema.parse(fixed.wallpaper)
@@ -503,8 +560,11 @@ export class DirectCropTasks {
     const review = wallpaperAttemptReview(attempt)
     if (!item || !item.originalId || item.status !== 'passed' || !attempt || !review || wallpaperVerdict(review) !== 'pass' || attempt.checks.length || !attempt.outputId || attempt.preResolutionReview && attempt.preResolutionReview.finalId !== attempt.outputId) throw new CuratorError('constraint-conflict', 'direct-crop-output', 'The current output has no matching generated-image review and completed processing evidence.')
     if (!wallpaperCompositionEligible(attempt)) throw new CuratorError('constraint-conflict', 'direct-crop-output', 'Source-pasted compositions cannot qualify or export. Regenerate one complete provider canvas; historical files remain available for inspection.')
-    const latest = this.deps.domain.repository.filter('run', row => isDirectCropRun(row) && specOf(row).input.sourceRunId === state.sourceRunId).sort((a,b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))[0]
-    if (latest?.id !== run.id) throw new CuratorError('revision-conflict', 'direct-crop-output', 'A newer task owns this image; inspect its latest result.')
+    const assertLatest = () => {
+      const latest = this.deps.domain.repository.filter('run', row => isDirectCropRun(row) && specOf(row).input.sourceRunId === state.sourceRunId).sort((a,b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))[0]
+      if (latest?.id !== run.id) throw new CuratorError('revision-conflict', 'direct-crop-output', 'A newer task owns this image; inspect its latest result.')
+    }
+    assertLatest()
     const legacy = canvas.legacy?.get(imageVersionId)
     if (legacy && (legacy.status !== 'completed' || specOf(legacy).input.wallpaperNode !== 'review' || specOf(legacy).input.reviewedOutputId !== attempt.outputId)) throw new CuratorError('constraint-conflict', 'direct-crop-output', 'The saved review must identify the exact delivered file.')
     const image = this.deps.domain.authorizedImage(attempt.outputId, reader).image, settings = wallpaperSettingsSchema.parse(specOf(legacy ?? run).fixed.wallpaper)
@@ -516,6 +576,12 @@ export class DirectCropTasks {
     }
     const bytes = await this.deps.files.read(image.blob, signal), measured = await sharp(bytes).metadata()
     if (image.processing?.wallpaperArtifact !== 'final' || measured.format !== 'png' || measured.width !== settings.width || measured.height !== settings.height) throw new CuratorError('constraint-conflict', 'direct-crop-output', 'The saved file is not a clean PNG of the required dimensions.')
+    if (requiresSourcingReview(this.deps.domain, run)) {
+      await this.reviewSourcing('final', image, reader, signal)
+      assertLatest()
+      const current = wallpaperCanvasState(this.deps.domain, this.deps.engine.get(runId, actor)).state.items.find(row => row.imageVersionId === imageVersionId)
+      if (current?.status !== 'passed' || current.attempts.at(-1)?.outputId !== image.id) throw new CuratorError('revision-conflict', 'direct-crop-output', 'The approved file changed while review was running. Inspect the current result.')
+    }
     return { item, attempt, image, bytes }
   }
 

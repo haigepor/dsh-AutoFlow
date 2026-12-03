@@ -7,18 +7,24 @@ import { applyWallpaperRecoveryLimits, wallpaperSettingsSchema, type WallpaperSe
 import { createHash } from 'node:crypto'
 import { galleryAccountSchema, galleryAccountIdSchema } from '../shared/gallery.ts'
 import { defaultPreviewConcurrency, galleryCacheDefaults, previewCacheDefaults } from '../shared/gallery-cache.ts'
-import { searchScreeningPolicySchema } from '../shared/search-screening.ts'
-import { searchCropReadinessSettingsSchema } from '../shared/search-crop-readiness.ts'
-export { searchScreeningPolicySchema, type SearchScreeningPolicy } from '../shared/search-screening.ts'
 
 const positive = z.number().int().positive()
-const searchScreeningSettingsSchema = searchScreeningPolicySchema.omit({ version: true }).extend({
-  enabled: z.boolean().optional(),
-  candidatePoolSize: searchScreeningPolicySchema.shape.candidatePoolSize.default(50),
-  batchSize: searchScreeningPolicySchema.shape.batchSize.default(6),
-  maxScreeningImageEdge: searchScreeningPolicySchema.shape.maxScreeningImageEdge.default(384),
-})
 export const limitsSchema = z.object({
+  sourcingDefaultTargetPassedCount: positive.max(50).default(10),
+  sourcingDefaultSearchMode: z.enum(['hybrid', 'keyword', 'visual']).default('hybrid'),
+  sourcingHybridVisualRatio: z.number().min(0.1).max(0.9).default(0.5),
+  sourcingVisualSeedLimit: positive.max(6).default(3),
+  sourcingHistoryMaxEntries: positive.max(20_000).default(2000),
+  sourcingDuplicateSkipPages: positive.max(20).default(5),
+  sourcingCursorTtlMs: positive.max(7 * 24 * 60 * 60_000).default(24 * 60 * 60_000),
+  sourcingCursorCacheMaxEntries: positive.max(256).default(32),
+  sourcingMaxConcurrentRuns: positive.max(8).default(3),
+  sourcingGlobalPreviewConcurrency: positive.max(16).default(6),
+  sourcingPreviewConcurrency: positive.max(8).default(4),
+  sourcingPreviewReasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'max']).default('low'),
+  sourcingReviewReferenceSamples: z.number().int().min(0).max(8).default(4),
+  sourcingOutputRepairAttempts: z.number().int().min(0).max(3).default(1),
+  sourcingDefaultOrientation: z.enum(['any', 'portrait', 'landscape', 'squarish']).default('portrait'),
   maxVisionCalls: positive.default(100), maxSearchPages: positive.default(10), maxCandidates: positive.default(200),
   maxDownloadBytes: positive.default(500 * 1024 * 1024), maxCropCandidatesPerImage: positive.default(3),
   maxConcurrentRequests: positive.max(16).default(6), maxRetryAttempts: z.number().int().min(0).max(5).default(1),
@@ -109,8 +115,15 @@ export const visionSettingsSchema = z.strictObject({
   supportsStreaming: z.boolean().optional(),
 })
 export const imageSourcesSchema = z.strictObject({ apiKeys: z.array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/), label: z.string().trim().min(1).max(80), credentialRef: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/) })).max(20).default([]) })
-export const settingsSchema = z.strictObject({ serverQueue: serverQueueSettingsSchema.optional(), source: sourceSettingsSchema.default(() => sourceSettingsSchema.parse({})), vision: visionSettingsSchema.default(() => visionSettingsSchema.parse({})), limits: limitsSchema.default(() => limitsSchema.parse({})), searchScreening: searchScreeningSettingsSchema.optional(), searchCropReadiness: searchCropReadinessSettingsSchema.optional(), imageSources: imageSourcesSchema.default(() => imageSourcesSchema.parse({})), wallpaper: wallpaperSettingsSchema.default(() => wallpaperSettingsSchema.parse({})) })
+const sourcingConfigSchema = z.strictObject({ unsplashAuthorized: z.boolean().default(false) })
+export const settingsSchema = z.strictObject({ sourcing: sourcingConfigSchema.default(() => sourcingConfigSchema.parse({})), serverQueue: serverQueueSettingsSchema.optional(), source: sourceSettingsSchema.default(() => sourceSettingsSchema.parse({})), vision: visionSettingsSchema.default(() => visionSettingsSchema.parse({})), limits: limitsSchema.default(() => limitsSchema.parse({})), imageSources: imageSourcesSchema.default(() => imageSourcesSchema.parse({})), wallpaper: wallpaperSettingsSchema.default(() => wallpaperSettingsSchema.parse({})) })
 export type CuratorConfig = z.infer<typeof settingsSchema>
+
+/** Reads frozen run settings written before the search review fields were removed. */
+export const savedRunSettingsSchema = z.object({ searchScreening: z.unknown().optional(), searchCropReadiness: z.unknown().optional() })
+  .passthrough()
+  .transform(({ searchScreening: _screening, searchCropReadiness: _readiness, ...current }) => current)
+  .pipe(settingsSchema)
 
 /** @param config Saved deployment budget. @param settings Frozen edit allowance. @param images Images admitted to this wallpaper run. @returns A review budget sized for the admitted inputs and their permitted retries. */
 export function withWallpaperBatchVisionBudget(config: CuratorConfig, settings: Pick<WallpaperSettings, 'maxEditsPerImage' | 'sourceIntentPolicy'>, images: number): CuratorConfig {
@@ -125,10 +138,11 @@ export function withWallpaperBatchVisionBudget(config: CuratorConfig, settings: 
 }
 
 /** Cordis validates the envelope; the owning parser validates nested deployment settings. */
-export const Config = Schema.object({ serverQueue: Schema.any(), source: Schema.any(), vision: Schema.any().volatile(), limits: Schema.any(), searchScreening: Schema.any(), searchCropReadiness: Schema.any(), imageSources: Schema.any(), wallpaper: Schema.any(), compaction: Schema.any() })
+export const Config = Schema.object({ sourcing: Schema.any(), serverQueue: Schema.any(), source: Schema.any(), vision: Schema.any().volatile(), limits: Schema.any(), searchScreening: Schema.any(), searchCropReadiness: Schema.any(), imageSources: Schema.any(), wallpaper: Schema.any(), compaction: Schema.any() })
 /** @param input Saved deployment fields. @returns Complete validated settings. */
 export function resolveConfig(input: unknown): CuratorConfig {
-  const config = settingsSchema.parse(input)
+  const { searchScreening: _screening, searchCropReadiness: _readiness, compaction: _compaction, ...current } = z.object({ searchScreening: z.unknown().optional(), searchCropReadiness: z.unknown().optional(), compaction: z.unknown().optional() }).passthrough().parse(input)
+  const config = settingsSchema.parse(current)
   if (new Set(config.imageSources.apiKeys.map(item => item.id)).size !== config.imageSources.apiKeys.length || new Set(config.imageSources.apiKeys.map(item => item.credentialRef)).size !== config.imageSources.apiKeys.length) throw new TypeError('Image API key profiles require distinct IDs and credential references.')
   if (config.imageSources.apiKeys.some(item => item.credentialRef === config.source.credentialRef || item.credentialRef === config.vision.credentialRef)) throw new TypeError('Image API credentials must not share gallery or vision references.')
   if (config.wallpaper.imageProvider === 'visual-curator-openai' && config.wallpaper.imageSourceId && !config.imageSources.apiKeys.some(item => item.id === config.wallpaper.imageSourceId)) throw new TypeError('The selected image API key profile is unavailable.')
@@ -160,18 +174,11 @@ export function resolveConfig(input: unknown): CuratorConfig {
  * @returns Validated settings for new tasks only.
  */
 export function resolveCurrentConfig(input: unknown): CuratorConfig {
-  const saved = settingsSchema.parse(input), config = resolveConfig(input)
+  const saved = resolveConfig(input), config = resolveConfig(input)
   config.wallpaper.maxTechnicalGenerationRetries = wallpaperSettingsSchema.shape.maxTechnicalGenerationRetries.unwrap().default(1).parse(saved.wallpaper.maxTechnicalGenerationRetries)
-  config.searchCropReadiness ??= searchCropReadinessSettingsSchema.parse({})
-  config.limits.searchContactSheetMaxCandidates ??= 20
-  config.limits.searchVisualSeedLimit ??= 4
-  config.limits.searchRelatedSeedMinSimilarity ??= 0.7
-  config.limits.searchRelatedPerSeedLimit ??= 8
-  config.source.unsplash.searchOrderBy ??= 'relevant'
   config.limits.storageCommitRetryAttempts ??= 5
   config.limits.storageCommitRetryDelayMs ??= 250
   applyWallpaperRecoveryLimits(config.wallpaper)
-  config.searchScreening ??= searchScreeningSettingsSchema.parse({})
   config.limits.idlePollIntervalMs ??= 30_000
   config.limits.imageCatalogFailureTtlMs ??= 30_000
   config.limits.originalDownloadTimeoutMs ??= 300_000
@@ -185,7 +192,3 @@ export function resolveCurrentConfig(input: unknown): CuratorConfig {
 }
 /** @param value JSON configuration. @returns Stable non-secret configuration revision. */
 export function configRevision(value: unknown): string { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
-/** @param config Complete deployment settings. @returns Identity of model sampling and reference selection. */
-export function reviewerRevision(config: CuratorConfig): string {
-  return configRevision({ vision: config.vision, temperature: config.limits.visionTemperature, maxOutputTokens: config.limits.maxVisionOutputTokens, maxImages: config.limits.maxReferenceImages, maxBytes: config.limits.maxReferenceBytes })
-}

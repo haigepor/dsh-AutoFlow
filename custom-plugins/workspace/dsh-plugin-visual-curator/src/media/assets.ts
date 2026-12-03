@@ -316,6 +316,18 @@ export class AssetFiles {
     return preview
   }
 
+  /** Prepare a compact JPEG for an explicit visual search upload.
+   * @param blob Authorized image bytes to resize.
+   * @param signal Caller cancellation, checked after image processing.
+   * @returns EXIF-corrected JPEG bytes within 640 pixels on either edge.
+   */
+  async visualSearchImage(blob: BlobRef, signal?: AbortSignal): Promise<{ bytes: Buffer; mime: 'image/jpeg' }> {
+    const bytes = await this.read(blob, signal)
+    const preview = await sharp(bytes, { limitInputPixels: this.limits.maxPixels }).autoOrient().toColourspace('srgb').resize({ width: 640, height: 640, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer()
+    checkCancelled(signal)
+    return { bytes: preview, mime: 'image/jpeg' }
+  }
+
   /** Read an authorized blob after checking the private path, byte count and SHA-256.
    * @param blob Reference from an authorized committed domain record.
    * @param signal Optional cancellation; absent allows completion.

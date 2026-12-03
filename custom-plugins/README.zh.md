@@ -26,7 +26,7 @@ kind: "package-group"
 
 - [AFP 图片策展](workspace/dsh-plugin-afp/README.zh.md)：图片搜索、视觉策展与本地安装步骤。
 - [AFP 版本发布](workspace/dsh-plugin-afp/release/README.zh.md)：有版本的 GitHub 产物和可复用发布流程。
-- [视觉策展](workspace/dsh-plugin-visual-curator/README.zh.md)：随应用提供的风格版本、人工反馈、搜图和裁后复核。
+- [视觉策展](workspace/dsh-plugin-visual-curator/README.zh.md)使用可复用的找图 Skill 审核本地图片及经授权的 Unsplash 候选图片，并导入本地、图库及服务器原图，制作经独立复审的壁纸。应用随附此组合包。
 - [风格提示词](workspace/dsh-plugin-style-prompt/README.zh.md)：随应用提供，通过已配置的 API 分析参考风格，导出供手动生图使用的差异化提示词。
 - [架构文档](architecture.md)：包目录、功能声明、UI 位置、文件生命周期与分发规则。
 

@@ -3,65 +3,50 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write custom-plugins/workspace/dsh-plugin-visual-curator/README.md
 /:
-  en: 980f68caa25afbb9
-  zh: 2cebf1f555aaedf4
+  en: 6b0fee7764da0265
+  zh: a37d03120d785b5e
 /dsh-plugin-visual-curator:
   en: 9f134b034ff5b4e5
   zh: 15db384fb6990941
 /dsh-plugin-visual-curator/summary:
-  en: 05deb4f6a0773870
-  zh: 031310e891164ad1
+  en: 63baab9832fc6b36
+  zh: 523ba2538630fead
 /dsh-plugin-visual-curator/table-of-contents:
   en: d152484eb41ac6b4
   zh: 91957bb5fa1bd8c5
 /dsh-plugin-visual-curator/use-this-package:
-  en: 8f1d060e8fda071e
-  zh: a2f3aec45d3fcf7f
+  en: bbff250eba0f1b89
+  zh: 0a618f05cc88ee2b
 /dsh-plugin-visual-curator/use-this-package/enable-the-profile-layer:
-  en: 5737ccc6aa0a7aa1
-  zh: b54b31a627468941
-/dsh-plugin-visual-curator/use-this-package/configure-external-services:
-  en: a3bf5b4675011e3f
-  zh: 43b8db7508b58a04
-/dsh-plugin-visual-curator/use-this-package/scheduled-image-search:
-  en: 75916e788dab3909
-  zh: a8a8abd5f9935868
-/dsh-plugin-visual-curator/use-this-package/wallpaper-workflow:
-  en: fd0491a3e20b1bf9
-  zh: 6602ee4cc389fc4a
-/dsh-plugin-visual-curator/use-this-package/establish-a-fixed-style:
-  en: 92c0b24545709c80
-  zh: 208d15d9380c9ff4
-/dsh-plugin-visual-curator/use-this-package/review-results-and-corrections:
-  en: f202d860152dfca6
-  zh: 72f961a5222ee558
-/dsh-plugin-visual-curator/use-this-package/scope-and-recover-work:
-  en: 76dec5261be8a2a6
-  zh: a87f87090f97ae19
-/dsh-plugin-visual-curator/use-this-package/split-compare-and-export:
-  en: bef602aea876f282
-  zh: efa98faa21274d92
+  en: 4eaac983100b83ca
+  zh: f06e01b0bcfcd285
+/dsh-plugin-visual-curator/use-this-package/find-and-review-images:
+  en: 8530023a3b47e15a
+  zh: 7581e947f6bddb19
+/dsh-plugin-visual-curator/use-this-package/apply-the-admission-rules:
+  en: 77909e6fac60813e
+  zh: 10cb0e2a0841779d
+/dsh-plugin-visual-curator/use-this-package/import-originals-and-make-wallpapers:
+  en: 0b1d64c8a6dd9e1d
+  zh: da3bc49fa6fb1971
+/dsh-plugin-visual-curator/use-this-package/configure-models-and-sources:
+  en: 94eb5db80cf1be96
+  zh: 063b953a0c696c15
+/dsh-plugin-visual-curator/use-this-package/manage-image-storage:
+  en: c08984cd16237f1d
+  zh: e3700d7a778b87fc
 /dsh-plugin-visual-curator/understand-the-implementation:
-  en: e9519e6fd8a549fe
-  zh: f33ed1092eb9d6e4
+  en: 7d226d3ca28031d3
+  zh: 7d6884d83bb9517e
 /dsh-plugin-visual-curator/further-exploration:
-  en: fa88edfac2729df6
-  zh: 7ced494d03baa8ab
+  en: 5b927ebc27ade22f
+  zh: 01243885939f7327
 /dsh-plugin-visual-curator/model-experience:
-  en: 215e7ba838619b7b
-  zh: a311da3843709f90
-/dsh-plugin-visual-curator/model-experience/prepare-and-review-tasks:
-  en: 9ac4b166f9e6a74a
-  zh: e37921cbcbaee7ce
+  en: c6d6e1d2c6c4f510
+  zh: f698bc008a397d65
 /dsh-plugin-visual-curator/known-limitations-and-deferred-work:
-  en: f5afb5ae7339f410
-  zh: cd1e1093871031d5
-/dsh-plugin-visual-curator/dev-note:
-  en: b0fcb5447bf13116
-  zh: b0b9ace197efb5a0
-/dsh-plugin-visual-curator/direct-originals:
-  en: fee967dd9f287cf3
-  zh: fd1942556179f110
-/dsh-plugin-visual-curator/direct-originals/collaborative-image-search:
-  en: 2b642e9570d87d3e
-  zh: 37454874b86e8d15
+  en: 0fd0c88361f9f088
+  zh: e74d10d35e5d3617
+/dsh-plugin-visual-curator/known-limitations-and-deferred-work/dev-note:
+  en: b836f01bd0bceb4a
+  zh: a6ea1361c4a48df0

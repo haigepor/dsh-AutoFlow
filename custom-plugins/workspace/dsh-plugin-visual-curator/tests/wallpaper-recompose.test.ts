@@ -205,7 +205,6 @@ test('recomposition reuses the complete provider canvas and preserves immutable 
     assert.deepEqual([...pixel], [25, 51, 209], 'The protected area retains the provider canvas pixels')
     assert.deepEqual([output.geometry.width, output.geometry.height], [1845, 3280])
     const transport = createCuratorTransport({ baseUrl: 'https://owner.example/', signal: new AbortController().signal,
-      action: async () => { throw new Error('Wallpaper reads must not use bounded action output') },
       fetch: async (url, options) => {
         assert.equal(String(url), 'https://owner.example/api/visual-curator/data')
         assert.equal(options?.credentials, 'same-origin')

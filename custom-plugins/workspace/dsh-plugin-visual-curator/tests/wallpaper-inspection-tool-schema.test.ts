@@ -5,7 +5,6 @@ import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { wallpaperInspectionToolSchema } from '../src/host/wallpaper-inspection-tool-schema.ts'
 import { CuratorError } from '../src/shared/errors.ts'
-import { organizedStyleSummarySchema } from '../src/shared/style-analysis.ts'
 
 test('inspection parameters preserve bound crop IDs and distinct measured or unknown responses', () => {
   const common = { cropImageVersionId: z.enum(['crop-left', 'crop-right']), edge: z.enum(['left', 'right']) }
@@ -37,15 +36,4 @@ test('an inspection schema refuses unrelated overlapping unions and schema refer
   ]) })), error => error instanceof CuratorError && error.code === 'configuration-required')
   const recursive: z.ZodType<{ child?: unknown }> = z.lazy(() => z.strictObject({ child: recursive.optional() }))
   assert.throws(() => wallpaperInspectionToolSchema(z.strictObject({ value: recursive })), error => error instanceof z.ZodError)
-})
-
-test('native style organization preserves nullable group assignment in the submission tool', () => {
-  const parameters = wallpaperInspectionToolSchema(organizedStyleSummarySchema)
-  const assignment = parameters.properties?.organization?.properties?.selections?.items?.properties?.groupId
-  assert.deepEqual(assignment, { oneOf: [{ type: 'string' }, { type: 'null' }] })
-  const owner = z.strictObject({ groupId: z.string().nullable() }), schema = wallpaperInspectionToolSchema(owner)
-  assert.deepEqual(validateJsonSchemaValue(schema, { groupId: null }), [])
-  assert.deepEqual(validateJsonSchemaValue(schema, { groupId: 'group-a' }), [])
-  assert.ok(validateJsonSchemaValue(schema, { groupId: 1 }).length)
-  assert.ok(validateJsonSchemaValue(schema, {}).length)
 })

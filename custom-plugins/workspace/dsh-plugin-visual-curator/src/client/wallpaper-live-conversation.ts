@@ -24,11 +24,9 @@ export interface WallpaperLiveConversationRequest {
   readonly parentSessionId?: string
 }
 
-/** Exact compatibility vision request observed in the current batch view. */
-export type WallpaperVisionReasoningRequest = { readonly runId: string; readonly imageVersionId: string; readonly requestId: string }
+import type { WallpaperVisionReasoningRequest, FollowWallpaperVisionReasoning } from './transport.ts'
 
-/** Stream the latest displayable snapshot for one vision request until it settles. */
-export type FollowWallpaperVisionReasoning = (request: WallpaperVisionReasoningRequest, onText: (text: string) => void, signal: AbortSignal) => Promise<void>
+export type { WallpaperVisionReasoningRequest, FollowWallpaperVisionReasoning } from './transport.ts'
 
 /** Display-ready reasoning and whether the model still streams. */
 export interface WallpaperLiveReasoning {

@@ -1,3 +1,4 @@
+import { hostSessions } from './helpers/host-sessions.ts'
 /** Real native dispatch, role tools, image admission, and cold receipt replay. */
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -248,7 +249,7 @@ for (const mode of ['legacy', 'unified'] as const) test(`native preparation runs
       let cancellationDone = false
       const cancellation = restarted.sessions.cancel(binding).then(() => { cancellationDone = true })
       await cancellationAborted.promise
-      assert.equal(await restarted.owner.sessions.flush(lead.session), true)
+      assert.equal(await hostSessions(restarted.owner.sessions).flush(lead.session), true)
       await nextEventLoop()
       assert.equal(cancellationDone, false, 'Flushing the Lead does not settle its active specialist')
       assert.notEqual(specialist.status, 'idle')
