@@ -30,6 +30,8 @@ const guides = new Map<string, PresetGuide>([
   ['ptc', { id: 'ptc', name: 'presetPtcName', intro: 'guidePtcIntro', explanation: 'guidePtcExplanation', usage: 'guidePtcUsage' }],
   ['minimal', { id: 'minimal', name: 'presetMinimalName', intro: 'guideMinimalIntro', explanation: 'guideMinimalExplanation', usage: 'guideMinimalUsage' }],
   ['cordis', { id: 'cordis', name: 'presetCordisName', intro: 'guideCordisIntro', explanation: 'guideCordisExplanation', usage: 'guideCordisUsage' }],
+  ['vc-curator', { id: 'vc-curator', name: 'presetVcCuratorName', intro: 'guideVcCuratorIntro', explanation: 'guideVcCuratorExplanation', usage: 'guideVcCuratorUsage' }],
+  ['vc-wallpaper', { id: 'vc-wallpaper', name: 'presetVcWallpaperName', intro: 'guideVcWallpaperIntro', explanation: 'guideVcWallpaperExplanation', usage: 'guideVcWallpaperUsage' }],
   ['afp-curator', { id: 'afp-curator', name: 'presetAfpName', intro: 'guideAfpIntro', explanation: 'guideAfpExplanation', usage: 'guideAfpUsage' }],
 ])
 

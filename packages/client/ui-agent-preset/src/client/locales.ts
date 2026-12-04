@@ -26,6 +26,10 @@ export type AgentPresetSettingsKey =
   | 'presetCordisDescription'
   | 'presetAfpName'
   | 'presetAfpDescription'
+  | 'presetVcCuratorName'
+  | 'presetVcCuratorDescription'
+  | 'presetVcWallpaperName'
+  | 'presetVcWallpaperDescription'
   | 'inUse'
   | 'defaultBadge'
   | 'noDescription'
@@ -47,6 +51,10 @@ export type AgentPresetSettingsKey =
 
 /** English copy. */
 export const en: Record<AgentPresetSettingsKey, string> = {
+  presetVcCuratorName: 'Visual curator',
+  presetVcCuratorDescription: 'Find images online and locally, screen them visually against your criteria and track batch tasks. After confirmation, send approved images for wallpaper cropping.',
+  presetVcWallpaperName: 'Wallpaper composer',
+  presetVcWallpaperDescription: 'Import originals, identify subjects and plan cropping and outpainting, with preview checks, batch controls and reviews of wallpaper lessons.',
   ...guideEn,
   builtInGroup: 'Built-in', customGroup: 'Custom',
   sectionIntro: 'Choose the agent’s tools and how it works. Use Standard mode for everyday tasks, or Creator mode to add capabilities to DSH.',
@@ -103,6 +111,10 @@ export const en: Record<AgentPresetSettingsKey, string> = {
 
 /** Simplified Chinese copy. */
 export const zh: Record<AgentPresetSettingsKey, string> = {
+  presetVcCuratorName: '视觉策展助手',
+  presetVcCuratorDescription: '联网与本地混合找图、按标准视觉复核筛选与批量任务追踪。确认后可将通过图片转交壁纸裁图。',
+  presetVcWallpaperName: '壁纸构图助手',
+  presetVcWallpaperDescription: '导入原图、识别主体并规划裁剪与外绘扩图，支持预览质检、批次控制和壁纸经验复盘。',
   ...guideZh,
   builtInGroup: '内置', customGroup: '自定义',
   sectionIntro: '选择 Agent 的工具和工作方式。日常任务用「标准模式」，扩展 DSH 的能力用「创造模式」。',
@@ -164,6 +176,10 @@ export const ja = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
   ...guideJa,
+  presetVcCuratorName: 'ビジュアルキュレーター',
+  presetVcCuratorDescription: 'オンラインとローカルの画像を探し、基準に沿って視覚的に審査し、バッチタスクを追跡します。確認後、合格した画像を壁紙の切り抜きに引き継げます。',
+  presetVcWallpaperName: '壁紙構図アシスタント',
+  presetVcWallpaperDescription: '原画像を取り込み、被写体を識別して切り抜きとアウトペインティングを計画。プレビューの品質確認、バッチ制御、壁紙制作の振り返りに対応します。',
   'builtInGroup': '組み込み',
   'customGroup': 'カスタム',
   'sectionIntro': 'エージェントのツールと動作を選択します。日々のタスクには標準モードを、DSH に機能を追加するにはクリエイターモードを使用してください。',
@@ -210,6 +226,10 @@ export const es = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
   ...guideEs,
+  presetVcCuratorName: 'Curador visual',
+  presetVcCuratorDescription: 'Busca imágenes en línea y locales, las revisa visualmente según tus criterios y sigue tareas por lotes. Tras la confirmación, envía las aprobadas al recorte de fondos.',
+  presetVcWallpaperName: 'Compositor de fondos',
+  presetVcWallpaperDescription: 'Importa originales, identifica sujetos y planifica recortes y ampliaciones con generación exterior, con revisión de vistas previas, control de lotes y evaluación de lo aprendido.',
   builtInGroup: 'Incorporado', customGroup: 'personalizado',
   sectionIntro: 'Elija las herramientas del agente y cómo funciona. Utilice el modo Estándar para las tareas diarias o el modo Creador para agregar capacidades a DSH.',
 
@@ -268,6 +288,10 @@ export const fr = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
   ...guideFr,
+  presetVcCuratorName: 'Assistant de curation visuelle',
+  presetVcCuratorDescription: 'Recherche des images en ligne et en local, les examine visuellement selon vos critères et suit les tâches par lots. Après confirmation, transmet les images retenues au recadrage de fonds.',
+  presetVcWallpaperName: 'Assistant de composition de fonds',
+  presetVcWallpaperDescription: 'Importe les originaux, identifie les sujets et planifie recadrage et extension générative, avec contrôle des aperçus, gestion des lots et bilan des enseignements.',
   builtInGroup: 'Intégré', customGroup: 'Personnalisé',
   sectionIntro: 'Choisissez les outils de l’agent et son fonctionnement. Utilisez le mode Standard pour les tâches quotidiennes ou le mode Créateur pour ajouter des fonctionnalités à DSH.',
 
@@ -326,6 +350,10 @@ export const de = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
   ...guideDe,
+  presetVcCuratorName: 'Visueller Kurator',
+  presetVcCuratorDescription: 'Findet Bilder online und lokal, prüft sie visuell nach deinen Kriterien und verfolgt Stapelaufgaben. Nach Bestätigung gehen freigegebene Bilder an den Hintergrundzuschnitt.',
+  presetVcWallpaperName: 'Hintergrundgestalter',
+  presetVcWallpaperDescription: 'Importiert Originale, erkennt Motive und plant Zuschnitt und generative Erweiterung, mit Vorschauprüfung, Stapelsteuerung und Auswertung der Erfahrungen.',
   builtInGroup: 'Eingebaut', customGroup: 'Benutzerdefiniert',
   sectionIntro: 'Wählen Sie die Tools des Agenten und deren Funktionsweise aus. Verwenden Sie den Standardmodus für alltägliche Aufgaben oder den Creator-Modus, um DSH Funktionen hinzuzufügen.',
 
@@ -384,6 +412,10 @@ export const ru = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
   ...guideRu,
+  presetVcCuratorName: 'Визуальный куратор',
+  presetVcCuratorDescription: 'Ищет изображения в сети и локально, проверяет их визуально по заданным критериям и отслеживает пакетные задачи. После подтверждения передаёт одобренные изображения для обрезки обоев.',
+  presetVcWallpaperName: 'Помощник по композиции обоев',
+  presetVcWallpaperDescription: 'Импортирует оригиналы, определяет объекты и планирует обрезку и дорисовку краёв, поддерживает проверку предпросмотра, управление пакетами и разбор опыта.',
   builtInGroup: 'Встроенный', customGroup: 'Пользовательский',
   sectionIntro: 'Выбирайте инструменты агента и то, как они работают. Используйте стандартный режим для повседневных задач или режим Creator, чтобы расширить возможности DSH.',
 
@@ -442,6 +474,10 @@ export const pt = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
   ...guidePt,
+  presetVcCuratorName: 'Curador visual',
+  presetVcCuratorDescription: 'Busca imagens online e locais, faz a revisão visual conforme seus critérios e acompanha tarefas em lote. Após confirmação, encaminha as aprovadas para recorte de papéis de parede.',
+  presetVcWallpaperName: 'Compositor de papéis de parede',
+  presetVcWallpaperDescription: 'Importa originais, identifica assuntos e planeja recortes e expansão generativa, com revisão de prévias, controle de lotes e análise das lições aprendidas.',
   builtInGroup: 'Integrado', customGroup: 'Personalizado',
   sectionIntro: 'Escolha as ferramentas do agente e como funciona. Use o modo Padrão para tarefas diárias ou o modo Criador para adicionar recursos ao DSH.',
 

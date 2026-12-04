@@ -8,6 +8,8 @@ export type BuiltInPresetCopyKey =
   | 'presetMinimalName' | 'presetMinimalDescription'
   | 'presetCordisName' | 'presetCordisDescription'
   | 'presetAfpName' | 'presetAfpDescription'
+  | 'presetVcCuratorName' | 'presetVcCuratorDescription'
+  | 'presetVcWallpaperName' | 'presetVcWallpaperDescription'
 
 /** Preset roster fields needed to resolve display copy. */
 export interface PresetDisplaySource {

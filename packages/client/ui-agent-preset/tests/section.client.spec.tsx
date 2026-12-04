@@ -99,14 +99,24 @@ it('shows AFP in the built-in group with its fixed camera avatar and detail tabs
   expect(screen.getByText(/Add only my selected photos/)).toBeTruthy()
 })
 
-it('shows the public preset without an entry for its internal specialist', () => {
+it('shows both public visual presets in the built-in group while hiding legacy and specialist entries', () => {
   view({ rows: [
     { id: 'standard', isDefault: true },
-    { id: 'visual-curator', name: 'Visual Curator', isDefault: false },
+    { id: 'vc-curator', isDefault: false },
+    { id: 'vc-wallpaper', isDefault: false },
+    { id: 'visual-curator-batch-main-v1', name: 'Visual Curator batch', inCatalog: false, isDefault: false },
+    { id: 'visual-curator-wallpaper-preparation', name: 'Visual Curator', inCatalog: false, isDefault: false },
     { id: 'specialist', name: 'Specialist', inCatalog: false, isDefault: false },
   ] })
-  expect(rowFor('visual-curator').textContent).toContain('Visual Curator')
-  expect(document.querySelector('[data-agent-preset-id="specialist"]')).toBeNull()
+  for (const [id, name] of [['vc-curator', en.presetVcCuratorName], ['vc-wallpaper', en.presetVcWallpaperName]] as const) {
+    const item = rowFor(id)
+    expect(item.textContent).toContain(name)
+    expect(item.closest('section')?.querySelector('h3')?.textContent).toBe(en.builtInGroup)
+    expect(item.querySelector('[data-preset-art]')?.getAttribute('data-preset-art')).toBe(id)
+  }
+  for (const id of ['visual-curator-batch-main-v1', 'visual-curator-wallpaper-preparation', 'specialist']) {
+    expect(document.querySelector(`[data-agent-preset-id="${id}"]`)).toBeNull()
+  }
 })
 
 it('retains existing items during refresh and offers retry after a roster failure', () => {
@@ -313,6 +323,8 @@ it.each([
   ['ptc', en.presetPtcName, 'How tools are called', 'Check a set of configuration files'],
   ['minimal', en.presetMinimalName, 'What is included', 'Compare performance on a small bug fix'],
   ['cordis', en.presetCordisName, 'What you can create', 'Add a UI'],
+  ['vc-curator', en.presetVcCuratorName, 'Online and local sources', 'Find images from mixed sources'],
+  ['vc-wallpaper', en.presetVcWallpaperName, 'Import and plan', 'Compose from an original'],
 ])('opens detail tabs and lazy-renders guide panels for %s without changing default', async (id, name, heading, exampleTitle) => {
   let resolveYaml!: () => void
   const actions = view({ rows: [{ id, isDefault: false }] })

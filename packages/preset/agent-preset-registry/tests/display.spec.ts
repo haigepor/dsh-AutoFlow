@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { presetDisplayText } from '../src/display.ts'
+import { isBuiltInPreset, presetDisplayText } from '../src/display.ts'
 import type { BuiltInPresetCopyKey } from '../src/types.ts'
 
 const t = (key: BuiltInPresetCopyKey): string => `t:${key}`
@@ -26,6 +26,24 @@ describe('presetDisplayText', () => {
     expect(presetDisplayText({ id: 'afp-curator' }, t)).toEqual({ name: 't:presetAfpName', description: 't:presetAfpDescription' })
     expect(presetDisplayText({ id: 'afp-curator', name: 'My AFP', description: 'Team workflow' }, t))
       .toEqual({ name: 'My AFP', description: 'Team workflow' })
+  })
+
+  it.each([
+    ['vc-curator', 'presetVcCuratorName', 'presetVcCuratorDescription'],
+    ['vc-wallpaper', 'presetVcWallpaperName', 'presetVcWallpaperDescription'],
+  ] as const)('localizes %s only when it publishes no name', (id, name, description) => {
+    expect(isBuiltInPreset({ id })).toBe(true)
+    expect(presetDisplayText({ id }, t)).toEqual({ name: `t:${name}`, description: `t:${description}` })
+    expect(isBuiltInPreset({ id, name: '' })).toBe(false)
+    expect(presetDisplayText({ id, name: 'Team preset', description: 'Team workflow' }, t))
+      .toEqual({ name: 'Team preset', description: 'Team workflow' })
+  })
+
+  it('keeps legacy Visual Curator identities outside the built-in copy map', () => {
+    for (const id of ['visual-curator', 'visual-curator-batch-main-v1', 'visual-curator-wallpaper-preparation']) {
+      expect(isBuiltInPreset({ id })).toBe(false)
+      expect(presetDisplayText({ id }, t)).toEqual({ name: id })
+    }
   })
 
   it('falls back to the id for a preset publishing no metadata', () => {

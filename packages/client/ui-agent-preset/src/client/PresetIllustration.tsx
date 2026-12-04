@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { AgentAvatar, type AgentAvatarRecipe } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './AgentPresetSection.module.css'
 
-type PresetArtKind = 'standard' | 'ptc' | 'minimal' | 'cordis' | 'afp-curator' | 'custom'
+type PresetArtKind = 'standard' | 'ptc' | 'minimal' | 'cordis' | 'afp-curator' | 'vc-curator' | 'vc-wallpaper' | 'custom'
 
 const PRESET_AVATAR_RECIPES: Readonly<Record<PresetArtKind, AgentAvatarRecipe>> = {
   standard: {
@@ -36,6 +36,18 @@ const PRESET_AVATAR_RECIPES: Readonly<Record<PresetArtKind, AgentAvatarRecipe>> 
     background: 'D6E5FA',
     plate: 'rounded-square',
   },
+  'vc-curator': {
+    selections: { head: 'fluffy-bob', body: 'jacket', bottom: 'tapered-pants', glasses: 'tiny', item: 'sunglasses' },
+    colors: { hair: '4A2520', skin: 'F8E6D0', clothes: 'D96B52', bottom: '6E352B', stroke: '1E1E1C' },
+    background: 'FAE2DB',
+    plate: 'rounded-square',
+  },
+  'vc-wallpaper': {
+    selections: { head: 'low-side-bun', body: 'drape-tee', bottom: 'flared-skirt', glasses: 'none', item: 'flower' },
+    colors: { hair: '1F3A42', skin: 'F8E6D0', clothes: '2E9AA6', bottom: '1E636B', stroke: '1E1E1C' },
+    background: 'D6EFF2',
+    plate: 'rounded-square',
+  },
   custom: {
     selections: { head: 'braids', body: 'drape-tee', bottom: 'midi-skirt', glasses: 'tiny', item: 'calico-cat' },
     colors: { hair: '493264', skin: 'F8E6D0', clothes: '9A82D4', bottom: '4E3D73', stroke: '1E1E1C' },
@@ -45,7 +57,7 @@ const PRESET_AVATAR_RECIPES: Readonly<Record<PresetArtKind, AgentAvatarRecipe>> 
 }
 
 function presetArtKind(id: string): PresetArtKind {
-  return id === 'standard' || id === 'ptc' || id === 'minimal' || id === 'cordis' || id === 'afp-curator' ? id : 'custom'
+  return id === 'standard' || id === 'ptc' || id === 'minimal' || id === 'cordis' || id === 'afp-curator' || id === 'vc-curator' || id === 'vc-wallpaper' ? id : 'custom'
 }
 
 /**
