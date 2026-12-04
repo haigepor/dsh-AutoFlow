@@ -75,7 +75,7 @@ async function collect(stream: AsyncIterable<StreamChunk>) { const assembler = n
 
 test('image targets share a fixed base64 allocation independently of the retained image count', () => {
   const f = fixture()
-  const image = { attachmentId: brandString<import('@deepseek-ai/dsh-attachment').AttachmentId>('budget-image'), mediaType: 'image/png', bytes: 1_000_000, width: 2000, height: 2000 }
+  const image: import('@deepseek-ai/dsh-attachment').ImageAttachmentRef = { attachmentId: brandString<import('@deepseek-ai/dsh-attachment').AttachmentId>('budget-image'), mediaType: 'image/png', bytes: 1_000_000, width: 2000, height: 2000 }
   assert.deepEqual(f.adapter.imageRequestTarget(provider, model, image), {
     width: 1000, height: 1000, maxImageBytes: 37_500, imageTargetBytes: 37_500,
   })
