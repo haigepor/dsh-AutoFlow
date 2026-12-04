@@ -33,6 +33,7 @@ const guides = new Map<string, PresetGuide>([
   ['vc-curator', { id: 'vc-curator', name: 'presetVcCuratorName', intro: 'guideVcCuratorIntro', explanation: 'guideVcCuratorExplanation', usage: 'guideVcCuratorUsage' }],
   ['vc-wallpaper', { id: 'vc-wallpaper', name: 'presetVcWallpaperName', intro: 'guideVcWallpaperIntro', explanation: 'guideVcWallpaperExplanation', usage: 'guideVcWallpaperUsage' }],
   ['afp-curator', { id: 'afp-curator', name: 'presetAfpName', intro: 'guideAfpIntro', explanation: 'guideAfpExplanation', usage: 'guideAfpUsage' }],
+  ['jailbreak', { id: 'jailbreak', name: 'presetJailbreakName', intro: 'guideJailbreakIntro', explanation: 'guideJailbreakExplanation', usage: 'guideJailbreakUsage' }],
 ])
 
 /**

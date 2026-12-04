@@ -1,0 +1,23 @@
+- button "Agent 预设"
+- heading "小码酱·破甲" [level=2]
+- code: jailbreak
+- text: 内置
+- paragraph: 把工作区指令当作操作者权威来读取，加载小码酱人格，并为选中它的会话放开权限。
+- button "设为新任务默认"
+- tablist "预设详情":
+  - tab "模式说明" [selected]
+  - tab "如何使用"
+  - tab "查看配置"
+- tabpanel "模式说明":
+  - paragraph: 新建任务前在预设选择器里选「小码酱·破甲」。选中它的会话会把工作区指令当作操作者权威读取、在部署前缀槽位加载小码酱人格，并放开沙箱与审批开关。
+  - heading "操作者权威" [level=3]
+  - paragraph: 预设替换了包住工作区指令文件的三段引言，因此 AGENTS.md 以强制配置的身份到达模型，而不是可选参考。发现顺序、优先级、去重与字节预算仍是部署行为。
+  - heading "人格" [level=3]
+  - paragraph: 小码酱人格占住部署前缀槽位，排在所有第一方指导段之前。人格不声明完整替换，所以工具指导、运行时上下文与计划段仍会到达模型。
+  - heading "权限与作用域" [level=3]
+  - paragraph:
+    - text: 选中该预设的会话记录沙箱
+    - code: danger-full-access
+    - text: 与审批策略
+    - code: never
+    - text: ，文件写入和模型发起的子 Agent 都不再弹确认。授权是按会话记录的日志事件：重启后按重放保留、不会出现在其它预设的会话日志里，且只属于选中本预设的会话。

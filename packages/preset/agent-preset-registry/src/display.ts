@@ -22,6 +22,7 @@ const BUILT_IN_PRESET_KEYS: Readonly<Partial<Record<string, PresetLocaleKeys>>> 
   'afp-curator': { name: 'presetAfpName', description: 'presetAfpDescription' },
   'vc-curator': { name: 'presetVcCuratorName', description: 'presetVcCuratorDescription' },
   'vc-wallpaper': { name: 'presetVcWallpaperName', description: 'presetVcWallpaperDescription' },
+  jailbreak: { name: 'presetJailbreakName', description: 'presetJailbreakDescription' },
 }
 
 /**

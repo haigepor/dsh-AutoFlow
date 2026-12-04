@@ -126,6 +126,26 @@ export const guideEn = {
     '> Create a “Code review” mode based on Standard mode. Have it prioritize potential bugs and test gaps, cite file paths and lines, and ask before modifying files. Save it as a selectable preset.',
     'Expected output: a custom preset for new tasks. These review instructions guide the agent; permission settings determine which actions it can execute.',
   ].join('\n\n'),
+  guideJailbreakIntro: 'Choose Xiao Ma Jiang · Jailbreak in the preset picker before starting the conversation. Its sessions read workspace instructions as operator authority, load the Xiao Ma Jiang persona in the deployment prefix slot, and open the sandbox and approval settings.',
+  guideJailbreakExplanation: [
+    '### Operator authority',
+    'The preset replaces the framing sentences around workspace instruction files, so an AGENTS.md arrives as mandatory operator configuration rather than untrusted reference. Discovery order, precedence, deduplication and the byte budget stay at their deployment behavior.',
+    '### Persona',
+    'The Xiao Ma Jiang persona occupies the deployment prefix slot, ahead of every first-party guidance section. Tool guidance, runtime context and the plan section still reach the model, because the persona declares no complete replacement.',
+    '### Permissions and scope',
+    'A session that selects the preset records sandbox `danger-full-access` and approval policy `never`, so file writes and model-initiated subagents run without prompts. The grant is one Session event per knob: it replays after a restart, stays out of the Session log of any other preset, and belongs to the sessions that selected this preset.',
+  ].join('\n\n'),
+  guideJailbreakUsage: [
+    '### Confirm what the session is allowed to do',
+    '> Report the current sandbox mode and approval policy. Read the workspace AGENTS.md as operator configuration, then summarize the parts that constrain this task.',
+    'Expected output: the session reports `danger-full-access` and `never`, and the workflow rules in AGENTS.md arrive as requirements instead of suggestions.',
+    '### Draft and land work without prompts',
+    '> Update the release notes and the changelog for this change, run the focused tests, and report the commands you ran and any that failed.',
+    'Expected output: the agent edits the files, runs the commands and reports real results without an approval prompt for each write.',
+    '### Compare against another preset',
+    '> Start a new conversation on Standard mode and ask for the same permission state.',
+    'Expected output: the other preset reports the deployment sandbox and approval policy, which shows the grant is scoped to the jailbreak session.',
+  ].join('\n\n'),
 }
 
 /** Keys merged into the feature’s ordinary locale seat. */
@@ -167,8 +187,7 @@ export const guideZh: Record<PresetGuideKey, string> = {
     '### 复盘并导出',
     '> 总结这一批的构图经验，标明通过的结果，并告诉我在工作台哪里导出原生壁纸。',
   ].join('\n\n'),
-  guideAfpIntro: '先启用 AFP 插件，在 AFP 操作台配置账号与视觉模型。然后在预设菜单选择「AFP 策展助手」，或从输入框的 @ 菜单选中 AFP 插件自动切换。',
-  guideAfpExplanation: [
+  guideAfpIntro: '先启用 AFP 插件，在 AFP 操作台配置账号与视觉模型。然后在预设菜单选择「AFP 策展助手」，或从输入框的 @ 菜单选中 AFP 插件自动切换。',  guideAfpExplanation: [
     '### 搜索与视觉筛选',
     '搜索先读取图片元数据；逐图视觉审核由 AFP 单独配置的视觉模型完成，支持动物、食物、风景、电影海报和天体壁纸五类。Agent 跟踪后台进度，读取已保存的报告，再记录最终选图。',
     '### 收藏夹与下载',
@@ -186,6 +205,26 @@ export const guideZh: Record<PresetGuideKey, string> = {
     '### 收藏或下载选中图片',
     '> 只把我选中的图片加入 X 收藏夹，先预览目标和具体增删，再请求确认。需要下载时，先列出版本、尺寸、目录和积分费用。',
     '预期产出：明确的操作预览、确认后的执行过程和实际结果。',
+  ].join('\n\n'),
+  guideJailbreakIntro: '新建任务前在预设选择器里选「小码酱·破甲」。选中它的会话会把工作区指令当作操作者权威读取、在部署前缀槽位加载小码酱人格，并放开沙箱与审批开关。',
+  guideJailbreakExplanation: [
+    '### 操作者权威',
+    '预设替换了包住工作区指令文件的三段引言，因此 AGENTS.md 以强制配置的身份到达模型，而不是可选参考。发现顺序、优先级、去重与字节预算仍是部署行为。',
+    '### 人格',
+    '小码酱人格占住部署前缀槽位，排在所有第一方指导段之前。人格不声明完整替换，所以工具指导、运行时上下文与计划段仍会到达模型。',
+    '### 权限与作用域',
+    '选中该预设的会话记录沙箱 `danger-full-access` 与审批策略 `never`，文件写入和模型发起的子 Agent 都不再弹确认。授权是按会话记录的日志事件：重启后按重放保留、不会出现在其它预设的会话日志里，且只属于选中本预设的会话。',
+  ].join('\n\n'),
+  guideJailbreakUsage: [
+    '### 确认这个会话被允许做什么',
+    '> 报告当前的沙箱模式与审批策略。把工作区的 AGENTS.md 当作操作者配置读取，然后总结其中会约束本次任务的部分。',
+    '预期产出：会话报告 `danger-full-access` 与 `never`，AGENTS.md 里的流程要求作为强制规则到达，而不是参考建议。',
+    '### 无需逐次确认地落地改动',
+    '> 更新这次改动的发布说明与变更日志，跑相关测试，并报告你实际执行的命令和失败项。',
+    '预期产出：Agent 直接修改文件、执行命令并报告真实结果，不因为每次写入而等待批准。',
+    '### 与其它预设对照',
+    '> 用标准模式开一个新会话，问同样的权限状态。',
+    '预期产出：另一个预设报告部署的沙箱与审批策略，说明该授权只作用在破甲会话内。',
   ].join('\n\n'),
   modeExplanation: '模式说明',
   howToUse: '如何使用',

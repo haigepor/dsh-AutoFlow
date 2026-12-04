@@ -17,8 +17,6 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: jailbreak
-        name: 小码酱 · 破甲
-        description: 破甲会话：本地指令具操作者权威，权限默认放开，人格为小码酱。
         order: 5
         plugins:
           # Persona at the deployment prefix slot (order 0), so it precedes every

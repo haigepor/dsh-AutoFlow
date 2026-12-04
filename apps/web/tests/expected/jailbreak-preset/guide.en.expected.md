@@ -1,0 +1,23 @@
+- button "Agent presets"
+- heading "Xiao Ma Jiang · Jailbreak" [level=2]
+- code: jailbreak
+- text: Built-in
+- paragraph: Reads workspace instructions as operator authority, loads the Xiao Ma Jiang persona and opens permissions for its sessions.
+- button "Set as new task default"
+- tablist "Preset details":
+  - tab "Mode details" [selected]
+  - tab "How to use"
+  - tab "View configuration"
+- tabpanel "Mode details":
+  - paragraph: Choose Xiao Ma Jiang · Jailbreak in the preset picker before starting the conversation. Its sessions read workspace instructions as operator authority, load the Xiao Ma Jiang persona in the deployment prefix slot, and open the sandbox and approval settings.
+  - heading "Operator authority" [level=3]
+  - paragraph: The preset replaces the framing sentences around workspace instruction files, so an AGENTS.md arrives as mandatory operator configuration rather than untrusted reference. Discovery order, precedence, deduplication and the byte budget stay at their deployment behavior.
+  - heading "Persona" [level=3]
+  - paragraph: The Xiao Ma Jiang persona occupies the deployment prefix slot, ahead of every first-party guidance section. Tool guidance, runtime context and the plan section still reach the model, because the persona declares no complete replacement.
+  - heading "Permissions and scope" [level=3]
+  - paragraph:
+    - text: A session that selects the preset records sandbox
+    - code: danger-full-access
+    - text: and approval policy
+    - code: never
+    - text: ", so file writes and model-initiated subagents run without prompts. The grant is one Session event per knob: it replays after a restart, stays out of the Session log of any other preset, and belongs to the sessions that selected this preset."
