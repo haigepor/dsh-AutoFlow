@@ -1,0 +1,4 @@
+- text: 等待审批
+- group "审批详情": "确认视觉策展操作：{\"operation\":\"sourcing-local-start\",\"skill\":{\"id\":\"{{uuid}}\",\"revision\":1,\"name\":\"人文纪实\",\"sampleCount\":0,\"positiveSampleCount\":0},\"query\":\"Quiet forest\",\"files\":[{\"name\":\"forest.jpg\",\"bytes\":2143}],\"count\":1}"
+- button "拒绝"
+- button "允许一次"

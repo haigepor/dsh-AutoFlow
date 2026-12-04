@@ -1,0 +1,18 @@
+- button "Agent presets"
+- heading "Visual curator" [level=2]
+- code: vc-curator
+- text: Built-in
+- paragraph: Find images online and locally, screen them visually against your criteria and track batch tasks. After confirmation, send approved images for wallpaper cropping.
+- button "Set as new task default"
+- tablist "Preset details":
+  - tab "Mode details" [selected]
+  - tab "How to use"
+  - tab "View configuration"
+- tabpanel "Mode details":
+  - paragraph: Enable Visual Curator, configure search sources and visual models in its workbench or Settings, then choose Visual curator. Enter credentials only in configuration fields; never send secrets in chat.
+  - heading "Online and local sources" [level=3]
+  - paragraph: Combine online search with local images using your criteria. Titles and metadata identify candidates; acceptance requires inspecting the image pixels, not just its title. Local imports require DSH approval.
+  - heading "Visual screening and task tracking" [level=3]
+  - paragraph: Review candidates against explicit visual criteria and save the accepted images and reasons. Batch tasks retain progress and results so the agent can follow up after a pause or conversation reload; check the saved task status before reporting completion.
+  - heading "Hand off to wallpaper composition" [level=3]
+  - paragraph: After you confirm the selected images, hand them to Wallpaper composer for subject analysis and cropping. Handoffs and wallpaper operations require DSH approval. Native wallpaper export is available in the workbench.

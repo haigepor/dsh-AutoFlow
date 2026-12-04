@@ -1,0 +1,26 @@
+- button "Agent 预设"
+- heading "视觉策展助手" [level=2]
+- code: vc-curator
+- text: 内置
+- paragraph: 联网与本地混合找图、按标准视觉复核筛选与批量任务追踪。确认后可将通过图片转交壁纸裁图。
+- button "设为新任务默认"
+- tablist "预设详情":
+  - tab "模式说明"
+  - tab "如何使用" [selected]
+  - tab "查看配置"
+- tabpanel "如何使用":
+  - heading "混合来源找图" [level=3]
+  - text: 示例任务
+  - button "复制"
+  - blockquote:
+    - paragraph: 从联网搜索和我的本地图库寻找安静的森林图片，说明来源，导入本地文件前请求 DSH 批准。
+  - heading "复核并追踪批次" [level=3]
+  - text: 示例任务
+  - button "复制"
+  - blockquote:
+    - paragraph: 逐图检查像素，筛出主体清晰且留白充足的候选，保存通过图片和淘汰理由，持续追踪批次并报告已保存的任务状态。
+  - heading "确认后转交壁纸" [level=3]
+  - text: 示例任务
+  - button "复制"
+  - blockquote:
+    - paragraph: 展示通过图片，等待我确认后，请求 DSH 批准并转交壁纸构图助手，同时说明工作台中的导出步骤。

@@ -1,0 +1,58 @@
+- navigation "设置":
+  - text: 设置
+  - button "返回"
+  - button "折叠设置侧栏" [expanded]
+  - searchbox "搜索设置项"
+  - heading "偏好设置" [level=2]
+  - button "账号与余额"
+  - button "通用设置"
+  - button "外观主题"
+  - heading "模型与智能体" [level=2]
+  - button "模型"
+  - button "Agent 预设"
+  - button "MCP 服务"
+  - button "Skills技能"
+  - heading "插件与应用" [level=2]
+  - button "内置插件"
+  - button "插件管理"
+  - button "远程连接"
+  - button "归档会话"
+- region "Agent 预设":
+  - heading "Agent 预设" [level=1]
+  - heading "内置" [level=3]
+  - list:
+    - listitem:
+      - button "标准模式 standard 默认 处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。":
+        - text: 标准模式
+        - code: standard
+        - text: 默认 处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。
+    - listitem:
+      - button "PTC 模式 ptc 包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。":
+        - text: PTC 模式
+        - code: ptc
+        - text: 包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。
+    - listitem:
+      - button "极简模式 minimal Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。":
+        - text: 极简模式
+        - code: minimal
+        - text: Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。
+    - listitem:
+      - button "创造模式 cordis 用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。":
+        - text: 创造模式
+        - code: cordis
+        - text: 用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。
+    - listitem:
+      - button "视觉策展助手 vc-curator 联网与本地混合找图、按标准视觉复核筛选与批量任务追踪。确认后可将通过图片转交壁纸裁图。":
+        - text: 视觉策展助手
+        - code: vc-curator
+        - text: 联网与本地混合找图、按标准视觉复核筛选与批量任务追踪。确认后可将通过图片转交壁纸裁图。
+    - listitem:
+      - button "壁纸构图助手 vc-wallpaper 导入原图、识别主体并规划裁剪与外绘扩图，支持预览质检、批次控制和壁纸经验复盘。":
+        - text: 壁纸构图助手
+        - code: vc-wallpaper
+        - text: 导入原图、识别主体并规划裁剪与外绘扩图，支持预览质检、批次控制和壁纸经验复盘。
+  - heading "自定义" [level=3]
+  - list:
+    - listitem:
+      - button "让 Agent 帮我创建预设模式": 让 Agent 帮我创建预设模式 用对话编写插件，或组合工具与提示词创建新模式
+  - button "打开配置文件"

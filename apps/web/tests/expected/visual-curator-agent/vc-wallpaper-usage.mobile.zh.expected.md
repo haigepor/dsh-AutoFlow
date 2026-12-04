@@ -1,0 +1,26 @@
+- button "Agent 预设"
+- heading "壁纸构图助手" [level=2]
+- code: vc-wallpaper
+- text: 内置
+- paragraph: 导入原图、识别主体并规划裁剪与外绘扩图，支持预览质检、批次控制和壁纸经验复盘。
+- button "设为新任务默认"
+- tablist "预设详情":
+  - tab "模式说明"
+  - tab "如何使用" [selected]
+  - tab "查看配置"
+- tabpanel "如何使用":
+  - heading "从原图规划壁纸" [level=3]
+  - text: 示例任务
+  - button "复制"
+  - blockquote:
+    - paragraph: 先请求 DSH 批准导入这张原图，识别主体，提出 16:9 裁剪和必要的外绘方案，再执行壁纸操作。
+  - heading "检查预览批次" [level=3]
+  - text: 示例任务
+  - button "复制"
+  - blockquote:
+    - paragraph: 逐张检查预览是否截断主体、扩图是否有明显接缝，保存质检结果，失败时暂停批次，并报告持久任务状态。
+  - heading "复盘并导出" [level=3]
+  - text: 示例任务
+  - button "复制"
+  - blockquote:
+    - paragraph: 总结这一批的构图经验，标明通过的结果，并告诉我在工作台哪里导出原生壁纸。

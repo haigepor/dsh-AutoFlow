@@ -1,0 +1,18 @@
+- button "Agent presets"
+- heading "Wallpaper composer" [level=2]
+- code: vc-wallpaper
+- text: Built-in
+- paragraph: Import originals, identify subjects and plan cropping and outpainting, with preview checks, batch controls and reviews of wallpaper lessons.
+- button "Set as new task default"
+- tablist "Preset details":
+  - tab "Mode details" [selected]
+  - tab "How to use"
+  - tab "View configuration"
+- tabpanel "Mode details":
+  - paragraph: Enable Visual Curator and configure visual and image-generation models in its workbench or Settings. Choose Wallpaper composer with originals or a confirmed curator handoff. Never send credentials in chat.
+  - heading "Import and plan" [level=3]
+  - paragraph: Import original images or receive a confirmed curator selection with DSH approval. Identify subjects from image pixels and plan the target ratio, crop and any outpainting; a title alone cannot establish the composition.
+  - heading "Preview and batch controls" [level=3]
+  - paragraph: Check previews for subject preservation, framing and extension quality before continuing. Wallpaper operations require DSH approval. Batch tasks save progress and results for tracking, pausing and resuming after a conversation reload.
+  - heading "Review and export" [level=3]
+  - paragraph: Review successes and failures to retain useful wallpaper lessons. Native wallpaper export runs from the workbench; inspect the approved preview and export there.
