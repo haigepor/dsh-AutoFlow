@@ -155,7 +155,7 @@ describe('desktop external plugin profile', () => {
       'dsh-plugin-visual-curator',
       'dsh-plugin-style-prompt',
       'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater',
-      'dsh-boot-animation',
+      'dsh-boot-animation', 'dsh-plugin-jailbreak',
     ])
     expect(manifest.dependencies).toEqual({})
   })
@@ -261,7 +261,7 @@ describe('desktop external plugin profile', () => {
     const restored = JSON.parse(readFileSync(path, 'utf8')) as typeof manifest
     expect(restored.dsh.profile.bundles).toEqual([
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp', 'dsh-plugin-visual-curator', 'dsh-plugin-style-prompt',
-      'dsh-boot-animation',
+      'dsh-boot-animation', 'dsh-plugin-jailbreak',
     ])
     for (const name of sidebars) {
       expect(restored.dependencies[name]).toBe('1.0.0')

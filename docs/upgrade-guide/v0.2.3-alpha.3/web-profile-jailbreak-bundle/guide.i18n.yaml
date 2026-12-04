@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/web-profile-jailbreak-bundle/guide.md
+/:
+  en: 476a439667285e88
+  zh: 6b3ec5570e4f838c
+/jailbreak-bundle-in-the-web-profile-template:
+  en: 5f5c0e1bf25b0e49
+  zh: f7cfd5a4634776b1
+/jailbreak-bundle-in-the-web-profile-template/change:
+  en: b9713eab636ac302
+  zh: 5ea21f8b677444fa
+/jailbreak-bundle-in-the-web-profile-template/migration:
+  en: 49d081e1065e545d
+  zh: 96ed7c15bb2cba77

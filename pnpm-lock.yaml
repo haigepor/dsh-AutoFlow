@@ -656,6 +656,9 @@ importers:
       dsh-plugin-codex-subscription:
         specifier: workspace:*
         version: link:../../custom-plugins/workspace/dsh-plugin-codex-subscription
+      dsh-plugin-jailbreak:
+        specifier: workspace:*
+        version: link:../../custom-plugins/workspace/dsh-plugin-jailbreak
       dsh-plugin-style-prompt:
         specifier: workspace:*
         version: link:../../custom-plugins/workspace/dsh-plugin-style-prompt
@@ -1988,6 +1991,55 @@ importers:
         specifier: ^6.0.3
         version: 6.0.3
 
+  custom-plugins/workspace/dsh-plugin-jailbreak:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/cordis-plugin-include':
+        specifier: workspace:*
+        version: link:../../../vendor/include
+      '@deepseek-ai/dsh-agent':
+        specifier: workspace:*
+        version: link:../../../packages/core/agent
+      '@deepseek-ai/dsh-agent-instructions':
+        specifier: workspace:*
+        version: link:../../../packages/context/agent-instructions
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../../packages/test-support/agent-loop-testkit
+      '@deepseek-ai/dsh-agent-preset-registry':
+        specifier: workspace:*
+        version: link:../../../packages/preset/agent-preset-registry
+      '@deepseek-ai/dsh-sandbox':
+        specifier: workspace:*
+        version: link:../../../packages/sandbox/sandbox
+      '@deepseek-ai/dsh-sandbox-policy':
+        specifier: workspace:*
+        version: link:../../../packages/sandbox/sandbox-policy
+      '@deepseek-ai/dsh-scope':
+        specifier: workspace:*
+        version: link:../../../packages/core/scope
+      '@deepseek-ai/dsh-session':
+        specifier: workspace:*
+        version: link:../../../packages/core/session
+      '@deepseek-ai/dsh-user-approval':
+        specifier: workspace:*
+        version: link:../../../packages/interaction/user-approval
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      esbuild:
+        specifier: 0.28.1
+        version: 0.28.1
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+
   custom-plugins/workspace/dsh-plugin-style-prompt:
     dependencies:
       '@deepseek-ai/schemastery':
@@ -2066,6 +2118,39 @@ importers:
 
   custom-plugins/workspace/dsh-plugin-visual-curator:
     dependencies:
+      '@deepseek-ai/dsh-agent-preset':
+        specifier: workspace:*
+        version: link:../../../packages/preset/agent-preset
+      '@deepseek-ai/dsh-command-compact':
+        specifier: workspace:*
+        version: link:../../../packages/compaction/command-compact
+      '@deepseek-ai/dsh-compaction-basic':
+        specifier: workspace:*
+        version: link:../../../packages/compaction/compaction-basic
+      '@deepseek-ai/dsh-persona':
+        specifier: workspace:*
+        version: link:../../../packages/preset/persona
+      '@deepseek-ai/dsh-skill-filesystem':
+        specifier: workspace:*
+        version: link:../../../packages/skill/skill-filesystem
+      '@deepseek-ai/dsh-time-context':
+        specifier: workspace:*
+        version: link:../../../packages/context/time-context
+      '@deepseek-ai/dsh-tool-ask-user':
+        specifier: workspace:*
+        version: link:../../../packages/interaction/tool-ask-user
+      '@deepseek-ai/dsh-tool-fs':
+        specifier: workspace:*
+        version: link:../../../packages/fs/tool-fs
+      '@deepseek-ai/dsh-tool-jobs':
+        specifier: workspace:*
+        version: link:../../../packages/jobs/tool-jobs
+      '@deepseek-ai/dsh-tool-skill':
+        specifier: workspace:*
+        version: link:../../../packages/skill/tool-skill
+      '@deepseek-ai/dsh-tool-todo':
+        specifier: workspace:*
+        version: link:../../../packages/todo/tool-todo
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -2163,6 +2248,9 @@ importers:
       '@deepseek-ai/dsh-client-locale':
         specifier: workspace:*
         version: link:../../../packages/client/locale
+      '@deepseek-ai/dsh-client-ui-agent-preset':
+        specifier: workspace:*
+        version: link:../../../packages/client/ui-agent-preset
       '@deepseek-ai/dsh-client-ui-chat':
         specifier: workspace:*
         version: link:../../../packages/client/ui-chat
@@ -2202,9 +2290,6 @@ importers:
       '@deepseek-ai/dsh-compaction':
         specifier: workspace:*
         version: link:../../../packages/compaction/compaction
-      '@deepseek-ai/dsh-compaction-basic':
-        specifier: workspace:*
-        version: link:../../../packages/compaction/compaction-basic
       '@deepseek-ai/dsh-compaction-image-offload':
         specifier: workspace:*
         version: link:../../../packages/compaction/compaction-image-offload
@@ -2283,9 +2368,6 @@ importers:
       '@deepseek-ai/dsh-token-meter':
         specifier: workspace:*
         version: link:../../../packages/llm/token-meter
-      '@deepseek-ai/dsh-tool-jobs':
-        specifier: workspace:*
-        version: link:../../../packages/jobs/tool-jobs
       '@deepseek-ai/dsh-tool-registry-native':
         specifier: workspace:*
         version: link:../../../packages/core/tool-registry-native
@@ -2301,6 +2383,12 @@ importers:
       '@deepseek-ai/dsh-typert-registry':
         specifier: workspace:*
         version: link:../../../packages/typert/registry
+      '@deepseek-ai/dsh-user-approval':
+        specifier: workspace:*
+        version: link:../../../packages/interaction/user-approval
+      '@deepseek-ai/dsh-util-values':
+        specifier: workspace:*
+        version: link:../../../packages/util/values
       '@deepseek-ai/dsh-workspace':
         specifier: workspace:*
         version: link:../../../packages/workspace/workspace
@@ -36177,7 +36265,7 @@ snapshots:
       '@babel/types': 7.29.7
       '@roberts_lando/vfs': 0.3.3
       '@yao-pkg/pkg-fetch': 3.6.4
-      esbuild: 0.28.1
+      esbuild: 0.28.2
       into-stream: 9.1.0
       multistream: 4.1.0
       picocolors: 1.1.1
@@ -39749,7 +39837,7 @@ snapshots:
       '@protobufjs/path': 1.1.2
       '@protobufjs/pool': 1.1.0
       '@protobufjs/utf8': 1.1.1
-      '@types/node': 22.20.1
+      '@types/node': 26.4.1
       long: 5.3.2
 
   protobufjs@8.8.1:
@@ -40733,7 +40821,7 @@ snapshots:
 
   tsx@4.23.13:
     dependencies:
-      esbuild: 0.28.1
+      esbuild: 0.28.2
     optionalDependencies:
       fsevents: 2.3.3
 

@@ -22,7 +22,8 @@
     "custom-plugins/workspace/dsh-boot-animation",
     "custom-plugins/workspace/dsh-plugin-codex-subscription",
     "custom-plugins/workspace/dsh-better-sidebar",
-    "custom-plugins/workspace/dsh-better-sidebar/updater"
+    "custom-plugins/workspace/dsh-better-sidebar/updater",
+    "custom-plugins/workspace/dsh-plugin-jailbreak"
   ],
   "scripts": {
     "prepare:primary-runtime": "tsx scripts/primary-runtime/prepare.ts",
