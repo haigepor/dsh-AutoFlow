@@ -1,24 +1,10 @@
-## Unreleased
-
-- Find and review local or Unsplash images with saved style Skills, graded samples, cross-run deduplication and fixed clothing admission rules. Public Unsplash search needs no official API key.
-- Review downloaded originals before crop handoff and apply a separate clothing check to the final image. Direct crop retains its local, gallery and server import routes.
-- Manage image storage from the workbench menu, including inventory-based file deletion and clearing with impact review and a second confirmation. Task records remain available.
-- Retire collection training and scheduled collection-search entry points. Existing `/tools` and `/skill` profile entries remain loadable without publishing the retired tools.
-
-## 未发布更新
-
-- 通过已保存的找图技能、评级样本、跨任务去重和固定穿着准入规则，查找并复审本地或 Unsplash 图片。公开 Unsplash 搜索无需官方 API Key。
-- 下载原图后先复审再交接裁剪，成品独立检查穿着准入；直接裁剪保留本地、收藏夹和服务器导入入口。
-- 在工作台菜单管理图片存储，按文件清单确认删除或清空的影响，并进行二次确认；保留任务记录。
-- 移除收藏夹训练和定时收藏夹搜索入口。已有 `/tools`、`/skill` profile 配置仍可加载，不再发布已移除的工具。
-
 ## Visual Curator 0.2.33
 
-Visual Curator 0.2.33 verifies visible subject endpoints before placement and uses the accepted canvas, mask and original detail references for outpainting. Import and search canvases share live execution panels and elapsed times. Review checks source appearance, seams and actual safety boundaries before optional resolution recovery; new boundary estimates receive a bounded local-pixel check. Historical tasks and receipts remain unchanged.
+Visual Curator 0.2.33 verifies visible subject endpoints before placement and uses the accepted canvas, mask and original detail references for outpainting. Import and search canvases share live execution panels and elapsed times. New outputs use ordinary resizing and one complete review of the delivered pixels, including source appearance, seams and actual safety boundaries. Historical tasks and receipts remain unchanged.
 
 ## Visual Curator 0.2.33 更新说明
 
-视觉策展 0.2.33 在布局前核对主体可见端点，扩图复用已确认画布、遮罩和原图细节参考。导入与找图画布共用实时执行面板和耗时显示。复审先核对原图外观、接缝及实际安全边界，再按需恢复分辨率；重测出现的新边界疑点使用有界局部像素核验。历史任务和回执保留原状。
+视觉策展 0.2.33 在布局前核对主体可见端点，扩图复用已确认画布、遮罩和原图细节参考。导入与找图画布共用实时执行面板和耗时显示。新输出仅使用普通缩放，并对实际交付像素执行一次完整复审，核对原图外观、接缝及实际安全边界。历史任务和回执保留原状。
 
 ## Visual Curator 0.2.32
 

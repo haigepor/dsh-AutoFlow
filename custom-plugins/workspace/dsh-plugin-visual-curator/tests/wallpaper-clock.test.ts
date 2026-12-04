@@ -53,7 +53,7 @@ test('a full-size source consumes the edited complete canvas even when source ge
   assert.equal((await sharp(unchanged.image).stats()).channels[0]!.mean, 255, 'No background request leaves the source crop unchanged')
 })
 
-for (const bright of [false, true]) test(`current clock policy ${bright ? 'rejects newly unreadable' : 'retains qualified'} inherited pixels without another model or image request`, async () => {
+for (const bright of [false, true]) test(`current clock policy ${bright ? 'rejects newly unreadable' : 'retains qualified'} selected pixels while inherited qualification stays frozen`, async () => {
   const f = await serviceFixture(), paths: string[] = []
   let calls = 0
   f.service.config.wallpaper.repairPolicy = { version: 'subject-repair-v1', mode: 'repair-when-needed', maxRepeatedDefects: 2 }
@@ -86,18 +86,22 @@ for (const bright of [false, true]) test(`current clock policy ${bright ? 'rejec
     assert.deepEqual(state.items.map(item => item.status), ['passed', 'passed'], JSON.stringify(state.items.map(({ reason, errorCode, attempts }) => ({ reason, errorCode, placement: attempts[0]?.plan.placement, checks: attempts[0]?.review?.checks }))))
     assert.equal(calls, 4)
     f.service.config.wallpaper.processing = resolveWallpaperProcessing({ acceptance: { version: 'strict-v1' }, clockContrast: { minimumRatio: bright ? 3 : 4.5 } })
-    const current = z.object({ runId: z.string() }).parse(await f.action('wallpaper-continue', { runId: parent.id, operationId: 'current-qualification-clock', review: { outputId: state.items[0]!.attempts.at(-1)!.outputId! } }))
+    const current = z.object({ runId: z.string() }).parse(await f.action('wallpaper-continue', { runId: parent.id, operationId: 'current-qualification-clock', review: { outputId: state.items[1]!.attempts.at(-1)!.outputId! } }))
     await f.jobs.drain()
-    const child = wallpaperStateSchema.parse(dataOf(f.domain.require('run', current.runId)).checkpoint.wallpaper), inherited = child.items[1]!
+    const child = wallpaperStateSchema.parse(dataOf(f.domain.require('run', current.runId)).checkpoint.wallpaper), inherited = child.items[0]!, selected = child.items[1]!
     assert.equal(calls, 5, 'Only the explicitly selected image requests another independent review')
-    assert.equal(inherited.status, bright ? 'rejected' : 'passed', inherited.reason)
-    assert.equal(inherited.edits, 0); assert.equal(inherited.attempts.at(-1)!.outputId, state.items[1]!.attempts.at(-1)!.outputId)
-    const checked = wallpaperStoredSourceReviewV4Schema.parse(inherited.attempts.at(-1)!.review)
+    assert.equal(selected.status, bright ? 'rejected' : 'passed', selected.reason)
+    assert.equal(selected.edits, 0); assert.equal(selected.attempts.at(-1)!.outputId, state.items[1]!.attempts.at(-1)!.outputId)
+    assert.equal(inherited.status, 'passed', inherited.reason)
+    assert.deepEqual(inherited.attempts, state.items[0]!.attempts)
+    const inheritedReview = wallpaperStoredSourceReviewV4Schema.parse(inherited.attempts.at(-1)!.review)
+    assert.equal(inheritedReview.clockContrast!.minimumRatio, bright ? 1 : 3)
+    const checked = wallpaperStoredSourceReviewV4Schema.parse(selected.attempts.at(-1)!.review)
     assert.equal(checked.clockContrast!.minimumRatio, bright ? 3 : 4.5)
     assert.equal(checked.clockContrast!.readableFraction, bright ? 0 : 1)
     assert.equal(f.repository.list('selection').filter(row => row.runId === current.runId).length, bright ? 1 : 2)
     const recorded = z.array(z.object({ bright: z.boolean(), statuses: z.array(z.enum(['passed', 'rejected'])), modelRequests: z.number(), edits: z.array(z.number()), inheritedOutputUnchanged: z.boolean(), qualified: z.number() })).parse(JSON.parse(await readFile(new URL('./fixtures/wallpaper-clock-qualification.expected.json', import.meta.url), 'utf8')))
-    assert.deepEqual({ bright, statuses: child.items.map(item => item.status), modelRequests: calls, edits: child.items.map(item => item.edits), inheritedOutputUnchanged: inherited.attempts.at(-1)!.outputId === state.items[1]!.attempts.at(-1)!.outputId, qualified: f.repository.list('selection').filter(row => row.runId === current.runId).length }, recorded.find(row => row.bright === bright))
+    assert.deepEqual({ bright, statuses: child.items.map(item => item.status), modelRequests: calls, edits: child.items.map(item => item.edits), inheritedOutputUnchanged: inherited.attempts.at(-1)!.outputId === state.items[0]!.attempts.at(-1)!.outputId, qualified: f.repository.list('selection').filter(row => row.runId === current.runId).length }, recorded.find(row => row.bright === bright))
     assert.equal(contentDigest(f.domain.require('run', parent.id)), digest)
   } finally { await f.cleanup() }
 })

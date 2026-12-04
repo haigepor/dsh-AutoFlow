@@ -193,8 +193,13 @@ test('unknown or unavailable original mapping holds comparisons while preserving
   assert.equal(wallpaperVerdict(held), 'needs-review')
   assert.ok(held.practicalReview?.uncertainties.some(reason => reason.includes('reflection')))
   const known = review(objects, measurements(objects, tight), tight)
-  const missingContext = wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview(known, false, settings, layout(objects)))
-  assert.equal(missingContext.practicalReview?.sourceMeasurementStatus, 'unknown')
+  const legacyWithoutContext = wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview(known, false, settings, layout(objects)))
+  assert.equal(legacyWithoutContext.practicalReview?.sourceMeasurementStatus, undefined)
+  assert.deepEqual(legacyWithoutContext.practicalReview?.sourceMeasurements, known.sourceMeasurements)
+  assert.ok(legacyWithoutContext.layoutChecks.includes('subject-too-small:bottle'))
+  const mismatchedSource = wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview(known, false, settings, layout(objects), undefined, { ...context(objects), sourceImageVersionId: 'different-source' }))
+  assert.equal(mismatchedSource.practicalReview?.sourceMeasurementStatus, 'unknown')
+  assert.equal(wallpaperVerdict(mismatchedSource), 'needs-review')
   const top = structuredClone(known)
   at(top.actualLayout.regions, 0).rect.y = 0.25
   const topFailure = applied(top, objects)
@@ -249,9 +254,9 @@ test('resized-frame and local merges retain calibrated source comparisons and th
   const partialLocal = applyWallpaperBoundaryDetail(original, { ...original, practicalReview: localPractical }, 'local-without-new-source', { settings, sourceLayout: frozen, expected: [{ regionIndex: 0, entityId: 'globe', name: 'globe', role: 'subject', edge: 'right', rect: at(original.actualLayout.regions, 0).rect }], evidence: [], extentOnly: true }, context(objects))
   assert.equal(partialLocal.practicalReview?.sourceMeasurementStatus, 'calibrated')
   assert.deepEqual(partialLocal.practicalReview?.sourceMeasurements, originalPractical.sourceMeasurements)
-  const missingMapping = applyWallpaperStableFrameReview(original, native, settings, frozen)
-  assert.equal(missingMapping.practicalReview?.sourceMeasurementStatus, 'unknown')
-  assert.equal(wallpaperVerdict(missingMapping), 'needs-review')
+  const mismatchedMapping = applyWallpaperStableFrameReview(original, native, settings, frozen, { ...context(objects), sourceImageVersionId: 'different-source' })
+  assert.equal(mismatchedMapping.practicalReview?.sourceMeasurementStatus, 'unknown')
+  assert.equal(wallpaperVerdict(mismatchedMapping), 'needs-review')
 })
 
 test('scene and abstract reviews with no protected identities require no fictitious measurement', () => {

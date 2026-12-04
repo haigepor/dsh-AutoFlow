@@ -132,10 +132,10 @@ test('natural supporting continuation in preserve mode opens only its adjacent s
     assert.equal(await wallpaperRepairMask(mask, observed, policy, [], source), mask)
   }
   bottle.sourceIntent.visibility = 'frame-cropped'
-  const inconsistent = wallpaperPlanSchema.parse({ ...observed, objectRoles: observed.objectRoles?.map(object => object.entityId === 'foundation-back'
+  const approximateBox = wallpaperPlanSchema.parse({ ...observed, objectRoles: observed.objectRoles?.map(object => object.entityId === 'foundation-back'
     ? { ...object, rect: { ...object.rect, y: 0.05 } } : object) })
-  assert.deepEqual(wallpaperSourceContinuationTargets(inconsistent, policy, source, policy.sourceIntentPolicy), [])
-  assert.equal(await wallpaperRepairMask(mask, inconsistent, policy, [], source), mask)
+  assert.deepEqual(wallpaperSourceContinuationTargets(approximateBox, policy, source, policy.sourceIntentPolicy).map(target => [target.entityId, target.edge, target.disposition]), [['foundation-back', 'top', 'interior']])
+  assert.deepEqual(await sharp(await wallpaperRepairMask(mask, approximateBox, policy, [], source)).extractChannel('alpha').raw().toBuffer(), alpha, 'Confirmed source contact retains the same bounded strip when its estimated box is slightly inset.')
   const outside = wallpaperPlanSchema.parse({ ...observed, placement: { ...observed.placement, top: 0 } })
   assert.deepEqual(wallpaperSourceContinuationTargets(outside, policy, source, policy.sourceIntentPolicy).map(target => target.disposition), ['final-frame-crop'])
   assert.equal(await wallpaperRepairMask(mask, outside, policy, [], source), mask)

@@ -159,6 +159,9 @@ export async function mountCurator(ctx: Context, service: CuratorService, backgr
     path: '/api/visual-curator/wallpaper-model-stream', methods: ['POST'], requestBody: 'buffered', fetch: request => service.followWallpaperModel(request),
   }), 'Visual Curator live wallpaper model output'))
   ctx.inject(['connection'], route => route.effect(() => route.connection.fetch.register({
+    path: '/api/visual-curator/sourcing-execution-stream', methods: ['POST'], requestBody: 'buffered', fetch: request => service.followSourcingExecution(request),
+  }), 'Visual Curator live sourcing execution output'))
+  ctx.inject(['connection'], route => route.effect(() => route.connection.fetch.register({
     path: '/api/visual-curator/gallery', methods: ['POST'], requestBody: 'buffered', fetch: request => service.gallery(request),
   }), 'Visual Curator account galleries'))
   ctx.inject(['connection'], route => route.effect(() => route.connection.fetch.register({

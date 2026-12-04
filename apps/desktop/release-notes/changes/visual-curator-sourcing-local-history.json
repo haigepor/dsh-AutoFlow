@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-sourcing-local-history",
+  "category": "fixes",
+  "text": {
+    "en": "Visual Curator can start sourcing from local images. Removing history selections from deduplication works across pages and preserves unfinished selections if a batch fails.",
+    "zh-CN": "视觉策展支持从本地图片开始找图。历史跨页选择可分批移出去重，部分失败时保留未完成选择。"
+  }
+}

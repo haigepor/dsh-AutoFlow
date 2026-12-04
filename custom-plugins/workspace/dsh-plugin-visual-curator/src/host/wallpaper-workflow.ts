@@ -829,7 +829,10 @@ export class WallpaperWorkflows {
         }
         // The worker resumes with the saved operation identity.
       }
-      if (step === 'reviewing' && prior) { delete prior.reviewReserved; delete prior.boundaryReview }
+      if (step === 'reviewing' && prior) {
+        delete prior.reviewReserved; delete prior.boundaryReview
+        if (!prior.preResolutionReview && !prior.postResolutionReview) { delete prior.review; delete prior.reviewedAt }
+      }
       if (step === 'reviewing' && prior?.postResolutionReview) {
         delete prior.postResolutionReview
       } else if (step === 'reviewing' && prior?.preResolutionReview) {
@@ -2928,12 +2931,16 @@ export class WallpaperWorkflows {
                   if (!(error instanceof Error) || !('code' in error) || error.code !== 'IMAGE_GENERATION_NOT_FOUND') throw error
                   const identities = inputs.map((input, index) => ({ role: input.role, attachmentId: references[index]!.attachmentId, width: references[index]!.width, height: references[index]!.height, ...('sourceRect' in input && input.sourceRect ? { sourceRect: input.sourceRect } : {}) }))
                   const corrections = previousReview?.issues.map(issue => issue.reason)
+                  const expansionInstructions = expansionPreviewPrompt?.version === 'wallpaper-expansion-preview-placement-v8' && identities.length === 1
+                    ? expansionPreviewPrompt.text.replace('，图2起是同一原图主角的细节，只核对原貌，不提供新构图', '').replace('不要把细节裁片铺满画布或重新设计', '不要重新设计')
+                    : expansionPreviewPrompt?.text
+                  const positionedInstructions = opaquePreview ? wallpaperPositionedCanvasInstructions(wallpaperPositionedLayout(editingPlan, editingGeometry, settings, sourceLayout), settings) : undefined
                   const basePrompt = attempt.generationInput?.prompt ?? (opaquePreview ? expansionPreviewPrompt.version === 'wallpaper-expansion-preview-placement-v8'
                     ? `在图1的同一画布上补全蒙版指定的背景及下文列明的原图内部断口，输出${settings.width}×${settings.height}完整、不透明的竖幅画面。`
                     : `在图1的同一画布上补全蒙版指定的外围背景，输出${settings.width}×${settings.height}完整、不透明的竖幅画面。`
                     : sourceLockedPreview ? `仅扩展图1配套蒙版的透明背景，输出${settings.width}×${settings.height}完整竖幅画面。`
                     : textureCanvas ? wallpaperTextureCanvasPrompt(editingPlan, settings, corrections)
-                    : sceneLayout ? wallpaperOriginalScenePrompt(editingPlan, settings, sceneLayout, rejectedLayout, scenePlacementRule, soleOriginal ? previousReview?.issues.filter(issue => issue.kind !== 'layout' && issue.kind !== 'unknown').map(issue => issue.reason) : undefined, groupGuide?.instructions)
+                    : sceneLayout ? wallpaperOriginalScenePrompt(editingPlan, settings, sceneLayout, rejectedLayout, scenePlacementRule, soleOriginal || rebuildScene ? previousReview?.issues.filter(issue => issue.kind !== 'layout' && issue.kind !== 'unknown').map(issue => issue.reason) : undefined, groupGuide?.instructions)
                     : completeCanvasPolicy ? wallpaperCompleteCanvasPrompt(editingPlan, settings, corrections, rendered.geometry.target, scenePlacementRule ? wallpaperPositionedLayout(editingPlan, editingGeometry, settings, sourceLayout) : undefined)
                     : protectedContext || attempt.generationBrief?.status === 'saved' ? wallpaperGenerationPrompt(prompts.outpaint.text, editingPlan, settings, identities, item.attempts, singleCanvas ? editingGeometry : undefined, opaqueCanvas, attempt.generationBrief?.status === 'saved' ? attempt.generationBrief.result : undefined) : prompts.outpaint.text)
                   const background = item.preparation?.expansion?.backgroundBrief
@@ -2942,13 +2949,13 @@ export class WallpaperWorkflows {
                     : undefined
                   const prompt = attempt.generationInput ? basePrompt : [basePrompt,
                     ...(aspectCorrection ? [aspectCorrection] : []),
-                    ...(sourceLockedPreview && expansionPreviewPrompt ? [expansionPreviewPrompt.text] : []),
-                    ...(opaquePreview ? [wallpaperPositionedCanvasInstructions(wallpaperPositionedLayout(editingPlan, editingGeometry, settings, sourceLayout), settings)] : []),
+                    ...(sourceLockedPreview && expansionInstructions ? [expansionInstructions] : []),
+                    ...(positionedInstructions ? [identities.length === 1 ? positionedInstructions.replace('；不要把图2起的局部细节当成完整构图', '') : positionedInstructions] : []),
                     ...(settings.processing?.supportingContinuation === 'interior-structure-v2' || sourceLockedPreview && expansionPreviewPrompt.version === 'wallpaper-expansion-preview-placement-v8' ? [wallpaperSourceContinuationInstructions(sourceEdgeContinuation.targets)] : []),
                     ...(sourceLockedPreview && ctx.spec.fixed.completeCanvasInputPolicy === 'positioned-master-v1' && corrections?.length
                       ? [`上一版实际像素复审确认的问题：${corrections.join('；')}。本次只纠正这些已确认的问题。图1仍是唯一位置依据；严格保留图1主体的原貌、大小和位置，不另作构图。${corrections.some(reason => reason.startsWith('safe-top-overlap:') || reason.startsWith('fixed-safe-outside:')) ? `\n上一版主体侵入了安全区边界。完整输出顶部 ${settings.safe.top}px（画高的 ${(settings.safe.top / settings.height * 100).toFixed(2)}%）只能保留背景；主体最高点与四周轮廓必须严格回到图1预置位置，不得再次放大主体或向上移位。` : ''}`] : []),
                     ...(background ? [sourceLockedPreview ? '以下仅描述蒙版透明区的背景延续，不改变图1已有像素或主体外观：' : '背景延续依据', background.setting, background.light, background.palette, background.texture, background.perspective] : []),
-                    ...(!sourceLockedPreview && expansionPreviewPrompt && ctx.spec.fixed.completeCanvasInputPolicy !== 'positioned-master-v1' ? [expansionPreviewPrompt.text] : []),
+                    ...(!sourceLockedPreview && expansionInstructions && ctx.spec.fixed.completeCanvasInputPolicy !== 'positioned-master-v1' ? [expansionInstructions] : []),
                   ].filter(part => part.length > 0).join('\n')
                   if (expansionReview && unmaskedRedraw && !attempt.generationInput && attempt.retryFrom === 'reviewing' && ctx.spec.input.continuationKind !== 'rework'
                     && item.attempts.slice(0, -1).findLast(row => row.generationInput)?.generationInput?.prompt === prompt) {
@@ -3234,6 +3241,14 @@ export class WallpaperWorkflows {
                 }
               }
               if (attempt.compositionMode !== 'generated-canvas-v1') throw new CuratorError('constraint-conflict', 'wallpaper-render', 'Source/candidate overlay composition is disabled. Generate one complete canvas.')
+              if (!attempt.outputId && !resizeOnly && attempt.backgroundResolution) {
+                const enhancedId = attempt.backgroundResolution.enhancedId
+                if (!enhancedId) throw new CuratorError('reference-unavailable', 'wallpaper-background', 'The saved reconstruction has no completed image. Keep its generation receipt and choose another source or start a new batch.')
+                const enhanced = this.deps.domain.authorizedImage(enhancedId, actor).image
+                if (enhanced.assetId !== source.assetId || enhanced.parentImageVersionId !== source.id) throw new CuratorError('operation-conflict', 'wallpaper-background', 'The saved reconstructed image does not belong to this original.')
+                backgroundBytes = Buffer.from(await this.deps.files.read(enhanced.blob, ctx.signal))
+                attempt.finalReviewRequired = true
+              }
               rendered = { ...rendered, ...await renderCompleteWallpaper(backgroundBytes, settings, attempt.preResolutionReview?.placementCrop) }
             }
             if (expansionTest) {

@@ -1,4 +1,4 @@
-/** Released hosts may resolve the older public picker package from profile dependencies. */
+/** Packaged entries own their image picker while Host dependencies resolve through the supported profile. */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
@@ -23,7 +23,7 @@ const fixture = new URL('./', import.meta.url).href;
 const plugin = ${JSON.stringify(new URL('../package.json', import.meta.url).href)};
 registerHooks({ resolve(specifier, context, next) {
   if (specifier === '@deepseek-ai/dsh-host-directory-picker-native') return { url: new URL('./old-picker.mjs', import.meta.url).href, shortCircuit: true };
-  if (specifier === '@deepseek-ai/dsh-native-command') throw new Error('Native command helper must be bundled for older hosts');
+  if (specifier === '@deepseek-ai/dsh-native-command' && context.parentURL?.startsWith(fixture)) throw new Error('The plugin image picker must bundle its native command helper');
   // Resolve copied entries through the plugin's installed dependency layout.
   if (context.parentURL?.startsWith(fixture) && !specifier.startsWith('.') && !specifier.startsWith('/') && !URL.canParse(specifier)) {
     return next(specifier, { ...context, parentURL: plugin });

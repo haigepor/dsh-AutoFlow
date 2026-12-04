@@ -12,6 +12,7 @@ import { setImmediate, setTimeout as delay } from 'node:timers/promises'
 import { CurlUnsplashTransport, unsplashClientScript, unsplashClientVersion } from '../src/media/unsplash-transport.ts'
 import { UnsplashApi } from '../src/media/unsplash.ts'
 import { serviceFixture } from './helpers/service-fixture.ts'
+import { documentarySkill } from '../src/shared/sourcing.ts'
 
 const revision = 'a'.repeat(40)
 const bounds = { maxBytes: 1_000_000, timeoutMs: 10_000, maxRedirects: 3 }
@@ -144,8 +145,9 @@ test('Find images solves the challenge through the default gallery factory witho
   f.http.request = async () => ({ status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ policy: { R1: observation, R2: observation, R3: observation, R4: observation }, style: observation, adaptation: { potential: 'ready', hint: 'Keep the synthetic fixture frame.' } }) }, finish_reason: 'stop' }] })) })
   try {
     await f.service.initialize()
+    const { skill } = await f.action('sourcing-skill-save', { criteria: documentarySkill.criteria })
     const id = randomUUID(), deadline = performance.now() + bounds.timeoutMs
-    await f.action('sourcing-run-start', { operationId: id, skillId: 'documentary', query: 'forest', mode: 'unsplash-api' })
+    await f.action('sourcing-run-start', { operationId: id, skillId: skill.id, query: 'forest', mode: 'unsplash-api' })
     let { run } = await f.action('sourcing-run-read', { id })
     while (run.status === 'running' && performance.now() < deadline) {
       await setImmediate()

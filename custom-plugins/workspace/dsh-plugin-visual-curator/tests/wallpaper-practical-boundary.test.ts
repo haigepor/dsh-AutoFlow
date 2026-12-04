@@ -17,12 +17,11 @@ const boundary = (regions: Parameters<typeof wallpaperActualBoundary>[0]['region
 const plan = (regions: WallpaperPlan['regions'], mode: WallpaperPlan['mode'] = 'single') => wallpaperPlanSchema.parse({ version: 1, imageVersionId: 'source', mode, subject: 'Focal subject', evidence: 'Visible source pixels', priorities: [], anchors: [], truncations: [], uncertainties: [], regions: regions.map(({ name, role, rect }) => ({ name, role, rect })), placement: { scale: 1, left: 0, top: 0 }, reason: 'Keep the focal subject prominent.' })
 
 test('new admissions freeze practical defaults while absent and explicit strict policies remain strict', () => {
-  const nearBoundaryRecheck = { minimumInsideRatio: 0.93, maximumSafeAxisRatio: 0.03, maximumOutputShortSideRatio: 40 / 1845 }
   const expansionReview = { version: 'expansion-first-v2', minimumPlannedScaleRatio: 0.8, centerDriftMultiplier: 1.5 }
-  assert.deepEqual(settings.processing?.acceptance, { version: 'practical-v2', minimumCoreInsideRatio: 0.97, minimumCoreSafeAreaRatio: 0.08, maximumAutomaticCorrections: 1, nearBoundaryRecheck, expansionReview })
+  assert.deepEqual(settings.processing?.acceptance, { version: 'practical-v2', minimumCoreInsideRatio: 0.97, minimumCoreSafeAreaRatio: 0.08, maximumAutomaticCorrections: 1, expansionReview })
   assert.equal(wallpaperProcessingSchema.parse({}).acceptance, undefined)
   assert.deepEqual(resolveWallpaperProcessing({ acceptance: { version: 'strict-v1' } }).acceptance, { version: 'strict-v1' })
-  assert.deepEqual(resolveWallpaperProcessing({ acceptance: { version: 'practical-v1', minimumCoreInsideRatio: 0.92, maximumAutomaticCorrections: 2 } }).acceptance, { version: 'practical-v2', minimumCoreInsideRatio: 0.97, minimumCoreSafeAreaRatio: 0.08, maximumAutomaticCorrections: 2, nearBoundaryRecheck, expansionReview })
+  assert.deepEqual(resolveWallpaperProcessing({ acceptance: { version: 'practical-v1', minimumCoreInsideRatio: 0.92, maximumAutomaticCorrections: 2 } }).acceptance, { version: 'practical-v2', minimumCoreInsideRatio: 0.97, minimumCoreSafeAreaRatio: 0.08, maximumAutomaticCorrections: 2, expansionReview })
   assert.deepEqual(savedPractical.processing?.acceptance, { version: 'practical-v2', minimumCoreInsideRatio: 0.97, minimumCoreSafeAreaRatio: 0.08, maximumAutomaticCorrections: 1 })
   assert.equal(wallpaperPracticalAcceptance(strict), undefined)
   assert.equal(wallpaperPracticalAcceptance(settings)?.version, 'practical-v2')
@@ -151,20 +150,22 @@ test('V2 general subjects pass exactly 97 percent and reject 96.9 percent withou
   assert.deepEqual(boundary([actualRedCar], historicalPractical).hard, [])
 })
 
-test('a small single-sided estimate selects a local recheck while still failing the 97 percent gate', () => {
+test('an explicitly frozen near-boundary rule selects a local recheck while still failing the 97 percent gate', () => {
+  const legacyRecheck = wallpaperSettingsSchema.parse({ ...savedPractical, processing: { acceptance: { version: 'practical-v2', nearBoundaryRecheck: { minimumInsideRatio: 0.93, maximumSafeAxisRatio: 0.03, maximumOutputShortSideRatio: 40 / 1845 } } } })
   const kitten = { name: 'Kitten', role: 'subject' as const, safetyClass: 'general' as const, left: 221.4, top: 1833.5, width: 586.7, height: 747.8 }
-  const measured = wallpaperPracticalRegionBoundary(kitten, settings)
+  const measured = wallpaperPracticalRegionBoundary(kitten, legacyRecheck)
   assert.deepEqual(measured?.hard, ['subject-overflow:Kitten'])
   assert.equal(measured?.borderline?.edge, 'left')
   assert.equal(Math.round(measured?.borderline?.overflowPixels ?? 0), 37)
   assert.equal(wallpaperPracticalRegionBoundary(kitten, savedPractical)?.borderline, undefined)
-  assert.equal(wallpaperPracticalRegionBoundary({ ...kitten, left: 230, top: 1000 }, settings)?.borderline, undefined, 'Two edges need separate evidence')
-  assert.equal(wallpaperPracticalRegionBoundary({ ...kitten, width: 365 }, settings)?.borderline, undefined, 'A substantial fraction lies outside')
-  assert.equal(wallpaperPracticalRegionBoundary({ ...kitten, left: -1, width: 4000 }, settings)?.borderline, undefined, 'A clipped image requires independent quality handling')
-  assert.equal(wallpaperPracticalRegionBoundary({ ...kitten, role: 'critical' }, settings)?.borderline, undefined)
-  assert.equal(wallpaperPracticalRegionBoundary({ ...kitten, safetyClass: 'automobile' }, settings)?.borderline, undefined)
+  assert.equal(wallpaperPracticalRegionBoundary(kitten, settings)?.borderline, undefined)
+  assert.equal(wallpaperPracticalRegionBoundary({ ...kitten, left: 230, top: 1000 }, legacyRecheck)?.borderline, undefined, 'Two edges need separate evidence')
+  assert.equal(wallpaperPracticalRegionBoundary({ ...kitten, width: 365 }, legacyRecheck)?.borderline, undefined, 'A substantial fraction lies outside')
+  assert.equal(wallpaperPracticalRegionBoundary({ ...kitten, left: -1, width: 4000 }, legacyRecheck)?.borderline, undefined, 'A clipped image requires independent quality handling')
+  assert.equal(wallpaperPracticalRegionBoundary({ ...kitten, role: 'critical' }, legacyRecheck)?.borderline, undefined)
+  assert.equal(wallpaperPracticalRegionBoundary({ ...kitten, safetyClass: 'automobile' }, legacyRecheck)?.borderline, undefined)
   const cup = { ...kitten, name: 'Cup', left: 941, width: 590.4, top: 951.2, height: 1590.8 }
-  assert.equal(wallpaperPracticalRegionBoundary(cup, settings)?.borderline, undefined, 'An 81 px top overflow needs evidence that the extra content is peripheral')
+  assert.equal(wallpaperPracticalRegionBoundary(cup, legacyRecheck)?.borderline, undefined, 'An 81 px top overflow needs evidence that the extra content is peripheral')
 })
 
 test('an upward straw and diagonal peripheral rectangles remain warnings regardless of their empty rectangle area', () => {

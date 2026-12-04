@@ -9,6 +9,7 @@ import { useHistoricalWallpaperCpu, serviceFixture } from './helpers/service-fix
 import { dataOf, specOf } from '../src/host/runtime.ts'
 import { wallpaperStateSchema, wallpaperReviewKeys, wallpaperViewSchema } from '../src/shared/wallpaper.ts'
 import { wallpaperDecisionSettingsSchema } from '../src/shared/wallpaper-decision.ts'
+import { wallpaperFixtureResponse } from './helpers/wallpaper-response.ts'
 
 async function execute(clarity: 'satisfied' | 'violated' | 'unknown', cutOff = false) {
   const f = await serviceFixture(undefined, { maxReferenceImages: 6, maxReferenceBytes: 8_000_000, maxImportBytes: 24_000_000 })
@@ -34,9 +35,9 @@ async function execute(clarity: 'satisfied' | 'violated' | 'unknown', cutOff = f
       const usage = z.object({ imageRepresentations: z.array(z.object({ imageVersionId: z.string(), sourceImageVersionId: z.string().optional(), sourceRect: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }).optional() })) }).parse(input.usage)
       reviewInputs.push({ images: input.images, usage })
       const original = input.images.find(row => row.role === 'wallpaper-original')!, final = input.images.find(row => row.role === 'actual-wallpaper')!, detail = input.images.find(row => row.role === 'actual-wallpaper-detail-only')!
-      result = { reviewVersion: 'wallpaper-review-v4', subject: 'Scripted complete subject.', checks: { ...Object.fromEntries(wallpaperReviewKeys.map(key => [key, { result: 'satisfied', reason: 'Scripted independent check.' }])), clarity: { result: reviewInputs.length === 1 ? clarity : 'satisfied', reason: 'Scripted clarity check.' } }, issues: [], styleResults: input.rules.map(rule => ({ ruleId: rule.ruleId, result: 'satisfied', reason: 'Actual scripted final pixels.', evidenceImageVersionIds: [final.imageVersionId, detail.imageVersionId] })), subjectIntegrity: { mode: 'single', source: { extent: cutOff ? 'cut-off' : 'complete', reason: 'Scripted source extent.', imageVersionId: original.imageVersionId }, output: { extent: cutOff ? 'cut-off' : 'complete', reason: 'Scripted output extent.', imageVersionId: final.imageVersionId }, task: { result: 'satisfied', reason: 'Frozen task requirement.' } } }
+      result = { reviewVersion: 'wallpaper-review-source-v1', subject: 'Scripted complete subject.', checks: { ...Object.fromEntries(wallpaperReviewKeys.map(key => [key, { result: 'satisfied', reason: 'Scripted independent check.' }])), clarity: { result: reviewInputs.length === 1 ? clarity : 'satisfied', reason: 'Scripted clarity check.' } }, issues: [], styleResults: input.rules.map(rule => ({ ruleId: rule.ruleId, result: 'satisfied', reason: 'Actual scripted final pixels.', evidenceImageVersionIds: [final.imageVersionId, detail.imageVersionId] })), subjectIntegrity: { mode: 'single', source: { extent: cutOff ? 'cut-off' : 'complete', reason: 'Scripted source extent.', imageVersionId: original.imageVersionId }, output: { extent: cutOff ? 'cut-off' : 'complete', reason: 'Scripted output extent.', imageVersionId: final.imageVersionId }, task: { result: 'satisfied', reason: 'Frozen task requirement.' } } }
     }
-    return { status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify(result) }, finish_reason: 'stop' }] })) }
+    return { status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify(wallpaperFixtureResponse(descriptor, result, f.repository.list('imageVersion'))) }, finish_reason: 'stop' }] })) }
   }
   try {
     const sourcePath = join(f.root, 'vehicle.png')
@@ -58,6 +59,7 @@ test('new wallpaper checks sufficient detail once and saves mapped ROI views wit
   try {
     assert.equal(result.item.status, 'passed', JSON.stringify(result.item))
     assert.equal(result.attempt.clarity?.status, 'not-needed'); assert.equal(result.attempt.clarity?.enhancedOutputId, undefined)
+    assert.equal(specOf(result.run).fixed.resolutionPolicy, 'resize-only-v1')
     assert.equal(result.reviewInputs.length, 1); assert.equal(result.item.edits, 0)
     const views = result.reviewInputs[0]!.usage.imageRepresentations.filter(row => row.sourceRect)
     assert.equal(views.length, 2)

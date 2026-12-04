@@ -38,7 +38,7 @@ const genuineUncertaintyPattern = /(?:无法确认|无法判断|无法分辨|无
 
 function partitionPracticalUncertainties(review: WallpaperPracticalReview): { blocking: string[]; advisory: string[] } {
   const missingFoliage = review.actualLayout.regions.flatMap(region => 'attachedFoliage' in region && region.attachedFoliage?.status === 'unknown' ? [`${region.name} · ${region.attachedFoliage.reason}`] : [])
-  if (review.protocol !== 'practical-v2' || review.mode === 'uncertain' || missingFoliage.length > 0
+  if (review.protocol !== 'practical-v2' || review.mode === 'uncertain' || review.inspection || missingFoliage.length > 0
     || review.defects.some(defect => defect.severity === 'major' && defect.kind !== 'layout')
     || review.sourceStyle.result !== 'satisfied'
     || review.sourcePreservation.some(row => row.framing.result !== 'satisfied' || row.appearance.result !== 'satisfied' || row.relationships.result !== 'satisfied')) {

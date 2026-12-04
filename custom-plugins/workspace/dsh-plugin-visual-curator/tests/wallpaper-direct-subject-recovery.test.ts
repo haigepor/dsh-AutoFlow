@@ -170,14 +170,14 @@ for (const captureGeneration of [false, true]) test('direct crop carries verifie
       const top = usage.edgeCrops.find(crop => crop.frameEdges.includes('top'))
       assert.ok(top)
       output = { version: 'wallpaper-source-framing-v1', imageVersionId: original.imageVersionId, result: 'confirmed', reason: 'The native frame crops confirm noncritical foliage contacts.', findings: [{ ...finding,
-        rect: serviceRect, sourceEdges: ['top'], evidenceImageVersionIds: [top.imageVersionId], frameEdgeAssessments: finding.frameEdgeAssessments.filter(edge => edge.edge === 'top').map(edge => ({ ...edge, cropImageVersionId: top.imageVersionId })),
+        rect: serviceRect, sourceEdges: ['top'], sourceVisibility: 'frame-cropped', evidenceImageVersionIds: [top.imageVersionId], frameEdgeAssessments: finding.frameEdgeAssessments.filter(edge => edge.edge === 'top').map(edge => ({ ...edge, cropImageVersionId: top.imageVersionId })),
       }] }
     } else if (descriptor.outputSchema.properties.measurements) {
       const targets = z.array(z.object({ cropImageVersionId: z.string(), edge: z.string() })).parse(JSON.parse(z.object({ description: z.string() }).parse(descriptor.outputSchema.properties.measurements).description))
       requestedEdges.push(...targets.map(target => target.edge))
       const normal = z.object({ measurements: z.record(z.string(), z.record(z.string(), z.unknown())) }).parse(wallpaperFixtureResponse(descriptor, observation, f.repository.list('imageVersion')))
       output = { measurements: Object.fromEntries(Object.entries(normal.measurements).map(([key, row]) => [key, row.edge === 'top'
-        ? { entityId: row.entityId, cropImageVersionId: row.cropImageVersionId, edge: 'top', status: 'unknown', reason: 'The original frame cuts this leaf; no unseen endpoint can be measured.' } : row])) }
+        ? { entityId: row.entityId, cropImageVersionId: row.cropImageVersionId, edge: 'top', status: 'measured', coordinate: 0, part: 'The attached leaf reaches the real original top frame.' } : row])) }
     } else output = wallpaperFixtureResponse(descriptor, observation)
     output = wallpaperFixtureResponse(descriptor, output, f.repository.list('imageVersion'))
     return { status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify(output) }, finish_reason: 'stop' }] })) }
@@ -306,7 +306,7 @@ for (const scenario of ['measured', 'unknown', 'unresolved', 'subpixel', 'reuse'
         if (calibrating) calibrationEdges.push(String(row.edge))
         else if (row.status === 'measured') initialEdges.add(String(row.edge))
       }
-      output = calibrating && unresolved ? { measurements: Object.fromEntries(Object.entries(normal.measurements).map(([key, row]) => [key, { entityId: row.entityId, cropImageVersionId: row.cropImageVersionId, edge: row.edge, status: 'unknown', reason: 'The tube endpoint cannot be distinguished from the reflection.' }])) } : normal
+      output = calibrating && unresolved ? { measurements: Object.fromEntries(Object.entries(normal.measurements).map(([key, row]) => [key, { entityId: row.entityId, cropImageVersionId: row.cropImageVersionId, edge: row.edge, status: 'unknown', reason: 'The tube endpoint cannot be distinguished from the reflection.', obstacle: { kind: 'ambiguous-owner', part: 'Lipstick tube endpoint', detail: 'The reflection pixels merge with the visible tube edge in this crop.' } }])) } : normal
     } else if (descriptor.input.operation === 'wallpaper-review') {
       const state = wallpaperStateSchema.parse(dataOf(f.domain.require('run', runId)).checkpoint.wallpaper)
       const attempt = state.items[0]?.attempts[0]; assert.ok(attempt)

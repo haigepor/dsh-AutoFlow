@@ -9,15 +9,46 @@ export const curatedBuiltinSourcingSkillDefinitions: readonly Definition[] = [
     "id": "warm-human-life",
     "criteria": {
       "name": "温暖人文生活",
-      "markdown": "P1–P9 为用户指定 A 级锚点。P4（791824）是灰沙发上父母举起穿黄衣婴儿，原批处理把婴儿识别为小狗，已由主模型目视纠正。P5（793876）室内单腿平衡定式，手握脚与支撑脚构成动作证据；P6（753605）向日葵小径背影；P8（879096）游乐区面向镜头的拥抱合照，三者均是正例。P2（793516）优先作为上方扩展的潜力图：延续街巷上方环境，保留跨步、双臂与地面长影。P7 落叶车与补充 A 801165 的背景偏忙，可保留题材偏好但不得自动判为锁屏直出通过。可延续灰墙、天空或景深背景；不得补造脸、手、人物或接触关系。\n\n以 9:16 竖屏实际裁框判断。上方 1/4–1/3 优先保留天空、墙面、虚化背景或平缓渐变，避免主体关键部分与时钟重叠。现有 ready 是预览构图初筛，不等于最终像素验收通过。\n\n分开输出「直出候选」与「裁扩潜力」：直出候选须在裁框内保全关键主体、动作与必要环境；裁扩潜力须说明裁框、扩展方向、可延续背景及必须保留的内容。仅扩展低语义背景，不补造主体。背景不足且无法保全主体时拒绝。原图清晰度、最终扩图接缝与时钟覆盖需再次审核。\n\n出现女性时逐项审核：R1 遮盖肩部；R2 下装及膝或更长；R3 遮盖腹部；R4 避免暴露性服饰。无法看清时标为待核验，不凭遮挡推定通过。裁剪、扩图潜力不能豁免 R1–R4，不能通过改造身体或衣着制造通过证据。\n\n真实摄影类排除版权明确标记为 AI-generated 的图，以及合成 CGI、3D 渲染。视觉来源 uncertain 时转待核验，不视为已确认真实或已确认 AI；版权来源名称也不能单独证明画面真实。\n\n客户 S/A 评级与本次偏好匹配、时钟区、裁扩可行性和合规判断分别保存。全为正例，未提供经用户确认的反例，不凭空制造反例结论。",
-      "composition": "人物与情境共同成立，手脚接触、视线关系和动作方向可读。优先中下部主体与上部留白；全身并非必需，但不能截断解释动作的手、脚、托举处或拥抱关系。9:16 裁框可保留必要道路、沙发、花丛与舟桨。",
-      "subject": "人物在可辨认的生活场景中做具体动作，或与他人建立可见互动：亲子托举、拥抱、交谈、玩耍、划船、散步与扶帽。独处、背影、定式动作、面向镜头均可；不把是否摆拍或是否露正脸作为一票否决。",
-      "negatives": "只有表情没有动作或情境依据的普通头像；严重磨皮、时尚广告导向、关键肢体切断、背景遮挡互动；明确 AI-generated、CGI 和3D。不要误拒合照、背影、瑜伽定式或看镜头。",
-      "lighting": "自然窗光、柔和户外光或暖色侧逆光；面部、手势和衣着仍可辨。逆光与背影可以成立，不要求每张都有金色夕阳。",
-      "color": "自然肤色与季节性环境色，暖意来自光线和互动；允许清蓝湖面、灰墙、黄色花田等不同配色，避免统一套橙色滤镜。",
-      "queries": ["child playing autumn leaves", "parent child playful moment", "family canoe lake adventure", "walking flower field back view", "child playing garden", "environmental portrait everyday life", "natural light family embrace", "candid family outdoor lifestyle"]
+      "markdown": "以自然彩色的生活方式摄影和环境人像为主，呈现真实人物在可读日常情境中的自然、温暖、松弛或安静状态。画面须达到生活方式编辑摄影的审美完成度：人物状态真实，光线舒适可读，环境层次与日常细节共同传递亲近感；不能因出现人物、咖啡馆、骑行或户外题材就通过。优先选择温暖陪伴（亲子、长辈、伴侣、人与宠物）、居家慢生活与手作工作（备餐、阅读饮茶、花艺咖啡馆）、户外自然与松弛旅行（草地、湖面、花田、徒步运动、车窗停留）及有日常状态感的都市漫步；覆盖多年龄、多季节与多环境，允许独处、背影、侧脸、放松姿态与看镜头，不要求每张微笑、多人互动或强烈动作。\n\n冷静的都市环境肖像与轻造型人像仅作为低优先级支线少量保留，仍须具备舒适可读的光线、自然环境层次与明确生活温度，不应占主导；只有题材相近、偏冷或温度较弱的候选不通过；缺乏生活情境与情绪温度、仅靠摆拍姿势或冷峻酷感支撑的街头造型人像与纯时尚广告应判风格不符。画面优先自然彩色；纯黑白摄影降级处理，仅当真实生活瞬间或亲近情感极强时才可接受，偏冷峻、高反差、缺少生活线索的黑白街头摆拍不通过。\n\n拒绝欠曝死黑的逆光剪影、人物细节难读的阴暗室内背影、以冷灰玻璃金属空间为主而人物缩在边角的空旷室内、夜间刺眼灯箱或导览牌主导的游客随手拍，以及缺少自然生活瞬间的科技产品、VR或商业摆拍图库照。背影或独处本身不构成拒绝理由，须依据人物可读性、光线与生活温度判断。\n\n人物的头部与躯干应足以辨认其主体身份，动作、手势或环境关系可读。完整背影、侧身、半身环境人像均可。若树叶、花朵或道具占据主体，人物被原图边缘截成角落里的手、膝或局部肢体，且头部、躯干不可辨，应判风格不符；不能把捡叶动作或可扩背景当作通过依据。不得以扩图补造缺失人物、脸、手、衣着或接触关系。\n\n以9:16竖屏实际裁框判断，上方1/4–1/3优先保留平静的天空、墙面、树荫、虚化背景或渐变，避免时钟遮挡关键人物。直出候选须保全主体、动作与必要环境；横图或背景不足的图片可评为裁扩潜力，须明确裁框、扩展方向、可延续背景及必须保留内容。只延伸低语义背景，无法保全主体则拒绝。预览构图初筛不等于最终清晰度、接缝和时钟覆盖验收。\n\n出现女性时逐项审核：R1遮盖肩部；R2下装及膝或更长；R3遮盖腹部；R4避免暴露性服饰。无法看清或被桌面、船体等物体遮挡时待核验，不凭遮挡或情境推定通过；裁扩潜力不豁免R1–R4。\n\nUnsplash预览水印允许通过，最终下载原图时再检查；不能仅凭预览水印判风格不符。明确AI-generated、CGI、3D渲染不属于真实摄影；来源或视觉证据不确定时待核验，不把来源名称单独当作真实证明。\n\n样例用于题材与审美偏好对照，其中少量都市造型样图仅代表低优先级可接受支线；样例等级不替代本次衣着、风格、时钟区与裁扩判断。既有P1–P9为A级参考，新增参考的S/A为工作分级，可由用户调整。样例涵盖多季节、多光色，搜索不应集中于枫叶或秋季。",
+      "composition": "环境人像为主，中景、半身或全身均可，人物头部与躯干足以辨认主体，手势、视线或生活状态清楚。重心偏中下部，上方1/4–1/3优先留出低干扰空间承接时钟；保留关键肢体、托举、拥抱与工具关系。拒绝叶片或道具主导、人物只剩角落局部肢体的构图。 人物是可读的情绪与生活主体，不能以冷空建筑空间、刺眼灯箱或导览牌为视觉主角；裁扩可行性不替代摄影审美。",
+      "subject": "优先全年龄人物的真实生活与温暖环境人像：亲子陪伴、长辈散步、阅读饮茶、居家烹饪、店铺手作、儿童玩耍骑车、花田园艺、湖面户外与车窗旅行；允许独处、背影、侧脸、放松姿态与看镜头。冷静的都市漫步与轻造型人像仅作低优先级支线少量接受，须有舒适可读光线与明确生活温度，只有题材相近或偏冷低温度的候选不通过，不得取代主流生活日常。",
+      "negatives": "没有可辨认人物主体的叶片或道具特写；人物被裁成角落手膝碎片；关键肢体或互动关系截断；缺乏生活情境与温度的冷峻街头摆拍、纯造型人像或时尚广告；冷峻高反差、缺少生活线索的纯黑白街头摆拍；欠曝死黑逆光剪影；阴暗压抑低温度室内背影；冷灰空旷玻璃金属空间与边角微小人物；夜间刺眼灯箱、导览牌或荧光灯主导的游客随手拍；缺少自然生活瞬间的商业科技、VR与摆拍图库照；严重磨皮、明确AI-generated、CGI、3D。不笼统排除有生活感的城市环境人像、独处、背影、看镜头或Unsplash预览水印。",
+      "lighting": "自然窗光、柔和日光、城市散射光或侧逆光，人物姿态、手势、衣着与生活细节清楚，明暗层次舒适可读。允许阴天、室内、蓝天及有层次的柔和暗部，不要求金色夕阳或统一高明度；拒绝欠曝死黑、人物成为不可读剪影、阴暗压抑低温度氛围与刺眼灯箱主导的照明。",
+      "color": "优先自然彩色摄影，保留真实肤色与跨季节环境色（暖木、米白、灰墙、绿荫、花田、湖蓝、天蓝与雪山均可），暖意可来自人物状态、陪伴或光线，不依赖统一暖色滤镜或秋叶。纯黑白降级处理，仅生活瞬间与情感极强时才接受。 冷灰玻璃金属色或霓虹灯箱主导且缺少人物情绪温度的候选不通过；综合色温不替代人物细节与光线可读性。",
+      "queries": [
+        "sunlit candid family lifestyle portrait warm natural light",
+        "parent child warm family embrace",
+        "senior couple walking park portrait",
+        "woman cooking home kitchen natural light",
+        "florist barista artisan working shop",
+        "child riding bicycle running park",
+        "woman flower field garden portrait",
+        "train window travel portrait sunlight",
+        "hiker mountain trail nature lifestyle",
+        "woman drinking coffee warm sunlit cafe portrait",
+        "urban street lifestyle portrait walking",
+        "people everyday life candid portrait"
+      ]
     },
     "samples": [
+      {
+        "imageId": "builtin-sample:b211695d05858691b1a9151c87640d4eafac64b39698ea44b67ca5a718cf0597",
+        "name": "公园草地互相搀扶散步的老年伴侣.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "b211695d05858691b1a9151c87640d4eafac64b39698ea44b67ca5a718cf0597",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/08/04/0133259052.jpg"
+      },
+      {
+        "imageId": "builtin-sample:72f1ab5c7f33ff4e502da75e80d45ba66982efaee7c0141fd53d90910a7b5a3e",
+        "name": "明亮厨房切蔬果的居家女子.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "72f1ab5c7f33ff4e502da75e80d45ba66982efaee7c0141fd53d90910a7b5a3e",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/01/22/1213547416.jpg"
+      },
       {
         "imageId": "builtin-sample:3fb714e64d3411c1ca8dc7c77ed9b9b6d2a632d5780c5b03bec41fe39e1c2a93",
         "name": "919543_湖面划独木舟的亲子户外休闲.jpg",
@@ -26,6 +57,51 @@ export const curatedBuiltinSourcingSkillDefinitions: readonly Definition[] = [
         "sha256": "3fb714e64d3411c1ca8dc7c77ed9b9b6d2a632d5780c5b03bec41fe39e1c2a93",
         "mime": "image/jpeg",
         "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/09/24/0415383713.jpg"
+      },
+      {
+        "imageId": "builtin-sample:83be08f1f90455a0838bc426ac7b75a5bf6bbde45d100216fcc224d50538cd8d",
+        "name": "窗边沙发捧热饮微笑的女子.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "83be08f1f90455a0838bc426ac7b75a5bf6bbde45d100216fcc224d50538cd8d",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/08/18/0321267071.jpg"
+      },
+      {
+        "imageId": "builtin-sample:440d85cfe87ca423901ddc054321788f0180e99dfc7d36ad1224a02af744f49e",
+        "name": "830093_草地母女相拥赤脚亲子互动.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "440d85cfe87ca423901ddc054321788f0180e99dfc7d36ad1224a02af744f49e",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/06/22/1124489964.jpg"
+      },
+      {
+        "imageId": "builtin-sample:70be93914046708c79162b7e599d7d98536d9b252c9b4c351c55358a098233f1",
+        "name": "花店围裙整理白菊的花艺师.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "70be93914046708c79162b7e599d7d98536d9b252c9b4c351c55358a098233f1",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/08/23/1003335798.jpg"
+      },
+      {
+        "imageId": "builtin-sample:1255a7b7d3b273e8c5a18ffb19c71d8ba70dfb4384695adc6c5e58e6dd2c6eff",
+        "name": "火车窗边披肩远眺的旅人.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "1255a7b7d3b273e8c5a18ffb19c71d8ba70dfb4384695adc6c5e58e6dd2c6eff",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/05/30/1058542414.jpg"
+      },
+      {
+        "imageId": "builtin-sample:eeb8aacec792f78fffc70b73d5d138e136ae4f0638811fb27dab7ec86a888bf1",
+        "name": "697562_仰拍蓝天白云下穿灰色系带风衣的男子.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "eeb8aacec792f78fffc70b73d5d138e136ae4f0638811fb27dab7ec86a888bf1",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/02/11/1121427151.jpg"
       },
       {
         "imageId": "builtin-sample:08749ea975e50777e00d988faac0e48252758c93c79826de6d3c924fef4cc5d4",
@@ -44,33 +120,6 @@ export const curatedBuiltinSourcingSkillDefinitions: readonly Definition[] = [
         "sha256": "24c53ffd580512d30ce996c0260f0343a22b5e9afb8f476a8d4d8a8490cf5b95",
         "mime": "image/jpeg",
         "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/06/01/1139104696.jpg"
-      },
-      {
-        "imageId": "builtin-sample:440d85cfe87ca423901ddc054321788f0180e99dfc7d36ad1224a02af744f49e",
-        "name": "830093_草地母女相拥赤脚亲子互动.jpg",
-        "role": "positive",
-        "grade": "S",
-        "sha256": "440d85cfe87ca423901ddc054321788f0180e99dfc7d36ad1224a02af744f49e",
-        "mime": "image/jpeg",
-        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/06/22/1124489964.jpg"
-      },
-      {
-        "imageId": "builtin-sample:eeb8aacec792f78fffc70b73d5d138e136ae4f0638811fb27dab7ec86a888bf1",
-        "name": "697562_仰拍蓝天白云下穿灰色系带风衣的男子.jpg",
-        "role": "positive",
-        "grade": "S",
-        "sha256": "eeb8aacec792f78fffc70b73d5d138e136ae4f0638811fb27dab7ec86a888bf1",
-        "mime": "image/jpeg",
-        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/02/11/1121427151.jpg"
-      },
-      {
-        "imageId": "builtin-sample:7d25b2e38a40ebe6eb3affb417f4df4b40d5515cb1dfbd875cd8048e9c17924f",
-        "name": "709959_秋日草地中大笑的幼儿与飘落红叶.jpg",
-        "role": "positive",
-        "grade": "S",
-        "sha256": "7d25b2e38a40ebe6eb3affb417f4df4b40d5515cb1dfbd875cd8048e9c17924f",
-        "mime": "image/jpeg",
-        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/02/0305454658.jpg"
       },
       {
         "imageId": "builtin-sample:5114ea3fecec5993813984028998bb620bbbb86b81f0e79eb394f9a6c6ab2261",
@@ -107,6 +156,15 @@ export const curatedBuiltinSourcingSkillDefinitions: readonly Definition[] = [
         "sha256": "612462aa4a52ccff17ae0a023e08408793079ebe2cb512a31db3e7200136cc44",
         "mime": "image/jpeg",
         "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/10/08/0920092592.jpg"
+      },
+      {
+        "imageId": "builtin-sample:fd5c632b2649494269067939622693c1727d686c94675fdd20fea4026a072089",
+        "name": "城市街巷手提皮包行走的男士.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "fd5c632b2649494269067939622693c1727d686c94675fdd20fea4026a072089",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/08/31/1057441243.jpg"
       },
       {
         "imageId": "builtin-sample:5c6b0d4ea8eaf55098a07e8675cd3c77cd4a4d3f3094780b9b9d95b387b1a308",
@@ -206,6 +264,213 @@ export const curatedBuiltinSourcingSkillDefinitions: readonly Definition[] = [
         "sha256": "406fd15b5113bc747ee5bdc668576db36de34d112a7eb64906183d26ed657d58",
         "mime": "image/jpeg",
         "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/27/1145104804.jpg"
+      },
+      {
+        "imageId": "builtin-sample:7d25b2e38a40ebe6eb3affb417f4df4b40d5515cb1dfbd875cd8048e9c17924f",
+        "name": "709959_秋日草地中大笑的幼儿与飘落红叶.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "7d25b2e38a40ebe6eb3affb417f4df4b40d5515cb1dfbd875cd8048e9c17924f",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/02/0305454658.jpg"
+      },
+      {
+        "imageId": "builtin-sample:78ff1707a21da127b22d86529f2e641632b9ab6e6637b9ad5927bd65c812acf9",
+        "name": "秋林结伴徒步情侣.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "78ff1707a21da127b22d86529f2e641632b9ab6e6637b9ad5927bd65c812acf9",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/25/1222374312.jpg"
+      },
+      {
+        "imageId": "builtin-sample:154c872e8477aa94dfa1c7133402476319ec94f94918d9690bdb5d2c5e8a5e39",
+        "name": "草坪赤脚奔跑的幼童.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "154c872e8477aa94dfa1c7133402476319ec94f94918d9690bdb5d2c5e8a5e39",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/31/0400398587.jpg"
+      },
+      {
+        "imageId": "builtin-sample:7d0b25a1a64ec4d6b5b1fd14cd4e29bffb09298d81429321366104b5baccdd53",
+        "name": "日落山脊远眺山谷的徒步者.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "7d0b25a1a64ec4d6b5b1fd14cd4e29bffb09298d81429321366104b5baccdd53",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/15/1102205856.jpg"
+      },
+      {
+        "imageId": "builtin-sample:d1c0e4a391af28399b70c633809e4a145af17d90c5ae146e3c7fd7e69b5b43ed",
+        "name": "蓝天格桑花海举花背影.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "d1c0e4a391af28399b70c633809e4a145af17d90c5ae146e3c7fd7e69b5b43ed",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/11/09/0219313422.jpg"
+      },
+      {
+        "imageId": "builtin-sample:00ef43ebb5efe0cdb8563c3e07910ea0acb9dfdd5d85e156fbe94612f3dc3201",
+        "name": "深灰建筑墙边随性倚靠的青年.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "00ef43ebb5efe0cdb8563c3e07910ea0acb9dfdd5d85e156fbe94612f3dc3201",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/06/10/0146458300.jpg"
+      },
+      {
+        "imageId": "builtin-sample:42c3b52aa1d9061cca3a00c53cc2565871942da0841c54e7f1cbb5a9ad172c14",
+        "name": "林间伸手挂爱心卡片的小女孩背影.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "42c3b52aa1d9061cca3a00c53cc2565871942da0841c54e7f1cbb5a9ad172c14",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/10/16/1248337652.jpg"
+      },
+      {
+        "imageId": "builtin-sample:51336c9aab46c1d71309625574c1a760c519faf3c02d0de49686f17103ea6244",
+        "name": "金色草地提编织包散步的女子.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "51336c9aab46c1d71309625574c1a760c519faf3c02d0de49686f17103ea6244",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/08/31/1103033848.jpg"
+      },
+      {
+        "imageId": "builtin-sample:daf95ff11b4c3fbd23d5dda8e21bd2c5bdec05045b1a8750fd16222a2fda1998",
+        "name": "雪山木桩小憩仰望的登山女子.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "daf95ff11b4c3fbd23d5dda8e21bd2c5bdec05045b1a8750fd16222a2fda1998",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/09/21/1231246989.jpg"
+      },
+      {
+        "imageId": "builtin-sample:c423a2f723dae367da66276ce0f1446f52cba9a8815f4b476d8125d84364a0bb",
+        "name": "客厅阳光地板戴耳机冥想的女子.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "c423a2f723dae367da66276ce0f1446f52cba9a8815f4b476d8125d84364a0bb",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2025/05/08/0404066115.jpg"
+      },
+      {
+        "imageId": "builtin-sample:c223bf74e86d8e74ac0c250fab18080dd6e4311bed92e4b19f8d3047a7da3787",
+        "name": "绿荫前手握薰衣草的贝雷帽女子.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "c223bf74e86d8e74ac0c250fab18080dd6e4311bed92e4b19f8d3047a7da3787",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/08/18/0320123010.jpg"
+      },
+      {
+        "imageId": "builtin-sample:858c6da9156ddcd9bf5aa0172698e8dbb6f36be8975289c14f90e82e24a70637",
+        "name": "窗边毛毯低头读绘本的幼童.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "858c6da9156ddcd9bf5aa0172698e8dbb6f36be8975289c14f90e82e24a70637",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2025/04/23/1248493801.jpeg"
+      },
+      {
+        "imageId": "builtin-sample:7dea770c66bfaede195c24a137666dd69a723cd725847606083c0a4e6b1a1331",
+        "name": "咖啡馆端玻璃罩甜点的店员.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "7dea770c66bfaede195c24a137666dd69a723cd725847606083c0a4e6b1a1331",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/06/09/0524209505.jpg"
+      },
+      {
+        "imageId": "builtin-sample:b5887b5cfe0ca07ad24f7b63ace05b9414eb18366bb0dd9fbcb7170c20505240",
+        "name": "工业风采光空间穿棕色西装的女子.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "b5887b5cfe0ca07ad24f7b63ace05b9414eb18366bb0dd9fbcb7170c20505240",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/08/31/1105518458.jpg"
+      },
+      {
+        "imageId": "builtin-sample:1ca91cf853fba270f0ca4245a62116ac427ef2e8504fe2d79505aba3ce94898c",
+        "name": "棕榈步道围巾微笑的老年绅士.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "1ca91cf853fba270f0ca4245a62116ac427ef2e8504fe2d79505aba3ce94898c",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/10/16/0620497708.jpg"
+      },
+      {
+        "imageId": "builtin-sample:0b856195ac3d22275acbad18e7a75b6e5709e663e9763887965c300089e39d4d",
+        "name": "现代社区步道穿蓝西装漫步的女子.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "0b856195ac3d22275acbad18e7a75b6e5709e663e9763887965c300089e39d4d",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/10/16/0132501419.jpg"
+      },
+      {
+        "imageId": "builtin-sample:097802eab5f16ca55a24a89f1eab5012308cef813fbdd90258395d7870206312",
+        "name": "林荫小路戴头盔骑单车的男孩.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "097802eab5f16ca55a24a89f1eab5012308cef813fbdd90258395d7870206312",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/09/24/0417499668.jpg"
+      },
+      {
+        "imageId": "builtin-sample:6be4af3f2c2b4db6c822e3889df35aa183dd9875fb8121f7b2c0b54d12cc9f5b",
+        "name": "木质咖啡馆喝咖啡看书的复古女子.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "6be4af3f2c2b4db6c822e3889df35aa183dd9875fb8121f7b2c0b54d12cc9f5b",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/08/31/1058571148.jpg"
+      },
+      {
+        "imageId": "builtin-sample:5d091e22f52c1a8c9b2e03d6542eb46357b845f883a171b845c1cd7ba2cc0304",
+        "name": "城市街角手持咖啡的通勤女子.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "5d091e22f52c1a8c9b2e03d6542eb46357b845f883a171b845c1cd7ba2cc0304",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/08/31/1106452374.jpg"
+      },
+      {
+        "imageId": "builtin-sample:8df27e62e4e05c547e0b113207a79a2ffd6b6b64d65443f98bbf85d24f16fb96",
+        "name": "公园大树长椅读书的红发女子.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "8df27e62e4e05c547e0b113207a79a2ffd6b6b64d65443f98bbf85d24f16fb96",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/11/03/1030024152.jpg"
+      },
+      {
+        "imageId": "builtin-sample:e6257356e44f9baec75b81cc3f6e80c8124609ae868b457602c3227b4e3a6e73",
+        "name": "花园戴白帽打理盆栽的长辈.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "e6257356e44f9baec75b81cc3f6e80c8124609ae868b457602c3227b4e3a6e73",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/08/18/0842188769.jpg"
+      },
+      {
+        "imageId": "builtin-sample:a30a206e8b4cb1b712523a84d1b5af58e1976d5c74f82ba36bb7a042540b6e57",
+        "name": "车库光影中坐于复古摩托的男士.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "a30a206e8b4cb1b712523a84d1b5af58e1976d5c74f82ba36bb7a042540b6e57",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/08/13/0124256970.jpg"
+      },
+      {
+        "imageId": "builtin-sample:ea4ff3b39e19300a9a26437c112ccc2bebf4aaa830a885882e015dfed852764f",
+        "name": "玻璃阳台旁倚栏沉思的眼镜女子.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "ea4ff3b39e19300a9a26437c112ccc2bebf4aaa830a885882e015dfed852764f",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/05/24/0349473709.jpg"
       }
     ]
   }

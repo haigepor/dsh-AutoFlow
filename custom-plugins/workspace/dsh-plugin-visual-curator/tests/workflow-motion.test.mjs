@@ -7,13 +7,14 @@ import { dirname, resolve } from 'node:path'
 import { build } from 'esbuild'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const compiled = await build({ stdin: { contents: "export { createWorkflowEdge } from './src/client/workflow-edge.tsx'; export { createAutomaticWorkflowCanvas } from './src/client/workflow-canvas.tsx';", resolveDir: root, loader: 'ts' }, bundle: true, write: false, packages: 'external', platform: 'node', format: 'cjs', logLevel: 'silent', plugins: [{ name: 'unrendered-motion-artwork', setup(api) {
+const compiled = await build({ stdin: { contents: "export { createWorkflowEdge } from './src/client/workflow-edge.tsx'; export { createDirectCropCanvas } from './src/client/direct-crop-canvas.tsx';", resolveDir: root, loader: 'ts' }, bundle: true, write: false, packages: 'external', platform: 'node', format: 'cjs', logLevel: 'silent', plugins: [{ name: 'unrendered-motion-artwork', setup(api) {
   api.onLoad({ filter: /\.(webp|png)$/ }, () => ({ contents: 'export default "fixture-art"', loader: 'js' }))
-  api.onLoad({ filter: /src[\\/]client[\\/]wallpaper-canvas\.tsx$/ }, () => ({ contents: 'export function createWallpaperCanvas(){return {useWallpaper(batch){return {value:null,sourceId:batch?.runId??"",enabled:false,error:false,busy:false}},WallpaperNode(){return null},Dialogs(){return null}}}', loader: 'js' }))
+  api.onLoad({ filter: /src[\\/]client[\\/]wallpaper-canvas\.tsx$/ }, () => ({ contents: 'export function createWallpaperCanvas(){return new Proxy({useWallpaper(){return globalThis.__vcMotionControl},resource:value=>value},{get:(target,key)=>target[key]??(()=>null)})}', loader: 'js' }))
+  api.onLoad({ filter: /src[\\/]client[\\/]wallpaper-execution-session\.tsx$/ }, () => ({ contents: 'export function wallpaperExecutionSessions(){};export function createWallpaperExecutionSession(){return {usePane(){return {phase:"closed",role:"root",id:"motion-pane",mounted:false,covered:false,surface:{current:null},toggle:{current:null},open(){},close(){},openWorker(){}}},Pane(){return null}}}', loader:'js' }))
 } }] })
 const filename = resolve(root, 'tests/workflow-motion-memory.cjs'), capsule = new Module(filename)
 capsule.filename = filename; capsule.paths = Module._nodeModulePaths(dirname(filename)); capsule._compile(compiled.outputFiles[0].text, filename)
-const { createWorkflowEdge, createAutomaticWorkflowCanvas } = capsule.exports
+const { createWorkflowEdge, createDirectCropCanvas } = capsule.exports
 const xyflowRequire = createRequire(createRequire(import.meta.url).resolve('@xyflow/react'))
 const { adoptUserNodes, nodeHasDimensions } = xyflowRequire('@xyflow/system')
 
@@ -103,57 +104,42 @@ test('active edge geometry and content updates retain one timeline; task, visibi
 })
 
 function canvasFixture({ React, ui = {}, env = environment() } = {}) {
-  const launch = { id: 'launch', input: { operationId: 'launch', modelProfileId: 'profile', taskBrief: 'Fixture scene', targetCount: 2 }, stage: 'attaching', status: 'working', createdAt: '2026-11-07T00:00:00Z', runIds: [] }
-  const batches = { styleId: 'style', page: { batches: [] }, batchId: '', deleting: [], loading: false }, launches = { entries: [launch] }
-  const actions = { watch: () => () => {}, refresh: async () => {}, select() {} }, workflow = { style: { styleId: 'style', name: 'Fixture', referenceIds: [] }, referenceImages: [], useDatasets: select => select({ entries: [], submissions: [] }), useLaunches: select => select(launches), launches: { refresh: async () => {} }, profileActions: {}, busy: false, canSearch: false }
-  const props = { styleId: 'style', pageSize: 20, t: key => key, workflow, useBatches: select => select(batches), actions, onOpen: async () => {} }
-  const fixture = componentFixture(React => { const Outer = createAutomaticWorkflowCanvas(React, ui); return Outer(props).type }, props, React)
+  const previous = Object.getOwnPropertyDescriptor(globalThis, '__vcMotionControl')
+  const pass = { result: 'satisfied', reason: 'Recorded pixel review' }
+  const item = { imageVersionId: 'source', originalId: 'source', status: 'passed', edits: 0, attempts: [{ revision: 1, plan: { mode: 'single', regions: [], placement: { scale: 1, left: 0, top: 0 } }, checks: [], needsOutpaint: false, outputId: 'output', review: { subject: 'Fixture subject', checks: Object.fromEntries(['subject','protection','clock','readability','composition','background','style','clarity'].map(key => [key, pass])), issues: [] } }] }
+  const control = { item, attempt: item.attempts[0], sourceId: 'batch', value: { runId: 'wallpaper', sourceRunId: 'batch', status: 'completed', counts: {}, state: { items: [item] }, resources: {}, previewResources: {}, sourceImages: {}, total: 1, settings: {} }, enabled: true, error: false, busy: false, loading: false, downloads: {}, offset: 0, page() {} }
+  globalThis.__vcMotionControl = control
+  const props = { batch: { runId: 'batch', kind: 'crop', directCrop: true, status: 'completed', matched: 1, origin: 'local' }, invoke: async () => null, t: key => key, scope: 'motion', pollMs: 2000, pageSize: 12, onImage() {}, onTask() {} }
+  const fixture = componentFixture(React => createDirectCropCanvas(React, ui), props, React)
   const flow = () => elements(fixture.value, element => !!element.props?.nodeTypes)[0]
   const fits = [], viewport = { x: 0, y: 0, zoom: 1 }
-  flow().props.onInit({ fitView: async options => { fits.push(options.nodes.map(node => node.id)); return true }, getViewport: () => viewport }); fixture.flush()
-  return { env, fixture, flow, fits, viewport, launch, batches, launches, frames() { env.frame(); fixture.flush(); env.frame(); fixture.flush() }, stage(kind) {
-    launches.entries = []
-    const counts = kind === 'completed' ? { downloaded: 2, planned: 2, rendered: 2, reviewed: 2, passed: 2 } : kind === 'downloading' ? { downloading: 2 } : { downloaded: 2, planning: 2 }
-    batches.page = { batches: [{ runId: 'search', launchId: 'launch', kind: 'search', status: 'completed', createdAt: launch.createdAt, taskBrief: 'Fixture scene', matched: 2, targetCount: 2, images: [], wallpaperRequested: true, wallpaper: { runId: 'wallpaper', status: kind === 'completed' ? 'completed' : 'running', total: 2, planned: counts.planned ?? 0, rendered: counts.rendered ?? 0, reviewed: counts.reviewed ?? 0, passed: counts.passed ?? 0, attention: 0, budgetStopped: false, counts } }] }
-    fixture.update()
-  }, dispose() { fixture.dispose(); env.restore() } }
+  flow().props.onInit({ fitView: async options => { fits.push(options.nodes?.map(node => node.id) ?? []); return true }, getViewport: () => viewport }); fixture.flush()
+  return { env, fixture, flow, fits, viewport, control, measure() { flow().props.onNodesChange(flow().props.nodes.map(node => ({ type: 'dimensions', id: node.id, dimensions: { width: node.style.width, height: node.data.collapsed ? 62 : 260 } }))); fixture.flush() }, frames() { env.frame(); fixture.flush(); env.frame(); fixture.flush() }, stage(status) { control.item.status = status === 'completed' ? 'passed' : status; control.value.status = status === 'completed' ? 'completed' : 'running'; fixture.update() }, image(id) { control.item = { ...control.item, imageVersionId: id }; control.value.state.items = [control.item]; fixture.update() }, dispose() { fixture.dispose(); if (previous) Object.defineProperty(globalThis, '__vcMotionControl', previous); if (!previous) delete globalThis.__vcMotionControl; env.restore() } }
 }
 
-test('controlled task nodes retain measured dimensions and handles through polling and collapse changes', () => {
+test('controlled direct-crop nodes retain measured dimensions and handles through polling and collapse changes', () => {
   const f = canvasFixture(), lookup = new Map(), parents = new Map()
   try {
-    f.stage('completed')
-    f.batches.page.batches[0].workflowSource = { modelProfileId: 'profile', references: 5, revision: 1 }
-    f.fixture.update()
     const initial = f.flow().props.nodes
-    assert.equal(initial.length, 6)
-    assert(initial.filter(node => ['references', 'dataset'].includes(node.data.kind)).every(node => node.data.collapsed))
-    adoptUserNodes(initial, lookup, parents)
-    const measurements = initial.map(node => ({ type: 'dimensions', id: node.id, dimensions: { width: node.style.width, height: node.data.collapsed ? 62 : 260 } }))
-    f.flow().props.onNodesChange(measurements); f.fixture.flush()
+    assert.deepEqual(initial.map(node => node.data.stage), ['original','planning','geometry','rendering','reviewing','final'])
+    adoptUserNodes(initial, lookup, parents); f.measure()
     for (let update = 0; update < 4; update++) {
       const nodes = f.flow().props.nodes
-      for (const node of nodes) {
-        const internal = lookup.get(node.id)
-        internal.internals.handleBounds = { source: [{ id: null, x: node.style.width, y: 31, width: 8, height: 8 }], target: [{ id: null, x: 0, y: 31, width: 8, height: 8 }] }
-      }
+      for (const node of nodes) lookup.get(node.id).internals.handleBounds = { source: [{ id: 'out', x: node.style.width, y: 31, width: 8, height: 8 }], target: [{ id: 'in', x: 0, y: 31, width: 8, height: 8 }] }
       adoptUserNodes(nodes, lookup, parents)
-      for (const node of nodes) {
-        assert(nodeHasDimensions(lookup.get(node.id)), `${node.data.kind} must remain visible after the controlled nodes array is rebuilt`)
-        assert(lookup.get(node.id).internals.handleBounds, `${node.data.kind} must retain its measured ports`)
-      }
+      for (const node of nodes) { assert(nodeHasDimensions(lookup.get(node.id))); assert(lookup.get(node.id).internals.handleBounds) }
       f.fixture.update()
     }
-    const references = f.flow().props.nodes.find(node => node.data.kind === 'references')
-    references.data.collapse(); f.fixture.flush()
-    f.flow().props.onNodesChange([{ type: 'dimensions', id: references.id, dimensions: { width: 340, height: 260 } }]); f.fixture.flush()
-    adoptUserNodes(f.flow().props.nodes, lookup, parents)
-    assert.equal(lookup.get(references.id).measured.height, 260)
-    assert.equal(f.flow().props.nodes.find(node => node.id === references.id).data.collapsed, false)
+    const original = f.flow().props.nodes[0]
+    original.data.toggle(); f.fixture.flush(); f.measure(); adoptUserNodes(f.flow().props.nodes, lookup, parents)
+    assert.equal(lookup.get(original.id).measured.height, 62)
+    assert.equal(f.flow().props.nodes[0].data.collapsed, true)
+    f.flow().props.nodes[0].data.toggle(); f.fixture.flush(); f.measure(); adoptUserNodes(f.flow().props.nodes, lookup, parents)
+    assert.equal(lookup.get(original.id).measured.height, 260)
   } finally { f.dispose() }
 })
 
-test('ReactFlow keeps folded reference and dataset headers and ports visible after measurement, polling, expansion and zoom', async () => {
+test('ReactFlow keeps folded direct-crop stage headers and ports visible after measurement, polling, expansion and zoom', async () => {
   const { JSDOM } = await import('jsdom')
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'https://fixture.invalid/', pretendToBeVisual: true })
   const globals = ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'SVGElement', 'Node', 'ResizeObserver', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'IS_REACT_ACT_ENVIRONMENT']
@@ -197,29 +183,29 @@ test('ReactFlow keeps folded reference and dataset headers and ports visible aft
   const paint = async () => { await act(async () => { root.render(React.createElement(ReactFlow, { ...f.flow().props, onlyRenderVisibleElements: false, children: null, onInit: value => { instance = value }, onNodesChange: changes => { f.flow().props.onNodesChange(changes); f.fixture.flush() } })); await new Promise(resolve => win.requestAnimationFrame(resolve)) }) }
   const observe = async () => { await act(async () => { for (const observer of observers) observer.flush(); f.fixture.flush() }); await paint() }
   const check = folded => {
-    for (const kind of ['references', 'dataset']) {
-      const card = win.document.querySelector(`.vc-flow-node[data-kind="${kind}"]`), wrapper = card.closest('.react-flow__node')
+    for (const kind of ['original', 'planning']) {
+      const card = win.document.querySelector(`.vc-flow-node[data-image-stage="${kind}"]`), wrapper = card.closest('.react-flow__node')
       assert.equal(win.getComputedStyle(wrapper).visibility, 'visible', `${kind} header must stay painted`)
       assert(card.querySelector('.vc-flow-node-titlebar strong').textContent)
-      assert.equal(card.dataset.collapsed, String(folded))
-      assert.equal(card.querySelectorAll('.react-flow__handle').length, kind === 'references' ? 1 : 2)
+      assert.equal(card.dataset.collapsed === 'true', folded)
+      assert.equal(card.querySelectorAll('.react-flow__handle').length, 2)
       const internal = instance.getInternalNode(wrapper.dataset.id)
       assert(internal.internals.handleBounds.source?.length, `${kind} output port must be measured`)
-      if (kind === 'dataset') assert(internal.internals.handleBounds.target?.length, 'dataset input port must be measured')
+      assert(internal.internals.handleBounds.target?.length, 'dataset input port must be measured')
     }
   }
   try {
-    f.stage('completed'); f.batches.page.batches[0].workflowSource = { modelProfileId: 'profile', references: 5, revision: 1 }; f.fixture.update()
+    f.flow().props.nodes[0].data.toggle(); f.flow().props.nodes[1].data.toggle(); f.fixture.flush()
     await paint(); await observe(); check(true)
     for (let poll = 0; poll < 3; poll++) { f.fixture.update(); await paint(); check(true) }
-    for (const kind of ['references', 'dataset']) {
-      await act(async () => { win.document.querySelector(`.vc-flow-node[data-kind="${kind}"] .vc-flow-collapse`).click(); f.fixture.flush() }); await paint()
+    for (const kind of ['original', 'planning']) {
+      await act(async () => { win.document.querySelector(`.vc-flow-node[data-image-stage="${kind}"] .vc-flow-collapse`).click(); f.fixture.flush() }); await paint()
     }
     await observe(); check(false)
     for (let poll = 0; poll < 3; poll++) { f.fixture.update(); await paint(); check(false) }
     await act(async () => { await instance.zoomTo(0.75) }); f.fixture.update(); await paint(); check(false)
-    for (const kind of ['references', 'dataset']) {
-      await act(async () => { win.document.querySelector(`.vc-flow-node[data-kind="${kind}"] .vc-flow-collapse`).click(); f.fixture.flush() }); await paint()
+    for (const kind of ['original', 'planning']) {
+      await act(async () => { win.document.querySelector(`.vc-flow-node[data-image-stage="${kind}"] .vc-flow-collapse`).click(); f.fixture.flush() }); await paint()
     }
     await observe(); check(true)
   } finally {
@@ -228,71 +214,60 @@ test('ReactFlow keeps folded reference and dataset headers and ports visible aft
   }
 })
 
-test('automatic focus follows stages until user navigation without pausing edge motion', () => {
+test('first measured image is focused once while progress and a dragged viewport retain user ownership', () => {
   const f = canvasFixture()
   try {
-    f.frames(); assert.equal(f.fits.length, 1, 'The first launch has one automatic fit')
-    const first = f.fits[0]
-    f.flow().props.onMoveStart(null); f.fixture.flush()
-    assert.ok(f.flow().props.edges.every(edge => !('motionPaused' in edge.data)))
-    f.flow().props.onMoveEnd(null, f.viewport); f.fixture.flush()
-    assert.ok(f.flow().props.edges.every(edge => !('motionPaused' in edge.data)))
-    f.stage('downloading'); f.frames(); assert.equal(f.fits.length, 2); assert.notDeepEqual(f.fits[1], first)
-    f.flow().props.onMoveStart({ type: 'pointerdown' }); f.fixture.flush()
-    f.flow().props.onMoveEnd({ type: 'pointerup' }, f.viewport); f.fixture.flush()
-    f.stage('planning'); f.frames(); assert.equal(f.fits.length, 2, 'Progress updates retain a manually positioned viewport')
+    f.frames(); assert.equal(f.fits.length, 0)
+    f.measure(); f.frames(); assert.equal(f.fits.length, 1)
+    f.flow().props.onNodeDragStart(); f.fixture.flush()
+    const first = f.flow().props.nodes[0]
+    f.flow().props.onNodesChange([{ type: 'position', id: first.id, position: { x: 150, y: 80 } }]); f.fixture.flush()
+    Object.assign(f.viewport, { x: 22, y: 44, zoom: .8 })
+    f.flow().props.onNodeDragStop(); f.fixture.flush(); f.flow().props.onMoveEnd({ type: 'pointerup' }, f.viewport)
+    f.stage('rendering'); f.measure(); f.frames(); f.stage('completed'); f.measure(); f.frames()
+    assert.equal(f.fits.length, 1)
+    assert.deepEqual(f.flow().props.nodes[0].position, { x: 150, y: 80 })
+    assert(f.flow().props.edges.every(edge => !('motionPaused' in edge.data)))
   } finally { f.dispose() }
 })
 
-test('completed wallpaper focuses delivery while completed search keeps its results', () => {
+test('a new image receives one initial focus without changing fixed stage identities', () => {
   const f = canvasFixture()
   try {
-    f.frames()
-    f.stage('completed'); f.frames()
-    assert.deepEqual(f.fits.at(-1), ['launch:planning', 'launch:reviewing'])
-    delete f.batches.page.batches[0].wallpaper
-    f.batches.page.batches[0].wallpaperRequested = false
-    f.fixture.update(); f.frames()
-    assert.equal(f.fits.at(-1).at(-1), 'launch:results')
+    f.measure(); f.frames(); const ids = f.flow().props.nodes.map(node => node.id)
+    assert(f.fits[0].some(id => id.endsWith(':final:reviewing')))
+    f.image('second-source'); f.measure(); f.frames()
+    assert.equal(f.fits.length, 2)
+    assert.deepEqual(f.flow().props.nodes.map(node => node.id), ids)
+    f.fixture.update(); f.frames(); assert.equal(f.fits.length, 2)
   } finally { f.dispose() }
 })
 
-test('a delayed automatic fit yields when the user takes over between animation frames', () => {
+test('a pending initial focus yields while the user is dragging a card', () => {
   const f = canvasFixture()
   try {
-    f.env.frame(); f.fixture.flush()
-    f.flow().props.onMoveStart({ type: 'pointerdown' }); f.fixture.flush()
-    f.env.frame(); f.fixture.flush()
+    f.measure(); f.flow().props.onNodeDragStart(); f.fixture.flush(); f.frames()
     assert.equal(f.fits.length, 0)
+    assert(f.flow().props.edges.every(edge => !('motionPaused' in edge.data)))
   } finally { f.dispose() }
 })
 
-test('only the node entrance animation clears its marker and virtualization does not replay it', () => {
-  const f = canvasFixture()
-  let node, replay
-  try {
-    const flow = f.flow(), data = flow.props.nodes[0].data, Component = flow.props.nodeTypes.workflow
-    node = componentFixture(() => Component, { data, selected: false }, f.fixture.React)
-    assert.equal(node.value.props['data-entering'], true)
-    const target = {}
-    node.value.props.onAnimationEnd({ target: {}, currentTarget: target, animationName: 'vc-workflow-enter' }); node.flush(); assert.equal(node.value.props['data-entering'], true)
-    node.value.props.onAnimationEnd({ target, currentTarget: target, animationName: 'another-animation' }); node.flush(); assert.equal(node.value.props['data-entering'], true)
-    node.value.props.onAnimationEnd({ target, currentTarget: target, animationName: 'vc-workflow-enter' }); node.flush(); assert.equal(node.value.props['data-entering'], undefined)
-    node.dispose(); node = undefined
-    replay = componentFixture(() => Component, { data, selected: false }, f.fixture.React); assert.equal(replay.value.props['data-entering'], undefined)
-  } finally { node?.dispose(); replay?.dispose(); f.dispose() }
-})
-
-test('stacked workflow nodes switch to bottom and top ports without moving the nodes', () => {
+test('direct-crop stage ports stay right and left when manually stacked without moving cards', () => {
   const f = canvasFixture()
   try {
-    f.stage('completed'); f.batches.page.batches[0].workflowSource = { modelProfileId: 'profile', references: 5, revision: 1 }; f.fixture.update()
-    f.flow().props.onNodesChange([{type:'position',id:'launch:dataset',position:{x:0,y:600}},{type:'position',id:'launch:results',position:{x:0,y:1200}}]); f.fixture.flush()
-    const flow=f.flow(), edge=flow.props.edges.find(edge=>edge.source==='launch:dataset'&&edge.target==='launch:results')
-    const source=flow.props.nodes.find(node=>node.id===edge.source), target=flow.props.nodes.find(node=>node.id===edge.target)
-    assert.equal(source.data.ports.find(port=>port.id===edge.sourceHandle).side,'bottom')
-    assert.equal(target.data.ports.find(port=>port.id===edge.targetHandle).side,'top')
-    assert.deepEqual(source.position,{x:0,y:600});assert.deepEqual(target.position,{x:0,y:1200})
+    const [first, second] = f.flow().props.nodes
+    f.flow().props.onNodesChange([{ type: 'position', id: first.id, position: { x: 0, y: 600 } }, { type: 'position', id: second.id, position: { x: 0, y: 1200 } }]); f.fixture.flush()
+    const nodes = f.flow().props.nodes, edge = f.flow().props.edges.find(edge => edge.source === first.id && edge.target === second.id)
+    assert.equal(edge.sourceHandle, 'out'); assert.equal(edge.targetHandle, 'in')
+    assert.deepEqual(nodes[0].position, { x: 0, y: 600 }); assert.deepEqual(nodes[1].position, { x: 0, y: 1200 })
+    for (const data of nodes.slice(0, 2).map(node => node.data)) {
+      const stage = componentFixture(() => f.flow().props.nodeTypes.direct, { data, selected: false }, f.fixture.React)
+      try {
+        const handles = elements(stage.value, element => element.props?.id === 'in' || element.props?.id === 'out')
+        assert.equal(handles.filter(handle => handle.props.id === 'out' && handle.props.position === 'right').length, 1)
+        assert.equal(handles.filter(handle => handle.props.id === 'in' && handle.props.position === 'left').length, 1)
+      } finally { stage.dispose() }
+    }
   } finally { f.dispose() }
 })
 
@@ -320,22 +295,14 @@ test('rework corridors retain their routed path, marker and label', () => {
   } finally { fixture.dispose(); env.restore() }
 })
 
-test('left-to-right columns keep right/left deduplicated ports', () => {
+test('collapsed stages retain measured geometry and collapse state through polling without replaying automatic focus', () => {
   const f = canvasFixture()
   try {
-    f.stage('completed'); f.batches.page.batches[0].workflowSource = { modelProfileId: 'profile', references: 5, revision: 1 }; f.fixture.update()
-    f.flow().props.onNodesChange([
-      { type: 'position', id: 'launch:dataset', position: { x: 0, y: 0 } },
-      { type: 'position', id: 'launch:results', position: { x: 420, y: 760 } },
-    ])
-    f.fixture.flush()
-    const flow = f.flow()
-    const edge = flow.props.edges.find(item => item.source === 'launch:dataset' && item.target === 'launch:results')
-    const source = flow.props.nodes.find(node => node.id === edge.source)
-    const target = flow.props.nodes.find(node => node.id === edge.target)
-    assert.equal(source.data.ports.find(port => port.id === edge.sourceHandle).side, 'right')
-    assert.equal(target.data.ports.find(port => port.id === edge.targetHandle).side, 'left')
-    assert.equal(source.data.ports.filter(port => port.type === 'source' && port.side === 'right').length, 1)
-    assert.equal(edge.data.trunkRatio, 0.5)
+    f.measure(); f.frames()
+    const node = f.flow().props.nodes[1]
+    node.data.toggle(); f.fixture.flush(); f.measure()
+    const before = f.flow().props.nodes[1]
+    for (let render = 0; render < 3; render++) { f.fixture.update(); f.frames(); const current = f.flow().props.nodes[1]; assert.equal(current.data.collapsed, true); assert.deepEqual(current.measured, { width: 440, height: 62 }); assert.deepEqual(current.position, before.position) }
+    assert.equal(f.fits.length, 1)
   } finally { f.dispose() }
 })

@@ -8,9 +8,14 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { JSDOM } from 'jsdom'
 const root = fileURLToPath(new URL('../', import.meta.url)), require = createRequire(import.meta.url)
+const bootDom = new JSDOM('<!doctype html><html><body></body></html>')
+const bootPrevious = new Map(['window', 'document'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
+Object.assign(globalThis, { window: bootDom.window, document: bootDom.window.document })
 const React = require('react'), { act } = React, { createRoot } = require('react-dom/client')
+bootDom.window.close()
+for (const [key, descriptor] of bootPrevious) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key] }
 const names = ['Modal', 'Button', 'Checkbox', 'Input', 'StateDot', 'ImageLightbox']
-const contents = names.map(name => `import {${name}} from '../../../packages/client/ui-primitives/src/${name}.tsx'`).join('\n') + `\nexport const ui={${names.join(',')}}; export {createImageStorageDialog} from './src/client/image-storage.tsx'; export {zh} from './src/client/workbench-locale.ts'`
+const contents = names.map(name => `import {${name}} from '../../../packages/client/ui-primitives/src/client/${name}.tsx'`).join('\n') + `\nexport const ui={${names.join(',')}}; export {createImageStorageDialog} from './src/client/image-storage.tsx'; export {zh} from './src/client/workbench-locale.ts'`
 const compiled = await build({ stdin: { contents, resolveDir: root, loader: 'ts' }, outfile: resolve(root, 'tests/storage-ui-memory.cjs'), bundle: true, write: false, external: ['react', 'react/*', 'react-dom', 'react-dom/*'], platform: 'node', format: 'cjs', loader: { '.css': 'empty', '.webp': 'empty' }, logLevel: 'silent' })
 const filename = resolve(root, 'tests/storage-ui-memory.cjs'), capsule = new Module(filename)
 capsule.filename = filename; capsule.paths = Module._nodeModulePaths(dirname(filename)); capsule._compile(compiled.outputFiles.find(file => file.path.endsWith('.cjs')).text, filename)
@@ -74,7 +79,7 @@ test('full clear shows original/result impacts and requires a second confirmatio
     await act(async () => button(zh.imageStorageSecondConfirm).click())
     assert.equal(button(zh.imageStorageDeleteFinal).disabled, true)
     const input = [...document.querySelectorAll('input')].find(element => element.type === 'text')
-    await act(async () => { input.value = 'DELETE'; require('react-dom/test-utils').Simulate.change(input) })
+    await act(async () => { Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, 'DELETE'); input.dispatchEvent(new window.Event('input', { bubbles: true })) })
     assert.equal(button(zh.imageStorageDeleteFinal).disabled, false)
     await act(async () => button(zh.imageStorageDeleteFinal).click())
     assert.deepEqual(calls.find(call => call.operation === 'image-storage-delete').args, { revision: 'inventory-1', confirm: true, confirmation: 'DELETE', all: true })

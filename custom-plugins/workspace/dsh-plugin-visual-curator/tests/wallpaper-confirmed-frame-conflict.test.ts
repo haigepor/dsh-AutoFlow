@@ -13,6 +13,7 @@ const sourceIntentPolicy = {
   fill: { safeOccupancy: 0.86, minimumRetainedAxis: 0.4, maximumCenterDrift: 0.08 },
 }
 const settings = wallpaperSettingsSchema.parse({ processing: resolveWallpaperProcessing(), sourceIntentPolicy, compositionPolicy: { version: 'category-aware-v2' } })
+const legacyStrictSettings = wallpaperSettingsSchema.parse({ ...settings, compositionPolicy: undefined })
 
 function portrait(focusLeft: number): WallpaperFramingObservation {
   const whole = { framing: 'whole', visibility: 'visible', preserve: ['Retain all source-visible parts.'], relationships: [] }
@@ -46,22 +47,27 @@ function unclassifiedInspection(observation: WallpaperFramingObservation) {
   }).findings
 }
 
-test('a focus correction can resolve scale-dependent fit failure without changing any frame contact', () => {
+test('legacy strict fitting can resolve scale-dependent failure with a focus correction without changing any frame contact', () => {
   for (const focusLeft of [0, 0.01]) {
     const observed = portrait(focusLeft)
-    assert.throws(() => fitWallpaperPlacement(source, observed, settings, 'subject-first-v2', [], settings.sourceIntentPolicy), error => {
+    assert.throws(() => fitWallpaperPlacement(source, observed, legacyStrictSettings, 'subject-first-v2', [], legacyStrictSettings.sourceIntentPolicy), error => {
       assert.ok(error instanceof WallpaperFramingConflictError)
       assert.ok(error.diagnostics.limits.some(limit => limit.kind === (focusLeft ? 'minimum' : 'offset')))
-      assert.equal(wallpaperConfirmedFrameConflict(error.diagnostics, observed, inspected(observed), undefined, settings), false)
+      assert.equal(wallpaperConfirmedFrameConflict(error.diagnostics, observed, inspected(observed), undefined, legacyStrictSettings), false)
       return true
     })
   }
-  assert.doesNotThrow(() => fitWallpaperPlacement(source, portrait(0.05), settings, 'subject-first-v2', [], settings.sourceIntentPolicy))
+  assert.doesNotThrow(() => fitWallpaperPlacement(source, portrait(0.2), legacyStrictSettings, 'subject-first-v2', [], legacyStrictSettings.sourceIntentPolicy))
+  for (const focusLeft of [0, 0.01, 0.05]) {
+    const current = fitWallpaperPlacement(source, portrait(focusLeft), settings, 'subject-first-v2', [], settings.sourceIntentPolicy)
+    assert.equal(current.left, 0)
+    assert.equal(current.top + Math.round(source.height * current.scale), settings.height)
+  }
 })
 
-test('local-extrema fitting proves a partial contact conflict independently of the estimated focus', () => {
-  const wholeSettings = wallpaperSettingsSchema.parse({ ...settings, sourceIntentPolicy: { ...sourceIntentPolicy, wholeSubjectSafety: 'extrema-v3' } })
-  for (const focusLeft of [0, 0.01, 0.05]) {
+test('legacy strict local-extrema fitting detects a partial contact conflict independently of the estimated focus', () => {
+  const wholeSettings = wallpaperSettingsSchema.parse({ ...legacyStrictSettings, sourceIntentPolicy: { ...sourceIntentPolicy, wholeSubjectSafety: 'extrema-v3' } })
+  for (const focusLeft of [0, 0.01, 0.05, 0.2]) {
     const observed = portrait(focusLeft)
     assert.throws(() => fitWallpaperPlacement(source, observed, wholeSettings, 'subject-first-v2', [], wholeSettings.sourceIntentPolicy), error => {
       assert.ok(error instanceof WallpaperFramingConflictError)

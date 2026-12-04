@@ -12,32 +12,6 @@ function configuration(revision: string): ConfigurationView {
   }
 }
 
-test('only mounted observers start configuration reads and refreshes', async t => {
-  let reads = 0
-  const store = createConfigurationStore({ async invoke() {
-    reads++
-    return configuration(`r${reads}`)
-  } })
-  t.after(() => store.dispose())
-  await store.refreshIfObserved()
-  assert.equal(reads, 0)
-  const first = store.observe(() => {})
-  const second = store.observe(() => {})
-  assert.equal(reads, 1)
-  await store.refreshIfObserved()
-  assert.equal(reads, 2)
-  first()
-  await store.refreshIfObserved()
-  assert.equal(reads, 3)
-  second()
-  second()
-  await store.refreshIfObserved()
-  assert.equal(reads, 3)
-  const reopened = store.observe(() => {})
-  assert.equal(reads, 4)
-  reopened()
-})
-
 test('a refresh failure leaves the last configuration visible and a later refresh clears the read error', async t => {
   let response: unknown = configuration('r1')
   const store = createConfigurationStore({ async invoke(operation, args) {

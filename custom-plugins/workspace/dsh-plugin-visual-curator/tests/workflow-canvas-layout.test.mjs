@@ -29,11 +29,11 @@ test('image stages share a top edge, leave clear horizontal ranges and preserve 
   } finally { env.restore() }
 })
 
-test('generated images keep review before clarity after measured layout, resizing and saved-position recovery', () => {
+test('generated images keep review before final delivery after measured layout, resizing and saved-position recovery', () => {
   const env = environment('review-before-clarity')
   try {
     const layout = env.render()
-    const stages = ['rendering:rendering', 'reviewing:reviewing', 'clarity:rendering', 'final:reviewing']
+    const stages = ['rendering:rendering', 'reviewing:reviewing', 'final:reviewing']
     const ids = stages.map(stage => `batch:image-step:${stage}`)
     layout.place(Object.fromEntries(ids.map((id, index) => [id, { x: index === 1 ? 1040 : index === 2 ? 520 : index * 520, y: 0 }])))
     for (const id of ids) layout.measure(id, { width: 380, height: 420 })
@@ -65,7 +65,7 @@ test('visible image steps compact stale automatic gaps while keeping dragged coo
 test('decision cards participate in measured spacing and push later automatic steps past their full width', () => {
   const env = environment('decision-spacing')
   try {
-    const layout = env.render(), stages = [['geometry', 'planning'], ['decision', 'decision'], ['rendering', 'rendering'], ['clarity', 'rendering']]
+    const layout = env.render(), stages = [['geometry', 'planning'], ['decision', 'decision'], ['rendering', 'rendering'], ['reviewing', 'reviewing']]
     const ids = stages.map(([stage, kind], index) => {
       const id = `batch:image-step:${stage}:${kind}`
       layout.position(id, kind === 'decision' ? 'planning' : kind, 'batch', { x: index === 1 ? 570 : index * 480, y: index % 2 ? 96 : 0 }, index)
@@ -177,6 +177,7 @@ test('adding the clarity step preserves historical positions, collapse state and
     }
     initial.setCollapsed({ 'batch:image-step:reviewing:reviewing': true }); initial.save({ x: -42, y: 110, zoom: .7 })
     const before = env.read(), reopened = env.reopen()(), id = 'batch:image-step:clarity:rendering'
+    for (const [stage, kind] of stages) reopened.measure(`batch:image-step:${stage}:${kind}`, { width: 380, height: 420 })
     const at = reopened.position(id, 'rendering', 'batch', { x: 1920, y: 20 }); reopened.save()
     const after = env.read()
     for (const [key, position] of Object.entries(before.positions)) assert.deepEqual(after.positions[key], position)
@@ -248,7 +249,9 @@ test('manual siblings clamp resize and explicit arrangement releases their posit
     assert.equal(env.read().sizes['batch:results'].width, 560)
     assert.deepEqual(env.read().positions['batch:planning'], pinned)
     assert.deepEqual(env.read().manual, ['batch:planning'])
-    const reopened = env.reopen()(); reopened.arrange(nodes)
+    const reopened = env.reopen()()
+    for (const node of nodes) reopened.measure(node.id, dimensions(node.kind))
+    reopened.arrange(nodes)
     assert.deepEqual(env.read().manual, [])
     reopened.resize('batch:results', { width: 1200, height: 420 }); reopened.reconcile()
     assert.equal(env.read().sizes['batch:results'].width, 1200)
@@ -330,6 +333,7 @@ test('legacy manual groups keep their coordinates even when they already overlap
   try {
     const layout = env.render(); layout.reconcile()
     assert.deepEqual(env.read().positions, positions)
+    for (const lane of ['visible', 'history']) for (const kind of kinds) layout.measure(`${lane}:${kind}`, dimensions(kind))
     layout.arrange(kinds.map(kind => ({ id: `visible:${kind}`, kind, row: 0 })))
     for (const kind of kinds) assert.deepEqual(env.read().positions[`history:${kind}`], positions[`history:${kind}`])
     assertNoOverlap(env.read()); assert.equal(storage.get('visual-curator:workflow-canvas:v6:fixture'), old)
@@ -384,6 +388,8 @@ test('planning image cards stay in their batch, preserve manual positions and ar
     assert.deepEqual(layout.position(cards[1].id, 'planning', 'batch', { x: 2020, y: 860 }), { x: 2100, y: 1500 })
     const reopened = env.reopen()()
     assert.deepEqual(reopened.position(cards[1].id, 'planning', 'batch', { x: 2020, y: 860 }), { x: 2100, y: 1500 })
+    for (const node of nodes) reopened.measure(node.id, dimensions(node.kind))
+    for (const card of cards) reopened.measure(card.id, { width: 380, height: 420 })
     reopened.arrange([...nodes, ...cards])
     const saved = env.read(), visible = [...nodes, ...cards].map(node => ({ id: node.id, ...saved.positions[node.id], ...(node.imageSlot === undefined ? dimensions(node.kind) : { width: 380, height: 420 }) }))
     for (let i = 0; i < visible.length; i++) for (let j = i + 1; j < visible.length; j++) assert.equal(overlaps(visible[i], visible[j]), false, `${visible[i].id} overlaps ${visible[j].id}`)

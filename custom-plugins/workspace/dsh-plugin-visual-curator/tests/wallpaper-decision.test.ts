@@ -19,7 +19,8 @@ const images = ['source', 'wheel-detail', 'sign-detail']
 const parse = () => wallpaperDecisionOutputSchema('source', 2, concerns, ['continue_current_plan', 'inspect_region', 'replan', 'manual_review'], images)
 
 test('new decision limits are bounded while legacy settings, prompts and image histories receive no defaults', () => {
-  assert.deepEqual(wallpaperDecisionSettingsSchema.parse({}), { version: 'wallpaper-decision-v1', enabled: true, maxRoundsPerImage: 2, maxDetailRequests: 1 })
+  assert.deepEqual(wallpaperDecisionSettingsSchema.parse({}), { version: 'wallpaper-decision-v1', enabled: false, maxRoundsPerImage: 2, maxDetailRequests: 0 })
+  assert.deepEqual(wallpaperDecisionSettingsSchema.parse({ enabled: true, maxDetailRequests: 1 }), { version: 'wallpaper-decision-v1', enabled: true, maxRoundsPerImage: 2, maxDetailRequests: 1 })
   assert.equal(wallpaperDecisionSettingsSchema.parse({ enabled: false, maxDetailRequests: 0 }).enabled, false)
   assert.equal(wallpaperSettingsSchema.parse({}).decision, undefined)
   assert.equal(wallpaperItemSchema.parse({ imageVersionId: 'source', familyId: 'family', status: 'queued' }).decisions, undefined)

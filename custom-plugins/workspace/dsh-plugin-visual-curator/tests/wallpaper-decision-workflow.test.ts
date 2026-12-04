@@ -10,7 +10,7 @@ import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { type ImageGenerationTask } from '@deepseek-ai/dsh-llm'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import LocalAttachmentStore from '../../../../packages/attachment/attachment-local/src/index.ts'
-import { serviceFixture } from './helpers/service-fixture.ts'
+import { serviceFixture, registerFixtureImageCatalog } from './helpers/service-fixture.ts'
 import { RunEngine, dataOf, specOf, toJson, executionSchema } from '../src/host/runtime.ts'
 import { WallpaperWorkflows } from '../src/host/wallpaper-workflow.ts'
 import { contentDigest } from '../src/domain/repository.ts'
@@ -54,6 +54,7 @@ function answer(packet: Packet, action: WallpaperDecisionAction, extent: 'comple
 
 async function fixture(scenario: Scenario = 'held', rounds = 2, options: { autoDecision?: boolean; maxReworks?: number; shrinkReplan?: boolean; singleImage?: boolean; failFirstContinuedReview?: boolean; decisionMaxImages?: number } = {}) {
   const f = await serviceFixture(), context = new Context(), llm = new LlmRuntime(context), attachments = new LocalAttachmentStore(context, { dshHome: f.root })
+  registerFixtureImageCatalog(context, llm, 'isolated-decision-images', ['isolated-image-model'])
   f.host.llm = llm; f.host.attachments = attachments
   f.service.config.wallpaper.concurrency = 1; f.service.config.wallpaper.maxReworks = options.maxReworks ?? 0
   f.service.config.wallpaper.imageProvider = 'isolated-decision-images'; f.service.config.wallpaper.imageModel = 'isolated-image-model'
@@ -299,7 +300,7 @@ test('cancelled current work can be removed while superseded paused snapshots an
     assert.equal(t.f.domain.require('run', paused.id).status, 'paused')
     assert.equal(t.f.domain.require('run', current.id).status, 'cancelled'); assert.equal(t.starts, 0)
     await assert.rejects(t.f.action('wallpaper-control',{runId:paused.id,command:'resume'}),{code:'constraint-conflict'})
-    await assert.rejects(t.f.action('run-control',{runId:paused.id,command:'resume'}),{code:'constraint-conflict'})
+    await assert.rejects(t.f.action('run-control',{runId:paused.id,command:'resume'}),{code:'invalid-input',stage:'action'})
     await assert.rejects(t.f.action('wallpaper-continue',{runId:current.id,operationId:'do-not-restart-cancelled'}),{code:'constraint-conflict'})
     assert.equal(t.starts,0)
     assert.deepEqual({status:list.batches[0]!.wallpaper.status,removable:list.batches[0]!.removable,attention:list.batches[0]!.wallpaper.attention,remainingBatches:0,
@@ -596,13 +597,13 @@ test('a decision replan forwards guidance, retains every original protection reg
   } finally { await t.cleanup() }
 })
 
-test('a new batch freezes the default decision policy and automatically routes an unresolved detail', async () => {
+test('a new batch freezes disabled decision routing and retains an unresolved detail for review', async () => {
   const t = await fixture('held', 2, { autoDecision: true })
   try {
     const settings = wallpaperSettingsSchema.parse(specOf(t.before).fixed.wallpaper), prompts = wallpaperPromptBundleSchema.parse(specOf(t.before).fixed.prompts)
-    assert.equal(settings.decision?.enabled, true); assert.equal(settings.decision.maxRoundsPerImage, 2)
-    assert.equal(prompts.decision?.version, 'wallpaper-decision-v2'); assert.equal(t.initialDecisionPackets.length, 1)
-    assert.equal(t.state.items[0]!.decisions?.[0]?.response?.action.kind, 'manual_review')
+    assert.equal(settings.decision?.enabled, false); assert.equal(settings.decision.maxRoundsPerImage, 2)
+    assert.equal(prompts.decision?.version, 'wallpaper-decision-v2'); assert.equal(t.initialDecisionPackets.length, 0)
+    assert.equal(t.state.items[0]!.decisions?.length ?? 0, 0)
     assert.notEqual(t.state.items[0]!.status, 'passed'); assert.equal(t.state.items[1]!.status, 'passed')
     assert.equal(t.starts, 0)
   } finally { await t.cleanup() }

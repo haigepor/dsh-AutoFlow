@@ -114,15 +114,21 @@ test('a preserved held award follows the accepted portrait scale without weakeni
   assert.deepEqual(accepted.actualLayout.regions.find(region => region.entityId === part.entityId)?.rect, part.rect)
   assert.deepEqual(accepted.practicalReview?.sourcePreservation, output.sourcePreservation)
 
-  output.uncertainties = ['The glasses frame is difficult to see in the full image.']
   output.inspection = { sourceRect: focus, outputRect: focus, question: 'Does the final portrait preserve the source glasses frame?' }
-  const uncertain = assess()
-  assert.equal(wallpaperVerdict(uncertain), 'needs-review')
-  assert.equal(wallpaperVerdict(applyWallpaperCriticalDetail(uncertain, accepted, settings, 'detail', sourceLayout)), 'pass', 'Resolving an unrelated detail should preserve the observed action-part scale')
+  for (const uncertainty of ['The glasses frame is difficult to see in the full image.', 'The glasses frame is hard to make out in the full image.', '眼镜框在全图里难以看清。']) {
+    output.uncertainties = [uncertainty]
+    const uncertain = assess()
+    assert.equal(wallpaperVerdict(uncertain), 'needs-review', uncertainty)
+    assert.equal(wallpaperVerdict(applyWallpaperCriticalDetail(uncertain, accepted, settings, 'detail', sourceLayout)), 'pass', 'Resolving an unrelated detail should preserve the observed action-part scale')
+  }
   output.uncertainties = []
   delete output.inspection
 
   part.rect.height = 0.084
+  const smallerEstimate = assess()
+  assert.equal(wallpaperVerdict(smallerEstimate), 'pass')
+  assert.ok(smallerEstimate.layoutWarnings.includes('action-part-too-small:Held award'), 'A clean visual review keeps a 71 percent diagonal estimate advisory')
+  part.rect.height = 0.052
   assert.ok(assess().layoutChecks.includes('action-part-too-small:Held award'), 'A substantially shortened award still fails geometry even when the visual response misses it')
   part.rect.height = 0.104
   part.rect.x = 0.83

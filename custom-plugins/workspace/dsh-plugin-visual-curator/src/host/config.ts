@@ -12,7 +12,7 @@ const positive = z.number().int().positive()
 export const limitsSchema = z.object({
   sourcingDefaultTargetPassedCount: positive.max(50).default(10),
   sourcingDefaultSearchMode: z.enum(['hybrid', 'keyword', 'visual']).default('hybrid'),
-  sourcingHybridVisualRatio: z.number().min(0.1).max(0.9).default(0.5),
+  sourcingHybridVisualRatio: z.number().min(0.1).max(0.9).default(0.65),
   sourcingVisualSeedLimit: positive.max(6).default(3),
   sourcingHistoryMaxEntries: positive.max(20_000).default(2000),
   sourcingDuplicateSkipPages: positive.max(20).default(5),
@@ -24,6 +24,8 @@ export const limitsSchema = z.object({
   sourcingPreviewReasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'max']).default('low'),
   sourcingReviewReferenceSamples: z.number().int().min(0).max(8).default(4),
   sourcingOutputRepairAttempts: z.number().int().min(0).max(3).default(1),
+  sourcingExecutionMaxTextChars: positive.max(20_000_000).default(2_000_000),
+  sourcingActivityPreviewChars: positive.max(1000).default(160),
   sourcingDefaultOrientation: z.enum(['any', 'portrait', 'landscape', 'squarish']).default('portrait'),
   maxVisionCalls: positive.default(100), maxSearchPages: positive.default(10), maxCandidates: positive.default(200),
   maxDownloadBytes: positive.default(500 * 1024 * 1024), maxCropCandidatesPerImage: positive.default(3),
@@ -183,6 +185,10 @@ export function resolveCurrentConfig(input: unknown): CuratorConfig {
   config.limits.imageCatalogFailureTtlMs ??= 30_000
   config.limits.originalDownloadTimeoutMs ??= 300_000
   config.limits.originalDownloadIdleTimeoutMs ??= 60_000
+  config.limits.searchVisualSeedLimit ??= 4
+  config.limits.searchRelatedSeedMinSimilarity ??= 0.7
+  config.limits.searchRelatedPerSeedLimit ??= 8
+  config.source.unsplash.searchOrderBy ??= 'relevant'
   config.vision.backend ??= 'native'
   if (config.vision.backend === 'native') config.vision.useModelDefaults ??= true
   if (config.vision.useModelDefaults !== true && saved.vision.reasoningEffort === undefined) config.vision.reasoningEffort = 'high'

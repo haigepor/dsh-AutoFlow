@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Locator } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
+import { z } from 'zod'
+import { documentarySkill, sourcingSkillSchema } from '../../../custom-plugins/workspace/dsh-plugin-visual-curator/src/shared/sourcing.ts'
 import { launchWebScaffold, watchConsole } from './scaffold.ts'
 import { PLUGIN_TOGGLE_SETTLE_MS, ZH_BROWSER_LOCALE } from './support.ts'
 
@@ -17,7 +19,14 @@ const negative = ['plugin-logo-v2.webp'], ungraded = ['reference-unavailable-v1.
 async function importSkillSamples(scaffold: Awaited<ReturnType<typeof launchWebScaffold>>) {
   const sampleAssets = new URL('../../../custom-plugins/workspace/dsh-plugin-visual-curator/assets/', import.meta.url)
   const webAssets = new URL('../public/assets/', import.meta.url)
-  let revision = 1
+  const saved = z.object({ value: z.object({ skill: sourcingSkillSchema }) })
+  const created = await scaffold.hostFetch('/api/visual-curator/data', {
+    method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(scaffold.baseUrl).origin },
+    body: JSON.stringify({ operation: 'sourcing-skill-save', args: { criteria: documentarySkill.criteria } }),
+  })
+  const createdBody = await created.text()
+  expect(created.ok, createdBody).toBe(true)
+  let { skill } = saved.parse(JSON.parse(createdBody)).value
   for (const [role, grade, names] of [
     ['positive', 'S', namesS], ['positive', 'A', namesA], ['negative', 'S', negative], ['negative', undefined, ungraded],
   ] as const) {
@@ -25,23 +34,13 @@ async function importSkillSamples(scaffold: Awaited<ReturnType<typeof launchWebS
     const response = await scaffold.hostFetch('/api/visual-curator/data', {
       method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(scaffold.baseUrl).origin },
       body: JSON.stringify({ operation: 'sourcing-skill-add-samples', args: {
-        id: 'documentary', revision, role, grade, files,
+        id: skill.id, revision: skill.revision, role, grade, files,
       } }),
     })
     const body = await response.text()
     expect(response.ok, body).toBe(true)
-    revision = (JSON.parse(body) as { value: { skill: { revision: number } } }).value.skill.revision
+    skill = saved.parse(JSON.parse(body)).value.skill
   }
-}
-
-function visibleSampleNames(track: Locator) {
-  return track.evaluate((list) => {
-    const bounds = list.getBoundingClientRect()
-    return [...list.querySelectorAll('button')].filter((button) => {
-      const rect = button.getBoundingClientRect()
-      return rect.width > 0 && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1
-    }).map(button => button.textContent?.trim())
-  })
 }
 
 it('shows native Visual Curator details and artwork without mounting the removed workbench', async () => {
@@ -133,15 +132,23 @@ it('opens the five-view Visual Curator sourcing workbench with desktop inspector
   expect(await search.getAttribute('aria-current')).toBe('page')
   const inspector = workbench.locator('.vc-sourcing-inspector')
   const toggleInspector = workbench.locator('.vc-sourcing-inspector-toggle')
+  const expectInspectorClosed = async () => {
+    await expect.poll(() => inspector.evaluate((element) => {
+      const rect = element.getBoundingClientRect()
+      return element.getAttribute('aria-hidden') === 'true' && element.hasAttribute('inert') && (rect.width <= 1 || rect.height === 0)
+    }), settle).toBe(true)
+    expect(await toggleInspector.getAttribute('aria-expanded')).toBe('false')
+  }
   await toggleInspector.waitFor()
-  await inspector.waitFor({ state: 'hidden' })
-  expect(await toggleInspector.getAttribute('aria-expanded')).toBe('false')
-  await workbench.locator('.vc-sourcing-search').getByText('人文纪实', { exact: true }).waitFor()
-  await capture('search-desktop')
-  await toggleInspector.click()
   await inspector.waitFor({ state: 'visible' })
   expect(await toggleInspector.getAttribute('aria-expanded')).toBe('true')
-  for (const rule of ['R1', 'R2', 'R3', 'R4']) await inspector.getByText(rule, { exact: true }).waitFor()
+  await workbench.getByRole('button', { name: '风格 Skill', exact: true }).click()
+  await page.getByRole('menuitem', { name: '人文纪实', exact: true }).click()
+  await workbench.locator('.vc-sourcing-search').getByText('人文纪实', { exact: true }).waitFor()
+  await workbench.getByRole('button', { name: '本地图片', exact: true }).waitFor()
+  await capture('search-desktop')
+  await inspector.getByRole('heading', { name: '找图任务', exact: true }).waitFor()
+  await inspector.getByText('暂无任务', { exact: true }).waitFor()
   expect(await inspector.getByText('选择候选图片，查看大图及审核依据').count()).toBe(0)
   const columns = await workbench.locator('.vc-sourcing-sidebar, .vc-sourcing-search, .vc-sourcing-inspector').evaluateAll(elements =>
     elements.map(element => ({ left: element.getBoundingClientRect().left, right: element.getBoundingClientRect().right })))
@@ -149,78 +156,63 @@ it('opens the five-view Visual Curator sourcing workbench with desktop inspector
   expect(sidebar!.right).toBeLessThanOrEqual(center!.left)
   expect(center!.right).toBeLessThanOrEqual(right!.left)
   await capture('search-inspector-desktop')
-  await inspector.getByRole('button', { name: '收起候选详情' }).click()
-  await inspector.waitFor({ state: 'hidden' })
+  await inspector.getByRole('button', { name: '收起任务栏' }).click()
+  await expectInspectorClosed()
   await expect.poll(() => toggleInspector.evaluate(button => button === document.activeElement), settle).toBe(true)
 
   await navigation.getByRole('button', { name: '找图技能库', exact: true }).click()
   const skills = workbench.locator('.vc-sourcing-skills')
-  await skills.locator('.vc-skills-strip').getByRole('button', { name: /人文纪实/ }).waitFor()
+  await skills.getByRole('button', { name: '人文纪实', exact: true }).click()
   await skills.getByRole('heading', { name: '基本信息' }).waitFor()
-  const pane = skills.locator('.vc-skills-samples-pane')
-  const rowS = pane.locator('[data-grade="S"]'), rowA = pane.locator('[data-grade="A"]')
-  const trackS = rowS.locator('.vc-grade-track'), trackA = rowA.locator('.vc-grade-track')
-  const expectFirstPair = async (track: Locator, names: readonly string[]) => {
-    await expect.poll(() => visibleSampleNames(track), settle).toEqual(names.slice(0, 2))
-    await expect.poll(() => track.locator('img').evaluateAll(images => images.slice(0, 2).filter(image =>
-      image instanceof HTMLImageElement && image.naturalWidth > 0 && image.getBoundingClientRect().height > 0).length), settle).toBe(2)
-  }
-  await expectFirstPair(trackS, namesS)
-  await expectFirstPair(trackA, namesA)
-  const [editor, samplePane] = await Promise.all([skills.locator('form').boundingBox(), pane.boundingBox()])
-  expect(editor!.x + editor!.width).toBeLessThanOrEqual(samplePane!.x)
-  expect(samplePane!.y + samplePane!.height).toBeLessThanOrEqual(editor!.y + editor!.height + 2)
-  expect((await rowS.boundingBox())!.y).toBeLessThan((await rowA.boundingBox())!.y)
-  await capture('skills-desktop')
-  await rowS.getByRole('button', { name: '下一组缩略图' }).click()
-  await expect.poll(() => visibleSampleNames(trackS), settle).toEqual(namesS.slice(1))
-  expect(await visibleSampleNames(trackA)).toEqual(namesA.slice(0, 2))
-  await rowA.getByRole('button', { name: '下一组缩略图' }).click()
-  await expect.poll(() => visibleSampleNames(trackA), settle).toEqual(namesA.slice(1))
-  expect(await visibleSampleNames(trackS)).toEqual(namesS.slice(1))
-
-  const sampleTabs = skills.getByRole('tablist', { name: '样图角色' })
-  await sampleTabs.getByRole('tab', { name: '反例' }).click()
-  expect(await sampleTabs.getByRole('tab', { name: '反例' }).getAttribute('aria-selected')).toBe('true')
-  expect(await visibleSampleNames(trackS)).toEqual(negative)
-  expect(await rowA.getByRole('button', { name: /^查看 / }).count()).toBe(0)
-  await sampleTabs.getByRole('tab', { name: '正例' }).click()
+  const strip = skills.locator('.vc-skills-sample-strip-grid')
+  expect(await strip.locator('li').count()).toBe(6)
+  expect(await strip.locator('li[data-grade="S"]').count()).toBe(4)
+  expect(await strip.locator('li[data-grade="A"]').count()).toBe(2)
   const openPhoto = (area: Locator) => area.getByRole('button', { name: `查看 ${photoName}`, exact: true })
-  const thumbnailWidth = () => openPhoto(rowS).locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)
+  const thumbnailWidth = () => openPhoto(strip).locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)
   await expect.poll(thumbnailWidth, settle).toBeGreaterThan(0)
   expect(await thumbnailWidth()).toBeLessThan(1983)
-  await openPhoto(rowS).click()
-  const lightbox = page.getByRole('dialog', { name: '样图预览', exact: true })
+  await capture('skills-desktop')
+  await openPhoto(strip).click()
+  const lightbox = page.locator('.vc-sample-preview-modal')
   const fullPhoto = lightbox.getByRole('img', { name: photoName, exact: true })
   await expect.poll(() => fullPhoto.evaluate((image: HTMLImageElement) => image.naturalWidth), settle).toBe(1983)
   await capture('skills-preview-desktop')
   await page.keyboard.press('Escape')
   await lightbox.waitFor({ state: 'hidden' })
-  await expect.poll(() => openPhoto(rowS).evaluate(button => button === document.activeElement), settle).toBe(true)
+  await expect.poll(() => openPhoto(strip).evaluate(button => button === document.activeElement), settle).toBe(true)
 
-  const viewAll = pane.getByRole('button', { name: '查看全部', exact: true })
-  await viewAll.click()
-  const gallery = page.getByRole('dialog', { name: '全部样图', exact: true })
-  const filters = gallery.getByRole('group', { name: '评级筛选' })
-  const cards = gallery.getByRole('button', { name: /^查看 / })
-  await expect.poll(() => cards.allTextContents(), settle).toEqual([...namesS, ...namesA, ...negative, ...ungraded])
-  for (const [label, names] of [['A', namesA], ['未评级', ungraded], ['S', [...namesS, ...negative]]] as const) {
-    const filter = filters.getByRole('button', { name: label, exact: true })
-    await filter.click()
-    expect(await filter.getAttribute('aria-pressed')).toBe('true')
+  const detailTabs = skills.getByRole('tablist', { name: '技能详情分区' })
+  await detailTabs.getByRole('tab', { name: /^样图库/ }).click()
+  const library = skills.locator('.vc-skills-library-grid')
+  const sampleTabs = skills.getByRole('tablist', { name: '样图角色' })
+  const filters = skills.getByRole('group', { name: '评级筛选' })
+  const cards = library.locator('.vc-sample-thumbnail')
+  const filter = (label: string) => filters.getByRole('button').filter({ hasText: new RegExp('^' + label) })
+  await expect.poll(() => cards.allTextContents(), settle).toEqual([...namesS, ...namesA])
+  for (const [label, names] of [['A', namesA], ['S', namesS]] as const) {
+    await filter(label).click()
+    expect(await filter(label).getAttribute('aria-pressed')).toBe('true')
     expect(await cards.allTextContents()).toEqual(names)
   }
+  await sampleTabs.getByRole('tab', { name: '反例' }).click()
+  expect(await cards.allTextContents()).toEqual(negative)
+  await filter('未评级').click()
+  expect(await cards.allTextContents()).toEqual(ungraded)
+  await filter('全部').click()
+  expect(await cards.allTextContents()).toEqual([...negative, ...ungraded])
+  await sampleTabs.getByRole('tab', { name: '正例' }).click()
+  expect(await cards.allTextContents()).toEqual([...namesS, ...namesA])
+  await filter('S').click()
   await capture('skills-gallery-desktop')
-  await openPhoto(gallery).click()
+  await openPhoto(library).click()
   await fullPhoto.waitFor()
-  await lightbox.getByRole('button', { name: '下一张图片' }).click()
+  await lightbox.locator('.vc-sample-preview-next').click()
   await lightbox.getByRole('img', { name: namesS[1], exact: true }).waitFor()
   await page.keyboard.press('Escape')
   await lightbox.waitFor({ state: 'hidden' })
-  await expect.poll(() => openPhoto(gallery).evaluate(button => button === document.activeElement), settle).toBe(true)
-  expect(await filters.getByRole('button', { name: 'S', exact: true }).getAttribute('aria-pressed')).toBe('true')
-  await page.keyboard.press('Escape')
-  await gallery.waitFor({ state: 'hidden' })
+  await expect.poll(() => openPhoto(library).evaluate(button => button === document.activeElement), settle).toBe(true)
+  expect(await filter('S').getAttribute('aria-pressed')).toBe('true')
 
   await navigation.getByRole('button', { name: '直接裁剪', exact: true }).click()
   await workbench.locator('.vc-crop-workbench-body:not([hidden])').waitFor()
@@ -235,43 +227,58 @@ it('opens the five-view Visual Curator sourcing workbench with desktop inspector
   const settings = workbench.locator('.vc-sourcing-settings-page')
   const tabs = settings.getByRole('tablist').first()
   const visionTab = tabs.getByRole('tab', { name: '视觉模型' })
+  const sourceTab = tabs.getByRole('tab', { name: '图库来源' })
   await visionTab.waitFor()
   expect(await tabs.getByRole('tab').count()).toBe(3)
   expect(await visionTab.getAttribute('aria-selected')).toBe('true')
   expect(await settings.locator('input[type="password"]:visible').count()).toBe(0)
   await capture('settings-vision-desktop')
-  await tabs.getByRole('tab', { name: '图库来源' }).click()
-  await settings.locator('.vc-gallery-settings').waitFor()
+  await sourceTab.click()
+  const accounts = settings.locator('.vc-gallery-settings')
+  await accounts.waitFor()
+  await accounts.getByRole('button', { name: '添加账号', exact: true }).waitFor()
+  expect(await accounts.locator('input[type="password"]').count()).toBe(0)
   await capture('settings-source-desktop')
   await tabs.getByRole('tab', { name: '生图来源' }).click()
   await settings.locator('.vc-image-settings-grid').waitFor()
-
+  await accounts.waitFor({ state: 'hidden' })
   await search.click()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect.poll(() => workbench.evaluate(element => element.scrollWidth <= element.clientWidth), settle).toBe(true)
-  await inspector.waitFor({ state: 'hidden' })
+  await expectInspectorClosed()
   await capture('search-mobile')
   await toggleInspector.click()
-  await inspector.getByText('R4', { exact: true }).waitFor()
-  await inspector.getByRole('button', { name: '收起候选详情' }).click()
-  await inspector.waitFor({ state: 'hidden' })
+  await inspector.getByRole('heading', { name: '找图任务', exact: true }).waitFor()
+  await inspector.getByRole('button', { name: '收起任务栏' }).click()
+  await expectInspectorClosed()
   await navigation.getByRole('button', { name: '找图技能库', exact: true }).click()
   await expect.poll(() => skills.evaluate(element => element.scrollWidth <= element.clientWidth), settle).toBe(true)
-  await expectFirstPair(trackS, namesS)
-  await expectFirstPair(trackA, namesA)
-  const [mobileEditor, mobilePane] = await Promise.all([skills.locator('form').boundingBox(), pane.boundingBox()])
-  expect(mobileEditor!.y + mobileEditor!.height).toBeLessThanOrEqual(mobilePane!.y + 1)
-  await pane.scrollIntoViewIfNeeded()
-  await capture('skills-mobile')
-  await viewAll.click()
-  await gallery.waitFor()
-  await expect.poll(() => gallery.evaluate(element => element.scrollWidth <= element.clientWidth
-    && element.getBoundingClientRect().right <= window.innerWidth), settle).toBe(true)
+  await library.waitFor()
+  expect(await cards.allTextContents()).toEqual(namesS)
+  await expect.poll(() => library.evaluate(element => element.scrollWidth <= element.clientWidth), settle).toBe(true)
   await capture('skills-gallery-mobile')
+  await openPhoto(library).click()
+  await expect.poll(() => fullPhoto.evaluate((image: HTMLImageElement) => image.naturalWidth), settle).toBe(1983)
+  await expect.poll(() => lightbox.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    return element.scrollWidth <= element.clientWidth && rect.left >= 0 && rect.right <= window.innerWidth
+  }), settle).toBe(true)
+  await capture('skills-preview-mobile')
   await page.keyboard.press('Escape')
-  await gallery.waitFor({ state: 'hidden' })
+  await lightbox.waitFor({ state: 'hidden' })
+  await expect.poll(() => openPhoto(library).evaluate(button => button === document.activeElement), settle).toBe(true)
   await navigation.getByRole('button', { name: '设置', exact: true }).click()
   await expect.poll(() => settings.evaluate(element => element.scrollWidth <= element.clientWidth), settle).toBe(true)
+  await settings.getByRole('button', { name: '添加 API Key', exact: true }).click()
+  const keyDialog = page.getByRole('dialog', { name: '添加 API Key', exact: true })
+  await keyDialog.waitFor()
+  await expect.poll(() => keyDialog.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    return element.scrollWidth <= element.clientWidth && rect.left >= 0 && rect.right <= window.innerWidth
+  }), settle).toBe(true)
+  await capture('settings-key-dialog-mobile')
+  await keyDialog.getByRole('button', { name: '取消', exact: true }).click()
+  await keyDialog.waitFor({ state: 'hidden' })
   expect(tripwire.pageErrors).toEqual([])
   expect(tripwire.warnings).toEqual([])
 }, 180_000)

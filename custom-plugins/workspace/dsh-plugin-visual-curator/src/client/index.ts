@@ -154,7 +154,7 @@ function createEntry() {
         }, read: transport.invoke })
         ctx.effect(() => () => gallery.dispose(), 'Visual Curator gallery cache')
         const actions: WorkbenchProps['actions'] = {
-          directCrop: transport.invoke, liveConversation, batchSidebar,
+          directCrop: transport.invoke, followSourcingExecution: transport.followSourcingExecution, liveConversation, batchSidebar,
           reload: store.reload, saveConfiguration: store.save, getConfiguration: () => store.getSnapshot().configuration,
           pickLocalReferences: (kind, signal, title) => transport.invoke('local-reference-pick', { kind, title }, signal),
           galleryRead: gallery.read,

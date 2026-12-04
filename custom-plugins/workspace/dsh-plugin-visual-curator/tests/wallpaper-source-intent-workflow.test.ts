@@ -17,6 +17,7 @@ import { runSchema } from '../src/shared/model.ts'
 import { backgroundResolutionSettingsSchema } from '../src/shared/background-resolution.ts'
 import { resolveWallpaperProcessing, wallpaperRepairPolicySchema } from '../src/shared/wallpaper-policy.ts'
 import { completeCanvasWallpaperPrompts } from '../src/shared/wallpaper-prompts.ts'
+import { wallpaperSourceReplanSchema } from '../src/shared/wallpaper-source-intent.ts'
 import { wallpaperSettingsSchema, wallpaperStateSchema, wallpaperStoredSourceReviewV4Schema, wallpaperPlanSchema, wallpaperGenerationInputSchema, type WallpaperState } from '../src/shared/wallpaper.ts'
 import { serviceFixture } from './helpers/service-fixture.ts'
 
@@ -117,7 +118,7 @@ async function sourceWorkflow(t: TestContext, result: ReviewResult = 'pass', unc
         ...(fields.includes('handAssessments') ? { handAssessments: [{ entityId: 'portrait', kind: 'person', left: { kind: 'ordinary' }, right: { kind: 'ordinary' } }] } : {}),
         ...(fields.includes('presentationAssessments') ? { presentationAssessments: [{ entityId: 'portrait', kind: 'independent', evidence: 'The portrait is the sole focal subject in the original scene.' }] } : {}),
         ...(historical ? {} : { sourceMedium: 'photograph', ...(legacyPlacement ? {} : { actionPartIds: actionPart ? [actionPart.entityId] : [] }) }), priorities: ['Keep the original smile and glasses.'], anchors: ['Continue the same dark blue stage.'], truncations: [], uncertainties: [],
-        objectRoles: [{ entityId: 'portrait', name: 'Portrait', role: 'primary', safetyClass: 'general', evidence: 'This is the single focal subject.', rect: subjectRect, sourceEdges: [], ...(historical ? {} : { sourceIntent: { framing: uncertainSource ? 'uncertain' : 'partial', visibility: 'occluded', preserve: ['Keep the original smile, glasses and clothing.'], relationships: ['The original lectern occludes the lower body.'], ...(uncertainSource ? {} : { layoutFocus: sourceFocus }) } }) },
+        objectRoles: [{ entityId: 'portrait', name: 'Portrait', role: 'primary', safetyClass: 'general', evidence: 'This is the single focal subject.', rect: subjectRect, sourceEdges: [], ...(historical ? {} : { sourceIntent: { framing: uncertainSource ? 'uncertain' : 'partial', visibility: uncertainSource ? 'uncertain' : 'occluded', preserve: ['Keep the original smile, glasses and clothing.'], relationships: ['The original lectern occludes the lower body.'], ...(uncertainSource ? {} : { layoutFocus: sourceFocus }) } }) },
           ...(actionPart ? [{ ...actionPart, role: 'critical-part', evidence: 'The subject holds the visible award.', sourceEdges: [], sourceIntent: { framing: 'whole', visibility: 'visible', preserve: ['Keep the visible award.'], relationships: ['The award remains in the subject’s hand.'] } }] : [])],
         regions: [{ entityId: 'portrait', name: 'Portrait', role: 'subject', rect: subjectRect }, ...(actionPart ? [{ ...actionPart, role: 'critical' }] : [])], reason: 'Retain the source view and keep its focal upper body prominent.', editPrompt: 'Extend only the dark blue stage; keep the upper-body framing and do not reveal legs.' }
     } else {
@@ -287,16 +288,16 @@ test('current review derives a feasible reference without editing an oversized h
   assert.equal(w.requests.length, 1)
 })
 
-test('current review measures the saved candidate when the frozen left frame contact has no feasible safe-area fit', async t => {
+test('current review measures the saved candidate when the frozen top frame contact has no feasible safe-area fit', async t => {
   const w = await sourceWorkflow(t, 'historical-size'), runId = await w.start()
   const saved = w.state(), prior = saved.items[0]?.attempts.at(-1)
   const object = prior?.plan.objectRoles?.[0], region = prior?.plan.regions[0]
   assert.ok(prior?.outputId && object?.sourceIntent && region)
-  object.rect = { ...object.rect, x: 0, width: object.rect.x + object.rect.width }
-  object.sourceEdges = ['left']
+  object.rect = { ...object.rect, y: 0, height: object.rect.y + object.rect.height }
+  object.sourceEdges = ['top']
   object.sourceIntent.visibility = 'frame-cropped'
   region.rect = object.rect
-  prior.plan.placement.left = 0
+  prior.plan.placement.top = 0
   await w.replaceState(saved)
   const preservedParent = contentDigest(w.f.domain.require('run', runId))
   const calls = w.reviews.length
@@ -308,7 +309,7 @@ test('current review measures the saved candidate when the frozen left frame con
   assert.equal(attempt.outputId, prior.outputId)
   assert.deepEqual(attempt.plan, prior.plan)
   const review = wallpaperStoredSourceReviewV4Schema.parse(attempt.postResolutionReview?.review ?? attempt.review)
-  assert.ok(review.layoutChecks.includes('source-frame-lost:left:Portrait'))
+  assert.ok(review.layoutChecks.includes('source-frame-lost:top:Portrait'))
   assert.ok(w.reviews.slice(calls).some(row => row.id === prior.outputId))
   assert.equal(w.requests.length, 1)
   assert.equal(contentDigest(w.f.domain.require('run', runId)), preservedParent)
@@ -316,7 +317,7 @@ test('current review measures the saved candidate when the frozen left frame con
 })
 
 test('a V2 layout deviation measures the actual candidate before retrying from one original', async t => {
-  const w = await sourceWorkflow(t, 'layout-retry'); await w.start()
+  const w = await sourceWorkflow(t, 'layout-retry'), runId = await w.start()
   const item = w.state().items[0]; assert.ok(item)
   assert.equal(item.status, 'passed', w.diagnostics())
   assert.equal(w.requests.length, 2); assert.equal(w.plans(), 1); assert.equal(w.replanFields.length, 0)
@@ -330,12 +331,25 @@ test('a V2 layout deviation measures the actual candidate before retrying from o
   assert.equal(confirmation.guideId, undefined, 'Localized endpoint evidence must not be taken from the planned guide')
   assert.equal(first.generationInput.version, 'wallpaper-edit-input-v4')
   assert.equal(last.generationInput.version, 'wallpaper-edit-input-v4')
-  assert.deepEqual(last.plan, first.plan)
+  assert.equal(last.plan.imageVersionId, first.plan.imageVersionId)
+  assert.equal(last.plan.mode, first.plan.mode)
+  assert.equal(last.plan.sourceMedium, first.plan.sourceMedium)
+  assert.deepEqual(last.plan.objectRoles?.map(({ rect: _protection, ...facts }) => facts), first.plan.objectRoles?.map(({ rect: _protection, ...facts }) => facts))
+  const settings = wallpaperSettingsSchema.parse(specOf(w.f.domain.require('run', runId)).fixed.wallpaper)
+  const source = w.f.domain.require('imageVersion', first.plan.imageVersionId)
+  for (const original of first.plan.objectRoles ?? []) {
+    const protectedObject = last.plan.objectRoles?.find(object => object.entityId === original.entityId)
+    assert.ok(protectedObject)
+    assert.ok(protectedObject.rect.x <= original.rect.x && protectedObject.rect.y <= original.rect.y)
+    assert.ok(protectedObject.rect.x + protectedObject.rect.width >= original.rect.x + original.rect.width)
+    assert.ok(protectedObject.rect.y + protectedObject.rect.height >= original.rect.y + original.rect.height)
+    const top = last.plan.placement.top + protectedObject.rect.y * Math.round(source.geometry.height * last.plan.placement.scale)
+    assert.ok(top >= settings.safe.top, 'The corrected source protection stays below the hard top safety line')
+  }
+  assert.equal(last.plan.objectRoles?.find(object => object.entityId === 'portrait')?.rect.y, 0, 'The rejected 328px endpoint projects above the original source and requires additional conservative protection')
   assert.deepEqual(last.generationInput.references, first.generationInput.references)
   assert.deepEqual(w.requests.map(request => request.mask), [undefined, undefined])
   assert.match(last.generationInput.prompt, /从完整成品左上角计量/)
-  const outlines = (prompt: string) => prompt.split('\n').filter(line => line.includes('完整可见轮廓位于'))
-  assert.deepEqual(outlines(last.generationInput.prompt), outlines(first.generationInput.prompt))
 })
 
 test('manual plan admission accepts the saved V2 enlarged reference without changing its parent history', async t => {
@@ -360,7 +374,7 @@ test('the new final-review request rejects a legacy empty-defect response withou
   await assert.rejects(w.f.action('direct-crop-export', { runId, title: 'Legacy response is not current evidence' }), /no independently approved/)
 })
 
-test('uncertain original framing stops before the image provider is called', async t => {
+test('uncertain original visibility stops before the image provider is called', async t => {
   const w = await sourceWorkflow(t, 'pass', true); await w.start()
   const item = w.state().items[0]; assert.ok(item)
   assert.equal(item.status, 'needs-review', w.diagnostics())
@@ -446,32 +460,33 @@ test('retired restoration receipts cannot be relabeled, recomposed or exported w
   assert.equal(w.requests.length, 1, 'Blocking historical recompose must not dispatch a replacement image')
 })
 
-test('layout correction carries frozen source facts in the Host and sends only editing fields to the replanner', async t => {
+test('a legacy source-intent layout failure retains frozen facts without restarting planning or generation', async t => {
   const w = await sourceWorkflow(t, 'layout-correction'); await w.start()
   const item = w.state().items[0]; assert.ok(item)
-  assert.equal(item.status, 'passed', w.diagnostics())
-  assert.equal(w.requests.length, 2); assert.equal(item.edits, 2); assert.equal(item.attempts.length, 2)
-  assert.deepEqual(w.replanFields, [['editPrompt', 'imageVersionId', 'reason']])
-  const first = item.attempts[0], corrected = item.attempts[1]; assert.ok(first?.review && corrected?.review)
+  assert.equal(item.status, 'needs-review', w.diagnostics())
+  assert.equal(item.reason, 'layout-retry-unavailable'); assert.equal(item.failedStep, 'reviewing')
+  assert.equal(w.requests.length, 1); assert.equal(item.edits, 1); assert.equal(item.attempts.length, 1)
+  assert.deepEqual(w.replanFields, [])
+  const first = item.attempts[0]; assert.ok(first?.review && first.outputId)
   assert.equal(first.review.checks.protection.result, 'violated')
-  assert.equal(corrected.review.checks.protection.result, 'satisfied')
-  assert.deepEqual(corrected.plan.objectRoles, first.plan.objectRoles)
-  assert.equal(corrected.plan.sourceMedium, first.plan.sourceMedium)
-  assert.equal(corrected.plan.mode, first.plan.mode)
-  assert.deepEqual(corrected.plan.regions, first.plan.regions)
-  assert.deepEqual(w.frozenPlans[0]?.objectRoles, first.plan.objectRoles)
-  assert.equal(corrected.layoutCorrection, undefined); assert.equal(corrected.sourceIntentProof, undefined)
+  assert.equal(first.plan.sourceMedium, 'photograph'); assert.equal(first.plan.mode, 'single')
+  assert.deepEqual(first.plan.objectRoles?.[0]?.sourceIntent?.preserve, ['Keep the original smile, glasses and clothing.'])
+  assert.equal(first.layoutCorrection, undefined); assert.equal(first.sourceIntentProof, undefined)
   assert.ok(w.requests.every(request => !request.mask))
-  assert.notEqual(first.outputId, corrected.outputId)
+  assert.equal(w.f.repository.list('selection').length, 0)
 })
 
-test('a replanner that attempts to return source entities fails at planning and cannot trigger another generation', async t => {
+test('the source-only replanner rejects entity replacement and a held legacy layout cannot trigger another generation', async t => {
   const w = await sourceWorkflow(t, 'invalid-replan'); await w.start()
   const item = w.state().items[0]; assert.ok(item)
-  assert.equal(item.status, 'technical-failed', w.diagnostics())
-  assert.equal(item.errorCode, 'vision-invalid-output'); assert.equal(item.failedStep, 'planning')
+  assert.equal(item.status, 'needs-review', w.diagnostics())
+  assert.equal(item.reason, 'layout-retry-unavailable'); assert.equal(item.failedStep, 'reviewing')
   assert.equal(item.edits, 1); assert.equal(w.requests.length, 1)
   assert.ok(item.attempts[0]?.outputId && item.attempts[0]?.review)
+  const editingFields = { imageVersionId: item.attempts[0].plan.imageVersionId, editPrompt: 'Keep the source identities and correct only the observed layout.', reason: 'Preserve the frozen source facts.' }
+  assert.equal(wallpaperSourceReplanSchema.safeParse(editingFields).success, true)
+  assert.equal(wallpaperSourceReplanSchema.safeParse({ ...editingFields, objectRoles: [] }).success, false)
+  assert.deepEqual(w.replanFields, [])
   assert.equal(w.f.repository.list('selection').length, 0)
 })
 

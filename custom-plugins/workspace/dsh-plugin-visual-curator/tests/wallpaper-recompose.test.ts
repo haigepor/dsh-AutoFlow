@@ -7,10 +7,11 @@ import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { type ImageGenerationHandle, type ImageGenerationTask } from '@deepseek-ai/dsh-llm'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import LocalAttachmentStore from '../../../../packages/attachment/attachment-local/src/index.ts'
-import { useHistoricalWallpaperCpu, serviceFixture } from './helpers/service-fixture.ts'
+import { useHistoricalWallpaperCpu, serviceFixture, registerFixtureImageCatalog } from './helpers/service-fixture.ts'
 import { wallpaperFixtureResponse } from './helpers/wallpaper-response.ts'
 import { BudgetLedger, dataOf, specOf, toJson, type ExecutionSpec } from '../src/host/runtime.ts'
-import { assessmentSchema, selectionSchema, assetSchema, imageVersionSchema, runSchema, requestSchema, type CuratorRecord, type RunRecord } from '../src/shared/model.ts'
+import { assessmentSchema, selectionSchema, assetSchema, imageVersionSchema, modelProfileSchema, recipeSchema, ruleSchema, runSchema, requestSchema, type CuratorRecord, type RunRecord } from '../src/shared/model.ts'
+import { importedRecords } from '../src/host/imports.ts'
 import { wallpaperGenerationCount, wallpaperPlanSchema, wallpaperReviewKeys, wallpaperReviewSchema, wallpaperSettingsSchema, wallpaperStateSchema, wallpaperProgress, wallpaperViewSchema, wallpaperReworkCount } from '../src/shared/wallpaper.ts'
 import { wallpaperRecovery, wallpaperBatchCanContinue } from '../src/client/wallpaper-recovery.ts'
 import { wallpaperPromptBundle } from '../src/shared/wallpaper-prompts.ts'
@@ -19,16 +20,14 @@ import { wallpaperGeometry } from '../src/media/wallpaper-render.ts'
 import { contentDigest } from '../src/domain/repository.ts'
 import { createCuratorTransport } from '../src/client/transport.ts'
 import { MediaError } from '../src/media/errors.ts'
-import { readFile } from 'node:fs/promises'
+import { readFile, unlink } from 'node:fs/promises'
+import { join } from 'node:path'
+import { espcnWeightsDigest } from '../src/shared/clarity.ts'
 
-const receiptSchema = z.object({ wallpaper: z.object({
-  continuation: z.object({ parentRunId: z.string(), kind: z.enum(['replan', 'recompose', 'review', 'continue']), changedImageVersionId: z.string().optional() }).optional(),
-  outputs: z.array(z.object({ imageVersionId: z.string(), sourceImageVersionId: z.string(), cumulativeImageEdits: z.number(), assessmentId: z.string().optional(), inherited: z.object({ runId: z.string(), assessmentId: z.string(), selectionId: z.string() }).nullable().optional() })),
-}) })
-
-async function fixture({ twoSources = false, weightedPolicy = false, sessionSource = false, directCanvas = false } = {}) {
+async function fixture({ twoSources = false, weightedPolicy = false, sessionSource = false, directCanvas = true, smallSavedOutput = false } = {}) {
   const f = await serviceFixture(undefined, { maxVisionCalls: 20 }), context = new Context(), llm = new LlmRuntime(context), attachments = new LocalAttachmentStore(context, { dshHome: f.root })
   useHistoricalWallpaperCpu(f)
+  registerFixtureImageCatalog(context, llm, 'fixture-images', ['fixture-image-model'])
   f.host.llm = llm; f.host.attachments = attachments
   try {
     await f.service.initialize()
@@ -69,21 +68,24 @@ async function fixture({ twoSources = false, weightedPolicy = false, sessionSour
             const saved = z.object({ checks: z.record(z.string(), z.unknown()) }).passthrough().parse(result)
             result = { ...saved, reviewVersion: reviewVersion === 'wallpaper-review-source-v4' ? 'wallpaper-review-source-v3' : reviewVersion, checks: { ...saved.checks, clarity: { result: 'satisfied', reason: 'The actual subject is clear in this scripted fixture.' } } }
           }
-          return { status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify(wallpaperFixtureResponse(wire, result)) }, finish_reason: 'stop' }] })) }
+          return { status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify(wallpaperFixtureResponse(wire, result, f.repository.list('imageVersion'))) }, finish_reason: 'stop' }] })) }
         }
       }
       return request(url, input)
     }
-    const style = z.object({ id: z.string() }).parse(await f.action('style-create', { operationId: 'style', name: 'Saved background recomposition' }))
     const source = await sharp({ create: { width: 1000, height: 2000, channels: 3, background: '#ac3922' } }).png().toBuffer()
     const second = twoSources ? await sharp({ create: { width: 1845, height: 3280, channels: 3, background: '#367a44' } }).png().toBuffer() : undefined
-    await f.action('reference-import', { operationId: 'reference', styleId: style.id, expectedRevision: 1, files: [{ name: 'source.png', mime: 'image/png', base64: source.toString('base64'), role: 'positive', intent: 'overall', dimensions: [] }, ...(second ? [{ name: 'second.png', mime: 'image/png', base64: second.toString('base64'), role: 'positive', intent: 'overall', dimensions: [] }] : [])] })
-    await f.action('reference-analyze', { operationId: 'analysis', styleId: style.id, buildDataset: true }); await f.jobs.drain()
-    const profile = f.repository.list('modelProfile')[0]!, images = f.repository.list('reference').map(reference => f.domain.require('imageVersion', reference.imageVersionId)), importedImage = images.find(image => image.geometry.width === 1000)!, importedAsset = f.domain.require('asset', importedImage.assetId)
+    const imports = await Promise.all([source, ...second ? [second] : []].map(async (bytes, index) => importedRecords(f.profileId, f.actor, await f.files.importBytes(bytes, 'image/png'), { kind: 'local-import', description: index === 0 ? 'Saved original source' : 'Saved second source' }, 'bytes-allowed')))
+    const base = { schemaVersion: 1, profileId: f.profileId, createdAt: '1970-01-01T00:00:00.000Z' }
+    const rule = ruleSchema.parse({ ruleId: 'saved-palette', dimension: 'color', statement: 'Use muted green colors.', condition: {}, strength: 'preferred', stage: 'source', check: { kind: 'visual', criterion: 'Use muted green colors.' }, exceptions: [], supportRefs: [], counterRefs: [], confirmation: { status: 'suggested' } })
+    const recipe = recipeSchema.parse({ ...base, id: 'saved-recipe', kind: 'recipe', visionRevision: 'saved-vision', model: 'fixture', vendorVersion: 'fixture-v1', promptVersion: 'saved-prompt', outputSchemaVersion: 'saved-schema', preprocessingVersion: 'saved-preprocessing', referenceStrategy: { maxImages: 6, maxBytes: 8_000_000 }, preferenceScale: { min: 0, max: 1, weights: {} }, unknownPolicy: 'needs-review', tieBreak: 'stable-id' })
+    const profile = modelProfileSchema.parse({ ...base, id: 'saved-model-profile', kind: 'modelProfile', styleId: 'saved-style', draftId: 'saved-draft', draftRevision: 1, rules: [rule], references: [], recipe, contentDigest: contentDigest(rule), access: { kind: 'profile-library' }, analysisRunId: 'saved-analysis', referenceDigest: contentDigest(imports.map(row => row.image.blob.digest)), revision: 1, model: 'fixture', matchingPrompt: 'Use muted green colors.', groups: [], options: [{ rule, enabled: true, groupId: null, selectionSource: 'model', sourceStatement: rule.statement, reason: 'consistent' }] })
+    await f.repository.commit({ aggregateId: 'saved-sources', expectedRevision: 0, operationId: 'saved-sources', request: {}, records: [...imports.flatMap(row => row.records), profile], state: {} })
+    const images = imports.map(row => row.image), importedImage = imports[0]!.image, importedAsset = imports[0]!.asset
     const image = sessionSource ? imageVersionSchema.parse({ ...importedImage, id: 'session-source-image', assetId: 'session-source-asset' }) : importedImage
     const asset = sessionSource ? assetSchema.parse({ ...importedAsset, id: image.assetId, access: { kind: 'session-run', sessionId: 'source-session' } }) : importedAsset
-    const savedWidth = directCanvas ? 923 : 1845, savedHeight = directCanvas ? 1640 : 3280
-    const savedPixels = directCanvas ? await sharp(generated).resize(savedWidth, savedHeight).png().toBuffer() : generated
+    const savedWidth = smallSavedOutput ? 923 : 1845, savedHeight = smallSavedOutput ? 1640 : 3280
+    const savedPixels = smallSavedOutput ? await sharp(generated).resize(savedWidth, savedHeight).png().toBuffer() : generated
     const stale = await f.files.importBytes(savedPixels, 'image/png'), staleOutput = imageVersionSchema.parse({ ...image, id: 'old-composition', versionKind: 'composition', parentImageVersionId: image.id, blob: stale.normalized.blob, geometry: { ...image.geometry, width: savedWidth, height: savedHeight } })
     const staleSimulation = imageVersionSchema.parse({ ...staleOutput, id: 'old-simulation' })
     const settings = wallpaperSettingsSchema.parse({ imageProvider: handle.provider, imageModel: handle.model, learningEnabled: false, maxReworks: 2, maxEditsPerImage: 2, recoveryLimitVersion: 'five-attempts-v1' })
@@ -128,15 +130,16 @@ for (const [extent, expected] of [['complete', 'passed'], ['cut-off', 'rejected'
     assert.equal(attempt.outputId, outputId); assert.equal(item.edits, 2)
     assert.deepEqual(state.items[1], other)
     assert.deepEqual(f.f.domain.require('run', f.old.id), previous)
-    assert.equal(z.object({ review: z.object({ version: z.string() }) }).parse(spec.fixed.prompts).review.version, 'wallpaper-review-v4')
+    assert.equal(z.object({ review: z.object({ version: z.string() }) }).parse(spec.fixed.prompts).review.version, 'wallpaper-review-source-v4')
     assert.equal(spec.config.vision.model, f.f.service.config.vision.model)
     assert.deepEqual(f.operations, ['wallpaper-review']); assert.equal(f.startedImages, 0); assert.deepEqual(f.readHandles, [])
-    const result = z.object({ wallpaperTask: z.literal(true), results: z.array(z.object({ imageVersionId: z.string() })) }).parse(await f.f.action('run-get', { runId: child.id, resultFilter: extent === 'complete' ? 'selected' : extent === 'cut-off' ? 'rejected' : 'review' }))
-    assert(result.results.some(row => row.imageVersionId === outputId))
-    const opened = z.object({ runId: z.string(), resolvedFromRunId: z.string(), wallpaperTask: z.literal(true) }).parse(await f.f.action('run-get', { runId: f.state.sourceRunId, followLatestWallpaper: true }))
-    assert.equal(opened.runId, child.id)
-    assert.equal(opened.resolvedFromRunId, f.state.sourceRunId)
-    assert.equal(z.object({ runId: z.string() }).parse(await f.f.action('run-get', { runId: f.old.id })).runId, f.old.id)
+    const result = wallpaperViewSchema.parse(await f.f.action('wallpaper-read', { sourceRunId: f.state.sourceRunId, runId: child.id }))
+    assert.equal(result.state.items[0]?.attempts.at(-1)?.outputId, outputId)
+    assert.equal(result.state.items[0]?.status, expected)
+    assert.ok(result.resources[outputId])
+    const pinned = wallpaperViewSchema.parse(await f.f.action('wallpaper-read', { sourceRunId: f.state.sourceRunId, runId: f.old.id }))
+    assert.equal(pinned.runId, f.old.id)
+    assert.deepEqual(pinned.state.items, f.state.items)
     assert.equal(dataOf(child).budget.vision, 1)
   } finally { await f.cleanup() }
 })
@@ -169,7 +172,7 @@ test('single-image reads include a small preview directory without loading the o
 })
 
 test('recomposition reuses the complete provider canvas and preserves immutable history', async () => {
-  const f = await fixture({ directCanvas: true })
+  const f = await fixture({ directCanvas: true, smallSavedOutput: true })
   try {
     const input = { runId: f.old.id, operationId: 'recompose', recompose: { imageVersionId: f.image.id, revision: 1, mode: 'generated-canvas-v1' } }
     const started = z.object({ runId: z.string() }).parse(await f.f.action('wallpaper-continue', input))
@@ -190,12 +193,17 @@ test('recomposition reuses the complete provider canvas and preserves immutable 
     assert.equal(item.edits, 2); assert.equal(item.attempts.length, 2); assert.equal(attempt.revision, 2)
     assert.deepEqual(attempt.generation, f.handle)
     assert.equal(item.status, 'passed'); assert.equal(f.startedImages, 0); assert.ok(f.readHandles.length > 0)
-    const receipt = receiptSchema.parse(await f.f.action('run-get', { runId: run.id })).wallpaper
-    assert.deepEqual(receipt.continuation, { parentRunId: f.old.id, kind: 'recompose', changedImageVersionId: f.image.id })
-    assert.equal(receipt.outputs[0]!.inherited, null)
-    assert.equal(receipt.outputs[0]!.assessmentId, f.f.repository.list('selection').find(row => row.runId === run.id)!.assessmentId)
+    const receipt = wallpaperViewSchema.parse(await f.f.action('wallpaper-read', { sourceRunId: f.state.sourceRunId, runId: run.id }))
+    assert.equal(spec.input.continuationOf, f.old.id)
+    assert.equal(spec.input.recomposedImageId, f.image.id)
+    assert.equal(receipt.state.items[0]?.attempts.at(-1)?.outputId, attempt.outputId)
+    const qualification = f.f.repository.list('selection').find(row => row.runId === run.id)!
+    const assessment = f.f.domain.require('assessment', qualification.assessmentId)
+    assert.equal(assessment.imageVersionId, attempt.outputId)
+    const inherited = z.object({ reusedQualification: z.unknown().optional() }).parse(assessment.data).reusedQualification
+    assert.equal(inherited, undefined)
     const expected = JSON.parse(await readFile(new URL('./fixtures/wallpaper-continuation-receipt.expected.json', import.meta.url), 'utf8'))
-    assert.deepEqual({ kind: receipt.continuation.kind, cumulativeImageEdits: receipt.outputs[0]!.cumulativeImageEdits, inherited: receipt.outputs[0]!.inherited !== null, newGenerations: f.startedImages }, expected.recompose)
+    assert.deepEqual({ kind: spec.input.continuationKind, cumulativeImageEdits: item.edits, inherited: inherited !== undefined, newGenerations: f.startedImages }, expected.recompose)
     assert.deepEqual(f.operations, ['wallpaper-review'])
     assert.equal(dataOf(run).budget.vision, 1); assert.equal(dataOf(run).budget.search, 0); assert.equal(dataOf(run).budget.downloadBytes, 0)
     assert.deepEqual(f.f.domain.require('run', f.old.id), f.old)
@@ -214,7 +222,7 @@ test('recomposition reuses the complete provider canvas and preserves immutable 
         return response
       },
     })
-    const view = await transport.invoke('wallpaper-read', { sourceRunId: f.state.sourceRunId })
+    const view = await transport.invoke('wallpaper-read', { sourceRunId: f.state.sourceRunId, runId: run.id })
     assert.equal(z.object({ runId: z.string() }).parse(await transport.invoke('wallpaper-continue', input)).runId, started.runId)
     assert.equal(f.startedImages, 0, 'An HTTP retry retains the accepted recomposition receipt')
     const projected = z.object({ resources: z.record(z.string(), z.string()), previewResources: z.record(z.string(), z.string()) }).parse(view)
@@ -304,34 +312,34 @@ test('same-image recovery updates the child review and leaves unrelated pending 
     assert.equal(wallpaperProgress(saved).rendering, 1); assert.equal(wallpaperProgress(saved, f.image.id).rendering, 0); assert.equal(wallpaperProgress(saved, f.image.id).passed, 1)
     const scoped = z.object({ counts: z.record(z.string(), z.number()), total: z.number() }).parse(await f.f.action('wallpaper-read', { sourceRunId: state.sourceRunId }))
     assert.equal(scoped.counts.rendering, 0); assert.equal(scoped.total, 2)
-    assert.equal(z.object({ review: z.object({ version: z.string() }) }).parse(spec.fixed.prompts).review.version, 'wallpaper-review-v4')
-    assert.equal(z.object({ review: z.object({ version: z.string() }) }).parse(specOf(old).fixed.prompts).review.version, 'wallpaper-review-v1')
-    assert.ok(attempt.review && 'styleMatch' in attempt.review); assert.deepEqual(f.operations, ['wallpaper-review']); assert.equal(f.startedImages, 0)
-    assert.equal(z.object({ workflowComplete: z.boolean() }).parse(await f.f.action('run-get', { runId: child.id })).workflowComplete, false)
+    assert.equal(z.object({ review: z.object({ version: z.string() }) }).parse(spec.fixed.prompts).review.version, 'wallpaper-review-source-v4')
+    assert.deepEqual(specOf(old).fixed.prompts, specOf(f.old).fixed.prompts)
+    assert.ok(attempt.review); assert.deepEqual(f.operations, ['wallpaper-review']); assert.equal(f.startedImages, 0)
+    const report = wallpaperViewSchema.parse(await f.f.action('wallpaper-read', { sourceRunId: state.sourceRunId, runId: child.id, limit: 2 }))
+    assert.equal(report.state.items[1]?.status, 'rendering')
     assert.deepEqual(await f.f.action('wallpaper-continue', input), receipt)
     await assert.rejects(f.f.action('wallpaper-continue', { ...input, review: { outputId: 'different-output' } }), { code: 'operation-conflict' })
     assert.deepEqual(f.f.domain.require('run', old.id), old)
   } finally { await f.cleanup() }
 })
 
-test('Invalid style coverage consumes a failed request and style-only rejection cannot trigger generation', async () => {
-  const f = await fixture({ weightedPolicy: true })
+test('historical style wallpaper retains its saved rules and outputs while refusing new processing', async () => {
+  const f = await fixture({ directCanvas: false, weightedPolicy: true })
   try {
-    f.setInvalidStyleRows()
-    const input = { runId: f.old.id, operationId: 'invalid-coverage', review: { outputId: f.state.items[0]!.attempts[0]!.outputId! } }
-    const receipt = z.object({ runId: z.string() }).parse(await f.f.action('wallpaper-continue', input)); await f.f.jobs.drain()
-    const child = f.f.domain.require('run', receipt.runId), item = wallpaperStateSchema.parse(dataOf(child).checkpoint.wallpaper).items[0]!
-    assert.equal(item.status, 'technical-failed'); assert.equal(item.errorCode, 'vision-invalid-output'); assert.equal(item.attempts.at(-1)!.review, undefined)
-    assert.equal(f.f.repository.list('selection').filter(row => row.runId === child.id).length, 0); assert.equal(dataOf(child).budget.vision, 1)
-    assert.equal(f.f.repository.list('request').filter(row => row.runId === child.id && row.state === 'outcome-unknown').length, 1); assert.equal(f.startedImages, 0)
+    const before = contentDigest({ runs: f.f.repository.list('run'), images: f.f.repository.list('imageVersion'), profiles: f.f.repository.list('modelProfile') })
+    const outputId = f.state.items[0]!.attempts[0]!.outputId!
+    const view = wallpaperViewSchema.parse(await f.f.action('wallpaper-read', { sourceRunId: f.state.sourceRunId, runId: f.old.id }))
+    assert.deepEqual(view.state.items, f.state.items)
+    assert.ok(view.resources[outputId]); assert.ok(view.sourceImages[f.image.id])
+    const savedProfile = modelProfileSchema.parse(specOf(f.old).fixed.release)
+    assert.equal(savedProfile.rules[0]?.statement, 'Use muted green colors.')
+    for (const [index, action] of [{}, { review: { outputId } }, { recompose: { imageVersionId: f.image.id, revision: 1, mode: 'generated-canvas-v1' } }].entries()) {
+      await assert.rejects(f.f.action('wallpaper-continue', { runId: f.old.id, operationId: 'read-only-history-' + index, ...action }), { code: 'constraint-conflict', stage: 'wallpaper' })
+    }
+    assert.equal(contentDigest({ runs: f.f.repository.list('run'), images: f.f.repository.list('imageVersion'), profiles: f.f.repository.list('modelProfile') }), before)
+    assert.equal(f.f.repository.list('request').length, 0)
+    assert.equal(f.startedImages, 0); assert.deepEqual(f.operations, []); assert.deepEqual(f.readHandles, [])
   } finally { await f.cleanup() }
-  const g = await fixture({ weightedPolicy: true })
-  try {
-    g.setStyleOnlyFailure()
-    const receipt = z.object({ runId: z.string() }).parse(await g.f.action('wallpaper-continue', { runId: g.old.id, operationId: 'style-only', review: { outputId: g.state.items[0]!.attempts[0]!.outputId! } })); await g.f.jobs.drain()
-    const item = wallpaperStateSchema.parse(dataOf(g.f.domain.require('run', receipt.runId)).checkpoint.wallpaper).items[0]!
-    assert.equal(item.status, 'rejected'); assert.equal(item.attempts.at(-1)!.review!.checks.style.result, 'violated'); assert.deepEqual(g.operations, ['wallpaper-review']); assert.equal(g.startedImages, 0)
-  } finally { await g.cleanup() }
 })
 
 test('schema-valid off-canvas model plans are retained and bounded; a committed legacy plan is reused before a new round', async () => {
@@ -354,8 +362,9 @@ test('schema-valid off-canvas model plans are retained and bounded; a committed 
     const state = wallpaperStateSchema.parse(dataOf(f.f.domain.require('run', receipt.runId)).checkpoint.wallpaper), attempts = state.items[0]!.attempts
     assert.deepEqual(attempts[0]!.checks, ['source-outside-canvas']); assert.equal(attempts[0]!.analysisId, undefined); assert.equal(attempts.length, 2); assert.equal(state.items[0]!.status, 'passed')
     assert.deepEqual(f.operations, ['wallpaper-plan', 'wallpaper-plan', 'wallpaper-review']); assert.equal(f.startedImages, 0)
-    const attentionReceipt = z.object({ wallpaper: z.object({ attentionTotal: z.number(), attention: z.array(z.object({ sourceImageVersionId: z.string(), sourceName: z.string(), status: z.string(), reason: z.string().optional(), errorCode: z.string().optional(), failedStep: z.string().optional(), revision: z.number().optional(), checks: z.array(z.string()).optional() })) }) })
-    assert.deepEqual(attentionReceipt.parse(await f.f.action('run-get', { runId: receipt.runId })).wallpaper, { attentionTotal: 0, attention: [] })
+    const completed = wallpaperViewSchema.parse(await f.f.action('wallpaper-read', { sourceRunId: f.state.sourceRunId, runId: receipt.runId }))
+    assert.equal(completed.counts.attention, 0)
+    assert.ok(completed.state.items.every(item => item.status === 'passed'))
     f.operations.length = 0
     const legacy = await seed('legacy-bad', true)
     let ancestor = legacy
@@ -372,12 +381,13 @@ test('schema-valid off-canvas model plans are retained and bounded; a committed 
     const bounded = await seed('all-outside', false), last = z.object({ runId: z.string() }).parse(await f.f.action('wallpaper-continue', { runId: bounded.id, operationId: 'bounded-plan' })); await f.f.jobs.drain()
     const lastItem = wallpaperStateSchema.parse(dataOf(f.f.domain.require('run', last.runId)).checkpoint.wallpaper).items[0]!
     assert.equal(lastItem.status, 'needs-review'); assert.equal(lastItem.attempts.length, 3); assert.deepEqual(f.operations, ['wallpaper-plan', 'wallpaper-plan', 'wallpaper-plan']); assert.equal(f.startedImages, 0)
-    const report = attentionReceipt.parse(await f.f.action('run-get', { runId: last.runId })).wallpaper
-    assert.equal(report.attentionTotal, 1); assert.equal(report.attention.length, 1)
-    const attention = report.attention[0]!, source = f.f.domain.authorizedImage(lastItem.imageVersionId, f.f.actor).asset
-    assert.equal(attention.sourceImageVersionId, lastItem.imageVersionId); assert.equal(attention.sourceName, source.source.description || source.id)
-    assert.deepEqual({ ...attention, sourceImageVersionId: 'source', sourceName: 'source' }, { sourceImageVersionId: 'source', sourceName: 'source', status: 'needs-review', reason: 'rework-limit', revision: 3, checks: ['source-outside-canvas'] })
-    assert.equal(receiptSchema.parse(await f.f.action('run-get', { runId: last.runId })).wallpaper.outputs.length, 0)
+    const report = wallpaperViewSchema.parse(await f.f.action('wallpaper-read', { sourceRunId: f.state.sourceRunId, runId: last.runId }))
+    assert.equal(report.counts.attention, 1); assert.equal(report.state.items.length, 1)
+    const attention = report.state.items[0]!
+    assert.equal(attention.imageVersionId, lastItem.imageVersionId)
+    assert.ok(report.sourceImages[attention.imageVersionId])
+    assert.deepEqual({ status: attention.status, reason: attention.reason, revision: attention.attempts.at(-1)?.revision, checks: attention.attempts.at(-1)?.checks }, { status: 'needs-review', reason: 'rework-limit', revision: 3, checks: ['source-outside-canvas'] })
+    assert.equal(attention.attempts.at(-1)?.outputId, undefined)
   } finally { await f.cleanup() }
 })
 
@@ -453,7 +463,7 @@ test('an explicit owner plan remains available after automatic replans stop and 
     assert.equal(initial.items[0]!.attempts.length, 4)
     assert.equal(initial.items[0]!.edits, 2)
     assert.equal(initial.items[0]!.attempts.at(-1)!.compositionMode, 'generated-canvas-v1')
-    assert.equal(z.object({ outpaint: z.object({ version: z.string() }) }).parse(spec.fixed.prompts).outpaint.version, 'wallpaper-outpaint-v4')
+    assert.equal(z.object({ outpaint: z.object({ version: z.string() }) }).parse(spec.fixed.prompts).outpaint.version, 'wallpaper-outpaint-v6')
     assert.deepEqual(initial.items[0]!.attempts.slice(0, 3), item.attempts)
     await f.f.jobs.drain()
     const result = wallpaperStateSchema.parse(dataOf(f.f.domain.require('run', started.runId)).checkpoint.wallpaper)
@@ -476,50 +486,115 @@ test('an old generation cannot be relabeled as using a new subject-context reque
   } finally { await f.cleanup() }
 })
 
-test('explicit resolution reconstruction resizes only the provider canvas and requires independent approval', async () => {
-  const f = await fixture({ directCanvas: true })
+for (const mode of ['saved', 'missing-file', 'unfinished'] as const) test(`a saved reconstruction checkpoint ${mode} retains its exact pixels and never restarts inference`, async () => {
+  const f = await fixture()
+  try {
+    const runId = 'saved-enhancement-checkpoint-' + mode
+    const nativeBytes = await sharp({ create: { width: 941, height: 1672, channels: 3, background: '#1933d1' } }).png().toBuffer()
+    const enhancedBytes = await sharp({ create: { width: 1845, height: 3280, channels: 3, background: '#ce326e' } }).png().toBuffer()
+    const nativeFile = (await f.f.files.importBytes(nativeBytes, 'image/png', undefined, 'rendered')).normalized
+    const enhancedFile = (await f.f.files.importBytes(enhancedBytes, 'image/png', undefined, 'rendered')).normalized
+    const native = imageVersionSchema.parse({ ...f.image, id: `wallpaper-seed-${contentDigest({ runId, imageId: f.image.id, revision: 1, digest: nativeFile.blob.digest }).slice(10)}`, versionKind: 'composition', parentImageVersionId: f.image.id, blob: nativeFile.blob, geometry: { ...f.image.geometry, width: 941, height: 1672, processorVersion: nativeFile.processorVersion } })
+    const enhanced = imageVersionSchema.parse({ ...native, id: 'saved-enhanced-' + mode, blob: enhancedFile.blob, geometry: { ...native.geometry, width: 1845, height: 3280, processorVersion: enhancedFile.processorVersion } })
+    const state = structuredClone(f.state), item = state.items[0]!, attempt = item.attempts[0]!
+    item.status = 'rendering'; item.edits = 1
+    delete attempt.outputId
+    attempt.generatedImageId = native.id
+    attempt.review = wallpaperReviewSchema.parse({ subject: 'A saved native review.', checks: Object.fromEntries(wallpaperReviewKeys.map(key => [key, { result: 'satisfied', reason: 'The saved native image passed this independent check.' }])), issues: [] })
+    attempt.preResolutionReview = { nativeId: native.id, nativeDigest: native.blob.digest, previewId: f.state.items[0]!.attempts[0]!.outputId!, simulationId: attempt.simulationId! }
+    attempt.backgroundResolution = { status: mode === 'unfinished' ? 'enhancing' : 'reviewing', reason: '', input: { width: 941, height: 1672, digest: 'sha256-v1:' + native.blob.digest }, originalId: native.id, ...(mode === 'unfinished' ? {} : { enhancedId: enhanced.id, output: { width: 1845, height: 3280 }, model: 'espcn-x3-luma', modelSha256: espcnWeightsDigest }) }
+    const spec = specOf(f.old)
+    const checkpoint = runSchema.parse({ ...f.old, id: runId, status: 'paused', spec: toJson({ ...spec, fixed: { ...spec.fixed, reviewOrder: 'generation-before-resolution-v1', finalReviewPolicy: 'final-output-v1' } }), data: toJson({ ...dataOf(f.old), checkpoint: { wallpaper: toJson(state) } }) })
+    await f.f.repository.commit({ aggregateId: 'run:' + runId, expectedRevision: 0, operationId: runId, request: {}, records: [native, enhanced, checkpoint], state: { runId } })
+    if (mode === 'missing-file') await unlink(join(f.f.files.root, enhanced.blob.storageRef))
+    const reviewed: string[] = []
+    const vision = f.f.providers.vision
+    f.f.providers.vision = async config => {
+      const provider = await vision(config), wallpaper = provider.wallpaper.bind(provider)
+      type WallpaperArguments = Parameters<typeof wallpaper>
+      function observeWallpaper<T>(...args: [...WallpaperArguments, schema: z.ZodType<T>]): Promise<T>
+      function observeWallpaper(...args: WallpaperArguments): Promise<unknown>
+      async function observeWallpaper(...args: [...WallpaperArguments, schema?: z.ZodType]): Promise<unknown> {
+        const [input, operation, bounds, schema] = args
+        if (operation === 'wallpaper-review') {
+          const actual = input.images.find(image => image.role === 'actual-wallpaper'); assert.ok(actual)
+          const delivered = f.f.domain.require('imageVersion', actual.imageVersionId)
+          const pixel = await sharp(await f.f.files.read(delivered.blob)).extract({ left: 700, top: 1700, width: 1, height: 1 }).removeAlpha().raw().toBuffer()
+          assert.deepEqual([...pixel], [206, 50, 110], 'Independent final review receives the saved enhanced pixels, not a resize of the blue native image')
+          reviewed.push(delivered.id)
+        }
+        return schema ? wallpaper(input, operation, bounds, schema) : wallpaper(input, operation, bounds)
+      }
+      provider.wallpaper = observeWallpaper
+      return provider
+    }
+    await f.f.action('wallpaper-control', { runId, command: 'resume' })
+    await f.f.jobs.drain()
+    const settled = f.f.domain.require('run', runId), saved = wallpaperStateSchema.parse(dataOf(settled).checkpoint.wallpaper).items[0]!, result = saved.attempts[0]!
+    assert.deepEqual(specOf(settled), specOf(checkpoint), 'Resuming a saved checkpoint leaves its frozen configuration intact')
+    assert.deepEqual(result.generation, f.handle)
+    assert.equal(f.startedImages, 0); assert.deepEqual(f.readHandles, [])
+    assert.deepEqual(f.f.domain.require('run', f.old.id), f.old)
+    assert.deepEqual(f.f.domain.require('imageVersion', f.image.id), f.image)
+    assert.deepEqual(f.f.domain.require('imageVersion', native.id), native)
+    assert.deepEqual(f.f.domain.require('imageVersion', enhanced.id), enhanced)
+    if (mode !== 'saved') {
+      assert.equal(saved.status, 'technical-failed', saved.reason)
+      assert.equal(saved.failedStep, 'rendering')
+      assert.equal(result.outputId, undefined)
+      assert.notEqual(result.backgroundResolution?.status, 'passed')
+      assert.deepEqual(reviewed, [])
+      assert.equal(f.f.repository.list('selection').filter(row => row.runId === runId).length, 0)
+      return
+    }
+    assert.equal(saved.status, 'passed', saved.reason)
+    assert.equal(result.backgroundResolution?.enhancedId, enhanced.id)
+    assert.equal(result.backgroundResolution?.status, 'passed')
+    assert.deepEqual(reviewed, [result.outputId])
+    assert.equal(result.postResolutionReview?.imageVersionId, result.outputId)
+    assert.equal(result.postResolutionReview?.review?.checks.background.result, 'satisfied')
+    const output = f.f.domain.require('imageVersion', result.outputId!)
+    assert.deepEqual([output.geometry.width, output.geometry.height], [1845, 3280])
+    const outputPixels = await sharp(await f.f.files.read(output.blob)).removeAlpha().raw().toBuffer()
+    const expectedPixels = await sharp(enhancedBytes).removeAlpha().raw().toBuffer()
+    assert.ok(outputPixels.equals(expectedPixels), 'Recovery reuses the complete saved enhanced file without another inference')
+    assert.equal(f.f.repository.list('selection').filter(row => row.runId === runId).length, 1)
+  } finally { await f.cleanup() }
+})
+
+test('current recomposition resamples saved provider pixels without inference and still requires independent approval', async () => {
+  const f = await fixture()
   try {
     const bytes = await sharp({ create: { width: 941, height: 1672, channels: 3, background: '#1946b1' } }).png().toBuffer()
     await f.setGenerated(bytes)
-    const parent = f.old
-    const denied = z.object({ runId: z.string() }).parse(await f.f.action('wallpaper-continue', { runId: parent.id, operationId: 'native-only-small-background', recompose: { imageVersionId: f.image.id, revision: 1, mode: 'generated-canvas-v1' } }))
+    const request = { runId: f.old.id, operationId: 'resize-saved-provider-canvas', recompose: { imageVersionId: f.image.id, revision: 1, mode: 'generated-canvas-v1', backgroundResolution: 'current' } }
+    const receipt = z.object({ runId: z.string() }).parse(await f.f.action('wallpaper-continue', request))
+    assert.deepEqual(await f.f.action('wallpaper-continue', request), receipt)
     await f.f.jobs.drain()
-    const deniedItem = wallpaperStateSchema.parse(dataOf(f.f.domain.require('run', denied.runId)).checkpoint.wallpaper).items[0]!
-    assert.equal(deniedItem.errorCode, 'image-resolution-insufficient'); assert.equal(deniedItem.attempts.at(-1)!.outputId, undefined)
-    assert.deepEqual(f.operations, []); assert.equal(f.startedImages, 0)
-    const args = { runId: denied.runId, operationId: 'reconstruct-saved-small-background', recompose: { imageVersionId: f.image.id, revision: deniedItem.attempts.at(-1)!.revision, mode: 'generated-canvas-v1', backgroundResolution: 'current' } }
-    const receipt = z.object({ runId: z.string() }).parse(await f.f.action('wallpaper-continue', args))
-    assert.deepEqual(await f.f.action('wallpaper-continue', args), receipt)
-    await f.f.jobs.drain()
-    const child = f.f.domain.require('run', receipt.runId), item = wallpaperStateSchema.parse(dataOf(child).checkpoint.wallpaper).items[0]!, attempt = item.attempts.at(-1)!, evidence = attempt.backgroundResolution
-    assert.equal(item.status, 'passed', JSON.stringify({ reason: item.reason, errorCode: item.errorCode, runError: dataOf(child).error }))
+    const child = f.f.domain.require('run', receipt.runId), item = wallpaperStateSchema.parse(dataOf(child).checkpoint.wallpaper).items[0]!, attempt = item.attempts.at(-1)!
+    assert.equal(item.status, 'passed', item.reason)
+    assert.equal(attempt.backgroundResolution, undefined)
+    assert.equal(attempt.clarity?.enhancedOutputId, undefined)
     assert.equal(item.edits, 2); assert.equal(f.startedImages, 0); assert.deepEqual(attempt.generation, f.handle)
-    assert.equal(evidence?.status, 'passed'); assert.equal(evidence.model, 'espcn-x3-luma'); assert.equal(evidence.input.width, 941); assert.equal(evidence.input.height, 1672)
-    assert.deepEqual(evidence.output, { width: 1845, height: 3280 }); assert.ok(evidence.tiles! > 1)
     const output = f.f.domain.require('imageVersion', attempt.outputId!)
-    const enhanced = f.f.domain.require('imageVersion', evidence.enhancedId!)
+    assert.deepEqual([output.geometry.width, output.geometry.height], [1845, 3280])
     const actual = await sharp(await f.f.files.read(output.blob)).removeAlpha().raw().toBuffer()
-    const providerCanvas = await sharp(await f.f.files.read(enhanced.blob)).removeAlpha().raw().toBuffer()
-    const providerCanvasPixelsMatch = actual.equals(providerCanvas)
+    const resized = await sharp(bytes).resize(1845, 3280).removeAlpha().raw().toBuffer()
+    assert.ok(actual.equals(resized), 'Only ordinary resampling changes the provider canvas dimensions')
     assert.deepEqual(f.operations, ['wallpaper-review'])
-    assert.deepEqual(f.f.domain.require('run', parent.id), parent); assert.deepEqual(f.f.domain.require('run', f.old.id), f.old)
+    assert.equal(f.f.repository.list('selection').filter(row => row.runId === child.id).length, 1)
+    assert.deepEqual(f.f.domain.require('run', f.old.id), f.old)
     f.setReviewRejected()
-    const rejected = z.object({ runId: z.string() }).parse(await f.f.action('wallpaper-continue', { runId: child.id, operationId: 'reject-reconstructed-background', review: { outputId: output.id } }))
+    const rejected = z.object({ runId: z.string() }).parse(await f.f.action('wallpaper-continue', { runId: child.id, operationId: 'reject-resized-background', review: { outputId: output.id } }))
     await f.f.jobs.drain()
     const rejectedRun = f.f.domain.require('run', rejected.runId), rejectedItem = wallpaperStateSchema.parse(dataOf(rejectedRun).checkpoint.wallpaper).items[0]!
-    assert.equal(rejectedItem.status, 'rejected'); assert.equal(rejectedItem.attempts.at(-1)!.backgroundResolution?.status, 'needs-review')
-    assert.equal(f.f.repository.list('selection').filter(selection => selection.runId === rejected.runId).length, 0)
+    assert.equal(rejectedItem.status, 'rejected')
+    assert.equal(rejectedItem.attempts.at(-1)?.outputId, output.id)
+    assert.equal(rejectedItem.attempts.at(-1)?.backgroundResolution, undefined)
+    assert.equal(f.f.repository.list('selection').filter(row => row.runId === rejected.runId).length, 0)
     assert.equal(f.startedImages, 0); assert.equal(rejectedItem.edits, 2)
-    const expected = JSON.parse(await readFile(new URL('./fixtures/wallpaper-continuation-receipt.expected.json', import.meta.url), 'utf8'))
-    assert.deepEqual({ nativeSize: `${evidence.input.width}x${evidence.input.height}`, reconstructedSize: `${evidence.output!.width}x${evidence.output!.height}`, cumulativeImageEdits: item.edits, newGenerations: f.startedImages, providerCanvasPixelsMatch, rejectedQualifiedOutputs: f.f.repository.list('selection').filter(selection => selection.runId === rejected.runId).length }, expected.backgroundResolution)
-    const savedRevision = rejectedItem.attempts.at(-1)!.revision
-    const repeated = z.object({ runId: z.string() }).parse(await f.f.action('wallpaper-continue', { runId: rejected.runId, operationId: 'reuse-espcn-background', recompose: { imageVersionId: f.image.id, revision: savedRevision, mode: 'generated-canvas-v1', backgroundResolution: 'current' } }))
-    await f.f.jobs.drain()
-    const reused = wallpaperStateSchema.parse(dataOf(f.f.domain.require('run', repeated.runId)).checkpoint.wallpaper).items[0]!.attempts.at(-1)!.backgroundResolution
-    assert.equal(reused?.enhancedId, evidence.enhancedId)
-    assert.equal(reused?.durationMs, evidence.durationMs)
-    assert.equal(reused?.reusedFromRevision, savedRevision)
-    assert.equal(f.startedImages, 0)
+    assert.deepEqual(f.f.domain.require('run', child.id), child)
+    assert.deepEqual(f.f.domain.require('run', f.old.id), f.old)
   } finally { await f.cleanup() }
 })
 
@@ -544,18 +619,21 @@ for (const operation of ['replan', 'continue'] as const) test(`a two-image ${ope
       const copied = f.f.domain.require('assessment', selections.find(row => row.imageVersionId === kept.attempts.at(-1)!.outputId)!.assessmentId)
       assert.equal(copied.runId, child.id); assert.equal(copied.reviewBundleId, priorAssessment.reviewBundleId)
       assert.deepEqual(z.object({ reusedQualification: z.object({ runId: z.string(), assessmentId: z.string(), selectionId: z.string() }) }).parse(copied.data).reusedQualification, { runId: prior.id, assessmentId: priorAssessment.id, selectionId: priorSelection.id })
-      const report = z.object({ workflowComplete: z.boolean(), wallpaper: z.object({ complete: z.boolean(), passed: z.number() }), results: z.array(z.object({ imageVersionId: z.string() })) }).parse(await f.f.action('run-get', { runId: child.id }))
-      assert.equal(report.workflowComplete, true); assert.equal(report.wallpaper.complete, true); assert.equal(report.wallpaper.passed, 2); assert.equal(report.results.length, 2)
-      const receipt = receiptSchema.parse(await f.f.action('run-get', { runId: child.id })).wallpaper
-      assert.deepEqual(receipt.continuation, { parentRunId: prior.id, kind: operation, ...(operation === 'replan' ? { changedImageVersionId: target.imageVersionId } : {}) })
-      const keptOutput = receipt.outputs.find(output => output.sourceImageVersionId === kept.imageVersionId)!, currentOutput = receipt.outputs.find(output => output.sourceImageVersionId === target.imageVersionId)!
-      assert.deepEqual(keptOutput.inherited, { runId: prior.id, assessmentId: priorAssessment.id, selectionId: priorSelection.id })
-      assert.equal(keptOutput.assessmentId, copied.id); assert.equal(keptOutput.cumulativeImageEdits, kept.edits)
-      assert.equal(currentOutput.inherited, null)
-      assert.equal(currentOutput.assessmentId, selections.find(row => row.imageVersionId === currentOutput.imageVersionId)!.assessmentId)
+      const report = wallpaperViewSchema.parse(await f.f.action('wallpaper-read', { sourceRunId: f.state.sourceRunId, runId: child.id, limit: 2 }))
+      assert.equal(report.state.items.filter(item => item.status === 'passed').length, 2)
+      assert.equal(specOf(child).input.continuationOf, prior.id)
+      assert.equal(specOf(child).input.continuationKind, operation)
+      const keptOutput = report.state.items.find(item => item.imageVersionId === kept.imageVersionId)!, currentOutput = report.state.items.find(item => item.imageVersionId === target.imageVersionId)!
+      assert.equal(keptOutput.attempts.at(-1)?.outputId, kept.attempts.at(-1)?.outputId)
+      assert.equal(keptOutput.edits, kept.edits)
+      const currentSelection = selections.find(row => row.imageVersionId === currentOutput.attempts.at(-1)?.outputId)!
+      const currentAssessment = f.f.domain.require('assessment', currentSelection.assessmentId)
+      assert.equal(z.object({ reusedQualification: z.unknown().optional() }).parse(currentAssessment.data).reusedQualification, undefined)
+      for (const output of [keptOutput, currentOutput]) assert.ok(report.resources[output.attempts.at(-1)!.outputId!])
       const expected = JSON.parse(await readFile(new URL('./fixtures/wallpaper-continuation-receipt.expected.json', import.meta.url), 'utf8'))
-      assert.deepEqual({ kind: receipt.continuation!.kind, inheritedOutputs: receipt.outputs.filter(output => output.inherited).length, currentRunReviewedOutputs: receipt.outputs.filter(output => output.assessmentId && output.inherited === null).length, inheritedCumulativeImageEdits: keptOutput.cumulativeImageEdits, newGenerations: f.startedImages }, expected[operation])
-      assert.deepEqual(f.operations.slice(previousCalls), ['wallpaper-review'], 'only the newly processed image is reviewed')
+      const evidence = selections.map(row => z.object({ reusedQualification: z.unknown().optional() }).parse(f.f.domain.require('assessment', row.assessmentId).data))
+      assert.deepEqual({ kind: specOf(child).input.continuationKind, inheritedOutputs: evidence.filter(row => row.reusedQualification !== undefined).length, currentRunReviewedOutputs: evidence.filter(row => row.reusedQualification === undefined).length, inheritedCumulativeImageEdits: keptOutput.edits, newGenerations: f.startedImages }, expected[operation])
+      assert.deepEqual(f.operations.slice(previousCalls), operation === 'replan' ? ['wallpaper-plan', 'wallpaper-review'] : ['wallpaper-review'], 'Only the selected image is planned and reviewed; its accepted sibling reuses saved qualification')
       assert.equal(f.readHandles.length, previousReads); assert.equal(f.startedImages, 0)
       assert.deepEqual(f.f.domain.require('run', prior.id), prior)
       assert.deepEqual(f.f.domain.require('assessment', priorAssessment.id), priorAssessment)
@@ -618,20 +696,22 @@ test('saved-output review retains the authorized task source Session without ope
   } finally { await f.cleanup() }
 })
 
-test('incomplete style output cannot hide validated subject truncation or create a qualified wallpaper', async () => {
+test('a saved direct output with validated subject truncation cannot become a qualified wallpaper', async () => {
   const f = await fixture({ weightedPolicy: true })
   try {
-    f.setSourceExtent('cut-off'); f.setInvalidStyleRows()
+    f.setSourceExtent('cut-off')
     const outputId = f.state.items[0]!.attempts[0]!.outputId!
     const receipt = z.object({ runId: z.string() }).parse(await f.f.action('wallpaper-continue', { runId: f.old.id, operationId: 'reject-incomplete-response', review: { outputId } }))
     await f.f.jobs.drain()
     const child = f.f.domain.require('run', receipt.runId), item = wallpaperStateSchema.parse(dataOf(child).checkpoint.wallpaper).items[0]!
-    assert.equal(item.status, 'rejected', item.reason); assert.equal(item.attempts.at(-1)!.review!.checks.style.result, 'unknown')
-    assert('subjectRejectionOnly' in item.attempts.at(-1)!.review!)
+    assert.equal(item.status, 'rejected', item.reason)
+    assert.ok(item.attempts.at(-1)!.review && 'subjectIntegrity' in item.attempts.at(-1)!.review!)
     assert.equal(dataOf(child).counts.finalPassed, 0)
-    const result = z.object({ results: z.array(z.object({ imageVersionId: z.string(), reason: z.string() })) }).parse(await f.f.action('run-get', { runId: child.id, resultFilter: 'rejected' }))
-    assert(result.results.some(row => row.imageVersionId === outputId && row.reason.includes('主体完整性不通过')))
-    assert(f.f.repository.list('request').some(q => q.runId === child.id && q.state === 'outcome-unknown'))
+    const result = wallpaperViewSchema.parse(await f.f.action('wallpaper-read', { sourceRunId: f.state.sourceRunId, runId: child.id }))
+    assert.equal(result.state.items[0]?.attempts.at(-1)?.outputId, outputId)
+    assert.equal(result.state.items[0]?.status, 'rejected')
+    assert.ok(result.resources[outputId])
+    assert.equal(f.f.repository.list('selection').filter(row => row.runId === child.id).length, 0)
     assert.equal(f.startedImages, 0); assert.deepEqual(f.readHandles, []); assert.deepEqual(f.f.domain.require('run', f.old.id), f.old)
   } finally { await f.cleanup() }
 })
@@ -641,12 +721,12 @@ test('historical workflow reads pin the requested task and expose source-image r
     const outputId = f.state.items[0]!.attempts[0]!.outputId!
     const receipt = z.object({ runId: z.string() }).parse(await f.f.action('wallpaper-continue', { runId: f.old.id, operationId: 'historical-route', review: { outputId } }))
     await f.f.jobs.drain()
-    const latest = wallpaperViewSchema.parse(await f.f.action('wallpaper-read', { sourceRunId: f.state.sourceRunId, offset: 0, limit: 1 }))
+    const latest = wallpaperViewSchema.parse(await f.f.action('wallpaper-read', { sourceRunId: f.state.sourceRunId, runId: receipt.runId, offset: 0, limit: 1 }))
     const pinned = wallpaperViewSchema.parse(await f.f.action('wallpaper-read', { sourceRunId: f.state.sourceRunId, runId: f.old.id, offset: 0, limit: 1 }))
     assert.equal(latest.runId, receipt.runId); assert.equal(pinned.runId, f.old.id)
     assert.deepEqual(pinned.state.items, f.state.items)
-    const result = z.object({ wallpaper: z.object({ sourceRunId: z.string() }), results: z.array(z.object({ workflowImageVersionId: z.string() })) }).parse(await f.f.action('run-get', { runId: receipt.runId }))
-    assert.equal(result.wallpaper.sourceRunId, f.state.sourceRunId); assert.equal(result.results[0]!.workflowImageVersionId, f.image.id)
+    assert.equal(latest.sourceRunId, f.state.sourceRunId); assert.equal(latest.state.items[0]?.imageVersionId, f.image.id)
+    assert.ok(latest.sourceImages[f.image.id])
     await assert.rejects(f.f.action('wallpaper-read', { sourceRunId: f.state.sourceRunId, runId: f.state.sourceRunId, offset: 0, limit: 1 }), /does not belong/)
     assert.deepEqual(f.f.domain.require('run', f.old.id), f.old); assert.deepEqual(f.operations, ['wallpaper-review']); assert.equal(f.startedImages, 0)
   } finally { await f.cleanup() }

@@ -38,9 +38,15 @@ The workbench opens in **Find images**. Use the sidebar to open **Style Skills**
 ### Find and review images
 
 1. In **Settings**, choose a vision model that accepts images. Public Unsplash search needs no official API Access Key. To search with an account, connect it in the gallery settings and select it as the default. Local review works with a configured vision model.
-2. In **Style Skills**, choose the starter Skill **人文纪实** (human-interest documentary) or save your own. Edit search phrases and visual criteria such as subject, composition, lighting, color and exclusions. Add positive sample images and counterexamples and ask the configured vision model to draft criteria. Review the draft and save it before using it. Each run keeps the Skill revision it used.
+2. In **Style Skills**, choose the starter Skill **温暖人文生活** (warm human life) or save your own. Edit search phrases and visual criteria such as subject, composition, lighting, color and exclusions. Add positive sample images and counterexamples and ask the configured vision model to draft criteria. Review the draft and save it before using it. Each run keeps the Skill revision it used.
 3. In **Find images**, select the Skill and choose local files or search Unsplash. Open a candidate to inspect its style judgment and the evidence for each admission rule. Unsplash results display the original photo page link and photographer attribution. Local files begin at original review.
 4. Select passing candidates and choose **Create crop batch**. Unsplash search previews provide an initial screen. On handoff, the Host fetches the original from an Unsplash-issued download location, then reviews its actual pixels. The batch opens in **Direct crop** after every selected original passes. Inspect the updated candidate reviews if the originals prevent the batch from opening.
+
+Each online candidate has a **Find similar** button, including candidates that are still being reviewed or did not pass. Each click starts an independent task with the source task's saved Skill and search target. You can start tasks from different images in parallel within the configured task limit. The results still require admission review and share the Skill's duplicate history.
+
+Task cards show their status and one line of current model reasoning, response or operation status. **Execution details** streams available reasoning and replies through the native chat components while a request runs, alongside recorded searches, downloads, sample loading, requests and parsed results. Failed or cancelled requests retain available partial output. Reading records sends no model request; missing historical reasoning cannot be recovered.
+
+Deleting a task asks whether to retain its images for later deduplication; the checkbox starts checked. **Image history** shows a timeline of active and deleted task records with their current deduplication membership. Removing selected images from deduplication keeps their historical records.
 
 ### Apply the admission rules
 
@@ -117,6 +123,7 @@ The workbench requires original images that the selected import route can access
 
 - The Host automatically solves supported Anubis challenges and uses the current website client version. Authentication failures, access denials and rate limits stop the request. The **Direct crop** gallery import requires authorized access to the original image.
 - Image generation needs a configured provider and model. Unknown provider outcomes remain in task history for inspection. Uncertain server uploads require receipt reconciliation before any resend.
+- Sourcing execution text is bounded by `limits.sourcingExecutionMaxTextChars`; the viewer marks truncated records. An application crash can lose text received after the last saved request checkpoint. Recovered unfinished requests are marked interrupted.
 - Historical wallpaper runs from earlier search, training and scheduled image workflows require access to their original profile, session and saved files.
 
 <a id="dev-note"></a>

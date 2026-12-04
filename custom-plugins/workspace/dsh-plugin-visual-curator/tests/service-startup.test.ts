@@ -86,7 +86,7 @@ test('read-only projections are available before recovery and native registratio
   const unregister = service.registerReadiness(service.whenInitialized(signal).then(() => finishRegistration.promise))
   t.after(unregister)
   let wrote = false, stopped = false, ready = false
-  const write = fixture.action('direct-crop-list').then(() => { wrote = true })
+  const write = fixture.action('server-queue-configure', { baseUrl: 'https://api.example.test', allowedMediaOrigins: ['https://images.example.test'] }).then(() => { wrote = true })
   const stop = service.stopSessionTasks(brandString<SessionId>('startup-test-session')).then(() => { stopped = true })
   const complete = service.whenReady(signal).then(() => { ready = true })
   await recovering.promise
@@ -94,6 +94,8 @@ test('read-only projections are available before recovery and native registratio
   assert.ok(snapshot && typeof snapshot === 'object' && 'configuration' in snapshot && snapshot.configuration)
   const config = await fixture.action('config-read')
   assert.ok(config && typeof config === 'object' && 'revision' in config)
+  const batches = await fixture.action('direct-crop-list')
+  assert.ok(batches && typeof batches === 'object' && 'batches' in batches)
   assert.equal(repository.recordIds('style').length, 0)
   assert.deepEqual([wrote, stopped, ready], [false, false, false])
   finishRecovery.resolve(); await initialization

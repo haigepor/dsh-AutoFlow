@@ -15,16 +15,16 @@ import {imageWorkflowGallery} from '../src/client/workflow-image-branches.ts'
 
 const root=fileURLToPath(new URL('../',import.meta.url)),require=createRequire(import.meta.url),React=require('react'),{act}=React
 const graphModule=`import React from 'react';
-const flow={getViewport:()=>({x:0,y:0,zoom:1}),fitView:async()=>{},zoomTo:async()=>{}};
-export function ReactFlow(props){globalThis.__vcPlanningProjection=props;React.useEffect(()=>{props.onInit(flow)},[props.onInit]);return React.createElement('div',null,props.nodes.map(node=>React.createElement(props.nodeTypes[node.type],{key:node.id,data:node.data,selected:node.selected})),props.children)}
+const viewport={x:0,y:0,zoom:1};const flow={getViewport:()=>viewport,fitView:async()=>{},zoomTo:async()=>{}};
+export function ReactFlow(props){globalThis.__vcPlanningProjection=props;globalThis.__vcPlanningViewport=viewport;React.useEffect(()=>{props.onInit(flow);props.onNodesChange(props.nodes.map(node=>({type:'dimensions',id:node.id,dimensions:{width:node.style.width,height:node.data.collapsed?62:420}})))},[props.onInit]);return React.createElement('div',null,props.nodes.map(node=>React.createElement(props.nodeTypes[node.type],{key:node.id,data:node.data,selected:node.selected})),props.children)}
 export const Background=()=>null,MiniMap=()=>null,NodeResizer=()=>null,Handle=()=>null,BaseEdge=()=>null;
 export const getBezierPath=()=>['M0,0',0,0];
 export function Panel({children}){return React.createElement('div',null,children)}
 export const Position={Left:'left',Right:'right',Top:'top',Bottom:'bottom'},MarkerType={ArrowClosed:'arrow'},SelectionMode={Partial:'partial'};
 export const useViewport=()=>({zoom:1}),useReactFlow=()=>flow,useUpdateNodeInternals=()=>()=>{};`
-const compiled=await build({stdin:{contents:"export {createAutomaticWorkflowCanvas} from './src/client/workflow-canvas.tsx'; export {createDirectCropCanvas} from './src/client/direct-crop-canvas.tsx'; export {createDirectCropPage} from './src/client/direct-crop.tsx'; export {createWallpaperBatchSidebar} from './src/client/wallpaper-batch-sidebar.tsx'",resolveDir:root,loader:'ts'},bundle:true,write:false,platform:'node',format:'cjs',packages:'external',loader:{'.webp':'dataurl'},logLevel:'silent',plugins:[{name:'projection-only-graph',setup(api){api.onResolve({filter:/^@xyflow\/react$/},()=>({path:'graph',namespace:'fixture'}));api.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:graphModule,loader:'js',resolveDir:root}))}}]})
+const compiled=await build({stdin:{contents:"export {createDirectCropCanvas} from './src/client/direct-crop-canvas.tsx'; export {createDirectCropPage} from './src/client/direct-crop.tsx'; export {createWallpaperBatchSidebar} from './src/client/wallpaper-batch-sidebar.tsx'",resolveDir:root,loader:'ts'},bundle:true,write:false,platform:'node',format:'cjs',packages:'external',loader:{'.webp':'dataurl'},logLevel:'silent',plugins:[{name:'projection-only-graph',setup(api){api.onResolve({filter:/^@xyflow\/react$/},()=>({path:'graph',namespace:'fixture'}));api.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:graphModule,loader:'js',resolveDir:root}))}}]})
 const capsule=new Module(resolve(root,'tests/workflow-projection-memory.cjs'));capsule.filename=resolve(root,'tests/workflow-projection-memory.cjs');capsule.paths=Module._nodeModulePaths(dirname(capsule.filename));capsule._compile(compiled.outputFiles[0].text,capsule.filename)
-const {createAutomaticWorkflowCanvas,createDirectCropCanvas,createDirectCropPage,createWallpaperBatchSidebar}=capsule.exports
+const {createDirectCropCanvas,createDirectCropPage,createWallpaperBatchSidebar}=capsule.exports
 
 test('the production canvas keeps workflow behavior and image selection isolated by batch mode',async context=>{
   const dom=new JSDOM('<div id="root"></div>',{url:'https://owner.example/',pretendToBeVisual:true}),win=dom.window
@@ -51,14 +51,21 @@ test('the production canvas keeps workflow behavior and image selection isolated
     for(const item of page)for(const attempt of item.attempts)for(const id of [attempt.nativeReviewCandidate?.nativeId,attempt.outputId,attempt.analysisId,attempt.simulationId].filter(Boolean)){resources[id]=`/api/visual-curator/resource?imageVersionId=${id}`;previewResources[id]=`/api/visual-curator/resource?imageVersionId=${id}-preview`;}
     return {runId:'fixture-wallpaper',sourceRunId:batch.runId,status:workflowStatus,settings:wallpaperSettingsSchema.parse(decisionPolicy?{decision:decisionPolicy}:{}),state:{version:1,sourceRunId:batch.runId,skillVersion:'fixture',items:page,budgetStopped:false},itemIndex:items.map(i=>({imageVersionId:i.imageVersionId,status:i.status,planned:true,previewPath:`/api/visual-curator/resource?imageVersionId=${i.imageVersionId}-preview`})),resources,previewResources,sourceImages,total:100,offset:args.offset,counts,warnings:[],...(enhancementProgress?{enhancements:enhancementProgress}:{})}
   }}
-  const Canvas=createAutomaticWorkflowCanvas(React,ui),rootNode=createRoot(win.document.getElementById('root')),expected=JSON.parse(await readFile(new URL('./fixtures/workflow-image-branches.expected.json',import.meta.url),'utf8'))
+  const DirectCanvas=createDirectCropCanvas(React,ui),rootNode=createRoot(win.document.getElementById('root')),expected=JSON.parse(await readFile(new URL('./fixtures/workflow-image-branches.expected.json',import.meta.url),'utf8'))
+  let refreshSource
+  function Canvas({ workflow, useBatches, navigation, onLocation }) {
+    const [revision, refresh] = React.useState(0)
+    refreshSource = () => refresh(value => value + 1)
+    const source = useBatches(state => state.page.batches[0])
+    return h(DirectCanvas, { batch: { ...source, kind: 'crop', directCrop: true, removable: true, name: source.taskBrief, origin: 'search' }, invoke: workflow.wallpaper, t: key => zh[key], pollMs: 1000000, pageSize: 12, scope: 'source-direct', refreshKey: revision, imageVersionId: navigation?.imageVersionId, onImage: imageVersionId => onLocation?.({ sourceRunId: source.runId, runId: 'fixture-wallpaper', imageVersionId }), onTask: noop, renderFactorySlot: workflow.renderFactorySlot, batchSidebar: workflow.batchSidebar, liveConversation: workflow.liveConversation })
+  }
   const flush=async()=>{await setImmediate();await setImmediate()}
   const assertImageFlow=(source)=>{
     const {nodes,edges}=globalThis.__vcPlanningProjection
     assert.equal(nodes.length,expected.imageNodes)
     assert(nodes.every(n=>n.style.width===expected.imageNodeWidth))
     assert.deepEqual(nodes.map(n=>n.data.kind),expected.steps)
-    assert(nodes.every(n=>n.data.image.id===source))
+    assert(nodes.every(n=>n.data.control.item?.imageVersionId===source))
     assert.equal(edges.length,expected.imageNodes-1+Number(edges.some(edge=>edge.data.rework)))
     for(let index=1;index<nodes.length;index++)assert(edges.some(edge=>edge.source===nodes[index-1].id&&edge.target===nodes[index].id))
     assert(win.document.querySelectorAll('.vc-image-thumbnail').length<=expected.thumbnailLimit)
@@ -85,31 +92,29 @@ test('the production canvas keeps workflow behavior and image selection isolated
     await act(async()=>{rootNode.render(h(Canvas,{styleId:state.styleId,t:key=>zh[key],workflow,useBatches:select=>select(state),actions,onOpen:async()=>{}}));await flush()})
     assert.equal(calls.length,readsBeforeMetadataRefresh)
     assert.equal(globalThis.__vcPlanningProjection.nodes.length,expected.overviewNodes)
-    assert.equal(win.document.querySelectorAll('[data-image-id]').length,0)
-    assert.equal(win.document.querySelectorAll('.vc-image-thumbnail').length,0)
-    await click([...win.document.querySelectorAll('button')].find(button=>button.textContent===zh.wallpaperOpenImageFlow))
+    assert(![...win.document.querySelectorAll('button')].some(button=>button.textContent===zh.wallpaperOpenImageFlow),'The current direct canvas does not route through the retired batch overview')
     assert.deepEqual(assertImageFlow('source-0').map(node=>node.position),expected.initialPositions)
     const first=assertImageFlow('source-0').map(n=>n.id),firstCard=win.document.querySelector('[data-image-stage=original]')
     await jump(99)
     const last=assertImageFlow('source-99')
     assert.deepEqual(last.map(node=>node.id),first);assert.ok(win.document.querySelector('[data-image-stage=original]') === firstCard, 'The original node must stay mounted across image selections')
     await act(async()=>{globalThis.__vcPlanningProjection.onNodesChange([{type:'position',id:last[1].id,position:{x:570,y:60}}]);await flush()})
-    await act(async()=>{globalThis.__vcPlanningProjection.onMoveEnd({}, {x:10,y:20,zoom:1});await flush()})
-    await act(async()=>{globalThis.__vcPlanningProjection.nodes[2].data.collapse();await flush()})
+    await act(async()=>{Object.assign(globalThis.__vcPlanningViewport,{x:10,y:20,zoom:1});globalThis.__vcPlanningProjection.onMoveEnd({}, {x:10,y:20,zoom:1});await flush()})
+    await act(async()=>{globalThis.__vcPlanningProjection.nodes[2].data.toggle();await flush()})
     await jump(0);const zero=assertImageFlow('source-0');assert.deepEqual(zero[1].position,{x:570,y:60});assert.equal(zero[2].data.collapsed,true)
     assert.ok(win.document.querySelector('[data-image-stage=original]') === firstCard, 'The original node must stay mounted across image selections')
     await jump(99);const reopened=assertImageFlow('source-99')
     assert.deepEqual(reopened[1].position,{x:570,y:60})
     assert.equal(reopened[2].data.collapsed,true);assert.deepEqual(calls,expected.requests)
-    const saved=JSON.parse(win.localStorage.getItem('visual-curator:workflow-canvas:v7:fixture-style:fixed-image-flow:fixture-search:progressive-v2'));assert.deepEqual(saved.viewport,{x:10,y:20,zoom:1})
-    const card=win.document.querySelector('[data-image-id="source-99"][data-kind="planning"]')
+    const saved=JSON.parse(win.localStorage.getItem('visual-curator:workflow-canvas:v7:source-direct:direct:fixture-search:progressive-v2'));assert.deepEqual(saved.viewport,{x:10,y:20,zoom:1})
+    const card=win.document.querySelector('[data-image-stage="planning"]')
     await click([...card.querySelectorAll('button')].find(button=>(button.getAttribute('aria-label')??button.textContent)===zh.wallpaperEditPlan))
     const dialog=win.document.querySelector('[role=dialog]'),json=dialog?.querySelector('textarea')
     assert(json);assert.equal(JSON.parse(json.value).imageVersionId,expected.editedSource)
     await click([...dialog.querySelectorAll('button')].find(button=>button.textContent===zh.close))
     await jump(0);hold=true;await jump(99)
-    assert.equal(win.document.querySelectorAll('.vc-image-step-card[aria-busy=true]').length,1)
-    assert.equal(win.document.querySelectorAll('.vc-image-step-card button').length,0)
+    assert.equal(win.document.querySelector('.vc-direct-flow').getAttribute('aria-hidden'),'true')
+    assert(globalThis.__vcPlanningProjection.nodes.every(node=>!node.data.control.item),'Paging does not expose a stale editable source')
     await jump(0);assertImageFlow('source-0')
     await act(async()=>{for(const finish of waiting)finish();await flush()})
     assertImageFlow('source-0');assert.ok(win.document.querySelector('[data-image-stage=original]') === firstCard, 'The original node must stay mounted across image selections')
@@ -223,39 +228,37 @@ test('the production canvas keeps workflow behavior and image selection isolated
     for(const key of ['review','outputId','simulationId','analysisId','clarity','postResolutionReview'])delete current[key]
     reviewed.attempts.push(current);reviewed.status='rendering';workflowStatus='running'
     await jump(0);await jump(99)
-    const reviewing=()=>globalThis.__vcPlanningProjection.nodes.find(node=>node.data.image.stage==='reviewing')
+    const reviewing=()=>globalThis.__vcPlanningProjection.nodes.find(node=>node.data.stage==='reviewing')
     const returning=()=>globalThis.__vcPlanningProjection.edges.find(edge=>edge.data.rework)
-    assert.equal(reviewing().data.wallpaper.attempt.revision,2,'The review node must follow the version being repaired instead of the previous rejection')
+    assert.equal(reviewing().data.control.attempt.revision,2,'The review node must follow the version being repaired instead of the previous rejection')
     assert.equal(returning().data.reworkStage,'rendering')
     assert(win.document.querySelector('[data-step="rendering"] .vc-stage-issue').textContent.includes('Visible seam'), 'The correction card explains the final rejection when its native review passed')
     current.outputId='new-output';current.simulationId='new-simulation';reviewed.status='reviewing'
     await jump(0);await jump(99)
-    assert.equal(reviewing().data.phase,'running');assert.equal(reviewing().data.wallpaper.attempt.revision,2)
+    assert.equal(reviewing().data.phase,'running');assert.equal(reviewing().data.control.attempt.revision,2)
     assert.equal(returning().data.reworkStage,'reviewing')
     assert.equal(returning().data.flowing, false, 'Review progress does not travel backward to production')
     assert.equal(returning().ariaLabel, `返工 v2 · ${zh.wallpaperStageReview} · ${zh.workflowPhaseRunning}`)
     reviewed.status='technical-failed';reviewed.failedStep='reviewing';reviewed.errorCode='vision-invalid-output';reviewed.reason='Old seam feedback';workflowStatus='completed'
     await jump(0);await jump(99)
-    assert.equal(reviewing().data.phase,'failed');assert.equal(reviewing().data.wallpaper.attempt.review,undefined)
+    assert.equal(reviewing().data.phase,'failed');assert.equal(reviewing().data.control.attempt.review,undefined)
     assert.equal(returning().data.reworkStage,'reviewing')
     delete reviewed.failedStep;delete reviewed.errorCode;delete reviewed.reason
     reviewed.status='passed';current.clarity={status:'not-needed',reason:'Current output has sufficient detail'};current.review={...reviewedAttempt.review,checks:reviewChecks,issues:[]}
     await jump(0);await jump(99)
     assert.equal(returning().data.reworkStage,'passed');assert.equal(returning().data.phase,'completed')
-    assert.equal(reviewing().data.wallpaper.attempt.revision,2)
+    assert.equal(reviewing().data.control.attempt.revision,2)
     assert.equal(reviewedAttempt.review.checks.background.result,'satisfied','The passed native review remains in immutable history')
     assert.equal(reviewedAttempt.postResolutionReview.review.checks.background.result,'violated','The preceding final rejection remains in immutable history')
-    await click([...win.document.querySelectorAll('button')].find(button=>button.textContent===zh.wallpaperBatchOverview))
-    assert.equal(globalThis.__vcPlanningProjection.nodes.length,expected.overviewNodes)
-    assert.equal(win.document.querySelectorAll('[data-image-id]').length,0)
+    assert(![...win.document.querySelectorAll('button')].some(button=>button.textContent===zh.wallpaperBatchOverview),'The retired source overview is not an entry point')
     const routes=[],locations=[]
     await act(async()=>{rootNode.render(h(Canvas,{styleId:'fixture-style',workflow,t:key=>zh[key],useBatches:select=>select(state),actions,onOpen:async()=>{},navigation:{view:'image',sourceRunId:batch.runId,runId:'fixture-wallpaper',imageVersionId:'source-99',serial:1},onNavigate:value=>routes.push(value),onLocation:value=>locations.push(value)}));await flush()})
     assertImageFlow('source-99');assert.equal(locations.at(-1).imageVersionId,'source-99')
     await act(async()=>{rootNode.render(h(Canvas,{styleId:'fixture-style',workflow,t:key=>zh[key],useBatches:select=>select(state),actions,onOpen:async()=>{},navigation:{view:'image',sourceRunId:batch.runId,runId:'fixture-wallpaper',imageVersionId:'foreign-image',serial:2},onNavigate:value=>routes.push(value),onLocation:value=>locations.push(value)}));await flush()})
-    assert(win.document.querySelector('[data-route-pending]'))
-    assert(win.document.body.textContent.includes(zh.workflowImageUnavailable))
+    assert(!locations.some(location=>location.imageVersionId==='foreign-image'))
+    assert.equal(globalThis.__vcPlanningProjection.nodes[0].data.control.item.imageVersionId,'source-99','An unavailable restored image cannot replace the current source')
     assert(!routes.some(route=>route.imageVersionId==='foreign-image'))
-    const DirectCanvas=createDirectCropCanvas(React,ui),directBatch={...batch,directCrop:true,removable:true,name:'Current version repair',origin:'local'}
+    const directBatch={...batch,directCrop:true,removable:true,name:'Current version repair',origin:'local'}
     const directReview=()=>globalThis.__vcPlanningProjection.nodes.find(node=>node.data.stage==='reviewing')
     const directReturn=()=>globalThis.__vcPlanningProjection.edges.find(edge=>edge.data.rework)
     const directRender=async refreshKey=>{await act(async()=>{rootNode.render(h(DirectCanvas,{batch:directBatch,invoke:workflow.wallpaper,t:key=>zh[key],pollMs:1000000,pageSize:12,scope:'isolated-rework',imageVersionId:'source-99',onImage:noop,onTask:noop,refreshKey}));await flush()})}
@@ -368,8 +371,11 @@ test('the production canvas keeps workflow behavior and image selection isolated
     const automaticDecision=globalThis.__vcPlanningProjection.nodes.find(node=>node.data.kind==='decision')
     assert(automaticDecision);assert.equal(automaticDecision.data.phase,'completed')
     assert(globalThis.__vcPlanningProjection.edges.some(edge=>edge.source===automaticDecision.id&&edge.target.endsWith(':image-step:rendering:rendering')))
+    await click([...win.document.querySelectorAll('button')].find(button=>button.textContent===zh.workflowArrange))
     const automaticStages=globalThis.__vcPlanningProjection.nodes
-    for(let index=1;index<automaticStages.length;index++)assert(automaticStages[index].position.x>=automaticStages[index-1].position.x+automaticStages[index-1].style.width+100,'automatic steps keep clear columns in displayed order')
+    await context.test('explicit arrangement retains the measured connection clearance',()=>{
+    for(let index=1;index<automaticStages.length;index++)assert(automaticStages[index].position.x>=automaticStages[index-1].position.x+automaticStages[index-1].style.width+100,'automatic steps keep clear columns in displayed order: '+JSON.stringify(automaticStages.map(node=>({stage:node.data.stage,x:node.position.x,width:node.style.width}))))
+    })
     assert.equal(globalThis.__vcPlanningProjection.edges.some(edge=>edge.source.endsWith(':image-step:geometry:planning')&&edge.target.endsWith(':image-step:rendering:rendering')),false)
     const retainedUnknown='被遮挡的叶瓣数量保持未知，不补造背面'
     reviewed.detailInspection={origin:'manual',status:'ready-for-edit',planRevision:2,requestId:'native-ready',decisionRoundAtStart:1,reason:'左缘修复位置已确认，成品尚未复审'}
@@ -380,7 +386,7 @@ test('the production canvas keeps workflow behavior and image selection isolated
     assert(win.document.body.textContent.includes(zh.directCropDetailReady));assert(win.document.body.textContent.includes(retainedUnknown))
     assert(!win.document.body.textContent.includes(zh.directCropDetailUnresolved))
     await act(async()=>{rootNode.render(h(Canvas,{styleId:'fixture-style',workflow,t:key=>zh[key],useBatches:select=>select(state),actions,onOpen:async()=>{},navigation:{view:'image',sourceRunId:batch.runId,runId:'fixture-wallpaper',imageVersionId:'source-99',serial:11}}));await flush()})
-    readyDetail=globalThis.__vcPlanningProjection.nodes.find(node=>node.data.image?.stage==='detail')
+    readyDetail=globalThis.__vcPlanningProjection.nodes.find(node=>node.data.stage==='detail')
     assert(readyDetail);assert.equal(readyDetail.data.phase,'completed')
     assert(win.document.body.textContent.includes(retainedUnknown));assert.equal(current.review,undefined)
     reviewed.status='rendering';workflowStatus='running';current.generatedImageId='raw-99';delete current.outputId;delete current.review
@@ -580,7 +586,7 @@ test('the production canvas keeps workflow behavior and image selection isolated
       assert.equal(selector('crop').getAttribute('aria-current'), 'page')
       await openConversation()
       const assertReceipt = ({ childSessionId, requestId, turn }) => assert.deepEqual(history.at(-1), {
-        sessionId: childSessionId, interactive: false, parent: { sessionId: rootId, mode: 'continuable' }, requestId, turn,
+        targetSessionId: childSessionId, interactive: false, parent: { sessionId: rootId, mode: 'continuable' }, requestId, turn,
       })
       assertReceipt(crop)
       await click(selector('expansion'))
@@ -671,14 +677,14 @@ test('the production canvas keeps workflow behavior and image selection isolated
       assert.deepEqual(history.at(-1), { targetSessionId: rootId, interactive: false })
       await click(win.document.querySelector('[data-wallpaper-session-view="crop"]'))
       await openConversation()
-      const child = { sessionId: cropId, interactive: false, parent: { sessionId: rootId, mode: 'continuable' } }
+      const child = { targetSessionId: cropId, interactive: false, parent: { sessionId: rootId, mode: 'continuable' } }
       assert.deepEqual(history.at(-1), child, 'A live child is available before it has a receipt')
       assert.deepEqual({ mainSession: buttons(zh.preparationPreviewRoot)[0].textContent,
         cropProcess: buttons(zh.preparationPreviewCropProcess)[0].textContent, batchPauseButtons: buttons(zh.wallpaperPause).length,
         liveRequestPinned: 'requestId' in history.at(-1) || 'turn' in history.at(-1) }, expected.presentation.executionControls)
       value.state.items[0].preparation.receipts.push({ requestId: item.preparation.requestId, childSessionId: cropId, callId: 'recorded-call', turn: 3, stage: 'edges' })
       value.state.items[0].preparation.requestId = 'vc-prepare:fixture-wallpaper:source-0:1:calibrate-observation:3'
-      await click(buttons(zh.refresh)[0])
+      await act(async()=>{refreshSource();await flush()})
       assert.deepEqual(history.at(-1), child, 'The next request is not hidden by the completed turn')
       await click(win.document.querySelector('button[aria-label="' + zh.cropTestCloseSession + '"]'))
       assert.equal(win.document.querySelector('[role="dialog"]'), null)
@@ -713,10 +719,10 @@ test('the production canvas keeps workflow behavior and image selection isolated
       assert.equal(history.length, nativeBefore, 'Saved request records do not invent a native Session')
       assert.equal(win.document.querySelector('.vc-task-elapsed time').dateTime, 'PT807S')
       assert.match(win.document.querySelector('.vc-task-elapsed').textContent, /00:13:27/)
-      await click([...win.document.querySelectorAll('button')].find(button => button.textContent === zh.refresh))
+      await act(async()=>{refreshSource();await flush()})
       assert.equal(win.document.querySelector('.vc-task-elapsed time').dateTime, 'PT807S', 'A completed task does not accrue time when refreshed')
       regular.executionRecords[0].reusedFromRunId = 'confirmed-source-task'
-      await click([...win.document.querySelectorAll('button')].find(button => button.textContent === zh.refresh))
+      await act(async()=>{refreshSource();await flush()})
       assert(win.document.querySelector('.vc-execution-records').textContent.includes(zh.wallpaperExecutionReused))
       assert(win.document.querySelector('.vc-execution-records').textContent.includes(zh.wallpaperExecutionReusedHint))
       assert.deepEqual({ sidebar: !!win.document.querySelector('.vc-crop-test-session'), modal: !!win.document.querySelector('[role="dialog"]'),
@@ -727,7 +733,7 @@ test('the production canvas keeps workflow behavior and image selection isolated
       regular.status = 'running'
       regular.liveModel = { [item.imageVersionId]: { stage: 'planning', requestId: 'native-aggregate', startedAt: Date.now() - 2000, progress: { phase: 'source-outline', current: 1, total: 2 }, source: { kind: 'vision', reasoning: '' },
         workers: [{ requestId: 'native-current-worker', group: 1, startedAt: Date.now() - 2000, status: 'running', sessionId: 'live-native-child', reasoning: 'Checking the actual source endpoints.' }] } }
-      await click([...win.document.querySelectorAll('button')].find(button => button.textContent === zh.refresh))
+      await act(async()=>{refreshSource();await flush()})
       await click(win.document.querySelector('[data-wallpaper-session-view="crop"]'))
       const failed = win.document.querySelector('.vc-crop-test-session [data-wallpaper-execution-record="failed-native-request"]')
       assert(failed, 'The inspection crop page retains the failed real request instead of opening an empty coordinator transcript')
@@ -813,8 +819,9 @@ test('the production canvas keeps workflow behavior and image selection isolated
             : h(Canvas, { key: 'native-batch-search', styleId: state.styleId, t: key => zh[key], workflow: nativeWorkflow, useBatches: select => select(state), actions, onOpen: async () => {} }))
           await flush()
         })
-        assert.deepEqual(nativeCalls.at(-1), ['bind', rootId], entry)
+        assert.equal(nativeCalls.filter(call => call[0] === 'bind').length, entry === 'import' ? 0 : 1, 'A batch binds its native Conversation only when opened')
         await click([...win.document.querySelectorAll('.vc-direct-task-actions button')].find(button => button.textContent === zh.preparationPreviewRoot))
+        assert.deepEqual(nativeCalls.filter(call => call[0] === 'bind').at(-1), ['bind', rootId], entry)
         assert.deepEqual(nativeCalls.at(-1), ['conversation'], entry)
         assert.equal(win.document.querySelector('.vc-crop-test-session'), null, 'A native batch does not substitute the legacy records pane for its Conversation')
         if (entry === 'import') {
@@ -836,7 +843,7 @@ test('the production canvas keeps workflow behavior and image selection isolated
       }
       delete nativeView.batchSession
       nativeView.runId = 'historical-wallpaper-run'
-      await click([...win.document.querySelectorAll('button')].find(button => button.textContent === zh.refresh))
+      await act(async()=>{refreshSource();await flush()})
       assert.deepEqual(nativeCalls.at(-1), ['release', rootId], 'A loaded historical run cannot keep the newer interactive root for the same source')
       const beforeHistoryOpen = nativeCalls.length
       await click([...win.document.querySelectorAll('.vc-direct-task-actions button')].find(button => button.textContent === zh.preparationPreviewRoot))
@@ -858,7 +865,7 @@ test('the production canvas keeps workflow behavior and image selection isolated
       assert.equal(pane.textContent, '')
       assert.deepEqual(factories.map(({ name, props }) => ({ name, props })), [
         { name: 'subagent.catalog.control', props: { childReadOnly: true } },
-        { name: 'conversation.content', props: { variant: 'embedded', phase: 'active', hero: false } },
+        { name: 'conversation.content', props: { variant: 'embedded', phase: 'active', hero: false, onWorkspaceSelected: undefined } },
       ])
       assert.equal(typeof factories[1].options.slots.views, 'function')
     })
@@ -1010,7 +1017,7 @@ test('the production canvas keeps workflow behavior and image selection isolated
       })
       const options={settings:value.settings,models:[],providers:[]},submitted=[]
       const listed = row => ({ ...row, kind:'crop', taskBrief:row.name, unavailable:false, workflowSource:undefined, wallpaper:undefined })
-      const configuration={revision:'review-fixture',visionConfigured:true,wallpaperImage:{imageProvider:'autoflow-codex',imageSourceId:'',imageModel:''},
+      const configuration={ownerScopeId:'preview-quality-test',revision:'review-fixture',visionConfigured:true,wallpaperImage:{imageProvider:'autoflow-codex',imageSourceId:'',imageModel:''},
         limits:{pageSize:20,maxImportFiles:30,maxImportBytes:1048576,pollIntervalMs:1000000},source:{unsplash:{accounts:[]}},imageSources:{apiKeys:[]}}
       const actions={directScope:()=> 'preview-quality-test',directCrop:async(operation,args)=>{
         if(operation==='direct-crop-list')return {batches:(submitted.length===2?[sourceBatch,reviewBatch]:[sourceBatch]).map(listed),total:submitted.length===2?2:1}
@@ -1023,7 +1030,7 @@ test('the production canvas keeps workflow behavior and image selection isolated
       }}
       const Page=createDirectCropPage(React,ui)
       window.localStorage.setItem('visual-curator:direct-route:preview-quality-test',JSON.stringify({runId:sourceBatch.runId}))
-      await act(async()=>{rootNode.render(h(Page,{configuration,actions,t:key=>zh[key],onBack:noop,onManageAccounts:noop}));await flush()})
+      await act(async()=>{rootNode.render(h(Page,{configuration,actions,t:key=>zh[key],refreshKey:0,visible:true,onManageAccounts:noop}));await flush()})
       const admit=()=>click([...win.document.querySelectorAll('button')].find(button=>button.textContent===zh.previewQualityReviewStart))
       await admit()
       assert(win.document.querySelector('.vc-direct-pagebar').textContent.includes(sourceBatch.name))
@@ -1034,5 +1041,5 @@ test('the production canvas keeps workflow behavior and image selection isolated
       assert(win.document.querySelector('[data-preview-quality-card]'))
       assert(![...win.document.querySelectorAll('button')].some(button=>button.textContent===zh.directCropExport))
     })
-  }finally{await act(async()=>rootNode.unmount());dom.window.close();delete globalThis.__vcPlanningProjection;for(const[key,descriptor]of Object.entries(previous)){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key]}}
+  }finally{await act(async()=>rootNode.unmount());dom.window.close();delete globalThis.__vcPlanningProjection;delete globalThis.__vcPlanningViewport;for(const[key,descriptor]of Object.entries(previous)){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key]}}
 })

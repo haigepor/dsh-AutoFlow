@@ -17,8 +17,8 @@ test('the unopened entry shares one lazy page, retries failed loading, and retai
     external: ['react', 'react/*', 'react-dom', 'react-dom/*'], loader: { '.css': 'empty', '.webp': 'empty' },
     plugins: [{ name: 'lazy-page-transport', setup(api) {
       api.onLoad({ filter: /src[\\/]client[\\/]lazy-workbench\.tsx$/ }, () => ({ contents: 'export function createWorkbenchPage(loadPreview){return globalThis.__visualCuratorChunkFactory(loadPreview)}', loader: 'js' }))
-      api.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'entry-controls', namespace: 'entry-controls' }))
-      api.onLoad({ filter: /.*/, namespace: 'entry-controls' }, () => ({ contents: "export {Button} from '@deepseek-ai/dsh-client-ui-primitives/src/Button.tsx'; export {StateDot} from '@deepseek-ai/dsh-client-ui-primitives/src/StateDot.tsx'", loader: 'js', resolveDir: root }))
+      api.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives\/client$/ }, () => ({ path: 'entry-controls', namespace: 'entry-controls' }))
+      api.onLoad({ filter: /.*/, namespace: 'entry-controls' }, () => ({ contents: "export {Button} from '@deepseek-ai/dsh-client-ui-primitives/src/client/Button.tsx'; export {StateDot} from '@deepseek-ai/dsh-client-ui-primitives/src/client/StateDot.tsx'", loader: 'js', resolveDir: root }))
     } }],
   })
   const filename = resolve(root, 'tests/workbench-entry-memory.cjs'), capsule = new Module(filename)

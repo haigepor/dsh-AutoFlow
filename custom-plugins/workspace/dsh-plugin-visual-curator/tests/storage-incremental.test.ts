@@ -255,7 +255,7 @@ test('selective incremental hydration supports an explicit SQLite route and reta
     const created = await save(opened.repository, 'sqlite-style', 'SQLite style')
     await opened.close(); opened = await f.open()
     assert.equal(opened.repository.get('suggestion', original.id)?.text, 'Frozen base')
-    assert.equal(opened.repository.get('style', created.id)?.name, 'SQLite style')
+    assert.equal(opened.repository.get('suggestion', created.id)?.text, 'SQLite style')
     assert.equal((await save(opened.repository, 'sqlite-style', 'SQLite style')).id, created.id)
     assert.equal(await readFile(f.path, 'utf8'), before); await opened.close()
   } finally { await f.cleanup() }

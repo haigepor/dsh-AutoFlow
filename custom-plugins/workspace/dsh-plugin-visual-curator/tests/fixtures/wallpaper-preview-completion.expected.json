@@ -5,7 +5,7 @@
   "sameImageReceipt": true,
   "sameSourcePlan": true,
   "sameSpentEdits": true,
-  "backgroundResolutionEnabled": true,
+  "backgroundResolutionEnabled": false,
   "decisionsEnabled": false,
   "noNewEditAllowance": true,
   "noPreviewStopFlag": true

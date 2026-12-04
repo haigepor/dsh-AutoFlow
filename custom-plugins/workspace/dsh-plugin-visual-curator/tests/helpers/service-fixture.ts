@@ -13,6 +13,17 @@ import { CuratorService, type CuratorHost, type CuratorServiceDependencies } fro
 import { resolveConfig, type Limits, type CuratorConfig } from '../../src/host/config.ts'
 import { CompatibleVisionProvider, SourceHttpProvider, type AssetFiles, type HttpClient, type HttpRequest, type HttpResponse } from '../../src/media/index.ts'
 import type { DomainActor, Json } from '../../src/shared/model.ts'
+import type { Context } from '@deepseek-ai/cordis'
+import type LlmRuntime from '@deepseek-ai/dsh-llm'
+
+/** @param ctx Fixture owner. @param llm Runtime whose recoverable task methods are supplied by the fixture. @param provider Exact image route. @param models Advertised fixture models. @param sources Selectable fixture accounts; omission exposes no account selection. */
+export function registerFixtureImageCatalog(ctx: Context, llm: LlmRuntime, provider: string, models: readonly string[], sources: readonly string[] = []): void {
+  ctx.effect(() => llm.registerImageProvider(provider, {
+    listModels: async () => models.map(id => ({ id, name: id })),
+    listSources: async () => sources.map(id => ({ id, name: id, available: true })),
+    generate: async () => { throw new Error('This fixture supplies recoverable image tasks instead of immediate generation') },
+  }), 'Isolated image catalog')
+}
 
 export class FixtureJobs implements Pick<JobRegistry, 'start'> {
   readonly hooks: JobHooks[] = []

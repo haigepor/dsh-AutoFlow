@@ -86,7 +86,7 @@ describe('aggregate publication', () => {
     assert.deepEqual(repository.manifestState('checkpoint:a')?.state, { step: 2 })
     assert.deepEqual(repository.manifestStates('checkpoint:').map(item => item.aggregateId), ['checkpoint:a'])
   })
-  it('deletes replaced incremental record files on disk and serves verified reads after reopen', async () => {
+  it('prunes replaced incremental record files on demand and serves verified reads after reopen', async () => {
     const fixture = await storageFixture('json')
     try {
       const opened = await fixture.open()
@@ -96,6 +96,7 @@ describe('aggregate publication', () => {
       await opened.repository.commit({ aggregateId: 'sug:1', expectedRevision: 1, operationId: 'op-v2', request: { v: 2 }, records: [second], state: { v: 2 }, pruneReceipts: true })
       assert.equal(opened.repository.get('suggestion', 'sug-1')?.text, 'v2')
       assert.equal(opened.repository.project('suggestion', 'sug-1', record => record.text), 'v2')
+      assert.equal(await opened.repository.pruneOrphanRecords(), 1)
       const recordsDir = join(fixture.root, `${fixture.source.name}_delta_v1`, 'records')
       const files = (await readdir(recordsDir)).filter(name => name.endsWith('.json'))
       assert.equal(files.length, 1)

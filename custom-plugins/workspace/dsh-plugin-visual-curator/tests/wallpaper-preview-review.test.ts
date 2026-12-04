@@ -185,7 +185,7 @@ test('explicit completion retains a real saved candidate, resolves omitted proce
   assert.deepEqual({ previewCompletion: admitted.fixed.previewCompletion, originalPreviewUnchanged: contentDigest(wallpaperStateSchema.parse(dataOf(engine.get(parentId, f.actor)).checkpoint.wallpaper)) === contentDigest(state),
     sameNativeCandidate: next?.attempts.at(-1)?.generatedImageId === attempt.generatedImageId, sameImageReceipt: contentDigest(next?.attempts.at(-1)?.generation) === contentDigest(attempt.generation),
     sameSourcePlan: contentDigest(next?.attempts.at(-1)?.plan) === contentDigest(attempt.plan), sameSpentEdits: next?.edits === item.edits,
-    backgroundResolutionEnabled: settings.backgroundResolution?.enabled, decisionsEnabled: settings.decision?.enabled,
+    backgroundResolutionEnabled: settings.backgroundResolution !== undefined, decisionsEnabled: settings.decision?.enabled,
     noNewEditAllowance: settings.maxEditsPerImage === item.edits, noPreviewStopFlag: admitted.fixed.expansionTest === undefined },
   JSON.parse(await readFile(new URL('./fixtures/wallpaper-preview-completion.expected.json', import.meta.url), 'utf8')))
   assert.deepEqual(await direct.startPreviewReview(request, f.actor, signal), result)

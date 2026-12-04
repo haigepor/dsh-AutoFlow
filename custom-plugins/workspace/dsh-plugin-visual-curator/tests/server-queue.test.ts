@@ -14,7 +14,7 @@ import { DirectCropTasks } from '../src/host/direct-crop.ts'
 import { WallpaperWorkflows } from '../src/host/wallpaper-workflow.ts'
 import { RunEngine, dataOf, specOf, toJson } from '../src/host/runtime.ts'
 import { resolveConfig } from '../src/host/config.ts'
-import { wallpaperStateSchema, wallpaperSettingsSchema } from '../src/shared/wallpaper.ts'
+import { wallpaperStateSchema, wallpaperSettingsSchema, wallpaperStoredSourceReviewV4Schema } from '../src/shared/wallpaper.ts'
 import { serverImageComplete, serverPullSchema, serverQueueViewSchema } from '../src/shared/server-queue.ts'
 import { CuratorError } from '../src/shared/errors.ts'
 import { MediaError } from '../src/media/errors.ts'
@@ -97,10 +97,11 @@ async function fixture(count = 1, options: { pageSize?: number; autoDeliver?: bo
       const reject = badReview || rejectedOriginals.has(source.imageVersionId) || target && ++targetReviews === 1
       result = { reviewVersion: 'wallpaper-review-source-v4', protocol: 'practical-v1', sourceImageVersionId: source.imageVersionId, outputImageVersionId: actual.imageVersionId, mode: 'single', subject: 'Isolated central subject',
         actualLayout: { regions: regions.map(region => ({ ...region, rect: region.role === 'subject' ? outputSubject : outputDetail, scope: 'core' })) },
+        sourceMeasurements: { sourceImageVersionId: source.imageVersionId, measurements: regions.map(region => ({ entityId: region.entityId, result: 'measured', rect: region.rect, reason: 'Scripted original rectangle, independent from output placement.' })) },
         defects: reject ? [{ kind: 'collage-seam', severity: 'major', reason: 'The generated background has a dark seam.', outputRect: { x: 0.05, y: 0.05, width: 0.1, height: 0.1 } }] : [], uncertainties: [],
       }
     }
-    return { status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify(wallpaperFixtureResponse(wire, result)) }, finish_reason: 'stop' }] })) }
+    return { status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify(wallpaperFixtureResponse(wire, result, f.repository.list('imageVersion'))) }, finish_reason: 'stop' }] })) }
   }
   let queue: ServerQueue
   const engine = new RunEngine(f.repository, f.jobs, undefined, undefined, options.autoDeliver ? run => queue.deliver(run) : undefined), wallpaper = new WallpaperWorkflows({ domain: f.domain, files: f.files, engine, config: () => config, vision: f.providers.vision, source: f.providers.source, media: f.providers.media, skill: () => ({ id: 'isolated', content: 'Scripted fixture' }), ...(scenario ? { llm: scenario.llm, attachments: scenario.attachments } : {}), ...(options.autoDeliver ? { approved: async (run, imageVersionId) => { await queue.deliver(run, imageVersionId); options.onApproved?.() } } : {}) })
@@ -252,10 +253,18 @@ test('a server batch regenerates a rejected complete canvas and delivers only in
     const reviewed = revised.attempts.filter(attempt => attempt.review)
     assert.deepEqual(reviewed.map(attempt => attempt.review!.checks.background.result), ['violated', 'satisfied'])
     assert.equal(f.scenario!.generations.size, 2)
-    assert.equal(f.targetReviews(), 3, 'Both generated candidates receive a native review and the accepted delivery pixels receive a final review')
-    assert.equal(reviewed[1]!.postResolutionReview?.imageVersionId, reviewed[1]!.outputId)
+    assert.equal(f.targetReviews(), 2, 'Each generated candidate receives an independent review of its exact final pixels')
+    assert.equal(wallpaperStoredSourceReviewV4Schema.parse(reviewed[1]!.review).actualLayout.imageVersionId, reviewed[1]!.outputId)
     assert.ok(reviewed.every(attempt => attempt.compositionMode === 'generated-canvas-v1' && !attempt.sourceIntentProof))
-    assert.deepEqual(reviewed.map(attempt => attempt.generationInput?.references.map(reference => reference.role)), [['original'], ['original']])
+    assert.deepEqual(reviewed.map(attempt => attempt.generationInput?.version), ['wallpaper-edit-input-v10', 'wallpaper-edit-input-v4'])
+    assert.deepEqual(reviewed.map(attempt => attempt.generationInput?.references.map(reference => reference.role)), [['canvas', 'subject-detail'], ['original']])
+    const detail = reviewed[0]!.generationInput!.references[1]!
+    assert.deepEqual(detail.sourceRect, { x: 0.06, y: 0.24, width: 0.88, height: 0.65 })
+    const source = f.domain.require('imageVersion', revised.originalId!), bytes = await f.files.read(source.blob, f.deps.signal)
+    const expectedDetail = await sharp(bytes).extract({ left: 144, top: 960, width: 2112, height: 2600 }).png().toBuffer()
+    const [expectedReference] = await f.scenario!.attachments.saveImages([{ data: expectedDetail, mediaType: 'image/png' }]); assert.ok(expectedReference)
+    assert.equal(detail.attachmentId, expectedReference.attachmentId)
+    assert.equal(f.scenario!.requests[0]!.references[1]!.attachmentId, expectedReference.attachmentId)
     assert.notEqual(reviewed[0]!.generation!.id, reviewed[1]!.generation!.id)
     assert.notEqual(reviewed[0]!.outputId, reviewed[1]!.outputId)
     assert.ok(reviewed[1]!.generationInput?.prompt.includes('dark seam'))

@@ -277,6 +277,18 @@ test('settled and hidden wallpaper views stay idle while batch changes, visibili
   } finally { fixture.dispose(); context.mock.timers.reset(); globalThis.document = previous }
 })
 
+test('direct crop batches keep observing their accepted wallpaper work until it becomes available', async context => {
+  const previous = globalThis.document, document = new EventTarget()
+  document.hidden = false; globalThis.document = document
+  let reads = 0
+  const fixture = hookFixture({ kind: 'crop', directCrop: true, runId: 'search', status: 'completed', matched: 1 }, async () => { reads++; return null })
+  context.mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    await fixture.flush(); assert.equal(reads, 1)
+    context.mock.timers.tick(2000); await fixture.flush(); assert.equal(reads, 2)
+  } finally { fixture.dispose(); context.mock.timers.reset(); globalThis.document = previous }
+})
+
 test('the canvas loads large wallpaper artifacts and experience through the HTTP transport without a generic failure', async () => {
   const previous = globalThis.document, document = new EventTarget()
   document.hidden = false; globalThis.document = document
@@ -327,12 +339,12 @@ test('terminal Session wallpaper views renew once at expiry, update an open prev
     await advance(99); assert.equal(calls.length, 1, 'Unexpired grants cause no terminal polling')
     await advance(2); assert.equal(calls.length, 2)
     assert.equal(fixture.value.value.resourceExpiresAt, expiry)
-    assert.match(fixture.value.preview, /sessionToken=grant-1/)
+    assert.match(fixture.value.preview.src, /sessionToken=grant-1/)
     await advance(50); assert.equal(calls.length, 2)
     document.hidden = true; document.dispatchEvent(new Event('visibilitychange'))
     await advance(1000); assert.equal(calls.length, 2, 'Hidden views cancel their resource-expiry timer')
     document.hidden = false; document.dispatchEvent(new Event('visibilitychange')); await fixture.flush()
-    assert.equal(calls.length, 3); assert.match(fixture.value.preview, /sessionToken=grant-2/)
+    assert.equal(calls.length, 3); assert.match(fixture.value.preview.src, /sessionToken=grant-2/)
     imageId = 'replacement'; fixture.refresh(); await fixture.flush()
     assert.equal(fixture.value.preview, null, 'A replacement closes an open preview of the superseded image in the same batch')
     fixture.value.setPreview('https://owner.example/dsh/api/visual-curator/resource?imageVersionId=replacement&sessionToken=grant-2'); await fixture.flush()

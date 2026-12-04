@@ -164,9 +164,9 @@ test('an original bumper crop expands the full car and invalidates the same unsa
   assert.deepEqual(applyWallpaperSourceEdges(plan, targets).unresolved, targets)
 })
 
-test('a background crop inspects the actual discarded original even when the first box misses the vine', () => {
+test('legacy projected-crop inspection checks the discarded original even when the first box misses the vine', () => {
   const original = { width: 1536, height: 1024 }
-  const active = wallpaperSettingsSchema.parse({ ...settings, sourceIntentPolicy: { ...protectedFill, wholeSubjectSafety: 'extrema-v3', boundaryInspection: 'projected-crop-v1' } })
+  const active = wallpaperSettingsSchema.parse({ ...savedSettings, sourceIntentPolicy: { ...protectedFill, wholeSubjectSafety: 'extrema-v3', boundaryInspection: 'projected-crop-v1' } })
   const rect = { x: 92 / 1536, y: 391 / 1024, width: 683 / 1536, height: 604 / 1024 }
   const plan = wallpaperPlanSchema.parse({ ...product(), imageVersionId: 'original', subject: 'Potted vine',
     objectRoles: [{ entityId: 'plant', name: 'Vine', role: 'primary', evidence: 'The leaves hang from a potted plant.', rect, sourceEdges: [], sourceIntent: visible }],

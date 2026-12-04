@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-crop-review-recovery",
+  "category": "fixes",
+  "text": {
+    "en": "Visual Curator crop reviews retain explicit inspection failures and confirmed seam defects. Review-only retries and older interrupted tasks reuse saved images without generating them again. Expansion prompts no longer refer to missing detail images.",
+    "zh-CN": "视觉策展裁剪复审保留明确检查失败及已确认接缝缺陷；仅复审重试和旧中断任务复用已有图片，不重复生成。扩图提示词不再引用未提供的细节图。"
+  }
+}

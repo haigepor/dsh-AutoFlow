@@ -1,13 +1,12 @@
 {
   "total": 100,
   "overviewNodes": 6,
-  "imageNodes": 7,
+  "imageNodes": 6,
   "imageNodeWidth": 440,
   "steps": [
     "downloading",
     "planning",
     "planning",
-    "rendering",
     "rendering",
     "reviewing",
     "reviewing"
@@ -35,31 +34,27 @@
   "initialPositions": [
     {
       "x": 0,
-      "y": 0
+      "y": -110
     },
     {
-      "x": 576,
-      "y": 0
+      "x": 552,
+      "y": -110
     },
     {
-      "x": 1116,
-      "y": 0
+      "x": 1092,
+      "y": -110
     },
     {
-      "x": 1692,
-      "y": 0
+      "x": 1632,
+      "y": -110
     },
     {
-      "x": 2268,
-      "y": 0
+      "x": 2184,
+      "y": -110
     },
     {
-      "x": 2808,
-      "y": 0
-    },
-    {
-      "x": 3384,
-      "y": 0
+      "x": 2736,
+      "y": -110
     }
   ],
   "presentation": {

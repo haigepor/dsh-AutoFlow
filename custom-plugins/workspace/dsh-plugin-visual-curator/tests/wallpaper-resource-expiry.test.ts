@@ -77,7 +77,7 @@ test('a fresh wallpaper HTTP read replaces expired Session URLs without extendin
   try {
     await f.service.initialize()
     const imported = importedRecords(f.profileId, f.actor, await f.files.importBytes(f.http.image, 'image/png'), { kind: 'local-import', description: 'source.png' })
-    const original = imported.image, originalAsset = f.domain.require('asset', original.assetId)
+    const original = imported.image, originalAsset = imported.asset
     const asset = assetSchema.parse({ ...originalAsset, id: 'session-wallpaper-asset', familyId: 'session-wallpaper-family', access: { kind: 'session-run', sessionId } })
     const image = imageVersionSchema.parse({ ...original, id: 'session-wallpaper-image', assetId: asset.id })
     const base = { schemaVersion: 1, profileId: f.profileId, createdAt: '2026-11-06T00:00:00.000Z', kind: 'run', revision: 1, status: 'completed', stage: 'reviewing' }
@@ -122,11 +122,11 @@ test('a fresh wallpaper HTTP read replaces expired Session URLs without extendin
     const inspection = wallpaperStateSchema.parse({ ...state, items: [{ ...state.items[0], status: 'technical-failed', attempts: [{ revision: 1, needsOutpaint: false, checks: [], outputId: image.id, plan: { version: 1, imageVersionId: image.id, mode: 'scene', subject: 'Saved original', evidence: 'Fixture pixels', priorities: [], anchors: [], truncations: [], uncertainties: [], regions: [], placement: { left: 0, top: 0, scale: 1 }, reason: 'Retain the saved result', editPrompt: 'None' } }] }] })
     const inspected = runSchema.parse({ ...child, id: 'session-wallpaper-inspection', data: { ...data, checkpoint: { wallpaper: inspection } } })
     await f.repository.commit({ aggregateId: 'wallpaper-cross-session-read', expectedRevision: 0, operationId: 'seed-cross-session-read', request: {}, records: [inspected], state: {} })
-    const scoped = await f.service.data(new Request('https://owner.example/api/visual-curator/data', { method: 'POST', body: JSON.stringify({ operation: 'run-get', args: { runId: inspected.id, sessionId: otherSession, sessionToken: otherGrant.sessionToken } }) }))
+    const scoped = await f.service.data(new Request('https://owner.example/api/visual-curator/data', { method: 'POST', body: JSON.stringify({ operation: 'wallpaper-read', args: { sourceRunId: source.id, runId: inspected.id, limit: 1, sessionId: otherSession, sessionToken: otherGrant.sessionToken } }) }))
     assert.equal(scoped.status, 200, await scoped.clone().text())
-    const report = z.object({ value: z.object({ wallpaper: z.object({ outputs: z.array(z.object({ previewPath: z.string() })).min(1) }) }) }).parse(await scoped.json())
-    const output = report.value.wallpaper.outputs[0]; assert.ok(output)
-    assert.equal((await f.service.resource(new Request(new URL(output.previewPath, 'https://owner.example')))).status, 200)
+    const report = wallpaperViewSchema.parse(z.object({ value: z.unknown() }).parse(await scoped.json()).value)
+    const output = report.resources[image.id]; assert.ok(output)
+    assert.equal((await f.service.resource(new Request(new URL(output, 'https://owner.example')))).status, 200)
     context.diagnostic('TTL=100ms: old resource 200→403; new wallpaper HTTP read rotates token and new resource=200; no model calls')
   } finally { await f.cleanup() }
 })

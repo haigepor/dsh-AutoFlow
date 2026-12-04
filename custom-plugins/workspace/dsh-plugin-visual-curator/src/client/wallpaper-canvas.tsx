@@ -129,7 +129,7 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
               const src = resource(updated ?? value.itemIndex?.find(image => image.imageVersionId === imageId)?.previewPath)
               return src === previous.src ? previous : src ? { ...previous, src } : null
             })
-            poll = value ? active(value.status) || ['completed', 'failed'].includes(value.status) && Object.values(value.imageRetries ?? {}).some(retry => retry.status === 'queued') || Object.values(value.generationReceipts ?? {}).some(state => state === 'queued' || state === 'sent') || Object.values(value.serverTransfers ?? {}).some(transfer => transfer.status === 'uploading' || transfer.status === 'waiting' && transfer.current === true) : active(batch?.wallpaper?.status ?? '') || !!batch && !batch.postProcessingError && (active(batch.status) || batch.status === 'completed' && batch.matched > 0)
+            poll = value ? active(value.status) || ['completed', 'failed'].includes(value.status) && Object.values(value.imageRetries ?? {}).some(retry => retry.status === 'queued') || Object.values(value.generationReceipts ?? {}).some(state => state === 'queued' || state === 'sent') || Object.values(value.serverTransfers ?? {}).some(transfer => transfer.status === 'uploading' || transfer.status === 'waiting' && transfer.current === true) : active(batch?.wallpaper?.status ?? '') || !!batch && !batch.postProcessingError && (active(batch.status) || batch.directCrop && batch.status === 'completed' && batch.matched > 0)
           }
         }
         catch (error) { if (!controller.signal.aborted) { setError(true); if (renewedExpiry !== undefined) poll = false } }

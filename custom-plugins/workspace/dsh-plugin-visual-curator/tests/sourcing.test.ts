@@ -8,7 +8,8 @@ import { setImmediate } from 'node:timers/promises'
 import sharp from 'sharp'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { type ReasoningEffortId, type LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
+import { resolveRetryPolicy, type ReasoningEffortId, type GenerateOptions, type LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
+import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { NativeVisionProvider } from '../src/host/native-vision.ts'
 import { type SessionId, SessionStore } from '@deepseek-ai/dsh-session'
 import { z } from 'zod'
@@ -18,7 +19,7 @@ import { resolveConfig } from '../src/host/config.ts'
 import { DirectCropTasks } from '../src/host/direct-crop.ts'
 import { importedRecords } from '../src/host/imports.ts'
 import { BuiltinSourcingSampleStore, builtinSourcingSkills, builtinSourcingSample, builtinSourcingSampleOrigin } from '../src/host/builtin-sourcing-skills.ts'
-import { SourcingTasks, sourcingImageManifestKey } from '../src/host/sourcing.ts'
+import { SourcingTasks, sourcingImageManifestKey, rankCandidates } from '../src/host/sourcing.ts'
 import { dataOf, RunEngine, specOf, toJson } from '../src/host/runtime.ts'
 import { WallpaperWorkflows } from '../src/host/wallpaper-workflow.ts'
 import { AssetFiles } from '../src/media/assets.ts'
@@ -27,7 +28,9 @@ import { UnsplashApi } from '../src/media/unsplash.ts'
 import { MediaError } from '../src/media/errors.ts'
 import { galleryPreviewPath, type GalleryPhoto, type GalleryPhotoId, type GalleryPhotoScope } from '../src/shared/gallery.ts'
 import { UnsplashOfficialApi } from '../src/media/unsplash-official-api.ts'
-import { StructuredVisionProvider, type VisionInput, type VisionRequestDescriptor } from '../src/media/vision.ts'
+import { StructuredVisionProvider, type VisionBounds, type VisionInput, type VisionRequestDescriptor } from '../src/media/vision.ts'
+import { sourcingExecutionListSchema, sourcingExecutionReadSchema, sourcingExecutionStreamFrameSchema } from '../src/shared/sourcing-execution.ts'
+import { sourcingHistoryClearInputSchema, sourcingHistoryClearSchema, sourcingHistoryListSchema } from '../src/shared/sourcing.ts'
 import type { DomainActor } from '../src/shared/model.ts'
 import {
   documentarySkill, sourcingHandoffSchema, sourcingPolicyVersion, sourcingReviewOutputSchema, sourcingReviewSchema,
@@ -55,7 +58,7 @@ const conflict = { code: 'constraint-conflict' }
 
 type Dependencies = ConstructorParameters<typeof SourcingTasks>[0]
 type GallerySession = Awaited<ReturnType<Dependencies['unsplash']>>
-type VisionReply = (input: VisionInput, operation: VisionRequestDescriptor['operation']) => unknown | Promise<unknown>
+type VisionReply = (input: VisionInput, operation: VisionRequestDescriptor['operation'], bounds: VisionBounds) => unknown | Promise<unknown>
 
 class FixtureVision extends StructuredVisionProvider {
   readonly calls: VisionInput[] = []
@@ -65,13 +68,13 @@ class FixtureVision extends StructuredVisionProvider {
       maxImages: 16, maxImageBytes: 1_000_000, maxRequestBytes: 2_000_000, maxOutputTokens: 4000, temperature: 0 })
   }
 
-  protected override async invoke(input: VisionInput, operation: VisionRequestDescriptor['operation']): Promise<unknown> {
+  protected override async invoke(input: VisionInput, operation: VisionRequestDescriptor['operation'], bounds: VisionBounds): Promise<unknown> {
     this.calls.push(input)
-    return await this.reply(input, operation)
+    return await this.reply(input, operation, bounds)
   }
 }
 
-async function fixture(t: TestContext, options: { reply?: VisionReply; unsplash?: GallerySession; crop?: Dependencies['crop']; builtinSamples?: BuiltinSourcingSampleStore; documentary?: boolean } = {}) {
+async function fixture(t: TestContext, options: { reply?: VisionReply; vision?: Dependencies['vision']; unsplash?: GallerySession; crop?: Dependencies['crop']; builtinSamples?: BuiltinSourcingSampleStore; documentary?: boolean } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'curator-sourcing-')))
   const repository = new DomainRepository('profile', new MemoryDomainAdapter())
   const domain = new CuratorDomain('profile', repository)
@@ -82,7 +85,7 @@ async function fixture(t: TestContext, options: { reply?: VisionReply; unsplash?
   const vision = new FixtureVision(options.reply ?? (() => pass))
   const cropCalls: Parameters<Dependencies['crop']>[0][] = []
   const tasks = new SourcingTasks({
-    domain, files, config: () => config, vision: async () => vision, unsplash: async () => { assert.ok(options.unsplash, 'Online fixtures must supply an isolated gallery session'); return options.unsplash },
+    domain, files, config: () => config, vision: options.vision ?? (async () => vision), unsplash: async () => { assert.ok(options.unsplash, 'Online fixtures must supply an isolated gallery session'); return options.unsplash },
     ...(options.builtinSamples ? { builtinSamples: options.builtinSamples } : {}),
     async crop(input, owner, lifetime) {
       cropCalls.push(input)
@@ -416,6 +419,35 @@ function galleryPhoto(id = photo.id, premium = false): GalleryPhoto {
     thumbnailUrl: photo.urls.thumb, referenceUrl: photo.urls.regular, ...(!premium ? { originalUrl: 'https://images.unsplash.com/original' } : {}),
     pageUrl: `https://unsplash.com/photos/${id}`, photographer: photo.user.name, photographerUrl: photo.user.links.html, premium }
 }
+
+test('retrieval ranking preserves orientation before author deferral and quality preferences without rejecting metadata', () => {
+  const make = (id: string, overrides: Partial<GalleryPhoto> = {}) => ({ ...galleryPhoto(id), ...overrides })
+  const items = [
+    make('landscape', { width: 180, height: 120, promoted: true, likes: 300 }),
+    make('repeat', { photographer: 'Repeated author', promoted: true, likes: 300 }),
+    make('stock', { photographer: 'Getty Images', promoted: true, likes: 300 }),
+    make('unrated'), make('ten', { likes: 10 }), make('fifty', { likes: 50 }),
+    make('popular', { likes: 200 }), make('promoted', { promoted: true, likes: 0 }),
+  ]
+  assert.deepEqual(rankCandidates(items, 'portrait', ['Repeated author', ' repeated AUTHOR ']).map(item => item.id),
+    ['promoted', 'popular', 'fifty', 'ten', 'unrated', 'stock', 'repeat', 'landscape'])
+  assert.equal(items[0]?.id, 'landscape')
+  assert.equal(rankCandidates(items, 'portrait').length, items.length)
+})
+
+test('retrieval ranking rotates photographers only within equal quality and keeps unranked source order stable', () => {
+  const items = [
+    { ...galleryPhoto('a1'), photographer: 'Alice', likes: 200 },
+    { ...galleryPhoto('a2'), photographer: 'Alice', likes: 210 },
+    { ...galleryPhoto('b1'), photographer: 'Bob', likes: 250 },
+    { ...galleryPhoto('c1'), photographer: 'Carol', likes: 200 },
+    { ...galleryPhoto('b2'), photographer: 'Bob', likes: 200 },
+    { ...galleryPhoto('d1'), photographer: 'Dana', likes: 50 },
+  ]
+  assert.deepEqual(rankCandidates(items, undefined).map(item => item.id), ['a1', 'b1', 'c1', 'a2', 'b2', 'd1'])
+  const metadataAbsent = ['one', 'two', 'three'].map(id => galleryPhoto(id))
+  assert.deepEqual(rankCandidates(metadataAbsent, 'portrait'), metadataAbsent)
+})
 
 function isolatedSession(hasAccount = false): GallerySession {
   return { api: new UnsplashApi({ async request() { assert.fail('Unexpected gallery transport request') } }),
@@ -809,20 +841,31 @@ for (const mode of ['local', 'unsplash-api'] as const) test(`a saved Skill selec
 })
 
 
-test('built-in sourcing library includes only warm human life with 21 S/A remote image links without profile writes', async t => {
+test('built-in sourcing library includes only warm human life with 49 S/A remote image links without profile writes', async t => {
   const f = await fixture(t, { documentary: false })
   const { skills } = skillsResponse.parse(await f.dispatch('sourcing-skills-list', {}))
   assert.deepEqual(skills.map(skill => [skill.id, skill.samples.length]), [
-    ['warm-human-life', 21],
+    ['warm-human-life', 49],
   ])
   const samples = skills.flatMap(skill => skill.samples)
-  assert.equal(samples.length, 21)
-  assert.equal(new Set(samples.map(sample => sample.imageId)).size, 21)
-  assert.equal(samples.filter(sample => sample.grade === 'S').length, 10)
-  assert.equal(samples.filter(sample => sample.grade === 'A').length, 11)
+  assert.equal(samples.length, 49)
+  assert.equal(new Set(samples.map(sample => sample.imageId)).size, 49)
+  assert.equal(samples.filter(sample => sample.grade === 'S').length, 16)
+  assert.equal(samples.filter(sample => sample.grade === 'A').length, 33)
   assert.ok(samples.every(sample => sample.role === 'positive'))
   const human = skills[0]!
   for (let index = 1; index <= 9; index++) assert.equal(human.samples.find(sample => sample.name === `P${index}.jpg`)?.grade, 'A')
+  assert.equal(human.criteria.queries[0], 'sunlit candid family lifestyle portrait warm natural light')
+  assert.deepEqual(human.samples.slice(0, 4).map(sample => sample.imageId), [
+    'builtin-sample:b211695d05858691b1a9151c87640d4eafac64b39698ea44b67ca5a718cf0597',
+    'builtin-sample:72f1ab5c7f33ff4e502da75e80d45ba66982efaee7c0141fd53d90910a7b5a3e',
+    'builtin-sample:3fb714e64d3411c1ca8dc7c77ed9b9b6d2a632d5780c5b03bec41fe39e1c2a93',
+    'builtin-sample:83be08f1f90455a0838bc426ac7b75a5bf6bbde45d100216fcc224d50538cd8d',
+  ])
+  assert.deepEqual(human.criteria.queries.slice(-2), ['urban street lifestyle portrait walking', 'people everyday life candid portrait'])
+  assert.ok(human.criteria.markdown.includes('低优先级支线') && human.criteria.subject.includes('低优先级支线'))
+  assert.ok(human.criteria.color.includes('优先自然彩色') && human.criteria.color.includes('纯黑白降级处理'))
+  assert.ok(human.criteria.negatives.includes('纯黑白街头摆拍') && human.criteria.markdown.includes('遮挡时待核验'))
   const bytes = await image(40, 50, '#145239')
   const bounds = { maxBytes: 100_000, timeoutMs: 1000, maxRedirects: 0, signal: f.signal }
   const calls: { url: string; request: HttpRequest }[] = []
@@ -846,7 +889,7 @@ test('built-in sourcing library includes only warm human life with 21 S/A remote
   }
   await assert.rejects(store.read('builtin-sample:missing', bounds), { code: 'reference-unavailable' })
   await assert.rejects(store.read(samples[0]!.imageId, { ...bounds, signal: AbortSignal.abort() }), { name: 'AbortError' })
-  assert.equal(calls.length, 21)
+  assert.equal(calls.length, 49)
   for (const response of [
     { status: 404, headers: { 'content-type': 'image/png' }, bytes },
     { status: 200, headers: { 'content-type': 'text/html' }, bytes },
@@ -883,14 +926,14 @@ test('curated overrides hydrate remote links, retain ratings until reset and ded
   f.files.limits.maxDimension = 8192
   f.files.limits.maxStorageBytes = 100_000_000
   skill = skillResponse.parse(await f.dispatch('sourcing-skill-add-samples', { id: skill.id, revision: skill.revision, role: 'positive', grade: 'S', files: [file] })).skill
-  assert.equal(skill.samples.length, 21)
+  assert.equal(skill.samples.length, 49)
   importFile.mock.restore()
   const extra = await local(f.root, 'my-photo.png', await image(40, 50, '#173b60'))
   skill = skillResponse.parse(await f.dispatch('sourcing-skill-add-samples', { id: skill.id, revision: skill.revision, role: 'positive', grade: 'A', files: [extra] })).skill
-  assert.equal(skill.samples.length, 22)
+  assert.equal(skill.samples.length, 50)
   assert.ok(skill.samples.some(item => item.name === 'my-photo.png' && !builtinSourcingSample(item.imageId)))
   skill = skillResponse.parse(await f.dispatch('sourcing-skill-remove-sample', { id: skill.id, revision: skill.revision, imageId: sample.imageId })).skill
-  assert.equal(skill.samples.length, 21)
+  assert.equal(skill.samples.length, 49)
   assert.deepEqual(skillsResponse.parse(await f.dispatch('sourcing-skills-list', {})).skills[0], skill)
   assert.deepEqual(template, before)
   await assert.rejects(f.dispatch('sourcing-skill-delete', { id: skill.id, revision: skill.revision }), conflict)
@@ -913,8 +956,8 @@ test('built-in distillation fetches remote pixels and prioritizes S samples with
   assert.deepEqual(await f.dispatch('sourcing-skill-distill', { id: template.id, revision: 1 }), { criteria: template.criteria })
   const call = f.vision.calls[0]!
   assert.equal(call.images.length, 16)
-  assert.deepEqual(call.images.map(item => item.imageVersionId), template.samples.slice(0, 16).map(sample => sample.imageId))
-  assert.equal(call.images.filter(item => template.samples.find(sample => sample.imageId === item.imageVersionId)?.grade === 'S').length, 10)
+  assert.deepEqual(call.images.map(item => item.imageVersionId), template.samples.filter(sample => sample.grade === 'S').map(sample => sample.imageId))
+  assert.equal(call.images.filter(item => template.samples.find(sample => sample.imageId === item.imageVersionId)?.grade === 'S').length, 16)
   for (const frame of call.images) {
     assert.ok(frame.bytes?.length)
     assert.equal(frame.digest, createHash('sha256').update(frame.bytes).digest('hex'))
@@ -1113,7 +1156,7 @@ test('parallel Skills share the profile preview limit and reject a third run at 
   assert.deepEqual(criteriaNames, new Set([documentarySkill.criteria.name, other.criteria.name]))
   assert.equal(f.tasks.busy, true)
   const third = randomUUID()
-  await assert.rejects(f.dispatch('sourcing-run-start', { operationId: third, skillId: documentarySkill.id, query: 'third', mode: 'unsplash-api' }), conflict)
+  await assert.rejects(f.dispatch('sourcing-run-start', { operationId: third, skillId: documentarySkill.id, query: 'third', mode: 'unsplash-api' }), { name: 'CuratorError', code: 'SOURCING_RUN_LIMIT', stage: 'sourcing' })
   assert.equal(f.repository.manifest(`sourcing:run:${third}`), undefined)
   release.resolve()
   const runs = await Promise.all([f.settled(first), f.settled(second)])
@@ -1154,7 +1197,8 @@ test('more and related continuations share run admission without blocking unrela
   await f.dispatch('sourcing-run-more', { id: first.id })
   await f.dispatch('sourcing-run-related', { id: second.id, candidateId: second.candidates[0]!.id })
   await entered.promise
-  await assert.rejects(f.dispatch('sourcing-run-more', { id: third.id }), conflict)
+  await assert.rejects(f.dispatch('sourcing-run-more', { id: third.id }), { name: 'CuratorError', code: 'SOURCING_RUN_LIMIT', stage: 'sourcing' })
+  await assert.rejects(f.dispatch('sourcing-related-start', { id: third.id, operationId: randomUUID(), candidateId: third.candidates[0]!.id }), { name: 'CuratorError', code: 'SOURCING_RUN_LIMIT', stage: 'sourcing' })
   await assert.rejects(f.dispatch('sourcing-run-more', { id: first.id }), conflict)
   await assert.rejects(f.dispatch('sourcing-run-related', { id: second.id, candidateId: second.candidates[0]!.id }), conflict)
   release.resolve()
@@ -1317,6 +1361,7 @@ async function hybridFixture(t: TestContext, hasAccount = false, reply?: VisionR
   } })
   const f = await fixture(t, { unsplash: session, builtinSamples, ...(reply ? { reply } : {}) })
   f.config.limits.sourcingReviewReferenceSamples = 0
+  f.config.limits.sourcingHybridVisualRatio = 0.5
   return { ...f, session, bytes }
 }
 
@@ -1430,6 +1475,99 @@ for (const limit of ['pages', 'candidates', 'vision', 'downloads', 'supply', 'em
   assert.equal(run.candidates.length, limit === 'pages' ? 4 : limit === 'candidates' || limit === 'vision' ? 3 : limit === 'empty' ? 0 : 2)
   assert.equal(run.hasMore, limit === 'empty')
   assert.ok(run.candidates.every(candidate => candidate.status === 'blocked'))
+})
+
+for (const legacy of [false, true]) test(`${legacy ? 'legacy' : 'keyword'} retrieval defers an author already represented twice without rejecting their next photo`, async t => {
+  const f = await hybridFixture(t), id = randomUUID()
+  f.config.limits.pageSize = 2
+  const listing = t.mock.method(f.session.api, 'photos', async (_scope: GalleryPhotoScope, cursor: string | null) => ({
+    items: cursor === null ? ['first', 'second'].map(id => galleryPhoto(id)) : [
+      { ...galleryPhoto('repeat'), promoted: true, likes: 300 },
+      { ...galleryPhoto('new-author'), photographer: 'New photographer', promoted: false, likes: 0 },
+    ], nextCursor: cursor === null ? 'author-next' : null,
+  }))
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'author diversity', mode: 'unsplash-api', searchMode: 'keyword' })
+  assert.deepEqual(candidatePhotoIds(await f.settled(id)), ['first', 'second'])
+  if (legacy) {
+    const aggregateId = `sourcing:run:${id}`, manifest = f.repository.manifest(aggregateId)!
+    const { searchState: _searchState, ...state } = z.record(z.string(), z.json()).parse(manifest.state)
+    await f.repository.commit({ aggregateId, expectedRevision: manifest.revision, operationId: randomUUID(), request: {}, records: [], state })
+  }
+  await f.dispatch('sourcing-run-more', { id })
+  const run = await f.settled(id)
+  assert.deepEqual(candidatePhotoIds(run), ['first', 'second', 'new-author', 'repeat'])
+  assert.ok(run.candidates.every(candidate => candidate.status === 'passed'))
+  assert.equal(listing.mock.callCount(), 2)
+})
+
+test('visual continuation retains quality metadata and ranks buffered authors against the saved run', async t => {
+  const f = await hybridFixture(t), id = randomUUID()
+  f.config.limits.pageSize = 2
+  f.config.limits.sourcingVisualSeedLimit = 1
+  t.mock.method(f.session.api, 'createVisualSearch', async () => 'quality-buffer')
+  const listing = t.mock.method(f.session.api, 'photos', async () => ({ items: [
+    ...['first', 'second', 'repeat'].map(id => ({ ...galleryPhoto(id), promoted: true, likes: 200 })),
+    { ...galleryPhoto('new-author'), photographer: 'New photographer', promoted: false, likes: 50 },
+  ], nextCursor: null }))
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: 'warm-human-life', query: 'buffered diversity', mode: 'unsplash-api', searchMode: 'visual' })
+  assert.deepEqual(candidatePhotoIds(await f.settled(id)), ['first', 'second'])
+  const saved = z.object({ visualSessions: z.array(z.object({ buffer: z.array(z.object({ id: z.string(), promoted: z.boolean(), likes: z.number() })) })) }).parse(savedRetrieval(f, id).searchState)
+  assert.deepEqual(saved.visualSessions[0]?.buffer, [
+    { id: 'repeat', promoted: true, likes: 200 }, { id: 'new-author', promoted: false, likes: 50 },
+  ])
+  await f.dispatch('sourcing-run-more', { id })
+  const run = await f.settled(id)
+  assert.deepEqual(candidatePhotoIds(run), ['first', 'second', 'new-author', 'repeat'])
+  assert.ok(run.candidates.every(candidate => candidate.status === 'passed'))
+  assert.equal(listing.mock.callCount(), 1)
+  assert.equal(run.hasMore, false)
+})
+
+test('a visual-majority hybrid ratio preserves four visual and two keyword slots in a six-photo batch', async t => {
+  const f = await hybridFixture(t), id = randomUUID()
+  f.config.limits.pageSize = 6
+  f.config.limits.sourcingHybridVisualRatio = 0.65
+  f.config.limits.sourcingVisualSeedLimit = 1
+  t.mock.method(f.session.api, 'createVisualSearch', async () => 'visual-majority')
+  t.mock.method(f.session.api, 'photos', async (scope: GalleryPhotoScope, _cursor: string | null, pageSize: number) => {
+    if (scope.kind === 'search') {
+      assert.equal(pageSize, 2)
+      return { items: ['keyword-one', 'keyword-two'].map(id => ({ ...galleryPhoto(id), promoted: true, likes: 300 })), nextCursor: null }
+    }
+    assert.deepEqual(scope, { kind: 'visual', visualSearchId: 'visual-majority' })
+    return { items: ['visual-one', 'visual-two', 'visual-three', 'visual-four'].map(id => galleryPhoto(id)), nextCursor: null }
+  })
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: 'warm-human-life', query: 'visual majority', mode: 'unsplash-api' })
+  const run = await f.settled(id)
+  assert.deepEqual(candidatePhotoIds(run), ['visual-one', 'keyword-one', 'visual-two', 'keyword-two', 'visual-three', 'visual-four'])
+  assert.deepEqual(run.candidates.map(candidate => candidate.retrievalSource), ['visual', 'keyword', 'visual', 'keyword', 'visual', 'visual'])
+})
+
+test('hybrid keyword duplicate refill stops at its quota and surplus keywords preserve visual slots', async t => {
+  const f = await hybridFixture(t), id = randomUUID()
+  f.config.limits.pageSize = 6
+  f.config.limits.sourcingHybridVisualRatio = 0.65
+  f.config.limits.sourcingVisualSeedLimit = 1
+  const keywordCursors: (string | null)[] = []
+  t.mock.method(f.session.api, 'createVisualSearch', async () => 'visual-refill')
+  t.mock.method(f.session.api, 'photos', async (scope: GalleryPhotoScope, cursor: string | null, pageSize: number) => {
+    if (scope.kind === 'search') {
+      assert.equal(pageSize, 2)
+      keywordCursors.push(cursor)
+      assert.ok(keywordCursors.length <= 2, 'Keyword refill must stop once its two slots are filled')
+      return cursor === null
+        ? { items: ['keyword-one', 'keyword-one'].map(id => galleryPhoto(id)), nextCursor: 'refill-page' }
+        : { items: ['keyword-one', 'keyword-two', 'keyword-three', 'keyword-four'].map(id => galleryPhoto(id)), nextCursor: 'unused-page' }
+    }
+    assert.deepEqual(scope, { kind: 'visual', visualSearchId: 'visual-refill' })
+    return { items: ['visual-one', 'visual-two', 'visual-three', 'visual-four'].map(id => galleryPhoto(id)), nextCursor: null }
+  })
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: 'warm-human-life', query: 'duplicate refill', mode: 'unsplash-api' })
+  const run = await f.settled(id)
+  assert.equal(run.status, 'complete')
+  assert.deepEqual(keywordCursors, [null, 'refill-page'])
+  assert.deepEqual(candidatePhotoIds(run), ['visual-one', 'keyword-one', 'visual-two', 'keyword-two', 'visual-three', 'visual-four'])
+  assert.deepEqual(run.candidates.map(candidate => candidate.retrievalSource), ['visual', 'keyword', 'visual', 'keyword', 'visual', 'visual'])
 })
 
 test('hybrid retrieval prioritizes overlap and interleaves visual and keyword candidates', async t => {
@@ -1914,4 +2052,749 @@ test('related expansion skips same-Skill history before media review and refills
   assert.equal(expanded.skippedDuplicateCount, 1)
   assert.equal(f.vision.calls.length, 3)
   assert.deepEqual(listing.mock.calls.slice(2).map(call => call.arguments[1]), [null, 'related-continue'])
+})
+
+
+test('independent related children run beside a pending source, share claims and keep stopping and cursors private', { timeout: 10000 }, async t => {
+  const sourceEntered = Promise.withResolvers<void>(), sourceRelease = Promise.withResolvers<void>()
+  const firstEntered = Promise.withResolvers<void>(), firstRelease = Promise.withResolvers<void>(), firstAborted = Promise.withResolvers<void>()
+  const secondEntered = Promise.withResolvers<void>(), secondRelease = Promise.withResolvers<void>()
+  t.after(() => { sourceRelease.resolve(); firstRelease.resolve(); secondRelease.resolve() })
+  let reviews = 0
+  const f = await hybridFixture(t, false, async (_input, _operation, bounds) => {
+    const index = ++reviews
+    if (index === 1) { sourceEntered.resolve(); await sourceRelease.promise; return blocked }
+    if (index === 2) {
+      bounds.signal?.addEventListener('abort', () => firstAborted.resolve(), { once: true })
+      firstEntered.resolve(); await firstRelease.promise
+    }
+    if (index === 3) { secondEntered.resolve(); await secondRelease.promise }
+    return pass
+  })
+  f.config.limits.pageSize = 1
+  f.config.limits.sourcingPreviewConcurrency = 1
+  const listing = t.mock.method(f.session.api, 'photos', async (scope: GalleryPhotoScope, cursor: string | null) => {
+    if (scope.kind === 'search') return { items: [galleryPhoto('pending-related-seed')], nextCursor: 'parent-next' }
+    assert.deepEqual(scope, { kind: 'related', photoId: 'pending-related-seed' })
+    if (cursor === null) return { items: [galleryPhoto('pending-related-seed'), galleryPhoto('shared-related')], nextCursor: 'related-next' }
+    if (cursor === 'related-next') return { items: [galleryPhoto('second-related')], nextCursor: 'related-last' }
+    assert.equal(cursor, 'related-last')
+    return { items: [galleryPhoto('last-related')], nextCursor: null }
+  })
+  const sourceId = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: sourceId, skillId: documentarySkill.id, query: 'independent related', mode: 'unsplash-api', searchMode: 'keyword' })
+  await sourceEntered.promise
+  const source = runResponse.parse(await f.dispatch('sourcing-run-read', { id: sourceId })).run, seed = source.candidates[0]!
+  assert.equal(seed.status, 'pending')
+  assert.equal(seed.canStartRelated, true)
+  const firstId = randomUUID(), secondId = randomUUID()
+  const firstInput = { operationId: firstId, id: sourceId, candidateId: seed.id }
+  const first = runResponse.parse(await f.dispatch('sourcing-related-start', firstInput)).run
+  await firstEntered.promise
+  const second = runResponse.parse(await f.dispatch('sourcing-related-start', { operationId: secondId, id: sourceId, candidateId: seed.id })).run
+  await secondEntered.promise
+  assert.deepEqual(first.relatedSource, { runId: sourceId, candidateId: seed.id, name: seed.name })
+  assert.deepEqual(second.relatedSource, first.relatedSource)
+  assert.equal(runResponse.parse(await f.dispatch('sourcing-related-start', firstInput)).run.id, firstId)
+  await assert.rejects(f.dispatch('sourcing-related-start', { ...firstInput, candidateId: randomUUID() }), conflict)
+  const parentSnapshot = f.repository.manifest(`sourcing:run:${sourceId}`)
+  const deniedId = randomUUID()
+  await assert.rejects(f.dispatch('sourcing-related-start', { ...firstInput, operationId: deniedId }), { code: 'SOURCING_RUN_LIMIT' })
+  assert.equal(f.repository.manifest(`sourcing:run:${deniedId}`), undefined)
+  assert.deepEqual(f.repository.manifest(`sourcing:run:${sourceId}`), parentSnapshot)
+  assert.deepEqual(candidatePhotoIds(runResponse.parse(await f.dispatch('sourcing-run-read', { id: firstId })).run), ['shared-related'])
+  assert.deepEqual(candidatePhotoIds(runResponse.parse(await f.dispatch('sourcing-run-read', { id: secondId })).run), ['second-related'])
+  assert.equal(savedRetrieval(f, firstId).relatedCursors?.['pending-related-seed'], 'related-next')
+  assert.equal(savedRetrieval(f, secondId).relatedCursors?.['pending-related-seed'], 'related-last')
+  const stopping = f.dispatch('sourcing-run-stop', { id: firstId })
+  await firstAborted.promise
+  assert.equal(runResponse.parse(await f.dispatch('sourcing-run-read', { id: sourceId })).run.status, 'running')
+  assert.equal(runResponse.parse(await f.dispatch('sourcing-run-read', { id: secondId })).run.status, 'running')
+  firstRelease.resolve()
+  const stopped = runResponse.parse(await stopping).run
+  assert.equal(stopped.status, 'stopped')
+  assert.equal(stopped.hasMore, true)
+  secondRelease.resolve()
+  const completedSecond = await f.settled(secondId)
+  assert.equal(completedSecond.candidates[0]?.status, 'passed')
+  sourceRelease.resolve()
+  assert.equal((await f.settled(sourceId)).candidates[0]?.status, 'blocked')
+  await f.dispatch('sourcing-run-more', { id: firstId })
+  const continuedFirst = await f.settled(firstId)
+  assert.deepEqual(candidatePhotoIds(continuedFirst), ['shared-related', 'last-related'])
+  assert.deepEqual(continuedFirst.candidates.map(candidate => candidate.status), ['error', 'passed'])
+  assert.equal(continuedFirst.hasMore, false)
+  await f.dispatch('sourcing-run-more', { id: secondId })
+  const continuedSecond = await f.settled(secondId)
+  assert.deepEqual(candidatePhotoIds(continuedSecond), ['second-related'])
+  assert.equal(continuedSecond.hasMore, false)
+  const parent = runResponse.parse(await f.dispatch('sourcing-run-read', { id: sourceId })).run
+  assert.deepEqual(candidatePhotoIds(parent), ['pending-related-seed'])
+  assert.equal(savedRetrieval(f, sourceId).relatedCursors, undefined)
+  assert.equal(listing.mock.calls.filter(call => call.arguments[0].kind === 'search').length, 1)
+  assert.equal(reviews, 4)
+})
+
+test('related children use the frozen source Skill and target, ignore its old related exhaustion and obey their own page budget', async t => {
+  let reviews = 0
+  const f = await hybridFixture(t, false, () => ++reviews <= 2 ? blocked : pass)
+  f.config.limits.pageSize = 1
+  f.config.limits.maxSearchPages = 3
+  const relatedCursors: Array<string | null> = []
+  t.mock.method(f.session.api, 'photos', async (scope: GalleryPhotoScope, cursor: string | null) => {
+    if (scope.kind === 'search') return { items: [galleryPhoto('settled-blocked-seed')], nextCursor: null }
+    assert.deepEqual(scope, { kind: 'related', photoId: 'settled-blocked-seed' })
+    relatedCursors.push(cursor)
+    const page = relatedCursors.length
+    return { items: [galleryPhoto(`child-target-${page}`)], nextCursor: `child-target-cursor-${page}` }
+  })
+  const source = await startHistoryRun(f, { targetPassedCount: 2 }), seed = source.candidates[0]!
+  const aggregateId = `sourcing:run:${source.id}`, saved = f.repository.manifest(aggregateId)!
+  await f.repository.commit({ aggregateId, expectedRevision: saved.revision, operationId: randomUUID(), request: {}, records: [], state: { ...z.record(z.string(), z.json()).parse(saved.state), relatedCursors: { 'settled-blocked-seed': null } } })
+  const current = runResponse.parse(await f.dispatch('sourcing-run-read', { id: source.id })).run
+  assert.equal(current.candidates[0]?.canFindRelated, false)
+  assert.equal(current.candidates[0]?.canStartRelated, true)
+  await f.dispatch('sourcing-skill-save', { id: documentarySkill.id, revision: 1, criteria: { ...documentarySkill.criteria, name: 'A newer Skill', subject: 'New subject criteria.' } })
+  f.config.limits.maxSearchPages = 10
+  f.config.limits.pageSize = 10
+  const childId = randomUUID(), input = { operationId: childId, id: source.id, candidateId: seed.id }
+  await f.dispatch('sourcing-related-start', input)
+  const child = await f.settled(childId)
+  assert.equal(child.status, 'complete')
+  assert.deepEqual(child.skill, source.skill)
+  assert.equal(child.targetPassedCount, 2)
+  assert.deepEqual(child.candidates.map(candidate => candidate.status), ['blocked', 'passed', 'passed'])
+  assert.deepEqual(child.candidates.map(candidate => candidate.retrievalSource), ['related', 'related', 'related'])
+  assert.equal(child.hasMore, false)
+  assert.deepEqual(relatedCursors, [null, 'child-target-cursor-1', 'child-target-cursor-2'])
+  assert.equal(savedRetrieval(f, childId).nextPage, 4)
+  assert.equal(savedRetrieval(f, source.id).nextPage, 2)
+  assert.ok(f.vision.calls.every(call => z.object({ criteria: z.object({ name: z.string() }) }).parse(call.usage).criteria.name === documentarySkill.criteria.name))
+  await assert.rejects(f.dispatch('sourcing-run-more', { id: childId }), conflict)
+  await f.dispatch('sourcing-run-delete', { id: source.id })
+  assert.equal(runResponse.parse(await f.dispatch('sourcing-related-start', input)).run.id, childId)
+  await f.dispatch('sourcing-run-delete', { id: childId })
+  await assert.rejects(f.dispatch('sourcing-related-start', input), conflict)
+})
+
+
+test('sourcing execution polling isolates concurrent request text and exposes compact real activity without cloning bodies into run lists', { timeout: 10000 }, async t => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  t.after(() => release.resolve())
+  let calls = 0
+  const captured = new Map<string, { reasoning: string; response: string }>()
+  const f = await fixture(t, { reply: async (input, _operation, bounds) => {
+    const imageId = input.images[0]!.imageVersionId
+    const reasoning = `Inspecting the exact supplied pixels.\n${imageId} `.repeat(20), response = `Unmodified provider response\n${imageId}`
+    captured.set(input.requestId, { reasoning, response })
+    await bounds.onMetadata?.({ transport: 'native-llm', request: { config: { provider: 'fixture', model: 'actual-native', maxTokens: 8192, apiKey: 'fixture-private-key' }, system: 'Actual native system instructions.', messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: `attachment-${imageId}`, mediaType: 'image/png', width: 80, height: 120 } }, { type: 'text', text: 'data:image/png;base64,aGVsbG8=' }] }] }, authorization: 'Bearer fixture-private-key' })
+    bounds.onOutput?.({ reasoning })
+    bounds.onOutput?.({ content: response })
+    if (++calls === 3) entered.resolve()
+    await release.promise
+    bounds.onOutput?.({ content: '\nFinal provider text.' })
+    await bounds.onMetadata?.({ transport: 'native-llm', request: { config: { provider: 'fixture', model: 'actual-native', maxTokens: 8192 }, system: 'Actual native system instructions.', messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: `attachment-${imageId}` } }] }] }, usage: { inputTokens: 23, outputTokens: 42 }, finish: { kind: 'stop' } })
+    return pass
+  } })
+  f.config.limits.sourcingActivityPreviewChars = 24
+  const files = await Promise.all([0, 1, 2].map(async index => await local(f.root, `trace-${index}.png`, await image(80 + index, 120, '#316a58'))))
+  const first = randomUUID(), second = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: first, skillId: documentarySkill.id, query: 'first trace', mode: 'local', files: files.slice(0, 2) })
+  await f.dispatch('sourcing-run-start', { operationId: second, skillId: documentarySkill.id, query: 'second trace', mode: 'local', files: files.slice(2) })
+  await entered.promise
+  const firstPage = sourcingExecutionListSchema.parse(await f.dispatch('sourcing-execution-list', { kind: 'model', id: first, limit: 1 }))
+  assert.equal(firstPage.requests.length, 1)
+  assert.ok(firstPage.nextCursor)
+  const nextPage = sourcingExecutionListSchema.parse(await f.dispatch('sourcing-execution-list', { kind: 'model', id: first, cursor: firstPage.nextCursor, limit: 1 }))
+  assert.equal(nextPage.requests.length, 1)
+  assert.equal(nextPage.nextCursor, null)
+  assert.notEqual(nextPage.requests[0]?.requestId, firstPage.requests[0]?.requestId)
+  const firstRequests = [...firstPage.requests, ...nextPage.requests]
+  const secondRequests = sourcingExecutionListSchema.parse(await f.dispatch('sourcing-execution-list', { kind: 'model', id: second })).requests
+  assert.equal(secondRequests.length, 1)
+  const { runs } = z.object({ runs: z.array(sourcingRunSchema) }).parse(await f.dispatch('sourcing-runs-list', {}))
+  for (const [runId, requests] of [[first, firstRequests], [second, secondRequests]] as const) {
+    const run = runs.find(item => item.id === runId)!
+    assert.equal(run.activity?.activeRequests, requests.length)
+    assert.equal(run.activity?.phase, 'responding')
+    assert.ok(run.activity.requestId && requests.some(request => request.requestId === run.activity?.requestId))
+    assert.ok(run.activity.text.length <= 24)
+    assert.doesNotMatch(run.activity.text, /\s{2}|\n/u)
+    for (const request of requests) {
+      assert.equal(request.status, 'running')
+      assert.equal(request.runId, runId)
+      assert.equal(request.stage, 'original')
+      assert.ok(run.candidates.some(candidate => candidate.id === request.candidateId))
+      const expected = captured.get(request.requestId)!
+      const { detail } = sourcingExecutionReadSchema.parse(await f.dispatch('sourcing-execution-read', { id: runId, requestId: request.requestId }))
+      assert.equal(detail.reasoning, expected.reasoning)
+      assert.equal(detail.response, expected.response)
+      assert.equal(detail.hasReasoning, true)
+      assert.equal(detail.hasResponse, true)
+      assert.equal(detail.outputRecorded, true)
+      assert.equal(detail.truncated, false)
+      assert.partialDeepStrictEqual(detail.request, { config: { provider: 'fixture', model: 'actual-native', maxTokens: 8192 }, system: 'Actual native system instructions.' })
+      assert.doesNotMatch(JSON.stringify(detail), /fixture-private-key|aGVsbG8=|Bearer /u)
+      const saved = f.repository.manifest(`sourcing:request:${request.requestId}`)!
+      assert.equal(saved.revision, 2)
+      assert.equal(z.object({ response: z.string() }).parse(saved.state).response, '')
+      assert.doesNotMatch(JSON.stringify({ run, request }), new RegExp(expected.reasoning.slice(0, 36).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')))
+    }
+  }
+  await assert.rejects(f.dispatch('sourcing-execution-read', { id: first, requestId: secondRequests[0]!.requestId }), { code: 'reference-unavailable' })
+  await assert.rejects(f.dispatch('sourcing-execution-list', { kind: 'model', id: first, cursor: secondRequests[0]!.requestId }), { code: 'invalid-input' })
+  await assert.rejects(f.tasks.dispatch('sourcing-execution-list', { kind: 'model', id: first }, { ...f.actor, kind: 'agent', sessionId: 'not-owner' }, f.signal), { code: 'owner-denied' })
+  release.resolve()
+  await Promise.all([f.settled(first), f.settled(second)])
+  for (const [runId, requests] of [[first, firstRequests], [second, secondRequests]] as const) {
+    const run = runResponse.parse(await f.dispatch('sourcing-run-read', { id: runId })).run
+    assert.equal(run.activity?.phase, 'complete')
+    assert.equal(run.activity?.activeRequests, 0)
+    const persisted = z.object({ activity: z.object({ phase: z.literal('complete'), text: z.string(), activeRequests: z.literal(0) }) }).parse(f.repository.manifest(`sourcing:run:${runId}`)?.state)
+    assert.ok(persisted.activity.text.length <= 24)
+    for (const request of requests) {
+      const { detail } = sourcingExecutionReadSchema.parse(await f.dispatch('sourcing-execution-read', { id: runId, requestId: request.requestId }))
+      assert.equal(detail.status, 'complete')
+      assert.equal(detail.response, `${captured.get(request.requestId)!.response}\nFinal provider text.`)
+      assert.deepEqual(detail.result, pass)
+      assert.notEqual(detail.response, JSON.stringify(detail.result))
+      assert.partialDeepStrictEqual(detail.metadata, { usage: { inputTokens: 23, outputTokens: 42 }, finish: { kind: 'stop' } })
+      assert.ok(detail.completedAt)
+    }
+  }
+})
+
+for (const outcome of ['cancelled', 'error'] as const) test(`sourcing execution ${outcome} retains partial reasoning and raw text with its accurate terminal state`, { timeout: 10000 }, async t => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  t.after(() => release.resolve())
+  const f = await fixture(t, { reply: async (_input, _operation, bounds) => {
+    await bounds.onMetadata?.({ request: { config: { model: 'partial-model' }, system: 'Partial request system.', messages: [] } })
+    bounds.onOutput?.({ reasoning: 'Partial reasoning before interruption.' })
+    bounds.onOutput?.({ content: '{"policy":' })
+    entered.resolve()
+    if (outcome === 'cancelled') {
+      await new Promise<void>(resolve => {
+        bounds.signal?.addEventListener('abort', () => resolve(), { once: true })
+        release.promise.then(resolve)
+      })
+      return pass
+    }
+    await release.promise
+    throw new MediaError('remote-request-failed', 'reviewing', false, 'The upstream stream failed.', 'Inspect retained partial output.')
+  } })
+  const source = await local(f.root, `${outcome}.png`, await image(80, 120, '#316a59')), id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: outcome, mode: 'local', files: [source] })
+  await entered.promise
+  const [request] = sourcingExecutionListSchema.parse(await f.dispatch('sourcing-execution-list', { kind: 'model', id })).requests
+  assert.ok(request)
+  if (outcome === 'cancelled') assert.equal(runResponse.parse(await f.dispatch('sourcing-run-stop', { id })).run.status, 'stopped')
+  else { release.resolve(); await f.settled(id) }
+  const { detail } = sourcingExecutionReadSchema.parse(await f.dispatch('sourcing-execution-read', { id, requestId: request.requestId }))
+  assert.equal(detail.status, outcome)
+  assert.equal(detail.issue, outcome === 'cancelled' ? 'cancelled' : 'remote-request-failed')
+  assert.equal(detail.reasoning, 'Partial reasoning before interruption.')
+  assert.equal(detail.response, '{"policy":')
+  assert.equal(detail.result, undefined)
+  assert.equal(detail.outputRecorded, true)
+  assert.ok(detail.completedAt)
+  assert.equal(f.vision.calls.length, 1)
+  assert.equal(runResponse.parse(await f.dispatch('sourcing-run-read', { id })).run.activity?.activeRequests, 0)
+})
+
+test('each sourcing parser repair keeps a separate predecessor, raw response and explicit capture truncation', async t => {
+  let attempts = 0
+  const f = await fixture(t, { reply: async (input, _operation, bounds) => {
+    const attempt = attempts++
+    await bounds.onMetadata?.({ request: { config: { model: 'repair-model' }, system: 'Repair request.', messages: [] }, ...(input.outputRepair ? { outputRepair: toJson(input.outputRepair) } : {}) })
+    bounds.onOutput?.({ reasoning: attempt === 0 ? 'first reasoning' : 'second reasoning' })
+    bounds.onOutput?.({ content: attempt === 0 ? 'invalid response with full provider text' : JSON.stringify(pass) })
+    return attempt === 0 ? {} : pass
+  } })
+  f.config.limits.sourcingExecutionMaxTextChars = 32
+  const source = await local(f.root, 'truncated-repair.png', await image(80, 120, '#316a60')), id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'trace repairs', mode: 'local', files: [source] })
+  await f.settled(id)
+  const requests = sourcingExecutionListSchema.parse(await f.dispatch('sourcing-execution-list', { kind: 'model', id })).requests.sort((a, b) => a.attempt - b.attempt)
+  assert.equal(requests.length, 2)
+  assert.deepEqual(requests.map(request => [request.attempt, request.status]), [[0, 'error'], [1, 'complete']])
+  const [first, second] = requests
+  assert.ok(first && second)
+  assert.notEqual(first.requestId, second.requestId)
+  assert.equal(z.object({ predecessorRequestId: z.string() }).parse(f.repository.manifest(`sourcing:request:${second.requestId}`)?.state).predecessorRequestId, first.requestId)
+  for (const request of requests) {
+    const { detail } = sourcingExecutionReadSchema.parse(await f.dispatch('sourcing-execution-read', { id, requestId: request.requestId }))
+    assert.equal(detail.truncated, true)
+    assert.equal(detail.reasoning.length + detail.response.length, 32)
+    assert.equal(detail.candidateId, first.candidateId)
+    assert.equal(detail.imageVersionId, first.imageVersionId)
+  }
+  assert.throws(() => resolveConfig({ limits: { sourcingExecutionMaxTextChars: 0 } }), z.ZodError)
+  assert.throws(() => resolveConfig({ limits: { sourcingActivityPreviewChars: 1001 } }), z.ZodError)
+})
+
+
+test('sourcing execution history requires exact image ownership and never reconstructs missing model output', async t => {
+  const f = await fixture(t)
+  const file = await local(f.root, 'history-owner.png', await image(80, 120, '#316a61')), id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'history inspection', mode: 'local', files: [file] })
+  await f.settled(id)
+  const request = sourcingExecutionListSchema.parse(await f.dispatch('sourcing-execution-list', { kind: 'model', id })).requests[0]!
+  const current = sourcingExecutionReadSchema.parse(await f.dispatch('sourcing-execution-read', { id, requestId: request.requestId })).detail
+  const legacyId = randomUUID(), unrelatedId = randomUUID(), finalId = randomUUID()
+  const createdAt = '2026-12-03T00:00:00.000Z'
+  for (const [requestId, imageVersionId, role] of [[legacyId, request.imageVersionId!, 'original'], [unrelatedId, 'unowned-image', 'preview'], [finalId, request.imageVersionId!, 'final']] as const) {
+    await f.repository.commit({ aggregateId: `sourcing:request:${requestId}`, expectedRevision: 0, operationId: randomUUID(), request: {}, records: [], state: toJson({ schemaVersion: 1, descriptor: { requestId, operation: 'sourcing-review', images: [{ imageVersionId, role }] }, createdAt, attempt: 0, metadata: { request: { config: { model: 'historical-model' }, system: 'Historical system.', messages: [] } }, result: pass }) })
+  }
+  const listed = sourcingExecutionListSchema.parse(await f.dispatch('sourcing-execution-list', { kind: 'model', id })).requests
+  assert.deepEqual(new Set(listed.map(item => item.requestId)), new Set([request.requestId, legacyId]))
+  const historical = sourcingExecutionReadSchema.parse(await f.dispatch('sourcing-execution-read', { id, requestId: legacyId })).detail
+  assert.equal(historical.historical, true)
+  assert.equal(historical.candidateId, current.candidateId)
+  assert.equal(historical.outputRecorded, false)
+  assert.equal(historical.reasoning, '')
+  assert.equal(historical.response, '')
+  assert.equal(historical.status, 'complete')
+  assert.deepEqual(historical.result, pass)
+  assert.deepEqual(historical.request, { config: { model: 'historical-model' }, system: 'Historical system.', messages: [] })
+  for (const requestId of [unrelatedId, finalId]) await assert.rejects(f.dispatch('sourcing-execution-read', { id, requestId }), { code: 'reference-unavailable' })
+  assert.equal(f.vision.calls.length, 1)
+})
+
+test('sourcing execution recovery marks saved unfinished requests interrupted and preserves checkpointed text', async t => {
+  const f = await fixture(t)
+  const file = await local(f.root, 'recovery.png', await image(80, 120, '#316a62')), id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'recovery inspection', mode: 'local', files: [file] })
+  await f.settled(id)
+  const request = sourcingExecutionListSchema.parse(await f.dispatch('sourcing-execution-list', { kind: 'model', id })).requests[0]!
+  const saved = f.repository.manifest(`sourcing:request:${request.requestId}`)!, requestId = randomUUID()
+  const state = z.record(z.string(), z.json()).parse(saved.state)
+  delete state.completedAt
+  delete state.elapsedMs
+  delete state.result
+  await f.repository.commit({ aggregateId: `sourcing:request:${requestId}`, expectedRevision: 0, operationId: randomUUID(), request: {}, records: [], state: { ...state, requestId, status: 'running', reasoning: 'Checkpointed provider reasoning.', response: '{"partial":', outputRecorded: true } })
+  assert.equal(sourcingExecutionReadSchema.parse(await f.dispatch('sourcing-execution-read', { id, requestId })).detail.status, 'interrupted')
+  await f.tasks.reconcile()
+  const detail = sourcingExecutionReadSchema.parse(await f.dispatch('sourcing-execution-read', { id, requestId })).detail
+  assert.equal(detail.status, 'interrupted')
+  assert.equal(detail.issue, 'review-interrupted')
+  assert.equal(detail.reasoning, 'Checkpointed provider reasoning.')
+  assert.equal(detail.response, '{"partial":')
+  assert.equal(detail.result, undefined)
+  assert.equal(z.object({ status: z.literal('interrupted') }).parse(f.repository.manifest(`sourcing:request:${requestId}`)?.state).status, 'interrupted')
+  assert.equal(f.vision.calls.length, 1)
+})
+
+test('sourcing execution records the exact native dispatch with attachment references and streamed provider reasoning', async t => {
+  const config = resolveConfig({ vision: { backend: 'native', provider: 'fixture', model: 'native-inspection', reasoningEffort: 'high' } })
+  const dispatched: GenerateOptions[] = [], stored = new Map<string, { ref: ImageAttachmentRef; data: Uint8Array }>()
+  const rawText = `\n${JSON.stringify(pass, null, 2)}\n`, reasoning = 'Actual native reasoning.\nThe candidate preserves the subject.'
+  const native = new NativeVisionProvider(config, {
+    llm: { async prepareCall(proposed) {
+      return { config: proposed, retryPolicy: resolveRetryPolicy({ mode: 'normal', maxRetries: 0 }, 'fixture.native.retry'), adapterDefaults: {}, inputModalities: ['image'],
+        async *stream(options) {
+          dispatched.push(options)
+          assert.equal(options.sessionId, undefined)
+          yield { type: 'block-start', index: 0, blockType: 'reasoning' }
+          yield { type: 'reasoning-delta', index: 0, text: reasoning }
+          yield { type: 'block-end', index: 0, block: { type: 'reasoning', text: reasoning } }
+          yield { type: 'block-start', index: 1, blockType: 'text' }
+          yield { type: 'text-delta', index: 1, text: rawText.slice(0, 40) }
+          yield { type: 'text-delta', index: 1, text: rawText.slice(40) }
+          yield { type: 'block-end', index: 1, block: { type: 'text', text: rawText } }
+          yield { type: 'usage', usage: { inputTokens: 140, outputTokens: 80, totalTokens: 220 } }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        },
+      }
+    } },
+    attachments: {
+      async saveImages(inputs) {
+        return inputs.map(input => {
+          const attachmentId = brandString<AttachmentId>(createHash('sha256').update(input.data).digest('hex'))
+          const ref: ImageAttachmentRef = { attachmentId, mediaType: input.mediaType, bytes: input.data.byteLength, width: 80, height: 120 }
+          stored.set(attachmentId, { ref, data: input.data })
+          return ref
+        })
+      },
+      async readImage(ref) { const value = stored.get(ref.attachmentId); assert.ok(value); return value },
+    },
+    media: { async request() { assert.fail('Local native inspection requires no network transport') } },
+  })
+  const f = await fixture(t, { vision: async () => native }), id = randomUUID()
+  const file = await local(f.root, 'native-inspection.png', await image(80, 120, '#316a63'))
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'native execution', mode: 'local', files: [file] })
+  assert.equal((await f.settled(id)).candidates[0]?.status, 'passed')
+  assert.equal(dispatched.length, 1)
+  const [summary] = sourcingExecutionListSchema.parse(await f.dispatch('sourcing-execution-list', { kind: 'model', id })).requests
+  assert.ok(summary)
+  const detail = sourcingExecutionReadSchema.parse(await f.dispatch('sourcing-execution-read', { id, requestId: summary.requestId })).detail
+  const options = dispatched[0]!
+  const { messages, system, signal: _signal, ...requestConfig } = options
+  assert.deepEqual(detail.request, toJson({ config: requestConfig, system, messages }))
+  assert.equal(detail.reasoning, reasoning)
+  assert.equal(detail.response, rawText)
+  assert.deepEqual(detail.result, pass)
+  assert.partialDeepStrictEqual(detail.metadata, { provider: 'fixture', model: 'native-inspection', usage: { inputTokens: 140, outputTokens: 80, totalTokens: 220 }, finish: { kind: 'stop' } })
+  assert.equal(detail.historical, false)
+  assert.equal(detail.outputRecorded, true)
+  assert.equal(detail.status, 'complete')
+  assert.ok(JSON.stringify(detail.request).includes('attachmentId'))
+  assert.equal(dispatched.length, 1)
+})
+
+test('sourcing operation history follows actual search and download work before switching to real model reasoning', { timeout: 10000 }, async t => {
+  const searching = Promise.withResolvers<void>(), searchRelease = Promise.withResolvers<void>()
+  const downloading = Promise.withResolvers<void>(), downloadRelease = Promise.withResolvers<void>()
+  const reasoning = Promise.withResolvers<void>(), modelRelease = Promise.withResolvers<void>()
+  t.after(() => { searchRelease.resolve(); downloadRelease.resolve(); modelRelease.resolve() })
+  const f = await hybridFixture(t, false, async (_input, _operation, bounds) => {
+    bounds.onOutput?.({ reasoning: 'Actual live model reasoning after downloading.' })
+    reasoning.resolve()
+    await modelRelease.promise
+    return pass
+  })
+  t.mock.method(f.session.api, 'photos', async () => { searching.resolve(); await searchRelease.promise; return { items: [galleryPhoto('operation-source')], nextCursor: null } })
+  t.mock.method(f.session.media, 'request', async () => { downloading.resolve(); await downloadRelease.promise; return { status: 200, headers: { 'content-type': 'image/png' }, bytes: f.bytes } })
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'operation history', mode: 'unsplash-api', searchMode: 'keyword' })
+  await searching.promise
+  const activity = async () => runResponse.parse(await f.dispatch('sourcing-run-read', { id })).run.activity!
+  assert.partialDeepStrictEqual(await activity(), { phase: 'operating', contentKind: 'operation', operation: 'search-images', operationStatus: 'running', activeRequests: 0 })
+  const [search] = sourcingExecutionListSchema.parse(await f.dispatch('sourcing-execution-list', { id, kind: 'operation' })).requests
+  assert.ok(search)
+  assert.equal(search.kind, 'operation')
+  assert.equal(search.operation, 'search-images')
+  const searchDetail = sourcingExecutionReadSchema.parse(await f.dispatch('sourcing-execution-read', { id, requestId: search.requestId })).detail
+  assert.partialDeepStrictEqual(searchDetail.request, { query: 'operation history', mode: 'keyword' })
+  assert.equal(searchDetail.reasoning, '')
+  assert.equal(searchDetail.status, 'running')
+  searchRelease.resolve()
+  await downloading.promise
+  assert.partialDeepStrictEqual(await activity(), { phase: 'operating', contentKind: 'operation', operation: 'download-preview', operationStatus: 'running', activeRequests: 0 })
+  downloadRelease.resolve()
+  await reasoning.promise
+  assert.partialDeepStrictEqual(await activity(), { phase: 'reasoning', contentKind: 'reasoning', text: 'Actual live model reasoning after downloading.', activeRequests: 1 })
+  modelRelease.resolve()
+  await f.settled(id)
+  const all = sourcingExecutionListSchema.parse(await f.dispatch('sourcing-execution-list', { id })).requests
+  const operations = all.filter(entry => entry.kind === 'operation')
+  assert.deepEqual(new Set(operations.map(entry => entry.operation)), new Set(['search-images', 'download-preview', 'load-references']))
+  assert.equal(all.filter(entry => entry.kind === 'model').length, 1)
+  for (const operation of operations) {
+    const detail = sourcingExecutionReadSchema.parse(await f.dispatch('sourcing-execution-read', { id, requestId: operation.requestId })).detail
+    assert.equal(detail.status, 'complete')
+    assert.ok(detail.completedAt)
+    assert.ok(detail.result)
+    assert.equal(detail.reasoning, '')
+    assert.equal(detail.response, '')
+  }
+  const completedSearch = sourcingExecutionReadSchema.parse(await f.dispatch('sourcing-execution-read', { id, requestId: search.requestId })).detail
+  assert.partialDeepStrictEqual(completedSearch.result, { candidateCount: 1, skippedDuplicateCount: 0 })
+  assert.equal(f.vision.calls.length, 1)
+})
+
+for (const outcome of ['error', 'cancelled'] as const) test(`sourcing operation ${outcome} is retained without creating a model request`, { timeout: 10000 }, async t => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  t.after(() => release.resolve())
+  const f = await hybridFixture(t)
+  t.mock.method(f.session.api, 'photos', async (...[_scope, _cursor, _count, bounds]: Parameters<GallerySession['api']['photos']>) => {
+    entered.resolve()
+    await new Promise<void>(resolve => { bounds.signal?.addEventListener('abort', () => resolve(), { once: true }); release.promise.then(resolve) })
+    if (outcome === 'error') throw new MediaError('remote-request-failed', 'searching', false, 'Search failed.', 'Retry the search.')
+    bounds.signal?.throwIfAborted()
+    return { items: [], nextCursor: null }
+  })
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'operation failure', mode: 'unsplash-api', searchMode: 'keyword' })
+  await entered.promise
+  if (outcome === 'cancelled') await f.dispatch('sourcing-run-stop', { id })
+  else { release.resolve(); await f.settled(id) }
+  const [request] = sourcingExecutionListSchema.parse(await f.dispatch('sourcing-execution-list', { id })).requests
+  assert.ok(request)
+  const detail = sourcingExecutionReadSchema.parse(await f.dispatch('sourcing-execution-read', { id, requestId: request.requestId })).detail
+  assert.equal(detail.kind, 'operation')
+  assert.equal(detail.status, outcome)
+  assert.equal(detail.result, undefined)
+  assert.equal(detail.issue, outcome === 'cancelled' ? 'cancelled' : 'remote-request-failed')
+  assert.equal(f.vision.calls.length, 0)
+})
+
+
+test('sourcing history pages all stored candidates including deleted tasks and keeps archive rows after dedup removal', async t => {
+  const f = await hybridFixture(t)
+  f.config.limits.pageSize = 1
+  let photo = 'archive-first'
+  t.mock.method(f.session.api, 'photos', async () => ({ items: [galleryPhoto(photo)], nextCursor: null }))
+  const first = await startHistoryRun(f)
+  await f.dispatch('sourcing-run-delete', { id: first.id })
+  photo = 'archive-second'
+  const second = await startHistoryRun(f)
+  const list = (args = {}) => f.dispatch('sourcing-history-list', { skillId: documentarySkill.id, ...args }).then(value => sourcingHistoryListSchema.parse(value))
+  const page = await list({ limit: 1 })
+  assert.equal(page.entries.length, 1)
+  assert.ok(page.nextCursor)
+  const rest = await list({ limit: 1, cursor: page.nextCursor })
+  assert.equal(rest.nextCursor, null)
+  const all = [...page.entries, ...rest.entries]
+  assert.deepEqual(new Set(all.map(entry => entry.runId)), new Set([first.id, second.id]))
+  const deleted = all.find(entry => entry.runId === first.id)!
+  assert.equal(deleted.deleted, true)
+  assert.equal(deleted.inDedup, true)
+  assert.equal(deleted.dedupOutcome, 'passed')
+  assert.ok(deleted.candidate.createdAt)
+  assert.ok(deleted.candidate.reviewedAt)
+  const oldHistory = f.repository.manifest(`sourcing:history:${documentarySkill.id}`)!.state
+  const history = z.record(z.string(), z.json()).parse(oldHistory)
+  await replaceHistory(f, { ...history, keywordCursors: { fixture: { scopeKey: 'fixture', cursor: 'next', pageSize: 1, updatedAt: new Date().toISOString() } } })
+  assert.deepEqual(await f.dispatch('sourcing-history-remove', { ids: [deleted.id, deleted.id] }), { removed: 1 })
+  const afterRemoval = (await list({ inDedup: false })).entries
+  assert.equal(afterRemoval.length, 1)
+  assert.equal(afterRemoval[0]?.id, deleted.id)
+  assert.equal(afterRemoval[0]?.candidate.status, 'passed')
+  assert.deepEqual(historySnapshot(f).keywordCursors, {})
+  assert.equal((await list({ status: 'blocked' })).entries.length, 0)
+  await assert.rejects(list({ cursor: `${randomUUID()}:${randomUUID()}` }), { code: 'invalid-input' })
+  await assert.rejects(f.tasks.dispatch('sourcing-history-list', {}, { ...f.actor, kind: 'agent', sessionId: 'other' }, f.signal), { code: 'owner-denied' })
+  await f.dispatch('sourcing-run-delete', { id: second.id, preserveHistory: false })
+  assert.equal(historySnapshot(f).entries.length, 0)
+  assert.equal((await list({ limit: 2 })).entries.length, 2)
+  photo = 'archive-first'
+  assert.equal((await startHistoryRun(f)).candidates.length, 1)
+})
+
+test('sourcing history removal and delete without preservation retain sample dedup protection', async t => {
+  const f = await hybridFixture(t)
+  f.config.limits.pageSize = 1
+  t.mock.method(f.session.api, 'photos', async () => ({ items: [galleryPhoto('protected-archive')], nextCursor: null }))
+  const run = await startHistoryRun(f)
+  const history = z.record(z.string(), z.json()).parse(f.repository.manifest(`sourcing:history:${documentarySkill.id}`)!.state)
+  await replaceHistory(f, { ...history, entries: [{ sourceKey: contentDigest('protected-archive'), outcome: 'sample', runId: run.id, updatedAt: new Date().toISOString() }] })
+  const listed = sourcingHistoryListSchema.parse(await f.dispatch('sourcing-history-list', {}))
+  assert.deepEqual(await f.dispatch('sourcing-history-remove', { ids: [listed.entries[0]!.id] }), { removed: 0 })
+  await f.dispatch('sourcing-run-delete', { id: run.id, preserveHistory: false })
+  assert.deepEqual(historySnapshot(f).entries.map(entry => entry.outcome), ['sample'])
+})
+
+test('sourcing history clear removes only selected deleted candidates and preserves deduplication by default', async t => {
+  const f = await hybridFixture(t)
+  f.config.limits.pageSize = 2
+  let items = [galleryPhoto('clear-first'), galleryPhoto('clear-second')]
+  t.mock.method(f.session.api, 'photos', async () => ({ items, nextCursor: null }))
+  const deleted = await startHistoryRun(f)
+  await f.dispatch('sourcing-run-delete', { id: deleted.id })
+  items = [galleryPhoto('clear-retained')]
+  const retained = await startHistoryRun(f)
+  const before = sourcingHistoryListSchema.parse(await f.dispatch('sourcing-history-list', { limit: 3 }))
+  const removed = before.entries.find(entry => entry.runId === deleted.id)!
+  const retainedEntry = before.entries.find(entry => entry.runId === retained.id)!
+  const history = structuredClone(f.repository.manifest(`sourcing:history:${documentarySkill.id}`)!.state)
+  const retainedState = structuredClone(f.repository.manifest(`sourcing:run:${retained.id}`)!.state)
+  const reviewed = f.vision.calls[0]!.images[0]!.imageVersionId
+  const image = f.domain.authorizedImage(reviewed, f.actor).image
+
+  const result = await f.dispatch('sourcing-history-clear', { ids: [removed.id, removed.id, retainedEntry.id, `${randomUUID()}:${randomUUID()}`] })
+  assert.deepEqual(sourcingHistoryClearSchema.parse(result), { cleared: 1, removedDedup: 0 })
+  assert.equal(z.object({ candidates: z.array(z.json()) }).parse(f.repository.manifest(`sourcing:run:${deleted.id}`)!.state).candidates.length, 1)
+  assert.deepEqual(f.repository.manifest(`sourcing:history:${documentarySkill.id}`)!.state, history)
+  assert.deepEqual(f.repository.manifest(`sourcing:run:${retained.id}`)!.state, retainedState)
+  assert.deepEqual(f.domain.authorizedImage(reviewed, f.actor).image, image)
+  const after = sourcingHistoryListSchema.parse(await f.dispatch('sourcing-history-list', { limit: 3 }))
+  assert.equal(after.deletedCount, 1)
+  assert.equal(after.entries.some(entry => entry.id === removed.id), false)
+  assert.equal(after.entries.length, 2)
+
+  assert.deepEqual(await f.dispatch('sourcing-history-clear', { skillId: documentarySkill.id }), { cleared: 1, removedDedup: 0 })
+  assert.equal(f.repository.manifest(`sourcing:run:${deleted.id}`)!.state, null)
+  assert.deepEqual(f.repository.manifest(`sourcing:history:${documentarySkill.id}`)!.state, history)
+  assert.deepEqual(await f.dispatch('sourcing-history-clear', {}), { cleared: 0, removedDedup: 0 })
+  assert.deepEqual(f.repository.manifest(`sourcing:run:${retained.id}`)!.state, retainedState)
+})
+
+test('sourcing history counts deleted candidates before filters and clears within the selected Skill', async t => {
+  const f = await hybridFixture(t)
+  f.config.limits.pageSize = 2
+  let items = [galleryPhoto('scope-first'), galleryPhoto('scope-second')]
+  t.mock.method(f.session.api, 'photos', async () => ({ items, nextCursor: null }))
+  const own = await startHistoryRun(f)
+  await f.dispatch('sourcing-run-delete', { id: own.id })
+  const otherSkill = skillResponse.parse(await f.dispatch('sourcing-skill-save', { criteria: { ...documentarySkill.criteria, name: 'Other Skill' } })).skill
+  items = [galleryPhoto('scope-other')]
+  const other = await startHistoryRun(f, { skillId: otherSkill.id })
+  await f.dispatch('sourcing-run-delete', { id: other.id })
+  const list = (args = {}) => f.dispatch('sourcing-history-list', args).then(value => sourcingHistoryListSchema.parse(value))
+  const page = await list({ skillId: documentarySkill.id, limit: 1 })
+  assert.equal(page.deletedCount, 2)
+  assert.ok(page.nextCursor)
+  assert.equal((await list({ skillId: documentarySkill.id, cursor: page.nextCursor, limit: 1 })).deletedCount, 2)
+  const filtered = await list({ skillId: documentarySkill.id, status: 'blocked', inDedup: false })
+  assert.equal(filtered.entries.length, 0)
+  assert.equal(filtered.deletedCount, 2)
+  assert.equal((await list()).deletedCount, 3)
+  assert.deepEqual(await f.dispatch('sourcing-history-clear', { skillId: otherSkill.id, ids: [page.entries[0]!.id] }), { cleared: 0, removedDedup: 0 })
+  assert.deepEqual(await f.dispatch('sourcing-history-clear', { skillId: documentarySkill.id }), { cleared: 2, removedDedup: 0 })
+  assert.equal((await list()).deletedCount, 1)
+  assert.equal(f.repository.manifest(`sourcing:run:${own.id}`)!.state, null)
+  assert.notEqual(f.repository.manifest(`sourcing:run:${other.id}`)!.state, null)
+  assert.deepEqual(await f.dispatch('sourcing-history-clear', {}), { cleared: 1, removedDedup: 0 })
+  assert.equal((await list()).deletedCount, 0)
+})
+
+test('sourcing history clear optionally removes matched dedup keys and cursors while retaining samples and running tasks', async t => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  t.after(() => release.resolve())
+  let wait = false
+  const f = await hybridFixture(t, false, async () => {
+    if (wait) { entered.resolve(); await release.promise }
+    return pass
+  })
+  f.config.limits.pageSize = 3
+  const photos = ['clear-sample', 'clear-passed', 'clear-handoff']
+  t.mock.method(f.session.api, 'photos', async () => ({ items: photos.map(id => galleryPhoto(id)), nextCursor: null }))
+  const first = await startHistoryRun(f)
+  const second = await startHistoryRun(f, { allowDuplicates: true })
+  await f.dispatch('sourcing-run-delete', { id: first.id })
+  await f.dispatch('sourcing-run-delete', { id: second.id })
+  const now = new Date().toISOString()
+  await replaceHistory(f, { schemaVersion: 1, entries: [
+    { sourceKey: contentDigest(photos[0]), outcome: 'sample', updatedAt: now },
+    { sourceKey: contentDigest(photos[1]), outcome: 'passed', updatedAt: now },
+    { sourceKey: contentDigest(photos[2]), outcome: 'handed-off', updatedAt: now },
+    { sourceKey: 'unrelated-key', outcome: 'rejected', updatedAt: now },
+  ], keywordCursors: { fixture: { scopeKey: 'fixture', cursor: 'keyword-next', pageSize: 1, updatedAt: now } },
+  visualSessions: { fixture: { seedImageId: 'fixture', visualSearchId: 'search', cursor: 'visual-next', pageSize: 1, updatedAt: now } }, nextVisualSeedOffset: 2 })
+  const skills = await f.dispatch('sourcing-skills-list', {})
+  wait = true
+  const file = await local(f.root, 'clear-running.png', await image(80, 120, '#196548')), activeId = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: activeId, skillId: documentarySkill.id, query: 'retained running task', mode: 'local', files: [file] })
+  await entered.promise
+  const active = structuredClone(f.repository.manifest(`sourcing:run:${activeId}`)!.state)
+  assert.deepEqual(await f.dispatch('sourcing-history-clear', { clearDedup: true }), { cleared: 6, removedDedup: 2 })
+  assert.deepEqual(f.repository.manifest(`sourcing:run:${activeId}`)!.state, active)
+  assert.equal(runResponse.parse(await f.dispatch('sourcing-run-read', { id: activeId })).run.status, 'running')
+  assert.deepEqual(await f.dispatch('sourcing-skills-list', {}), skills)
+  const history = historySnapshot(f)
+  assert.deepEqual(new Set(history.entries.map(entry => entry.outcome)), new Set(['sample', 'rejected']))
+  assert.deepEqual(history.keywordCursors, {})
+  assert.deepEqual(history.visualSessions, {})
+  assert.equal(z.object({ nextVisualSeedOffset: z.number() }).parse(f.repository.manifest(`sourcing:history:${documentarySkill.id}`)!.state).nextVisualSeedOffset, 0)
+  assert.equal(f.repository.manifest(`sourcing:run:${first.id}`)!.state, null)
+  assert.equal(f.repository.manifest(`sourcing:run:${second.id}`)!.state, null)
+  release.resolve()
+  assert.equal((await f.settled(activeId)).candidates.length, 1)
+})
+
+test('sourcing history clear validates selection limits, strict fields and owner access before changing storage', async t => {
+  const f = await hybridFixture(t)
+  t.mock.method(f.session.api, 'photos', async () => ({ items: [galleryPhoto('clear-validation')], nextCursor: null }))
+  const run = await startHistoryRun(f)
+  await f.dispatch('sourcing-run-delete', { id: run.id })
+  const entry = sourcingHistoryListSchema.parse(await f.dispatch('sourcing-history-list', {})).entries[0]!
+  const state = structuredClone(f.repository.manifest(`sourcing:run:${run.id}`)!.state)
+  assert.deepEqual(sourcingHistoryClearInputSchema.parse({}), { clearDedup: false })
+  const invalid: PickDispatch[1][] = [{ ids: [] }, { ids: ['invalid'] }, { skillId: '' }, { clearDedup: 'true' }, { extra: true }]
+  for (const args of invalid) await assert.rejects(f.dispatch('sourcing-history-clear', args), z.ZodError)
+  f.config.limits.maxCandidates = 1
+  await assert.rejects(f.dispatch('sourcing-history-clear', { ids: [entry.id, entry.id] }), conflict)
+  await assert.rejects(f.tasks.dispatch('sourcing-history-clear', {}, { ...f.actor, kind: 'agent' }, f.signal), { code: 'owner-denied' })
+  assert.deepEqual(f.repository.manifest(`sourcing:run:${run.id}`)!.state, state)
+})
+
+test('sourcing execution streams genuine live deltas, coalesces slow readers and reconnects through terminal settlement', { timeout: 10000 }, async t => {
+  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>()
+  t.after(() => finish.resolve())
+  let emit: VisionBounds['onOutput']
+  const f = await fixture(t, { reply: async (_input, _operation, bounds) => {
+    emit = bounds.onOutput
+    bounds.onOutput?.({ reasoning: 'First real reasoning.' })
+    entered.resolve()
+    await finish.promise
+    bounds.onOutput?.({ content: 'Actual terminal response.' })
+    return pass
+  } })
+  const file = await local(f.root, 'live-follow.png', await image(80, 120, '#516a38')), id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'live follow', mode: 'local', files: [file] })
+  await entered.promise
+  const request = sourcingExecutionListSchema.parse(await f.dispatch('sourcing-execution-list', { kind: 'model', id })).requests[0]!
+  const args = { id, requestId: request.requestId }
+  const abort = new AbortController()
+  const response = f.tasks.followExecution(args, f.actor, abort.signal)
+  assert.match(response.headers.get('content-type')!, /text\/event-stream/u)
+  const reader = response.body!.getReader()
+  const read = async (source = reader) => {
+    const chunk = await source.read()
+    assert.equal(chunk.done, false)
+    const text = new TextDecoder().decode(chunk.value)
+    assert.match(text, /^data: /u)
+    return sourcingExecutionStreamFrameSchema.parse(JSON.parse(text.slice(6).trim())).detail
+  }
+  assert.equal((await read()).reasoning, 'First real reasoning.')
+  const revision = f.repository.manifest(`sourcing:request:${request.requestId}`)!.revision
+  for (let index = 0; index < 100; index++) emit?.({ reasoning: `${index},` })
+  await setImmediate()
+  const updated = await read()
+  assert.ok(updated.reasoning.endsWith('98,99,'))
+  assert.equal(f.repository.manifest(`sourcing:request:${request.requestId}`)!.revision, revision)
+  abort.abort()
+  assert.equal((await reader.read()).done, true)
+  const reconnected = f.tasks.followExecution(args, f.actor, f.signal).body!.getReader()
+  assert.equal((await read(reconnected)).reasoning, updated.reasoning)
+  finish.resolve()
+  await f.settled(id)
+  let terminal = await read(reconnected)
+  while (terminal.status === 'running') terminal = await read(reconnected)
+  assert.equal(terminal.status, 'complete')
+  assert.equal(terminal.response, 'Actual terminal response.')
+  assert.deepEqual(terminal.result, pass)
+  assert.equal((await reconnected.read()).done, true)
+  const historical = f.tasks.followExecution(args, f.actor, f.signal).body!.getReader()
+  assert.equal((await read(historical)).status, 'complete')
+  assert.equal((await historical.read()).done, true)
+  assert.throws(() => f.tasks.followExecution({ id: randomUUID(), requestId: request.requestId }, f.actor, f.signal), { code: 'reference-unavailable' })
+  assert.throws(() => f.tasks.followExecution(args, { ...f.actor, kind: 'agent' }, f.signal), { code: 'owner-denied' })
+})
+
+for (const terminalStatus of ['cancelled', 'error'] as const) test(`sourcing execution stream emits ${terminalStatus} before closing`, { timeout: 10000 }, async t => {
+  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>()
+  t.after(() => finish.resolve())
+  const f = await fixture(t, { reply: async (_input, _operation, bounds) => {
+    bounds.onOutput?.({ content: 'Partial real output.' })
+    entered.resolve()
+    if (terminalStatus === 'cancelled') await new Promise<void>(resolve => bounds.signal?.addEventListener('abort', () => resolve(), { once: true }))
+    else { await finish.promise; throw new MediaError('remote-request-failed', 'reviewing', false, 'Fixture stream failure.', 'Inspect partial output.') }
+    return pass
+  } })
+  const file = await local(f.root, `${terminalStatus}-follow.png`, await image(80, 120, '#619a48')), id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: terminalStatus, mode: 'local', files: [file] })
+  await entered.promise
+  const request = sourcingExecutionListSchema.parse(await f.dispatch('sourcing-execution-list', { kind: 'model', id })).requests[0]!
+  const response = f.tasks.followExecution({ id, requestId: request.requestId }, f.actor, f.signal)
+  const reader = response.body!.getReader()
+  await reader.read()
+  if (terminalStatus === 'cancelled') await f.dispatch('sourcing-run-stop', { id })
+  else { finish.resolve(); await f.settled(id) }
+  const terminal = await reader.read()
+  const detail = sourcingExecutionStreamFrameSchema.parse(JSON.parse(new TextDecoder().decode(terminal.value).slice(6).trim())).detail
+  assert.equal(detail.status, terminalStatus)
+  assert.equal(detail.response, 'Partial real output.')
+  assert.equal((await reader.read()).done, true)
+})
+
+
+test('sourcing review descriptor retains the complete owner-local prompt snapshot for human scenes and allowed preview watermarks', async t => {
+  const expected = z.strictObject({ instructions: z.string() }).parse(JSON.parse(await readFile(new URL('./fixtures/sourcing-review-prompt.expected.json', import.meta.url), 'utf8')))
+  const f = await fixture(t)
+  const file = await local(f.root, 'prompt-source.png', await image(80, 120, '#517a38')), id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'prompt snapshot', mode: 'local', files: [file] })
+  await f.settled(id)
+  const actual = f.vision.describeRequest(f.vision.calls[0]!, 'sourcing-review')
+  assert.deepEqual({ instructions: actual.instructions }, expected)
+  for (const instruction of [
+    'When the supplied criteria center on warm human life',
+    'crushed black backlit silhouettes with unreadable human detail',
+    'cold empty glass-and-metal interiors with tiny peripheral people',
+    'harsh illuminated maps or signs dominating a casual night snapshot',
+    'obvious gadget, VR or commercial stock staging',
+    'Preserve readable back and side views, quiet solitude and naturally warm moments',
+    'do not require smiling or golden light',
+    'Apply these warm-life exclusions only when the supplied criteria call for that aesthetic, not to other custom styles',
+  ]) assert.ok(actual.instructions.includes(instruction), instruction)
 })

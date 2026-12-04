@@ -79,6 +79,7 @@ for (const mode of ['reordered', 'unknown', 'three-workers'] as const) test(`wal
           return wallpaperFixtureResponse(descriptor, { measurements: Object.values(measurements).map(row => ({
             cropImageVersionId: row.cropImageVersionId, edge: row.edge, ...(row.entityId ? { entityId: row.entityId } : {}),
             status: 'unknown', reason: 'The connected product endpoint is hidden by the fixture occlusion.',
+            obstacle: { kind: 'ambiguous-owner', part: 'Connected product endpoint', detail: 'The fixture occlusion hides the connection to the selected product.' },
           })) })
         }
         return output
@@ -93,6 +94,7 @@ for (const mode of ['reordered', 'unknown', 'three-workers'] as const) test(`wal
   const f = await serviceFixture(undefined, { maxVisionCalls: 12 }, { inspectionSessions }); t.after(() => f.cleanup())
   workspacePath = f.root
   f.service.config.wallpaper.processing = resolveWallpaperProcessing({ sourceInspectionExecution: 'native-subagents-v1', ...(mode === 'three-workers' ? {} : { sourceInspectionConcurrency: 2 }) })
+  f.service.config.wallpaper.processing.sourceInspection = undefined
   f.service.config.wallpaper.repairPolicy = wallpaperRepairPolicySchema.parse({})
   f.service.config.wallpaper.maxEditsPerImage = 0; f.service.config.wallpaper.maxReworks = 0
   await f.service.initialize()

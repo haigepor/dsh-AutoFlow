@@ -847,6 +847,20 @@ export class CuratorService {
    * @param request Local picker envelope. @returns Selected paths and media metadata.
    */
   async localReferenceData(request: Request): Promise<Response> { return await this.workspaceData(request, ['local-reference-pick']) }
+  /** @param request Authenticated action envelope selecting one sourcing task and request. @returns Coalesced SSE containing actual captured output through settlement. */
+  async followSourcingExecution(request: Request): Promise<Response> {
+    try {
+      if (this.stopping) throw new CuratorError('capability-unavailable', 'sourcing-execution', 'The plugin is stopping.')
+      const signal = AbortSignal.any([request.signal, this.lifetime.signal])
+      await this.whenReady(signal)
+      const input = await this.requestInput(request)
+      if (input.operation !== 'sourcing-execution-follow') throw new CuratorError('owner-denied', 'sourcing-execution', 'This route accepts sourcing execution subscriptions only.')
+      signal.throwIfAborted()
+      const actor = { kind: 'human' as const, id: 'profile-owner', profileId: this.profileId }
+      return this.domain.repository.readSnapshot(() => this.sourcingValue!.followExecution(input.args, actor, signal))
+    } catch (error) { return Response.json({ ok: false, error: safeFailure(error) }, { status: 400, headers: { 'cache-control': 'no-store' } }) }
+  }
+
   /** @param request Authenticated, bounded model follow request. @returns SSE for the exact authorized wallpaper image request. */
   async followWallpaperModel(request: Request): Promise<Response> {
     try {

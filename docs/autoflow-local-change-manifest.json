@@ -1,9 +1,9 @@
 {
-  "snapshotDate": "2026-12-03",
+  "snapshotDate": "2026-12-04",
   "officialRef": "dsh-v0.2.3-alpha.3",
   "oldOfficialRef": "dsh-v0.2.2-rc.3",
   "mainRef": "main-new",
-  "integrationRef": "codex/integrate-dsh-023a3-20261203",
+  "integrationRef": "main-new",
   "rollbackRef": "codex/backup-main-new-before-alpha3-20261203T175626",
   "mirrorRollbackRef": "codex/backup-mirror-before-alpha3-20261203T175626",
   "comparison": {
@@ -15,14 +15,20 @@
   },
   "postIntegrationReview": {
     "reviewDate": "2026-12-04",
-    "branch": "codex/integrate-dsh-023a3-20261203",
+    "branch": "main-new",
     "officialCapabilityGroups": 48,
     "officialSourceAndConfigFiles": 4239,
-    "styleAuditSourceFiles": 4890,
+    "styleAuditSourceFiles": 4895,
     "unresolvedSemanticTokens": 0,
     "unresolvedLiteralCssModuleClasses": 0,
     "dynamicCssBindingsReviewed": 22,
-    "writeback": "held-while-main-new-visual-curator-work-continues"
+    "latestLocalIncrementPaths": 76,
+    "latestLocalOverlapPaths": 11,
+    "latestLocalRecoveryRef": "refs/backup/alpha3-writeback-20261204T032522Z/latest-local",
+    "preWritebackCandidateRef": "refs/backup/alpha3-writeback-20261204T032522Z/candidate-before",
+    "retiredTestFilesRemovedWithApproval": 3,
+    "orphanFixturesRemovedWithApproval": 39,
+    "writeback": "main-new-fast-forward"
   },
   "historicalSnapshot": {
     "snapshotDate": "2026-11-16",

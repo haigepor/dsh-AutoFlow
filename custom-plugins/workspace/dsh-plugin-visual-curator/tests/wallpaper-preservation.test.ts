@@ -17,7 +17,7 @@ import { wallpaperPreservationPlanSchema, wallpaperPreservationObservation, wall
 import { resolveWallpaperProcessing, wallpaperReviewNeedsSubjectEdit } from '../src/shared/wallpaper-policy.ts'
 import { renderWallpaper, renderCompleteWallpaper } from '../src/media/wallpaper-render.ts'
 import { wallpaperObjectProtectionRegions } from '../src/shared/wallpaper-geometry.ts'
-import { serviceFixture } from './helpers/service-fixture.ts'
+import { serviceFixture, registerFixtureImageCatalog } from './helpers/service-fixture.ts'
 
 const backgroundBrief = { version: 'background-only-v1', setting: 'An empty green studio backdrop.', light: 'Diffuse daylight.', palette: 'Muted green.', texture: 'Smooth uniform background.', perspective: 'A flat backdrop with no visible horizon.' }
 const observation = { version: 1, imageVersionId: 'source', mode: 'single', subject: 'Intact colored subject', evidence: 'The entire colored subject is visible.', priorities: ['Retain the source subject'], anchors: ['Uniform green background'], truncations: [], uncertainties: [], sourceAssessment: { classification: 'ready', reason: 'Every visible contour is complete.' }, backgroundBrief, objectRoles: [{ entityId: 'subject-1', name: 'Colored subject', role: 'primary', evidence: 'The foreground subject is complete.', rect: { x: 0.48, y: 0.09, width: 0.19, height: 0.45 } }], reason: 'Host places the intact subject.', editPrompt: 'Extend the uniform green backdrop without adding foreground objects.' }
@@ -71,6 +71,7 @@ for (const mode of ['first-pass', 'background-retry', 'inventory-retry', 'saved-
   const retry = mode === 'background-retry' || mode === 'inventory-retry', transient = mode === 'transient-retry', unknown = mode === 'unknown-receipt'
   const f = await serviceFixture(undefined, { maxVisionCalls: 10, maxRetryAttempts: transient || unknown ? 1 : 0 })
   const context = new Context(), llm = new LlmRuntime(context), attachments = new LocalAttachmentStore(context, { dshHome: f.root })
+  registerFixtureImageCatalog(context, llm, 'isolated-images', ['isolated-model'])
   f.host.llm = llm; f.host.attachments = attachments
   f.service.config.wallpaper.processing = resolveWallpaperProcessing({ ...f.service.config.wallpaper.processing, sourcePreservation: false, reviewStages: 'final-only-v1' })
   f.service.config.wallpaper.repairPolicy = { version: 'subject-repair-v1', mode: 'repair-when-needed', maxRepeatedDefects: 2 }
@@ -130,7 +131,7 @@ for (const mode of ['first-pass', 'background-retry', 'inventory-retry', 'saved-
     let interrupted = false
     const importBytes = f.files.importBytes.bind(f.files)
     if (mode === 'resolution-resume') f.files.importBytes = async (...args) => {
-      if (!interrupted && f.repository.list('run').some(run => wallpaperStateSchema.safeParse(dataOf(run).checkpoint.wallpaper).data?.items.some(item => item.attempts.at(-1)?.backgroundResolution?.status === 'enhancing'))) { interrupted = true; throw new MediaError('budget-exhausted', 'storage', false, 'Simulated storage full after the reconstructed output was computed.', 'Resume from the saved provider canvas.') }
+      if (!interrupted && f.repository.list('run').some(run => wallpaperStateSchema.safeParse(dataOf(run).checkpoint.wallpaper).data?.items.some(item => item.attempts.at(-1)?.generatedImageId && !item.attempts.at(-1)?.outputId))) { interrupted = true; throw new MediaError('budget-exhausted', 'storage', false, 'Simulated storage full while saving the ordinarily resized output.', 'Resume from the saved provider canvas.') }
       return await importBytes(...args)
     }
     const receipt = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', { operationId: 'preserved-' + mode, name: 'Preserved source regression', source: { kind: 'local', files: [{ path, name: 'source.png' }] } }))
@@ -146,9 +147,9 @@ for (const mode of ['first-pass', 'background-retry', 'inventory-retry', 'saved-
       return
     }
     if (mode === 'resolution-resume') {
-      assert.equal(interrupted, true); assert.equal(item.errorCode, 'budget-exhausted'); assert.ok(item.attempts[0]?.generatedImageId); assert.ok(item.attempts[0]?.backgroundResolution?.input.digest)
+      assert.equal(interrupted, true); assert.equal(item.errorCode, 'budget-exhausted'); assert.ok(item.attempts[0]?.generatedImageId); assert.equal(item.attempts[0]?.backgroundResolution, undefined)
       const parentDigest = contentDigest(run)
-      const next = z.object({ runId: z.string() }).parse(await f.action('wallpaper-continue', { runId: run.id, operationId: 'resume-normalized-resolution' }))
+      const next = z.object({ runId: z.string() }).parse(await f.action('wallpaper-continue', { runId: run.id, operationId: 'resume-normalized-resolution', retryImage: { imageVersionId: item.imageVersionId, revision: item.attempts.at(-1)!.revision, step: 'rendering' } }))
       await f.jobs.drain()
       assert.equal(contentDigest(f.domain.require('run', run.id)), parentDigest)
       run = f.domain.require('run', next.runId); item = wallpaperStateSchema.parse(dataOf(run).checkpoint.wallpaper).items[0]!
@@ -167,8 +168,9 @@ for (const mode of ['first-pass', 'background-retry', 'inventory-retry', 'saved-
     const review = wallpaperStoredSourceReviewV4Schema.parse(attempt.review)
     assert.equal(review.preservationProof, undefined); assert.equal(wallpaperVerdict(review), 'pass')
     const actual = f.domain.require('imageVersion', attempt.outputId), source = f.domain.require('imageVersion', item.originalId)
-    const expected = attempt.backgroundResolution?.enhancedId ? await f.files.read(f.domain.require('imageVersion', attempt.backgroundResolution.enhancedId).blob) : generated
-    assert.deepEqual(await sharp(await f.files.read(actual.blob)).removeAlpha().raw().toBuffer(), await sharp(expected).removeAlpha().raw().toBuffer(), 'No source or candidate pixel may be restored over the complete generated canvas')
+    const expected = mode === 'resolution-resume' ? await sharp(await sharp(generated).resize(941, 1672).png({ compressionLevel: 1 }).toBuffer()).resize(width, height, { fit: 'fill' }).toColourspace('srgb').png().toBuffer() : generated
+    const deliveredPixels = await sharp(await f.files.read(actual.blob)).removeAlpha().raw().toBuffer(), providerPixels = await sharp(expected).removeAlpha().raw().toBuffer()
+    assert.ok(deliveredPixels.equals(providerPixels), 'No source or candidate pixel may be restored over the complete generated canvas')
     assert.equal((await sharp(await f.files.read(source.blob)).metadata()).width, width)
     if (mode === 'saved-recheck') {
       const parentDigest = contentDigest(run), outputId = attempt.outputId

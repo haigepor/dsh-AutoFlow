@@ -30,7 +30,7 @@
     "title": "壁纸准备 · 扩图规划",
     "preset": "visual-curator-wallpaper-expansion-specialist",
     "events": [
-      { "request": "expand", "source": "user", "images": [["original.png", "image/png", 12, 12]] },
+      { "request": "expand", "source": "agent-message", "images": [["original.png", "image/png", 12, 12]] },
       { "skill": "visual-wallpaper-preparation-expansion-v1", "frozen": true },
       { "tool": "submit_wallpaper_evidence" },
       { "saved": "expand", "specialist": "expansion", "turn": 1 }

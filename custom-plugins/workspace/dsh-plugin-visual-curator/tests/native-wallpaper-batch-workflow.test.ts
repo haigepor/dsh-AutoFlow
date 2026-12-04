@@ -33,7 +33,7 @@ import Typert from '@deepseek-ai/dsh-typert-registry'
 import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import sharp from 'sharp'
 import { z } from 'zod'
-import { dataOf, specOf } from '../src/host/runtime.ts'
+import { dataOf, modelCallLimit, specOf } from '../src/host/runtime.ts'
 import { wallpaperBatchAgentBindingSchema, wallpaperBatchAgentProjection } from '../src/host/native-wallpaper-batch-agent.ts'
 import { resolveWallpaperProcessing } from '../src/shared/wallpaper-policy.ts'
 import { wallpaperGenerationOutcomeUnknown, wallpaperStateSchema } from '../src/shared/wallpaper.ts'
@@ -515,7 +515,7 @@ return observation.events.flatMap(event => event.type === 'tool/result' && event
     assert.ok(cancelledTasks.every(task => task.stopDisposition === 'paused'), 'A missing real Run stop callback would incorrectly mark this work cancelled')
     assert.equal(images.length, beforeImages)
   })
-  await t.test('insufficient closure budget stops before a new image and preserves frozen limits', async () => {
+  await t.test('native calls have no quota while preserving the saved configured count and physical accounting', async () => {
     const beforeImages = images.length
     f.service.config.limits.maxVisionCalls = 14
     try {
@@ -523,14 +523,18 @@ return observation.events.flatMap(event => event.type === 'tool/result' && event
       const id = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', { ...fullInput, operationId: 'formal-native-budget', name: 'Isolated closure budget' })).runId
       await f.jobs.drain()
       const run = f.domain.require('run', id), saved = dataOf(run)
-      const item = wallpaperStateSchema.parse(saved.checkpoint.wallpaper).items[0]; assert.ok(item)
-      assert.equal(item.errorCode, 'budget-exhausted')
-      assert.equal(images.length, beforeImages)
-      assert.equal(item.edits, 0)
-      assert.equal(item.attempts.at(-1)?.generation, undefined)
+      const items = wallpaperStateSchema.parse(saved.checkpoint.wallpaper).items
+      assert.equal(items.length, 1)
+      for (const item of items) {
+        assert.equal(item.status, 'passed', item.reason)
+        assert.equal(item.edits, 1)
+        assert.ok(item.attempts.at(-1)?.generation)
+      }
+      assert.equal(images.length, beforeImages + 1)
       assert.equal(specOf(run).config.limits.maxVisionCalls, 14)
-      assert.ok(saved.budget.vision <= 14)
-      recorded.budget = { generations: images.length - beforeImages, edits: item.edits, frozenLimit: specOf(run).config.limits.maxVisionCalls, exhausted: item.errorCode === 'budget-exhausted' }
+      assert.equal(modelCallLimit(specOf(run)), null)
+      assert.equal(saved.budget.vision, requests.filter(request => request.runId === id).length)
+      recorded.budget = { generations: images.length - beforeImages, edits: items.reduce((sum, item) => sum + item.edits, 0), frozenLimit: specOf(run).config.limits.maxVisionCalls, limit: modelCallLimit(specOf(run)), actualCountBalanced: saved.budget.vision === requests.filter(request => request.runId === id).length }
     } finally { f.service.config.limits.maxVisionCalls = 160 }
   })
   for (const unknown of [false, true]) await t.test((unknown ? 'an unknown provider outcome remains explicitly unknown' : 'a completed provider image survives a controller failure') + ' without another generation', async () => {

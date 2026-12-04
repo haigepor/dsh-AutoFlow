@@ -1,9 +1,10 @@
 {
-  "status": "needs-review",
+  "status": "technical-failed",
   "errorCode": "vision-invalid-output",
   "failedStep": "reviewing",
   "decisionEnabled": false,
-  "nativeClarity": "satisfied",
+  "resolutionPolicy": "resize-only-v1",
+  "backgroundInference": false,
   "finalReviewMissing": true,
   "qualified": false,
   "recoveredStatus": "passed",

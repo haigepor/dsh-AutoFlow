@@ -112,8 +112,9 @@ test('progressive windows preserve reached stages and distinguish the previous f
   const review = wallpaperReviewSchema.parse({ subject: 'Vehicle', checks: Object.fromEntries(wallpaperReviewKeys.map(key => [key, { result: key === 'background' ? 'violated' : 'satisfied', reason: key === 'background' ? 'A visible platform seam remains' : 'Observed pixels' }])), issues: [{ kind: 'background', reason: 'A visible platform seam remains' }] })
   const previous = { revision: 1, plan, checks: [], needsOutpaint: true, canvasId: 'seed', outputId: 'first-output', review }
   item.attempts.push(previous, { revision: 2, plan, checks: [], needsOutpaint: true, canvasId: 'second-seed' }); item.status = 'rendering'
-  const reached = ['original', 'planning', 'geometry', 'rendering', 'clarity', 'reviewing']
+  const reached = ['original', 'planning', 'geometry', 'rendering', 'reviewing']
   assert.deepEqual(window(), reached)
+  assert.equal(imageWorkflowStageReached('clarity', item), false)
   assert.equal(imageWorkflowPreviousReview(item), previous)
   item.status = 'technical-failed'; item.failedStep = 'reviewing'; item.errorCode = 'vision-invalid-output'
   assert.ok(window().includes('reviewing')); assert.equal(imageWorkflowPreviousReview(item), undefined)
