@@ -1,5 +1,9 @@
 /** Profile-owned direct crop workbench and media service. */
 import type { Context } from '@deepseek-ai/cordis'
+import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { ApprovalService } from '@deepseek-ai/dsh-user-approval'
+import { CuratorAgentOperations, type AgentMode, type AgentOperationKind, type AgentOperationPlan, type HumanApprovalReceipt } from './agent-operations.ts'
+import { contentDigest } from '../domain/repository.ts'
 import type { ProfileContext } from '@deepseek-ai/dsh-app-boot'
 import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
@@ -20,7 +24,7 @@ import { join, resolve } from 'node:path'
 import { z } from 'zod'
 import { openCuratorDomain, type CuratorDomain } from '../domain/curator.ts'
 import { AssetFiles, MediaError } from '../media/index.ts'
-import { CuratorError } from '../shared/errors.ts'
+import { CuratorApprovalError, CuratorError } from '../shared/errors.ts'
 import { jsonSchema, type DomainActor, type Json, type RunRecord } from '../shared/model.ts'
 import type { ClientActionInput } from '../client/contract.ts'
 import { resolveCurrentConfig, configRevision, type CuratorConfig } from './config.ts'
@@ -133,6 +137,7 @@ export class CuratorService {
   private orphanPrunePending = false
   private readonly builtinSamples: BuiltinSourcingSampleStore
   private readonly lifetime = new AbortController()
+  private readonly agentOperations: CuratorAgentOperations
   private readonly subagentScheduler: SubagentScheduler = createSubagentScheduler({
     maxConcurrent: () => this.config.limits.maxGlobalSubagents,
     baseBackoffMs: () => this.config.limits.subagentRateLimitBackoffMs,
@@ -145,6 +150,7 @@ export class CuratorService {
     this.builtinSamples = dependencies.builtinSamples ?? new BuiltinSourcingSampleStore()
     this.configValue = resolveCurrentConfig(input)
     this.profileId = createHash('sha256').update(resolve(ctx.profileContext.dir)).digest('hex')
+    this.agentOperations = new CuratorAgentOperations({ profileId: this.profileId, planTtlMs: () => this.config.limits.agentPlanTtlMs, signal: this.lifetime.signal })
     const l = this.config.limits
     this.files = new AssetFiles(join(ctx.profileContext.dir, 'visual-curator'), { maxFileBytes: l.maxImportBytes, maxPixels: l.maxPixels, maxDimension: l.maxDimension, previewMaxDimension: l.previewMaxDimension, maxStorageBytes: l.maxStorageBytes })
     this.storageMigration = new ImageStorageMigration({ profileId: this.profileId, defaultDirectory: this.files.root, repository: () => this.domain.repository, readUsage: () => this.imageStorageUsage(), files: this.files, jobs: ctx.jobs, signal: this.lifetime.signal, settled: async () => {
@@ -241,7 +247,7 @@ export class CuratorService {
       const api = await galleryApi(config, accountId)
       const media = this.dependencies.galleryMedia ?? galleryFactory.unsplashMedia(config)
       return { api, media, accountIdentity: accountId ?? 'public', hasAccount: !!accountId }
-    }, crop: (input, actor, signal) => this.directCropValue!.startSourcing(input, actor, signal) })
+    }, crop: (input, actor, signal) => this.directCropValue!.startSourcing(input, actor, signal), cropApproved: (input, actor, receipt, signal) => this.directCropValue!.startSourcingApproved(input, actor, receipt, signal) })
     await this.sourcingValue.reconcile()
     this.directCropValue = new DirectCropTasks({ reviewSourcing: (stage, image, actor, signal) => this.sourcingValue!.enforce(stage, image, actor, signal), domain: this.domain, files: this.files, engine: this.engine, wallpaper: this.wallpaperValue!, config: () => this.config, stop: async (run, actor) => { await this.cancelWallpaper(run, actor, current => wallpaperCanvasState(this.domain, current).status === 'paused', true) }, cropTestSessions: () => this.cropTestSessions, preparationSessions: () => this.wallpaperPreparationSessions, batchAgents: () => this.dependencies.batchAgents ?? this.wallpaperBatchAgents, ...(this.ctx.llm && typeof this.ctx.llm.listImageModels === 'function' ? { imageModels: async (provider: string, sourceId: string) => {
       if (sourceId) {
@@ -447,12 +453,14 @@ export class CuratorService {
     const failed = settled.find((item): item is PromiseRejectedResult => item.status === 'rejected')
     if (failed) throw failed.reason
   }
-  private async cancelWallpaper(run: RunRecord, actor: DomainActor, cancelSettled: (current: RunRecord) => boolean, requireStopped: boolean): Promise<RunRecord> {
+  private async cancelWallpaper(run: RunRecord, actor: DomainActor, cancelSettled: (current: RunRecord) => boolean, requireStopped: boolean, approval?: HumanApprovalReceipt): Promise<RunRecord> {
     const fixed = specOf(run).fixed
     const cropTest = cropTestBindingSchema.optional().parse(fixed.cropTest)
     const expansionSession = cropTestBindingSchema.optional().parse(fixed.expansionSession)
     const preparationSession = wallpaperPreparationBindingSchema.optional().parse(fixed.wallpaperPreparation)
-    const controlled = await this.engine.control(run.id, 'cancel', actor, undefined, true, cancelSettled)
+    const controlled = approval
+      ? await this.engine.controlApproved(run.id, 'cancel', actor, approval, undefined, true, cancelSettled)
+      : await this.engine.control(run.id, 'cancel', actor, undefined, true, cancelSettled)
     if (cropTest) {
       if (controlled.status === 'cancelled' || requireStopped) await this.cropTestSessions?.cancel(cropTest)
       return controlled
@@ -472,13 +480,184 @@ export class CuratorService {
       } catch (error) {
         // Stop downstream work even when the provider cannot confirm cancellation or locate its receipt.
         if (!(error instanceof Error && 'code' in error && error.code === 'IMAGE_GENERATION_NOT_FOUND')) {
-          await this.engine.addWarning(run.id, actor, 'image-cancel-unconfirmed')
+          if (approval) await this.engine.addWarningApproved(run.id, actor, approval, 'image-cancel-unconfirmed')
+          else await this.engine.addWarning(run.id, actor, 'image-cancel-unconfirmed')
           if (requireStopped) throw new CuratorError('constraint-conflict', 'direct-crop-delete-stop', 'The image task has not confirmed cancellation. Its batch history remains visible.', { retryable: true, cause: error })
         }
       }
     }
     return controlled
   }
+  private async agentRequest<T>(actor: DomainActor, signal: AbortSignal, mutation: boolean, operation: (signal: AbortSignal) => Promise<T> | T): Promise<T> {
+    const lifetime = AbortSignal.any([signal, this.lifetime.signal])
+    await this.whenReady(lifetime)
+    lifetime.throwIfAborted()
+    this.domain.repository.assertProfile(actor.profileId)
+    if (actor.kind !== 'agent' || !actor.sessionId || actor.id !== actor.sessionId || !this.ctx.sessions.get(brandString<SessionId>(actor.sessionId))) throw new CuratorError('owner-denied', 'agent-context', 'A live calling Session is required.')
+    if (this.cleaningStorage) throw new CuratorError('constraint-conflict', 'image-storage', 'Wait for image storage maintenance to finish.')
+    if (mutation && this.storageMigration.active) throw new CuratorError('constraint-conflict', 'storage-migration', 'Wait for image storage migration to finish.')
+    return await this.track(Promise.resolve().then(() => operation(lifetime)))
+  }
+
+  /** Read readiness and configured model names without returning credentials or endpoints.
+   * @param actor Calling Agent Session. @param signal Request lifetime. @returns Safe setup and task limits.
+   */
+  getAgentStatus(actor: DomainActor, signal: AbortSignal): Promise<Json> {
+    return this.agentRequest(actor, signal, false, async () => {
+      const configuration = await this.configuration()
+      return toJson({ sourceConfigured: configuration.sourceConfigured, visionConfigured: configuration.visionConfigured,
+        sourcingAuthorized: this.config.sourcing.unsplashAuthorized,
+        vision: { backend: this.config.vision.backend, provider: this.config.vision.provider, model: this.config.vision.model },
+        wallpaper: { width: this.config.wallpaper.width, height: this.config.wallpaper.height, imageProvider: this.config.wallpaper.imageProvider, imageModel: this.config.wallpaper.imageModel, maxEditsPerImage: this.config.wallpaper.maxEditsPerImage },
+        limits: { maxConcurrentSourcingRuns: this.config.limits.sourcingMaxConcurrentRuns, maxImportFiles: this.config.limits.maxImportFiles, pageSize: this.config.limits.pageSize, resultMaxBytes: this.config.limits.agentResultMaxBytes },
+        storageMigrationActive: this.storageMigration.active, setupLocation: 'Visual Curator workbench settings', nativeExportLocation: 'Visual Curator workbench' })
+    })
+  }
+
+  /** Enumerate image metadata at an explicitly supplied local path; no image bytes are imported.
+   * @param raw Path, file/folder kind and page offset. @param actor Calling Session. @param signal Read lifetime. @returns A bounded image file page.
+   */
+  listAgentLocalFiles(raw: unknown, actor: DomainActor, signal: AbortSignal): Promise<Json> {
+    return this.agentRequest(actor, signal, false, async lifetime => {
+      const parsed = z.strictObject({ path: z.string().min(1), kind: z.enum(['file', 'folder']), offset: z.number().int().nonnegative().default(0), limit: z.number().int().min(1).max(this.config.limits.pageSize).default(this.config.limits.pageSize) }).safeParse(raw)
+      if (!parsed.success) throw new CuratorError('invalid-input', 'agent-read', 'Supply a local path and a page limit within the configured page size.')
+      const input = parsed.data
+      const files = await listLocalReferences([input.path], input.kind, this.config.limits.maxLocalReferenceFiles, lifetime)
+      const page = files.slice(input.offset, input.offset + input.limit)
+      return toJson({ files: page, total: files.length, nextOffset: input.offset + page.length < files.length ? input.offset + page.length : null })
+    })
+  }
+
+  /** Read bounded sourcing catalogs, task pages or history.
+   * @param operation Selected read. @param args Validated query. @param actor Calling Session. @param signal Read lifetime. @returns Safe sourcing page.
+   */
+  readAgentSourcing(operation: 'skills' | 'runs' | 'history', args: Record<string, Json>, actor: DomainActor, signal: AbortSignal): Promise<Json> {
+    return this.agentRequest(actor, signal, false, () => {
+      switch (operation) {
+        case 'skills': return this.sourcingValue!.listSkillsForAgent(args, actor)
+        case 'runs': return this.sourcingValue!.listRunsForAgent(args, actor)
+        case 'history': return this.sourcingValue!.listHistoryForAgent(args, actor)
+      }
+    })
+  }
+
+  /** Start or continue online sourcing, or stop one saved task.
+   * @param operation Online operation. @param args Explicit task fields. @param actor Calling Session. @param signal Admission lifetime. @returns Saved task identity or status.
+   */
+  runAgentSourcing(operation: 'start' | 'more' | 'stop', args: Record<string, Json>, actor: DomainActor, signal: AbortSignal): Promise<Json> {
+    return this.agentRequest(actor, signal, true, lifetime => {
+      switch (operation) {
+        case 'start': return this.sourcingValue!.startOnlineForAgent(args, actor, lifetime)
+        case 'more': return this.sourcingValue!.moreForAgent(args, actor, lifetime)
+        case 'stop': return this.sourcingValue!.stopForAgent(args, actor, lifetime)
+      }
+    })
+  }
+
+  /** Read wallpaper batches, saved composition results or experience cases without changing them.
+   * @param operation Selected view. @param raw Page query. @param actor Calling Session. @param signal Read lifetime. @returns Authorized wallpaper data.
+   */
+  readAgentWallpaper(operation: 'batches' | 'read' | 'experience', raw: unknown, actor: DomainActor, signal: AbortSignal): Promise<Json> {
+    return this.agentRequest(actor, signal, false, () => {
+      if (operation === 'batches') {
+        const parsed = z.strictObject({ offset: z.number().int().nonnegative().default(0), runId: z.string().optional() }).safeParse(raw)
+        if (!parsed.success) throw new CuratorError('invalid-input', 'agent-read', 'Supply a nonnegative page offset and an optional batch ID.')
+        const input = parsed.data
+        return toJson(this.directCropValue!.listForAgent(actor, input.offset, input.runId))
+      }
+      if (operation === 'read') {
+        const parsed = z.strictObject({ sourceRunId: z.string().min(1), runId: z.string().optional(), offset: z.number().int().nonnegative().default(0), limit: z.number().int().min(1).max(this.config.limits.pageSize).default(this.config.limits.pageSize) }).safeParse(raw)
+        if (!parsed.success) throw new CuratorError('invalid-input', 'agent-read', 'Supply a source batch ID and a page limit within the configured page size.')
+        const input = parsed.data
+        return toJson(this.wallpaperValue!.readForAgent(input.sourceRunId, actor, input.offset, input.limit, undefined, input.runId))
+      }
+      const parsed = z.strictObject({ offset: z.number().int().nonnegative().default(0), limit: z.number().int().min(1).max(this.config.limits.pageSize).default(this.config.limits.pageSize) }).safeParse(raw)
+      if (!parsed.success) throw new CuratorError('invalid-input', 'agent-read', 'Supply a nonnegative offset and a page limit within the configured page size.')
+      const input = parsed.data
+      const experience = this.experienceValue!.read()
+      const cases = experience.cases.filter(row => {
+        const run = this.domain.repository.get('run', row.runId)
+        return run && run.profileId === actor.profileId && (run.owner.kind === 'profile' || run.owner.sessionId === actor.sessionId)
+      })
+      const page = cases.slice(input.offset, input.offset + input.limit)
+      return toJson({ active: experience.active, autoPromote: experience.autoPromote, cases: page, total: cases.length, nextOffset: input.offset + page.length < cases.length ? input.offset + page.length : null })
+    })
+  }
+
+  /** Freeze one explicit operation for normal DSH approval; planning performs no import or batch mutation.
+   * @param mode Calling preset mode. @param kind Permitted operation. @param raw Proposed fields. @param actor Calling Session. @param signal Preflight lifetime. @returns Approval plan with a stable operation ID.
+   */
+  planAgentOperation(mode: AgentMode, kind: AgentOperationKind, raw: Record<string, Json>, actor: DomainActor, signal: AbortSignal): Promise<Json> {
+    return this.agentRequest(actor, signal, true, async lifetime => {
+      const curator = kind.startsWith('sourcing-')
+      if ((mode === 'curator') !== curator) throw new CuratorError('owner-denied', 'agent-plan', 'This operation belongs to another preset mode.')
+      const planId = randomUUID()
+      const args = { ...raw, ...(['sourcing-local-start', 'sourcing-handoff-crop', 'wallpaper-start', 'wallpaper-preview-review'].includes(kind) ? { operationId: planId } : {}) }
+      const inspection = await this.inspectAgentPlan(kind, args, actor, lifetime)
+      const plan = this.agentOperations.createPlan({ planId, actor, mode, kind, args, snapshotDigest: inspection.snapshotDigest, summary: inspection.summary,
+        approvalReason: `Visual Curator ${kind}: ${JSON.stringify(inspection.summary)}. Operation ${planId}.`,
+        displayReason: { en: `Confirm Visual Curator operation: ${JSON.stringify(inspection.summary)}`, zh: `确认视觉策展操作：${JSON.stringify(inspection.summary)}` } })
+      return toJson({ planId: plan.planId, kind: plan.kind, mode: plan.mode, summary: plan.summary, expiresAt: new Date(plan.expiresAt).toISOString(), requiresApproval: true })
+    })
+  }
+
+  private async inspectAgentPlan(kind: AgentOperationKind, args: Record<string, Json>, actor: DomainActor, signal: AbortSignal): Promise<{ summary: Json; snapshotDigest: string }> {
+    switch (kind) {
+      case 'sourcing-local-start': return await this.sourcingValue!.inspectLocalStartPlan(args, actor)
+      case 'sourcing-accept-unclear': return this.sourcingValue!.inspectAcceptUnclearPlan(args, actor)
+      case 'sourcing-handoff-crop': return this.sourcingValue!.inspectHandoffPlan(args, actor)
+      case 'wallpaper-start': return await this.directCropValue!.inspectLocalStartPlan(args, actor, signal)
+      case 'wallpaper-preview-review': return await this.directCropValue!.inspectPreviewReviewPlan(args, actor, signal)
+      case 'wallpaper-control': {
+        const input = z.strictObject({ runId: z.string().min(1), command: z.enum(['pause', 'resume', 'cancel']) }).parse(args)
+        const run = this.engine.getProfileRead(input.runId, actor)
+        if (!isDirectCropRun(run)) throw new CuratorError('invalid-input', 'wallpaper-control', 'Choose a direct crop task.')
+        return { summary: toJson({ runId: run.id, command: input.command, revision: run.revision, status: run.status }), snapshotDigest: contentDigest({ run, config: configRevision(this.config) }) }
+      }
+    }
+  }
+
+  /** Ask the sanctioned approval service and apply the frozen operation once after approval and revision checks.
+   * @param mode Calling preset mode. @param planId Host-issued plan. @param exec Genuine tool execution context. @param approval Composed approval service, absent when no channel exists. @returns Saved operation result.
+   */
+  applyAgentPlan(mode: AgentMode, planId: string, exec: ToolRunContext, approval: Pick<ApprovalService, 'request'> | undefined): Promise<Json> {
+    if (!exec.agent) return Promise.reject(new CuratorApprovalError('APPROVAL_UNAVAILABLE', 'Approval requires a calling Agent Session.'))
+    const actor: DomainActor = { kind: 'agent', id: exec.agent.id, sessionId: exec.agent.id, profileId: this.profileId }
+    return this.agentRequest(actor, exec.signal, true, lifetime => this.agentOperations.applyPlan<Record<string, Json>, Json>({ actor, mode, planId,
+      agent: exec.agent!, callId: exec.callId, toolName: exec.name, signal: lifetime, approval,
+      verifySnapshot: async (plan, signal) => (await this.inspectAgentPlan(plan.kind, plan.frozenArgs, actor, signal)).snapshotDigest,
+      execute: async ({ plan, receipt, signal }) => await this.executeAgentPlan(plan, actor, receipt, signal) }))
+  }
+
+  private async executeAgentPlan(plan: AgentOperationPlan<Record<string, Json>>, actor: DomainActor, receipt: HumanApprovalReceipt, signal: AbortSignal): Promise<Json> {
+    const args = plan.frozenArgs
+    switch (plan.kind) {
+      case 'sourcing-local-start': return await this.sourcingValue!.startLocalApproved(args, actor, receipt, signal)
+      case 'sourcing-accept-unclear': return await this.sourcingValue!.acceptUnclearApproved(args, actor, receipt, signal)
+      case 'sourcing-handoff-crop': return await this.sourcingValue!.handoffCropApproved(args, actor, receipt, signal)
+      case 'wallpaper-start': return toJson(await this.directCropValue!.startLocalApproved(args, actor, receipt, signal))
+      case 'wallpaper-preview-review': return toJson(await this.directCropValue!.startPreviewReviewApproved(args, actor, receipt, signal))
+      case 'wallpaper-control': {
+        const input = z.strictObject({ runId: z.string().min(1), command: z.enum(['pause', 'resume', 'cancel']) }).parse(args)
+        const run = this.engine.getApproved(input.runId, actor, receipt)
+        const workflows = this.wallpaperValue!
+        if (input.command === 'resume') {
+          const canvas = wallpaperCanvasState(this.domain, run)
+          if (canvas.legacy && canvas.status === 'paused') return toJson(await workflows.continueApproved({ runId: run.id, operationId: plan.planId }, actor, receipt))
+        }
+        if (input.command !== 'cancel' && !wallpaperAcceptsWork(this.domain, run)) throw new CuratorError('constraint-conflict', 'wallpaper-control', 'Open the current batch before changing processing.')
+        const cancelSettled = (current: RunRecord) => {
+          const canvas = wallpaperCanvasState(this.domain, current)
+          if (!wallpaperCanCancel(canvas.status, canvas.state.items.length, canvas.state.items.filter(item => ['passed', 'crop-ready', 'expansion-ready'].includes(item.status)).length) || wallpaperBatch(this.domain, current).current.id !== current.id) throw new CuratorError('constraint-conflict', 'wallpaper-control', 'Refresh the current batch before cancelling unfinished images.')
+          return true
+        }
+        const controlled = input.command === 'cancel' ? await this.cancelWallpaper(run, actor, cancelSettled, false, receipt)
+          : await this.engine.controlApproved(run.id, input.command, actor, receipt, workflows.worker(), false)
+        return toJson({ runId: controlled.id })
+      }
+    }
+  }
+
   /** Validate external JSON and dispatch authenticated workbench actions.
    * @param input Client JSON envelope. @param actor Identity created by the Host adapter. @param signal Request lifetime; disconnecting does not cancel accepted jobs. Explicit Session cancellation is handled by stopSessionTasks. @returns Safe JSON result or typed rejection.
    */
@@ -911,6 +1090,7 @@ export class CuratorService {
   private async disposeNow(): Promise<void> {
     this.stopping = true
     this.lifetime.abort()
+    this.agentOperations.dispose()
     await Promise.allSettled([this.initialization, ...this.registrations])
     this.subagentScheduler.dispose()
     const jobs = Promise.allSettled([this.storageMigration.dispose(), this.previewReads.dispose(), this.sourcingValue?.dispose(), this.engineValue?.dispose(), this.serverQueueValue?.drain(), this.logins?.dispose(), this.providers.dispose?.(), this.galleryProviders?.dispose(), this.galleryValue?.dispose(), this.orphanPruneWork])

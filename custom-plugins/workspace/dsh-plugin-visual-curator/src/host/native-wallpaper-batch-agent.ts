@@ -525,7 +525,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
   const initializing = new Map<SessionId, { binding: WallpaperBatchAgentBinding; signal: AbortSignal; onRequest?: OnRequest; execution?: WallpaperBatchExecution }>()
 
   await ctx.effect(async () => presets.register({ id: CHILD_PRESET, name: 'Visual Curator task worker', inCatalog: false, plugins: [{ name: '@deepseek-ai/dsh-tool-registry-native' }] }), 'Wallpaper batch worker preset')
-  await ctx.effect(async () => presets.register({ id: MAIN_PRESET, name: 'Visual Curator batch', plugins: [
+  await ctx.effect(async () => presets.register({ id: MAIN_PRESET, name: 'Visual Curator batch', inCatalog: false, plugins: [
     { name: '@deepseek-ai/dsh-tool-registry-native' },
     { name: '@deepseek-ai/dsh-tool-subagent', config: { provider: 'spawn', toolName: 'subagent', modelSelection: true, agentPreset: CHILD_PRESET, allowedAgentPresets: [CHILD_PRESET], maxDepth: 1 } },
     { name: '@deepseek-ai/dsh-tool-subagent-control' },

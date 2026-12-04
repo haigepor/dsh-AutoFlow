@@ -3,6 +3,8 @@ import { createNativeExecution } from './native-execution.tsx'
 /** Optional native page entries; the plugin detail itself stays entirely owned by Plugin Manager. */
 import type { ComponentType } from 'react'
 import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-client-ui-agent-preset/client'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -42,6 +44,8 @@ interface EntryContext {
   get?(name: 'sidebarRightTabs'): { register(definition: SidebarRightTabDefinition): () => void } | undefined
   effect(callback: () => (() => void), label: string): void
   on(event: 'connection/reset', callback: () => void): () => void
+  on(event: 'plugin/reference-picked' | 'plugin/reference-prepare', callback: (selection: { sessionId: SessionId; name: string; signal?: AbortSignal }) => void | Promise<void>): () => void
+  inject(dependencies: ['uiAgentPresets'], callback: (scope: EntryContext & Pick<ClientContext, 'uiAgentPresets'>) => void): void
   plugin(plugin: { name: string; apply(ctx: EntryContext): void }): { dispose(): Promise<void> }
   slots: {
     inject(name: string, register: () => (() => void)): void
@@ -75,6 +79,20 @@ function createEntry() {
         const namespace = 'visualCuratorEntry', panel = 'visual-curator-page'
         ctx.effect(() => ctx.locale.register(namespace, { en, zh }), 'Visual Curator entry locale')
         const t = ctx.locale.bind(namespace)
+        ctx.inject(['uiAgentPresets'], scope => {
+          const choose = async ({ sessionId, name, signal }: { sessionId: SessionId; name: string; signal?: AbortSignal }) => {
+            if (name !== 'dsh-plugin-visual-curator') return
+            signal?.throwIfAborted()
+            const preset = scope.sessions.list.getSnapshot().byId[sessionId]?.projectionValues?.agentPreset
+            if (preset === 'vc-curator' || preset === 'vc-wallpaper') return
+            await scope.uiAgentPresets.select(sessionId, 'vc-curator')
+            signal?.throwIfAborted()
+          }
+          scope.on('plugin/reference-picked', value => { void choose(value).catch(_error => {
+            // Preset selection reports refusals; preparation blocks submission until it succeeds.
+          }) })
+          scope.on('plugin/reference-prepare', choose)
+        })
         ctx.slots.inject('conversation.view.frame', () => ctx.slots.register({ name: 'conversation.view.frame', id: 'visual-curator-native-execution', locale: namespace }, NativeExecution))
         const sidebar = ctx.get?.('sidebarRight'), sidebarTypes = ctx.get?.('sidebarRightTabs')
         const batchSidebar: WallpaperBatchSidebar | undefined = sidebar && sidebarTypes ? {

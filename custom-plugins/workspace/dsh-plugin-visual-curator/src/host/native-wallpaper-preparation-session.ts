@@ -317,7 +317,7 @@ export async function createWallpaperPreparationSessions(ctx: Context): Promise<
   }
 
   await ctx.effect(async () => native.presets.register({
-    id: WALLPAPER_PREPARATION_PRESET, name: 'Visual Curator',
+    id: WALLPAPER_PREPARATION_PRESET, name: 'Visual Curator', inCatalog: false,
     description: 'Coordinate wallpaper subject, crop and expansion preparation.',
     plugins: [{ name: '@deepseek-ai/dsh-tool-registry-native' }],
   }), 'Wallpaper preparation Lead preset')

@@ -11,7 +11,7 @@ This source targets AutoFlow based on DSH `0.2.3-alpha.3`.
 
 ## Summary
 
-Use **Find images** to review local files or candidates from Unsplash Web NAPI against a saved visual style and fixed admission rules. Send passing originals to **Direct crop** to make wallpapers. Direct crop also accepts originals through its own import routes. The workbench keeps originals, plans, outputs and review evidence together. Export approved clean PNGs or send approved server outputs back through the server connection.
+Use **Visual curator** for image sourcing and **Wallpaper composer** for wallpaper production, or open the workbench directly. **Find images** reviews local files or Unsplash Web NAPI candidates against a saved style and fixed admission rules. **Direct crop** creates wallpapers from approved originals. The workbench keeps originals, plans, outputs and review evidence together. Export approved clean PNGs or return approved server outputs through the server connection.
 
 ## Table of Contents
 
@@ -34,6 +34,12 @@ In Plugin Manager, enable **Visual Curator** in the profile where you want to us
 Disabling Visual Curator withdraws its registrations and stops active work. Saved records stay in the profile. A profile permits one Host writer at a time.
 
 The workbench opens in **Find images**. Use the sidebar to open **Style Skills**, **Direct crop**, **Clothing policy**, or **Settings**.
+
+### Choose an agent
+
+After enabling the plugin, select **Visual curator** (`vc-curator`) to find and review local or online images, or **Wallpaper composer** (`vc-wallpaper`) to prepare wallpaper batches, control production and review previews. Adding `@visual-curator` to a conversation selects Visual curator before submission unless either Visual Curator preset is already selected. The three optional workbench entries control where the workbench appears; the presets are available independently of those switches.
+
+Start with a clear style or composition request and configure source accounts, vision models and image generation in the workbench Settings. Online sourcing starts, continuation and stops execute directly. Local imports, unclear-style acceptance, handoff to cropping, wallpaper starts, batch controls and preview reviews prepare plans; applying a plan asks for approval before execution. Keep native file selection and final export in the workbench.
 
 ### Find and review images
 
@@ -111,7 +117,7 @@ The [profile patch](cordis.patch.yml) mounts the Host provider. [Image sourcing]
 <a id="model-experience"></a>
 ## Model Experience
 
-The configured vision model drafts sourcing criteria from samples and reviews candidate images for style and clothing. For wallpaper work, the Direct crop batch opens its native conversation and shows delegated planning and review, including saved requests and model results. Reading saved history leaves the batch idle.
+The two presets mount `dsh-plugin-visual-curator/agent` with sourcing or wallpaper tools, shared status and local-file reads, and approval-backed plan application. They include Skill discovery, image reading, jobs and task tracking. The configured vision model drafts sourcing criteria from samples and reviews candidate pixels for style and clothing. For wallpaper work, the Direct crop batch opens its native conversation and shows delegated planning and review, including saved requests and model results. Reading saved history leaves the batch idle.
 
 The former `dsh-plugin-visual-curator/tools` and `dsh-plugin-visual-curator/skill` entry points accept existing profile rows as inert compatibility plugins. They register no Agent tools or skills.
 

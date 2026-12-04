@@ -1,6 +1,9 @@
 /** Profile-owned sourcing Skills, exact image review and crop admission. */
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { randomUUID } from 'node:crypto'
+import { constants } from 'node:fs'
+import { access, lstat, realpath } from 'node:fs/promises'
+import { isAbsolute } from 'node:path'
 import { BuiltinSourcingSampleStore, builtinSourcingSample, builtinSourcingSkill, builtinSourcingSkills } from './builtin-sourcing-skills.ts'
 import { z } from 'zod'
 import type { CuratorDomain } from '../domain/curator.ts'
@@ -21,6 +24,7 @@ import { sourcingHistoryClearInputSchema, sourcingHistoryEntryIdSchema, sourcing
 import { settingsSchema, type CuratorConfig } from './config.ts'
 import { SourcingExecutions } from './sourcing-execution.ts'
 import { importedRecords } from './imports.ts'
+import { assertHumanApproval, type HumanApprovalReceipt } from './agent-operations.ts'
 import { safeFailure, toJson } from './runtime.ts'
 
 const skillPrefix = 'sourcing:skill:'
@@ -55,6 +59,18 @@ const updateSampleInput = sampleKey.extend({
   grade: sourcingSampleGradeSchema.nullable().optional(), role: sourcingSampleSchema.shape.role.optional(),
 }).refine(input => input.grade !== undefined || input.role !== undefined, 'Provide a sample grade or role to update.')
 const handoffInput = runKey.extend({ operationId: z.uuid(), name: sourcingCriteriaSchema.shape.name, candidateIds: z.array(sourcingCandidateSchema.shape.id).min(1).max(200) })
+const unclearInput = runKey.extend({ candidateId: sourcingCandidateSchema.shape.id })
+const agentPageInput = z.strictObject({ cursor: z.string().min(1).optional(), limit: z.number().int().positive().optional() })
+const agentRunsInput = agentPageInput.extend({ id: sourcingRunSchema.shape.id.optional() })
+const agentMoreInput = z.discriminatedUnion('kind', [
+  runKey.extend({ kind: z.literal('more') }),
+  unclearInput.extend({ kind: z.literal('related') }),
+  unclearInput.extend({ kind: z.literal('new-related'), operationId: z.uuid() }),
+])
+
+function startInput(config: CuratorConfig) {
+  return z.strictObject({ operationId: z.uuid(), skillId: sourcingSkillSchema.shape.id, query: sourcingCriteriaSchema.shape.name, mode: sourcingModeSchema, orientation: sourcingOrientationSchema.optional(), searchMode: sourcingSearchModeSchema.optional(), allowDuplicates: z.boolean().optional(), seedImageId: z.string().min(1).optional(), targetPassedCount: sourcingRunSchema.shape.targetPassedCount, files: z.array(fileSchema).max(config.limits.maxLocalReferenceFiles).optional() })
+}
 
 const sourcingGalleryPhotoSchema = z.strictObject({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), title: z.string(),
@@ -177,6 +193,8 @@ type SourcingDeps = {
   vision(config: CuratorConfig): Promise<StructuredVisionProvider>
   unsplash(config: CuratorConfig): Promise<SourcingGallerySession>
   crop(input: SourcingDirectCropStart, actor: DomainActor, signal: AbortSignal): Promise<{ runId: string }>
+  /** Approved agent handoffs use this entry; its absence rejects the handoff before downloading originals. */
+  cropApproved?(input: SourcingDirectCropStart, actor: DomainActor, receipt: HumanApprovalReceipt, signal: AbortSignal): Promise<{ runId: string }>
 }
 
 function unavailable(message: string) { return new CuratorError('reference-unavailable', 'sourcing', message) }
@@ -295,6 +313,235 @@ export class SourcingTasks {
     })
     this.mutations = work.then(() => undefined, () => undefined)
     return await work
+  }
+
+  private assertAgent(actor: DomainActor): void {
+    this.lifetime.signal.throwIfAborted()
+    this.deps.domain.repository.assertProfile(actor.profileId)
+    if (actor.kind !== 'agent' || !actor.sessionId?.trim() || actor.id !== actor.sessionId) throw new CuratorError('owner-denied', 'sourcing', 'Sourcing agent operations require an authenticated Session.')
+  }
+
+  private async agentMutation(actor: DomainActor, signal: AbortSignal, mutate: (signal: AbortSignal) => Promise<Json>): Promise<Json> {
+    this.assertAgent(actor)
+    const work = this.mutations.then(async () => {
+      this.assertAgent(actor)
+      const lifetime = AbortSignal.any([signal, this.lifetime.signal])
+      lifetime.throwIfAborted()
+      return await mutate(lifetime)
+    })
+    this.mutations = work.then(() => undefined, () => undefined)
+    return work
+  }
+
+  private agentPage<T extends { id: string }>(items: readonly T[], input: z.infer<typeof agentPageInput>) {
+    const limits = this.deps.config().limits, limit = input.limit ?? Math.min(limits.pageSize, limits.maxCandidates)
+    if (limit > limits.maxCandidates) throw conflict('The sourcing page exceeds the configured candidate limit.')
+    const previous = input.cursor === undefined ? -1 : items.findIndex(item => item.id === input.cursor)
+    if (input.cursor !== undefined && previous < 0) throw new CuratorError('invalid-input', 'sourcing', 'This sourcing cursor is unavailable for the selected items.')
+    const start = previous + 1, page = items.slice(start, start + limit)
+    return { items: page, nextCursor: start + page.length < items.length ? page.at(-1)!.id : null }
+  }
+
+  private agentSkillSummary(skill: Skill) {
+    return { id: skill.id, revision: skill.revision, name: skill.criteria.name, sampleCount: skill.samples.length,
+      positiveSampleCount: skill.samples.filter(sample => sample.role === 'positive').length }
+  }
+
+  private agentSkill(skill: Skill) {
+    return { ...this.agentSkillSummary(skill), criteria: { queries: skill.criteria.queries, subject: skill.criteria.subject,
+      composition: skill.criteria.composition, lighting: skill.criteria.lighting, color: skill.criteria.color,
+      negatives: skill.criteria.negatives, markdown: skill.criteria.markdown } }
+  }
+
+  private agentCandidate(candidate: Candidate | SourcingRun['candidates'][number]) {
+    const review = candidate.review
+    return { id: candidate.id, name: candidate.name, status: candidate.status,
+      ...(candidate.reviewStage ? { reviewStage: candidate.reviewStage } : {}), ...(candidate.styleAccepted ? { styleAccepted: true } : {}),
+      ...(candidate.issue ? { issue: candidate.issue } : {}), ...(candidate.photographer ? { photographer: candidate.photographer } : {}),
+      ...(review ? { review: { policy: Object.fromEntries(sourcingRuleIds.map(rule => [rule, { decision: review.policy[rule].decision, evidence: review.policy[rule].evidence }])),
+        style: { decision: review.style.decision, evidence: review.style.evidence },
+        ...(review.adaptation ? { adaptation: { potential: review.adaptation.potential, hint: review.adaptation.hint } } : {}) } } : {}) }
+  }
+
+  private agentRun(run: Run) {
+    return { id: run.id, query: run.query, skill: this.agentSkillSummary(run.skill), mode: run.mode, status: run.status, createdAt: run.createdAt,
+      hasMore: run.hasMore, candidateCount: run.candidates.length, passedCount: passedCount(run),
+      ...(run.searchMode ? { searchMode: run.searchMode } : {}), ...(run.issue ? { issue: run.issue } : {}),
+      ...(run.targetPassedCount === undefined ? {} : { targetPassedCount: run.targetPassedCount }) }
+  }
+
+  /** @param raw Cursor and bounded page size. @param actor Authenticated agent Session. @returns Skill summaries without sample URLs or private configuration. */
+  listSkillsForAgent(raw: unknown, actor: DomainActor): Json {
+    this.assertAgent(actor)
+    const saved = new Map(this.deps.domain.repository.manifests(skillPrefix).flatMap(manifest => manifest.state === null ? [] : [[manifest.aggregateId.slice(skillPrefix.length), sourcingSkillSchema.parse(manifest.state)] as const]))
+    const skills = [...builtinSourcingSkills.map(skill => saved.get(skill.id) ?? skill), ...[...saved.values()].filter(skill => !isBuiltinSourcingSkill(skill.id))]
+    const page = this.agentPage(skills, agentPageInput.parse(raw))
+    return toJson({ skills: page.items.map(skill => this.agentSkill(skill)), nextCursor: page.nextCursor })
+  }
+
+  /** @param raw Optional run id selects a candidate page; otherwise pages recent run summaries. @param actor Authenticated agent Session. @returns Bounded summaries without internal media URLs or request payloads. */
+  listRunsForAgent(raw: unknown, actor: DomainActor): Json {
+    this.assertAgent(actor)
+    const input = agentRunsInput.parse(raw)
+    if (input.id !== undefined) {
+      const run = this.requireRun(input.id), page = this.agentPage(run.candidates, input)
+      return toJson({ run: this.agentRun(run), candidates: page.items.map(candidate => this.agentCandidate(candidate)), nextCursor: page.nextCursor })
+    }
+    const runs = this.storedRuns().filter(run => !run.deleted).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+    const page = this.agentPage(runs, input)
+    return toJson({ runs: page.items.map(run => this.agentRun(run)), nextCursor: page.nextCursor })
+  }
+
+  /** @param raw Skill, status, deduplication and cursor filters. @param actor Authenticated agent Session. @returns Archived candidate summaries with the same pagination as the workbench. */
+  listHistoryForAgent(raw: Record<string, Json>, actor: DomainActor): Json {
+    this.assertAgent(actor)
+    const page = this.listHistory(raw)
+    return toJson({ ...page, entries: page.entries.map(entry => ({ ...entry, candidate: this.agentCandidate(entry.candidate) })) })
+  }
+
+  /** @param raw Stable operation id and online search fields; local files are rejected. @param actor Authenticated agent Session. @param signal Admission lifetime. @returns Started or replayed online run summary. */
+  startOnlineForAgent(raw: unknown, actor: DomainActor, signal: AbortSignal): Promise<Json> {
+    return this.agentMutation(actor, signal, async lifetime => {
+      const input = startInput(this.deps.config()).omit({ files: true }).extend({ mode: z.literal('unsplash-api').default('unsplash-api') }).parse(raw)
+      return toJson({ run: this.agentRun(await this.start(input, actor, lifetime)) })
+    })
+  }
+
+  /** @param raw kind selects more, related, or new-related; new-related requires a stable operationId. @param actor Authenticated agent Session. @param signal Admission lifetime. @returns Updated or newly started online run summary. */
+  moreForAgent(raw: unknown, actor: DomainActor, signal: AbortSignal): Promise<Json> {
+    return this.agentMutation(actor, signal, async lifetime => {
+      const input = agentMoreInput.parse(raw)
+      const run = input.kind === 'new-related' ? await this.startRelated({ id: input.id, candidateId: input.candidateId, operationId: input.operationId }, actor, lifetime)
+        : input.kind === 'related' ? await this.moreRelated(input, actor, lifetime) : await this.more(input.id, actor, lifetime)
+      return toJson({ run: this.agentRun(run) })
+    })
+  }
+
+  /** @param raw Run identity. @param actor Authenticated agent Session. @param signal Request lifetime. @returns Summary after its worker has drained. */
+  stopForAgent(raw: unknown, actor: DomainActor, signal: AbortSignal): Promise<Json> {
+    return this.agentMutation(actor, signal, async () => {
+      const { id } = runKey.parse(raw), active = this.active.get(id)
+      if (active) { active.cancel.abort(); await active.work }
+      return toJson({ run: this.agentRun(this.requireRun(id)) })
+    })
+  }
+
+  /** @param raw Stable operation id, Skill and local files. @param actor Authenticated agent Session. @returns Approval summary and digest of regular readable files, current Skill and import configuration; no files are imported. */
+  async inspectLocalStartPlan(raw: unknown, actor: DomainActor): Promise<{ summary: Json; snapshotDigest: string }> {
+    this.assertAgent(actor)
+    const config = structuredClone(this.deps.config()), input = startInput(config).extend({ mode: z.literal('local').default('local'), files: z.array(fileSchema).min(1).max(config.limits.maxLocalReferenceFiles) }).parse(raw)
+    const skill = this.skill(input.skillId)
+    const files = []
+    for (const file of input.files) {
+      if (!isAbsolute(file.path)) throw conflict('Choose an absolute local image path.')
+      try {
+        const canonical = await realpath(file.path), stat = await lstat(file.path)
+        if (stat.isSymbolicLink() || !stat.isFile() || stat.size <= 0 || stat.size > config.limits.maxImportBytes) throw conflict('Choose regular image files within the configured import limit.')
+        await access(canonical, constants.R_OK)
+        files.push({ path: file.path, realpath: canonical, name: file.name, size: stat.size, mtimeMs: stat.mtimeMs })
+      } catch (error) {
+        if (error instanceof CuratorError) throw error
+        throw unavailable('A selected local image is no longer readable. Select accessible image files again.')
+      }
+    }
+    this.assertAgent(actor)
+    return { summary: toJson({ operation: 'sourcing-local-start', skill: this.agentSkillSummary(skill), query: input.query, files: files.map(file => ({ name: file.name, bytes: file.size })), count: files.length }), snapshotDigest: contentDigest({ input, files, skill, config }) }
+  }
+
+  private unclearCandidate(raw: unknown) {
+    const input = unclearInput.parse(raw), run = this.settled(input.id), candidate = run.candidates.find(item => item.id === input.candidateId)
+    if (!candidate?.review || candidate.review.style.decision !== 'unclear' || !candidate.review.adaptation || sourcingStatus(candidate.review, true) !== 'passed') throw conflict('Only an unclear style result with all rules passed and feasible adaptation can be accepted.')
+    return { input, run, candidate }
+  }
+
+  /** @param raw Run and candidate identities. @param actor Authenticated agent Session. @returns The exact unclear review and approval digest; rule failures and infeasible adaptations reject. */
+  inspectAcceptUnclearPlan(raw: unknown, actor: DomainActor): { summary: Json; snapshotDigest: string } {
+    this.assertAgent(actor)
+    const { input, run, candidate } = this.unclearCandidate(raw)
+    return { summary: toJson({ operation: 'sourcing-accept-unclear', runId: run.id, candidate: this.agentCandidate(candidate) }), snapshotDigest: contentDigest({ input, skill: run.skill, candidate }) }
+  }
+
+  /** @param raw Stable handoff operation id, run, name and candidate ids. @param actor Authenticated agent Session. @returns Selected review summaries and current exact-image digest before original review and crop admission. */
+  inspectHandoffPlan(raw: unknown, actor: DomainActor): { summary: Json; snapshotDigest: string } {
+    this.assertAgent(actor)
+    const input = handoffInput.parse(raw), run = this.settled(input.id), selected = [...new Set(input.candidateIds)].sort()
+    const candidates = selected.map(id => run.candidates.find(candidate => candidate.id === id))
+    if (candidates.some(candidate => !candidate?.imageId || candidate.status !== 'passed')) throw conflict('Select only reviewed candidates that passed.')
+    const images = candidates.map(candidate => this.deps.domain.authorizedImage(candidate!.imageId!, actor).image)
+    return { summary: toJson({ operation: 'sourcing-handoff-crop', runId: run.id, name: input.name, count: selected.length, candidates: candidates.map(candidate => this.agentCandidate(candidate!)) }), snapshotDigest: contentDigest({ input: { ...input, candidateIds: selected }, skill: run.skill, candidates, images, config: run.frozenConfig }) }
+  }
+
+  /** @param raw Approved local start fields with operationId equal to the plan id. @param actor Authenticated agent Session. @param receipt Genuine one-time human approval. @param signal Admission lifetime. @returns Started local run summary; receipt stays attached to its import worker. */
+  startLocalApproved(raw: unknown, actor: DomainActor, receipt: HumanApprovalReceipt, signal: AbortSignal): Promise<Json> {
+    return this.agentMutation(actor, signal, async lifetime => {
+      assertHumanApproval(receipt, { actor, profileId: this.deps.domain.profileId })
+      const inspection = await this.inspectLocalStartPlan(raw, actor)
+      this.assertApprovedSnapshot(inspection.snapshotDigest, receipt)
+      const input = startInput(this.deps.config()).extend({ mode: z.literal('local').default('local') }).parse(raw)
+      if (input.operationId !== receipt.planId) throw conflict('The local start identity must match its approved plan.')
+      return toJson({ run: this.agentRun(await this.start(input, actor, lifetime, receipt)) })
+    })
+  }
+
+  /** @param raw Approved run and candidate identities. @param actor Authenticated agent Session. @param receipt Genuine one-time human approval. @param signal Request lifetime. @returns Updated run summary after strict review admission. */
+  acceptUnclearApproved(raw: unknown, actor: DomainActor, receipt: HumanApprovalReceipt, signal: AbortSignal): Promise<Json> {
+    return this.agentMutation(actor, signal, async lifetime => {
+      assertHumanApproval(receipt, { actor, profileId: this.deps.domain.profileId })
+      const inspection = this.inspectAcceptUnclearPlan(raw, actor)
+      this.assertApprovedSnapshot(inspection.snapshotDigest, receipt)
+      const { run, candidate } = this.unclearCandidate(raw)
+      lifetime.throwIfAborted()
+      candidate.styleAccepted = true; candidate.status = 'passed'
+      await this.save(runPrefix + run.id, run)
+      await this.recordHistory(run, candidate, 'passed')
+      return toJson({ run: this.agentRun(run) })
+    })
+  }
+
+  /** @param raw Approved handoff fields with operationId equal to the plan id. @param actor Authenticated agent Session. @param receipt Genuine one-time human approval covering originals and crop admission. @param signal Handoff lifetime. @returns Durable crop receipt reused on retries. */
+  handoffCropApproved(raw: unknown, actor: DomainActor, receipt: HumanApprovalReceipt, signal: AbortSignal): Promise<Json> {
+    return this.agentMutation(actor, signal, async lifetime => {
+      assertHumanApproval(receipt, { actor, profileId: this.deps.domain.profileId })
+      const input = handoffInput.parse(raw)
+      if (input.operationId !== receipt.planId) throw conflict('The handoff identity must match its approved plan.')
+      const run = this.settled(input.id), selected = [...new Set(input.candidateIds)].sort()
+      const prior = Object.hasOwn(run.handoffs, input.operationId) ? run.handoffs[input.operationId] : undefined
+      if (prior && prior.digest !== contentDigest({ name: input.name, selected })) throw conflict('The handoff identity belongs to a different selection.')
+      if (prior?.receipt) return toJson(prior.receipt)
+      const inspection = this.inspectHandoffPlan(input, actor)
+      this.assertApprovedSnapshot(inspection.snapshotDigest, receipt)
+      if (!this.deps.cropApproved) throw unavailable('Approved crop handoff is unavailable for this profile.')
+      return toJson(await this.handoff(input, actor, lifetime, receipt))
+    })
+  }
+
+  private assertApprovedSnapshot(snapshotDigest: string, receipt: HumanApprovalReceipt): void {
+    if (snapshotDigest !== receipt.snapshotDigest) throw new CuratorError('AGENT_PLAN_CHANGED', 'sourcing', 'The sourcing records, files or settings changed after planning. Create a new plan.')
+  }
+
+  private async more(id: string, actor: DomainActor, signal: AbortSignal): Promise<Run> {
+    const run = this.requireRun(id), config = run.frozenConfig
+    if (run.status === 'running' || run.mode !== 'unsplash-api' || !run.hasMore || !hasSearchSupply(run)) throw conflict('There is no available result page or this sourcing run is active.')
+    this.requireRunCapacity(run.id)
+    const api = await this.requireUnsplash(config), vision = await this.deps.vision(config)
+    signal.throwIfAborted()
+    await this.launch(run, config, vision, actor, [], api)
+    return run
+  }
+
+  private async moreRelated(input: z.infer<typeof unclearInput>, actor: DomainActor, signal: AbortSignal): Promise<Run> {
+    this.requireRunCapacity(input.id)
+    const run = this.settled(input.id), candidate = run.candidates.find(item => item.id === input.candidateId)
+    if (candidate?.status !== 'passed') throw conflict('Only passed candidates can expand similar images.')
+    const photoId = candidate.galleryPhoto?.id ?? candidate.photo?.id
+    if (!photoId) throw conflict('Only online Unsplash candidates support finding similar images.')
+    if (run.relatedCursors?.[photoId] === null) throw conflict('No more similar images are available for this candidate.')
+    const config = run.frozenConfig
+    if (Math.min(config.limits.maxCandidates - run.candidates.length, config.limits.maxVisionCalls - run.visionCalls) <= 0) throw conflict('This sourcing run reached its candidate or review budget.')
+    const api = await this.requireUnsplash(config), vision = await this.deps.vision(config)
+    signal.throwIfAborted()
+    await this.launchRelated(run, config, vision, actor, api, photoId)
+    return run
   }
 
   private async mutate(operation: SourcingOperation, args: Record<string, Json>, actor: DomainActor, signal: AbortSignal): Promise<Json> {
@@ -430,29 +677,8 @@ export class SourcingTasks {
       }
       case 'sourcing-run-start': return toJson({ run: this.view(await this.start(args, actor, signal)) })
       case 'sourcing-related-start': return toJson({ run: this.view(await this.startRelated(args, actor, signal)) })
-      case 'sourcing-run-more': {
-        const run = this.requireRun(runKey.parse(args).id), config = run.frozenConfig
-        if (run.status === 'running' || run.mode !== 'unsplash-api' || !run.hasMore || !hasSearchSupply(run)) throw conflict('There is no available result page or this sourcing run is active.')
-        this.requireRunCapacity(run.id)
-        const api = await this.requireUnsplash(config)
-        const vision = await this.deps.vision(config)
-        await this.launch(run, config, vision, actor, [], api)
-        return toJson({ run: this.view(run) })
-      }
-      case 'sourcing-run-related': {
-        const input = runKey.extend({ candidateId: sourcingCandidateSchema.shape.id }).parse(args)
-        this.requireRunCapacity(input.id)
-        const run = this.settled(input.id), candidate = run.candidates.find(item => item.id === input.candidateId)
-        if (candidate?.status !== 'passed') throw conflict('Only passed candidates can expand similar images.')
-        const photoId = candidate.galleryPhoto?.id ?? candidate.photo?.id
-        if (!photoId) throw conflict('Only online Unsplash candidates support finding similar images.')
-        if (run.relatedCursors?.[photoId] === null) throw conflict('No more similar images are available for this candidate.')
-        const config = run.frozenConfig
-        if (Math.min(config.limits.maxCandidates - run.candidates.length, config.limits.maxVisionCalls - run.visionCalls) <= 0) throw conflict('This sourcing run reached its candidate or review budget.')
-        const api = await this.requireUnsplash(config), vision = await this.deps.vision(config)
-        await this.launchRelated(run, config, vision, actor, api, photoId)
-        return toJson({ run: this.view(run) })
-      }
+      case 'sourcing-run-more': return toJson({ run: this.view(await this.more(runKey.parse(args).id, actor, signal)) })
+      case 'sourcing-run-related': return toJson({ run: this.view(await this.moreRelated(unclearInput.parse(args), actor, signal)) })
       case 'sourcing-run-stop': case 'sourcing-run-delete': {
         const { id, preserveHistory } = (operation === 'sourcing-run-delete' ? runKey.extend({ preserveHistory: z.boolean().default(true) }) : runKey.extend({ preserveHistory: z.literal(true).default(true) })).parse(args)
         const active = this.active.get(id)
@@ -657,9 +883,9 @@ export class SourcingTasks {
     try { await work } finally { if (this.saves.get(aggregateId) === work) this.saves.delete(aggregateId) }
   }
 
-  private async start(raw: unknown, actor: DomainActor, signal: AbortSignal): Promise<Run> {
+  private async start(raw: unknown, actor: DomainActor, signal: AbortSignal, receipt?: HumanApprovalReceipt): Promise<Run> {
     const config = structuredClone(this.deps.config())
-    const input = z.strictObject({ operationId: z.uuid(), skillId: sourcingSkillSchema.shape.id, query: sourcingCriteriaSchema.shape.name, mode: sourcingModeSchema, orientation: sourcingOrientationSchema.optional(), searchMode: sourcingSearchModeSchema.optional(), allowDuplicates: z.boolean().optional(), seedImageId: z.string().min(1).optional(), targetPassedCount: sourcingRunSchema.shape.targetPassedCount, files: z.array(fileSchema).max(config.limits.maxLocalReferenceFiles).optional() }).parse(raw)
+    const input = startInput(config).parse(raw)
     const id = sourcingRunSchema.shape.id.parse(input.operationId)
     const prior = this.readRun(id)
     const requestDigest = contentDigest(input)
@@ -717,7 +943,7 @@ export class SourcingTasks {
       }
     }
     signal.throwIfAborted()
-    await this.launch(run, config, vision, actor, input.files ?? [], api, !!run.targetPassedCount && !!api)
+    await this.launch(run, config, vision, actor, input.files ?? [], api, !!run.targetPassedCount && !!api, receipt)
     return run
   }
 
@@ -780,14 +1006,14 @@ export class SourcingTasks {
     })
   }
 
-  private async launch(run: Run, config: CuratorConfig, vision: StructuredVisionProvider, actor: DomainActor, files: LocalFile[], api: SourcingGallerySession | undefined, autoPaginate = false) {
+  private async launch(run: Run, config: CuratorConfig, vision: StructuredVisionProvider, actor: DomainActor, files: LocalFile[], api: SourcingGallerySession | undefined, autoPaginate = false, receipt?: HumanApprovalReceipt) {
     const cancel = new AbortController(), signal = AbortSignal.any([this.lifetime.signal, cancel.signal, AbortSignal.timeout(config.limits.deadlineMs)])
     run.status = 'running'
     run.activity = { phase: 'searching', text: '', updatedAt: new Date().toISOString(), activeRequests: 0 }
     delete run.issue
     await this.save(runPrefix + run.id, run)
     const entry = { cancel, work: Promise.resolve() }
-    entry.work = this.process(run, config, vision, actor, files, api, signal, autoPaginate).finally(() => { if (this.active.get(run.id) === entry) this.active.delete(run.id) })
+    entry.work = this.process(run, config, vision, actor, files, api, signal, autoPaginate, receipt).finally(() => { if (this.active.get(run.id) === entry) this.active.delete(run.id) })
     const work = entry.work
     this.active.set(run.id, entry)
     void work.catch(() => { /* The saved running checkpoint is reconciled on recovery if storage could not settle. */ })
@@ -1086,7 +1312,7 @@ export class SourcingTasks {
     } finally { this.releaseAllForRun(run.skill.id, run.id) }
   }
 
-  private async process(run: Run, config: CuratorConfig, vision: StructuredVisionProvider, actor: DomainActor, files: LocalFile[], api: SourcingGallerySession | undefined, signal: AbortSignal, autoPaginate: boolean) {
+  private async process(run: Run, config: CuratorConfig, vision: StructuredVisionProvider, actor: DomainActor, files: LocalFile[], api: SourcingGallerySession | undefined, signal: AbortSignal, autoPaginate: boolean, receipt?: HumanApprovalReceipt) {
     const limits = config.limits
     const { serialize, claimVision } = this.runBudgetHelpers(run, config, signal)
     try {
@@ -1104,7 +1330,7 @@ export class SourcingTasks {
         const inputs: CandidateInput[] = page ? page.items.map(photo => ({ key: photo.id, name: (photo.title.trim() || String(photo.id)).slice(0, 160), photo })) : files.map(file => ({ key: file.path, name: file.name, file }))
         const pending = this.buildPendingCandidates(run, inputs, capacity, signal, actor)
         await this.save(runPrefix + run.id, run)
-        await this.reviewCandidates(run, config, vision, actor, api, pending, signal, serialize, claimVision, autoPaginate ? run.targetPassedCount : undefined)
+        await this.reviewCandidates(run, config, vision, actor, api, pending, signal, serialize, claimVision, autoPaginate ? run.targetPassedCount : undefined, receipt)
         signal.throwIfAborted()
         if (!run.relatedSeedPhotoId) run.nextPage = pageNumber + 1
         run.hasMore = !!page && hasSearchSupply(run) && (!!run.relatedSeedPhotoId || run.nextPage <= limits.maxSearchPages) && run.candidates.length < limits.maxCandidates && run.visionCalls < limits.maxVisionCalls && run.reservedBytes < limits.maxDownloadBytes
@@ -1159,7 +1385,7 @@ export class SourcingTasks {
     return pending
   }
 
-  private async reviewCandidates(run: Run, config: CuratorConfig, vision: StructuredVisionProvider, actor: DomainActor, api: SourcingGallerySession | undefined, pending: PendingCandidate[], signal: AbortSignal, serialize: SerializeRun, claimVision: () => Promise<void>, stopWhenPassed?: number) {
+  private async reviewCandidates(run: Run, config: CuratorConfig, vision: StructuredVisionProvider, actor: DomainActor, api: SourcingGallerySession | undefined, pending: PendingCandidate[], signal: AbortSignal, serialize: SerializeRun, claimVision: () => Promise<void>, stopWhenPassed?: number, receipt?: HumanApprovalReceipt) {
     const limits = config.limits
     if (!pending.length) return
     const references = await this.reviewReferences(run.skill, config, actor, signal, run.id)
@@ -1177,7 +1403,7 @@ export class SourcingTasks {
           const { input, photo, candidate } = job
           try {
             const saved = photo && api ? await this.executions.trackOperation(run, 'download-preview', { photoId: photo.id }, signal,
-              async () => await this.importPreview(api, photo, run, config, actor, signal, serialize), saved => ({ imageVersionId: saved.image.id, bytes: saved.image.blob.byteLength }), candidate) : 'file' in input ? await this.importLocal(input.file, actor, signal) : undefined
+              async () => await this.importPreview(api, photo, run, config, actor, signal, serialize), saved => ({ imageVersionId: saved.image.id, bytes: saved.image.blob.byteLength }), candidate) : 'file' in input ? await this.importLocal(input.file, actor, signal, receipt) : undefined
             if (!saved) throw unavailable('The candidate image is unavailable.')
             const stage = photo ? 'preview' : 'original'
             await this.save(sourcingImageManifestKey(saved.image.id), { runId: run.id, policyVersion: sourcingPolicyVersion }, saved.records)
@@ -1232,8 +1458,12 @@ export class SourcingTasks {
     this.executions.releaseRun(run.id)
   }
 
-  private async importLocal(file: LocalFile, actor: DomainActor, signal: AbortSignal) {
-    return importedRecords(actor.profileId, actor, await this.deps.files.importFile(file.path, signal), { kind: 'local-import', description: file.name }, 'bytes-allowed')
+  private async importLocal(file: LocalFile, actor: DomainActor, signal: AbortSignal, receipt?: HumanApprovalReceipt) {
+    if (actor.kind === 'agent') {
+      if (!receipt) throw new CuratorError('owner-denied', 'sourcing', 'Local imports require human approval.')
+      assertHumanApproval(receipt, { actor, profileId: this.deps.domain.profileId })
+    }
+    return importedRecords(actor.profileId, actor, await this.deps.files.importFile(file.path, signal), { kind: 'local-import', description: file.name }, 'bytes-allowed', receipt ? { access: { kind: 'profile-library' }, confirmedBy: receipt.confirmedBy } : undefined)
   }
 
   private async importPreview(session: SourcingGallerySession, photo: GalleryPhoto, run: Run, config: CuratorConfig, actor: DomainActor, signal: AbortSignal, serialize: SerializeRun) {
@@ -1252,8 +1482,12 @@ export class SourcingTasks {
     return { bytes: response.bytes, mime: response.headers['content-type']?.split(';')[0]?.trim().toLowerCase() }
   }
 
-  private async importUnsplash(input: { bytes: Uint8Array; mime: string | undefined }, photo: GallerySnapshot, accountIdentity: string, actor: DomainActor, signal: AbortSignal, original: boolean) {
-    return importedRecords(actor.profileId, actor, await this.deps.files.importBytes(input.bytes, input.mime, signal), { kind: 'provider', providerId: 'unsplash', providerAssetId: photo.id, accountIdentity, description: photo.title.slice(0, 160) || photo.id, obtainedAt: new Date().toISOString() }, original ? 'bytes-allowed' : 'references-only')
+  private async importUnsplash(input: { bytes: Uint8Array; mime: string | undefined }, photo: GallerySnapshot, accountIdentity: string, actor: DomainActor, signal: AbortSignal, original: boolean, receipt?: HumanApprovalReceipt) {
+    if (original && actor.kind === 'agent') {
+      if (!receipt) throw new CuratorError('owner-denied', 'sourcing', 'Original imports require human approval.')
+      assertHumanApproval(receipt, { actor, profileId: this.deps.domain.profileId })
+    }
+    return importedRecords(actor.profileId, actor, await this.deps.files.importBytes(input.bytes, input.mime, signal), { kind: 'provider', providerId: 'unsplash', providerAssetId: photo.id, accountIdentity, description: photo.title.slice(0, 160) || photo.id, obtainedAt: new Date().toISOString() }, original ? 'bytes-allowed' : 'references-only', actor.kind === 'agent' ? { access: { kind: 'profile-library' }, ...(receipt ? { confirmedBy: receipt.confirmedBy } : {}) } : undefined)
   }
 
   private bounds(config: CuratorConfig, signal: AbortSignal): RequestBounds {
@@ -1374,7 +1608,7 @@ export class SourcingTasks {
     try { await work } finally { this.reviews.delete(key) }
   }
 
-  private async handoff(input: z.infer<typeof handoffInput>, actor: DomainActor, signal: AbortSignal): Promise<SourcingHandoff> {
+  private async handoff(input: z.infer<typeof handoffInput>, actor: DomainActor, signal: AbortSignal, approval?: HumanApprovalReceipt): Promise<SourcingHandoff> {
     const run = this.settled(input.id), selected = [...new Set(input.candidateIds)].sort(), digest = contentDigest({ name: input.name, selected })
     const prior = Object.hasOwn(run.handoffs, input.operationId) ? run.handoffs[input.operationId] : undefined
     if (prior?.digest && prior.digest !== digest) throw conflict('The handoff identity belongs to a different selection.')
@@ -1409,7 +1643,7 @@ export class SourcingTasks {
             const bounds = await this.reserve(run, config, signal, true)
             const original = await this.readGalleryImage(session, originalUrl, bounds)
             run.reservedBytes -= bounds.maxBytes - original.bytes.length
-            const saved = await this.importUnsplash(original, photo, session.accountIdentity, actor, signal, true)
+            const saved = await this.importUnsplash(original, photo, session.accountIdentity, actor, signal, true, approval)
             await this.save(sourcingImageManifestKey(saved.image.id), { runId: run.id, policyVersion: sourcingPolicyVersion }, saved.records)
             return saved.image
           }, image => ({ imageVersionId: image.id, bytes: image.blob.byteLength }), candidate)
@@ -1429,7 +1663,14 @@ export class SourcingTasks {
       imageIds.push(candidate.imageId)
       sourcingNotes[candidate.imageId] = candidate.review.adaptation
     }
-    const { runId } = await this.deps.crop({ operationId: `sourcing-${run.id}-${input.operationId}`, name: input.name, imageIds, sourcingNotes }, actor, signal)
+    const cropInput = { operationId: approval ? input.operationId : `sourcing-${run.id}-${input.operationId}`, name: input.name, imageIds, sourcingNotes }
+    const startCrop = async () => {
+      if (!approval) return await this.deps.crop(cropInput, actor, signal)
+      const cropApproved = this.deps.cropApproved
+      if (!cropApproved) throw unavailable('Approved crop handoff is unavailable for this profile.')
+      return await cropApproved(cropInput, actor, approval, signal)
+    }
+    const { runId } = await startCrop()
     for (const candidate of candidates) if (candidate) await this.recordHistory(run, candidate, 'handed-off')
     const receipt = { runId, batchName: input.name, candidateIds: selected, count: imageIds.length, createdAt: new Date().toISOString() }
     run.handoffs[input.operationId] = { digest, receipt }

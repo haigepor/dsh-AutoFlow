@@ -323,6 +323,7 @@
     "website/.vitepress/**/*.ts",
     "apps/web/tests/afp-builtin.e2e.ts",
     "apps/web/tests/afp-agent.e2e.ts",
+    "apps/web/tests/visual-curator-agent.e2e.ts",
     "apps/web/tests/afp-debug.e2e.ts",
     "apps/web/tests/afp-management.e2e.ts",
     "apps/web/tests/conversation-tabs.e2e.ts",

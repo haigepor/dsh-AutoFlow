@@ -1,5 +1,6 @@
 /** Durable workflow lifecycle and budgets, independent of process-local job identities. */
 import { randomUUID } from 'node:crypto'
+import { assertHumanApproval, type HumanApprovalReceipt } from './agent-operations.ts'
 import { setTimeout as waitForRetry } from 'node:timers/promises'
 import { z } from 'zod'
 import type { JobRegistry, JobHandle, JobOutcome } from '@deepseek-ai/dsh-jobs'
@@ -329,6 +330,24 @@ export class RunEngine {
     if (!run) throw new CuratorError('reference-unavailable', 'run-read', 'The saved task is unavailable.')
     this.authorize(run, actor); return run
   }
+  /** @param run Saved task. @param actor Authenticated reader. */
+  authorizeProfileRead(run: RunRecord, actor: DomainActor): void {
+    if (actor.profileId !== run.profileId || run.profileId !== this.repository.profileId || run.owner.kind === 'session' && actor.sessionId !== run.owner.sessionId) throw new CuratorError('owner-denied', 'authorization', 'This task belongs to another owner.')
+  }
+  /** @param runId Saved task identity. @param actor Authenticated reader. @returns Same-profile library or own-Session task. */
+  getProfileRead(runId: string, actor: DomainActor): RunRecord {
+    const run = this.repository.get('run', runId)
+    if (!run) throw new CuratorError('reference-unavailable', 'run-read', 'The saved task is unavailable.')
+    this.authorizeProfileRead(run, actor); return run
+  }
+  /** @param runId Saved task identity. @param actor Original authenticated caller. @param receipt Human approval for that caller and profile. @returns Authorized saved task. */
+  getApproved(runId: string, actor: DomainActor, receipt: HumanApprovalReceipt): RunRecord {
+    assertHumanApproval(receipt, { actor, profileId: this.repository.profileId })
+    return this.getProfileRead(runId, actor)
+  }
+  private readAuthorized(runId: string, actor: DomainActor, receipt?: HumanApprovalReceipt): RunRecord {
+    return receipt ? this.getApproved(runId, actor, receipt) : this.get(runId, actor)
+  }
   private async update(id: string, transform: (run: RunRecord) => { run: RunRecord; records?: CuratorRecord[] }): Promise<void> {
     const previous = this.chains.get(id) ?? Promise.resolve()
     const next = previous.then(async () => {
@@ -418,31 +437,43 @@ export class RunEngine {
   }
   /** @param operationId Stable admission identity. @param actor Authenticated task owner. @returns The durable identity shared by admission and queued execution. */
   operationRunId(operationId: string, actor: DomainActor): string { return contentDigest({ profileId: actor.profileId, sessionId: actor.sessionId ?? null, operationId }).slice(10) }
+  /** @param profileId Owning profile. @param operationId Stable admission identity. @returns Profile-owned admission identity, independent of the calling Session. */
+  operationRunIdForProfile(profileId: string, operationId: string): string { return contentDigest({ profileId, sessionId: null, operationId }).slice(10) }
   /** Accept a task with a new budget or a settled predecessor's unchanged counters.
    * @param spec Frozen task inputs and limits. @param actor Authenticated owner. @param worker Processing implementation.
    * @param operationId Stable admission identity. @param inheritedBudgetFrom Authorized predecessor whose limits and continuation identity must match.
    * @returns Accepted or previously accepted task.
    */
   create(spec: ExecutionSpec, actor: DomainActor, worker: Worker, operationId: string = randomUUID(), inheritedBudgetFrom?: string): Promise<RunRecord> {
+    return this.createAuthorized(spec, actor, worker, operationId, inheritedBudgetFrom)
+  }
+  /** @param spec Frozen inputs and limits. @param actor Original authenticated caller. @param receipt Human approval for this profile. @param worker Processing implementation. @param operationId Stable admission identity; omission creates a new identity. @param inheritedBudgetFrom Settled predecessor retaining its budget; omission starts a new budget. @returns Accepted profile-owned task. */
+  createApproved(spec: ExecutionSpec, actor: DomainActor, receipt: HumanApprovalReceipt, worker: Worker, operationId: string = randomUUID(), inheritedBudgetFrom?: string): Promise<RunRecord> {
+    assertHumanApproval(receipt, { actor, profileId: this.repository.profileId })
+    return this.createAuthorized(spec, actor, worker, operationId, inheritedBudgetFrom, receipt)
+  }
+  private createAuthorized(spec: ExecutionSpec, actor: DomainActor, worker: Worker, operationId: string, inheritedBudgetFrom?: string, receipt?: HumanApprovalReceipt): Promise<RunRecord> {
     if (this.closed) return Promise.reject(new CuratorError('capability-unavailable', 'run-start', 'The plugin is stopping.'))
-    const task = this.admissions.then(() => this.createNow(spec, actor, worker, operationId, inheritedBudgetFrom))
+    const task = this.admissions.then(() => this.createNow(spec, actor, worker, operationId, inheritedBudgetFrom, receipt))
     this.admissions = task.then(() => {}, () => {})
     return task
   }
-  private async createNow(spec: ExecutionSpec, actor: DomainActor, worker: Worker, operationId: string, inheritedBudgetFrom?: string): Promise<RunRecord> {
+  private async createNow(spec: ExecutionSpec, actor: DomainActor, worker: Worker, operationId: string, inheritedBudgetFrom?: string, receipt?: HumanApprovalReceipt): Promise<RunRecord> {
     if (this.closed) throw new CuratorError('capability-unavailable', 'run-start', 'The plugin is stopping.')
     if (actor.kind === 'agent' && !actor.sessionId) throw new CuratorError('owner-denied', 'run-start', 'Agent tasks require their Session.')
-    const id = this.operationRunId(operationId, actor), now = new Date().toISOString()
+    if (receipt) assertHumanApproval(receipt, { actor, profileId: this.repository.profileId })
+    const id = receipt ? this.operationRunIdForProfile(actor.profileId, operationId) : this.operationRunId(operationId, actor), now = new Date().toISOString()
     const existing = this.repository.get('run', id)
     if (existing) {
-      this.authorize(existing, actor)
+      if (receipt) this.getApproved(existing.id, actor, receipt)
+      else this.authorize(existing, actor)
       if (specOf(existing).specDigest !== spec.specDigest) throw new CuratorError('operation-conflict', 'run-start', 'The operation ID was used for a different task.')
       return existing
     }
-    const predecessor = inheritedBudgetFrom ? this.get(inheritedBudgetFrom, actor) : undefined
+    const predecessor = inheritedBudgetFrom ? this.readAuthorized(inheritedBudgetFrom, actor, receipt) : undefined
     if (predecessor && (spec.input.continuationOf !== predecessor.id || ['created', 'running', 'pausing', 'cancelling'].includes(predecessor.status) || contentDigest(specOf(predecessor).config.limits) !== contentDigest(spec.config.limits) || taskTiming(specOf(predecessor)) !== taskTiming(spec))) throw new CuratorError('constraint-conflict', 'run-start', 'The continuation must retain its settled predecessor and frozen budget policy.')
     const initialBudget = predecessor ? dataOf(predecessor).budget : undefined
-    const run = runSchema.parse({ schemaVersion: 1, profileId: actor.profileId, id, createdAt: now, kind: 'run', owner: actor.sessionId ? { kind: 'session', sessionId: actor.sessionId } : { kind: 'profile' }, revision: 1, status: 'created', stage: null, spec: toJson(spec), data: toJson({ attemptId: randomUUID(), attempts: 1, budget: new BudgetLedger(spec.config.limits, initialBudget, Date.now, taskTiming(spec), modelCallLimit(spec)).snapshot(), checkpoint: {}, counts: {}, warnings: [], resultIds: [], requestIds: [], ...(spec.kind === 'search' && (spec.fixed.workflowExecution === true || spec.fixed.searchAgentBatch !== undefined) || (spec.input.workflow === 'wallpaper-v1' || spec.input.workflow === 'wallpaper-direct-v1') || spec.fixed.wallpaperLearning === true ? { autoResume: true } : {}) }) })
+    const run = runSchema.parse({ schemaVersion: 1, profileId: actor.profileId, id, createdAt: now, kind: 'run', owner: !receipt && actor.sessionId ? { kind: 'session', sessionId: actor.sessionId } : { kind: 'profile' }, revision: 1, status: 'created', stage: null, spec: toJson(spec), data: toJson({ attemptId: randomUUID(), attempts: 1, budget: new BudgetLedger(spec.config.limits, initialBudget, Date.now, taskTiming(spec), modelCallLimit(spec)).snapshot(), checkpoint: {}, counts: {}, warnings: [], resultIds: [], requestIds: [], ...(spec.kind === 'search' && (spec.fixed.workflowExecution === true || spec.fixed.searchAgentBatch !== undefined) || (spec.input.workflow === 'wallpaper-v1' || spec.input.workflow === 'wallpaper-direct-v1') || spec.fixed.wallpaperLearning === true ? { autoResume: true } : {}) }) })
     await this.repository.commit({ aggregateId: `run:${id}`, expectedRevision: 0, operationId: id, request: run, records: [run], state: { runId: id, presentationUpdatedAt: now } })
     this.onCommitted?.(run)
     if (this.closed) {
@@ -605,12 +636,20 @@ export class RunEngine {
    * @returns The committed task, preserving all previous checkpoints and result records.
    */
   async control(id: string, command: 'pause' | 'resume' | 'cancel', actor: DomainActor, worker?: Worker, wait = true, cancelSettled?: (run: RunRecord) => boolean): Promise<RunRecord> {
-    const run = this.get(id, actor)
+    return this.controlAuthorized(id, command, actor, worker, wait, cancelSettled)
+  }
+  /** @param id Saved task. @param command Lifecycle action. @param actor Original caller. @param receipt Human approval for the profile. @param worker Worker for resume; omission cannot resume unfinished work. @param wait Whether to await cancellation. @param cancelSettled Optional policy for cancelling terminal work; omission retains terminal status. @returns Committed task. */
+  controlApproved(id: string, command: 'pause' | 'resume' | 'cancel', actor: DomainActor, receipt: HumanApprovalReceipt, worker?: Worker, wait = true, cancelSettled?: (run: RunRecord) => boolean): Promise<RunRecord> {
+    assertHumanApproval(receipt, { actor, profileId: this.repository.profileId })
+    return this.controlAuthorized(id, command, actor, worker, wait, cancelSettled, receipt)
+  }
+  private async controlAuthorized(id: string, command: 'pause' | 'resume' | 'cancel', actor: DomainActor, worker?: Worker, wait = true, cancelSettled?: (run: RunRecord) => boolean, receipt?: HumanApprovalReceipt): Promise<RunRecord> {
+    const run = this.readAuthorized(id, actor, receipt)
     if (command === 'resume' && run.status === 'completed') {
       const pending = this.completionReplays.get(id)
       if (pending) return pending
       // 完成回调可创建下游 Run，不能持有全局 Run 受理锁等待它。
-      const work = this.controlNow(id, command, actor, worker, wait, cancelSettled).finally(() => this.completionReplays.delete(id))
+      const work = this.controlNow(id, command, actor, worker, wait, cancelSettled, receipt).finally(() => this.completionReplays.delete(id))
       this.completionReplays.set(id, work)
       return work
     }
@@ -619,8 +658,8 @@ export class RunEngine {
       const replay = this.completionReplays.get(id)
       if (wait && replay) await Promise.allSettled([replay])
     }
-    if (command !== 'resume') return this.controlNow(id, command, actor, worker, wait, cancelSettled)
-    const task = this.admissions.then(() => this.controlNow(id, command, actor, worker, wait, cancelSettled))
+    if (command !== 'resume') return this.controlNow(id, command, actor, worker, wait, cancelSettled, receipt)
+    const task = this.admissions.then(() => this.controlNow(id, command, actor, worker, wait, cancelSettled, receipt))
     this.admissions = task.then(() => {}, () => {})
     return task
   }
@@ -662,10 +701,18 @@ export class RunEngine {
    */
   async addWarning(id: string, actor: DomainActor, warning: string): Promise<void> {
     this.get(id, actor)
+    await this.appendWarning(id, warning)
+  }
+  /** @param id Saved task. @param actor Original caller. @param receipt Human approval for the profile. @param warning Safe diagnostic. @returns Completion when durable. */
+  async addWarningApproved(id: string, actor: DomainActor, receipt: HumanApprovalReceipt, warning: string): Promise<void> {
+    this.getApproved(id, actor, receipt)
+    await this.appendWarning(id, warning)
+  }
+  private async appendWarning(id: string, warning: string): Promise<void> {
     await this.update(id, old => ({ run: { ...old, data: toJson({ ...dataOf(old), warnings: [...new Set([...dataOf(old).warnings, warning])] }) } }))
   }
-  private async controlNow(id: string, command: 'pause' | 'resume' | 'cancel', actor: DomainActor, worker?: Worker, wait = true, cancelSettled?: (run: RunRecord) => boolean): Promise<RunRecord> {
-    const run = this.get(id, actor), live = this.live.get(id)
+  private async controlNow(id: string, command: 'pause' | 'resume' | 'cancel', actor: DomainActor, worker?: Worker, wait = true, cancelSettled?: (run: RunRecord) => boolean, receipt?: HumanApprovalReceipt): Promise<RunRecord> {
+    const run = this.readAuthorized(id, actor, receipt), live = this.live.get(id)
     if (command === 'resume') {
       const spec = specOf(run)
       if (['created', 'running', 'pausing', 'cancelling'].includes(run.status)) return run
@@ -682,7 +729,7 @@ export class RunEngine {
           const data = dataOf(old), { postProcessingFailure: _failure, ...checkpoint } = data.checkpoint
           return { run: { ...old, data: toJson({ ...data, checkpoint, warnings: data.warnings.filter(value => !value.startsWith('Post-processing requires attention:')) }) } }
         })
-        return this.get(id, actor)
+        return this.readAuthorized(id, actor, receipt)
       }
       const continuation = runContinuation(run, this.repository.listIn(runAggregateId(this.repository, run.id), 'request'))
       if (!continuation.allowed) throw new CuratorError(continuation.reason === 'deadline' ? 'budget-exhausted' : 'invalid-input', 'run-resume', `This task cannot continue (${continuation.reason}). Saved inputs and results remain available.`)
@@ -696,18 +743,18 @@ export class RunEngine {
         const retryAfterRequestId = old.status === 'failed' ? data.requestIds.at(-1) : undefined
         return { run: { ...old, status: 'created', data: toJson({ ...data, ...(spec.kind === 'search' || (spec.input.workflow === 'wallpaper-v1' || spec.input.workflow === 'wallpaper-direct-v1') || spec.fixed.wallpaperLearning === true ? { autoResume: true, ...(retryAfterRequestId ? { checkpoint: { ...data.checkpoint, requestRetryAfterRequestId: retryAfterRequestId } } : {}) } : previousError ? { error: previousError } : {}), attempts: data.attempts + 1, attemptId: randomUUID() }) } }
       })
-      if (!resumed || this.stopIntents.has(id)) return this.get(id, actor)
+      if (!resumed || this.stopIntents.has(id)) return this.readAuthorized(id, actor, receipt)
       await this.enqueue(this.repository.get('run', id)!, worker)
     } else if (command === 'cancel' && cancelSettled && ['completed', 'failed'].includes(run.status)) {
       try {
         await this.update(id, old => ({ run: ['completed', 'failed'].includes(old.status) && cancelSettled(old)
           ? { ...old, status: 'cancelled', data: toJson({ ...dataOf(old), autoResume: false }) } : old }))
-        const controlled = this.get(id, actor)
+        const controlled = this.readAuthorized(id, actor, receipt)
         if (controlled.status === 'cancelled' && live) {
           live.command = 'cancel'; live.controller.abort()
           if (wait) await live.completion
         }
-        return this.get(id, actor)
+        return this.readAuthorized(id, actor, receipt)
       } finally { this.stopIntents.delete(id) }
     } else if (live) {
       // 取消是终止意图；迟到的暂停不能把它降为可恢复的任务。
@@ -731,11 +778,11 @@ export class RunEngine {
       this.queued.delete(id)
       await this.update(id, old => ({ run: { ...old, status: 'cancelled', data: toJson({ ...dataOf(old), autoResume: false }) } }))
       this.stopIntents.delete(id)
-      if (!this.closed) await this.onSettled?.(this.get(id, actor))
+      if (!this.closed) await this.onSettled?.(this.readAuthorized(id, actor, receipt))
     }
     else if (command === 'cancel' && ['cancelled', 'completed', 'failed'].includes(run.status)) { this.stopIntents.delete(id); return run }
     else throw new CuratorError('invalid-input', 'run-control', 'This task is not active.')
-    return this.get(id, actor)
+    return this.readAuthorized(id, actor, receipt)
   }
   async dispose(): Promise<void> {
     this.closed = true

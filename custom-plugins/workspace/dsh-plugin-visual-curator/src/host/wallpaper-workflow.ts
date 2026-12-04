@@ -1,3 +1,4 @@
+import { assertHumanApproval, type HumanApprovalReceipt } from './agent-operations.ts'
 import { wallpaperSegmentationAuditSchema, wallpaperMaskRepairPrompts, wallpaperMaskPointChecks, wallpaperMaskResolveAuditSamples, wallpaperMaskAuditPixelContradictions, wallpaperMaskConflicts, wallpaperMaskDiagnostic, wallpaperMaskOwnership, wallpaperMaskPointId, wallpaperMaskCorrectionBounds, wallpaperMaskFrameGaps, wallpaperMaskMeasuredRoles, wallpaperMaskIdentityDigest, wallpaperMaskFramingEdges } from './wallpaper-mask-repair.ts'
 import { wallpaperMaskAuditViews } from './wallpaper-mask-audit-views.ts'
 import { wallpaperRequestBudget } from './wallpaper-request-budget.ts'
@@ -73,7 +74,7 @@ import { historicalPreparationCrop, preparationPlacementChecks, preparationSafet
 import { saveExactWallpaperCrop, type CropTests } from './crop-test.ts'
 import type { CropTestSessions } from './native-crop-test-session.ts'
 import { resolveCurrentConfig, withWallpaperBatchVisionBudget, type CuratorConfig } from './config.ts'
-import { runAggregateId, RunEngine, dataOf, executionSchema, specOf, toJson, safeFailure, type Worker, type WorkContext } from './runtime.ts'
+import { runAggregateId, RunEngine, dataOf, executionSchema, specOf, toJson, safeFailure, type Worker, type WorkContext, type ExecutionSpec } from './runtime.ts'
 import { originalRequestBounds, requestBounds, sourceIdentity, visionBounds } from './providers.ts'
 import { wallpaperMeasuredSourceLayout, wallpaperReviewCopiedActualLayout, wallpaperSourceMeasurementSchema, wallpaperSourceMeasurementTargets, wallpaperSourceRectContained, type WallpaperSourceMeasurementContext } from './wallpaper-source-measurement.ts'
 import { wallpaperActualBoundary, wallpaperBorderlineReviewRegions } from './wallpaper-boundary.ts'
@@ -300,6 +301,12 @@ export class WallpaperWorkflows {
     return this.deps.domain.repository.readSnapshot(() => this.readPage(sourceRunId, actor, offset, size, token, requestedRunId, execution))
   }
 
+  /** @param sourceRunId Source batch. @param actor Original agent reader. @param offset First image. @param size Page bound. @param token Optional resource grant; omission adds no grant. @param requestedRunId Exact task; omission follows the newest accessible continuation. @param execution Whether to include saved execution receipts. @returns Same-profile library or own-Session wallpaper page. */
+  readForAgent(sourceRunId: string, actor: DomainActor, offset: number, size: number, token?: string, requestedRunId?: string, execution = false): WallpaperView | null {
+    if (actor.kind !== 'agent' || !actor.sessionId || actor.profileId !== this.deps.domain.profileId) throw new CuratorError('owner-denied', 'wallpaper-read', 'Agent reads require their authenticated profile and Session.')
+    return this.deps.domain.repository.readSnapshot(() => this.readPage(sourceRunId, actor, offset, size, token, requestedRunId, execution, true))
+  }
+
   /** Read the saved per-image outcomes used by the batch's native Chat disclosure.
    * @param runId The preparation batch, which is its own source.
    * @param sessionId Lead or specialist conversation bound to this batch.
@@ -362,14 +369,17 @@ export class WallpaperWorkflows {
     })))
   }
 
-  private readRun(sourceRunId: string, actor: DomainActor, requestedRunId?: string) {
+  private readRun(sourceRunId: string, actor: DomainActor, requestedRunId?: string, profileRead = false) {
     const source = this.deps.domain.require('run', sourceRunId)
-    this.deps.engine.get(sourceRunId, { ...actor, ...(source.owner.kind === 'session' ? { sessionId: source.owner.sessionId } : {}) })
-    const selected = requestedRunId ? this.deps.engine.get(requestedRunId, actor) : this.deps.domain.repository.find('run', run => isWallpaperRun(run) && (specOf(run).input.sourceRunId === sourceRunId || wallpaperSearchRunId(run) === sourceRunId))
-    const run = selected && (requestedRunId ? selected : wallpaperBatch(this.deps.domain, selected).current)
+    const accessible = (run: RunRecord) => run.profileId === actor.profileId && (run.owner.kind === 'profile' || run.owner.sessionId === actor.sessionId)
+    const get = (id: string) => profileRead ? this.deps.engine.getProfileRead(id, actor) : this.deps.engine.get(id, actor)
+    if (profileRead) get(sourceRunId)
+    else this.deps.engine.get(sourceRunId, { ...actor, ...(source.owner.kind === 'session' ? { sessionId: source.owner.sessionId } : {}) })
+    const selected = requestedRunId ? get(requestedRunId) : this.deps.domain.repository.find('run', run => isWallpaperRun(run) && (!profileRead || accessible(run)) && (specOf(run).input.sourceRunId === sourceRunId || wallpaperSearchRunId(run) === sourceRunId))
+    const run = selected && (requestedRunId ? selected : profileRead ? wallpaperBatch(this.deps.domain, selected).runs.find(accessible) : wallpaperBatch(this.deps.domain, selected).current)
     if (!run) return null
     if (!isWallpaperRun(run) || specOf(run).input.sourceRunId !== sourceRunId && wallpaperSearchRunId(run) !== sourceRunId) throw new CuratorError('owner-denied', 'wallpaper-read', 'This wallpaper task does not belong to the requested source batch.')
-    this.deps.engine.get(run.id, actor)
+    get(run.id)
     return { source, run }
   }
 
@@ -400,11 +410,13 @@ export class WallpaperWorkflows {
     if (listeners) for (const listener of listeners) listener(activity)
   }
 
-  private readPage(sourceRunId: string, actor: DomainActor, offset: number, size: number, token?: string, requestedRunId?: string, execution = false): WallpaperView | null {
-    const task = this.readRun(sourceRunId, actor, requestedRunId)
+  private readPage(sourceRunId: string, actor: DomainActor, offset: number, size: number, token?: string, requestedRunId?: string, execution = false, profileRead = false): WallpaperView | null {
+    const task = this.readRun(sourceRunId, actor, requestedRunId, profileRead)
     if (!task) return null
     const { source, run } = task
+    const get = (id: string) => profileRead ? this.deps.engine.getProfileRead(id, actor) : this.deps.engine.get(id, actor)
     const spec = specOf(run), canvas = wallpaperCanvasState(this.deps.domain, run), saved = wallpaperDisplayState(canvas.state), items = saved.items.slice(offset, offset + size), resources: Record<string, string> = {}, previewResources: Record<string, string> = {}, artifactTimes: Record<string, string> = {}
+    if (profileRead && canvas.legacy) for (const related of canvas.legacy.values()) get(related.id)
     const sessionView = (key: 'cropTest' | 'expansionSession') => {
       const binding = cropTestBindingSchema.optional().parse(spec.fixed[key])
       return binding && { sessionId: binding.sessionId, workspaceId: binding.workspaceId, provider: binding.provider, model: binding.model }
@@ -425,14 +437,14 @@ export class WallpaperWorkflows {
       ids.push(item.attempts.at(-1)?.expansionPreview?.imageVersionId)
       for (const id of ids) if (id) {
         resources[id] = `/api/visual-curator/resource?${new URLSearchParams({ imageVersionId: id, ...(token ? { sessionToken: token } : {}) })}`
-        const image = this.deps.domain.require('imageVersion', id), preview = this.deps.domain.repository.get('imageVersion', `${id}:preview`)
+        const image = profileRead ? this.deps.domain.authorizedImage(id, actor).image : this.deps.domain.require('imageVersion', id), preview = this.deps.domain.repository.get('imageVersion', `${id}:preview`)
         artifactTimes[id] = image.createdAt
         artifactDimensions[id] = { width: image.geometry.width, height: image.geometry.height }
         if (preview?.assetId === image.assetId) previewResources[id] = `/api/visual-curator/resource?${new URLSearchParams({ imageVersionId: preview.id, ...(token ? { sessionToken: token } : {}) })}`
         else previewResources[id] = `/api/visual-curator/resource?${new URLSearchParams({ imageVersionId: id, preview: 'thumbnail', ...(token ? { sessionToken: token } : {}) })}`
       }
       if (item.originalId) {
-        const original = this.deps.domain.require('imageVersion', item.originalId)
+        const original = profileRead ? this.deps.domain.authorizedImage(item.originalId, actor).image : this.deps.domain.require('imageVersion', item.originalId)
         const preview = previewFor(original, run.id, false)
         const previewId = preview?.assetId === original.assetId ? preview.id : original.id
         sourceImages[original.id] = { width: original.geometry.width, height: original.geometry.height, previewPath: `/api/visual-curator/resource?${new URLSearchParams({ imageVersionId: previewId, ...(previewId === original.id ? { preview: 'thumbnail' } : {}), ...(token ? { sessionToken: token } : {}) })}` }
@@ -443,21 +455,24 @@ export class WallpaperWorkflows {
       return request ? [[item.imageVersionId, request] as const] : []
     })
     const workImageVersionId = wallpaperWorkImage(spec.input)
-    const requestsFor = (runId: string) => this.deps.domain.repository.listIn(runAggregateId(this.deps.domain.repository, runId), 'request')
+    const requestsFor = (runId: string) => {
+      if (profileRead) get(runId)
+      return this.deps.domain.repository.listIn(runAggregateId(this.deps.domain.repository, runId), 'request')
+    }
     const planningOrigin = execution && spec.input.planningSource !== undefined ? wallpaperPlanningSourceSchema.parse(spec.input.planningSource) : undefined
     const completionOrigins = execution && spec.fixed.previewCompletion === true ? z.array(z.object({ runId: z.string() })).parse(spec.input.candidateSources).map(selection => {
-      const parent = this.deps.engine.get(selection.runId, actor), parentInput = specOf(parent).input
+      const parent = get(selection.runId), parentInput = specOf(parent).input
       return parentInput.planningSource === undefined ? parent.id : wallpaperPlanningSourceSchema.parse(parentInput.planningSource).runId
     }) : []
     const executionRecords = execution ? [
       ...[...new Set(completionOrigins)].flatMap(origin => wallpaperExecutionRecords(requestsFor(origin), origin, items)
         .filter(record => record.stage === 'planning').map(record => ({ ...record, reusedFromRunId: origin }))),
-      ...(planningOrigin?.layoutPolicy === 'current' ? wallpaperExecutionRecords(requestsFor(this.deps.engine.get(planningOrigin.runId, actor).id), planningOrigin.runId, items)
+      ...(planningOrigin?.layoutPolicy === 'current' ? wallpaperExecutionRecords(requestsFor(get(planningOrigin.runId).id), planningOrigin.runId, items)
         .filter(record => record.stage === 'planning').map(record => ({ ...record, reusedFromRunId: planningOrigin.runId })) : []),
       ...wallpaperExecutionRecords(requestsFor(run.id), run.id, items),
     ] : undefined
     const imageRetries = requestedRunId || canvas.status === 'cancelled' ? {} : Object.fromEntries(this.retryQueue(source.id)
-      .filter(entry => entry.errorCode || !this.deps.domain.repository.get('run', this.deps.engine.operationRunId(entry.operationId, actor)))
+      .filter(entry => entry.errorCode || !this.deps.domain.repository.get('run', (profileRead ? this.deps.engine.operationRunIdForProfile(actor.profileId, entry.operationId) : this.deps.engine.operationRunId(entry.operationId, actor))))
       .map(entry => [entry.imageVersionId, entry.errorCode ? { status: 'failed' as const, code: entry.errorCode } : { status: 'queued' as const }]))
     const settings = wallpaperSettingsSchema.parse(spec.fixed.wallpaper), generationRetryLimit = spec.config.limits.maxRetryAttempts
     const savedTiming = z.object({ presentationUpdatedAt: z.iso.datetime() }).safeParse(this.deps.domain.repository.manifest(`run:${run.id}`)?.state)
@@ -633,16 +648,28 @@ export class WallpaperWorkflows {
   continue(raw: unknown, actor: DomainActor): Promise<{ runId: string; queued?: true; receiptState?: 'outcome-unknown' }> {
     return this.admit(() => this.continueNow(raw, actor))
   }
-  private async continueNow(raw: unknown, actor: DomainActor, queuedRetry?: { fromRunId: string; signal: AbortSignal }): Promise<{ runId: string; queued?: true; receiptState?: 'outcome-unknown' }> {
+  /** Continue an immediately executable task after formal human approval.
+   * @param raw Explicit continuation without deferred image retries. @param actor Original caller. @param receipt Human approval for this profile.
+   * @returns Accepted profile-owned continuation; active tasks and deferred retries require a separate owner action.
+   */
+  continueApproved(raw: unknown, actor: DomainActor, receipt: HumanApprovalReceipt): Promise<{ runId: string; queued?: true; receiptState?: 'outcome-unknown' }> {
+    assertHumanApproval(receipt, { actor, profileId: this.deps.domain.profileId })
+    return this.admit(() => this.continueNow(raw, actor, undefined, receipt))
+  }
+  private async continueNow(raw: unknown, actor: DomainActor, queuedRetry?: { fromRunId: string; signal: AbortSignal }, approval?: HumanApprovalReceipt): Promise<{ runId: string; queued?: true; receiptState?: 'outcome-unknown' }> {
+    if (approval) assertHumanApproval(approval, { actor, profileId: this.deps.domain.profileId })
+    const get = (id: string) => approval ? this.deps.engine.getApproved(id, actor, approval) : this.deps.engine.get(id, actor)
+    const create = (spec: ExecutionSpec, operationId: string, predecessor?: string) => approval ? this.deps.engine.createApproved(spec, actor, approval, this.worker(), operationId, predecessor) : this.deps.engine.create(spec, actor, this.worker(), operationId, predecessor)
     const retryQueuedFrom = queuedRetry?.fromRunId
-    const input = z.strictObject({ runId: z.string(), operationId: z.string(), imageAction: z.strictObject({ action: z.enum(['cancel', 'replace']), imageVersionId: z.string(), replacementId: z.string().optional() }).refine(value => (value.action === 'replace') === !!value.replacementId, 'Replacement requires one saved original.').optional(), rework: z.strictObject({ imageVersionId: z.string(), revision: z.number().int().positive(), outputId: z.string() }).optional(), review: z.strictObject({ outputId: z.string() }).optional(), practical: z.literal('current').optional(), completeCanvas: z.literal('current').optional(), recheckAll: z.enum(['current', 'unresolved']).optional(), retryOriginal: originalRetrySchema.optional(), retryImage: imageRetrySchema.optional(), reinspect: z.strictObject({ imageVersionId: z.string() }).optional(), decision: z.strictObject({ imageVersionId: z.string() }).optional(), recompose: z.strictObject({ imageVersionId: z.string(), revision: z.number().int().positive(), mode: wallpaperCompositionModeSchema.optional(), reviewPolicy: z.literal('current').optional(), backgroundResolution: z.literal('current').optional() }).optional() }).refine(value => [value.imageAction, value.rework, value.review, value.practical, value.completeCanvas, value.recheckAll, value.recompose, value.reinspect, value.retryOriginal, value.retryImage, value.decision].filter(Boolean).length <= 1, 'Choose one continuation action.').parse(raw), old = this.deps.engine.get(input.runId, actor)
+    const input = z.strictObject({ runId: z.string(), operationId: z.string(), imageAction: z.strictObject({ action: z.enum(['cancel', 'replace']), imageVersionId: z.string(), replacementId: z.string().optional() }).refine(value => (value.action === 'replace') === !!value.replacementId, 'Replacement requires one saved original.').optional(), rework: z.strictObject({ imageVersionId: z.string(), revision: z.number().int().positive(), outputId: z.string() }).optional(), review: z.strictObject({ outputId: z.string() }).optional(), practical: z.literal('current').optional(), completeCanvas: z.literal('current').optional(), recheckAll: z.enum(['current', 'unresolved']).optional(), retryOriginal: originalRetrySchema.optional(), retryImage: imageRetrySchema.optional(), reinspect: z.strictObject({ imageVersionId: z.string() }).optional(), decision: z.strictObject({ imageVersionId: z.string() }).optional(), recompose: z.strictObject({ imageVersionId: z.string(), revision: z.number().int().positive(), mode: wallpaperCompositionModeSchema.optional(), reviewPolicy: z.literal('current').optional(), backgroundResolution: z.literal('current').optional() }).optional() }).refine(value => [value.imageAction, value.rework, value.review, value.practical, value.completeCanvas, value.recheckAll, value.recompose, value.reinspect, value.retryOriginal, value.retryImage, value.decision].filter(Boolean).length <= 1, 'Choose one continuation action.').parse(raw), old = get(input.runId)
+    if (approval && (['created', 'running', 'pausing', 'cancelling'].includes(old.status) || input.retryImage || input.retryOriginal)) throw new CuratorError('constraint-conflict', 'wallpaper-continue', 'Wait for the batch to stop before continuing. Deferred image retries require the profile owner.')
     const request = { continuationKind: input.imageAction ? 'image-action' : input.rework ? 'rework' : input.decision ? 'decision' : input.review ? 'review' : input.reinspect ? 'detail' : input.recompose ? 'recompose' : 'continue', continuationOf: old.id, ...(retryQueuedFrom ? { retryQueuedFrom } : {}), ...(input.practical ? { practical: 'current' } : {}), ...(input.completeCanvas ? { completeCanvas: 'current' } : {}), ...(input.recheckAll ? { recheckAll: input.recheckAll, reviewPolicy: 'current' } : {}), ...(input.imageAction ? { imageAction: input.imageAction.action, actionImageVersionId: input.imageAction.replacementId ?? input.imageAction.imageVersionId, previousImageVersionId: input.imageAction.imageVersionId } : {}), ...(input.rework ? { reworkedImageId: input.rework.imageVersionId, reworkedRevision: String(input.rework.revision), reworkedOutputId: input.rework.outputId } : {}), ...(input.decision ? { decidedImageId: input.decision.imageVersionId } : {}), ...(input.retryImage ? { retryImageId: input.retryImage.imageVersionId, retryImageStep: input.retryImage.step, retryImageRevision: String(input.retryImage.revision ?? 0), ...(input.retryImage.receiptOnly ? { retryImageReceiptOnly: 'true' } : {}) } : {}), ...(input.retryOriginal ? { retryOriginalImageId: input.retryOriginal.imageVersionId } : {}), ...(input.reinspect ? { inspectedImageId: input.reinspect.imageVersionId } : {}), ...(input.review ? { reviewedOutputId: input.review.outputId, reviewPolicy: 'current' } : input.recompose ? { recomposedImageId: input.recompose.imageVersionId, recomposedRevision: String(input.recompose.revision), recomposedMode: input.recompose.mode ?? 'source-edge-v1', reviewPolicy: input.recompose.reviewPolicy ?? 'saved', ...(input.recompose.backgroundResolution ? { backgroundResolutionPolicy: input.recompose.backgroundResolution } : {}) } : {}) }
-    const accepted = this.continuationReceipt(input.operationId, request, actor)
+    const accepted = this.continuationReceipt(input.operationId, request, actor, approval)
     if (accepted) return accepted
     if (!isWallpaperRun(old)) throw new CuratorError('invalid-input', 'wallpaper-continue', 'Choose a wallpaper task.')
     const cropTestSpec = specOf(old)
     if (cropTestSpec.input.workflow !== 'wallpaper-direct-v1') throw new CuratorError('constraint-conflict', 'wallpaper', 'This historical wallpaper task is read-only. Start a direct crop batch to process its originals.')
-    if (input.imageAction?.action === 'replace' && requiresSourcingReview(this.deps.domain, old)) throw new CuratorError('constraint-conflict', 'wallpaper-image-action', 'Send another reviewed original from sourcing to create a new batch.')
+    if (input.imageAction?.action === 'replace' && requiresSourcingReview(this.deps.domain, old, approval ? get : undefined)) throw new CuratorError('constraint-conflict', 'wallpaper-image-action', 'Send another reviewed original from sourcing to create a new batch.')
     if (cropTestSpec.fixed.wallpaperPreparation !== undefined || cropTestSpec.fixed.expansionTest === true) throw new CuratorError('constraint-conflict', 'wallpaper-continue', 'Preparation previews end before qualification. Resume an interrupted preview from its batch.')
     if (cropTestSpec.fixed.previewQualityReview === true) throw new CuratorError('constraint-conflict', 'wallpaper-continue', 'A preview quality review ends at the saved verdict.')
     if (cropTestSpec.fixed.cropTest !== undefined) {
@@ -655,7 +682,7 @@ export class WallpaperWorkflows {
       item.cropTest = { revision: item.cropTest.revision + 1, phase: 'queued' }
       const task = { kind: cropTestSpec.kind, config: cropTestSpec.config,
         input: { ...cropTestSpec.input, ...request, operationId: input.operationId }, fixed: { ...cropTestSpec.fixed, initialWallpaperState: toJson(state) } }
-      return { runId: (await this.deps.engine.create(executionSchema.parse({ ...task, specDigest: contentDigest(task) }), actor, this.worker(), input.operationId)).id }
+      return { runId: (await create(executionSchema.parse({ ...task, specDigest: contentDigest(task) }), input.operationId)).id }
     }
     const sourceRunId = String(specOf(old).input.sourceRunId)
     const retry = input.retryImage ?? input.retryOriginal
@@ -673,6 +700,7 @@ export class WallpaperWorkflows {
       return { runId: old.id, queued: true as const }
     }
     const canvas = wallpaperCanvasState(this.deps.domain, old)
+    if (approval && canvas.legacy) for (const related of canvas.legacy.values()) get(related.id)
     if (canvas.legacy && canvas.status === 'cancelled') throw new CuratorError('constraint-conflict', 'wallpaper-continue', 'A cancelled batch retains its saved results.')
     if (!input.review && !input.recheckAll && !input.retryImage?.receiptOnly) this.requireSettledGeneration(canvas)
     const spec = specOf(old), settings = wallpaperSettingsSchema.parse(spec.fixed.wallpaper), state = canvas.state, recoveredPlanRequests: Record<string, string> = {}
@@ -714,7 +742,7 @@ export class WallpaperWorkflows {
           for (const previous of this.state(ancestor).items) priorDigests.add(this.deps.domain.authorizedImage(previous.originalId ?? previous.imageVersionId, actor).image.blob.digest)
           const parentId = specOf(ancestor).input.continuationOf
           if (typeof parentId !== 'string') break
-          ancestor = this.deps.engine.get(parentId, actor)
+          ancestor = get(parentId)
         }
         if (replacement.image.versionKind !== 'normalized' || !replacement.asset.originalBlob || replacement.asset.source.kind !== 'local-import') throw new CuratorError('constraint-conflict', 'wallpaper-image-action', 'Choose a saved local original for replacement.')
         if (priorDigests.has(replacement.image.blob.digest) || state.items.some(row => row.imageVersionId !== item.imageVersionId && row.imageVersionId === replacement.image.id)) throw new CuratorError('constraint-conflict', 'wallpaper-image-action', 'Choose a different original not previously used in this batch; saved pixels cannot reset the existing image budget.')
@@ -1067,19 +1095,20 @@ export class WallpaperWorkflows {
     if (retry) {
       queuedRetry?.signal.throwIfAborted()
       // A provider receipt check can outlive a concurrent stop or resume.
-      const predecessor = this.deps.engine.get(old.id, actor)
+      const predecessor = get(old.id)
       if (['created', 'running', 'pausing', 'cancelling'].includes(predecessor.status) || !wallpaperAcceptsWork(this.deps.domain, predecessor)) throw new CuratorError('revision-conflict', 'wallpaper-image-retry', 'The batch changed while preparing this retry. Refresh to its current state.')
     }
-    return { runId: (await this.deps.engine.create(next, actor, this.worker(), input.operationId, input.decision || input.rework ? old.id : undefined)).id }
+    return { runId: (await create(next, input.operationId, input.decision || input.rework ? old.id : undefined)).id }
   }
 
-  private continuationReceipt(operationId: string, request: Record<string, string>, actor: DomainActor): { runId: string } | undefined {
+  private continuationReceipt(operationId: string, request: Record<string, string>, actor: DomainActor, approval?: HumanApprovalReceipt): { runId: string } | undefined {
     const runs = this.deps.domain.repository.list('run')
-    const sameOperation = this.deps.domain.repository.get('run', this.deps.engine.operationRunId(operationId, actor))
+    const sameOperation = this.deps.domain.repository.get('run', (approval ? this.deps.engine.operationRunIdForProfile(actor.profileId, operationId) : this.deps.engine.operationRunId(operationId, actor)))
       ?? runs.find(run => isWallpaperRun(run) && specOf(run).input.operationId === operationId)
     const accepted = sameOperation ?? runs.find(run => isWallpaperRun(run) && specOf(run).input.continuationOf === request.continuationOf && ['created', 'running', 'pausing', 'paused', 'interrupted', 'cancelling'].includes(run.status))
     if (!accepted) return undefined
-    this.deps.engine.get(accepted.id, actor)
+    if (approval) this.deps.engine.getApproved(accepted.id, actor, approval)
+    else this.deps.engine.get(accepted.id, actor)
     const saved = specOf(accepted).input
     const input = sameOperation && typeof saved.retryQueuedFrom === 'string' && request.retryQueuedFrom === undefined ? { ...saved, continuationOf: saved.retryQueuedFrom } : saved
     if (Object.entries(request).some(([key, value]) => (input[key] ?? (key === 'recomposedMode' ? 'source-edge-v1' : key === 'reviewPolicy' ? 'saved' : undefined)) !== value) || request.retryImageId && request.retryImageReceiptOnly !== input.retryImageReceiptOnly) throw new CuratorError('operation-conflict', 'wallpaper-continue', 'This task already has a different accepted continuation.')

@@ -39,6 +39,7 @@
       "dsh-plugin-visual-curator": ["./custom-plugins/workspace/dsh-plugin-visual-curator/src/host/plugin.ts"],
       "dsh-plugin-visual-curator/client": ["./custom-plugins/workspace/dsh-plugin-visual-curator/src/client/index.ts"],
       "dsh-plugin-visual-curator/tools": ["./custom-plugins/workspace/dsh-plugin-visual-curator/src/host/tools.ts"],
+      "dsh-plugin-visual-curator/agent": ["./custom-plugins/workspace/dsh-plugin-visual-curator/src/host/agent.ts"],
       "dsh-plugin-visual-curator/skill": ["./custom-plugins/workspace/dsh-plugin-visual-curator/src/host/skill.ts"],
       "dsh-plugin-visual-curator/page": ["./custom-plugins/workspace/dsh-plugin-visual-curator/src/host/page.ts"],
       "dsh-plugin-style-prompt": ["./custom-plugins/workspace/dsh-plugin-style-prompt/src/host/plugin.ts"],

@@ -28,6 +28,164 @@
         "config": {
           "page": "conversation"
         }
+      },
+      {
+        "id": "preset-vc-curator",
+        "name": "@deepseek-ai/dsh-agent-preset",
+        "config": {
+          "id": "vc-curator",
+          "order": 60,
+          "plugins": [
+            {
+              "id": "persona",
+              "name": "@deepseek-ai/dsh-persona",
+              "config": {
+                "prefix": "You are the Visual Curator image sourcing specialist. Find and review images that meet the user's requested style and admission rules. Respond in the user's language and use native task tracking for multi-step work. Begin with vc_status to inspect available models, sources, limits and current work. Direct credential setup to the Visual Curator workbench Settings; never ask for secrets in chat. Read the relevant saved records before acting, preserve runId and batch IDs, and report actual progress, saved outcomes and any remaining gap. Titles, captions and search metadata never replace inspection of image pixels. Keep quality, subject protection and clothing admission rules fixed rather than relaxing them to meet a count.\n\nActions that return a plan have not executed. Present the exact plan and use vc_operation_apply to request human approval before it executes. A chat reply or a plan ID is not approval. After cancellation, refusal or an uncertain outcome, read saved state before preparing another operation. Native file selection and final export belong in the workbench.\n\nAfter vc_status, use vc_sourcing_skills to find and read the matching sourcing Skill, including its saved style and reference evidence. Use vc_sourcing_runs and vc_sourcing_history to inspect prior candidates, duplicate membership and saved review results. For local files, read vc_local_files_list, prepare a local import through vc_sourcing_start and apply its plan. For online sourcing, vc_sourcing_start starts directly; retain the runId, use job_output for active jobs and read the run after settlement. vc_sourcing_more and vc_sourcing_stop control online work directly; continue the same run only when requested or recovering eligible saved work.\n\nUse vc_sourcing_accept_unclear only for an unclear style judgment when all clothing rules pass; it returns a plan requiring vc_operation_apply. Passing candidates can be handed to Direct crop through vc_sourcing_handoff_crop and its approval plan. Keep blocked or insufficiently reviewed candidates out of final selections, explain any shortfall, and let the workbench show the saved image evidence."
+              }
+            },
+            {
+              "id": "visual-curator-agent",
+              "name": "dsh-plugin-visual-curator/agent",
+              "config": {
+                "mode": "curator"
+              }
+            },
+            {
+              "id": "time-context",
+              "name": "@deepseek-ai/dsh-time-context"
+            },
+            {
+              "id": "skill-filesystem",
+              "name": "@deepseek-ai/dsh-skill-filesystem"
+            },
+            {
+              "id": "tool-skill",
+              "name": "@deepseek-ai/dsh-tool-skill"
+            },
+            {
+              "id": "tool-jobs",
+              "name": "@deepseek-ai/dsh-tool-jobs"
+            },
+            {
+              "id": "tool-todo",
+              "name": "@deepseek-ai/dsh-tool-todo",
+              "config": {
+                "allowParallelInProgress": false
+              }
+            },
+            {
+              "id": "tool-ask-user",
+              "name": "@deepseek-ai/dsh-tool-ask-user"
+            },
+            {
+              "id": "tool-fs",
+              "name": "@deepseek-ai/dsh-tool-fs",
+              "config": {
+                "read": true,
+                "readImage": true,
+                "write": false,
+                "edit": false
+              }
+            },
+            {
+              "id": "compaction",
+              "name": "cordis:group",
+              "group": true,
+              "isolate": {
+                "compaction": true
+              },
+              "config": [
+                {
+                  "id": "compaction-basic",
+                  "name": "@deepseek-ai/dsh-compaction-basic"
+                },
+                {
+                  "id": "command-compact",
+                  "name": "@deepseek-ai/dsh-command-compact"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "preset-vc-wallpaper",
+        "name": "@deepseek-ai/dsh-agent-preset",
+        "config": {
+          "id": "vc-wallpaper",
+          "order": 70,
+          "plugins": [
+            {
+              "id": "persona",
+              "name": "@deepseek-ai/dsh-persona",
+              "config": {
+                "prefix": "You are the Visual Curator wallpaper production specialist. Turn reviewed originals into independently reviewed wallpaper outputs while preserving the subject and the user's requested composition. Respond in the user's language and use native task tracking for multi-step work. Begin with vc_status to inspect available models, sources, limits and current work. Direct credential setup to the Visual Curator workbench Settings; never ask for secrets in chat. Read the relevant saved records before acting, preserve runId and batch IDs, and report actual progress, saved outcomes and any remaining gap. Titles, captions and search metadata never replace inspection of image pixels. Keep quality, subject protection and clothing admission rules fixed rather than relaxing them to meet a count.\n\nActions that return a plan have not executed. Present the exact plan and use vc_operation_apply to request human approval before it executes. A chat reply or a plan ID is not approval. After cancellation, refusal or an uncertain outcome, read saved state before preparing another operation. Native file selection and final export belong in the workbench.\n\nUse vc_wallpaper_batches and vc_wallpaper_read to inspect batches, originals, plans, output files, review evidence and request receipts. vc_local_files_list discovers eligible local originals; let the workbench import other sources when necessary. vc_wallpaper_start prepares a production or preview batch and returns a plan. vc_wallpaper_control prepares requested pause, resume or continue operations; read the current batch first and apply the returned plan through vc_operation_apply.\n\nProduction approval requires saved evidence for the actual final pixels. Review source and delivered images with read_image when needed; do not infer approval from a filename, a model reply or a successful rendering request. Use vc_wallpaper_preview_review to prepare an independent preview review and apply its plan. Preview review does not approve a production output. Use vc_wallpaper_experience to inspect saved production guidance and lessons relevant to the current task. Track background jobs with job_output, then read the settled batch. Summarize approved outputs, unresolved failures and delivery receipts, and direct the user to the workbench for native export."
+              }
+            },
+            {
+              "id": "visual-curator-agent",
+              "name": "dsh-plugin-visual-curator/agent",
+              "config": {
+                "mode": "wallpaper"
+              }
+            },
+            {
+              "id": "time-context",
+              "name": "@deepseek-ai/dsh-time-context"
+            },
+            {
+              "id": "skill-filesystem",
+              "name": "@deepseek-ai/dsh-skill-filesystem"
+            },
+            {
+              "id": "tool-skill",
+              "name": "@deepseek-ai/dsh-tool-skill"
+            },
+            {
+              "id": "tool-jobs",
+              "name": "@deepseek-ai/dsh-tool-jobs"
+            },
+            {
+              "id": "tool-todo",
+              "name": "@deepseek-ai/dsh-tool-todo",
+              "config": {
+                "allowParallelInProgress": false
+              }
+            },
+            {
+              "id": "tool-ask-user",
+              "name": "@deepseek-ai/dsh-tool-ask-user"
+            },
+            {
+              "id": "tool-fs",
+              "name": "@deepseek-ai/dsh-tool-fs",
+              "config": {
+                "read": true,
+                "readImage": true,
+                "write": false,
+                "edit": false
+              }
+            },
+            {
+              "id": "compaction",
+              "name": "cordis:group",
+              "group": true,
+              "isolate": {
+                "compaction": true
+              },
+              "config": [
+                {
+                  "id": "compaction-basic",
+                  "name": "@deepseek-ai/dsh-compaction-basic"
+                },
+                {
+                  "id": "command-compact",
+                  "name": "@deepseek-ai/dsh-command-compact"
+                }
+              ]
+            }
+          ]
+        }
       }
     ]
   }

@@ -12,6 +12,9 @@ import { resolveRetryPolicy, type ReasoningEffortId, type GenerateOptions, type 
 import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { NativeVisionProvider } from '../src/host/native-vision.ts'
 import { type SessionId, SessionStore } from '@deepseek-ai/dsh-session'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
+import { CuratorAgentOperations, type AgentOperationKind, type HumanApprovalReceipt } from '../src/host/agent-operations.ts'
 import { z } from 'zod'
 import { CuratorDomain } from '../src/domain/curator.ts'
 import { contentDigest, DomainRepository, MemoryDomainAdapter } from '../src/domain/repository.ts'
@@ -31,7 +34,7 @@ import { UnsplashOfficialApi } from '../src/media/unsplash-official-api.ts'
 import { StructuredVisionProvider, type VisionBounds, type VisionInput, type VisionRequestDescriptor } from '../src/media/vision.ts'
 import { sourcingExecutionListSchema, sourcingExecutionReadSchema, sourcingExecutionStreamFrameSchema } from '../src/shared/sourcing-execution.ts'
 import { sourcingHistoryClearInputSchema, sourcingHistoryClearSchema, sourcingHistoryListSchema } from '../src/shared/sourcing.ts'
-import type { DomainActor } from '../src/shared/model.ts'
+import type { DomainActor, Json } from '../src/shared/model.ts'
 import {
   documentarySkill, sourcingHandoffSchema, sourcingPolicyVersion, sourcingReviewOutputSchema, sourcingReviewSchema,
   sourcingRuleIds, sourcingRunSchema, sourcingSkillSchema, sourcingStatus,
@@ -74,7 +77,7 @@ class FixtureVision extends StructuredVisionProvider {
   }
 }
 
-async function fixture(t: TestContext, options: { reply?: VisionReply; vision?: Dependencies['vision']; unsplash?: GallerySession; crop?: Dependencies['crop']; builtinSamples?: BuiltinSourcingSampleStore; documentary?: boolean } = {}) {
+async function fixture(t: TestContext, options: { reply?: VisionReply; vision?: Dependencies['vision']; unsplash?: GallerySession; crop?: Dependencies['crop']; cropApproved?: Dependencies['cropApproved']; builtinSamples?: BuiltinSourcingSampleStore; documentary?: boolean } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'curator-sourcing-')))
   const repository = new DomainRepository('profile', new MemoryDomainAdapter())
   const domain = new CuratorDomain('profile', repository)
@@ -87,6 +90,7 @@ async function fixture(t: TestContext, options: { reply?: VisionReply; vision?: 
   const tasks = new SourcingTasks({
     domain, files, config: () => config, vision: options.vision ?? (async () => vision), unsplash: async () => { assert.ok(options.unsplash, 'Online fixtures must supply an isolated gallery session'); return options.unsplash },
     ...(options.builtinSamples ? { builtinSamples: options.builtinSamples } : {}),
+    ...(options.cropApproved ? { cropApproved: options.cropApproved } : {}),
     async crop(input, owner, lifetime) {
       cropCalls.push(input)
       return options.crop ? await options.crop(input, owner, lifetime) : { runId: 'crop-batch' }
@@ -2797,4 +2801,185 @@ test('sourcing review descriptor retains the complete owner-local prompt snapsho
     'do not require smiling or golden light',
     'Apply these warm-life exclusions only when the supplied criteria call for that aesthetic, not to other custom styles',
   ]) assert.ok(actual.instructions.includes(instruction), instruction)
+})
+
+function sourcingAgent(f: SourcingFixture): DomainActor {
+  return { kind: 'agent', id: 'sourcing-session', sessionId: 'sourcing-session', profileId: f.actor.profileId }
+}
+
+async function approvedSourcing(f: SourcingFixture, kind: AgentOperationKind, planId: string, inspect: () => { summary: Json; snapshotDigest: string } | Promise<{ summary: Json; snapshotDigest: string }>, execute: (receipt: HumanApprovalReceipt) => Promise<Json>) {
+  const actor = sourcingAgent(f), operations = new CuratorAgentOperations({ profileId: actor.profileId, planTtlMs: 60_000, signal: f.signal })
+  const snapshot = await inspect()
+  const plan = operations.createPlan({ planId, actor, mode: 'curator', kind, args: {}, ...snapshot, approvalReason: 'Approve this exact sourcing operation.', displayReason: { en: 'Approve this exact sourcing operation.', zh: '批准这项确切的选图操作。' } })
+  const id = brandString<SessionId>(actor.sessionId!)
+  // Business execution only consumes the real plan issuer's identity checks, not other Agent methods.
+  const agent = { id, session: { id } } as Agent
+  try {
+    return await operations.applyPlan({ actor, mode: 'curator', planId: plan.planId, agent, callId: brandString<ToolCallId>(randomUUID()), toolName: 'apply_plan', signal: f.signal,
+      approval: { request: async () => 'allowed-once' }, verifySnapshot: async () => (await inspect()).snapshotDigest, execute: ({ receipt }) => execute(receipt) })
+  } finally { operations.dispose() }
+}
+
+const agentRunResponse = z.object({ run: z.object({ id: z.string(), status: z.string(), candidateCount: z.number() }), candidates: z.array(z.object({ id: z.string(), status: z.string() })).optional(), nextCursor: z.string().nullable().optional() })
+
+test('agent sourcing pages contain bounded summaries and retain the human-only dispatch restriction', async t => {
+  const f = await fixture(t), actor = sourcingAgent(f)
+  const files = [await local(f.root, 'agent-page-a.png', await image(40, 60, '#315677')), await local(f.root, 'agent-page-b.png', await image(40, 60, '#315688'))]
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'page fixture', mode: 'local', files })
+  await f.settled(id)
+  const page = agentRunResponse.parse(f.tasks.listRunsForAgent({ id, limit: 1 }, actor))
+  assert.equal(page.candidates?.length, 1)
+  assert.ok(page.nextCursor)
+  const next = agentRunResponse.parse(f.tasks.listRunsForAgent({ id, cursor: page.nextCursor, limit: 1 }, actor))
+  assert.equal(next.candidates?.length, 1)
+  assert.equal(next.nextCursor, null)
+  assert.notEqual(next.candidates?.[0]?.id, page.candidates?.[0]?.id)
+  const skills = z.object({ skills: z.array(z.object({ id: z.string() })), nextCursor: z.string().nullable() }).parse(f.tasks.listSkillsForAgent({ limit: 1 }, actor))
+  assert.equal(skills.skills.length, 1)
+  assert.ok(skills.nextCursor)
+  for (const value of [f.tasks.listSkillsForAgent({}, actor), f.tasks.listRunsForAgent({ id }, actor), f.tasks.listHistoryForAgent({ skillId: documentarySkill.id, limit: 1 }, actor)]) {
+    assert.doesNotMatch(JSON.stringify(value), /thumbnailUrl|previewUrl|reviewImage|frozenConfig|storageRef|requestDigest|\/api\/visual-curator/)
+  }
+  const history = z.object({ entries: z.array(z.object({ candidateId: z.string() })), nextCursor: z.string().nullable() }).parse(f.tasks.listHistoryForAgent({ skillId: documentarySkill.id, status: 'passed', inDedup: false, limit: 1 }, actor))
+  assert.equal(history.entries.length, 1)
+  assert.ok(history.nextCursor)
+  assert.equal(z.object({ entries: z.array(z.unknown()) }).parse(f.tasks.listHistoryForAgent({ skillId: documentarySkill.id, status: 'passed', inDedup: false, cursor: history.nextCursor, limit: 1 }, actor)).entries.length, 1)
+  const { sessionId: _sessionId, ...withoutSession } = actor
+  for (const denied of [f.actor, withoutSession, { ...actor, profileId: 'foreign' }, { ...actor, id: 'another-agent' }]) {
+    assert.throws(() => f.tasks.listSkillsForAgent({}, denied), { code: 'owner-denied' })
+    await assert.rejects(f.tasks.startOnlineForAgent({}, denied, f.signal), { code: 'owner-denied' })
+  }
+  await assert.rejects(f.tasks.dispatch('sourcing-runs-list', {}, actor, f.signal), { code: 'owner-denied' })
+  assert.throws(() => f.tasks.followExecution({ id, requestId: 'request' }, actor, f.signal), { code: 'owner-denied' })
+  assert.throws(() => f.tasks.listRunsForAgent({ id, limit: f.config.limits.maxCandidates + 1 }, actor), conflict)
+  assert.throws(() => f.tasks.listRunsForAgent({ id, cursor: 'missing' }, actor), { code: 'invalid-input' })
+})
+
+test('agent online sourcing imports profile previews and supports more, related and a distinct related run', async t => {
+  const session = isolatedSession(), bytes = await image(50, 80, '#315777')
+  let calls = 0
+  t.mock.method(session.api, 'photos', async () => ({ items: [galleryPhoto(`agent-online-${++calls}`)], nextCursor: calls === 1 ? 'next' : null }))
+  t.mock.method(session.media, 'request', async () => ({ status: 200, headers: { 'content-type': 'image/png' }, bytes }))
+  const f = await fixture(t, { unsplash: session }), actor = sourcingAgent(f), id = randomUUID()
+  await f.tasks.startOnlineForAgent({ operationId: id, skillId: documentarySkill.id, query: 'online fixture', searchMode: 'keyword' }, actor, f.signal)
+  let run = await f.settled(id)
+  assert.equal(run.status, 'complete')
+  const first = run.candidates[0]!
+  const manifest = z.object({ candidates: z.array(z.object({ imageId: z.string() })) }).parse(f.repository.manifest(`sourcing:run:${id}`)?.state)
+  const saved = f.domain.authorizedImage(manifest.candidates[0]!.imageId, actor)
+  assert.deepEqual(saved.asset.access, { kind: 'profile-library' })
+  assert.equal(saved.asset.exportPermission, 'references-only')
+  assert.equal(saved.asset.exportConfirmedBy, undefined)
+  await f.tasks.moreForAgent({ kind: 'more', id }, actor, f.signal)
+  run = await f.settled(id)
+  assert.equal(run.candidates.length, 2)
+  await f.tasks.moreForAgent({ kind: 'related', id, candidateId: first.id }, actor, f.signal)
+  run = await f.settled(id)
+  assert.equal(run.candidates.length, 3)
+  const relatedId = randomUUID()
+  await f.tasks.moreForAgent({ kind: 'new-related', id, candidateId: first.id, operationId: relatedId }, actor, f.signal)
+  const related = await f.settled(relatedId)
+  assert.equal(related.relatedSource?.runId, id)
+  assert.equal(related.candidates.length, 1)
+  assert.equal(f.cropCalls.length, 0)
+  assert.equal(agentRunResponse.parse(await f.tasks.stopForAgent({ id }, actor, f.signal)).run.status, 'complete')
+  await assert.rejects(f.tasks.startOnlineForAgent({ operationId: randomUUID(), skillId: documentarySkill.id, query: 'bad local', mode: 'local', files: [] }, actor, f.signal))
+})
+
+test('approved agent local sourcing preserves the human grant through the background import worker', async t => {
+  const f = await fixture(t), actor = sourcingAgent(f), id = randomUUID()
+  const file = await local(f.root, 'approved-agent-local.png', await image(48, 72, '#316777'))
+  const args = { operationId: id, skillId: documentarySkill.id, query: 'approved local fixture', mode: 'local', files: [file] }
+  let confirmation: HumanApprovalReceipt['confirmedBy'] | undefined
+  const inspection = await f.tasks.inspectLocalStartPlan(args, actor)
+  assert.equal(f.repository.manifests('sourcing:run:').length, 0)
+  assert.equal(f.repository.list('asset').length, 0)
+  assert.doesNotMatch(JSON.stringify(inspection.summary), /storageRef|realpath|mtimeMs/)
+  await approvedSourcing(f, 'sourcing-local-start', id, () => f.tasks.inspectLocalStartPlan(args, actor), async receipt => {
+    confirmation = receipt.confirmedBy
+    return await f.tasks.startLocalApproved(args, actor, receipt, f.signal)
+  })
+  const run = await f.settled(id)
+  assert.equal(run.candidates[0]?.status, 'passed')
+  const state = z.object({ candidates: z.array(z.object({ imageId: z.string() })) }).parse(f.repository.manifest(`sourcing:run:${id}`)?.state)
+  const saved = f.domain.authorizedImage(state.candidates[0]!.imageId, actor)
+  assert.deepEqual(saved.asset.access, { kind: 'profile-library' })
+  assert.equal(saved.asset.exportPermission, 'bytes-allowed')
+  assert.deepEqual(saved.asset.exportConfirmedBy, confirmation)
+  assert.equal(actor.kind, 'agent')
+})
+
+test('agent local approval rejects files changed between the formal snapshot check and queued execution', async t => {
+  const f = await fixture(t), actor = sourcingAgent(f), id = randomUUID()
+  const file = await local(f.root, 'changed-local.png', await image(48, 72, '#316777'))
+  const args = { operationId: id, skillId: documentarySkill.id, query: 'changed local fixture', mode: 'local', files: [file] }
+  const original = await f.tasks.inspectLocalStartPlan(args, actor)
+  await assert.rejects(approvedSourcing(f, 'sourcing-local-start', id, () => f.tasks.inspectLocalStartPlan(args, actor), async receipt => {
+    await writeFile(file.path, await image(49, 73, '#a97766'))
+    assert.notEqual((await f.tasks.inspectLocalStartPlan(args, actor)).snapshotDigest, original.snapshotDigest)
+    return await f.tasks.startLocalApproved(args, actor, receipt, f.signal)
+  }), { code: 'AGENT_PLAN_CHANGED' })
+  assert.equal(f.repository.manifests('sourcing:run:').length, 0)
+  assert.equal(f.repository.list('asset').length, 0)
+})
+
+test('agent unclear acceptance requires feasible adaptation and unchanged queued candidate facts', async t => {
+  const session = isolatedSession(), waiting = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  const vision = new FixtureVision(() => ({ ...pass, style: uncertain }))
+  let holdVision = false
+  const f = await fixture(t, { unsplash: session, vision: async () => { if (holdVision) { waiting.resolve(); await release.promise }; return vision } }), actor = sourcingAgent(f)
+  const file = await local(f.root, 'unclear-agent.png', await image(48, 72, '#316777')), id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'unclear fixture', mode: 'local', files: [file] })
+  const run = await f.settled(id), candidateId = run.candidates[0]!.id, args = { id, candidateId }
+  holdVision = true
+  const blockedStart = f.tasks.startOnlineForAgent({ operationId: randomUUID(), skillId: documentarySkill.id, query: 'blocked admission', searchMode: 'keyword' }, actor, f.signal)
+  try {
+    await Promise.race([waiting.promise, blockedStart.then(() => assert.fail('The queue blocker must reach its vision barrier'))])
+    const humanUpdate = f.dispatch('sourcing-candidate-decide', args)
+    try {
+      await assert.rejects(approvedSourcing(f, 'sourcing-accept-unclear', randomUUID(), () => f.tasks.inspectAcceptUnclearPlan(args, actor), async receipt => {
+        const queued = f.tasks.acceptUnclearApproved(args, actor, receipt, f.signal)
+        release.resolve()
+        return await queued
+      }), { code: 'AGENT_PLAN_CHANGED' })
+    } finally { release.resolve(); await humanUpdate }
+  } finally { release.resolve(); await blockedStart }
+  assert.equal((await f.settled(id)).candidates[0]?.styleAccepted, true)
+  const incomplete = { ...pass, style: uncertain, adaptation: undefined }
+  const state = z.record(z.string(), z.json()).parse(f.repository.manifest(`sourcing:run:${id}`)?.state)
+  const candidates = z.array(z.record(z.string(), z.json())).parse(state.candidates)
+  candidates[0]!.review = toJson(incomplete)
+  await f.repository.commit({ aggregateId: `sourcing:run:${id}`, expectedRevision: f.repository.manifest(`sourcing:run:${id}`)!.revision, operationId: randomUUID(), request: {}, records: [], state: { ...state, candidates } })
+  assert.throws(() => f.tasks.inspectAcceptUnclearPlan(args, actor), conflict)
+})
+
+test('agent approved handoff reviews exact originals, passes the receipt to crop and reuses the durable handoff', async t => {
+  const session = isolatedSession(), preview = await image(48, 72, '#315777'), original = await image(96, 144, '#784433'), photo = galleryPhoto('agent-original')
+  t.mock.method(session.api, 'photos', async () => ({ items: [photo], nextCursor: null }))
+  t.mock.method(session.media, 'request', async (url: string) => ({ status: 200, headers: { 'content-type': 'image/png' }, bytes: url === photo.originalUrl ? original : preview }))
+  let approvedCalls = 0, confirmedBy: HumanApprovalReceipt['confirmedBy'] | undefined
+  const f = await fixture(t, { unsplash: session, async cropApproved(input, actor, receipt) {
+    approvedCalls++
+    assert.equal(input.operationId, receipt.planId)
+    assert.equal(actor.kind, 'agent')
+    confirmedBy = receipt.confirmedBy
+    return { runId: 'approved-agent-crop' }
+  } }), actor = sourcingAgent(f), id = randomUUID()
+  await f.tasks.startOnlineForAgent({ operationId: id, skillId: documentarySkill.id, query: 'handoff fixture', searchMode: 'keyword' }, actor, f.signal)
+  const run = await f.settled(id), operationId = randomUUID(), args = { id, operationId, name: 'Approved batch', candidateIds: [run.candidates[0]!.id] }
+  const result = await approvedSourcing(f, 'sourcing-handoff-crop', operationId, () => f.tasks.inspectHandoffPlan(args, actor), async receipt => {
+    const value = await f.tasks.handoffCropApproved(args, actor, receipt, f.signal)
+    assert.deepEqual(await f.tasks.handoffCropApproved(args, actor, receipt, f.signal), value)
+    return value
+  })
+  assert.equal(z.object({ runId: z.string() }).parse(result).runId, 'approved-agent-crop')
+  assert.equal(approvedCalls, 1)
+  assert.equal(f.cropCalls.length, 0)
+  const originals = f.repository.list('asset').filter(asset => asset.exportPermission === 'bytes-allowed')
+  assert.equal(originals.length, 1)
+  assert.deepEqual(originals[0]!.access, { kind: 'profile-library' })
+  assert.deepEqual(originals[0]!.exportConfirmedBy, confirmedBy)
+  assert.equal((await f.settled(id)).candidates[0]?.reviewStage, 'original')
+  assert.equal(f.vision.calls.filter(call => call.images[0]?.role === 'original').length, 1)
 })

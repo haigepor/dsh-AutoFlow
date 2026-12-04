@@ -10,6 +10,8 @@ import { defaultPreviewConcurrency, galleryCacheDefaults, previewCacheDefaults }
 
 const positive = z.number().int().positive()
 export const limitsSchema = z.object({
+  agentPlanTtlMs: positive.max(3_600_000).default(600_000),
+  agentResultMaxBytes: z.number().int().min(4096).max(1_048_576).default(120_000),
   sourcingDefaultTargetPassedCount: positive.max(50).default(10),
   sourcingDefaultSearchMode: z.enum(['hybrid', 'keyword', 'visual']).default('hybrid'),
   sourcingHybridVisualRatio: z.number().min(0.1).max(0.9).default(0.65),
