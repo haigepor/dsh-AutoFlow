@@ -439,8 +439,8 @@
 .vc-library-filters, .vc-library-caption { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
 .vc-library-caption { font-size: 12px; font-variant-numeric: tabular-nums; }
 .vc-library-caption > span { display: flex; flex-wrap: wrap; gap: 8px 20px; }
-.vc-workbench label { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.vc-workbench label > span:has(input) { width: 100%; }
+.vc-workbench label:where(:not(:has(input[type='checkbox'], input[type='radio']))) { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.vc-workbench label > span:has(input:where(:not([type='checkbox'], [type='radio']))) { width: 100%; }
 .vc-select { display: block; min-width: 0; width: 100%; }
 .vc-workbench .vc-select-trigger { justify-content: space-between; gap: 8px; width: 100%; min-height: 34px; padding: 0 10px; background: var(--dsw-alias-bg-layer-1); }
 .vc-select-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -740,7 +740,7 @@ body:has([role='dialog'][aria-modal='true']) .vc-analysis-complete::before { ani
 .vc-settings-panel h3 { margin-right: auto; font-size: 15px; }
 .vc-settings-panel p { font-size: 12px; }
 .vc-settings-panel label { gap: 8px; }
-.vc-settings-panel label > span:has(input) { min-height: 36px; }
+.vc-settings-panel label > span:has(input:where(:not([type='checkbox'], [type='radio']))) { min-height: 36px; }
 .vc-settings .vc-select-trigger { min-height: 36px; height: 36px; }
 .vc-settings-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 20px; }
 .vc-settings-heading > div { min-width: 0; }
@@ -771,7 +771,7 @@ body:has([role='dialog'][aria-modal='true']) .vc-analysis-complete::before { ani
 .vc-image-key-modal input, .vc-direct-import-modal input { font-family: inherit; font-size: 13px; }
 .vc-image-key-modal .vc-direct-dialog-actions > button, .vc-direct-import-modal .vc-direct-dialog-actions > button { min-height: 36px; }
 .vc-image-key-form { display: flex; flex-direction: column; gap: 20px; }
-.vc-image-key-form label > span:has(input) { width: 100%; }
+.vc-image-key-form label > span:has(input:where(:not([type='checkbox'], [type='radio']))) { width: 100%; }
 .vc-settings-description { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; }
 @container vc-frame (max-width: 860px) { .vc-image-settings-grid { grid-template-columns: minmax(0, 1fr); } }
 @container vc-frame (max-width: 600px) {

@@ -2,7 +2,7 @@
   "id": "alpha3-style-compatibility",
   "category": "fixes",
   "text": {
-    "en": "Restore composer spacing and theme styling after the upgrade. Model field explanations follow scrolling in narrow dialogs, and Git dialogs keep their opaque surface without affecting nested menus.",
-    "zh-CN": "修复升级后的输入区间距与主题样式。模型字段说明在窄弹窗内随滚动定位，Git 弹窗保留不透明材质且不影响嵌套菜单。"
+    "en": "Restore composer spacing and theme styling after the upgrade. Model field explanations follow scrolling in narrow dialogs, and Git dialogs keep their opaque surface without affecting nested menus. Visual Curator checkboxes retain their size without overlapping adjacent actions.",
+    "zh-CN": "修复升级后的输入区间距与主题样式。模型字段说明在窄弹窗内随滚动定位，Git 弹窗保留不透明材质且不影响嵌套菜单。视觉策展复选框保持正常尺寸，不再覆盖相邻操作。"
   }
 }
