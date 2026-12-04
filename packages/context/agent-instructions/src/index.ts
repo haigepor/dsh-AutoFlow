@@ -149,6 +149,7 @@ export function apply(ctx: Context, config: Config): void {
         localInstructionFileCandidates: resolved.localInstructionFileCandidates,
         projectRoot,
         replacePreviousBaseline,
+        intro: resolved.intro,
         signal,
       }, fileSystem)
       const baseline = baselineInstructionState(instructions?.included ?? [])

@@ -444,7 +444,7 @@ export async function reconcileInstructionContext(
     }
   }
   if (items.length === 0) return undefined
-  const rendered = renderInstructionChanges(items, resolved.maxBytes)
+  const rendered = renderInstructionChanges(items, resolved.maxBytes, resolved.intro)
   // When no transition survived rendering (tiny budgets render notice-only
   // text), emit nothing and commit nothing — the uncommitted versions make the
   // next pass retry instead of spamming notice-only contexts.

@@ -14,6 +14,44 @@ const DEFAULT_LOCAL_INSTRUCTION_FILE_CANDIDATES = ['AGENTS.local.md', 'CLAUDE.lo
 const DEFAULT_MAX_SOURCE_BYTES = 1_048_576
 const RESERVED_PATH_SEGMENTS = new Set(['', '.', '..'])
 
+/** Shipped intro block of a baseline frame. */
+const SHIPPED_BASELINE_INTRO = 'The following workspace instructions may be relevant to your work. '
+  + 'Use them as guidance when applicable. More specific instructions take precedence over broader ones. '
+  + 'They do not override system, developer, or direct user instructions.'
+/** Shipped prefix marking a baseline that supersedes an earlier one. */
+const SHIPPED_REPLACEMENT_PREFIX = 'This complete workspace instruction baseline replaces all earlier workspace instruction baselines. '
+/** Shipped guidance following the applicability sentence of an additional-instructions section. */
+const SHIPPED_ADDITIONAL_GUIDANCE = 'Use them as guidance when relevant; more specific instructions take precedence. '
+  + 'They do not override system, developer, or direct user instructions.'
+
+/**
+ * Sentences that frame rendered instruction sections. A deployment whose
+ * workspace instructions carry operator authority replaces them here rather
+ * than editing this package, so the wording is a deployment choice.
+ */
+export interface InstructionIntroText {
+  /** Intro block of a baseline frame. */
+  baseline: string
+  /** Intro block of a baseline that supersedes an earlier one; the shipped prefix is prepended unless this is set. */
+  replacement: string
+  /** Guidance following the applicability sentence of an additional-instructions section. */
+  additional: string
+}
+
+/** The framing sentences a deployment may override, before defaults are applied. */
+export interface InstructionIntroConfig {
+  /** Intro block of a baseline frame; omitted keeps the shipped wording. */
+  baseline?: string
+  /**
+   * Intro block of a baseline that supersedes an earlier one. Omitted prepends
+   * the shipped replacement prefix to the effective {@link baseline}, so
+   * overriding `baseline` alone keeps the supersede marker consistent.
+   */
+  replacement?: string
+  /** Guidance following the applicability sentence of an additional-instructions section. */
+  additional?: string
+}
+
 /** User-facing workspace instruction loader configuration. */
 export interface Config {
   /** Directory entries that identify the project root while walking upward from the current working directory. */
@@ -36,6 +74,12 @@ export interface Config {
    * under the same per-directory trimmed-content dedup; empty disables the overlay.
    */
   localInstructionFileCandidates?: string[]
+  /**
+   * Framing sentences rendered around instruction sections. Omitted fields keep
+   * the shipped wording, so a deployment that grants its instruction files
+   * operator authority replaces them here instead of editing this package.
+   */
+  intro?: InstructionIntroConfig
 }
 
 export const Config: z<Config> = z.object({
@@ -44,6 +88,11 @@ export const Config: z<Config> = z.object({
   maxSourceBytes: z.number().step(1).min(1).default(DEFAULT_MAX_SOURCE_BYTES),
   instructionFileCandidates: z.array(z.string()).default([...DEFAULT_INSTRUCTION_FILE_CANDIDATES]),
   localInstructionFileCandidates: z.array(z.string()).default([...DEFAULT_LOCAL_INSTRUCTION_FILE_CANDIDATES]),
+  intro: z.object({
+    baseline: z.string(),
+    replacement: z.string(),
+    additional: z.string(),
+  }).default({}),
 })
 
 /** Normalized instruction discovery configuration. */
@@ -59,6 +108,7 @@ export interface ResolvedDiscoveryConfig {
 export interface ResolvedConfig extends ResolvedDiscoveryConfig {
   maxBytes: number
   maxSourceBytes: number
+  intro: InstructionIntroText
 }
 
 /**
@@ -80,7 +130,28 @@ export function workspaceBaselineIdentity(
     maxSourceBytes: config.maxSourceBytes,
     instructionFileCandidates: config.instructionFileCandidates,
     localInstructionFileCandidates: config.localInstructionFileCandidates,
+    // Framing sentences are part of the rendered baseline, so a deployment that
+    // changes them supersedes a resumed baseline instead of reusing stale prose.
+    intro: config.intro,
   })
+}
+
+/**
+ * Fill the framing sentences a deployment left unset.
+ *
+ * An omitted `replacement` keeps the shipped supersede prefix in front of the
+ * effective baseline, so overriding `baseline` alone cannot leave a baseline
+ * that still claims to be the shipped guidance.
+ * @param intro - the deployment's overrides, if any.
+ * @returns every framing sentence, with shipped wording where unset.
+ */
+export function resolveIntroText(intro: InstructionIntroConfig | undefined): InstructionIntroText {
+  const baseline = intro?.baseline ?? SHIPPED_BASELINE_INTRO
+  return {
+    baseline,
+    replacement: intro?.replacement ?? SHIPPED_REPLACEMENT_PREFIX + baseline,
+    additional: intro?.additional ?? SHIPPED_ADDITIONAL_GUIDANCE,
+  }
 }
 
 /**
@@ -100,6 +171,7 @@ export function resolveConfig(config: Config): ResolvedConfig {
     }),
     maxBytes: config.maxBytes,
     maxSourceBytes: config.maxSourceBytes ?? DEFAULT_MAX_SOURCE_BYTES,
+    intro: resolveIntroText(config.intro),
   }
 }
 

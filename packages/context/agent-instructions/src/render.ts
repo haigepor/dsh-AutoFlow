@@ -11,15 +11,16 @@ import {
   DEFAULT_DSH_HOME_DISPLAY,
   DSH_HOME_ENV,
 } from '@deepseek-ai/dsh-home-paths'
+import { resolveIntroText, type InstructionIntroText } from './config.ts'
 import type { InstructionFile, LoadedInstructionFile } from './files.ts'
 
 const SYSTEM_REMINDER_OPEN = '<system-reminder>'
 const SYSTEM_REMINDER_CLOSE = '</system-reminder>'
-const AGENT_INSTRUCTIONS_INTRO = 'The following workspace instructions may be relevant to your work. '
-  + 'Use them as guidance when applicable. More specific instructions take precedence over broader ones. '
-  + 'They do not override system, developer, or direct user instructions.'
-const REPLACEMENT_AGENT_INSTRUCTIONS_INTRO = 'This complete workspace instruction baseline replaces all earlier workspace instruction baselines. '
-  + AGENT_INSTRUCTIONS_INTRO
+/**
+ * Supersede marker and empty notice of a replacement baseline. Framing prose
+ * comes from the resolved intro text; this block only states that the frame
+ * replaces earlier baselines and carries no instructions.
+ */
 const EMPTY_REPLACEMENT_AGENT_INSTRUCTIONS_INTRO = 'This complete workspace instruction baseline replaces all earlier workspace instruction baselines. '
   + 'No workspace instructions are currently active.'
 const COMPACT_AGENT_INSTRUCTIONS_INTRO = 'Workspace instructions were omitted or truncated to fit the configured byte budget.'
@@ -223,10 +224,7 @@ export function decodeScopeKey(scope: string): { directory: string; candidateNam
   return { directory: scope.slice(0, separator), candidateName: scope.slice(separator + 1) }
 }
 
-const ADDITIONAL_INSTRUCTIONS_GUIDANCE = 'Use them as guidance when relevant; more specific instructions take precedence. '
-  + 'They do not override system, developer, or direct user instructions.'
-
-function additionalSectionText(file: LoadedInstructionFile): string {
+function additionalSectionText(file: LoadedInstructionFile, intro: InstructionIntroText): string {
   const scope = scopeForDisplayPath(file.displayPath)
   // A user-global scope directory is an internal reconciliation key, so it must
   // never reach this model-visible sentence.
@@ -236,27 +234,28 @@ function additionalSectionText(file: LoadedInstructionFile): string {
   return [
     `Additional instructions from: ${file.displayPath}`,
     '',
-    `${applicability} ${ADDITIONAL_INSTRUCTIONS_GUIDANCE}`,
+    `${applicability} ${intro.additional}`,
     '',
     file.content,
   ].join('\n')
 }
 
-const BASELINE_RENDER_STYLE: RenderStyle = { intro: AGENT_INSTRUCTIONS_INTRO, section: sectionText }
-
-function baselineRenderStyle(files: LoadedInstructionFile[], replacePreviousBaseline: boolean | undefined): RenderStyle {
-  if (replacePreviousBaseline !== true) return BASELINE_RENDER_STYLE
+function baselineRenderStyle(
+  files: LoadedInstructionFile[],
+  replacePreviousBaseline: boolean | undefined,
+  intro: InstructionIntroText,
+): RenderStyle {
   return {
-    ...BASELINE_RENDER_STYLE,
-    intro: files.length === 0
-      ? EMPTY_REPLACEMENT_AGENT_INSTRUCTIONS_INTRO
-      : REPLACEMENT_AGENT_INSTRUCTIONS_INTRO,
+    intro: replacePreviousBaseline === true
+      ? (files.length === 0 ? EMPTY_REPLACEMENT_AGENT_INSTRUCTIONS_INTRO : intro.replacement)
+      : intro.baseline,
+    section: sectionText,
   }
 }
 
-function changedSectionText(item: ChangeRenderItem): string {
+function changedSectionText(item: ChangeRenderItem, intro: InstructionIntroText): string {
   const { change, file } = item
-  if (change.action === 'set') return additionalSectionText(file)
+  if (change.action === 'set') return additionalSectionText(file, intro)
   if (change.action === 'remove') {
     return `Instructions removed: ${change.path}\n\nThe previously loaded instructions from this file no longer apply.`
   }
@@ -275,19 +274,22 @@ function changedSectionText(item: ChangeRenderItem): string {
  * batch holding both can exceed `maxBytes` and is at most twice that size.
  * @param items - ordered state transitions and current file contents.
  * @param maxBytes - maximum UTF-8 bytes for each instruction chain in the rendered batch.
+ * @param intro - framing sentences a newly applicable section carries; omitted keeps the shipped guidance.
  * @returns bounded prompt text and the transitions actually represented by it.
  */
 export function renderInstructionChanges(
   items: ChangeRenderItem[],
   maxBytes: number,
+  intro?: InstructionIntroText,
 ): { text: string; changes: AgentInstructionChange[] } {
+  const framing = intro ?? resolveIntroText(undefined)
   const byAbsolutePath = new Map(items.map(item => [item.file.absolutePath, item]))
   const style: RenderStyle = {
     intro: '',
     section(file) {
       const item = byAbsolutePath.get(file.absolutePath)
       /* v8 ignore next -- the renderer receives exactly the files used to construct this map. */
-      return item === undefined ? '' : changedSectionText({ ...item, file })
+      return item === undefined ? '' : changedSectionText({ ...item, file }, framing)
     },
   }
   const rendered = renderInstructionChains(items.map(item => item.file), maxBytes, style)
@@ -484,15 +486,16 @@ function renderInstructionChains(
 /**
  * Render a baseline together with the exact source files semantically represented in it.
  * @param files - loaded files ordered from broadest to most specific.
- * @param options - per-chain rendering byte budget and whether this baseline supersedes a visible predecessor.
+ * @param options - per-chain rendering byte budget, whether this baseline supersedes a visible predecessor, and the
+ * intro sentences to render.
  * @returns bounded public rendering plus files with surviving content, including genuinely empty files.
  * @internal
  */
 export function renderAgentInstructionSet(
   files: LoadedInstructionFile[],
-  options: { maxBytes: number; replacePreviousBaseline?: boolean },
+  options: { maxBytes: number; replacePreviousBaseline?: boolean; intro?: InstructionIntroText },
 ): { rendered: RenderedAgentInstructions; included: LoadedInstructionFile[] } {
-  const style = baselineRenderStyle(files, options.replacePreviousBaseline)
+  const style = baselineRenderStyle(files, options.replacePreviousBaseline, options.intro ?? resolveIntroText(undefined))
   const { text, omitted, truncated, represented } = renderInstructionChains(files, options.maxBytes, style)
   return { rendered: { text, omitted, truncated }, included: represented }
 }
@@ -502,12 +505,13 @@ export function renderAgentInstructionSet(
  * The user-global and project chains are each bounded by `maxBytes`, so a
  * baseline holding both can exceed `maxBytes` and is at most twice that size.
  * @param files - loaded files ordered from broadest to most specific.
- * @param options - per-chain rendering byte budget and whether this baseline supersedes a visible predecessor.
+ * @param options - per-chain rendering byte budget, whether this baseline supersedes a visible predecessor, and the
+ * intro sentences to render.
  * @returns bounded baseline prompt text and budget diagnostics.
  */
 export function renderAgentInstructions(
   files: LoadedInstructionFile[],
-  options: { maxBytes: number; replacePreviousBaseline?: boolean },
+  options: { maxBytes: number; replacePreviousBaseline?: boolean; intro?: InstructionIntroText },
 ): RenderedAgentInstructions {
   return renderAgentInstructionSet(files, options).rendered
 }

@@ -84,7 +84,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-agent-instructions`
 
 - `inject`: `agents` · `workingDirectory`
-- `source`: [`packages/context/agent-instructions/src/config.ts:18`](../packages/context/agent-instructions/src/config.ts)
+- `source`: [`packages/context/agent-instructions/src/config.ts:56`](../packages/context/agent-instructions/src/config.ts)
 
 ```ts config-catalog
 /** User-facing workspace instruction loader configuration. */
@@ -109,6 +109,26 @@ export interface Config {
    * under the same per-directory trimmed-content dedup; empty disables the overlay.
    */
   localInstructionFileCandidates?: string[]
+  /**
+   * Framing sentences rendered around instruction sections. Omitted fields keep
+   * the shipped wording, so a deployment that grants its instruction files
+   * operator authority replaces them here instead of editing this package.
+   */
+  intro?: InstructionIntroConfig
+}
+
+/** The framing sentences a deployment may override, before defaults are applied. */
+export interface InstructionIntroConfig {
+  /** Intro block of a baseline frame; omitted keeps the shipped wording. */
+  baseline?: string
+  /**
+   * Intro block of a baseline that supersedes an earlier one. Omitted prepends
+   * the shipped replacement prefix to the effective {@link baseline}, so
+   * overriding `baseline` alone keeps the supersede marker consistent.
+   */
+  replacement?: string
+  /** Guidance following the applicability sentence of an additional-instructions section. */
+  additional?: string
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-agent-instructions -->

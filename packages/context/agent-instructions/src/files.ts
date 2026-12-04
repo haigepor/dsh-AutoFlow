@@ -10,7 +10,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import type { FileSystem, FsInfo, FsTarget, FsVersion } from '@deepseek-ai/dsh-fs'
 import { agentsHomeDisplay, dshHomeDisplay } from '@deepseek-ai/dsh-home-paths'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import { resolveConfig, resolveDiscoveryConfig, type ResolvedConfig, type ResolvedDiscoveryConfig } from './config.ts'
+import { resolveConfig, resolveDiscoveryConfig, type InstructionIntroConfig, type ResolvedConfig, type ResolvedDiscoveryConfig } from './config.ts'
 import { trimmedInstructionDigest } from './digest.ts'
 import {
   AGENTS_GLOBAL_DIRECTORY,
@@ -105,6 +105,8 @@ interface LoadOptions extends DiscoverOptions {
   maxBytes: number
   maxSourceBytes?: number
   replacePreviousBaseline?: boolean
+  /** Framing sentences this deployment renders; omitted keeps the shipped wording. */
+  intro?: InstructionIntroConfig
 }
 
 /** Rendered baseline plus the successfully read and byte-budget-retained files. */
@@ -492,6 +494,7 @@ export async function loadBaselineInstructionSet(
     const { rendered, included } = renderAgentInstructionSet([], {
       maxBytes: config.maxBytes,
       replacePreviousBaseline: true,
+      intro: config.intro,
     })
     return {
       rendered,
@@ -503,6 +506,7 @@ export async function loadBaselineInstructionSet(
   const keptPaths = new Set(kept.map(file => file.absolutePath))
   const { rendered, included } = renderAgentInstructionSet(kept, {
     maxBytes: config.maxBytes,
+    intro: config.intro,
     ...options.replacePreviousBaseline === undefined
       ? {}
       : { replacePreviousBaseline: options.replacePreviousBaseline },
