@@ -30,6 +30,7 @@
 - button "增大字号"
 - button "减小字号"
 - text: px
+- button "将字号大小恢复为默认 14px" [disabled]: 默认 14px
 - button "更多字体设置"
 - region "圆角":
   - heading "圆角" [level=2]
