@@ -16,7 +16,10 @@ import type { SourcingDirectCropStart } from '../shared/direct-crop.ts'
 import { CuratorError } from '../shared/errors.ts'
 import type { CuratorRecord, DomainActor, ImageVersion, ImageVersionId, Json } from '../shared/model.ts'
 import { isBuiltinSourcingSkill, sourcingCandidateSchema, sourcingCriteriaSchema, sourcingHandoffSchema, sourcingModeSchema, sourcingOrientationSchema, sourcingSearchModeSchema, sourcingPolicyVersion, sourcingReviewOutputSchema, sourcingReviewSchema, sourcingRuleIds, sourcingRunSchema, sourcingSampleGradeSchema, sourcingSampleSchema, sourcingSkillSchema, sourcingStatus, type sourcingOperations, type SourcingAdaptation, type SourcingCriteria, type SourcingHandoff, type SourcingRun, type SourcingOrientation, type SourcingRetrievalSource, type SourcingSampleGrade, type SourcingStage, type SourcingVisionOperation } from '../shared/sourcing.ts'
+import { sourcingExecutionStreamInputSchema } from '../shared/sourcing-execution.ts'
+import { sourcingHistoryClearInputSchema, sourcingHistoryEntryIdSchema, sourcingHistoryListInputSchema, sourcingHistoryRemoveInputSchema, type SourcingHistoryEntry } from '../shared/sourcing.ts'
 import { settingsSchema, type CuratorConfig } from './config.ts'
+import { SourcingExecutions } from './sourcing-execution.ts'
 import { importedRecords } from './imports.ts'
 import { safeFailure, toJson } from './runtime.ts'
 
@@ -62,7 +65,9 @@ const sourcingGalleryPhotoSchema = z.strictObject({
 const bufferedGalleryPhotoSchema = sourcingGalleryPhotoSchema.extend({
   id: sourcingGalleryPhotoSchema.shape.id.transform(value => brandString<GalleryPhotoId>(value)),
   width: z.number().int().positive(), height: z.number().int().positive(),
-}).transform(({ originalUrl, ...photo }) => ({ ...photo, ...(originalUrl ? { originalUrl } : {}) }))
+  promoted: z.boolean().optional(), likes: z.number().int().nonnegative().optional(),
+}).transform(({ originalUrl, promoted, likes, ...photo }) => ({ ...photo, ...(originalUrl ? { originalUrl } : {}),
+  ...(promoted === undefined ? {} : { promoted }), ...(likes === undefined ? {} : { likes }) }))
 const visualSessionSchema = z.strictObject({ seedImageId: z.string().min(1), visualSearchId: z.string().min(1).nullable(), cursor: z.string().nullable(), exhausted: z.boolean(), buffer: z.array(bufferedGalleryPhotoSchema).optional(), fromHistory: z.boolean().optional() })
 const searchStateSchema = z.strictObject({
   mode: sourcingSearchModeSchema, keywordCursor: z.string().nullable(), keywordExhausted: z.boolean(), keywordCursorFromHistory: z.boolean().optional(),
@@ -72,6 +77,7 @@ const searchStateSchema = z.strictObject({
 
 const runStorageSchema = sourcingRunSchema.extend({
   searchState: searchStateSchema.optional(), relatedCursors: z.record(z.string().min(1), z.string().nullable()).optional(), relatedPageSize: z.number().int().min(1).max(30).optional(),
+  relatedSeedPhotoId: sourcingGalleryPhotoSchema.shape.id.optional(), relatedBuffer: z.array(bufferedGalleryPhotoSchema).optional(),
   orientation: sourcingOrientationSchema.optional(),
   schemaVersion: z.literal(1), requestDigest: z.string(), frozenConfig: settingsSchema,
   candidates: z.array(sourcingCandidateSchema.extend({ sourceKey: z.string(), imageId: z.string().optional(), photo: unsplashOfficialPhotoSchema.optional(), galleryPhoto: sourcingGalleryPhotoSchema.optional() })),
@@ -105,17 +111,59 @@ function matchesOrientation(photo: { width: number; height: number }, orientatio
   }
 }
 
-function rankByOrientation<T extends { width: number; height: number }>(items: readonly T[], orientation: SourcingOrientation | undefined): T[] {
-  return [...items.filter(photo => matchesOrientation(photo, orientation)), ...items.filter(photo => !matchesOrientation(photo, orientation))]
+/**
+ * @param items Retrieved photos in source order; missing promotion and likes metadata has neutral priority.
+ * @param orientation Preferred orientation, or no orientation preference when absent or `any`.
+ * @param existingPhotographers Photographers already reviewed in this run; an empty list starts without author deferrals.
+ * @returns All photos ordered by orientation, deferral of authors represented at least twice, preference for non-Getty sources, promotion and 200/50/10 likes buckets. Photographers rotate inside tied priorities; metadata never determines review admission.
+ */
+export function rankCandidates<T extends Pick<GalleryPhoto, 'width' | 'height' | 'photographer' | 'promoted' | 'likes'>>(items: readonly T[], orientation: SourcingOrientation | undefined, existingPhotographers: readonly string[] = []): T[] {
+  const authorKey = (name: string) => name.trim().toLowerCase()
+  const counts = new Map<string, number>()
+  for (const name of existingPhotographers) { const key = authorKey(name); counts.set(key, (counts.get(key) ?? 0) + 1) }
+  const buckets = new Map<string, { priority: number[]; authors: Map<string, T[]> }>()
+  for (const photo of items) {
+    const author = authorKey(photo.photographer), likes = photo.likes ?? 0
+    const priority = [Number(!matchesOrientation(photo, orientation)), Number((counts.get(author) ?? 0) >= 2),
+      Number(author === 'getty images'), Number(photo.promoted !== true), likes >= 200 ? 0 : likes >= 50 ? 1 : likes >= 10 ? 2 : 3]
+    const key = priority.join(':')
+    let bucket = buckets.get(key)
+    if (!bucket) { bucket = { priority, authors: new Map() }; buckets.set(key, bucket) }
+    const photos = bucket.authors.get(author)
+    if (photos) photos.push(photo)
+    else bucket.authors.set(author, [photo])
+  }
+  const ranked: T[] = []
+  const ordered = [...buckets.values()].sort((a, b) => {
+    for (let index = 0; index < a.priority.length; index++) { const difference = a.priority[index]! - b.priority[index]!; if (difference) return difference }
+    return 0
+  })
+  for (const bucket of ordered) {
+    const authors = [...bucket.authors.values()]
+    for (let index = 0; authors.some(photos => index < photos.length); index++) {
+      for (const photos of authors) { const photo = photos[index]; if (photo) ranked.push(photo) }
+    }
+  }
+  return ranked
+}
+
+function rankRunCandidates<T extends GalleryPhoto>(run: Run, items: readonly T[]): T[] {
+  const photographers = run.candidates.flatMap(candidate => {
+    const name = candidate.photographer ?? candidate.galleryPhoto?.photographer ?? candidate.photo?.user.name
+    return name ? [name] : []
+  })
+  return rankCandidates(items, run.orientation, photographers)
 }
 
 function bufferedPhoto(photo: GalleryPhoto): z.infer<typeof bufferedGalleryPhotoSchema> {
   return { id: photo.id, title: photo.title, thumbnailUrl: photo.thumbnailUrl, referenceUrl: photo.referenceUrl,
     ...(photo.originalUrl ? { originalUrl: photo.originalUrl } : {}), pageUrl: photo.pageUrl, photographer: photo.photographer,
-    photographerUrl: photo.photographerUrl, premium: photo.premium, width: photo.width, height: photo.height }
+    photographerUrl: photo.photographerUrl, premium: photo.premium, width: photo.width, height: photo.height,
+    ...(photo.promoted === undefined ? {} : { promoted: photo.promoted }), ...(photo.likes === undefined ? {} : { likes: photo.likes }) }
 }
 
 function hasSearchSupply(run: Run): boolean {
+  if (run.relatedSeedPhotoId) return !!run.relatedBuffer?.length || (run.nextPage <= run.frozenConfig.limits.maxSearchPages && run.relatedCursors?.[run.relatedSeedPhotoId] !== null)
   const state = run.searchState
   return state ? !state.keywordExhausted || state.visualBuffer.length > 0 || state.visualSessions.some(session => !session.exhausted || !!session.buffer?.length) : typeof run.nextCursor === 'string'
 }
@@ -178,9 +226,11 @@ export class SourcingTasks {
   private readonly claimedKeys = new Map<string, Map<string, string>>()
 
   private readonly builtinSamples: BuiltinSourcingSampleStore
+  private readonly executions: SourcingExecutions
 
   constructor(private readonly deps: SourcingDeps) {
     this.builtinSamples = deps.builtinSamples ?? new BuiltinSourcingSampleStore()
+    this.executions = new SourcingExecutions(deps.domain.repository, async (key, state) => { await this.save(key, state) }, deps.config)
   }
 
   /** @returns Whether a background run or final pixel review is using image storage. */
@@ -196,6 +246,7 @@ export class SourcingTasks {
 
   /** Reconcile running jobs whose worker disappeared at plugin restart. */
   async reconcile(): Promise<void> {
+    await this.executions.reconcile()
     for (const manifest of this.deps.domain.repository.manifests(runPrefix)) {
       const run = this.readRun(manifest.aggregateId.slice(runPrefix.length))
       if (run?.status === 'running') await this.finish(run, 'stopped')
@@ -215,7 +266,16 @@ export class SourcingTasks {
       }).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).filter(run => this.active.has(run.id) || settledSlots-- > 0)
       return toJson({ runs: runs.map(run => this.view(run)), pollIntervalMs: this.deps.config().limits.pollIntervalMs })
     }
+    if (operation === 'sourcing-history-list') return toJson(this.listHistory(args))
     if (operation === 'sourcing-run-read') return toJson({ run: this.view(this.requireRun(runKey.parse(args).id)) })
+    if (operation === 'sourcing-execution-list') {
+      const run = this.requireRun(runKey.parse({ id: args.id }).id)
+      return toJson(this.executions.list(run, args))
+    }
+    if (operation === 'sourcing-execution-read') {
+      const input = runKey.extend({ requestId: z.string().min(1).max(this.deps.config().limits.maxClientRequestBytes) }).parse(args)
+      return toJson({ detail: this.executions.read(this.requireRun(input.id), input.requestId) })
+    }
     if (operation === 'sourcing-skills-list') {
       const saved = new Map(this.deps.domain.repository.manifests(skillPrefix).flatMap(manifest => {
         if (manifest.state === null) return []
@@ -239,6 +299,54 @@ export class SourcingTasks {
 
   private async mutate(operation: SourcingOperation, args: Record<string, Json>, actor: DomainActor, signal: AbortSignal): Promise<Json> {
     switch (operation) {
+      case 'sourcing-history-clear': {
+        const input = sourcingHistoryClearInputSchema.parse(args)
+        if (input.ids && input.ids.length > this.deps.config().limits.maxCandidates) throw conflict('Select fewer sourcing history entries.')
+        const selected = input.ids ? new Set(input.ids) : undefined, bySkill = new Map<string, Set<string>>()
+        const changed: Run[] = []
+        let cleared = 0, removedDedup = 0
+        for (const run of this.storedRuns()) {
+          if (!run.deleted || (input.skillId !== undefined && run.skill.id !== input.skillId)) continue
+          const removed = run.candidates.filter(candidate => !selected || selected.has(sourcingHistoryEntryIdSchema.parse(`${run.id}:${candidate.id}`)))
+          if (!removed.length) continue
+          const removedIds = new Set(removed.map(candidate => candidate.id))
+          run.candidates = run.candidates.filter(candidate => !removedIds.has(candidate.id))
+          cleared += removed.length
+          changed.push(run)
+          if (input.clearDedup) {
+            const keys = bySkill.get(run.skill.id) ?? new Set<string>()
+            for (const candidate of removed) keys.add(candidate.sourceKey)
+            bySkill.set(run.skill.id, keys)
+          }
+        }
+        for (const [skillId, keys] of bySkill) await this.updateHistory(skillId, history => {
+          const previous = history.entries.length
+          history.entries = history.entries.filter(entry => entry.outcome === 'sample' || !keys.has(entry.sourceKey))
+          removedDedup += previous - history.entries.length
+          this.clearHistoryCursors(history)
+        })
+        for (const run of changed) await this.save(runPrefix + run.id, run.candidates.length ? run : null)
+        return { cleared, removedDedup }
+      }
+      case 'sourcing-history-remove': {
+        const input = sourcingHistoryRemoveInputSchema.parse(args)
+        if (input.ids.length > this.deps.config().limits.maxCandidates) throw conflict('Select fewer sourcing history entries.')
+        const selected = new Set(input.ids), bySkill = new Map<string, Set<string>>()
+        for (const run of this.storedRuns()) for (const candidate of run.candidates) {
+          if (!selected.has(sourcingHistoryEntryIdSchema.parse(`${run.id}:${candidate.id}`))) continue
+          const keys = bySkill.get(run.skill.id) ?? new Set<string>()
+          keys.add(candidate.sourceKey)
+          bySkill.set(run.skill.id, keys)
+        }
+        let removed = 0
+        for (const [skillId, keys] of bySkill) await this.updateHistory(skillId, history => {
+          const previous = history.entries.length
+          history.entries = history.entries.filter(entry => entry.outcome === 'sample' || !keys.has(entry.sourceKey))
+          removed += previous - history.entries.length
+          this.clearHistoryCursors(history)
+        })
+        return { removed }
+      }
       case 'sourcing-skill-save': {
         const input = skillKey.partial().extend({ criteria: sourcingCriteriaSchema }).parse(args)
         if (input.id && input.revision === undefined) throw conflict('Load the current Skill revision before saving.')
@@ -321,6 +429,7 @@ export class SourcingTasks {
         return toJson({ criteria })
       }
       case 'sourcing-run-start': return toJson({ run: this.view(await this.start(args, actor, signal)) })
+      case 'sourcing-related-start': return toJson({ run: this.view(await this.startRelated(args, actor, signal)) })
       case 'sourcing-run-more': {
         const run = this.requireRun(runKey.parse(args).id), config = run.frozenConfig
         if (run.status === 'running' || run.mode !== 'unsplash-api' || !run.hasMore || !hasSearchSupply(run)) throw conflict('There is no available result page or this sourcing run is active.')
@@ -345,11 +454,15 @@ export class SourcingTasks {
         return toJson({ run: this.view(run) })
       }
       case 'sourcing-run-stop': case 'sourcing-run-delete': {
-        const { id } = runKey.parse(args)
+        const { id, preserveHistory } = (operation === 'sourcing-run-delete' ? runKey.extend({ preserveHistory: z.boolean().default(true) }) : runKey.extend({ preserveHistory: z.literal(true).default(true) })).parse(args)
         const active = this.active.get(id)
         if (active) { active.cancel.abort(); await active.work }
         const run = this.requireRun(id)
         if (operation === 'sourcing-run-stop') return toJson({ run: this.view(run) })
+        if (!preserveHistory) await this.updateHistory(run.skill.id, history => {
+          history.entries = history.entries.filter(entry => entry.outcome === 'sample' || entry.runId !== run.id)
+          this.clearHistoryCursors(history)
+        })
         await this.save(runPrefix + id, { ...run, deleted: true })
         return { deleted: true }
       }
@@ -366,6 +479,52 @@ export class SourcingTasks {
       case 'sourcing-handoff-crop': return toJson(await this.handoff(handoffInput.parse(args), actor, signal))
       default: throw new CuratorError('invalid-input', 'sourcing', 'Unknown sourcing mutation.')
     }
+  }
+
+  /** @param args Exact task and model or operation request to observe. @param actor Authenticated profile owner. @param signal Subscription lifetime; cancellation detaches without stopping the task. @returns Coalesced real request snapshots through terminal settlement. */
+  followExecution(args: Record<string, Json>, actor: DomainActor, signal: AbortSignal): Response {
+    this.lifetime.signal.throwIfAborted()
+    this.deps.domain.repository.assertProfile(actor.profileId)
+    if (actor.kind !== 'human' || actor.sessionId) throw new CuratorError('owner-denied', 'sourcing-execution', 'Sourcing requires the profile owner.')
+    const input = sourcingExecutionStreamInputSchema.parse(args)
+    return this.executions.follow(this.requireRun(input.id), input.requestId, AbortSignal.any([signal, this.lifetime.signal]))
+  }
+
+  private storedRuns(): Run[] {
+    return this.deps.domain.repository.projectManifestStates(runPrefix, ({ state }) => state === null ? undefined : runStorageSchema.parse(state)).filter((run): run is Run => run !== undefined)
+  }
+
+  private listHistory(args: Record<string, Json>) {
+    const input = sourcingHistoryListInputSchema.parse(args), limits = this.deps.config().limits
+    if (input.limit !== undefined && input.limit > limits.maxCandidates) throw conflict('The sourcing history page exceeds the configured candidate limit.')
+    const histories = new Map<string, SkillHistory>()
+    const entries: SourcingHistoryEntry[] = []
+    let deletedCount = 0
+    for (const run of this.storedRuns()) {
+      if (input.skillId !== undefined && run.skill.id !== input.skillId) continue
+      if (run.deleted) deletedCount += run.candidates.length
+      const history = histories.get(run.skill.id) ?? this.readHistory(run.skill.id)
+      histories.set(run.skill.id, history)
+      const publicCandidates = this.view(run).candidates
+      for (const [index, candidate] of run.candidates.entries()) {
+        const dedup = history.entries.find(entry => entry.sourceKey === candidate.sourceKey)
+        if (input.status !== undefined && candidate.status !== input.status) continue
+        if (input.inDedup !== undefined && input.inDedup !== (dedup !== undefined)) continue
+        entries.push({ id: sourcingHistoryEntryIdSchema.parse(`${run.id}:${candidate.id}`), runId: run.id, candidateId: candidate.id,
+          skillId: run.skill.id, skillName: run.skill.criteria.name, query: run.query, createdAt: candidate.createdAt ?? run.createdAt,
+          deleted: run.deleted === true, inDedup: dedup !== undefined, ...(dedup ? { dedupOutcome: dedup.outcome } : {}), candidate: publicCandidates[index]! })
+      }
+    }
+    entries.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+    const previous = input.cursor === undefined ? -1 : entries.findIndex(entry => entry.id === input.cursor)
+    if (input.cursor !== undefined && previous < 0) throw new CuratorError('invalid-input', 'sourcing-history', 'This history cursor is unavailable for the selected filters.')
+    const start = previous + 1, limit = input.limit ?? Math.min(limits.pageSize, limits.maxCandidates)
+    const page = entries.slice(start, start + limit)
+    return { entries: page, nextCursor: start + page.length < entries.length ? page.at(-1)!.id : null, deletedCount }
+  }
+
+  private clearHistoryCursors(history: SkillHistory): void {
+    history.keywordCursors = {}; history.visualSessions = {}; history.nextVisualSeedOffset = 0
   }
 
   private readHistory(skillId: string): SkillHistory {
@@ -481,10 +640,10 @@ export class SourcingTasks {
   }
 
   private view(run: Run): SourcingRun {
-    const { schemaVersion: _version, requestDigest: _digest, frozenConfig: _config, orientation: _orientation, searchState: _searchState, relatedCursors: _relatedCursors, relatedPageSize: _relatedPageSize, nextPage: _page, nextCursor: _cursor, visionCalls: _calls, reservedBytes: _bytes, handoffs: _handoffs, deleted: _deleted, candidates, ...view } = run
-    return { ...view, candidates: candidates.map(({ sourceKey: _key, imageId, photo, galleryPhoto, ...candidate }) => {
+    const { schemaVersion: _version, requestDigest: _digest, frozenConfig: _config, orientation: _orientation, searchState: _searchState, relatedCursors: _relatedCursors, relatedPageSize: _relatedPageSize, relatedSeedPhotoId: _relatedSeedPhotoId, relatedBuffer: _relatedBuffer, nextPage: _page, nextCursor: _cursor, visionCalls: _calls, reservedBytes: _bytes, handoffs: _handoffs, deleted: _deleted, candidates, ...view } = run
+    return { ...view, activity: this.executions.activity(run), candidates: candidates.map(({ sourceKey: _key, imageId, photo, galleryPhoto, ...candidate }) => {
       const photoId = galleryPhoto?.id ?? photo?.id
-      return { ...candidate, ...(imageId && candidate.review ? { reviewImage: imagePath(imageId) } : {}), ...(photoId ? { canFindRelated: run.relatedCursors?.[photoId] !== null } : {}) }
+      return { ...candidate, ...(imageId && candidate.review ? { reviewImage: imagePath(imageId) } : {}), ...(photoId ? { canFindRelated: run.relatedCursors?.[photoId] !== null, canStartRelated: true } : {}) }
     }) }
   }
 
@@ -562,10 +721,37 @@ export class SourcingTasks {
     return run
   }
 
+  private async startRelated(raw: unknown, actor: DomainActor, signal: AbortSignal): Promise<Run> {
+    const input = runKey.extend({ operationId: z.uuid(), candidateId: sourcingCandidateSchema.shape.id }).parse(raw)
+    const id = sourcingRunSchema.shape.id.parse(input.operationId), requestDigest = contentDigest({ operation: 'sourcing-related-start', ...input })
+    const prior = this.readRun(id)
+    if (prior) {
+      if (prior.requestDigest !== requestDigest) throw conflict('This run identity belongs to a different request.')
+      return prior
+    }
+    if (this.deps.domain.repository.manifest(runPrefix + id)) throw conflict('This run identity is already in use.')
+    this.requireRunCapacity(id)
+    const source = this.requireRun(input.id), candidate = source.candidates.find(item => item.id === input.candidateId)
+    const photoId = candidate?.galleryPhoto?.id ?? candidate?.photo?.id
+    if (!candidate || !photoId) throw conflict('Only online Unsplash candidates support finding similar images.')
+    const config = structuredClone(source.frozenConfig)
+    const api = await this.requireUnsplash(config), vision = await this.deps.vision(config)
+    const run: Run = {
+      schemaVersion: 1, id, requestDigest, frozenConfig: config, skill: structuredClone(source.skill), query: source.query,
+      mode: 'unsplash-api', ...(source.orientation ? { orientation: source.orientation } : {}),
+      ...(source.allowDuplicates ? { allowDuplicates: true } : {}), ...(source.targetPassedCount === undefined ? {} : { targetPassedCount: source.targetPassedCount }),
+      relatedSource: { runId: source.id, candidateId: candidate.id, name: candidate.name }, relatedSeedPhotoId: photoId, relatedBuffer: [], relatedCursors: {},
+      createdAt: new Date().toISOString(), status: 'running', hasMore: false, candidates: [], nextPage: 1, visionCalls: 0, reservedBytes: 0, handoffs: {},
+    }
+    signal.throwIfAborted()
+    await this.launch(run, config, vision, actor, [], api, run.targetPassedCount !== undefined)
+    return run
+  }
+
   private requireRunCapacity(id: string): void {
     this.lifetime.signal.throwIfAborted()
     if (this.active.has(id)) throw conflict('Wait for this sourcing run to finish or stop it.')
-    if (this.active.size >= this.deps.config().limits.sourcingMaxConcurrentRuns) throw conflict('The sourcing run limit is reached. Wait for a run to finish or stop one.')
+    if (this.active.size >= this.deps.config().limits.sourcingMaxConcurrentRuns) throw new CuratorError('SOURCING_RUN_LIMIT', 'sourcing', 'The sourcing run limit is reached. Wait for a run to finish or stop one.')
   }
 
   private async acquirePreview(limit: number, signal: AbortSignal): Promise<() => void> {
@@ -597,6 +783,7 @@ export class SourcingTasks {
   private async launch(run: Run, config: CuratorConfig, vision: StructuredVisionProvider, actor: DomainActor, files: LocalFile[], api: SourcingGallerySession | undefined, autoPaginate = false) {
     const cancel = new AbortController(), signal = AbortSignal.any([this.lifetime.signal, cancel.signal, AbortSignal.timeout(config.limits.deadlineMs)])
     run.status = 'running'
+    run.activity = { phase: 'searching', text: '', updatedAt: new Date().toISOString(), activeRequests: 0 }
     delete run.issue
     await this.save(runPrefix + run.id, run)
     const entry = { cancel, work: Promise.resolve() }
@@ -616,7 +803,42 @@ export class SourcingTasks {
     return await this.deps.files.visualSearchImage(image.blob, signal)
   }
 
+  private async fetchRelatedBatch(run: Run, config: CuratorConfig, api: SourcingGallerySession, actor: DomainActor, capacity: number, signal: AbortSignal): Promise<{ items: RetrievedPhoto[] }> {
+    const seedPhotoId = run.relatedSeedPhotoId
+    if (!seedPhotoId) throw conflict('This related task has no saved source photo.')
+    const limits = config.limits, target = Math.min(limits.pageSize, capacity)
+    run.relatedPageSize ??= Math.min(30, limits.pageSize)
+    const seen = new Set([contentDigest(seedPhotoId), ...run.candidates.map(candidate => candidate.sourceKey)])
+    const external = this.buildExternalSkipSet(run, actor), skipped = new Set<string>(), collected: GalleryPhoto[] = []
+    const collect = (photos: readonly GalleryPhoto[]) => {
+      for (const photo of photos) {
+        if (!api.hasAccount && photo.premium) continue
+        const key = contentDigest(photo.id)
+        if (seen.has(key) || external.has(key) || (!run.allowDuplicates && this.isClaimedByOther(run.skill.id, run.id, key))) {
+          if (!skipped.has(key)) { skipped.add(key); run.skippedDuplicateCount = (run.skippedDuplicateCount ?? 0) + 1 }
+          continue
+        }
+        seen.add(key); collected.push(photo)
+      }
+    }
+    collect(run.relatedBuffer ?? [])
+    run.relatedBuffer = []
+    for (let attempt = 0; collected.length < target && run.nextPage <= limits.maxSearchPages && run.relatedCursors?.[seedPhotoId] !== null; attempt++) {
+      const previous = run.relatedCursors?.[seedPhotoId] ?? null
+      const page = await api.api.photos({ kind: 'related', photoId: seedPhotoId }, previous, run.relatedPageSize, this.bounds(config, signal))
+      run.nextPage++
+      const nextCursor = page.nextCursor === previous ? null : page.nextCursor
+      run.relatedCursors = { ...(run.relatedCursors ?? {}), [seedPhotoId]: nextCursor }
+      collect(page.items)
+      if (attempt >= limits.sourcingDuplicateSkipPages) break
+    }
+    const ranked = rankRunCandidates(run, collected)
+    run.relatedBuffer = ranked.slice(target).map(bufferedPhoto)
+    return { items: ranked.slice(0, target).map(photo => ({ ...photo, retrievalSource: 'related' })) }
+  }
+
   private async fetchOnlineBatch(run: Run, config: CuratorConfig, api: SourcingGallerySession, actor: DomainActor, capacity: number, signal: AbortSignal): Promise<{ items: RetrievedPhoto[] }> {
+    if (run.relatedSeedPhotoId) return await this.fetchRelatedBatch(run, config, api, actor, capacity, signal)
     const limits = config.limits
     const scope: GalleryPhotoScope = { kind: 'search', query: run.query,
       ...(run.orientation && run.orientation !== 'any' ? { orientation: run.orientation } : {}),
@@ -647,13 +869,13 @@ export class SourcingTasks {
         }
         if (items.length >= targetCount || !pageSkipped || run.nextCursor === null || attempt >= limits.sourcingDuplicateSkipPages) break
       }
-      return { items: items.slice(0, targetCount) }
+      return { items: rankRunCandidates(run, items).slice(0, targetCount) }
     }
     const unique = (items: GalleryPhoto[]) => [...new Map(items.map(photo => [photo.id, photo])).values()]
     const retainVisual = (items: GalleryPhoto[]) => {
       state.visualBuffer = unique(items).slice(0, 60).map(bufferedPhoto)
     }
-    const fetchKeywordPage = async (): Promise<GalleryPhoto[]> => {
+    const fetchKeywordPage = async (needed: number): Promise<GalleryPhoto[]> => {
       const items: GalleryPhoto[] = []
       const scopeKey = keywordScopeKey(run, config, api, state.keywordPageSize)
       for (let attempt = 0; !state.keywordExhausted; attempt++) {
@@ -682,18 +904,18 @@ export class SourcingTasks {
           if (isSeen(photo.id) || items.some(item => item.id === photo.id)) { pageSkipped++; continue }
           items.push(photo)
         }
-        if (items.length >= targetCount || !pageSkipped || state.keywordExhausted || attempt >= limits.sourcingDuplicateSkipPages) break
+        if (items.length >= needed || !pageSkipped || state.keywordExhausted || attempt >= limits.sourcingDuplicateSkipPages) break
       }
       return unique(items)
     }
     const fetchVisualPool = async (needed: number): Promise<GalleryPhoto[]> => {
       const collected: GalleryPhoto[] = [], localSeen = new Set<string>()
       let roundSkipped = 0, skipRounds = 0
-      const eligible = (items: GalleryPhoto[]) => rankByOrientation(unique(items.filter(photo => {
+      const eligible = (items: GalleryPhoto[]) => rankRunCandidates(run, unique(items.filter(photo => {
         if (!allowed(photo)) return false
         if (isSeen(photo.id)) { roundSkipped++; return false }
         return !localSeen.has(photo.id)
-      })), run.orientation)
+      })))
       const buffered = eligible(state.visualBuffer)
       for (const photo of buffered.slice(0, needed)) { collected.push(photo); localSeen.add(photo.id) }
       retainVisual(buffered.slice(needed))
@@ -761,7 +983,7 @@ export class SourcingTasks {
       return collected
     }
     if (state.mode === 'keyword' || (state.mode === 'hybrid' && !state.visualSessions.length && !state.visualBuffer.length)) {
-      return { items: (await fetchKeywordPage()).slice(0, targetCount).map(photo => ({ ...photo, retrievalSource: 'keyword' })) }
+      return { items: rankRunCandidates(run, await fetchKeywordPage(targetCount)).slice(0, targetCount).map(photo => ({ ...photo, retrievalSource: 'keyword' })) }
     }
     if (state.mode === 'visual') return { items: (await fetchVisualPool(targetCount)).map(photo => ({ ...photo, retrievalSource: 'visual' })) }
     const hasKeyword = !state.keywordExhausted
@@ -770,7 +992,7 @@ export class SourcingTasks {
       : Math.max(1, Math.min(targetCount - 1, Math.round(targetCount * limits.sourcingHybridVisualRatio)))
     const keywordTarget = targetCount - visualTarget
     const [keywordResult, visualResult] = await Promise.allSettled([
-      keywordTarget > 0 ? fetchKeywordPage() : Promise.resolve([]),
+      keywordTarget > 0 ? fetchKeywordPage(keywordTarget) : Promise.resolve([]),
       visualTarget > 0 ? fetchVisualPool(visualTarget) : Promise.resolve([]),
     ])
     signal.throwIfAborted()
@@ -783,17 +1005,25 @@ export class SourcingTasks {
     if (visualResult.status === 'rejected') {
       run.retrievalNotice = 'visual-fallback-keyword'
       await this.save(`sourcing:retrieval:${run.id}`, { schemaVersion: 1, visualIssue: safeFailure(visualResult.reason).code, at: new Date().toISOString() })
-      if (keywordItems.length < targetCount && !state.keywordExhausted) keywordItems = unique([...keywordItems, ...await fetchKeywordPage()])
+      if (keywordItems.length < targetCount && !state.keywordExhausted) keywordItems = unique([...keywordItems, ...await fetchKeywordPage(Math.max(1, targetCount - keywordItems.length))])
     } else visualItems = visualResult.value
     keywordItems = unique(keywordItems)
     visualItems = unique(visualItems)
     const keywordIds = new Set(keywordItems.map(photo => photo.id)), visualIds = new Set(visualItems.map(photo => photo.id))
-    const both = rankByOrientation(visualItems.filter(photo => keywordIds.has(photo.id)), run.orientation)
-    const visualOnly = rankByOrientation(visualItems.filter(photo => !keywordIds.has(photo.id)), run.orientation)
-    const keywordOnly = rankByOrientation(keywordItems.filter(photo => !visualIds.has(photo.id)), run.orientation)
+    const both = rankRunCandidates(run, visualItems.filter(photo => keywordIds.has(photo.id)))
+    const visualOnly = rankRunCandidates(run, visualItems.filter(photo => !keywordIds.has(photo.id)))
+    const keywordOnly = rankRunCandidates(run, keywordItems.filter(photo => !visualIds.has(photo.id)))
+    const remainingSlots = Math.max(0, targetCount - both.length)
+    const preferredVisual = Math.min(visualOnly.length, Math.max(0, visualTarget - both.length))
+    const preferredKeyword = Math.min(keywordOnly.length, Math.max(0, remainingSlots - preferredVisual))
+    const spareSlots = Math.max(0, remainingSlots - preferredVisual - preferredKeyword)
+    const extraVisual = Math.min(visualOnly.length - preferredVisual, spareSlots)
+    const extraKeyword = Math.min(keywordOnly.length - preferredKeyword, spareSlots - extraVisual)
+    const chosenVisual = visualOnly.slice(0, preferredVisual + extraVisual)
+    const chosenKeyword = keywordOnly.slice(0, preferredKeyword + extraKeyword)
     const merged: RetrievedPhoto[] = both.map(photo => ({ ...photo, retrievalSource: 'both' }))
-    for (let index = 0; index < Math.max(visualOnly.length, keywordOnly.length); index++) {
-      const visual = visualOnly[index], keyword = keywordOnly[index]
+    for (let index = 0; index < Math.max(chosenVisual.length, chosenKeyword.length); index++) {
+      const visual = chosenVisual[index], keyword = chosenKeyword[index]
       if (visual) merged.push({ ...visual, retrievalSource: 'visual' })
       if (keyword) merged.push({ ...keyword, retrievalSource: 'keyword' })
     }
@@ -805,6 +1035,7 @@ export class SourcingTasks {
   private async launchRelated(run: Run, config: CuratorConfig, vision: StructuredVisionProvider, actor: DomainActor, api: SourcingGallerySession, seedPhotoId: string) {
     const cancel = new AbortController(), signal = AbortSignal.any([this.lifetime.signal, cancel.signal, AbortSignal.timeout(config.limits.deadlineMs)])
     run.status = 'running'
+    run.activity = { phase: 'searching', text: '', updatedAt: new Date().toISOString(), activeRequests: 0 }
     delete run.issue
     await this.save(runPrefix + run.id, run)
     const entry = { cancel, work: Promise.resolve() }
@@ -841,7 +1072,7 @@ export class SourcingTasks {
         }
         if (collected.length >= target || !pageSkipped || nextCursor === null || attempt >= limits.sourcingDuplicateSkipPages) break
       }
-      const photos = rankByOrientation(collected, run.orientation).slice(0, target)
+      const photos = rankRunCandidates(run, collected).slice(0, target)
       const inputs: CandidateInput[] = photos.map(photo => ({ key: photo.id, name: (photo.title.trim() || String(photo.id)).slice(0, 160), photo: { ...photo, retrievalSource: 'related' } }))
       const pending = this.buildPendingCandidates(run, inputs, capacity, signal, actor)
       await this.save(runPrefix + run.id, run)
@@ -868,14 +1099,15 @@ export class SourcingTasks {
         }
         firstPage = false
         const pageNumber = run.nextPage
-        const page = api ? await this.fetchOnlineBatch(run, config, api, actor, capacity, signal) : undefined
+        const page = api ? await this.executions.trackOperation(run, run.relatedSeedPhotoId ? 'search-related' : 'search-images', toJson({ query: run.query, mode: run.searchMode ?? 'keyword', page: run.nextPage, orientation: run.orientation, seedPhotoId: run.relatedSeedPhotoId }), signal,
+          async () => await this.fetchOnlineBatch(run, config, api, actor, capacity, signal), result => toJson({ candidateCount: result.items.length, skippedDuplicateCount: run.skippedDuplicateCount ?? 0, nextPage: run.nextPage })) : undefined
         const inputs: CandidateInput[] = page ? page.items.map(photo => ({ key: photo.id, name: (photo.title.trim() || String(photo.id)).slice(0, 160), photo })) : files.map(file => ({ key: file.path, name: file.name, file }))
         const pending = this.buildPendingCandidates(run, inputs, capacity, signal, actor)
         await this.save(runPrefix + run.id, run)
         await this.reviewCandidates(run, config, vision, actor, api, pending, signal, serialize, claimVision, autoPaginate ? run.targetPassedCount : undefined)
         signal.throwIfAborted()
-        run.nextPage = pageNumber + 1
-        run.hasMore = !!page && hasSearchSupply(run) && run.nextPage <= limits.maxSearchPages && run.candidates.length < limits.maxCandidates && run.visionCalls < limits.maxVisionCalls && run.reservedBytes < limits.maxDownloadBytes
+        if (!run.relatedSeedPhotoId) run.nextPage = pageNumber + 1
+        run.hasMore = !!page && hasSearchSupply(run) && (!!run.relatedSeedPhotoId || run.nextPage <= limits.maxSearchPages) && run.candidates.length < limits.maxCandidates && run.visionCalls < limits.maxVisionCalls && run.reservedBytes < limits.maxDownloadBytes
         if (!autoPaginate || !run.targetPassedCount || passedCount(run) >= run.targetPassedCount || !run.hasMore || !pending.length) break
       } while (api)
       await this.finish(run, 'complete')
@@ -904,6 +1136,7 @@ export class SourcingTasks {
 
   private buildPendingCandidates(run: Run, inputs: CandidateInput[], capacity: number, signal: AbortSignal, actor: DomainActor): PendingCandidate[] {
     const seen = new Set(run.candidates.map(item => item.sourceKey))
+    if (run.relatedSeedPhotoId) seen.add(contentDigest(run.relatedSeedPhotoId))
     // Read after retrieval, immediately before synchronous claiming: another run may have finished its review meanwhile.
     const external = run.mode === 'unsplash-api' ? this.buildExternalSkipSet(run, actor) : new Set<string>()
     const skipped = new Set<string>()
@@ -919,7 +1152,7 @@ export class SourcingTasks {
       }
       seen.add(key)
       const photo = 'photo' in input ? input.photo : undefined
-      const candidate: Candidate = { id: sourcingCandidateSchema.shape.id.parse(randomUUID()), name: input.name, status: 'pending', sourceKey: key, ...(photo ? { ...(photo.retrievalSource ? { retrievalSource: photo.retrievalSource } : {}), galleryPhoto: { id: photo.id, title: photo.title, thumbnailUrl: photo.thumbnailUrl, referenceUrl: photo.referenceUrl, ...(photo.originalUrl ? { originalUrl: photo.originalUrl } : {}), pageUrl: photo.pageUrl, photographer: photo.photographer, photographerUrl: photo.photographerUrl, premium: photo.premium }, preview: galleryPreviewPath(photo.thumbnailUrl), ...(photo.photographer.trim() ? { photographer: photo.photographer.trim().slice(0, 160) } : {}), photoUrl: photo.pageUrl, photographerUrl: photo.photographerUrl } : {}) }
+      const candidate: Candidate = { id: sourcingCandidateSchema.shape.id.parse(randomUUID()), name: input.name, status: 'pending', createdAt: new Date().toISOString(), sourceKey: key, ...(photo ? { ...(photo.retrievalSource ? { retrievalSource: photo.retrievalSource } : {}), galleryPhoto: { id: photo.id, title: photo.title, thumbnailUrl: photo.thumbnailUrl, referenceUrl: photo.referenceUrl, ...(photo.originalUrl ? { originalUrl: photo.originalUrl } : {}), pageUrl: photo.pageUrl, photographer: photo.photographer, photographerUrl: photo.photographerUrl, premium: photo.premium }, preview: galleryPreviewPath(photo.thumbnailUrl), ...(photo.photographer.trim() ? { photographer: photo.photographer.trim().slice(0, 160) } : {}), photoUrl: photo.pageUrl, photographerUrl: photo.photographerUrl } : {}) }
       run.candidates.push(candidate)
       pending.push({ input, photo, candidate })
     }
@@ -943,7 +1176,8 @@ export class SourcingTasks {
           const job = pending[cursor++]!
           const { input, photo, candidate } = job
           try {
-            const saved = photo && api ? await this.importPreview(api, photo, run, config, actor, signal, serialize) : 'file' in input ? await this.importLocal(input.file, actor, signal) : undefined
+            const saved = photo && api ? await this.executions.trackOperation(run, 'download-preview', { photoId: photo.id }, signal,
+              async () => await this.importPreview(api, photo, run, config, actor, signal, serialize), saved => ({ imageVersionId: saved.image.id, bytes: saved.image.blob.byteLength }), candidate) : 'file' in input ? await this.importLocal(input.file, actor, signal) : undefined
             if (!saved) throw unavailable('The candidate image is unavailable.')
             const stage = photo ? 'preview' : 'original'
             await this.save(sourcingImageManifestKey(saved.image.id), { runId: run.id, policyVersion: sourcingPolicyVersion }, saved.records)
@@ -954,11 +1188,12 @@ export class SourcingTasks {
               candidate.reviewStage = stage
               await this.save(runPrefix + run.id, run)
             })
-            const review = await this.review(vision, config, saved.image, stage, run.skill.criteria, signal, references, photo ? effort : undefined, claimVision)
+            const review = await this.review(vision, config, saved.image, stage, run.skill.criteria, signal, references, photo ? effort : undefined, claimVision, { run, candidate })
             await serialize(async () => {
               signal.throwIfAborted()
               candidate.review = review
               candidate.status = sourcingStatus(review)
+              candidate.reviewedAt = new Date().toISOString()
               await this.save(runPrefix + run.id, run)
             })
             signal.throwIfAborted()
@@ -987,8 +1222,14 @@ export class SourcingTasks {
 
   private async finish(run: Run, status: Run['status']) {
     run.status = status
+    run.activity = this.executions.activity(run)
+    if (run.relatedSeedPhotoId) {
+      const limits = run.frozenConfig.limits
+      run.hasMore = hasSearchSupply(run) && run.candidates.length < limits.maxCandidates && run.visionCalls < limits.maxVisionCalls && run.reservedBytes < limits.maxDownloadBytes
+    }
     for (const candidate of run.candidates) if (candidate.status === 'pending') { candidate.status = 'error'; candidate.issue = status === 'stopped' ? 'cancelled' : 'review-interrupted' }
     await this.save(runPrefix + run.id, run)
+    this.executions.releaseRun(run.id)
   }
 
   private async importLocal(file: LocalFile, actor: DomainActor, signal: AbortSignal) {
@@ -1037,6 +1278,11 @@ export class SourcingTasks {
   }
 
   private async reviewReferences(skill: Skill, config: CuratorConfig, actor: DomainActor, signal: AbortSignal, runId: string): Promise<VisionImage[]> {
+    return await this.executions.trackOperation({ id: sourcingRunSchema.shape.id.parse(runId) }, 'load-references', { skillId: skill.id, sampleCount: skill.samples.length }, signal,
+      async () => await this.loadReviewReferences(skill, config, actor, signal, runId), images => ({ imageCount: images.length }))
+  }
+
+  private async loadReviewReferences(skill: Skill, config: CuratorConfig, actor: DomainActor, signal: AbortSignal, runId: string): Promise<VisionImage[]> {
     const limit = config.vision.supportsMultipleImages ? Math.min(config.limits.sourcingReviewReferenceSamples, Math.max(0, config.limits.maxReferenceImages - 1)) : 0
     const rank = (sample: Skill['samples'][number]) => sample.grade === 'S' ? 0 : sample.grade === 'A' ? 1 : 2
     const positives = skill.samples.filter(sample => sample.role === 'positive').sort((a, b) => rank(a) - rank(b))
@@ -1060,35 +1306,42 @@ export class SourcingTasks {
     return images
   }
 
-  private async ask<T>(vision: StructuredVisionProvider, config: CuratorConfig, operation: SourcingVisionOperation, input: Pick<VisionInput, 'images' | 'taskBrief' | 'usage' | 'reasoningEffort'>, schema: z.ZodType<T>, signal: AbortSignal, claimVision?: () => Promise<void>): Promise<T> {
+  private async ask<T>(vision: StructuredVisionProvider, config: CuratorConfig, operation: SourcingVisionOperation, input: Pick<VisionInput, 'images' | 'taskBrief' | 'usage' | 'reasoningEffort'>, schema: z.ZodType<T>, signal: AbortSignal, claimVision?: () => Promise<void>, owner?: { run: Run; candidate: Candidate; stage: SourcingStage; imageVersionId: string }): Promise<T> {
     let outputRepair: VisionInput['outputRepair']
+    const checkpointActivity = async () => {
+      if (!owner) return
+      owner.run.activity = this.executions.activity(owner.run)
+      await this.save(runPrefix + owner.run.id, owner.run)
+    }
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted()
       await claimVision?.()
       const request: VisionInput = { ...input, requestId: randomUUID(), rules: [], ...(outputRepair ? { outputRepair } : {}) }
-      const descriptor = vision.describeRequest(request, operation), key = `sourcing:request:${request.requestId}`
-      const base = { schemaVersion: 1, descriptor, createdAt: new Date().toISOString(), attempt }
-      let metadata: Json | undefined
-      await this.save(key, base)
+      const descriptor = vision.describeRequest(request, operation)
+      const execution = await this.executions.start(descriptor, attempt, config, owner ? { runId: owner.run.id, candidateId: owner.candidate.id, imageVersionId: owner.imageVersionId, label: owner.candidate.name, stage: owner.stage } : undefined, outputRepair?.requestId)
       try {
-        const raw = await vision.sourcing(request, operation, { ...this.bounds(config, signal), onMetadata: async value => { metadata = value; await this.save(key, { ...base, metadata }) } })
+        await checkpointActivity()
+        const raw = await vision.sourcing(request, operation, {
+          ...this.bounds(config, signal), onOutput: execution.onOutput,
+          onMetadata: async value => { await execution.onMetadata(value); await checkpointActivity() },
+        })
+        signal.throwIfAborted()
         const parsed = schema.safeParse(raw)
         if (!parsed.success) throw new MediaError('vision-invalid-output', 'sourcing-review', true, 'Vision returned an invalid sourcing response.', 'Retry within the sourcing review budget.', { modelOutput: raw, issues: parsed.error.issues.map(issue => `${issue.code}:${issue.path.join('.')}:${issue.message}`) })
-        await this.save(key, { ...base, ...(metadata === undefined ? {} : { metadata }), result: parsed.data })
+        await execution.complete(parsed.data)
+        await checkpointActivity()
         return parsed.data
       } catch (error) {
-        const diagnostics = error instanceof MediaError ? error.diagnostics : undefined
-        const raw = diagnostics?.modelOutput
-        const text = raw && typeof raw === 'object' && 'rawText' in raw && typeof raw.rawText === 'string' ? raw.rawText : JSON.stringify(raw) ?? ''
-        await this.save(key, { ...base, ...(metadata === undefined ? {} : { metadata }), issue: safeFailure(error).code, ...(diagnostics ? { diagnostics: { issues: diagnostics.issues, rawTextPreview: text.slice(0, 2000) } } : {}) })
+        await execution.fail(error, signal.aborted)
+        await checkpointActivity()
         if (signal.aborted || !(error instanceof MediaError) || error.code !== 'vision-invalid-output' || attempt >= config.limits.sourcingOutputRepairAttempts) throw error
-        outputRepair = { requestId: request.requestId, issues: diagnostics?.issues ?? [error.code] }
+        outputRepair = { requestId: request.requestId, issues: error.diagnostics?.issues ?? [error.code] }
       }
     }
   }
 
-  private async review(vision: StructuredVisionProvider, config: CuratorConfig, image: ImageVersion, stage: SourcingStage, criteria: SourcingCriteria | undefined, signal: AbortSignal, references: readonly VisionImage[] = [], reasoningEffort?: string, claimVision?: () => Promise<void>) {
-    const review = await this.ask(vision, config, 'sourcing-review', { taskBrief: `Review the exact ${stage} image.`, usage: { stage, policyVersion: sourcingPolicyVersion, criteria }, images: [await this.visionImage(image, stage, signal), ...(criteria ? references.filter(reference => reference.imageVersionId !== image.id) : [])], ...(reasoningEffort ? { reasoningEffort } : {}) }, sourcingReviewOutputSchema, signal, claimVision)
+  private async review(vision: StructuredVisionProvider, config: CuratorConfig, image: ImageVersion, stage: SourcingStage, criteria: SourcingCriteria | undefined, signal: AbortSignal, references: readonly VisionImage[] = [], reasoningEffort?: string, claimVision?: () => Promise<void>, owner?: { run: Run; candidate: Candidate }) {
+    const review = await this.ask(vision, config, 'sourcing-review', { taskBrief: `Review the exact ${stage} image.`, usage: { stage, policyVersion: sourcingPolicyVersion, criteria }, images: [await this.visionImage(image, stage, signal), ...(criteria ? references.filter(reference => reference.imageVersionId !== image.id) : [])], ...(reasoningEffort ? { reasoningEffort } : {}) }, sourcingReviewOutputSchema, signal, claimVision, owner ? { ...owner, stage, imageVersionId: image.id } : undefined)
     if (stage !== 'preview') {
       const key = this.reviewKey(stage, image), prior = this.deps.domain.repository.manifest(key)
       const previous = prior ? sourcingReviewSchema.parse(prior.state) : undefined
@@ -1149,23 +1402,26 @@ export class SourcingTasks {
         const vision = await this.deps.vision(config)
         let image: ImageVersion
         if ((candidate.galleryPhoto || candidate.photo) && candidate.reviewStage !== 'original') {
-          const session = await this.requireUnsplash(config)
-          const photo = candidate.galleryPhoto ?? await session.api.photo(candidate.photo!.id, this.bounds(config, signal))
-          const originalUrl = photo.originalUrl ?? await session.api.download(photo.id, this.bounds(config, signal), photo.referenceUrl)
-          const bounds = await this.reserve(run, config, signal, true)
-          const original = await this.readGalleryImage(session, originalUrl, bounds)
-          run.reservedBytes -= bounds.maxBytes - original.bytes.length
-          const saved = await this.importUnsplash(original, photo, session.accountIdentity, actor, signal, true)
-          await this.save(sourcingImageManifestKey(saved.image.id), { runId: run.id, policyVersion: sourcingPolicyVersion }, saved.records)
-          image = saved.image
+          image = await this.executions.trackOperation(run, 'download-original', { photoId: candidate.galleryPhoto?.id ?? candidate.photo!.id }, signal, async () => {
+            const session = await this.requireUnsplash(config)
+            const photo = candidate.galleryPhoto ?? await session.api.photo(candidate.photo!.id, this.bounds(config, signal))
+            const originalUrl = photo.originalUrl ?? await session.api.download(photo.id, this.bounds(config, signal), photo.referenceUrl)
+            const bounds = await this.reserve(run, config, signal, true)
+            const original = await this.readGalleryImage(session, originalUrl, bounds)
+            run.reservedBytes -= bounds.maxBytes - original.bytes.length
+            const saved = await this.importUnsplash(original, photo, session.accountIdentity, actor, signal, true)
+            await this.save(sourcingImageManifestKey(saved.image.id), { runId: run.id, policyVersion: sourcingPolicyVersion }, saved.records)
+            return saved.image
+          }, image => ({ imageVersionId: image.id, bytes: image.blob.byteLength }), candidate)
         } else {
           image = this.deps.domain.authorizedImage(candidate.imageId, actor).image
         }
-        candidate.review = await this.review(vision, config, image, 'original', run.skill.criteria, signal, references, undefined, claimVision)
+        candidate.review = await this.review(vision, config, image, 'original', run.skill.criteria, signal, references, undefined, claimVision, { run, candidate })
         candidate.reviewStage = 'original'
         candidate.imageId = image.id
         candidate.styleAccepted = false
         candidate.status = sourcingStatus(candidate.review)
+        candidate.reviewedAt = new Date().toISOString()
         await this.save(runPrefix + run.id, run)
       }
       if (!candidate.review?.adaptation || sourcingStatus(candidate.review, candidate.styleAccepted) !== 'passed') throw conflict('An original needs review or violates the admission rules.')

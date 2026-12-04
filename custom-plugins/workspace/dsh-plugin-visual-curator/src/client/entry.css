@@ -228,6 +228,7 @@
 .vc-workbench button, .vc-workbench input, .vc-workbench select, .vc-workbench textarea { font-family: inherit; }
 .vc-workbench input::placeholder { color: var(--dsw-alias-label-secondary); }
 .vc-workbench button { max-width: 100%; }
+:where(.vc-sourcing-nav-item) { background: transparent; border: 0; }
 .vc-workbench button > svg { flex-shrink: 0; }
 .vc-workbench .vc-primary-action, .vc-create-form .vc-primary-action { background: var(--vc-accent); color: var(--dsw-alias-bg-base); border: 0; }
 @media (hover: hover) {

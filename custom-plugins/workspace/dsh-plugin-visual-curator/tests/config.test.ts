@@ -26,15 +26,32 @@ test('only current settings default the passive image catalog failure cache', ()
   for (const imageCatalogFailureTtlMs of [-1, 0.5, 300_001]) assert.throws(() => resolveConfig({ limits: { imageCatalogFailureTtlMs } }))
 })
 
-test('sourcing retrieval defaults and explicit choices share the current limits', () => {
-  const current = resolveCurrentConfig({})
-  assert.equal(current.limits.sourcingDefaultSearchMode, 'hybrid')
-  assert.equal(current.limits.sourcingDefaultTargetPassedCount, 10)
-  assert.equal(current.limits.sourcingVisualSeedLimit, 3)
-  const chosen = resolveCurrentConfig({ limits: { sourcingDefaultSearchMode: 'keyword', sourcingDefaultTargetPassedCount: 7, sourcingVisualSeedLimit: 2 } })
-  assert.equal(chosen.limits.sourcingDefaultSearchMode, 'keyword')
-  assert.equal(chosen.limits.sourcingDefaultTargetPassedCount, 7)
-  assert.equal(chosen.limits.sourcingVisualSeedLimit, 2)
+test('visual retrieval defaults apply to current configuration and preserve explicit choices', () => {
+  const legacy = resolveConfig({})
+  const keys = ['searchVisualSeedLimit', 'searchRelatedSeedMinSimilarity', 'searchRelatedPerSeedLimit'] as const
+  for (const key of keys) assert.equal(Object.hasOwn(legacy.limits, key), false)
+  assert.equal(Object.hasOwn(legacy.source.unsplash, 'searchOrderBy'), false)
+
+  const current = resolveCurrentConfig(legacy)
+  assert.deepEqual(keys.map(key => current.limits[key]), [4, 0.7, 8])
+  assert.equal(current.source.unsplash.searchOrderBy, 'relevant')
+
+  const input = { limits: { searchVisualSeedLimit: 0, searchRelatedSeedMinSimilarity: 0, searchRelatedPerSeedLimit: 2 }, source: { unsplash: { searchOrderBy: 'editorial' } } }
+  for (const resolve of [resolveConfig, resolveCurrentConfig]) {
+    const chosen = resolve(input)
+    assert.deepEqual(keys.map(key => chosen.limits[key]), [0, 0, 2])
+    assert.equal(chosen.source.unsplash.searchOrderBy, 'editorial')
+  }
+})
+
+test('hybrid sourcing defaults to a visual majority and preserves explicit or frozen ratios', () => {
+  for (const resolve of [resolveConfig, resolveCurrentConfig]) {
+    assert.equal(resolve({}).limits.sourcingHybridVisualRatio, 0.65)
+    assert.equal(resolve({ limits: { sourcingHybridVisualRatio: 0.5 } }).limits.sourcingHybridVisualRatio, 0.5)
+    for (const sourcingHybridVisualRatio of [0, 0.95]) assert.throws(() => resolve({ limits: { sourcingHybridVisualRatio } }))
+  }
+  const frozen = resolveConfig({ limits: { sourcingHybridVisualRatio: 0.5 } })
+  assert.equal(resolveCurrentConfig(frozen).limits.sourcingHybridVisualRatio, 0.5)
 })
 
 test('original imports default to 100 MiB without changing explicit limits or vision budgets', () => {

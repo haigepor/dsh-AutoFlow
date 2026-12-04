@@ -35,9 +35,9 @@ async function importSkillSamples(scaffold: Awaited<ReturnType<typeof launchWebS
 }
 
 function visibleSampleNames(track: Locator) {
-  return track.evaluate((list) => {
+  return track.evaluate(list => {
     const bounds = list.getBoundingClientRect()
-    return [...list.querySelectorAll('button')].filter((button) => {
+    return [...list.querySelectorAll('button')].filter(button => {
       const rect = button.getBoundingClientRect()
       return rect.width > 0 && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1
     }).map(button => button.textContent?.trim())
@@ -235,17 +235,28 @@ it('opens the five-view Visual Curator sourcing workbench with desktop inspector
   const settings = workbench.locator('.vc-sourcing-settings-page')
   const tabs = settings.getByRole('tablist').first()
   const visionTab = tabs.getByRole('tab', { name: '视觉模型' })
+  const unsplashTab = tabs.getByRole('tab', { name: 'Unsplash API' })
   await visionTab.waitFor()
-  expect(await tabs.getByRole('tab').count()).toBe(3)
+  expect(await tabs.getByRole('tab').count()).toBe(4)
   expect(await visionTab.getAttribute('aria-selected')).toBe('true')
   expect(await settings.locator('input[type="password"]:visible').count()).toBe(0)
   await capture('settings-vision-desktop')
+  await unsplashTab.click()
+  const provider = settings.locator('.vc-sourcing-provider')
+  await provider.getByRole('heading', { name: /Unsplash/ }).waitFor()
+  expect(await provider.locator('input[type="password"]').count()).toBe(1)
+  expect(await provider.getByRole('switch').count()).toBe(0)
+  await capture('settings-unsplash-desktop')
   await tabs.getByRole('tab', { name: '图库来源' }).click()
   await settings.locator('.vc-gallery-settings').waitFor()
+  await provider.waitFor({ state: 'hidden' })
   await capture('settings-source-desktop')
   await tabs.getByRole('tab', { name: '生图来源' }).click()
   await settings.locator('.vc-image-settings-grid').waitFor()
 
+  await search.click()
+  await workbench.getByRole('button', { name: '配置 Unsplash' }).click()
+  expect(await unsplashTab.getAttribute('aria-selected')).toBe('true')
   await search.click()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect.poll(() => workbench.evaluate(element => element.scrollWidth <= element.clientWidth), settle).toBe(true)
@@ -265,8 +276,7 @@ it('opens the five-view Visual Curator sourcing workbench with desktop inspector
   await capture('skills-mobile')
   await viewAll.click()
   await gallery.waitFor()
-  await expect.poll(() => gallery.evaluate(element => element.scrollWidth <= element.clientWidth
-    && element.getBoundingClientRect().right <= window.innerWidth), settle).toBe(true)
+  await expect.poll(() => gallery.evaluate(element => element.scrollWidth <= element.clientWidth && element.getBoundingClientRect().right <= window.innerWidth), settle).toBe(true)
   await capture('skills-gallery-mobile')
   await page.keyboard.press('Escape')
   await gallery.waitFor({ state: 'hidden' })

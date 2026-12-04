@@ -51,8 +51,8 @@ const pickedFilesSchema = z.object({
 })
 const failureSchema = z.object({ code: z.string() })
 const detailFields = [
-  ['subject', 'sourcingSkillSubject', 3], ['composition', 'sourcingSkillComposition', 3], ['lighting', 'sourcingSkillLighting', 2],
-  ['color', 'sourcingSkillColor', 2], ['negatives', 'sourcingSkillNegatives', 2], ['markdown', 'sourcingSkillMarkdown', 5],
+  ['subject', 'sourcingSkillSubject', 5], ['composition', 'sourcingSkillComposition', 5], ['lighting', 'sourcingSkillLighting', 4],
+  ['color', 'sourcingSkillColor', 4], ['negatives', 'sourcingSkillNegatives', 4], ['markdown', 'sourcingSkillMarkdown', 9],
 ] as const
 
 function draftFrom(criteria: SourcingCriteria): Draft {
@@ -67,16 +67,28 @@ export async function pickSourcingFiles(actions: Pick<WorkbenchActions, 'pickLoc
   return picked.files.map(({ path, name }) => ({ path, name }))
 }
 
-/** @param error Host error from a sourcing mutation. @param fallback Localized failure key. @returns The conflict key when the Host rejected a stale request. */
+/** @param error Host error from a sourcing mutation. @param fallback Localized failure key. @returns A localized stale-request or task-limit key, otherwise the supplied fallback. */
 export function sourcingFailure(error: unknown, fallback: Parameters<WorkbenchText>[0]): Parameters<WorkbenchText>[0] {
   const code = failureSchema.safeParse(error).data?.code
-  return code === 'revision-conflict' ? 'sourcingConflict' : fallback
+  if (code === 'revision-conflict') return 'sourcingConflict'
+  if (code === 'SOURCING_RUN_LIMIT') return 'sourcingRunLimit'
+  return fallback
 }
 
 /** @param React Shared React runtime. @param ui Shared controls. @returns The Style Skill library and editor. */
 export function createSourcingSkills(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives')) {
   const { Button, Input, TextArea, Modal, SegmentedTabs, Tag, StateDot, Tooltip } = ui
   const SelectField = createSelectField(React, ui)
+
+  function SampleCardMenu({ sample, disabled, t, onGrade, onRemove }: { sample: Sample; disabled: boolean; t: WorkbenchText; onGrade(grade: Grade | null): void; onRemove(): void }) {
+    const [open, setOpen] = React.useState(false)
+    return <ui.Menu portal align="end" compact autoFocus open={open} onClose={() => setOpen(false)} selectedId={sample.grade ?? 'ungraded'} items={[
+      { type: 'label', id: 'grade-heading', text: t('sourcingSkillSampleGradeLabel') },
+      ...gradeOptions.map(value => ({ id: value, label: gradeLabel(value, t), disabled })),
+      { type: 'separator', id: 'remove-sep' },
+      { id: 'remove', label: t('sourcingRemoveSample'), icon: <ui.IconTrashOutlineRegular size={14} />, danger: true, disabled },
+    ]} onSelect={value => { setOpen(false); if (value === 'remove') onRemove(); else if (value === 'ungraded') onGrade(null); else if (value === 'S' || value === 'A') onGrade(value) }} anchor={<Button type="button" size="sm" variant="ghost" className="vc-skills-card-menu-btn" disabled={disabled} title={t('sourcingSampleActions').replace('{name}', () => sample.name)} aria-label={t('sourcingSampleActions').replace('{name}', () => sample.name)} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(current => !current)}><ui.IconEllipsisOutlineRegular size={14} /></Button>} />
+  }
 
   function SamplePreviewImage({ src, name, t }: { src: string; name: string; t: WorkbenchText }) {
     const [status, setStatus] = React.useState<'loading' | 'ready' | 'error'>('loading')
@@ -115,6 +127,8 @@ export function createSourcingSkills(React: typeof import('react'), ui: typeof i
   }) {
     const [chosen, setChosen] = React.useState<SourcingSkill['id'] | 'new' | null>(null)
     const [edit, setEdit] = React.useState<{ id: SourcingSkill['id'] | 'new'; revision?: number; value: Draft }>()
+    const [editing, setEditing] = React.useState(false)
+    const isEditing = chosen === 'new' || editing
     const [tab, setTab] = React.useState<'criteria' | 'samples'>('criteria')
     const [role, setRole] = React.useState<SampleRole>('positive')
     const [importGrade, setImportGrade] = React.useState<Grade>('S')
@@ -167,6 +181,7 @@ export function createSourcingSkills(React: typeof import('react'), ui: typeof i
     function choose(id: SourcingSkill['id'] | 'new' | null) {
       if (id === null) rosterReturnId.current = chosen
       setChosen(id)
+      setEditing(id === 'new')
       setHistoryNotice(undefined)
       setEdit(undefined)
       setDraftReady(false)
@@ -193,6 +208,7 @@ export function createSourcingSkills(React: typeof import('react'), ui: typeof i
     }, [chosen, skill, preview, confirmation, pending])
 
     function change(field: keyof Draft, value: string) {
+      if (!isEditing) return
       setEdit({ id: editorId, ...(revision !== undefined ? { revision } : {}), value: { ...draft, [field]: value } })
     }
 
@@ -269,6 +285,7 @@ export function createSourcingSkills(React: typeof import('react'), ui: typeof i
         signal.throwIfAborted()
         setEdit({ id: skill.id, revision: skill.revision, value: { ...draftFrom(criteria), name: draft.name } })
         setDraftReady(true)
+        setEditing(true)
         setTab('criteria')
       })
     }
@@ -384,7 +401,9 @@ export function createSourcingSkills(React: typeof import('react'), ui: typeof i
         </div>
         <div className="vc-skills-detail-actions">
           {skill && <Button size="sm" variant={hasDraft ? 'outline' : 'primary'} disabled={working || hasDraft} onClick={() => onUseSkill(skill)}>{t('sourcingUseSkill')}</Button>}
-          <Button size="sm" variant={hasDraft || !skill ? 'primary' : 'outline'} type="submit" form={`${editorKey}-form`} disabled={working || (parsed.success && !changed)} aria-busy={pending === 'save'}>{pending === 'save' && <StateDot state="ongoing" />}{t(skill ? 'sourcingSkillSave' : 'sourcingSkillCreate')}</Button>
+          {skill && !isEditing && <Button size="sm" variant="outline" disabled={working} onClick={() => { setError(undefined); setEditing(true) }}><ui.IconEditOutlineRegular size={14} aria-hidden="true" />{t('sourcingSkillEdit')}</Button>}
+          {skill && isEditing && <Button size="sm" variant="ghost" disabled={working} onClick={() => { setEdit(undefined); setDraftReady(false); setError(undefined); setEditing(false) }}>{t('sourcingSkillCancelEdit')}</Button>}
+          {isEditing && <Button size="sm" variant={hasDraft || !skill ? 'primary' : 'outline'} type="submit" form={`${editorKey}-form`} disabled={working || (parsed.success && !changed)} aria-busy={pending === 'save'}>{pending === 'save' && <StateDot state="ongoing" />}{t(skill ? 'sourcingSkillSave' : 'sourcingSkillCreate')}</Button>}
           {skill && <Button size="sm" variant="ghost" disabled={working} onClick={() => { setError(undefined); setConfirmation('reset-history') }}>{t('sourcingResetHistory')}</Button>}
           {skill && (isBuiltinSourcingSkill(skill.id) ? <Button size="sm" variant="ghost" disabled={working} onClick={() => { setError(undefined); setConfirmation('reset') }}>{t('sourcingSkillReset')}</Button>
             : <Button size="sm" variant="ghost" disabled={working} onClick={() => { setError(undefined); setConfirmation('delete') }}>{t('sourcingSkillDelete')}</Button>)}
@@ -401,50 +420,48 @@ export function createSourcingSkills(React: typeof import('react'), ui: typeof i
         {stripSamples.length > 0 && <section className="vc-skills-detail-section vc-skills-sample-strip"><header><h3>{t('sourcingSkillSamples')}</h3><span className="vc-skills-strip-summary">{gradeSummary(samples)}</span><Button size="sm" variant="ghost" onClick={() => setTab('samples')}>{t('sourcingSkillManageSamples').replace('{count}', String(samples.length))}<ui.IconChevronRightOutlineRegular size={14} /></Button></header>
           <ul className="vc-skills-sample-strip-grid">{stripSamples.map(sample => <li key={sample.imageId} data-grade={sample.grade ?? 'ungraded'}><SampleThumbnail sample={sample} t={t} onOpen={opener => openPreview(sample, 'strip', opener)} /><span className="vc-skills-strip-badge">{t(sample.role === 'positive' ? 'sourcingPositive' : 'sourcingNegative')} · {gradeLabel(sample.grade ?? 'ungraded', t)}</span></li>)}</ul>
         </section>}
-        <form id={`${editorKey}-form`} className="vc-skills-editor" noValidate onSubmit={event => { event.preventDefault(); void save() }}>
+        <form id={`${editorKey}-form`} className="vc-skills-editor" data-readonly={!isEditing || undefined} noValidate onSubmit={event => { event.preventDefault(); void save() }}>
           <section className="vc-skills-card">
             <h3>{t('sourcingSkillBasics')}</h3>
-            <div className="vc-skills-field"><label htmlFor={`${editorKey}-name`}>{t('sourcingSkillName')}</label><Input id={`${editorKey}-name`} required maxLength={160} disabled={working} value={draft.name} onChange={event => change('name', event.target.value)} /></div>
-            <div className="vc-skills-field">
+            <div className="vc-skills-field"><label htmlFor={`${editorKey}-name`}>{t('sourcingSkillName')}</label><Input id={`${editorKey}-name`} required maxLength={160} disabled={working} readOnly={!isEditing} value={draft.name} onChange={event => change('name', event.target.value)} /></div>
+            <div className="vc-skills-field" data-field="queries">
               <div className="vc-skills-field-head"><label htmlFor={`${editorKey}-queries-input`}>{t('sourcingSkillQueries')}</label><span>{t('sourcingSkillQueryLimitCounter').replace('{count}', String(uniqueQueries.length))}</span></div>
               <small id={`${editorKey}-queries-hint`} className="vc-sourcing-muted">{t('sourcingSkillQueriesHint')}</small>
-              <TextArea id={`${editorKey}-queries-input`} required rows={3} maxLength={1931} disabled={working} aria-describedby={`${editorKey}-queries-hint`} value={draft.queries} onChange={event => change('queries', event.target.value)} />
+              <TextArea id={`${editorKey}-queries-input`} required rows={4} maxLength={1931} disabled={working} readOnly={!isEditing} aria-describedby={`${editorKey}-queries-hint`} value={draft.queries} onChange={event => change('queries', event.target.value)} />
               <div className="vc-skills-query-chips">{uniqueQueries.slice(0, 12).map(query => <Tag key={query} tone="neutral">{query}</Tag>)}</div>
             </div>
           </section>
           <section className="vc-skills-card"><div className="vc-sourcing-heading"><h3>{t('sourcingSkillCriteria')}</h3><p>{t('sourcingSkillCriteriaHint')}</p></div>
-            <div className="vc-skills-criteria-grid">{detailFields.map(([field, label, rows]) => <div key={field} className={`vc-skills-field${field === 'negatives' || field === 'markdown' ? ' vc-skills-field-full' : ''}`}><label htmlFor={`${editorKey}-${field}`}>{t(label)}</label>
-              <TextArea id={`${editorKey}-${field}`} rows={rows} maxLength={field === 'markdown' ? 8000 : 2000} disabled={working} value={draft[field]} onChange={event => change(field, event.target.value)} />
+            <div className="vc-skills-criteria-grid">{detailFields.map(([field, label, rows]) => <div key={field} data-field={field} className={`vc-skills-field${field === 'negatives' || field === 'markdown' ? ' vc-skills-field-full' : ''}`}><label htmlFor={`${editorKey}-${field}`}>{t(label)}</label>
+              <TextArea id={`${editorKey}-${field}`} rows={rows} maxLength={field === 'markdown' ? 8000 : 2000} disabled={working} readOnly={!isEditing} value={draft[field]} onChange={event => change(field, event.target.value)} />
             </div>)}</div>
           </section>
         </form>
 
       </div>
       <section id={samplesPanelId} className="vc-skills-detail-panel" role="tabpanel" aria-labelledby={`${editorKey}-tab-samples`} hidden={tab !== 'samples'}>
-        <div className="vc-skills-samples-toolbar">
+        <div className="vc-skills-samples-header"><div className="vc-skills-samples-toolbar">
           <SegmentedTabs<SampleRole> size="sm" className="vc-skills-role-tabs" label={t('sourcingSampleRole')} value={role} onChange={setRole} items={[
             { value: 'positive', label: t('sourcingPositive'), id: `${editorKey}-positive`, panelId: rolePanelId, disabled: working },
             { value: 'negative', label: t('sourcingNegative'), id: `${editorKey}-negative`, panelId: rolePanelId, disabled: working },
           ]} />
-          <div className="vc-skills-samples-actions"><span>{t('sourcingSampleImportGrade')}</span><SelectField label={t('sourcingSampleImportGrade')} value={importGrade} disabled={!skill || working} options={grades.map(value => ({ value, label: value }))} onChange={value => { if (value === 'S' || value === 'A') setImportGrade(value) }} />
+          <div className="vc-skills-samples-actions"><div className="vc-skills-import-grade"><span>{t('sourcingSampleImportGrade')}</span><SelectField label={t('sourcingSampleImportGrade')} value={importGrade} disabled={!skill || working} options={grades.map(value => ({ value, label: value }))} onChange={value => { if (value === 'S' || value === 'A') setImportGrade(value) }} /></div>
             <Button className="vc-skills-upload" size="sm" variant="outline" disabled={!skill || working} aria-busy={pending === 'sourcing-skill-add-samples'} onClick={() => { void addSamples() }}>{pending === 'sourcing-skill-add-samples' ? <StateDot state="ongoing" /> : <ui.IconUploadOutlineRegular size={14} />}{t('sourcingAddSamples')}</Button>
             <Button size="sm" variant="outline" disabled={working || !hasPositiveSample} onClick={() => { void distill() }} aria-busy={pending === 'distill'} aria-describedby={`${editorKey}-distill-hint`}>{pending === 'distill' ? <StateDot state="ongoing" /> : <ui.IconSparkleRegular size={14} />}{t('sourcingDistill')}</Button>
           </div>
         </div>
-        <p id={`${editorKey}-distill-hint`} className="vc-skills-distill-hint">{t('sourcingDistillHint')}</p>
+
+        </div>
         <div id={rolePanelId} role="tabpanel" aria-labelledby={`${editorKey}-${role}`}>
-          <div className="vc-skills-grade-filters" role="group" aria-label={t('sourcingSampleFilter')}>{gradeFilters.map(filter => <Button key={filter} size="sm" variant={filter === gallery ? 'outline' : 'ghost'} aria-pressed={filter === gallery} disabled={working} onClick={() => setGallery(filter)}>{gradeLabel(filter, t)}<span className="vc-sourcing-count">{filter === 'all' ? visibleSamples.length : visibleSamples.filter(sample => (sample.grade ?? 'ungraded') === filter).length}</span></Button>)}</div>
+          <div className="vc-skills-samples-subbar"><div className="vc-skills-grade-filters" role="group" aria-label={t('sourcingSampleFilter')}>{gradeFilters.map(filter => <Button key={filter} size="sm" variant={filter === gallery ? 'outline' : 'ghost'} aria-pressed={filter === gallery} disabled={working} onClick={() => setGallery(filter)}>{gradeLabel(filter, t)}<span className="vc-sourcing-count">{filter === 'all' ? visibleSamples.length : visibleSamples.filter(sample => (sample.grade ?? 'ungraded') === filter).length}</span></Button>)}</div><p id={`${editorKey}-distill-hint`} className="vc-skills-distill-hint">{t('sourcingDistillHint')}</p></div>
           {gallerySamples.length ? <ul className="vc-skills-library-grid">{gallerySamples.map(sample => <li key={sample.imageId} className="vc-skills-library-card" data-grade={sample.grade ?? 'ungraded'} data-role={sample.role}>
             <div className="vc-skills-library-image"><SampleThumbnail sample={sample} t={t} onOpen={opener => openPreview(sample, 'library', opener)} /><span className="vc-skills-card-grade">{gradeLabel(sample.grade ?? 'ungraded', t)}</span></div>
-            <div className="vc-skills-library-meta"><SelectField label={t('sourcingSampleGradeFor').replace('{name}', () => sample.name)} value={sample.grade ?? 'ungraded'} disabled={working} options={gradeOptions.map(value => ({ value, label: gradeLabel(value, t) }))} onChange={value => {
-              if (value === 'ungraded') void editSample(sample, null)
-              else if (value === 'S' || value === 'A') void editSample(sample, value)
-            }} /><Button size="sm" variant="ghost" disabled={working} onClick={() => { void editSample(sample) }} aria-label={t('sourcingRemoveNamedSample').replace('{name}', () => sample.name)}>{t('sourcingRemoveSample')}</Button></div>
+                         <div className="vc-skills-library-meta"><span className="vc-sourcing-sample-name" title={sample.name}>{sample.name}</span><SampleCardMenu sample={sample} disabled={working} t={t} onGrade={grade => { void editSample(sample, grade) }} onRemove={() => { void editSample(sample) }} /></div>
           </li>)}</ul> : <p className="vc-skills-samples-empty vc-sourcing-muted">{t(!skill ? 'sourcingSaveBeforeSamples' : gallery === 'all' ? 'sourcingSamplesEmpty' : 'sourcingSampleGradeEmpty')}</p>}
         </div>
 
       </section>
-      {currentSample && <Modal open onClose={closePreview} title={currentSample.name} closeLabel={t('close')} className="vc-dialog vc-sample-preview-modal" footer={<div className="vc-sample-preview-footer">
+      {currentSample && <Modal open onClose={closePreview} title={currentSample.name} closeLabel={t('close')} className="vc-dialog vc-sample-preview-modal" contentClassName="vc-sample-preview-content" footer={<div className="vc-sample-preview-footer">
         <div><Button size="sm" variant="outline" disabled={previewIndex <= 0} onClick={() => movePreview(-1)}>{t('wallpaperGalleryPrevious')}</Button><span aria-live="polite">{previewPosition}</span><Button size="sm" variant="outline" disabled={previewIndex + 1 >= sequence.length} onClick={() => movePreview(1)}>{t('wallpaperGalleryNext')}</Button></div>
         <Button variant="outline" onClick={closePreview}>{t('close')}</Button>
       </div>}>
@@ -471,7 +488,7 @@ export function createSourcingSkills(React: typeof import('react'), ui: typeof i
           </aside>
         </div>
       </Modal>}
-      {confirmation && skill && <Modal open title={t(confirmation === 'reset-history' ? 'sourcingResetHistory' : confirmation === 'reset' ? 'sourcingSkillReset' : 'sourcingSkillDelete')} closeLabel={t('close')} onClose={() => { if (!working) { setConfirmation(undefined); setError(undefined) } }} footer={<div className="vc-sourcing-row">
+      {confirmation && skill && <Modal open className="vc-sourcing-confirm-modal" title={t(confirmation === 'reset-history' ? 'sourcingResetHistory' : confirmation === 'reset' ? 'sourcingSkillReset' : 'sourcingSkillDelete')} closeLabel={t('close')} onClose={() => { if (!working) { setConfirmation(undefined); setError(undefined) } }} footer={<div className="vc-sourcing-row">
         <Button variant="outline" disabled={working} data-modal-autofocus={confirmation === 'reset-history' || undefined} onClick={() => { setConfirmation(undefined); setError(undefined) }}>{t('cancel')}</Button>
         <Button variant="primary" disabled={working} onClick={() => { void confirm() }}>{working && <StateDot state="ongoing" />}{t(confirmation === 'reset-history' ? 'sourcingResetHistory' : confirmation === 'reset' ? 'sourcingSkillReset' : 'sourcingSkillDelete')}</Button>
       </div>}>

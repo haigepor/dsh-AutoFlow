@@ -22,11 +22,18 @@ export function createWorkbenchPage(loadPreview: typeof sharedPreviewLoader.load
   style.setAttribute('data-vc-workbench-css', '')
   style.textContent = [workbenchCss, sourcingCss, flowCss, workflowCss, wallpaperPlanEditorCss].join('\n')
   let mounted = 0
-  return function WorkbenchPage(props: WorkbenchPageProps): React.ReactNode {
+  function WorkbenchStyles(): null {
+    if (!style.isConnected) document.head.append(style)
     React.useLayoutEffect(() => {
-      if (mounted++ === 0) document.head.append(style)
+      mounted += 1
+      if (!style.isConnected) document.head.append(style)
       return () => { if (--mounted === 0) style.remove() }
     }, [])
-    return React.createElement(Page, { ...props, logoImage })
+    return null
+  }
+  return function WorkbenchPage(props: WorkbenchPageProps): React.ReactNode {
+    return React.createElement(React.Fragment, null,
+      React.createElement(WorkbenchStyles),
+      React.createElement(Page, { ...props, logoImage }))
   }
 }

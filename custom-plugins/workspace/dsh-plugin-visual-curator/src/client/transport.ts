@@ -2,6 +2,10 @@
 import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { z } from 'zod'
 import { sourcingOperations } from '../shared/sourcing.ts'
+import { sourcingExecutionStreamFrameSchema, type SourcingExecutionDetail } from '../shared/sourcing-execution.ts'
+
+/** Follow one recorded request, receiving its current captured output until settlement. */
+export type FollowSourcingExecution = (request: { id: SourcingExecutionDetail['runId']; requestId: SourcingExecutionDetail['requestId'] }, receive: (detail: SourcingExecutionDetail) => void, signal: AbortSignal) => Promise<void>
 import type { ActionArgs } from './contract.ts'
 
 /** Exact compatibility vision request observed in the current batch view. */
@@ -30,7 +34,7 @@ const dataOperations = new Set([
 ])
 
 /** @param dependencies Same-origin fetch and plugin lifetime. @returns Request lane and wallpaper model stream. */
-export function createCuratorTransport(dependencies: { fetch: typeof fetch; baseUrl: string; signal: AbortSignal }): ClientTransport & { followWallpaperModel: FollowWallpaperVisionReasoning } {
+export function createCuratorTransport(dependencies: { fetch: typeof fetch; baseUrl: string; signal: AbortSignal }): ClientTransport & { followWallpaperModel: FollowWallpaperVisionReasoning; followSourcingExecution: FollowSourcingExecution } {
   return {
     async invoke(operation, args, signal) {
       const route = operation === 'local-reference-pick' ? 'local-reference' : galleryOperations.has(operation) ? 'gallery' : dataOperations.has(operation) ? 'data' : undefined
@@ -47,6 +51,26 @@ export function createCuratorTransport(dependencies: { fetch: typeof fetch; base
       if (!payload || typeof payload !== 'object' || !('ok' in payload)) throw new Error('invalid-action-response')
       if (payload.ok === true && 'value' in payload) return payload.value
       throw 'error' in payload ? payload.error : new Error('invalid-action-response')
+    },
+    async followSourcingExecution(args, receive, signal) {
+      const lifetime = new AbortController()
+      let reader: ReadableStreamDefaultReader<import('eventsource-parser').EventSourceMessage> | undefined
+      let ended = false
+      try {
+        const response = await dependencies.fetch(new URL('api/visual-curator/sourcing-execution-stream', dependencies.baseUrl), {
+          method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+          body: JSON.stringify({ operation: 'sourcing-execution-follow', args }), signal: AbortSignal.any([signal, dependencies.signal, lifetime.signal]),
+        })
+        if (!response.ok || !response.body || !/^text\/event-stream(?:;|$)/iu.test(response.headers.get('content-type') ?? '')) throw new Error('sourcing-execution-stream-unavailable')
+        reader = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream()).getReader()
+        for (;;) {
+          const frame = await reader.read()
+          if (frame.done) { ended = true; break }
+          const { detail } = sourcingExecutionStreamFrameSchema.parse(JSON.parse(frame.value.data))
+          if (detail.runId !== args.id || detail.requestId !== args.requestId) throw new Error('sourcing-execution-stream-owner-mismatch')
+          receive(detail)
+        }
+      } finally { if (!ended) lifetime.abort(); reader?.releaseLock() }
     },
     async followWallpaperModel(args, receive, signal) {
       const lifetime = new AbortController()

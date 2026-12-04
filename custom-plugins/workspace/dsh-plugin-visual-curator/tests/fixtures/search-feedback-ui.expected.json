@@ -1,0 +1,18 @@
+{
+  "capsuleInsideBody": true,
+  "keyboard": true,
+  "narrowBodyHidden": true,
+  "narrowViewportHidden": true,
+  "sessionIsolated": true,
+  "retainedOnDisconnect": true,
+  "recovered": true,
+  "scopedNavigation": true,
+  "workbenchFilters": true,
+  "sourceDiagnostic": true,
+  "detailModal": true,
+  "multiTaskAndInterrupted": true,
+  "narrowContainerAndMobile": true,
+  "liveRefreshStable": true,
+  "narrowOverflow": false,
+  "errors": []
+}
