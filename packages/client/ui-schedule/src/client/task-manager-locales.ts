@@ -168,6 +168,7 @@ export const en = {
   'card.open': 'Open',
   'card.openLabel': 'Open task details: {title}',
   'card.deleted': 'Deleted',
+  viewLoadError: 'Could not load this content. Try again.',
 } as const
 
 /** Keys registered under `schedule.manager`. */
@@ -334,6 +335,7 @@ export const zh: Record<TaskManagerKey, string> = {
   'card.open': '打开',
   'card.openLabel': '打开任务详情：{title}',
   'card.deleted': '已删除',
+  viewLoadError: '内容加载失败，请重试',
 }
 
 /** Japanese copy, checked against the English keys. */
@@ -496,6 +498,7 @@ export const ja = {
   'card.open': '開く',
   'card.openLabel': 'タスクの詳細を開く: {title}',
   'card.deleted': '削除済み',
+  viewLoadError: '内容を読み込めませんでした。もう一度お試しください。',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -659,6 +662,7 @@ export const es = {
   'status.ended': 'Finalizada',
   'status.running': 'En ejecución',
   'status.paused': 'Pausada',
+  viewLoadError: 'No se pudo cargar el contenido. Inténtalo de nuevo.',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -822,6 +826,7 @@ export const fr = {
   'status.ended': 'Terminée',
   'status.running': 'En cours',
   'status.paused': 'Suspendue',
+  viewLoadError: 'Impossible de charger le contenu. Réessayez.',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -985,6 +990,7 @@ export const de = {
   'status.ended': 'Beendet',
   'status.running': 'Wird ausgeführt',
   'status.paused': 'Pausiert',
+  viewLoadError: 'Der Inhalt konnte nicht geladen werden. Versuche es erneut.',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -1148,6 +1154,7 @@ export const ru = {
   'status.ended': 'Завершена',
   'status.running': 'Выполняется',
   'status.paused': 'Приостановлена',
+  viewLoadError: 'Не удалось загрузить содержимое. Повторите попытку.',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -1311,4 +1318,5 @@ export const pt = {
   'status.ended': 'Concluída',
   'status.running': 'Em execução',
   'status.paused': 'Pausada',
+  viewLoadError: 'Não foi possível carregar o conteúdo. Tente novamente.',
 } satisfies Record<keyof typeof en, string>

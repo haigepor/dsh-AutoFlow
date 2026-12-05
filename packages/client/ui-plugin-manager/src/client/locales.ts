@@ -400,6 +400,7 @@ export const zh = {
   detailInvalid: '插件声明的详细介绍文件无效',
   detailFailed: '无法读取详细介绍',
   detailFootnotes: '脚注',
+  viewLoadError: '内容加载失败，请重试',
 } satisfies Record<string, string>
 
 /** Plugin manager locale key union. */
@@ -800,6 +801,7 @@ export const en = {
   detailInvalid: 'The plugin declares an invalid details file.',
   detailFailed: 'Could not read the details.',
   detailFootnotes: 'Footnotes',
+  viewLoadError: 'Could not load this content. Try again.',
 } satisfies Record<PluginManagerLocaleKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -1197,6 +1199,7 @@ export const ja = {
   'installFeaturesTitle': '有効にする機能を選択',
   'installFeaturesDescription': '選択はこのプロファイルに保存され、後でプラグインページから変更できます。',
   'detailNone': '詳しい説明はありません。',
+  viewLoadError: '内容を読み込めませんでした。もう一度お試しください。',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -1594,6 +1597,7 @@ export const es = {
   'installFeaturesTitle': 'Elegir funciones para activar',
   'installFeaturesDescription': 'Estas opciones se guardan en este perfil y pueden cambiarse después en la página de plugins.',
   'detailNone': 'No hay una descripción detallada.',
+  viewLoadError: 'No se pudo cargar el contenido. Inténtalo de nuevo.',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -1991,6 +1995,7 @@ export const fr = {
   'installFeaturesTitle': 'Choisir les fonctions à activer',
   'installFeaturesDescription': 'Ces choix sont enregistrés dans ce profil et peuvent être modifiés sur la page des extensions.',
   'detailNone': 'Aucune présentation détaillée disponible.',
+  viewLoadError: 'Impossible de charger le contenu. Réessayez.',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -2388,6 +2393,7 @@ export const de = {
   'installFeaturesTitle': 'Zu aktivierende Funktionen wählen',
   'installFeaturesDescription': 'Die Auswahl wird in diesem Profil gespeichert und kann später auf der Plugin-Seite geändert werden.',
   'detailNone': 'Keine ausführliche Beschreibung verfügbar.',
+  viewLoadError: 'Der Inhalt konnte nicht geladen werden. Versuche es erneut.',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -2785,6 +2791,7 @@ export const ru = {
   'installFeaturesTitle': 'Выберите функции для включения',
   'installFeaturesDescription': 'Эти параметры сохраняются в этом профиле и могут быть изменены на странице плагинов.',
   'detailNone': 'Подробное описание отсутствует.',
+  viewLoadError: 'Не удалось загрузить содержимое. Повторите попытку.',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -3182,4 +3189,5 @@ export const pt = {
   'installFeaturesTitle': 'Escolher recursos para ativar',
   'installFeaturesDescription': 'Essas escolhas são salvas neste perfil e podem ser alteradas depois na página de plugins.',
   'detailNone': 'Nenhuma descrição detalhada disponível.',
+  viewLoadError: 'Não foi possível carregar o conteúdo. Tente novamente.',
 } satisfies Record<keyof typeof en, string>

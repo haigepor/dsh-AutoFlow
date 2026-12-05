@@ -20,7 +20,8 @@ import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { CatalogInjected } from '../src/client/catalog-source.ts'
 import { ScheduleDeleteToast, type DeleteToastSource } from '../src/client/DeleteToast.tsx'
 import { SCHEDULE_TASK_ID, SCHEDULE_TASK_KIND } from '../src/client/definition.ts'
-import { ScheduleTaskTab, type ScheduleTaskBindingInjected, type ScheduleTaskCatalogInjected, type ScheduleTaskTabInjected } from '../src/client/ScheduleTaskTab.tsx'
+import type { ScheduleTaskBindingInjected, ScheduleTaskCatalogInjected, ScheduleTaskTabInjected } from '../src/client/ScheduleTaskTab.tsx'
+import { DeferredScheduleTaskTab } from '../src/client/deferred-pages.tsx'
 import { ScheduleTaskTabTitle } from '../src/client/ScheduleTaskTabTitle.tsx'
 import type { TaskManagerInjected } from '../src/client/TaskManagerPage.tsx'
 import { ScheduleCatalogAction } from '../src/client/ScheduleCatalogAction.tsx'
@@ -383,7 +384,7 @@ describe('ui-schedule browser half', () => {
         expect.objectContaining({ id: SCHEDULE_TASK_ID, kind: SCHEDULE_TASK_KIND, priority: 'builtin' }),
       )
       const body = ctx.slots.entries('sidebar.right.pane.tab')[0]!
-      expect(body.component).toBe(ScheduleTaskTab)
+      expect(body.component).toBe(DeferredScheduleTaskTab)
       expect(body.options).toMatchObject({ key: SCHEDULE_TASK_ID })
       const title = ctx.slots.entries('sidebar.right.pane.tab.title')[0]!
       expect(title.component).toBe(ScheduleTaskTabTitle)

@@ -268,6 +268,55 @@ it('restores an inherited secret without returning it to remote forms', async ()
   expect(JSON.stringify(ctx.settings.describe({ redactSecrets: true }))).not.toContain('private')
 })
 
+it('coalesces presentation changes until pending Loader entries finish', async () => {
+  const { ctx } = await fixture({ hmr: false })
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  ctx.loader.builtins['settings-startup-probe'] = {
+    async apply() {
+      entered.resolve(undefined)
+      await release.promise
+    },
+  }
+  const pending = ctx.loader.create({ name: 'cordis:settings-startup-probe' })
+  const describe = vi.spyOn(ctx.settings, 'describe')
+  try {
+    await entered.promise
+    for (const id of ['first', 'second']) {
+      const owner = ctx.configEditor.entries().find(entry => entry.options.id === id)!.fiber!.ctx
+      owner.effect(() => owner.get('settings')!.configure({ auto: false }))
+      await Promise.resolve()
+    }
+    expect(describe).not.toHaveBeenCalled()
+  } finally {
+    release.resolve(undefined)
+    await pending
+  }
+  await ctx.loader.await()
+  await vi.waitFor(() => { expect(describe).toHaveBeenCalledOnce() })
+  expect(describe.mock.results[0]!.value).toEqual(expect.arrayContaining([
+    expect.objectContaining({ ns: 'first', autoGenerate: false }),
+    expect.objectContaining({ ns: 'second', autoGenerate: false }),
+  ]))
+})
+
+it('can refresh again after waiting for the Loader fails', async () => {
+  const { ctx } = await fixture({ hmr: false })
+  const describe = vi.spyOn(ctx.settings, 'describe')
+  const failure = new Error('settings refresh Loader failure')
+  const waitForLoad = vi.spyOn(ctx.loader, 'await').mockRejectedValueOnce(failure)
+  try {
+    ctx.emit('app-boot/config-reload')
+    expect(waitForLoad).toHaveBeenCalledOnce()
+    await expect(waitForLoad.mock.results[0]!.value).rejects.toBe(failure)
+    expect(describe).not.toHaveBeenCalled()
+  } finally {
+    waitForLoad.mockRestore()
+  }
+  ctx.emit('app-boot/config-reload')
+  await vi.waitFor(() => { expect(describe).toHaveBeenCalledOnce() })
+})
+
 it('does not publish a queued form refresh after disposal', async () => {
   const { ctx } = await fixture({ hmr: false })
   ctx.settings.describe()

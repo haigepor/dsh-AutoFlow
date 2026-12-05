@@ -9,7 +9,7 @@ import {
   acknowledgeReloadConnectionLoss, assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
   fixtureUserPrompts, launchWebScaffold, watchConsole, type WebScaffold,
 } from './scaffold.ts'
-import { connectFreshWorkspace, newEnglishPage } from './support.ts'
+import { connectFreshWorkspace, newEnglishPage, PLUGIN_TOGGLE_SETTLE_MS } from './support.ts'
 
 const directory = fileURLToPath(new URL('../../../snapshots/web/plugin-recommendations', import.meta.url))
 const fixture = join(directory, 'session.v4.jsonl')
@@ -43,6 +43,11 @@ describe('official plugin recommendation in a conversation', () => {
 
   it('offers the action-card block as one card below the answer, and reports a dismissal on the next request', async () => {
     const tripwire = watchConsole(page)
+    const managerChunks: string[] = []
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname
+      if (path.startsWith('/plugins/@deepseek-ai/dsh-client-ui-plugin-manager/client.') && path.endsWith('.js')) managerChunks.push(path)
+    })
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await connectFreshWorkspace(page, scaffold.workspaceCwd)
     const input = page.locator('[data-composer-input]').first()
@@ -64,7 +69,7 @@ describe('official plugin recommendation in a conversation', () => {
     expect(await page.getByText('enable_official_plugin').count()).toBe(0)
     expect(await page.locator('.md-code-block').count()).toBe(0)
     await card.getByText('Voice input', { exact: true }).waitFor()
-    expect(await card.getByRole('button', { name: 'Enable', exact: true }).isEnabled()).toBe(true)
+    await expect.poll(() => card.getByRole('button', { name: 'Enable', exact: true }).isEnabled(), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(true)
     expect((await scaffold.ctx.pluginManager.listBundles()).find(bundle => bundle.name === voiceBundle)?.enabled).toBe(false)
     await compareOrRefreshGolden(join(directory, 'offered.expected.md'), await captureStableAria(page, '[data-action-card]', scaffold.workspaceCwd), scaffold.mode)
     await page.setViewportSize({ width: 620, height: 900 })
@@ -85,8 +90,10 @@ describe('official plugin recommendation in a conversation', () => {
     await statusSettled
     await page.getByText('Voice input is not enabled: you dismissed the card.', { exact: true }).waitFor()
     expect(await card.count()).toBe(1)
+    expect(managerChunks).toEqual([])
     await card.getByRole('button', { name: 'View details: Voice input', exact: true }).click()
     await page.locator(`[data-plugin-detail="${voiceBundle}"]`).waitFor({ state: 'visible' })
+    expect(managerChunks.length).toBeGreaterThan(0)
     expect((await scaffold.ctx.pluginManager.listBundles()).find(bundle => bundle.name === voiceBundle)?.enabled).toBe(false)
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])

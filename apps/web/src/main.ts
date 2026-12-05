@@ -35,7 +35,13 @@ try {
         script.onload = () => { resolve() }
         script.onerror = () => { reject(new Error(`desktop web: failed to load ${src}`)) }
         document.head.append(script)
-      }))
+      }), (src) => {
+        const link = document.createElement('link')
+        link.rel = 'preload'
+        link.as = 'script'
+        link.href = src
+        document.head.append(link)
+      })
       if (!animationStartedEarly) startup = startStartupAnimation(document, cyberpunk)
       gate.resolve()
     }).catch((error: unknown) => { gate.reject(error) })

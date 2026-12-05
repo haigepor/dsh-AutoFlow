@@ -295,6 +295,7 @@ export const en = {
   onboardingSave: 'Save and continue',
   onboardingSaving: 'Saving…',
   keyRequired: 'Enter an API key to continue.',
+  viewLoadError: 'Could not load this content. Try again.',
 }
 
 /** The settings.models namespace key union. */
@@ -594,6 +595,7 @@ export const zh: { [Key in keyof typeof en]: string } = {
   onboardingSave: '保存并继续',
   onboardingSaving: '保存中…',
   keyRequired: '请输入 API 密钥后继续。',
+  viewLoadError: '内容加载失败，请重试',
 }
 
 /** Japanese copy, checked against the English keys. */
@@ -896,6 +898,7 @@ export const ja = {
   'reasoningXhigh': '非常に高い',
   'reasoningMax': '最大',
   'protocolDeepSeekMessages': 'DeepSeek Messages',
+  viewLoadError: '内容を読み込めませんでした。もう一度お試しください。',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -1198,6 +1201,7 @@ export const es = {
   'reasoningXhigh': 'Muy alto',
   'reasoningMax': 'Máximo',
   'protocolDeepSeekMessages': 'DeepSeek Messages',
+  viewLoadError: 'No se pudo cargar el contenido. Inténtalo de nuevo.',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -1500,6 +1504,7 @@ export const fr = {
   'reasoningXhigh': 'Très élevé',
   'reasoningMax': 'Maximal',
   'protocolDeepSeekMessages': 'DeepSeek Messages',
+  viewLoadError: 'Impossible de charger le contenu. Réessayez.',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -1802,6 +1807,7 @@ export const de = {
   'reasoningXhigh': 'Sehr hoch',
   'reasoningMax': 'Maximal',
   'protocolDeepSeekMessages': 'DeepSeek Messages',
+  viewLoadError: 'Der Inhalt konnte nicht geladen werden. Versuche es erneut.',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -2104,6 +2110,7 @@ export const ru = {
   'reasoningXhigh': 'Очень высокий',
   'reasoningMax': 'Максимальный',
   'protocolDeepSeekMessages': 'DeepSeek Messages',
+  viewLoadError: 'Не удалось загрузить содержимое. Повторите попытку.',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -2406,4 +2413,5 @@ export const pt = {
   'reasoningXhigh': 'Muito alto',
   'reasoningMax': 'Máximo',
   'protocolDeepSeekMessages': 'DeepSeek Messages',
+  viewLoadError: 'Não foi possível carregar o conteúdo. Tente novamente.',
 } satisfies Record<keyof typeof en, string>

@@ -279,10 +279,13 @@ export class SettingsForms extends Service {
   private invalidate(): void {
     if (this.scheduled || this.closed) return
     this.scheduled = true
-    queueMicrotask(() => {
+    void this.ownerContext[Context.root].loader.await().then(() => {
       this.scheduled = false
       if (this.closed || this.ownerContext.fiber.state !== FiberState.ACTIVE) return
       try { this.describe() } catch (error) { this.ownerContext.logger.error(error) }
+    }, (error: unknown) => {
+      this.scheduled = false
+      this.ownerContext.logger.error(error)
     })
   }
 

@@ -86,14 +86,9 @@ const WITHHELD_RESPONSE_HEADERS = [
   'transfer-encoding', 'connection', 'keep-alive', 'te', 'trailer', 'upgrade', 'proxy-authenticate', 'proxy-authorization',
 ]
 
-/** Host routes whose responses carry immutable cache headers keyed by a per-process revision. */
-const PLUGIN_BUNDLE_PATH = /^\/plugins\//u
-
 /**
  * Forward local application requests to its authenticated Host, preserving streaming and cancellation.
- * Plugin bundle responses lose their `cache-control` for `no-store`: the Host marks them immutable
- * under a revision that changes every launch, so Chromium's disk cache would only accumulate bundles
- * no later launch can reuse.
+ * Host cache policies are preserved, including immutable plugin URLs whose revisions survive restarts.
  * @param request - Request from the application origin.
  * @param host - Owned Host URL.
  * @param cookie - Desktop-private credential carried in the Cookie header for the owned Host.
@@ -113,6 +108,5 @@ export async function forwardWebRequest(request: Request, host: string, cookie: 
   const response = await fetch(target, init)
   const outgoing = new Headers(response.headers)
   for (const name of WITHHELD_RESPONSE_HEADERS) outgoing.delete(name)
-  if (PLUGIN_BUNDLE_PATH.test(source.pathname)) outgoing.set('cache-control', 'no-store')
   return new Response(response.body, { status: response.status, headers: outgoing })
 }

@@ -19,8 +19,8 @@
  * so initial activation and steady state share one implementation. Each
  * reconciliation reads the package manifest and the bundle metadata again,
  * so an entry that restarts after its package was reinstalled or moved
- * publishes them as they are now; an unchanged result publishes nothing and
- * does not read the bundle. The manifest package name identifies the browser
+ * publishes them as they are now; unchanged manifest and filesystem metadata
+ * publish nothing and reuse the held bundle. The manifest package name identifies the browser
  * module; distinct active Loader sources for that package are a composition
  * error. Bundle rebuilds outside
  * an entry restart reach the graph through {@link ClientModuleRegistry.rebuilt}.
@@ -42,7 +42,8 @@ import type { IndexInjection } from '@deepseek-ai/dsh-host-webserver'
 import type { Principal } from '@deepseek-ai/dsh-typert-protocol'
 import { PACKAGE_ASSET_SEGMENT, packageAssetMediaType } from './assets.ts'
 import { CLIENT_CHUNK_FILE } from './chunks.ts'
-import { exactPackageSpecifier, parseClientIsolation, parseDshClient, stripClientSuffix } from './client/manifest.ts'
+import { readClientArtifactRevision } from './artifact-revision.ts'
+import { clientExportOf, exactPackageSpecifier, parseClientIsolation, parseDshClient, stripClientSuffix } from './client/manifest.ts'
 import { SyncedConfigPublisher } from './config-sync.ts'
 import type {
   ClientIsolation, ClientIsolationFlags, WebBootBatch, WebBootBatchPhase, WebBootEntry, WebBootGraph, WebBootRelease,
@@ -218,19 +219,6 @@ const SOURCE_MAP_TRAILER = /(?:\r?\n)?\/\/# sourceMappingURL=[^\r\n]*(?:\r?\n)?$
 /** Debugger source name appended to page bundles in the WebWorker image. */
 const SOURCE_URL_TRAILER = /(?:\r?\n)?\/\/# sourceURL=([^\r\n]+)(?:\r?\n)?$/
 
-/** Resolve `exports["./client"]` to a relative path, accepting the string and one-level conditional forms. */
-function clientExportOf(pkgName: string, exportsField: unknown): string | undefined {
-  if (typeof exportsField !== 'object' || exportsField === null) return undefined
-  const client = (exportsField as Record<string, unknown>)['./client']
-  if (client === undefined) return undefined
-  if (typeof client === 'string') return client
-  if (typeof client === 'object' && client !== null) {
-    const fallback = (client as Record<string, unknown>).default
-    if (typeof fallback === 'string') return fallback
-  }
-  throw new Error(`client-modules: ${pkgName} exports["./client"] must be a string or an object with a string default`)
-}
-
 /** sha1 metadata hash shortened to 12 hex chars. */
 function shortHash(input: string): string {
   return createHash('sha1').update(input).digest('hex').slice(0, HASH_REVISION_LENGTH)
@@ -243,9 +231,10 @@ function framedHash(domain: string, parts: readonly string[]): string {
   return hash.digest('hex').slice(0, HASH_REVISION_LENGTH)
 }
 
-/** Identify an entry's build from filesystem metadata without hashing its contents. */
-function artifactRevision(baseline: ClientArtifactBaseline): string {
-  return framedHash('plugin-artifact', [String(baseline.mtimeMs), String(baseline.ctimeMs), String(baseline.size)])
+/** Prefer a packaged content revision; unstamped entries retain metadata-based revisions. */
+function artifactRevision(baseline: ClientArtifactBaseline, bundle: Buffer): string {
+  return readClientArtifactRevision(bundle)
+    ?? framedHash('plugin-artifact', [String(baseline.mtimeMs), String(baseline.ctimeMs), String(baseline.size)])
 }
 
 /** Absolute route prefix serving every plugin resource. */
@@ -813,10 +802,11 @@ export class ClientModuleRegistry extends Service {
     const record = this.table.get(id)
     if (record === undefined) return undefined
     const baseline = this.captureArtifactBaseline(record.meta.clientPath)
-    const rev = artifactRevision(baseline)
-    if (rev === record.entry.rev) return rev
+    if (isDeepStrictEqual(baseline, record.baseline)) return record.entry.rev
     const bundle = readFileSync(record.meta.clientPath)
+    const rev = artifactRevision(baseline, bundle)
     record.baseline = baseline
+    if (rev === record.entry.rev) return rev
     record.entry = { ...record.entry, rev, url: comboReference([id], rev) }
     record.bundle = bundle
     this.composed = this.compose()
@@ -1148,19 +1138,25 @@ export class ClientModuleRegistry extends Service {
     const { clientPath } = source.meta
     // Startup and HMR share revisions so unchanged artifacts survive a server restart.
     const baseline = this.readClientBundle(packageName, clientPath, () => this.captureArtifactBaseline(clientPath))
-    const entry = graphRow(packageName, artifactRevision(baseline), source.meta, source.isolationMode)
     const current = this.table.get(packageName)
+    const sameArtifact = current !== undefined && isDeepStrictEqual(current.baseline, baseline)
+    const bundle = sameArtifact ? current.bundle : this.readClientBundle(packageName, clientPath, () => readFileSync(clientPath))
+    const rev = sameArtifact ? current.entry.rev : artifactRevision(baseline, bundle)
+    const entry = graphRow(packageName, rev, source.meta, source.isolationMode)
     // A restart that finds the same manifest and bundle metadata leaves the published graph as it is, unread.
     const unchanged = current?.sourceKey === source.sourceKey
       && isDeepStrictEqual(current.meta, source.meta) && isDeepStrictEqual(current.entry, entry)
-    if (unchanged) return false
+    if (unchanged) {
+      current.baseline = baseline
+      return false
+    }
     this.table.set(packageName, {
       entry,
       isolation: source.isolation,
       loaderName: source.loaderName,
       sourceKey: source.sourceKey,
       meta: source.meta,
-      bundle: this.readClientBundle(packageName, clientPath, () => readFileSync(clientPath)),
+      bundle,
       baseline,
     })
     return true

@@ -69,6 +69,7 @@ Modal 遮罩透明并保留共享背景模糊；弹窗使用主题的 `--dsw-sha
 | `Tag` | 只读胶囊徽章；`tone` 选择八种配色之一。 |
 | `PathLabel` | 单行文件路径：目录使用弱化颜色，文件名使用主色，悬停可查看完整路径。空间足够时靠左显示；溢出时保留尾部并在左侧渐隐，路径或尺寸变化时更新。 |
 | `StateDot` | 10px 槽内的绿色 `done`、琥珀色 `warning`、红色 `error`、中性灰色 `idle` 圆点，以及 tertiary 灰色 14px 旋转 `ongoing` loading，其动画固定到文档时间零点，所以所有可见 loading 同相旋转。它是 `aria-hidden` 的，名称由渲染点提供。 `appearance="step"` 以实心勾表示完成、空心圆表示等待。 |
+| `DeferredView` | 在容器挂载时加载包内组件，传递当前 props，并显示 loading 或带重试的本地化错误。传入稳定的加载函数与本地化文案；卸载后完成的导入不会再更新已离开的容器。 |
 | `AgentAvatar` | 基于 `@humation/assets-humation-1@1.0.3`（MIT）的稳定代理头像。`seed` 使用不变的会话标识，`busy` 传入真实运行状态；运行时底板在原轮廓与旋转星芒间循环变形，减少动态效果时显示静态星芒。可选的 `recipe`（`AgentAvatarRecipe`）为 Agent 预设等非随机徽章提供固定部件组合、`--hm-bottom`/`--hm-stroke` 配色与 `rounded-square` 圆角底框。名称与状态由相邻文本提供。 |
 | `TaskStatusIcon` | 共享 16px SVG：待处理为空心圆角方框，进行中为淡圆轨道上的旋转圆弧，已完成为框内对钩。颜色继承 `currentColor`，减少动态效果时进度弧保持静止；图标为 `aria-hidden`，名称由使用方提供。 |
 | `ConnectionIndicator` | 行内连接恢复控件，覆盖断线、重试与已恢复三种状态。 |

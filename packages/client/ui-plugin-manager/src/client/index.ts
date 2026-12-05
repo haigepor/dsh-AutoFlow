@@ -29,7 +29,7 @@ import { installPluginReference } from './plugin-reference.ts'
 // Type-only: the forwarded events' own declaration (`$on`'s key face resolves
 // through the owning package's client-safe types subpath).
 import type {} from '@deepseek-ai/dsh-plugin-manager/types'
-import { PluginManagerPage } from './PluginManagerPage.tsx'
+import { DeferredPluginManagerPage } from './deferred-page.tsx'
 import { createPluginHeaderRef } from './header-scroll.ts'
 import { PluginRefreshToast, type PluginRefreshToastFace } from './PluginRefreshToast.tsx'
 import { PluginsPanelIcon } from './PluginsPanelIcon.tsx'
@@ -211,7 +211,7 @@ export function apply(ctx: ClientContext): void {
           'plugins.detail.updates': { kind: 'list', scope: 'root' },
           'plugins.detail.section': { kind: 'list', scope: 'root' },
         },
-      }, PluginManagerPage)
+      }, DeferredPluginManagerPage)
       yield ctx.layout.panelInfo.subscribe(() => {
         if (ctx.layout.panelInfo.getSnapshot().activePanelId !== PANEL_ID) instance.actions.setView({ kind: 'list' })
       })

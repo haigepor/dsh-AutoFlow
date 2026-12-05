@@ -25,6 +25,8 @@ The Automation tasks page and right Sidebar task tab use the same editor for tas
 <a id="use-this-package"></a>
 ## Use this package
 
+The task manager and task-detail editors load when their panel or sidebar tab is mounted, including restored tabs. The shared catalog, task cards, editor stores, and notifications remain registered while these pages are closed. A failed page import offers Retry.
+
 Client plugins register a `HostObservable<ReadonlySet<string>>` with `ctx.scheduleActivity.register()` to report ScheduleIds whose background work is active. The returned disposer removes the source; the registry subscribes only while a UI consumer observes activity. This activity supplements the Host catalog without changing a task’s saved status.
 
 Without recommendations, catalog empty states center within the space below the page controls and remain scrollable on short viewports. With recommendations, the empty state and recommendation tiles stay in normal flow. Filters, input fields, multi-line task rows, and nested rule groups use the shared radius appropriate to their role.

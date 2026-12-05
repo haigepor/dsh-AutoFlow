@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderIndexInjections, type WebServer, type WebResourceRoute, type WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import * as modulesClient from '../src/client/index.ts'
 import { ClientModuleRegistry, bootInjections, orderByModuleGraph } from '../src/index.ts'
+import { CLIENT_ARTIFACT_REVISION_PREFIX } from '../src/artifact-revision.ts'
 import type { ClientModuleLoaderTarget, WebBootEntry, WebBootGraph } from '../src/client/index.ts'
 
 /**
@@ -902,6 +903,43 @@ describe('client bundle activation', () => {
     expect(service.graph()).toBe(graph)
     expect(onRebuilt).not.toHaveBeenCalled()
     expect(onGraphChanged).not.toHaveBeenCalled()
+  })
+
+  it('keeps packaged revisions through timestamp changes and records the new HMR baseline', () => {
+    const packageName = '@fixture/packaged-revision'
+    const clientPath = writePackage(packageName)
+    mkdirSync(dirname(clientPath), { recursive: true })
+    const bundle = 'module.exports = {}\n'
+    writeFileSync(clientPath, `${bundle}${CLIENT_ARTIFACT_REVISION_PREFIX}0123456789ab\n`)
+    const service = construct([packageName])
+    const graph = service.graph()
+    const onRebuilt = vi.fn()
+    const onGraphChanged = vi.fn()
+    service.onRebuilt(onRebuilt)
+    service.onGraphChanged(onGraphChanged)
+    const before = statSync(clientPath)
+    utimesSync(clientPath, before.atime, new Date(before.mtimeMs + 1_000))
+    expect(construct([packageName]).graph()).toEqual(graph)
+    expect(service.rebuilt(packageName)).toBe('0123456789ab')
+    expect(service.artifactBaseline(packageName)?.mtimeMs).toBe(statSync(clientPath).mtimeMs)
+    expect(service.graph()).toBe(graph)
+    expect(onRebuilt).not.toHaveBeenCalled()
+    expect(onGraphChanged).not.toHaveBeenCalled()
+    syncRefused.add(clientPath)
+    expect(service.rebuilt(packageName)).toBe('0123456789ab')
+    syncRefused.delete(clientPath)
+    writeFileSync(clientPath, `${bundle}${CLIENT_ARTIFACT_REVISION_PREFIX}abcdef012345\n`)
+    expect(service.rebuilt(packageName)).toBe('abcdef012345')
+    expect(onRebuilt).toHaveBeenCalledOnce()
+    expect(onGraphChanged).toHaveBeenCalledOnce()
+  })
+
+  it('rejects a malformed packaged revision instead of publishing a cache identity', () => {
+    const packageName = '@fixture/malformed-packaged-revision'
+    const clientPath = writePackage(packageName)
+    mkdirSync(dirname(clientPath), { recursive: true })
+    writeFileSync(clientPath, `module.exports = {}\n${CLIENT_ARTIFACT_REVISION_PREFIX}invalid\n`)
+    expect(() => construct([packageName])).toThrow('malformed Client artifact revision')
   })
 
   it('hashes only metadata when publishing initial and rebuilt artifact revisions', () => {

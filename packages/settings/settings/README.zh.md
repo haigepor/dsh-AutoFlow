@@ -23,6 +23,8 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用此包
 
+自动页面展示策略刷新会等 Loader 的待处理激活结束后合并执行；显式调用 `describe()` 仍同步读取当前配置。
+
 将此插件与 Loader 和 [config-editor](../../boot/config-editor/README.zh.md) 一起挂载。基础组合包提供此组合。
 
 ```yaml

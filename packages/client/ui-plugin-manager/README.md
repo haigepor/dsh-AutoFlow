@@ -51,6 +51,8 @@ Use **Plugins** in the Web sidebar to manage installed and shipped official bund
 <a id="use-this-package"></a>
 ## Use this package
 
+The management page loads when its panel is first mounted. Plugin navigation, installation tracking, and app-wide notices remain registered while the panel is closed. A failed page import stays in the panel with Retry.
+
 Installed and Discover tabs share the existing two-column cards. On-demand official packages remain in More until installed; updates use the catalog target while independent GitHub updates retain their own controls. Unavailable packages retain recorded sources and offer removal when permitted. Package row forms retain the local configuration dialog; direct row navigation also has a dedicated page.
 
 Below 768px, the page uses 20px horizontal insets to align with the conversation header.

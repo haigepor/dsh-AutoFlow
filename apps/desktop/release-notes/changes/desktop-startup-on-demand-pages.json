@@ -1,0 +1,8 @@
+{
+  "id": "desktop-startup-on-demand-pages",
+  "category": "improvements",
+  "text": {
+    "en": "Desktop startup reduces repeated configuration reads, reuses unchanged plugin scripts, and loads plugin management, task management, and model settings when opened.",
+    "zh-CN": "桌面端减少启动时的重复配置读取，复用未变化的插件脚本，插件管理、任务管理与模型设置页面改为打开时加载。"
+  }
+}

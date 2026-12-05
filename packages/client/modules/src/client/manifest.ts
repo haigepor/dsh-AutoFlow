@@ -253,6 +253,25 @@ export function parseDshClient(pkgName: string, value: unknown): DshClientManife
 }
 
 /**
+ * Resolve the browser Client export, accepting a string or its default condition.
+ * @param pkgName - Package name used in diagnostics.
+ * @param exportsField - Parsed package.json exports declaration.
+ * @returns The declared relative Client path, or undefined when absent.
+ * @throws When the Client export has no string default.
+ */
+export function clientExportOf(pkgName: string, exportsField: unknown): string | undefined {
+  if (typeof exportsField !== 'object' || exportsField === null) return undefined
+  const client = (exportsField as Record<string, unknown>)['./client']
+  if (client === undefined) return undefined
+  if (typeof client === 'string') return client
+  if (typeof client === 'object' && client !== null) {
+    const fallback = (client as Record<string, unknown>).default
+    if (typeof fallback === 'string') return fallback
+  }
+  throw new Error(`client-modules: ${pkgName} exports["./client"] must be a string or an object with a string default`)
+}
+
+/**
  * The bare package-root specifier `specifier` names, or undefined for a subpath, a path, or any scheme-qualified
  * specifier (`cordis:` builtins, `node:` modules, URLs).
  * @param specifier - Loader row name.

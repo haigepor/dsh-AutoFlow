@@ -27,6 +27,8 @@ Desktop product events use the optional [product analytics service](../product-a
 <a id="use-this-package"></a>
 ## Use this package
 
+Model and subscription settings load when their section is mounted. Onboarding loads the provider editor only when it displays the credential form. Controllers, pushed invalidations, and global subscription notices keep their plugin lifetime; a failed view import can be retried locally.
+
 Model configuration includes a Native web search checkbox under Model capabilities. It displays automatic matching without creating an override; manual changes persist per model, and Use automatic matching removes that override. Unsupported protocols disable the checkbox. Subscription text-model editing exposes the same control; image entries do not.
 
 Provider refreshes retain an open draft after a transport failure and expose retry without treating stale data as a fresh save baseline. Credential references are read in batches of at most 64; native environment or OAuth authentication stays distinct from a named page-managed key. The account provider exposes its directory read-only, since account model selection is managed by that adapter rather than this API-key form.

@@ -14,7 +14,7 @@ import type { ModelsSettingsState, ModelsSettingsStore } from './store.ts'
 import { onboardingReadiness } from './store.ts'
 import type { ModelsOperations } from './operations.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
-import { ProviderEditor } from './ProviderEditor.tsx'
+import { DeferredProviderEditor } from './deferred-views.tsx'
 import type {} from './slot-contract.ts'
 import type { en } from './locales.ts'
 import { OnboardingModal } from './OnboardingModal.tsx'
@@ -116,7 +116,7 @@ export function DeepSeekOnboardingDialog(props: DeepSeekOnboardingDialogProps): 
     <OnboardingModal title={t('onboardingTitle')}>
       <p className={styles.description}>{t('onboardingDescription')}</p>
       <div className={styles.editor}>
-        <ProviderEditor
+        <DeferredProviderEditor
           provider={row.entry.provider}
           displayName={row.entry.displayName}
           namespace={namespace}

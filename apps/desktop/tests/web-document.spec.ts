@@ -86,14 +86,14 @@ it('drops connection-level headers the Host wrote for its own transport', async 
   expect(response.headers.get('etag')).toBe('"1"')
 })
 
-it('replaces the immutable cache header of plugin bundles with no-store and leaves other routes alone', async () => {
+it('preserves the Host cache policy for revisioned plugin bundles, chunks, and other routes', async () => {
   const immutable = 'public, max-age=31536000, immutable'
   const fetch = vi.fn().mockImplementation(async () => new Response('js', { headers: { 'cache-control': immutable } }))
   vi.stubGlobal('fetch', fetch)
   const bundle = await forwardWebRequest(new Request('dsh-app://app/plugins/??a/client.js&rev=1'), 'http://127.0.0.1:1234/', 'c')
-  expect(bundle.headers.get('cache-control')).toBe('no-store')
+  expect(bundle.headers.get('cache-control')).toBe(immutable)
   const chunk = await forwardWebRequest(new Request('dsh-app://app/plugins/a/client.x.js?rev=1'), 'http://127.0.0.1:1234/', 'c')
-  expect(chunk.headers.get('cache-control')).toBe('no-store')
+  expect(chunk.headers.get('cache-control')).toBe(immutable)
   const asset = await forwardWebRequest(new Request('dsh-app://app/api/plugins/list'), 'http://127.0.0.1:1234/', 'c')
   expect(asset.headers.get('cache-control')).toBe(immutable)
 })

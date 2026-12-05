@@ -1,6 +1,6 @@
 /** Subscription accounts use the Models page's controls, theme and owner-bound action callbacks. */
 import { useEffect, useId, useState, type ReactNode } from 'react'
-import { AnimatedCollapse, Button, Input, Modal, StateDot, Switch, Tag, Toast, Tooltip, IconChevronDownOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { AnimatedCollapse, Button, Input, Modal, StateDot, Switch, Tag, Tooltip, IconChevronDownOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SubscriptionController } from './subscription-controller.ts'
 import type { SubscriptionAccount, SubscriptionWindow } from './subscription-api.ts'
@@ -9,6 +9,9 @@ import { ProviderBrandIcon } from './ProviderBrandIcon.tsx'
 import { SubscriptionModels } from './SubscriptionModels.tsx'
 import artwork from './assets/subscription-whale-maid-v3.webp'
 import css from './SubscriptionPage.module.css'
+import { subscriptionFeedback } from './subscription-feedback.ts'
+
+export { SubscriptionToast } from './SubscriptionToast.tsx'
 
 /** Page-owned reactive snapshot and narrow account callbacks. */
 export interface SubscriptionInjected {
@@ -27,16 +30,6 @@ export interface SubscriptionInjected {
   t: (key: ModelsKey) => string
 }
 
-const feedback: Readonly<Record<string, ModelsKey>> = {
-  CONNECTED: 'subscriptionNoticeConnected', SAVED: 'subscriptionNoticeSaved', REMOVED: 'subscriptionNoticeRemoved', REFRESHED: 'subscriptionNoticeRefreshed', ACTIVATED: 'subscriptionNoticeActivated',
-  INVALID_RESPONSE: 'subscriptionErrorInvalid', REVISION_CONFLICT: 'subscriptionErrorConflict', INVALID_STATE: 'subscriptionErrorState', INVALID_CALLBACK: 'subscriptionErrorState',
-  LOGIN_EXPIRED: 'subscriptionErrorExpired', LOGIN_NOT_FOUND: 'subscriptionErrorExpired', LOGIN_IDENTITY_REQUIRED: 'subscriptionErrorIdentity', INVALID_TOKEN: 'subscriptionErrorIdentity',
-  ACCOUNT_NOT_FOUND: 'subscriptionErrorMissing', LOGIN_FAILED: 'subscriptionErrorLogin', TOKEN_EXCHANGE_FAILED: 'subscriptionErrorLogin', AUTHORIZATION_DECLINED: 'subscriptionErrorLogin',
-  DIRECTORY_REFRESH_FAILED: 'subscriptionErrorDirectory', ACCOUNT_RELOGIN_REQUIRED: 'subscriptionNeedsLogin',
-  MODELS_SAVED: 'subscriptionNoticeModelsSaved', MODEL_NOT_AVAILABLE: 'subscriptionModelError', INVALID_IMAGE_MODEL: 'subscriptionModelError',
-  CATALOG_UPDATE_REQUIRED: 'subscriptionCatalogUpgrade',
-  QUOTA_REFRESH_FAILED: 'subscriptionQuotaFailed',
-}
 const authCopy: Readonly<Record<SubscriptionAccount['auth'], ModelsKey>> = { ready: 'subscriptionReady', refreshing: 'subscriptionRefreshing', 'refresh-required': 'subscriptionRefreshRequired', 'needs-login': 'subscriptionNeedsLogin', unknown: 'subscriptionUnknown' }
 
 function date(value: number | undefined, unknown: string): string {
@@ -122,7 +115,7 @@ export function SubscriptionPage(props: InjectFace<SubscriptionInjected>): React
     })))
   }
   const available = state.availability === 'active'
-  const message = (code: string): string => t(feedback[code] ?? 'subscriptionErrorUnavailable')
+  const message = (code: string): string => t(subscriptionFeedback[code] ?? 'subscriptionErrorUnavailable')
   const validPriority = priority.trim() !== '' && Number.isInteger(Number(priority)) && Math.abs(Number(priority)) <= 1000
   return <div className={css['page']} data-chatgpt-subscription>
     <header className={css['intro']}>
@@ -217,13 +210,4 @@ export function SubscriptionPage(props: InjectFace<SubscriptionInjected>): React
         <Button variant="outline" className={css['danger']} disabled={busy} onClick={() => { if (removing !== null) void remove(removing).then((saved) => { if (saved) setRemoving(null) }) }}>{t('subscriptionRemove')}</Button></div>
     </Modal>
   </div>
-}
-
-/** Render transient operation feedback from an owner that outlives the settings page.
- * @param props Shared notice source and dismissal callback.
- * @returns One localized toast, or null when no operation has completed.
- */
-export function SubscriptionToast({ useSubscription, t, dismissNotice }: Pick<InjectFace<SubscriptionInjected>, 'useSubscription' | 't' | 'dismissNotice'>): ReactNode {
-  const notice = useSubscription(value => value.notice)
-  return notice === null ? null : <Toast key={notice.id} text={t(feedback[notice.code] ?? 'subscriptionErrorUnavailable')} {...notice.success ? { tone: 'success' as const } : {}} onDone={dismissNotice} />
 }

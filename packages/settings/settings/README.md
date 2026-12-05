@@ -23,6 +23,8 @@ Edit fields that plugins declare with `.volatile()` and inspect their effective 
 <a id="use-this-package"></a>
 ## Use this package
 
+Automatic presentation refreshes coalesce until pending Loader activations settle. Explicit `describe()` calls still read the current configuration synchronously.
+
 Mount this plugin with Loader and [config-editor](../../boot/config-editor/README.md). The base bundle provides this composition.
 
 ```yaml

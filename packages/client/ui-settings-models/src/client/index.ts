@@ -19,7 +19,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 // Type-only: pulls the ctx.remote merge and the forwarded-event key face
 // (settings/credentials invalidations ride the allowlist) into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import { ModelsSection } from './ModelsSection.tsx'
+import { DeferredModelsSection, DeferredSubscriptionPage } from './deferred-views.tsx'
 import type { ModelsSectionInjected } from './ModelsSection.tsx'
 import { DeepSeekOnboardingDialog } from './DeepSeekOnboardingDialog.tsx'
 import type { DeepSeekOnboardingInjected } from './DeepSeekOnboardingDialog.tsx'
@@ -33,7 +33,8 @@ import { en, ja, es, fr, de, ru, pt, zh, type ModelsKey } from './locales.ts'
 import { WELCOME_NOTICE_SETTINGS_NAMESPACE } from '../onboarding-copy.ts'
 import { SubscriptionController } from './subscription-controller.ts'
 import { createSubscriptionOperations, SubscriptionFailure } from './subscription-api.ts'
-import { SubscriptionPage, SubscriptionToast, type SubscriptionInjected } from './SubscriptionPage.tsx'
+import type { SubscriptionInjected } from './SubscriptionPage.tsx'
+import { SubscriptionToast } from './SubscriptionToast.tsx'
 import type { ModelsConfig } from '../types.ts'
 
 export type { ModelsSectionInjected, ModelsSectionProps } from './ModelsSection.tsx'
@@ -173,8 +174,8 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
       'settings.models.footer': { kind: 'list', scope: 'root' },
       'settings.models.subscription': { kind: 'single', scope: 'root' },
     },
-  }, ModelsSection))
-  ctx.slots.inject('settings.models.subscription', () => ctx.slots.register({ name: 'settings.models.subscription', inject: subscriptionInjected }, SubscriptionPage))
+  }, DeferredModelsSection))
+  ctx.slots.inject('settings.models.subscription', () => ctx.slots.register({ name: 'settings.models.subscription', inject: subscriptionInjected }, DeferredSubscriptionPage))
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'models.subscription-notice',
     inject: () => ({ hooks: { subscription: subscription.store }, t, dismissNotice: () => { subscription.dismissNotice() } }),
   }, SubscriptionToast))

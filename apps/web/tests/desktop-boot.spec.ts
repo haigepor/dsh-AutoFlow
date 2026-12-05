@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 
 const boot = vi.hoisted(() => ({
   run: vi.fn(),
-  applyIndexInjections: vi.fn(async () => {}),
+  applyIndexInjections: vi.fn<typeof import('@deepseek-ai/dsh-client-web')['applyIndexInjections']>(async () => {}),
 }))
 vi.mock('@deepseek-ai/dsh-client-web', () => ({
   AppWebEntry: class { run = boot.run },
@@ -17,7 +17,7 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
-it('forwards client initialization failures to native recovery', async () => {
+it('preloads desktop application scripts and forwards initialization failures to native recovery', async () => {
   document.body.innerHTML = '<div id="root"></div>'
   const gate = Promise.withResolvers<undefined>()
   const failed = vi.fn(async () => {})
@@ -26,7 +26,12 @@ it('forwards client initialization failures to native recovery', async () => {
   vi.stubGlobal('__DSH_TRANSPORT__', undefined)
   await import('../src/main.ts')
   await gate.promise
-  expect(boot.applyIndexInjections).toHaveBeenCalledWith([], expect.any(Function))
+  expect(boot.applyIndexInjections).toHaveBeenCalledWith([], expect.any(Function), expect.any(Function))
+  boot.applyIndexInjections.mock.calls[0]![2]!('/application.js')
+  const link = document.head.querySelector<HTMLLinkElement>('link[rel="preload"]')!
+  onTestFinished(() => { link.remove() })
+  expect(link.as).toBe('script')
+  expect(link.getAttribute('href')).toBe('/application.js')
   const report = boot.run.mock.calls[0]![0] as (reason: unknown) => void
   report(new Error('client plugin activation failed'))
   expect(failed).toHaveBeenCalledWith('client plugin activation failed')
