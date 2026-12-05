@@ -394,7 +394,7 @@ describe('loadProfile', () => {
       'dsh-plugin-visual-curator',
       'dsh-plugin-style-prompt',
       'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater',
-      'dsh-boot-animation', 'dsh-plugin-jailbreak',
+      'dsh-boot-animation',
     ])
     expect(PROFILE_TEMPLATES.acp).toEqual({
       bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-acp-app'],
@@ -479,21 +479,6 @@ describe('loadProfile', () => {
     expect(readProfileManifest('t', custom).dsh?.profile?.bundles).toEqual([
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-headless', 'custom-bundle',
     ])
-  })
-
-  it('normalizes the superseded Web tuple to the shipped template that adds the jailbreak bundle', () => {
-    const anchor = stageInstallation(Object.fromEntries([
-      ...PROFILE_TEMPLATES.web?.bundles ?? [],
-    ].map(name => [name, { patch: '[]\n' }])))
-    const home = tmp()
-    const dir = resolveProfileDir('web', home)
-    initProfile(dir, [
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp',
-      'dsh-plugin-visual-curator', 'dsh-plugin-style-prompt',
-      'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater', 'dsh-boot-animation',
-    ])
-    loadProfile('t', 'web', anchor, home)
-    expect(readProfileManifest('t', dir).dsh?.profile?.bundles).toEqual([...PROFILE_TEMPLATES.web?.bundles ?? []])
   })
 
   it.each(['@deepseek-ai/dsh-experimental-schedule-bundle', '@deepseek-ai/dsh-experimental-agent-team-profile'])('removes retired %s and keeps the rest of an application-owned manifest', (retired) => {

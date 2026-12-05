@@ -10,7 +10,6 @@ export type BuiltInPresetCopyKey =
   | 'presetAfpName' | 'presetAfpDescription'
   | 'presetVcCuratorName' | 'presetVcCuratorDescription'
   | 'presetVcWallpaperName' | 'presetVcWallpaperDescription'
-  | 'presetJailbreakName' | 'presetJailbreakDescription'
 
 /** Preset roster fields needed to resolve display copy. */
 export interface PresetDisplaySource {

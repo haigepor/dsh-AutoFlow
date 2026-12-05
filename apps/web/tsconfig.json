@@ -324,8 +324,7 @@
     "tests/tencent-docs-oauth-fixture.ts",
     "tests/feishu-connection.e2e.ts",
     "tests/client-isolation.e2e.ts",
-    "tests/visual-curator-agent.e2e.ts",
-    "tests/jailbreak-preset.e2e.ts"
+    "tests/visual-curator-agent.e2e.ts"
   ],
   "references": [
     {

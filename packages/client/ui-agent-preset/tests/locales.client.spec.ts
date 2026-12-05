@@ -16,7 +16,6 @@ describe('preset display copy', () => {
     ['afp-curator', 'presetAfpName', 'presetAfpDescription'],
     ['vc-curator', 'presetVcCuratorName', 'presetVcCuratorDescription'],
     ['vc-wallpaper', 'presetVcWallpaperName', 'presetVcWallpaperDescription'],
-    ['jailbreak', 'presetJailbreakName', 'presetJailbreakDescription'],
   ] as const)('localizes the shipped %s preset in every supported locale', (id, nameKey, descriptionKey) => {
     for (const bundle of Object.values(bundles)) {
       expect(presetDisplayText({ id }, translate(bundle)))
@@ -47,16 +46,8 @@ describe('preset display copy', () => {
   it('uses the approved names and distinguishes both workflows', () => {
     expect([en.presetVcCuratorName, en.presetVcWallpaperName]).toEqual(['Visual curator', 'Wallpaper composer'])
     expect([zh.presetVcCuratorName, zh.presetVcWallpaperName]).toEqual(['视觉策展助手', '壁纸构图助手'])
-    expect(zh.presetJailbreakName).toBe('小码酱·破甲')
     expect(zh.guideVcCuratorExplanation).toContain('不能仅凭标题')
     expect(zh.guideVcWallpaperExplanation).toContain('原生壁纸导出由工作台提供')
-  })
-
-  it.each(Object.entries(bundles))('provides complete jailbreak guides in %s', (_locale, bundle) => {
-    expect(bundle.guideJailbreakIntro.length).toBeGreaterThan(0)
-    if (_locale !== 'en') expect(bundle.guideJailbreakIntro).not.toBe(en.guideJailbreakIntro)
-    expect(bundle.guideJailbreakExplanation.match(/^### /gm)).toHaveLength(3)
-    expect(bundle.guideJailbreakUsage.match(/^### /gm)).toHaveLength(3)
   })
 
   it('keeps declared metadata untranslated for named and unknown presets', () => {

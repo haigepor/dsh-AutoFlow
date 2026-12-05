@@ -152,9 +152,6 @@ const testIncludes = [
   'vendor/*/tests/**/*.spec.{ts,tsx}',
   'vendor/im/*/tests/**/*.spec.{ts,tsx}',
   'apps/*/tests/**/*.spec.{ts,tsx}',
-  // Workspace plugin packages live outside `packages/`, so their suites reach
-  // Cordis `const enum` members only through this runner, which inlines them.
-  'custom-plugins/workspace/*/tests/**/*.spec.{ts,tsx}',
   'scripts/**/*.spec.ts',
   'website/tests/**/*.spec.ts',
 ]
