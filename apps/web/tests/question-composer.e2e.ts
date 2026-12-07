@@ -1022,7 +1022,9 @@ describe.skipIf(MODE === 'record')('web e2e: question composer width', () => {
       const wide = await settle()
       expect(wide.card.width).toBeGreaterThan(narrow.card.width)
       expect(wide.question).toMatchObject({ clipped: false, overflows: false, toggle: undefined })
-      expect(wide.staged).toEqual({ lines: 2, clipped: false, overflows: false, toggle: undefined })
+      // Option rows span the full card width, so this description fits one
+      // line at the desktop reading width and clips only in the narrow column.
+      expect(wide.staged).toEqual({ lines: 1, clipped: false, overflows: false, toggle: undefined })
       expect(wide.short).toEqual({ lines: 1, clipped: false, overflows: false, toggle: undefined })
 
       // The sidebar reduces the available width in a window below the reading cap.

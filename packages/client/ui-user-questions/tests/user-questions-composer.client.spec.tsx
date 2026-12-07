@@ -3,7 +3,7 @@ import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-c
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { useSyncExternalStore } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { allowAllAccess } from '@deepseek-ai/dsh-client-test-runtime'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -12,6 +12,7 @@ import type { AskUserQuestionAnswerItem } from '@deepseek-ai/dsh-user-questions/
 import { createWaterfallRequest, PendingQuestion, type QuestionCardSnapshot, type QuestionComposerProps } from '../src/client/contract/slots.ts'
 import { createQuestionDraftStore } from '../src/client/draft-store.ts'
 import { QuestionComposer as Composer, parseRecommendedLabel } from '../src/client/QuestionComposer.tsx'
+import { AUTO_ADVANCE_LEAVE_MS, AUTO_ADVANCE_MS, SLIDE_MS } from '../src/client/motion.ts'
 import { en, zh } from '../src/client/locales.ts'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
@@ -210,6 +211,16 @@ function wait(questions: PendingQuestion['questions'] = QUESTIONS, deadline?: nu
 
 const answerBatch = (answers: object[]) => ({ answers })
 
+/**
+ * Wait until the card draws the next question's step count, so no test depends
+ * on a fixed sleep margin around the single-select beat.
+ * @param next - the progress text the card draws once the beat has elapsed.
+ * @returns once that text is on screen.
+ */
+async function advanceBeat(next: string): Promise<void> {
+  await waitFor(() => { expect(screen.getByText(next)).toBeTruthy() })
+}
+
 describe('QuestionComposer', () => {
   it('a blocking request shows no wait status before or after the first edit, exactly as before timed questions', () => {
     // The blocking card never carried a countdown, so there is nothing for a
@@ -309,7 +320,7 @@ describe('QuestionComposer', () => {
     expect(answer).not.toHaveBeenCalled()
   })
 
-  it('collects single, custom, and multi-select answers before one batch submit', () => {
+  it('collects single, custom, and multi-select answers before one batch submit', async () => {
     const { carrier, answer } = wait()
     render(<QuestionComposer matched={carrier} {...kit} />)
 
@@ -325,6 +336,7 @@ describe('QuestionComposer', () => {
     expect(scrollRegion?.contains(screen.getByRole('radio', { name: /工程落地型/ }))).toBe(true)
     expect(scrollRegion?.contains(screen.getByText('下一题').closest('button'))).toBe(false)
     fireEvent.click(screen.getByRole('radio', { name: /工程落地型/ }))
+    await advanceBeat('2 / 3')
 
     expect(screen.getByText('2 / 3')).toBeTruthy()
     // detail is per-question: the second question carries none.
@@ -404,7 +416,7 @@ describe('QuestionComposer', () => {
     expect(screen.getAllByRole('button', { name: '展开' })).toEqual([questionToggle, descriptionToggle])
   })
 
-  it('resets scrolling and expanded copy when the question changes', () => {
+  it('resets scrolling and expanded copy when the question changes', async () => {
     const firstDescription = 'First question detail that was expanded.'
     const secondDescription = 'Second question detail starts collapsed.'
     const { carrier } = wait([
@@ -425,6 +437,7 @@ describe('QuestionComposer', () => {
     for (const toggle of screen.getAllByRole('button', { name: '展开' })) fireEvent.click(toggle)
     expect(screen.getAllByRole('button', { name: '收起' }).map(toggle => toggle.getAttribute('aria-expanded'))).toEqual(['true', 'true'])
     fireEvent.click(screen.getByRole('radio', { name: 'Continue' }))
+    await advanceBeat('2 / 2')
 
     const secondScroll = screen.getByText('Second question?').closest('[data-question-scroll]') as HTMLElement
     expect(screen.queryByRole('region', { name: 'First question?' })).toBeNull()
@@ -471,14 +484,14 @@ describe('QuestionComposer', () => {
     expect(view.container.querySelectorAll('li')).toHaveLength(2)
   })
 
-  it('skips individual questions without discarding earlier answers', () => {
+  it('skips individual questions without discarding earlier answers', async () => {
     const { carrier, answer } = wait()
     render(<QuestionComposer matched={carrier} {...kit} />)
 
     expect(screen.getByRole('radio', { name: /工程落地型/ }).getAttribute('aria-checked')).toBe('true')
     expect((screen.getByText('下一题').closest('button') as HTMLButtonElement).disabled).toBe(false)
     fireEvent.click(screen.getByRole('radio', { name: '研究潜力型' }))
-    expect(screen.getByText('2 / 3')).toBeTruthy()
+    await advanceBeat('2 / 3')
     fireEvent.click(screen.getByRole('button', { name: '跳过' }))
     expect(screen.getByText('3 / 3')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '跳过' }))
@@ -490,11 +503,12 @@ describe('QuestionComposer', () => {
     ]))
   })
 
-  it('keeps IME Enter inside the custom input until composition finishes', () => {
+  it('keeps IME Enter inside the custom input until composition finishes', async () => {
     const { carrier, answer } = wait()
     render(<QuestionComposer matched={carrier} {...kit} />)
 
     fireEvent.click(screen.getByRole('radio', { name: '研究潜力型' }))
+    await advanceBeat('2 / 3')
     const custom = screen.getByPlaceholderText('输入你的答案')
     fireEvent.change(custom, { target: { value: '中文输入' } })
 
@@ -510,12 +524,13 @@ describe('QuestionComposer', () => {
     expect(screen.getByText('3 / 3')).toBeTruthy()
   })
 
-  it('shows the inline custom input, reports missing answers, and supports pager navigation', () => {
+  it('shows the inline custom input, reports missing answers, and supports pager navigation', async () => {
     const { carrier, answer } = wait()
     render(<QuestionComposer matched={carrier} {...kit} />)
 
     expect(screen.getByPlaceholderText('输入你的答案')).toBeTruthy()
     fireEvent.click(screen.getByRole('radio', { name: '工程落地型' }))
+    await advanceBeat('2 / 3')
     const emptyCustom = screen.getByPlaceholderText('输入你的答案')
     fireEvent.keyDown(emptyCustom, { key: 'Enter', shiftKey: true })
     expect(screen.getByText('2 / 3')).toBeTruthy()
@@ -589,6 +604,7 @@ describe('QuestionComposer', () => {
     const view = render(<QuestionComposer matched={first.carrier} {...kit} />)
 
     fireEvent.click(screen.getByRole('radio', { name: /研究潜力型/ }))
+    await advanceBeat('2 / 3')
     expect(screen.getByText('2 / 3')).toBeTruthy()
     const second = wait()
     second.answer
@@ -598,6 +614,7 @@ describe('QuestionComposer', () => {
     expect(screen.getByRole('radio', { name: /研究潜力型/ }).getAttribute('aria-checked')).toBe('false')
 
     fireEvent.click(screen.getByRole('radio', { name: /工程落地型/ }))
+    await advanceBeat('2 / 3')
     const custom = screen.getByPlaceholderText('输入你的答案')
     fireEvent.change(custom, { target: { value: 'x' } })
     fireEvent.keyDown(custom, { key: 'Enter' })
@@ -623,10 +640,11 @@ describe('QuestionComposer', () => {
     expect(screen.getByPlaceholderText('Type your answer')).toBeTruthy()
   })
 
-  it('restores the current page and drafts after the strict Session entry remounts', () => {
+  it('restores the current page and drafts after the strict Session entry remounts', async () => {
     const pending = wait()
     const view = render(<QuestionComposer matched={pending.carrier} {...kit} />)
     fireEvent.click(screen.getByRole('radio', { name: /研究潜力型/ }))
+    await advanceBeat('2 / 3')
     const custom = screen.getByPlaceholderText('输入你的答案')
     fireEvent.change(custom, { target: { value: '保留这段草稿' } })
     expect(screen.getByText('2 / 3')).toBeTruthy()
@@ -700,12 +718,13 @@ describe('PendingQuestion domain face', () => {
     expect(screen.getByLabelText(zh['nav.minimize']).getAttribute('aria-expanded')).toBe('true')
   })
 
-  it('keeps the collapse toggle out of the cancel path and preserves drafts across collapse', () => {
+  it('keeps the collapse toggle out of the cancel path and preserves drafts across collapse', async () => {
     const { carrier, answer } = wait()
     render(<QuestionComposer matched={carrier} {...kit} />)
     fireEvent.click(screen.getByRole('radio', { name: /工程落地型/ }))
     // Single-select auto-advances to the second question; collapse and expand
     // must not lose either the picked option or the current position.
+    await advanceBeat('2 / 3')
     fireEvent.click(screen.getByLabelText(zh['nav.minimize']))
     fireEvent.click(screen.getByLabelText(zh['nav.maximize']))
     const custom = screen.getByPlaceholderText(zh['custom.placeholder'])
@@ -721,6 +740,172 @@ describe('PendingQuestion domain face', () => {
       { id: 'detail', custom: '要能独立排查线上问题', selected: [] },
       { id: 'signals', selected: ['系统设计'] },
     ]))
+  })
+
+  it('shows the chosen single-select row during one beat before sliding on', async () => {
+    vi.useFakeTimers()
+    try {
+      const { carrier } = wait([
+        { id: 'first', question: 'First?', options: [{ label: 'A' }, { label: 'B' }] },
+        { id: 'second', question: 'Second?' },
+      ])
+      render(<QuestionComposer matched={carrier} {...kit} />)
+
+      const option = screen.getByRole('radio', { name: 'B' })
+      fireEvent.click(option)
+      // The pick lands while the card is still on its question.
+      expect(option.getAttribute('aria-checked')).toBe('true')
+      expect(screen.getByText('1 / 2')).toBeTruthy()
+
+      // The trailing phase starts the outgoing copy drifting out, still on the
+      // question it answers, so the swap is not a hard cut.
+      await act(async () => { await vi.advanceTimersByTimeAsync(AUTO_ADVANCE_MS - AUTO_ADVANCE_LEAVE_MS) })
+      expect(screen.getByText('1 / 2')).toBeTruthy()
+      const leaving = document.querySelector('[class*="stageContentLeaving"]')
+      expect(leaving).not.toBeNull()
+      expect(leaving?.textContent).toContain('First?')
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(AUTO_ADVANCE_LEAVE_MS) })
+      expect(screen.getByText('2 / 2')).toBeTruthy()
+      expect(document.querySelector('[class*="stageContentLeaving"]')).toBeNull()
+      expect(carrier.snapshot()).toMatchObject({ waitState: 'editing' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('leaves the last question standing after its choice until the user submits', async () => {
+    vi.useFakeTimers()
+    try {
+      const { carrier, answer } = wait([{ id: 'only', question: 'Only?', options: [{ label: 'A' }, { label: 'B' }] }])
+      render(<QuestionComposer matched={carrier} {...kit} />)
+
+      fireEvent.click(screen.getByRole('radio', { name: 'A' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(AUTO_ADVANCE_MS * 4) })
+      expect(screen.getByRole('radio', { name: 'A' }).getAttribute('aria-checked')).toBe('true')
+      expect(answer).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('cancels the pending beat when the user navigates, skips, or types instead', async () => {
+    vi.useFakeTimers()
+    try {
+      const { carrier } = wait([
+        { id: 'first', question: 'First?', options: [{ label: 'A' }, { label: 'B' }] },
+        { id: 'second', question: 'Second?' },
+        { id: 'third', question: 'Third?' },
+      ])
+      render(<QuestionComposer matched={carrier} {...kit} />)
+
+      // Manual paging wins over the beat: the card stays on the page the user chose.
+      fireEvent.click(screen.getByRole('radio', { name: 'A' }))
+      fireEvent.click(screen.getByLabelText('下一题'))
+      fireEvent.click(screen.getByLabelText('上一题'))
+      await act(async () => { await vi.advanceTimersByTimeAsync(AUTO_ADVANCE_MS * 2) })
+      expect(screen.getByText('1 / 3')).toBeTruthy()
+
+      // Skip clears the beat too.
+      fireEvent.click(screen.getByRole('radio', { name: 'B' }))
+      fireEvent.click(screen.getByRole('button', { name: '跳过' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(AUTO_ADVANCE_MS * 2) })
+      expect(screen.getByText('2 / 3')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('advances immediately under reduced motion', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    try {
+      const { carrier } = wait([
+        { id: 'first', question: 'First?', options: [{ label: 'A' }, { label: 'B' }] },
+        { id: 'second', question: 'Second?' },
+      ])
+      render(<QuestionComposer matched={carrier} {...kit} />)
+      fireEvent.click(screen.getByRole('radio', { name: 'A' }))
+      expect(screen.getByText('2 / 2')).toBeTruthy()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('names an unlabeled question through the default eyebrow', () => {
+    const { carrier } = wait([{ id: 'blank', question: '没有标题的问题' }])
+    render(<QuestionComposer matched={carrier} {...kit} />)
+    expect(screen.getByText(zh['header.default'])).toBeTruthy()
+  })
+
+  it('eases the stage height between questions and clears it once the slide ends', async () => {
+    const { carrier } = wait([
+      { id: 'first', question: 'First?', options: [{ label: 'A' }] },
+      { id: 'second', question: 'A deliberately taller second question?', options: [{ label: 'B' }] },
+    ])
+    const view = render(<QuestionComposer matched={carrier} {...kit} />)
+    const content = view.container.querySelector<HTMLElement>('[class*="stageContent"]')
+    const viewport = view.container.querySelector<HTMLElement>('[class*="_stage_"]')
+    if (content === null || viewport === null) throw new Error('The stage wrapper must render')
+
+    // jsdom measures no layout, so the measured height follows the rendered copy.
+    Object.defineProperty(content, 'offsetHeight', {
+      configurable: true,
+      get: () => (content.textContent?.includes('taller') === true ? 200 : 120),
+    })
+    const animate = vi.fn()
+    Object.defineProperty(content, 'animate', { configurable: true, value: animate })
+
+    // Forward: the viewport eases to the taller question, then releases its inline style.
+    fireEvent.click(screen.getByLabelText('下一题'))
+    expect(animate).toHaveBeenLastCalledWith(expect.any(Array), expect.objectContaining({ duration: SLIDE_MS }))
+    expect(viewport.style.height).toBe('200px')
+    expect(viewport.style.transition).toContain(`${String(SLIDE_MS)}ms`)
+    await act(async () => { await new Promise<void>((resolve) => { setTimeout(resolve, SLIDE_MS + 20) }) })
+    expect(viewport.style.height).toBe('')
+    expect(viewport.style.transition).toBe('')
+
+    // Backward: the same easing runs the other way, and the copy enters from below.
+    fireEvent.click(screen.getByLabelText('上一题'))
+    expect(viewport.style.height).toBe('120px')
+    expect(animate).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ transform: 'translate3d(0, -12px, 0)' }), expect.any(Object)],
+      expect.objectContaining({ duration: SLIDE_MS }),
+    )
+    await act(async () => { await new Promise<void>((resolve) => { setTimeout(resolve, SLIDE_MS + 20) }) })
+    expect(viewport.style.height).toBe('')
+  })
+
+  it('keeps the entering copy off the animation when motion is reduced', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    try {
+      const { carrier } = wait([
+        { id: 'first', question: 'First?' },
+        { id: 'second', question: 'Second?' },
+      ])
+      const view = render(<QuestionComposer matched={carrier} {...kit} />)
+      const content = view.container.querySelector<HTMLElement>('[class*="stageContent"]')
+      const viewport = view.container.querySelector<HTMLElement>('[class*="_stage_"]')
+      if (content === null || viewport === null) throw new Error('The stage wrapper must render')
+      Object.defineProperty(content, 'offsetHeight', { configurable: true, get: () => 200 })
+      const animate = vi.fn()
+      Object.defineProperty(content, 'animate', { configurable: true, value: animate })
+
+      fireEvent.click(screen.getByLabelText('下一题'))
+      expect(animate).not.toHaveBeenCalled()
+      expect(viewport.style.height).toBe('')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

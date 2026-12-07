@@ -1,23 +1,57 @@
+/* Takeover seats where the input card sits, centered on the InputBar axis at
+   the shared content width, the same seat the question and approval cards use. */
 .frame {
   display: flex;
+  justify-content: center;
+  padding: 6px calc(var(--dsh-composer-side-clearance) + 16px) 10px;
+}
+
+/* One inset surface whose hairline comes from the elevation stroke. */
+.card {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  margin: 0 24px 20px;
-  min-height: 54px;
-  padding: 10px 16px;
+  gap: 4px 10px;
+  width: 100%;
+  max-width: var(--dsh-chat-content-width);
+  min-height: 48px;
+  padding: 11px 18px;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--dsw-radius-xl);
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
   background: var(--dsw-specific-menu);
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   box-shadow: var(--dsw-elevation-panel);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 13px;
   line-height: 20px;
+  text-align: center;
+  animation: readonly-card-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.frame strong {
+@keyframes readonly-card-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.99);
+  }
+}
+
+.card strong {
   color: var(--dsw-alias-label-primary);
   font-weight: 510;
+}
+
+@media (max-width: 720px) {
+  .card {
+    border-radius: var(--dsw-radius-lg);
+    padding: 10px 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    animation: none;
+  }
 }

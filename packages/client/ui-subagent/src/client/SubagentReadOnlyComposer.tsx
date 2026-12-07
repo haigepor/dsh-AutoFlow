@@ -21,11 +21,13 @@ export function SubagentReadOnlyComposer({
 }: Pick<SubagentReadOnlyComposerProps, 'matched' | 't'>) {
   const oneShot = matched.reason === 'one-shot'
   return (
-    <div className={css.frame} role="status">
-      <strong>{t(oneShot ? 'readonly.oneShot.title' : 'readonly.title')}</strong>
-      <span>
-        {t(oneShot ? 'readonly.oneShot.body' : 'readonly.unknown.body')}
-      </span>
+    <div className={css.frame}>
+      <div className={css.card} role="status">
+        <strong>{t(oneShot ? 'readonly.oneShot.title' : 'readonly.title')}</strong>
+        <span>
+          {t(oneShot ? 'readonly.oneShot.body' : 'readonly.unknown.body')}
+        </span>
+      </div>
     </div>
   )
 }

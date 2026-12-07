@@ -1,16 +1,17 @@
 import {
-  useEffect, useId, useMemo, useRef, useState,
+  useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
   type ChangeEvent, type FocusEvent, type KeyboardEvent,
 } from 'react'
 import clsx from 'clsx'
 import {
   AnimatedCollapse, Button, IconCheckOutlineRegular, IconChevronDownOutlineRegular,
-  IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular, IconEditOutlineRegular,
-  MarkdownText, IconChevronUpOutlineRegular, Tooltip,
+  IconChevronUpOutlineRegular, IconCloseOutlineRegular, IconEditOutlineRegular, IconQuestionOutlineRegular,
+  MarkdownText, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { planReviewOf, type QuestionAnswer, type QuestionCardSnapshot, type QuestionComposerProps } from './contract/slots.ts'
 import type { PendingQuestion } from './contract/slots.ts'
 import type { QuestionDraftAnswer, QuestionDraftProgress } from './draft-store.ts'
+import { AUTO_ADVANCE_LEAVE_MS, AUTO_ADVANCE_MS, prefersReducedMotion, SLIDE_MS } from './motion.ts'
 import { PlanReviewPanel } from './PlanReviewPanel.tsx'
 import css from './QuestionComposer.module.css'
 
@@ -89,8 +90,6 @@ interface AnswerFieldProps {
   value: string
   /** Empty-field prompt. */
   placeholder: string
-  /** Accessible name when the surrounding answer tile has a visible label. */
-  label?: string
   /** Whether a submission in flight has frozen the field. */
   disabled: boolean
   /** Whether this field takes focus on mount. */
@@ -130,7 +129,6 @@ function AnswerField(props: AnswerFieldProps) {
         disabled={props.disabled}
         rows={1}
         placeholder={props.placeholder}
-        aria-label={props.label}
         onFocus={props.onFocus}
         onChange={props.onChange}
         onKeyDown={props.onKeyDown}
@@ -252,6 +250,21 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
   // the input, so focus is granted once per question index.
   const focusedQuestions = useRef(new Set<number>())
   const answerSurface = useRef<HTMLDivElement>(null)
+  // The stage owns the one-question viewport: its height animates from the
+  // previous question's measured height to the next one's, so a shorter or
+  // taller question slides instead of snapping the composer seat.
+  const stage = useRef<HTMLDivElement>(null)
+  const stageContent = useRef<HTMLDivElement>(null)
+  const previousIndex = useRef(index)
+  const stageHeight = useRef(0)
+  const slideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  // One pending single-select advance. Any other navigation, edit, or skip
+  // cancels it: the beat must never move the card after the user moved it.
+  const advanceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  // The trailing phase of that beat, where the outgoing question starts to
+  // glide away so the swap is not a hard cut at the moment the index changes.
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [leaving, setLeaving] = useState(false)
   // Every navigation write stays in bounds and drafts mirrors questions 1:1.
   // oxlint-disable-next-line typescript/no-non-null-assertion
   const question = questions[index]!
@@ -264,6 +277,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
   const expanded = expandedCopy.index === index ? expandedCopy.copies : NOTHING_EXPANDED
 
   const questionToggleLabel = t(expanded.has('question') ? 'text.collapse' : 'text.expand')
+  const progressText = `${String(index + 1)} / ${String(questions.length)}`
 
   const toggleCopy = (copy: 'question' | number): void => {
     const copies = new Set(expanded)
@@ -272,9 +286,12 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
   }
 
   const replaceProgress = (nextIndex: number, nextDrafts: QuestionDraftAnswer[]): void => {
+    clearAdvance()
     if (nextIndex !== index) {
-      // Another question starts at its top with its long copy collapsed.
+      // Another question starts at its top with its long copy collapsed, and the
+      // stage remembers the height it is sliding away from.
       if (answerSurface.current !== null) answerSurface.current.scrollTop = 0
+      if (stageContent.current !== null) stageHeight.current = stageContent.current.offsetHeight
       setExpandedCopy({ index: nextIndex, copies: NOTHING_EXPANDED })
     }
     actions.replace(pending.key, {
@@ -283,6 +300,59 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
       ...(waitDisposition.current === undefined ? {} : { wait: waitDisposition.current }),
     })
   }
+
+  function clearAdvance(): void {
+    if (leaveTimer.current !== undefined) {
+      clearTimeout(leaveTimer.current)
+      leaveTimer.current = undefined
+    }
+    setLeaving(false)
+    if (advanceTimer.current === undefined) return
+    clearTimeout(advanceTimer.current)
+    advanceTimer.current = undefined
+  }
+
+  useEffect(() => () => {
+    clearTimeout(advanceTimer.current)
+    clearTimeout(leaveTimer.current)
+    clearTimeout(slideTimer.current)
+  }, [])
+
+  // Slide the one-question stage whenever the position moves: the viewport
+  // height eases to the new question's measured height and the content enters
+  // from the direction of travel. Both inline values are cleared afterwards so
+  // typing, copy expansion and the optionless field keep sizing themselves.
+  useLayoutEffect(() => {
+    const content = stageContent.current
+    const viewport = stage.current
+    const height = content?.offsetHeight ?? 0
+    if (index !== previousIndex.current) {
+      const direction = index > previousIndex.current ? 1 : -1
+      previousIndex.current = index
+      const from = stageHeight.current
+      // A slide says nothing when both questions measure the same height.
+      if (!minimized && !prefersReducedMotion() && content !== null && viewport !== null
+        && from > 0 && Math.abs(height - from) > 1) {
+        viewport.style.height = `${String(from)}px`
+        void viewport.offsetHeight
+        viewport.style.transition = `height ${String(SLIDE_MS)}ms cubic-bezier(0.16, 1, 0.3, 1)`
+        viewport.style.height = `${String(height)}px`
+        clearTimeout(slideTimer.current)
+        slideTimer.current = setTimeout(() => {
+          viewport.style.height = ''
+          viewport.style.transition = ''
+        }, SLIDE_MS)
+      }
+      if (!minimized && !prefersReducedMotion() && content !== null
+        && typeof content.animate === 'function') {
+        content.animate([
+          { opacity: 0, transform: `translate3d(0, ${String(direction * 12)}px, 0)` },
+          { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+        ], { duration: SLIDE_MS, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' })
+      }
+    }
+    stageHeight.current = height
+  }, [index, minimized])
 
   const takeTime = (): void => {
     waitDisposition.current = 'waiting'
@@ -326,6 +396,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
   }, [pending])
 
   const dismissFlow = (): void => {
+    clearAdvance()
     // A tool-call-keyed panel only leaves the seat; nothing is sent and nothing
     // is persisted, and the tool call row brings it back.
     if (pending.dismissal === 'hide') {
@@ -358,15 +429,36 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
   }
 
   const choose = (label: string): void => {
-    updateDraft((current) => {
-      if (question.multiSelect === true) {
-        const selected = current.selected.includes(label)
-          ? current.selected.filter(item => item !== label)
-          : [...current.selected, label]
-        return { ...current, selected, skipped: false }
-      }
-      return { selected: [label], custom: '', skipped: false }
-    }, question.multiSelect !== true && index < questions.length - 1 ? index + 1 : index)
+    if (question.multiSelect === true) {
+      updateDraft(current => current.selected.includes(label)
+        ? { ...current, selected: current.selected.filter(item => item !== label), skipped: false }
+        : { ...current, selected: [...current.selected, label], skipped: false })
+      return
+    }
+    // A single choice is exclusive: the picked row shows its state at once, and
+    // the card then holds that state for one beat before moving on, so the user
+    // sees the selection land instead of the question vanishing under the click.
+    const nextDrafts = drafts.map((item, itemIndex) => itemIndex === index
+      ? { selected: [label], custom: '', skipped: false }
+      : item)
+    engage()
+    replaceProgress(index, nextDrafts)
+    setError(null)
+    if (index >= questions.length - 1) return
+    if (prefersReducedMotion()) {
+      replaceProgress(index + 1, nextDrafts)
+      return
+    }
+    // The leave phase is scheduled first so the outgoing copy begins to drift
+    // out before the index swap, giving the two halves one continuous motion.
+    leaveTimer.current = setTimeout(() => {
+      leaveTimer.current = undefined
+      setLeaving(true)
+    }, AUTO_ADVANCE_MS - AUTO_ADVANCE_LEAVE_MS)
+    advanceTimer.current = setTimeout(() => {
+      advanceTimer.current = undefined
+      replaceProgress(index + 1, nextDrafts)
+    }, AUTO_ADVANCE_MS)
   }
 
   const answered = (item: QuestionDraftAnswer): boolean =>
@@ -451,6 +543,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
   }
 
   const skipQuestion = (): void => {
+    clearAdvance()
     engage()
     const nextDrafts = drafts.map((item, itemIndex) => itemIndex === index
       ? { selected: [], custom: '', skipped: true }
@@ -470,16 +563,17 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
         aria-labelledby={`question-${pending.key}-${String(index)}`}
       >
         <header className={css.header}>
-          {(question.header !== undefined || minimized) && (
-            <div className={css.headingBlock}>
-              {question.header !== undefined && <div className={css.eyebrow}>{question.header}</div>}
-              {minimized && (
-                <h2 className={css.title} id={`question-${pending.key}-${String(index)}`}>
-                  {question.question}
-                </h2>
-              )}
+          <div className={css.headingBlock}>
+            <div className={css.eyebrowRow}>
+              <IconQuestionOutlineRegular size={15} className={css.eyebrowIcon} />
+              <span className={css.eyebrow}>{question.header ?? t('header.default')}</span>
             </div>
-          )}
+            {minimized && (
+              <h2 className={css.title} id={`question-${pending.key}-${String(index)}`}>
+                {question.question}
+              </h2>
+            )}
+          </div>
           <div className={css.headerActions}>
             {countdown !== undefined && card.waitState !== 'waiting' && card.waitState !== 'editing' && card.waitState !== 'continued' && (
               <span className={css.waitStatus}>
@@ -510,6 +604,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
               onClick={(event) => {
                 // 折叠前交还焦点，避免答案区域进入 inert 后仍占用计时暂停。
                 event.currentTarget.focus()
+                clearAdvance()
                 setMinimized(current => !current)
               }}
             >
@@ -534,167 +629,175 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
             onFocusCapture={focusAnswerSurface}
             onBlurCapture={blurAnswerSurface}
           >
-            {!minimized && <div className={css.questionTitle} data-expanded={expanded.has('question') || undefined}>
-              <h2
-                className={clsx(css.title, css.titlePreview)}
-                id={`question-${pending.key}-${String(index)}`}
-              >
-                {question.question}
-              </h2>
-              <Tooltip label={questionToggleLabel} side="top" portal>
-                <button
-                  type="button"
-                  className={clsx(css.iconButton, css.copyToggle, css.questionToggle)}
-                  aria-label={questionToggleLabel}
-                  aria-expanded={expanded.has('question')}
-                  aria-controls={`question-${pending.key}-${String(index)}`}
-                  aria-describedby={`question-${pending.key}-${String(index)}`}
-                  onClick={() => { toggleCopy('question') }}
-                >
-                  {expanded.has('question') ? <IconChevronUpOutlineRegular /> : <IconChevronDownOutlineRegular />}
-                </button>
-              </Tooltip>
-            </div>}
-            {question.detail !== undefined && (
-              <div className={css.detail}><MarkdownText text={question.detail} labels={markdownLabels} /></div>
-            )}
-            <div className={css.options} role={question.multiSelect === true ? 'group' : 'radiogroup'}>
-              {(question.options ?? []).map((option, optionIndex) => {
-                const selected = draft.selected.includes(option.label)
-                const display = parseRecommendedLabel(option.label)
-                const hasDescription = option.description !== undefined && option.description.trim() !== ''
-                const descriptionExpanded = expanded.has(optionIndex)
-                const descriptionToggleLabel = t(descriptionExpanded ? 'text.collapse' : 'text.expand')
-                const descriptionId = `${descriptionIdPrefix}-question-${String(index)}-option-${String(optionIndex)}-description`
-                return (
-                  <div
-                    key={`${option.label}-${String(optionIndex)}`}
-                    className={clsx(
-                      css.optionRow,
-                      !locked && css.optionRowInteractive,
-                      selected && css.optionSelected,
-                    )}
-                    data-option-row
-                    data-expanded={descriptionExpanded || undefined}
+            <div ref={stage} className={css.stage}>
+              <div ref={stageContent} className={clsx(css.stageContent, leaving && css.stageContentLeaving)}>
+                {!minimized && <div className={css.questionTitle} data-expanded={expanded.has('question') || undefined}>
+                  <h2
+                    className={clsx(css.title, css.titlePreview)}
+                    id={`question-${pending.key}-${String(index)}`}
                   >
+                    {question.question}
+                  </h2>
+                  <Tooltip label={questionToggleLabel} side="top" portal>
                     <button
                       type="button"
-                      className={css.option}
-                      role={question.multiSelect === true ? 'checkbox' : 'radio'}
-                      aria-checked={selected}
-                      aria-label={display.label}
-                      aria-describedby={hasDescription ? descriptionId : undefined}
-                      disabled={locked}
-                      onClick={() => { choose(option.label) }}
-                      onKeyDown={(event) => {
-                        if (event.key !== 'Enter') return
-                        event.preventDefault()
-                        submitDrafts(drafts)
-                      }}
+                      className={clsx(css.iconButton, css.copyToggle, css.questionToggle)}
+                      data-copy-toggle
+                      aria-label={questionToggleLabel}
+                      aria-expanded={expanded.has('question')}
+                      aria-controls={`question-${pending.key}-${String(index)}`}
+                      aria-describedby={`question-${pending.key}-${String(index)}`}
+                      onClick={() => { toggleCopy('question') }}
                     >
-                      {question.multiSelect === true
-                        ? (
-                          <span className={clsx(css.checkbox, selected && css.checkboxChecked)} aria-hidden="true">
-                            {selected && <IconCheckOutlineRegular size={12} />}
-                          </span>
-                        )
-                        : (
-                          <span className={css.choiceMarker} aria-hidden="true">
-                            <span className={clsx(css.radio, selected && css.radioChecked)}>
-                              {selected && <IconCheckOutlineRegular size={12} />}
-                            </span>
-                            <span className={css.number}>{optionIndex + 1}</span>
-                          </span>
-                        )}
-                      <span className={css.optionCopy}>
-                        <span className={css.optionLine} data-option-line>
-                          <span className={css.optionLabel}>{display.label}</span>
-                          {display.recommended && (
-                            <span className={css.badge}>{t('option.recommended')}</span>
-                          )}
-                        </span>
-                        {hasDescription && (
-                          <span id={descriptionId} className={css.description} data-option-description>
-                            {option.description}
-                          </span>
-                        )}
-                      </span>
+                      {expanded.has('question') ? <IconChevronUpOutlineRegular /> : <IconChevronDownOutlineRegular />}
                     </button>
-                    {hasDescription && (
-                      <Tooltip label={descriptionToggleLabel} side="top" portal>
+                  </Tooltip>
+                </div>}
+                {question.detail !== undefined && (
+                  <div className={css.detail}><MarkdownText text={question.detail} labels={markdownLabels} /></div>
+                )}
+                <div className={css.options} role={question.multiSelect === true ? 'group' : 'radiogroup'}>
+                  {(question.options ?? []).map((option, optionIndex) => {
+                    const selected = draft.selected.includes(option.label)
+                    const display = parseRecommendedLabel(option.label)
+                    const hasDescription = option.description !== undefined && option.description.trim() !== ''
+                    const descriptionExpanded = expanded.has(optionIndex)
+                    const descriptionToggleLabel = t(descriptionExpanded ? 'text.collapse' : 'text.expand')
+                    const descriptionId = `${descriptionIdPrefix}-question-${String(index)}-option-${String(optionIndex)}-description`
+                    return (
+                      <div
+                        key={`${option.label}-${String(optionIndex)}`}
+                        className={clsx(
+                          css.optionRow,
+                          !locked && css.optionRowInteractive,
+                          selected && css.optionSelected,
+                        )}
+                        data-option-row
+                        data-expanded={descriptionExpanded || undefined}
+                      >
                         <button
                           type="button"
-                          className={clsx(css.iconButton, css.copyToggle, css.descriptionToggle)}
-                          aria-label={descriptionToggleLabel}
-                          aria-expanded={descriptionExpanded}
-                          aria-controls={descriptionId}
-                          aria-describedby={descriptionId}
-                          onClick={() => { toggleCopy(optionIndex) }}
+                          className={css.option}
+                          role={question.multiSelect === true ? 'checkbox' : 'radio'}
+                          aria-checked={selected}
+                          aria-label={display.label}
+                          aria-describedby={hasDescription ? descriptionId : undefined}
+                          disabled={locked}
+                          onClick={() => { choose(option.label) }}
+                          onKeyDown={(event) => {
+                            if (event.key !== 'Enter') return
+                            event.preventDefault()
+                            submitDrafts(drafts)
+                          }}
                         >
-                          {descriptionExpanded ? <IconChevronUpOutlineRegular /> : <IconChevronDownOutlineRegular />}
+                          {question.multiSelect === true
+                            ? (
+                              <span className={clsx(css.checkbox, selected && css.checkboxChecked)} aria-hidden="true">
+                                {selected && <IconCheckOutlineRegular size={12} />}
+                              </span>
+                            )
+                            : (
+                              <span
+                                className={clsx(css.numberBadge, selected && css.numberBadgeSelected)}
+                                aria-hidden="true"
+                              >
+                                {selected ? <IconCheckOutlineRegular size={11} className={css.badgeCheck} /> : optionIndex + 1}
+                              </span>
+                            )}
+                          <span className={css.optionCopy}>
+                            <span className={css.optionLine} data-option-line>
+                              <span className={css.optionLabel}>{display.label}</span>
+                              {display.recommended && (
+                                <span className={css.badge}>{t('option.recommended')}</span>
+                              )}
+                            </span>
+                            {hasDescription && (
+                              <span id={descriptionId} className={css.description} data-option-description>
+                                {option.description}
+                              </span>
+                            )}
+                          </span>
                         </button>
-                      </Tooltip>
-                    )}
-                  </div>
-                )
-              })}
+                        {hasDescription && (
+                          <Tooltip label={descriptionToggleLabel} side="top" portal>
+                            <button
+                              type="button"
+                              className={clsx(css.iconButton, css.copyToggle, css.descriptionToggle)}
+                              data-copy-toggle
+                              aria-label={descriptionToggleLabel}
+                              aria-expanded={descriptionExpanded}
+                              aria-controls={descriptionId}
+                              aria-describedby={descriptionId}
+                              onClick={() => { toggleCopy(optionIndex) }}
+                            >
+                              {descriptionExpanded ? <IconChevronUpOutlineRegular /> : <IconChevronDownOutlineRegular />}
+                            </button>
+                          </Tooltip>
+                        )}
+                      </div>
+                    )
+                  })}
 
-              {review !== undefined && draft.skipped && (
-                <p className={css.reviewNote}>{t('review.skipped')}</p>
-              )}
+                  {review !== undefined && draft.skipped && (
+                    <p className={css.reviewNote}>{t('review.skipped')}</p>
+                  )}
 
-              {/* A review card keeps the free-text field only when the
-                    recorded answer used it; an empty disabled box with a
-                    placeholder would read as somewhere to type. */}
-              {(review === undefined || draft.custom !== '') && (hasOptions
-                ? (
-                  <div className={clsx(
-                    css.customRow,
-                    draft.custom !== '' && css.customRowActive,
-                    question.multiSelect !== true && draft.selected.length > 0 && css.customRowYielded,
-                  )}>
-                    {question.multiSelect === true
-                      ? (
-                        <span
-                          className={clsx(css.checkbox, draft.custom !== '' && css.checkboxChecked)}
-                          aria-hidden="true"
-                        >
-                          {draft.custom !== '' && <IconCheckOutlineRegular size={12} />}
-                        </span>
-                      )
-                      : (
-                        <span className={css.number} aria-hidden="true">
-                          <IconEditOutlineRegular size={12} />
-                        </span>
-                      )}
-                    <div className={css.customCopy}>
-                      <span className={css.optionLabel}>{t('custom.label')}</span>
+                  {/* A review card keeps the free-text field only when the
+                        recorded answer used it; an empty disabled box with a
+                        placeholder would read as somewhere to type. */}
+                  {(review === undefined || draft.custom !== '') && (hasOptions
+                    ? (
+                      <div
+                        className={clsx(
+                          css.customRow,
+                          !locked && css.customRowInteractive,
+                          draft.custom !== '' && css.customRowActive,
+                          question.multiSelect !== true && draft.selected.length > 0 && css.customRowYielded,
+                        )}
+                      >
+                        {question.multiSelect === true
+                          ? (
+                            <span
+                              className={clsx(css.checkbox, draft.custom !== '' && css.checkboxChecked)}
+                              aria-hidden="true"
+                            >
+                              {draft.custom !== '' && <IconCheckOutlineRegular size={12} />}
+                            </span>
+                          )
+                          : (
+                            <span
+                              className={clsx(css.customIcon, draft.custom !== '' && css.customIconActive)}
+                              aria-hidden="true"
+                            >
+                              <IconEditOutlineRegular size={14} />
+                            </span>
+                          )}
+                        <AnswerField
+                          variant="inline"
+                          value={draft.custom}
+                          disabled={locked}
+                          placeholder={t('custom.placeholder')}
+                          onChange={draftCustom}
+                          onKeyDown={continueFromCustom}
+                        />
+                      </div>
+                    )
+                    : (
                       <AnswerField
-                        variant="inline"
+                        // A missing countdown does not imply an indefinite request:
+                        // a timed request can still be awaiting its claim's first frame.
+                        autoFocus={canSubmit && countdown === undefined && !locked && !focusedQuestions.current.has(index)}
+                        variant="block"
                         value={draft.custom}
                         disabled={locked}
                         placeholder={t('custom.placeholder')}
-                        label={t('custom.label')}
+                        onFocus={() => { focusedQuestions.current.add(index) }}
                         onChange={draftCustom}
                         onKeyDown={continueFromCustom}
                       />
-                    </div>
-                  </div>
-                )
-                : (
-                  <AnswerField
-                    // A missing countdown does not imply an indefinite request:
-                    // a timed request can still be awaiting its claim's first frame.
-                    autoFocus={canSubmit && countdown === undefined && !locked && !focusedQuestions.current.has(index)}
-                    variant="block"
-                    value={draft.custom}
-                    disabled={locked}
-                    placeholder={t('custom.placeholder')}
-                    onFocus={() => { focusedQuestions.current.add(index) }}
-                    onChange={draftCustom}
-                    onKeyDown={continueFromCustom}
-                  />
-                ))}
+                    ))}
+                </div>
+              </div>
             </div>
           </div>
 
@@ -705,15 +808,17 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
                 disabled={index === 0 || busy !== null}
                 onClick={() => { replaceProgress(index - 1, drafts); setError(null) }}
               >
-                <IconChevronLeftOutlineRegular />
+                <IconChevronUpOutlineRegular size={14} />
               </button>
-              <span className={css.progress}>{index + 1} / {questions.length}</span>
+              <span className={css.progress}>
+                <span key={index} className={css.progressText}>{progressText}</span>
+              </span>
               <button
                 type="button" className={css.iconButton} aria-label={t('nav.next')}
                 disabled={index === questions.length - 1 || busy !== null}
                 onClick={() => { replaceProgress(index + 1, drafts); setError(null) }}
               >
-                <IconChevronRightOutlineRegular />
+                <IconChevronDownOutlineRegular size={14} />
               </button>
             </div>
             <div className={css.feedback} role="status">
@@ -722,12 +827,13 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
             {/* A review card has nothing to send: the pager alone walks the record. */}
             {review === undefined && (
               <div className={css.footerActions}>
-                <Button variant="outline" size="sm" disabled={busy !== null} onClick={skipQuestion}>
+                <Button variant="ghost" size="sm" className={css.pillSkip} disabled={busy !== null} onClick={skipQuestion}>
                   {t('action.skip')}
                 </Button>
                 <Button
                   variant="primary"
                   size="sm"
+                  className={css.pillPrimary}
                   disabled={busy !== null || !answered(draft) || (index === questions.length - 1 && !canSubmit)}
                   onClick={continueFlow}
                 >

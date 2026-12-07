@@ -1,6 +1,6 @@
 /** Shared approval presentation; each caller retains its decision policy and answer channel. */
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Button, StateDot, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from './contract/slots.ts'
 import css from './ApprovalPanel.module.css'
@@ -60,10 +60,8 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
       onCompositionEndCapture={() => { composing.current = false; compositionEnded.current = true }}>
       <div className={subject === undefined ? css.card : `${css.card} ${css.withSubject}`}>
         <div className={css.strip}>
-          <Tag tone={submitting ? 'outline' : 'warning'} className={css.status}>
-            <StateDot state={submitting ? 'ongoing' : 'warning'} />
-            {t(submitting ? 'submission.pending' : 'waiting')}
-          </Tag>
+          <StateDot state={submitting ? 'ongoing' : 'warning'} />
+          <span className={css.status}>{t(submitting ? 'submission.pending' : 'waiting')}</span>
         </div>
         <div
           className={css.body}
@@ -83,17 +81,21 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
           {description !== undefined && <p className={css.description}>{description}</p>}
           {detail !== null && <div className={css.command}>{detail}</div>}
         </div>
-        {submission === 'failed' && <p className={css.submissionFailure} role="alert">{t('submission.failed')}</p>}
-        <div className={css.actionRow}>
-          <Button variant="outline" className={css.reject} disabled={submitting} onClick={() => { answer(onReject) }}>
-            {t('reject')}
-          </Button>
-          <Button variant={onAlways === undefined ? 'primary' : 'outline'} disabled={submitting} onClick={() => { answer(onAllow) }}>
-            {allowLabel ?? t('allowOnce')}
-          </Button>
-          {onAlways !== undefined && <Button variant="primary" disabled={submitting} onClick={() => { answer(onAlways) }}>
-            {t('allowAlways')}
-          </Button>}
+        <div className={css.footer}>
+          <div className={css.feedback}>
+            {submission === 'failed' && <p className={css.submissionFailure} role="alert">{t('submission.failed')}</p>}
+          </div>
+          <div className={css.actionRow}>
+            <Button variant="outline" className={`${css.action} ${css.reject}`} disabled={submitting} onClick={() => { answer(onReject) }}>
+              {t('reject')}
+            </Button>
+            <Button variant={onAlways === undefined ? 'primary' : 'outline'} className={css.action} disabled={submitting} onClick={() => { answer(onAllow) }}>
+              {allowLabel ?? t('allowOnce')}
+            </Button>
+            {onAlways !== undefined && <Button variant="primary" className={css.action} disabled={submitting} onClick={() => { answer(onAlways) }}>
+              {t('allowAlways')}
+            </Button>}
+          </div>
         </div>
       </div>
     </div>

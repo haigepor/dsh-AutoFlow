@@ -72,13 +72,13 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
           <div className={css.feedback} role="status">{error}</div>
           <div className={css.actions}>
             <Button
-              variant="outline" className={css.discuss} icon={<IconEditOutlineRegular size={14} />}
+              variant="ghost" className={css.discuss} icon={<IconEditOutlineRegular size={14} />}
               disabled={busy} onClick={() => { settle(() => pending.dismiss()) }}
             >
               {t('plan.discuss')}
             </Button>
             <Button
-              variant="primary" {...tooltip(review.approve.description)}
+              variant="primary" className={css.approve} {...tooltip(review.approve.description)}
               disabled={busy} onClick={() => { decide(review.approve.label) }}
             >
               {t('plan.approve')}
