@@ -42,6 +42,8 @@ import { managementText, noticeText, packageText, registryText, restartText, row
 import type { PluginPackageRef, PluginRowRef, PluginsSubject } from './slot-contract.ts'
 import type { ConfigPageForm } from './slot-contract.ts'
 import { UpdateDialog, VersionSection } from './versions.tsx'
+import { BuildApproval } from './BuildApproval.tsx'
+import { ResultNotice } from './ResultNotice.tsx'
 import { BundleDetailSection } from './BundleDetailSection.tsx'
 import { ClientSyncNotice } from './ClientSyncNotice.tsx'
 import { FailureNotice } from './FailureNotice.tsx'
@@ -1473,7 +1475,6 @@ function InstallDialog({
   const templateHintId = useId()
   const guideId = useId()
   const detailsId = useId()
-  const approvalId = useId()
   const registryId = useId()
   const registryErrorId = useId()
   const [guideOpen, setGuideOpen] = useState(false)
@@ -1867,39 +1868,28 @@ function InstallDialog({
             </div>
             {resultScreen ? null : subjectCard}
             {approvable
-              ? (
-                <section className={css.approval} role="group" aria-labelledby={approvalId} data-install-approval>
-                  <h3 id={approvalId} className={css.approvalTitle}>{t('installApprovalTitle')}</h3>
-                  <p className={css.approvalText}>{t('installApprovalDescription')}</p>
-                  <ul className={css.approvalList}>
-                    {pendingBuilds.map(name => <li key={name}><code>{name}</code></li>)}
-                  </ul>
-                  <p className={css.approvalText}>{t('installApprovalConsequence')}</p>
-                  <p className={css.approvalCaution}>{t('installApprovalCaution')}</p>
-                  <Button variant="primary" className={css.wide} onClick={onApproveBuilds}>{t('installApproveAndRetry')}</Button>
-                </section>
-              )
+              ? <BuildApproval names={pendingBuilds} t={t} onApprove={onApproveBuilds} />
               : null}
             {phase === 'done' && install.installed === null
-              ? <p className={css.result} role="status">{t('installDoneNothing')}</p>
+              ? <ResultNotice tone="success">{t('installDoneNothing')}</ResultNotice>
               : null}
             {phase === 'done' && install.restartRequired
-              ? <p className={css.resultWarn} role="status">{restartText('installDoneRestart', install.restartReason, t)}</p>
+              ? <ResultNotice tone="warn">{restartText('installDoneRestart', install.restartReason, t)}</ResultNotice>
               : null}
             {phase === 'done' && subject?.kind === 'registry' && subject.name !== undefined && subject.version !== undefined
               && install.installedVersion !== null && install.installedVersion !== subject.version
               // A fallback registry can serve another release than the one inspected, so only a single-registry run is explained.
               && (install.attempts?.registries.length ?? 1) === 1
               ? (
-                <p className={css.resultWarn} role="status">
+                <ResultNotice tone="warn">
                   {t('installDoneOtherVersion', {
                     installed: install.installedVersion, version: subject.version, exact: `${subject.name}@${subject.version}`,
                   })}
-                </p>
+                </ResultNotice>
               )
               : null}
             {phase === 'done' && install.approvedBuilds.length > 0
-              ? <p className={css.result} role="status">{t('installDoneApproved', { names: install.approvedBuilds.join(', ') })}</p>
+              ? <ResultNotice tone="success">{t('installDoneApproved', { names: install.approvedBuilds.join(', ') })}</ResultNotice>
               : null}
             {phase === 'done' && installedPackage?.features !== undefined ? (
               <fieldset className={css.installFeatures}>
@@ -1954,18 +1944,6 @@ function InstallDialog({
                 : <p className={css.installLocation}>{t('installLogPath', { path: install.logPath })}</p>}
             </div>
           </AnimatedCollapse>
-          {phase === 'done' && subject?.kind === 'registry' && subject.name !== undefined && subject.version !== undefined
-            && install.installedVersion !== null && install.installedVersion !== subject.version
-            // A fallback registry can serve another release than the one inspected, so only a single-registry run is explained.
-            && (install.attempts?.registries.length ?? 1) === 1
-            ? (
-              <p className={css.resultWarn} role="status">
-                {t('installDoneOtherVersion', {
-                  installed: install.installedVersion, version: subject.version, exact: `${subject.name}@${subject.version}`,
-                })}
-              </p>
-            )
-            : null}
         </div>
         <div className={css.wizardFooter}>
           <div className={css.wizardFoot}>

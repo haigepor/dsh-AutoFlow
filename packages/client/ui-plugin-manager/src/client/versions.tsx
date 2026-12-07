@@ -16,6 +16,7 @@ import {
 import { failedChange, installable, pendingUpdateBuilds, updateCandidate, type PackageView, type UpdateSource, type UpdateState, type VersionCheck } from './manager-store.ts'
 import { managementText, registryText, restartText, type Translate } from './presentation.ts'
 import { BuildApproval } from './BuildApproval.tsx'
+import { ResultNotice } from './ResultNotice.tsx'
 import css from './PluginManagerPage.module.css'
 
 /** The tone of a summary or outcome glyph. */
@@ -448,7 +449,7 @@ export function UpdateDialog({ update, title, t, onRun, onClose, onToggleOutput,
             )}
             {pendingBuilds.length > 0 ? <BuildApproval names={pendingBuilds} t={t} onApprove={onApproveBuilds} /> : null}
             {approvedBuilds.length > 0
-              ? <p className={css.result} role="status">{t('installDoneApproved', { names: approvedBuilds.join(', ') })}</p>
+              ? <ResultNotice tone="success">{t('installDoneApproved', { names: approvedBuilds.join(', ') })}</ResultNotice>
               : null}
             {output === undefined ? null : (
               <>

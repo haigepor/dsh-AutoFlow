@@ -1174,14 +1174,6 @@ label.registryOption {
   color: var(--dsw-alias-state-error-primary);
 }
 
-/* The footer's only action spans the dialog, as the primary action of a short form does. */
-.wide {
-  width: 100%;
-  height: 40px;
-  justify-content: center;
-  border-radius: var(--dsw-radius-md);
-}
-
 /* Installation results share one scrollable information region and fixed actions. */
 .wizard {
   display: flex;
@@ -1261,7 +1253,11 @@ label.registryOption {
   gap: 10px;
 }
 
-.wizardFailure { color: var(--dsw-alias-state-warn-label); }
+.wizardFailure {
+  color: var(--dsw-alias-state-warn-label);
+  font-size: 13px;
+  line-height: 20px;
+}
 
 .wizardIcon {
   display: inline-flex;
@@ -1413,8 +1409,12 @@ label.registryOption {
 
 .result,
 .resultWarn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   margin: 0;
-  padding: 8px 12px;
+  padding: 10px 12px;
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-success-primary) 24%, transparent);
   border-radius: var(--dsw-radius-md);
   font-size: 13px;
   line-height: 20px;
@@ -1423,25 +1423,61 @@ label.registryOption {
 }
 
 .resultWarn {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 30%, transparent);
   background: var(--dsw-alias-state-warn-tertiary);
+}
+
+.resultIcon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.resultWarn .resultIcon {
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.resultText {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
 }
 
 /* The approval a blocked run asks for: the packages whose install scripts pnpm did not run, and the one action. */
 .approval {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 40%, transparent);
+  gap: 10px;
+  padding: 14px 16px;
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 35%, transparent);
   border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-state-warn-tertiary);
+}
+
+.approvalHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.approvalIcon {
+  flex: none;
+  color: var(--dsw-alias-state-warn-primary);
 }
 
 .approvalTitle {
   margin: 0;
   font-size: 13px;
+  line-height: 20px;
   font-weight: 600;
   color: var(--dsw-alias-label-primary);
+}
+
+.approvalBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-inline-start: 24px;
 }
 
 .approvalText {
@@ -1452,6 +1488,8 @@ label.registryOption {
 }
 
 .approvalCaution {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   font-size: 12.5px;
   line-height: 18px;
@@ -1468,14 +1506,45 @@ label.registryOption {
   list-style: none;
 }
 
+.approvalList li {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .approvalList code {
   display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
   padding: 2px 8px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-bg-layer-3);
   font-family: var(--ds-font-family-code);
   font-size: 12px;
+  line-height: 18px;
   color: var(--dsw-alias-label-primary);
+}
+
+.approvalFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-top: 2px;
+  padding-top: 10px;
+  padding-inline-start: 24px;
+  border-top: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 20%, transparent);
+}
+
+.approvalFooter > button {
+  flex: none;
+  max-width: 100%;
+  height: auto;
+  min-height: 28px;
+  white-space: normal;
+  text-align: start;
 }
 
 /* The install terminal: the shared TerminalBlock at the bash card's smaller
@@ -2988,6 +3057,10 @@ button.versionSummary:focus-visible {
   .updateApproval { padding: 12px; }
   .updateApprovalFooter { padding-inline-start: 0; }
   .updateApprovalFooter > button { width: 100%; justify-content: center; text-align: center; }
+  .approval { padding: 12px; }
+  .approvalBody,
+  .approvalFooter { padding-inline-start: 0; }
+  .approvalFooter > button { width: 100%; justify-content: center; text-align: center; }
 }
 
 /* Installation shares the settings dialogs' compact introduction, groups and fixed action row. */
