@@ -1,15 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": "0.2.3-alpha.3.20261206091500",
+  "version": "0.2.3-alpha.3.20261207.1",
   "items": [
-    {
-      "id": "redteam-persona-expression",
-      "category": "fixes",
-      "text": {
-        "en": "Fix Red team mode failing to load with a persona syntax error.",
-        "zh-CN": "修复红队模式因 persona 语法错误而加载失败的问题。"
-      }
-    },
     {
       "id": "visual-curator-sa-card-pagination",
       "category": "improvements",
@@ -96,6 +88,22 @@
       "text": {
         "en": "The red team preset includes the IG5 server in desktop packages and exposes its crypto, protocol, and package data tools directly. Local analysis no longer waits for unrelated external services or an optional engine runtime.",
         "zh-CN": "修复桌面包缺少 IG5 服务的问题，红队预设可直接使用加密、协议和容器数据工具。本地分析按任务核对依赖，不再等待无关外部服务或可选引擎运行时。"
+      }
+    },
+    {
+      "id": "redteam-persona-expression",
+      "category": "fixes",
+      "text": {
+        "en": "Fix Red team mode failing to load with a persona syntax error.",
+        "zh-CN": "修复红队模式因 persona 语法错误而加载失败的问题。"
+      }
+    },
+    {
+      "id": "settings-page-layout",
+      "category": "improvements",
+      "text": {
+        "en": "Settings pages use consistent content margins. General settings match Appearance with flat rows, subtle separators, and readable controls in narrow windows.",
+        "zh-CN": "统一设置页面的内容边距，通用设置采用与外观主题一致的平铺设置行和细分隔线，窄窗口下的选项说明和控件更易阅读。"
       }
     },
     {

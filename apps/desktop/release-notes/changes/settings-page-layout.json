@@ -2,7 +2,7 @@
   "id": "settings-page-layout",
   "category": "improvements",
   "text": {
-    "en": "Settings pages use consistent content margins. General settings group preferences into compact panels and keep controls readable in narrow windows.",
-    "zh-CN": "统一设置页面的内容边距，通用设置采用紧凑的分组面板，窄窗口下的选项说明和控件更易阅读。"
+    "en": "Settings pages use consistent content margins. General settings match Appearance with flat rows, subtle separators, and readable controls in narrow windows.",
+    "zh-CN": "统一设置页面的内容边距，通用设置采用与外观主题一致的平铺设置行和细分隔线，窄窗口下的选项说明和控件更易阅读。"
   }
 }
