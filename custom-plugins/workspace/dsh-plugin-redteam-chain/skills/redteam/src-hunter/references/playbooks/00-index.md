@@ -28,7 +28,7 @@
 | 🟡 P2 | `mobile.md` | 安卓导出组件 / Intent / WebView / Pinning |
 | 🟡 P2 | `llm-prompt-injection.md` | Prompt 注入 / RAG 投毒 / Agent 工具 |
 
-`rce.md` 与 `xss.md` 未随本包分发。RCE 的 payload 走 `../payloader/by-category/web/rce远程代码执行.md`；XSS 没有对应 payload 文件，按 `../methodology/02-bypass-toolkit.md` 的绕过矩阵现场组合。其余 playbook 都在本目录。
+`rce.md` 与 `xss.md` 未随本包分发。RCE 的 payload 走 `../payloader/by-category/web/rce.md`；XSS 没有对应 payload 文件，按 `../methodology/02-bypass-toolkit.md` 的绕过矩阵现场组合。其余 playbook 都在本目录。
 
 ---
 

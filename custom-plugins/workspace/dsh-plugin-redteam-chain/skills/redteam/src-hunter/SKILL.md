@@ -97,7 +97,7 @@ description: SRC 众测挖洞：五阶段流程、19 类攻击 playbook、payloa
 | **OAuth/SAML/JWT** | 认证流/redirect_uri/token | `references/playbooks/oauth-saml-jwt.md` |
 | **API REST** | BOLA/Mass Assignment/速率 | `references/playbooks/api-rest.md` |
 | **SQLi** | 任何用户输入进 DB | `references/playbooks/sqli.md` |
-| **RCE** | 反序列化/SSTI/XXE/原型链/框架 | `references/payloader/by-category/web/rce远程代码执行.md` |
+| **RCE** | 反序列化/SSTI/XXE/原型链/框架 | `references/payloader/by-category/web/rce.md` |
 | **SSRF** | URL 入参/缓存/Host 注入 | `references/playbooks/ssrf-cache-host.md` |
 | **路径遍历** | 文件路径入参/LFI/RFI | `references/playbooks/path-traversal.md` |
 | **文件上传** | 上传点 + 解析漏洞 | `references/playbooks/file-upload.md` |
