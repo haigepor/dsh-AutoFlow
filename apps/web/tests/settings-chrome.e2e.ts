@@ -323,19 +323,19 @@ describe('web e2e: settings page and General preferences', () => {
     expect(Math.round(optionsBox!.width)).toBe(390)
     expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 
-    // Tapping a cell swaps the page, and a General row keeps its label and
-    // control on one line rather than stacking.
     await navigation.getByRole('button', { name: '外观主题', exact: true }).click()
     await expect.poll(() => navigation.getByRole('button', { name: '外观主题', exact: true }).getAttribute('aria-current')).toBe('page')
     await expect.poll(() => dialog.getByText('会话默认权限', { exact: true }).count()).toBe(0)
     await navigation.getByRole('button', { name: '通用设置', exact: true }).click()
     await expect.poll(() => dialog.getByText('会话默认权限', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
-    const permissionRow = dialog.getByText('会话默认权限', { exact: true }).locator('..')
-    const permissionBox = await permissionRow.boundingBox()
-    const controlBox = await dialog.getByRole('button', { name: '工作区内修改' }).boundingBox()
-    expect(controlBox).not.toBeNull()
-    expect(permissionBox).not.toBeNull()
-    expect(controlBox!.y).toBeLessThan(permissionBox!.y + permissionBox!.height)
+    const permissionGeometry = await dialog.getByRole('button', { name: '工作区内修改' }).evaluate((element) => {
+      const text = element.parentElement!.parentElement!.firstElementChild!
+      const textBox = text.getBoundingClientRect()
+      const controlBox = element.getBoundingClientRect()
+      return { below: controlBox.top - textBox.bottom, left: controlBox.left - textBox.left }
+    })
+    expect(permissionGeometry.below).toBeGreaterThanOrEqual(8)
+    expect(Math.abs(permissionGeometry.left)).toBeLessThanOrEqual(1)
 
     // The local Appearance mode buttons stay together in one row.
     await navigation.getByRole('button', { name: '外观主题', exact: true }).click()

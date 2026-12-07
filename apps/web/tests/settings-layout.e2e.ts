@@ -66,7 +66,7 @@ it('aligns every settings page and its actions across themes, breakpoints and th
         await shell.locator('[data-settings-nav-row]').filter({ has: page.getByText(label, { exact: true }) }).click()
         await expect.poll(() => shell.locator('[data-settings-section]').locator('..').getAttribute('aria-label')).toBe(label)
         const body = shell.locator('[data-settings-body]')
-        if (label === 'Models') await body.getByRole('heading', { name: label, level: 1, exact: true }).waitFor()
+        if (label === 'Models') await body.getByRole('heading', { name: 'Models & connections', level: 1, exact: true }).waitFor()
         await expect.poll(() => contentEdges(body), { message: `${label}, ${width}px, ${colorScheme}: content is rendered` }).not.toBeNull()
         const edges = (await contentEdges(body))!
         for (const key of ['leading', 'trailing', 'heading', 'balance', 'footerLeading', 'footerTrailing'] as const) {

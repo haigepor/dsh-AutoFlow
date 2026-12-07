@@ -330,6 +330,7 @@
     "apps/web/tests/desktop-settings.e2e.ts",
     "apps/web/tests/plugin-updates.e2e.ts",
     "apps/web/tests/settings-navigation.e2e.ts",
+    "apps/web/tests/settings-layout.e2e.ts",
     "apps/web/tests/settings-skeleton-style.e2e.ts",
     "apps/web/tests/sidebar-navigation.e2e.ts",
     "apps/web/tests/models-page-layout.e2e.ts",
