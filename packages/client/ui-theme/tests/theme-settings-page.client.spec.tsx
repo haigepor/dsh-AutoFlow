@@ -14,12 +14,12 @@ function mountPage(overrides: Partial<ThemePageState> = {}) {
   const store = createThemePageStore().create()
   store.actions.sync({ ...store.getSnapshot(),
     preference: 'dark', accent: 'iris', themeSet: 'official', legacyAccent: false,
-    glideDuration: 220, fontFamily: 'system', corners: '0.75', fontSize: 14, revision: 1, ...overrides,
+    glideDuration: 220, fontFamily: 'system', corners: '0.75', sessionLoader: 'orbit', fontSize: 14, revision: 1, ...overrides,
   })
   const writes = {
     setRoleFontSize: vi.fn(), setRoleFontFamily: vi.fn(), setTheme: vi.fn(), setAccent: vi.fn(),
     setThemeSet: vi.fn(), setFontFamily: vi.fn(),
-    setCorners: vi.fn(), setGlideDuration: vi.fn(), setFontSize: vi.fn(), resetAppearance: vi.fn(),
+    setCorners: vi.fn(), setGlideDuration: vi.fn(), setSessionLoader: vi.fn(), setFontSize: vi.fn(), resetAppearance: vi.fn(),
   }
   const props: ThemeSettingsPageProps = {
     ...({} as GlobalStandardProps), close: () => {}, useStore: bindSnapshotSelector(store),
@@ -30,7 +30,7 @@ function mountPage(overrides: Partial<ThemePageState> = {}) {
 
 it('switches modes and palettes directly from cards and persists the remaining menu values', () => {
   const { container, writes } = mountPage()
-  expect(container.querySelectorAll('[data-appearance-settings] > section')).toHaveLength(5)
+  expect(container.querySelectorAll('[data-appearance-settings] > section')).toHaveLength(6)
   const modeGroup = screen.getByRole('group', { name: 'Appearance mode' })
   expect(modeGroup.querySelectorAll('button')).toHaveLength(3)
   expect(screen.getByRole('button', { name: 'Dark' }).getAttribute('aria-pressed')).toBe('true')
@@ -48,6 +48,7 @@ it('switches modes and palettes directly from cards and persists the remaining m
     ['Font', 'IBM Plex Serif', writes.setFontFamily, 'ibm-plex-serif'],
     ['Corner radius', '0.5 rem', writes.setCorners, '0.5'],
     ['Menu motion speed', 'Slow (400 ms)', writes.setGlideDuration, 400],
+    ['Session loading indicator', 'Dots', writes.setSessionLoader, 'dots'],
   ] as const
   for (const [name, option, write, value] of selections) {
     const button = screen.getByRole('button', { name })

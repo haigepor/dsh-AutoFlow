@@ -19,7 +19,7 @@ function snapshot(
   const active = { id: `${colorScheme}-test`, colorScheme, tokens }
   return {
     preference, fontSize, accent: 'iris', themeSet: 'official', legacyAccent: false,
-    glideDuration: 220, fontFamily: 'system', corners: 'standard',
+    glideDuration: 220, fontFamily: 'system', corners: 'standard', sessionLoader: 'orbit',
     fontSizes: { text: fontSize, code: 11, terminal: 13 }, fontFamilies,
     active, themes: [active], revision: 1,
   }
@@ -42,6 +42,7 @@ beforeEach(() => {
   delete document.body.dataset.dsAccent
   delete document.body.dataset.dsFontFamily
   delete document.body.dataset.dsCorners
+  delete document.body.dataset.dsSessionLoader
   const style = document.createElement('style')
   style.dataset.themePresenterTest = ''
   style.textContent = `
@@ -159,14 +160,16 @@ describe('ThemePresenter', () => {
 
   it('projects personalization choices and removes them on disposal', () => {
     const presenter = new ThemePresenter()
-    presenter.apply({ ...snapshot('light'), accent: 'forest', fontFamily: 'inter', corners: 'soft' })
+    presenter.apply({ ...snapshot('light'), accent: 'forest', fontFamily: 'inter', corners: 'soft', sessionLoader: 'dots' })
     expect(document.body.dataset).toMatchObject({
       dsAccent: 'forest', dsPalette: 'official', dsLegacyAccent: 'false', dsGlideDuration: '220', dsFontFamily: 'inter', dsCorners: 'soft',
+      dsSessionLoader: 'dots',
     })
     presenter.dispose()
     expect(document.body.dataset.dsAccent).toBeUndefined()
     expect(document.body.dataset.dsFontFamily).toBeUndefined()
     expect(document.body.dataset.dsCorners).toBeUndefined()
+    expect(document.body.dataset.dsSessionLoader).toBeUndefined()
   })
 
   it('publishes the content font size and follows changes', () => {

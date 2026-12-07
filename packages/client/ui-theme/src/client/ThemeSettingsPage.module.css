@@ -179,6 +179,13 @@
 .fontSample[data-font='inter'] { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
 .fontSample[data-font='noto-sans-sc'] { font-family: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
 
+/* A running-indicator choice shows its own live sample before the name. */
+.loaderOption {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 @media (hover: hover) {
 
 .modeCard:hover {

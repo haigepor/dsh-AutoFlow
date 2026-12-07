@@ -7,16 +7,16 @@ describe('createThemePageStore', () => {
     const store = createThemePageStore().create()
     expect(store.getSnapshot()).toEqual({
       preference: 'system', accent: 'iris', themeSet: 'official', legacyAccent: false, glideDuration: 220, fontFamily: 'system',
-      corners: 'standard', fontSize: 14, revision: -1, fontSizes: { text: 14, code: 11, terminal: 13 }, fontFamilies: { text: '', code: '', terminal: '' },
+      corners: 'standard', sessionLoader: 'orbit', fontSize: 14, revision: -1, fontSizes: { text: 14, code: 11, terminal: 13 }, fontFamilies: { text: '', code: '', terminal: '' },
     })
   })
 
   it('mirrors newer revisions and ignores delayed snapshots', () => {
     const store = createThemePageStore().create()
-    store.actions.sync({ ...store.getSnapshot(), preference: 'dark', accent: 'ocean', themeSet: 'current', legacyAccent: false, glideDuration: 300, fontFamily: 'inter', corners: 'soft', fontSize: 16, revision: 3 })
-    store.actions.sync({ ...store.getSnapshot(), preference: 'light', accent: 'iris', themeSet: 'official', legacyAccent: false, glideDuration: 220, fontFamily: 'system', corners: 'compact', fontSize: 12, revision: 2 })
+    store.actions.sync({ ...store.getSnapshot(), preference: 'dark', accent: 'ocean', themeSet: 'current', legacyAccent: false, glideDuration: 300, fontFamily: 'inter', corners: 'soft', sessionLoader: 'dots', fontSize: 16, revision: 3 })
+    store.actions.sync({ ...store.getSnapshot(), preference: 'light', accent: 'iris', themeSet: 'official', legacyAccent: false, glideDuration: 220, fontFamily: 'system', corners: 'compact', sessionLoader: 'ring', fontSize: 12, revision: 2 })
     expect(store.getSnapshot()).toMatchObject({
-      preference: 'dark', accent: 'ocean', themeSet: 'current', legacyAccent: false, glideDuration: 300, fontFamily: 'inter', corners: 'soft', fontSize: 16, revision: 3,
+      preference: 'dark', accent: 'ocean', themeSet: 'current', legacyAccent: false, glideDuration: 300, fontFamily: 'inter', corners: 'soft', sessionLoader: 'dots', fontSize: 16, revision: 3,
     })
   })
 })

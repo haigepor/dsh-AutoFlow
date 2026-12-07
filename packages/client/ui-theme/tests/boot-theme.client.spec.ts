@@ -105,11 +105,19 @@ describe('theme bootstrap row', () => {
 
   it('installs durable accent, font, and corners before client activation', () => {
     mockSystemDark(false)
-    for (const row of bootThemeInjections('light', 14, 'ocean', 'inter', 'soft')) {
+    for (const row of bootThemeInjections('light', 14, 'ocean', 'inter', 'soft', 'official', 220, false, undefined, undefined, 'dots')) {
       if (row.kind === 'script') runInNewContext(row.text, { document, matchMedia: globalThis.matchMedia })
     }
     expect(document.body.dataset).toMatchObject({
-      dsAccent: 'ocean', dsFontFamily: 'inter', dsCorners: 'soft', dsPalette: 'official', dsGlideDuration: '220',
+      dsAccent: 'ocean', dsFontFamily: 'inter', dsCorners: 'soft', dsPalette: 'official', dsGlideDuration: '220', dsSessionLoader: 'dots',
     })
+  })
+
+  it('defaults the Session row loader to the pixel orbit grid', () => {
+    mockSystemDark(false)
+    for (const row of bootThemeInjections('light')) {
+      if (row.kind === 'script') runInNewContext(row.text, { document, matchMedia: globalThis.matchMedia })
+    }
+    expect(document.body.dataset.dsSessionLoader).toBe('orbit')
   })
 })

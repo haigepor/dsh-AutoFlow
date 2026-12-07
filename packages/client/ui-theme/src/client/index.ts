@@ -29,14 +29,14 @@ import { en, ja, es, fr, de, ru, pt, zh, type ThemeKey } from './locales.ts'
 import {
   ACCENT_PRESETS, CORNER_PRESETS, DEFAULT_ACCENT, DEFAULT_CORNER_PRESET,
   DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE, DEFAULT_GLIDE_DURATION, DEFAULT_PREFERENCE,
-  DEFAULT_THEME_SET, FONT_FAMILIES, GLIDE_DURATIONS, THEME_SETS, resolveThemeSet,
+  DEFAULT_SESSION_LOADER, DEFAULT_THEME_SET, FONT_FAMILIES, GLIDE_DURATIONS, SESSION_LOADER_STYLES, THEME_SETS, resolveThemeSet,
   FONT_SIZE_FIELD,
   DEFAULT_FONT_SIZES, FONT_FAMILY_FIELDS, FONT_ROLES, FONT_SIZE_SPECS,
   fontFamilyVariable, isFontSize, normalizeFontFamily, sectionFontSizes,
   type FontFamilies, type FontRole, type FontSizes,
   isThemePreference, THEME_PREFERENCE_FIELD, THEME_SETTINGS_NAMESPACE,
   type AccentPreset, type CornerPreset, type FontFamily, type GlideDuration, type ThemePreference,
-  type ThemeSet, type ThemeSettings,
+  type SessionLoaderStyle, type ThemeSet, type ThemeSettings,
 } from '../theme-settings.ts'
 
 export type { ThemeSettingsPageInjected, ThemeSettingsPageProps } from './ThemeSettingsPage.tsx'
@@ -45,7 +45,7 @@ export type { FontRowState } from './settings-store.ts'
 export type { FontSettingsGroupProps, FontSettingsInjected } from './FontSettingsGroup.tsx'
 export type { ThemeKey } from './locales.ts'
 export type { ThemePreference, ThemeSettings } from '../theme-settings.ts'
-export type { AccentPreset, CornerPreset, FontFamily, GlideDuration, ThemeSet } from '../theme-settings.ts'
+export type { AccentPreset, CornerPreset, FontFamily, GlideDuration, SessionLoaderStyle, ThemeSet } from '../theme-settings.ts'
 export type { FontFamilies, FontRole, FontSizes } from '../theme-settings.ts'
 
 /** Namespace owning this feature's settings-row copy. */
@@ -138,6 +138,8 @@ export interface ThemeSnapshot {
   fontFamily: FontFamily
   /** Shared corner scale. */
   corners: CornerPreset
+  /** Running-indicator treatment shown in the Session sidebar. */
+  sessionLoader: SessionLoaderStyle
   /** Integer px font sizes by role, each within its `FONT_SIZE_SPECS` range (`text` is the conversation content size). */
   fontSizes: FontSizes
   /** Normalized user font lists by role; `''` selects the role's built-in stack. */
@@ -230,6 +232,7 @@ export class ThemeRuntime {
   private glideDuration: GlideDuration = bootstrapNumberChoice('dsGlideDuration', GLIDE_DURATIONS, DEFAULT_GLIDE_DURATION)
   private fontFamily: FontFamily = bootstrapChoice('dsFontFamily', FONT_FAMILIES, DEFAULT_FONT_FAMILY)
   private corners: CornerPreset = bootstrapChoice('dsCorners', CORNER_PRESETS, DEFAULT_CORNER_PRESET)
+  private sessionLoader: SessionLoaderStyle = bootstrapChoice('dsSessionLoader', SESSION_LOADER_STYLES, DEFAULT_SESSION_LOADER)
   /** Optimistic writes stay authoritative until their Host mutation settles. */
   private readonly pendingValues = new Map<string, unknown>()
   private fontSizes: FontSizes = bootstrapFontSizes()
@@ -395,6 +398,18 @@ export class ThemeRuntime {
     this.publish()
   }
 
+  /**
+   * Persist the Session sidebar's running-indicator treatment.
+   * @param value - The selected pixel-grid pattern or the circular ring.
+   */
+  setSessionLoader(value: SessionLoaderStyle): void {
+    if (!SESSION_LOADER_STYLES.includes(value)) throw new Error(`unsupported session loader ${value}`)
+    if (this.sessionLoader === value) return
+    this.sessionLoader = value
+    this.persist('sessionLoader', value)
+    this.publish()
+  }
+
   /** Restore appearance defaults with one durable settings revision. */
   resetAppearance(): void {
     this.preference = DEFAULT_PREFERENCE
@@ -404,6 +419,7 @@ export class ThemeRuntime {
     this.accent = DEFAULT_ACCENT
     this.fontFamily = DEFAULT_FONT_FAMILY
     this.corners = DEFAULT_CORNER_PRESET
+    this.sessionLoader = DEFAULT_SESSION_LOADER
     this.fontSize = DEFAULT_FONT_SIZE
     this.fontSizes = DEFAULT_FONT_SIZES
     this.fontFamilies = Object.freeze({ text: '', code: '', terminal: '' })
@@ -411,7 +427,7 @@ export class ThemeRuntime {
     const values = {
       preference: this.preference, themeSet: this.themeSet, accent: this.accent,
       fontFamily: this.fontFamily, corners: this.corners, fontSize: this.fontSize,
-      glideDuration: this.glideDuration,
+      glideDuration: this.glideDuration, sessionLoader: this.sessionLoader,
       codeFontSize: this.fontSizes.code, terminalFontSize: this.fontSizes.terminal,
       textFontFamily: '', codeFontFamily: '', terminalFontFamily: '',
     }
@@ -422,6 +438,7 @@ export class ThemeRuntime {
       { path: ['accent'], op: 'set', value: this.accent },
       { path: ['fontFamily'], op: 'set', value: this.fontFamily },
       { path: ['corners'], op: 'set', value: this.corners },
+      { path: ['sessionLoader'], op: 'set', value: this.sessionLoader },
       { path: ['fontSize'], op: 'set', value: this.fontSize },
       { path: ['glideDuration'], op: 'set', value: this.glideDuration },
       { path: ['codeFontSize'], op: 'set', value: this.fontSizes.code },
@@ -487,6 +504,7 @@ export class ThemeRuntime {
     const accent = this.pendingOr('accent', section.accent)
     const fontFamily = this.pendingOr('fontFamily', section.fontFamily)
     const corners = this.pendingOr('corners', section.corners)
+    const sessionLoader = this.pendingOr('sessionLoader', section.sessionLoader)
     const glideDuration = this.pendingOr('glideDuration', section.glideDuration)
     const sizes = sectionFontSizes(section)
     const families = durableFontFamilies(section)
@@ -509,7 +527,7 @@ export class ThemeRuntime {
       && this.accent === accent && this.fontFamily === fontFamily
       && this.corners === corners && this.themeSet === palette.themeSet
       && this.legacyAccent === palette.legacyAccent
-      && this.glideDuration === glideDuration
+      && this.glideDuration === glideDuration && this.sessionLoader === sessionLoader
       && FONT_ROLES.every(role => this.fontSizes[role] === fontSizes[role] && this.fontFamilies[role] === fontFamilies[role])) return
     this.preference = preference
     this.fontSize = fontSize
@@ -521,6 +539,7 @@ export class ThemeRuntime {
     this.glideDuration = glideDuration
     this.fontFamily = fontFamily
     this.corners = corners
+    this.sessionLoader = sessionLoader
     this.publish()
   }
 
@@ -619,6 +638,7 @@ export class ThemeRuntime {
       glideDuration: this.glideDuration,
       fontFamily: this.fontFamily,
       corners: this.corners,
+      sessionLoader: this.sessionLoader,
       fontSizes: this.fontSizes,
       fontFamilies: this.fontFamilies,
       active: this.composeActive(active),
@@ -858,6 +878,7 @@ export function apply(ctx: ClientContext): void {
       preference: snapshot.preference, accent: snapshot.accent,
       themeSet: snapshot.themeSet, legacyAccent: snapshot.legacyAccent,
       glideDuration: snapshot.glideDuration,
+      sessionLoader: snapshot.sessionLoader,
       fontFamily: snapshot.fontFamily, corners: snapshot.corners,
       fontSize: snapshot.fontSize, revision: snapshot.revision,
       fontSizes: snapshot.fontSizes, fontFamilies: snapshot.fontFamilies,
@@ -874,6 +895,7 @@ export function apply(ctx: ClientContext): void {
       setAccent: (value) => { theme.setAccent(value) },
       setThemeSet: (value) => { theme.setThemeSet(value) },
       setGlideDuration: (value) => { theme.setGlideDuration(value) },
+      setSessionLoader: (value) => { theme.setSessionLoader(value) },
       resetAppearance: () => { theme.resetAppearance() },
       setFontFamily: (value) => { theme.setFontFamily(value) },
       setCorners: (value) => { theme.setCorners(value) },
@@ -895,7 +917,7 @@ export function apply(ctx: ClientContext): void {
     const searchTargets = [
       ['mode', 'preset.modeHeading'], ['palette', 'preset.colorHeading'],
       ['font', 'preset.fontHeading'], ['radius', 'preset.radiusHeading'],
-      ['motion', 'preset.motionHeading'],
+      ['motion', 'preset.motionHeading'], ['loader', 'preset.sessionLoaderHeading'],
     ] as const
     for (const [id, key] of searchTargets) scope.effect(() => scope.settingsSearch.register({
       id: `appearance.${id}`, sectionId: 'appearance-theme',

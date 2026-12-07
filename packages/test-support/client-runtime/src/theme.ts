@@ -27,7 +27,7 @@ export function themeSnapshot(options: ThemeHookOptions = {}): ThemeSnapshot {
   return Object.freeze({
     preference: colorScheme,
     fontSize: 14, accent: 'iris', themeSet: 'official', legacyAccent: false,
-    glideDuration: 220, fontFamily: 'system', corners: 'standard',
+    glideDuration: 220, fontFamily: 'system', corners: 'standard', sessionLoader: 'orbit',
     fontSizes: Object.freeze({ text: 14, code: 11, terminal: 13 }),
     fontFamilies: Object.freeze({ text: '', code: '', terminal: '' }),
     active: colorScheme === 'dark' ? DARK : LIGHT,

@@ -1503,6 +1503,66 @@ describe('session row decoration seats', () => {
       vi.useRealTimers()
     }
   })
+
+  describe('session row loader variants', () => {
+    afterEach(() => { delete document.body.dataset.dsSessionLoader })
+
+    const running: SessionNode = {
+      id: sid('running-loader'), title: 'Running Session', blank: false, running: true,
+      runningSubagentCount: 0, completed: false, failed: false, updatedAt: 0, pinned: false, archived: false,
+    }
+
+    function renderRunning() {
+      return render(<SessionNodeItem node={running} currentId={undefined} now={0} onOpen={vi.fn()}
+        renderSlot={renderNoRowEntries} t={t} />)
+    }
+
+    function loaderOf(view: ReturnType<typeof renderRunning>): string | null {
+      return view.container.querySelector('[data-loader]')?.getAttribute('data-loader') ?? null
+    }
+
+    it('defaults a running row to the orbit pixel grid', () => {
+      const view = renderRunning()
+      const grid = view.container.querySelector('[data-loader]') as HTMLElement
+      expect(grid.dataset['loader']).toBe('orbit')
+      expect(grid.dataset['state']).toBe('ongoing')
+      expect(grid.querySelectorAll('span')).toHaveLength(9)
+    })
+
+    it('follows the published loader for every pixel pattern and back to the ring', async () => {
+      const view = renderRunning()
+      for (const loader of ['drive', 'dots', 'surfer', 'orbit'] as const) {
+        document.body.dataset.dsSessionLoader = loader
+        await vi.waitFor(() => { expect(loaderOf(view)).toBe(loader) })
+      }
+      document.body.dataset.dsSessionLoader = 'ring'
+      await vi.waitFor(() => { expect(view.container.querySelector('svg')).not.toBeNull() })
+      expect(loaderOf(view)).toBeNull()
+    })
+
+    it('falls back to orbit for a value it does not publish', async () => {
+      document.body.dataset.dsSessionLoader = 'spiral'
+      const view = renderRunning()
+      expect(loaderOf(view)).toBe('orbit')
+      document.body.dataset.dsSessionLoader = 'dots'
+      await vi.waitFor(() => { expect(loaderOf(view)).toBe('dots') })
+      document.body.dataset.dsSessionLoader = 'spiral'
+      await vi.waitFor(() => { expect(loaderOf(view)).toBe('orbit') })
+    })
+
+    it('keeps one shared observer while several rows are mounted', async () => {
+      const first = renderRunning()
+      const second = renderRunning()
+      document.body.dataset.dsSessionLoader = 'dots'
+      await vi.waitFor(() => {
+        expect(loaderOf(first)).toBe('dots')
+        expect(loaderOf(second)).toBe('dots')
+      })
+      first.unmount()
+      document.body.dataset.dsSessionLoader = 'drive'
+      await vi.waitFor(() => { expect(loaderOf(second)).toBe('drive') })
+    })
+  })
 })
 
 it.each([['未命名', t], ['Untitled', tEn]])('labels unnamed history as %s', (label, translate) => {

@@ -2,13 +2,13 @@
 import { useState, type ReactNode } from 'react'
 import {
   IconChevronDownOutlineRegular, IconDarkOutlineRegular, IconFollowsystemOutlineRegular,
-  IconLightOutlineRegular, IconRefreshOutlineRegular, Menu,
+  IconLightOutlineRegular, IconRefreshOutlineRegular, Menu, StateDot,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
-  GLIDE_DURATIONS,
+  GLIDE_DURATIONS, SESSION_LOADER_STYLES,
   type AccentPreset, type CornerPreset, type FontFamily, type GlideDuration,
-  type ThemePreference, type ThemeSet, type FontRole,
+  type SessionLoaderStyle, type ThemePreference, type ThemeSet, type FontRole,
 } from '../theme-settings.ts'
 import type { createThemePageStore } from './settings-store.ts'
 import { PalettePreview } from './previews/PalettePreview.tsx'
@@ -23,6 +23,8 @@ export interface ThemeSettingsPageInjected {
   setFontFamily: (value: FontFamily) => void
   setCorners: (value: CornerPreset) => void
   setGlideDuration: (value: GlideDuration) => void
+  /** Change the Session sidebar's running-indicator treatment. */
+  setSessionLoader: (value: SessionLoaderStyle) => void
   setFontSize: (value: number) => void
   /** Change an independent text, code, or terminal font preference. */
   setRoleFontSize: (role: FontRole, value: number) => void
@@ -73,6 +75,16 @@ function AppearanceRow<Value extends string | number>({ id, title, description, 
   </section>
 }
 
+/** One running-indicator choice: a live sample of the treatment beside its name. */
+function LoaderOption({ value, t }: { value: SessionLoaderStyle; t: ThemeSettingsPageProps['t'] }) {
+  return (
+    <span className={css.loaderOption}>
+      <StateDot state="ongoing" loader={value} />
+      <span>{t(`preset.sessionLoader.${value}`)}</span>
+    </span>
+  )
+}
+
 /**
  * Render Appearance as General-style settings rows, retaining saved legacy choices.
  * @param props - composed settings props and appearance writes.
@@ -80,7 +92,7 @@ function AppearanceRow<Value extends string | number>({ id, title, description, 
  */
 export function ThemeSettingsPage({
   t, useStore, setTheme, setThemeSet, setFontFamily, setCorners, setGlideDuration, resetAppearance,
-  setRoleFontSize, setRoleFontFamily, useDocumentPortal, useDocumentViewport, useTheme,
+  setRoleFontSize, setRoleFontFamily, useDocumentPortal, useDocumentViewport, useTheme, setSessionLoader,
 }: ThemeSettingsPageProps) {
   const state = useStore(snapshot => snapshot)
   // 旧字体只在仍被使用时展示；浏览页面不会改写已有偏好。
@@ -138,5 +150,9 @@ export function ThemeSettingsPage({
     <AppearanceRow id="appearance-motion-heading" title={t('preset.motionHeading')} description={t('preset.motionDescription')}
       label={t(`preset.motion.${state.glideDuration}`)} selected={state.glideDuration}
       options={GLIDE_DURATIONS.map(value => ({ value, label: t(`preset.motion.${value}`) }))} onSelect={setGlideDuration} />
+    <AppearanceRow id="appearance-loader-heading" title={t('preset.sessionLoaderHeading')} description={t('preset.sessionLoaderDescription')}
+      label={<LoaderOption value={state.sessionLoader} t={t} />} selected={state.sessionLoader}
+      options={SESSION_LOADER_STYLES.map(value => ({ value, label: <LoaderOption value={value} t={t} /> }))}
+      onSelect={setSessionLoader} />
   </div>
 }

@@ -94,6 +94,7 @@ export class ThemePresenter {
     body.style.setProperty('--dsh-glide-duration', `${snapshot.glideDuration}ms`)
     body.dataset.dsFontFamily = snapshot.fontFamily
     body.dataset.dsCorners = snapshot.corners
+    body.dataset.dsSessionLoader = snapshot.sessionLoader
     for (const [role, name] of Object.entries(FONT_SIZE_VARIABLES)) {
       body.style.setProperty(name, `${snapshot.fontSizes[role as FontRole]}px`)
     }
@@ -135,6 +136,7 @@ export class ThemePresenter {
     body.style.removeProperty('--dsh-glide-duration')
     delete body.dataset.dsFontFamily
     delete body.dataset.dsCorners
+    delete body.dataset.dsSessionLoader
     for (const name of Object.values(FONT_SIZE_VARIABLES)) body.style.removeProperty(name)
     for (const name of Object.values(FONT_FAMILY_VARIABLES)) body.style.removeProperty(name)
     for (const name of this.appliedTokens) body.style.removeProperty(name)

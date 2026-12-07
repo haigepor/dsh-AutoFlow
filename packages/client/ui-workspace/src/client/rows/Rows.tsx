@@ -21,6 +21,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useSessionLoaderStyle } from './session-loader.ts'
 import { abbreviateHomePath } from '@deepseek-ai/dsh-util-workspace-path'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionDragType, WorkspaceBrowserProps } from '../contract/slots.ts'
@@ -383,9 +384,10 @@ function sessionStatuses(
 
 /** Primary status dot plus every status's screen-reader label, shared by the search and session rows. */
 function SessionStatusDots({ statuses }: { statuses: readonly [SessionStatus, ...SessionStatus[]] }) {
+  const loader = useSessionLoaderStyle()
   return (
     <>
-      <StateDot state={statuses[0].state} />
+      <StateDot state={statuses[0].state} loader={loader} />
       {statuses.map(status => (
         <span className={css.visuallyHidden} key={status.label}>{status.label}</span>
       ))}
@@ -417,6 +419,7 @@ function SessionHoverContent({ node, cwd, now, renderSlot, t }: {
   t: RowTranslate
 }) {
   // Archived rows show live activity but suppress idle and unread reminders.
+  const loader = useSessionLoaderStyle()
   const statuses = sessionStatuses(node.archived ? { ...node, completed: false } : node, t)
     .filter(status => !(node.archived && status.state === 'idle'))
   return (
@@ -429,7 +432,7 @@ function SessionHoverContent({ node, cwd, now, renderSlot, t }: {
       {renderSlot('sidebar.session.row.hover', { sessionId: node.id })}
       {statuses.map(status => (
         <div className={css.hoverStatus} key={status.label}>
-          <StateDot state={status.state} />
+          <StateDot state={status.state} loader={loader} />
           <span>{status.label}</span>
         </div>
       ))}

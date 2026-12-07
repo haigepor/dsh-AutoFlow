@@ -9,10 +9,11 @@
 import type { IndexInjection } from '@deepseek-ai/dsh-host-webserver'
 import {
   DEFAULT_ACCENT, DEFAULT_CORNER_PRESET, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE,
-  DEFAULT_GLIDE_DURATION, DEFAULT_PREFERENCE, DEFAULT_THEME_SET,
+  DEFAULT_GLIDE_DURATION, DEFAULT_PREFERENCE, DEFAULT_SESSION_LOADER, DEFAULT_THEME_SET,
   DEFAULT_FONT_SIZES, FONT_ROLES, FONT_SIZE_SPECS, fontFamilyVariable, normalizeFontFamily,
   type FontFamilies, type FontSizes,
-  type AccentPreset, type CornerPreset, type FontFamily, type GlideDuration, type ThemePreference, type ThemeSet,
+  type AccentPreset, type CornerPreset, type FontFamily, type GlideDuration,
+  type SessionLoaderStyle, type ThemePreference, type ThemeSet,
 } from './theme-settings.ts'
 
 const BACKGROUNDS = {
@@ -35,7 +36,7 @@ function bootThemeBodyScript(
   preference: ThemePreference, fontSize: number, accent: AccentPreset,
   fontFamily: FontFamily, corners: CornerPreset, themeSet: ThemeSet,
   glideDuration: GlideDuration, legacyAccent: boolean,
-  fontSizes: FontSizes, fontFamilies: FontFamilies,
+  fontSizes: FontSizes, fontFamilies: FontFamilies, sessionLoader: SessionLoaderStyle,
 ): string {
   const sizes = FONT_ROLES.map(role => `\n  document.body.style.setProperty(${JSON.stringify(FONT_SIZE_SPECS[role].variable)}, ${JSON.stringify(`${fontSizes[role]}px`)})`).join('')
   const families = FONT_ROLES.flatMap((role) => {
@@ -58,6 +59,7 @@ function bootThemeBodyScript(
   document.body.dataset.dsLegacyAccent = ${JSON.stringify(String(legacyAccent))}
   document.body.dataset.dsGlideDuration = ${JSON.stringify(String(glideDuration))}
   document.body.style.setProperty('--dsh-glide-duration', ${JSON.stringify(`${glideDuration}ms`)})
+  document.body.dataset.dsSessionLoader = ${JSON.stringify(sessionLoader)}
 })()`
 }
 
@@ -75,6 +77,7 @@ function bootThemeBodyScript(
  * @param legacyAccent - Whether a persisted pre-palette override is active.
  * @param fontSizes - Persisted font sizes by role, including the conversation size.
  * @param fontFamilies - Persisted font lists by role.
+ * @param sessionLoader - Current Host-backed Session row running indicator.
  * @returns head and body script rows in execution order.
  */
 export function bootThemeInjections(
@@ -88,9 +91,10 @@ export function bootThemeInjections(
   legacyAccent = false,
   fontSizes: FontSizes = typeof fontSize === 'number' ? { ...DEFAULT_FONT_SIZES, text: fontSize } : fontSize,
   fontFamilies: FontFamilies = typeof accent === 'string' ? { text: '', code: '', terminal: '' } : accent,
+  sessionLoader: SessionLoaderStyle = DEFAULT_SESSION_LOADER,
 ): IndexInjection[] {
   return [
     { kind: 'style', text: bootThemeStyle(preference, themeSet) },
-    { kind: 'script', placement: 'body', text: bootThemeBodyScript(preference, typeof fontSize === 'number' ? fontSize : fontSize.text, typeof accent === 'string' ? accent : DEFAULT_ACCENT, fontFamily, corners, themeSet, glideDuration, legacyAccent, fontSizes, fontFamilies) },
+    { kind: 'script', placement: 'body', text: bootThemeBodyScript(preference, typeof fontSize === 'number' ? fontSize : fontSize.text, typeof accent === 'string' ? accent : DEFAULT_ACCENT, fontFamily, corners, themeSet, glideDuration, legacyAccent, fontSizes, fontFamilies, sessionLoader) },
   ]
 }

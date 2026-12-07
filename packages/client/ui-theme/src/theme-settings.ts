@@ -24,6 +24,8 @@ export const GLIDE_DURATIONS = [80, 140, 220, 300, 400] as const
 export const FONT_FAMILIES = ['system', 'source-sans-3', 'ibm-plex-serif', 'jetbrains-mono', 'ibm-plex-sans-condensed', 'inter', 'noto-sans-sc'] as const
 /** Scales for the shared radius tokens. */
 export const CORNER_PRESETS = ['0', '0.25', '0.5', '0.75', '1', 'compact', 'standard', 'soft'] as const
+/** Running-indicator treatments available to the Session sidebar. */
+export const SESSION_LOADER_STYLES = ['orbit', 'drive', 'dots', 'surfer', 'ring'] as const
 
 /** Built-in accent palette id. */
 export type AccentPreset = typeof ACCENT_PRESETS[number]
@@ -35,6 +37,8 @@ export type GlideDuration = typeof GLIDE_DURATIONS[number]
 export type FontFamily = typeof FONT_FAMILIES[number]
 /** Shared corner scale id. */
 export type CornerPreset = typeof CORNER_PRESETS[number]
+/** Running-indicator treatment for the Session sidebar. */
+export type SessionLoaderStyle = typeof SESSION_LOADER_STYLES[number]
 
 /** Default accent palette. */
 export const DEFAULT_ACCENT: AccentPreset = 'iris'
@@ -46,6 +50,8 @@ export const DEFAULT_GLIDE_DURATION: GlideDuration = 220
 export const DEFAULT_FONT_FAMILY: FontFamily = 'system'
 /** Default shared corner scale. */
 export const DEFAULT_CORNER_PRESET: CornerPreset = 'standard'
+/** Default running indicator: the pixel grid's perimeter comet. */
+export const DEFAULT_SESSION_LOADER: SessionLoaderStyle = 'orbit'
 
 /** Theme preference persisted by the product Appearance row. */
 export type ThemePreference = typeof THEME_PREFERENCES[number]
@@ -137,6 +143,8 @@ export interface ThemeSettings {
   fontFamily: FontFamily
   /** Scale applied to the shared corner tokens. */
   corners: CornerPreset
+  /** Running-indicator treatment shown in the Session sidebar. */
+  sessionLoader: SessionLoaderStyle
   /** Code-block font size in px (integer within the {@link FONT_SIZE_SPECS} `code` range). */
   codeFontSize: number
   /** Sidebar terminal font size in px (integer within the {@link FONT_SIZE_SPECS} `terminal` range). */
@@ -192,6 +200,7 @@ export const ThemeSettingsSchema: z<ThemeSettings> = z.object({
   glideDuration: z.union([...GLIDE_DURATIONS]).default(DEFAULT_GLIDE_DURATION),
   fontFamily: z.union([...FONT_FAMILIES]).default(DEFAULT_FONT_FAMILY),
   corners: z.union([...CORNER_PRESETS]).default(DEFAULT_CORNER_PRESET),
+  sessionLoader: z.union([...SESSION_LOADER_STYLES]).default(DEFAULT_SESSION_LOADER),
 })
 
 /** CSS Fonts generic and system family keywords, which must stay unquoted. */

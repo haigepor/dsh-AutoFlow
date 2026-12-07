@@ -2,9 +2,10 @@
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
 import {
   DEFAULT_ACCENT, DEFAULT_CORNER_PRESET, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE,
-  DEFAULT_GLIDE_DURATION, DEFAULT_THEME_SET,
+  DEFAULT_GLIDE_DURATION, DEFAULT_SESSION_LOADER, DEFAULT_THEME_SET,
   DEFAULT_FONT_SIZES, type FontSizes, type FontFamilies,
-  type AccentPreset, type CornerPreset, type FontFamily, type GlideDuration, type ThemePreference, type ThemeSet,
+  type AccentPreset, type CornerPreset, type FontFamily, type GlideDuration,
+  type SessionLoaderStyle, type ThemePreference, type ThemeSet,
 } from '../theme-settings.ts'
 
 /** Settings page values mirrored from the theme service. */
@@ -23,6 +24,8 @@ export interface ThemePageState {
   fontFamily: FontFamily
   /** Shared corner scale. */
   corners: CornerPreset
+  /** Running indicator shown in the Session sidebar. */
+  sessionLoader: SessionLoaderStyle
   /** Conversation content size in pixels. */
   fontSize: number
   /** Independent font sizes and normalized font lists by role. */
@@ -45,7 +48,7 @@ export function createThemePageStore(): EngineStoreHandle<ThemePageState, ThemeP
     init: (): ThemePageState => ({
       preference: 'system', accent: DEFAULT_ACCENT, themeSet: DEFAULT_THEME_SET,
       legacyAccent: false, glideDuration: DEFAULT_GLIDE_DURATION, fontFamily: DEFAULT_FONT_FAMILY,
-      corners: DEFAULT_CORNER_PRESET, fontSize: DEFAULT_FONT_SIZE, revision: -1,
+      corners: DEFAULT_CORNER_PRESET, sessionLoader: DEFAULT_SESSION_LOADER, fontSize: DEFAULT_FONT_SIZE, revision: -1,
       fontSizes: DEFAULT_FONT_SIZES, fontFamilies: { text: '', code: '', terminal: '' },
     }),
     actions: {

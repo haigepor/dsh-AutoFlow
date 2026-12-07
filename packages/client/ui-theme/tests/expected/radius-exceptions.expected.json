@@ -116,13 +116,7 @@
     ".icon: border-radius: 8px",
     ".trigger: border-radius: 6px"
   ],
-  "ui-subagent/src/client/SubagentReadOnlyComposer.module.css": [
-    ".frame: border-radius: 14px"
-  ],
   "ui-tool/src/client/tool/components/AskQuestionCard.module.css": [
     ".card: border-radius: 12px"
-  ],
-  "ui-user-questions/src/client/PlanReviewPanel.module.css": [
-    ".card: border-radius: 20px"
   ]
 }

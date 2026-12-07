@@ -11,7 +11,7 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-theme/client'
 import { ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
 
-const VISUAL = { codeFontSize: 11, terminalFontSize: 13, textFontFamily: '', codeFontFamily: '', terminalFontFamily: '', accent: 'iris', themeSet: 'official', glideDuration: 220, fontFamily: 'system', corners: 'standard' } as const
+const VISUAL = { codeFontSize: 11, terminalFontSize: 13, textFontFamily: '', codeFontFamily: '', terminalFontFamily: '', accent: 'iris', themeSet: 'official', glideDuration: 220, fontFamily: 'system', corners: 'standard', sessionLoader: 'orbit' } as const
 
 const make = (host = stubConfigForm<ThemeSettings>()): {
   ctx: Context
@@ -215,8 +215,9 @@ describe('ThemeRuntime', () => {
     const { theme, host } = make()
     theme.setFontFamily('jetbrains-mono')
     theme.setCorners('1')
+    theme.setSessionLoader('drive')
     host.publish({ status: 'ready', value: { ...VISUAL, preference: 'system', fontSize: 14 }, revision: 1, writable: true })
-    expect(theme.getTheme()).toMatchObject({ fontFamily: 'jetbrains-mono', corners: '1' })
+    expect(theme.getTheme()).toMatchObject({ fontFamily: 'jetbrains-mono', corners: '1', sessionLoader: 'drive' })
   })
 
   it('persists the selected menu glide duration', () => {
@@ -226,6 +227,29 @@ describe('ThemeRuntime', () => {
     expect(host.set).toHaveBeenCalledWith('glideDuration', 400)
   })
 
+  it('persists the Session sidebar loader, rejecting an unsupported value and ignoring a repeat', () => {
+    const { theme, events, host } = make()
+    expect(theme.getTheme().sessionLoader).toBe('orbit')
+    theme.setSessionLoader('dots')
+    expect(theme.getTheme().sessionLoader).toBe('dots')
+    expect(host.set).toHaveBeenCalledWith('sessionLoader', 'dots')
+    expect(events).toHaveLength(1)
+    theme.setSessionLoader('dots')
+    expect(events).toHaveLength(1)
+    expect(() => { theme.setSessionLoader('spiral' as never) }).toThrow('unsupported session loader spiral')
+  })
+
+  it('seeds the loader from the boot-script body attribute, falling back for junk', () => {
+    document.body.dataset.dsSessionLoader = 'surfer'
+    try {
+      expect(make().theme.getTheme().sessionLoader).toBe('surfer')
+      document.body.dataset.dsSessionLoader = 'spiral'
+      expect(make().theme.getTheme().sessionLoader).toBe('orbit')
+    } finally {
+      delete document.body.dataset.dsSessionLoader
+    }
+  })
+
   it('resets every appearance value in one settings mutation', () => {
     const { theme, host } = make()
     theme.setTheme('dark')
@@ -233,9 +257,10 @@ describe('ThemeRuntime', () => {
     theme.setFontFamily('jetbrains-mono')
     theme.setCorners('1')
     theme.setGlideDuration(400)
+    theme.setSessionLoader('ring')
     theme.resetAppearance()
     expect(theme.getTheme()).toMatchObject({
-      preference: 'system', themeSet: 'official', fontFamily: 'system', corners: 'standard', glideDuration: 220,
+      preference: 'system', themeSet: 'official', fontFamily: 'system', corners: 'standard', glideDuration: 220, sessionLoader: 'orbit',
     })
     expect(host.mutate).toHaveBeenCalledOnce()
   })

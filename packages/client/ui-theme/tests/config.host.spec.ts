@@ -32,11 +32,11 @@ describe('ui-theme host', () => {
     const configuration = await liveConfig(ctx, { Config, apply })
     const { fiber } = configuration
     expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({
-      codeFontSize: 11, terminalFontSize: 13, textFontFamily: '', codeFontFamily: '', terminalFontFamily: '', preference: DEFAULT_PREFERENCE, fontSize: 14, accent: 'iris', themeSet: 'official', glideDuration: 220, fontFamily: 'system', corners: 'standard',
+      codeFontSize: 11, terminalFontSize: 13, textFontFamily: '', codeFontFamily: '', terminalFontFamily: '', preference: DEFAULT_PREFERENCE, fontSize: 14, accent: 'iris', themeSet: 'official', glideDuration: 220, fontFamily: 'system', corners: 'standard', sessionLoader: 'orbit',
     })
-    await configuration.update({ codeFontSize: 11, terminalFontSize: 13, textFontFamily: '', codeFontFamily: '', terminalFontFamily: '', preference: 'dark', fontSize: 10, accent: 'ocean', themeSet: 'current', glideDuration: 300, fontFamily: 'inter', corners: 'soft' })
+    await configuration.update({ codeFontSize: 11, terminalFontSize: 13, textFontFamily: '', codeFontFamily: '', terminalFontFamily: '', preference: 'dark', fontSize: 10, accent: 'ocean', themeSet: 'current', glideDuration: 300, fontFamily: 'inter', corners: 'soft', sessionLoader: 'dots' })
     expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({
-      codeFontSize: 11, terminalFontSize: 13, textFontFamily: '', codeFontFamily: '', terminalFontFamily: '', preference: 'dark', fontSize: 10, accent: 'ocean', themeSet: 'current', glideDuration: 300, fontFamily: 'inter', corners: 'soft',
+      codeFontSize: 11, terminalFontSize: 13, textFontFamily: '', codeFontFamily: '', terminalFontFamily: '', preference: 'dark', fontSize: 10, accent: 'ocean', themeSet: 'current', glideDuration: 300, fontFamily: 'inter', corners: 'soft', sessionLoader: 'dots',
     })
     await configuration.update({ fontSize: 22 })
     expect(plainConfig(configuration.fiber.effectiveConfig)).toMatchObject({ fontSize: 22 })
@@ -48,6 +48,7 @@ describe('ui-theme host', () => {
     await expect(configuration.update({ corners: 'unknown' })).rejects.toThrow()
     await expect(configuration.update({ themeSet: 'unknown' })).rejects.toThrow()
     await expect(configuration.update({ glideDuration: 100 })).rejects.toThrow()
+    await expect(configuration.update({ sessionLoader: 'unknown' })).rejects.toThrow()
     await fiber.dispose()
   })
 

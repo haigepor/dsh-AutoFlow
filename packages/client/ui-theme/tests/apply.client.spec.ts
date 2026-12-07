@@ -24,7 +24,7 @@ async function bench(isLoopback = true) {
   locale.setLocale('zh')
   ctx.provide('locale', locale)
   const section: Record<string, unknown> = {
-    codeFontSize: 11, terminalFontSize: 13, textFontFamily: '', codeFontFamily: '', terminalFontFamily: '', preference: 'system', fontSize: 14, accent: 'iris', themeSet: 'official', glideDuration: 220, fontFamily: 'system', corners: 'standard',
+    codeFontSize: 11, terminalFontSize: 13, textFontFamily: '', codeFontFamily: '', terminalFontFamily: '', preference: 'system', fontSize: 14, accent: 'iris', themeSet: 'official', glideDuration: 220, fontFamily: 'system', corners: 'standard', sessionLoader: 'orbit',
   }
   const namespace = () => ({
     ns: THEME_SETTINGS_NAMESPACE, schema: ThemeSettingsSchema.toJSON(), value: { ...section },
@@ -171,7 +171,7 @@ describe('ui-theme apply', () => {
 
   it('adopts all durable font sizes together after a refused batch settles', async () => {
     const host = stubConfigForm<ThemeSettings>()
-    const section: ThemeSettings = { accent: 'iris', themeSet: 'official', glideDuration: 220, fontFamily: 'system', corners: 'standard', preference: 'system', fontSize: 14, codeFontSize: 11, terminalFontSize: 13,
+    const section: ThemeSettings = { accent: 'iris', themeSet: 'official', glideDuration: 220, fontFamily: 'system', corners: 'standard', sessionLoader: 'orbit', preference: 'system', fontSize: 14, codeFontSize: 11, terminalFontSize: 13,
       textFontFamily: '', codeFontFamily: '', terminalFontFamily: '' }
     host.publish({ status: 'ready', value: section, revision: 1, writable: true })
     const { theme, keyboard } = await keyboardTheme(host)
@@ -331,9 +331,10 @@ describe('ui-theme settings section', () => {
     face.setFontFamily('inter')
     face.setCorners('soft')
     face.setFontSize(16)
-    expect(theme.getTheme()).toMatchObject({ accent: 'ocean', themeSet: 'current', fontFamily: 'inter', corners: 'soft', fontSize: 16 })
-    expect(instance.getSnapshot()).toMatchObject({ accent: 'ocean', themeSet: 'current', fontFamily: 'inter', corners: 'soft', fontSize: 16 })
-    await vi.waitFor(() => { expect(b.mutate).toHaveBeenCalledTimes(6) })
+    face.setSessionLoader('dots')
+    expect(theme.getTheme()).toMatchObject({ accent: 'ocean', themeSet: 'current', fontFamily: 'inter', corners: 'soft', sessionLoader: 'dots', fontSize: 16 })
+    expect(instance.getSnapshot()).toMatchObject({ accent: 'ocean', themeSet: 'current', fontFamily: 'inter', corners: 'soft', sessionLoader: 'dots', fontSize: 16 })
+    await vi.waitFor(() => { expect(b.mutate).toHaveBeenCalledTimes(7) })
   })
 
   it('adopts Host updates and keeps non-loopback changes process-local', async () => {

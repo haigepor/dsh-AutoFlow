@@ -50,4 +50,33 @@ describe('StateDot.module.css', () => {
     expect(reduced).toContain('stroke-dasharray: 18 150')
     expect(reduced).toContain('stroke-dashoffset: -3')
   })
+
+  it('lays the pixel grid out as a 3x3 field with the Beautiful UI cell geometry', () => {
+    expect(css).toMatch(/\.pixelGrid\s*\{[^}]*display: inline-grid/su)
+    expect(css).toMatch(/\.pixelGrid\s*\{[^}]*grid-template-columns: repeat\(3, var\(--dsh-pixel-cell, 4px\)\)/su)
+    expect(css).toMatch(/\.pixelGrid\s*\{[^}]*gap: var\(--dsh-pixel-gap, 1\.5px\)/su)
+    expect(css).toMatch(/\.pixelCell\s*\{[^}]*width: var\(--dsh-pixel-cell, 4px\)/su)
+    expect(css).toMatch(/\.pixelCell\s*\{[^}]*height: var\(--dsh-pixel-cell, 4px\)/su)
+    expect(css).toMatch(/\.pixelCell\s*\{[^}]*background: currentColor/su)
+  })
+
+  it('runs one brighten plateau per cell and keeps the orbit pivot still', () => {
+    const keyframes = css.slice(css.indexOf('@keyframes dsh-state-dot-pixel-on'))
+    expect(keyframes).toContain('0%, 100% { opacity: 0.15; }')
+    expect(keyframes).toContain('18%, 42% { opacity: 1; }')
+    expect(keyframes).toContain('62% { opacity: 0.15; }')
+    expect(css).toMatch(/\.pixelCell\s*\{[^}]*animation: dsh-state-dot-pixel-on/su)
+    expect(css).toMatch(/var\(--dsh-pixel-dur, 650ms\) ease-in-out var\(--dsh-pixel-delay, 0ms\) infinite/su)
+    expect(css).toMatch(/\.pixelPivot\s*\{[^}]*opacity: 0\.07/su)
+    expect(css).toMatch(/\.pixelPivot\s*\{[^}]*animation: none/su)
+  })
+
+  it('keeps round cells circular under the shared superellipse', () => {
+    expect(css).toMatch(/\.pixelRound\s*\{[^}]*border-radius: 50%[^}]*corner-shape: round/su)
+  })
+
+  it('freezes the grid for reduced motion', () => {
+    const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))
+    expect(reduced).toMatch(/\.pixelCell\s*\{\s*animation: none;\s*\}/su)
+  })
 })

@@ -82,6 +82,45 @@
   }
 }
 
+/* Pixel-grid loaders: a 3x3 field of 4px cells with 1.5px gaps (15px square).
+ * Each cell runs the same brighten plateau; the per-cell delay is the pattern,
+ * so the grid needs no extra animation beyond the shared keyframe. */
+.pixelGrid {
+  display: inline-grid;
+  grid-template-columns: repeat(3, var(--dsh-pixel-cell, 4px));
+  flex: none;
+  gap: var(--dsh-pixel-gap, 1.5px);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.pixelCell {
+  width: var(--dsh-pixel-cell, 4px);
+  height: var(--dsh-pixel-cell, 4px);
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.15;
+  animation: dsh-state-dot-pixel-on var(--dsh-pixel-dur, 650ms) ease-in-out var(--dsh-pixel-delay, 0ms) infinite;
+}
+
+/* The universal superellipse would square a 4px circle into a squircle. */
+.pixelRound {
+  border-radius: 50%;
+  corner-shape: round;
+}
+
+/* Orbit's center: a dim still anchor that the comet laps around. */
+.pixelPivot {
+  opacity: 0.07;
+  animation: none;
+}
+
+/* Brighten plateau: rise by 18%, hold through 42%, then dim by 62%. */
+@keyframes dsh-state-dot-pixel-on {
+  0%, 100% { opacity: 0.15; }
+  18%, 42% { opacity: 1; }
+  62% { opacity: 0.15; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .spinnerMotion,
   .spinnerArc {
@@ -91,6 +130,11 @@
   .spinnerArc {
     stroke-dasharray: 18 150;
     stroke-dashoffset: -3;
+  }
+
+  /* The grid freezes at its dim state; the still pivot keeps its own opacity. */
+  .pixelCell {
+    animation: none;
   }
 }
 
