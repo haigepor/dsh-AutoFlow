@@ -15,7 +15,7 @@ import { createSourcingPolicy } from './sourcing-policy.tsx'
 import { createSourcingWorkbench } from './sourcing-workbench.tsx'
 
 /** Crop settings sections reachable from the workbench and gallery picker. */
-export type SettingsPanel = 'vision' | 'source' | 'image'
+export type SettingsPanel = 'vision' | 'source' | 'image' | 'storage'
 
 /** Workspace operations bound by the native client entry. */
 export interface WorkbenchActions {
@@ -49,7 +49,7 @@ type View = 'search' | 'skills' | 'direct' | 'policy' | 'settings'
 /** @param React Shared React runtime. @param ui Shared controls. @param loadPreview Profile-owned preview loader. @returns The Visual Curator workbench. */
 export function createWorkbench(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client'), loadPreview: typeof sharedPreviewLoader.load) {
   const DirectCropPage = createDirectCropPage(React, ui)
-  const Settings = createCropSettings(React, ui)
+  const Settings = createCropSettings(React, ui, loadPreview)
   const ImageStorageDialog = createImageStorageDialog(React, ui, loadPreview)
   const SourcingPolicy = createSourcingPolicy(React, ui)
   const { SourcingWorkspace } = createSourcingWorkbench(React, ui, loadPreview)
@@ -108,7 +108,7 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
           {readError && <div className="vc-notice vc-sourcing-row" role="alert">{t('configurationLoadError')}<Button size="sm" disabled={loading} onClick={refresh}>{t('retry')}</Button></div>}
           {!configuration && loading && view !== 'policy' && <div className="vc-empty" role="status" aria-label={t('workbenchLoading')}><StateDot state="ongoing" /></div>}
           {configuration && <SourcingWorkspace key={configuration.ownerScopeId} actions={actions} t={t} refreshKey={revision} renderFactorySlot={renderFactorySlot}
-            view={view === 'search' || view === 'skills' ? view : 'hidden'} onEditSkills={() => setView('skills')} onSearch={() => setView('search')} onHandoff={openCropBatch} />}
+            view={view === 'search' || view === 'skills' ? view : 'hidden'} onEditSkills={() => setView('skills')} onSearch={() => setView('search')} onHandoff={openCropBatch} onOpenStorageSettings={() => openSettings('storage')} />}
           <div className="vc-crop-workbench-body" hidden={view !== 'direct'}>
             {configuration && <DirectCropPage key={configuration.ownerScopeId} configuration={configuration} actions={actions} t={t} refreshKey={revision} visible={view === 'direct'} onManageAccounts={() => openSettings('source')} renderFactorySlot={renderFactorySlot} {...(focusRun ? { focusRun } : {})} />}
           </div>
@@ -118,7 +118,7 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
               <header className="vc-settings-page-header">
                 <div className="vc-sourcing-heading"><h2>{t('settingsShort')}</h2><p>{t('sourcingSettingsIntro')}</p></div>
               </header>
-              <Settings key={configuration.ownerScopeId} panel={settingsPanel} onPanelChange={setSettingsPanel} config={configuration} actions={actions} t={t} saving={saving} saveError={saveError} useVisionModels={useVisionModels} />
+              <Settings key={configuration.ownerScopeId} panel={settingsPanel} onPanelChange={setSettingsPanel} config={configuration} actions={actions} t={t} saving={saving} saveError={saveError} useVisionModels={useVisionModels} onStorageChanged={refresh} />
             </div>
           </div>}
         </div>

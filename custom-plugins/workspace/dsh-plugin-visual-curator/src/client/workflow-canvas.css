@@ -1262,7 +1262,7 @@
   .vc-prompt-editor-document pre { padding: 20px 18px 28px; }
 }
 
-.vc-image-storage-modal { width: min(600px, 100%); max-height: 100%; color: var(--dsw-alias-label-primary); font: 13px/1.6 var(--dsw-font-family); }
+.vc-dialog.vc-image-storage-modal[role='dialog'] { width: min(620px, 100%); inline-size: min(620px, 100%); max-height: 100%; color: var(--dsw-alias-label-primary); font: 13px/1.6 var(--dsw-font-family); }
 .vc-image-storage-modal::before { background: var(--dsw-alias-bg-layer-1); backdrop-filter: none; }
 .vc-image-storage-content { flex: 1; min-height: 0; overflow: hidden; }
 .vc-image-storage-content > :first-child, .vc-image-storage-modal > :last-child { flex: none; }

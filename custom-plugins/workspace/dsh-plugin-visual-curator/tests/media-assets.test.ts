@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, writeFile, rm, symlink, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,6 +11,7 @@ import type { MediaLimits } from '../src/media/index.ts'
 
 const limits: MediaLimits = { maxFileBytes: 1024 * 1024, maxPixels: 1000000, maxDimension: 1000, previewMaxDimension: 32, maxStorageBytes: 8 * 1024 * 1024 }
 const hasCode = (code: string) => (error: unknown) => error instanceof MediaError && error.code === code
+const createDigest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 
 test('imports original bytes immutably, reuses exact digest blobs and applies EXIF orientation', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'visual-media-'))
@@ -53,6 +55,32 @@ test('rejects mismatched MIME, malformed files, byte/pixel limits and animations
     chunk.writeUInt32BE(8, 0); chunk.write('acTL', 4, 'ascii'); chunk.writeUInt32BE(2, 8); chunk.writeUInt32BE(crc32(chunk.subarray(4, 16)), 16)
     const apng = Buffer.concat([png.subarray(0, 33), chunk, png.subarray(33)])
     await assert.rejects(files.importBytes(apng, 'image/png'), hasCode('invalid-input'))
+  } finally { await rm(directory, { recursive: true, force: true }) }
+})
+
+test('preview import stores one shared blob when no rotation is needed and one oriented blob when EXIF rotates', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'visual-media-'))
+  try {
+    const files = new AssetFiles(directory, limits)
+    const upright = await sharp({ create: { width: 80, height: 120, channels: 3, background: '#3a6b2c' } }).jpeg().toBuffer()
+    const shared = await files.importPreviewBytes(upright, 'image/jpeg')
+    assert.deepEqual(await files.read(shared.originalBlob), upright)
+    assert.equal(shared.originalBlob.digest, createDigest(upright))
+    assert.equal(shared.normalized.blob.digest, shared.originalBlob.digest)
+    assert.equal(shared.preview.blob.digest, shared.originalBlob.digest)
+    assert.deepEqual([shared.normalized.width, shared.normalized.height, shared.preview.width, shared.preview.height], [80, 120, 80, 120])
+    assert.deepEqual(await readdir(join(directory, 'blobs')).then(paths => paths.length), 1)
+
+    const rotated = await sharp({ create: { width: 80, height: 40, channels: 3, background: '#b04a2a' } }).jpeg().withMetadata({ orientation: 6 }).toBuffer()
+    const oriented = await files.importPreviewBytes(rotated, 'image/jpeg')
+    assert.deepEqual(await files.read(oriented.originalBlob), rotated)
+    assert.notEqual(oriented.normalized.blob.digest, oriented.originalBlob.digest)
+    assert.equal(oriented.normalized.blob.digest, oriented.preview.blob.digest)
+    assert.equal(oriented.normalized.sourceOrientation, 6)
+    assert.deepEqual([oriented.normalized.width, oriented.normalized.height], [40, 80])
+    const saved = await sharp(await files.read(oriented.normalized.blob)).metadata()
+    assert.equal(saved.orientation, undefined)
+    assert.deepEqual([saved.width, saved.height], [40, 80])
   } finally { await rm(directory, { recursive: true, force: true }) }
 })
 

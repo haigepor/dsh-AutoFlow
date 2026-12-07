@@ -10,7 +10,7 @@ import { largeWallpaperExperience, largeWallpaperView } from './fixtures/wallpap
 
 function hookFixture(batch, invoke, windowSize = 1) {
   const cells = [], effects = [], pending = []
-  let cursor = 0, dirty = false, value, refreshKey = 0
+  let cursor = 0, dirty = false, value, refreshKey = 0, visible
   const React = {
     useState(initial) {
       const index = cursor++
@@ -28,12 +28,13 @@ function hookFixture(batch, invoke, windowSize = 1) {
     },
   }
   const hook = createWallpaperCanvas(React, {}).useWallpaper
-  const render = () => { cursor = 0; value = hook(batch, invoke, 2000, 20, refreshKey, windowSize); for (const work of pending.splice(0)) work() }
+  const render = () => { cursor = 0; value = hook(batch, invoke, 2000, 20, refreshKey, windowSize, undefined, false, visible); for (const work of pending.splice(0)) work() }
   render()
   return {
     get value() { return value },
     async flush() { await setImmediate(); while (dirty) { dirty = false; render(); await setImmediate() } },
     update(next) { batch = next; render() },
+    setVisible(next) { visible = next; render() },
     refresh() { refreshKey++; render() },
     dispose() { for (const effect of effects) effect?.cleanup?.() },
   }
@@ -390,4 +391,45 @@ test('approved server outputs keep observing an active upload and stop after a c
     status = 'unknown'; context.mock.timers.tick(2000); await fixture.flush(); assert.equal(reads, 5)
     context.mock.timers.tick(20000); await fixture.flush(); assert.equal(reads, 5)
   } finally { fixture.dispose(); context.mock.timers.reset(); globalThis.document = previous }
+})
+
+
+test('inactive mounted wallpaper canvases abort reads, retain drafts and resume without accepting stale replies', async context => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document'), document = new EventTarget()
+  document.hidden = false
+  Object.defineProperty(globalThis, 'document', { configurable: true, writable: true, value: document })
+  context.mock.timers.enable({ apis: ['setTimeout'] })
+  const calls = [], delayed = Promise.withResolvers()
+  const fixture = hookFixture({ runId: 'search', status: 'completed', matched: 3 }, async (operation, args, signal) => {
+    calls.push({ args, signal })
+    if (calls.length === 2) return delayed.promise
+    return { ...view('running'), offset: args.offset, total: 3 }
+  })
+  try {
+    await fixture.flush()
+    fixture.value.page(2); await fixture.flush()
+    fixture.value.setPlanText('Unsubmitted plan draft'); await fixture.flush()
+    assert.equal(calls.length, 2)
+    fixture.setVisible(false); await fixture.flush()
+    assert.equal(calls[1].signal.aborted, true)
+    delayed.resolve({ ...view('failed'), offset: 2, total: 3 }); await fixture.flush()
+    assert.equal(fixture.value.value, null, 'The cancelled reply cannot fill the selected image')
+    document.dispatchEvent(new Event('visibilitychange'))
+    fixture.refresh(); context.mock.timers.tick(20000); await fixture.flush()
+    assert.equal(calls.length, 2, 'Inactive views ignore refresh, browser visibility and poll timers')
+    assert.equal(fixture.value.offset, 2)
+    assert.equal(fixture.value.planText, 'Unsubmitted plan draft')
+    fixture.setVisible(true); await fixture.flush()
+    assert.equal(calls.length, 3, 'Reactivation reads the retained image immediately')
+    assert.equal(calls[2].args.offset, 2)
+    assert.equal(fixture.value.value.status, 'running')
+    assert.equal(fixture.value.planText, 'Unsubmitted plan draft')
+    fixture.setVisible(false); await fixture.flush()
+    context.mock.timers.tick(20000); await fixture.flush()
+    assert.equal(calls.length, 3)
+  } finally {
+    fixture.dispose(); context.mock.timers.reset()
+    if (previous) Object.defineProperty(globalThis, 'document', previous)
+    else delete globalThis.document
+  }
 })

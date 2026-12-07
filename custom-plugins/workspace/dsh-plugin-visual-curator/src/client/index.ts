@@ -84,7 +84,7 @@ function createEntry() {
             if (name !== 'dsh-plugin-visual-curator') return
             signal?.throwIfAborted()
             const preset = scope.sessions.list.getSnapshot().byId[sessionId]?.projectionValues?.agentPreset
-            if (preset === 'vc-curator' || preset === 'vc-wallpaper') return
+            if (preset === 'vc-curator') return
             await scope.uiAgentPresets.select(sessionId, 'vc-curator')
             signal?.throwIfAborted()
           }

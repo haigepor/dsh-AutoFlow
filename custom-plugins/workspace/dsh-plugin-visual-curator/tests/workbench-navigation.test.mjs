@@ -66,11 +66,11 @@ async function localFixture(context, { noSkills = false } = {}) {
     pickLocalReferences: (kind, signal, title) => host.service.action({ operation: 'local-reference-pick', args: { kind, title } }, host.actor, signal),
     reload: async () => {}, getConfiguration: () => configuration,
   }
-  const keys = ['window', 'document', 'HTMLElement', 'getComputedStyle', 'IS_REACT_ACT_ENVIRONMENT']
+  const keys = ['window', 'document', 'HTMLElement', 'getComputedStyle', 'IntersectionObserver', 'IS_REACT_ACT_ENVIRONMENT']
   const previous = new Map(keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
   const dom = new JSDOM('<div id="root"></div>', { url: 'https://fixture.invalid/', pretendToBeVisual: true })
   dom.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
-  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true })
+  Object.assign(globalThis, { IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} }, window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true })
   const rendered = createRoot(dom.window.document.getElementById('root'))
   context.after(async () => {
     await act(async () => rendered.unmount()); dom.window.close()
@@ -116,7 +116,7 @@ test('the local entry sends chosen files and Skill to the Host, preserves the ta
   assert.equal(starts.length, 1)
   const { operationId, ...input } = starts[0].args
   assert.match(operationId, /^[0-9a-f-]{36}$/)
-  assert.deepEqual(input, { skillId: f.second.id, query: f.second.criteria.name, mode: 'local', files: [{ path: f.file, name: 'local-original.png' }] })
+  assert.deepEqual(input, { skillId: f.second.id, query: f.second.criteria.name, mode: 'local', autoCrop: true, files: [{ path: f.file, name: 'local-original.png' }] })
   assert.deepEqual(f.picker.calls.map(({ kind, title }) => ({ kind, title })), [{ kind: 'file', title: zh.sourcingPickImages }])
   assert.equal(f.document.querySelector('.vc-sourcing-session-item[data-active] .vc-sourcing-session-skill').textContent, f.second.criteria.name)
   const run = await f.settle(operationId)

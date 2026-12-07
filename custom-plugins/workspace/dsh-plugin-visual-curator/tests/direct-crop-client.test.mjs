@@ -1265,10 +1265,19 @@ test('sourcing sample strip and library use remote URLs and retain the local res
 })
 
 
-function sourcingDom(t) {
+function sourcingDom(t, { intersectImmediately = true } = {}) {
+  const observers = []
+  class IntersectionObserver {
+    targets = new Set()
+    constructor(receive) { this.receive = receive; observers.push(this) }
+    observe(target) { this.targets.add(target); if (intersectImmediately && target.classList.contains('vc-sourcing-image')) this.intersect(target, true) }
+    unobserve(target) { this.targets.delete(target) }
+    disconnect() { this.targets.clear() }
+    intersect(target, visible) { if (this.targets.has(target)) this.receive([{ target, isIntersecting: visible, time: performance.now() }]) }
+  }
   const dom = new JSDOM('<div id="root"></div>', { url: 'https://isolated.example/', pretendToBeVisual: true })
   class ResizeObserver { observe() {} unobserve() {} disconnect() {} }
-  const globals = { requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window), Node: dom.window.Node, ResizeObserver, window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, HTMLButtonElement: dom.window.HTMLButtonElement, HTMLInputElement: dom.window.HTMLInputElement, MutationObserver: dom.window.MutationObserver, Element: dom.window.Element, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true }
+  const globals = { requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window), Node: dom.window.Node, ResizeObserver, IntersectionObserver, window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, HTMLButtonElement: dom.window.HTMLButtonElement, HTMLInputElement: dom.window.HTMLInputElement, MutationObserver: dom.window.MutationObserver, Element: dom.window.Element, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true }
   const previous = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
   Object.assign(globalThis, globals)
   const rendered = createRoot(document.getElementById('root'))
@@ -1279,7 +1288,7 @@ function sourcingDom(t) {
     }
   })
   const controls = new Proxy(ui, { get(target, name) { return name === 'ImageGenerationSkeleton' ? () => React.createElement('canvas', { 'data-image-generation-skeleton': '' }) : typeof name === 'string' && name.startsWith('Icon') ? () => null : target[name] } })
-  return { dom, rendered, controls }
+  return { dom, rendered, controls, observers }
 }
 
 test('saved Skills show a grouped roster, open details and return from an empty draft', async t => {
@@ -2351,7 +2360,7 @@ test('sourcing execution displays actual operations with input and result while 
 })
 
 
-test('sourcing filters retain candidate DOM and preview leases, newest cards lead and running placeholders shrink from six to one', async t => {
+test('sourcing filters retain candidate cards and cached previews, newest cards lead and running placeholders shrink from six to one', async t => {
   const { rendered, controls } = sourcingDom(t)
   const { createPreviewLoader } = capsule.exports
   const reads = [], releases = []
@@ -2401,11 +2410,11 @@ test('sourcing filters retain candidate DOM and preview leases, newest cards lea
   assert.equal(first.hidden, true)
   await act(async () => tab('sourcingPassed').click())
   assert.equal(first.hidden, false)
-  assert.equal(first.querySelector('img') === image, true)
+  assert.equal(first.querySelector('img').src, image.src)
   await act(async () => first.querySelector('.vc-sourcing-candidate-open').click())
   assert.equal(document.querySelector('.vc-sourcing-inspector img').src, 'blob:retained-preview')
   assert.equal(reads.length, 1, 'The candidate and inspector share the cached blob')
-  assert.equal(releases.length, 0, 'Filtering preserves all mounted media leases')
+  assert.equal(releases.length, 1, 'Switching between disjoint filters releases the old shared URL while the cached blob avoids another fetch')
   run = { ...run, status: 'complete' }
   await act(async () => rendered.render(React.createElement(SourcingWorkspace, props(2))))
   assert.equal(document.querySelectorAll('[data-image-generation-skeleton]').length, 0)
@@ -2825,4 +2834,145 @@ test('sourcing capacity notice clears when capacity returns or a session is sele
   assert.ok(notice('sourcingRunLimit'))
   await act(async () => [...document.querySelectorAll('.vc-sourcing-session-open')].find(element => element.textContent.includes(second.query)).click())
   assert.equal(notice('sourcingRunLimit'), undefined, 'Selecting a session clears the old mutation notice')
+})
+
+
+test('sourcing previews follow page, filter, inspector and viewport visibility and release late leases', async t => {
+  const { rendered, controls, observers, dom } = sourcingDom(t, { intersectImmediately: false })
+  const reads = [], delayed = Promise.withResolvers()
+  const { SourcingWorkspace } = capsule.exports.createSourcingWorkbench(React, controls, async (src, signal) => {
+    const call = { src, signal, released: 0, url: `blob:visible-${reads.length}` }
+    reads.push(call)
+    const lease = { url: call.url, release() { call.released++ } }
+    if (reads.length === 3) { await delayed.promise; return lease }
+    return lease
+  })
+  t.after(() => delayed.resolve())
+  const run = { id: 'visible-previews', skill: documentarySkill, query: 'Preserved search', mode: 'unsplash-api', createdAt: '2026-01-01T00:00:00.000Z', status: 'complete', hasMore: false, candidates: [
+    { id: 'passed', name: 'Passed image', status: 'passed', preview: 'https://images.example/passed.jpg' },
+    { id: 'blocked', name: 'Blocked image', status: 'blocked', preview: 'https://images.example/blocked.jpg' },
+  ] }
+  const actions = { async directCrop(operation) {
+    if (operation === 'sourcing-skills-list') return { skills: [documentarySkill] }
+    if (operation === 'sourcing-runs-list') return { runs: [run], pollIntervalMs: 30000 }
+    assert.fail(operation)
+  } }
+  const render = view => act(async () => rendered.render(React.createElement(SourcingWorkspace, { view, refreshKey: 0, actions, t: key => zh[key] })))
+  const card = id => document.querySelector(`[data-candidate-id="${id}"]`)
+  const intersect = (element, visible) => act(async () => { for (const observer of observers) observer.intersect(element, visible) })
+  const setBrowserHidden = hidden => act(async () => { Object.defineProperty(document, 'hidden', { configurable: true, value: hidden }); document.dispatchEvent(new dom.window.Event('visibilitychange')) })
+  await render('search')
+  assert.equal(reads.length, 0, 'Mounted offscreen candidates acquire no preview lease')
+  const passed = card('passed'), blocked = card('blocked'), passedFrame = passed.querySelector('.vc-sourcing-image'), blockedFrame = blocked.querySelector('.vc-sourcing-image')
+  await intersect(passedFrame, true); await intersect(blockedFrame, true)
+  assert.equal(reads.length, 2)
+  const command = document.querySelector('.vc-sourcing-command-input input')
+  await intersect(passedFrame, false)
+  assert.equal(reads[0].signal.aborted, true); assert.equal(reads[0].released, 1)
+  assert.equal(passed.querySelector('img'), null)
+  await intersect(passedFrame, true)
+  assert.equal(reads.length, 3)
+  await render('hidden')
+  assert.equal(reads[1].released, 1); assert.equal(reads[2].signal.aborted, true)
+  await act(async () => delayed.resolve())
+  assert.equal(reads[2].released, 1, 'A loader that finishes after cancellation releases its late lease')
+  assert.equal(passed.querySelector('img'), null)
+  await render('search')
+  assert.equal(card('passed'), passed, 'Navigation preserves the candidate instance')
+  assert.equal(document.querySelector('.vc-sourcing-command-input input'), command, 'The command draft keeps its input instance')
+  assert.equal(reads.length, 5)
+  const resumedPassed = reads.slice(3).find(read => read.src === run.candidates[0].preview)
+  const resumedBlocked = reads.slice(3).find(read => read.src === run.candidates[1].preview)
+  const tab = key => [...document.querySelectorAll('.vc-sourcing-status-tabs [role="tab"]')].find(item => item.textContent.startsWith(zh[key]))
+  await act(async () => tab('sourcingPassed').click())
+  assert.equal(blocked.hidden, true)
+  assert.equal(resumedBlocked.released, 1, 'Filtered cards release their object URL while staying mounted')
+  await act(async () => passed.querySelector('.vc-sourcing-candidate-open').click())
+  const inspectorFrame = document.querySelector('.vc-sourcing-inspector .vc-sourcing-image')
+  assert.ok(inspectorFrame)
+  assert.equal(reads.length, 5, 'An offscreen inspector acquires no preview')
+  await intersect(inspectorFrame, true)
+  assert.equal(reads.length, 6)
+  await act(async () => document.querySelector('.vc-sourcing-inspector-toggle').click())
+  assert.equal(reads[5].released, 1, 'Closing a mounted inspector releases its preview')
+  await setBrowserHidden(true)
+  assert.equal(resumedPassed.released, 1)
+  const count = reads.length
+  await intersect(passedFrame, false); await intersect(passedFrame, true)
+  assert.equal(reads.length, count, 'Viewport callbacks cannot acquire resources in the background')
+  await setBrowserHidden(false)
+  assert.equal(reads.length, count + 1)
+  await act(async () => rendered.unmount())
+  assert.equal(reads.at(-1).released, 1)
+  assert.ok(observers.every(observer => observer.targets.size === 0), 'Unmount disconnects every shared visibility target')
+  assert.ok(reads.every(read => read.released === 1), 'Each acquired lease is released exactly once')
+})
+
+test('sourcing background pages abort polling and refresh once on return while retaining the mounted search', async t => {
+  const { rendered, controls, dom } = sourcingDom(t)
+  const timers = new Map(), calls = [], delayed = Promise.withResolvers()
+  let token = 0
+  t.mock.method(globalThis, 'setTimeout', (callback, delay) => { timers.set(++token, { callback, delay }); return token })
+  t.mock.method(globalThis, 'clearTimeout', id => timers.delete(id))
+  const { SourcingWorkspace } = capsule.exports.createSourcingWorkbench(React, controls, async src => ({ url: src, release() {} }))
+  const run = { id: 'background-poll', skill: documentarySkill, query: 'Retained running search', mode: 'unsplash-api', createdAt: '2026-01-01T00:00:00.000Z', status: 'running', hasMore: false, candidates: [] }
+  const actions = { async directCrop(operation, args, signal) {
+    if (operation === 'sourcing-skills-list') return { skills: [documentarySkill] }
+    assert.equal(operation, 'sourcing-runs-list')
+    calls.push({ signal })
+    if (calls.length === 2) return delayed.promise
+    return { runs: [run], pollIntervalMs: 30000 }
+  } }
+  const setHidden = hidden => act(async () => { Object.defineProperty(document, 'hidden', { configurable: true, value: hidden }); document.dispatchEvent(new dom.window.Event('visibilitychange')) })
+  await act(async () => rendered.render(React.createElement(SourcingWorkspace, { view: 'search', refreshKey: 0, actions, t: key => zh[key] })))
+  const input = document.querySelector('.vc-sourcing-command-input input')
+  const poll = [...timers].find(([, timer]) => timer.delay === 30000)
+  assert.ok(poll)
+  await act(async () => { timers.delete(poll[0]); poll[1].callback() })
+  assert.equal(calls.length, 2)
+  await setHidden(true)
+  assert.equal(calls[1].signal.aborted, true)
+  await act(async () => delayed.resolve({ runs: [], pollIntervalMs: 30000 }))
+  assert.equal(document.querySelectorAll('.vc-sourcing-session-item').length, 1, 'A cancelled late poll cannot erase saved sessions')
+  assert.equal([...timers.values()].some(timer => timer.delay === 30000), false)
+  await setHidden(false)
+  assert.equal(calls.length, 3, 'Returning to the browser performs one immediate summary read')
+  assert.equal(document.querySelector('.vc-sourcing-command-input input'), input)
+  assert.equal([...timers.values()].filter(timer => timer.delay === 30000).length, 1)
+})
+
+
+test('sourcing previews recover from load and image errors after returning to a visible candidate', async t => {
+  const { rendered, controls, observers, dom } = sourcingDom(t, { intersectImmediately: false })
+  const reads = []
+  const { SourcingWorkspace } = capsule.exports.createSourcingWorkbench(React, controls, async (src, signal) => {
+    const call = { signal, released: 0 }; reads.push(call)
+    if (reads.length === 1) throw new Error('Preview fetch failed')
+    return { url: `blob:recovered-${reads.length}`, release() { call.released++ } }
+  })
+  const run = { id: 'retry-preview', skill: documentarySkill, query: 'Retry preview', mode: 'unsplash-api', createdAt: '2026-01-01T00:00:00.000Z', status: 'complete', hasMore: false, candidates: [{ id: 'preview', name: 'Retry image', status: 'passed', preview: 'https://images.example/retry.jpg' }] }
+  const actions = { async directCrop(operation) {
+    if (operation === 'sourcing-skills-list') return { skills: [documentarySkill] }
+    if (operation === 'sourcing-runs-list') return { runs: [run], pollIntervalMs: 30000 }
+    assert.fail(operation)
+  } }
+  const render = view => act(async () => rendered.render(React.createElement(SourcingWorkspace, { view, refreshKey: 0, actions, t: key => zh[key] })))
+  await render('search')
+  const frame = document.querySelector('.vc-sourcing-image')
+  const intersect = visible => act(async () => { for (const observer of observers) observer.intersect(frame, visible) })
+  await intersect(true)
+  assert.equal(frame.querySelector('img'), null)
+  assert.equal(frame.textContent, zh.sourcingImageUnavailable)
+  await intersect(false); await intersect(true)
+  assert.equal(frame.querySelector('img').src, 'blob:recovered-2', 'A successful reacquisition clears the previous load failure')
+  await act(async () => frame.querySelector('img').dispatchEvent(new dom.window.Event('error')))
+  assert.equal(frame.querySelector('img'), null)
+  assert.equal(frame.textContent, zh.sourcingImageUnavailable)
+  await render('hidden')
+  assert.equal(reads[1].released, 1)
+  await render('search')
+  assert.equal(frame.querySelector('img').src, 'blob:recovered-3', 'Returning to a candidate clears its previous image decode failure')
+  await act(async () => rendered.unmount())
+  assert.equal(reads[2].released, 1)
+  assert.equal(reads[0].signal.aborted, true)
 })

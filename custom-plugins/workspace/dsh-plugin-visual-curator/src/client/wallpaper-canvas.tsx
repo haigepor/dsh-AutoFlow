@@ -2,7 +2,7 @@
 /** @jsx React.createElement */
 /** @jsxFrag React.Fragment */
 /** Bounded live wallpaper reads and download, planning, rendering and review nodes use native controls. */
-import { z } from 'zod'
+import * as z from 'zod'
 import type { ReactNode } from 'react'
 import { wallpaperAttemptReview, wallpaperCompositionEligible, wallpaperCanCancel, wallpaperImageWorkStatus, wallpaperPendingDecision, wallpaperExperienceSchema, wallpaperPlanSchema, wallpaperSettingsSchema, wallpaperViewSchema, wallpaperFailedStep, wallpaperVerdict, wallpaperBackgroundReview, wallpaperDownloadProgress, type WallpaperDownloadProgress, type WallpaperExperience, type WallpaperView, type WallpaperPlan, type WallpaperReview } from '../shared/wallpaper.ts'
 import { wallpaperGenerationCount, wallpaperGenerationOutcomeUnknown, wallpaperUnconfirmedSourceEdges } from '../shared/wallpaper.ts'
@@ -81,7 +81,8 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
   }
   type CropPreview = { stage: 'original' | 'planning' | 'rendering'; label: string }
   type Preview = { src: string; crop?: CropPreview | undefined }
-  function useWallpaper(batch: DirectCropBatch | undefined, invoke: WallpaperInvoke | undefined, pollMs: number, pageSize: number, refreshKey = 0, windowSize = 1, pinnedRunId?: string, execution = false) {
+  /** Omitted visibility keeps standalone consumers active; false suspends reads while retaining image selection and drafts. */
+  function useWallpaper(batch: DirectCropBatch | undefined, invoke: WallpaperInvoke | undefined, pollMs: number, pageSize: number, refreshKey = 0, windowSize = 1, pinnedRunId?: string, execution = false, visible = true) {
     const sourceId = batch?.runId ?? '', enabled = !!invoke, latest = React.useRef(invoke); latest.current = invoke
     const current = React.useRef(sourceId); current.current = sourceId
     const [task, setTask] = React.useState<WallpaperView | null>(null), [page, setPage] = React.useState({ sourceId, offset: 0 }), [revision, refresh] = React.useState(0)
@@ -108,6 +109,7 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
     // Settled tasks read again only for owner/shared updates, visibility or an expiring Session resource grant.
     React.useEffect(() => {
       if (!sourceId || !latest.current) { setTask(null); return }
+      if (!visible) return
       const controller = new AbortController(); let timer: ReturnType<typeof setTimeout> | undefined, reading = false, refreshQueued = false, renewedExpiry: number | undefined
       const read = async () => {
         if (controller.signal.aborted || document.hidden || reading) return
@@ -151,7 +153,7 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
       document.addEventListener('visibilitychange', visibility)
       void read()
       return () => { controller.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', visibility) }
-    }, [sourceId, pinnedRunId, windowStart, windowSize, execution, revision, pollMs, refreshKey, enabled, batch?.status, batch?.matched, batch?.wallpaper?.runId, batch?.wallpaper?.status, batch?.postProcessingError])
+    }, [sourceId, pinnedRunId, windowStart, windowSize, execution, visible, revision, pollMs, refreshKey, enabled, batch?.status, batch?.matched, batch?.wallpaper?.runId, batch?.wallpaper?.status, batch?.postProcessingError])
     React.useEffect(() => { setBusy(false); setBatchCommand(undefined); setError(false); setPlanText(null); setPreview(null); setImageMenu(null); setExperienceOpen(false); setSample(null) }, [sourceId])
     const work = async (callback: (call: WallpaperInvoke) => Promise<void>) => {
       if (!latest.current || working.current) return
@@ -191,6 +193,24 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
         })
       },
       cancelImage() { if (value && item && !active(value.status) && value.status !== 'cancelled' && item.status !== 'passed' && item.status !== 'cancelled') void work(async call => { await call('wallpaper-continue', { runId: value.runId, operationId: mutationId(`cancel-image:${value.runId}:${item.imageVersionId}`), imageAction: { action: 'cancel', imageVersionId: item.imageVersionId } }) }) },
+      replanCurrentImage() {
+        if (!value || !item || active(value.status) || value.status === 'cancelled') return
+        const runId = value.runId, imageVersionId = item.imageVersionId
+        void work(async call => {
+          await call('wallpaper-continue', { runId, operationId: mutationId(`replan-current:${runId}:${imageVersionId}:${item.status}:${item.attempts.length}`), replanCurrent: { scope: 'image', imageVersionId } })
+          mutation.current = { key: '', id: '' }
+          if (alive.current && current.current === sourceId) { setRevision({ image: '', revision: 0 }); setDetailVersion(undefined); setDetails(null) }
+        })
+      },
+      replanUnresolvedImages() {
+        if (!value || active(value.status) || value.status === 'cancelled') return
+        const runId = value.runId
+        void work(async call => {
+          await call('wallpaper-continue', { runId, operationId: mutationId(`replan-unresolved:${runId}:${value.counts.passed ?? 0}:${value.total}`), replanCurrent: { scope: 'unresolved' } })
+          mutation.current = { key: '', id: '' }
+          if (alive.current && current.current === sourceId) { setRevision({ image: '', revision: 0 }); setDetailVersion(undefined); setDetails(null) }
+        })
+      },
       recover(revision: number | undefined, unknownReceiptNotice: string) {
         if (!value || !item || value.imageRetries?.[item.imageVersionId]?.status === 'queued') return
         const saved = item.attempts.at(-1)
@@ -518,7 +538,13 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
     const recovery = wallpaperRecovery(value, item, attempt), running = active(value.status)
     const queued = item ? value.imageRetries?.[item.imageVersionId] : undefined
     if (queued?.status === 'queued' && recovery.kind !== 'history') return <ui.Button size="sm" variant={primary ? 'primary' : 'outline'} disabled>{t('wallpaperRetryQueued')}</ui.Button>
-    if (recovery.kind === 'none') return null
+    if (recovery.kind === 'none') {
+      const canReplanCurrent = !running && value.status !== 'cancelled' && !!item && ['needs-review', 'rejected', 'technical-failed', 'cancelled'].includes(item.status)
+      if (!canReplanCurrent) return null
+      return primary
+        ? <ui.Button size="sm" variant="primary" disabled={control.busy} onClick={control.replanCurrentImage}>{t('wallpaperRetryCurrentImage')}</ui.Button>
+        : <ActionButton action="retry" label={t('wallpaperRetryCurrentImage')} disabled={control.busy} onClick={control.replanCurrentImage} />
+    }
     const latest = item?.attempts.at(-1), revision = recovery.kind === 'history' ? latest?.revision : attempt?.revision
     const framing = !!item?.framingConflict || !attempt && item?.errorCode === 'constraint-conflict'
     const label = recovery.kind === 'retry' ? recovery.step === 'planning' ? wallpaperUnconfirmedSourceEdges(attempt).length ? 'wallpaperRetrySourceEdges' : 'wallpaperRetryPlanning' : recovery.step === 'reviewing' ? 'wallpaperReviewCurrent' : attempt?.generatedImageId ? 'wallpaperRecoveryContinue' : attempt?.generation ? 'wallpaperGenerateAgain' : 'wallpaperRetryRendering'
@@ -546,35 +572,45 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
     if (advisory) return <span title={advisory.message}>{t('wallpaperReceiptPartial')}</span>
     return state ? <span title={generation.taskId}>{t('wallpaperRemoteReceipt').replace('{state}', t(receiptLabels[state]))}</span> : null
   }
-  function TaskActionsMenu({ control, t, trigger, actions = [] }: { control: Controller; t: WorkbenchText; trigger: import('react').Ref<HTMLButtonElement>; actions?: readonly TaskMenuAction[] }) {
+  function TaskActionsMenu({ control, t, trigger, actions = [], debugActions = [] }: { control: Controller; t: WorkbenchText; trigger: import('react').Ref<HTMLButtonElement>; actions?: readonly TaskMenuAction[]; debugActions?: readonly TaskMenuAction[] }) {
     const [open, setOpen] = React.useState(false)
     const { value, item } = control
     if (!value) return null
-    const preview = previewOnly(value), live = active(value.status), pending = wallpaperBatchCanContinue(value)
-    const issue = !preview && item && ['needs-review', 'rejected', 'technical-failed'].includes(item.status) ? item : undefined
-    const canChangeImage = !preview && item && !live && value.status !== 'cancelled'
+    const preview = previewOnly(value), live = active(value.status), paused = ['paused', 'interrupted'].includes(value.status)
+    const canChangeImage = !preview && !!item && !live && value.status !== 'cancelled'
     const replace = canChangeImage && value.state.version === 2
-    const cancelImage = canChangeImage && item.status !== 'passed' && item.status !== 'cancelled'
-    return <ui.Menu open={open} onClose={() => setOpen(false)} portal autoFocus listClassName="vc-menu" items={[
-      ...actions.map(action => ({ id: action.id, label: action.label, disabled: action.disabled === true })),
-      ...actions.length ? [{ type: 'separator' as const, id: 'extra-separator' }] : [],
-      ...issue ? [{ id: 'inspect', label: t('directCropInspect') }] : [],
+    const skipImage = canChangeImage && item.status !== 'passed' && item.status !== 'cancelled'
+    const unresolvedCount = Math.max(0, value.total - (value.counts.passed ?? 0) - (value.counts.cancelled ?? 0))
+    const canRetryUnresolved = !preview && !live && value.status !== 'cancelled' && unresolvedCount > 0
+    const canStopBatch = (live || paused) && wallpaperCanCancel(value.status, value.total, (value.counts.passed ?? 0) + (value.counts.cancelled ?? 0) + (value.counts['crop-ready'] ?? 0) + (value.counts['expansion-ready'] ?? 0))
+    type MenuItem = { id: string; label: string; disabled?: boolean } | { type: 'separator'; id: string }
+    const groups: MenuItem[][] = []
+    if (actions.length) groups.push(actions.map(action => ({ id: action.id, label: action.label, disabled: action.disabled === true })))
+    const imageGroup: MenuItem[] = [
+      ...canChangeImage ? [{ id: 'replan-image', label: t('wallpaperRetryCurrentImage'), disabled: control.busy }] : [],
       ...replace ? [{ id: 'replace', label: t('wallpaperReplaceImage'), disabled: control.busy }] : [],
-      ...cancelImage ? [{ id: 'cancel-image', label: t('wallpaperCancelImage'), disabled: control.busy }] : [],
-      ...!preview ? [{ id: 'continue', label: t('wallpaperContinue'), disabled: control.busy || live || value.status === 'cancelled' || !pending }] : [],
+      ...skipImage ? [{ id: 'cancel-image', label: t('wallpaperSkipImage'), disabled: control.busy }] : [],
+    ]
+    if (imageGroup.length) groups.push(imageGroup)
+    const batchGroup: MenuItem[] = [
+      ...canRetryUnresolved ? [{ id: 'replan-unresolved', label: t('wallpaperRetryUnresolvedImages'), disabled: control.busy }] : [],
+      ...canStopBatch ? [{ id: 'cancel', label: t('wallpaperStopBatch'), disabled: control.busy }] : [],
+    ]
+    if (batchGroup.length) groups.push(batchGroup)
+    const debugGroup: MenuItem[] = [
+      ...debugActions.map(action => ({ id: action.id, label: action.label, disabled: action.disabled === true })),
       { id: 'experience', label: t('wallpaperExperience'), disabled: control.busy },
-      { id: 'cancel', label: t('wallpaperCancelAllImages'), disabled: control.busy || !wallpaperCanCancel(value.status, value.total, (value.counts.passed ?? 0) + (value.counts.cancelled ?? 0) + (value.counts['crop-ready'] ?? 0) + (value.counts['expansion-ready'] ?? 0)) },
-    ]} onSelect={id => {
+    ]
+    if (debugGroup.length) groups.push(debugGroup)
+    const menuItems = groups.flatMap((group, index) => index === 0 ? group : [{ type: 'separator' as const, id: `group-sep-${index}` }, ...group])
+    return <ui.Menu open={open} onClose={() => setOpen(false)} portal autoFocus listClassName="vc-menu" items={menuItems} onSelect={id => {
       setOpen(false)
-      const selected = actions.find(action => action.id === id)
+      const selected = actions.find(action => action.id === id) ?? debugActions.find(action => action.id === id)
       if (selected) { selected.onSelect(); return }
-      if (id === 'inspect' && issue) {
-        const attempt = issue.attempts.at(-1)
-        const step = wallpaperFailedStep(issue) ?? (!issue.originalId ? 'downloading' : !attempt || attempt.checks.length || attempt.plan.mode === 'uncertain' ? 'planning' : !attempt.outputId ? 'rendering' : 'reviewing')
-        control.setDetails(step)
-      } else if (id === 'replace') control.replaceImage(t('wallpaperReplaceImage'), t('wallpaperReplaceOne'))
+      if (id === 'replan-image') control.replanCurrentImage()
+      else if (id === 'replace') control.replaceImage(t('wallpaperReplaceImage'), t('wallpaperReplaceOne'))
       else if (id === 'cancel-image') control.cancelImage()
-      else if (id === 'continue') control.continue()
+      else if (id === 'replan-unresolved') control.replanUnresolvedImages()
       else if (id === 'experience') control.showExperience()
       else if (id === 'cancel') control.control('cancel')
     }} anchor={<ui.Button ref={trigger} size="sm" variant="ghost" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(current => !current)}>{t('wallpaperMoreActions')}<ui.IconChevronDownOutlineRegular size={12} /></ui.Button>} />
@@ -594,9 +630,14 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
     const time = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(part => String(part).padStart(2, '0')).join(':')
     return <span className="vc-task-elapsed" title={t('wallpaperElapsedHint')}><time dateTime={`PT${seconds}S`}>{t('wallpaperElapsed').replace('{time}', time)}</time></span>
   }
-  function TaskStatus({ control, t, children, matched, target, compact = false, menuActions = [] }: { control: Controller; t: WorkbenchText; children?: ReactNode; matched?: number | undefined; target?: number | undefined; compact?: boolean; menuActions?: readonly TaskMenuAction[] }) {
+  function TaskStatus({ control, t, children, matched, target, compact = false, menuActions = [], debugActions = [], menuTriggerRef }: { control: Controller; t: WorkbenchText; children?: ReactNode; matched?: number | undefined; target?: number | undefined; compact?: boolean; menuActions?: readonly TaskMenuAction[]; debugActions?: readonly TaskMenuAction[]; menuTriggerRef?: import('react').Ref<HTMLButtonElement> }) {
     const [summaryOpen, setSummaryOpen] = React.useState(false)
-    const menuTrigger = React.useRef<HTMLButtonElement>(null)
+    const internalTrigger = React.useRef<HTMLButtonElement>(null)
+    const setTrigger = React.useCallback((node: HTMLButtonElement | null) => {
+      internalTrigger.current = node
+      if (typeof menuTriggerRef === 'function') menuTriggerRef(node)
+      else if (menuTriggerRef && 'current' in menuTriggerRef) (menuTriggerRef as { current: HTMLButtonElement | null }).current = node
+    }, [menuTriggerRef])
     const { value } = control
     if (!value) return <section className="vc-direct-task-status" aria-label={t('directCropStatus')} aria-busy="true" data-compact={compact || undefined}><div className="vc-direct-status-summary"><ui.StateDot state="ongoing" /><span>{t('wallpaperLoadingImage')}</span></div></section>
     const live = active(value.status), paused = ['paused', 'interrupted'].includes(value.status)
@@ -615,7 +656,7 @@ export function createWallpaperCanvas(React: typeof import('react'), ui: typeof 
         {!preview && !compact && <ImageRecoveryAction control={control} t={t} primary />}
         {live ? <ui.Button size="sm" variant="outline" disabled={control.busy || pausing || value.status === 'cancelling'} onClick={() => control.control('pause')}>{t(pausing ? 'wallpaperPausing' : 'wallpaperPause')}</ui.Button> : paused && <ui.Button size="sm" variant="outline" disabled={control.busy} onClick={() => control.control('resume')}>{t(resuming ? 'wallpaperResuming' : 'wallpaperResume')}</ui.Button>}
         {children}
-        <TaskActionsMenu control={control} t={t} trigger={menuTrigger} actions={[...(compact ? [{ id: 'summary', label: t('taskRunInformation'), onSelect: () => { menuTrigger.current?.focus(); setSummaryOpen(true) } }] : []), ...menuActions]} />
+        <TaskActionsMenu control={control} t={t} trigger={setTrigger} actions={[...(compact ? [{ id: 'summary', label: t('taskRunInformation'), onSelect: () => { internalTrigger.current?.focus(); setSummaryOpen(true) } }] : []), ...menuActions]} debugActions={debugActions} />
       </div>
     </section>{summaryOpen && <ui.Modal open title={t('taskRunInformation')} onClose={() => setSummaryOpen(false)} closeLabel={t('close')}><div className="vc-task-summary-dialog">{summary}</div></ui.Modal>}{control.actionNotice && <p role="alert" className="vc-notice">{control.actionNotice}</p>}{control.error && <p role="alert" className="vc-notice">{t('wallpaperFailed')}</p>}</React.Fragment>
   }

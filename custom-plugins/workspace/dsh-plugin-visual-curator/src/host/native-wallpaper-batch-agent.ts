@@ -19,7 +19,7 @@ import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-session-title'
 import type {} from '@deepseek-ai/dsh-subagent'
-import { z } from 'zod'
+import * as z from 'zod'
 import type { VisionImage, VisionRequestDescriptor } from '../media/vision.ts'
 import type { VisionDelta } from '../media/vision-stream.ts'
 import { MediaError } from '../media/errors.ts'
@@ -321,7 +321,7 @@ const MAIN_INSTRUCTIONS = [
   '任务板没有ready且producer尚未结束时，结束当前回合等待新任务或原生通知，不反复LIST、不FINISH、不等待空集合。只有Host通知producer完成且原生子代理已收束时才简短汇总并调用finish_wallpaper_batch；进度只说明新变化，不重复长状态表。',
   '不能从历史说明或旧的子代理数量推断当前并发。准备以“并发已满”结束回合前读取list_wallpaper_tasks；最新capacity和任务回执覆盖旧快照与此前自己的文字。Host提供dispatch-check时，按本次任务板继续分派，不能在waiting=false且仍有ready任务时停止等待。',
 ].join('\n')
-const CHILD_INSTRUCTIONS = '你是主代理原生分派的壁纸子代理。若消息已由Host预先领取并附带真实原图/裁片与冻结要求，直接核对实际像素并调用submit_wallpaper_evidence提交结果，无需调用claim_wallpaper_task。若尚未领取，则先调用claim_wallpaper_task取得附件和提交工具。每个任务的上下文独立，旧任务、旧claim、旧裁片和旧回执均不能充当当前结果。以实际像素为准，unknown须说明具体部位和证据缺口。完成证据任务必须调用submit_wallpaper_evidence工具提交结构化结果（禁止仅在普通文本回复中输出JSON）；操作任务调用execute_wallpaper_operation。确认像素后尽快一次提交完整结构化结果，避免冗长重复验算。'
+const CHILD_INSTRUCTIONS = '你是主代理原生分派的壁纸子代理。若消息已由Host预先领取并附带真实原图/裁片与冻结要求，直接核对实际像素并调用submit_wallpaper_evidence提交结果，无需调用claim_wallpaper_task。若尚未领取，则先调用claim_wallpaper_task取得附件和提交工具。每个任务的上下文独立，旧任务、旧claim、旧裁片和旧回执均不能充当当前结果。以实际像素为准，unknown须说明具体部位和证据缺口。你没有终端或脚本工具，只能依据随消息提供的原图与裁片核对像素；不得提交占位、“待分析”或“随后替换”草稿，一次提交即须是最终完整结果。完成证据任务必须调用submit_wallpaper_evidence工具提交结构化结果（禁止仅在普通文本回复中输出JSON）；操作任务调用execute_wallpaper_operation。确认像素后尽快一次提交完整结构化结果，避免冗长重复验算。'
 const HOST_DIRECT_SUMMARY_INSTRUCTIONS = '本批次的所有图片规划、生成与质量复审均已由 Host 直接调度子智能体完成，完整结果摘要随消息提供。不要再调用 subagent、send_message、wait_agent 或 list_wallpaper_tasks。请直接用简洁清晰的中文 Markdown 汇总本批次的执行结果（说明图片总数、各阶段完成情况、通过与未通过/失败原因及后续建议），随后立即调用 finish_wallpaper_batch(releaseId) 结束本批次。'
 const SEARCH_HOST_DIRECT_SUMMARY_INSTRUCTIONS = '本批次的所有找图、去重与视觉复核任务均已由 Host 直接调度子智能体完成，完整结果摘要随消息提供。不要再调用 subagent、send_message、wait_agent、dispatch_visual_task 或 list_visual_tasks。请直接用简洁清晰的中文 Markdown 汇总本批次找图与复核结果，随后立即调用 finish_visual_batch(releaseId) 结束本批次。'
 const PRECLAIMED_MAIN_INSTRUCTIONS = [

@@ -1,6 +1,8 @@
-/** Vision, gallery account and generation settings for the crop workbench. */
+/** Vision, gallery account, image generation and storage settings for the crop workbench. */
 import { jsonSchema } from '../shared/model.ts'
 import { createGallerySettings } from './gallery-settings.tsx'
+import { createImageStoragePanel } from './image-storage.tsx'
+import { sharedPreviewLoader } from './preview-loader.ts'
 import { createSelectField } from './select-field.tsx'
 import { defaultImageModel, imageModelsForRoute, imageOptionsSchema, imageRouteReady, type ImageOptions } from './image-sources.ts'
 import { managedVision, visionModelKey } from './vision-models.ts'
@@ -17,13 +19,15 @@ interface SettingsProps {
   saving: boolean
   saveError: SafeFailure | null
   useVisionModels: WorkbenchProps['useVisionModels']
+  onStorageChanged?: () => void
 }
 
-/** @param React Shared React runtime. @param ui Shared controls. @returns The crop settings view. */
-export function createCropSettings(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client')) {
+/** @param React Shared React runtime. @param ui Shared controls. @param loadPreview Profile-owned preview loader. @returns The crop settings view. */
+export function createCropSettings(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client'), loadPreview: typeof sharedPreviewLoader.load = sharedPreviewLoader.load) {
   const { Button, DisclosureRow, Input, Modal, SegmentedTabs, StateDot, Tag } = ui
   const GallerySettings = createGallerySettings(React, ui), SelectField = createSelectField(React, ui)
-  return function Configuration({ config, actions, t, panel, onPanelChange, saving, saveError, useVisionModels }: SettingsProps) {
+  const ImageStoragePanel = createImageStoragePanel(React, ui, loadPreview)
+  return function Configuration({ config, actions, t, panel, onPanelChange, saving, saveError, useVisionModels, onStorageChanged }: SettingsProps) {
     const [vision, setVision] = React.useState(config.vision)
     const catalog = useVisionModels(state => state)
     const selectedKey = visionModelKey({ provider: vision.provider ?? '', id: vision.model })
@@ -109,6 +113,7 @@ export function createCropSettings(React: typeof import('react'), ui: typeof imp
         tab('vision', 'vision', ui.IconEyeOutlineRegular, savedVisionReady ? 'done' : 'idle'),
         tab('source', 'gallery', ui.IconFolderOpenOutlineRegular, config.sourceConfigured ? 'done' : 'idle'),
         tab('image', 'imageGenerationSource', ui.IconSparkleRegular, savedImageReady ? 'done' : 'idle'),
+        tab('storage', 'imageStorageTitle', ui.IconArchiveCheckOutlineRegular, 'done'),
       ]} />
       <div {...tabPanel('vision')}>{panel === 'vision' && <form onSubmit={event => { event.preventDefault(); void save() }}>
         <fieldset data-panel="vision" className="vc-settings-panel vc-settings-card vc-stack" disabled={saving}>
@@ -155,6 +160,9 @@ export function createCropSettings(React: typeof import('react'), ui: typeof imp
             <div className="vc-settings-card-footer"><Button type="button" variant="outline" onClick={() => { setImageError(''); setKeyDialog('add') }}><ui.IconPlusOutlineRegular size={16} />{t('imageGenerationAddKey')}</Button></div>
           </section>
         </div>
+      </fieldset>}</div>
+      <div {...tabPanel('storage')}>{panel === 'storage' && <fieldset className="vc-settings-panel" data-panel="storage" disabled={saving}>
+        <ImageStoragePanel configuration={config} actions={actions} invoke={actions.directCrop} t={t} onChanged={() => { if (onStorageChanged) onStorageChanged(); else void actions.reload() }} />
       </fieldset>}</div>
     </div>
     <Modal open={keyDialog !== null} onClose={closeKeyDialog} title={t(keyDialog === 'replace' ? 'imageGenerationReplaceKey' : 'imageGenerationAddKey')} closeLabel={t('close')} className="vc-dialog vc-image-key-modal" footer={<div className="vc-direct-dialog-actions"><Button variant="outline" disabled={saving || keySaving} onClick={closeKeyDialog}>{t('cancel')}</Button><Button variant="primary" type="submit" form={`${settingsId}-key-form`} disabled={saving || keySaving || (keyDialog === 'replace' ? !replaceKeyValue.trim() : !newKeyLabel.trim() || !newKeyValue.trim())} aria-busy={keySaving}>{keySaving && <StateDot state="ongoing" />}{t(keyDialog === 'replace' ? 'imageGenerationReplaceKey' : 'imageGenerationAddKey')}</Button></div>}>

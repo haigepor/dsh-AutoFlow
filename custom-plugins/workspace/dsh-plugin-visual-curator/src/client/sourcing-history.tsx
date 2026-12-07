@@ -8,10 +8,12 @@ import type { WorkbenchActions } from './workbench.tsx'
 import type { WorkbenchText } from './workbench-locale.ts'
 
 type HistoryList = import('zod').infer<typeof sourcingHistoryListSchema>
-const statuses = ['all', 'passed', 'blocked', 'style-rejected', 'needs-review', 'pending', 'error'] as const
-const statusLabels = { all: 'sourcingAll', passed: 'sourcingPassed', blocked: 'sourcingBlocked', 'style-rejected': 'sourcingRejected', 'needs-review': 'sourcingNeedsReview', pending: 'sourcingPending', error: 'sourcingError' } as const
+const statuses = ['all', 'passed', 'low-clarity', 'blocked', 'style-rejected', 'needs-review', 'pending', 'error'] as const
+const statusLabels = { all: 'sourcingAll', passed: 'sourcingPassed', 'low-clarity': 'sourcingLowClarity', blocked: 'sourcingBlocked', 'style-rejected': 'sourcingRejected', 'needs-review': 'sourcingNeedsReview', pending: 'sourcingPending', error: 'sourcingError' } as const
 const outcomes = { passed: 'sourcingPassed', rejected: 'sourcingRejected', 'handed-off': 'sourcingHistoryHandedOff', sample: 'sourcingHistorySample' } as const
 const membershipLabels = { all: 'sourcingHistoryAllMembership', yes: 'sourcingHistoryInDedup', no: 'sourcingHistoryOutsideDedup' } as const
+const statusTone = (status: SourcingHistoryEntry['candidate']['status']): 'success' | 'danger' | 'warning' | 'info' | 'neutral' =>
+  status === 'passed' ? 'success' : status === 'blocked' || status === 'error' ? 'danger' : status === 'style-rejected' || status === 'low-clarity' ? 'warning' : status === 'needs-review' ? 'info' : 'neutral'
 
 /** @param React Shared React runtime. @param ui Existing controls. @param loadPreview Owner-scoped preview leases. @returns A paged history dialog. */
 export function createSourcingHistory(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client'), loadPreview: typeof sharedPreviewLoader.load) {
@@ -158,27 +160,45 @@ export function createSourcingHistory(React: typeof import('react'), ui: typeof 
     const nextPreview = React.useCallback(() => { if (nextId) setPreviewId(nextId) }, [nextId])
     const closeHistory = () => { if (!removing && !previewId && !confirming) onClose() }
     return <React.Fragment>
-      <ui.Modal open className="vc-sourcing-history-modal" contentClassName="vc-sourcing-history-content" title={t('sourcingHistory')} closeLabel={t('close')} onClose={closeHistory} footer={<div className="vc-sourcing-history-footer"><span>{t('sourcingSelected').replace('{count}', String(ids.length))}</span><ui.Button variant="outline" disabled={loading || removing || !list?.deletedCount} onClick={() => { setClearDedup(false); setError(undefined); setConfirming('clear') }}>{t('sourcingHistoryClearDeleted')}</ui.Button><ui.Button variant="outline" disabled={loading || removing || !ids.length} onClick={() => setConfirming('remove')}>{t('sourcingHistoryRemoveSelected')}</ui.Button><ui.Button variant="outline" disabled={removing || !!previewId} onClick={closeHistory}>{t('close')}</ui.Button></div>}>
+      <ui.Modal open className="vc-dialog vc-sourcing-history-modal" contentClassName="vc-sourcing-history-content" title={t('sourcingHistory')} closeLabel={t('close')} onClose={closeHistory} footer={<div className="vc-sourcing-history-footer"><span>{t('sourcingSelected').replace('{count}', String(ids.length))}</span><div className="vc-sourcing-history-footer-actions"><ui.Button variant="outline" disabled={loading || removing || !list?.deletedCount} onClick={() => { setClearDedup(false); setError(undefined); setConfirming('clear') }}>{t('sourcingHistoryClearDeleted')}</ui.Button><ui.Button variant={ids.length ? 'primary' : 'outline'} disabled={loading || removing || !ids.length} onClick={() => setConfirming('remove')}>{t('sourcingHistoryRemoveSelected')}</ui.Button><ui.Button variant="outline" disabled={removing || !!previewId} onClick={closeHistory}>{t('close')}</ui.Button></div></div>}>
         <div className="vc-sourcing-history-filters">
           <SelectField label={t('sourcingSkill')} value={skillId} disabled={removing} options={[{ value: '', label: t('sourcingHistoryAllSkills') }, ...skills.map(skill => ({ value: skill.id, label: skill.criteria.name }))]} onChange={value => changeFilter(() => setSkillId(value))} />
           <SelectField label={t('sourcingReviewStatus')} value={status} disabled={removing} options={statuses.map(value => ({ value, label: t(statusLabels[value]) }))} onChange={value => changeFilter(() => setStatus(statuses.find(status => status === value) ?? 'all'))} />
           <SelectField label={t('sourcingHistoryMembership')} value={membership} disabled={removing} options={(Object.keys(membershipLabels) as (keyof typeof membershipLabels)[]).map(value => ({ value, label: t(membershipLabels[value]) }))} onChange={value => changeFilter(() => setMembership(value === 'yes' || value === 'no' ? value : 'all'))} />
-          <ui.Button size="sm" variant="ghost" disabled={removing} onClick={refresh}>{t('sourcingHistoryRefresh')}</ui.Button>
+          <ui.Button size="sm" variant="ghost" disabled={removing} onClick={refresh}><ui.IconRefreshOutlineRegular size={14} />{t('sourcingHistoryRefresh')}</ui.Button>
         </div>
-        <p className="vc-sourcing-muted">{t('sourcingHistoryHint')}</p>
+        <p className="vc-sourcing-history-hint">{t('sourcingHistoryHint')}</p>
         {error && !confirming && <div className="vc-notice vc-sourcing-row" role="alert">{t(error)}<ui.Button size="sm" onClick={refresh}>{t('retry')}</ui.Button></div>}
         {list?.entries.length ? <React.Fragment>
-          <ui.Checkbox checked={removable.length > 0 && ids.length === removable.length} disabled={loading || removing || !removable.length} onChange={checked => setSelected(checked ? new Set(removable.map(entry => entry.id)) : new Set())} label={t('sourcingHistorySelectPage')} />
-          <ol className="vc-sourcing-history-timeline" aria-label={t('sourcingHistory')} aria-busy={loading}>{list.entries.map(entry => <li key={entry.id}>
-            <time dateTime={entry.createdAt}>{new Date(entry.createdAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}</time>
-            <div className="vc-sourcing-history-entry">{(entry.candidate.reviewImage ?? entry.candidate.preview) ? <button type="button" className="vc-sourcing-history-image" disabled={removing} aria-label={t('sourcingHistoryPreview').replace('{name}', () => entry.candidate.name)} onClick={event => { opener.current = event.currentTarget; event.currentTarget.focus({ preventScroll: true }); setPreviewId(entry.id) }}><HistoryImage src={entry.candidate.preview} /></button> : <span className="vc-sourcing-history-image" aria-hidden="true" />}<div className="vc-sourcing-history-main"><span className="vc-sourcing-history-name">{entry.candidate.name}</span><span>{entry.skillName} · {entry.query}</span><div className="vc-sourcing-row"><ui.Tag tone={entry.candidate.status === 'passed' ? 'success' : 'neutral'}>{t(statusLabels[entry.candidate.status])}</ui.Tag><span>{t(entry.inDedup ? 'sourcingHistoryInDedup' : 'sourcingHistoryOutsideDedup')}{entry.dedupOutcome ? ` · ${t(outcomes[entry.dedupOutcome])}` : ''}</span>{entry.deleted && <span>{t('sourcingHistoryDeletedTask')}</span>}</div></div>
-              <ui.Checkbox className="vc-sourcing-history-check" checked={selected.has(entry.id)} disabled={loading || removing || !entry.inDedup || entry.dedupOutcome === 'sample'} onChange={checked => setSelected(previous => { const next = new Set(previous); if (checked) next.add(entry.id); else next.delete(entry.id); return next })} label={t('sourcingSelect').replace('{name}', entry.candidate.name)} />
-            </div>
-          </li>)}</ol>
+          <div className="vc-sourcing-history-listbar">
+            <ui.Checkbox checked={removable.length > 0 && ids.length === removable.length} disabled={loading || removing || !removable.length} onChange={checked => setSelected(checked ? new Set(removable.map(entry => entry.id)) : new Set())} label={t('sourcingHistorySelectPage')} />
+          </div>
+          <div className="vc-sourcing-history-scroll">
+            <ol className="vc-sourcing-history-timeline" aria-label={t('sourcingHistory')} aria-busy={loading}>{list.entries.map(entry => {
+              const selectable = entry.inDedup && entry.dedupOutcome !== 'sample'
+              const isChecked = selected.has(entry.id)
+              return <li key={entry.id} className="vc-sourcing-history-row" data-selected={isChecked} data-selectable={selectable}>
+                <ui.Checkbox className="vc-sourcing-history-check" checked={isChecked} disabled={loading || removing || !selectable} onChange={checked => setSelected(previous => { const next = new Set(previous); if (checked) next.add(entry.id); else next.delete(entry.id); return next })} label={t('sourcingSelect').replace('{name}', entry.candidate.name)} />
+                {(entry.candidate.reviewImage ?? entry.candidate.preview) ? <button type="button" className="vc-sourcing-history-image" disabled={removing} aria-label={t('sourcingHistoryPreview').replace('{name}', () => entry.candidate.name)} onClick={event => { opener.current = event.currentTarget; event.currentTarget.focus({ preventScroll: true }); setPreviewId(entry.id) }}><HistoryImage src={entry.candidate.preview} /></button> : <span className="vc-sourcing-history-image" aria-hidden="true" />}
+                <div className="vc-sourcing-history-main">
+                  <div className="vc-sourcing-history-head">
+                    <span className="vc-sourcing-history-name" title={entry.candidate.name}>{entry.candidate.name}</span>
+                    <time dateTime={entry.createdAt}>{new Date(entry.createdAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}</time>
+                  </div>
+                  <span className="vc-sourcing-history-query" title={`${entry.skillName} · ${entry.query}`}>{entry.skillName} · {entry.query}</span>
+                  <div className="vc-sourcing-history-tags">
+                    <ui.Tag tone={statusTone(entry.candidate.status)}>{t(statusLabels[entry.candidate.status])}</ui.Tag>
+                    <ui.Tag tone={entry.inDedup ? 'outline' : 'quiet'}>{t(entry.inDedup ? 'sourcingHistoryInDedup' : 'sourcingHistoryOutsideDedup')}{entry.dedupOutcome ? ` · ${t(outcomes[entry.dedupOutcome])}` : ''}</ui.Tag>
+                    {entry.deleted && <ui.Tag tone="quiet">{t('sourcingHistoryDeletedTask')}</ui.Tag>}
+                  </div>
+                </div>
+              </li>
+            })}</ol>
+            {list?.nextCursor && <div ref={sentinel} className="vc-sourcing-history-more" />}
+            {loading && list && <div role="status" className="vc-sourcing-history-more"><ui.StateDot state="ongoing" />{t('sourcingHistoryLoadingMore')}</div>}
+            {list?.nextCursor && <div className="vc-sourcing-history-more"><ui.Button size="sm" variant="outline" disabled={loading || removing || !!error} onClick={() => { void loadMore() }}>{t('sourcingExecutionLoadMore')}</ui.Button></div>}
+          </div>
         </React.Fragment> : loading ? <div className="vc-empty" role="status" aria-label={t('workbenchLoading')}><ui.StateDot state="ongoing" /></div> : !error && <div className="vc-empty">{t('sourcingHistoryEmpty')}</div>}
-        {list?.nextCursor && <div ref={sentinel} className="vc-sourcing-history-more" />}
-        {loading && list && <div role="status" className="vc-sourcing-history-more"><ui.StateDot state="ongoing" />{t('sourcingHistoryLoadingMore')}</div>}
-        {list?.nextCursor && <ui.Button variant="outline" disabled={loading || removing || !!error} onClick={() => { void loadMore() }}>{t('sourcingExecutionLoadMore')}</ui.Button>}
       </ui.Modal>
       {confirming && <ui.Modal open className="vc-sourcing-confirm-modal" title={t(confirming === 'clear' ? 'sourcingHistoryClearDeleted' : 'sourcingHistoryRemoveSelected')} closeLabel={t('close')} onClose={() => { if (!removing) setConfirming(undefined) }} footer={<div className="vc-sourcing-row"><ui.Button variant="outline" data-modal-autofocus disabled={removing} onClick={() => setConfirming(undefined)}>{t('cancel')}</ui.Button><ui.Button variant="primary" disabled={removing} onClick={() => { void mutate() }}>{t(confirming === 'clear' ? 'sourcingHistoryClearDeleted' : 'sourcingHistoryRemoveSelected')}</ui.Button></div>}><p>{t(confirming === 'clear' ? 'sourcingHistoryClearConfirm' : 'sourcingHistoryRemoveConfirm').replace('{count}', String(confirming === 'clear' ? list?.deletedCount ?? 0 : ids.length))}</p>{confirming === 'clear' && <ui.Checkbox checked={clearDedup} disabled={removing} onChange={setClearDedup} label={t('sourcingHistoryClearAlsoDedup')} />}{error && <p className="vc-notice" role="alert">{t(error)}</p>}</ui.Modal>}
       {previewEntry && <HistoryPreview entry={previewEntry} t={t} onClose={closePreview} navigation={{ positionLabel: t('sourcingSkillSamplePosition').replace('{current}', String(previewIndex + 1)).replace('{total}', String(previewEntries.length)), previousLabel: t('wallpaperGalleryPrevious'), nextLabel: t('wallpaperGalleryNext'), ...(previousId ? { onPrevious: previousPreview } : {}), ...(nextId ? { onNext: nextPreview } : {}) }} />}
