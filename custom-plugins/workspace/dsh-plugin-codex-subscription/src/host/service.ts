@@ -143,11 +143,13 @@ export class CodexSubscriptionService {
   }
 
   /** List configured and officially published image choices without changing the default.
-   * @returns Configured and cached image IDs; listing them never probes a model or account.
+   * @returns Configured and cached image IDs; an otherwise empty catalog falls back to the configured default so callers can request an image, and listing never probes a model or account.
    */
   imageModels(): { id: string; name: string }[] {
     const models = new Map(this.options.catalog.filter(entry => entry.kind === 'image').map(entry => [entry.id, { id: entry.id, name: entry.name }]))
     for (const model of this.imageCatalog?.models() ?? []) if (!models.has(model.id)) models.set(model.id, { id: model.id, name: model.name })
+    const fallback = this.options.images.defaultModel
+    if (!models.size && fallback) models.set(fallback, { id: fallback, name: fallback })
     const preferred = models.get(this.options.images.defaultModel)
     return preferred ? [preferred, ...[...models.values()].filter(model => model.id !== preferred.id)] : [...models.values()]
   }

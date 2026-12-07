@@ -103,6 +103,17 @@ test('catalog revision and entries come from the same committed settings snapsho
   } finally { release.resolve(); await saving; await f.service.dispose() }
 })
 
+test('the configured default image model backs the image API until the owner saves a catalog', async () => {
+  const f = await fixture(); await f.initialize()
+  try {
+    assert.deepEqual(f.service.imageModels().map(model => model.id), ['gpt-image-2'], 'An empty catalog must still advertise the configured default instead of an unusable empty route')
+    assert.deepEqual(await f.service.catalogModels(), [])
+    const catalog = modelCatalogSchema.parse(await f.service.action({ operation: 'model-catalog' }, signal()))
+    await f.service.action({ operation: 'model-catalog-save', args: { revision: catalog.revision, entries: [{ kind: 'image', id: 'gpt-image-1', name: 'Older images' }] } }, signal())
+    assert.deepEqual(f.service.imageModels().map(model => model.id), ['gpt-image-1'], 'An explicit owner catalog replaces the fallback rather than extending it')
+  } finally { await f.service.dispose() }
+})
+
 test('discovered accounts do not publish models until the owner explicitly saves a shared catalog', async () => {
   const f = await fixture({ network: async input => String(input).endsWith('/wham/usage') ? Response.json({ rate_limit: {} })
     : Response.json({ models: [{ slug: 'gpt-6.1-sol', context_window: 8192, input_modalities: ['text'] }] }) })
