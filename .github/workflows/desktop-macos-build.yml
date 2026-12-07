@@ -42,7 +42,7 @@ concurrency:
 
 jobs:
   package:
-    if: github.repository == 'haigepor/dsh-AutoFlow' && github.ref == 'refs/heads/main'
+    if: github.repository == 'haigepor/dsh-AutoFlow' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/main-new')
     runs-on: ${{ inputs.target == 'mac-x64' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 180
     environment: ${{ inputs.deployment == 'production' && 'desktop-macos-production' || 'desktop-macos-test' }}

@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.repository == 'haigepor/dsh-AutoFlow' && github.ref == 'refs/heads/main'
+    if: github.repository == 'haigepor/dsh-AutoFlow' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/main-new')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -69,7 +69,7 @@ jobs:
           assert.equal(run.event, 'workflow_dispatch')
           assert.equal(run.status, 'completed')
           assert.equal(run.conclusion, 'success')
-          assert.equal(run.head_branch, 'main')
+          assert.ok(['main', 'main-new'].includes(run.head_branch))
           assert.equal(run.head_sha, process.env.EXPECTED_COMMIT)
           assert.equal(run.path, '.github/workflows/desktop-release.yml')
           assert.equal(run.repository.full_name, process.env.GITHUB_REPOSITORY)

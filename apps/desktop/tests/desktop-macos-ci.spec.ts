@@ -29,6 +29,11 @@ describe('separate macOS artifact publication', () => {
     expect(selectMacOSPublicationArtifact(run, { artifacts: [artifact] }, expected)).toEqual({ id: 456, sha256: 'b'.repeat(64) })
   })
 
+  it('accepts the integration branch as a trusted build source', () => {
+    expect(selectMacOSPublicationArtifact({ ...run, head_branch: 'main-new' }, { artifacts: [artifact] }, expected))
+      .toEqual({ id: 456, sha256: 'b'.repeat(64) })
+  })
+
   it.each([{ conclusion: 'failure' }, { status: 'in_progress' }, { event: 'pull_request' }, { head_branch: 'feature' },
     { head_sha: 'c'.repeat(40) }, { repository: { full_name: 'other/fork' } }, { head_repository: { full_name: 'other/fork' } },
     { path: '.github/workflows/unrelated.yml' }, { id: 124 }])('rejects a different or incomplete source run %j', (changes) => {

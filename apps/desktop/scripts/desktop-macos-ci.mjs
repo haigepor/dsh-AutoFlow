@@ -63,7 +63,7 @@ export function selectMacOSPublicationArtifact(run, listing, expected) {
   /** @param {unknown} value GitHub repository response. */
   const official = value => object(value).full_name === 'haigepor/dsh-AutoFlow'
   if (String(details.id) !== expected.runId || details.event !== 'workflow_dispatch' || details.status !== 'completed'
-    || details.conclusion !== 'success' || details.head_branch !== 'main' || details.head_sha !== expected.commit
+    || details.conclusion !== 'success' || !['main', 'main-new'].includes(String(details.head_branch)) || details.head_sha !== expected.commit
     || details.path !== '.github/workflows/desktop-macos-build.yml' || !official(details.repository) || !official(details.head_repository)
     || !Number.isSafeInteger(details.run_attempt) || Number(details.run_attempt) < 1 || !Array.isArray(files.artifacts)) return fail()
   const name = `desktop-${expected.target}-unsigned-${expected.version}-${expected.runId}-${details.run_attempt}`
