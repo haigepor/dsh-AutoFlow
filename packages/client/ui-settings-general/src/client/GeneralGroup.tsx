@@ -1,4 +1,4 @@
-/** Group bodies render their declared preferences without duplicating card chrome. */
+/** Group bodies render their declared preferences; the page owns group labels and separators. */
 import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SettingsGeneralGroupItemSlot } from '@deepseek-ai/dsh-client-ui-settings/client'
 

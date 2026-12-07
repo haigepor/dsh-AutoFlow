@@ -4,6 +4,7 @@
   flex-direction: column;
   width: 100%;
   min-width: 0;
+  padding-bottom: 32px;
   color: var(--dsw-alias-label-primary);
 }
 
@@ -15,55 +16,63 @@
 }
 
 .group {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
-  border-radius: var(--dsw-radius-xl);
-  background: var(--dsw-alias-settings-card-fill);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 .groups {
   display: flex;
   flex-direction: column;
-  gap: 20px;
   min-width: 0;
 }
 
-.card {
+.rows {
   min-width: 0;
-  padding: 0 20px;
 }
 
 .groupTitle {
-  margin: 0;
-  padding: 16px 20px 12px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
-  font-size: 13px;
-  line-height: 20px;
-  font-weight: 500;
-  color: var(--dsw-alias-label-secondary);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* Empty outlets remain mounted so late registrations can reveal the group. */
-.group:has(.card > [data-slot='settings.general.group'] > [data-slot-item]:empty),
-.group:has(.card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot]:only-child:empty) {
+.group:has(.rows > [data-slot='settings.general.group'] > [data-slot-item]:empty),
+.group:has(.rows > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot]:only-child):not(:has(
+  .rows > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item]:not(:empty),
+  .rows > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-error]
+)) {
   display: none;
 }
 
+/* Only populated groups participate in the final separator. */
+.group:nth-last-child(1 of .group:not(
+  :has(.rows > [data-slot='settings.general.group'] > [data-slot-item]:empty),
+  :has(.rows > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot]:only-child):not(:has(
+    .rows > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item]:not(:empty),
+    .rows > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-error]
+  ))
+)) {
+  border-bottom: none;
+}
+
 /* Each registration owns its internal layout; only its final root receives a shared divider. */
-.card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item] > :last-child,
-.card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-error] {
+.rows > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item] > :last-child,
+.rows > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-error] {
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 /* css-selector-gate: Only sibling output in this settings outlet determines the final registration; null entries retain empty wrappers. */
-.card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))) > :last-child,
-.card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-error]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))) {
+.rows > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))) > :last-child,
+.rows > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-error]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))) {
   border-bottom: none;
-}
-
-@container (max-width: 520px) {
-  .card { padding-inline: 16px; }
-  .groupTitle { padding-inline: 16px; }
 }

@@ -1,4 +1,4 @@
-/** General Settings renders registered groups with shared headings and cards. */
+/** General settings renders registered preferences as flat rows with accessible group headings. */
 import { useId } from 'react'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -15,7 +15,7 @@ export type GeneralSectionComponentProps =
   PropsLocale<'settings'> & InjectFace<GeneralSectionInjected>
 
 /**
- * Render the registered groups with uniform title, card, and spacing treatments.
+ * Render registered preferences with shared separators and accessible group labels.
  * @param props - page title, ordered group identities, and authorized group renderer.
  * @returns the General Settings page.
  */
@@ -31,7 +31,7 @@ export function GeneralSection({ renderSlot, useGroups, t }: GeneralSectionCompo
           return (
             <section key={group.id} className={css.group} aria-labelledby={id}>
               <h2 id={id} className={css.groupTitle}>{group.label}</h2>
-              <div className={css.card}>
+              <div className={css.rows}>
                 {renderSlot('settings.general.group', {}, { only: group.id })}
               </div>
             </section>

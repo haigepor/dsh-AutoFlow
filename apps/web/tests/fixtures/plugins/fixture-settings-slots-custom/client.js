@@ -21,8 +21,8 @@ window.__ModuleLoader__.load({
       inject: ["slots", "locale"],
       apply(ctx) {
         const ns = "slotReprocustom",
-          zh = { single: "分组槽位：插件单行（不自带线）", pairA: "同一注册返回两行：A", pairB: "同一注册返回两行：B", bordered: "插件自带底线（末尾）", detail: "仅用于分割线复现，勾选不会写入产品设置", group: "插件分割线实验" },
-          en = { single: "Plugin row without a divider", pairA: "Fragment row A", pairB: "Fragment row B", bordered: "Trailing row with its own divider", detail: "Separator fixture only; local state does not save preferences", group: "Plugin divider experiment" }
+          zh = { single: "分组槽位：插件单行（不自带线）", pairA: "同一注册返回两行：A", pairB: "同一注册返回两行：B", bordered: "插件自带底线（末尾）", detail: "仅用于分割线复现，勾选不会写入产品设置", group: "插件分割线实验", emptyGroup: "空分组实验", trailingGroup: "末尾分组实验" },
+          en = { single: "Plugin row without a divider", pairA: "Fragment row A", pairB: "Fragment row B", bordered: "Trailing row with its own divider", detail: "Separator fixture only; local state does not save preferences", group: "Plugin divider experiment", emptyGroup: "Empty group experiment", trailingGroup: "Trailing group experiment" }
         ctx.effect(() => ctx.locale.register(ns, { zh, en }))
         ctx.slots.inject("settings.general.group", () => ctx.slots.register({ name: "settings.general.group", id: "repro", order: 15, label: () => ctx.locale.bind(ns)("group"), children: { "settings.general.group.repro.item": { kind: "list", scope: "root" } } }, Group))
         ctx.slots.inject("settings.general.group.repro.item", function* () {
@@ -32,6 +32,17 @@ window.__ModuleLoader__.load({
           yield ctx.slots.register({ name: "settings.general.group.repro.item", id: "repro-custom-3", order: 130, locale: ns }, Bordered)
           yield ctx.slots.register({ name: "settings.general.group.repro.item", id: "repro-custom-4", order: 140, locale: ns }, Empty)
         })
+        for (const [id, order, labelKey, Component] of [
+          ["repro-empty", 25, "emptyGroup", Empty],
+          ["repro-trailing", 1000, "trailingGroup", Bordered],
+        ]) {
+          const slot = `settings.general.group.${id}.item`
+          ctx.slots.inject("settings.general.group", () => ctx.slots.register({
+            name: "settings.general.group", id, order, label: () => ctx.locale.bind(ns)(labelKey),
+            children: { [slot]: { kind: "list", scope: "root" } },
+          }, ({ renderSlot }) => renderSlot(slot, {})))
+          ctx.slots.inject(slot, () => ctx.slots.register({ name: slot, id: `${id}-row`, locale: ns }, Component))
+        }
       },
     }
   },

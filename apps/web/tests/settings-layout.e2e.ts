@@ -90,7 +90,22 @@ it('aligns every settings page and its actions across themes, breakpoints and th
   expect(tripwire.pageErrors).toEqual([])
 }, 180_000)
 
-it('groups General preferences under panel headings and preserves selector focus in narrow content', async () => {
+/** @param row - A settings row with title and description. @returns Its typography and spacing treatment. */
+function rowTreatment(row: Locator) {
+  return row.evaluate((element) => {
+    const style = getComputedStyle(element)
+    const text = element.firstElementChild!
+    const title = getComputedStyle(text.firstElementChild!)
+    const description = getComputedStyle(text.lastElementChild!)
+    return {
+      paddingTop: style.paddingTop, paddingBottom: style.paddingBottom, gap: style.columnGap,
+      titleSize: title.fontSize, titleLine: title.lineHeight, titleWeight: title.fontWeight,
+      descriptionSize: description.fontSize, descriptionLine: description.lineHeight, descriptionColor: description.color,
+    }
+  })
+}
+
+it('matches Appearance with flat General rows and preserves selector focus in narrow content', async () => {
   const scaffold = await launchWebScaffold({
     developerTools: false,
     extraOverlayPath: fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)),
@@ -102,18 +117,39 @@ it('groups General preferences under panel headings and preserves selector focus
   await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   await openSettings(page, 'en')
   const shell = page.locator('[data-settings-page]')
-  await shell.getByRole('button', { name: 'General', exact: true }).click()
   const body = shell.locator('[data-settings-body]')
+  await shell.getByRole('button', { name: 'Appearance theme', exact: true }).click()
+  const appearance = body.locator('[data-appearance-settings]')
+  await appearance.waitFor()
+  const reference = await rowTreatment(appearance.locator(':scope > section').first())
+  const referenceBackground = await appearance.evaluate(element => getComputedStyle(element).backgroundColor)
+  await shell.getByRole('button', { name: 'General', exact: true }).click()
   await body.getByRole('heading', { name: 'General', exact: true }).waitFor()
-  const panels = body.locator('section[aria-labelledby]:visible')
-  expect(await panels.count()).toBeGreaterThanOrEqual(3)
-  for (const panel of await panels.all()) {
-    expect(await panel.getByRole('heading', { level: 2 }).count()).toBe(1)
+  const groups = body.locator('section[aria-labelledby]:visible')
+  expect(await groups.count()).toBeGreaterThanOrEqual(3)
+  for (const group of await groups.all()) {
+    expect(await group.getByRole('heading', { level: 2 }).count()).toBe(1)
+    const treatment = await group.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return {
+        background: style.backgroundColor, radius: style.borderRadius,
+        top: style.borderTopWidth, left: style.borderLeftWidth, right: style.borderRightWidth,
+      }
+    })
+    expect(treatment).toEqual({ background: referenceBackground, radius: '0px', top: '0px', left: '0px', right: '0px' })
   }
-  const headingGap = () => panels.first().evaluate(element => element.getBoundingClientRect().top
+  const heading = body.getByRole('heading', { name: 'General', level: 1, exact: true })
+  const headingBox = (await heading.boundingBox())!
+  const languageBox = (await body.getByText('Language', { exact: true }).boundingBox())!
+  const lastRowBox = (await groups.last().locator('[data-slot-item] > :last-child').last().boundingBox())!
+  expect(Math.abs(languageBox.x - headingBox.x)).toBeLessThanOrEqual(1)
+  expect(Math.abs(lastRowBox.x - headingBox.x)).toBeLessThanOrEqual(1)
+  expect(Math.abs(lastRowBox.x + lastRowBox.width - headingBox.x - headingBox.width)).toBeLessThanOrEqual(1)
+  const headingGap = () => groups.first().evaluate(element => element.getBoundingClientRect().top
     - element.parentElement!.previousElementSibling!.getBoundingClientRect().bottom)
   expect(await headingGap()).toBe(24)
   const control = body.getByRole('button', { name: 'Workspace Write', exact: true })
+  expect(await rowTreatment(control.locator('../..'))).toEqual(reference)
   await control.focus()
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await control.evaluate(element => document.activeElement === element)).toBe(true)
@@ -123,9 +159,9 @@ it('groups General preferences under panel headings and preserves selector focus
     const text = row.firstElementChild!
     const box = element.getBoundingClientRect()
     const textBox = text.getBoundingClientRect()
-    return { left: box.left - textBox.left, below: box.top - textBox.bottom }
+    return { right: row.getBoundingClientRect().right - box.right, below: box.top - textBox.bottom }
   })
-  expect(Math.abs(geometry.left)).toBeLessThanOrEqual(1)
+  expect(Math.abs(geometry.right)).toBeLessThanOrEqual(1)
   expect(geometry.below).toBeGreaterThanOrEqual(8)
   await control.click()
   await page.getByRole('menu').waitFor()

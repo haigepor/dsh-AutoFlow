@@ -332,10 +332,11 @@ describe('web e2e: settings page and General preferences', () => {
       const text = element.parentElement!.parentElement!.firstElementChild!
       const textBox = text.getBoundingClientRect()
       const controlBox = element.getBoundingClientRect()
-      return { below: controlBox.top - textBox.bottom, left: controlBox.left - textBox.left }
+      const rowBox = element.parentElement!.parentElement!.getBoundingClientRect()
+      return { below: controlBox.top - textBox.bottom, right: rowBox.right - controlBox.right }
     })
     expect(permissionGeometry.below).toBeGreaterThanOrEqual(8)
-    expect(Math.abs(permissionGeometry.left)).toBeLessThanOrEqual(1)
+    expect(Math.abs(permissionGeometry.right)).toBeLessThanOrEqual(1)
 
     // The local Appearance mode buttons stay together in one row.
     await navigation.getByRole('button', { name: '外观主题', exact: true }).click()

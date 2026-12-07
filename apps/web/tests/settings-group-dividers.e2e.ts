@@ -19,15 +19,31 @@ async function setTheme(page: Page, colorScheme: 'dark' | 'light') {
     .toBe(colorScheme === 'dark')
 }
 
-async function assertBuiltInCardEdges(settings: Locator, hairline: string) {
+async function assertBuiltInGroupEdges(settings: Locator, hairline: string) {
   for (const group of ['data', 'updates']) {
     const outlet = settings.locator(`[data-slot="settings.general.group.${group}.item"]`)
     const roots = outlet.locator(':scope > [data-slot-item] > *')
     await roots.waitFor()
     expect(await roots.count()).toBe(1)
     expect((await borders(roots)).bottom).toBe('0px')
-    expect(await outlet.evaluate(element => getComputedStyle(element.closest('section')!).borderBottomWidth))
-      .toBe(hairline)
+  }
+  const groups = await settings.getByRole('heading', { name: 'General', level: 1, exact: true }).evaluate(heading =>
+    [...heading.nextElementSibling!.children]
+      .filter(element => element.getBoundingClientRect().height > 0)
+      .map((element) => {
+        const style = getComputedStyle(element)
+        const box = element.getBoundingClientRect()
+        return {
+          top: box.top, bottom: box.bottom,
+          borderTop: style.borderTopWidth, borderRight: style.borderRightWidth,
+          borderBottom: style.borderBottomWidth, borderLeft: style.borderLeftWidth,
+        }
+      }))
+  expect(groups.length).toBeGreaterThan(1)
+  for (const [index, group] of groups.entries()) {
+    expect([group.borderTop, group.borderLeft, group.borderRight]).toEqual(['0px', '0px', '0px'])
+    expect(group.borderBottom).toBe(index === groups.length - 1 ? '0px' : hairline)
+    if (index > 0) expect(Math.abs(group.top - groups[index - 1]!.bottom)).toBeLessThanOrEqual(1)
   }
 }
 
@@ -64,6 +80,22 @@ for (const { fixture, slot } of CASES) {
     expect(await row('pairA').locator('..').evaluate(element => [...element.children].map(child => child.getAttribute('data-slot-repro-row'))))
       .toEqual(['pairA', 'pairB'])
 
+    const trailingOutlet = settings.locator('[data-slot="settings.general.group.repro-trailing.item"]')
+    const trailingGroup = settings.locator('section[aria-labelledby]').filter({
+      has: page.locator('[data-slot="settings.general.group.repro-trailing.item"]'),
+    })
+    if (fixture === 'custom') {
+      const emptyOutlet = settings.locator('[data-slot="settings.general.group.repro-empty.item"]')
+      const emptyGroup = settings.locator('section[aria-labelledby]').filter({
+        has: page.locator('[data-slot="settings.general.group.repro-empty.item"]'),
+      })
+      await expect.poll(() => emptyOutlet.locator(':scope > [data-slot-item]:empty').count()).toBe(1)
+      expect(await emptyGroup.isVisible()).toBe(false)
+      await trailingOutlet.locator('[data-slot-repro-row="bordered"]').waitFor()
+      expect(await trailingGroup.isVisible()).toBe(true)
+      expect(await trailingOutlet.locator(':scope > [data-slot-item]').count()).toBe(1)
+    }
+
     for (const theme of ['light', 'dark'] as const) {
       await setTheme(page, theme)
       // Chromium can quantize the fixture's declared 0.5px internal line to one CSS pixel.
@@ -73,7 +105,22 @@ for (const { fixture, slot } of CASES) {
       expect(await borders(row('pairA'))).toEqual({ top: '0px', bottom: '0px' })
       expect(await borders(row('pairB'))).toEqual({ top: hairline, bottom: hairline })
       expect(await borders(row('bordered'))).toEqual({ top: '0px', bottom: '0px' })
-      await assertBuiltInCardEdges(settings, hairline)
+      await assertBuiltInGroupEdges(settings, hairline)
+    }
+
+    if (fixture === 'custom') {
+      await trailingOutlet.getByRole('checkbox').click()
+      await expect.poll(() => trailingOutlet.locator(':scope > [data-slot-item]:empty').count()).toBe(1)
+      expect(await trailingOutlet.locator(':scope > [data-slot-item]').count()).toBe(1)
+      expect(await trailingGroup.isVisible()).toBe(false)
+      const precedingGroup = settings.locator('section[aria-labelledby]').filter({
+        has: page.locator('[data-slot="settings.general.group.updates.item"]'),
+      })
+      for (const theme of ['light', 'dark'] as const) {
+        await setTheme(page, theme)
+        await assertBuiltInGroupEdges(settings, (await borders(row('pairB'))).top)
+        expect((await borders(precedingGroup)).bottom).toBe('0px')
+      }
     }
 
     await row('bordered').getByRole('checkbox').click()
@@ -93,6 +140,8 @@ for (const { fixture, slot } of CASES) {
     if (fixture === 'custom') {
       await expect.poll(() => settings.getByRole('heading', { name: 'Plugin divider experiment', exact: true }).count()).toBe(0)
       await expect.poll(() => outlet.count()).toBe(0)
+      expect(await trailingOutlet.count()).toBe(0)
+      expect(await settings.locator('[data-slot="settings.general.group.repro-empty.item"]').count()).toBe(0)
     } else {
       expect(await outlet.count()).toBe(1)
       expect(await outlet.locator(':scope > [data-slot-item]:empty').count()).toBe(0)
