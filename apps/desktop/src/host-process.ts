@@ -265,6 +265,9 @@ export class DesktopHostProcess {
     const { inspectPort, primaryRuntime, packageManager, frameReceiverPath, environment = process.env, channels = [] } = this.options
     const child = spawn(this.node, [
       '--expose-internals',
+      // The Desktop host carries large attachment and frame headers; the Node
+      // default truncates them before the handler can report a useful error.
+      '--max-http-header-size=262144',
       ...(inspectPort === undefined ? [] : [`--inspect=127.0.0.1:${String(inspectPort)}`]),
       entry,
       this.runtimeDir,
