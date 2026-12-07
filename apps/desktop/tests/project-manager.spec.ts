@@ -47,8 +47,11 @@ afterEach(() => {
 describe('desktop external plugin profile', () => {
   it('retains shipped theme and animation rows when the Desktop build version differs from its runtime product version', async () => {
     const { manager } = setup()
-    const productVersion = '0.2.2-rc.3'
-    const shellVersion = '0.2.2-rc.3.20261126.2'
+    // The product version is what the shipped bundles declare in `engines.dsh`;
+    // the shell reports the same release plus its build stamp, which no exact
+    // range matches. Keeping them one release apart is what the case exercises.
+    const productVersion = '0.2.3-alpha.3'
+    const shellVersion = '0.2.3-alpha.3.20261126.2'
     writePackage(join(manager.runtime.dsh, 'node_modules'), '@deepseek-ai/dsh-app-boot', { version: productVersion })
     for (const source of [new URL('../../../packages/bundle/web-app/', import.meta.url), new URL('../../../custom-plugins/workspace/dsh-boot-animation/', import.meta.url)]) {
       const manifest = JSON.parse(readFileSync(new URL('package.json', source), 'utf8')) as {

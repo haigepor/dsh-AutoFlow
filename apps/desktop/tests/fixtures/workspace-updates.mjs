@@ -12,6 +12,7 @@ import { createUpdateServer } from './update-server.mjs'
 import { fixture } from './workspace-update-adapters.mjs'
 import { DesktopUpdateHttpExecutor } from '../../lib/types/updates/electron-updater/http-executor.js'
 import { desktopUpdateReadyConfirmation, resolveDesktopLocale } from '../../lib/types/locale.js'
+import * as settingsLocales from '../../../../packages/client/ui-settings-general/lib/types/client/locales.js'
 
 const root = process.env.DSH_WORKSPACE_UPDATE_ROOT
 assert.ok(root)
@@ -89,12 +90,9 @@ async function observed(window, subject, operation) {
 }
 
 async function documentReady(window, expression) {
-  return observed(window, `document: ${expression}`, () => window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
-    const test = () => { if (${expression}) { observer.disconnect(); clearTimeout(timer); resolve(true); } };
-    const observer = new MutationObserver(test);
-    const timer = setTimeout(() => { observer.disconnect(); reject(new Error(${JSON.stringify(`Document condition timed out: ${expression}`)})); }, 20000);
-    observer.observe(document, { childList: true, subtree: true, attributes: true }); test();
-  })`))
+  // Host recovery replaces the document; readiness must outlive its renderer context.
+  return observed(window, `document: ${expression}`, () => waitFor(() =>
+    window.webContents.executeJavaScript(`Boolean(${expression})`), `document: ${expression}`))
 }
 async function windowAt(url) {
   if (process.platform === 'win32' && url === 'dsh-app://shell/mandatory-update.html') {
@@ -129,9 +127,15 @@ async function control(action) {
 async function screenshot(window, name) {
   await observed(window, `screenshot layout: ${name}`, () => window.webContents.executeJavaScript(`(async () => {
     await new Promise(resolve => requestAnimationFrame(resolve));
-    const finite = document.getAnimations().filter(animation => animation.effect
-      && Number.isFinite(animation.effect.getComputedTiming().endTime));
-    await Promise.all(finite.map(animation => animation.finished));
+    for (;;) {
+      const finite = document.getAnimations().filter(animation => animation.effect
+        && (animation.pending || animation.playState === 'running')
+        && Number.isFinite(animation.effect.getComputedTiming().endTime));
+      if (finite.length === 0) break;
+      await Promise.all(finite.map(animation => animation.finished.catch(error => {
+        if (error.name !== 'AbortError') throw error;
+      })));
+    }
   })()`))
   await writeFile(join(root, name), (await observed(window, `capture: ${name}`, () => window.webContents.capturePage())).toPNG())
 }
@@ -144,13 +148,24 @@ async function waitFor(check, subject) {
 }
 async function press(window, expression) {
   window.focus()
-  await documentReady(window, `(() => { const target = ${expression}; return target && !target.disabled && target.getClientRects().length > 0; })()`)
+  await documentReady(window, `(() => {
+    const target = ${expression};
+    if (!target || target.disabled || target.getClientRects().length === 0) return false;
+    const rect = target.getBoundingClientRect();
+    return target.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  })()`)
   const point = await observed(window, `click layout: ${expression}`, () => window.webContents.executeJavaScript(`(async () => {
     const target = ${expression};
-    const movements = document.getAnimations().filter(animation => animation.effect instanceof KeyframeEffect
-      && animation.effect.target instanceof Element && animation.effect.target.contains(target)
-      && Number.isFinite(animation.effect.getComputedTiming().endTime));
-    await Promise.all(movements.map(animation => animation.finished));
+    for (;;) {
+      const movements = document.getAnimations().filter(animation => animation.effect instanceof KeyframeEffect
+        && animation.effect.target instanceof Element && animation.effect.target.contains(target)
+        && (animation.pending || animation.playState === 'running')
+        && Number.isFinite(animation.effect.getComputedTiming().endTime));
+      if (movements.length === 0) break;
+      await Promise.all(movements.map(animation => animation.finished.catch(error => {
+        if (error.name !== 'AbortError') throw error;
+      })));
+    }
     const rect = target.getBoundingClientRect();
     const point = { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) };
     if (!target.contains(document.elementFromPoint(point.x, point.y))) throw new Error('Click target is obscured');
@@ -162,9 +177,15 @@ async function press(window, expression) {
 }
 async function clickText(window, label) {
   const title = await window.webContents.executeJavaScript("document.getElementById('title').textContent")
-  await press(window, `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === ${JSON.stringify(label)})`)
-  await waitFor(async () => window.isDestroyed()
-    || await window.webContents.executeJavaScript("document.getElementById('title').textContent") !== title, `dialog response: ${label}`)
+  const contents = window.webContents
+  let destroyed
+  const closed = new Promise(resolve => { destroyed = () => resolve(true); contents.once('destroyed', destroyed) })
+  try {
+    await press(window, `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === ${JSON.stringify(label)})`)
+    await observed(window, `dialog response: ${label}`, () => waitFor(() => window.isDestroyed() || Promise.race([closed,
+      contents.executeJavaScript("document.getElementById('title').textContent").then(value => value !== title),
+    ]), `dialog response: ${label}`))
+  } finally { contents.off('destroyed', destroyed) }
 }
 const dialogDrivers = new WeakMap()
 async function dialogWith(message) {
@@ -176,6 +197,7 @@ async function dialogWith(message) {
       if (!window) {
         const owner = BrowserWindow.fromWebContents(contents)
         window = { webContents: contents, isDestroyed: () => contents.isDestroyed(),
+          focus: () => { owner?.focus(); contents.focus() },
           isVisible: () => owner?.isVisible() ?? false, isFocused: () => contents.isFocused(), isEnabled: () => owner?.isEnabled() ?? true }
         dialogDrivers.set(contents, window)
       }
@@ -197,15 +219,19 @@ async function qualify() {
     console.log('workspace qualification: Host process ready')
     mainWindow = await windowAt('dsh-app://app/')
     await documentReady(mainWindow, `document.querySelector('[class*="frame"]') && window.dshDesktop?.updates`)
-    assert.equal(mainWindow.isVisible(), true, 'Workspace qualification requires a visible application window')
-    console.log('workspace qualification: workspace document ready')
-    const acknowledgeNotice = `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === '继续')`
-    await press(mainWindow, acknowledgeNotice)
-    await waitFor(async () => !await mainWindow.webContents.executeJavaScript(`!!(${acknowledgeNotice})`), 'first-run notice dismissal')
-    console.log('workspace qualification: first-run notice dismissed')
+    const welcomeWindow = await windowAt(pathToFileURL(join(application, 'renderer/welcome.html')).href)
+    await documentReady(welcomeWindow, `window.dshWelcome && document.getElementById('api-key')`)
+    await press(welcomeWindow, `document.getElementById('api-key')`)
+    await documentReady(welcomeWindow, `!document.getElementById('key-actions').hidden`)
+    await press(welcomeWindow, `document.getElementById('skip-key')`)
+    await waitFor(() => mainWindow.isVisible(), 'visible workspace window')
+    console.log('workspace qualification: welcome deferred through the visible controls')
     await waitFor(async () => !await fixture.host.updateTasks('inspect'), 'workspace startup API requests to settle')
     console.log('workspace qualification: startup API requests settled')
-    const messages = resolveDesktopLocale(app.getLocale()).messages
+    const locale = resolveDesktopLocale(await mainWindow.webContents.executeJavaScript('document.documentElement.lang'))
+    const messages = locale.messages
+    const settingsMessages = settingsLocales[locale.id.split('-')[0]]
+    const retryButton = `document.querySelector('button[aria-label=${JSON.stringify(settingsMessages['desktop.update.retry'])}]')`
     await screenshot(mainWindow, 'workspace.png')
     let menu
     if (process.platform === 'win32') {
@@ -246,22 +272,23 @@ async function qualify() {
     await waitFor(() => fixture.coordinator.state.phase === 'error', 'checksum failure')
     const downloadError = await dialogWith(messages.updateDownloadFailed)
     assert.equal(await downloadError.webContents.executeJavaScript("document.getElementById('technical-details').open"), false)
-    assert.equal(await downloadError.webContents.executeJavaScript("document.getElementById('technical-details-content').textContent"), fixture.coordinator.state.message)
+    assert.ok(fixture.coordinator.state.technicalDetails?.startsWith('ERR_CHECKSUM_MISMATCH\n'))
+    assert.equal(await downloadError.webContents.executeJavaScript("document.getElementById('technical-details-content').textContent"), fixture.coordinator.state.technicalDetails)
     await screenshot(downloadError, 'download-error.png')
     await clickText(downloadError, messages.updateAcknowledge)
-    await documentReady(mainWindow, `document.querySelector('button[data-error="true"]')`)
+    await documentReady(mainWindow, retryButton)
     await screenshot(mainWindow, 'retry.png')
-    await press(mainWindow, `document.querySelector('button[aria-label="收起侧边栏"]')`)
-    await documentReady(mainWindow, `document.querySelector('button[aria-label="打开侧边栏"] [role="img"][data-error="true"]')`)
+    await press(mainWindow, `document.querySelector('button[data-sidebar-toggle]')`)
+    await documentReady(mainWindow, `document.querySelector('button[data-sidebar-toggle] [role="img"][aria-label=${JSON.stringify(settingsMessages['desktop.update.retry'])}]')`)
     await screenshot(mainWindow, 'collapsed-error.png')
-    await press(mainWindow, `document.querySelector('button[aria-label="打开侧边栏"]')`)
-    await documentReady(mainWindow, `document.querySelector('button[data-error="true"]')`)
+    await press(mainWindow, `document.querySelector('button[data-sidebar-toggle]')`)
+    await documentReady(mainWindow, retryButton)
     cases.push('download-integrity-error-and-persistent-retry')
 
     server.select('hold-download', '0.1.6-nightly.1')
-    await press(mainWindow, `document.querySelector('button[data-error="true"]')`)
+    await press(mainWindow, retryButton)
     await server.arrived()
-    await documentReady(mainWindow, `document.querySelector('button[aria-disabled="true"]')`)
+    await documentReady(mainWindow, `[...document.querySelectorAll('button')].some(button => /^\\d+%$/.test(button.getAttribute('aria-label')) && button.getAttribute('aria-disabled') === 'false')`)
     assert.equal(webContents.getAllWebContents().some(contents => contents.getURL() === 'dsh-app://shell/update-dialog.html'), false)
     await screenshot(mainWindow, 'downloading.png')
     server.release()
@@ -271,8 +298,15 @@ async function qualify() {
     await screenshot(ready, 'install-confirmation.png')
     cases.push('sidebar-retry-direct-download-and-separate-install-dialog')
 
-    assert.equal((await control('queue')).queued, 1)
-    await clickText(ready, messages.installAndRestart)
+    const inspectionGate = { inspected: Promise.withResolvers(), release: Promise.withResolvers() }
+    fixture.inspectionGate = inspectionGate
+    try {
+      await press(ready, `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === ${JSON.stringify(messages.installAndRestart)})`)
+      await observed(mainWindow, 'idle Host inspection before concurrent task admission', async () => {
+        assert.equal(await inspectionGate.inspected.promise, false)
+        assert.equal((await control('queue')).queued, 1)
+      })
+    } finally { inspectionGate.release.resolve() }
     await waitFor(() => fixture.coordinator.state.phase === 'error', 'task-change protection')
     assert.equal(fixture.coordinator.state.message, messages.updateTasksChanged)
     assert.equal(fixture.installations.length, 0)
@@ -282,7 +316,9 @@ async function qualify() {
     await clickText(changed, messages.updateAcknowledge)
     cases.push('new-task-during-idle-confirmation-refuses-install-and-preserves-work')
 
-    await press(mainWindow, `document.querySelector('button[data-error="true"]')`)
+    await press(mainWindow, retryButton)
+    const taskRetryReady = await dialogWith(confirmation.message)
+    await clickText(taskRetryReady, messages.installAndRestart)
     const warning = await dialogWith(messages.updateActiveTasks)
     await screenshot(warning, 'active-task-warning.png')
     await clickText(warning, messages.updateLater)
@@ -297,7 +333,9 @@ async function qualify() {
     console.log('workspace qualification: mandatory check dispatched')
     const mandatory = await windowAt('dsh-app://shell/mandatory-update.html')
     console.log('workspace qualification: mandatory window loaded')
-    await documentReady(mandatory, `document.getElementById('title')?.textContent === '需要更新'`)
+    const mandatoryPolicy = await mandatory.webContents.executeJavaScript('(async () => (await window.dshMandatoryUpdate.status()).policy)()')
+    assert.equal(mandatoryPolicy.blocking, true)
+    await documentReady(mandatory, `document.getElementById('title')?.textContent === ${JSON.stringify(mandatoryPolicy.title ?? messages.mandatoryTitle)}`)
     console.log('workspace qualification: mandatory title rendered')
     assert.equal(await mandatory.webContents.executeJavaScript(`document.getElementById('title').children.length`), 0)
     assert.equal(mandatory.isModal(), false)
@@ -332,13 +370,15 @@ async function qualify() {
     assert.equal(fixture.installations.length, 0)
     cases.push('mandatory-main-entry-block-retains-real-work-through-failure-and-clearance')
 
-    await press(mainWindow, `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === ${JSON.stringify(messages.installAndRestart)})`)
+    await press(mainWindow, `document.querySelector('button[aria-label=${JSON.stringify(settingsMessages['desktop.update.ready'])}]')`)
+    const stopReady = await dialogWith(confirmation.message)
+    await clickText(stopReady, messages.installAndRestart)
     const stop = await dialogWith(messages.updateActiveTasks)
     const stoppedHost = fixture.host
     await control('hold-shutdown')
     await clickText(stop, messages.updateStopTasks)
-    await documentReady(mainWindow, `[...document.querySelectorAll('button')].some(button => button.textContent.trim() === ${JSON.stringify(messages.updateInstalling)})`)
-    assert.equal(await mainWindow.webContents.executeJavaScript("document.body.innerText.includes('重新连接中')"), false)
+    await documentReady(mainWindow, `document.querySelector('button[aria-label=${JSON.stringify(settingsMessages['desktop.update.installing'])}]')`)
+    assert.equal(await mainWindow.webContents.executeJavaScript(`document.body.innerText.includes(${JSON.stringify(settingsMessages['connection.connecting'])})`), false)
     await screenshot(mainWindow, 'installing-before-host-exit.png')
     await waitFor(() => fixture.coordinator.state.phase === 'error', 'unclean Host stop rejection')
     assert.equal(fixture.coordinator.state.message, messages.updateStopFailed)
@@ -346,17 +386,23 @@ async function qualify() {
     assert.equal(fixture.installations.length, 0)
     const failedStop = await dialogWith(fixture.coordinator.state.message)
     await screenshot(failedStop, 'stop-failure.png')
-    cases.push('actual-host-teardown-timeout-refuses-installer')
+    cases.push('actual-host-incomplete-teardown-refuses-installer')
     await clickText(failedStop, messages.updateAcknowledge)
     await waitFor(() => fixture.host !== stoppedHost && fixture.readyHosts.has(fixture.host), 'replacement Host after non-graceful shutdown')
     await waitFor(async () => !await fixture.host.updateTasks('inspect'), 'replacement Host ready without active work')
-    await press(mainWindow, `document.querySelector('button[data-error="true"]')`)
+    await documentReady(mainWindow, retryButton)
+    if (await mainWindow.webContents.executeJavaScript(`!!document.querySelector('[data-dsh-startup-animation]')`)) {
+      await press(mainWindow, `document.querySelector('[data-dsh-startup-animation] button')`)
+      await documentReady(mainWindow, `!document.querySelector('[data-dsh-startup-animation]')`)
+    }
+    await press(mainWindow, retryButton)
     const retryInstall = await dialogWith(confirmation.message)
     assert.equal(fixture.installations.length, 0)
     await screenshot(retryInstall, 'recovered-install-confirmation.png')
     await press(retryInstall, `document.getElementById('close')`)
     await waitFor(() => retryInstall.isDestroyed(), 'recovered confirmation dismissal')
-    await waitFor(() => fixture.coordinator.state.phase === 'ready', 'recovered update ready for explicit retry')
+    assert.equal(fixture.coordinator.state.phase, 'error')
+    assert.equal(fixture.coordinator.state.failedOperation, 'install')
     assert.equal(fixture.installations.length, 0)
     cases.push('non-graceful-stop-restores-host-and-requires-fresh-install-confirmation')
 
@@ -393,12 +439,21 @@ async function qualify() {
     checkMenu.click()
     await waitFor(() => forcedRecovery.isDestroyed(), 'mandatory recovery policy clearance')
     cases.push('mandatory-stop-recovery-preserves-block-and-requires-fresh-install-confirmation')
+
+    await press(mainWindow, `document.querySelector('button[aria-label=${JSON.stringify(settingsMessages['desktop.update.ready'])}]')`)
+    const finalReady = await dialogWith(confirmation.message)
+    await clickText(finalReady, messages.installAndRestart)
+    const finalStop = await dialogWith(messages.updateActiveTasks)
+    await clickText(finalStop, messages.updateStopTasks)
+    await waitFor(() => fixture.installations.length === 1, 'installer handoff after approved graceful task shutdown')
+    assert.deepEqual(fixture.installations, [[true, true]])
+    cases.push('approved-graceful-task-shutdown-hands-off-to-intercepted-installer')
     await writeFile(join(root, 'result.json'), JSON.stringify({ realElectron: true, realHostProcess: true,
-      realPreload: true, compiledMainEntry: true, installerExecuted: false, cases,
+      realPreload: true, compiledMainEntry: true, installerExecuted: false, installerHandoffs: fixture.installations.length, cases,
       menu: menu.map(item => item.label), phases: fixture.states.map(state => state.phase) }, null, 2) + '\n')
   } catch (error) {
     await writeFile(join(root, 'failure.txt'), String(error.stack ?? error))
-    await writeFile(join(root, 'failure-update-state.json'), JSON.stringify(fixture.coordinator?.state, null, 2))
+    await writeFile(join(root, 'failure-update-state.json'), JSON.stringify(fixture.coordinator?.state ?? null, null, 2))
     await writeFile(join(root, 'task-queries.json'), JSON.stringify(fixture.taskQueries, null, 2))
     try { await writeFile(join(root, 'failure-host-state.json'), JSON.stringify(await control('status'), null, 2)) }
     catch (diagnosticError) { await writeFile(join(root, 'failure-host-state.txt'), String(diagnosticError)) }
@@ -427,11 +482,11 @@ async function qualify() {
     throw error
   } finally {
     hooks.deregister()
-    await server.close()
-    app.quit()
+    try { await fixture.host?.stop() }
+    finally { await server.close() }
   }
 }
 const fail = error => { console.error(error); app.exit(1) }
 process.on('uncaughtException', fail)
 process.on('unhandledRejection', fail)
-void qualify().catch(fail)
+void qualify().then(() => { app.exit(0) }, fail)

@@ -20,7 +20,7 @@ await writeFile(join(project, 'package.json'), `${JSON.stringify({ name: 'dsh-up
   private: true, type: 'module', main: 'packaged-download.js', description: 'Inert desktop download qualification', author: 'DeepSeek', license: 'MIT' })}\n`, 'utf8')
 await bundle({ config: false, entry: [join(appRoot, 'tests', 'fixtures', 'packaged-download.mjs')], outDir: project,
   format: ['esm'], platform: 'node', target: 'es2024', fixedExtension: false, clean: false, dts: false, codeSplitting: false,
-  deps: { neverBundle: ['electron'], alwaysBundle: [/^@deepseek-ai\//, 'js-yaml'] },
+  deps: { neverBundle: ['electron'], alwaysBundle: [/^@deepseek-ai\//, 'js-yaml', 'semver'] },
   plugins: [packagedImportsPlugin({ packages: new Set(['electron']), nodeBuiltins: true })] })
 const version = JSON.parse(await readFile(join(dirname(dirname(electron)), 'package.json'), 'utf8')).version
 await build({ projectDir: project, targets: Platform.WINDOWS.createTarget('dir', Arch.x64), publish: 'never', config: {
