@@ -91,8 +91,9 @@ try {
   let result
   while (Date.now() < deadline) {
     if (existsSync(resultFile)) {
-      result = JSON.parse(await readFile(resultFile, 'utf8'))
-      if (result.error || result.installed) break
+      // The fixture writes its result incrementally, so one read can land mid-write.
+      try { result = JSON.parse(await readFile(resultFile, 'utf8')) } catch { result = undefined }
+      if (result?.error || result?.installed) break
     }
     await delay(100)
   }
