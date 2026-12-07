@@ -1,7 +1,7 @@
 /** Saved strip coverage may avoid a repeated call; an edge label or a nearby crop alone never suffices. */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { wallpaperCalibrationReusableEndpoints, wallpaperFramingReusableSourceEndpoints, wallpaperConfirmedSourceSides, wallpaperReusableSourceEndpoints, wallpaperReusableSourceEdgeEvidence, wallpaperReusableSourceSideEvidence, type WallpaperSourceEdgeEvidenceSource } from '../src/host/wallpaper-source-evidence-reuse.ts'
+import { wallpaperCalibrationReusableEndpoints, wallpaperFramingConfirmedKeepContacts, wallpaperFramingReusableSourceEndpoints, wallpaperConfirmedSourceSides, wallpaperReusableSourceEndpoints, wallpaperReusableSourceEdgeEvidence, wallpaperReusableSourceSideEvidence, type WallpaperSourceEdgeEvidenceSource } from '../src/host/wallpaper-source-evidence-reuse.ts'
 import { wallpaperReviewCopiedActualLayout } from '../src/host/wallpaper-source-measurement.ts'
 import { resolveWallpaperProcessing, wallpaperProcessingSchema } from '../src/shared/wallpaper-policy.ts'
 import { wallpaperItemSchema } from '../src/shared/wallpaper.ts'
@@ -383,4 +383,14 @@ test('wallpaperReviewCopiedActualLayout detects output coordinates copied into s
     measurements: [{ entityId: 'goblet', result: 'measured', rect: { x: 0.478, y: 0.332, width: 0.362, height: 0.406 } }],
   }, actualRegions, sourceGeometry, { scale: 1, left: 0, top: 0 }, settings)
   assert.deepEqual([...identity], [])
+})
+
+test('framing keep-contact helper collects only confirmed sourceEdges and ignores peripheral adaptations or removed edges', () => {
+  const father = { ...objects[0]!, entityId: 'family-father', sourceEdges: ['bottom' as const] }
+  const mother = { ...objects[1]!, entityId: 'family-mother', sourceEdges: ['right' as const] }
+  const confirmed = wallpaperFramingConfirmedKeepContacts([father, mother], [
+    { entityId: 'family-father', frameEdgeAssessments: [{ edge: 'bottom', kind: 'keep-contact' }, { edge: 'left', kind: 'keep-contact' }] },
+    { entityId: 'family-mother', frameEdgeAssessments: [{ edge: 'right', kind: 'peripheral-adapt' }] },
+  ])
+  assert.deepEqual([...confirmed], ['family-father:bottom'])
 })

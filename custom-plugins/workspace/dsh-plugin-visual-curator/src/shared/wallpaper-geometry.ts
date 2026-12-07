@@ -101,22 +101,24 @@ export function wallpaperLayoutRegions(plan: Pick<WallpaperPlan, 'regions' | 'ob
   })
 }
 
-function sourceContinuationObjects(observed: Pick<WallpaperPlan, 'truncations' | 'regions' | 'objectRoles'> & Partial<Pick<WallpaperPlan, 'placement'>>, settings: WallpaperSettings, sourceLayout?: WallpaperSourceLayout) {
+function sourceContinuationObjects(observed: Pick<WallpaperPlan, 'truncations' | 'regions' | 'objectRoles'> & Partial<Pick<WallpaperPlan, 'placement'>>, settings: WallpaperSettings, sourceLayout?: WallpaperSourceLayout, includePortraitShoulder = false) {
   const repair = wallpaperGenerativeRepair(settings), naturalSupporting = settings.processing?.supportingContinuation === 'interior-structure-v2'
   if ((!repair && !naturalSupporting) || !settings.sourceFrameRepair?.enabled) return []
   if (observed.objectRoles?.length) return observed.objectRoles.flatMap(object => {
     const damagedWhole = object.sourceIntent?.framing === 'whole' && object.sourceIntent.visibility === 'damaged'
     if (settings.processing?.supportingContinuation && object.role === 'supporting') {
       return object.sourceEdges.length > 0 && (repair && damagedWhole || object.sourceIntent?.visibility === 'frame-cropped' && (naturalSupporting || object.sourceIntent.framing !== 'uncertain'))
-        ? [{ entityId: object.entityId, name: object.name, role: object.role, rect: object.rect, edges: object.sourceEdges }] : []
+        ? [{ entityId: object.entityId, name: object.name, role: object.role, rect: object.rect, edges: object.sourceEdges.map(edge => ({ edge, detail: undefined as AdaptedSourceEdge['detail'] | undefined })) }] : []
     }
-    const edges = !sourceLayout || damagedWhole ? object.sourceEdges : observed.placement?.adaptedSourceEdges?.filter(edge => edge.entityId === object.entityId && edge.detail === 'foliage-tip').map(edge => edge.edge) ?? []
+    const edges = !sourceLayout || damagedWhole
+      ? object.sourceEdges.map(edge => ({ edge, detail: undefined as AdaptedSourceEdge['detail'] | undefined }))
+      : observed.placement?.adaptedSourceEdges?.filter(edge => edge.entityId === object.entityId && (edge.detail === 'foliage-tip' || includePortraitShoulder && edge.detail === 'portrait-shoulder-edge' && (edge.edge === 'left' || edge.edge === 'right'))).map(edge => ({ edge: edge.edge, detail: edge.detail })) ?? []
     return repair && edges.length ? [{ entityId: object.entityId, name: object.name, role: object.role, rect: object.rect, edges }] : []
   })
   if (!repair || sourceLayout || !observed.truncations.length) return []
   const regions = observed.regions.filter(region => region.role !== 'anchor')
   const edges = (['left', 'top', 'right', 'bottom'] as const).filter(edge => regions.some(({ rect }) => edge === 'left' ? rect.x === 0 : edge === 'top' ? rect.y === 0 : edge === 'right' ? rect.x + rect.width >= 1 : rect.y + rect.height >= 1))
-  return edges.map(edge => ({ entityId: `source-${edge}`, name: `Source ${edge} edge`, role: 'primary' as const, rect: undefined, edges: [edge] }))
+  return edges.map(edge => ({ entityId: `source-${edge}`, name: `Source ${edge} edge`, role: 'primary' as const, rect: undefined, edges: [{ edge, detail: undefined as AdaptedSourceEdge['detail'] | undefined }] }))
 }
 
 /** Locate source-frame contacts that need bounded continuation after placing a cropped object inside the canvas.
@@ -127,7 +129,7 @@ function sourceContinuationObjects(observed: Pick<WallpaperPlan, 'truncations' |
  */
 export function wallpaperSourceExtensionEdges(observed: Pick<WallpaperPlan, 'truncations' | 'regions' | 'objectRoles'> & Partial<Pick<WallpaperPlan, 'placement'>>, settings: WallpaperSettings, sourceLayout?: WallpaperSourceLayout): ('left' | 'top' | 'right' | 'bottom')[] {
   const objects = sourceContinuationObjects(observed, settings, sourceLayout)
-  return (['left', 'top', 'right', 'bottom'] as const).filter(edge => objects.some(object => (!sourceLayout || object.role !== 'supporting') && object.edges.includes(edge)))
+  return (['left', 'top', 'right', 'bottom'] as const).filter(edge => objects.some(object => (!sourceLayout || object.role !== 'supporting') && object.edges.some(item => item.edge === edge)))
 }
 
 type SourceEdge = 'left' | 'top' | 'right' | 'bottom'
@@ -210,6 +212,8 @@ export interface WallpaperSourceContinuationTarget {
   readonly edge: SourceEdge
   readonly disposition: 'interior' | 'final-frame-crop'
   readonly rect?: WallpaperPlan['regions'][number]['rect']
+  readonly detail?: AdaptedSourceEdge['detail']
+  readonly gapWidthRatio?: number
 }
 
 /** Classify each observed source-frame contact against the actual output frame.
@@ -218,7 +222,7 @@ export interface WallpaperSourceContinuationTarget {
  * @returns Per-object contacts, including final-frame crops that must not be reconstructed inside the source.
  */
 export function wallpaperSourceContinuationTargets(plan: WallpaperPlan, settings: WallpaperSettings, source: { width: number; height: number }, sourceLayout?: WallpaperSourceLayout): WallpaperSourceContinuationTarget[] {
-  const objects = sourceContinuationObjects(plan, settings, sourceLayout)
+  const objects = sourceContinuationObjects(plan, settings, sourceLayout, true)
   if (!objects.length) return []
   const width = Math.max(1, Math.round(source.width * plan.placement.scale)), height = Math.max(1, Math.round(source.height * plan.placement.scale))
   const positions = { left: plan.placement.left, top: plan.placement.top, right: plan.placement.left + width, bottom: plan.placement.top + height }
@@ -231,10 +235,18 @@ export function wallpaperSourceContinuationTargets(plan: WallpaperPlan, settings
       ? plan.placement.top + (rect.y + rect.height) * height > 0 && plan.placement.top + rect.y * height < settings.height
       : plan.placement.left + (rect.x + rect.width) * width > 0 && plan.placement.left + rect.x * width < settings.width
   }
-  return objects.flatMap(object => object.edges.map(edge => ({
-    entityId: object.entityId, name: object.name, edge, disposition: inside(edge, object.rect) ? 'interior' as const : 'final-frame-crop' as const,
-    ...(object.rect ? { rect: object.rect } : {}),
-  })))
+  return objects.flatMap(object => object.edges.map(({ edge, detail }) => {
+    const disposition = inside(edge, object.rect) ? 'interior' as const : 'final-frame-crop' as const
+    const gapWidthRatio = detail === 'portrait-shoulder-edge' && disposition === 'interior' && (edge === 'left' || edge === 'right')
+      ? (edge === 'left' ? Math.max(0, positions.left) : Math.max(0, settings.width - positions.right)) / settings.width
+      : undefined
+    return {
+      entityId: object.entityId, name: object.name, edge, disposition,
+      ...(object.rect ? { rect: object.rect } : {}),
+      ...(detail ? { detail } : {}),
+      ...(gapWidthRatio !== undefined ? { gapWidthRatio } : {}),
+    }
+  }))
 }
 
 /** @param plan Frozen placement. @param settings Output policy. @param source Reference dimensions. @param sourceLayout New-task edit permission; omission keeps historical targets. @returns Model-visible per-object edit permission without treating final-frame crops as interior defects. */
@@ -544,11 +556,24 @@ export function fitWallpaperPlacement(source: { width: number; height: number },
     const focusRegions = wallpaperLayoutRegions(sourcePlan, sourceLayout).filter(region => region.role === 'subject')
     const focus = focusRegions.length ? wallpaperEnclosingRect(focusRegions.map(region => region.rect)) : undefined
     const preferCenter = settings.compositionPolicy?.version === 'category-aware-v2' && sourceLayout.peripheralFrameAdaptation === 'verified-v4' && focus
+    const shoulderLimits = sourceLayout.portraitShoulderOutpaint ?? { maxSingleSideWidthRatio: 0.1, maxTotalWidthRatio: 0.2 }
+    const withinPortraitShoulderBounds = (candidate: WallpaperPlan['placement']) => {
+      const shoulderEdges = candidate.adaptedSourceEdges?.filter(row => row.detail === 'portrait-shoulder-edge') ?? []
+      if (!shoulderEdges.length) return true
+      if (shoulderEdges.some(row => row.edge !== 'left' && row.edge !== 'right')) return false
+      const scaledWidth = source.width * candidate.scale
+      const leftRatio = shoulderEdges.some(row => row.edge === 'left') ? Math.max(0, candidate.left) / settings.width : 0
+      const rightRatio = shoulderEdges.some(row => row.edge === 'right') ? Math.max(0, settings.width - (candidate.left + scaledWidth)) / settings.width : 0
+      return leftRatio <= shoulderLimits.maxSingleSideWidthRatio + 1e-6
+        && rightRatio <= shoulderLimits.maxSingleSideWidthRatio + 1e-6
+        && leftRatio + rightRatio <= shoulderLimits.maxTotalWidthRatio + 1e-6
+    }
     let best: { placement: WallpaperPlan['placement']; distance: number } | undefined
     for (const released of possibilities.slice(1).sort((first, second) => first.length - second.length)) {
       const placement = fit(undefined, released)
       if (!placement) continue
       const candidate = { ...placement, adaptedSourceEdges: adaptations.filter(row => released.includes(row.edge)) }
+      if (!withinPortraitShoulderBounds(candidate)) continue
       if (!preferCenter) return candidate
       const width = Math.round(source.width * placement.scale), height = Math.round(source.height * placement.scale)
       const dx = Math.max(0, Math.abs(placement.left + (focus.x + focus.width / 2) * width - (settings.safe.left + settings.safe.width / 2)) - 1) / settings.safe.width
@@ -766,6 +791,13 @@ function fitWallpaperPlacementBounds(source: { width: number; height: number }, 
     const topCushion = Math.max(padding, Math.round(settings.height * 0.03))
     const cushionedTop = Math.ceil(bounds.top + topCushion - protectedTopMinY * limits.height)
     if (cushionedTop > top) top = Math.min(limits.bottom, cushionedTop)
+  }
+  const cropSupportsBottom = observed.objectRoles?.some(object => object.role === 'supporting' && object.sourceIntent?.visibility === 'frame-cropped' && object.sourceEdges.includes('bottom')) ?? false
+  if (cropSupportsBottom && !explicitFocus && !frameContacts.includes('top')) {
+    const flushBottomTop = settings.height - limits.height
+    if (flushBottomTop > top && flushBottomTop >= limits.top && flushBottomTop <= limits.bottom) {
+      top = flushBottomTop
+    }
   }
   return { scale, left, top }
 }

@@ -1,7 +1,7 @@
 import { sourcingNotesSchema } from './sourcing.ts'
 import { sourceSegmentationEvidenceSchema } from './segmentation.ts'
 /** Versioned wallpaper settings, inferred scene evidence and resumable per-image progress. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { wallpaperExecutionRecordSchema } from './wallpaper-execution.ts'
 import { cropTestItemSchema, cropTestViewSchema } from './crop-test.ts'
 import { wallpaperPreparationItemSchema } from './wallpaper-preparation-schemas.ts'
@@ -43,6 +43,10 @@ const sourceIntentPolicySchema = z.union([
   z.strictObject({ version: z.enum(['source-intent-v1', 'source-intent-v2']), minimumSubjectScaleRatio, alignment: z.literal('subject-center-v1').optional() }),
   z.strictObject({ version: z.literal('source-intent-v2'), minimumSubjectScaleRatio, alignment: z.literal('subject-fill-v1'),
     wholeSubjectSafety: z.enum(['extrema-v1', 'extrema-v2', 'extrema-v3']).optional(), peripheralFrameAdaptation: wallpaperPeripheralFrameAdaptationSchema.optional(),
+    portraitShoulderOutpaint: z.strictObject({
+      maxSingleSideWidthRatio: z.number().gt(0).max(0.15).default(0.1),
+      maxTotalWidthRatio: z.number().gt(0).max(0.25).default(0.2),
+    }).optional(),
     outlineVerification: z.literal('native-crops-v1').optional(),
     boundaryInspection: z.enum(['projected-crop-v1', 'original-edge-v2']).optional(),
     criticalExpansionInsetPixels: z.number().int().min(1).max(256).optional(),
@@ -133,7 +137,7 @@ export const wallpaperObjectInventorySchema = z.array(z.strictObject({ entityId:
 /** Independent foreground additions never qualify merely because source objects still exist. */
 export const wallpaperNewForegroundSchema = z.array(z.strictObject({ name: text, reason: text, rect })).max(16)
 /** One observed outer feature whose framing may adapt after a committed source-only inspection. */
-export const wallpaperAdaptedSourceEdgeSchema = z.strictObject({ entityId: id, edge: z.enum(['left', 'top', 'right', 'bottom']), detail: z.enum(['foliage-tip', 'clothing-edge', 'thin-appendage', 'repeat-structure-edge']) })
+export const wallpaperAdaptedSourceEdgeSchema = z.strictObject({ entityId: id, edge: z.enum(['left', 'top', 'right', 'bottom']), detail: z.enum(['foliage-tip', 'clothing-edge', 'portrait-shoulder-edge', 'thin-appendage', 'repeat-structure-edge']) })
 /** Inferred regions on the EXIF-oriented source; they are not measured segmentation masks. */
 export const wallpaperPlanSchema = z.strictObject({
   version: z.literal(1), imageVersionId: id, mode: wallpaperModeSchema, subject: text, evidence: text,
@@ -823,7 +827,7 @@ export const wallpaperStateSchema = z.strictObject({ version: z.union([z.literal
 export type WallpaperState = z.infer<typeof wallpaperStateSchema>
 /** @param input Frozen continuation inputs. @returns The one image selected for continuation, review, recomposition, detail or decision; ordinary batches process their full queue. */
 export function wallpaperWorkImage(input: Readonly<Record<string, Json>>): string | undefined {
-  const value = input.continuationKind === 'replan' ? input.replacementImageId : input.continuationKind === 'image-action' ? input.actionImageVersionId : input.continuationKind === 'rework' ? input.reworkedImageId : input.continuationKind === 'continue' ? input.retryImageId ?? input.retryOriginalImageId : input.continuationKind === 'review' ? input.reviewedImageId : input.continuationKind === 'recompose' ? input.recomposedImageId : input.continuationKind === 'detail' ? input.inspectedImageId : input.continuationKind === 'decision' ? input.decidedImageId : undefined
+  const value = input.continuationKind === 'replan' ? input.replacementImageId : input.continuationKind === 'replan-current' ? input.replanCurrentImageId : input.continuationKind === 'image-action' ? input.actionImageVersionId : input.continuationKind === 'rework' ? input.reworkedImageId : input.continuationKind === 'continue' ? input.retryImageId ?? input.retryOriginalImageId : input.continuationKind === 'review' ? input.reviewedImageId : input.continuationKind === 'recompose' ? input.recomposedImageId : input.continuationKind === 'detail' ? input.inspectedImageId : input.continuationKind === 'decision' ? input.decidedImageId : undefined
   return typeof value === 'string' ? value : undefined
 }
 /** Locate legacy original failures without modifying the saved checkpoint.

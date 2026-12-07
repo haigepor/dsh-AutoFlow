@@ -7,7 +7,8 @@ import { wallpaperObjectRoleSchema, wallpaperReviewOutputSchema, wallpaperSettin
 import { wallpaperPracticalReviewOutputSchema, wallpaperSourceMeasurementsSchema, type WallpaperPracticalReview } from '../src/shared/wallpaper-practical.ts'
 import type { WallpaperSourceLayout } from '../src/shared/wallpaper-geometry.ts'
 import { applyWallpaperBoundaryDetail, applyWallpaperCriticalDetail, applyWallpaperSourceReview, applyWallpaperStableFrameReview } from '../src/host/wallpaper-review.ts'
-import { wallpaperMeasuredSourceLayout, type WallpaperSourceMeasurementContext } from '../src/host/wallpaper-source-measurement.ts'
+import { wallpaperMeasuredSourceLayout, wallpaperReusableCalibratedSourceMeasurements, type WallpaperSourceMeasurementContext } from '../src/host/wallpaper-source-measurement.ts'
+import { sourcingPrompts, sourcingStatus } from '../src/shared/sourcing.ts'
 import { wallpaperInspectionToolSchema } from '../src/host/wallpaper-inspection-tool-schema.ts'
 
 type ObjectRole = z.infer<typeof wallpaperObjectRoleSchema>
@@ -304,4 +305,114 @@ test('minor projected edge bleed on scaled placements clamps into canvas bounds 
   const farOutPlacement = { left: -200, top: 820, scale: 1.25 }
   const rejected = wallpaperMeasuredSourceLayout(frozen, data, { width: 1845, height: 1845 }, farOutPlacement, settings, fox)
   assert.equal(rejected, frozen)
+})
+
+test('clean practical-v2 reviews soften tiny safe-top-overlap within topBuffer jitter tolerance while keeping larger overlaps blocking', () => {
+  const categorySettings = wallpaperSettingsSchema.parse({
+    compositionPolicy: { version: 'category-aware-v2' },
+    processing: { layoutInsetPixels: 24, reviewStages: 'final-only-v1', acceptance: { version: 'practical-v2' }, sourcePreservation: false },
+    repairPolicy: {},
+    sourceIntentPolicy: { version: 'source-intent-v2', alignment: 'subject-fill-v1', wholeSubjectSafety: 'extrema-v3', fill: { relativeLayout: {} } },
+  })
+  // Place planned top right at safe.top (1032px -> (1032 - 650) / 2296 ≈ 0.1664) so a 9px upward jitter stays within center-drift limits.
+  const objects = [object('mother', { x: 0.1, y: 0.167, width: 0.4, height: 0.5 })]
+  const tight = [{ x: 0.1, y: 0.167, width: 0.4, height: 0.5 }]
+  const frozen = layout(objects)
+  const raw = review(objects, measurements(objects, tight), tight)
+  // 9px above safe.top (1032px on 3280px canvas) stays inside topBuffer (32px) and <= 24px jitter tolerance.
+  const slightTop = structuredClone(raw)
+  at(slightTop.actualLayout.regions, 0).rect.y = (categorySettings.safe.top - 9) / categorySettings.height
+  const softened = wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview(slightTop, false, categorySettings, frozen, undefined, context(objects)))
+  assert.equal(wallpaperVerdict(softened), 'pass')
+  assert.deepEqual(softened.layoutChecks, [])
+  assert.ok(softened.layoutWarnings.includes('safe-top-overlap:mother'))
+  // Larger overlap (40px above safe.top, exceeding both 24px tolerance and topBuffer) still blocks.
+  const deepTop = structuredClone(raw)
+  at(deepTop.actualLayout.regions, 0).rect.y = (categorySettings.safe.top - 40) / categorySettings.height
+  const blocked = wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview(deepTop, false, categorySettings, frozen, undefined, context(objects)))
+  assert.equal(wallpaperVerdict(blocked), 'reject')
+  assert.ok(blocked.layoutChecks.includes('safe-top-overlap:mother'))
+  // When visual review reports a major non-layout defect, even a 9px top overlap stays blocking.
+  const dirtyTop = structuredClone(slightTop)
+  at(dirtyTop.sourcePreservation, 0).appearance = { result: 'violated', reason: 'Face became distorted.' }
+  const rejectedDirty = wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview(dirtyTop, false, categorySettings, frozen, undefined, context(objects)))
+  assert.equal(wallpaperVerdict(rejectedDirty), 'reject')
+  assert.ok(rejectedDirty.layoutChecks.includes('safe-top-overlap:mother'))
+})
+
+test('reusable calibrated source measurements lock baseline across retries and high-fidelity alignment softens action-part box jitter', () => {
+  const objects = [object('mother', { x: 0.18, y: 0.25, width: 0.5, height: 0.5 }), object('hand', { x: 0.45, y: 0.45, width: 0.1, height: 0.09 }, 'critical-part')]
+  const tight = [{ x: 0.18, y: 0.25, width: 0.5, height: 0.5 }, { x: 0.45, y: 0.45, width: 0.1, height: 0.09 }]
+  const calibratedEvidence = measurements(objects, tight)
+  const reused = wallpaperReusableCalibratedSourceMeasurements(
+    [{ status: 'unknown', measurements: calibratedEvidence }, { status: 'calibrated', measurements: calibratedEvidence }],
+    'source',
+    { width: settings.width, height: settings.height },
+    objects,
+  )
+  assert.ok(reused)
+  assert.deepEqual(reused.measurements.map(row => row.result === 'measured' ? row.rect : undefined), tight)
+  assert.equal(wallpaperReusableCalibratedSourceMeasurements([{ status: 'unknown', measurements: calibratedEvidence }], 'source', { width: settings.width, height: settings.height }, objects), undefined)
+  assert.equal(wallpaperReusableCalibratedSourceMeasurements([{ status: 'calibrated', measurements: calibratedEvidence }], 'other-source', { width: settings.width, height: settings.height }, objects), undefined)
+
+  // Action-part box jitter (ratio ~0.60, below 0.65 hard cutoff) is softened when visual review + preservation pass and protected correlation >= 0.95.
+  const frozen = layout(objects)
+  const jittered = review(objects, calibratedEvidence, tight)
+  at(jittered.actualLayout.regions, 1).rect.width *= 0.6
+  at(jittered.actualLayout.regions, 1).rect.height *= 0.6
+  const withoutHighCorrelation = wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview(jittered, false, settings, frozen, undefined, { ...context(objects), protectedSourceCorrelation: 0.85 }))
+  assert.ok(withoutHighCorrelation.layoutChecks.includes('action-part-too-small:hand'))
+  const withHighCorrelation = wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview(jittered, false, settings, frozen, undefined, { ...context(objects), protectedSourceCorrelation: 0.989 }))
+  assert.equal(wallpaperVerdict(withHighCorrelation), 'pass')
+  assert.deepEqual(withHighCorrelation.layoutChecks, [])
+  assert.ok(withHighCorrelation.layoutWarnings.includes('action-part-too-small:hand'))
+  // Genuine extreme shrinkage (< 0.45) still blocks even with high correlation.
+  const vanished = structuredClone(jittered)
+  at(vanished.actualLayout.regions, 1).rect.width *= 0.5
+  at(vanished.actualLayout.regions, 1).rect.height *= 0.5
+  const blockedVanished = wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview(vanished, false, settings, frozen, undefined, { ...context(objects), protectedSourceCorrelation: 0.989 }))
+  assert.ok(blockedVanished.layoutChecks.includes('action-part-too-small:hand'))
+})
+
+test('sourcing review prompt flags top-cropped and heavily side-severed close-up portraits as unsuitable for lock-screen framing', () => {
+  assert.match(sourcingPrompts['sourcing-review'], /top edge of the frame.*top-cropped close-up.*lock-screen clock area/i)
+  assert.match(sourcingPrompts['sourcing-review'], /both shoulders and upper torso heavily severed.*narrow outer shoulder or sleeve edges/i)
+  const permitted = { decision: 'pass' as const, evidence: 'Visible clothing complies.' }
+  assert.equal(sourcingStatus({
+    policy: { R1: permitted, R2: permitted, R3: permitted, R4: permitted },
+    style: permitted,
+    adaptation: { potential: 'unsuitable', hint: '右侧男子头顶直接被原图上边缘裁切，既无法补造头顶也无法避开时钟区。' },
+  }), 'style-rejected')
+})
+
+test('occlusion-shortened group portrait boxes do not amplify intact horizontal spacing into false relative-position rejections', () => {
+  const expansionSettings = wallpaperSettingsSchema.parse({
+    compositionPolicy: { version: 'category-aware-v2' },
+    processing: {
+      layoutInsetPixels: 24, reviewStages: 'final-only-v1', sourcePreservation: false,
+      acceptance: { version: 'practical-v2', expansionReview: { version: 'expansion-first-v2', minimumPlannedScaleRatio: 0.8, centerDriftMultiplier: 1.5 } },
+    },
+    repairPolicy: {},
+    sourceIntentPolicy: { version: 'source-intent-v2', alignment: 'subject-fill-v1', wholeSubjectSafety: 'extrema-v3', fill: { relativeLayout: {} } },
+  })
+  const objects = [
+    object('daughter', { x: 0.1, y: 0.36, width: 0.18, height: 0.32 }),
+    object('son', { x: 0.68, y: 0.34, width: 0.24, height: 0.34 }),
+  ]
+  const tight = [{ x: 0.1, y: 0.36, width: 0.18, height: 0.32 }, { x: 0.68, y: 0.34, width: 0.24, height: 0.34 }]
+  const frozen = layout(objects)
+  const raw = review(objects, measurements(objects, tight), tight)
+  // Simulate grass occlusion shortening both seated heights by ~16% while horizontal centers remain intact.
+  const occluded = structuredClone(raw)
+  at(occluded.actualLayout.regions, 0).rect.height *= 0.84
+  at(occluded.actualLayout.regions, 1).rect.height *= 0.84
+  at(occluded.actualLayout.regions, 1).rect.x += 0.02
+  const checked = wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview(occluded, false, expansionSettings, frozen, undefined, { ...context(objects), protectedSourceCorrelation: 0.988 }))
+  assert.equal(wallpaperVerdict(checked), 'pass')
+  assert.deepEqual(checked.layoutChecks, [])
+  // Genuine relative horizontal separation (e.g. moving one person far sideways without high fidelity) still rejects.
+  const shifted = structuredClone(raw)
+  at(shifted.actualLayout.regions, 1).rect.x = Math.min(0.85, at(shifted.actualLayout.regions, 1).rect.x + 0.16)
+  const rejected = wallpaperStoredSourceReviewV4Schema.parse(applyWallpaperSourceReview(shifted, false, expansionSettings, frozen, undefined, { ...context(objects), protectedSourceCorrelation: 0.8 }))
+  assert.ok(rejected.layoutChecks.some(check => check.startsWith('subject-relative-position:')))
 })

@@ -1,5 +1,5 @@
 /** Local source measurements use the saved original's pixels and the same projected safety lines as planning. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { MediaError } from '../media/index.ts'
 import { wallpaperNativeDetails, type VisionInput } from '../media/vision.ts'
 import { wallpaperLayoutCoordinates, wallpaperProtectedBounds, wallpaperSubjectBounds, type wallpaperGeometry } from '../shared/wallpaper-geometry.ts'
@@ -56,6 +56,11 @@ const unknown = measuredEdge.extend({ status: z.literal('unknown'), reason: z.st
 const boundUnknown = unknown.extend({ obstacle: obstacle.optional() })
 const endpoint = z.discriminatedUnion('status', [measured, unknown])
 
+const placeholderEndpointText = /^(?:placeholder|tbd|todo|pending|n\/a|none|unknown)?$|占位|待(?:像素)?(?:分析|观察|检查|测量|复测|核实|核验|核对|确认|补充|填写|更新|替换)|(?:随后|稍后|后续|待会|之后).{0,6}(?:替换|更新|补充|填写|修改)|\b(?:placeholder|to be determined|to be confirmed|to be replaced|replace later|fill later|initial draft)\b/i
+
+/** A real `unknown` names the endpoint and the pixels that hide it; drafts announce later work instead. */
+function isPlaceholderEndpointText(value: string): boolean { return placeholderEndpointText.test(value.trim()) }
+
 /** Validate a fresh bound endpoint submission without changing the archived receipt decoder.
  * @param result Structurally valid measurements keyed by bound endpoint.
  * @param ctx Submission issues returned to the current worker before it commits evidence.
@@ -63,11 +68,11 @@ const endpoint = z.discriminatedUnion('status', [measured, unknown])
 export function validateFreshEndpointReasons(result: { measurements: Record<string, z.infer<typeof observation> & { obstacle?: z.infer<typeof obstacle> | undefined }> }, ctx: z.RefinementCtx) {
   for (const [key, row] of Object.entries(result.measurements)) {
     if (row.status !== 'unknown') continue
-    if (/^(?:placeholder)?$/i.test(row.reason.trim())) {
+    if (isPlaceholderEndpointText(row.reason)) {
       ctx.addIssue({ code: 'custom', path: ['measurements', key, 'reason'], message: 'Identify the endpoint and the obscuring pixels or unclear connection in the bound detail.' })
     }
     if (row.obstacle !== undefined) for (const field of ['part', 'detail'] as const) {
-      if (/^placeholder$/i.test(row.obstacle[field])) ctx.addIssue({ code: 'custom', path: ['measurements', key, 'obstacle', field], message: 'Describe the visible part and concrete pixel obstacle in this crop.' })
+      if (isPlaceholderEndpointText(row.obstacle[field])) ctx.addIssue({ code: 'custom', path: ['measurements', key, 'obstacle', field], message: 'Describe the visible part and concrete pixel obstacle in this crop.' })
     }
   }
 }

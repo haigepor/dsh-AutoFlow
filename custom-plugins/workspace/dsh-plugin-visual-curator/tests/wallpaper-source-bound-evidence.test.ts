@@ -63,6 +63,27 @@ test('fresh unknown endpoints require a concrete obstacle while archived vague r
   assert.deepEqual(validateJsonSchemaValue(parameters, fresh), [])
 })
 
+test('placeholder, deferred-analysis and English draft endpoint text cannot pass as fresh unknown evidence', () => {
+  const { boundSchema, freshSchema } = sourceEvidence()
+  const submit = z.strictObject({ proposal: freshSchema })
+  for (const reason of ['待像素分析', '待核验', '初始化占位，随后替换', 'TBD', 'replace later', 'PLACEHOLDER', ' placeholder ', '  ']) {
+    const wire = { measurements: { m1: { ...rightUnknown, reason, obstacle: rightObstacle }, m2: { ...bottomUnknown, obstacle: bottomObstacle } } }
+    assert.ok(boundSchema.safeParse(wire).success, reason)
+    const fresh = submit.safeParse({ proposal: wire })
+    assert.equal(fresh.success, false, reason)
+    assert.deepEqual(fresh.error?.issues[0]?.path, ['proposal', 'measurements', 'm1', 'reason'], reason)
+  }
+  for (const detail of ['待像素分析', '初始化占位，随后替换', 'to be confirmed', 'replace later']) {
+    const wire = { measurements: { m1: { ...rightUnknown, obstacle: { ...rightObstacle, detail } }, m2: { ...bottomUnknown, obstacle: bottomObstacle } } }
+    assert.ok(boundSchema.safeParse(wire).success, detail)
+    const fresh = submit.safeParse({ proposal: wire })
+    assert.equal(fresh.success, false, detail)
+    assert.deepEqual(fresh.error?.issues[0]?.path, ['proposal', 'measurements', 'm1', 'obstacle', 'detail'], detail)
+  }
+  const concrete = { measurements: { m1: { ...rightUnknown, obstacle: rightObstacle }, m2: { ...bottomUnknown, obstacle: bottomObstacle } } }
+  assert.ok(submit.safeParse({ proposal: concrete }).success, 'A concrete obstacle stays admissible')
+})
+
 test('the recorded one-row submission remains invalid and the native tool now requires both declared result keys', () => {
   const evidence = sourceEvidence()
   assert.equal(evidence.schema.safeParse(recordedMissingEndpoint).success, false)

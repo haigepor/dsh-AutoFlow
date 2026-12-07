@@ -233,7 +233,16 @@ test('a conversational native main delegates across images, corrects tool errors
           yield call('submit_wallpaper_evidence', { proposal: { measurements: { m1: { entityId: 'child', cropImageVersionId: 'detail-top', edge: 'top', status: 'unknown', reason: step === 1 ? group === 'bound-reason' ? 'PLACEHOLDER' : '待核对底部裁片细节' : 'The head top blends into the obscuring leaves.', ...(group === 'bound-obstacle' && step === 1 ? {} : { obstacle: { kind: 'ambiguous-owner', part: 'Head top', detail: 'Leaves overlap the hair contour.' } }) } } } })
           yield { type: 'finish', reason: { kind: 'tool-calls' } }; return
         }
-        if (group === 'review-diagnostic' && step > 1) assert.ok(text.includes('y + height <= 1'), 'The corrective constraint must reach the next model request')
+        if (group === 'bound-draft') {
+          const fixed = { entityId: 'child', cropImageVersionId: 'detail-top', edge: 'top' }
+          if (step === 1) {
+            // One response submits a draft and then the real measurement; only the draft may be refused.
+            yield call('submit_wallpaper_evidence', { proposal: { measurements: { m1: { ...fixed, status: 'unknown', reason: '待像素分析', obstacle: { kind: 'insufficient-crop', part: '手', detail: '初始化占位，随后替换' } } } } }, 0)
+            yield call('submit_wallpaper_evidence', { proposal: { measurements: { m1: { ...fixed, status: 'measured', coordinate: 0.42, part: 'Head top' } } } }, 1)
+            active--
+          }
+          yield { type: 'finish', reason: { kind: 'tool-calls' } }; return
+        }
         if (group === 'preference-review' && step === 1) { preferenceEntered.resolve(); await preferenceContinue.promise }
         if (group.startsWith('preference-review')) {
           assert.equal(text.includes('group=preference-plan'), false)
@@ -874,6 +883,30 @@ return observation.events.flatMap(event => event.type === 'tool/result' && event
       assert.equal(receipt.recovery.code, 'INVALID_ARGS')
       assert.equal(receipt.recovery.attempt, 1)
       assert.equal(receipt.timing?.requests.length, 3)
+      await service.release(bound, signal)
+    })
+    await t.test('a draft submission in the same response is refused while its real measurement still commits', async () => {
+      const task = input('bound-draft', 1), source = task.images[0]!
+      const detail = { ...source, role: 'wallpaper-original-detail-only', imageVersionId: 'detail-top' }
+      const rect = { x: 0.21, y: 0, width: 0.47, height: 0.565 }
+      const images = [{ ...source, role: 'wallpaper-original' }, detail]
+      const { freshSchema } = wallpaperSourceEdgeEvidence({ images, rules: [], requestId: 'bound-draft', taskBrief: 'Inspect the head top.', usage: { imageRepresentations: [{ imageVersionId: detail.imageVersionId, sourceImageVersionId: source.imageVersionId, sourceRect: rect }] } }, [{ entityId: 'child', name: 'Child', edge: 'top', rect }], [0])
+      const submission = z.strictObject({ proposal: freshSchema })
+      const bound = await service.preflight({ backend: 'native', provider: 'fixture', model: 'vision' }, 6, signal)
+      await service.ensure(bound, 'bound-draft', signal, budget)
+      const result = await service.ask(bound, { ...task, images, outputSchema: wallpaperInspectionToolSchema(submission), validateOutput: value => { submission.parse(value) } }, signal, save)
+      // The placeholder draft never reaches the commit path, so its rejection cannot release the claim.
+      assert.deepEqual(submission.parse(result).proposal.measurements.m1, { entityId: 'child', cropImageVersionId: 'detail-top', edge: 'top', status: 'measured', coordinate: 0.42, part: 'Head top' })
+      const receipt = receipts.findLast(row => row.requestId === task.descriptor.requestId && row.phase === 'settled')
+      assert.ok(receipt?.childSessionId)
+      const child = owner.agents.get(brandString<SessionId>(receipt.childSessionId)); assert.ok(child)
+      const results = child.session.snapshotEvents().flatMap(event => event.type === 'tool/result' ? [event.data] : [])
+      const refused = results.filter(data => data.error?.code === 'INVALID_ARGS')
+      assert.equal(refused.length, 1, 'Only the draft is refused; the sibling real measurement is not re-judged')
+      assert.ok(refused[0]?.message.content.some(part => part.type === 'text' && part.text.includes('measurements.m1.reason')))
+      assert.equal(results.some(data => data.error?.code === 'INVALID_ARGS' && JSON.stringify(data.message.content).includes('not claimed by the calling child')), false)
+      assert.ok(results.some(data => z.object({ kind: z.literal('wallpaper-batch-commit-v1') }).safeParse(data.meta).success), 'The claim still commits its real result')
+      assert.equal(receipt.recovery, undefined, 'A corrected sibling submission needs no format recovery round')
       await service.release(bound, signal)
     })
     await t.test('schema-rejected submissions share the durable format allowance and stop before another model request', async () => {

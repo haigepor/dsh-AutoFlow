@@ -25,13 +25,23 @@ export function wallpaperPositionedCanvasInstructions(layout: PositionedLayout, 
   ].join('\n')
 }
 
+function portraitShoulderInstructions(items: readonly { entityId: string; name?: string | undefined; edge: 'left' | 'top' | 'right' | 'bottom'; gapWidthRatio?: number | undefined }[]): string {
+  if (!items.length) return ''
+  const edgeLabel = { left: '左侧', right: '右侧', top: '上侧', bottom: '下侧' } as const
+  const scopes = items.map(item => `${item.name ?? item.entityId}的${edgeLabel[item.edge]}${item.gapWidthRatio !== undefined ? `（约${(item.gapWidthRatio * 100).toFixed(1)}%画宽）` : ''}`).join('、')
+  return `已核实可在极窄幅度内自然收拢的人像侧边肩袖：${scopes}。仅在上述极窄画宽内顺着原图肩线与衣袖外缘自然柔和向下收拢并过渡到背景，不拉宽原有肩宽比例；严禁凭空延展或新画前臂、手肘、手掌、额外肢体或改变手臂姿态；底部保持原有半身取景贴合画布底边，不向下补画腰腹或下半身。新补肩袖外缘须延续原图衣物纹理、图案疏密、同方向光线与投影/条纹光影，并匹配原图肩部外侧的镜头浅景深自然虚化（边缘柔和失焦，不得比原图衣领更锐利），消除原图竖直硬切边与拼接痕。完整锁定原图人物的面部五官、表情、发型、发饰与头身比，不重绘、不美颜。`
+}
+
 /** @param targets Confirmed original-frame contacts classified after the saved placement. @returns Local completion instructions distinct from unchanged final-frame crops. */
 export function wallpaperSourceContinuationInstructions(targets: readonly WallpaperSourceContinuationTarget[]): string {
   const interior = targets.filter(target => target.disposition === 'interior')
+  const portraitShoulder = interior.filter(target => target.detail === 'portrait-shoulder-edge')
+  const generalInterior = interior.filter(target => target.detail !== 'portrait-shoulder-edge')
   const cropped = targets.filter(target => target.disposition === 'final-frame-crop')
   const identify = ({ entityId, name, edge }: WallpaperSourceContinuationTarget) => ({ entityId, name, edge })
   return [
-    interior.length ? `内部原图断口补全清单：${JSON.stringify(interior.map(identify))}。清单来自完整原图的裁边观察，粗略物件框不是逐像素轮廓。对照完整原图，仅将实际断口沿已有轴线、材质和透视自然接入目标画布；已经自然结束的轮廓保持原样。瓶口、瓶盖与瓶颈须有合理厚度和连接，刷柄与盘框不能平切、悬空或粘连；纸张、布料、书页与镜框延续各自纹理和支撑关系，倒影保持与实物对应的方向和数量。经确认的枝叶末端须沿已有茎轴和叶缘自然续接，在预留空间内形成可信的叶片或枝梢，保持原有虚化与景深；不能留下原图矩形平切边，也不生成额外花头、重画健康花朵或把整束枝叶补成另一种姿态。只在蒙版开放处编辑，保留已见健康细节、物件身份、数量与相互位置，不移动或重画主角、不新增品牌或臆造隐藏背面。补全是新生成细节，不是恢复原图未记录的像素。` : '',
+    generalInterior.length ? `内部原图断口补全清单：${JSON.stringify(generalInterior.map(identify))}。清单来自完整原图的裁边观察，粗略物件框不是逐像素轮廓。对照完整原图，仅将实际断口沿已有轴线、材质和透视自然接入目标画布；已经自然结束的轮廓保持原样。瓶口、瓶盖与瓶颈须有合理厚度和连接，刷柄与盘框不能平切、悬空或粘连；纸张、布料、书页与镜框延续各自纹理和支撑关系，倒影保持与实物对应的方向和数量。经确认的枝叶末端须沿已有茎轴和叶缘自然续接，在预留空间内形成可信的叶片或枝梢，保持原有虚化与景深；不能留下原图矩形平切边，也不生成额外花头、重画健康花朵或把整束枝叶补成另一种姿态。严禁将人物陪衬的截断躯干、肩臂或衣物向上延展成无头半身、畸形肩臂、多余肢体或肿胀布块；若人物（含托举或陪衬人物）的肩背或上身从原图底边向下延续，必须严格保持真实头身比例（成人头顶至腰线通常为2.8–3.5个头高），仅在底部剩余高度内自然延续对应长度的肩背与上衣面料并平顺出画，严禁为了在较短的底部空间内画完上半身而强行缩小上移整幅画面，或紧贴肩背下方提前塞入腰线、裤腰与臀部造成躯干过短畸形；若侧边仅露出少量虚焦陪衬人物边缘，仅沿现有发丝与肩袖轮廓极小幅度柔和虚化收束并自然融入背景。只在蒙版开放处编辑，保留已见健康细节、物件身份、数量与相互位置，不移动或重画主角、不新增品牌或臆造隐藏背面。补全是新生成细节，不是恢复原图未记录的像素。` : '',
+    portraitShoulderInstructions(portraitShoulder),
     cropped.length ? `仍在最终外画框的原有裁切：${JSON.stringify(cropped.map(identify))}。保留自然出画，不为容纳它们而移动或缩小主角，不在原图内部重造这部分。` : '',
   ].filter(Boolean).join('\n')
 }
@@ -190,13 +200,26 @@ export function wallpaperTextureCanvasPrompt(plan: WallpaperPlan, settings: Wall
  * @param placementRule Frozen focal-coordinate instructions. Omission preserves the historical request.
  * @param corrections Verified appearance or scene defects from the previous review.
  * @param groupInstructions Matching instructions for the geometry-only guide, when included.
+ * @param sourceGeometry Oriented original dimensions used to quantify bounded portrait shoulder outpaint widths.
  * @returns Instructions to rebuild a continuous scene from the original appearance and its optional group guide.
  */
-export function wallpaperOriginalScenePrompt(plan: WallpaperPlan, settings: WallpaperSettings, layout: PositionedLayout, rejectedLayout?: RejectedLayout, placementRule?: ScenePlacementRule, corrections: readonly string[] = [], groupInstructions?: string): string {
+export function wallpaperOriginalScenePrompt(plan: WallpaperPlan, settings: WallpaperSettings, layout: PositionedLayout, rejectedLayout?: RejectedLayout, placementRule?: ScenePlacementRule, corrections: readonly string[] = [], groupInstructions?: string, sourceGeometry?: { width: number; height: number }): string {
   const { protectedNormalized, positionedRegions } = layout
   const minimumInsidePercent = (wallpaperPracticalAcceptance(settings)?.minimumCoreInsideRatio ?? 1) * 100
-  const featureNames = { 'foliage-tip': '植物枝叶末梢', 'clothing-edge': '已有衣料外缘', 'thin-appendage': '现有细长附属物末端', 'repeat-structure-edge': '已有重复结构最后一片的外缘' }
-  const adaptedEdges = plan.placement.adaptedSourceEdges?.map(({ entityId, edge, detail }) => ({ entityId, edge, feature: featureNames[detail] }))
+  const featureNames = { 'foliage-tip': '植物枝叶末梢', 'clothing-edge': '已有衣料外缘', 'portrait-shoulder-edge': '人像侧边最外侧肩袖外缘', 'thin-appendage': '现有细长附属物末端', 'repeat-structure-edge': '已有重复结构最后一片的外缘' }
+  const nonShoulderAdapted = plan.placement.adaptedSourceEdges?.filter(edge => edge.detail !== 'portrait-shoulder-edge')
+  const shoulderAdapted = plan.placement.adaptedSourceEdges?.filter(edge => edge.detail === 'portrait-shoulder-edge') ?? []
+  const adaptedEdges = nonShoulderAdapted?.length ? nonShoulderAdapted.map(({ entityId, edge, detail }) => ({ entityId, edge, feature: featureNames[detail] })) : undefined
+  const shoulderPrompt = portraitShoulderInstructions(shoulderAdapted.map(({ entityId, edge }) => {
+    const name = plan.objectRoles?.find(object => object.entityId === entityId)?.name
+    const scaledWidth = sourceGeometry ? sourceGeometry.width * plan.placement.scale : undefined
+    const gapWidthRatio = edge === 'left'
+      ? Math.max(0, plan.placement.left) / settings.width
+      : edge === 'right' && scaledWidth !== undefined
+        ? Math.max(0, settings.width - (plan.placement.left + scaledWidth)) / settings.width
+        : undefined
+    return { entityId, name, edge, gapWidthRatio }
+  }))
   const useFrameMargins = placementRule === 'focal-target-v2' || placementRule === 'focal-target-v3'
   const focalInstructions = groupInstructions ?? (placementRule ? focalPlacementInstructions(plan, layout, rejectedLayout, useFrameMargins, settings) : '')
   return [
@@ -210,6 +233,7 @@ export function wallpaperOriginalScenePrompt(plan: WallpaperPlan, settings: Wall
     plan.priorities.length ? `原图应保留的细节：${plan.priorities.join('；')}。` : '',
     '尊重原图有意的半身、特写和裁切。出现在成品内部的原图边缘应按可见材质、形状和背景自然衔接。不要补造画外人物结构、虚构物体背面、复制主体或增加遮挡。',
     adaptedEdges ? `已核实可在画面内自然收束的实体外缘：${JSON.stringify(adaptedEdges)}。只在列出的实体和方向沿已有轮廓完成相应特征。保留手和身体原状，不新增肢体、翼片、太阳能阵列、机械结构或其他重复单元。其余原有取景保持不变。` : '',
+    shoulderPrompt,
     '重新绘制为一幅完整连贯的场景。不要缩放并嵌入原图矩形，不要用新背景包住照片，不要保留原图外边界、矩形贴片、描边、拼接线、硬直过渡、灰底或透明占位。',
     corrections.length ? `上版已确认的缺陷必须消除：${corrections.join('；')}。让场景和原有物体在原本的相邻位置自然连续。` : '',
     settings.processing?.clockContrast ? `安全区上方背景须适合白色锁屏文字，对比度至少${settings.processing.clockContrast.minimumRatio}:1。` : '',

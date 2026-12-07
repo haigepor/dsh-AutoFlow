@@ -9,7 +9,7 @@ import { wallpaperSegmentationPlanSchema, wallpaperSegmentationObservation } fro
 import { espcnWeightsDigest as legacyEspcnWeightsDigest } from '../shared/clarity.ts'
 /** Profile-owned wallpaper batches freeze qualified sources and persist every layout, edit receipt and review. */
 import { wallpaperBoundaryReviewPrompt } from '../shared/wallpaper-repair-prompts.ts'
-import { z } from 'zod'
+import * as z from 'zod'
 import { createHash } from 'node:crypto'
 import sharp from 'sharp'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -27,7 +27,8 @@ import { wallpaperPromptPreparationPolicySchema, wallpaperGenerationBriefOutputS
 import { wallpaperPlanDetailPrompt } from '../shared/wallpaper-prompts.ts'
 import { wallpaperPlanningSourceSchema } from '../shared/direct-crop.ts'
 import { requiresSourcingReview } from './direct-crop.ts'
-import { sourcingNotesSchema } from '../shared/sourcing.ts'
+import { sourcingNotesSchema, type SourcingNotes } from '../shared/sourcing.ts'
+import { streamingIntakeSchema } from '../shared/direct-crop.ts'
 import { sourcingImageManifestKey } from './sourcing.ts'
 import { retainWallpaperRegions, retainWallpaperObjectRoles, wallpaperCanReinspectPlan, wallpaperPlanConcerns, wallpaperPlanDetailRect, wallpaperPlanDetailOutputSchema, resolveWallpaperPlanDetail } from '../shared/wallpaper-detail.ts'
 import { wallpaperVisionInput, wallpaperSourceCoordinateInstructions } from './wallpaper-vision.ts'
@@ -76,10 +77,10 @@ import type { CropTestSessions } from './native-crop-test-session.ts'
 import { resolveCurrentConfig, withWallpaperBatchVisionBudget, type CuratorConfig } from './config.ts'
 import { runAggregateId, RunEngine, dataOf, executionSchema, specOf, toJson, safeFailure, type Worker, type WorkContext, type ExecutionSpec } from './runtime.ts'
 import { originalRequestBounds, requestBounds, sourceIdentity, visionBounds } from './providers.ts'
-import { wallpaperMeasuredSourceLayout, wallpaperReviewCopiedActualLayout, wallpaperSourceMeasurementSchema, wallpaperSourceMeasurementTargets, wallpaperSourceRectContained, type WallpaperSourceMeasurementContext } from './wallpaper-source-measurement.ts'
+import { wallpaperMeasuredSourceLayout, wallpaperReusableCalibratedSourceMeasurements, wallpaperReviewCopiedActualLayout, wallpaperSourceMeasurementSchema, wallpaperSourceMeasurementTargets, wallpaperSourceRectContained, type WallpaperSourceMeasurementContext } from './wallpaper-source-measurement.ts'
 import { wallpaperActualBoundary, wallpaperBorderlineReviewRegions } from './wallpaper-boundary.ts'
 import { applyWallpaperSourceEdges, applyWallpaperSourceOutline, wallpaperSourceEdgeBatches, wallpaperSourceOutlineTargets, wallpaperSourceRiskTargets, wallpaperSourceCropBoundaryPrompt, wallpaperSourceCropBoundaryPromptV2, wallpaperSourceEdgeCheck, wallpaperSourceEdgeEvidence, wallpaperSourceEdgeTargets, wallpaperSourceExtremaPrompt, wallpaperSourceExtremaPromptV2, decodeWallpaperBoundSourceEdges } from './wallpaper-source-edges.ts'
-import { wallpaperCalibrationReusableEndpoints, wallpaperFramingReusableSourceEndpoints, wallpaperReusableSourceEdgeEvidence, wallpaperConfirmedSourceSides, wallpaperReusableSourceEndpoints, wallpaperReusableSourceSideEvidence, type WallpaperConfirmedSourceSide, type WallpaperSourceEdgeEvidenceSource } from './wallpaper-source-evidence-reuse.ts'
+import { wallpaperCalibrationReusableEndpoints, wallpaperFramingConfirmedKeepContacts, wallpaperFramingReusableSourceEndpoints, wallpaperReusableSourceEdgeEvidence, wallpaperConfirmedSourceSides, wallpaperReusableSourceEndpoints, wallpaperReusableSourceSideEvidence, type WallpaperConfirmedSourceSide, type WallpaperSourceEdgeEvidenceSource } from './wallpaper-source-evidence-reuse.ts'
 import { wallpaperSupportingStructureHold } from './wallpaper-supporting-structure.ts'
 import { wallpaperPracticalReviewOutputSchema, wallpaperPracticalReviewSchema, wallpaperRequiresFoliage, type WallpaperPracticalReview } from '../shared/wallpaper-practical.ts'
 import { wallpaperProtectedBounds, fitWallpaperPlacement, wallpaperLayoutRegions, wallpaperObjectProtectionRegions, wallpaperModelPlan, wallpaperLayoutCoordinates, wallpaperPositionedLayout, wallpaperSourceContinuationContext, wallpaperSourceContinuationReviewRegions, wallpaperSourceFrameContacts, type WallpaperSourceLayout } from '../shared/wallpaper-geometry.ts'
@@ -272,13 +273,59 @@ function displayReasoningDeltas() {
  */
 export function isWallpaperRun(run: RunRecord): boolean { return ['wallpaper-v1', 'wallpaper-direct-v1'].includes(String(specOf(run).input.workflow)) }
 
+/** @param run Saved wallpaper batch. @param source Optional upstream search task holding the same frozen notes. @returns Composition guidance frozen into the batch plus every note appended by live sourcing intake, or `undefined` when no image carries guidance. */
+function mergedSourcingNotes(run: RunRecord, source?: RunRecord): SourcingNotes | undefined {
+  const intake = streamingIntakeSchema.optional().parse(dataOf(run).checkpoint.streamingIntake)
+  const merged = {
+    ...sourcingNotesSchema.optional().parse(source ? specOf(source).fixed.sourcingNotes : undefined),
+    ...sourcingNotesSchema.optional().parse(specOf(run).fixed.sourcingNotes),
+    ...intake?.sourcingNotes,
+  }
+  return Object.keys(merged).length ? sourcingNotesSchema.parse(merged) : undefined
+}
+
 /** Fixed-step batch execution, independent of whether its canvas is open. */
 export class WallpaperWorkflows {
   private admissions: Promise<void> = Promise.resolve()
   private readonly downloads = new WallpaperDownloads()
   private readonly liveModels = new Map<string, WallpaperLiveModel>()
   private readonly liveModelListeners = new Map<string, Set<(activity: WallpaperLiveModel | undefined) => void>>()
+  private readonly intakeWaiters = new Map<string, Set<() => void>>()
   constructor(private readonly deps: WallpaperDependencies) {}
+
+  /** Wake a batch worker that is waiting for more streaming originals.
+   * @param runId Batch identity; a batch with no waiting worker needs no signal.
+   */
+  notifyIntake(runId: string): void {
+    const waiters = this.intakeWaiters.get(runId)
+    if (!waiters) return
+    this.intakeWaiters.delete(runId)
+    for (const wake of waiters) wake()
+  }
+
+  /** Wait until a streaming batch receives another original or its execution settles.
+   * @param runId Batch identity.
+   * @param signal Batch execution lifetime.
+   * @returns Completion after the next intake notification, abort or the polling interval.
+   */
+  private waitForIntake(runId: string, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    return new Promise((resolve, reject) => {
+      const waiters = this.intakeWaiters.get(runId) ?? new Set<() => void>()
+      const settle = () => { cleanup(); resolve() }
+      const abort = () => { cleanup(); reject(signal.reason) }
+      const timer = setTimeout(settle, this.deps.config().limits.pollIntervalMs)
+      const cleanup = () => {
+        clearTimeout(timer)
+        waiters.delete(settle)
+        if (!waiters.size && this.intakeWaiters.get(runId) === waiters) this.intakeWaiters.delete(runId)
+        signal.removeEventListener('abort', abort)
+      }
+      waiters.add(settle)
+      this.intakeWaiters.set(runId, waiters)
+      signal.addEventListener('abort', abort, { once: true })
+    })
+  }
 
   private admit<T>(operation: () => Promise<T>): Promise<T> {
     const work = this.admissions.then(operation)
@@ -479,7 +526,7 @@ export class WallpaperWorkflows {
     const timing = { startedAt: run.createdAt, ...(savedTiming.success ? { savedAt: savedTiming.data.presentationUpdatedAt } : {}) }
     const inspectionSession = wallpaperInspectionBindingSchema.optional().parse(dataOf(run).checkpoint.sourceInspectionBinding)
     const batchSession = wallpaperBatchAgentBindingSchema.optional().parse(spec.fixed.wallpaperBatchAgent)
-    const sourcingNotes = sourcingNotesSchema.optional().parse(spec.fixed.sourcingNotes ?? specOf(source).fixed.sourcingNotes)
+    const sourcingNotes = mergedSourcingNotes(run, source)
     return { ...(sourcingNotes ? { sourcingNotes } : {}), ...(batchSession ? { batchSession } : {}), ...(inspectionSession ? { inspectionSession: { sessionId: inspectionSession.parentSessionId } } : {}), timing, runId: run.id, sourceRunId: source.id, status: canvas.status, ...(spec.fixed.expansionTest === true ? { expansionTest: true as const, previewReady: wallpaperExpansionPreviewCount(this.deps.domain, saved) } : {}), ...(spec.fixed.previewQualityReview === true ? { previewQualityReview: true as const } : {}), ...(spec.fixed.previewCompletion === true ? { previewCompletion: true as const } : {}), ...(cropTest ? { cropTest } : {}), ...(expansionSession ? { expansionSession } : {}), ...(preparationSession ? { preparationPreview: true as const, preparationSession: { sessionId: preparationSession.sessionId, cropSessionId: preparationSession.cropSessionId, expansionSessionId: preparationSession.expansionSessionId } } : {}), ...(workImageVersionId ? { workImageVersionId } : {}), imageRetries, settings, generationRetryLimit, ...(executionRecords ? { executionRecords } : {}), ...(liveModel.length ? { liveModel: Object.fromEntries(liveModel) } : {}), state: { ...saved, items }, resources, previewResources, artifactTimes, sourceImages, artifactDimensions,
       itemIndex: saved.items.map(item => {
         const repository = this.deps.domain.repository
@@ -661,9 +708,9 @@ export class WallpaperWorkflows {
     const get = (id: string) => approval ? this.deps.engine.getApproved(id, actor, approval) : this.deps.engine.get(id, actor)
     const create = (spec: ExecutionSpec, operationId: string, predecessor?: string) => approval ? this.deps.engine.createApproved(spec, actor, approval, this.worker(), operationId, predecessor) : this.deps.engine.create(spec, actor, this.worker(), operationId, predecessor)
     const retryQueuedFrom = queuedRetry?.fromRunId
-    const input = z.strictObject({ runId: z.string(), operationId: z.string(), imageAction: z.strictObject({ action: z.enum(['cancel', 'replace']), imageVersionId: z.string(), replacementId: z.string().optional() }).refine(value => (value.action === 'replace') === !!value.replacementId, 'Replacement requires one saved original.').optional(), rework: z.strictObject({ imageVersionId: z.string(), revision: z.number().int().positive(), outputId: z.string() }).optional(), review: z.strictObject({ outputId: z.string() }).optional(), practical: z.literal('current').optional(), completeCanvas: z.literal('current').optional(), recheckAll: z.enum(['current', 'unresolved']).optional(), retryOriginal: originalRetrySchema.optional(), retryImage: imageRetrySchema.optional(), reinspect: z.strictObject({ imageVersionId: z.string() }).optional(), decision: z.strictObject({ imageVersionId: z.string() }).optional(), recompose: z.strictObject({ imageVersionId: z.string(), revision: z.number().int().positive(), mode: wallpaperCompositionModeSchema.optional(), reviewPolicy: z.literal('current').optional(), backgroundResolution: z.literal('current').optional() }).optional() }).refine(value => [value.imageAction, value.rework, value.review, value.practical, value.completeCanvas, value.recheckAll, value.recompose, value.reinspect, value.retryOriginal, value.retryImage, value.decision].filter(Boolean).length <= 1, 'Choose one continuation action.').parse(raw), old = get(input.runId)
+    const input = z.strictObject({ runId: z.string(), operationId: z.string(), imageAction: z.strictObject({ action: z.enum(['cancel', 'replace']), imageVersionId: z.string(), replacementId: z.string().optional() }).refine(value => (value.action === 'replace') === !!value.replacementId, 'Replacement requires one saved original.').optional(), rework: z.strictObject({ imageVersionId: z.string(), revision: z.number().int().positive(), outputId: z.string() }).optional(), review: z.strictObject({ outputId: z.string() }).optional(), practical: z.literal('current').optional(), completeCanvas: z.literal('current').optional(), recheckAll: z.enum(['current', 'unresolved']).optional(), retryOriginal: originalRetrySchema.optional(), retryImage: imageRetrySchema.optional(), reinspect: z.strictObject({ imageVersionId: z.string() }).optional(), decision: z.strictObject({ imageVersionId: z.string() }).optional(), recompose: z.strictObject({ imageVersionId: z.string(), revision: z.number().int().positive(), mode: wallpaperCompositionModeSchema.optional(), reviewPolicy: z.literal('current').optional(), backgroundResolution: z.literal('current').optional() }).optional(), replanCurrent: z.strictObject({ scope: z.enum(['image', 'unresolved']), imageVersionId: z.string().optional() }).refine(value => (value.scope === 'image') === !!value.imageVersionId, 'Select one image or all unresolved images.').optional() }).refine(value => [value.imageAction, value.rework, value.review, value.practical, value.completeCanvas, value.recheckAll, value.recompose, value.reinspect, value.retryOriginal, value.retryImage, value.decision, value.replanCurrent].filter(Boolean).length <= 1, 'Choose one continuation action.').parse(raw), old = get(input.runId)
     if (approval && (['created', 'running', 'pausing', 'cancelling'].includes(old.status) || input.retryImage || input.retryOriginal)) throw new CuratorError('constraint-conflict', 'wallpaper-continue', 'Wait for the batch to stop before continuing. Deferred image retries require the profile owner.')
-    const request = { continuationKind: input.imageAction ? 'image-action' : input.rework ? 'rework' : input.decision ? 'decision' : input.review ? 'review' : input.reinspect ? 'detail' : input.recompose ? 'recompose' : 'continue', continuationOf: old.id, ...(retryQueuedFrom ? { retryQueuedFrom } : {}), ...(input.practical ? { practical: 'current' } : {}), ...(input.completeCanvas ? { completeCanvas: 'current' } : {}), ...(input.recheckAll ? { recheckAll: input.recheckAll, reviewPolicy: 'current' } : {}), ...(input.imageAction ? { imageAction: input.imageAction.action, actionImageVersionId: input.imageAction.replacementId ?? input.imageAction.imageVersionId, previousImageVersionId: input.imageAction.imageVersionId } : {}), ...(input.rework ? { reworkedImageId: input.rework.imageVersionId, reworkedRevision: String(input.rework.revision), reworkedOutputId: input.rework.outputId } : {}), ...(input.decision ? { decidedImageId: input.decision.imageVersionId } : {}), ...(input.retryImage ? { retryImageId: input.retryImage.imageVersionId, retryImageStep: input.retryImage.step, retryImageRevision: String(input.retryImage.revision ?? 0), ...(input.retryImage.receiptOnly ? { retryImageReceiptOnly: 'true' } : {}) } : {}), ...(input.retryOriginal ? { retryOriginalImageId: input.retryOriginal.imageVersionId } : {}), ...(input.reinspect ? { inspectedImageId: input.reinspect.imageVersionId } : {}), ...(input.review ? { reviewedOutputId: input.review.outputId, reviewPolicy: 'current' } : input.recompose ? { recomposedImageId: input.recompose.imageVersionId, recomposedRevision: String(input.recompose.revision), recomposedMode: input.recompose.mode ?? 'source-edge-v1', reviewPolicy: input.recompose.reviewPolicy ?? 'saved', ...(input.recompose.backgroundResolution ? { backgroundResolutionPolicy: input.recompose.backgroundResolution } : {}) } : {}) }
+    const request = { continuationKind: input.imageAction ? 'image-action' : input.rework ? 'rework' : input.decision ? 'decision' : input.review ? 'review' : input.reinspect ? 'detail' : input.recompose ? 'recompose' : input.replanCurrent ? 'replan-current' : 'continue', continuationOf: old.id, ...(retryQueuedFrom ? { retryQueuedFrom } : {}), ...(input.practical ? { practical: 'current' } : {}), ...(input.completeCanvas ? { completeCanvas: 'current' } : {}), ...(input.recheckAll ? { recheckAll: input.recheckAll, reviewPolicy: 'current' } : {}), ...(input.imageAction ? { imageAction: input.imageAction.action, actionImageVersionId: input.imageAction.replacementId ?? input.imageAction.imageVersionId, previousImageVersionId: input.imageAction.imageVersionId } : {}), ...(input.rework ? { reworkedImageId: input.rework.imageVersionId, reworkedRevision: String(input.rework.revision), reworkedOutputId: input.rework.outputId } : {}), ...(input.decision ? { decidedImageId: input.decision.imageVersionId } : {}), ...(input.retryImage ? { retryImageId: input.retryImage.imageVersionId, retryImageStep: input.retryImage.step, retryImageRevision: String(input.retryImage.revision ?? 0), ...(input.retryImage.receiptOnly ? { retryImageReceiptOnly: 'true' } : {}) } : {}), ...(input.retryOriginal ? { retryOriginalImageId: input.retryOriginal.imageVersionId } : {}), ...(input.reinspect ? { inspectedImageId: input.reinspect.imageVersionId } : {}), ...(input.replanCurrent ? { replanCurrentScope: input.replanCurrent.scope, ...(input.replanCurrent.imageVersionId ? { replanCurrentImageId: input.replanCurrent.imageVersionId } : {}) } : {}), ...(input.review ? { reviewedOutputId: input.review.outputId, reviewPolicy: 'current' } : input.recompose ? { recomposedImageId: input.recompose.imageVersionId, recomposedRevision: String(input.recompose.revision), recomposedMode: input.recompose.mode ?? 'source-edge-v1', reviewPolicy: input.recompose.reviewPolicy ?? 'saved', ...(input.recompose.backgroundResolution ? { backgroundResolutionPolicy: input.recompose.backgroundResolution } : {}) } : {}) }
     const accepted = this.continuationReceipt(input.operationId, request, actor, approval)
     if (accepted) return accepted
     if (!isWallpaperRun(old)) throw new CuratorError('invalid-input', 'wallpaper-continue', 'Choose a wallpaper task.')
@@ -761,7 +808,7 @@ export class WallpaperWorkflows {
         else if (input.review || input.recheckAll || input.rework || input.reinspect) settings.sourceIntentPolicy.wholeSubjectSafety ??= 'extrema-v1'
       }
     }
-    const genericContinue = !input.imageAction && !input.rework && !input.decision && !input.review && !input.practical && !input.completeCanvas && !input.recheckAll && !input.recompose && !input.reinspect && !input.retryOriginal && !input.retryImage
+    const genericContinue = !input.imageAction && !input.rework && !input.decision && !input.review && !input.practical && !input.completeCanvas && !input.recheckAll && !input.recompose && !input.reinspect && !input.retryOriginal && !input.retryImage && !input.replanCurrent
     const repairCompletionPolicy = spec.fixed.previewCompletion === true && spec.fixed.directPolicy === undefined
     if (input.rework || genericContinue) {
       // Upgrade the previous default for an owner-requested continuation; keep explicit zero budgets and all spent attempts.
@@ -1023,6 +1070,41 @@ export class WallpaperWorkflows {
         item.attempts.push(attempt); item.status = 'reviewing'; delete item.errorCode; delete item.reason; delete item.failedStep
       }
     }
+    if (input.replanCurrent) {
+      // Recover already-passed items that a prior replan-current run falsely downgraded on policy digest mismatch.
+      if (spec.input.continuationKind === 'replan-current' && typeof spec.input.continuationOf === 'string') {
+        const parentRun = this.deps.domain.repository.get('run', spec.input.continuationOf)
+        const parentCheckpoint = parentRun ? dataOf(parentRun).checkpoint.wallpaper : undefined
+        const parentState = parentCheckpoint ? wallpaperStateSchema.safeParse(parentCheckpoint) : undefined
+        if (parentState?.success) {
+          const parentItems = new Map(parentState.data.items.map(row => [row.imageVersionId, row]))
+          for (const item of state.items) {
+            if (item.status !== 'technical-failed' || item.errorCode !== 'reference-unavailable' || item.failedStep !== 'reviewing') continue
+            const prev = parentItems.get(item.imageVersionId)
+            const attempt = item.attempts.at(-1), prevAttempt = prev?.attempts.at(-1), review = wallpaperAttemptReview(attempt)
+            if (prev?.status !== 'passed' || !attempt?.outputId || prevAttempt?.outputId !== attempt.outputId || !review || wallpaperVerdict(review) !== 'pass') continue
+            item.status = 'passed'; delete item.errorCode; delete item.reason; delete item.failedStep
+          }
+        }
+      }
+      const targets = input.replanCurrent.scope === 'image'
+        ? state.items.filter(row => row.imageVersionId === input.replanCurrent!.imageVersionId)
+        : state.items.filter(row => row.status !== 'passed' && row.status !== 'cancelled')
+      if (!targets.length) throw new CuratorError('constraint-conflict', 'wallpaper-replan', input.replanCurrent.scope === 'image' ? 'Choose a saved image in this batch to retry.' : 'There are no unresolved images left to retry in this batch.')
+      state.budgetStopped = false
+      for (const item of targets) {
+        delete item.framingConflict
+        delete item.detailInspection
+        delete item.decisions
+        delete item.reason
+        delete item.errorCode
+        delete item.failedStep
+        item.attempts = []
+        item.edits = 0
+        item.status = 'queued'
+        if (item.download) item.download.retrying = false
+      }
+    }
     if (genericContinue) for (const item of state.items) if (pending(item)) item.status = 'queued'
     // Early preview completions omitted the qualification policy; retain their completed pixel reviews in a new continuation.
     if (genericContinue && repairCompletionPolicy) for (const item of state.items) {
@@ -1031,7 +1113,7 @@ export class WallpaperWorkflows {
       item.status = 'reviewing'; delete item.reason; delete item.errorCode; delete item.failedStep
     }
     const normalized = { ...spec.input }
-    for (const key of ['imageAction', 'actionImageVersionId', 'previousImageVersionId', 'reworkedImageId', 'reworkedRevision', 'reworkedOutputId', 'decidedImageId', 'retryOriginalImageId', 'retryImageId', 'retryImageStep', 'retryImageRevision', 'retryImageReceiptOnly', 'retryQueuedFrom', 'replacementImageId', 'replacementPlanDigest', 'inspectedImageId', 'sourceFramingInspection', 'reviewedImageId', 'reviewedOutputId', 'practical', 'completeCanvas', 'recheckAll', 'recomposedImageId', 'recomposedRevision', 'recomposedMode', 'reviewPolicy', 'backgroundResolutionPolicy']) delete normalized[key]
+    for (const key of ['imageAction', 'actionImageVersionId', 'previousImageVersionId', 'reworkedImageId', 'reworkedRevision', 'reworkedOutputId', 'decidedImageId', 'retryOriginalImageId', 'retryImageId', 'retryImageStep', 'retryImageRevision', 'retryImageReceiptOnly', 'retryQueuedFrom', 'replacementImageId', 'replacementPlanDigest', 'inspectedImageId', 'sourceFramingInspection', 'replanCurrentScope', 'replanCurrentImageId', 'reviewedImageId', 'reviewedOutputId', 'practical', 'completeCanvas', 'recheckAll', 'recomposedImageId', 'recomposedRevision', 'recomposedMode', 'reviewPolicy', 'backgroundResolutionPolicy']) delete normalized[key]
     Object.assign(normalized, { operationId: input.operationId, ...request, ...(reviewedImageId ? { reviewedImageId } : {}) })
     const fixed: Record<string, Json> = { ...spec.fixed, ...(state.items.some(item => item.attempts.some(attempt => attempt.generationBrief)) ? { reviewOrder: 'generation-before-resolution-v1' } : {}), wallpaper: toJson(settings), initialWallpaperState: toJson(state), ...(dataOf(old).checkpoint.wallpaperReplacementSearch ? { initialReplacementSearch: dataOf(old).checkpoint.wallpaperReplacementSearch } : {}), ...(Object.keys(recoveredPlanRequests).length ? { recoveredPlanRequests } : {}) }
     if (input.practical) {
@@ -1083,7 +1165,45 @@ export class WallpaperWorkflows {
     if (settings.sourceIntentPolicy || input.decision || input.reinspect || input.review || input.recheckAll || input.recompose?.reviewPolicy === 'current') fixed.promptDigest = contentDigest(fixed.prompts)
     if (input.review || input.recompose?.reviewPolicy === 'current') fixed.finalReviewPolicy = 'final-output-v1'
     const current = resolveCurrentConfig(this.deps.config())
-    let config = input.review ? { ...spec.config, vision: current.vision } : input.retryOriginal ? { ...spec.config, limits: { ...spec.config.limits, originalDownloadTimeoutMs: current.limits.originalDownloadTimeoutMs, originalDownloadIdleTimeoutMs: current.limits.originalDownloadIdleTimeoutMs } } : spec.config
+    if (input.replanCurrent) {
+      applyWallpaperRecoveryLimits(settings)
+      settings.processing = resolveWallpaperProcessing(current.wallpaper.processing, current.vision.backend, 'direct-crop-v1')
+      settings.compositionPolicy = current.wallpaper.compositionPolicy ?? { version: 'category-aware-v2', generalFillRatio: 0.92 }
+      settings.repairPolicy = current.wallpaper.repairPolicy ?? wallpaperRepairPolicySchema.parse({})
+      const existingFill = settings.sourceIntentPolicy?.alignment === 'subject-fill-v1' ? settings.sourceIntentPolicy : undefined
+      const currentFill = current.wallpaper.sourceIntentPolicy?.alignment === 'subject-fill-v1' ? current.wallpaper.sourceIntentPolicy : undefined
+      settings.sourceIntentPolicy = wallpaperSettingsSchema.shape.sourceIntentPolicy.unwrap().parse({
+        version: 'source-intent-v2', alignment: 'subject-fill-v1', ...existingFill,
+        wholeSubjectSafety: 'extrema-v3', peripheralFrameAdaptation: 'verified-v4', outlineVerification: 'native-crops-v1', boundaryInspection: 'projected-crop-v1',
+        portraitShoulderOutpaint: currentFill?.portraitShoulderOutpaint ?? existingFill?.portraitShoulderOutpaint ?? { maxSingleSideWidthRatio: 0.1, maxTotalWidthRatio: 0.2 },
+        fill: { ...existingFill?.fill, relativeLayout: existingFill?.fill.relativeLayout ?? {} },
+      })
+      const currentPrompts = completeCanvasWallpaperPrompts(settings, true, true, true)
+      fixed.prompts = toJson(currentPrompts)
+      fixed.promptDigest = contentDigest(currentPrompts)
+      fixed.wallpaper = toJson(settings)
+      const isExpansionOrPrep = spec.fixed.expansionTest === true || spec.fixed.wallpaperPreparation !== undefined
+      fixed.completeCanvasPolicy = 'provider-canvas-v1'
+      fixed.reviewOrder = 'final-output-only-v1'
+      fixed.completeCanvasInputPolicy = isExpansionOrPrep ? 'sole-original-v1' : 'positioned-master-v1'
+      fixed.expansionPreviewPrompt = toJson(settings.compositionPolicy?.version === 'category-aware-v2'
+        ? settings.processing?.supportingContinuation !== undefined ? wallpaperSupportingExpansionPreviewPrompt : wallpaperIdentityExpansionPreviewPrompt
+        : settings.compositionPolicy ? wallpaperCategoryExpansionPreviewPrompt : wallpaperExpansionPreviewPrompt)
+      fixed.nativeSeamScreen = 'positioned-edge-v4'
+      fixed.adaptedFramingReviewGuide = 'same-pixels-v1'
+      fixed.sourceEdgeContext = 'whole-entity-v1'
+      fixed.criticalBoundaryReview = 'localized-entity-context-v3'
+      fixed.actionPartMeasurement = 'paired-crops-v1'
+      fixed.scenePlacementRule = 'focal-target-v3'
+      fixed.redrawPlacementCrop = 'single-core-v1'
+      fixed.sourceAlignmentReview = 'native-pixels-v1'
+      fixed.generationPromptPolicy = toJson({ ...wallpaperPromptPreparationPolicySchema.parse(current.vision.wallpaperPromptPreparation ?? {}), enabled: false })
+      fixed.directPolicy = toJson({ version: wallpaperGenerativeRepair(settings) ? 'subject-repair-v1' : 'source-faithful-v2', promptDigest: fixed.promptDigest })
+      fixed.skill = { id: 'practical-wallpaper-v1', content: wallpaperPracticalInstructions }
+      normalized.taskBrief = wallpaperPracticalInstructions
+      delete fixed.sourcePipeline; delete fixed.preservedQualityPrompt
+    }
+    let config = input.review || input.replanCurrent ? { ...spec.config, vision: current.vision, limits: { ...spec.config.limits, maxStorageBytes: current.limits.maxStorageBytes, originalDownloadTimeoutMs: current.limits.originalDownloadTimeoutMs, originalDownloadIdleTimeoutMs: current.limits.originalDownloadIdleTimeoutMs } } : input.retryOriginal ? { ...spec.config, limits: { ...spec.config.limits, originalDownloadTimeoutMs: current.limits.originalDownloadTimeoutMs, originalDownloadIdleTimeoutMs: current.limits.originalDownloadIdleTimeoutMs } } : spec.config
     if (genericContinue) config = { ...config, limits: { ...config.limits, maxStorageBytes: current.limits.maxStorageBytes } }
     if (spec.input.workflow === 'wallpaper-direct-v1') {
       const active = state.items.filter(item => pending(item) && (!input.recheckAll || item.attempts.at(-1)?.retryTarget === 'reviewing'))
@@ -1230,16 +1350,17 @@ export class WallpaperWorkflows {
       let inspectionBinding = wallpaperInspectionBindingSchema.optional().parse(dataOf(ctx.current()).checkpoint.sourceInspectionBinding)
       if (inspectionSessions && !inspectionBinding) {
         inspectionBinding = await inspectionSessions.preflight(ctx.spec.config.vision, ctx.signal)
-        await ctx.save(ctx.current().stage ?? 'planning', { checkpoint: { ...dataOf(ctx.current()).checkpoint, sourceInspectionBinding: toJson(inspectionBinding) } })
+        await ctx.save(ctx.current().stage ?? 'planning', current => ({ checkpoint: { ...current.checkpoint, sourceInspectionBinding: toJson(inspectionBinding) } }))
       }
       try {
       if (inspectionSessions && inspectionBinding) await inspectionSessions.ensure(inspectionBinding, String(ctx.spec.input.taskBrief), ctx.signal)
       const workImageVersionId = wallpaperWorkImage(ctx.spec.input)
       const queued = state.items.filter(item => pending(item) && (!workImageVersionId || item.imageVersionId === workImageVersionId) && (!recheckSaved || item.attempts.at(-1)?.retryTarget === 'reviewing'))
+      let liveSourcingNotes = mergedSourcingNotes(ctx.current())
       const framingEndpointReuses = z.record(z.string(), z.json()).parse(dataOf(ctx.current()).checkpoint.wallpaperFramingEndpointReuses ?? {})
       const save = async (records: CuratorRecord[] = []) => {
         const counts = { ...dataOf(ctx.current()).counts, retrievedUnique: state.items.length, finalPassed: state.items.filter(item => item.status === 'passed').length, pending: state.items.filter(pending).length, needsReview: state.items.filter(item => item.status === 'needs-review').length, technicalFailed: state.items.filter(item => item.status === 'technical-failed').length, rejected: state.items.filter(item => item.status === 'rejected').length, cropGenerated: state.items.reduce((n, item) => n + item.attempts.filter(attempt => attempt.outputId).length, 0) }
-        await ctx.save(previewQualityReview || state.items.some(item => item.status === 'reviewing') ? 'reviewing' : state.items.some(item => item.status === 'rendering') ? 'cropping' : state.items.some(item => item.status === 'planning') ? 'planning' : 'retrieving', { checkpoint: { ...dataOf(ctx.current()).checkpoint, wallpaper: toJson(state), ...(Object.keys(framingEndpointReuses).length ? { wallpaperFramingEndpointReuses: toJson(framingEndpointReuses) } : {}) }, counts }, records)
+        await ctx.save(previewQualityReview || state.items.some(item => item.status === 'reviewing') ? 'reviewing' : state.items.some(item => item.status === 'rendering') ? 'cropping' : state.items.some(item => item.status === 'planning') ? 'planning' : 'retrieving', current => ({ checkpoint: { ...current.checkpoint, wallpaper: toJson(state), ...(Object.keys(framingEndpointReuses).length ? { wallpaperFramingEndpointReuses: toJson(framingEndpointReuses) } : {}) }, counts }), records)
       }
       const saveExpansionPreview = async (source: ImageVersion, bytes: Uint8Array, item: WallpaperItem, attempt: WallpaperItem['attempts'][number], kind: 'crop' | 'expansion', holdReason?: string) => {
         const { image, records } = await this.artifact(source, bytes, ctx, 'expansion-preview', item, attempt.revision, kind === 'crop' ? 'crop' : 'composition')
@@ -1936,7 +2057,7 @@ export class WallpaperWorkflows {
         }
         return { ...result, resolved: [...expected.filter(target => !remaining.includes(target)), ...result.resolved], stoppedByBudget }
       }
-      const confirmSourceOutline = async <T extends Omit<WallpaperPlan, 'placement'> & Partial<Pick<WallpaperPlan, 'placement'>>>(item: WallpaperItem, stage: 'planning' | 'detail', source: ImageVersion, original: VisionImage, plan: T, requestId: string, expected = wallpaperSourceOutlineTargets(plan, (prompts.sourceOutline?.version === 'wallpaper-source-outline-visible-v2' || (prompts.sourceOutline?.version === 'wallpaper-source-outline-visible-v3' || (prompts.sourceOutline?.version === 'wallpaper-source-outline-visible-v4' || prompts.sourceOutline?.version === 'wallpaper-source-outline-visible-v5'))), settings.processing?.sourceInspection?.version === 'risk-guided-v2' ? { source: source.geometry, marginPixels: settings.processing.sourceInspection.edgeMarginPixels, ...(settings.processing.sourceInspectionCoverage ? { coverage: settings.processing.sourceInspectionCoverage } : {}) } : undefined), verifiedFraming = plan.placement?.adaptedSourceEdges, scope: 'risk' | 'complete' = 'risk', framing?: { requestId: string; findings: Parameters<typeof wallpaperFramingReusableSourceEndpoints>[4]; crops: Parameters<typeof wallpaperFramingReusableSourceEndpoints>[5] }) => {
+      const confirmSourceOutline = async <T extends Omit<WallpaperPlan, 'placement'> & Partial<Pick<WallpaperPlan, 'placement'>>>(item: WallpaperItem, stage: 'planning' | 'detail', source: ImageVersion, original: VisionImage, plan: T, requestId: string, expected = wallpaperSourceOutlineTargets(plan, (prompts.sourceOutline?.version === 'wallpaper-source-outline-visible-v2' || (prompts.sourceOutline?.version === 'wallpaper-source-outline-visible-v3' || (prompts.sourceOutline?.version === 'wallpaper-source-outline-visible-v4' || prompts.sourceOutline?.version === 'wallpaper-source-outline-visible-v5'))), settings.processing?.sourceInspection?.version === 'risk-guided-v2' ? { source: source.geometry, marginPixels: settings.processing.sourceInspection.edgeMarginPixels, ...(settings.processing.sourceInspectionCoverage ? { coverage: settings.processing.sourceInspectionCoverage } : {}) } : undefined), verifiedFraming = plan.placement?.adaptedSourceEdges, scope: 'risk' | 'complete' = 'risk', framing?: { requestId: string; findings: readonly (Parameters<typeof wallpaperFramingReusableSourceEndpoints>[4][number] & { frameEdgeAssessments?: readonly { edge: SourceEdgeTargets[number]['edge']; kind: 'keep-contact' | 'peripheral-adapt' }[] | undefined })[]; crops: Parameters<typeof wallpaperFramingReusableSourceEndpoints>[5] }) => {
         if (segmentedMeasurements(item, { imageVersionId: source.id, objectRoles: plan.objectRoles }, original.digest)) return { plan, unresolved: [], disputes: [], diagnostics: [] as string[], blockingReason: undefined, unreportedFrameEdges: [] as { entityId: string; edge: SourceEdgeTargets[number]['edge'] }[], overreportedFrameEdges: [] as { entityId: string; edge: SourceEdgeTargets[number]['edge'] }[] }
         if (settings.processing?.sourceSegmentation) throw new CuratorError('source-protocol-error', 'wallpaper-segmentation', 'The saved mask audit no longer matches these source entities. Retain the evidence and inspect the entity mapping.')
         const outlinePrompt = prompts.sourceOutline
@@ -1957,6 +2078,12 @@ export class WallpaperWorkflows {
           framingEndpointReuses[framing.requestId] = toJson(framingReuses)
           expected = expected.filter(target => !framingReuses.some(reused => reused.entityId === target.entityId && reused.edge === target.edge))
           await save()
+        }
+        if (riskPolicy && framing) {
+          const confirmedKeepContacts = wallpaperFramingConfirmedKeepContacts(plan.objectRoles, framing.findings)
+          if (confirmedKeepContacts.size) {
+            expected = expected.filter(target => !confirmedKeepContacts.has(`${target.entityId}:${target.edge}`))
+          }
         }
         const provider = await (providerPromise ??= this.deps.vision(ctx.spec.config))
         const slots = provider.config.supportsMultiImage ? provider.config.maxImages - 1 : 0
@@ -2362,7 +2489,8 @@ export class WallpaperWorkflows {
               if (frozenSourcePlan?.objectRoles?.some(object => wallpaperSourceFocusRequired(object) && !object.sourceIntent?.layoutFocus)) { item.status = 'needs-review'; item.reason = 'source-layout-focus-required'; await save(); return }
               const planningPrompt = frozenSourcePlan ? prompts.replan : prompts.plan
               if (!planningPrompt) throw new CuratorError('configuration-required', 'wallpaper-plan', 'The saved task has no frozen source-replanning instructions. Continue it explicitly with the current policy.')
-              const input: VisionInput = { wallpaperPrompt: planningPrompt, requestId: `${ctx.runId}:${item.imageVersionId}:plan:${item.attempts.length + 1}`, taskBrief, rules: visualRules, images: [original], usage: toJson({ settings: requestSettings, sourceGeometry: source.geometry, ...(prompts.plan.version !== 'wallpaper-plan-v1' ? { protectedBounds: wallpaperProtectedBounds(settings) } : {}), skill: prompts.plan.version === 'wallpaper-plan-v17' ? { id: skill.id } : skill, ...(decisionReplan?.response?.action.kind === 'replan' ? { decisionGuidance: decisionReplan.response.action.guidance } : {}), previous: item.attempts.map(row => ({ plan: wallpaperModelPlan(row.plan), checks: row.checks, review: wallpaperAttemptReview(row) })) }) }
+              const sourcingAdaptation = liveSourcingNotes?.[item.imageVersionId] ?? liveSourcingNotes?.[source.id]
+              const input: VisionInput = { wallpaperPrompt: planningPrompt, requestId: `${ctx.runId}:${item.imageVersionId}:plan:${item.attempts.length + 1}`, taskBrief, rules: visualRules, images: [original], usage: toJson({ settings: requestSettings, sourceGeometry: source.geometry, ...(prompts.plan.version !== 'wallpaper-plan-v1' ? { protectedBounds: wallpaperProtectedBounds(settings) } : {}), skill: prompts.plan.version === 'wallpaper-plan-v17' ? { id: skill.id } : skill, ...(decisionReplan?.response?.action.kind === 'replan' ? { decisionGuidance: decisionReplan.response.action.guidance } : {}), previous: item.attempts.map(row => ({ plan: wallpaperModelPlan(row.plan), checks: row.checks, review: wallpaperAttemptReview(row) })), ...(sourcingAdaptation && !frozenSourcePlan ? { sourcingAdaptation } : {}) }) }
               if (attempt?.outputId && observedReview && wallpaperVerdict(observedReview) === 'reject') {
                 const previous = this.deps.domain.authorizedImage(attempt.outputId, actor).image
                 if (previous.parentImageVersionId !== source.id || previous.assetId !== source.assetId) throw new CuratorError('reference-unavailable', 'wallpaper-rework', 'The rejected output no longer belongs to this source image.')
@@ -2541,7 +2669,7 @@ export class WallpaperWorkflows {
             const previousBackground = previousSeam ?? previousBackgroundArtifacts[0]?.evidence?.outputRect
             const fullFrameTexture = wallpaperUsesFullFrameTexture(attempt.plan, source.geometry, settings)
             const adaptedEdges = attempt.plan.placement.adaptedSourceEdges
-            const rebuildScene = !!adaptedEdges && (expansionPreviewPrompt?.version !== 'wallpaper-expansion-preview-placement-v8' || adaptedEdges.some(edge => edge.detail !== 'foliage-tip'))
+            const rebuildScene = !!adaptedEdges && (expansionPreviewPrompt?.version !== 'wallpaper-expansion-preview-placement-v8' || adaptedEdges.some(edge => edge.detail !== 'foliage-tip' && edge.detail !== 'portrait-shoulder-edge'))
               || !!previousSeam && attempt.retryTarget === 'rendering' && wallpaperGenerativeRepair(settings)
             const sourceLockedPreview = expansionPreviewPrompt && expansionPreviewPrompt.version !== 'wallpaper-expansion-preview-placement-v1'
               && (ctx.spec.fixed.completeCanvasInputPolicy !== 'positioned-master-v1' || !fullFrameTexture && !rebuildScene)
@@ -2580,22 +2708,39 @@ export class WallpaperWorkflows {
             const reference = useCurrentReference ? attempt.reviewReferencePlan : undefined
             const sourceLayout = sourceLayoutFor(reference ?? editingPlan, reference ? source.geometry : editingGeometry, settings, !referenceConflict)
             const sourceMeasurementContext: WallpaperSourceMeasurementContext | undefined = measureReviewSource && (reference ?? editingPlan).imageVersionId === source.id
-              ? { sourceImageVersionId: source.id, sourceGeometry: source.geometry, placement: (reference ?? editingPlan).placement, objectRoles: (reference ?? editingPlan).objectRoles } : undefined
+              ? { sourceImageVersionId: source.id, sourceGeometry: source.geometry, placement: (reference ?? editingPlan).placement, objectRoles: (reference ?? editingPlan).objectRoles, ...(attempt.generationAlignment?.protectedSourceCorrelation !== undefined ? { protectedSourceCorrelation: attempt.generationAlignment.protectedSourceCorrelation } : {}) } : undefined
             const maskMeasurements = segmentedMeasurements(item, reference ?? editingPlan, original.digest)
             if (sourceMeasurementContext && maskMeasurements) sourceMeasurementContext.verifiedSourceMeasurements = maskMeasurements
+            const priorCalibratedMeasurements = sourceMeasurementContext && !sourceMeasurementContext.verifiedSourceMeasurements
+              ? wallpaperReusableCalibratedSourceMeasurements(
+                item.attempts.slice(0, -1).map(row => {
+                  const prior = wallpaperStoredSourceReviewV4Schema.safeParse(wallpaperAttemptReview(row))
+                  return prior.success ? { status: prior.data.practicalReview?.sourceMeasurementStatus, measurements: prior.data.practicalReview?.sourceMeasurements } : {}
+                }),
+                source.id,
+                source.geometry,
+                (reference ?? editingPlan).objectRoles,
+              )
+              : undefined
             let deliveredSourceSeams: Awaited<ReturnType<typeof wallpaperGeneratedFrameSeams>> | undefined
             let sourceCalibrationRequested = false
             const applySourceReview = async (observation: unknown, comparisonLayout = sourceLayout) => {
+              if (sourceMeasurementContext && attempt.generationAlignment?.protectedSourceCorrelation !== undefined) {
+                sourceMeasurementContext.protectedSourceCorrelation = attempt.generationAlignment.protectedSourceCorrelation
+              }
+              const effectiveSourceMeasurementContext = sourceMeasurementContext && !sourceMeasurementContext.verifiedSourceMeasurements && priorCalibratedMeasurements
+                ? { ...sourceMeasurementContext, verifiedSourceMeasurements: priorCalibratedMeasurements }
+                : sourceMeasurementContext
               const parsed = wallpaperPracticalReviewSchema.safeParse(observation)
-              const copiedSourceIds = sourceMeasurementContext && parsed.success && parsed.data.protocol === 'practical-v2' && parsed.data.sourceMeasurements
-                ? wallpaperReviewCopiedActualLayout(parsed.data.sourceMeasurements, parsed.data.actualLayout.regions, sourceMeasurementContext.sourceGeometry, sourceMeasurementContext.placement, settings)
+              const copiedSourceIds = effectiveSourceMeasurementContext && !effectiveSourceMeasurementContext.verifiedSourceMeasurements && parsed.success && parsed.data.protocol === 'practical-v2' && parsed.data.sourceMeasurements
+                ? wallpaperReviewCopiedActualLayout(parsed.data.sourceMeasurements, parsed.data.actualLayout.regions, effectiveSourceMeasurementContext.sourceGeometry, effectiveSourceMeasurementContext.placement, settings)
                 : new Set<string>()
               const sanitizedObservation = copiedSourceIds.size && parsed.success && parsed.data.protocol === 'practical-v2' && parsed.data.sourceMeasurements
                 ? { ...parsed.data, sourceMeasurements: { ...parsed.data.sourceMeasurements, measurements: parsed.data.sourceMeasurements.measurements.map(row =>
                   copiedSourceIds.has(row.entityId) ? { entityId: row.entityId, result: 'unknown' as const, reason: '复审模型误将成品坐标复制为原图坐标，转由原生原图裁片独立校准。' } : row) } }
                 : observation
               const apply = (): NonNullable<WallpaperItem['attempts'][number]['review']> => {
-                const reviewed = applyWallpaperSourceReview(sanitizedObservation, wallpaperSubjectRepairAuthorized(attempt, settings), settings, comparisonLayout, undefined, sourceMeasurementContext)
+                const reviewed = applyWallpaperSourceReview(sanitizedObservation, wallpaperSubjectRepairAuthorized(attempt, settings), settings, comparisonLayout, undefined, effectiveSourceMeasurementContext)
                 if (!deliveredSourceSeams) return reviewed
                 const sourceReview = wallpaperStoredSourceReviewV4Schema.safeParse(reviewed)
                 return sourceReview.success ? applyWallpaperSourceSeams(sourceReview.data, deliveredSourceSeams, 'generated-canvas') : reviewed
@@ -2633,7 +2778,7 @@ export class WallpaperWorkflows {
                       pairs.splice(0, pairs.length, ...bound.pairs)
                       return bound.schema
                     }, { visionCeiling: (ctx.ledger.visionLimit() ?? Infinity) - pendingReviews })
-                    const calibrated = applyWallpaperActionPartMeasurements(parsed.data, evidence, pairs, settings, comparisonLayout, sourceMeasurementContext, wallpaperSubjectRepairAuthorized(attempt, settings), requestId)
+                    const calibrated = applyWallpaperActionPartMeasurements(parsed.data, evidence, pairs, settings, comparisonLayout, effectiveSourceMeasurementContext!, wallpaperSubjectRepairAuthorized(attempt, settings), requestId)
                     if (!calibrated || calibrated.practicalReview?.sourceMeasurementStatus === 'unknown') return unresolved()
                     return deliveredSourceSeams ? applyWallpaperSourceSeams(calibrated, deliveredSourceSeams, 'generated-canvas') : calibrated
                   } catch (error) {
@@ -2969,7 +3114,7 @@ export class WallpaperWorkflows {
                     : `在图1的同一画布上补全蒙版指定的外围背景，输出${settings.width}×${settings.height}完整、不透明的竖幅画面。`
                     : sourceLockedPreview ? `仅扩展图1配套蒙版的透明背景，输出${settings.width}×${settings.height}完整竖幅画面。`
                     : textureCanvas ? wallpaperTextureCanvasPrompt(editingPlan, settings, corrections)
-                    : sceneLayout ? wallpaperOriginalScenePrompt(editingPlan, settings, sceneLayout, rejectedLayout, scenePlacementRule, soleOriginal || rebuildScene ? previousReview?.issues.filter(issue => issue.kind !== 'layout' && issue.kind !== 'unknown').map(issue => issue.reason) : undefined, groupGuide?.instructions)
+                    : sceneLayout ? wallpaperOriginalScenePrompt(editingPlan, settings, sceneLayout, rejectedLayout, scenePlacementRule, soleOriginal || rebuildScene ? previousReview?.issues.filter(issue => issue.kind !== 'layout' && issue.kind !== 'unknown').map(issue => issue.reason) : undefined, groupGuide?.instructions, editingGeometry)
                     : completeCanvasPolicy ? wallpaperCompleteCanvasPrompt(editingPlan, settings, corrections, rendered.geometry.target, scenePlacementRule ? wallpaperPositionedLayout(editingPlan, editingGeometry, settings, sourceLayout) : undefined)
                     : protectedContext || attempt.generationBrief?.status === 'saved' ? wallpaperGenerationPrompt(prompts.outpaint.text, editingPlan, settings, identities, item.attempts, singleCanvas ? editingGeometry : undefined, opaqueCanvas, attempt.generationBrief?.status === 'saved' ? attempt.generationBrief.result : undefined) : prompts.outpaint.text)
                   const background = item.preparation?.expansion?.backgroundBrief
@@ -3730,26 +3875,43 @@ export class WallpaperWorkflows {
       }
       // Continued batches retain the original review identity and record child-owned qualification.
       const parentId = typeof ctx.spec.input.continuationOf === 'string' ? ctx.spec.input.continuationOf : undefined
-      const qualificationRuns = new Set(parentId ? [ctx.runId, parentId] : [ctx.runId])
-      const qualifications = new Map([...qualificationRuns].flatMap(id => this.deps.domain.repository.listIn(runAggregateId(this.deps.domain.repository, id), 'selection')
+      const ancestorIds: string[] = []
+      const ancestorSet = new Set<string>([ctx.runId])
+      for (let cursor = parentId; cursor && !ancestorSet.has(cursor);) {
+        ancestorSet.add(cursor)
+        ancestorIds.push(cursor)
+        const ancestor = this.deps.domain.repository.get('run', cursor)
+        const nextParent = ancestor ? specOf(ancestor).input.continuationOf : undefined
+        cursor = typeof nextParent === 'string' ? nextParent : undefined
+      }
+      const qualificationRuns = [ctx.runId, ...ancestorIds]
+      const qualifications = new Map(qualificationRuns.flatMap(id => this.deps.domain.repository.listIn(runAggregateId(this.deps.domain.repository, id), 'selection')
         .filter(row => row.qualification === 'auto-qualified' && row.runId === id))
         .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(row => [`${row.runId}:${row.imageVersionId}`, row]))
       const inherited: CuratorRecord[] = []
-      const retained = ctx.spec.input.recheckAll === 'unresolved' && ctx.spec.fixed.initialWallpaperState
+      const retained = (ctx.spec.input.recheckAll === 'unresolved' || ctx.spec.input.continuationKind === 'replan-current') && ctx.spec.fixed.initialWallpaperState
         ? new Set(wallpaperStateSchema.parse(ctx.spec.fixed.initialWallpaperState).items.filter(item => item.status === 'passed').map(item => item.imageVersionId)) : undefined
       for (const item of state.items.filter(item => item.status === 'passed' || item.status === 'technical-failed' && item.errorCode === 'reference-unavailable' && retained?.has(item.imageVersionId))) {
         try {
           const attempt = item.attempts.at(-1)
-          const selection = attempt?.outputId ? qualifications.get(`${ctx.runId}:${attempt.outputId}`) ?? qualifications.get(`${parentId}:${attempt.outputId}`) : undefined
+          const selection = attempt?.outputId ? qualificationRuns.map(id => qualifications.get(`${id}:${attempt.outputId}`)).find(Boolean) : undefined
           const assessment = selection ? this.deps.domain.repository.get('assessment', selection.assessmentId) : undefined
           const approvedReview = wallpaperAttemptReview(attempt)
+          const reusedPolicy = assessment && typeof assessment.data === 'object' && assessment.data !== null && 'reusedQualification' in assessment.data
+            ? z.object({ policyRunId: z.string().optional() }).safeParse(assessment.data.reusedQualification)
+            : undefined
+          const priorRetainedPolicyRunId = reusedPolicy?.success && reusedPolicy.data.policyRunId && ancestorSet.has(reusedPolicy.data.policyRunId)
+            ? reusedPolicy.data.policyRunId : undefined
+          // Single-image, replan-current, and previously policy-retained items keep their approving run's policy.
+          const retainPolicy = !!workImageVersionId && workImageVersionId !== item.imageVersionId || !!retained?.has(item.imageVersionId) || !!priorRetainedPolicyRunId
+          const policyRunId = priorRetainedPolicyRunId ?? (retainPolicy && selection && selection.runId !== ctx.runId ? selection.runId : ctx.runId)
+          const policyRun = policyRunId === ctx.runId ? undefined : this.deps.domain.repository.get('run', policyRunId)
+          const expectedPolicy = policyRun ? specOf(policyRun).fixed.directPolicy : ctx.spec.fixed.directPolicy
           if (!attempt?.review || !approvedReview || wallpaperVerdict(approvedReview) !== 'pass' || !wallpaperCompositionEligible(attempt) || attempt.checks.length || !item.originalId || !attempt.outputId || !selection || !assessment
             || assessment.runId !== selection.runId || assessment.imageVersionId !== attempt.outputId || assessment.stage !== 'final' || assessment.technicalStatus !== 'completed' || assessment.verdict !== 'pass'
-            || (contentDigest(assessment.directPolicy) !== contentDigest(ctx.spec.fixed.directPolicy) || assessment.recipeId !== 'wallpaper-review-source-v1')) throw new CuratorError('reference-unavailable', 'wallpaper-qualification', 'The saved passing result has no matching review and selection evidence. Review this image before continuing.')
+            || (contentDigest(assessment.directPolicy) !== contentDigest(expectedPolicy) || assessment.recipeId !== 'wallpaper-review-source-v1')) throw new CuratorError('reference-unavailable', 'wallpaper-qualification', 'The saved passing result has no matching review and selection evidence. Review this image before continuing.')
           const evidence = z.object({ wallpaperReview: wallpaperStoredReviewSchema, settings: z.json() }).passthrough().parse(assessment.data)
           const reviewedSettings = wallpaperSettingsSchema.parse(evidence.settings)
-          // A single-image continuation changes policy only for its selected image.
-          const retainPolicy = !!workImageVersionId && workImageVersionId !== item.imageVersionId || retained?.has(item.imageVersionId)
           const qualificationSettings = retainPolicy ? reviewedSettings : settings
           const processing = reviewedSettings.processing, previous = processing?.acceptance
           // The newer rule relaxes placement preferences. Safety and all other frozen settings must still match.
@@ -3795,7 +3957,7 @@ export class WallpaperWorkflows {
           if (selection.runId === ctx.runId) continue
           const stamp = new Date().toISOString()
           const reused = assessmentSchema.parse({ ...assessment, id: `wallpaper-review-${contentDigest({ runId: ctx.runId, output: output.id }).slice(10)}`, runId: ctx.runId, createdAt: stamp,
-            data: toJson({ ...evidence, wallpaperReview: attempt.review, settings: evidence.settings, reusedQualification: { runId: selection.runId, assessmentId: assessment.id, selectionId: selection.id } }) })
+            data: toJson({ ...evidence, wallpaperReview: attempt.review, settings: evidence.settings, reusedQualification: { runId: selection.runId, assessmentId: assessment.id, selectionId: selection.id, ...(retainPolicy && policyRunId !== ctx.runId ? { policyRunId } : {}) } }) })
           inherited.push(reused, selectionSchema.parse({ ...selection, id: `wallpaper-selection-${contentDigest({ runId: ctx.runId, imageId: item.imageVersionId }).slice(10)}`, runId: ctx.runId, createdAt: stamp, assessmentId: reused.id, rank: state.items.indexOf(item) }))
         } catch (error) {
           item.status = 'reviewing'
@@ -3804,13 +3966,34 @@ export class WallpaperWorkflows {
       }
       await save(inherited)
       for (const item of state.items) if (item.status === 'passed') await deliverApproved(item)
+      const seenItemIds = new Set(state.items.map(item => item.imageVersionId))
+      const syncStreamingIntake = (): boolean => {
+        const intake = streamingIntakeSchema.optional().parse(dataOf(ctx.current()).checkpoint.streamingIntake)
+        liveSourcingNotes = mergedSourcingNotes(ctx.current())
+        for (const id of intake?.appendedIds ?? []) {
+          if (seenItemIds.has(id)) continue
+          if (workImageVersionId && id !== workImageVersionId) continue
+          seenItemIds.add(id)
+          const next: WallpaperItem = { imageVersionId: id, familyId: this.deps.domain.familyOf(this.deps.domain.require('asset', this.deps.domain.require('imageVersion', id).assetId).familyId), status: 'queued', edits: 0, attempts: [] }
+          state.items.push(next)
+          queued.push(next)
+        }
+        return intake?.open === true
+      }
       const processItems = async (items: WallpaperItem[]) => {
         let cursor = 0
-        const workerCount = batchBinding
-          ? Math.min(batchBinding.maxActiveSubagents, items.length)
-          : Math.min(expansionSession || preparation ? 1 : settings.concurrency, items.length)
+        const maxWorkers = batchBinding
+          ? batchBinding.maxActiveSubagents
+          : expansionSession || preparation ? 1 : settings.concurrency
+        const workerCount = syncStreamingIntake() ? Math.max(1, maxWorkers) : Math.min(maxWorkers, items.length)
         await Promise.all(Array.from({ length: workerCount }, async () => {
-          while (!stopped && cursor < items.length) { const item = items[cursor++]!; try { await process(item) } catch (error) { stopped = error } }
+          while (!stopped && !ctx.signal.aborted) {
+            syncStreamingIntake()
+            if (cursor < items.length) { const item = items[cursor++]!; try { await process(item) } catch (error) { stopped = error } }
+            else if (syncStreamingIntake()) {
+              try { await this.waitForIntake(ctx.runId, ctx.signal) } catch (error) { if (!ctx.signal.aborted) stopped = error; return }
+            } else break
+          }
         }))
       }
       await processItems(queued)

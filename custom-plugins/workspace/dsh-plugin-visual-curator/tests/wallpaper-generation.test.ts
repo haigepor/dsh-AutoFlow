@@ -7,12 +7,14 @@ import { Context } from '@deepseek-ai/cordis'
 import LocalAttachmentStore, { prepareImageFile } from '../../../../packages/attachment/attachment-local/src/index.ts'
 import { CompatibleVisionProvider, MediaError } from '../src/media/index.ts'
 import type { VisionConfig, VisionInput } from '../src/media/index.ts'
-import { wallpaperAppearanceReferences, wallpaperCompleteCanvasPrompt, wallpaperGenerationPrompt, wallpaperGenerationReferences, wallpaperOriginalScenePrompt, wallpaperPositionedGenerationReferences, wallpaperStackedGroupGuide, wallpaperTextureCanvasPrompt, wallpaperUsesFullFrameTexture, wallpaperPositionedCanvasInstructions } from '../src/media/wallpaper-generation.ts'
+import { wallpaperAppearanceReferences, wallpaperCompleteCanvasPrompt, wallpaperGenerationPrompt, wallpaperGenerationReferences, wallpaperOriginalScenePrompt, wallpaperPositionedGenerationReferences, wallpaperSourceContinuationInstructions, wallpaperStackedGroupGuide, wallpaperTextureCanvasPrompt, wallpaperUsesFullFrameTexture, wallpaperPositionedCanvasInstructions } from '../src/media/wallpaper-generation.ts'
+import { wallpaperSupportingStructureHold } from '../src/host/wallpaper-supporting-structure.ts'
+import { sourcingPrompts } from '../src/shared/sourcing.ts'
 import { wallpaperPromptPreparationPolicySchema } from '../src/shared/wallpaper-generation-brief.ts'
 import { renderWallpaper, wallpaperOverlays, wallpaperSourceSeams, wallpaperGeneratedFrameSeams, wallpaperPositionedSeamRegions, wallpaperSameFullFrame } from '../src/media/wallpaper-render.ts'
-import { fitWallpaperPlacement, wallpaperPositionedLayout } from '../src/shared/wallpaper-geometry.ts'
+import { fitWallpaperPlacement, wallpaperPositionedLayout, wallpaperSourceContinuationTargets } from '../src/shared/wallpaper-geometry.ts'
 import { wallpaperAttemptSchema, wallpaperGenerationInputSchema, wallpaperPlanSchema, wallpaperSettingsSchema, wallpaperSourceReviewSchema } from '../src/shared/wallpaper.ts'
-import { wallpaperPromptBundle } from '../src/shared/wallpaper-prompts.ts'
+import { completeCanvasWallpaperPrompts, wallpaperPromptBundle } from '../src/shared/wallpaper-prompts.ts'
 import { resolveWallpaperProcessing } from '../src/shared/wallpaper-policy.ts'
 
 const settings = wallpaperSettingsSchema.parse({ backgroundTransitionPixels: 0 })
@@ -576,4 +578,118 @@ test('scene and abstract edits retain their composition without inventing a sepa
     assert.match(prompt, /保留原有整体构图与视觉重心，不新增主角/)
     assert.doesNotMatch(prompt, /各主角与重要结构放入/)
   }
+})
+
+test('top-cut supporting human torsos are blocked from interior outpaint while inanimate and doll supporting cuts remain allowed', () => {
+  const current = wallpaperSettingsSchema.parse({
+    compositionPolicy: { version: 'category-aware-v2', generalFillRatio: 0.92 },
+    repairPolicy: { mode: 'repair-when-needed' },
+    sourceFrameRepair: { enabled: true, marginPixels: 128 },
+    processing: resolveWallpaperProcessing(),
+    sourceIntentPolicy: { version: 'source-intent-v2', alignment: 'subject-fill-v1', fill: { relativeLayout: {} } },
+  })
+  const source = { width: 3749, height: 5249 }
+  const placement = { scale: 0.3937, left: 229, top: 1214 }
+  const held = wallpaperSupportingStructureHold({
+    placement,
+    objectRoles: [
+      {
+        entityId: 'adult-torso-left', name: '左侧穿米色罗纹上衣的成人躯干（虚焦）', role: 'supporting',
+        evidence: '画面左侧虚焦的成人躯干，触碰左、上画框。', rect: { x: 0, y: 0, width: 0.34, height: 0.78 }, sourceEdges: ['left', 'top'],
+        sourceIntent: { framing: 'uncertain', visibility: 'frame-cropped', preserve: ['米色罗纹长袖上衣'], relationships: [] },
+      },
+      {
+        entityId: 'girl-right', name: '右侧金发小女孩（虚焦）', role: 'supporting',
+        evidence: '画面右侧虚焦的金发小女孩，触碰右、下画框。', rect: { x: 0.75, y: 0.3, width: 0.25, height: 0.7 }, sourceEdges: ['right', 'bottom'],
+        sourceIntent: { framing: 'uncertain', visibility: 'frame-cropped', preserve: ['金棕色长发'], relationships: [] },
+      },
+      {
+        entityId: 'vase-top', name: '后景陶瓷花瓶', role: 'supporting',
+        evidence: '后景花瓶触碰上画框。', rect: { x: 0.4, y: 0, width: 0.2, height: 0.4 }, sourceEdges: ['top'],
+        sourceIntent: { framing: 'partial', visibility: 'frame-cropped', preserve: ['陶瓷花瓶'], relationships: [] },
+      },
+      {
+        entityId: 'plush-doll-top', name: '背景毛绒玩偶', role: 'supporting',
+        evidence: '架子上毛绒玩偶触碰上画框。', rect: { x: 0.65, y: 0, width: 0.15, height: 0.3 }, sourceEdges: ['top'],
+        sourceIntent: { framing: 'partial', visibility: 'frame-cropped', preserve: ['毛绒玩偶'], relationships: [] },
+      },
+    ],
+  }, source, current)
+  assert.deepEqual(held, [{ entityId: 'adult-torso-left', name: '左侧穿米色罗纹上衣的成人躯干（虚焦）', edge: 'top', reason: 'completion-not-authorized' }])
+
+  const continuation = wallpaperSourceContinuationInstructions([{ entityId: 'girl-right', name: '右侧金发小女孩（虚焦）', edge: 'right', disposition: 'interior' }])
+  assert.match(continuation, /严禁将人物陪衬的截断躯干、肩臂或衣物向上延展成无头半身/)
+
+  const prompts = completeCanvasWallpaperPrompts(current, true, true, true)
+  assert.match(prompts.plan.text, /俯拍、仰拍或倒躺姿势中向画面顶部延伸的同色系卫衣\/毛衣\/外套/)
+  assert.match(prompts.plan.text, /人物相连躯干\/衣物触及上画框时必须如实记入 top/)
+  assert.match(prompts.plan.text, /背影、侧面、衣袖遮挡或仅扶握道具而看不清手指与腕部边界的手一律填 ordinary\/not-visible/)
+  assert.match(prompts.review.text, /凭空向上拉长的无头半身躯干、畸形肩臂或怪异折袖/)
+  assert.match(prompts.review.text, /在底部扩图中将成人躯干异常压缩变短/)
+  assert.match(sourcingPrompts['sourcing-review'], /headless or partial supporting person's torso, chest, or arm is severed by the top edge/)
+  assert.match(sourcingPrompts['sourcing-review'], /overhead or reclining person's connected torso or clothing extends upward into and is severed by the top edge/)
+})
+
+test('bottom-cropped supporting parents snap flush to the canvas bottom instead of opening a false interior torso cut', () => {
+  const source = { width: 3648, height: 5472 }
+  const current = wallpaperSettingsSchema.parse({
+    compositionPolicy: { version: 'category-aware-v2', generalFillRatio: 0.92 },
+    repairPolicy: { mode: 'repair-when-needed' },
+    sourceFrameRepair: { enabled: true, marginPixels: 128 },
+    processing: resolveWallpaperProcessing(),
+    sourceIntentPolicy: { version: 'source-intent-v2', alignment: 'subject-fill-v1', fill: { relativeLayout: {} } },
+  })
+  const observed = wallpaperPlanSchema.parse({
+    version: 1,
+    imageVersionId: 'twins-source',
+    mode: 'group',
+    subject: '户外夕阳下被两位大人由下向上托举的一对双胞胎婴儿',
+    evidence: '两位大人自下边缘托举双胞胎婴儿。',
+    priorities: ['保留双胞胎婴儿与托举手部'],
+    anchors: ['背景为楼宇与天空'],
+    reason: '双胞胎并列为主角，父母为底部截断陪衬。',
+    composition: { fillRatio: 0.72, reason: '双胞胎居中展示，顶部留出时钟背景。' },
+    placement: { scale: 1, left: 0, top: 0 },
+    regions: [
+      { entityId: 'baby_left', name: '左侧婴儿', role: 'subject', safetyClass: 'general', rect: { x: 0.14, y: 0.33, width: 0.37, height: 0.45 } },
+      { entityId: 'baby_right', name: '右侧婴儿', role: 'subject', safetyClass: 'general', rect: { x: 0.51, y: 0.35, width: 0.37, height: 0.42 } },
+    ],
+    objectRoles: [
+      {
+        entityId: 'baby_left', name: '左侧婴儿', role: 'primary', safetyClass: 'general',
+        evidence: '左侧婴儿完整可见', rect: { x: 0.14, y: 0.33, width: 0.37, height: 0.45 }, sourceEdges: [],
+        sourceIntent: { framing: 'whole', visibility: 'visible', preserve: ['面部笑容'], relationships: [] },
+      },
+      {
+        entityId: 'baby_right', name: '右侧婴儿', role: 'primary', safetyClass: 'general',
+        evidence: '右侧婴儿完整可见', rect: { x: 0.51, y: 0.35, width: 0.37, height: 0.42 }, sourceEdges: [],
+        sourceIntent: { framing: 'whole', visibility: 'visible', preserve: ['面部笑容'], relationships: [] },
+      },
+      {
+        entityId: 'woman_left', name: '左侧托举女性', role: 'supporting', safetyClass: 'general',
+        evidence: '下半身越出下画框', rect: { x: 0, y: 0.55, width: 0.44, height: 0.45 }, sourceEdges: ['left', 'bottom'],
+        sourceIntent: { framing: 'partial', visibility: 'frame-cropped', preserve: ['灰色毛衣与手臂'], relationships: [] },
+      },
+      {
+        entityId: 'man_right', name: '右侧托举男性', role: 'supporting', safetyClass: 'general',
+        evidence: '下半身越出下画框', rect: { x: 0.42, y: 0.5, width: 0.58, height: 0.5 }, sourceEdges: ['right', 'bottom'],
+        sourceIntent: { framing: 'partial', visibility: 'frame-cropped', preserve: ['灰蓝色上衣与手臂'], relationships: [] },
+      },
+    ],
+    truncations: [],
+    uncertainties: [],
+  })
+  const placement = fitWallpaperPlacement(source, observed, current, 'subject-first-v2', [], current.sourceIntentPolicy)
+  const placedHeight = Math.round(source.height * placement.scale)
+  assert.ok(placedHeight < current.height, `Expected shorter placed height to exercise bottom flush snap, got ${placedHeight}`)
+  assert.equal(placement.top + placedHeight, current.height, 'Bottom-cropped supporting parents should snap flush to canvas bottom')
+
+  const targets = wallpaperSourceContinuationTargets({ ...observed, placement }, current, source, current.sourceIntentPolicy)
+  const bottomTargets = targets.filter(target => target.edge === 'bottom')
+  assert.equal(bottomTargets.length, 2)
+  assert.ok(bottomTargets.every(target => target.disposition === 'final-frame-crop'), 'Snapped bottom edges must stay final-frame-crop, never interior')
+
+  const continuation = wallpaperSourceContinuationInstructions([{ entityId: 'woman_left', name: '左侧托举女性', edge: 'bottom', disposition: 'interior' }])
+  assert.match(continuation, /成人头顶至腰线通常为2\.8–3\.5个头高/)
+  assert.match(continuation, /紧贴肩背下方提前塞入腰线、裤腰与臀部造成躯干过短畸形/)
 })

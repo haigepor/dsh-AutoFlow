@@ -322,10 +322,10 @@ test('the production canvas keeps workflow behavior and image selection isolated
     assert.deepEqual(mutations.at(-1).args.decision,{imageVersionId:'source-99'})
     assert.equal(decision.round,1);assert.equal(decision.status,'running')
     const batchMenuButton=()=>[...win.document.querySelectorAll('button')].find(button=>button.textContent.includes(zh.wallpaperMoreActions))
-    const batchCancel=()=>[...win.document.querySelectorAll('[role=menuitem]')].find(button=>button.textContent===zh.wallpaperCancelAllImages)
-    await click(batchMenuButton());assert.equal(batchCancel().disabled,true,'A fully passed completed batch has no pending processing to cancel')
+    const batchCancel=()=>[...win.document.querySelectorAll('[role=menuitem]')].find(button=>button.textContent===zh.wallpaperStopBatch)
+    await click(batchMenuButton());assert.equal(batchCancel(),undefined,'A settled completed batch hides the stop-batch action')
     await click(batchMenuButton())
-    counts.passed=99;counts.attention=1;await directRender('pending-batch-cancel')
+    counts.passed=99;counts.attention=1;workflowStatus='running';await directRender('pending-batch-cancel')
     await click(batchMenuButton());assert.equal(batchCancel().disabled,false)
     await click(batchCancel())
     assert.deepEqual(mutations.at(-1),{operation:'wallpaper-control',args:{runId:'fixture-wallpaper',command:'cancel'}})
@@ -339,7 +339,7 @@ test('the production canvas keeps workflow behavior and image selection isolated
     assert(win.document.querySelector('.vc-direct-task-status').textContent.includes(zh.wallpaperBatchUnfinished.replace('{count}','1')))
     assert(!win.document.querySelector('.vc-direct-task-status').textContent.includes(zh.wallpaperBatchAttention.replace('{count}','1')))
     assert.equal(win.document.querySelector('[data-image-index="99"]').getAttribute('data-status'),'cancelled')
-    await click(batchMenuButton());assert.equal(batchCancel().disabled,true)
+    await click(batchMenuButton());assert.equal(batchCancel(),undefined)
     await click(batchMenuButton())
     workflowStatus='running';decisionPolicy=undefined
     decision.status='applied';decision.targetStage='rendering';decision.targetRevision=2
@@ -402,11 +402,11 @@ test('the production canvas keeps workflow behavior and image selection isolated
     assert(win.document.querySelector('.vc-direct-task-actions').textContent.includes(expected.presentation.knownNativeAction))
     assert(!win.document.querySelector('.vc-direct-task-actions').textContent.includes(zh.wallpaperRecoveryReceipt))
     await click([...win.document.querySelectorAll('button')].find(button=>button.textContent.includes(zh.wallpaperMoreActions)))
-    const continuePaused=[...win.document.querySelectorAll('[role=menuitem]')].find(button=>button.textContent===zh.wallpaperContinue)
-    assert(continuePaused);assert.equal(continuePaused.disabled,false,'Saved pending images remain continuable when paused activity counters are zero')
-    const beforeContinue=mutations.length;await click(continuePaused)
+    const retryUnresolved=[...win.document.querySelectorAll('[role=menuitem]')].find(button=>button.textContent===zh.wallpaperRetryUnresolvedImages)
+    assert(retryUnresolved);assert.equal(retryUnresolved.disabled,false,'Saved pending images remain retryable when paused activity counters are zero')
+    const beforeContinue=mutations.length;await click(retryUnresolved)
     assert.equal(mutations.length,beforeContinue+1);assert.equal(mutations.at(-1).operation,'wallpaper-continue')
-    assert.equal(mutations.at(-1).args.runId,'fixture-wallpaper');assert.equal('retryImage' in mutations.at(-1).args,false)
+    assert.equal(mutations.at(-1).args.runId,'fixture-wallpaper');assert.deepEqual(mutations.at(-1).args.replanCurrent,{scope:'unresolved'})
     workflowStatus='completed';current.backgroundResolution.status='reviewing';current.outputId='enhanced-99';enhancementProgress=undefined
     await directRender(22)
     assert.equal(win.document.querySelector('.vc-resolution-overlay'),null,'Finished inference removes its processing overlay')
@@ -671,17 +671,17 @@ test('the production canvas keeps workflow behavior and image selection isolated
       const menu = [...win.document.querySelectorAll('[role="menuitem"]')].map(button => button.textContent)
       assert(!menu.includes(zh.wallpaperContinue))
       assert(!menu.includes(zh.wallpaperReplaceImage))
-      await click(more)
-      await click(buttons(zh.preparationPreviewRoot)[0])
+      await click([...win.document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === zh.wallpaperOpenMainSession))
       await openConversation()
       assert.deepEqual(history.at(-1), { targetSessionId: rootId, interactive: false })
       await click(win.document.querySelector('[data-wallpaper-session-view="crop"]'))
       await openConversation()
       const child = { targetSessionId: cropId, interactive: false, parent: { sessionId: rootId, mode: 'continuable' } }
       assert.deepEqual(history.at(-1), child, 'A live child is available before it has a receipt')
-      assert.deepEqual({ mainSession: buttons(zh.preparationPreviewRoot)[0].textContent,
-        cropProcess: buttons(zh.preparationPreviewCropProcess)[0].textContent, batchPauseButtons: buttons(zh.wallpaperPause).length,
-        liveRequestPinned: 'requestId' in history.at(-1) || 'turn' in history.at(-1) }, expected.presentation.executionControls)
+      assert.equal([...win.document.querySelectorAll('.vc-direct-task-actions button')].filter(button => button.textContent === zh.preparationPreviewRoot).length, 0, 'Main conversation entry moved into the overflow menu')
+      assert.equal(buttons(zh.preparationPreviewCropProcess)[0].textContent, expected.presentation.executionControls.cropProcess)
+      assert.equal(buttons(zh.wallpaperPause).length, expected.presentation.executionControls.batchPauseButtons)
+      assert.equal('requestId' in history.at(-1) || 'turn' in history.at(-1), expected.presentation.executionControls.liveRequestPinned)
       value.state.items[0].preparation.receipts.push({ requestId: item.preparation.requestId, childSessionId: cropId, callId: 'recorded-call', turn: 3, stage: 'edges' })
       value.state.items[0].preparation.requestId = 'vc-prepare:fixture-wallpaper:source-0:1:calibrate-observation:3'
       await act(async()=>{refreshSource();await flush()})
@@ -699,7 +699,7 @@ test('the production canvas keeps workflow behavior and image selection isolated
         onImage: noop, onTask: noop, renderFactorySlot: liveWorkflow.renderFactorySlot })); await flush() })
       assert.equal(buttons(zh.wallpaperPause).length, 1)
       assert(Number(win.document.querySelector('.vc-task-elapsed time').dateTime.slice(2, -1)) >= 65)
-      assert.equal(buttons(zh.preparationPreviewRoot).length, 1)
+      assert.equal(buttons(zh.preparationPreviewRoot).length, 0)
       assert.equal(buttons(zh.preparationPreviewCropProcess).length, 1, 'The geometry card does not repeat the planning action')
       await click(buttons(zh.preparationPreviewCropProcess)[0])
       await openConversation()
@@ -713,7 +713,8 @@ test('the production canvas keeps workflow behavior and image selection isolated
       const nativeBefore = history.length
       await act(async () => { rootNode.render(h(Canvas, { key: 'production-normal-records', styleId: state.styleId, t: key => zh[key],
         workflow: normalWorkflow, useBatches: select => select(state), actions, onOpen: async () => {} })); await flush() })
-      await click([...win.document.querySelectorAll('.vc-direct-task-actions button')].find(button => button.textContent === zh.preparationPreviewRoot))
+      await click([...win.document.querySelectorAll('.vc-direct-task-actions button')].find(button => button.textContent.includes(zh.wallpaperMoreActions)))
+      await click([...win.document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === zh.wallpaperOpenMainSession))
       assert.equal(win.document.querySelector('[role="dialog"]'), null, 'The automatic canvas uses the same side pane')
       assert(win.document.querySelector('.vc-crop-test-session [data-wallpaper-execution-record="normal-request"]'))
       assert.equal(history.length, nativeBefore, 'Saved request records do not invent a native Session')
@@ -780,9 +781,15 @@ test('the production canvas keeps workflow behavior and image selection isolated
           pollMs: 1000000, pageSize: 12, scope: `native-entry-${entry}`, onImage: noop, onTask: noop, renderFactorySlot: normalWorkflow.renderFactorySlot,
           invoke: async operation => { assert.equal(operation, 'wallpaper-read'); return current } })); await flush() })
         const openExecution = [...win.document.querySelectorAll('button')].find(button => button.textContent === zh.preparationPreviewRoot)
-        assert.ok(openExecution, `The ${entry} entry must expose the shared execution panel`)
         const priorNativeCount = history.length
-        await click(openExecution)
+        if (openExecution) {
+          await click(openExecution)
+        } else {
+          await click([...win.document.querySelectorAll('button')].find(button => button.textContent.includes(zh.wallpaperMoreActions)))
+          const menuMain = [...win.document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === zh.wallpaperOpenMainSession)
+          assert.ok(menuMain, `The ${entry} entry must expose the shared execution panel in the menu`)
+          await click(menuMain)
+        }
         assert.equal(history.length, priorNativeCount, 'Opening the execution panel does not unfold a full model transcript')
         if (entry === 'import') assert(win.document.querySelector('.vc-crop-test-session').textContent.includes(zh.wallpaperExecutionNoRootSession))
         else {
@@ -820,7 +827,12 @@ test('the production canvas keeps workflow behavior and image selection isolated
           await flush()
         })
         assert.equal(nativeCalls.filter(call => call[0] === 'bind').length, entry === 'import' ? 0 : 1, 'A batch binds its native Conversation only when opened')
-        await click([...win.document.querySelectorAll('.vc-direct-task-actions button')].find(button => button.textContent === zh.preparationPreviewRoot))
+        const toolbarMain = [...win.document.querySelectorAll('.vc-direct-task-actions button')].find(button => button.textContent === zh.preparationPreviewRoot)
+        if (toolbarMain) await click(toolbarMain)
+        else {
+          await click([...win.document.querySelectorAll('.vc-direct-task-actions button')].find(button => button.textContent.includes(zh.wallpaperMoreActions)))
+          await click([...win.document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === zh.wallpaperOpenMainSession))
+        }
         assert.deepEqual(nativeCalls.filter(call => call[0] === 'bind').at(-1), ['bind', rootId], entry)
         assert.deepEqual(nativeCalls.at(-1), ['conversation'], entry)
         assert.equal(win.document.querySelector('.vc-crop-test-session'), null, 'A native batch does not substitute the legacy records pane for its Conversation')
@@ -846,7 +858,8 @@ test('the production canvas keeps workflow behavior and image selection isolated
       await act(async()=>{refreshSource();await flush()})
       assert.deepEqual(nativeCalls.at(-1), ['release', rootId], 'A loaded historical run cannot keep the newer interactive root for the same source')
       const beforeHistoryOpen = nativeCalls.length
-      await click([...win.document.querySelectorAll('.vc-direct-task-actions button')].find(button => button.textContent === zh.preparationPreviewRoot))
+      await click([...win.document.querySelectorAll('.vc-direct-task-actions button')].find(button => button.textContent.includes(zh.wallpaperMoreActions)))
+      await click([...win.document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === zh.wallpaperOpenMainSession))
       assert.equal(nativeCalls.length, beforeHistoryOpen)
       assert(win.document.querySelector('.vc-crop-test-session [data-wallpaper-execution-record="failed-native-request"]'), 'Historical runs retain their original read-only evidence')
     })
@@ -911,9 +924,14 @@ test('the production canvas keeps workflow behavior and image selection isolated
       assert(!card.textContent.includes(zh.wallpaperIdle))
       assert.equal(win.document.querySelector('[data-step="original"]').textContent.match(/1000 × 2000/g)?.length, 1)
       assert.match(win.document.querySelector('.vc-upcoming-step').textContent, /1845 × 3280.*1329 × 1686/)
-      const main = [...win.document.querySelectorAll('.vc-direct-task-actions button')].find(button => button.textContent === zh.preparationPreviewRoot)
-      assert(main, 'Default imports expose the main execution pane without a native Session binding')
-      await click(main)
+      const mainBtn = [...win.document.querySelectorAll('.vc-direct-task-actions button')].find(button => button.textContent === zh.preparationPreviewRoot)
+      if (mainBtn) await click(mainBtn)
+      else {
+        await click([...win.document.querySelectorAll('.vc-direct-task-actions button')].find(button => button.textContent.includes(zh.wallpaperMoreActions)))
+        const mainMenu = [...win.document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === zh.wallpaperOpenMainSession)
+        assert(mainMenu, 'Default imports expose the main execution pane in the overflow menu without a native Session binding')
+        await click(mainMenu)
+      }
       assert(win.document.querySelector('.vc-crop-test-session [data-wallpaper-execution-record="saved-plan-request"]'))
       assert.equal(win.document.querySelector('[role="dialog"]'), null)
       await click([...card.querySelectorAll('button')].find(button => button.textContent === zh.preparationPreviewCropProcess))

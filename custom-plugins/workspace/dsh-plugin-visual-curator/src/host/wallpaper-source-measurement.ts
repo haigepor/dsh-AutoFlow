@@ -1,5 +1,5 @@
 /** Independent source geometry for a layout confirmation that compares a complete output with its original. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { normalizedRectSchema } from '../shared/model.ts'
 import type { WallpaperPlan, WallpaperSettings, wallpaperSourceReviewV4Schema } from '../shared/wallpaper.ts'
 import type { WallpaperSourceLayout } from '../shared/wallpaper-geometry.ts'
@@ -12,6 +12,8 @@ export interface WallpaperSourceMeasurementContext {
   objectRoles?: WallpaperPlan['objectRoles']
   /** Independent native source-only receipts shared by full-frame and local reviews of this original. */
   verifiedSourceMeasurements?: z.output<ReturnType<typeof wallpaperSourceMeasurementSchema>>
+  /** Pixel-level correlation of the delivered protected region with the placed original, when measured. */
+  protectedSourceCorrelation?: number
 }
 
 type SourceTarget = { entityId: string; name: string }
@@ -181,4 +183,37 @@ export function wallpaperReviewCopiedActualLayout(evidence: { measurements: read
     for (const row of evidence.measurements) if (row.result === 'measured') copied.add(row.entityId)
   }
   return copied
+}
+
+/** Reuse already-calibrated source measurements from an earlier attempt of the same original so retries compare against a stable source baseline instead of re-measuring and drifting on small action parts.
+ * @param candidates Earlier review measurement snapshots with their calibration status, ordered oldest to newest.
+ * @param sourceImageVersionId Frozen original image version ID for the current attempt.
+ * @param sourceGeometry Oriented original pixel dimensions.
+ * @param objectRoles Current attempt's frozen object roles.
+ * @returns Reused verified source measurements matching every current non-supporting entity, or undefined when none qualifies.
+ */
+export function wallpaperReusableCalibratedSourceMeasurements(
+  candidates: readonly { status?: string | undefined; measurements?: z.output<ReturnType<typeof wallpaperSourceMeasurementSchema>> | undefined }[],
+  sourceImageVersionId: string,
+  sourceGeometry: { width: number; height: number },
+  objectRoles: WallpaperPlan['objectRoles'],
+): z.output<ReturnType<typeof wallpaperSourceMeasurementSchema>> | undefined {
+  const protectedObjects = objectRoles?.filter(object => object.role !== 'supporting')
+  if (!protectedObjects?.length) return undefined
+  for (let index = candidates.length - 1; index >= 0; index--) {
+    const candidate = candidates[index]
+    const evidence = candidate?.measurements
+    if (candidate?.status !== 'calibrated' || !evidence || evidence.sourceImageVersionId !== sourceImageVersionId) continue
+    const byId = new Map(evidence.measurements.map(row => [row.entityId, row]))
+    if (byId.size !== protectedObjects.length) continue
+    const reused: z.output<ReturnType<typeof wallpaperSourceMeasurementSchema>>['measurements'] = []
+    let valid = true
+    for (const object of protectedObjects) {
+      const row = byId.get(object.entityId)
+      if (!row || row.result !== 'measured' || !contains(object.rect, row.rect, sourceGeometry)) { valid = false; break }
+      reused.push({ entityId: object.entityId, result: 'measured', rect: row.rect, reason: '沿用同一原图先前轮次已校准的原图测量基准，避免跨轮次重复测量抖动。' })
+    }
+    if (valid) return { sourceImageVersionId, measurements: reused }
+  }
+  return undefined
 }

@@ -1,5 +1,5 @@
 /** Frozen style coverage and original/output subject evidence independently constrain wallpaper acceptance. */
-import { z } from 'zod'
+import * as z from 'zod'
 import type { PixelRect } from '../shared/model.ts'
 import { wallpaperGeometry, wallpaperPracticalRegionBoundary, wallpaperProtectedBounds, wallpaperSubjectBounds, type WallpaperSourceLayout } from '../shared/wallpaper-geometry.ts'
 import { wallpaperActualBoundary } from './wallpaper-boundary.ts'
@@ -196,11 +196,13 @@ export function applyWallpaperSourceReview(output: unknown, edgeRepairAuthorized
     const comparison = sourceMeasurementComparison(sourceLayout, sourceMeasurements, settings, sourceMeasurementContext)
     const visualReviewClean = sourceCorrespondence.result === 'satisfied'
       && source.checks.subject.result === 'satisfied'
+      && source.checks.clock.result !== 'violated'
       && source.checks.clarity.result === 'satisfied'
       && source.checks.background.result === 'satisfied'
       && source.checks.style.result === 'satisfied'
       && !modelIssues.some(issue => issue.kind !== 'layout' && issue.kind !== 'readability')
-    const boundary = wallpaperActualBoundary(actualLayout, wallpaperPracticalAcceptance(settings) ? source.subjectIntegrity.mode : hasSubject ? 'group' : source.subjectIntegrity.mode, settings, comparison.layout, preservedActionParts, visualReviewClean)
+    const highFidelityAlignment = (sourceMeasurementContext?.protectedSourceCorrelation ?? 0) >= 0.95
+    const boundary = wallpaperActualBoundary(actualLayout, wallpaperPracticalAcceptance(settings) ? source.subjectIntegrity.mode : hasSubject ? 'group' : source.subjectIntegrity.mode, settings, comparison.layout, preservedActionParts, visualReviewClean, highFidelityAlignment)
     const checks = { ...base.checks }, modelProtectionCheck = balanced.data.checks.protection
     if (hasSubject && source.subjectIntegrity.output.extent === 'not-applicable') checks.subject = { result: 'unknown', reason: '实际成品标有主体范围，须独立确认其完整性，不能记为不适用' }
     const issues = [...(base.issues.length > modelIssues.length ? [{ ...base.issues[0]!, check: 'subject' as const, code: 'other' as const }] : []), ...modelIssues]
@@ -285,11 +287,13 @@ export function applyWallpaperStableFrameReview(final: BalancedReview, native: B
   const comparison = sourceMeasurementComparison(sourceLayout, final.practicalReview?.sourceMeasurements, settings, sourceMeasurementContext)
   const visualReviewClean = final.sourceCorrespondence.result === 'satisfied'
     && final.checks.subject.result === 'satisfied'
+    && final.checks.clock.result !== 'violated'
     && final.checks.clarity.result === 'satisfied'
     && final.checks.background.result === 'satisfied'
     && final.checks.style.result === 'satisfied'
     && !final.modelIssues.some(issue => issue.kind !== 'layout' && issue.kind !== 'readability')
-  const { hard, warnings } = wallpaperActualBoundary(actualLayout, final.subjectIntegrity.mode, settings, comparison.layout, preserved, visualReviewClean)
+  const highFidelityAlignment = (sourceMeasurementContext?.protectedSourceCorrelation ?? 0) >= 0.95
+  const { hard, warnings } = wallpaperActualBoundary(actualLayout, final.subjectIntegrity.mode, settings, comparison.layout, preserved, visualReviewClean, highFidelityAlignment)
   const reason = hard.join('；')
   const issues = final.issues.filter(issue => issue.kind !== 'layout' || issue.check !== 'protection' || !!issue.evidence)
   if (hard.length) issues.unshift({ kind: 'layout', check: 'protection', code: 'other', reason })
@@ -724,11 +728,13 @@ function applyLocalSafetyEvidence(initial: BalancedReview, measured: BalancedRev
   const comparison = sourceMeasurementComparison(local.sourceLayout, sourceMeasurements, local.settings, local.sourceMeasurementContext)
   const visualReviewClean = measured.sourceCorrespondence.result === 'satisfied'
     && measured.checks.subject.result === 'satisfied'
+    && measured.checks.clock.result !== 'violated'
     && measured.checks.clarity.result === 'satisfied'
     && measured.checks.background.result === 'satisfied'
     && measured.checks.style.result === 'satisfied'
     && !measured.modelIssues.some(issue => issue.kind !== 'layout' && issue.kind !== 'readability')
-  const boundary = wallpaperActualBoundary(actualLayout, measured.subjectIntegrity.mode, local.settings, comparison.layout, preserved, visualReviewClean)
+  const highFidelityAlignment = (local.sourceMeasurementContext?.protectedSourceCorrelation ?? 0) >= 0.95
+  const boundary = wallpaperActualBoundary(actualLayout, measured.subjectIntegrity.mode, local.settings, comparison.layout, preserved, visualReviewClean, highFidelityAlignment)
   const checks = { ...measured.checks }
   for (const key of [...wallpaperReviewKeys, 'clarity'] as const) if (key !== 'protection' && initial.checks[key].result === 'violated') checks[key] = initial.checks[key]
   const preserve = initial.issues.filter(issue => issue.check !== 'protection' && (issue.check === 'sourceRepair' || issue.check === 'sourceCorrespondence' ? initial[issue.check] : initial.checks[issue.check]).result === 'violated')

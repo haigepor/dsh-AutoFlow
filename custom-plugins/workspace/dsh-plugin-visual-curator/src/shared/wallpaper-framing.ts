@@ -1,5 +1,5 @@
 /** Source-only framing inspection retains the first observation and every preserved entity requirement. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { wallpaperAdaptedSourceEdgeSchema, wallpaperRoleObservationOutputSchema, type WallpaperFramingObservation } from './wallpaper.ts'
 import { wallpaperSourceFramingMaxDetails, type WallpaperPeripheralFrameAdaptation } from './wallpaper-source-intent.ts'
 
@@ -151,7 +151,8 @@ function snapRectToFrameEdges(box: Rect, edges: readonly FrameEdge[]): Rect {
 
 function verifiedPeripheralFindings(finding: Finding, sourceEdges: readonly FrameEdge[], crops: readonly Crop[], focus?: Rect) {
   const peripheral = finding.frameEdgeAssessments ? finding.frameEdgeAssessments.filter(assessment => assessment.kind === 'peripheral') : finding.peripheralEdges ?? []
-  return peripheral.filter(({ edge, cropImageVersionId }) => {
+  return peripheral.filter(({ edge, detail, cropImageVersionId }) => {
+    if (detail === 'portrait-shoulder-edge' && edge !== 'left' && edge !== 'right') return false
     if (!sourceEdges.includes(edge) || !finding.evidenceImageVersionIds.includes(cropImageVersionId)) return false
     const crop = crops.find(view => view.imageVersionId === cropImageVersionId)?.sourceRect
     if (!crop || !containsFrameEdge(crop, edge)) return false

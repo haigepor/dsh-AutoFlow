@@ -5,10 +5,13 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import sharp from 'sharp'
 import { z } from 'zod'
-import { wallpaperFramingObservationSchema, wallpaperRoleObservationOutputSchema, wallpaperSettingsSchema, wallpaperStateSchema, wallpaperViewSchema, type WallpaperFramingObservation } from '../src/shared/wallpaper.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { type RunId } from '../src/shared/model.ts'
+import { wallpaperFramingObservationSchema, wallpaperRoleObservationOutputSchema, wallpaperSettingsSchema, wallpaperStateSchema, wallpaperViewSchema, wallpaperWorkImage, type WallpaperFramingObservation } from '../src/shared/wallpaper.ts'
 import { resolveWallpaperProcessing, wallpaperRepairPolicySchema } from '../src/shared/wallpaper-policy.ts'
 import { wallpaperFramingDetailRects, wallpaperFramingInspectionSchema, applyWallpaperFramingInspection, wallpaperUnverifiedFramingEdges, wallpaperVerifiedPeripheralEdges } from '../src/shared/wallpaper-framing.ts'
-import { fitWallpaperPlacement, wallpaperGeometry, wallpaperSourceFrameContacts, wallpaperFrameSafetyConflict, WallpaperFramingConflictError } from '../src/shared/wallpaper-geometry.ts'
+import { fitWallpaperPlacement, wallpaperGeometry, wallpaperPositionedLayout, wallpaperSourceContinuationTargets, wallpaperSourceExtensionEdges, wallpaperSourceFrameContacts, wallpaperFrameSafetyConflict, WallpaperFramingConflictError } from '../src/shared/wallpaper-geometry.ts'
+import { wallpaperOriginalScenePrompt, wallpaperSourceContinuationInstructions } from '../src/media/wallpaper-generation.ts'
 import { wallpaperFramingAnnotation } from '../src/media/wallpaper-render.ts'
 import { dataOf, specOf, toJson } from '../src/host/runtime.ts'
 import { wallpaperActualBoundary } from '../src/host/wallpaper-boundary.ts'
@@ -556,4 +559,286 @@ test('whole frame-cropped entity with 1% near-edge rect refines cleanly to parti
   })
   assert.equal(farResult.success, false)
   assert.ok(farResult.error.issues.some(issue => issue.message.includes('right') && issue.message.includes('0 or 1')))
+})
+
+test('bounded portrait-shoulder-edge allows narrow lateral outpaint with realistic instructions while rejecting bottom/top or excessive width gaps', () => {
+  const source = { width: 4000, height: 6000 }
+  const rect = { x: 0, y: 0.02, width: 1, height: 0.98 }
+  const focus = { x: 0.13, y: 0.02, width: 0.74, height: 0.73 }
+  const portrait = wallpaperFramingObservationSchema.parse({
+    ...observation('child-portrait'),
+    mode: 'single',
+    subject: 'Close-up child portrait in natural window light',
+    sourceMedium: 'photograph',
+    objectRoles: [{
+      entityId: 'child', name: '幼童', role: 'primary', safetyClass: 'general',
+      evidence: 'Half-body portrait whose outer shoulder sleeves touch the left and right edges and torso ends at bottom.',
+      rect, sourceEdges: ['left', 'right', 'bottom'],
+      sourceIntent: { framing: 'partial', visibility: 'frame-cropped', preserve: ['Preserve face, ponytail and striped sunlight.'], relationships: [], layoutFocus: focus },
+    }],
+    regions: [{ entityId: 'child', name: '幼童', role: 'subject', safetyClass: 'general', rect }],
+  })
+  const crops = [
+    { imageVersionId: 'left-crop', sourceRect: { x: 0, y: 0, width: 0.5, height: 1 } },
+    { imageVersionId: 'right-crop', sourceRect: { x: 0.5, y: 0, width: 0.5, height: 1 } },
+    { imageVersionId: 'bottom-crop', sourceRect: { x: 0, y: 0.55, width: 1, height: 0.45 } },
+  ]
+  const schema = wallpaperFramingInspectionSchema(portrait, ['left-crop', 'right-crop', 'bottom-crop'], 'verified-v4', crops)
+  // Bottom edge cannot be classified as portrait-shoulder-edge.
+  const illegalBottom = schema.safeParse({
+    version: 'wallpaper-source-framing-v1', imageVersionId: 'child-portrait', result: 'confirmed', reason: 'Test illegal bottom shoulder release.',
+    findings: [{
+      entityId: 'child', rect, sourceEdges: ['left', 'right', 'bottom'], layoutFocus: focus,
+      evidenceImageVersionIds: ['left-crop', 'right-crop', 'bottom-crop'],
+      frameEdgeAssessments: [
+        { edge: 'left', kind: 'peripheral', detail: 'portrait-shoulder-edge', cropImageVersionId: 'left-crop' },
+        { edge: 'right', kind: 'peripheral', detail: 'portrait-shoulder-edge', cropImageVersionId: 'right-crop' },
+        { edge: 'bottom', kind: 'peripheral', detail: 'portrait-shoulder-edge', cropImageVersionId: 'bottom-crop' },
+      ],
+      reason: 'Illegal bottom release.',
+    }],
+  })
+  assert.equal(illegalBottom.success, false)
+
+  const valid = schema.parse({
+    version: 'wallpaper-source-framing-v1', imageVersionId: 'child-portrait', result: 'confirmed', reason: 'Outer shoulder sleeves touch left and right; bottom remains half-body keep-contact.',
+    findings: [{
+      entityId: 'child', rect, sourceEdges: ['left', 'right', 'bottom'], layoutFocus: focus,
+      evidenceImageVersionIds: ['left-crop', 'right-crop', 'bottom-crop'],
+      frameEdgeAssessments: [
+        { edge: 'left', kind: 'peripheral', detail: 'portrait-shoulder-edge', cropImageVersionId: 'left-crop' },
+        { edge: 'right', kind: 'peripheral', detail: 'portrait-shoulder-edge', cropImageVersionId: 'right-crop' },
+        { edge: 'bottom', kind: 'keep-contact' },
+      ],
+      reason: 'Verified lateral shoulder edges and bottom half-body cut.',
+    }],
+  })
+  const adaptations = wallpaperVerifiedPeripheralEdges(portrait, valid.findings, crops)
+  assert.deepEqual(adaptations, [
+    { entityId: 'child', edge: 'left', detail: 'portrait-shoulder-edge' },
+    { entityId: 'child', edge: 'right', detail: 'portrait-shoulder-edge' },
+  ])
+
+  const boundedSettings = wallpaperSettingsSchema.parse({
+    compositionPolicy: { version: 'category-aware-v2', generalFillRatio: 0.92 },
+    repairPolicy: { mode: 'repair-when-needed' },
+    sourceFrameRepair: { enabled: true, marginPixels: 128 },
+    processing: resolveWallpaperProcessing(),
+    sourceIntentPolicy: {
+      version: 'source-intent-v2', alignment: 'subject-fill-v1', wholeSubjectSafety: 'extrema-v3', peripheralFrameAdaptation: 'verified-v4',
+      portraitShoulderOutpaint: { maxSingleSideWidthRatio: 0.1, maxTotalWidthRatio: 0.2 },
+      fill: { safeOccupancy: 0.86, minimumRetainedAxis: 0.4, maximumCenterDrift: 0.08, relativeLayout: {} },
+    },
+  })
+  const placement = fitWallpaperPlacement(source, portrait, boundedSettings, 'subject-first-v2', [], boundedSettings.sourceIntentPolicy, adaptations)
+  assert.equal(Math.round(placement.top + source.height * placement.scale), boundedSettings.height, 'Bottom half-body cut stays anchored to canvas bottom')
+  assert.deepEqual(placement.adaptedSourceEdges, adaptations)
+  // Portrait shoulder edge must not add 128px extension margin during placement, while still surfacing in continuation targets.
+  const plan = { ...portrait, placement }
+  assert.deepEqual(wallpaperSourceExtensionEdges(plan, boundedSettings, boundedSettings.sourceIntentPolicy), [])
+  const targets = wallpaperSourceContinuationTargets(plan, boundedSettings, source, boundedSettings.sourceIntentPolicy)
+  assert.equal(targets.length, 2)
+  assert.ok(targets.every(target => target.disposition === 'interior' && target.detail === 'portrait-shoulder-edge' && (target.gapWidthRatio ?? 0) > 0.08 && (target.gapWidthRatio ?? 0) <= 0.1))
+
+  const continuationPrompt = wallpaperSourceContinuationInstructions(targets)
+  assert.match(continuationPrompt, /幼童的左侧（约9\.0%画宽）、幼童的右侧（约9\.0%画宽）/)
+  assert.match(continuationPrompt, /严禁凭空延展或新画前臂、手肘、手掌/)
+  assert.match(continuationPrompt, /浅景深自然虚化/)
+  const scenePrompt = wallpaperOriginalScenePrompt(plan, boundedSettings, wallpaperPositionedLayout(plan, source, boundedSettings, boundedSettings.sourceIntentPolicy), undefined, 'focal-target-v3', [], undefined, source)
+  assert.match(scenePrompt, /幼童的左侧（约9\.0%画宽）、幼童的右侧（约9\.0%画宽）/)
+
+  // Tightening the configured ceiling below the required 9% single-side / 18% total width gap rejects the adaptation.
+  const strictSettings = wallpaperSettingsSchema.parse({
+    ...boundedSettings,
+    sourceIntentPolicy: {
+      ...boundedSettings.sourceIntentPolicy!,
+      portraitShoulderOutpaint: { maxSingleSideWidthRatio: 0.06, maxTotalWidthRatio: 0.12 },
+    },
+  })
+  assert.throws(() => fitWallpaperPlacement(source, portrait, strictSettings, 'subject-first-v2', [], strictSettings.sourceIntentPolicy, adaptations), WallpaperFramingConflictError)
+})
+
+test('wallpaper-continue replanCurrent resets one framing-blocked image in place with current rules while keeping passed images intact', async t => {
+  const f = await serviceFixture()
+  t.after(f.cleanup)
+  await f.service.initialize()
+  const fileA = join(f.root, 'passed-portrait.png'), fileB = join(f.root, 'blocked-portrait.png')
+  await writeFile(fileA, await sharp({ create: { width: 1200, height: 1800, channels: 3, background: '#5b7268' } }).png().toBuffer())
+  await writeFile(fileB, await sharp({ create: { width: 1200, height: 1800, channels: 3, background: '#8a684e' } }).png().toBuffer())
+  const started = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', {
+    operationId: 'replan-current-seed', name: 'Replan current test',
+    source: { kind: 'local', files: [{ path: fileA, name: 'passed-portrait.png' }, { path: fileB, name: 'blocked-portrait.png' }] },
+  }))
+  await f.jobs.drain()
+  const run = f.domain.require('run', started.runId)
+  const data = dataOf(run), state = wallpaperStateSchema.parse(data.checkpoint.wallpaper)
+  const [first, second] = state.items
+  assert.ok(first && second)
+  first.status = 'passed'; first.originalId = first.imageVersionId
+  second.status = 'needs-review'; second.originalId = second.imageVersionId; second.failedStep = 'planning'; second.reason = 'source-framing-conflict'; second.edits = 2
+  second.framingConflict = {
+    version: 'source-framing-review-v1',
+    observation: observation(second.imageVersionId),
+    diagnostics: { version: 'source-framing-conflict-v1', edges: ['left', 'right', 'bottom'], minimumScale: 0.46, maximumScale: 0.41, limits: [] },
+    resolution: 'blocked',
+    inspection: { requestId: `${run.id}:${second.imageVersionId}:framing:1`, status: 'resolved', detailIds: ['detail-1'], reason: 'Old frozen framing conflict' },
+  }
+  const spec = specOf(run), oldSettings = wallpaperSettingsSchema.parse(spec.fixed.wallpaper)
+  if (oldSettings.sourceIntentPolicy?.alignment === 'subject-fill-v1') delete oldSettings.sourceIntentPolicy.portraitShoulderOutpaint
+  await f.repository.commit({
+    aggregateId: `run:${run.id}`, expectedRevision: run.revision, operationId: 'seed-settled-conflict', request: {},
+    records: [{ ...run, revision: run.revision + 1, status: 'completed', spec: toJson({ ...spec, fixed: { ...spec.fixed, wallpaper: toJson(oldSettings) } }), data: toJson({ ...data, checkpoint: { ...data.checkpoint, wallpaper: toJson(state) } }) }],
+    state: { runId: run.id },
+  })
+  const continued = z.object({ runId: z.string() }).parse(await f.action('wallpaper-continue', {
+    runId: run.id, operationId: 'replan-second-image',
+    replanCurrent: { scope: 'image', imageVersionId: second.imageVersionId },
+  }))
+  const nextRun = f.domain.require('run', continued.runId)
+  const nextSpec = specOf(nextRun)
+  const nextSettings = wallpaperSettingsSchema.parse(nextSpec.fixed.wallpaper)
+  assert.equal(nextSettings.sourceIntentPolicy?.alignment, 'subject-fill-v1')
+  assert.deepEqual(nextSettings.sourceIntentPolicy.portraitShoulderOutpaint, { maxSingleSideWidthRatio: 0.1, maxTotalWidthRatio: 0.2 })
+  const nextPrompts = z.object({ framing: z.object({ text: z.string() }) }).parse(nextSpec.fixed.prompts)
+  assert.match(nextPrompts.framing.text, /portrait-shoulder-edge/)
+  const nextInitial = wallpaperStateSchema.parse(nextSpec.fixed.initialWallpaperState)
+  assert.equal(nextInitial.items[0]?.status, 'passed', 'Other passed images remain untouched in place')
+  assert.equal(nextInitial.items[1]?.status, 'queued')
+  assert.equal(nextInitial.items[1]?.framingConflict, undefined)
+  assert.equal(nextInitial.items[1]?.edits, 0)
+  assert.deepEqual(nextInitial.items[1]?.attempts, [])
+  assert.equal(nextSpec.fixed.completeCanvasInputPolicy, 'positioned-master-v1')
+  assert.equal(wallpaperWorkImage(nextSpec.input), second.imageVersionId)
+})
+
+test('replanCurrent retains passed qualifications across policy updates, chained continues, and recovers falsely downgraded ancestors', async t => {
+  const f = await serviceFixture()
+  t.after(f.cleanup)
+  f.service.config.wallpaper.processing = resolveWallpaperProcessing()
+  f.service.config.wallpaper.repairPolicy = wallpaperRepairPolicySchema.parse({})
+  f.service.config.wallpaper.decision = { version: 'wallpaper-decision-v1', enabled: false, maxRoundsPerImage: 2, maxDetailRequests: 1 }
+  // Start run with an older policy so replanCurrent triggers a real directPolicy + settings change.
+  const fileA = join(f.root, 'passed-full.png'), fileB = join(f.root, 'blocked-portrait.png')
+  await writeFile(fileA, await sharp({ create: { width: 1845, height: 3280, channels: 3, background: '#182430' } }).png().toBuffer())
+  await writeFile(fileB, await sharp({ create: { width: 1200, height: 1800, channels: 3, background: '#8a684e' } }).png().toBuffer())
+  let allowSecondPlan = false
+  const send = f.http.request.bind(f.http)
+  f.http.request = async (url, request) => {
+    if (!url.startsWith('https://vision.example.test')) return send(url, request)
+    const messages = z.object({ messages: z.array(z.object({ role: z.string(), content: z.union([z.string(), z.array(z.object({ text: z.string().optional() }).passthrough())]) })) }).parse(JSON.parse(Buffer.from(request.body ?? []).toString('utf8'))).messages
+    const content = messages.find(message => message.role === 'user')?.content
+    assert.ok(Array.isArray(content))
+    const text = content[0]?.text; assert.ok(text)
+    const rawDescriptor = JSON.parse(text)
+    const descriptor = z.object({ input: z.object({ operation: z.string(), images: z.array(z.object({ imageVersionId: z.string(), role: z.string() })), usage: z.unknown() }), outputSchema: z.object({ properties: z.record(z.string(), z.unknown()), required: z.array(z.string()).optional() }).passthrough() }).parse(rawDescriptor)
+    const original = descriptor.input.images.find(image => image.role === 'wallpaper-original'); assert.ok(original)
+    const actual = descriptor.input.images.find(image => image.role === 'actual-wallpaper')
+    const safeRect = { x: 0.15, y: 0.34, width: 0.7, height: 0.46 }
+    const cleanPlan = {
+      version: 1, imageVersionId: original.imageVersionId, mode: 'single', subject: 'Centered portrait',
+      evidence: 'The subject fits inside the safe area.', priorities: [], anchors: [], truncations: [], uncertainties: [],
+      objectRoles: [{ entityId: 'person', name: 'Person', role: 'primary', safetyClass: 'general', evidence: 'Full subject inside safe area', rect: safeRect, sourceEdges: [], sourceIntent: { framing: 'whole', visibility: 'visible', preserve: ['Keep subject intact'], relationships: [] } }],
+      regions: [{ entityId: 'person', name: 'Person', role: 'subject', safetyClass: 'general', rect: safeRect }],
+      sourceMedium: 'photograph', reason: 'Clean 9:16 portrait', editPrompt: 'Keep the original intact.',
+    }
+    let output: object
+    if (descriptor.outputSchema.required?.includes('measurements')) {
+      output = z.record(z.string(), z.unknown()).parse(wallpaperFixtureResponse(descriptor, cleanPlan, f.repository.list('imageVersion')))
+    } else if (descriptor.input.operation === 'wallpaper-review' && actual) {
+      output = z.record(z.string(), z.unknown()).parse(wallpaperFixtureResponse(descriptor, {
+        reviewVersion: 'wallpaper-review-source-v4',
+        protocol: 'practical-v1',
+        sourceImageVersionId: original.imageVersionId,
+        outputImageVersionId: actual.imageVersionId,
+        mode: 'single',
+        subject: 'Centered portrait',
+        actualLayout: { regions: [{ name: 'Person', entityId: 'person', role: 'subject', scope: 'core', rect: safeRect }] },
+        defects: [],
+        uncertainties: [],
+        ...(descriptor.outputSchema.required?.includes('sourceMeasurements')
+          ? { sourceMeasurements: { sourceImageVersionId: original.imageVersionId, measurements: [{ entityId: 'person', result: 'measured', rect: safeRect, reason: 'Visible subject in source.' }] } }
+          : {}),
+      }, f.repository.list('imageVersion')))
+    } else if (!allowSecondPlan && f.domain.require('imageVersion', original.imageVersionId).geometry.width === 1200) {
+      output = z.record(z.string(), z.unknown()).parse(wallpaperFixtureResponse(descriptor, observation(original.imageVersionId), f.repository.list('imageVersion')))
+    } else if ('findings' in descriptor.outputSchema.properties) {
+      output = { version: 'wallpaper-source-framing-v1', imageVersionId: original.imageVersionId, result: 'confirmed', reason: 'Blocked', findings: [] }
+    } else {
+      output = z.record(z.string(), z.unknown()).parse(wallpaperFixtureResponse(descriptor, {
+        ...cleanPlan,
+        ...('actionPartIds' in descriptor.outputSchema.properties ? { actionPartIds: [] } : {}),
+        ...('presentationAssessments' in descriptor.outputSchema.properties ? { presentationAssessments: [{ entityId: 'person', kind: 'independent', evidence: 'Single subject' }] } : {}),
+        ...('handAssessments' in descriptor.outputSchema.properties ? { handAssessments: [{ entityId: 'person', kind: 'person', left: { kind: 'ordinary' }, right: { kind: 'ordinary' } }] } : {}),
+      }, f.repository.list('imageVersion')))
+    }
+    return { status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify(output) }, finish_reason: 'stop' }] })) }
+  }
+  await f.service.initialize()
+  const started = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', {
+    operationId: 'replan-retain-seed', name: 'Replan retain test',
+    source: { kind: 'local', files: [{ path: fileA, name: 'passed-full.png' }, { path: fileB, name: 'blocked-portrait.png' }] },
+  }))
+  await f.jobs.drain()
+  const runA = f.domain.require('run', started.runId)
+  const stateA = wallpaperStateSchema.parse(dataOf(runA).checkpoint.wallpaper)
+  assert.equal(stateA.items[0]?.status, 'passed', stateA.items[0]?.reason)
+  assert.notEqual(stateA.items[1]?.status, 'passed')
+
+  // Mutate config so replanCurrent produces a genuinely different directPolicy + settings from runA.
+  f.service.config.wallpaper.sourceIntentPolicy = {
+    version: 'source-intent-v2', minimumSubjectScaleRatio: 0.9, alignment: 'subject-fill-v1', wholeSubjectSafety: 'extrema-v3', peripheralFrameAdaptation: 'verified-v4',
+    outlineVerification: 'native-crops-v1', boundaryInspection: 'projected-crop-v1',
+    portraitShoulderOutpaint: { maxSingleSideWidthRatio: 0.08, maxTotalWidthRatio: 0.16 },
+    fill: { safeOccupancy: 0.86, minimumRetainedAxis: 0.4, maximumCenterDrift: 0.08, relativeLayout: { minimumRelativeScaleRatio: 0.72, minimumWholeAspectRatio: 0.7 } },
+  }
+  const secondId = stateA.items[1]!.imageVersionId
+  const replanned = z.object({ runId: z.string() }).parse(await f.action('wallpaper-continue', {
+    runId: runA.id, operationId: 'replan-retain-image2',
+    replanCurrent: { scope: 'image', imageVersionId: secondId },
+  }))
+  await f.jobs.drain()
+  const runB = f.domain.require('run', replanned.runId)
+  const stateB = wallpaperStateSchema.parse(dataOf(runB).checkpoint.wallpaper)
+  assert.equal(specOf(runB).fixed.completeCanvasInputPolicy, 'positioned-master-v1')
+  assert.equal(stateB.items[0]?.status, 'passed', `Passed item must stay passed after replanCurrent, got ${stateB.items[0]?.status}: ${stateB.items[0]?.reason}`)
+  assert.equal(stateB.items[0]?.errorCode, undefined)
+  const selectionB = f.repository.listIn(`run:${runB.id}`, 'selection').find(row => row.runId === runB.id && row.imageVersionId === stateB.items[0]?.attempts.at(-1)?.outputId)
+  assert.ok(selectionB, 'Reused selection must be recorded on the replanCurrent child run')
+  const assessmentB = f.repository.get('assessment', selectionB.assessmentId)
+  assert.equal(z.object({ reusedQualification: z.object({ policyRunId: z.string() }) }).parse(assessmentB?.data).reusedQualification.policyRunId, runA.id)
+
+  // A subsequent plain continue on runB must also keep the policy-retained item passed.
+  const continued = z.object({ runId: z.string() }).parse(await f.action('wallpaper-continue', {
+    runId: runB.id, operationId: 'replan-retain-plain-continue',
+  }))
+  await f.jobs.drain()
+  const runC = f.domain.require('run', continued.runId)
+  const stateC = wallpaperStateSchema.parse(dataOf(runC).checkpoint.wallpaper)
+  assert.equal(stateC.items[0]?.status, 'passed', `Chained continue must retain passed item, got ${stateC.items[0]?.status}: ${stateC.items[0]?.reason}`)
+
+  // Simulate a prior broken replan-current run where item 0 was falsely downgraded to technical-failed / reference-unavailable.
+  const brokenState = structuredClone(stateB)
+  brokenState.items[0]!.status = 'technical-failed'
+  brokenState.items[0]!.failedStep = 'reviewing'
+  brokenState.items[0]!.errorCode = 'reference-unavailable'
+  brokenState.items[0]!.reason = 'The saved passing result has no matching review and selection evidence. Review this image before continuing.'
+  const runBData = dataOf(runB), runBSpec = specOf(runB)
+  const brokenRunId = brandString<RunId>('broken-replan-run-1')
+  const brokenStamp = new Date(Date.now() + 60_000).toISOString()
+  await f.repository.commit({
+    aggregateId: `run:${brokenRunId}`, expectedRevision: 0, operationId: 'seed-broken-replan', request: {},
+    records: [{ ...runB, id: brokenRunId, revision: 1, status: 'completed', createdAt: brokenStamp, spec: toJson({ ...runBSpec, input: { ...runBSpec.input, continuationOf: runC.id }, fixed: { ...runBSpec.fixed, completeCanvasInputPolicy: 'sole-original-v1' } }), data: toJson({ ...runBData, checkpoint: { ...runBData.checkpoint, wallpaper: toJson(brokenState) } }) }],
+    state: { runId: brokenRunId },
+  })
+  allowSecondPlan = true
+  const recovered = z.object({ runId: z.string() }).parse(await f.action('wallpaper-continue', {
+    runId: brokenRunId, operationId: 'recover-from-broken-replan',
+    replanCurrent: { scope: 'unresolved' },
+  }))
+  await f.jobs.drain()
+  const runD = f.domain.require('run', recovered.runId)
+  const stateD = wallpaperStateSchema.parse(dataOf(runD).checkpoint.wallpaper)
+  assert.equal(specOf(runD).fixed.completeCanvasInputPolicy, 'positioned-master-v1', 'Recovery repairs completeCanvasInputPolicy')
+  assert.equal(stateD.items[0]?.status, 'passed', `Broken ancestor item must be recovered to passed, got ${stateD.items[0]?.status}: ${stateD.items[0]?.reason}`)
+  assert.equal(stateD.items[0]?.attempts.at(-1)?.outputId, stateA.items[0]?.attempts.at(-1)?.outputId, 'Recovered item must reuse its original passing output without regenerating')
 })

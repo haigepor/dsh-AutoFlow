@@ -1,5 +1,5 @@
 /** Source observations retain framing and appearance independently of later editing permission. */
-import { z } from 'zod'
+import * as z from 'zod'
 
 /** Independent source-outline measurements for crops extending to the original frame. */
 export const wallpaperSourceOutlinePrompt = {
@@ -53,7 +53,7 @@ export const wallpaperSourceFramingPromptV4 = {
   version: 'wallpaper-source-framing-v1' as const,
   text: `只复核完整原图和本次真实局部裁片。保留已给出的实体、角色、媒介、要求和关系，不能编辑或生成。result为confirmed、corrected或uncertain。每个受保护entityId恰好填写一个finding，rect与layoutFocus使用完整原图归一化坐标。evidenceImageVersionIds至少引用一个本次实际裁片，reason简述像素依据。
 先对照四条真实画框修正sourceEdges，只保留该实体的真实画框截断。裁片边缘或近边背景不足以证明原图截断。edgeCrops列出每张裁片在原图中的坐标及包含的真实画框方向。
-逐个sourceEdges方向填写一行frameEdgeAssessments，不能留空或漏评。若裁片清楚显示接触处只有非关键外缘，且核对完整原图后主体核心与关键动作完整可辨，选择peripheral，填写命中的edge、detail及cropImageVersionId，并在evidenceImageVersionIds引用同一裁片。允许的detail为非关键枝叶末梢foliage-tip、织物边沿clothing-edge、现有细天线末端thin-appendage、同一太阳翼的外围重复板面repeat-structure-edge。不要因同一主体另一边必须保持裁切，就把本边一起保留。例如侧边只切到衣袖外层布料，头、手及动作轮廓仍完整时，单独把侧边记为peripheral；有意的下方半身取景记keep-contact。含脸、手、动作相关肢体、乐器、汽车结构、主环或主体舱段等关键内容的接触应填keep-contact。裁片不足以辨认接触内容时填uncertain，继续保留该原图裁切。没有真实截断的实体才填[]。
+逐个sourceEdges方向填写一行frameEdgeAssessments，不能留空或漏评。若裁片清楚显示接触处只有非关键外缘，且核对完整原图后主体核心与关键动作完整可辨，选择peripheral，填写命中的edge、detail及cropImageVersionId，并在evidenceImageVersionIds引用同一裁片。允许的detail为非关键枝叶末梢foliage-tip、织物边沿clothing-edge、人像侧边最外侧肩袖外缘portrait-shoulder-edge、现有细天线末端thin-appendage、同一太阳翼的外围重复板面repeat-structure-edge。不要因同一主体另一边必须保持裁切，就把本边一起保留。例如侧边只切到衣袖外层布料，头、手及动作轮廓仍完整时，单独把侧边记为peripheral（clothing-edge）；若人像的left或right侧边切到衣物肩线或上臂最外侧边缘，且完整头部、五官、手掌与动作关键手臂均未触边、无需凭空补画前臂或手掌时，可仅将该left或right侧边记为peripheral（portrait-shoulder-edge），具体允许的外扩幅度上限由Host按画宽比例硬算裁决。严禁对top或bottom使用portrait-shoulder-edge；有意的下方半身取景必须记keep-contact。含脸、手、动作相关肢体、乐器、汽车结构、主环或主体舱段等关键内容的接触，或左右躯干大幅切出画框时应填keep-contact。裁片不足以辨认接触内容时填uncertain，继续保留该原图裁切。没有真实截断的实体才填[]。
 普通primary的partial或close-up必须量layoutFocus，覆盖该实体有意义的完整头部、动作与主体结构，不能将同一实体的核心缩短，也不能把独立乐器、陪衬或空白并入人物核心。若原先标whole却frame-cropped，且每条实际截断均有peripheral裁片证据，则在保留完整rect及sourceEdges的同时量出里面未被截断的可见核心，并让焦点与所有已确认外缘有距离。例如大型轨道设施的核心包含主环、舱段、枢纽与必需连接，远端重复翼板由完整rect保留。任何一边仍须保留或无法证实、普通取景完整、汽车或单列关键部件时，继续使用其完整范围。保持原有可见事实，不补画未见部位，不用放大或缩框来规避几何要求。
 花束的花头与主要枝干完整、仅外围枝叶末端被真实画框截断时，应依据局部连接与全图确认是否属于foliage-tip，不因枝叶与花束相连就一律keep-contact。保留花束的primary身份、完整可见rect和真实sourceEdges；layoutFocus用于标明完整核心，不能替代枝叶的真实轮廓。peripheral表示允许后续生成阶段在授权范围内自然续接该末端，不是忽略叶片或把它降为背景。这里“不补画”只约束本次原图观察；修复任务可在Host预留的空间和蒙版内沿已有枝叶补出可信延续，保持花头数量、连接、景深和健康细节。无法辨认的关键枝干仍填uncertain，不据此补造整束花。`,
 }
@@ -132,7 +132,7 @@ editPrompt用2至4句简述本图编辑目标、原有媒介和必须保持的�
 未知身份或未知关键结构在uncertainties中说明具体部位与缺少的像素依据，保持待复核。已确认真实损伤在sourceAssessment和editPrompt说明部位、证据与处理限制，不把已知损伤改写成未知；它仍须遵守冻结编辑权限，不能因写了damaged就无条件补画、重新生图或声称已修复。`
 
 /** Review the source edges verified by the original-pixel inspection. */
-export const wallpaperPeripheralFrameReviewInstructions = 'usage.sourceEdgeContinuation.adaptedSourceEdges若非空，仅允许列表指定实体和方向的已确认外缘细节自然收束。对照真实像素核对原有头部、姿态、遮挡、可见肢体与关键结构完整，且此处没有新肢体、机械部件、重复阵列、背景插块、硬边或不自然截断。其余原有取景边仍按原图核对。'
+export const wallpaperPeripheralFrameReviewInstructions = 'usage.sourceEdgeContinuation.adaptedSourceEdges若非空，仅允许列表指定实体和方向的已确认外缘细节自然收束；当detail为portrait-shoulder-edge时，仅允许清单内人像的left或right侧边在窄幅内自然柔和收拢肩线与衣袖外缘并延续原有光照、图案与浅景深虚化。对照真实像素核对原有头部、五官、姿态、遮挡、可见肢体与关键结构完整，且此处没有新生成的前臂、手肘、手掌、新肢体、畸形拉宽的肩宽、机械部件、重复阵列、背景插块、锐度突兀、硬边或不自然截断。其余原有取景边（含人物半身底边）仍按原图核对。'
 
 /** Final review checks the original view and visible relations independently of geometric fit. */
 const sourceIntentReviewText = (completeOutline: boolean) => `本任务启用原图取景保护。对照wallpaper-original和actual-wallpaper逐实体核对冻结的sourceIntent与sourceMedium。

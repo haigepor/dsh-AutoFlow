@@ -34,6 +34,29 @@ export interface WallpaperConfirmedSourceSide {
 
 const sideCoordinate = (rect: WallpaperObjectRole['rect'], edge: Target['edge']) => edge === 'left' ? rect.x : edge === 'top' ? rect.y : edge === 'right' ? rect.x + rect.width : rect.y + rect.height
 
+/** Collect source-frame contacts already confirmed as `keep-contact` by a native framing inspection so the subsequent outline pass never re-measures and contradicts those verified cuts.
+ * @param objectRoles Current observation roles after applying framing inspection.
+ * @param findings Native framing inspection findings carrying per-edge assessments.
+ * @returns Set of `${entityId}:${edge}` keys confirmed as `keep-contact`.
+ */
+export function wallpaperFramingConfirmedKeepContacts(
+  objectRoles: WallpaperPlan['objectRoles'],
+  findings: readonly { entityId: string; frameEdgeAssessments?: readonly { edge: Target['edge']; kind: 'keep-contact' | 'peripheral-adapt' }[] | undefined }[],
+): Set<string> {
+  const confirmed = new Set<string>()
+  if (!objectRoles?.length) return confirmed
+  for (const finding of findings) {
+    const object = objectRoles.find(candidate => candidate.entityId === finding.entityId)
+    if (!object) continue
+    for (const assessment of finding.frameEdgeAssessments ?? []) {
+      if (assessment.kind === 'keep-contact' && object.sourceEdges.includes(assessment.edge)) {
+        confirmed.add(`${finding.entityId}:${assessment.edge}`)
+      }
+    }
+  }
+  return confirmed
+}
+
 /**
  * @param current Source observation corrected by a successful native framing inspection.
  * @param prior Measured source facts before that inspection; unresolved semantics do not invalidate measured pixels.
