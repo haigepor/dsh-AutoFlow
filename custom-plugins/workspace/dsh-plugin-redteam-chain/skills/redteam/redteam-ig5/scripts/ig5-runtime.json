@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "purpose": "Pinned sources for the IG5 engine runtime this package does not vendor. The data lanes (crypto, protocol, package) need none of it; the engine lanes (decompile, funcs, strings, dbg) need exactly one of these packs.",
+  "destination": {
+    "default": "%USERPROFILE%\\.ig5\\runtimes",
+    "acceptedByDiscovery": [
+      "<pluginRoot>/ig5/runtimes",
+      "%USERPROFILE%\\.ig5\\runtimes",
+      "%USERPROFILE%\\.dsh\\plugins\\dsh-infinite-gen-5\\runtimes"
+    ],
+    "override": "IG5_RUNTIME_ROOT"
+  },
+  "sources": [
+    {
+      "id": "minglink",
+      "label": "Minglink — primary, upstream of this vendored copy",
+      "repository": "Minglink/dsh-infinite-gen-5",
+      "release": "v1.6.0",
+      "assetName": "IG5-1.6.0-Windows-x64-portable.zip",
+      "assetBytes": 434770742,
+      "assetSha256": "878b79fdbd6eaefca2c6fad1d7157e9a779fecae0f8ff574502678e011d1fd54",
+      "verifiedOn": "2026-12-06",
+      "verifiedBy": "GitHub Releases API: asset size and digest fields"
+    },
+    {
+      "id": "haigepor",
+      "label": "haigepor — fallback mirror; a fork of the repository above",
+      "repository": "haigepor/dsh-infinite-gen-5",
+      "release": "latest",
+      "assetName": null,
+      "assetBytes": null,
+      "assetSha256": null,
+      "verifiedOn": "2026-12-06",
+      "verifiedBy": "GitHub Releases API returned an empty list and has_downloads=false",
+      "note": "A source mirror only until this fork publishes release assets. Its default branch carries the same commit as the primary at the time of this record. When it does publish, fill assetName, assetBytes, and assetSha256 from its own release so a download from it is verified against a digest rather than trusted for being on GitHub."
+    }
+  ],
+  "sourceInstallDonor": {
+    "note": "ig5/scripts/distribution.json pins a different artifact: the 1.0.0 native runtime donor that ig5/scripts/bootstrap_distribution.ps1 fetches for a source checkout. That path hard rejects any repository other than Minglink and any tag outside v1.0.0-*, so it is not this ladder and does not follow the fallback. A release-zip install skips it entirely.",
+    "repository": "Minglink/dsh-infinite-gen-5",
+    "releaseTag": "v1.0.0-dsh021-20261010",
+    "assetName": "IG5-1.0.0-Windows-x64-dsh021-full-20261010.zip",
+    "assetBytes": 1064580056
+  }
+}

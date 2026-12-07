@@ -41,7 +41,7 @@ const loadedSkills = [
   { name: 'office', bytes: 1317 },
 ]
 
-it('uses the private readiness Cookie for every packaged runtime HTTP probe', async () => {
+it.each(['healthy', 'broken', 'missing'] as const)('uses private authenticated runtime probes and checks the %s redteam preset', async (presetState) => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-smoke-auth-'))
   const ctx = new Context()
   onTestFinished(async () => {
@@ -77,10 +77,11 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as
       else if (path === '/desktop-smoke-install') response.end('{}')
       else if (path === '/desktop-smoke-installed') response.end('installed plugin ready')
       else if (path === '/desktop-smoke-skills') response.end(JSON.stringify(loadedSkills))
-      else if (path?.startsWith('/desktop-smoke-office/')) response.end('%PDF-1.7\nfixture\n%%EOF')
-      else if (path?.startsWith('/desktop-smoke-office-operations/')) response.end(JSON.stringify({
-        images: ['89504e470d0a1a0a'], converted: '504b0304', recalculated: path.endsWith('/xlsx') ? '504b0304' : null,
-      }))
+      else if (path === '/desktop-smoke-presets') response.end(JSON.stringify(presetState === 'missing' ? []
+        : [{ id: 'redteam', ...(presetState === 'broken' ? { broken: 'persona: Invalid or unexpected token' } : {}) }]))
+      else if (path?.endsWith('/to-pdf')) response.end('%PDF-1.7\nfixture\n%%EOF')
+      else if (path?.endsWith('/render-images')) response.end('["89504e470d0a1a0a"]')
+      else if (path?.startsWith('/desktop-smoke-office/')) response.end(Buffer.from('504b0304', 'hex'))
       else response.writeHead(404).end()
     },
   }))
@@ -106,11 +107,22 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as
     return { stdout: '', stderr: '' }
   })
   vi.spyOn(console, 'log').mockImplementation(() => {})
-  await smokeDesktopRuntime(join(root, 'payload'), process.execPath, runtime, {}, resources)
+  const smoke = smokeDesktopRuntime(join(root, 'payload'), process.execPath, runtime, {}, resources)
+  if (presetState !== 'healthy') {
+    await expect(smoke).rejects.toThrow(`desktop runtime: redteam preset is not loadable: ${presetState === 'broken' ? 'persona: Invalid or unexpected token' : 'missing declaration'}`)
+    expect(requests.at(-1)?.path).toBe('/desktop-smoke-presets')
+    expect(requests.every(request => request.cookie === cookie)).toBe(true)
+    expect(boundary.stop).toHaveBeenCalledOnce()
+    expect(existsSync(smokeHome!)).toBe(false)
+    return
+  }
+  await smoke
   expect(requests.map(request => request.path)).toEqual([
-    '/', '/desktop-smoke', '/desktop-smoke-install', '/desktop-smoke-installed', '/desktop-smoke-skills',
-    '/desktop-smoke-office/docx', '/desktop-smoke-office/xlsx', '/desktop-smoke-office/pptx',
-    '/desktop-smoke-office-operations/docx', '/desktop-smoke-office-operations/xlsx', '/desktop-smoke-office-operations/pptx',
+    '/', '/desktop-smoke', '/desktop-smoke-install', '/desktop-smoke-installed', '/desktop-smoke-skills', '/desktop-smoke-presets',
+    '/desktop-smoke-office/docx/to-pdf', '/desktop-smoke-office/xlsx/to-pdf', '/desktop-smoke-office/pptx/to-pdf',
+    '/desktop-smoke-office/docx/render-images', '/desktop-smoke-office/docx/to-odt',
+    '/desktop-smoke-office/xlsx/render-images', '/desktop-smoke-office/xlsx/to-ods', '/desktop-smoke-office/xlsx/recalculate',
+    '/desktop-smoke-office/pptx/render-images', '/desktop-smoke-office/pptx/to-odp',
   ])
   expect(requests.every(request => request.cookie === cookie)).toBe(true)
   expect(boundary.stop).toHaveBeenCalledOnce()
@@ -171,11 +183,14 @@ it.each([
     if (address === null || typeof address === 'string') throw new Error('Office fixture requires a TCP listener')
     const smoke = smokeOfficeOperations(`http://127.0.0.1:${address.port}`, '', 5_000)
     if (broken) {
+      const renderFailure: unknown = expect.stringContaining('Office xlsx/render-images failed')
+      const engineTimeout: unknown = expect.stringContaining('LibreOffice image rendering timed out')
+      const conversionFailure: unknown = expect.stringContaining('Office xlsx/to-ods failed')
       await expect(smoke).rejects.toMatchObject({
         name: 'AggregateError',
         errors: [
-          { message: expect.stringContaining('Office xlsx/render-images failed'), cause: { message: expect.stringContaining('LibreOffice image rendering timed out') } },
-          { message: expect.stringContaining('Office xlsx/to-ods failed'), cause: { message: 'invalid Office ZIP signature' } },
+          { message: renderFailure, cause: { message: engineTimeout } },
+          { message: conversionFailure, cause: { message: 'invalid Office ZIP signature' } },
         ],
       })
     } else {
@@ -239,9 +254,10 @@ it.each([
     if (address === null || typeof address === 'string') throw new Error('Office fixture requires a TCP listener')
     const smoke = smokeOfficeOperations(`http://127.0.0.1:${address.port}`, '', 5_000, retry)
     if (failure) {
+      const operationFailure: unknown = expect.stringContaining(laterTimeout ? 'Office pptx/to-odp failed' : 'Office xlsx/recalculate failed')
       await expect(smoke).rejects.toMatchObject({
         name: 'AggregateError',
-        errors: [{ message: expect.stringContaining(laterTimeout ? 'Office pptx/to-odp failed' : 'Office xlsx/recalculate failed'), cause: { message: failure } }],
+        errors: [{ message: operationFailure, cause: { message: failure } }],
       })
     } else {
       await expect(smoke).resolves.toBeUndefined()

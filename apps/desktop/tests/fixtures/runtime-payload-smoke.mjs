@@ -92,6 +92,37 @@ async function checkSearch() {
   assert.equal(run(['--files', '--glob', name, '.']), `./${name}`)
 }
 
+/** Exercise the shipped MCP launcher and data tools with the packaged Electron runtime. */
+async function checkIg5() {
+  const { Client } = await import(pathToFileURL(requireRuntime.resolve('@modelcontextprotocol/client')).href)
+  const { StdioClientTransport } = await import(pathToFileURL(requireRuntime.resolve('@modelcontextprotocol/client/stdio')).href)
+  const plugin = dirname(requireRuntime.resolve('dsh-plugin-redteam-chain/package.json'))
+  const home = join(scratch, 'ig5-home')
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(?:path|systemroot|windir|comspec|pathext|temp|tmp)$/iu.test(name)))
+  const transport = new StdioClientTransport({ command: process.execPath,
+    args: [join(plugin, 'ig5-mcp.mjs'), '--toolset', 'core', '--home', home,
+      '--runtime-root', join(scratch, 'absent-ig5-runtime'), '--no-ui-bridge'],
+    cwd: scratch, env: { ...env, ELECTRON_RUN_AS_NODE: '1', IG5_HOME: home },
+  })
+  const client = new Client({ name: 'desktop-ig5-smoke', version: '1.0.0' })
+  try {
+    await client.connect(transport)
+    const names = (await client.listTools()).tools.map(tool => tool.name)
+    assert.equal(names.length, 13)
+    for (const name of ['ig5_crypto', 'ig5_protocol', 'ig5_package']) assert.ok(names.includes(name), name)
+    const input = join(scratch, 'ig5-benign.js')
+    writeFileSync(input, 'export const answer = 42\n', { flag: 'wx' })
+    for (const [name, args] of [
+      ['ig5_crypto', { action: 'inspect', input: { data: '6162636461626364', encoding: 'hex' } }],
+      ['ig5_protocol', { action: 'inspect', input: { data: '6162636461626364', encoding: 'hex' } }],
+      ['ig5_package', { action: 'js_app', input: { path: input } }],
+    ]) {
+      const reply = await client.callTool({ name, arguments: args })
+      assert.notEqual(reply.isError, true, JSON.stringify(reply))
+    }
+  } finally { await client.close() }
+}
+
 /** Resolve one system function through Koffi's packaged native module. */
 function checkKoffi() {
   const koffi = requireRuntime('koffi')
@@ -147,6 +178,8 @@ try {
   await checkPty()
   console.error('runtime payload: search')
   await checkSearch()
+  console.error('runtime payload: ig5')
+  await checkIg5()
   console.error('runtime payload: checks complete; awaiting process exit')
 } finally {
   // This private tree contains only fixture files; Windows may release handles after terminal exit.
@@ -156,5 +189,5 @@ try {
 // Natural event-loop drain includes node-pty's worker and console-list helper teardown.
 process.once('beforeExit', () => {
   console.log(JSON.stringify({ node: process.versions.node, platform: process.platform, arch: process.arch,
-    koffi: true, sharp: true, html: true, pty: true, pnpm: true, grep: true, glob: true }))
+    koffi: true, sharp: true, html: true, pty: true, pnpm: true, grep: true, glob: true, ig5: true }))
 })

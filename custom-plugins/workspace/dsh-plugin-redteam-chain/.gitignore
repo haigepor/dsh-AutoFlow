@@ -1,0 +1,10 @@
+# The Host entry builds from src/.
+/node_modules/
+/index.js
+/*.tgz
+
+# Native decompiler bridge: built from ig5/adapters/kernel/native-core by CMake,
+# and the engine lane rebuilds it after install.ps1 lays down the 1.06 GB
+# runtime. The three data lanes need no part of it.
+/ig5/adapters/kernel/native/*.dll
+/ig5/adapters/kernel/native-core/build/

@@ -203,6 +203,11 @@ export function apply(ctx) {
         response.end(inspect(error, { depth: 5 }))
       }
     } }))
+  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/desktop-smoke-presets',
+    async handler(_request, response) {
+      try { response.end(JSON.stringify(await ctx.agentPresets.list())) }
+      catch (error) { response.statusCode = 500; response.end(inspect(error, { depth: 5 })) }
+    } }))
   for (const input of ${JSON.stringify(inputs)}) {
     const bytes = Buffer.from(input.bytes, 'base64')
     const source = (operation) => ({ key: 'desktop-smoke-' + operation + '-' + input.extension,
@@ -244,7 +249,7 @@ export function apply(ctx) {
   }
 }
 `)
-    writeFileSync(join(plugin, 'bundle.yml'), '- insert:\n    - id: desktop-runtime-smoke-plugin\n      name: desktop-runtime-smoke-plugin\n      inject: [webServer, officeKit, pluginManager, skills]\n')
+    writeFileSync(join(plugin, 'bundle.yml'), '- insert:\n    - id: desktop-runtime-smoke-plugin\n      name: desktop-runtime-smoke-plugin\n      inject: [webServer, officeKit, pluginManager, skills, agentPresets]\n')
     cpSync(plugin, join(profile, 'node_modules', pluginName), { recursive: true })
     const manifest = JSON.parse(readFileSync(join(profile, 'package.json'), 'utf8')) as {
       dependencies?: Record<string, string>
@@ -279,6 +284,14 @@ export function apply(ctx) {
     const loadedSkills = await skills.json() as { name: string; bytes: number }[]
     assertOfficeSkillsLoadable(loadedSkills)
     console.log('desktop runtime: packaged Office skills listed and loaded')
+    const presets = await fetch(new URL('/desktop-smoke-presets', ready.url), { headers: { cookie }, signal: AbortSignal.timeout(120_000) })
+    if (!presets.ok) throw new Error(`desktop runtime: preset loading failed: ${await presets.text()}`)
+    const roster = await presets.json() as { id: string; broken?: string }[]
+    const redteam = roster.find(preset => preset.id === 'redteam')
+    if (redteam === undefined || redteam.broken !== undefined) {
+      throw new Error(`desktop runtime: redteam preset is not loadable: ${redteam?.broken ?? 'missing declaration'}`)
+    }
+    console.log('desktop runtime: packaged redteam preset loaded without activation errors')
     if (intelMacCI) console.log(`desktop runtime: Intel macOS CI Office deadline ${ciOfficeTimeoutMs} ms per operation`)
     await smokeOfficeOperations(ready.url, cookie, officeRequestTimeoutMs, intelMacCI)
     console.log('desktop runtime: DOCX, XLSX, PPTX to PDF, image rendering, conversion, and recalculation passed')

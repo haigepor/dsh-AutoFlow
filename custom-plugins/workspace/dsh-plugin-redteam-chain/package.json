@@ -1,0 +1,53 @@
+{
+  "name": "dsh-plugin-redteam-chain",
+  "version": "0.1.0",
+  "description": "Red-team preset assets, skills, and IG5 data-lane MCP server",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "0.2.3-alpha.3"
+  },
+  "scripts": {
+    "check": "node scripts/check-skills.mjs"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json",
+    "./assets/authority-layer.txt": "./assets/authority-layer.txt",
+    "./assets/redteam-persona.md": "./assets/redteam-persona.md",
+    "./skills/redteam/*": "./skills/redteam/*"
+  },
+  "files": [
+    "LICENSE.md",
+    "src",
+    "assets",
+    "skills",
+    "scripts",
+    "ig5/LICENSE",
+    "ig5-mcp.mjs",
+    "ig5",
+    "!skills/**/.gitkeep"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-agent-preset-registry": "workspace:*",
+    "@deepseek-ai/dsh-sandbox": "workspace:*",
+    "@deepseek-ai/dsh-sandbox-policy": "workspace:*",
+    "@deepseek-ai/dsh-session": "workspace:*",
+    "@deepseek-ai/dsh-user-approval": "workspace:*",
+    "@deepseek-ai/schemastery": "workspace:~"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-agent-preset-registry": "workspace:*",
+    "@deepseek-ai/dsh-sandbox": "workspace:*",
+    "@deepseek-ai/dsh-sandbox-policy": "workspace:*",
+    "@deepseek-ai/dsh-session": "workspace:*",
+    "@deepseek-ai/dsh-user-approval": "workspace:*",
+    "@deepseek-ai/schemastery": "workspace:~"
+  }
+}

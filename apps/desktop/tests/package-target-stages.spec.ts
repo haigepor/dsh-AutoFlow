@@ -176,10 +176,12 @@ it('requires one signing preflight before building, then records only the comple
     'custom-plugins/workspace/dsh-plugin-afp',
     'custom-plugins/workspace/dsh-plugin-visual-curator',
     'custom-plugins/workspace/dsh-plugin-style-prompt',
+    'custom-plugins/workspace/dsh-plugin-redteam-chain',
     'custom-plugins/workspace/dsh-plugin-codex-subscription',
     'custom-plugins/workspace/dsh-boot-animation',
     'custom-plugins/workspace/dsh-better-sidebar',
     'custom-plugins/workspace/dsh-better-sidebar/updater',
+    'custom-plugins/workspace/dsh-plugin-jailbreak',
   ]) {
     const packed = run.run.mock.calls.findIndex(call => call[2].includes(directory))
     expect(packed, directory).toBeGreaterThan(1)
