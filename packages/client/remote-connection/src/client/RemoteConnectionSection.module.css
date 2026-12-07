@@ -4,7 +4,7 @@
   flex-direction: column;
   gap: 16px;
   width: 100%;
-  max-width: 720px;
+  max-width: var(--dsh-settings-content-max-width, 720px);
   min-width: 0;
   color: var(--dsw-alias-label-primary);
 }

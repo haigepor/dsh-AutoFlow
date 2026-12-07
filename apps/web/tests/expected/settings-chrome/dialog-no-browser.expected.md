@@ -20,11 +20,11 @@
 - region "General":
   - heading "General" [level=1]
   - region "Preferences":
-    - heading "Preferences" [level=3]
+    - heading "Preferences" [level=2]
     - text: Language
     - button "English"
   - region "Chat experience":
-    - heading "Chat experience" [level=3]
+    - heading "Chat experience" [level=2]
     - text: Default session permission Choose the default permission mode for new sessions
     - button "Workspace Write"
     - text: Work details Choose how much detail to show for tool calls
@@ -38,17 +38,17 @@
     - text: Show coding view Shows trajectory and code diffs
     - switch "Show coding view"
   - region "Interaction and shortcuts":
-    - heading "Interaction and shortcuts" [level=3]
+    - heading "Interaction and shortcuts" [level=2]
     - text: Keyboard shortcuts
     - paragraph: View and edit available shortcuts and input actions
     - button "Edit shortcuts"
     - text: Send behavior while busy What Enter and the Send button do while the agent is running; Cmd/Ctrl+Enter uses the other behavior
     - button "Queue"
   - region "Data management":
-    - heading "Data management" [level=3]
+    - heading "Data management" [level=2]
     - text: Upload session log when using the official model API Help improve DeepSeek models and products.
     - switch "Upload session log when using the official model API"
   - region "Version and updates":
-    - heading "Version and updates" [level=3]
+    - heading "Version and updates" [level=2]
     - text: "Current version: {{version}}"
   - button "Open configuration file"

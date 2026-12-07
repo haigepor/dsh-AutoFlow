@@ -25,17 +25,19 @@ export function GeneralSection({ renderSlot, useGroups, t }: GeneralSectionCompo
   return (
     <div className={css.section}>
       <h1 className={css.title}>{t('general.nav')}</h1>
-      {groups.map((group) => {
-        const id = `${headingId}-${encodeURIComponent(group.id)}`
-        return (
-          <section key={group.id} className={css.group} aria-labelledby={id}>
-            <h3 id={id} className={css.groupTitle}>{group.label}</h3>
-            <div className={css.card}>
-              {renderSlot('settings.general.group', {}, { only: group.id })}
-            </div>
-          </section>
-        )
-      })}
+      <div className={css.groups}>
+        {groups.map((group) => {
+          const id = `${headingId}-${encodeURIComponent(group.id)}`
+          return (
+            <section key={group.id} className={css.group} aria-labelledby={id}>
+              <h2 id={id} className={css.groupTitle}>{group.label}</h2>
+              <div className={css.card}>
+                {renderSlot('settings.general.group', {}, { only: group.id })}
+              </div>
+            </section>
+          )
+        })}
+      </div>
     </div>
   )
 }

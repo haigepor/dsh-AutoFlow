@@ -1,11 +1,12 @@
-/* Language row (figma 'Setting-Cell': gap 8, pad 16/0, hairline separator;
- * the section column removes the separator on its last child). */
+/* Language preference uses the General Settings row geometry. */
 
 .row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 16px 0;
+  box-sizing: border-box;
+  min-height: 60px;
+  gap: 24px;
+  padding: 12px 0;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
@@ -14,16 +15,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-right: 48px;
-}
-
-/* Narrow settings panel: the 48px gutter separates the label from its control
-   across a wide row and only squeezes the label here. */
-@media (max-width: 767px) {
-  :global(html:not([data-windows-titlebar]):not([data-platform='darwin'])) .rowText {
-    padding-right: 16px;
-  }
+  gap: 2px;
 }
 
 .title {
@@ -37,6 +29,8 @@
 .selector {
   display: inline-flex;
   align-items: center;
+  flex: none;
+  max-width: 100%;
   gap: 12px;
   height: 36px;
   padding: 0 14px;

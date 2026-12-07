@@ -26,7 +26,7 @@ async function assertBuiltInCardEdges(settings: Locator, hairline: string) {
     await roots.waitFor()
     expect(await roots.count()).toBe(1)
     expect((await borders(roots)).bottom).toBe('0px')
-    expect(await outlet.evaluate(element => getComputedStyle(element.parentElement!.parentElement!.parentElement!).borderBottomWidth))
+    expect(await outlet.evaluate(element => getComputedStyle(element.closest('section')!).borderBottomWidth))
       .toBe(hairline)
   }
 }

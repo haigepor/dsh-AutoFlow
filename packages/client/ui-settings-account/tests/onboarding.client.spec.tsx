@@ -14,7 +14,7 @@ afterEach(cleanup)
 
 const theme: ThemeSnapshot = {
   preference: 'light', fontSize: 14, accent: 'iris', themeSet: 'official', legacyAccent: false,
-  glideDuration: 220, fontFamily: 'system', corners: 'standard',
+  glideDuration: 220, fontFamily: 'system', corners: 'standard', sessionLoader: 'orbit',
   fontSizes: { text: 14, code: 11, terminal: 13 }, fontFamilies: { text: '', code: '', terminal: '' },
   active: { id: 'light', colorScheme: 'light', tokens: {} }, themes: [], revision: 0,
 }

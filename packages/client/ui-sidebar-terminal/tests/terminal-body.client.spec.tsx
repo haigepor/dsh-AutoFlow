@@ -73,7 +73,7 @@ function mount(initial: TerminalViewState | undefined = idle, dictionary = en) {
   let state: TerminalViewState | undefined = initial
   let visible = true
   let theme: ThemeSnapshot = { preference: 'light', fontSize: 14, accent: 'iris', themeSet: 'official', legacyAccent: false,
-    glideDuration: 220, fontFamily: 'system', corners: 'standard',  fontSizes: { text: 14, code: 11, terminal: 13 }, fontFamilies: { text: '', code: '', terminal: '' },
+    glideDuration: 220, fontFamily: 'system', corners: 'standard', sessionLoader: 'orbit',  fontSizes: { text: 14, code: 11, terminal: 13 }, fontFamilies: { text: '', code: '', terminal: '' },
 
     active: { id: 'light', colorScheme: 'light', tokens: {} }, themes: [], revision: 0 }
   const detach = vi.fn()

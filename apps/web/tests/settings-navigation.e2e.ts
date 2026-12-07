@@ -102,7 +102,7 @@ it('groups settings, finds an unmounted page setting, and keeps the rail and con
       return `${style.fontSize} ${style.fontWeight} ${style.lineHeight} ${style.margin}`
     }))
     expect(await shell.locator('[data-settings-page-header] p, [data-settings-page-header] > [aria-hidden]').count()).toBe(name === '模型' ? 1 : 0)
-    expect(await headingGap(name === '模型')).toBe(name === '模型' ? 42 : name === '通用设置' ? 52 : 24)
+    expect(await headingGap(name === '模型')).toBe(name === '模型' ? 42 : 24)
     if (name === '外观主题') {
       const row = shell.locator('section[aria-labelledby="appearance-mode-heading"]')
       const selector = row.getByRole('button', { name: '跟随系统', exact: true })
@@ -160,13 +160,13 @@ it('groups settings, finds an unmounted page setting, and keeps the rail and con
     headingAria.push(`## ${name}\n${await captureStableAria(page, '[data-settings-section] h1', scaffold.workspaceCwd)}`)
   }
   expect(new Set(insets)).toEqual(new Set(['32px 32px 24px']))
-  expect(new Set(headingStyles)).toEqual(new Set(['26px 600 36px 0px 0px 24px']))
+  expect(new Set(headingStyles)).toEqual(new Set(['26px 500 36px 0px 0px 24px']))
   await compareOrRefreshGolden(HEADING_EXPECTED, headingAria.join('\n\n'), webSnapshotMode())
   await page.setViewportSize({ width: 390, height: 844 })
   for (const name of ['通用设置', '外观主题', '模型', '内置插件', 'Agent 预设']) {
     await shell.getByRole('button', { name, exact: true }).click()
     await shell.getByRole('region', { name, exact: true }).waitFor()
-    expect(await headingGap(name === '模型')).toBe(name === '模型' ? 42 : name === '通用设置' ? 52 : 24)
+    expect(await headingGap(name === '模型')).toBe(name === '模型' ? 42 : 24)
     expect(await shell.locator('[data-settings-section]').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
   }
   expect(tripwire.pageErrors).toEqual([])

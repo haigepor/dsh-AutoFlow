@@ -196,9 +196,8 @@ export function SettingsPage({
         </nav>
       </div>
       <section className={css.content} aria-label={shown?.label ?? t('title')}>
-        <div ref={scrollRef} className={css.options} data-settings-section={shown?.id}
-          style={{ paddingInlineStart: 'var(--dsh-settings-inset-start)', paddingInlineEnd: 'var(--dsh-settings-inset-end)', paddingBlockStart: 'var(--dsh-settings-inset-top)' }}>
-          <div key={shown?.id} ref={bodyRef} className={clsx(css.optionBody, leaving && css.leaving)}>
+        <div ref={scrollRef} className={css.options} data-settings-section={shown?.id}>
+          <div key={shown?.id} ref={bodyRef} className={clsx(css.optionBody, leaving && css.leaving)} data-settings-body>
             {shown !== undefined && renderFactorySlot('settings.section.view', { id: shown.id, close: () => { closeSettings(false) } })}
           </div>
           {shown?.id !== 'mcp' && shown?.id !== 'models' && shown?.id !== 'skills' && <footer className={css.actions}>{renderSlot('settings.action', {})}</footer>}

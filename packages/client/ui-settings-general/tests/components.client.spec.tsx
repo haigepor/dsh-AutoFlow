@@ -165,7 +165,7 @@ describe('GeneralSection', () => {
       { id: 'custom', label: 'Custom preferences' },
       { id: 'display', label: 'Chat experience' },
     ])
-    expect(screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent))
+    expect(screen.getAllByRole('heading', { level: 2 }).map(heading => heading.textContent))
       .toEqual(['Custom preferences', 'Chat experience'])
     expect(renderSlot).toHaveBeenNthCalledWith(1, 'settings.general.group', {}, { only: 'custom' })
     expect(renderSlot).toHaveBeenNthCalledWith(2, 'settings.general.group', {}, { only: 'display' })
@@ -180,7 +180,7 @@ describe('GeneralSection', () => {
         { id: 'custom', label: '扩展偏好' },
       ])
     })
-    expect(screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent))
+    expect(screen.getAllByRole('heading', { level: 2 }).map(heading => heading.textContent))
       .toEqual(['会话偏好', '扩展偏好'])
     act(() => { source.set([{ id: 'display', label: '会话偏好' }]) })
     expect(screen.queryByText('扩展偏好')).toBeNull()
@@ -196,7 +196,7 @@ describe('GeneralSection', () => {
   it('renders the page title without group headings when the ledger is empty', () => {
     const { renderSlot } = mount([])
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('General')
-    expect(screen.queryByRole('heading', { level: 3 })).toBeNull()
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
     expect(renderSlot).not.toHaveBeenCalled()
   })
 

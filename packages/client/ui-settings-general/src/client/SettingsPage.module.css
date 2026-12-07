@@ -7,7 +7,8 @@
   min-height: 0;
   background: var(--dsw-specific-sidebar-fill);
   color: var(--dsw-alias-label-primary);
-  --dsh-settings-inset-start: clamp(20px, 3vw, 32px);
+  --dsh-settings-content-max-width: 960px;
+  --dsh-settings-inset-start: 32px;
   --dsh-settings-inset-end: var(--dsh-settings-inset-start);
   --dsh-settings-top-clearance: var(--dsh-frame-top-clearance, 0px);
   --dsh-settings-inset-top: calc(24px + var(--dsh-settings-top-clearance));
@@ -200,18 +201,23 @@
   padding: var(--dsh-settings-inset-top) var(--dsh-settings-inset-end) 48px var(--dsh-settings-inset-start);
 }
 
-.optionBody {
+.optionBody,
+.actions {
+  box-sizing: border-box;
   width: 100%;
-  max-width: none;
-  animation: settings-enter 250ms cubic-bezier(0.25, 0.1, 0.25, 1);
+  max-width: var(--dsh-settings-content-max-width);
   margin-inline: auto;
+}
+
+.optionBody {
+  animation: settings-enter 250ms cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 
 /* 主标题与通用页一致；抵消外层分区 gap，保留标题到正文的 24px 间距。 */
 .page .optionBody :global(h1) {
   margin: 0 0 24px;
   font-size: 26px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 36px;
   letter-spacing: normal;
 }
@@ -238,7 +244,6 @@
   display: block;
   flex: 1;
   min-height: 0;
-  max-width: none;
 }
 
 .actions {
@@ -369,8 +374,12 @@
   padding: 0;
 }
 
+@media (max-width: 1100px) {
+  .page { --dsh-settings-inset-start: 24px; }
+}
+
 @media (max-width: 840px) {
-  .page { --dsh-settings-inset-start: clamp(16px, 4vw, 20px); --dsh-settings-inset-top: 24px; }
+  .page { --dsh-settings-inset-start: 16px; --dsh-settings-inset-top: 24px; }
   .page,
   .collapsed {
     grid-template-columns: minmax(0, 1fr);
@@ -440,9 +449,6 @@
     padding: 24px var(--dsh-settings-inset-end) 32px var(--dsh-settings-inset-start);
   }
 
-  .options[data-settings-section='models'] {
-    padding: 24px var(--dsh-settings-inset-end) 32px var(--dsh-settings-inset-start);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

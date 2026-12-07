@@ -28,7 +28,7 @@
   flex-direction: column;
   gap: 16px;
   width: 100%;
-  max-width: 760px;
+  max-width: var(--dsh-settings-content-max-width, 760px);
   /* The DSH settings shell's `.options` area owns vertical scrolling. Keep
      this page a plain content column like Plugins → Plugin list so its
      scrollbar stays at the shell edge instead of being inset by the options
