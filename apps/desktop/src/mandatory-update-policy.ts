@@ -1,6 +1,7 @@
 /** Mandatory-update policy, independent of local business traffic and updater artifacts. */
 
-import { lt, valid } from 'semver'
+import { valid } from 'semver'
+import { compareDesktopVersions } from '@deepseek-ai/dsh-desktop-publisher/desktop-version.mjs'
 import type { AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account'
 import { platformClientHeaders } from '@deepseek-ai/dsh-deepseek-account/client-metadata'
 import { desktopStaticPolicyFilename, parseDesktopStaticUpdatePolicy } from './static-update-policy.ts'
@@ -236,7 +237,7 @@ export class DesktopMandatoryUpdatePolicy {
           const page = desktopPolicyPage(target.downloadPage, this.config.allowedPageOrigins)
           if (page === undefined) throw new Error('desktop policy: static download page is not approved')
           // 最低支持版本决定强制更新；普通新版本由独立的 updater 清单处理。
-          state = lt(this.client().version, target.minimumSupportedVersion)
+          state = compareDesktopVersions(this.client().version, target.minimumSupportedVersion) < 0
             ? { blocking: true, checking: false, page, ...(target.title === undefined ? {} : { title: target.title }),
               ...(target.detail === undefined ? {} : { detail: target.detail }) }
             : { blocking: false, checking: false }

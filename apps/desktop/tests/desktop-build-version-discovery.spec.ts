@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { gt } from 'semver'
+import { compareDesktopVersions } from '@deepseek-ai/dsh-desktop-publisher/desktop-version.mjs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   desktopBuildDateSegment,
@@ -32,7 +32,7 @@ afterEach(async () => {
 })
 
 describe('desktop build version discovery', () => {
-  it('suggests Windows updates above legacy timestamp and daily versions', async () => {
+  it('uses daily Windows numbering after both timestamp and daily builds', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
       vi.setSystemTime(new Date('2026-12-01T12:34:56Z'))
@@ -42,9 +42,9 @@ describe('desktop build version discovery', () => {
       const suggestion = await suggestDesktopBuildVersion({
         productVersion: '0.2.2-rc.3', target: 'win-x64', environment: {}, artifactsRoot,
       })
-      expect(suggestion).toBe('0.2.2-rc.3.20261201123456.2')
-      expect(gt(suggestion, '0.2.2-rc.3.20261126173115')).toBe(true)
-      expect(gt(suggestion, '0.2.2-rc.3.20261201.1')).toBe(true)
+      expect(suggestion).toBe('0.2.2-rc.3.20261201.2')
+      expect(compareDesktopVersions(suggestion, '0.2.2-rc.3.20261126173115')).toBe(1)
+      expect(compareDesktopVersions(suggestion, '0.2.2-rc.3.20261201.1')).toBe(1)
     } finally {
       vi.useRealTimers()
     }
@@ -53,7 +53,7 @@ describe('desktop build version discovery', () => {
   it.each(['mac-x64', 'mac-arm64'] as const)('keeps the daily version format for %s', async (target) => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
-      vi.setSystemTime(new Date(2026, 11, 1, 12, 34, 56))
+      vi.setSystemTime(new Date('2026-12-01T12:34:56Z'))
       const artifactsRoot = await artifactsWith([])
       await expect(suggestDesktopBuildVersion({ productVersion: PRERELEASE, target, environment: {}, artifactsRoot }))
         .resolves.toBe(`${PRERELEASE}.20261201.1`)
@@ -62,15 +62,27 @@ describe('desktop build version discovery', () => {
     }
   })
 
-  it('formats the date segment in the build host time zone', () => {
-    expect(desktopBuildDateSegment(new Date(2026, 8, 21))).toBe('20260921')
-    expect(desktopBuildDateSegment(new Date(2026, 0, 5))).toBe('20260105')
+  it('formats the same UTC date regardless of the build host time zone', () => {
+    expect(desktopBuildDateSegment(new Date('2026-09-21T00:05:00+08:00'))).toBe('20260920')
+    expect(desktopBuildDateSegment(new Date('2026-01-05T12:00:00Z'))).toBe('20260105')
   })
 
   it('starts at one when nothing is taken', async () => {
     const artifactsRoot = await artifactsWith([])
     await expect(suggestDesktopBuildVersion({ productVersion: PRERELEASE, target: 'win-x64', environment: {}, date: DATE, artifactsRoot }))
       .resolves.toBe(`${PRERELEASE}.${DATE}.1`)
+  })
+
+  it('counts the approved timestamp bridge when returning to daily numbering', async () => {
+    const artifactsRoot = await artifactsWith(['deepseek-harness-0.2.3-alpha.3.20261207143119.2-win-x64-unsigned.exe'])
+    await expect(suggestDesktopBuildVersion({ productVersion: '0.2.3-alpha.3', target: 'win-x64', environment: {}, date: '20261207', artifactsRoot }))
+      .resolves.toBe('0.2.3-alpha.3.20261207.3')
+  })
+
+  it('rejects an existing sequence that cannot be incremented exactly', async () => {
+    const artifactsRoot = await artifactsWith([`deepseek-harness-${PRERELEASE}.${DATE}.9007199254740992-win-x64.exe`])
+    await expect(suggestDesktopBuildVersion({ productVersion: PRERELEASE, target: 'win-x64', environment: {}, date: DATE, artifactsRoot }))
+      .rejects.toThrow('safe integer range')
   })
 
   it('numbers a stable product version under the documented test prerelease', async () => {

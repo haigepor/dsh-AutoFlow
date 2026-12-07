@@ -40,26 +40,26 @@ Set `DSH_DESKTOP_PACKAGE_CACHE_DIR` to an absolute build-cache directory for reu
 
 Before each Desktop packaging run, first confirm the complete version string with the current user. Check the selected deployment, dsh base version, retained release records, and published objects, then propose the exact version for approval. Do not start packaging until the user confirms that version; the deployment setting alone does not authorize a version choice.
 
-Record the current dsh version as the base. A production Desktop release uses that exact version, including any `alpha`, `beta`, or `rc` identifiers. A test release preserves the complete prerelease base. Windows appends `.YYYYMMDDHHmmss.index` in UTC to remain newer than earlier timestamp builds; macOS appends `.YYYYMMDD.index`. A stable base inserts `-test` before the suffix.
+Record the current dsh version as the base. A production Desktop release uses that exact version, including any `alpha`, `beta`, or `rc` identifiers. A test release preserves the complete prerelease base and appends `.YYYYMMDD.index` in UTC on every platform. A stable base inserts `-test` before the suffix.
 
-| dsh base | Production Desktop | macOS test example |
+| dsh base | Production Desktop | Test example |
 |---|---|---|
 | `0.1.6-alpha.1` | `0.1.6-alpha.1` | `0.1.6-alpha.1.20260916.1` |
 | `0.1.6-beta.2` | `0.1.6-beta.2` | `0.1.6-beta.2.20260916.1` |
 | `0.1.6-rc.3` | `0.1.6-rc.3` | `0.1.6-rc.3.20260916.1` |
 | `0.1.6` | `0.1.6` | `0.1.6-test.20260916.1` |
 
-For manually numbered macOS builds, use the actual creation date in Asia/Shanghai. Windows timestamps use UTC. For each base and time segment, start the index at 1 and increment after checking retained release records and published objects; never reuse a published version. Test distribution does not publish the corresponding unsuffixed base.
+Use the UTC creation date for manual numbering. Increment the highest sequence for that product and date, counting both daily builds and timestamp bridge builds. Official product versions retain SemVer ordering; dated builds of one product use calendar ordering. The [Desktop version policy](../README.md#release-versions) defines comparison and legacy-client migration.
 
 Version mode `build-number` appends the UTC date, workflow run number and attempt (`.YYYYMMDD.run.attempt`, with `-test` for a stable base). For example, `0.2.1-alpha.1.20261008.42.2`. These numbers are not reserved release sequence numbers.
 
 Pass the confirmed version to the packaging command as `--build-version`, which reaches the artifact names, the update feed, and the upload validation as one value. The manifests keep the product version, so a test build no longer rewrites the release family and leaves nothing to revert:
 
 ```sh
-pnpm --dir apps/desktop run package:win:x64 --build-version 0.1.6-alpha.1.20260916093000.1
+pnpm --dir apps/desktop run package:win:x64 --build-version 0.1.6-alpha.1.20260916.1
 ```
 
-`--build-version auto` proposes the next index for the current UTC timestamp on Windows or host-local date on macOS, using published versions and this target's local artifacts. GitHub update settings read all desktop Release tags; COS settings list the destination bucket. An unconfigured provider or incomplete remote listing uses local artifacts only; partial remote listings are discarded. Confirm the proposal it prints before an upload; a run script forwards `--` on its own, and the packaging entry accepts it either way.
+`--build-version auto` proposes the next sequence for the current UTC date, using published versions and this target's local artifacts. GitHub update settings read all desktop Release tags; COS settings list the destination bucket. An unconfigured provider or incomplete remote listing uses local artifacts only; partial remote listings are discarded. Confirm the proposal it prints before an upload; a run script forwards `--` on its own, and the packaging entry accepts it either way.
 
 A production release publishes the product version and takes no `--build-version`. Uploading one tags the packaged commit as `desktop-v<version>` once the artifacts are public; a build from a modified checkout is not tagged, and a tagging failure prints the command to run by hand rather than failing a completed upload. Test and local builds are deliberately left untagged, and every artifact records `dshBuildCommit` and `dshBuildDirty` in its manifest so a build handed over directly remains traceable.
 

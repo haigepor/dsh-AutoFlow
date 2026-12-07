@@ -261,30 +261,30 @@ Each certificate-free Mac target publishes its own immutable `desktop-v<version>
 
 Remote updates require published Release assets and the live Pages feed together. The first Pages publication needs repository administration permissions; later workflows reuse the dedicated `desktop-updates` site. Interrupted publications locate drafts in the authenticated, paginated Release list and resume by ID, preserving matching assets and rejecting ambiguous listings. Existing documentation sites and previously published minimum-supported versions remain protected.
 
-Use the user-selected complete version when supplied. The one-step unsigned Windows script otherwise appends a UTC timestamp to the Desktop base version; select a unique version and never reuse a published version. Production releases require the intended product version and signing configuration.
+Use the user-selected complete version when supplied. The one-step unsigned Windows script otherwise selects the next UTC daily build number; never reuse a published version. Production releases require the intended product version and signing configuration.
 
-Record the current dsh version as the base. A production Desktop release uses that exact version, including any `alpha`, `beta`, or `rc` identifiers. A test release preserves the complete prerelease base. Windows appends `.YYYYMMDDHHmmss.index` in UTC to remain newer than earlier timestamp builds; macOS appends `.YYYYMMDD.index`. A stable base inserts `-test` before the suffix.
+Record the current dsh version as the base. A production Desktop release uses that exact version, including any `alpha`, `beta`, or `rc` identifiers. A test release preserves the complete prerelease base and appends `.YYYYMMDD.index` in UTC on every platform. A stable base inserts `-test` before the suffix.
 
-| dsh base | Production Desktop | macOS test example |
+| dsh base | Production Desktop | Test example |
 |---|---|---|
 | `0.1.6-alpha.1` | `0.1.6-alpha.1` | `0.1.6-alpha.1.20260916.1` |
 | `0.1.6-beta.2` | `0.1.6-beta.2` | `0.1.6-beta.2.20260916.1` |
 | `0.1.6-rc.3` | `0.1.6-rc.3` | `0.1.6-rc.3.20260916.1` |
 | `0.1.6` | `0.1.6` | `0.1.6-test.20260916.1` |
 
-For manually numbered macOS builds, use the actual creation date in Asia/Shanghai. Windows timestamps use UTC. For each base and time segment, start the index at 1 and increment after checking retained release records and published objects; never reuse a published version. Test distribution does not publish the corresponding unsuffixed base.
+Use the UTC creation date for manually numbered builds. For each base and date, increment the highest sequence found in published releases and retained artifacts, including timestamp bridge builds. Test distribution does not publish the corresponding unsuffixed base.
 
 Pass the confirmed version to the packaging command as `--build-version`, which reaches the artifact names, the update feed, and the upload validation as one value. The manifests keep the product version, so a test build no longer rewrites the release family and leaves nothing to revert:
 
 ```sh
-pnpm --dir apps/desktop run package:win:x64 --build-version 0.1.6-alpha.1.20260916093000.1
+pnpm --dir apps/desktop run package:win:x64 --build-version 0.1.6-alpha.1.20260916.1
 ```
 
-`--build-version auto` proposes the next index for the current UTC timestamp on Windows or host-local date on macOS. It reads published versions from the configured GitHub repository or COS bucket, falling back to this target's local output directory when no provider is configured or the listing cannot finish within its deadline. Confirm the proposal it prints before an upload; a run script forwards `--` on its own, and the packaging entry accepts it either way.
+`--build-version auto` proposes the next sequence for the current UTC date. It reads published versions from the configured GitHub repository or COS bucket, falling back to this target's local output directory when no provider is configured or the listing cannot finish within its deadline. Confirm the proposal it prints before an upload; a run script forwards `--` on its own, and the packaging entry accepts it either way.
 
 A production release publishes the product version and takes no `--build-version`. Uploading one tags the packaged commit as `desktop-v<version>` once the artifacts are public; a build from a modified checkout is not tagged, and a tagging failure prints the command to run by hand rather than failing a completed upload. Test and local builds are deliberately left untagged, and every artifact records `dshBuildCommit` and `dshBuildDirty` in its manifest so a build handed over directly remains traceable.
 
-Version derivation does not change the fixed update channel or `nightly.yml` / `nightly-mac.yml` filenames. SemVer orders `0.1.6-alpha.1 < 0.1.6-alpha.1.20260916.1 < 0.1.6-alpha.2`, and a stable base's test version precedes that stable release. Clients only accept a greater version: replacing a feed cannot move an installed higher version to a lower corrected version. Such clients need manual installation; keep automatic downgrade disabled. The [version decision](../../.agents/notes/archived/process/2026-09-16-desktop-release-version-derivation.md) explains why the channel does not supply the prerelease identifier.
+Version derivation does not change the update channel or metadata filenames. Official product versions retain SemVer ordering; dated builds of the same product compare UTC dates and then numeric sequences. Retained 14-digit Windows timestamps use their first eight digits as the date; their time breaks ties between timestamp builds with the same sequence. Daily format follows timestamp format at equal date and sequence. This comparison also governs minimum-supported versions and publication rollback checks. Older clients need a SemVer-higher bridge build containing this comparison before returning to daily numbering; see [migration](../../docs/upgrade-guide/v0.2.3-alpha.3/desktop-build-order/guide.md). Automatic downgrades remain disabled.
 
 Packaging, upload, and manual macOS signature verification read `apps/desktop/.env.windows` or `.env.macos`, selected by target platform. Copy the [Windows template](.env.windows.example) or [macOS template](.env.macos.example) and fill in the local settings; Git ignores both local files, and packaged artifacts exclude them. Release fields come only from the target file, without fallback to system or shell variables; `PATH`, proxies, and build-tool settings remain inherited. The published version is an argument rather than a release field, and upload reads it from the completion record the packaging run wrote. Files use UTF-8 with optional BOM; relative certificate, SignTool, Apple API key, and keychain paths resolve from `apps/desktop`, values are not shell-expanded, and passwords containing `#` or spaces need quotes. CI also creates the target file before invoking packaging.
 

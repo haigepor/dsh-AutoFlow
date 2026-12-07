@@ -261,30 +261,30 @@ GitHub Actions 的 `Publish Windows Desktop` 工作流可传入 `publish=false`�
 
 远程更新需要公开的 Release 附件和已生效的 Pages 清单。首次 Pages 发布需要仓库管理权限；后续工作流复用专用的 `desktop-updates` 站点。发布中断后，从已鉴权的分页 Release 列表定位草稿，按 ID 继续处理，保留匹配附件并拒绝不明确的列表。已有文档站点与已发布的最低支持版本继续受到保护。
 
-用户指定完整版本时沿用该值。一键 Windows 无签名脚本未收到版本参数时，在 Desktop 基础版本后追加 UTC 时间戳；选择唯一版本，不复用已发布版本。正式发布使用目标产品版本及真实签名配置。
+用户指定完整版本时沿用该值。一键 Windows 无签名脚本未收到版本参数时，选择下一个 UTC 日期构建序号；不复用已发布版本。正式发布使用目标产品版本及真实签名配置。
 
-记录当前 dsh 版本作为基础版本。production Desktop 使用完全相同的版本，包括其中的 `alpha`、`beta` 或 `rc` 标识。test 发布保留完整的预发布基础版本。Windows 追加 UTC 时间戳 `.YYYYMMDDHHmmss.index`，确保高于此前已安装的时间戳版本；macOS 追加 `.YYYYMMDD.index`。稳定基础版本在后缀前插入 `-test`。
+记录当前 dsh 版本作为基础版本。production Desktop 使用完全相同的版本，包括其中的 `alpha`、`beta` 或 `rc` 标识。test 发布保留完整的预发布基础版本，所有平台均追加 UTC 日期 `.YYYYMMDD.index`。稳定基础版本在后缀前插入 `-test`。
 
-| dsh 基础版本 | production Desktop | macOS test 示例 |
+| dsh 基础版本 | production Desktop | test 示例 |
 |---|---|---|
 | `0.1.6-alpha.1` | `0.1.6-alpha.1` | `0.1.6-alpha.1.20260916.1` |
 | `0.1.6-beta.2` | `0.1.6-beta.2` | `0.1.6-beta.2.20260916.1` |
 | `0.1.6-rc.3` | `0.1.6-rc.3` | `0.1.6-rc.3.20260916.1` |
 | `0.1.6` | `0.1.6` | `0.1.6-test.20260916.1` |
 
-手动编号的 macOS 构建使用实际创建时的 Asia/Shanghai 日期，Windows 时间戳使用 UTC。每个基础版本、每个时间段的序号从 1 开始，检查保留的发布记录与已发布对象后递增；绝不复用已发布版本。test 分发不发布对应的无后缀基础版本。
+手动编号使用实际创建时的 UTC 日期。每个基础版本、每个日期的序号，在已发布版本和保留产物的最大序号上递增，包括时间戳过渡包。test 分发不发布对应的无后缀基础版本。
 
 把确认后的版本通过 `--build-version` 传给打包命令，该值同时决定产物文件名、更新 feed 与上传校验。清单保留产品版本，因此 test 打包不再改写发布家族，也不留下需要还原的改动：
 
 ```sh
-pnpm --dir apps/desktop run package:win:x64 --build-version 0.1.6-alpha.1.20260916093000.1
+pnpm --dir apps/desktop run package:win:x64 --build-version 0.1.6-alpha.1.20260916.1
 ```
 
-`--build-version auto` 在 Windows 上按当前 UTC 时间戳编号，在 macOS 上按构建主机当天日期编号。它读取配置的 GitHub 仓库或 COS bucket 中已发布的版本，未配置发布源或列举未能在期限内完成时回退到本目标的本地输出目录。上传前请确认它打印的版本号；run script 会自行透传 `--`，打包入口两种写法都接受。
+`--build-version auto` 按当前 UTC 日期选择下一个序号。它读取配置的 GitHub 仓库或 COS bucket 中已发布的版本，未配置发布源或列举未能在期限内完成时回退到本目标的本地输出目录。上传前请确认它打印的版本号；run script 会自行透传 `--`，打包入口两种写法都接受。
 
 production 发布使用产品版本本身，不传 `--build-version`。其上传成功后会把打包所用 commit 打成 `desktop-v<版本>` 标签；来自有改动工作区的构建不打标签，打标签失败也只打印手工命令，不会让已完成的上传变成失败。test 与本地构建有意不留标签，而所有产物的清单都记录 `dshBuildCommit` 与 `dshBuildDirty`，直接分发的构建同样可溯源。
 
-版本派生不改变固定更新通道，也不改变 `nightly.yml` / `nightly-mac.yml` 文件名。SemVer 排序为 `0.1.6-alpha.1 < 0.1.6-alpha.1.20260916.1 < 0.1.6-alpha.2`，稳定基础版本的测试版低于该稳定版。客户端只接受更高版本：替换 feed 无法让已安装的较高版本更新到较低的纠正版。这类客户端需要手动安装；保持自动降级关闭。[版本决策](../../.agents/notes/archived/process/2026-09-16-desktop-release-version-derivation.md)解释为什么不能用通道名替换预发布标识。
+版本派生不改变更新通道或元数据文件名。官方产品版本继续按 SemVer 排序；同一产品的日期构建先比较 UTC 日期，再比较数字序号。保留的 Windows 14 位时间戳取前八位作为日期；同日同序号的两个时间戳构建再比较时间。同日同序号下，日期格式高于时间戳格式。最低支持版本与发布回退检查使用同一规则。旧客户端须先升级到 SemVer 更高且包含此规则的过渡包，再恢复日期编号；参见[迁移说明](../../docs/upgrade-guide/v0.2.3-alpha.3/desktop-build-order/guide.zh.md)。自动降级保持关闭。
 
 打包、上传以及手动 macOS 签名检查使用 `apps/desktop/.env.windows` 或 `.env.macos`，由目标平台选择。复制对应的 [Windows 模板](.env.windows.example) 或 [macOS 模板](.env.macos.example)，填写本机配置；Git 忽略这两个本地文件，安装产物也不包含它们。发布字段只从目标文件读取，不回退到系统或 shell 中的同名变量；`PATH`、代理和构建工具环境仍保留。发布版本是命令参数而非发布字段，上传从打包写下的完成记录中读取它。文件使用 UTF-8，支持 BOM；相对证书、SignTool、Apple API Key 和钥匙串路径以 `apps/desktop` 为基准，变量值不做 shell 展开，包含 `#` 或空格的密码需要引号。CI 同样在运行前生成目标文件。
 

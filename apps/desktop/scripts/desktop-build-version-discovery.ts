@@ -19,6 +19,7 @@
 
 import { readdir } from 'node:fs/promises'
 import { parse } from 'semver'
+import { desktopBuildIdentity } from '@deepseek-ai/dsh-desktop-publisher/desktop-version.mjs'
 import { z } from 'zod'
 import { desktopBuildVersionPrefix, validateDesktopBuildVersion } from './desktop-build-version.mjs'
 import { DESKTOP_AUTO_UPDATE_ENV, resolveDesktopAutoUpdateConfig, resolveDesktopUploadConfig, type DesktopAutoUpdateConfig } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
@@ -40,7 +41,7 @@ export interface DesktopBuildVersionSuggestionOptions {
   readonly productVersion: string
   readonly target: DesktopPackageTargetName
   readonly environment: NodeJS.ProcessEnv
-  /** Time segment override; defaults to UTC YYYYMMDDHHmmss on Windows and host-local YYYYMMDD on macOS. */
+  /** Date segment override; every platform defaults to UTC YYYYMMDD. */
   readonly date?: string
   /** Directory electron-builder writes installers into for this build. */
   readonly artifactsRoot: string
@@ -49,25 +50,27 @@ export interface DesktopBuildVersionSuggestionOptions {
 /**
  * Format a date as the convention's segment.
  * @param date - Date to format.
- * @returns The date as `YYYYMMDD` in the build host's own time zone.
+ * @returns The date as `YYYYMMDD` in UTC.
  */
 export function desktopBuildDateSegment(date: Date = new Date()): string {
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  return `${String(date.getFullYear())}${month}${String(date.getDate()).padStart(2, '0')}`
+  return date.toISOString().slice(0, 10).replaceAll('-', '')
 }
 
 /**
  * Read the sequence numbers already used for one product version and date.
  * @param versions - Versions found in a bucket or directory.
- * @param prefix - Everything a numbered build carries before its index.
+ * @param product - Product prefix, including the stable test marker when applicable.
+ * @param date - UTC calendar date shared by daily and retained timestamp builds.
  * @returns Every index present, unordered.
  */
-function sequenceNumbers(versions: Iterable<string>, prefix: string): number[] {
+function sequenceNumbers(versions: Iterable<string>, product: string, date: string): number[] {
   const numbers: number[] = []
   for (const version of versions) {
-    if (!version.startsWith(prefix)) continue
-    const index = version.slice(prefix.length)
-    if (/^\d+$/u.test(index)) numbers.push(Number(index))
+    const build = desktopBuildIdentity(version)
+    if (build?.productVersion !== product || build.date !== date) continue
+    const index = Number(build.sequence[0] ?? '0')
+    if (!Number.isSafeInteger(index)) throw new Error('desktop package: build sequence exceeds the safe integer range')
+    numbers.push(index)
   }
   return numbers
 }
@@ -177,14 +180,11 @@ async function remoteVersions(options: DesktopBuildVersionSuggestionOptions): Pr
  * @returns A validated build version whose index is free.
  */
 export async function suggestDesktopBuildVersion(options: DesktopBuildVersionSuggestionOptions): Promise<string> {
-  // Windows must outrank the UTC timestamps already installed by the one-step build script.
-  const segment = options.date ?? (options.target === 'win-x64'
-    ? new Date().toISOString().replace(/\D/gu, '').slice(0, 14)
-    : desktopBuildDateSegment())
+  const segment = options.date ?? desktopBuildDateSegment()
   const prefix = `${desktopBuildVersionPrefix(options.productVersion)}${segment}.`
   const published = await remoteVersions(options)
   const taken = new Set([...(published ?? []), ...await localVersions(options.artifactsRoot)])
-  const used = sequenceNumbers(taken, prefix)
+  const used = sequenceNumbers(taken, desktopBuildVersionPrefix(options.productVersion).slice(0, -1), segment.slice(0, 8))
   const next = used.length === 0 ? 1 : Math.max(...used) + 1
   const suggestion = validateDesktopBuildVersion(`${prefix}${String(next)}`, options.productVersion)
   process.stdout.write(`desktop package: numbering ${suggestion} after ${String(used.length)} ${

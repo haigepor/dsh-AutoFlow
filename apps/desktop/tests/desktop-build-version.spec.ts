@@ -36,8 +36,13 @@ describe('desktop build version', () => {
     })
 
   it('normalizes what the artifacts carry, so validation and publication agree', () => {
-    expect(validateDesktopBuildVersion('v0.1.6-alpha.2.1', PRERELEASE)).toBe('0.1.6-alpha.2.1')
+    expect(validateDesktopBuildVersion('v0.1.6-alpha.2.20260921.1', PRERELEASE)).toBe('0.1.6-alpha.2.20260921.1')
   })
+
+  it.each(['0.1.6-alpha.2.1', '0.1.6-alpha.2.20260230.1', '0.1.6-alpha.2.20260921', '0.1.6-alpha.2.20260921246000.1'])(
+    'rejects %s without a valid dated build suffix', (version) => {
+      expect(() => validateDesktopBuildVersion(version, PRERELEASE)).toThrow(/valid calendar date and numeric sequence/u)
+    })
 
   it('rejects build metadata, which does not affect updater precedence', () => {
     expect(() => validateDesktopBuildVersion('0.1.6-alpha.2.1+build', PRERELEASE)).toThrow(/build metadata/u)

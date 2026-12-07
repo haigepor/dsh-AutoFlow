@@ -45,7 +45,7 @@ async function main() {
   const server = await createUpdateServer()
   let serial = 0
   const fixtures = []
-  async function fixture(mode = 'healthy', timeoutMs = 60_000, resumable = false, reuseDirectory, downloadSettings = {}) {
+  async function fixture(mode = 'healthy', timeoutMs = 60_000, resumable = false, reuseDirectory, downloadSettings = {}, installedVersion = '1.0.0') {
     server.select(mode)
     const directory = reuseDirectory ?? join(root, String(++serial))
     await mkdir(directory, { recursive: true })
@@ -54,7 +54,7 @@ async function main() {
     await writeFile(config, `updaterCacheDirName: cache\n`)
     const forbidden = () => { throw new Error('Unexpected application quit or relaunch') }
     const updater = new NsisUpdater(undefined, {
-      version: '1.0.0', name: 'local-update-qualification', isPackaged: true,
+      version: installedVersion, name: 'local-update-qualification', isPackaged: true,
       appUpdateConfigPath: config, userDataPath: directory, baseCachePath: directory,
       whenReady: async () => {}, quit: forbidden, relaunch: forbidden, onQuit: forbidden,
     })
@@ -80,7 +80,7 @@ async function main() {
       observer(state)
       if (state.download?.transferred > 0) transferred.resolve()
       return state
-    }, () => restart(), updater, () => true, () => '1.0.0', undefined, 'nightly', download, transport)
+    }, () => restart(), updater, () => true, () => installedVersion, undefined, 'nightly', download, transport)
     const result = { updater, coordinator, installations, states, directory, download, transferred: () => transferred.promise,
       observe: listener => { observer = listener },
       restart: handler => { restart = handler } }
@@ -89,6 +89,26 @@ async function main() {
   }
   async function scenario(name, run) { await run(); cases.push(name); console.log(`local updater: ${name}`) }
   try {
+    await scenario('calendar-upgrades-preserve-native-version-files-and-downgrade-protection', async () => {
+      for (const [installed, candidate, available] of [
+        ['0.2.3-alpha.3.20261206091500', '0.2.3-alpha.3.20261207.1', true],
+        ['0.2.3-alpha.3.20261207235959.2', '0.2.3-alpha.3.20261207.3', true],
+        ['0.2.3-alpha.3.20261207.3', '0.2.3-alpha.3.20261206091500', false],
+        ['0.2.3-alpha.4', '0.2.3-alpha.3.20991231.99', false],
+      ]) {
+        const f = await fixture('healthy', 60_000, false, undefined, {}, installed)
+        server.select('healthy', candidate)
+        const state = await f.coordinator.check()
+        assert.equal(state.phase, available ? 'available' : 'idle')
+        assert.equal(f.updater.currentVersion.version, installed)
+        assert.equal(f.updater.allowDowngrade, false)
+        if (available) {
+          assert.equal(state.version, candidate)
+          assert.equal((await f.coordinator.download(candidate)).phase, 'ready')
+        }
+        assert.equal(f.installations.length, 0)
+      }
+    })
     await scenario('isolated-electron-proxy-and-certificate-qualification', async () => {
       cases.push(...await qualifyUpdateNetwork(root))
     })

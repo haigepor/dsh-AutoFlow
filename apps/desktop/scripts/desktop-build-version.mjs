@@ -15,15 +15,16 @@
  * version reaches electron-builder, the update feed, and the upload validation
  * as one input.
  *
- * `electron-updater` compares feed versions with `semver.gt` against the
- * installed `app.getVersion()`, so validation uses the same library. Sequence
- * numbers order builds within a feed under either form. The forms differ only
+ * Desktop compares official product versions with SemVer and dated builds of
+ * the same product by calendar date and sequence. Validation retains canonical
+ * semantic versions as the artifact identifiers. The forms differ only
  * against the base itself: builds extending a prerelease outrank it, while
  * `0.1.6-test.1` ranks below `0.1.6`, which is why the stable form belongs to a
  * test feed that never serves the production release.
  */
 
 import { parse } from 'semver'
+import { desktopBuildIdentity } from '@deepseek-ai/dsh-desktop-publisher/desktop-version.mjs'
 
 /** Environment variable that carries the build version through one packaging and upload run. */
 export const DESKTOP_BUILD_VERSION_ENV = 'DSH_DESKTOP_BUILD_VERSION'
@@ -76,6 +77,9 @@ export function validateDesktopBuildVersion(buildVersion, productVersion) {
     throw new Error(`desktop build version: ${buildVersion} must extend ${productVersion} as ${
       desktopBuildVersionPrefix(productVersion)}<date>.<sequence> or ${
       desktopBuildVersionPrefix(productVersion)}<date>.<run>.<attempt>`)
+  }
+  if (desktopBuildIdentity(build.version) === undefined) {
+    throw new Error(`desktop build version: ${buildVersion} must carry a valid calendar date and numeric sequence`)
   }
   return build.version
 }

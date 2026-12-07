@@ -13,7 +13,8 @@ const version = '0.2.0-rc.2.20261010.1'
 const environment = { DSH_DESKTOP_UPDATE_PROVIDER: 'github', DSH_DESKTOP_GITHUB_REPOSITORY: 'owner/repository',
   DSH_DESKTOP_GITHUB_PAGES_URL: 'https://owner.github.io/repository/desktop/unsigned/', DSH_DESKTOP_UNSIGNED_UPDATES: '1' }
 
-async function fixture(target: 'win-x64' | 'mac-arm64' | 'mac-x64' = 'win-x64') {
+async function fixture(target: 'win-x64' | 'mac-arm64' | 'mac-x64' = 'win-x64', buildVersion = version) {
+  const version = buildVersion
   const root = await mkdtemp(join(tmpdir(), 'desktop-github-'))
   directories.push(root)
   const mac = target !== 'win-x64'
@@ -34,6 +35,20 @@ async function fixture(target: 'win-x64' | 'mac-arm64' | 'mac-x64' = 'win-x64') 
       text: { en: 'Resume interrupted downloads.', 'zh-CN': '支持恢复中断的下载。' } }] }) }
   return { root, name, record, metadata, options, plan: await prepareDesktopGithubPublication(target, options) }
 }
+
+it('advances a timestamp bridge to daily numbering and rejects a calendar rollback', async () => {
+  const { options, plan } = await fixture('win-x64', '0.2.0-rc.2.20261207.3')
+  const previous = { ...plan.policy, targets: { 'win-x64': {
+    ...plan.policy.targets['win-x64'], latestVersion: '0.2.0-rc.2.20261207143119.2', minimumSupportedVersion: '0.2.0-rc.2.20261206091500',
+  } } }
+  expect((await prepareDesktopGithubPublication('win-x64', { ...options, previousPolicy: previous })).version)
+    .toBe('0.2.0-rc.2.20261207.3')
+  await expect(prepareDesktopGithubPublication('win-x64', { ...options, previousPolicy: previous,
+    minimumSupportedVersion: '0.2.0-rc.2.20261205.99' })).rejects.toThrow('lower the minimum')
+  await expect(prepareDesktopGithubPublication('win-x64', { ...options, previousPolicy: { ...previous,
+    targets: { 'win-x64': { ...previous.targets['win-x64'], latestVersion: '0.2.0-rc.2.20261208.1' } },
+  } })).rejects.toThrow('feed downgrade')
+})
 
 it.each(['mac-arm64', 'mac-x64'] as const)('publishes %s update ZIP, blockmap and DMG under its immutable test release', async (target) => {
   const { plan } = await fixture(target)

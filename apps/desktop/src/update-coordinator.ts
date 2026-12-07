@@ -4,10 +4,12 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
 import electronUpdater, { type AppUpdater, type ProgressInfo, type UpdateInfo, type UpdateCheckResult } from 'electron-updater'
-import { gt, valid } from 'semver'
+import { valid } from 'semver'
+import { compareDesktopVersions } from '@deepseek-ai/dsh-desktop-publisher/desktop-version.mjs'
 import type { DesktopUpdateState } from './ipc.ts'
 import { DesktopUpdateHttpExecutor } from './updates/electron-updater/http-executor.ts'
 import { installDesktopUpdateProvider } from './updates/electron-updater/provider.ts'
+import { installDesktopVersionComparison } from './updates/electron-updater/version.ts'
 import { DesktopUpdatePreparationError, downloadFailureDetails } from './update-error.ts'
 import type { DesktopUpdateChannel } from './update-channel.ts'
 import type { DesktopUpdateConfigVersion } from './update-settings.ts'
@@ -118,6 +120,7 @@ export class DesktopUpdateCoordinator {
     }
     this.updater.autoDownload = false
     this.updater.autoInstallOnAppQuit = false
+    installDesktopVersionComparison(this.updater)
     selectUpdateChannel(this.updater, channel)
     this.updater.on('download-progress', this.onProgress)
     this.updater.on('update-downloaded', this.onDownloaded)
@@ -389,7 +392,7 @@ export class DesktopUpdateCoordinator {
       this.cancellation = result.cancellationToken
       const version = result.updateInfo.version
       if (valid(version) === null) throw new Error('desktop update: feed version is invalid')
-      this.release = result.isUpdateAvailable && gt(version, this.currentVersion())
+      this.release = result.isUpdateAvailable && compareDesktopVersions(version, this.currentVersion()) > 0
         ? { kind: 'checked', version } : { kind: 'none' }
       this.releaseNotes = undefined
       if (this.candidate !== undefined && 'dshReleaseNotes' in result.updateInfo) {

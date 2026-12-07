@@ -40,26 +40,26 @@ description: "在本地或 Windows／macOS Actions 中生成 Desktop 安装包�
 
 每次 Desktop 打包前，第一步都要与当前用户确认完整版本号。检查所选部署环境、dsh 基础版本、保留的发布记录和已发布对象，再提出准确版本供用户确认。用户确认前不得启动打包；仅选择部署环境不代表用户已认可版本号。
 
-记录当前 dsh 版本作为基础版本。production Desktop 使用完全相同的版本，包括其中的 `alpha`、`beta` 或 `rc` 标识。test 发布保留完整的预发布基础版本。Windows 追加 UTC 时间戳 `.YYYYMMDDHHmmss.index`，确保高于此前已安装的时间戳版本；macOS 追加 `.YYYYMMDD.index`。稳定基础版本在后缀前插入 `-test`。
+记录当前 dsh 版本作为基础版本。production Desktop 使用完全相同的版本，包括其中的 `alpha`、`beta` 或 `rc` 标识。test 发布保留完整的预发布基础版本，所有平台均追加 UTC 日期 `.YYYYMMDD.index`。稳定基础版本在后缀前插入 `-test`。
 
-| dsh 基础版本 | production Desktop | macOS test 示例 |
+| dsh 基础版本 | production Desktop | test 示例 |
 |---|---|---|
 | `0.1.6-alpha.1` | `0.1.6-alpha.1` | `0.1.6-alpha.1.20260916.1` |
 | `0.1.6-beta.2` | `0.1.6-beta.2` | `0.1.6-beta.2.20260916.1` |
 | `0.1.6-rc.3` | `0.1.6-rc.3` | `0.1.6-rc.3.20260916.1` |
 | `0.1.6` | `0.1.6` | `0.1.6-test.20260916.1` |
 
-手动编号的 macOS 构建使用实际创建时的 Asia/Shanghai 日期，Windows 时间戳使用 UTC。每个基础版本、每个时间段的序号从 1 开始，检查保留的发布记录与已发布对象后递增；绝不复用已发布版本。test 分发不发布对应的无后缀基础版本。
+手动编号使用实际创建时的 UTC 日期。在同一产品、同一日期的最大序号上递增，同时统计日期构建和时间戳过渡包。官方产品版本继续按 SemVer 排序；同一产品的日期构建按日历排序。[桌面版本规则](../README.zh.md#release-versions)定义比较规则和旧客户端迁移方式。
 
 版本模式 `build-number` 追加 UTC 日期、工作流运行编号和尝试次数（`.YYYYMMDD.run.attempt`，稳定基础版本使用 `-test`）。例如 `0.2.1-alpha.1.20261008.42.2`。这些编号不是预留的发布序号。
 
 把确认后的版本通过 `--build-version` 传给打包命令，该值同时决定产物文件名、更新 feed 与上传校验。清单保留产品版本，因此 test 打包不再改写发布家族，也不留下需要还原的改动：
 
 ```sh
-pnpm --dir apps/desktop run package:win:x64 --build-version 0.1.6-alpha.1.20260916093000.1
+pnpm --dir apps/desktop run package:win:x64 --build-version 0.1.6-alpha.1.20260916.1
 ```
 
-`--build-version auto` 在 Windows 上按当前 UTC 时间戳编号，在 macOS 上按构建主机当天日期编号，并结合已发布版本和本目标的本地产物递增序号。GitHub 更新配置读取全部桌面 Release 标签，COS 配置列举目标 bucket；未配置发布源或远端未完整返回时仅按本地产物编号，不使用部分远端结果。上传前请确认它打印的版本号；run script 会自行透传 `--`，打包入口两种写法都接受。
+`--build-version auto` 按当前 UTC 日期选择下一个序号，并结合已发布版本和本目标的本地产物递增。GitHub 更新配置读取全部桌面 Release 标签，COS 配置列举目标 bucket；未配置发布源或远端未完整返回时仅按本地产物编号，不使用部分远端结果。上传前请确认它打印的版本号；run script 会自行透传 `--`，打包入口两种写法都接受。
 
 production 发布使用产品版本本身，不传 `--build-version`。其上传成功后会把打包所用 commit 打成 `desktop-v<版本>` 标签；来自有改动工作区的构建不打标签，打标签失败也只打印手工命令，不会让已完成的上传变成失败。test 与本地构建有意不留标签，而所有产物的清单都记录 `dshBuildCommit` 与 `dshBuildDirty`，直接分发的构建同样可溯源。
 

@@ -1,5 +1,6 @@
 /** Public Desktop policy files shared by the client and GitHub publication validator. */
-import { gt, valid } from 'semver'
+import { valid } from 'semver'
+import { compareDesktopVersions } from '@deepseek-ai/dsh-desktop-publisher/desktop-version.mjs'
 
 /** Supported platform and architecture keys in a public Desktop policy. */
 export type DesktopPolicyTarget = 'win-x64' | 'mac-x64' | 'mac-arm64'
@@ -48,7 +49,7 @@ export function parseDesktopStaticUpdatePolicy(input: unknown): DesktopStaticUpd
     const target = object(inputTarget)
     const latestVersion = version(target.latestVersion)
     const minimumSupportedVersion = version(target.minimumSupportedVersion)
-    if (gt(minimumSupportedVersion, latestVersion)) throw new Error('desktop static policy: minimum version exceeds latest version')
+    if (compareDesktopVersions(minimumSupportedVersion, latestVersion) > 0) throw new Error('desktop static policy: minimum version exceeds latest version')
     if (typeof target.downloadPage !== 'string' || target.downloadPage.length > 2048) throw new Error('desktop static policy: missing download page')
     const page = new URL(target.downloadPage)
     if (page.protocol !== 'https:' || page.username || page.password) throw new Error('desktop static policy: download page must use HTTPS without credentials')

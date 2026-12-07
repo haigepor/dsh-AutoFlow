@@ -72,6 +72,18 @@ function fixture(channel: 'nightly' | 'stable' = 'nightly', version = '1.1.0-alp
   return { coordinator, updater, events, states, checkForUpdates, downloadUpdate, quitAndInstall, beforeRestart, downloadResult }
 }
 
+it.each([
+  ['0.2.3-alpha.3.20261206091500', '0.2.3-alpha.3.20261207.1', 'available'],
+  ['0.2.3-alpha.3.20261207235959.2', '0.2.3-alpha.3.20261207.3', 'available'],
+  ['0.2.3-alpha.3.20261207.3', '0.2.3-alpha.3.20261206091500', 'idle'],
+  ['0.2.3-alpha.4', '0.2.3-alpha.3.20991231.99', 'idle'],
+] as const)('checks dated feed %s → %s as %s', async (installed, candidate, phase) => {
+  const f = fixture('nightly', installed)
+  f.checkForUpdates.mockResolvedValueOnce({ isUpdateAvailable: true, updateInfo: { version: candidate } })
+  expect(await f.coordinator.check()).toEqual(phase === 'available' ? { phase, version: candidate } : { phase })
+  expect(f.downloadUpdate).not.toHaveBeenCalled()
+})
+
 it('joins concurrent installation confirmations and allows another attempt after cancellation', async () => {
   const f = fixture()
   const ready = await f.coordinator.check()

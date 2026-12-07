@@ -34,6 +34,17 @@ it.each([['1.1.9', true], ['1.2.0', false], ['1.2.8', false], ['1.4.0', false], 
     expect(request.mock.calls[0]![1]?.headers).toBeUndefined()
   })
 
+it('uses calendar ordering for legacy timestamp minimum-version checks', async () => {
+  const { policy, request } = fixture('0.2.3-alpha.3.20261206091500')
+  request.mockResolvedValue(Response.json({ ...manifest, targets: { 'win-x64': {
+    ...manifest.targets['win-x64'], latestVersion: '0.2.3-alpha.3.20261207.2', minimumSupportedVersion: '0.2.3-alpha.3.20261207.1',
+  } } }))
+  expect((await policy.check('manual')).blocking).toBe(true)
+  expect(() => parseDesktopStaticUpdatePolicy({ ...manifest, targets: { 'win-x64': {
+    ...manifest.targets['win-x64'], latestVersion: '0.2.3-alpha.3.20261206091500', minimumSupportedVersion: '0.2.3-alpha.3.20261207.1',
+  } } })).toThrow('minimum version exceeds latest')
+})
+
 it('retains a known block on malformed, missing-target, disallowed-page, or HTTP failure responses', async () => {
   const { policy, request } = fixture('1.1.0')
   await policy.check('launch')

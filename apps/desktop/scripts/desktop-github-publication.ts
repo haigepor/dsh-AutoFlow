@@ -4,7 +4,7 @@ import { createReadStream } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { dump, load } from 'js-yaml'
-import { gt } from 'semver'
+import { compareDesktopVersions } from '@deepseek-ai/dsh-desktop-publisher/desktop-version.mjs'
 import { parseDesktopStaticUpdatePolicy, type DesktopStaticUpdatePolicy, type DesktopPolicyTarget } from '../src/static-update-policy.ts'
 import { desktopBuildRecordFilename, desktopUpdateMetadataFilename, resolveDesktopAutoUpdateConfig } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import { validateDesktopBuildVersion } from './desktop-build-version.mjs'
@@ -109,9 +109,9 @@ export async function prepareDesktopGithubPublication(target: DesktopPolicyTarge
   const previous = options.previousPolicy === undefined ? undefined : parseDesktopStaticUpdatePolicy(options.previousPolicy)
   if (previous !== undefined && previous.channel !== update.channel) throw new Error('desktop GitHub publication: preceding policy belongs to another channel')
   const old = previous?.targets[target]
-  if (old !== undefined && gt(old.latestVersion, version)) throw new Error('desktop GitHub publication: refusing a feed downgrade')
+  if (old !== undefined && compareDesktopVersions(old.latestVersion, version) > 0) throw new Error('desktop GitHub publication: refusing a feed downgrade')
   const minimum = options.minimumSupportedVersion ?? old?.minimumSupportedVersion ?? (unsigned ? '0.0.0' : version)
-  if (old !== undefined && gt(old.minimumSupportedVersion, minimum)) {
+  if (old !== undefined && compareDesktopVersions(old.minimumSupportedVersion, minimum) > 0) {
     throw new Error('desktop GitHub publication: refusing to lower the minimum supported version')
   }
   const policy = parseDesktopStaticUpdatePolicy({ schemaVersion: 1, channel: update.channel, targets: {

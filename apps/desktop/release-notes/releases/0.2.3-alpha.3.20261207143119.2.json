@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "version": "0.2.3-alpha.3.20261207143119.2",
+  "items": [
+    {
+      "id": "desktop-calendar-version-order",
+      "category": "fixes",
+      "text": {
+        "en": "Desktop updates compare build dates and sequences consistently across Windows and macOS. This Windows bridge lets timestamp-based clients receive future daily-numbered updates without changing the official product version.",
+        "zh-CN": "桌面更新统一按构建日期和序号判断新旧。此 Windows 过渡包让时间戳版本客户端能够继续接收后续日期编号更新，官方产品版本保持不变。"
+      }
+    }
+  ]
+}

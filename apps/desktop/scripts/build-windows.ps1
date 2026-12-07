@@ -2,7 +2,7 @@
 .SYNOPSIS
 一键构建 Windows x64 无签名桌面安装包，完成内置检查后输出安装包位置。
 .PARAMETER BuildVersion
-可选的完整 SemVer 构建版本；省略时由项目版本和 UTC 时间生成。
+可选的完整 SemVer 构建版本；省略时按 UTC 日期和已使用的序号生成。
 .PARAMETER CheckOnly
 只执行打包预检，不构建安装包。
 .EXAMPLE
@@ -37,20 +37,31 @@ try {
     if ($LASTEXITCODE -ne 0 -or $desktopArch -ne 'x64') { throw '请使用 x64 Node.js。' }
     Push-Location -LiteralPath $desktopRepoRoot
     try {
-        $desktopManifest = Get-Content -LiteralPath 'apps/desktop/package.json' -Encoding UTF8 -Raw | ConvertFrom-Json
         $desktopBuildVersion = $BuildVersion
-        if ([string]::IsNullOrWhiteSpace($desktopBuildVersion)) {
-            $desktopStamp = [DateTime]::UtcNow.ToString('yyyyMMddHHmmss')
-            $desktopBaseVersion = [string]$desktopManifest.version
-            if ($desktopBaseVersion.Contains('-')) { $desktopBuildVersion = "$desktopBaseVersion.$desktopStamp" }
-            else { $desktopBuildVersion = "$desktopBaseVersion-test.$desktopStamp" }
-        }
         if (-not (Test-Path -LiteralPath 'apps/desktop/.env.windows')) {
             Copy-Item -LiteralPath 'apps/desktop/.env.github.windows.example' -Destination 'apps/desktop/.env.windows'
             Write-Host '已创建 apps/desktop/.env.windows；仓库和更新地址由该文件配置。'
         }
         if (-not (Test-Path -LiteralPath 'node_modules/.modules.yaml')) {
             Invoke-DesktopPnpm -Arguments @('install', '--frozen-lockfile')
+        }
+        if ([string]::IsNullOrWhiteSpace($desktopBuildVersion)) {
+            $desktopVersionScript = @'
+import { readFileSync } from 'node:fs'
+import { suggestDesktopBuildVersion } from './apps/desktop/scripts/desktop-build-version-discovery.ts'
+import { loadDesktopPackageEnvironment } from './apps/desktop/scripts/desktop-package-environment.mjs'
+import { desktopTargetBuildPaths } from './apps/desktop/scripts/desktop-build-paths.mjs'
+const environment = loadDesktopPackageEnvironment('win32', process.env, undefined, { unsigned: true })
+const productVersion = JSON.parse(readFileSync('apps/desktop/package.json', 'utf8')).version
+const version = await suggestDesktopBuildVersion({ productVersion, target: 'win-x64', environment,
+  artifactsRoot: desktopTargetBuildPaths('win-x64', environment).unsignedArtifacts })
+console.log('DSH_DESKTOP_SUGGESTED_VERSION=' + version)
+'@
+            $desktopVersionOutput = & $desktopNode --import tsx/esm --input-type=module -e $desktopVersionScript
+            if ($LASTEXITCODE -ne 0) { throw '无法确定桌面构建版本。' }
+            $desktopVersionLine = @($desktopVersionOutput | Where-Object { $_.StartsWith('DSH_DESKTOP_SUGGESTED_VERSION=') })
+            if ($desktopVersionLine.Count -ne 1) { throw '构建版本解析结果不唯一。' }
+            $desktopBuildVersion = $desktopVersionLine[0].Substring('DSH_DESKTOP_SUGGESTED_VERSION='.Length)
         }
         Write-Host "Windows x64 无签名构建版本：$desktopBuildVersion"
         Invoke-DesktopPnpm -Arguments @('--dir', 'apps/desktop', 'run', 'check:package', '--unsigned', '--build-version', $desktopBuildVersion)
