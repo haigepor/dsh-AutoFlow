@@ -204,22 +204,32 @@ root [AppFrame]
       │     ├─ conversation.session.header.actions
       │     ├─ conversation.session.header.utilities
       │     │  └─ id=session-panel [SessionPanelToggle]
-      │     │     └─ conversation.session.panel.indicator [list, inline]
+      │     │     └─ calls Factory: conversation.session.panel.indicators
       │     ├─ conversation.session.header.views.actions
       │     └─ conversation.session.header.corner
       └─ calls Factory: conversation.content
 
 Factory: conversation.content [ConversationContent]
+├─ conversation.body.rail [SessionPanel]
+│  ├─ conversation.body.overlay [list, task plan]
+│  ├─ conversation.session.panel.section [list]
+│  │  └─ id=environment [EnvironmentSection]
+│  │     └─ conversation.session.panel.environment.row [list]
+│  ├─ conversation.session.panel.section.actions [keyed]
+│  └─ calls Factory: conversation.session.panel.indicators
+├─ conversation.body.rail [SessionPanel]
+│  ├─ conversation.body.overlay [list, task plan]
+│  ├─ conversation.session.panel.section [list]
+│  │  └─ id=environment [EnvironmentSection]
+│  │     └─ conversation.session.panel.environment.row [list]
+│  ├─ conversation.session.panel.section.actions [keyed]
+│  └─ calls Factory: conversation.session.panel.indicators
 ├─ conversation.session [ConversationSession / DefaultConversationViews]
 │  └─ conversation.view
 │     ├─ id=chat [ChatView]
 │     │  ├─ conversation.chat.text-interaction [list]
 │     │  ├─ conversation.chat.markdown.fence [hoc, keyed by fence language]
-│     │  ├─ conversation.chat.aside [SessionPanel]
-│     │  │  ├─ conversation.session.panel.section [list]
-│     │  │  │  └─ id=environment [EnvironmentSection]
-│     │  │  │     └─ conversation.session.panel.environment.row [list]
-│     │  │  └─ conversation.session.panel.section.actions [keyed]
+│     │  ├─ conversation.chat.aside
 │     │  └─ conversation.chat.flow [ChatFlow]
 │     │     └─ conversation.chat.node [ChatNodeSeat dispatch]
 │     │        ├─ key=user [UserMessageNodeView]
@@ -268,6 +278,9 @@ Factory: conversation.content [ConversationContent]
 │  └─ conversation.hero.workspace.directoryFlow
 ├─ conversation.hero.agentPreset
 └─ conversation.hero.options
+
+Factory: conversation.session.panel.indicators [SessionPanelIndicators]
+└─ conversation.session.panel.indicator [list, inline]
 
 Factory: conversation.chat.user.content [UserContent]
 ├─ conversation.chat.user.images [MessageImages]

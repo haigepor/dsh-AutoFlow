@@ -1,14 +1,4 @@
-/**
- * Session panel layout in the shipped Web composition. The panel's stylesheet
- * decides whether the docked panel has room, in the Chat View's end gutter or
- * by the transcript moving into its start gutter, and tells the plugin
- * through a 1px dock probe, and it lays out the rows that contributors mark.
- * jsdom cannot evaluate that stylesheet, so this measures the probe, the
- * panel, the toggle, the transcript, the composer, and the width handles
- * around the docking boundaries, a width drag beside the docked panel, the
- * drag that reorders sections, and the working folder row without and with a
- * directory context menu.
- */
+/** Unified Session overview states and layout in the shipped Web composition. */
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import type { Browser, Page } from 'playwright'
@@ -18,70 +8,18 @@ import { createLaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environ
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { launchWebScaffold, seedSession, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
-import { saveFailureShot } from './support.ts'
+import { saveFailureShot, showSessionPanel } from './support.ts'
 
 const FIXTURE = fileURLToPath(new URL('../../../snapshots/web/fresh-round-trip/session.v3.jsonl', import.meta.url))
 const MODE = webSnapshotMode()
 const SEED_ID = brandString<SessionId>('session-panel-layout-web-e2e')
-/** The default transcript width in a frame wide enough to dock. */
-const TRANSCRIPT = 880
-/** The gutter that holds the docked panel: 40px clear of the transcript, its 300px minimum width, and the 8px edge inset. */
-const DOCK_GUTTER = 348
 
-/** What a frame or a sought moment of the panel's motion shows; the panel's fields are null while it does not render. */
-interface MotionFrame {
-  /** The scrollport's end inset. */
-  readonly inset: number
-  /** The panel's motion mark, `none` at rest. */
-  readonly motion: string | null
-  readonly opacity: number | null
-  /** The distance from the panel's end edge to the scrollport's. */
-  readonly edge: number | null
-  /** The scrollport's sideways scroll range. */
-  readonly sideways: number
-}
-
-/** What the motion page's window carries for the test: its init script's frame reader, the sampled frames, and the held animations. */
-interface MotionWindow {
-  readonly motionFrame: () => MotionFrame | null
-  sampled: MotionFrame[]
-  held: Animation[]
-}
-
-/**
- * A page at the lane's baseline size whose origin stores no docking choice.
- * The lane's standard page starts with docking off; this file measures the
- * panel as a reader first meets it.
- */
+/** A fresh origin has the overview visible as a capsule. */
 function newPanelPage(browser: Browser): Promise<Page> {
   return browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: 'en-US', timezoneId: 'Asia/Shanghai' })
 }
 
-/** What the layout says about docking: the gutter, the probe, the panel's presentation and insets, and the toggle. */
-function docking(page: Page) {
-  return page.evaluate(() => {
-    const layer = document.querySelector<HTMLElement>('[data-chat-aside]')
-    const column = document.querySelector<HTMLElement>('[data-chat-flow]')
-    const probe = document.querySelector<HTMLElement>('[data-session-panel-probe]')
-    const toggle = document.querySelector<HTMLElement>('[data-session-panel-toggle]')
-    if (layer === null || column === null || probe === null || toggle === null) {
-      throw new Error('aside layer, transcript column, dock probe, or panel toggle is missing')
-    }
-    const frame = layer.getBoundingClientRect()
-    const flow = column.getBoundingClientRect()
-    const panel = document.querySelector<HTMLElement>('[data-session-panel]')
-    const box = panel?.getBoundingClientRect()
-    return {
-      gutter: (frame.width - flow.width) / 2,
-      probe: probe.getBoundingClientRect().width,
-      presentation: panel?.dataset['sessionPanel'] ?? null,
-      expanded: toggle.getAttribute('aria-expanded'),
-      panel: box === undefined ? null : { width: box.width, clear: box.left - flow.right, edge: frame.right - box.right },
-    }
-  })
-}
-
-/** Open the seeded Session through the sidebar and wait for the panel's dock probe. */
+/** Open the seeded Session and wait for the mounted rail's container probe. */
 async function openSeed(page: Page): Promise<void> {
   const session = page.locator(`[data-row-key="session:${SEED_ID}"]`)
   await expect.poll(async () => {
@@ -92,14 +30,10 @@ async function openSeed(page: Page): Promise<void> {
   }, { timeout: 15_000 }).toBe(true)
   await session.click()
   await page.locator('[data-session-panel-probe]').waitFor({ state: 'attached', timeout: 30_000 })
+  await page.locator('[data-chat-flow]').first().waitFor({ state: 'visible', timeout: 30_000 })
 }
 
-/**
- * What the layout says around the panel: the frame and the transcript column
- * in it, the scrollport's end inset, how far the composer card's center sits
- * from the column's, each width handle's width and its distance from the
- * column edge it follows, the dock probe, the panel, and the toggle.
- */
+/** Read the body, rail, transcript, and composer after the width observer settles. */
 function layout(page: Page) {
   return page.evaluate(() => {
     const need = (selector: string): HTMLElement => {
@@ -107,38 +41,45 @@ function layout(page: Page) {
       if (element === null) throw new Error(`${selector} is missing`)
       return element
     }
-    const frame = need('[data-chat-aside]').getBoundingClientRect()
+    const body = need('[data-conversation-content]')
+    const scroll = need('[data-conversation-scroll]')
+    const bodyBox = body.getBoundingClientRect()
     const flow = need('[data-chat-flow]').getBoundingClientRect()
     const card = need('[data-composer-card]').getBoundingClientRect()
     const panel = document.querySelector<HTMLElement>('[data-session-panel]')
     const box = panel?.getBoundingClientRect()
-    const handle = (side: 'left' | 'right'): { width: number; gap: number } => {
-      const strip = need(`[data-width-handle="${side}"]`).getBoundingClientRect()
-      return { width: strip.width, gap: side === 'left' ? flow.left - strip.right : strip.left - flow.right }
-    }
+    const capsule = document.querySelector('[data-session-panel-capsule]')
+    const toggle = need('[data-session-panel-toggle]')
     return {
-      frame: frame.width,
-      column: flow.width,
-      before: flow.left - frame.left,
-      after: frame.right - flow.right,
-      inset: getComputedStyle(need('[data-conversation-scroll]')).paddingInlineEnd,
-      composerOffset: (card.left + card.right - flow.left - flow.right) / 2,
-      handles: { left: handle('left'), right: handle('right') },
+      body: bodyBox.width,
+      padding: parseFloat(getComputedStyle(scroll).paddingInlineEnd),
       probe: need('[data-session-panel-probe]').getBoundingClientRect().width,
-      presentation: panel?.dataset['sessionPanel'] ?? null,
-      expanded: need('[data-session-panel-toggle]').getAttribute('aria-expanded'),
-      panel: box === undefined ? null : { width: box.width, clear: box.left - flow.right, edge: frame.right - box.right },
+      presentation: panel?.dataset['sessionPanel'] ?? (capsule === null ? 'hidden' : 'capsule'),
+      pressed: toggle.getAttribute('aria-pressed'),
+      controls: document.querySelectorAll('[data-session-panel-toggle]').length,
+      composerOffset: (card.left + card.right - flow.left - flow.right) / 2,
+      sideways: scroll.scrollWidth - scroll.clientWidth,
+      panel: box === undefined ? null : { width: box.width, edge: bodyBox.right - box.right, top: box.top - bodyBox.top },
     }
   })
 }
 
-/** Wait until the panel shows this way (null: not at all) and its entrance has finished. */
-async function shows(page: Page, presentation: 'docked' | 'overlay' | null): Promise<void> {
-  await expect.poll(async () => (await docking(page)).presentation, { timeout: 10_000 }).toBe(presentation)
-  if (presentation === null) return
-  await page.locator('[data-session-panel]').evaluate(async (element) => {
-    await Promise.all(element.getAnimations().map(animation => animation.finished))
-  })
+/** Wait for a stable overview presentation and its matching horizontal reservation. */
+async function shows(page: Page, presentation: 'docked' | 'overlay' | 'capsule' | null): Promise<void> {
+  await expect.poll(async () => {
+    const state = await layout(page)
+    const expected = presentation ?? 'hidden'
+    const padding = presentation === 'docked' && state.panel !== null ? state.panel.width + 20 : 0
+    return state.presentation === expected && Math.abs(state.padding - padding) < 1
+  }, { timeout: 10_000 }).toBe(true)
+}
+
+/** Expand the Environment section only when a case needs its rows. */
+async function showEnvironment(page: Page): Promise<void> {
+  const environment = page.locator('[data-session-panel-section="environment"]')
+  const toggle = environment.locator('button[aria-controls]').first()
+  if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
+  await environment.locator('[data-session-panel-project]').waitFor()
 }
 
 /**
@@ -178,32 +119,14 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
   let browser: Browser
   let page: Page
   let tripwire: ReturnType<typeof watchConsole>
-  /** Viewport width the application keeps outside the Chat frame. */
   let chrome = 0
 
-  /**
-   * Resize the window so the Chat frame is exactly `width` wide, and wait for
-   * the layout to follow: the body publishes the scrollport's width a frame
-   * after the resize, and the end inset derives from it.
-   */
+  /** Set the Conversation container width independently of the sidebar and scrollbar. */
   async function setFrame(width: number): Promise<void> {
     await page.setViewportSize({ width: width + chrome, height: page.viewportSize()!.height })
-    await expect.poll(() => page.evaluate(() => {
-      const body = document.querySelector<HTMLElement>('[data-conversation-content]')
-      const scroll = document.querySelector<HTMLElement>('[data-conversation-scroll]')
-      const frame = document.querySelector<HTMLElement>('[data-chat-aside]')
-      if (body === null || scroll === null || frame === null) return null
-      const published = body.style.getPropertyValue('--dsh-conversation-viewport-width')
-      return published === `${scroll.clientWidth}px` ? frame.getBoundingClientRect().width : null
-    }), { timeout: 10_000 }).toBe(width)
+    await expect.poll(async () => (await layout(page)).body).toBe(width)
   }
 
-  /** Resize the window so the gutter on each side of the centered 880px transcript is exactly `gutter`. */
-  function setGutter(gutter: number): Promise<void> {
-    return setFrame(TRANSCRIPT + 2 * gutter)
-  }
-
-  /** Forget a dragged transcript width, so the next resize publishes the default again. */
   function forgetWidth(): Promise<void> {
     return page.evaluate(() => { localStorage.removeItem('dsh.conversation.contentWidth') })
   }
@@ -218,12 +141,10 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   }, 120_000)
 
-  /** Open the seeded Session and learn how much of the window lies outside the Chat frame. */
   async function openSession(): Promise<void> {
     if (chrome !== 0) return
     await openSeed(page)
-    const frame = await page.locator('[data-chat-aside]').evaluate(element => element.getBoundingClientRect().width)
-    chrome = page.viewportSize()!.width - frame
+    chrome = page.viewportSize()!.width - (await layout(page)).body
   }
 
   afterAll(async () => {
@@ -233,328 +154,175 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     if (failures.length > 0) throw new AggregateError(failures, 'Session panel layout teardown failed')
   })
 
-  it('docks in the end gutter where it holds the panel, and elsewhere has the transcript move into its start gutter', async () => {
-    onTestFailed(() => saveFailureShot(page, 'web-e2e-session-panel-dock'))
+  it('keeps the overview absent on the home page before entering a conversation', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-session-panel-home'))
+    await page.locator('[data-conversation-main][data-phase="hero"]').waitFor({ state: 'visible', timeout: 30_000 })
+    expect(await page.locator('[data-session-panel-capsule]').count()).toBe(0)
+    expect(await page.locator('[data-session-panel]').count()).toBe(0)
+    expect(await page.locator('[data-session-panel-section]').count()).toBe(0)
+    expect(await page.locator('[data-session-panel-probe]').count()).toBe(0)
+    expect(tripwire.pageErrors).toEqual([])
+  })
+
+  it('starts as one capsule and uses one header visibility control to restore the prior expanded state', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-session-panel-states'))
     await openSession()
-    expect(Number.isInteger(chrome)).toBe(true)
+    await shows(page, 'capsule')
+    expect(await layout(page)).toMatchObject({ controls: 1, pressed: 'true', padding: 0 })
     const toggle = page.locator('[data-session-panel-toggle]')
-    const docked = { probe: 1, presentation: 'docked', expanded: 'true' }
-
-    // A wide gutter: the transcript is centered and the panel is at its maximum width.
-    await setGutter(DOCK_GUTTER + 100)
+    await toggle.click()
+    await shows(page, null)
+    expect((await layout(page)).pressed).toBe('false')
+    await toggle.click()
+    await shows(page, 'capsule')
+    await page.locator('[data-session-panel-capsule]').click()
     await shows(page, 'docked')
-    const wide = await layout(page)
-    expect(wide).toMatchObject({
-      column: TRANSCRIPT, before: DOCK_GUTTER + 100, after: DOCK_GUTTER + 100, inset: '0px', composerOffset: 0, ...docked,
-      panel: { width: 360, clear: 80, edge: 8 },
-    })
-    expect([wide.handles.left.width, wide.handles.right.width]).toEqual([10, 10])
+    const expanded = await layout(page)
+    expect(expanded.panel?.edge).toBeCloseTo(16, 0)
+    expect(expanded.panel?.top).toBeCloseTo(12, 0)
+    expect(Math.abs(expanded.composerOffset)).toBeLessThanOrEqual(5)
+    expect(expanded.sideways).toBe(0)
+    await toggle.click()
+    await shows(page, null)
+    await toggle.click()
+    await shows(page, 'docked')
+    await page.getByRole('button', { name: 'Collapse session overview', exact: true }).click()
+    await shows(page, 'capsule')
+    expect(await page.locator('[data-session-panel-capsule]').evaluate(element => document.activeElement === element)).toBe(true)
+    await page.locator('[data-session-panel-capsule]').click()
+    await shows(page, 'docked')
+    expect(tripwire.pageErrors).toEqual([])
+  })
 
-    // The narrowest gutter that holds the panel by itself.
-    await setGutter(DOCK_GUTTER)
-    expect(await layout(page)).toMatchObject({
-      before: DOCK_GUTTER, after: DOCK_GUTTER, inset: '0px', ...docked, panel: { width: 300, clear: 40, edge: 8 },
-    })
+  it('renders live task updates inside the overview and summarizes their progress in its capsule', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-session-panel-todos'))
+    await openSession()
+    const agent = scaffold.ctx.agents.get(SEED_ID)
+    if (agent === undefined) throw new Error('the seeded Session has no live Agent')
+    const longTask = 'Review the implementation details and confirm that long task descriptions remain readable. '.repeat(3)
+    agent.session.append('todo/write', { todos: [
+      { content: 'Inspect the shared overview', status: 'completed' },
+      { content: longTask, status: 'in_progress' },
+      { content: 'Verify the resulting layout', status: 'pending' },
+    ] })
+    const panel = await showSessionPanel(page)
+    const todos = panel.getByRole('region', { name: 'To-dos', exact: true })
+    await todos.getByText(longTask, { exact: true }).waitFor()
+    expect(await todos.getByRole('listitem').count()).toBe(3)
+    expect(await todos.getByRole('button').count()).toBe(0)
+    expect(await todos.getByText(longTask, { exact: true }).evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThan(20)
+    await panel.getByRole('button', { name: 'Collapse session overview', exact: true }).click()
+    await shows(page, 'capsule')
+    expect(await page.locator('[data-session-panel-capsule]').textContent()).toContain('Tasks 1/3')
+    await showSessionPanel(page)
+    await shows(page, 'docked')
+    expect(tripwire.pageErrors).toEqual([])
+  })
 
-    // One pixel short: the column moves that pixel toward the start edge, at its own width, and the panel stays docked.
-    await setGutter(DOCK_GUTTER - 1)
-    expect(await layout(page)).toMatchObject({
-      column: TRANSCRIPT, before: DOCK_GUTTER - 2, after: DOCK_GUTTER, inset: '2px', composerOffset: 0, ...docked,
-      panel: { width: 300, clear: 40, edge: 8 },
-    })
-
-    // A 260px gutter: the column and the composer move 88px, twice over, and keep their width.
-    await setGutter(260)
-    const moved = await layout(page)
-    expect(moved).toMatchObject({
-      column: TRANSCRIPT, before: 172, after: DOCK_GUTTER, inset: '176px', composerOffset: 0, ...docked,
-      panel: { width: 300, clear: 40, edge: 8 },
-    })
-    // The width handles moved with the column and keep their width.
-    expect([moved.handles.left.width, moved.handles.right.width]).toEqual([10, 10])
-    expect(moved.handles.left.gap).toBeCloseTo(wide.handles.left.gap, 1)
-    expect(moved.handles.right.gap).toBeCloseTo(wide.handles.right.gap, 1)
-    // Neither a press in the transcript's start gutter nor Escape closes the docked panel.
+  it('docks at 920px and keeps one expanded overlay through narrower widths until the reader dismisses it', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-session-panel-breakpoint'))
+    await openSession()
+    await showSessionPanel(page)
+    await setFrame(920)
+    await shows(page, 'docked')
+    expect((await layout(page)).probe).toBe(1)
     await page.locator('[data-conversation-scroll]').click({ position: { x: 8, y: 8 } })
     await page.keyboard.press('Escape')
-    expect(await layout(page)).toMatchObject({ before: 172, after: DOCK_GUTTER, ...docked })
-
-    // The toggle hides it, which gives the room back, and shows it again.
-    await toggle.click()
-    await shows(page, null)
-    expect(await layout(page)).toMatchObject({ before: 260, after: 260, inset: '0px', probe: 1, presentation: null, expanded: 'false' })
-    await toggle.click()
     await shows(page, 'docked')
-    expect(await layout(page)).toMatchObject({ before: 172, after: DOCK_GUTTER, inset: '176px', ...docked })
+    // Narrowing keeps the overview expanded: the same choice now covers the transcript.
+    await setFrame(919)
+    await shows(page, 'overlay')
+    expect((await layout(page)).probe).toBe(0)
+    const toggle = page.locator('[data-session-panel-toggle]')
+    const panel = page.locator('[data-session-panel]')
+    const panelBox = (await panel.boundingBox())!
+    const toggleBox = (await toggle.boundingBox())!
+    expect(panelBox.y).toBeGreaterThanOrEqual(toggleBox.y + toggleBox.height)
+    // A press outside the overlay leaves it open, so reading the transcript keeps the overview.
+    await page.locator('[data-conversation-scroll]').click({ position: { x: 8, y: 8 } })
+    await shows(page, 'overlay')
+    // Escape from a control inside the overlay collapses it and returns focus to the toggle.
+    await panel.getByRole('button', { name: 'Collapse session overview', exact: true }).focus()
+    await page.keyboard.press('Escape')
+    await shows(page, 'capsule')
+    expect(await toggle.evaluate(element => document.activeElement === element)).toBe(true)
+    await page.locator('[data-session-panel-capsule]').click()
+    await shows(page, 'overlay')
+    await page.setViewportSize({ width: 390, height: 1000 })
+    await shows(page, 'overlay')
+    expect((await layout(page)).sideways).toBe(0)
+    const mobilePanel = (await panel.boundingBox())!
+    expect(mobilePanel.x).toBeGreaterThanOrEqual(0)
+    expect(mobilePanel.x + mobilePanel.width).toBeLessThanOrEqual(390)
+    await setFrame(920)
+    await shows(page, 'docked')
+    expect((await layout(page)).sideways).toBe(0)
+    await setFrame(1400)
+    expect(tripwire.pageErrors).toEqual([])
+  })
 
-    // A reload docks it again, with the transcript already moved.
+  it('keeps Environment last and collapsed until requested, and restores the expanded overview across a reload', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-session-panel-environment'))
+    await openSession()
+    await showSessionPanel(page)
+    const environment = page.locator('[data-session-panel-section="environment"]')
+    expect(await environment.locator('button[aria-controls]').first().getAttribute('aria-expanded')).toBe('false')
+    expect(await environment.locator('[data-session-panel-project]').isVisible()).toBe(false)
+    await showEnvironment(page)
+    expect(await environment.locator('[data-session-panel-project]').isVisible()).toBe(true)
+    await page.locator('[data-session-panel-toggle]').click()
+    await shows(page, null)
     await page.reload({ waitUntil: 'load' })
     await openSeed(page)
+    await shows(page, null)
+    // Both the hidden preference and the expansion survive the reload.
+    await page.locator('[data-session-panel-toggle]').click()
     await shows(page, 'docked')
-    expect(await layout(page)).toMatchObject({ column: TRANSCRIPT, before: 172, after: DOCK_GUTTER, inset: '176px', ...docked })
+    expect(await environment.locator('button[aria-controls]').first().getAttribute('aria-expanded')).toBe('false')
     expect(tripwire.pageErrors).toEqual([])
   })
 
-  it('leaves the transcript centered where its start gutter cannot give the room, floats on request, and docks once it can', async () => {
-    onTestFailed(() => saveFailureShot(page, 'web-e2e-session-panel-overlay'))
-    await openSession()
-    const toggle = page.locator('[data-session-panel-toggle]')
-    // A stored width holds the column at 880px in these frames, so the boundary is 880 + 32 + 348.
-    await page.evaluate(() => { localStorage.setItem('dsh.conversation.contentWidth', '880') })
-    onTestFinished(forgetWidth)
-
-    // The narrowest frame that makes room leaves the column its 32px side inset at the start edge.
-    await setFrame(TRANSCRIPT + 32 + DOCK_GUTTER)
-    await shows(page, 'docked')
-    const last = await layout(page)
-    expect(last).toMatchObject({
-      column: TRANSCRIPT, before: 32, after: DOCK_GUTTER, inset: '316px', composerOffset: 0, probe: 1, expanded: 'true',
-      panel: { width: 300, clear: 40, edge: 8 },
-    })
-    // The start handle has no gutter left to sit in; the end handle keeps its place before the panel.
-    expect([last.handles.left.width, last.handles.right.width]).toEqual([0, 10])
-
-    // One pixel less makes none: the column stays centered at its width and the panel hides.
-    await setFrame(TRANSCRIPT + 32 + DOCK_GUTTER - 1)
-    await shows(page, null)
-    expect(await layout(page)).toMatchObject({
-      column: TRANSCRIPT, before: 189.5, after: 189.5, inset: '0px', probe: 0, expanded: 'false', panel: null,
-    })
-
-    // The toggle then opens it over the transcript, narrower than docked and at the same edge inset.
-    await toggle.click()
-    await shows(page, 'overlay')
-    const overlay = await layout(page)
-    expect(overlay).toMatchObject({ before: 189.5, inset: '0px', probe: 0, presentation: 'overlay', expanded: 'true', panel: { width: 280, edge: 8 } })
-    expect(overlay.panel?.clear).toBeLessThan(0)
-    await page.keyboard.press('Escape')
-    await shows(page, null)
-    expect((await layout(page)).expanded).toBe('false')
-
-    // An open overlay gives way to the docked panel once the frame can make the room.
-    await toggle.click()
-    await shows(page, 'overlay')
-    await setFrame(TRANSCRIPT + 32 + DOCK_GUTTER)
-    await shows(page, 'docked')
-    expect(await layout(page)).toMatchObject({ before: 32, after: DOCK_GUTTER, expanded: 'true', panel: { width: 300, clear: 40, edge: 8 } })
-    expect(tripwire.pageErrors).toEqual([])
-  })
-
-  it('resizes the transcript from either width handle beside the docked panel, moving only its start edge', async () => {
+  it('keeps the rail reservation stable while a width handle resizes the reading column', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-session-panel-width'))
     await openSession()
-    await forgetWidth()
+    await setFrame(1800)
+    await showSessionPanel(page)
+    await shows(page, 'docked')
     onTestFinished(forgetWidth)
-    await setGutter(260)
+    const before = await layout(page)
+    const handle = page.locator('[data-width-handle="right"]')
+    const box = (await handle.boundingBox())!
+    expect(box.width).toBeGreaterThan(0)
+    await page.mouse.move(box.x + box.width / 2, box.y + 250)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2 - 40, box.y + 250, { steps: 5 })
+    await page.mouse.up()
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('dsh.conversation.contentWidth'))).not.toBeNull()
     await shows(page, 'docked')
-    /** Drag a width handle `dx` pixels in one move and wait for the width it stores. */
-    const drag = async (side: 'left' | 'right', dx: number, stored: string): Promise<void> => {
-      const strip = (await page.locator(`[data-width-handle="${side}"]`).boundingBox())!
-      const x = strip.x + strip.width / 2
-      await page.mouse.move(x, 400)
-      await page.mouse.down()
-      await page.mouse.move(x + dx, 400)
-      await page.mouse.up()
-      await expect.poll(() => page.evaluate(() => localStorage.getItem('dsh.conversation.contentWidth'))).toBe(stored)
-    }
-    const beside = { presentation: 'docked', panel: { width: 300, clear: 40, edge: 8 } }
-
-    // The panel holds the column's end edge: 40px of travel on the start handle moves the start edge 40px.
-    await drag('left', -40, '920')
-    expect(await layout(page)).toMatchObject({ column: 920, before: 132, after: DOCK_GUTTER, ...beside })
-    // The end handle sits between the column and the panel; travel toward the panel widens the column the same way.
-    await drag('right', 20, '940')
-    expect(await layout(page)).toMatchObject({ column: 940, before: 112, after: DOCK_GUTTER, ...beside })
-    await drag('left', 60, '880')
-    expect(await layout(page)).toMatchObject({ column: TRANSCRIPT, before: 172, after: DOCK_GUTTER, ...beside })
-
-    // In a gutter that holds the panel the column is centered, and both edges move with the pointer.
-    await setGutter(DOCK_GUTTER + 100)
-    await drag('right', 20, '920')
-    expect(await layout(page)).toMatchObject({ column: 920, before: 428, after: 428, inset: '0px', presentation: 'docked' })
-
-    // Dragged wider than the start gutter can give, the column takes its room back: the panel hides and the column centers.
-    await setGutter(260)
-    expect(await layout(page)).toMatchObject({ column: 920, before: 132, after: DOCK_GUTTER, ...beside })
-    await drag('left', -110, '1030')
-    await shows(page, null)
-    expect(await layout(page)).toMatchObject({ column: 1030, before: 185, after: 185, inset: '0px', probe: 0, expanded: 'false' })
-    // Narrowed again, the panel docks without the toggle.
-    await drag('left', 20, '990')
+    const after = await layout(page)
+    expect(after.panel).toEqual(before.panel)
+    expect(after.padding).toBeCloseTo(before.padding, 0)
+    expect(Math.abs(after.composerOffset)).toBeLessThanOrEqual(5)
+    expect(after.sideways).toBe(0)
+    const firstWidth = await page.evaluate(() => localStorage.getItem('dsh.conversation.contentWidth'))
+    const leftHandle = (await page.locator('[data-width-handle="left"]').boundingBox())!
+    expect(leftHandle.width).toBeGreaterThan(0)
+    await page.mouse.move(leftHandle.x + leftHandle.width / 2, leftHandle.y + 250)
+    await page.mouse.down()
+    await page.mouse.move(leftHandle.x + leftHandle.width / 2 + 20, leftHandle.y + 250, { steps: 5 })
+    await page.mouse.up()
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('dsh.conversation.contentWidth'))).not.toBe(firstWidth)
     await shows(page, 'docked')
-    expect(await layout(page)).toMatchObject({ column: 990, before: 62, after: DOCK_GUTTER, ...beside })
+    expect((await layout(page)).padding).toBeCloseTo(before.padding, 0)
+    await setFrame(1400)
     expect(tripwire.pageErrors).toEqual([])
   })
 
-  it('moves the transcript with the panel when a press shows or hides it, and shows it at once on a reload', async () => {
-    await openSession()
-    // A page that does not ask for reduced motion, as the page of the other cases does.
-    const moving = await newPanelPage(browser)
-    onTestFinished(() => moving.close())
-    onTestFailed(() => saveFailureShot(moving, 'web-e2e-session-panel-motion'))
-    const errors = watchConsole(moving)
-    await moving.addInitScript(() => {
-      Object.assign(window, {
-        motionFrame: (): MotionFrame | null => {
-          const scroll = document.querySelector<HTMLElement>('[data-conversation-scroll]')
-          const panel = document.querySelector<HTMLElement>('[data-session-panel]')
-          if (scroll === null) return null
-          return {
-            inset: Number.parseFloat(getComputedStyle(scroll).paddingInlineEnd),
-            motion: panel === null ? null : panel.dataset['sessionPanelMotion'] ?? 'none',
-            opacity: panel === null ? null : Number(getComputedStyle(panel).opacity),
-            edge: panel === null ? null : scroll.getBoundingClientRect().left + scroll.clientWidth - panel.getBoundingClientRect().right,
-            sideways: scroll.scrollWidth - scroll.clientWidth,
-          }
-        },
-      })
-    })
-    // A 260px gutter: the panel docks by the transcript moving 88px, an end inset of 176px.
-    await moving.setViewportSize({ width: TRANSCRIPT + 2 * 260 + chrome, height: 1000 })
-    await moving.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-    await openSeed(moving)
-    await shows(moving, 'docked')
-    /**
-     * Sample what each frame shows until the page settles, in a task queued from the frame callback: it runs after
-     * that frame's style, layout, size observers, and paint, so a state a size observer replaces is not reported.
-     */
-    const startSampling = () => moving.evaluate(() => {
-      const recorder = window as never as MotionWindow
-      recorder.sampled = []
-      const channel = new MessageChannel()
-      channel.port1.onmessage = (): void => {
-        const frame = recorder.motionFrame()
-        if (frame !== null) recorder.sampled.push(frame)
-        requestAnimationFrame(() => { channel.port2.postMessage(0) })
-      }
-      requestAnimationFrame(() => { channel.port2.postMessage(0) })
-    })
-    const sampled = () => moving.evaluate(() => (window as never as MotionWindow).sampled.splice(0))
-    /**
-     * Pause the motion of the next press before any frame shows it: in the task of the press, once the dock probe
-     * takes its moving mark, hold every animation that this style change started on the panel, the scrollport, and
-     * the aside layer. A part that would start moving in a later frame has no animation yet and is missing.
-     */
-    const holdMotion = () => moving.evaluate(() => {
-      const recorder = window as never as MotionWindow
-      recorder.held = []
-      const probe = document.querySelector('[data-session-panel-probe]')!
-      const observer = new MutationObserver(() => {
-        if (!probe.hasAttribute('data-session-panel-moving')) return
-        observer.disconnect()
-        for (const animation of document.getAnimations()) {
-          const target = animation.effect instanceof KeyframeEffect ? animation.effect.target : null
-          if (target?.matches('[data-session-panel], [data-conversation-scroll], [data-chat-aside]') !== true) continue
-          animation.pause()
-          recorder.held.push(animation)
-        }
-      })
-      observer.observe(probe, { attributeFilter: ['data-session-panel-moving'] })
-    })
-    /**
-     * Seek the held animations together to each sixteenth of their duration, report what every moment shows and
-     * how long each part moves, then play them from the start, so the press ends as it would have. The end itself is
-     * left to that playback: the panel's animation sought to its end fires its end event, which ends the motion.
-     */
-    const seekHeld = async () => {
-      await expect.poll(() => moving.evaluate(() => (window as never as MotionWindow).held.length), { timeout: 10_000 }).toBe(3)
-      return moving.evaluate(() => {
-        const { held, motionFrame } = window as never as MotionWindow
-        const parts = held.map((animation) => {
-          const target = (animation.effect as KeyframeEffect).target!
-          return {
-            part: target.matches('[data-session-panel]') ? 'panel' : target.matches('[data-chat-aside]') ? 'aside' : 'scroll',
-            end: Number(animation.effect!.getComputedTiming().endTime),
-          }
-        }).sort((a, b) => a.part.localeCompare(b.part))
-        const end = Math.max(...parts.map(part => part.end))
-        const moments: MotionFrame[] = []
-        for (let step = 0; step < 16; step += 1) {
-          for (const animation of held) animation.currentTime = end * step / 16
-          moments.push(motionFrame()!)
-        }
-        for (const animation of held) {
-          animation.currentTime = 0
-          animation.play()
-        }
-        return { parts, moments }
-      })
-    }
-    /** All three parts move for the panel's 160ms. */
-    const together = [{ part: 'aside', end: 160 }, { part: 'panel', end: 160 }, { part: 'scroll', end: 160 }]
-    /**
-     * One time and one curve: in every frame or moment of the motion, the panel's opacity and its slide across its
-     * 8px edge inset follow the end inset's progress, and the inset moves one way only. The slide stays inside the
-     * scrollport: a panel past its end edge would give the body a sideways scroll range, whose bar lifts the composer
-     * for as long as it shows.
-     */
-    const followsInset = (frames: readonly MotionFrame[], motion: 'enter' | 'exit'): void => {
-      for (const frame of frames.filter(frame => frame.motion === motion)) {
-        expect(Math.abs(frame.opacity! - frame.inset / 176)).toBeLessThan(0.06)
-        expect(Math.abs(frame.edge! - 8 * frame.inset / 176)).toBeLessThan(0.8)
-      }
-      const ordered = (before: number, after: number): boolean => motion === 'exit' ? after <= before : after >= before
-      expect(frames.every((frame, index) => index === 0 || ordered(frames[index - 1]!.inset, frame.inset))).toBe(true)
-      expect(frames.map(frame => frame.sideways).filter(range => range !== 0)).toEqual([])
-    }
-    const toggle = moving.locator('[data-session-panel-toggle]')
-    await startSampling()
-
-    // The toggle hides the panel: it leaves over the same time and curve the transcript takes its room back in.
-    await holdMotion()
-    await toggle.click()
-    const exit = await seekHeld()
-    expect(exit.parts).toEqual(together)
-    expect(exit.moments[0]).toMatchObject({ inset: 176, motion: 'exit', opacity: 1 })
-    // The transcript is on its way at every later moment, not at once at either end.
-    expect(exit.moments.slice(1).filter(moment => moment.motion !== 'exit' || moment.inset <= 0 || moment.inset >= 176)).toEqual([])
-    followsInset(exit.moments, 'exit')
-    await shows(moving, null)
-    const leaving = await sampled()
-    followsInset(leaving, 'exit')
-    expect(leaving.at(-1)).toEqual({ inset: 0, motion: null, opacity: null, edge: null, sideways: 0 })
-
-    // The toggle shows it again: the same motion in reverse.
-    await holdMotion()
-    await toggle.click()
-    const enter = await seekHeld()
-    expect(enter.parts).toEqual(together)
-    expect(enter.moments[0]).toMatchObject({ inset: 0, motion: 'enter', opacity: 0 })
-    expect(enter.moments.slice(1).filter(moment => moment.motion !== 'enter' || moment.inset <= 0 || moment.inset >= 176)).toEqual([])
-    followsInset(enter.moments, 'enter')
-    await shows(moving, 'docked')
-    await expect.poll(() => moving.locator('[data-session-panel]').getAttribute('data-session-panel-motion')).toBeNull()
-    const entering = await sampled()
-    followsInset(entering, 'enter')
-    expect(entering.at(-1)).toEqual({ inset: 176, motion: 'none', opacity: 1, edge: 8, sideways: 0 })
-
-    // A window resized past the room and back shows and hides the panel at once: no frame is in between.
-    const viewport = moving.viewportSize()!
-    await moving.setViewportSize({ width: 1100, height: viewport.height })
-    await shows(moving, null)
-    await moving.setViewportSize(viewport)
-    await shows(moving, 'docked')
-    const resized = await sampled()
-    expect(resized.filter(frame => frame.motion === 'enter' || frame.motion === 'exit')).toEqual([])
-    expect(resized.map(frame => frame.sideways).filter(range => range !== 0)).toEqual([])
-    expect(resized.filter(frame => frame.motion === 'none').every(frame => frame.opacity === 1 && frame.edge === 8)).toBe(true)
-
-    // A reload, like a switch to another Session, mounts the panel shown: it is opaque and in place in its first frame.
-    await moving.reload({ waitUntil: 'load' })
-    await startSampling()
-    await openSeed(moving)
-    await shows(moving, 'docked')
-    await moving.waitForTimeout(300)
-    const arriving = (await sampled()).filter(frame => frame.motion !== null)
-    expect(arriving.length).toBeGreaterThan(0)
-    expect(new Set(arriving.map(frame => JSON.stringify(frame)))).toEqual(new Set([JSON.stringify({ inset: 176, motion: 'none', opacity: 1, edge: 8, sideways: 0 })]))
-    expect(errors.pageErrors).toEqual([])
-  })
-
-  it('reorders sections by dragging a title row, keeps Environment first, and keeps the order across a reload', async () => {
+  it('reorders sections by dragging a title row, keeps Environment last, and keeps the order across a reload', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-session-panel-order'))
     await openSession()
-    await setGutter(DOCK_GUTTER + 100)
+    await setFrame(1400)
+    await showSessionPanel(page)
     await shows(page, 'docked')
     // Give the Session a subagent and a running background job, so the panel shows three sections.
     const agent = scaffold.ctx.agents.get(SEED_ID)
@@ -566,7 +334,7 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
       label: 'Review the docking rules',
     })
     // With Environment and one other section there is nowhere to move it: its title row offers no drag.
-    const lone = page.locator('[data-session-panel] [data-session-panel-section="subagents"]').locator('h2').locator('..')
+    const lone = page.locator('[data-session-panel] [data-session-panel-section="subagents"]').locator(':scope > div').first()
     await lone.waitFor({ timeout: 20_000 })
     await lone.hover()
     expect(await lone.evaluate(element => ({
@@ -586,13 +354,13 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     })
     const panel = page.locator('[data-session-panel]')
     const section = (id: string) => panel.locator(`[data-session-panel-section="${id}"]`)
-    const head = (id: string) => section(id).locator('h2').locator('..')
+    const head = (id: string) => section(id).locator(':scope > div').first()
     /** The ids of the sections that show, top to bottom. */
     const order = (): Promise<(string | null)[]> => panel.evaluate(element => [...element.querySelectorAll('[data-session-panel-section]')]
       .filter(node => getComputedStyle(node).display !== 'none').map(node => node.getAttribute('data-session-panel-section')))
     const stored = async (): Promise<unknown> =>
       JSON.parse(await page.evaluate(() => localStorage.getItem('dsh.sessionPanel.sectionOrder')) ?? 'null')
-    const registered = ['environment', 'subagents', 'background-jobs']
+    const registered = ['subagents', 'background-jobs', 'environment']
     await expect.poll(order, { timeout: 20_000 }).toEqual(registered)
     expect(await panel.locator('[data-session-panel-section]:visible').evaluateAll(sections => sections.map(element => [
       getComputedStyle(element).marginTop, getComputedStyle(element).borderTopStyle,
@@ -645,7 +413,7 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
       handles: element.querySelectorAll('[data-session-panel-grip]').length,
     }))).toEqual({ draggable: false, cursor: 'auto', handles: 0 })
     // The handle is a mark: the panel's title rows hold no button for it.
-    expect(await panel.locator('h2 ~ [data-session-panel-grip]').evaluateAll(marks => marks.map(mark => mark.tagName))).toEqual(['SPAN', 'SPAN', 'SPAN'])
+    expect(await panel.locator('h3 ~ [data-session-panel-grip]').evaluateAll(marks => marks.map(mark => mark.tagName))).toEqual(['SPAN', 'SPAN', 'SPAN'])
 
     /** Drag a section's title row to a point `dy` below the top of another section, resting there. */
     const dragOnto = async (from: string, onto: string, dy: number): Promise<void> => {
@@ -664,7 +432,7 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
 
     // Drag Background jobs by its title row onto the upper half of Subagents.
     await dragOnto('background-jobs', 'subagents', 6)
-    await expect.poll(marks).toEqual([['environment', false, null], ['subagents', false, 'before'], ['background-jobs', true, null]])
+    await expect.poll(marks).toEqual([['subagents', false, 'before'], ['background-jobs', true, null], ['environment', false, null]])
     // The landing line: 2px in the accent color on Subagents' top edge; the dragged section dims.
     const line = await section('subagents').evaluate((element) => {
       const style = getComputedStyle(element, '::after')
@@ -673,38 +441,41 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     expect(line).toEqual({ height: '2px', top: '-1px', painted: true })
     expect(await section('background-jobs').evaluate(element => getComputedStyle(element).opacity)).toBe('0.5')
     await page.mouse.up()
-    await expect.poll(order).toEqual(['environment', 'background-jobs', 'subagents'])
+    await expect.poll(order).toEqual(['background-jobs', 'subagents', 'environment'])
     // The stored order names every live section, including Shared tasks, which shows nothing in this Session.
-    expect(await stored()).toEqual(['environment', 'background-jobs', 'subagents', 'shared-tasks'])
-    await expect.poll(marks).toEqual([['environment', false, null], ['background-jobs', false, null], ['subagents', false, null]])
+    expect(await stored()).toEqual(['background-jobs', 'subagents', 'shared-tasks', 'environment'])
+    await expect.poll(marks).toEqual([['background-jobs', false, null], ['subagents', false, null], ['environment', false, null]])
 
-    // Over the upper half of Environment the line is on its bottom edge: a section lands after it, never before.
-    await dragOnto('subagents', 'environment', 6)
-    await expect.poll(marks).toEqual([['environment', false, 'after'], ['background-jobs', false, null], ['subagents', true, null]])
+    // Environment stays last: a section dropped on it lands immediately before it.
+    await dragOnto('background-jobs', 'environment', 6)
+    await expect.poll(marks).toEqual([['background-jobs', true, null], ['subagents', false, null], ['environment', false, 'before']])
     await page.mouse.up()
     await expect.poll(order).toEqual(registered)
-    expect(await stored()).toEqual(['environment', 'subagents', 'background-jobs', 'shared-tasks'])
+    expect(await stored()).toEqual(['subagents', 'shared-tasks', 'background-jobs', 'environment'])
 
     // The order survives a reload.
     await dragOnto('background-jobs', 'subagents', 6)
     await page.mouse.up()
-    await expect.poll(order).toEqual(['environment', 'background-jobs', 'subagents'])
+    await expect.poll(order).toEqual(['background-jobs', 'subagents', 'environment'])
     await page.reload({ waitUntil: 'load' })
     await openSeed(page)
+    await showSessionPanel(page)
     await shows(page, 'docked')
-    await expect.poll(order, { timeout: 20_000 }).toEqual(['environment', 'background-jobs', 'subagents'])
+    await expect.poll(order, { timeout: 20_000 }).toEqual(['background-jobs', 'subagents', 'environment'])
     // The arrow keys move nothing: only a drag reorders.
     await head('background-jobs').click()
     await page.keyboard.press('ArrowDown')
-    expect(await order()).toEqual(['environment', 'background-jobs', 'subagents'])
+    expect(await order()).toEqual(['background-jobs', 'subagents', 'environment'])
     expect(tripwire.pageErrors).toEqual([])
   })
 
   it('lays the working folder row out by its marks, with no room or highlight for a menu that renders nothing', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-session-panel-row'))
     await openSession()
-    await setGutter(DOCK_GUTTER + 100)
+    await setFrame(1400)
+    await showSessionPanel(page)
     await shows(page, 'docked')
+    await showEnvironment(page)
     const row = page.locator('[data-session-panel] [data-session-panel-project]')
     await row.waitFor()
     await page.mouse.move(5, 5)
@@ -733,7 +504,9 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     await other.setViewportSize({ width: 2200, height: 1000 })
     await other.goto(withMenu.authenticatedUrl, { waitUntil: 'load' })
     await openSeed(other)
+    await showSessionPanel(other)
     await shows(other, 'docked')
+    await showEnvironment(other)
     const row = other.locator('[data-session-panel] [data-session-panel-project]')
     await row.locator('[data-row-part="menu"] button').waitFor({ state: 'attached' })
     await other.mouse.move(5, 5)

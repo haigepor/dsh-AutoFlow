@@ -969,6 +969,25 @@ describe('SubagentsSection', () => {
     expect(render(<SubagentsRunningIndicator {...absent} />).container.innerHTML).toBe('')
   })
 
+  it('shows only running internal subagents in the visible summary and clears it when they stop', () => {
+    const external = 'external' as SessionId
+    const input = props(catalog({ entries: [
+      { id: CHILD, mode: 'continuable', label: 'worker', activity: 'running' },
+      { id: external, mode: 'external', label: 'external', activity: 'running' },
+    ] }), {}, {
+      [CHILD]: { ...summary(CHILD, 1), running: true },
+      [external]: { ...summary(external, 1), running: true },
+    })
+    const dotProps = { ...input, sessionId: PARENT, panelShown: false, summary: true } as SubagentsRunningIndicatorProps
+    const view = render(<SubagentsRunningIndicator {...dotProps} />)
+    expect(view.container.querySelector('[data-panel-summary="running"]')?.textContent).toBe(zh['indicator.summary'].replace('{count}', '1'))
+    expect(view.container.querySelector('[data-subagents-running]')).toBeNull()
+    const idle = props(catalog({ entries: [{ id: CHILD, mode: 'continuable', label: 'worker', activity: 'inactive' }] }))
+    const idleProps = { ...idle, sessionId: PARENT, panelShown: false, summary: true } as SubagentsRunningIndicatorProps
+    view.rerender(<SubagentsRunningIndicator {...idleProps} />)
+    expect(view.container.innerHTML).toBe('')
+  })
+
   it('shows direct-member progress beside the section title and omits zero counts', () => {
     const finished = 'finished' as SessionId
     const paused = 'paused' as SessionId

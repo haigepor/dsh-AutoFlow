@@ -225,20 +225,17 @@ export async function newEnglishPage(browser: Browser, height = 1000): Promise<P
 }
 
 /**
- * Have a page start with the Session panel's docking turned off, as a reader
- * who hid the panel has it, unless the origin already stores a choice. At the
- * lane's baseline width the panel otherwise docks and moves the transcript
- * aside, which a scenario about the conversation alone does not expect.
+ * Start unrelated conversation scenarios with the shared overview hidden unless the origin stores a choice.
  * @param page - a page that has not navigated yet.
  */
 export async function startWithSessionPanelHidden(page: Page): Promise<void> {
   await page.addInitScript((key) => {
     try {
-      if (localStorage.getItem(key) === null) localStorage.setItem(key, 'false')
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, 'true')
     } catch (_storageUnavailable) {
       // Documents without storage access, such as about:blank, have no panel to keep hidden.
     }
-  }, SESSION_PANEL_DOCKING_KEY)
+  }, SESSION_PANEL_HIDDEN_KEY)
 }
 
 /**
@@ -515,8 +512,8 @@ export async function openSettings(page: Page, locale: 'en' | 'zh' | 'ja'): Prom
   await page.getByRole('button', { name: label, exact: true }).click()
 }
 
-/** localStorage key of the Session panel's docking preference, which the header toggle flips. */
-export const SESSION_PANEL_DOCKING_KEY = 'dsh.sessionPanel.pinned'
+/** localStorage key of the shared overview visibility preference. */
+export const SESSION_PANEL_HIDDEN_KEY = 'dsh:conversation-task-rail-hidden'
 
 /** The Session panel toggle in the Session header. */
 export function sessionPanelToggle(page: Page): Locator {
@@ -524,28 +521,17 @@ export function sessionPanelToggle(page: Page): Locator {
 }
 
 /**
- * Show the Session panel unless it already shows, and wait for its entrance
- * animation so geometry reads see the final position. A panel over the
- * conversation closes on presses outside it and a narrower window can hide
- * it, so each step that reads the panel shows it first. While the layout
- * settles after a resize the gutter can briefly read wide enough to dock, so
- * the toggle is pressed again until the panel stays visible.
+ * Expand the overview through its header visibility control and summary capsule.
  * @param page - the page under test.
- * @returns the panel.
+ * @returns the expanded panel.
  */
 export async function showSessionPanel(page: Page): Promise<Locator> {
   const toggle = sessionPanelToggle(page)
   const panel = page.locator('[data-session-panel]')
   await toggle.waitFor({ timeout: 20_000 })
-  // A plain loop, not expect.poll, so suite setup can call it too.
-  const deadline = Date.now() + 20_000
-  while (true) {
-    if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
-    // A panel playing its exit is still in the page; it does not count as shown.
-    if (await panel.and(page.locator(':not([data-session-panel-motion="exit"])')).isVisible()) break
-    if (Date.now() >= deadline) throw new Error('the Session panel did not show')
-    await page.waitForTimeout(250)
-  }
+  if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click()
+  if (!await panel.isVisible()) await page.locator('[data-session-panel-capsule]').click()
+  await panel.waitFor({ state: 'visible', timeout: 20_000 })
   await panel.evaluate(async (element) => {
     await Promise.all(element.getAnimations().map(animation => animation.finished))
   })
@@ -553,17 +539,13 @@ export async function showSessionPanel(page: Page): Promise<Locator> {
 }
 
 /**
- * Hide the Session panel: with Escape when it shows over the conversation,
- * and from its toggle when it is docked beside it, which turns docking off
- * until the toggle shows the panel again.
+ * Hide the overview through its sole header visibility control.
  * @param page - the page under test.
  */
 export async function dismissSessionPanel(page: Page): Promise<void> {
-  const panel = page.locator('[data-session-panel]')
-  const presentation = await panel.evaluateAll(elements => elements[0]?.getAttribute('data-session-panel') ?? null)
-  if (presentation === 'docked') await sessionPanelToggle(page).click()
-  else await page.keyboard.press('Escape')
-  await panel.waitFor({ state: 'detached' })
+  await hideSessionPanel(page)
+  await page.locator('[data-session-panel]').waitFor({ state: 'detached' })
+  await page.locator('[data-session-panel-capsule]').waitFor({ state: 'detached' })
 }
 
 /**
@@ -610,8 +592,8 @@ export async function foldControlLayout(control: Locator, row: Locator, name: st
  */
 export async function hideSessionPanel(page: Page): Promise<void> {
   const toggle = sessionPanelToggle(page)
-  if (await toggle.getAttribute('aria-expanded') === 'true') await toggle.click()
-  await expect.poll(() => toggle.getAttribute('aria-expanded')).toBe('false')
+  if (await toggle.getAttribute('aria-pressed') === 'true') await toggle.click()
+  await expect.poll(() => toggle.getAttribute('aria-pressed')).toBe('false')
 }
 
 /**

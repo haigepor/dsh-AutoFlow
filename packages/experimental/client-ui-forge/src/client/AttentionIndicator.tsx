@@ -1,6 +1,7 @@
-/** Mark over the Session panel toggle while a bound change request needs attention. */
+/** Mark the Session panel toggle while a change request or its environment needs attention. */
 
 import type { ReactNode } from 'react'
+import { IconWarningTriangleOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type { NS } from './locales.ts'
@@ -21,17 +22,27 @@ export type AttentionIndicatorProps =
   & PropsLocale<typeof NS>
 
 /**
- * Render a yellow dot, named for assistive technology, while any bound change
- * request has failing checks, requested changes, or a merge conflict.
- * @param props - panel snapshot hook and copy.
- * @returns the indicator, or null while nothing needs attention.
+ * Report change requests needing attention, a failed checkout inspection or
+ * worktree creation, and a panel stream that ended while subscribed.
+ * @param props - panel snapshot hook, summary mode, and copy.
+ * @returns a visible alert count in summary mode, otherwise a named dot, or null without alerts.
  */
-export function AttentionIndicator({ usePanel, t }: AttentionIndicatorProps): ReactNode {
-  const attention = usePanel(snapshot => snapshot.state?.changeRequests.some(needsAttention) === true)
-  if (!attention) return null
+export function AttentionIndicator({ usePanel, summary = false, t }: AttentionIndicatorProps): ReactNode {
+  const requests = usePanel(snapshot => snapshot.state?.changeRequests.filter(needsAttention).length ?? 0)
+  const failures = usePanel(snapshot => Number(snapshot.disconnected)
+    + Number(snapshot.state?.checkout.state === 'failed')
+    + Number(snapshot.state !== null && snapshot.state.worktree.failure !== null))
+  const count = requests + failures
+  if (count === 0) return null
+  if (summary) return (
+    <span className={css.attentionSummary} data-panel-summary="attention">
+      <IconWarningTriangleOutlineRegular size={14} />
+      {t('header.alerts', { count })}
+    </span>
+  )
   return (
     <span className={css.attention} data-forge-attention="">
-      <span className={css.visuallyHidden}>{t('header.attention')}</span>
+      <span className={css.visuallyHidden}>{failures > 0 ? t('header.alerts', { count }) : t('header.attention')}</span>
     </span>
   )
 }

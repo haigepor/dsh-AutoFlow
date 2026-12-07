@@ -88,8 +88,6 @@ export const zh = {
   'session.views': '会话视图',
   'session.collapseTabs': '收起视图标签栏',
   'session.expandTabs': '展开视图标签栏',
-  'header.showTaskCards': '显示任务与计划卡片',
-  'header.hideTaskCards': '隐藏任务与计划卡片',
   'session.moreViews': '更多会话视图',
   'todo.title': '任务',
   'todo.progress.done': '{done} 已完成',
@@ -506,8 +504,6 @@ export const en = {
   'session.views': 'Session views',
   'session.collapseTabs': 'Collapse view tabs',
   'session.expandTabs': 'Expand view tabs',
-  'header.showTaskCards': 'Show task and plan cards',
-  'header.hideTaskCards': 'Hide task and plan cards',
   'session.moreViews': 'More conversation views',
   'todo.title': 'To-dos',
   'todo.progress.done': '{done} completed',
@@ -1255,8 +1251,6 @@ export const ja = {
   'session.views': 'セッション表示',
   'session.collapseTabs': '表示タブを折りたたむ',
   'session.expandTabs': '表示タブを展開する',
-  'header.showTaskCards': 'タスク・計画カードを表示',
-  'header.hideTaskCards': 'タスク・計画カードを非表示',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -1674,8 +1668,6 @@ export const es = {
   'session.views': 'Vistas de la sesión',
   'session.collapseTabs': 'Contraer pestañas de vista',
   'session.expandTabs': 'Expandir pestañas de vista',
-  'header.showTaskCards': 'Mostrar tarjetas de tareas y plan',
-  'header.hideTaskCards': 'Ocultar tarjetas de tareas y plan',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -2093,8 +2085,6 @@ export const fr = {
   'session.views': 'Vues de la session',
   'session.collapseTabs': 'Réduire les onglets de vue',
   'session.expandTabs': 'Développer les onglets de vue',
-  'header.showTaskCards': 'Afficher les cartes de tâches et de plan',
-  'header.hideTaskCards': 'Masquer les cartes de tâches et de plan',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -2512,8 +2502,6 @@ export const de = {
   'session.views': 'Sitzungsansichten',
   'session.collapseTabs': 'Ansichtsregister einklappen',
   'session.expandTabs': 'Ansichtsregister ausklappen',
-  'header.showTaskCards': 'Aufgaben- und Plankarten einblenden',
-  'header.hideTaskCards': 'Aufgaben- und Plankarten ausblenden',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -2931,8 +2919,6 @@ export const ru = {
   'session.views': 'Представления сеанса',
   'session.collapseTabs': 'Свернуть вкладки представлений',
   'session.expandTabs': 'Развернуть вкладки представлений',
-  'header.showTaskCards': 'Показать карточки задач и плана',
-  'header.hideTaskCards': 'Скрыть карточки задач и плана',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -3350,6 +3336,4 @@ export const pt = {
   'session.views': 'Visualizações da sessão',
   'session.collapseTabs': 'Recolher abas de visualização',
   'session.expandTabs': 'Expandir abas de visualização',
-  'header.showTaskCards': 'Mostrar cartões de tarefas e plano',
-  'header.hideTaskCards': 'Ocultar cartões de tarefas e plano',
 } satisfies Record<keyof typeof en, string>

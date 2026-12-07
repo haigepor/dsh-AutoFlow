@@ -505,7 +505,7 @@ describe('mountForgePanel registration', () => {
     expect(f.sidebarRightTabs.register).toHaveBeenCalledOnce()
     expect(f.sidebarRightTabs.register.mock.calls[0]?.[0]).toMatchObject({ id: CHANGES_ID, kind: CHANGES_KIND })
     const section = f.entry('conversation.session.panel.section', ChangeRequestsSection)
-    expect(section).toMatchObject({ options: { id: 'change-requests', order: 100 }, locale: NS })
+    expect(section).toMatchObject({ options: { id: 'change-requests', order: 400 }, locale: NS })
     const label = section?.options.label
     expect([en['tab.title'], zh['tab.title']]).toContain(typeof label === 'function' ? label() : label)
     expect(f.entry('conversation.session.panel.section.actions', ChangeRequestsActions))

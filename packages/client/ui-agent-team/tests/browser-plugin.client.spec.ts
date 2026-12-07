@@ -41,7 +41,7 @@ describe('task-board browser plugin', () => {
     const b = await bench()
     expect(inject).toEqual(['slots', 'locale'])
     expect(b.entry()).toMatchObject({
-      options: { id: 'shared-tasks', order: 250 },
+      options: { id: 'shared-tasks', order: 500 },
       locale: 'agent-team',
     })
     expect(b.entry()!.inject).toBeUndefined()

@@ -156,12 +156,15 @@ export function SubagentsProgress({ sessionId, useSessions, useSessionStatus, t 
  * Show on the panel toggle that direct subagents run while the panel does not
  * show them. External tasks do not count, as in the section's progress.
  * @param props - Session hooks, whether the panel shows, and copy.
- * @returns the dot with its name for assistive technology, or null with nothing to report.
+ * @returns a visible count in summary mode, otherwise a named dot, or null with nothing to report.
  */
-export function SubagentsRunningIndicator({ sessionId, panelShown, useSessions, useSessionStatus, t }: SubagentsRunningIndicatorProps) {
+export function SubagentsRunningIndicator({
+  sessionId, panelShown, summary = false, useSessions, useSessionStatus, t,
+}: SubagentsRunningIndicatorProps) {
   const { catalogs } = useCatalogs({ useSessions, useSessionStatus })
   const running = catalogs[sessionId]?.entries.filter(entry => entry.mode !== 'external' && entry.activity === 'running').length ?? 0
   if (panelShown || running === 0) return null
+  if (summary) return <span className={css.runningSummary} data-panel-summary="running">{t('indicator.summary', { count: running })}</span>
   return (
     <span className={css.runningIndicator} data-subagents-running="">
       <span className={css.visuallyHidden}>{t('indicator.running', { count: running })}</span>

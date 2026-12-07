@@ -7,6 +7,7 @@ export const NS = 'job'
 export const zh = {
   'list.aria': '后台任务',
   'indicator.running': '{count} 个后台任务运行中',
+  'indicator.summary': '{count} 个任务运行中',
   'section.settledCount': '已结束 {count}',
   'section.clear': '清空',
   'live.more': '显示其余 {count} 个运行中',
@@ -51,6 +52,7 @@ export const zh = {
 export const en: Record<JobKey, string> = {
   'list.aria': 'Background jobs',
   'indicator.running': 'Background jobs running: {count}',
+  'indicator.summary': '{count} jobs running',
   'section.settledCount': 'Finished {count}',
   'section.clear': 'Clear',
   'live.more': 'Show {count} more running',
@@ -98,6 +100,7 @@ export type JobKey = keyof typeof zh
 export const ja = {
   'list.aria': 'バックグラウンドジョブ',
   'indicator.running': '実行中のバックグラウンドジョブ: {count}',
+  'indicator.summary': '{count} 件のジョブを実行中',
   'section.settledCount': '完了 {count} 件',
   'section.clear': 'クリア',
   'live.more': '実行中の残り{count}件を表示',
@@ -142,6 +145,7 @@ export const ja = {
 export const es = {
   'list.aria': 'Trabajos en segundo plano',
   'indicator.running': 'Trabajos en segundo plano en ejecución: {count}',
+  'indicator.summary': '{count} trabajos en ejecución',
   'section.settledCount': 'Terminado {count}',
   'section.clear': 'Borrar',
   'live.more': 'Mostrar {count} más en ejecución',
@@ -186,6 +190,7 @@ export const es = {
 export const fr = {
   'list.aria': 'Travaux en arrière-plan',
   'indicator.running': 'Travaux en arrière-plan en cours : {count}',
+  'indicator.summary': '{count} tâches en cours',
   'section.settledCount': 'Terminé {count}',
   'section.clear': 'Effacer',
   'live.more': 'Afficher {count} de plus en cours',
@@ -230,6 +235,7 @@ export const fr = {
 export const de = {
   'list.aria': 'Hintergrundjobs',
   'indicator.running': 'Laufende Hintergrundjobs: {count}',
+  'indicator.summary': '{count} Jobs laufen',
   'section.settledCount': 'Fertig {count}',
   'section.clear': 'Klar',
   'live.more': '{count} weitere laufende anzeigen',
@@ -274,6 +280,7 @@ export const de = {
 export const ru = {
   'list.aria': 'Фоновые задания',
   'indicator.running': 'Выполняется фоновых заданий: {count}',
+  'indicator.summary': 'Выполняется задач: {count}',
   'section.settledCount': 'Закончено {count}',
   'section.clear': 'Очистить',
   'live.more': 'Показать ещё {count} выполняющихся',
@@ -318,6 +325,7 @@ export const ru = {
 export const pt = {
   'list.aria': 'Trabalhos em segundo plano',
   'indicator.running': 'Trabalhos em segundo plano em execução: {count}',
+  'indicator.summary': '{count} tarefas em execução',
   'section.settledCount': 'Concluído {count}',
   'section.clear': 'Limpar',
   'live.more': 'Mostrar mais {count} em execução',

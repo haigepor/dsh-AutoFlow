@@ -1,22 +1,22 @@
-/** Floating Session panel in the Chat View's aside: section titles drawn from the section roster, bodies from the section slot. */
+/** Unified overview rail: task contributions, runtime sections, and environment details. */
 import {
-  useCallback, useEffect, useId, useMemo, useRef, useState, type AnimationEvent, type DragEvent, type FocusEvent, type ReactNode,
+  useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type FocusEvent, type ReactNode,
 } from 'react'
-import { IconDragHandleOutlineRegular, isBehindModal, observeComposition, useRowDragPreview } from '@deepseek-ai/dsh-client-ui-primitives/client'
-// Type-only: the `useMediaQuery` standard prop merge.
-import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
+import {
+  Button, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconFlatListOutlineRegular, Tooltip,
+  IconDragHandleOutlineRegular, isBehindModal, observeComposition, useRowDragPreview,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { panelElementId, toggleElementId } from './element-ids.ts'
 import { ENVIRONMENT_SECTION_ID } from './sections.ts'
-import type { SessionPanelPresentation, SessionPanelProps, SessionPanelSectionOwnerProps } from './slots.ts'
+import type { SessionPanelProps, SessionPanelSectionOwnerProps } from './slots.ts'
 import { presentationOf } from './visibility.ts'
 import css from './SessionPanel.module.css'
 
 /**
- * Close the overlay on Escape and on a pointerdown outside the panel. The
- * toggle and open menus, such as a row's context menu, count as inside; a
- * modal above the page and an input method composing text keep Escape, as
- * does a handler that already took it. Escape returns focus to the toggle
- * when focus was inside the panel.
+ * Collapse the overlay on Escape pressed inside it. A press anywhere else, a
+ * modal above the page, and an input method composing text leave the overlay
+ * open, as does a handler that already took the key. Escape returns focus to
+ * the toggle.
  * @param panel - the overlay element.
  * @param open - whether the overlay shows; false detaches the listeners.
  * @param toggleId - id of the Session's toggle.
@@ -26,23 +26,16 @@ function useOverlayDismissal(panel: { readonly current: HTMLElement | null }, op
   useEffect(() => {
     if (!open) return
     const composition = observeComposition(document)
-    const inside = (target: Node): boolean => panel.current?.contains(target) === true
-      || document.getElementById(toggleId)?.contains(target) === true
-      || (target as Partial<Element>).closest?.('[role="menu"]') != null
-    const onPointerDown = (event: PointerEvent): void => {
-      if (!inside(event.target as Node)) close()
-    }
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || composition.guards(event) || event.defaultPrevented || isBehindModal(panel.current)) return
+      // Only the overlay's own keys close it: a press elsewhere belongs to whatever the reader used last.
+      if (panel.current?.contains(document.activeElement) !== true) return
       event.preventDefault()
-      const focused = panel.current?.contains(document.activeElement) === true
       close()
-      if (focused) document.getElementById(toggleId)?.focus()
+      document.getElementById(toggleId)?.focus()
     }
-    document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
     return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
       composition.dispose()
     }
@@ -50,10 +43,8 @@ function useOverlayDismissal(panel: { readonly current: HTMLElement | null }, op
 }
 
 /**
- * Hand focus to the toggle when the panel hides with the keyboard inside it,
- * as when a narrower gutter hides the docked panel: the focused control is
- * gone and the toggle is the control that brings it back.
- * @param hidden - whether the panel renders nothing.
+ * Hand focus to the header toggle when a focused expanded panel is removed.
+ * @param hidden - whether expanded content is absent.
  * @param toggleId - id of the Session's toggle.
  * @returns focus handlers for the panel element.
  */
@@ -89,10 +80,8 @@ function sectionHalf(event: DragEvent<HTMLElement>): DropTarget['placement'] {
 }
 
 /**
- * Whether the reader can move a section: at least two of the sections that
- * show have a drag handle. With one, every place it could land is the place
- * it has, since a section always lands after Environment. CSS hides a
- * section whose body rendered nothing, so the answer is read from the page.
+ * Whether at least two visible sections have drag handles. CSS hides empty
+ * sections, so the answer is read from the page.
  * @param head - a section's title row.
  * @returns whether a drag can change the order.
  */
@@ -107,46 +96,12 @@ function canReorder(head: Element): boolean {
   return movable >= 2
 }
 
-/** What the panel showed at its last render, and the entrance or exit it is playing. */
-interface PanelMotion {
-  /** How the panel showed. */
-  readonly presentation: SessionPanelPresentation | 'hidden'
-  /** Whether the panel had room to dock. */
-  readonly fits: boolean
-  /** The animation in progress; absent once it ends. */
-  readonly phase?: 'enter' | 'exit'
-  /** The presentation a leaving panel keeps until its exit ends. */
-  readonly leaving?: SessionPanelPresentation
-}
-
-/**
- * Decide the motion for a change in what the panel shows. The panel plays
- * its entrance or exit only when the reader's press shows or hides it: the
- * toggle, or a press that closes the overlay. A change in the room to dock
- * shows or hides the panel at once, as when a panel mounts and learns its
- * room, on a switch to another Session, or when the window resizes. Nothing
- * plays for a reader who asked for reduced motion.
- * @param motion - what the panel showed at its last render.
- * @param presentation - how the panel shows now.
- * @param fits - whether the panel has room to dock now.
- * @param reducedMotion - whether the reader asks for reduced motion now.
- * @returns the state for this render.
- */
-function motionAfter(
-  motion: PanelMotion, presentation: SessionPanelPresentation | 'hidden', fits: boolean, reducedMotion: boolean,
-): PanelMotion {
-  const before = motion.presentation
-  if ((before === 'hidden') === (presentation === 'hidden')) return { ...motion, presentation, fits }
-  if (motion.fits !== fits || reducedMotion) return { presentation, fits }
-  return before === 'hidden' ? { presentation, fits, phase: 'enter' } : { presentation, fits, phase: 'exit', leaving: before }
-}
-
 /**
  * Let the reader reorder the sections by dragging a section's title row onto
  * another section. The drag is the browser's own, with an offscreen copy of
  * the title row as its image, and a drop moves the section through
  * `moveSection`: to the side of the target the pointer's half names, and
- * always after Environment, whose own title row is no drag source. A drag
+ * always before Environment, whose own title row is no drag source. A drag
  * does not start while fewer than two shown sections can move.
  * @param moveSection - moves a section beside another.
  * @returns the section being dragged, where it would land, and the handlers for a section and its title row.
@@ -160,7 +115,7 @@ function useSectionReorder(moveSection: (id: string, target: string, placement: 
     setTarget(undefined)
   }
   const placementOver = (id: string, event: DragEvent<HTMLElement>): DropTarget['placement'] =>
-    id === ENVIRONMENT_SECTION_ID ? 'after' : sectionHalf(event)
+    id === ENVIRONMENT_SECTION_ID ? 'before' : sectionHalf(event)
   return {
     dragged,
     target,
@@ -210,102 +165,103 @@ function useSectionReorder(moveSection: (id: string, target: string, placement: 
 }
 
 /**
- * Render the panel while it docks or shows as an overlay, and always its
- * dock probe. Each section keeps its title row and body; CSS hides a section
- * whose body rendered nothing. The overlay closes on Escape and on an
- * outside pointerdown. CSS sizes the docked panel from the Chat View's end
- * gutter and makes the probe 1px wide while the panel has room to dock: that
- * gutter holds it, or the transcript can move aside to leave it. The plugin
- * observes the probe, so the panel renders again only when the docking
- * decision flips. While the docking preference is on, the probe carries the
- * mark that has the Conversation body keep the panel's room free. A press
- * that shows or hides the panel plays its entrance or exit, and the probe
- * then carries the mark that has the Conversation body move the transcript
- * over the same time; a leaving panel stays until its exit ends. A panel that
- * shows or hides for its room, as on a switch to another Session or a resized
- * window, does so at once. The title row of every section but
- * Environment is draggable, which reorders the sections, and holds a drag
- * handle that its stylesheet shows on hover.
- * @param props - Session values, shared visibility, sections and their move action, the dock probes and their ref factory, and copy.
- * @returns the dock probe and, unless hidden, the panel.
+ * Render the Session's overview, or nothing for a subagent Session, whose own conversation
+ * navigation lives in its lineage header and subagent catalog.
+ * @param props - Session projections, visibility actions, section roster, slot renderers, and localized copy.
+ * @returns the width probe and current overview presentation, or null for a subagent Session.
  */
-export function SessionPanel({
-  sessionId, useVisibility, useSections, useProbes, createProbeRef, closeOverlay, moveSection, renderSlot, useMediaQuery, t,
+export function SessionPanel(props: SessionPanelProps): ReactNode {
+  const addressedChild = props.useSession(snapshot => snapshot.subagent !== null)
+  const listedChild = props.useSessions(state => state.byId[props.sessionId]?.origin === 'subagent')
+  if (addressedChild || listedChild) return null
+  return <RootSessionPanel {...props} />
+}
+
+/**
+ * Render the overview capsule or expanded rail, retaining an invisible width probe while hidden.
+ * Full plugin sections mount only while expanded; lightweight indicators remain in the header and capsule.
+ */
+function RootSessionPanel({
+  sessionId, useVisibility, useSections, useProbes, createProbeRef, closeOverlay, expand, collapse,
+  moveSection, renderSlot, renderFactorySlot, useProjection, t,
 }: SessionPanelProps): ReactNode {
   const probe = useId()
-  // One ref lifecycle for this mounted panel: the entry remounts with its Session, so the Session is fixed.
   const [probeRef] = useState(() => createProbeRef(sessionId, probe))
   const fits = useProbes(probes => probes.get(probe) === true)
   const presentation = useVisibility(visibility => presentationOf(fits, visibility, sessionId))
-  const docks = useVisibility(visibility => visibility.pinned)
   const sections = useSections(entries => entries)
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const todos = useProjection('todos')
+  const completed = todos?.filter(item => item.status === 'completed').length ?? 0
   const panel = useRef<HTMLElement>(null)
+  const capsule = useRef<HTMLButtonElement>(null)
+  const [environmentOpen, setEnvironmentOpen] = useState(false)
   const dismissOverlay = useCallback(() => { closeOverlay(sessionId) }, [closeOverlay, sessionId])
-  const [motion, setMotion] = useState<PanelMotion>({ presentation, fits })
-  if (motion.presentation !== presentation || motion.fits !== fits) setMotion(motionAfter(motion, presentation, fits, reducedMotion))
-  const rendered = presentation === 'hidden' && motion.leaving !== undefined ? motion.leaving : presentation
-  const owner = useMemo((): SessionPanelSectionOwnerProps | undefined => rendered === 'hidden'
-    ? undefined
-    : { presentation: rendered, dismissOverlay },
-  [rendered, dismissOverlay])
+  const owner = useMemo((): SessionPanelSectionOwnerProps | undefined =>
+    presentation === 'docked' || presentation === 'overlay' ? { presentation, dismissOverlay } : undefined,
+  [presentation, dismissOverlay])
   useOverlayDismissal(panel, presentation === 'overlay', toggleElementId(sessionId), dismissOverlay)
-  const focus = useFocusReturn(presentation === 'hidden', toggleElementId(sessionId))
+  const focus = useFocusReturn(presentation === 'hidden' || presentation === 'capsule', toggleElementId(sessionId))
   const reorder = useSectionReorder(moveSection)
-  const endMotion = useCallback((event: AnimationEvent<HTMLElement>): void => {
-    // Rows animate too, and their events bubble; only the panel's own animation ends its entrance or exit.
-    if (event.target === event.currentTarget) setMotion(current => ({ presentation: current.presentation, fits: current.fits }))
-  }, [])
+  const collapsePanel = (): void => {
+    collapse(sessionId)
+    requestAnimationFrame(() => { capsule.current?.focus({ preventScroll: true }) })
+  }
   return (
     <>
-      <span
-        ref={probeRef}
-        className={css.dockProbe}
-        data-session-panel-probe=""
-        data-session-panel-reserve={docks ? '' : undefined}
-        data-session-panel-moving={motion.phase === undefined ? undefined : ''}
-      />
+      <span ref={probeRef} className={css.dockProbe} data-session-panel-probe="" />
+      {presentation === 'capsule' && (
+        <Tooltip label={t('panel.expand')} side="bottom">
+          <button type="button" ref={capsule} id={panelElementId(sessionId)} className={css.capsule}
+            data-conversation-rail-state="capsule" data-session-panel-capsule=""
+            aria-label={t('panel.expand')} aria-describedby={`${panelElementId(sessionId)}-progress ${panelElementId(sessionId)}-summary`}
+            aria-expanded={false} onClick={() => { expand(sessionId, probe) }}>
+            <IconFlatListOutlineRegular size={16} />
+            <span id={`${panelElementId(sessionId)}-progress`} className={css.capsulePrimary}>{todos != null && todos.length > 0
+              ? t('panel.taskProgress', { completed, total: todos.length }) : t('panel.name')}</span>
+            <span id={`${panelElementId(sessionId)}-summary`} className={css.summary}>{renderFactorySlot('conversation.session.panel.indicators', { panelShown: false, summary: true })}</span>
+            <IconChevronDownOutlineRegular size={12} />
+          </button>
+        </Tooltip>
+      )}
       {owner !== undefined && (
-        <aside
-          id={panelElementId(sessionId)}
-          className={css.panel}
-          aria-label={t('panel.name')}
-          ref={panel}
-          onFocus={focus.onFocus}
-          onBlur={focus.onBlur}
-          onAnimationEnd={endMotion}
-          data-session-panel={owner.presentation}
-          data-session-panel-motion={motion.phase}
-        >
-          {sections.map((section) => {
-            const titleId = `${panelElementId(sessionId)}-${section.id}`
-            return (
-              <section
-                key={section.id}
-                className={css.section}
-                aria-labelledby={titleId}
-                data-session-panel-section={section.id}
-                data-dragging={reorder.dragged === section.id ? '' : undefined}
-                data-drop-target={reorder.target?.id === section.id ? reorder.target.placement : undefined}
-                {...reorder.section(section.id)}
-              >
-                <div className={css.head} {...reorder.head(section.id)}>
-                  <h2 id={titleId} className={css.title}>{section.label}</h2>
-                  <div className={css.actions}>
-                    {renderSlot('conversation.session.panel.section.actions', {}, { entryKey: section.id })}
+        <aside id={panelElementId(sessionId)} className={css.panel} aria-label={t('panel.name')} ref={panel}
+          onFocus={focus.onFocus} onBlur={focus.onBlur} data-session-panel={owner.presentation}
+          data-conversation-rail-state="expanded">
+          <div className={css.panelHeader}>
+            <h2 className={css.panelTitle}>{t('panel.name')}</h2>
+            <Tooltip label={t('panel.collapse')} side="bottom">
+              <Button size="sm" aria-label={t('panel.collapse')} onClick={collapsePanel}>
+                <IconChevronUpOutlineRegular size={16} />
+              </Button>
+            </Tooltip>
+          </div>
+          <div className={css.content}>
+            <div className={css.tasks}>{renderSlot('conversation.body.overlay', {})}</div>
+            {sections.map((section) => {
+              const titleId = `${panelElementId(sessionId)}-${section.id}`
+              const environment = section.id === ENVIRONMENT_SECTION_ID
+              return (
+                <section key={section.id} className={css.section} aria-labelledby={titleId}
+                  data-session-panel-section={section.id} data-environment-collapsed={environment && !environmentOpen ? '' : undefined}
+                  data-dragging={reorder.dragged === section.id ? '' : undefined}
+                  data-drop-target={reorder.target?.id === section.id ? reorder.target.placement : undefined}
+                  {...reorder.section(section.id)}>
+                  <div className={css.head} {...reorder.head(section.id)}>
+                    {environment ? <button type="button" className={css.environmentToggle} aria-expanded={environmentOpen}
+                      aria-controls={titleId + '-body'} onClick={() => { setEnvironmentOpen(value => !value) }}>
+                      <span id={titleId} className={css.title}>{section.label}</span>
+                      <IconChevronDownOutlineRegular size={12} />
+                    </button> : <h3 id={titleId} className={css.title}>{section.label}</h3>}
+                    <div className={css.actions}>{renderSlot('conversation.session.panel.section.actions', {}, { entryKey: section.id })}</div>
+                    {!environment && <span className={css.grip} aria-hidden="true" data-session-panel-grip=""><IconDragHandleOutlineRegular size={14} /></span>}
                   </div>
-                  {section.id !== ENVIRONMENT_SECTION_ID && (
-                    <span className={css.grip} aria-hidden="true" data-session-panel-grip="">
-                      <IconDragHandleOutlineRegular size={14} />
-                    </span>
-                  )}
-                </div>
-                <div className={css.body}>
-                  {renderSlot('conversation.session.panel.section', owner, { only: section.id })}
-                </div>
-              </section>
-            )
-          })}
+                  <div id={titleId + '-body'} className={css.body} hidden={environment && !environmentOpen}>
+                    {renderSlot('conversation.session.panel.section', owner, { only: section.id })}
+                  </div>
+                </section>
+              )
+            })}
+          </div>
         </aside>
       )}
     </>

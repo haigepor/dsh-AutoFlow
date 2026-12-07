@@ -5,7 +5,7 @@
  * projection, fiber teardown removing every contribution (HMR safety), and
  * the inert node entry.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -22,7 +22,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** Boot the browser half over a real slot tree that declares the header utilities and the Chat aside. */
+/** Boot the browser half over a real slot tree that declares the header utilities and the Conversation rail. */
 async function bench() {
   const ctx = new Context()
   await ctx.plugin(SlotRegistry).await()
@@ -30,7 +30,7 @@ async function bench() {
     name: 'root',
     children: {
       'conversation.session.header.utilities': { kind: 'list', scope: 'session' },
-      'conversation.chat.aside': { kind: 'single', scope: 'session' },
+      'conversation.body.rail': { kind: 'single', scope: 'session' },
     },
   } as never, () => null)
   const host = { home: '/Users/me', isLoopback: true }
@@ -41,6 +41,7 @@ async function bench() {
   await ctx.plugin(StaticUiResponsive).await()
   ctx.locale.setLocale('zh')
   const fiber = ctx.plugin({ inject: [...inject], apply })
+  onTestFinished(() => fiber.dispose())
   await fiber.await()
   return { ctx, fiber, host }
 }
@@ -58,43 +59,52 @@ describe('ui-session-panel browser half', () => {
     expect(inject).toEqual(['slots', 'locale', 'remote', 'uiResponsive'])
   })
 
-  it('registers the fold control and row details Factories, the toggle first among the header utilities, the panel in the Chat aside, the Environment section, and the project row', async () => {
+  it('registers the fold control and row details Factories, the toggle first among the header utilities, the panel in the Conversation rail, the Environment section, and the project row', async () => {
     const { ctx } = await bench()
+    expect(ctx.slots.snapshot('factory:conversation.session.panel.indicators')).toHaveLength(1)
     expect(ctx.slots.snapshot('factory:conversation.session.panel.fold')).toHaveLength(1)
     expect(ctx.slots.snapshot('factory:conversation.session.panel.details')).toHaveLength(1)
     const toggle = ctx.slots.entries('conversation.session.header.utilities').find(entry => entry.options.id === 'session-panel')
     expect(toggle?.options.order).toBe(-10)
-    expect(ctx.slots.entries('conversation.chat.aside')).toHaveLength(1)
+    expect(ctx.slots.entries('conversation.body.rail')).toHaveLength(1)
     const section = ctx.slots.entries('conversation.session.panel.section').find(entry => entry.options.id === 'environment')
-    expect(section?.options.order).toBe(0)
+    expect(section?.options.order).toBe(1000)
     expect(ctx.slots.entries('conversation.session.panel.environment.row').map(entry => entry.options.id)).toEqual(['project'])
   })
 
   it('hands the toggle the room to dock the panel tracks, and both the shared visibility', async () => {
     const { ctx, fiber } = await bench()
     const toggle = faceOf(ctx, 'conversation.session.header.utilities', 'session-panel') as SessionPanelToggleInjected
-    const panel = faceOf(ctx, 'conversation.chat.aside', undefined) as SessionPanelInjected
+    const panel = faceOf(ctx, 'conversation.body.rail', undefined) as SessionPanelInjected
     expect(toggle.hooks.visibility).toBe(panel.hooks.visibility)
     const attach = panel.createProbeRef(SID, 'main')
     // The node suite has no DOM or ResizeObserver; the probe enters without room and stays unobserved.
     attach({} as HTMLElement)
     expect(panel.hooks.probes.getSnapshot().get('main')).toBe(false)
     expect(toggle.hooks.dockable.getSnapshot().get(SID)).toBe(false)
+    expect(panel.hooks.visibility.getSnapshot()).toEqual({ hidden: false, expanded: new Set() })
     toggle.toggle(SID)
-    expect(panel.hooks.visibility.getSnapshot()).toEqual({ pinned: true, overlay: SID })
+    expect(panel.hooks.visibility.getSnapshot().hidden).toBe(true)
+    toggle.toggle(SID)
+    panel.expand(SID, 'main')
+    expect(panel.hooks.visibility.getSnapshot()).toEqual({ hidden: false, expanded: new Set([SID]) })
+    panel.collapse(SID)
+    expect(panel.hooks.visibility.getSnapshot().expanded.size).toBe(0)
+    // The exposed dock probe is narrow, so dismissing its overlay collapses the overview too.
+    panel.expand(SID, 'main')
     panel.closeOverlay(SID)
-    expect(panel.hooks.visibility.getSnapshot().overlay).toBeNull()
-    toggle.toggle(SID)
-    // Disposing the plugin withdraws the probe and stops the open overlay from following the room to dock.
+    expect(panel.hooks.visibility.getSnapshot().expanded.size).toBe(0)
+    panel.expand(SID, 'main')
+    // Disposing the plugin withdraws the probe and its overlay without resetting the reader's expansion.
     await fiber.dispose()
     expect(toggle.hooks.dockable.getSnapshot().has(SID)).toBe(false)
     attach(null)
-    expect(panel.hooks.visibility.getSnapshot().overlay).toBe(SID)
+    expect(panel.hooks.visibility.getSnapshot().expanded.has(SID)).toBe(true)
   })
 
   it('projects the section roster in the active locale and keeps it stable between changes', async () => {
     const { ctx } = await bench()
-    const panel = faceOf(ctx, 'conversation.chat.aside', undefined) as SessionPanelInjected
+    const panel = faceOf(ctx, 'conversation.body.rail', undefined) as SessionPanelInjected
     const roster = panel.hooks.sections
     const first = roster.getSnapshot()
     expect(first).toEqual([{ id: 'environment', label: '环境' }])
@@ -117,19 +127,19 @@ describe('ui-session-panel browser half', () => {
     off()
   })
 
-  it('moves a section from the panel and keeps the order for the roster, with Environment first', async () => {
+  it('moves a section from the panel and keeps the order for the roster, with Environment last', async () => {
     const { ctx } = await bench()
-    const panel = faceOf(ctx, 'conversation.chat.aside', undefined) as SessionPanelInjected
+    const panel = faceOf(ctx, 'conversation.body.rail', undefined) as SessionPanelInjected
     const ids = (): string[] => panel.hooks.sections.getSnapshot().map(section => section.id)
     const disposers = [
       ctx.slots.register({ name: 'conversation.session.panel.section', id: 'subagents', order: 200, label: 'Subagents' }, () => null),
       ctx.slots.register({ name: 'conversation.session.panel.section', id: 'jobs', order: 300, label: 'Jobs' }, () => null),
     ]
-    expect(ids()).toEqual(['environment', 'subagents', 'jobs'])
+    expect(ids()).toEqual(['subagents', 'jobs', 'environment'])
     panel.moveSection('jobs', 'subagents', 'before')
-    expect(ids()).toEqual(['environment', 'jobs', 'subagents'])
+    expect(ids()).toEqual(['jobs', 'subagents', 'environment'])
     panel.moveSection('environment', 'subagents', 'after')
-    expect(ids()).toEqual(['environment', 'jobs', 'subagents'])
+    expect(ids()).toEqual(['jobs', 'subagents', 'environment'])
     for (const dispose of disposers) dispose()
   })
 
@@ -147,10 +157,11 @@ describe('ui-session-panel browser half', () => {
   it('removes every contribution with the fiber (HMR safety)', async () => {
     const { ctx, fiber } = await bench()
     await fiber.dispose()
+    expect(ctx.slots.snapshot('factory:conversation.session.panel.indicators')).toHaveLength(0)
     expect(ctx.slots.snapshot('factory:conversation.session.panel.fold')).toHaveLength(0)
     expect(ctx.slots.snapshot('factory:conversation.session.panel.details')).toHaveLength(0)
     expect(ctx.slots.entries('conversation.session.header.utilities')).toHaveLength(0)
-    expect(ctx.slots.entries('conversation.chat.aside')).toHaveLength(0)
+    expect(ctx.slots.entries('conversation.body.rail')).toHaveLength(0)
     expect(ctx.slots.entries('conversation.session.panel.section')).toHaveLength(0)
   })
 })

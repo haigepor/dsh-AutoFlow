@@ -155,6 +155,8 @@ function mount(
     entryActions?: boolean
     /** Isolate header capability checks from the composer's required layout observers. */
     headerOnly?: boolean
+    /** Session rail supplied through the single body rail slot. */
+    rail?: ReactNode
   } = {},
 ) {
   const sessionId = 'sessionId' in options ? options.sessionId : SID
@@ -214,6 +216,7 @@ function mount(
   const setPinned = vi.fn<(id: string, pinned: boolean) => void>()
   const renderSlot = ((key: string, owner: object, opts?: { only?: string; fallback?: ReactNode; children?: ReactNode }) => {
     slotCalls.push(key)
+    if (key === 'conversation.body.rail') return options.rail ?? null
     if (key === 'conversation.view.frame') return opts?.children
     if (key === 'conversation.input.model' || key === 'conversation.input.plan') {
       seatOwners.push({ key, owner })
@@ -1140,7 +1143,7 @@ describe('ConversationRoot resident composer', () => {
     }
   })
 
-  it('publishes the composer height and the scrollport height on the scrollport, and its width on the body', () => {
+  it('publishes viewport and composer sizes to the body and scrollport for the rail and View chrome', () => {
     const b = mount(sessionSnapshotOf())
     const body = b.view.container.querySelector('[data-conversation-content]') as HTMLElement
     const scrollport = b.view.container.querySelector('[data-conversation-scroll]') as HTMLElement
@@ -1151,6 +1154,8 @@ describe('ConversationRoot resident composer', () => {
     fireResize(seat)
     expect(scrollport.style.getPropertyValue('--dsh-composer-height')).toBe('152px')
     expect(scrollport.style.getPropertyValue('--dsh-conversation-viewport-height')).toBe('480px')
+    expect(body.style.getPropertyValue('--dsh-composer-height')).toBe('152px')
+    expect(body.style.getPropertyValue('--dsh-conversation-viewport-height')).toBe('480px')
     expect(body.style.getPropertyValue('--dsh-conversation-viewport-width')).toBe('1153px')
     expect(scrollport.style.getPropertyValue('--dsh-conversation-viewport-width')).toBe('')
     // A report at the same width, as when only the composer grows, leaves the body's property alone.
@@ -1160,6 +1165,13 @@ describe('ConversationRoot resident composer', () => {
     Object.defineProperty(scrollport, 'clientWidth', { value: 993, configurable: true })
     fireResize(seat)
     expect(write.mock.calls).toEqual([['--dsh-conversation-viewport-width', '993px']])
+    write.mockClear()
+    Object.defineProperty(seat, 'offsetHeight', { value: 240, configurable: true })
+    Object.defineProperty(scrollport, 'clientHeight', { value: 600, configurable: true })
+    fireResize(seat)
+    expect(write.mock.calls).toEqual([
+      ['--dsh-composer-height', '240px'], ['--dsh-conversation-viewport-height', '600px'],
+    ])
   })
 
   it('forwards wheel scrolling from a width handle to the transcript', () => {
@@ -1231,5 +1243,96 @@ describe('ConversationRoot resident composer', () => {
   it('hero phase renders no width handles (no transcript to size)', () => {
     const b = mount(sessionSnapshotOf({ blank: true }))
     expect(b.view.container.querySelector('[data-width-handle]')).toBeNull()
+  })
+})
+
+
+describe('Conversation body rail', () => {
+  it('omits the rail for a blank home Session and clears its reservation when an active Session returns home', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, 0, this.hasAttribute('data-conversation-content') ? 1200 : 300, 500)
+    })
+    const blank = sessionSnapshotOf({ blank: true, awaitingFirstTurn: true, openState: 'open' })
+    const { view, session, slotCalls } = mount(blank, undefined, undefined, {
+      summaryBlank: true,
+      rail: <section data-conversation-rail-state="expanded" data-testid="session-rail">Rail content</section>,
+    })
+    const body = view.container.querySelector<HTMLElement>('[data-conversation-content]')!
+    expect(body.getAttribute('data-conversation-session')).toBe(SID)
+    expect(body.getAttribute('data-content-phase')).toBe('hero')
+    expect(screen.queryByTestId('session-rail')).toBeNull()
+    expect(slotCalls).not.toContain('conversation.body.rail')
+    expect(body.style.getPropertyValue('--dsh-conversation-rail-clearance')).toBe('0px')
+    await act(async () => { session.set(sessionSnapshotOf()) })
+    expect(body.getAttribute('data-content-phase')).toBe('active')
+    expect(screen.getByTestId('session-rail')).toBeTruthy()
+    expect(body.style.getPropertyValue('--dsh-conversation-rail-clearance')).toBe('calc(300px + var(--dsh-conversation-rail-gap))')
+    expect(body.hasAttribute('data-rail-docked')).toBe(true)
+    await act(async () => { session.set(blank) })
+    expect(view.container.querySelector('[data-conversation-content]')).toBe(body)
+    expect(body.getAttribute('data-content-phase')).toBe('hero')
+    expect(screen.queryByTestId('session-rail')).toBeNull()
+    expect(body.style.getPropertyValue('--dsh-conversation-rail-clearance')).toBe('0px')
+    expect(body.hasAttribute('data-rail-docked')).toBe(false)
+  })
+
+  it('omits the rail while an existing Session is still settling', () => {
+    const { view, slotCalls } = mount(sessionSnapshotOf({ blank: true, openState: 'loading' }), undefined, undefined, {
+      rail: <section data-conversation-rail-state="capsule" data-testid="session-rail">Overview</section>,
+    })
+    expect(view.container.querySelector('[data-content-phase="settling"]')).toBeTruthy()
+    expect(screen.queryByTestId('session-rail')).toBeNull()
+    expect(slotCalls).not.toContain('conversation.body.rail')
+  })
+  it('reserves only the explicitly expanded rail width and releases it for a capsule or hidden panel', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, 0, this.hasAttribute('data-conversation-content') ? 1200 : 300, 500)
+    })
+    const { view, slotCalls } = mount(sessionSnapshotOf(), undefined, undefined, {
+      rail: <section data-conversation-rail-state="expanded" data-testid="session-rail">Rail content</section>,
+    })
+    const body = view.container.querySelector<HTMLElement>('[data-conversation-content]')!
+    expect(slotCalls).toContain('conversation.body.rail')
+    expect(slotCalls).not.toContain('conversation.body.overlay')
+    expect(body.style.getPropertyValue('--dsh-conversation-rail-clearance')).toBe('calc(300px + var(--dsh-conversation-rail-gap))')
+    expect(body.hasAttribute('data-rail-docked')).toBe(true)
+    const rail = screen.getByTestId('session-rail')
+    await act(async () => { rail.setAttribute('data-conversation-rail-state', 'capsule') })
+    expect(body.style.getPropertyValue('--dsh-conversation-rail-clearance')).toBe('0px')
+    expect(body.hasAttribute('data-rail-docked')).toBe(false)
+    await act(async () => { rail.setAttribute('data-conversation-rail-state', 'expanded') })
+    expect(body.hasAttribute('data-rail-docked')).toBe(true)
+    await act(async () => { rail.remove() })
+    expect(body.style.getPropertyValue('--dsh-conversation-rail-clearance')).toBe('0px')
+  })
+
+  it('keeps the rail mounted below 920px and remeasures its clearance when the body widens', () => {
+    let bodyWidth = 919
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, 0, this.hasAttribute('data-conversation-content') ? bodyWidth : 280, 500)
+    })
+    const { view } = mount(sessionSnapshotOf(), undefined, undefined, {
+      rail: <section data-conversation-rail-state="expanded" data-testid="session-rail">Rail content</section>,
+    })
+    const body = view.container.querySelector<HTMLElement>('[data-conversation-content]')!
+    expect(screen.getByTestId('session-rail')).toBeTruthy()
+    expect(body.style.getPropertyValue('--dsh-conversation-rail-clearance')).toBe('0px')
+    bodyWidth = 920
+    act(() => {
+      for (const observer of resizeObservers) {
+        if (observer.targets.includes(body)) observer.callback([], undefined as never)
+      }
+    })
+    expect(body.style.getPropertyValue('--dsh-conversation-rail-clearance')).toBe('calc(280px + var(--dsh-conversation-rail-gap))')
+  })
+
+  it('does not infer expanded state from task markup or a tall contribution', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1200, 500))
+    const { view } = mount(sessionSnapshotOf(), undefined, undefined, {
+      rail: <section data-conversation-task="" data-expanded="" data-testid="todo-panel">Task content</section>,
+    })
+    const body = view.container.querySelector<HTMLElement>('[data-conversation-content]')!
+    expect(body.style.getPropertyValue('--dsh-conversation-rail-clearance')).toBe('0px')
+    expect(body.hasAttribute('data-rail-docked')).toBe(false)
   })
 })

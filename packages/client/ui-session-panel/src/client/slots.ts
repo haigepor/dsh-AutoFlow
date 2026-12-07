@@ -1,7 +1,7 @@
 /** Session panel slot declarations and composed component props. */
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {
-  InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime,
+  FactoryComponentPropsOf, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -18,7 +18,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * Sections of the Session panel. `id` addresses the section, `order` sorts
      * the sections ascending until the reader drags them into another order,
      * and the required `label` is the section title, which the panel draws.
-     * The built-in Environment section always shows first. A section with
+     * The built-in Environment section always shows last. A section with
      * nothing to show renders nothing, and the panel hides its title with it.
      */
     'conversation.session.panel.section': {
@@ -39,7 +39,10 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * the area. Supply its shape, color, and any ring. Include status text for
      * the toggle's accessible name. Marks overlap; higher `order` paints on top.
      * Render nothing when there is no status to report or when `panelShown` is
-     * true and the mark only repeats the panel.
+     * true and the mark only repeats the panel. In `summary` mode, render a
+     * compact visible count marked `data-panel-summary="running"` or
+     * `data-panel-summary="attention"`; the capsule prioritizes attention and
+     * otherwise shows the first running summary in registration order.
      */
     'conversation.session.panel.indicator': {
       kind: 'list'
@@ -51,6 +54,13 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'conversation.session.panel.environment.row': { kind: 'list'; scope: 'session'; owner: SessionPanelSectionOwnerProps }
   }
   interface SlotFactoryMap {
+    /** Shared lightweight status contributions for the header and overview capsule. */
+    'conversation.session.panel.indicators': {
+      scope: 'session'
+      inline: true
+      props: SessionPanelIndicatorOwnerProps
+      children: { 'conversation.session.panel.indicator': { kind: 'list'; scope: 'session'; inline: true } }
+    }
     /**
      * The fold control of a panel list. A list shows at most five rows of a
      * group and then this control as its last row, which shows the rest or
@@ -107,9 +117,9 @@ export interface PanelFoldProps {
 
 /** How the panel currently shows. */
 export type SessionPanelPresentation =
-  /** Beside the transcript in the Chat View's end gutter, which the transcript moves aside to leave where it is narrower. */
+  /** Beside the transcript in a wide Conversation container; its rail reserves the overview width and gap. */
   | 'docked'
-  /** Over the transcript, opened from the toggle while the panel has no room to dock. */
+  /** Over the transcript while the reader asked for the expanded overview and the container is too narrow to dock it. */
   | 'overlay'
 
 /** Values every section receives from the panel. */
@@ -120,10 +130,12 @@ export interface SessionPanelSectionOwnerProps {
   readonly dismissOverlay: () => void
 }
 
-/** Values every toggle indicator receives from the toggle. */
+/** Values shared status contributions receive from their header or capsule owner. */
 export interface SessionPanelIndicatorOwnerProps {
-  /** Whether the panel shows, docked or as an overlay. */
+  /** Whether the full panel shows, docked or as an overlay. */
   readonly panelShown: boolean
+  /** Render a visible compact summary instead of the header status mark. */
+  readonly summary?: boolean
 }
 
 /** One section the panel draws, projected from the section list's registrations. */
@@ -136,18 +148,18 @@ export interface SessionPanelSectionEntry {
 
 /** Panel visibility shared by the toggle and the panel. */
 export interface SessionPanelVisibility {
-  /** Whether the panel docks while it has room, in the gutter or where the transcript moves aside for it; persisted across reloads. */
-  readonly pinned: boolean
-  /** Session whose overlay is open, or null. */
-  readonly overlay: SessionId | null
+  /** Whether the overview and its capsule are hidden; one choice for every Session, persisted across reloads. */
+  readonly hidden: boolean
+  /**
+   * Sessions whose reader asked for the expanded overview, each choice kept
+   * apart from the others and persisted across reloads. A wide container docks
+   * an expanded Session's overview and a narrow one covers the transcript with
+   * it; a Session absent from the set shows its capsule.
+   */
+  readonly expanded: ReadonlySet<SessionId>
 }
 
-/**
- * Whether each Session whose Chat View holds a panel has room to dock it:
- * true when, in at least one of its Chat Views, the end gutter holds the
- * docked panel or the transcript can move aside to leave that gutter. A
- * Session without an entry shows no Chat View.
- */
+/** Whether any mounted Conversation container for a Session can dock its overview; absent Sessions have no panel. */
 export type SessionPanelDockable = ReadonlyMap<SessionId, boolean>
 
 /**
@@ -164,9 +176,8 @@ export interface SessionPanelToggleInjected {
     readonly dockable: ObservableSnapshot<SessionPanelDockable>
   }
   /**
-   * Show or hide the panel. With room to dock this flips the docking
-   * preference and closes any overlay; otherwise it opens or closes the
-   * Session's overlay. No effect while no Chat View shows the Session.
+   * Toggle the shared overview visibility, retaining every Session's own
+   * expansion choice. No effect while no Conversation body shows the Session.
    * @param sessionId - Session whose header holds the toggle.
    */
   readonly toggle: (sessionId: SessionId) => void
@@ -194,14 +205,30 @@ export interface SessionPanelInjected {
    */
   readonly createProbeRef: (sessionId: SessionId, probe: string) => (element: HTMLElement | null) => void
   /**
-   * Close the Session's overlay.
-   * @param sessionId - Session whose overlay closes; another Session's overlay stays.
+   * Narrow this Session's overview back to its capsule, for example after a row
+   * opened another surface. Other Sessions keep their own expansion, and no
+   * effect applies while the Session cannot show its expanded overview as an
+   * overlay here, so its docked overview stays docked.
+   * @param sessionId - Session whose narrow overlay is dismissed.
    */
   readonly closeOverlay: (sessionId: SessionId) => void
   /**
+   * Expand this Session's overview from its capsule; a narrow container then
+   * shows it as an overlay over the transcript. Other Sessions keep theirs.
+   * @param sessionId - Session whose capsule was activated.
+   * @param probe - mounted occurrence the activation came from.
+   */
+  readonly expand: (sessionId: SessionId, probe: string) => void
+  /**
+   * Return this Session's overview to its summary capsule. Other Sessions keep
+   * theirs.
+   * @param sessionId - Session whose overview collapses.
+   */
+  readonly collapse: (sessionId: SessionId) => void
+  /**
    * Move a section beside another in every Session's panel; the order
    * persists across reloads. Environment does not move, and a section always
-   * lands after it.
+   * lands before it.
    * @param id - section to move.
    * @param target - section it lands beside.
    * @param placement - the side of the target it lands on.
@@ -218,16 +245,20 @@ export interface ProjectRowInjected {
 /** Full props of the header toggle. */
 export type SessionPanelToggleProps =
   PropsRuntime<'conversation.session.header.utilities'>
-  & PropsRenderSlots<'conversation.session.panel.indicator'>
+  & PropsRenderFactories
   & InjectFace<SessionPanelToggleInjected>
   & PropsLocale<typeof NS>
 
 /** Full props of the panel. */
 export type SessionPanelProps =
-  PropsRuntime<'conversation.chat.aside'>
-  & PropsRenderSlots<'conversation.session.panel.section' | 'conversation.session.panel.section.actions'>
+  PropsRuntime<'conversation.body.rail'>
+  & PropsRenderSlots<'conversation.session.panel.section' | 'conversation.session.panel.section.actions' | 'conversation.body.overlay'>
+  & PropsRenderFactories
   & InjectFace<SessionPanelInjected>
   & PropsLocale<typeof NS>
+
+/** Props of the shared status contribution renderer. */
+export type SessionPanelIndicatorsProps = FactoryComponentPropsOf<'conversation.session.panel.indicators'>
 
 /** Full props of the built-in Environment section. */
 export type EnvironmentSectionProps =

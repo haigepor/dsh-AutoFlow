@@ -482,8 +482,7 @@ function registerUi(ctx: Context): void {
     yield ctx.slots.register({
       name: 'conversation.session.panel.section',
       id: 'change-requests',
-      // The first section after the Environment section (0).
-      order: 100,
+      order: 400,
       label: () => t('tab.title'),
       locale: NS,
       store: createChangeRequestsSectionStore(),

@@ -1,53 +1,21 @@
 .root {
-  display: block;
-  box-sizing: border-box;
-  flex: none;
-  overflow: hidden;
-  margin: 0;
-  width: max-content;
-  min-width: 176px;
-  max-width: min(280px, 100%);
-  border: 0;
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-xl);
-  background: var(--dsw-specific-menu);
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
-  box-shadow: var(--dsw-elevation-panel);
-  transition: width 180ms var(--ds-ease-in-out), border-radius 180ms var(--ds-ease-in-out);
-  /* The menu surface and the scrolling `.list` use the l2 scrollbar colors.
-     Declared here because the custom properties inherit into `.list` (see
-     ui-theme styles/scrollbar.css for the rebinding contract). */
-  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
-  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
-}
-
-.root[data-expanded] {
-  width: clamp(280px, 28cqi, 340px);
-  max-width: 100%;
-  border-radius: var(--dsw-radius-lg);
-}
-
-.body {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  margin: 0;
 }
 
 .header {
   display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  min-height: 34px;
-  padding: 5px 11px;
-  border: none;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 12px 8px;
 }
 
 .lead {
   width: 16px;
-  height: 16px;
+  height: 20px;
   display: grid;
   flex: none;
   place-items: center;
@@ -57,7 +25,7 @@
 .title {
   flex: none;
   font-size: 13px;
-  line-height: 24px;
+  line-height: 20px;
   font-weight: 500;
   color: var(--dsw-alias-label-primary);
 }
@@ -65,37 +33,21 @@
 .progress {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 20px;
   font-weight: 400;
   color: var(--dsw-alias-label-tertiary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-
-.chevron {
-  display: grid;
-  flex: none;
-  place-items: center;
-  color: var(--dsw-alias-label-tertiary);
-  transition: transform var(--ds-transition-duration-slow) var(--ds-ease-in-out);
-}
-
-.chevron[data-open] { transform: rotate(180deg); }
 
 .list {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin: 0;
-  padding: 10px 12px 12px;
-  border-top: 0.5px solid var(--dsw-alias-border-l3);
+  padding: 0 12px 12px;
   list-style: none;
-  max-height: min(320px, 60vh);
-  overflow-y: auto;
-  scrollbar-gutter: stable;
 }
 
 .item {
@@ -113,15 +65,11 @@
   flex: none;
   place-items: center;
   width: 16px;
-  height: 16px;
+  height: 20px;
 }
 
 .content {
   min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chevron { transition: none; }
 }

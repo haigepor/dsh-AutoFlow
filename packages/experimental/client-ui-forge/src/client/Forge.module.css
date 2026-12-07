@@ -481,6 +481,13 @@
   }
 }
 
+.attentionSummary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--dsw-alias-state-warn-primary);
+}
+
 .attention {
   position: absolute;
   inset: 0;

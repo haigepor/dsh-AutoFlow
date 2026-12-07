@@ -131,6 +131,10 @@
   white-space: nowrap;
 }
 
+.runningSummary {
+  color: var(--dsw-alias-label-secondary);
+}
+
 .runningIndicator {
   position: absolute;
   inset: 0;

@@ -1,10 +1,4 @@
-/**
- * The Session panel's stylesheet as CSS text. jsdom has no layout, so the
- * component suite cannot show that the dock probe is 1px wide exactly from
- * the gutter that holds the docked panel, or that marked rows get one
- * geometry; this reads the declarations and evaluates the docking ones for
- * gutters around that boundary.
- */
+/** CSS rules for overview sizing, responsive docking, section reordering, and shared rows. */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -47,85 +41,68 @@ function rulesWith(selector: string): { at: number; declarations: Record<string,
   return rules
 }
 
-const px = (value: string | undefined): number => {
-  const match = /^(-?\d+(?:\.\d+)?)px$/.exec(value ?? '')
-  if (match === null) throw new Error(`not a px length: ${String(value)}`)
-  return Number(match[1])
-}
-
-describe('SessionPanel.module.css docking geometry', () => {
-  const metrics = declarationsOf(':global([data-conversation-content]), .panel, .dockProbe')
-  const clear = px(metrics['--panel-clear'])
-  const edge = px(metrics['--panel-edge'])
-  const minWidth = px(metrics['--panel-min-width'])
-  /** The body's reserve step, evaluated: clamped to 0..1px. */
-  const reserveRoom = (reserveMax: number): number => Math.min(1, Math.max(0, (reserveMax - clear - edge - minWidth) * 10000000 + 1))
-
-  it('derives the docked width and the dock probe from one set of metrics', () => {
-    expect([clear, edge, minWidth]).toEqual([40, 8, 300])
-    const panel = declarationsOf('.panel')
-    expect(panel['right']).toBe('var(--panel-edge)')
-    expect(panel['width']).toBe(
-      'clamp(var(--panel-min-width), calc(var(--dsh-chat-aside-gutter, 0px) - var(--panel-clear) - var(--panel-edge)), 360px)',
-    )
-    const probe = declarationsOf('.dockProbe')
-    expect(probe['width']).toBe(
-      'max(calc(var(--dsh-chat-aside-gutter, 0px) - var(--panel-clear) - var(--panel-edge) - var(--panel-min-width) + 1px),'
-      + ' var(--dsh-session-panel-reserve-room))',
-    )
-    expect(probe['max-width']).toBe('1px')
-  })
-
-  it('derives the reserve step on the Conversation body, where the non-inherited maximum is readable', () => {
-    expect(declarationsOf(':global([data-conversation-content])')).toEqual({
-      '--dsh-session-panel-reserve-room': 'clamp(0px,'
-        + ' calc((var(--dsh-chat-end-reserve-max, 0px) - var(--panel-clear) - var(--panel-edge) - var(--panel-min-width)) * 10000000 + 1px),'
-        + ' 1px)',
-    })
-    expect(declarationsOf(":global([data-slot='conversation.chat.flow'])")['--dsh-session-panel-reserve-room']).toBe('initial')
-    // The aside inherits the computed step when it flips; the message rows keep the initial value.
-    expect(css.replace(/\s+/g, ' ')).toContain(
-      "@property --dsh-session-panel-reserve-room { syntax: '<length>'; inherits: true; initial-value: 0px; }",
-    )
-  })
-
-  it('makes the probe 1px wide exactly from the gutter that holds the panel at its minimum width', () => {
-    // The declarations above, evaluated: a width below 0 is used as 0, and max-width caps the probe at 1px.
-    const probeWidth = (gutter: number, reserveMax = 0): number =>
-      Math.min(1, Math.max(0, gutter - clear - edge - minWidth + 1, reserveRoom(reserveMax)))
-    const dockedWidth = (gutter: number): number => Math.min(360, Math.max(minWidth, gutter - clear - edge))
-    expect([probeWidth(0), probeWidth(347), probeWidth(347.5), probeWidth(348), probeWidth(900)]).toEqual([0, 0, 0.5, 1, 1])
-    // At the first gutter that docks, the panel is at its minimum width and keeps both clearances.
-    expect(dockedWidth(348)).toBe(minWidth)
-    expect(348 - dockedWidth(348) - edge).toBe(clear)
-    expect([dockedWidth(377), dockedWidth(500)]).toEqual([329, 360])
-  })
-
-  it('gives the probe room as well from the largest end reserve that covers the gutter, whatever the gutter is', () => {
-    const probeWidth = (gutter: number, reserveMax: number): number =>
-      Math.min(1, Math.max(0, gutter - clear - edge - minWidth + 1, reserveRoom(reserveMax)))
-    // A 260px gutter holds no panel, and the transcript can leave 348px: room. This term is a step at 348px, as the
-    // body's end inset is, so the probe has room exactly where the body makes it.
-    expect([probeWidth(260, 347), probeWidth(260, 347.96), probeWidth(260, 348), probeWidth(260, 900)]).toEqual([0, 0, 1, 1])
-    // The same answer once the transcript has made the 348px gutter, so making room does not change the decision.
-    expect(probeWidth(348, 348)).toBe(1)
-    // An embedded Chat View's body gives no reserve: only its gutter counts.
-    expect([probeWidth(347, 0), probeWidth(348, 0)]).toEqual([0, 1])
-  })
-
-  it('asks the Conversation body for exactly the gutter that docks the panel while the probe carries the mark', () => {
-    const request = declarationsOf(':global([data-conversation-content]):has(.dockProbe[data-session-panel-reserve])')
-    expect(request).toEqual({ '--dsh-chat-end-reserve': 'calc(var(--panel-clear) + var(--panel-edge) + var(--panel-min-width))' })
-  })
-
-  it('keeps the probe out of sight, out of the layout flow, and away from the pointer', () => {
+describe('SessionPanel.module.css overview geometry', () => {
+  it('lets the Conversation container decide docking at 920px', () => {
     expect(declarationsOf('.dockProbe')).toMatchObject({
-      'position': 'absolute', 'height': '0', 'visibility': 'hidden', 'pointer-events': 'none',
+      position: 'absolute', width: '0', height: '0', visibility: 'hidden', 'pointer-events': 'none',
+    })
+    expect(css).toMatch(/@container \(min-width: 920px\)\s*\{\s*\.dockProbe\s*\{\s*width: 1px;/)
+  })
+
+  it('caps the panel width and scrolls its content above the composer', () => {
+    expect(declarationsOf('.panel')).toMatchObject({
+      'width': 'clamp(280px, 28cqi, 340px)', 'max-width': '100%', 'overflow': 'hidden',
+      'max-height': 'calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px) - 24px)',
+    })
+    expect(declarationsOf('.content')).toMatchObject({ 'min-height': '0', 'overflow-y': 'auto', 'scrollbar-gutter': 'stable' })
+  })
+
+  it('keeps the capsule a single line and gives text a constrained width', () => {
+    expect(declarationsOf('.capsule')).toMatchObject({
+      'height': '34px', 'min-height': '34px', 'max-width': 'min(100%, 360px)', 'white-space': 'nowrap', 'pointer-events': 'auto',
+    })
+    expect(declarationsOf('.capsulePrimary')).toMatchObject({
+      'flex': '0 0 auto', 'min-width': '0', 'overflow': 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap',
     })
   })
 
-  it('floats the overlay narrower than the docked panel, at the same edge inset', () => {
-    expect(declarationsOf(".panel[data-session-panel='overlay']")['width']).toBe('min(280px, calc(100% - 2 * var(--panel-edge)))')
+  it('draws the status pill at an inset concentric with the capsule', () => {
+    expect(declarationsOf('.summary')).toMatchObject({
+      'height': '22px', 'padding': '0 8px', 'border-radius': '999px', 'corner-shape': 'round', 'white-space': 'nowrap',
+    })
+  })
+
+  it('fits the status pill inside the capsule with a label that holds its width', () => {
+    // A 6px vertical inset in a 34px capsule leaves 22px for the pill.
+    expect(Number.parseInt(declarationsOf('.capsule')['height'] ?? '', 10)
+      - Number.parseInt(declarationsOf('.summary')['height'] ?? '', 10)).toBe(12)
+    // The label holds its width while a status pill is present, so a long status
+    // truncates inside the pill instead of eating the name of the control.
+    expect(declarationsOf('.capsule:not(:has([data-panel-summary])) .capsulePrimary')).toEqual({ flex: '0 1 auto' })
+  })
+
+  it('keeps the hover surface opaque so the transcript below cannot show through', () => {
+    const hover = [...css.matchAll(/@media \(hover: hover\) \{([\s\S]*?)\n\}/g)].map(block => block[1]).join('\n')
+    expect(hover).toMatch(/\.capsule:hover \{\s*background: color-mix\(/)
+    expect(hover).not.toMatch(/\.capsule:hover \{\s*background: var\(--dsw-alias-interactive-bg-hover\)/)
+  })
+
+  it('leaves transcript reservation to the Conversation body', () => {
+    expect(css).not.toContain('--dsh-chat-end-reserve')
+    expect(css).not.toContain('--dsh-chat-aside-gutter')
+    expect(css).not.toContain('data-session-panel-reserve')
+  })
+
+  it('prioritizes attention summaries over running summaries', () => {
+    expect(declarationsOf(".summary:has([data-panel-summary='attention'])")).toMatchObject({ '--panel-running-summary-display': 'none' })
+    expect(declarationsOf(".summary :where([data-panel-summary='running'])")).toMatchObject({
+      'display': 'var(--panel-running-summary-display, block)', 'min-width': '0', 'overflow': 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap',
+    })
+    // A later running summary re-states the same status through the inherited
+    // display value: the slot item itself keeps the inline `display: contents`
+    // that the slot renderer owns.
+    expect(declarationsOf(".summary [data-slot='conversation.session.panel.indicator'] > [data-slot-item]:has(> [data-panel-summary='running']) ~ [data-slot-item]:has(> [data-panel-summary='running'])"))
+      .toEqual({ '--panel-running-summary-display': 'none' })
   })
 })
 
@@ -150,25 +127,6 @@ describe('SessionPanel.module.css section reordering', () => {
     const hover = [...css.matchAll(/@media \(hover: hover\) \{([\s\S]*?)\n\}/g)].map(block => block[1]).join('\n')
     expect(hover).toMatch(/\.head:hover > \.grip \{\s*opacity: var\(--section-grip-opacity\);/)
     expect(hover).toMatch(/\.head:hover:has\(> \.grip\) > \.actions \{\s*visibility: var\(--section-trailing-visibility\);/)
-  })
-
-  it('plays the entrance and the exit only on a panel that carries the mark, and moves the transcript over the same time and curve', () => {
-    const motion = '160ms cubic-bezier(0.4, 0, 0.2, 1)'
-    expect(declarationsOf('.panel')['animation']).toBeUndefined()
-    expect(declarationsOf(".panel[data-session-panel-motion='enter']")).toEqual({ animation: `dsh-session-panel-enter ${motion}` })
-    // The exit holds its last frame until the panel is removed, and a leaving panel takes no presses.
-    expect(declarationsOf(".panel[data-session-panel-motion='exit']")).toEqual({
-      'animation': `dsh-session-panel-exit ${motion} forwards`, 'pointer-events': 'none',
-    })
-    expect(declarationsOf(':global([data-conversation-content]):has(.dockProbe[data-session-panel-moving])'))
-      .toEqual({ '--dsh-chat-end-reserve-transition': motion })
-    // The two keyframes mirror each other: transparent at the scrollport's end edge, the panel's own edge inset away,
-    // so the slide never puts the panel past that edge.
-    const frames = (name: string): string => (new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`).exec(css)?.[1] ?? '').replace(/\s+/g, ' ').trim()
-    expect(frames('dsh-session-panel-enter'))
-      .toBe('from { opacity: 0; transform: translateX(var(--panel-edge)); } to { opacity: 1; transform: translateX(0); }')
-    expect(frames('dsh-session-panel-exit'))
-      .toBe('from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(var(--panel-edge)); }')
   })
 
   it('dims the dragged section and draws the landing line on the edge of the section under the pointer', () => {

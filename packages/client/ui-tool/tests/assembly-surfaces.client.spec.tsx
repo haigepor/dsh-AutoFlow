@@ -4,7 +4,7 @@ import { apply as applyMenus, inject as injectMenus } from '@deepseek-ai/dsh-cli
 import { toolSessionEvents } from './tool-fixtures.client.ts'
 // @vitest-environment jsdom
 /** Tool assembly acceptance through the real ui-conversation host. */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import type { ISession } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -17,6 +17,7 @@ import {
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SlotTestRuntime, usePinnedBrowserLanguages, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply as applyConversation, inject as injectConversation } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import { apply as applySessionPanel, inject as injectSessionPanel } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { apply as applyTool, inject as injectTool } from '../src/client/apply.ts'
 
@@ -85,6 +86,7 @@ const LAYOUT_CHILDREN = {
 
 async function bench(nodes: ToolResultNode[]) {
   const runtime = await SlotTestRuntime.create()
+  onTestFinished(() => runtime.dispose())
   runtime.ctx.provide('fileDrag', { actions: { prepare: async () => ({ start: () => true, release: () => {} }), reportFailure: () => {} }, read: () => undefined } satisfies import('@deepseek-ai/cordis').Context['fileDrag'])
   runtime.remote.provideNamespaces({
     session: {
@@ -118,15 +120,16 @@ async function bench(nodes: ToolResultNode[]) {
   await runtime.sessions.retainFor(runtime.ctx, SID, { source: 'mainView', facets: { conversation: true } }).ready
   await runtime.root.declare(LAYOUT_CHILDREN, AppRoot)
   await runtime.mount({ inject: [...injectConversation], apply: applyConversation }, syncedConfig({ busyEnter: 'queue', maxConcurrentFileUploads: 2 }))
+  await runtime.mount({ inject: [...injectSessionPanel], apply: applySessionPanel })
   await runtime.mount({ inject: [...injectChat], apply: applyChat })
   await runtime.mount({ inject: [...injectTool], apply: applyTool })
   return runtime
 }
 
 describe('todo_write assembly (product registrations, no outlet twins)', () => {
-  it('reaches the keyed toolview row and the dock plan strip, and the strip follows projection retirement', async () => {
+  it('reaches the keyed toolview row and the session overview, and its inline plan follows projection retirement', async () => {
     const runtime = await bench([todoResult(3)])
-    // The dock strip reads the host-computed 'todos' projection.
+    // The overview and its inline plan share the host-computed todos projection.
     runtime.sessions.behavior(SID).projections.set('todos', TODOS)
     const view = runtime.renderRoot()
 
@@ -135,24 +138,27 @@ describe('todo_write assembly (product registrations, no outlet twins)', () => {
     expect(row).not.toBeNull()
     expect(row!.textContent).toContain('新增 3')
 
-    // The plan strip sits in the input dock, fed by the projection
-    // (default-collapsed: the header summary shows; rows appear on expand).
-    const panel = view.container.querySelector('[data-testid="todo-panel"]')
+    const capsule = view.getByRole('button', { name: '展开会话概览' })
+    expect(capsule.textContent).toContain('任务 1/3')
+    expect(view.container.querySelector('[data-testid="todo-panel"]')).toBeNull()
+    fireEvent.click(capsule)
+
+    const overview = view.getByRole('complementary', { name: '会话概览' })
+    const panel = overview.querySelector('[data-testid="todo-panel"]')
     expect(panel).not.toBeNull()
+    expect(view.container.querySelectorAll('[data-testid="todo-panel"]')).toHaveLength(1)
     expect(panel!.textContent).toContain('1 已完成\u2002·\u20021 进行中\u2002·\u20021 待处理')
-    fireEvent.click(panel!.querySelector('button')!)
+    expect(panel!.querySelector('button')).toBeNull()
     expect([...panel!.querySelectorAll('li')].map(li => li.getAttribute('data-status')))
       .toEqual(['completed', 'in_progress', 'pending'])
 
-    // Next turn retires the standing plan (host pushes null): the strip
-    // clears while the historical row stays in the flow.
+    // Retiring the standing plan clears the inline list while preserving the historical tool row.
     await runtime.flush()
     runtime.sessions.behavior(SID).projections.set('todos', null)
     await waitFor(() => {
       expect(view.container.querySelector('[data-testid="todo-panel"]')).toBeNull()
     })
     expect(view.container.querySelector('[data-tool="todo_write"]')).not.toBeNull()
-    await runtime.dispose()
   })
 })
 
@@ -184,6 +190,5 @@ describe('terminal card assembly', () => {
     await waitFor(() => {
       expect(fallback!.querySelector('[data-terminal]')).not.toBeNull()
     })
-    await runtime.dispose()
   })
 })

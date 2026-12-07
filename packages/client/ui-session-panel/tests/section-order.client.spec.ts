@@ -48,7 +48,7 @@ function contextOf(entries: StoredEntry[]) {
   }
 }
 
-const REGISTERED = [entry('environment', 0), entry('changes', 100), entry('subagents', 200), entry('jobs', 300)]
+const REGISTERED = [entry('environment', 1000), entry('changes', 100), entry('subagents', 200), entry('jobs', 300)]
 const ids = (source: ReturnType<typeof sectionSource>): string[] => source.getSnapshot().map(section => section.id)
 
 beforeEach(() => { localStorage.clear() })
@@ -57,28 +57,28 @@ afterEach(() => { localStorage.clear() })
 describe('sectionSource order', () => {
   it('shows the registered order until the reader moves a section, then persists the order of every live section', () => {
     const source = sectionSource(contextOf([...REGISTERED]).ctx)
-    expect(ids(source)).toEqual(['environment', 'changes', 'subagents', 'jobs'])
+    expect(ids(source)).toEqual(['changes', 'subagents', 'jobs', 'environment'])
     expect(localStorage.getItem(SECTION_ORDER_STORAGE_KEY)).toBeNull()
     source.move('jobs', 'changes', 'before')
-    expect(ids(source)).toEqual(['environment', 'jobs', 'changes', 'subagents'])
-    expect(JSON.parse(localStorage.getItem(SECTION_ORDER_STORAGE_KEY) ?? 'null')).toEqual(['environment', 'jobs', 'changes', 'subagents'])
+    expect(ids(source)).toEqual(['jobs', 'changes', 'subagents', 'environment'])
+    expect(JSON.parse(localStorage.getItem(SECTION_ORDER_STORAGE_KEY) ?? 'null')).toEqual(['jobs', 'changes', 'subagents', 'environment'])
     source.move('jobs', 'subagents', 'after')
-    expect(ids(source)).toEqual(['environment', 'changes', 'subagents', 'jobs'])
+    expect(ids(source)).toEqual(['changes', 'subagents', 'jobs', 'environment'])
     source.move('subagents', 'changes', 'before')
     // Another plugin instance, as after a reload, reads the same order.
-    expect(ids(sectionSource(contextOf([...REGISTERED]).ctx))).toEqual(['environment', 'subagents', 'changes', 'jobs'])
+    expect(ids(sectionSource(contextOf([...REGISTERED]).ctx))).toEqual(['subagents', 'changes', 'jobs', 'environment'])
   })
 
-  it('never moves Environment, and lands a section after it on either side', () => {
+  it('never moves Environment, and lands a section before it on either side', () => {
     const source = sectionSource(contextOf([...REGISTERED]).ctx)
     const before = source.getSnapshot()
     source.move('environment', 'jobs', 'after')
     expect(source.getSnapshot()).toBe(before)
     expect(localStorage.getItem(SECTION_ORDER_STORAGE_KEY)).toBeNull()
-    source.move('jobs', 'environment', 'before')
-    expect(ids(source)).toEqual(['environment', 'jobs', 'changes', 'subagents'])
+    source.move('changes', 'environment', 'before')
+    expect(ids(source)).toEqual(['subagents', 'jobs', 'changes', 'environment'])
     source.move('subagents', 'environment', 'after')
-    expect(ids(source)).toEqual(['environment', 'subagents', 'jobs', 'changes'])
+    expect(ids(source)).toEqual(['jobs', 'changes', 'subagents', 'environment'])
   })
 
   it('ignores a move onto the same section and a move that names a section that is not live', () => {
@@ -91,11 +91,11 @@ describe('sectionSource order', () => {
     expect(localStorage.getItem(SECTION_ORDER_STORAGE_KEY)).toBeNull()
   })
 
-  it('treats a stored value that is not a list as no choice, skips entries that are not strings, and holds Environment first', () => {
+  it('treats a stored value that is not a list as no choice, skips entries that are not strings, ignores unknown ids, and holds Environment last', () => {
     localStorage.setItem(SECTION_ORDER_STORAGE_KEY, '{"jobs":0}')
-    expect(ids(sectionSource(contextOf([...REGISTERED]).ctx))).toEqual(['environment', 'changes', 'subagents', 'jobs'])
-    localStorage.setItem(SECTION_ORDER_STORAGE_KEY, '["jobs",7,null,"subagents","environment"]')
-    expect(ids(sectionSource(contextOf([...REGISTERED]).ctx))).toEqual(['environment', 'changes', 'jobs', 'subagents'])
+    expect(ids(sectionSource(contextOf([...REGISTERED]).ctx))).toEqual(['changes', 'subagents', 'jobs', 'environment'])
+    localStorage.setItem(SECTION_ORDER_STORAGE_KEY, '["jobs",7,null,"gone","subagents","environment"]')
+    expect(ids(sectionSource(contextOf([...REGISTERED]).ctx))).toEqual(['changes', 'jobs', 'subagents', 'environment'])
   })
 
   it('keeps the snapshot until the ledger, the locale, or the order changes, and notifies subscribers of each', () => {
@@ -114,13 +114,13 @@ describe('sectionSource order', () => {
     entries.push(entry('tasks', 250))
     bench.bump()
     expect(listener).toHaveBeenCalledTimes(2)
-    expect(ids(source)).toEqual(['environment', 'jobs', 'changes', 'subagents', 'tasks'])
+    expect(ids(source)).toEqual(['jobs', 'changes', 'subagents', 'tasks', 'environment'])
     bench.relocalize()
     expect(listener).toHaveBeenCalledTimes(3)
     off()
     expect(bench.listeners()).toBe(0)
     source.move('tasks', 'jobs', 'before')
     expect(listener).toHaveBeenCalledTimes(3)
-    expect(ids(source)).toEqual(['environment', 'tasks', 'jobs', 'changes', 'subagents'])
+    expect(ids(source)).toEqual(['tasks', 'jobs', 'changes', 'subagents', 'environment'])
   })
 })

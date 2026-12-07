@@ -6,7 +6,7 @@ import type { SessionPanelSectionEntry } from './slots.ts'
 
 const SECTION_SLOT = 'conversation.session.panel.section'
 
-/** Id of the built-in Environment section, which always shows first and cannot be moved. */
+/** Id of the built-in Environment section, which always shows last and cannot be moved. */
 export const ENVIRONMENT_SECTION_ID = 'environment'
 
 /** localStorage key of the section order the reader chose: section ids, first to last. */
@@ -37,8 +37,8 @@ export function projectSections(
 }
 
 /**
- * Put sections in the order the reader chose, after the Environment section,
- * which always comes first. The other sections the choice names come in its
+ * Put sections in the order the reader chose, before the Environment section,
+ * which always comes last. The other sections the choice names come in its
  * order; one it does not name, such as one registered since, follows the
  * section it follows among them in the registered order, or leads them when
  * nothing precedes it there. Ids the choice names that no section has are
@@ -54,14 +54,14 @@ export function orderSections(
   const rest = environment === undefined ? sections : sections.filter(section => section !== environment)
   const byId = new Map(rest.map(section => [section.id, section]))
   const ordered = [...new Set(preferred)].flatMap(id => byId.get(id) ?? [])
-  if (ordered.length === 0) return environment === undefined || sections[0] === environment ? sections : [environment, ...rest]
+  if (ordered.length === 0) return environment === undefined || sections.at(-1) === environment ? sections : [...rest, environment]
   const named = new Set(ordered)
   let anchor: SessionPanelSectionEntry | undefined
   for (const section of rest) {
     if (!named.has(section)) ordered.splice(anchor === undefined ? 0 : ordered.indexOf(anchor) + 1, 0, section)
     anchor = section
   }
-  return environment === undefined ? ordered : [environment, ...ordered]
+  return environment === undefined ? ordered : [...ordered, environment]
 }
 
 /** The section roster the panel draws, and the reader's reordering of it. */
@@ -72,7 +72,7 @@ export interface SectionSource extends ObservableSnapshot<readonly SessionPanelS
    * the same one, or the section to move is Environment.
    * @param id - section to move.
    * @param target - section it lands beside.
-   * @param placement - the side of the target it lands on; a section always lands after Environment.
+   * @param placement - the side of the target it lands on; a section always lands before Environment.
    */
   readonly move: (id: string, target: string, placement: 'before' | 'after') => void
 }
@@ -119,7 +119,7 @@ export function sectionSource(ctx: ClientContext): SectionSource {
       const ids = getSnapshot().map(section => section.id)
       if (id === target || id === ENVIRONMENT_SECTION_ID || !ids.includes(id) || !ids.includes(target)) return
       const rest = ids.filter(other => other !== id)
-      rest.splice(rest.indexOf(target) + (placement === 'after' || target === ENVIRONMENT_SECTION_ID ? 1 : 0), 0, id)
+      rest.splice(rest.indexOf(target) + (placement === 'after' && target !== ENVIRONMENT_SECTION_ID ? 1 : 0), 0, id)
       stored.set(rest)
     },
   }

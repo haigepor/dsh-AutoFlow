@@ -74,8 +74,7 @@ export function registerAgentTeamUi(ctx: ClientContext): void {
     yield ctx.slots.register({
       name: 'conversation.session.panel.section',
       id: 'shared-tasks',
-      // After subagents (200), before background jobs (300).
-      order: 250,
+      order: 500,
       label: () => t('tasks'),
       locale: NS,
       store: createTeamBoardStore(),

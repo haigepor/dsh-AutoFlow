@@ -4,7 +4,6 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
 import type { ConversationContentProps, ConversationViewsProps, HeroSuggestionPrefillOutcome, InputZone } from '../contract/slots.ts'
 import { HeroShell, WorkspaceChip, workspaceLabel } from './EmptyHero.tsx'
-import { setTaskRailPresent, useTaskRailHidden } from './task-rail-state.ts'
 import css from './ConversationRoot.module.css'
 
 function ConversationSessionView({ focus, renderSlot }: ConversationViewsProps) {
@@ -45,30 +44,15 @@ function EditableConversationContent(props: ConversationContentProps) {
   const Views = useFactorySlot('views', ConversationSessionView)
   const WidthControls = useFactorySlot('widthControls', NoConversationWidthControls)
   const [body, setBody] = useState<HTMLDivElement | null>(null)
-  const taskRail = useRef<HTMLDivElement>(null)
-  const railHidden = useTaskRailHidden()
+  const bodyRail = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    const rail = taskRail.current
+    const rail = bodyRail.current
     if (body === null || rail === null) return
     const syncLayout = (): void => {
-      const stack = rail.firstElementChild
-      const cards = stack === null
-        ? []
-        : [...stack.querySelectorAll<HTMLElement>('[data-testid="todo-panel"], [data-conversation-task]')]
-      const hasAnyChild = stack !== null && (
-        cards.length > 0 || [...stack.children].some(child => child.childElementCount > 0)
-      )
-      setTaskRailPresent(sessionId, hasAnyChild)
-      const hasDockedCard = !railHidden && hasAnyChild && (
-        cards.length > 0
-          ? cards.some(card => (
-            card.dataset.testid === 'todo-panel'
-              ? card.hasAttribute('data-expanded')
-              : !card.hasAttribute('data-capsule')
-          ))
-          : rail.getBoundingClientRect().height > 56
-      )
-      const width = hasDockedCard ? Math.round(rail.getBoundingClientRect().width) : 0
+      const expanded = rail.querySelector<HTMLElement>('[data-conversation-rail-state="expanded"]')
+      const width = expanded !== null && body.getBoundingClientRect().width >= 920
+        ? Math.round(expanded.getBoundingClientRect().width)
+        : 0
       if (width > 0) {
         body.style.setProperty('--dsh-conversation-rail-clearance', `calc(${width}px + var(--dsh-conversation-rail-gap))`)
         body.setAttribute('data-rail-docked', '')
@@ -80,19 +64,19 @@ function EditableConversationContent(props: ConversationContentProps) {
     syncLayout()
     const resizeObserver = new ResizeObserver(syncLayout)
     resizeObserver.observe(rail)
+    resizeObserver.observe(body)
     const mutationObserver = new MutationObserver(syncLayout)
     mutationObserver.observe(rail, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['data-expanded', 'data-capsule', 'hidden'],
+      attributeFilter: ['data-conversation-rail-state'],
     })
     return () => {
       resizeObserver.disconnect()
       mutationObserver.disconnect()
-      setTaskRailPresent(sessionId, false)
     }
-  }, [body, railHidden, sessionId])
+  }, [body, sessionId])
   const pendingInteraction = useSessionStatus(snapshot =>
     sessionId === undefined ? undefined : snapshot.get(sessionId)?.pendingInteraction)
   const inputState = useInput(s => s)
@@ -106,14 +90,9 @@ function EditableConversationContent(props: ConversationContentProps) {
   const [pendingWorkspaceId, setPendingWorkspaceId] = useState<WorkspaceId | undefined>()
   const pickerAnchor = useRef<HTMLButtonElement>(null)
 
-  // Publishes the two live measurements floating View chrome reads off the
-  // scroll body: the seat's height as --dsh-composer-height, so controls clear
-  // the composer as it grows, and the scrollport's own height as
-  // --dsh-conversation-viewport-height, so a control can sit in the band the
-  // seat leaves visible. The scrollport's width goes on the body as
-  // --dsh-conversation-viewport-width, where the end reserve's lengths derive
-  // from it for the scrollport and the width handles alike; the width counts
-  // the scrollport's padding, so the inset it sizes does not change it.
+  // The body publishes the scrollport and composer sizes for View chrome and
+  // the sibling rail. Scrollport-local values remain available to View consumers.
+  // The viewport width includes padding, so the inset it sizes does not change it.
   // Callback ref, not an effect; stable identity prevents observer churn
   // while the first blank session fills the resident body outlet.
   const seatObserver = useRef<ResizeObserver | null>(null)
@@ -126,12 +105,17 @@ function EditableConversationContent(props: ConversationContentProps) {
     /* v8 ignore next -- the scroll body renders only inside the Conversation body. */
     if (content === null) return
     let width: number | undefined
+    let composerHeight: number | undefined
+    let viewportHeight: number | undefined
     seatObserver.current = new ResizeObserver(() => {
-      scroller.style.setProperty('--dsh-composer-height', `${seat.offsetHeight}px`)
-      scroller.style.setProperty(
-        '--dsh-conversation-viewport-height',
-        `${scroller.clientHeight}px`,
-      )
+      if (composerHeight !== seat.offsetHeight) {
+        composerHeight = seat.offsetHeight
+        for (const target of [scroller, content]) target.style.setProperty('--dsh-composer-height', `${composerHeight}px`)
+      }
+      if (viewportHeight !== scroller.clientHeight) {
+        viewportHeight = scroller.clientHeight
+        for (const target of [scroller, content]) target.style.setProperty('--dsh-conversation-viewport-height', `${viewportHeight}px`)
+      }
       // The body is an ancestor of the whole transcript: write its property only when the width changes,
       // not on every report of the composer's height.
       if (scroller.clientWidth === width) return
@@ -295,6 +279,7 @@ function EditableConversationContent(props: ConversationContentProps) {
         ref={setBody}
         className={clsx(css.body, props.variant === 'embedded' && css.embeddedBody)}
         data-conversation-content=""
+        data-conversation-rail=""
         data-conversation-task-rail=""
         data-conversation-session={sessionId}
         data-conversation-region="chat"
@@ -308,9 +293,9 @@ function EditableConversationContent(props: ConversationContentProps) {
             </div>
           ),
         })}
-        <div ref={taskRail} className={css.bodyOverlay} data-conversation-body-overlay="" data-rail-hidden={railHidden ? '' : undefined}>
+        <div ref={bodyRail} className={css.bodyOverlay} data-conversation-body-rail="" data-conversation-body-overlay="">
           <div className={css.bodyOverlayStack}>
-            {sessionId !== undefined && renderSlot('conversation.body.overlay', {})}
+            {sessionId !== undefined && phase === 'active' && renderSlot('conversation.body.rail', {})}
           </div>
         </div>
         <WidthControls container={body} phase={phase} />

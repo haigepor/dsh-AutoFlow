@@ -1,10 +1,4 @@
-/**
- * Session panel plugin, browser half: a Session header toggle and a floating
- * panel in the Chat View's aside. The panel draws the titles of the sections
- * other plugins register, lays out the rows they mark, offers the fold control
- * their lists end with and the details their rows show on hover, and ships the
- * Environment section with the working folder row.
- */
+/** Session overview plugin: unified rail, lightweight summaries, and plugin-owned sections. */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -18,6 +12,7 @@ import { PanelDetails } from './PanelDetails.tsx'
 import { PanelFold } from './PanelFold.tsx'
 import { ProjectRow } from './ProjectRow.tsx'
 import { SessionPanel } from './SessionPanel.tsx'
+import { SessionPanelIndicators } from './SessionPanelIndicators.tsx'
 import { SessionPanelToggle } from './SessionPanelToggle.tsx'
 import { ENVIRONMENT_SECTION_ID, sectionSource } from './sections.ts'
 import type { ProjectRowInjected, SessionPanelInjected, SessionPanelToggleInjected } from './slots.ts'
@@ -33,8 +28,9 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 export type {
   EnvironmentSectionProps, PanelDetailsFact, PanelDetailsProps, PanelFoldProps, ProjectRowInjected, ProjectRowProps, SessionPanelDockable,
-  SessionPanelIndicatorOwnerProps, SessionPanelInjected, SessionPanelPresentation, SessionPanelProbes, SessionPanelProps,
-  SessionPanelSectionEntry, SessionPanelSectionOwnerProps, SessionPanelToggleInjected, SessionPanelToggleProps, SessionPanelVisibility,
+  SessionPanelIndicatorOwnerProps, SessionPanelIndicatorsProps, SessionPanelInjected, SessionPanelPresentation, SessionPanelProbes,
+  SessionPanelProps, SessionPanelSectionEntry, SessionPanelSectionOwnerProps, SessionPanelToggleInjected, SessionPanelToggleProps,
+  SessionPanelVisibility,
 } from './slots.ts'
 
 /**
@@ -60,6 +56,10 @@ export function apply(ctx: ClientContext): void {
     subscribe: listener => ctx.on('connection/reset', listener),
   }
 
+  ctx.slots.registerFactory({
+    name: 'conversation.session.panel.indicators', scope: 'session', inline: true,
+    children: { 'conversation.session.panel.indicator': { kind: 'list', scope: 'session', inline: true } },
+  }, SessionPanelIndicators)
   ctx.slots.registerFactory({ name: 'conversation.session.panel.fold', scope: 'root' }, PanelFold)
   ctx.slots.registerFactory({ name: 'conversation.session.panel.details', scope: 'root' }, PanelDetails)
 
@@ -69,25 +69,25 @@ export function apply(ctx: ClientContext): void {
     // The first utility: left of change requests, sharing, and the schedule catalog.
     order: -10,
     locale: NS,
-    children: {
-      'conversation.session.panel.indicator': { kind: 'list', scope: 'session', inline: true },
-    },
     inject: (): SessionPanelToggleInjected => ({
       hooks: { visibility: state.visibility, dockable: state.dockable },
       toggle: (sessionId) => { state.toggle(sessionId) },
     }),
   }, SessionPanelToggle))
 
-  ctx.slots.inject('conversation.chat.aside', () => ctx.slots.register({
-    name: 'conversation.chat.aside',
+  ctx.slots.inject('conversation.body.rail', () => ctx.slots.register({
+    name: 'conversation.body.rail',
     locale: NS,
     children: {
+      'conversation.body.overlay': { kind: 'list', scope: 'session' },
       'conversation.session.panel.section': { kind: 'list', scope: 'session' },
       'conversation.session.panel.section.actions': { kind: 'keyed', scope: 'session' },
     },
     inject: (): SessionPanelInjected => ({
       hooks: { visibility: state.visibility, sections, probes: state.probes },
       createProbeRef: (sessionId, probe) => state.createProbeRef(sessionId, probe),
+      expand: (sessionId, probe) => { state.expand(sessionId, probe) },
+      collapse: (sessionId) => { state.collapse(sessionId) },
       closeOverlay: (sessionId) => { state.closeOverlay(sessionId) },
       moveSection: (id, target, placement) => { sections.move(id, target, placement) },
     }),
@@ -96,7 +96,7 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('conversation.session.panel.section', () => ctx.slots.register({
     name: 'conversation.session.panel.section',
     id: ENVIRONMENT_SECTION_ID,
-    order: 0,
+    order: 1000,
     label: () => t('section.environment'),
     children: {
       'conversation.session.panel.environment.row': { kind: 'list', scope: 'session' },

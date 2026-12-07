@@ -1,9 +1,5 @@
 // @vitest-environment jsdom
-/**
- * Todo display acceptance: the TodoPanel plan strip (empty-hidden, status rows
- * including several `in_progress` at once, collapse), and its TodoDock
- * adapter (selects the plan off the session snapshot and follows changes).
- */
+/** Todo region rendering and Session projection updates inside the shared rail. */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
@@ -39,13 +35,12 @@ describe('TodoPanel', () => {
     expect(container.innerHTML).toBe('')
   })
 
-  it('starts collapsed with the per-status count summary visible', () => {
+  it('shows its named region, status summary, and task list together', () => {
     render(<TodoPanel todos={LIST} t={t} />)
-    expect(screen.getByTestId('todo-panel')).toBeTruthy()
-    expect(screen.getByText('任务')).toBeTruthy()
+    expect(screen.getByRole('region', { name: '任务' })).toBeTruthy()
     expect(screen.getByText('1 已完成 · 1 进行中 · 1 待处理')).toBeTruthy()
-    expect(screen.getByRole('button', { expanded: false })).toBeTruthy()
-    expect(screen.queryByRole('list')).toBeNull()
+    expect(screen.getByRole('list')).toBeTruthy()
+    expect(screen.queryByRole('button')).toBeNull()
   })
 
   it('omits the completed segment while nothing is done yet', () => {
@@ -57,9 +52,8 @@ describe('TodoPanel', () => {
     expect(screen.queryByText(/已完成/)).toBeNull()
   })
 
-  it('expands to show one row per item with its status glyph', () => {
+  it('shows one row per item with its status glyph', () => {
     render(<TodoPanel todos={LIST} t={t} />)
-    fireEvent.click(screen.getByRole('button', { expanded: false }))
     const items = screen.getAllByRole('listitem')
     expect(items.map(li => li.getAttribute('data-status'))).toEqual(['completed', 'in_progress', 'pending'])
     expect(screen.getByText('搭骨架')).toBeTruthy()
@@ -70,24 +64,15 @@ describe('TodoPanel', () => {
       .toEqual(['已完成', '进行中', '待处理'])
   })
 
-  it('collapse hides an expanded list; expand restores; header keeps the count summary', () => {
-    render(<TodoPanel todos={LIST} t={t} />)
-    fireEvent.click(screen.getByRole('button', { expanded: false }))
-    const header = screen.getByRole('button', { expanded: true })
-    fireEvent.click(header)
-    expect(screen.queryByRole('list')).toBeNull()
-    // Collapsed header is title + progress only (no in-progress content hint).
-    expect(screen.getByText('1 已完成 · 1 进行中 · 1 待处理')).toBeTruthy()
-    expect(screen.queryByText('写组件')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { expanded: false }))
-    expect(screen.getAllByRole('listitem')).toHaveLength(3)
+  it('keeps long task content available in full', () => {
+    const content = 'A long task description with full implementation details '.repeat(12)
+    render(<TodoPanel todos={[{ content, status: 'pending' }]} t={t} />)
+    expect(screen.getByRole('listitem').textContent).toBe(content)
+    expect(screen.queryByRole('button')).toBeNull()
   })
 
   it('marks every parallel active item, and counts them all in the header', () => {
     render(<TodoPanel todos={PARALLEL} t={t} />)
-    fireEvent.click(screen.getByRole('button', { expanded: false }))
-    // An unconditional in-progress cap would make this list unreachable: three
-    // items carry the in-progress glyph at once, and the header counts all three.
     const statuses = screen.getAllByRole('listitem').map(li => li.getAttribute('data-status'))
     expect(statuses.filter(s => s === 'in_progress')).toHaveLength(3)
     expect(screen.getByText('跑后台构建')).toBeTruthy()
@@ -95,21 +80,19 @@ describe('TodoPanel', () => {
     expect(screen.getByText('1 已完成 · 3 进行中 · 1 待处理')).toBeTruthy()
   })
 
-  it('an all-completed list collapses the summary to the done count alone', () => {
+  it('an all-completed list shows the done count alone', () => {
     render(<TodoPanel todos={[{ content: '都完了', status: 'completed' }]} t={t} />)
-    expect(screen.getByRole('button', { expanded: false })).toBeTruthy()
-    expect(screen.queryByText('都完了')).toBeNull()
+    expect(screen.getByText('都完了')).toBeTruthy()
     expect(screen.getByText('1 已完成')).toBeTruthy()
     expect(screen.queryByText(/进行中|待处理/)).toBeNull()
   })
 
-  it('Escape closes expanded details and restores focus to the capsule control', () => {
-    render(<TodoPanel todos={LIST} t={t} />)
-    const header = screen.getByRole('button', { expanded: false })
-    fireEvent.click(header)
-    fireEvent.keyDown(screen.getByTestId('todo-panel'), { key: 'Escape' })
-    expect(header.getAttribute('aria-expanded')).toBe('false')
-    expect(document.activeElement).toBe(header)
+  it('delegates Escape to the containing rail', () => {
+    const onKeyDown = vi.fn()
+    render(<div onKeyDown={onKeyDown}><TodoPanel todos={LIST} t={t} /></div>)
+    fireEvent.keyDown(screen.getByRole('region', { name: '任务' }), { key: 'Escape' })
+    expect(onKeyDown).toHaveBeenCalledOnce()
+    expect(screen.getAllByRole('listitem')).toHaveLength(3)
   })
 })
 
@@ -124,11 +107,9 @@ describe('TodoDock', () => {
   it('reads the host-computed todos projection and follows pushed updates', () => {
     const store = createSnapshotStore<{ value: readonly TodoItem[] | null | undefined }>({ value: undefined })
     render(<TodoDock {...dockProps(store)} />)
-    // Capability absent (no baseline/frame yet) renders nothing.
     expect(screen.queryByTestId('todo-panel')).toBeNull()
     act(() => { store.set({ value: LIST }) })
     expect(screen.getByText('1 已完成 · 1 进行中 · 1 待处理')).toBeTruthy()
-    // The pre-first-write whole value (null) retires the strip (the panel owns no data).
     act(() => { store.set({ value: null }) })
     expect(screen.queryByTestId('todo-panel')).toBeNull()
   })

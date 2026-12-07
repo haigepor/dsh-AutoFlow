@@ -109,11 +109,11 @@ function props(
 }
 
 describe('JobsRunningIndicator', () => {
-  function indicator(jobs: readonly JobView[], panelShown: boolean, watchRows: JobsSectionProps['watchRows'] = () => () => {}) {
+  function indicator(jobs: readonly JobView[], panelShown: boolean, watchRows: JobsSectionProps['watchRows'] = () => () => {}, summary = false) {
     const section = props(jobs, undefined, {}, undefined, watchRows)
     const dotProps = {
-      sessionId: section.sessionId, useJobs: section.useJobs, watchRows: section.watchRows, t: section.t, panelShown,
-    } as Pick<JobsRunningIndicatorProps, 'sessionId' | 'useJobs' | 'watchRows' | 't' | 'panelShown'> as JobsRunningIndicatorProps
+      sessionId: section.sessionId, useJobs: section.useJobs, watchRows: section.watchRows, t: section.t, panelShown, summary,
+    } as Pick<JobsRunningIndicatorProps, 'sessionId' | 'useJobs' | 'watchRows' | 't' | 'panelShown' | 'summary'> as JobsRunningIndicatorProps
     return render(<JobsRunningIndicator {...dotProps} />)
   }
 
@@ -130,6 +130,20 @@ describe('JobsRunningIndicator', () => {
     expect(indicator([], false).container.innerHTML).toBe('')
     cleanup()
     expect(indicator([job({ status: 'completed' })], false).container.innerHTML).toBe('')
+  })
+
+  it('shows a visible live-job count in summary mode and releases its roster watcher', () => {
+    const stop = vi.fn()
+    const watchRows = vi.fn(() => stop)
+    const view = indicator([
+      job(), job({ id: 'bash-2' as JobView['id'], status: 'stopping' }), job({ id: 'bash-3' as JobView['id'], status: 'completed' }),
+    ], false, watchRows, true)
+    expect(view.container.querySelector('[data-panel-summary="running"]')?.textContent).toBe(zh['indicator.summary'].replace('{count}', '2'))
+    expect(view.container.querySelector('[data-jobs-running]')).toBeNull()
+    expect(watchRows).toHaveBeenCalledWith(SESSION)
+    view.unmount()
+    expect(stop).toHaveBeenCalledOnce()
+    expect(indicator([job({ status: 'completed' })], false, watchRows, true).container.innerHTML).toBe('')
   })
 
   it('keeps the roster stream open while the toggle is mounted, even while the panel shows', () => {

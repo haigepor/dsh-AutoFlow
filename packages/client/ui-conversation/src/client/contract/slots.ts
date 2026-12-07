@@ -319,7 +319,9 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * because the docked composer contains them.
      */
     'conversation.input.dock': { kind: 'list'; scope: 'session'; owner: InputZone }
-    /** Session-scoped floating chrome in the body gutter, outside transcript scrolling. */
+    /** Unified Session rail in the body gutter, outside transcript scrolling. */
+    'conversation.body.rail': { kind: 'single'; scope: 'session' }
+    /** Session-scoped content rendered inside the unified Session panel. */
     'conversation.body.overlay': { kind: 'list'; scope: 'session' }
     /** Shared header above the composer; queued messages precede the terminal goal entry. */
     'conversation.input.context': { kind: 'list'; scope: 'session'; owner: InputZone }
@@ -409,7 +411,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
         'conversation.composer': { kind: 'chain'; scope: 'session' }
         'conversation.composer.bar': { kind: 'single'; scope: 'session-maybe' }
         'conversation.input.dock': { kind: 'list'; scope: 'session' }
-        'conversation.body.overlay': { kind: 'list'; scope: 'session' }
+        'conversation.body.rail': { kind: 'single'; scope: 'session' }
         'conversation.input.context': { kind: 'list'; scope: 'session' }
         'conversation.hero.frame': { kind: 'hoc'; scope: 'root' }
         'conversation.hero.brand.mark': { kind: 'single'; scope: 'root' }

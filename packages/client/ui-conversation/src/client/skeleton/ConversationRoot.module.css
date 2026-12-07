@@ -192,23 +192,6 @@
   display: none;
 }
 
-.headerMenuButton {
-  flex: none;
-  width: 28px;
-  padding: 0;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.headerMenuButton svg {
-  width: 15px;
-  height: 15px;
-}
-
-.headerUtilityActive {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
-}
-
 /* The far-right corner seat reaches 16px into the header's 28px right padding,
    so its control sits past the utilities' edge; it is laid out only while its
    occupant renders something. Its left margin equals the utilities' 8px gap so
@@ -357,13 +340,13 @@
    on its own side: the start gutter loses that half and the end gutter
    gains it. */
 .widthHandle[data-side='left'] {
-  right: calc(50% + var(--dsh-chat-end-inset) / 2 + var(--dsh-chat-content-width) / 2 + 24px);
-  width: min(10px, calc((100% - var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px));
+  right: calc(50% + (var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset)) / 2 + var(--dsh-chat-content-width) / 2 + 24px);
+  width: min(10px, calc((100% - var(--dsh-conversation-rail-clearance, 0px) - var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px));
 }
 
 .widthHandle[data-side='right'] {
-  left: calc(50% - var(--dsh-chat-end-inset) / 2 + var(--dsh-chat-content-width) / 2 + 24px);
-  width: min(10px, calc((100% + var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px));
+  left: calc(50% - (var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset)) / 2 + var(--dsh-chat-content-width) / 2 + 24px);
+  width: min(10px, calc((100% - var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px));
 }
 
 /* The glow: a short 2px bar following the captured pointer's Y, centered in the strip
@@ -820,34 +803,19 @@
   position: absolute;
   inset-block: 12px;
   inset-inline-end: 16px;
-  display: none;
+  display: flex;
   align-items: flex-start;
   justify-content: flex-end;
   z-index: 8;
   min-width: 0;
   min-height: 0;
   width: max-content;
-  max-width: min(440px, clamp(280px, 32cqi, 440px));
-  pointer-events: none;
-  opacity: 1;
-  transform: translateX(0);
-  transition: opacity 160ms var(--ds-ease-in-out), transform 180ms var(--ds-ease-in-out);
-}
-
-.bodyOverlay[data-rail-hidden] {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transform: translateX(12px);
-}
-
-.bodyOverlay[data-rail-hidden] .bodyOverlayStack > * {
+  max-width: calc(100% - 32px);
   pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .scrollBody,
-  .bodyOverlay {
+  .scrollBody {
     transition: none;
   }
 }
@@ -871,12 +839,6 @@
   pointer-events: auto;
 }
 
-/* Reserve room for the transcript beside the task cards in a wide conversation. */
-@container conversation-layout (min-width: 920px) {
-  .bodyOverlay:has(.bodyOverlayStack > :not(:empty)) {
-    display: flex;
-  }
-}
 .root[data-phase='hero'] .composerSeat,
 .embeddedBody[data-content-phase='hero'] .composerSeat {
   flex: 1 0 auto;

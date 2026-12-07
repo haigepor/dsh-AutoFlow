@@ -1,4 +1,3 @@
-import { useId, useRef, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // The domain's client-namespace pure-type outlet: one import edge delivers
@@ -7,7 +6,7 @@ import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots
 // free of host value imports, so no host Context merge enters this program.
 import type { TodoItem } from '@deepseek-ai/dsh-tool-todo/client'
 import {
-  AnimatedCollapse, IconChecklistOutlineRegular, IconChevronDownOutlineRegular, StateDot,
+  IconChecklistOutlineRegular, StateDot,
   type StateDotState,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { NS } from '../locales.ts'
@@ -63,41 +62,25 @@ function progressLabel(todos: readonly TodoItem[], t: TodoPanelProps['t']): stri
 }
 
 export function TodoPanel({ todos, t }: TodoPanelProps) {
-  const [collapsed, setCollapsed] = useState(true)
-  const listId = useId(), header = useRef<HTMLButtonElement>(null)
   if (todos.length === 0) return null
 
   return (
-    <section className={css.root} data-testid="todo-panel" data-expanded={!collapsed || undefined} aria-label={t('todo.title')} onKeyDown={(event) => { if (event.key === 'Escape' && !collapsed) { event.stopPropagation(); setCollapsed(true); header.current?.focus() } }}>
-      <div className={css.body}>
-        <button
-          type="button"
-          ref={header}
-          className={css.header}
-          aria-expanded={!collapsed}
-          aria-controls={listId}
-          onClick={() => { setCollapsed(v => !v) }}
-        >
-          <span className={css.lead} aria-hidden><IconChecklistOutlineRegular /></span>
-          <span className={css.title}>{t('todo.title')}</span>
-          <span className={css.progress}>{progressLabel(todos, t)}</span>
-          <span className={css.chevron} data-open={!collapsed || undefined} aria-hidden>
-            <IconChevronDownOutlineRegular />
-          </span>
-        </button>
-        <AnimatedCollapse id={listId} open={!collapsed}>
-          <ul className={css.list}>
-            {todos.map(item => (
-              <li key={item.content} className={css.item} data-status={item.status}>
-                <span className={css.glyph} role="img" aria-label={statusLabel(item.status, t)}>
-                  <StateDot state={statusDotState(item.status)} />
-                </span>
-                <span className={css.content}>{item.content}</span>
-              </li>
-            ))}
-          </ul>
-        </AnimatedCollapse>
+    <section className={css.root} data-testid="todo-panel" aria-label={t('todo.title')}>
+      <div className={css.header}>
+        <span className={css.lead} aria-hidden><IconChecklistOutlineRegular /></span>
+        <span className={css.title}>{t('todo.title')}</span>
+        <span className={css.progress}>{progressLabel(todos, t)}</span>
       </div>
+      <ul className={css.list}>
+        {todos.map(item => (
+          <li key={item.content} className={css.item} data-status={item.status}>
+            <span className={css.glyph} role="img" aria-label={statusLabel(item.status, t)}>
+              <StateDot state={statusDotState(item.status)} />
+            </span>
+            <span className={css.content}>{item.content}</span>
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }

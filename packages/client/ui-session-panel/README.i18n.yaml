@@ -3,35 +3,35 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-session-panel/README.md
 /:
-  en: 9cfd79fbc4ba3dcb
-  zh: e5e498e99e2bebd2
+  en: 2d8b496fb7ba748b
+  zh: 718492b771de785a
 /deepseek-ai-dsh-client-ui-session-panel:
   en: aff5b9d70836e810
   zh: 2cb8c75d3c82fba9
 /deepseek-ai-dsh-client-ui-session-panel/summary:
-  en: dffaf73a0d9c9f39
-  zh: cee2c2a16a33f3a2
+  en: de32fd51758c73bc
+  zh: 62c67eba48873df3
 /deepseek-ai-dsh-client-ui-session-panel/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-client-ui-session-panel/use-this-package:
-  en: 6a4b6cec0c5a4e2a
-  zh: 8aaec4b24bed0151
-/deepseek-ai-dsh-client-ui-session-panel/use-this-package/docking-and-the-overlay:
-  en: 2287f52f2afc47ea
-  zh: b26dbedb72e3ff18
+  en: c1e98e38853830db
+  zh: 025e5ddd29955959
+/deepseek-ai-dsh-client-ui-session-panel/use-this-package/capsule-docking-and-overlay:
+  en: 92071d4fffd71c2e
+  zh: c5f000fc2da37f39
 /deepseek-ai-dsh-client-ui-session-panel/use-this-package/section-order:
-  en: a79443ad18500a6d
-  zh: 897877419e695d87
+  en: d08813b89e1485a8
+  zh: 33c5b1fc16c2e026
 /deepseek-ai-dsh-client-ui-session-panel/use-this-package/contribute-a-section:
-  en: 8cb8621b87797245
-  zh: a34a23a2600c6074
+  en: 4a6bb07693afbd01
+  zh: ab6f92b175b47504
 /deepseek-ai-dsh-client-ui-session-panel/understand-the-implementation:
-  en: 25ec4a4c26443b98
-  zh: c0fbbbd05d13c8b8
+  en: 132e2258d0ae0e98
+  zh: 9994e121a696a629
 /deepseek-ai-dsh-client-ui-session-panel/further-exploration:
-  en: decfa1b92e25ec6c
-  zh: 255c7862690a2f23
+  en: f6bce6c01b095bfc
+  zh: eca1cc91da72e046
 /deepseek-ai-dsh-client-ui-session-panel/model-experience:
   en: 7e8bbe318a76fd54
   zh: c60e87da2a37642a
@@ -39,8 +39,8 @@
   en: 47f982e326fe77fd
   zh: 275b2ef7eec3ab19
 /deepseek-ai-dsh-client-ui-session-panel/known-limitations-and-deferred-work:
-  en: 10f0bfd677de5d91
-  zh: 06ce985318d900b9
+  en: 1a2519d5edefa8e9
+  zh: 11172c5e4743b6fe
 /deepseek-ai-dsh-client-ui-session-panel/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: b532016223ceceef

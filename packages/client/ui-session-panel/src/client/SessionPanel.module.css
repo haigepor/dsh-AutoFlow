@@ -1,143 +1,212 @@
-/* The panel floats in the Chat View's aside layer, a zero-height box across
-   the top of the Chat frame that passes pointer events through. The layer
-   inherits the scrollport's --dsh-conversation-viewport-height and
-   --dsh-composer-height and publishes --dsh-chat-aside-gutter, the inline
-   space between the transcript column and the frame's end edge. */
-
-/* The docked panel's inline metrics: 40px clear of the transcript column,
-   past its width handle, 8px from the end edge, and at least 300px wide. The
-   panel's width, the dock probe, and the reserve it asks the Conversation
-   body for all derive from them, so the gutter that docks the panel is
-   exactly the one that holds its minimum width. */
-:global([data-conversation-content]),
-.panel,
 .dockProbe {
-  --panel-clear: 40px;
-  --panel-edge: 8px;
-  --panel-min-width: 300px;
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0;
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
-/* Whether the Conversation body's largest end reserve covers the docked
-   panel's gutter: 1px when it does, otherwise 0. The body's maximum is not
-   inherited and changes on every resize, so this step derives on the body
-   itself, and as a registered length it reaches the dock probe only when the
-   decision flips. */
-@property --dsh-session-panel-reserve-room {
-  syntax: '<length>';
-  inherits: true;
-  initial-value: 0px;
-}
-
-:global([data-conversation-content]) {
-  --dsh-session-panel-reserve-room: clamp(
-    0px,
-    calc((var(--dsh-chat-end-reserve-max, 0px) - var(--panel-clear) - var(--panel-edge) - var(--panel-min-width)) * 10000000 + 1px),
-    1px
-  );
-}
-
-/* The dock probe lives in the aside, not the message flow. Crossing its
-   threshold must not change the inherited style of every message. */
-:global([data-slot='conversation.chat.flow']) {
-  --dsh-session-panel-reserve-room: initial;
-}
-
-/* While the docking preference is on, the dock probe carries a mark, and
-   the panel asks the Conversation body to keep the gutter that docks it:
-   the three metrics above, 348px. Where the gutter is narrower, the body
-   moves the transcript and the composer into the start gutter for it
-   (ui-conversation's end reserve) and makes no room when the start gutter
-   cannot give it. */
-:global([data-conversation-content]):has(.dockProbe[data-session-panel-reserve]) {
-  --dsh-chat-end-reserve: calc(var(--panel-clear) + var(--panel-edge) + var(--panel-min-width));
+@container (min-width: 920px) {
+  .dockProbe { width: 1px; }
 }
 
 .panel {
-  position: absolute;
-  top: 12px;
-  right: var(--panel-edge);
   box-sizing: border-box;
-  width: clamp(
-    var(--panel-min-width),
-    calc(var(--dsh-chat-aside-gutter, 0px) - var(--panel-clear) - var(--panel-edge)),
-    360px
-  );
-  /* Stops above the composer stack, whose seat fades and takes presses across the body's full width. */
+  display: flex;
+  flex-direction: column;
+  width: clamp(280px, 28cqi, 340px);
+  max-width: 100%;
   max-height: calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px) - 24px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  /* The bar has a place of its own: the content keeps its width whether or not
-     the panel scrolls, and the end inset stays 8px. A transparent end border
-     over the panel's own background holds the bar 2px from the edge, as the
-     sidebar does, and the track margin keeps the thumb out of the rounded corners. */
-  scrollbar-gutter: stable;
-  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
-  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
-  --dsh-scrollbar-track-margin: 12px;
-  padding: 6px calc(8px - 2px - var(--dsh-scrollbar-width)) 6px 8px;
+  overflow: hidden;
   border: 0;
-  border-right: 2px solid transparent;
-  /* The standard menu tier: a compact summary surface, not an enclosing panel. */
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(--dsw-radius-xl);
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-layer-1);
   box-shadow: var(--dsw-elevation-panel);
   pointer-events: auto;
 }
 
-/* A press that shows or hides the panel plays its entrance or exit: it
-   slides from or to the scrollport's end edge, across its own edge inset,
-   and fades. A longer slide would put the panel past that edge and give the
-   Conversation body a sideways scroll range, whose bar lifts the composer
-   while it shows. A panel that shows or hides for its room, as on a switch
-   to another Session or a resized window, carries no mark and does so at
-   once. A leaving panel takes no presses. */
-.panel[data-session-panel-motion='enter'] {
-  animation: dsh-session-panel-enter 160ms cubic-bezier(0.4, 0, 0.2, 1);
+.panelHeader {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
-.panel[data-session-panel-motion='exit'] {
-  animation: dsh-session-panel-exit 160ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
-  pointer-events: none;
+.panelTitle {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font: var(--dsw-font-xs-13);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* While the entrance or exit plays, the Conversation body moves the
-   transcript into or out of the panel's room over the same time and curve. */
-:global([data-conversation-content]):has(.dockProbe[data-session-panel-moving]) {
-  --dsh-chat-end-reserve-transition: 160ms cubic-bezier(0.4, 0, 0.2, 1);
+.content {
+  min-height: 0;
+  padding: 4px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  --dsh-scrollbar-track-margin: 8px;
+  scrollbar-gutter: stable;
 }
 
-/* Over the transcript the panel is narrower than docked, so it covers less of
-   the transcript, and takes the prominent elevation. */
-.panel[data-session-panel='overlay'] {
-  width: min(280px, calc(100% - 2 * var(--panel-edge)));
-  box-shadow: var(--dsw-elevation-prominent);
+.tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-/* The dock probe tells the plugin whether the docked panel has room without
-   a pixel measurement: it is 1px wide while the gutter holds the panel's
-   minimum width, or while the Conversation body's largest end reserve covers
-   that gutter, and 0 otherwise, a width under 0 being used as 0. A size
-   observer on it therefore reports only when the docking decision flips,
-   not while the window resizes on one side of it or the transcript grows.
-   The second term does not depend on whether the body is making room, so
-   the room the transcript makes never changes the decision that asked for
-   it; it is the step the body takes its end inset from, so the probe has
-   room exactly where the body makes it. It has no height and takes no
-   pointer events. */
-.dockProbe {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: max(
-    calc(var(--dsh-chat-aside-gutter, 0px) - var(--panel-clear) - var(--panel-edge) - var(--panel-min-width) + 1px),
-    var(--dsh-session-panel-reserve-room)
-  );
-  max-width: 1px;
-  height: 0;
-  visibility: hidden;
-  pointer-events: none;
+.tasks:has(> [data-slot]:empty) { display: none; }
+
+.tasks > [data-slot] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
+
+.tasks:has(> [data-slot] > [data-slot-item]:not(:empty)) {
+  margin-bottom: 4px;
+  padding-bottom: 8px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+/* One line at every content length: the pill height is fixed, so a long status
+   never inflates it into a multi-line oval, and nothing here wraps. */
+.capsule {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: min(100%, 360px);
+  height: 34px;
+  min-height: 34px;
+  padding: 0 10px 0 12px;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: var(--dsw-elevation-panel);
+  font: var(--dsw-font-xs-13);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.capsule > svg { flex: none; color: var(--dsw-alias-label-secondary); }
+.capsule > svg:last-child { color: var(--dsw-alias-label-tertiary); }
+/* The name states what the control opens, so it holds its width and lets the
+   status pill beside it truncate. Without a status it may shrink. */
+.capsulePrimary {
+  flex: 0 0 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.capsule:not(:has([data-panel-summary])) .capsulePrimary { flex: 0 1 auto; }
+/* Status sits in its own inset pill: a 6px vertical inset inside the 34px
+   capsule, so the inner curve stays concentric with the outer one. */
+.summary {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  min-width: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  corner-shape: round;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent);
+  font: var(--dsw-font-xxs-12);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.summary > [data-slot-factory] { display: contents; }
+.summary:not(:has([data-panel-summary])) { display: none; }
+/* The live mark states what the summary text counts, without reading the label. */
+.summary:has([data-panel-summary='running']):not(:has([data-panel-summary='attention']))::before {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-state-business-primary);
+  content: '';
+}
+/* Attention outranks progress: it keeps the pill for itself and takes the
+   warning fill. Any further running summary stays hidden, whichever slot item
+   carries it, so the contributions never repeat one status. */
+.summary:has([data-panel-summary='attention']) {
+  --panel-running-summary-display: none;
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);
+}
+.summary :where([data-panel-summary='running']) {
+  display: var(--panel-running-summary-display, block);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.summary :where([data-panel-summary='attention']) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.summary :where([data-panel-summary='attention']) > svg { flex: none; }
+.summary [data-slot='conversation.session.panel.indicator'] > [data-slot-item]:has(> [data-panel-summary='running']) ~ [data-slot-item]:has(> [data-panel-summary='running']) {
+  --panel-running-summary-display: none;
+}
+
+.capsule:focus-visible, .environmentToggle:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+/* The surface stays opaque: the capsule sits over the transcript, which would
+   otherwise show through the shared translucent hover wash. */
+@media (hover: hover) {
+  .capsule:hover { background: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, var(--dsw-alias-bg-layer-1)); }
+  .capsule:hover > svg:last-child { color: var(--dsw-alias-label-secondary); }
+}
+
+.environmentToggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.environmentToggle[aria-expanded='true'] > svg { transform: rotate(180deg); }
 
 .section {
   position: relative;

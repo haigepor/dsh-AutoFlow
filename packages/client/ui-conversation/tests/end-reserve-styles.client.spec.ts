@@ -51,7 +51,7 @@ describe('Conversation body end reserve', () => {
     })
     // The inherited public names repeat a computed length, whose text changes only with the resolved width.
     expect(body['--dsh-chat-content-width-resolved']).toBe(
-      'var(--dsh-chat-user-width, clamp(680px, calc(var(--dsh-conversation-column-width) * 0.64), 880px))',
+      'var(--dsh-chat-user-width, clamp(0px, calc(var(--dsh-chat-available-width) - var(--dsh-chat-column-gutter)), 920px))',
     )
     expect(body['--dsh-chat-content-width']).toBe('var(--dsh-chat-content-width-resolved)')
   })
@@ -87,9 +87,8 @@ describe('Conversation body end reserve', () => {
   })
 
   it('pads the scrollport end by the inset and makes no room in an embedded occurrence', () => {
-    expect(declarationsOf('.scrollBody')['padding-inline-end']).toBe('var(--dsh-chat-end-inset)')
-    // The inset applies at once unless a stylesheet sets the transition for a change it wants animated.
-    expect(declarationsOf('.scrollBody')['transition']).toBe('padding-inline-end var(--dsh-chat-end-reserve-transition, 0s)')
+    expect(declarationsOf('.scrollBody')['padding-inline-end']).toBe('calc(var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset))')
+    expect(declarationsOf('.scrollBody')['transition']).toBe('padding-inline-end var(--dsh-chat-end-reserve-transition, 200ms var(--ds-ease-in-out))')
     const embedded = declarationsOf('.embeddedBody')
     expect([embedded['--dsh-chat-end-reserve-max'], embedded['--dsh-chat-end-inset']]).toEqual(['0px', '0px'])
   })
@@ -97,12 +96,12 @@ describe('Conversation body end reserve', () => {
   it('moves each width handle with the column and sizes it from the gutter on its own side', () => {
     // Half the inset toward the start edge, as the column's center moves; the start gutter loses that half and the end gutter gains it.
     expect(declarationsOf(".widthHandle[data-side='left']")).toEqual({
-      right: 'calc(50% + var(--dsh-chat-end-inset) / 2 + var(--dsh-chat-content-width) / 2 + 24px)',
-      width: 'min(10px, calc((100% - var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px))',
+      right: 'calc(50% + (var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset)) / 2 + var(--dsh-chat-content-width) / 2 + 24px)',
+      width: 'min(10px, calc((100% - var(--dsh-conversation-rail-clearance, 0px) - var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px))',
     })
     expect(declarationsOf(".widthHandle[data-side='right']")).toEqual({
-      left: 'calc(50% - var(--dsh-chat-end-inset) / 2 + var(--dsh-chat-content-width) / 2 + 24px)',
-      width: 'min(10px, calc((100% + var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px))',
+      left: 'calc(50% - (var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset)) / 2 + var(--dsh-chat-content-width) / 2 + 24px)',
+      width: 'min(10px, calc((100% - var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px))',
     })
     expect(declarationsOf('.widthHandle')['width']).toBeUndefined()
   })

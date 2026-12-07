@@ -2,7 +2,6 @@
 - navigation "Session hierarchy": Seeded turn
 - button "Minimal mode"
 - button "1 subagent"
-- button "Session panel"
-- button "Hide task and plan cards" [pressed]
+- button "Session overview"
 - button "More actions"
 - button "Open right sidebar"

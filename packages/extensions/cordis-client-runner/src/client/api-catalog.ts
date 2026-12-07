@@ -969,6 +969,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionListState {\n    ids: SessionId[];\n    byId: Record<SessionId, SessionSummary>;\n    phase: SessionListPhase;\n    projectionsBySession: Readonly<Record<SessionId, SessionProjectionSnapshot>>;\n}',
   },
   {
+    name: 'SessionLoaderStyle',
+    declaration: 'export type SessionLoaderStyle = typeof SESSION_LOADER_STYLES[number];',
+  },
+  {
     name: 'SessionMaybeStandardProps',
     declaration: 'export interface SessionMaybeStandardProps {\n}',
   },
@@ -1146,7 +1150,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ThemeSnapshot',
-    declaration: 'export interface ThemeSnapshot {\n    preference: ThemePreference;\n    fontSize: number;\n    accent: AccentPreset;\n    themeSet: ThemeSet;\n    legacyAccent: boolean;\n    glideDuration: GlideDuration;\n    fontFamily: FontFamily;\n    corners: CornerPreset;\n    fontSizes: FontSizes;\n    fontFamilies: FontFamilies;\n    active: ThemeDefinition;\n    themes: readonly ThemeDefinition[];\n    revision: number;\n}',
+    declaration: 'export interface ThemeSnapshot {\n    preference: ThemePreference;\n    fontSize: number;\n    accent: AccentPreset;\n    themeSet: ThemeSet;\n    legacyAccent: boolean;\n    glideDuration: GlideDuration;\n    fontFamily: FontFamily;\n    corners: CornerPreset;\n    sessionLoader: SessionLoaderStyle;\n    fontSizes: FontSizes;\n    fontFamilies: FontFamilies;\n    active: ThemeDefinition;\n    themes: readonly ThemeDefinition[];\n    revision: number;\n}',
   },
   {
     name: 'ThemeTokenModes',

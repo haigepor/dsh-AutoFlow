@@ -15,7 +15,7 @@ import { en } from '../src/client/locales.ts'
 import { RefreshGlyph } from '../src/client/RefreshGlyph.tsx'
 import { createNoticeSource, type PanelSnapshot } from '../src/client/source.ts'
 import type { ForgePanelState } from '../src/types.ts'
-import { entry, ready, snapshot } from './client-fixtures.client.ts'
+import { entry, failure, ready, snapshot, worktree } from './client-fixtures.client.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 afterEach(() => {
@@ -50,10 +50,10 @@ describe('RefreshGlyph', () => {
 })
 
 describe('AttentionIndicator', () => {
-  function indicator(state: ForgePanelState | null) {
-    const panel = createSnapshotStore<PanelSnapshot>({ state, disconnected: false })
-    const props = { usePanel: bindSnapshotSelector(panel), t } as
-      Pick<AttentionIndicatorProps, 'usePanel' | 't'> as AttentionIndicatorProps
+  function indicator(state: ForgePanelState | null, summary = false, disconnected = false) {
+    const panel = createSnapshotStore<PanelSnapshot>({ state, disconnected })
+    const props = { usePanel: bindSnapshotSelector(panel), t, summary } as
+      Pick<AttentionIndicatorProps, 'usePanel' | 't' | 'summary'> as AttentionIndicatorProps
     const view = render(<AttentionIndicator {...props} />)
     return { panel, view }
   }
@@ -64,6 +64,36 @@ describe('AttentionIndicator', () => {
     ['while every change request is fine', ready({ changeRequests: [entry(1, snapshot(1))] })],
   ])('renders nothing %s', (_label, state) => {
     expect(indicator(state).view.container.innerHTML).toBe('')
+  })
+
+  it('counts change requests and confirmed environment failures in the visible summary', () => {
+    const b = indicator(ready({
+      checkout: { state: 'failed', message: 'Git could not inspect this directory' },
+      worktree: worktree({ failure: failure() }),
+      changeRequests: [entry(1, snapshot(1)), entry(2, snapshot(2, { checksRollup: 'failure' }))],
+    }), true, true)
+    const summary = b.view.container.querySelector('[data-panel-summary="attention"]')
+    expect(summary?.textContent).toBe('4 alerts')
+    expect(summary?.querySelector('svg')).not.toBeNull()
+    expect(b.view.container.querySelector('[data-forge-attention]')).toBeNull()
+    act(() => { b.panel.set({ state: ready(), disconnected: false }) })
+    expect(b.view.container.innerHTML).toBe('')
+  })
+
+  it.each([
+    ['checkout inspection', ready({ checkout: { state: 'failed', message: 'Git failed' } }), false],
+    ['worktree creation', ready({ worktree: worktree({ failure: failure() }) }), false],
+    ['the panel stream before its first state', null, true],
+  ])('marks a failure of %s on the ordinary toggle', (_label, state, disconnected) => {
+    const b = indicator(state, false, disconnected)
+    expect(b.view.container.querySelector('[data-forge-attention]')?.textContent).toBe('1 alerts')
+  })
+
+  it.each([
+    ['before loading', null],
+    ['outside a checkout', ready({ checkout: { state: 'none' } })],
+  ])('keeps the summary empty %s', (_label, state) => {
+    expect(indicator(state, true).view.container.innerHTML).toBe('')
   })
 
   it('marks change requests that need attention and names the mark', () => {
