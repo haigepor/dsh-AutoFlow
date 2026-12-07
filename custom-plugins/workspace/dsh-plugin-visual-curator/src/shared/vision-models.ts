@@ -1,5 +1,5 @@
 /** Public model choices contain registry identities and labels, never connection settings. */
-import { z } from 'zod'
+import * as z from 'zod'
 
 /** Validated catalog returned to the authenticated settings page. */
 export const visionModelsSchema = z.strictObject({

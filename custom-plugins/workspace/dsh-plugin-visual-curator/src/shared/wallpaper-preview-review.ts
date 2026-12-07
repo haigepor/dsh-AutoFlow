@@ -1,5 +1,5 @@
 /** Verdicts and evidence retained for existing-image review in an expansion test. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { normalizedRectSchema } from './model.ts'
 
 /** Program-owned checks. Coverage is a fraction of an independently measured rectangle. */

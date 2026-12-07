@@ -1,5 +1,5 @@
 /** Read-only request receipts shown beside a wallpaper canvas. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { jsonSchema } from './model.ts'
 
 /** Request identity and actual response for the selected wallpaper image. */

@@ -1,5 +1,5 @@
 /** Matched local measurements separate action-part size from conservative protection bounds. */
-import { z } from 'zod'
+import * as z from 'zod'
 import type { VisionInput } from '../media/index.ts'
 import { MediaError } from '../media/errors.ts'
 import { normalizedRectSchema } from '../shared/model.ts'

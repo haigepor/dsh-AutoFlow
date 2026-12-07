@@ -1,5 +1,5 @@
 /** Request-owned sourcing output capture and owner-scoped durable projections. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { randomUUID } from 'node:crypto'
 import type { DomainRepository } from '../domain/repository.ts'
 import { MediaError } from '../media/errors.ts'

@@ -6,7 +6,7 @@ import type { ChatNode, ChatSnapshot } from '@deepseek-ai/dsh-client-ui-chat/cli
 import { reasoningText } from '@deepseek-ai/dsh-client-ui-chat/src/client/reasoning-text.ts'
 import type { ConversationBinding } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { z } from 'zod'
+import * as z from 'zod'
 
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
   interface SessionReferenceSourceMap {

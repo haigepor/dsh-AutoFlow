@@ -1,6 +1,6 @@
 /** Profile-owned OpenAI image edits with durable, non-replayable operation receipts. */
 import { createHash } from 'node:crypto'
-import { z } from 'zod'
+import * as z from 'zod'
 import { credentialRef, normalizeApiKey, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { defineDomain, domainTable, type DomainFacility } from '@deepseek-ai/dsh-storage-domain'

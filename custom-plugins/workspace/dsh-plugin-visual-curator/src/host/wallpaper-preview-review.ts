@@ -1,5 +1,5 @@
 /** Review actual preview pixels with an independent inspection of the space outside the safe area. */
-import { z } from 'zod'
+import * as z from 'zod'
 import sharp from 'sharp'
 import type { VisionImage, VisionInput } from '../media/vision.ts'
 import { wallpaperPositionedSeamRegions } from '../media/wallpaper-render.ts'

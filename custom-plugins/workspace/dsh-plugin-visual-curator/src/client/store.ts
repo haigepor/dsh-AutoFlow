@@ -1,5 +1,5 @@
 /** The mounted client reads and updates configuration without depending on batch history. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { configurationViewSchema, type ActionArgs, type ConfigurationView, type SafeFailure } from './contract.ts'
 import type { ClientTransport } from './transport.ts'
 

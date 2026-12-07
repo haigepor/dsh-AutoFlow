@@ -1,5 +1,5 @@
 /** Compatible chat deltas over the same maintained SSE framing used by the native client. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { createParser } from 'eventsource-parser'
 import { MediaError } from './errors.ts'
 

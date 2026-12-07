@@ -1,5 +1,5 @@
 /** Project actual vision receipts without exposing image bytes or model credentials. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { jsonSchema, type RecordOf } from '../shared/model.ts'
 import type { WallpaperItem } from '../shared/wallpaper.ts'
 import { wallpaperExecutionRecordSchema, type WallpaperExecutionRecord } from '../shared/wallpaper-execution.ts'

@@ -1,6 +1,6 @@
 /** Local mask corrections preserve semantic ownership and accepted evidence. */
 import { isDeepStrictEqual } from 'node:util'
-import { z } from 'zod'
+import * as z from 'zod'
 import sharp from 'sharp'
 import type { WallpaperObjectRole } from '../shared/wallpaper.ts'
 import { sourceMaskAuditEntitySchema, sourceMaskPointCheckSchema, sourceMaskPointOwnerSchema, sourceSegmentationPromptsSchema, type sourceStructureEvidenceSchema } from '../shared/segmentation.ts'

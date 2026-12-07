@@ -1,6 +1,6 @@
 /** Unsplash Web API adapter, derived from the supplied client's read operations and live response probes. */
 import { createHash } from 'node:crypto'
-import { z } from 'zod'
+import * as z from 'zod'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { GalleryCollection, GalleryCollectionId, GalleryPage, GalleryPhoto, GalleryPhotoId, GalleryPhotoScope } from '../shared/gallery.ts'
 import type { ImageSourceProvider, SourceItem, SourcePage, SourceQuery } from './source.ts'

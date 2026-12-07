@@ -2,7 +2,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
-import { z } from 'zod'
+import * as z from 'zod'
 import { contentDigest } from '../domain/repository.ts'
 import type { CuratorDomain } from '../domain/curator.ts'
 import type { AssetFiles } from '../media/assets.ts'

@@ -1,5 +1,5 @@
 /** Recorded inputs and results for the source-only crop test. */
-import { z } from 'zod'
+import * as z from 'zod'
 
 const visionModel = z.strictObject({ provider: z.string().min(1), model: z.string().min(1) })
 export const cropTestSelectionSchema = z.strictObject({ workspaceId: z.string().min(1).optional(), model: visionModel.optional() })

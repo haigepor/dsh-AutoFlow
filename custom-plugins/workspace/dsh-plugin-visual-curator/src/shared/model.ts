@@ -1,5 +1,5 @@
 /** Version-one Visual Curator records and strict durable/wire parsers. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { directCropPolicySchema } from './direct-crop-policy.ts'
 import { brandString, type Branded } from '@deepseek-ai/dsh-brand'
 import { remoteImageSourceSchema } from './gallery.ts'

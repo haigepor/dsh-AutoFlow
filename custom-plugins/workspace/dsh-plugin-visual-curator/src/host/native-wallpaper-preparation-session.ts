@@ -19,7 +19,7 @@ import { renderSkillContent } from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-subagent'
 import { ToolArgsError, ToolContextUnavailableError, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
-import { z } from 'zod'
+import * as z from 'zod'
 import type { CropTestOptions, CropTestSelection } from '../shared/crop-test.ts'
 import { CuratorError } from '../shared/errors.ts'
 import {

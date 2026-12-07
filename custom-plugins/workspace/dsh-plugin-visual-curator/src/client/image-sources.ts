@@ -1,5 +1,5 @@
 /** Safe image catalogs shared by settings and task admission. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { wallpaperSettingsSchema } from '../shared/wallpaper.ts'
 
 export const imageOptionsSchema = z.object({

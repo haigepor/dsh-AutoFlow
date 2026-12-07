@@ -1,5 +1,5 @@
 /** Human gallery browsing uses the configured account and approved media previews. */
-import { z } from 'zod'
+import * as z from 'zod'
 import type { RequestBounds } from '../media/index.ts'
 import type { UnsplashApi } from '../media/unsplash.ts'
 import { galleryAccountIdSchema, galleryPreviewPath } from '../shared/gallery.ts'

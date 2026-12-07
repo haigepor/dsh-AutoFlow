@@ -1,5 +1,5 @@
 /** Navigation facts for reading existing native worker transcripts. */
-import { z } from 'zod'
+import * as z from 'zod'
 import type { SessionProjectionSummaryExcluded } from '@deepseek-ai/dsh-session-projection/types'
 
 /** Existing task identity, source image, phase and native history location; no model payload. */

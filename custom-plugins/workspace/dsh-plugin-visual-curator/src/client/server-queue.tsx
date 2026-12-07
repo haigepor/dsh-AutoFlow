@@ -1,7 +1,7 @@
 /** @jsx React.createElement */
 /** @jsxFrag React.Fragment */
 /** Explicit server imports retain separate original, processing and transmission progress. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { serverImageComplete, serverQueueSettingsSchema, serverQueueViewSchema, type ServerQueueView } from '../shared/server-queue.ts'
 import type { DirectCropInvoke } from './direct-crop.tsx'
 import type { WorkbenchText } from './workbench-locale.ts'

@@ -1,5 +1,5 @@
 /** Documented Unsplash API calls for the sourcing workbench. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { CuratorError } from '../shared/errors.ts'
 import { SafeHttpClient, type HttpClient, type RequestBounds } from './network.ts'
 

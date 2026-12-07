@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** Storage diagnostics omit paths, serialized records and upstream messages. */

@@ -1,5 +1,5 @@
 /** A saved reviewer-authored editing brief precedes new image generation, independently of final acceptance. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { wallpaperRepairInstructions } from './wallpaper-policy.ts'
 
 /** Deployment choices are frozen separately from geometry and final-review settings. */

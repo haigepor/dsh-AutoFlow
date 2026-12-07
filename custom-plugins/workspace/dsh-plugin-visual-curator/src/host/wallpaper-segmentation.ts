@@ -1,5 +1,5 @@
 /** The local-mask overview records semantic identity and prompt pixels; Host owns placement and measured extents. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { isDeepStrictEqual } from 'node:util'
 import { isSourceSegmentationV3Like, sourceSegmentationPromptsSchema, sourceStructureSchema, sourceStructureV2Schema, sourceStructureEvidenceSchema, type SourceSegmentationVersion } from '../shared/segmentation.ts'
 import { wallpaperObjectRoleSchema, wallpaperObservationPlanSchema, wallpaperObjectFrameEdges, wallpaperSourceFocusRequired, validateWallpaperRoleObservation, type WallpaperObjectRole, type wallpaperPlanningObservation } from '../shared/wallpaper.ts'

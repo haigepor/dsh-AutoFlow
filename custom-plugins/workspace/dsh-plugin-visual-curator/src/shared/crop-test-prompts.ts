@@ -1,5 +1,5 @@
 /** Versioned stage instructions saved with each source-pixel crop test. */
-import { z } from 'zod'
+import * as z from 'zod'
 
 export const cropTestPromptsSchema = z.strictObject({
   version: z.literal('crop-test-source-pixels-v2'),

@@ -1,6 +1,6 @@
 /** Independent profile provider; all registrations and in-flight work leave with its Cordis fiber. */
 import type { Context } from '@deepseek-ai/cordis'
-import { z } from 'zod'
+import * as z from 'zod'
 import { CuratorService } from './service.ts'
 import { Config } from './config.ts'
 import type { ClientActionInput } from '../client/contract.ts'

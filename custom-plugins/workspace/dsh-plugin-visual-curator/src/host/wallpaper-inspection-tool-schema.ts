@@ -1,6 +1,6 @@
 /** Structural tool parameters for wallpaper pixel inspections; the original Zod schema owns final acceptance. */
 import { assertObjectJsonSchema, type JsonSchemaNode, type JsonSchemaScalar, type JsonSchemaType, type ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
-import { z } from 'zod'
+import * as z from 'zod'
 import { CuratorError } from '../shared/errors.ts'
 import { jsonSchema, type Json } from '../shared/model.ts'
 

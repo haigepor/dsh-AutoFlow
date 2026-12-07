@@ -1,5 +1,5 @@
 /** Bundled Skill guidance for the batch lead and its two native specialists. */
-import { z } from 'zod'
+import * as z from 'zod'
 
 const roleSkill = z.strictObject({ name: z.string().min(1), description: z.string().min(1), content: z.string().min(1) })
 /** Complete role text frozen by new batches; older tasks retain the original registered roles. */

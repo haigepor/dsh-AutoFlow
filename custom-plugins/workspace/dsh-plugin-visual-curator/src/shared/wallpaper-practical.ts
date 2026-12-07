@@ -1,5 +1,5 @@
 /** Compact final-image observations keep practical quality decisions separate from stored review history. */
-import { z } from 'zod'
+import * as z from 'zod'
 import type { WallpaperSourceIntent } from './wallpaper-source-intent.ts'
 
 /** Source-owned visual categories select the final subject safety requirement. */

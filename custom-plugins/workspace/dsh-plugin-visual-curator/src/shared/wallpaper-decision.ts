@@ -1,5 +1,5 @@
 /** Evidence-bound routing decisions retain source protection and never qualify an output image. */
-import { z } from 'zod'
+import * as z from 'zod'
 import type { WallpaperPlan } from './wallpaper.ts'
 import { wallpaperEdgeRepairEvidenceSchema, wallpaperFindingSchema, wallpaperFindingBlocksEditing } from './wallpaper-evidence.ts'
 

@@ -1,5 +1,5 @@
 /** Bounded source-detail evidence can resolve a planning hold without weakening protection or final review. */
-import {z} from 'zod'
+import * as z from 'zod'
 import {wallpaperEdgeRepairSchema,wallpaperObservationPlanSchema,wallpaperFailedStep,type WallpaperPlan,type WallpaperObjectRole,type WallpaperItem} from './wallpaper.ts'
 import { wallpaperEdgeRepairEvidenceSchema, wallpaperFindingSchema, wallpaperFindingBlocksEditing, wallpaperRetainedUncertaintySchema, wallpaperNativeDetailCovers, type WallpaperNativeDetail } from './wallpaper-evidence.ts'
 const text=z.string().trim().min(1).max(4096),id=z.string().min(1).max(256)

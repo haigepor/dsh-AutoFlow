@@ -1,5 +1,5 @@
 /** A separate, bounded super-resolution version never changes the accepted source. */
-import { z } from 'zod'
+import * as z from 'zod'
 
 /** SHA-256 of the bundled ESPCN x3 weights retained only to validate historical results. */
 export const espcnWeightsDigest = '85f36ff88cc504a24af5e0602148bc56a8aa09a58eca8c0da2756f3e8186035e'

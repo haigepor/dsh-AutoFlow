@@ -1,5 +1,5 @@
 /** Profile image storage accounting excludes task and credential metadata from the public view. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { brandString, type Branded } from '@deepseek-ai/dsh-brand'
 
 /** A cleanup preview identifies the exact filesystem inventory and retained image references. */

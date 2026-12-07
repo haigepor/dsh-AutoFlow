@@ -1,5 +1,5 @@
 /** Server imports keep remote identities and delivery receipts separate from image quality. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { brandString, type Branded } from '@deepseek-ai/dsh-brand'
 
 export type ServerImageId = Branded<'VisualCurator.ServerImageId'>

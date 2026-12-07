@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
-import { z } from 'zod'
+import * as z from 'zod'
 import {
   WALLPAPER_PREPARATION_PRESET, wallpaperNativeReceiptSchema, wallpaperPreparationRequestPrefix,
   wallpaperRequestMarker, wallpaperSpecialistPresets,

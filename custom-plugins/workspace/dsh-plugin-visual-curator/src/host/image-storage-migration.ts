@@ -1,7 +1,7 @@
 /** Profile-owned background migration keeps relative image identities and commits the directory switch only after verification. */
 import { randomUUID } from 'node:crypto'
 import { relative } from 'node:path'
-import { z } from 'zod'
+import * as z from 'zod'
 import type { JobOutcome, JobRegistry } from '@deepseek-ai/dsh-jobs'
 import type { DomainRepository } from '../domain/repository.ts'
 import { contentDigest } from '../domain/repository.ts'

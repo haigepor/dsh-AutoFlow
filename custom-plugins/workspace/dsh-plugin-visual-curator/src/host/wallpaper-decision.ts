@@ -1,5 +1,5 @@
 /** Bounded per-image routing uses saved evidence and existing processing stages without granting final approval. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ImageGenerationId, ImageGenerationTaskId, LlmRuntime } from '@deepseek-ai/dsh-llm'
 import type { CuratorDomain } from '../domain/curator.ts'

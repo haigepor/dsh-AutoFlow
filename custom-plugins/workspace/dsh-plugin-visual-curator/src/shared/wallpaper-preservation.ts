@@ -1,5 +1,5 @@
 /** Healthy source workflows separate observed content, measured placement and generated background quality. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { wallpaperObjectRoleSchema, wallpaperObservationPlanSchema, wallpaperStoredSourceReviewV4Schema, wallpaperSourceReviewV4Schema, wallpaperBackgroundBriefSchema, type WallpaperPlan, type WallpaperSettings } from './wallpaper.ts'
 import { wallpaperGeometry, wallpaperModelPlan, wallpaperPositionedLayout, wallpaperProtectedBounds } from './wallpaper-geometry.ts'
 

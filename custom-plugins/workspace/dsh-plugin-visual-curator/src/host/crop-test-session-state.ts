@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-agent'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
-import { z } from 'zod'
+import * as z from 'zod'
 
 /** The native preset identifies embedded Visual Curator crop-test conversations. */
 export const CROP_TEST_PRESET = 'visual-curator-crop-test'

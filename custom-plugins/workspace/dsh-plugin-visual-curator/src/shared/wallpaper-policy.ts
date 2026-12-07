@@ -1,6 +1,6 @@
 import { sourceSegmentationPolicySchema, nativeWallpaperAgentControlsSchema } from './segmentation.ts'
 /** Task-frozen processing effort and measured peripheral overflow. */
-import { z } from 'zod'
+import * as z from 'zod'
 import type { WallpaperReview, WallpaperSettings } from './wallpaper.ts'
 
 /** @param policy Frozen source intent. @returns Whether planning verifies source edges and protects the complete visible subjects. */

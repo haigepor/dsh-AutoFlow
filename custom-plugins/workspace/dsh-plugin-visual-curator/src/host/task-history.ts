@@ -1,5 +1,5 @@
 /** Deleting a task-history entry never removes its saved observations, profile, or immutable run. */
-import { z } from 'zod'
+import * as z from 'zod'
 import type { DomainRepository } from '../domain/repository.ts'
 import type { RunRecord } from '../shared/model.ts'
 import { CuratorError } from '../shared/errors.ts'

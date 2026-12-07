@@ -5,7 +5,7 @@ import { link, lstat, mkdir, open, readdir, realpath, statfs, unlink } from 'nod
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { z } from 'zod'
+import * as z from 'zod'
 import { checkCancelled, MediaError } from './errors.ts'
 
 /** A durable migration references digest names rather than creating new business image references. */

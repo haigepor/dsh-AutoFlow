@@ -1,7 +1,7 @@
 /** @jsxRuntime classic */
 /** @jsx React.createElement */
 /** Style Skills keep editable criteria and profile-owned samples together. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { isBuiltinSourcingSkill, sourcingCriteriaSchema, sourcingSampleGradeSchema, sourcingSkillSchema, type SourcingCriteria, type SourcingSampleGrade, type SourcingSkill } from '../shared/sourcing.ts'
 import type { WorkbenchActions } from './workbench.tsx'
 import type { WorkbenchText } from './workbench-locale.ts'

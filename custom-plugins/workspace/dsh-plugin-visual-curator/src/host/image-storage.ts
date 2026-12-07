@@ -2,7 +2,7 @@
 import type { DomainRepository } from '../domain/repository.ts'
 import { CuratorError } from '../shared/errors.ts'
 import { recordSchema } from '../shared/model.ts'
-import { z } from 'zod'
+import * as z from 'zod'
 
 const recordKindSchema = z.enum(recordSchema.options.map(schema => schema.shape.kind.value))
 

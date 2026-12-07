@@ -1,5 +1,5 @@
 /** Owner-visible native model requests belonging to one sourcing task. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { jsonSchema } from './model.ts'
 import { sourcingCandidateSchema, sourcingRunSchema, sourcingStageSchema, sourcingExecutionOperationSchema } from './sourcing.ts'
 

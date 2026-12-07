@@ -1,5 +1,5 @@
 /** Gallery account configuration contains references to credentials, never session material. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { brandString, type Branded } from '@deepseek-ai/dsh-brand'
 
 export type GalleryAccountId = Branded<'VisualCurator.GalleryAccountId'>

@@ -1,5 +1,5 @@
 /** Browser-facing configuration and authenticated operation payloads. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { galleryAccountSchema } from '../shared/gallery.ts'
 
 /** Serializable data sent through the Visual Curator routes. */

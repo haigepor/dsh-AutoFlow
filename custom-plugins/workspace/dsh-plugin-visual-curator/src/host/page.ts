@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-plugin-manager'
 import type {} from './plugin.ts'
-import { z } from 'zod'
+import * as z from 'zod'
 
 export const name = 'visual-curator-page'
 export const inject = ['visualCurator', 'pluginManager']

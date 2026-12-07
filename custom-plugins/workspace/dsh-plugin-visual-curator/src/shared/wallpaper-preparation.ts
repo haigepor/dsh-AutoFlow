@@ -1,5 +1,5 @@
 /** Persisted source evidence and model submissions for a preparation preview. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { wallpaperPreparationRoleSkillsSchema, wallpaperPreparationRoleSkillsV2, wallpaperPreparationExpansionSkillV3, wallpaperPreparationCropSkillV3 } from './wallpaper-preparation-role-skills.ts'
 
 import { calibrationInstructions, criticalSafetyInstructions } from './wallpaper-preparation-schemas.ts'

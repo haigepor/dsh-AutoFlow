@@ -1,5 +1,5 @@
 /** Schemas for preparation receipts interpreted by the Host and conversation UI. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { cropTestBindingSchema, cropTestProposalSchema, cropTestRectSchema } from './crop-test.ts'
 import { wallpaperObservedSourceIntentSchema, wallpaperSourceMediumSchema } from './wallpaper-source-intent.ts'
 

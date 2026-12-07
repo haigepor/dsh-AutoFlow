@@ -1,5 +1,5 @@
 /** Device-local node geometry contains no image URLs, task inputs or credentials. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { planningImageLane, imageWorkflowPresentationStages } from './workflow-image-branches.ts'
 
 const point = z.strictObject({ x: z.number().finite(), y: z.number().finite() })

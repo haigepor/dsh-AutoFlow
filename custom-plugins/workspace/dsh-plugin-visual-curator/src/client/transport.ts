@@ -1,6 +1,6 @@
 /** Authenticated browser operations for crop work, gallery accounts and wallpaper receipts. */
 import { EventSourceParserStream } from 'eventsource-parser/stream'
-import { z } from 'zod'
+import * as z from 'zod'
 import { sourcingOperations } from '../shared/sourcing.ts'
 import { sourcingExecutionStreamFrameSchema, type SourcingExecutionDetail } from '../shared/sourcing-execution.ts'
 

@@ -1,7 +1,7 @@
 /** Bounded public-image routing preserves hostnames and certificate validation across DNS failover. */
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
-import { z } from 'zod'
+import * as z from 'zod'
 import { isPublicAddress, SafeHttpClient, validateEndpoint } from './network.ts'
 import type { DnsResolver, HttpClient, HttpRequest, HttpResponse } from './network.ts'
 import { MediaError, invalidInput } from './errors.ts'

@@ -1,6 +1,6 @@
 /** Native task adapter for crop and preparation evidence with actual tool receipts. */
 import { createHash } from 'node:crypto'
-import { z } from 'zod'
+import * as z from 'zod'
 import type { ImageMediaType } from '@deepseek-ai/dsh-attachment'
 import { CuratorError } from '../shared/errors.ts'
 import type { Json } from '../shared/model.ts'

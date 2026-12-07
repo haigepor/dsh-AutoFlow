@@ -1,5 +1,5 @@
 /** Source observations keep edit readiness separate from unseen facts and final quality acceptance. */
-import { z } from 'zod'
+import * as z from 'zod'
 
 const text = z.string().trim().min(1).max(4096)
 const id = z.string().min(1).max(256)

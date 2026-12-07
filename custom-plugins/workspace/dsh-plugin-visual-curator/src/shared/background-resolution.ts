@@ -1,5 +1,5 @@
 /** Background reconstruction is separate from native generation and preserves the saved original. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { realEsrganRuntimeSchema } from './clarity.ts'
 
 /** Fixed weight identity retained only to validate already saved Real-ESRGAN results. */

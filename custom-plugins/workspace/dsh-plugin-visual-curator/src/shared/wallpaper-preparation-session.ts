@@ -1,5 +1,5 @@
 /** Identifiers and native result fields shared by the workflow and its transcript. */
-import { z } from 'zod'
+import * as z from 'zod'
 
 /** Preset shared by the batch conversation and its vision specialist. */
 export const WALLPAPER_PREPARATION_PRESET = 'visual-curator-wallpaper-preparation'

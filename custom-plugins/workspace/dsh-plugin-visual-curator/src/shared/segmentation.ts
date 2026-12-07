@@ -1,5 +1,5 @@
 /** Experimental object masks supply measured source pixels without changing historical planning policies. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { normalizedRectSchema } from './model.ts'
 
 const point = z.strictObject({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) })

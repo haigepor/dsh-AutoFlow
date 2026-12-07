@@ -1,5 +1,5 @@
 /** Profile-local cases and available wallpaper composition Skills. */
-import { z } from 'zod'
+import * as z from 'zod'
 import type { CuratorDomain } from '../domain/curator.ts'
 import { contentDigest } from '../domain/repository.ts'
 import type { DomainActor, RunRecord } from '../shared/model.ts'

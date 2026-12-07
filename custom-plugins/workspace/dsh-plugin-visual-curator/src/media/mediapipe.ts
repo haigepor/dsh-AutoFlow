@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { InteractiveSegmenter, FilesetResolver } from '@mediapipe/tasks-vision'
 import sharp from 'sharp'
-import { z } from 'zod'
+import * as z from 'zod'
 import type { sourceSegmentationPolicySchema, sourceSegmentationPromptsSchema } from '../shared/segmentation.ts'
 import { MediaError } from './errors.ts'
 
