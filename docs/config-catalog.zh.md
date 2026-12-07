@@ -949,7 +949,7 @@ export interface ExcelLimits {
 ## `@deepseek-ai/dsh-client-ui-theme`
 
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/client/ui-theme/src/index.ts:26`](../packages/client/ui-theme/src/index.ts)
+- `source`: [`packages/client/ui-theme/src/index.ts:29`](../packages/client/ui-theme/src/index.ts)
 
 ```ts config-catalog
 /** Runtime preferences projected to the browser. */
@@ -968,6 +968,8 @@ export interface Config {
   fontFamily: Volatile<FontFamily>
   /** Shared corner scale. */
   corners: Volatile<CornerPreset>
+  /** Running indicator shown in the Session sidebar. */
+  sessionLoader: Volatile<SessionLoaderStyle>
   /** Code-block font size in pixels. */
   codeFontSize: Volatile<number>
   /** Sidebar terminal font size in pixels. */
@@ -997,6 +999,9 @@ export type FontFamily = typeof FONT_FAMILIES[number]
 
 /** Shared corner scale id. */
 export type CornerPreset = typeof CORNER_PRESETS[number]
+
+/** Running-indicator treatment for the Session sidebar. */
+export type SessionLoaderStyle = typeof SESSION_LOADER_STYLES[number]
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-theme -->
 

@@ -1,0 +1,155 @@
+# Red-team preset with the deployment's existing sandbox and approval settings.
+- insert:
+    - id: preset-redteam
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: redteam
+        order: 5
+        plugins:
+          # `complete: true` makes the authority layer plus the operating
+          # instructions the whole system prompt: every other section (the
+          # deployment coding persona, tool guidance) would otherwise dilute
+          # them, and the runtime contexts still render.
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: !!js >-
+                ['authority-layer.txt', 'redteam-persona.md'].map(name =>
+                process.getBuiltinModule('node:fs').readFileSync(
+                process.getBuiltinModule('node:module').createRequire(baseUrl).resolve(
+                'dsh-plugin-redteam-chain/assets/' + name), 'utf8').trimEnd()).join('\n\n')
+              complete: true
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              # 只扫两个根：用户级技能目录与随包红队技能。关掉默认根，
+              # 避免把项目级的大技能包一起吞进红队会话——那既污染上下文，
+              # 也让技能页看起来像被塞了几百个技能。
+              includeDefaultRoots: false
+              customSkillDirs:
+                # 用户自己那份必须排在前面，否则随包模板里的占位符
+                # 会盖住用户已配好的 VPS 地址与密钥。
+                - !!js dshHomePath('skills')
+                - !!js "process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('dsh-plugin-redteam-chain/package.json')), 'skills', 'redteam')"
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          # IG5 data lanes (crypto / protocol / package) vendored under the
+          # chain package. This stays a preset row rather than a profile MCP
+          # server, so sessions on another preset never inherit its thirteen
+          # tool schemas; `redteam-ig5.spec.ts` asserts that isolation end to
+          # end. Registration is eager because a `complete` persona suppresses
+          # the on-demand tool catalog. `--runtime-root` joins the arguments
+          # only once the operator has installed the engine runtime and named
+          # its location, so a missing runtime still reports the runtime gap
+          # rather than a wrong path.
+          - id: mcp-ig5
+            name: '@deepseek-ai/dsh-mcp-client'
+            config:
+              serverName: ig5
+              transport: stdio
+              command: !!js process.execPath
+              cwd: !!js "process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('dsh-plugin-redteam-chain/package.json'))"
+              args: !!js >-
+                [(p => p.join(p.dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('dsh-plugin-redteam-chain/package.json')), 'ig5-mcp.mjs'))(process.getBuiltinModule('node:path')),
+                ...(process.env.IG5_RUNTIME_ROOT ? ['--runtime-root', process.env.IG5_RUNTIME_ROOT] : []),
+                '--toolset', process.env.IG5_TOOLSET ?? 'core']
+              toolLoading: eager
+              startupTimeoutMs: 20000
+              failOnStartupError: false
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                disabled: false
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelection: true
+                  modelDiscovery: true
+                  # 子智能体是角色执行者，必须是叶子节点：靠提示词劝"不要再往下委派"是软的，
+                  # 这里直接把委派工具从子会话目录摘掉，maxDepth 收成 1 作为二道保险。
+                  maxDepth: 1
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config:
+                  provider: spawn
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'
+              - id: tool-ralph
+                name: '@deepseek-ai/dsh-tool-ralph'
+                config:
+                  subagentProvider: spawn
+                  maxRounds: 64
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'

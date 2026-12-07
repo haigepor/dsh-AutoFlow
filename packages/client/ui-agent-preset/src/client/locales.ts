@@ -18,6 +18,8 @@ export type AgentPresetSettingsKey =
   | 'view'
   | 'presetStandardName'
   | 'presetStandardDescription'
+  | 'presetRedteamName'
+  | 'presetRedteamDescription'
   | 'presetPtcName'
   | 'presetPtcDescription'
   | 'presetMinimalName'
@@ -70,6 +72,8 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   view: 'View configuration',
 
   presetStandardName: 'Standard mode',
+  presetRedteamName: 'Red team mode',
+  presetRedteamDescription: 'For authorized security testing, with file search, terminal tools, and red team skills.',
   presetAfpName: 'AFP curator',
   presetAfpDescription: 'Search photos, screen visual categories, organize collections and download selected images. Preview changes and costs before confirmation.',
   presetStandardDescription:
@@ -130,6 +134,8 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   view: '查看配置',
 
   presetStandardName: '标准模式',
+  presetRedteamName: '红队模式',
+  presetRedteamDescription: '用于经授权的安全测试，提供文件检索、终端和红队技能。',
   presetAfpName: 'AFP 策展助手',
   presetAfpDescription: '搜索选图、分类视觉筛选、整理收藏夹和下载图片。预览具体图片、目标与费用，确认后执行。',
   presetStandardDescription: '处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。',
@@ -176,6 +182,8 @@ export const ja = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
   ...guideJa,
+  presetRedteamName: 'レッドチームモード',
+  presetRedteamDescription: '許可されたセキュリティテスト向けに、ファイル検索、ターミナルツール、レッドチームスキルを提供します。',
   presetVcCuratorName: 'ビジュアルキュレーター',
   presetVcCuratorDescription: 'オンラインとローカルの画像を探し、基準に沿って視覚的に審査し、バッチタスクを追跡します。確認後、合格した画像を壁紙の切り抜きに引き継げます。',
   presetVcWallpaperName: '壁紙構図アシスタント',
@@ -226,6 +234,8 @@ export const es = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
   ...guideEs,
+  presetRedteamName: 'Modo de equipo rojo',
+  presetRedteamDescription: 'Para pruebas de seguridad autorizadas, con búsqueda de archivos, herramientas de terminal y habilidades de equipo rojo.',
   presetVcCuratorName: 'Curador visual',
   presetVcCuratorDescription: 'Busca imágenes en línea y locales, las revisa visualmente según tus criterios y sigue tareas por lotes. Tras la confirmación, envía las aprobadas al recorte de fondos.',
   presetVcWallpaperName: 'Compositor de fondos',
@@ -288,6 +298,8 @@ export const fr = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
   ...guideFr,
+  presetRedteamName: 'Mode équipe rouge',
+  presetRedteamDescription: 'Pour les tests de sécurité autorisés, avec recherche de fichiers, outils de terminal et compétences d’équipe rouge.',
   presetVcCuratorName: 'Assistant de curation visuelle',
   presetVcCuratorDescription: 'Recherche des images en ligne et en local, les examine visuellement selon vos critères et suit les tâches par lots. Après confirmation, transmet les images retenues au recadrage de fonds.',
   presetVcWallpaperName: 'Assistant de composition de fonds',
@@ -350,6 +362,8 @@ export const de = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
   ...guideDe,
+  presetRedteamName: 'Red-Team-Modus',
+  presetRedteamDescription: 'Für autorisierte Sicherheitstests mit Dateisuche, Terminalwerkzeugen und Red-Team-Fähigkeiten.',
   presetVcCuratorName: 'Visueller Kurator',
   presetVcCuratorDescription: 'Findet Bilder online und lokal, prüft sie visuell nach deinen Kriterien und verfolgt Stapelaufgaben. Nach Bestätigung gehen freigegebene Bilder an den Hintergrundzuschnitt.',
   presetVcWallpaperName: 'Hintergrundgestalter',
@@ -412,6 +426,8 @@ export const ru = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
   ...guideRu,
+  presetRedteamName: 'Режим красной команды',
+  presetRedteamDescription: 'Для авторизованного тестирования безопасности с поиском файлов, инструментами терминала и навыками красной команды.',
   presetVcCuratorName: 'Визуальный куратор',
   presetVcCuratorDescription: 'Ищет изображения в сети и локально, проверяет их визуально по заданным критериям и отслеживает пакетные задачи. После подтверждения передаёт одобренные изображения для обрезки обоев.',
   presetVcWallpaperName: 'Помощник по композиции обоев',
@@ -474,6 +490,8 @@ export const pt = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
   ...guidePt,
+  presetRedteamName: 'Modo de equipe vermelha',
+  presetRedteamDescription: 'Para testes de segurança autorizados, com pesquisa de arquivos, ferramentas de terminal e habilidades de equipe vermelha.',
   presetVcCuratorName: 'Curador visual',
   presetVcCuratorDescription: 'Busca imagens online e locais, faz a revisão visual conforme seus critérios e acompanha tarefas em lote. Após confirmação, encaminha as aprovadas para recorte de papéis de parede.',
   presetVcWallpaperName: 'Compositor de papéis de parede',

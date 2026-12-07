@@ -1,0 +1,28 @@
+- insert:
+    - id: policy
+      name: cordis:policy
+      config:
+        mode: workspace-write
+    - id: approval
+      name: cordis:approval
+      config:
+        policy: ask
+    - id: permissions
+      name: cordis:permissions
+      config:
+        presets:
+          read-only:
+            sandbox: read-only
+            approval: ask
+          workspace-write:
+            sandbox: workspace-write
+            approval: ask
+          danger-full-access:
+            sandbox: danger-full-access
+            approval: never
+    - id: fs
+      name: cordis:fs
+    - id: presets
+      name: cordis:presets
+      config:
+        default: standard

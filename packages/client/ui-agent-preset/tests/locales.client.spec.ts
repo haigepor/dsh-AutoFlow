@@ -10,6 +10,7 @@ const translate = (bundle: typeof en) => (key: keyof typeof en): string => bundl
 describe('preset display copy', () => {
   it.each([
     ['standard', 'presetStandardName', 'presetStandardDescription'],
+    ['redteam', 'presetRedteamName', 'presetRedteamDescription'],
     ['ptc', 'presetPtcName', 'presetPtcDescription'],
     ['minimal', 'presetMinimalName', 'presetMinimalDescription'],
     ['cordis', 'presetCordisName', 'presetCordisDescription'],
@@ -48,6 +49,13 @@ describe('preset display copy', () => {
     expect([zh.presetVcCuratorName, zh.presetVcWallpaperName]).toEqual(['视觉策展助手', '壁纸构图助手'])
     expect(zh.guideVcCuratorExplanation).toContain('不能仅凭标题')
     expect(zh.guideVcWallpaperExplanation).toContain('原生壁纸导出由工作台提供')
+  })
+
+  it('names Red team mode and describes authorized security testing', () => {
+    expect(en.presetRedteamName).toBe('Red team mode')
+    expect(zh.presetRedteamName).toBe('红队模式')
+    expect(en.presetRedteamDescription).toBe('For authorized security testing, with file search, terminal tools, and red team skills.')
+    expect(zh.presetRedteamDescription).toBe('用于经授权的安全测试，提供文件检索、终端和红队技能。')
   })
 
   it('keeps declared metadata untranslated for named and unknown presets', () => {

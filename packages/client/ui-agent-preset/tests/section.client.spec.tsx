@@ -88,6 +88,36 @@ it('keeps the heading and four skeleton items until the initial roster arrives',
   expect(rowFor('standard')).toBeTruthy()
 })
 
+it('shows Red team mode in the built-in group with Coding Tools off and opens its configuration', async () => {
+  const actions = view({ rows: [
+    { id: 'standard', isDefault: true },
+    { id: 'redteam', isDefault: false },
+  ] }, undefined, undefined, false)
+  const item = rowFor('redteam')
+  expect(item.textContent).toContain(en.presetRedteamName)
+  expect(item.textContent).toContain(en.presetRedteamDescription)
+  expect(item.closest('section')?.querySelector('h3')?.textContent).toBe(en.builtInGroup)
+  expect(item.querySelector('[data-preset-art]')?.getAttribute('data-preset-art')).toBe('custom')
+  expect(item.querySelector('[data-agent-avatar]')).toBeTruthy()
+  openDetail('redteam')
+  expect(screen.getByRole('heading', { name: en.presetRedteamName })).toBeTruthy()
+  expect(screen.queryByRole('tab', { name: en.modeExplanation })).toBeNull()
+  expect(screen.queryByRole('tab', { name: en.howToUse })).toBeNull()
+  await waitFor(() => { expect(actions.view).toHaveBeenCalledWith('redteam') })
+  expect(document.querySelector('pre')?.textContent).toBe('- id: redteam')
+  fireEvent.click(screen.getByRole('button', { name: en.setDefault }))
+  expect(actions.makeDefault).toHaveBeenCalledWith('redteam')
+})
+
+it('keeps a named redteam override in the custom group with its authored copy', () => {
+  view({ rows: [{ id: 'redteam', name: 'Team assessment', description: 'Team workflow', isDefault: false }] }, undefined, undefined, false)
+  const item = rowFor('redteam')
+  expect(item.textContent).toContain('Team assessment')
+  expect(item.textContent).toContain('Team workflow')
+  expect(item.closest('section')?.querySelector('h3')?.textContent).toBe(en.customGroup)
+  expect(screen.queryByText(en.presetRedteamName)).toBeNull()
+})
+
 it('shows AFP in the built-in group with its fixed camera avatar and detail tabs', () => {
   view({ rows: [{ id: 'standard', isDefault: true }, { id: 'afp-curator', isDefault: false }] })
   const item = rowFor('afp-curator')
@@ -173,11 +203,12 @@ it.each([false, true])('filters Coding Tools presets while allowing selection fr
     { id: 'ptc', isDefault: false },
     { id: 'minimal', isDefault: true },
     { id: 'cordis', isDefault: false },
+    { id: 'redteam', isDefault: false },
     { id: 'mine', name: 'Mine', isDefault: false },
   ] }, vi.fn(), undefined, enabled)
   expect(document.querySelector('[data-agent-preset-id="ptc"]') !== null).toBe(enabled)
   expect(document.querySelector('[data-agent-preset-id="minimal"]') !== null).toBe(enabled)
-  for (const id of ['standard', 'cordis', 'mine']) {
+  for (const id of ['standard', 'cordis', 'redteam', 'mine']) {
     openDetail(id)
     fireEvent.click(screen.getByRole('button', { name: en.setDefault }))
     expect(actions.makeDefault).toHaveBeenLastCalledWith(id)

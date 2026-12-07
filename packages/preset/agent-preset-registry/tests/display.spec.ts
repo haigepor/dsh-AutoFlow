@@ -29,6 +29,7 @@ describe('presetDisplayText', () => {
   })
 
   it.each([
+    ['redteam', 'presetRedteamName', 'presetRedteamDescription'],
     ['vc-curator', 'presetVcCuratorName', 'presetVcCuratorDescription'],
     ['vc-wallpaper', 'presetVcWallpaperName', 'presetVcWallpaperDescription'],
   ] as const)('localizes %s only when it publishes no name', (id, name, description) => {
