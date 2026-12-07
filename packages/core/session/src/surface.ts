@@ -138,7 +138,7 @@ export function deriveEventMessage(
     case 'system/message':
     case 'developer/message':
     case 'assistant/message': {
-      if (event.data.message.content.length === 0) return null
+      if (!Array.isArray(event.data?.message?.content) || event.data.message.content.length === 0) return null
       return event.data.message
     }
     case 'tool/result': {
