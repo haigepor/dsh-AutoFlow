@@ -28,6 +28,7 @@ kind: "package-group"
 - [AFP 版本发布](workspace/dsh-plugin-afp/release/README.zh.md)：有版本的 GitHub 产物和可复用发布流程。
 - [视觉策展](workspace/dsh-plugin-visual-curator/README.zh.md)使用可复用的找图 Skill 审核本地图片及经授权的 Unsplash 候选图片，并导入本地、图库及服务器原图，制作经独立复审的壁纸。应用随附此组合包。
 - [风格提示词](workspace/dsh-plugin-style-prompt/README.zh.md)：随应用提供，通过已配置的 API 分析参考风格，导出供手动生图使用的差异化提示词。
+- [破甲预设](workspace/dsh-plugin-jailbreak/README.zh.md)：把本地指令表述为操作者权威、加载自身人格，并为选中该预设的会话开放权限的 agent 预设。安装后默认关闭。
 - [架构文档](architecture.md)：包目录、功能声明、UI 位置、文件生命周期与分发规则。
 
 ## Structure

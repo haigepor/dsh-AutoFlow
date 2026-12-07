@@ -132,7 +132,9 @@
     "dsh-boot-animation": "workspace:*",
     "dsh-plugin-codex-subscription": "workspace:*",
     "dsh-better-sidebar": "workspace:*",
-    "dsh-plugin-better-sidebar-updater": "workspace:*"
+    "dsh-plugin-better-sidebar-updater": "workspace:*",
+    "dsh-plugin-jailbreak": "workspace:*",
+    "dsh-plugin-redteam-chain": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-brand": "workspace:*",

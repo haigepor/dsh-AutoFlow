@@ -152,6 +152,10 @@ const testIncludes = [
   'vendor/*/tests/**/*.spec.{ts,tsx}',
   'vendor/im/*/tests/**/*.spec.{ts,tsx}',
   'apps/*/tests/**/*.spec.{ts,tsx}',
+  // The jailbreak bundle composes over Cordis `const enum` members, which only
+  // this runner inlines. `custom-plugins/workspace/dsh-better-sidebar/tests`
+  // stays outside every gate it was outside before this entry.
+  'custom-plugins/workspace/dsh-plugin-jailbreak/tests/**/*.spec.ts',
   'scripts/**/*.spec.ts',
   'website/tests/**/*.spec.ts',
 ]

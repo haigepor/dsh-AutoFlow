@@ -15,6 +15,8 @@ packages:
   - custom-plugins/workspace/dsh-plugin-codex-subscription
   - custom-plugins/workspace/dsh-better-sidebar
   - custom-plugins/workspace/dsh-better-sidebar/updater
+  - custom-plugins/workspace/dsh-plugin-jailbreak
+  - custom-plugins/workspace/dsh-plugin-redteam-chain
   # Private package owning repository-level benchmark dependencies.
   - benchmarks
   - website
