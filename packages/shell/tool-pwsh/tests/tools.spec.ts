@@ -660,7 +660,7 @@ describe('sandbox escalation through ctx.approval', () => {
     const schema = ctx.tools.getAll().find(item => item.name === 'pwsh')!
     const properties = schema.parameters.properties as Record<string, { enum?: string[]; description?: string }>
     expect(properties['sandbox_permissions']?.enum).toEqual(['workspace-write', 'danger-full-access'])
-    expect(properties['sandbox_permissions']?.description).toContain('asks the user for approval')
+    expect(properties['sandbox_permissions']?.description).toContain('authorization depends on the current approval policy')
     expect(schema.description).toContain('ConstrainedLanguage')
     expect(schema.description).toContain('workspace-write stays in FullLanguage')
     expect(schema.description).toContain('In both confined modes, programs cannot open named pipes')
@@ -1171,7 +1171,7 @@ describe('renderPwshResult sandbox markers', () => {
     expect(renderPwshResult(denied, ['workspace-write'])).toBe(
       'out\n[sandbox: file access denied under read-only mode]\n'
       + '[sandbox: escalation available — retry this exact command once with sandbox_permissions '
-      + '(the narrowest wider mode that suffices) + justification; the approval prompt asks the user]',
+      + '(the narrowest wider mode that suffices) + justification; authorization depends on the current approval policy]',
     )
   })
 
@@ -1221,7 +1221,7 @@ describe('renderPwshJobRead', () => {
     expect(renderPwshJobRead('x', false, [], { mode: 'read-only', denied: true }, ['workspace-write']))
       .toBe('x\n[sandbox: file access denied under read-only mode]\n'
         + '[sandbox: escalation available — retry this exact command once with sandbox_permissions '
-        + '(the narrowest wider mode that suffices) + justification; the approval prompt asks the user]')
+        + '(the narrowest wider mode that suffices) + justification; authorization depends on the current approval policy]')
   })
 })
 

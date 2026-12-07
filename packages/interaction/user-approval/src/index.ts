@@ -71,10 +71,10 @@ export type ApprovalPolicy = 'ask' | 'never'
 /** Every {@link ApprovalPolicy}, for option advertisement and runtime validation of untrusted policy strings. */
 export const APPROVAL_POLICIES: readonly ApprovalPolicy[] = ['ask', 'never']
 
-/** Model-facing statement for the deterministic `'never'` policy. */
-const NEVER_SENTENCE = 'Approval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).'
-/** Model-facing statement for an interactive policy that may still fail closed. */
-const ASK_SENTENCE = 'Approval prompts are enabled in this session: operations that require approval may ask through the configured answerers; without an available answerer, the request fails closed.'
+const POLICY_SENTENCES: Readonly<Record<ApprovalPolicy, string>> = {
+  never: 'Approval prompts are disabled in this session: ordinary operations use the current permissions; operations that require approval are rejected automatically.',
+  ask: 'Approval prompts are enabled in this session: operations that require approval may ask through the configured answerers; without an available answerer, the request fails closed.',
+}
 /** Model-facing policy names in switch notices; a bare `never` reads as "approval is never granted". */
 const POLICY_NOTICE_NAMES: Readonly<Record<ApprovalPolicy, string>> = {
   ask: 'ask the user for approval',
@@ -195,8 +195,7 @@ export class ApprovalService extends Service {
           const agent = context.agent
           // A bare assemble() (tests, diagnostics) has no session to state.
           if (agent === undefined) return ''
-          const policy = effective(agent)
-          return policy === 'never' ? NEVER_SENTENCE : ASK_SENTENCE
+          return POLICY_SENTENCES[effective(agent)]
         },
       })
     })

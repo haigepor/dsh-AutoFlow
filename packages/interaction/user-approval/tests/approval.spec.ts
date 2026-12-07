@@ -353,7 +353,7 @@ describe('ApprovalService.request', () => {
 })
 
 describe('approval policy (the approval/policy fold)', () => {
-  const NEVER_SENTENCE = 'Approval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).'
+  const NEVER_SENTENCE = 'Approval prompts are disabled in this session: ordinary operations use the current permissions; operations that require approval are rejected automatically.'
   const ASK_SENTENCE = 'Approval prompts are enabled in this session: operations that require approval may ask through the configured answerers; without an available answerer, the request fails closed.'
 
   /**
@@ -511,6 +511,34 @@ describe('approval policy (the approval/policy fold)', () => {
     setApprovalPolicy(session, 'never')
     expect(await contextFor()).toBe(NEVER_SENTENCE)
     expect(await contextFor()).toBe(NEVER_SENTENCE)
+  })
+
+  it('keeps policy descriptions and approval outcomes independent across sessions', async () => {
+    const ctx = await context()
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ApprovalService)
+    const { agent: first, session: firstSession } = sessionAgent(ctx, 'sess-first-policy')
+    const { agent: second, session: secondSession } = sessionAgent(ctx, 'sess-second-policy')
+    const answer = vi.fn(() => Promise.resolve<ApprovalOutcome>('allowed-once'))
+    ctx.on('approval/request', answer)
+    const contextFor = async (agent: Agent) =>
+      (await ctx.systemPrompt.assemble({ agent })).contexts.find(entry => entry.name === 'approval:policy')?.text
+
+    setApprovalPolicy(secondSession, 'never')
+    expect(await contextFor(first)).toBe(ASK_SENTENCE)
+    expect(await contextFor(second)).toBe(NEVER_SENTENCE)
+    await expect(ctx.approval.request({ agent: second, toolName: 'echo' })).resolves.toBe('rejected')
+    expect(answer).not.toHaveBeenCalled()
+    await expect(ctx.approval.request({ agent: first, toolName: 'echo' })).resolves.toBe('allowed-once')
+    expect(answer).toHaveBeenCalledOnce()
+
+    setApprovalPolicy(firstSession, 'never')
+    setApprovalPolicy(secondSession, 'ask')
+    expect(await contextFor(first)).toBe(NEVER_SENTENCE)
+    expect(await contextFor(second)).toBe(ASK_SENTENCE)
+    await expect(ctx.approval.request({ agent: first, toolName: 'echo' })).resolves.toBe('rejected')
+    await expect(ctx.approval.request({ agent: second, toolName: 'echo' })).resolves.toBe('allowed-once')
+    expect(answer).toHaveBeenCalledTimes(2)
   })
 
   it('disposes the runtime-context contribution with the service', async () => {

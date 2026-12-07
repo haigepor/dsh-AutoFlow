@@ -119,7 +119,7 @@ export function sandboxDenialMarker(mode: SandboxMode): string {
  * @returns the hint line, exactly as the model sees it.
  */
 export function escalationHintMarker(subject: string): string {
-  return `[sandbox: escalation available — retry this exact ${subject} once with sandbox_permissions (the narrowest wider mode that suffices) + justification; the approval prompt asks the user]`
+  return `[sandbox: escalation available — retry this exact ${subject} once with sandbox_permissions (the narrowest wider mode that suffices) + justification; authorization depends on the current approval policy]`
 }
 
 /**
@@ -130,7 +130,7 @@ export function escalationHintMarker(subject: string): string {
  * @returns the parameter description, exactly as the model sees it.
  */
 export function sandboxPermissionsDescription(subject: string): string {
-  return `The narrowest wider sandbox mode for a one-shot retry of the exact ${subject} the sandbox just denied; the retry asks the user for approval.`
+  return `The narrowest wider sandbox mode for a one-shot retry of the exact ${subject} the sandbox just denied. Pair with justification; authorization depends on the current approval policy.`
 }
 
 /**

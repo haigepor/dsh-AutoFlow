@@ -145,7 +145,7 @@ it('pins Messages Files offload and inline fallback in assembled requests', asyn
     const runtimeContext = (cwd: string): string => '<system-reminder>\nThe following information describes your current session:\n\n'
       + `Current working directory: ${JSON.stringify(join(realpathSync.native(dirname(cwd)), basename(cwd)))}.\n\n`
       + 'Current DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\n'
-      + 'Approval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\n'
+      + 'Approval prompts are disabled in this session: ordinary operations use the current permissions; operations that require approval are rejected automatically.\n\n'
       + 'You are the root agent. Your name is "lead".\n\n'
       + 'To message other agents, use send_message({ agent: "<agent-name>", message: "..." }).\n'
       + 'Use list_agents({}) to find your collaborator agents and their names.\n</system-reminder>'

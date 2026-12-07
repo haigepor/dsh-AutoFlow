@@ -757,7 +757,7 @@ describe('sandbox escalation through the generic task producer', () => {
     const schema = ctx.tools.getAll().find(item => item.name === 'bash')!
     const properties = schema.parameters.properties as Record<string, { enum?: string[]; description?: string }>
     expect(properties['sandbox_permissions']?.enum).toEqual(['workspace-write', 'danger-full-access'])
-    expect(properties['sandbox_permissions']?.description).toContain('asks the user for approval')
+    expect(properties['sandbox_permissions']?.description).toContain('authorization depends on the current approval policy')
 
     for (const args of [
       { command: 'true', description: 'd', sandbox_permissions: 'workspace-write' },

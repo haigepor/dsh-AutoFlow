@@ -157,18 +157,17 @@ export interface ChildComposition {
 }
 
 /**
- * Model-facing delegation-scope and message-authorship statement for every in-process child. A
- * runtime-context contribution rather than a system-prompt section, so the
- * deployment's system prompt stays uniform across parents and children.
+ * Delegation identity and message-authorship guidance for in-process children.
+ * The session's runtime policy contexts describe its current permissions.
+ * @returns Guidance for handling denied operations and addressing messages.
  */
-export const SUBAGENT_DELEGATION_CONTEXT
-  = 'You are a delegated subagent: your permission scope was fixed when you were started and cannot be '
-    + 'widened from inside this session — operations that require approval are rejected automatically. '
-    + 'When the task needs access beyond that scope, do not retry the denied operation; state the '
-    + 'limitation in your reply so the delegating agent can handle it. Messages from other agents begin with '
+export function subagentDelegationContext(): string {
+  return 'You are a delegated subagent. Use the current sandbox and approval policies for this session. '
+    + 'If an operation is denied because it needs additional access or approval, report the limitation '
+    + 'to the delegating agent. Messages from other agents begin with '
     + '"Agent <name> sent a message:". Other user messages come from the human user, who reads this conversation '
     + 'directly. You can still message other agents to coordinate, but answer the human user in your reply.'
-
+}
 /**
  * Compose a child before publication and restore historical descriptor overrides.
  * Explicit selection mounts the named preset. Omission joins a supplied creator's
@@ -204,7 +203,7 @@ function applyChildOverrides(childCtx: Context, composition: ChildComposition): 
   childCtx.systemPrompt.context({
     name: 'subagent:delegation',
     order: childCtx.systemPrompt.getContextOrder('SUBAGENT_DELEGATION'),
-    text: SUBAGENT_DELEGATION_CONTEXT,
+    text: subagentDelegationContext(),
   })
   if (composition.persona !== undefined) {
     childCtx.systemPrompt.section({
