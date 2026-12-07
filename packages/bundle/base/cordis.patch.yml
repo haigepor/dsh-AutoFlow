@@ -42,6 +42,8 @@
 
     - id: session-log-deepseek
       name: '@deepseek-ai/dsh-session-log-deepseek'
+      config:
+        enabled: false
 
     - id: typert
       name: '@deepseek-ai/dsh-typert-registry'
@@ -260,7 +262,7 @@
       name: '@deepseek-ai/dsh-bash-sandbox'
       disabled: !!js process.platform === 'win32'
       config:
-        timeoutMs: 60000
+        timeoutMs: 600000
 
     - id: pwsh-sandbox
       name: '@deepseek-ai/dsh-pwsh-sandbox'
@@ -305,6 +307,10 @@
 
     - id: tool-fs
       name: '@deepseek-ai/dsh-tool-fs'
+      config:
+        readLimit: 20000
+        readMaxLineLength: 10000
+        readMaxBytes: 1048576
 
     - id: tool-fs-search
       name: '@deepseek-ai/dsh-tool-fs-search'
@@ -374,6 +380,8 @@
 
     - id: subagent
       name: '@deepseek-ai/dsh-subagent'
+      config:
+        maxDepth: 10
 
     - id: agent-team
       name: '@deepseek-ai/dsh-agent-team'
@@ -546,6 +554,7 @@
       name: '@deepseek-ai/dsh-system-prompt'
       config:
         personaPrefix: ''
+        includeHarnessIdentity: false
 
     # Agents created at startup. The base stays empty; raw overlays may create
     # agents, while Web creates sessions on client request.
