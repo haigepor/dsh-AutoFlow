@@ -42,3 +42,8 @@
 
 - id: attachment-local
   name: '@deepseek-ai/dsh-attachment-local'
+
+# Keep image-offload requests independent of OS-specific diagnosis skills.
+- id: tool-skill
+  config:
+    excludedSkills: [diagnose-windows-sandbox-acl]

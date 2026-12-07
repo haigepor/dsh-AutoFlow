@@ -200,8 +200,11 @@ describe('optional bundles', () => {
 
   it('offers the forge panel and model worktree tool together over one worktree service', () => {
     const name = '@deepseek-ai/dsh-experimental-forge-bundle'
-    expect(OPTIONAL_BUNDLES).toContain(name)
-    for (const template of Object.values(PROFILE_TEMPLATES)) expect(template.bundles).not.toContain(name)
+    // Forge ships in the Web template rather than as an optional bundle, so a
+    // profile selects it by default and this suite composes it over the two
+    // installation bundles alone.
+    expect(PROFILE_TEMPLATES.web?.bundles).toContain(name)
+    expect(OPTIONAL_BUNDLES).not.toContain(name)
     const rows = flattenRows(composeEntries([...shipped, bundle(name).patches]))
     for (const moduleName of [
       '@deepseek-ai/dsh-experimental-forge',
