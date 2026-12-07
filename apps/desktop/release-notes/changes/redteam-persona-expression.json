@@ -1,0 +1,8 @@
+{
+  "id": "redteam-persona-expression",
+  "category": "fixes",
+  "text": {
+    "en": "Fix Red team mode failing to load with a persona syntax error.",
+    "zh-CN": "修复红队模式因 persona 语法错误而加载失败的问题。"
+  }
+}

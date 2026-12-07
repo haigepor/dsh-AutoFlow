@@ -1,0 +1,8 @@
+{
+  "id": "redteam-ig5-data-lanes",
+  "category": "fixes",
+  "text": {
+    "en": "The red team preset includes the IG5 server in desktop packages and exposes its crypto, protocol, and package data tools directly. Local analysis no longer waits for unrelated external services or an optional engine runtime.",
+    "zh-CN": "修复桌面包缺少 IG5 服务的问题，红队预设可直接使用加密、协议和容器数据工具。本地分析按任务核对依赖，不再等待无关外部服务或可选引擎运行时。"
+  }
+}

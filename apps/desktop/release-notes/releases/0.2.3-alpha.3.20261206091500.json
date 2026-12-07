@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "version": "0.2.3-alpha.3.20261206091500",
+  "items": [
+    {
+      "id": "redteam-persona-expression",
+      "category": "fixes",
+      "text": {
+        "en": "Fix Red team mode failing to load with a persona syntax error.",
+        "zh-CN": "修复红队模式因 persona 语法错误而加载失败的问题。"
+      }
+    },
+    {
+      "id": "visual-curator-sa-card-pagination",
+      "category": "improvements",
+      "text": {
+        "en": "Automation cards show longer task names with clearer progress. Image results fill the available width and load the next page automatically near the bottom.",
+        "zh-CN": "优化自动化卡片的长标题、状态和进度层级。图片结果铺满可用宽度，接近列表底部时自动加载下一页。"
+      }
+    },
+    {
+      "id": "visual-curator-sa-ui-failed-retry",
+      "category": "fixes",
+      "text": {
+        "en": "S/A task cards fill the available height. Light-mode tabs and image-storage actions are aligned; completed migration notices and test shortcuts are hidden. Automation menus confirm deletion and resume only failed items while retaining accepted results and history.",
+        "zh-CN": "S/A 任务卡默认展开并占满可用高度，优化亮色标签与图片存储按钮，隐藏测试入口和已完成迁移提示。自动化菜单支持确认删除及仅恢复失败项，保留合格结果和历史记录。"
+      }
+    },
+    {
+      "id": "storage-recovery",
+      "category": "fixes",
+      "text": {
+        "en": "Image storage applies saved capacity changes immediately and supports confirmed saved-image deletion and full clearing. S/A pipelines retain incomplete work for retry and report completion only after processing and upload succeed. Batch navigation and progress share a compact two-row header.",
+        "zh-CN": "图片存储额度即时生效，支持二次确认后删除已保存图片或清空图库。S/A 未完成任务可继续处理，仅在处理及上传成功后标记完成；批次导航与进度合并为两行。"
+      }
+    },
+    {
+      "id": "visual-curator-partial-portrait-frame-contact",
+      "category": "fixes",
+      "text": {
+        "en": "Partial portraits retain their original frame cuts, and wallpaper review independently measures those edges before accepting the output.",
+        "zh-CN": "修复半身人物下缘被放进画面形成断口的问题；复审将独立测量原图触边部位，避免仅凭全图判断误放行。"
+      }
+    },
+    {
+      "id": "visual-curator-manual-sidebar",
+      "category": "improvements",
+      "text": {
+        "en": "Search and crop canvases keep the right sidebar closed until you open a conversation or worker explicitly.",
+        "zh-CN": "找图与裁剪画布默认不自动展开右侧栏，点击会话或子智能体后才打开。"
+      }
+    },
+    {
+      "id": "alpha3-style-compatibility",
+      "category": "fixes",
+      "text": {
+        "en": "Restore composer spacing and theme styling after the upgrade. Model field explanations follow scrolling in narrow dialogs, and Git dialogs keep their opaque surface without affecting nested menus. Visual Curator checkboxes retain their size without overlapping adjacent actions.",
+        "zh-CN": "修复升级后的输入区间距与主题样式。模型字段说明在窄弹窗内随滚动定位，Git 弹窗保留不透明材质且不影响嵌套菜单。视觉策展复选框保持正常尺寸，不再覆盖相邻操作。"
+      }
+    },
+    {
+      "id": "autoflow-alpha3-integration",
+      "category": "features",
+      "text": {
+        "en": "Adds Session inspection, conversation width controls, MCP authorization and Git worktree review while retaining AutoFlow appearance, plugin workflows and manually confirmed desktop updates.",
+        "zh-CN": "新增会话检查、对话宽度调节、MCP 授权及 Git 工作树审阅，保留 AutoFlow 外观、插件工作流和桌面更新安装前的手动确认。"
+      }
+    },
+    {
+      "id": "builtin-redteam-agent-preset",
+      "category": "features",
+      "text": {
+        "en": "Red team mode is available as a built-in agent preset with working file search. Switching presets preserves session permissions; choose Full access or Auto separately when needed.",
+        "zh-CN": "红队模式现可直接从内置 Agent 预设中选择，文件检索工具可正常加载。切换预设保留会话权限；需要时请另行选择 Full access 或 Auto。"
+      }
+    },
+    {
+      "id": "deepseek-request-effort-cancellation",
+      "category": "fixes",
+      "text": {
+        "en": "DeepSeek title requests respect the selected reasoning effort. Revoking credentials also cancels native search, and authentication callbacks no longer hide the original request error.",
+        "zh-CN": "DeepSeek 标题请求遵循选定的推理档位。撤销凭据时同步取消原生搜索，认证回调失败不再掩盖原始请求错误。"
+      }
+    },
+    {
+      "id": "desktop-startup-on-demand-pages",
+      "category": "improvements",
+      "text": {
+        "en": "Desktop startup reduces repeated configuration reads, reuses unchanged plugin scripts, and loads plugin management, task management, and model settings when opened.",
+        "zh-CN": "桌面端减少启动时的重复配置读取，复用未变化的插件脚本，插件管理、任务管理与模型设置页面改为打开时加载。"
+      }
+    },
+    {
+      "id": "redteam-ig5-data-lanes",
+      "category": "fixes",
+      "text": {
+        "en": "The red team preset includes the IG5 server in desktop packages and exposes its crypto, protocol, and package data tools directly. Local analysis no longer waits for unrelated external services or an optional engine runtime.",
+        "zh-CN": "修复桌面包缺少 IG5 服务的问题，红队预设可直接使用加密、协议和容器数据工具。本地分析按任务核对依赖，不再等待无关外部服务或可选引擎运行时。"
+      }
+    },
+    {
+      "id": "unified-session-overview",
+      "category": "improvements",
+      "text": {
+        "en": "Task progress, status reminders and environment details share one Session overview. Expand its compact capsule to see details, collapse it from inside, or use the header button to show or hide it; narrow conversations open details as an overlay.",
+        "zh-CN": "任务进度、状态提醒与环境详情统一到会话概览。点击紧凑胶囊展开详情，在面板内收起，或用标题栏按钮显示、隐藏；窄对话中详情以浮层展开。"
+      }
+    },
+    {
+      "id": "visual-curator-crop-review-recovery",
+      "category": "fixes",
+      "text": {
+        "en": "Visual Curator crop reviews retain explicit inspection failures and confirmed seam defects. Review-only retries and older interrupted tasks reuse saved images without generating them again. Expansion prompts no longer refer to missing detail images.",
+        "zh-CN": "视觉策展裁剪复审保留明确检查失败及已确认接缝缺陷；仅复审重试和旧中断任务复用已有图片，不重复生成。扩图提示词不再引用未提供的细节图。"
+      }
+    },
+    {
+      "id": "visual-curator-session-navigation",
+      "category": "fixes",
+      "text": {
+        "en": "Visual Curator uses the full candidate preview height and opens native main and subagent conversations without blanking the workbench.",
+        "zh-CN": "修复训练图片工作台打开原生主会话或子代理时空白、候选预览区高度被截断的问题。"
+      }
+    },
+    {
+      "id": "visual-curator-sourcing-local-history",
+      "category": "fixes",
+      "text": {
+        "en": "Visual Curator can start sourcing from local images. Removing history selections from deduplication works across pages and preserves unfinished selections if a batch fails.",
+        "zh-CN": "视觉策展支持从本地图片开始找图。历史跨页选择可分批移出去重，部分失败时保留未完成选择。"
+      }
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "id": "builtin-redteam-agent-preset",
+  "category": "features",
+  "text": {
+    "en": "Red team mode is available as a built-in agent preset with working file search. Switching presets preserves session permissions; choose Full access or Auto separately when needed.",
+    "zh-CN": "红队模式现可直接从内置 Agent 预设中选择，文件检索工具可正常加载。切换预设保留会话权限；需要时请另行选择 Full access 或 Auto。"
+  }
+}

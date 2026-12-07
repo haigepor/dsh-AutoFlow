@@ -1,0 +1,8 @@
+{
+  "id": "unified-session-overview",
+  "category": "improvements",
+  "text": {
+    "en": "Task progress, status reminders and environment details share one Session overview. Expand its compact capsule to see details, collapse it from inside, or use the header button to show or hide it; narrow conversations open details as an overlay.",
+    "zh-CN": "任务进度、状态提醒与环境详情统一到会话概览。点击紧凑胶囊展开详情，在面板内收起，或用标题栏按钮显示、隐藏；窄对话中详情以浮层展开。"
+  }
+}
