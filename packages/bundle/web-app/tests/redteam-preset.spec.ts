@@ -276,8 +276,8 @@ describe('shipped red-team preset', () => {
       // to open, and a Markdown link. Both must resolve, and a stale one sends
       // the model to a directory that does not exist and it improvises.
       const candidates = [
-        ...[...text.matchAll(/`([^`\n]{2,140})`/gu)].map(([, path]) => path.trim()),
-        ...[...text.matchAll(/\]\(([^)\n]+)\)/gu)].map(([, path]) => path.split('#')[0]!.trim()),
+        ...[...text.matchAll(/`([^`\n]{2,140})`/gu)].map(match => (match[1] ?? '').trim()),
+        ...[...text.matchAll(/\]\(([^)\n]+)\)/gu)].map(match => (match[1] ?? '').split('#')[0]!.trim()),
       ]
       for (const candidate of candidates) {
         const base = baseOf(skillDir, candidate)
