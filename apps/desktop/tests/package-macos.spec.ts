@@ -12,6 +12,10 @@ import {
 } from '../scripts/package-macos.ts'
 import { desktopElectronBuilderArguments, resolveDesktopPackageTarget } from '../scripts/package-target.ts'
 import { writeMacOSAppUpdateConfig } from '../scripts/macos-app-update-config.mjs'
+import {
+  desktopUpdateMetadataFilename,
+  resolveDesktopAutoUpdateConfig,
+} from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 
 const environment = {
   DSH_DESKTOP_MACOS_SIGNING_IDENTITY: 'Example Company (TEAMID1234)',
@@ -38,6 +42,9 @@ async function fixture(arch: 'arm64' | 'x64' = 'arm64') {
   const version = '1.2.3-alpha.1'
   const base = `deepseek-harness-${version}-mac-${arch}`
   const request = { arch, artifactsRoot, version, environment }
+  // The update feed name follows the channel this environment resolves to; the
+  // certificate-free test destination publishes to the nightly channel.
+  const metadata = desktopUpdateMetadataFilename(version, 'darwin', resolveDesktopAutoUpdateConfig(environment, 'darwin', arch).channel)
   const apple: MacOSArtifactOperations = {
     copyApp: async (source, destination) => {
       await cp(source, destination, { recursive: true, verbatimSymlinks: true })
@@ -57,10 +64,10 @@ async function fixture(arch: 'arm64' | 'x64' = 'arm64') {
     await writeFile(join(artifact.output, `${base}.${artifact.format}`), contents)
     if (artifact.format === 'zip') {
       await writeFile(join(artifact.output, `${base}.zip.blockmap`), 'blockmap')
-      await writeFile(join(artifact.output, 'stable-mac.yml'), 'update metadata')
+      await writeFile(join(artifact.output, metadata), 'update metadata')
     }
   }
-  return { root, appPath, request, apple, build, base }
+  return { root, appPath, request, apple, build, base, metadata }
 }
 
 describe('parallel macOS artifacts', () => {
@@ -182,7 +189,7 @@ describe('parallel macOS artifacts', () => {
       await expect(packageMacOSArtifacts(f.request, async (artifact) => {
         await f.build(artifact)
         if (failure === 'metadata' && artifact.format === 'zip') {
-          await writeFile(join(artifact.output, 'stable-mac.yml'), '')
+          await writeFile(join(artifact.output, f.metadata), '')
         }
         if (failure === 'post-update-config' && artifact.format === 'zip') {
           await writeFile(join(artifact.appPath, 'Contents', 'Resources', 'app-update.yml'), '{}')
