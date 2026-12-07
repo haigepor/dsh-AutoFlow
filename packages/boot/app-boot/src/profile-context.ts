@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import { composeEntries, loadProfileDirectory, readProfileManifest, PROFILE_PATCH_FILENAME, type Profile } from './profile.ts'
 import { bundleFeaturePatches, readBundleFeatureConfig } from './bundle-feature-config.ts'
 import { loadOptionalPatches, loadOverlayPatches } from './index.ts'
+import { resolveChain, type Chain } from './chain.ts'
+import { redTeamChainPatch } from './redteam-chain.ts'
 import type { PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 
 /** Application-owned package manager executable; environment applies only to package operations. */
@@ -30,6 +32,8 @@ export interface ProfileContext {
   readonly overlayPaths: readonly string[]
   /** Launch-time DSH_TELEMETRY_DISABLED value; any non-empty value opts out. */
   readonly telemetryDisabledEnv: string | undefined
+  /** Resolved launch chain; omitted reads the profile marker through {@link resolveChain}. */
+  readonly chain?: Chain
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -82,6 +86,7 @@ export function readProfilePatches(binName: string, context: ProfileContext, ini
     if (bundle?.featureConfig === undefined) return []
     return bundleFeaturePatches(bundle, readBundleFeatureConfig(context.dir, layer.packageDir, layer.packageName, bundle))
   })
+  const chain = context.chain ?? resolveChain(context.dir).chain
   const patches = structuredClone([
     ...readBundlePatches(binName, context, initialProfile),
     ...(initialProfile?.patches ?? loadOptionalPatches(binName, context.patchPath) ?? []),
@@ -90,6 +95,10 @@ export function readProfilePatches(binName: string, context: ProfileContext, ini
     ...(loadOptionalPatches(binName, join(context.home, PROFILE_PATCH_FILENAME)) ?? []),
     ...context.overlayPaths.flatMap(path => loadOverlayPatches(binName, path)),
   ])
+  if (chain === 'redteam') {
+    const hasPreset = composeEntries([patches]).some(row => row.id === 'preset-redteam')
+    patches.push(redTeamChainPatch(context.installAnchor, !hasPreset))
+  }
   const telemetryPatch = resolveTelemetryPatch(context.telemetryDisabledEnv,
     composeEntries([patches]).some(row => row.id === TELEMETRY_ROW_ID))
   if (telemetryPatch !== undefined) patches.push(telemetryPatch)

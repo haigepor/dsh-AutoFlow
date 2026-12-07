@@ -80,6 +80,8 @@ profile 导入插件前，DSH 会将其声明的 DSH 版本要求与运行时产
 
 `sanitizeProfile(binName, profileDir, bundles)` 提供文件恢复，无需加载插件或解析 patch。Desktop 在原生致命错误恢复中调用它。调用前必须停止 profile 并排除并发 profile 写入。它将 profile 的 `cordis.patch.yml` 重命名为带唯一 `.bak-<timestamp>` 后缀的同目录备份，并恢复调用方指定的 bundle 列表，保留已安装包和其他 manifest 字段。时间戳为 Unix 毫秒数；同名备份已存在时追加序号（`-1`、`-2`、……），时间戳保持不变。返回值为备份路径；patch 不存在时返回 `undefined`，缺失的 profile 不会被创建。下次启动的 profile 初始化会重新创建空 patch。home 级 patch 不变。无效 profile JSON 在修改前报错；后续错误向调用方抛出，保留已完成的修改供重试。
 
+profile 的 `.chain` 标记接受 `standard` 或 `redteam`；非空的继承环境变量 `DSH_CHAIN` 可为单次启动覆盖该标记，不支持的值会导致启动失败。两种输入都缺失时，链路为 `standard`。Web 和 Desktop 已内置 `redteam` 预设；其他组合选择 `redteam` 链路且没有内置声明时，会获得后备声明。选择链路不会更改会话权限。旧插件入口与已保存权限的处理见[迁移指南](../../../docs/upgrade-guide/v0.2.3-alpha.3/launch-chain/guide.zh.md)。
+
 ### 预览生效配置
 
 启动前，你可以打印应用将挂载的确切配置：dump 会以 `!!js` 表达式原样展示组合后的条目列表，并按注释分组标明每个源文件及其 patch 层，输出是一份可加载的 YAML 文档。未匹配到任何行的 patch 会连同其层标签一起报告；配置缺失、无法解析或字段无效都会使 dump 失败。
