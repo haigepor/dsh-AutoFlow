@@ -13,9 +13,9 @@ const humanApprovalBrand = Symbol('visual-curator-human-approval')
 /** Identity of a Host-created, one-shot operation plan. */
 export type AgentPlanId = Branded<'VisualCurator.AgentPlanId'>
 /** Preset that owns the plan and may apply it. */
-export type AgentMode = 'curator' | 'wallpaper'
+export type AgentMode = 'unified' | 'curator' | 'wallpaper'
 /** Mutations supported by the agent plan protocol. */
-export type AgentOperationKind = 'sourcing-local-start' | 'sourcing-accept-unclear' | 'sourcing-handoff-crop' | 'wallpaper-start' | 'wallpaper-control' | 'wallpaper-preview-review'
+export type AgentOperationKind = 'sourcing-local-start' | 'sourcing-auto-start' | 'sourcing-accept-unclear' | 'sourcing-handoff-crop' | 'wallpaper-start' | 'wallpaper-control' | 'wallpaper-preview-review'
 /** Alias used by business executors. */
 export type AgentPlanKind = AgentOperationKind
 /** Closed JSON values retained in a plan summary. */
@@ -124,7 +124,8 @@ export class CuratorAgentOperations {
   createPlan<TArgs extends object>(input: CreateAgentPlanInput<TArgs>): AgentOperationPlan<TArgs> {
     this.assertActor(input.actor)
     this.pruneExpired()
-    if ((input.mode === 'wallpaper') !== input.kind.startsWith('wallpaper-')) throw new CuratorError('invalid-input', 'agent-plan', 'The operation does not belong to this agent preset.')
+    if (input.mode === 'curator' && input.kind.startsWith('wallpaper-')) throw new CuratorError('invalid-input', 'agent-plan', 'The operation does not belong to this agent preset.')
+    if (input.mode === 'wallpaper' && !input.kind.startsWith('wallpaper-')) throw new CuratorError('invalid-input', 'agent-plan', 'The operation does not belong to this agent preset.')
     const planId = brandString<AgentPlanId>(input.planId ?? randomUUID())
     if (this.plans.has(planId)) throw unavailable()
     const ttl = typeof this.options.planTtlMs === 'function' ? this.options.planTtlMs() : this.options.planTtlMs

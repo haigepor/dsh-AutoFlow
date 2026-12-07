@@ -1,6 +1,6 @@
 /** Deployment configuration has explicit, validated limits; credentials remain references. */
 import Schema from '@deepseek-ai/schemastery'
-import { z } from 'zod'
+import * as z from 'zod'
 import { wallpaperPromptPreparationPolicySchema } from '../shared/wallpaper-generation-brief.ts'
 import { serverQueueSettingsSchema } from '../shared/server-queue.ts'
 import { applyWallpaperRecoveryLimits, wallpaperSettingsSchema, type WallpaperSettings } from '../shared/wallpaper.ts'
@@ -67,6 +67,13 @@ export const limitsSchema = z.object({
   maxPixels: positive.default(80_000_000), maxDimension: positive.default(20_000), previewMaxDimension: positive.default(1280),
   maxStorageBytes: positive.default(4 * 1024 * 1024 * 1024), requestTimeoutMs: positive.default(60_000),
   originalDownloadTimeoutMs: positive.max(900_000).optional(), originalDownloadIdleTimeoutMs: positive.max(300_000).optional(),
+  sourcingDeadlineMs: positive.max(7_200_000).optional(),
+  sourcingPromotionConcurrency: positive.max(8).optional(),
+  sourcingOriginalDownloadAttempts: positive.max(5).optional(),
+  sourcingOriginalDownloadRetryDelayMs: z.number().int().min(0).max(30_000).optional(),
+  sourcingClarityCheckEnabled: z.boolean().optional(),
+  sourcingClarityCropSize: positive.min(128).max(1024).optional(),
+  sourcingClarityMinShortSide: positive.max(8000).optional(),
   maxRedirects: z.number().int().min(0).max(8).default(3), maxResponseBytes: positive.default(4 * 1024 * 1024),
   maxReferenceImages: positive.default(8), maxReferenceBytes: positive.default(20 * 1024 * 1024),
   maxVisionRequestBytes: positive.default(64 * 1024 * 1024), maxVisionOutputTokens: positive.default(4096),
@@ -187,6 +194,10 @@ export function resolveCurrentConfig(input: unknown): CuratorConfig {
   config.limits.imageCatalogFailureTtlMs ??= 30_000
   config.limits.originalDownloadTimeoutMs ??= 300_000
   config.limits.originalDownloadIdleTimeoutMs ??= 60_000
+  config.limits.sourcingDeadlineMs ??= 1_800_000
+  config.limits.sourcingPromotionConcurrency ??= 3
+  config.limits.sourcingOriginalDownloadAttempts ??= 3
+  config.limits.sourcingOriginalDownloadRetryDelayMs ??= 1_500
   config.limits.searchVisualSeedLimit ??= 4
   config.limits.searchRelatedSeedMinSimilarity ??= 0.7
   config.limits.searchRelatedPerSeedLimit ??= 8

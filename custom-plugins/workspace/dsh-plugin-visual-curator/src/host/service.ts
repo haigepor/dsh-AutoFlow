@@ -21,7 +21,7 @@ import { BuiltinSourcingSampleStore, builtinSourcingSample } from './builtin-sou
 import { createHash, randomUUID } from 'node:crypto'
 import { addAbortListener } from 'node:events'
 import { join, resolve } from 'node:path'
-import { z } from 'zod'
+import * as z from 'zod'
 import { openCuratorDomain, type CuratorDomain } from '../domain/curator.ts'
 import { AssetFiles, MediaError } from '../media/index.ts'
 import { CuratorApprovalError, CuratorError } from '../shared/errors.ts'
@@ -242,13 +242,16 @@ export class CuratorService {
     this.experienceValue = new WallpaperExperienceStore(this.domain)
     this.cropTests = new CropTests(this.domain, this.files, () => this.cropTestSessions)
     this.wallpaperValue = new WallpaperWorkflows({ domain: this.domain, files: this.files, engine: this.engine, cropTests: this.cropTests, cropTestSessions: () => this.cropTestSessions, inspectionSessions: () => this.dependencies.inspectionSessions ?? this.wallpaperInspectionSessions, batchAgents: () => this.dependencies.batchAgents ?? this.wallpaperBatchAgents, wallpaperPreparations: new WallpaperPreparations(() => this.wallpaperPreparationSessions, () => this.dependencies.batchAgents ?? this.wallpaperBatchAgents), preparationSessions: () => this.wallpaperPreparationSessions, config: () => this.config, vision: config => this.providers.vision(config), source: config => this.providers.source(config), media: config => this.providers.media(config), ...(this.ctx.llm ? { llm: this.ctx.llm } : {}), ...(this.ctx.attachments ? { attachments: this.ctx.attachments } : {}), skill: () => this.experienceValue!.skill() })
-    this.sourcingValue = new SourcingTasks({ builtinSamples: this.builtinSamples, domain: this.domain, files: this.files, config: () => this.config, vision: config => this.providers.vision(config), unsplash: async config => {
+    this.sourcingValue = new SourcingTasks({ builtinSamples: this.builtinSamples, domain: this.domain, files: this.files, config: () => this.config, scheduler: this.subagentScheduler, vision: config => this.providers.vision(config), unsplash: async config => {
       const accountId = config.source.unsplash.defaultAccountId ?? undefined
       const api = await galleryApi(config, accountId)
       const media = this.dependencies.galleryMedia ?? galleryFactory.unsplashMedia(config)
       return { api, media, accountIdentity: accountId ?? 'public', hasAccount: !!accountId }
-    }, crop: (input, actor, signal) => this.directCropValue!.startSourcing(input, actor, signal), cropApproved: (input, actor, receipt, signal) => this.directCropValue!.startSourcingApproved(input, actor, receipt, signal) })
-    await this.sourcingValue.reconcile()
+    }, crop: (input, actor, signal) => this.directCropValue!.startSourcing(input, actor, signal), cropApproved: (input, actor, receipt, signal) => this.directCropValue!.startSourcingApproved(input, actor, receipt, signal),
+      cropStreamingStart: (input, actor, signal, receipt) => receipt ? this.directCropValue!.startSourcingApproved(input, actor, receipt, signal) : this.directCropValue!.startSourcing(input, actor, signal),
+      cropStreamingAppend: (input, actor, signal) => this.directCropValue!.appendSourcingItem(input, actor, signal),
+      cropStreamingReopen: runId => this.directCropValue!.reopenSourcingIntake(runId),
+      cropStreamingClose: runId => this.directCropValue!.closeSourcingIntake(runId) })
     this.directCropValue = new DirectCropTasks({ reviewSourcing: (stage, image, actor, signal) => this.sourcingValue!.enforce(stage, image, actor, signal), domain: this.domain, files: this.files, engine: this.engine, wallpaper: this.wallpaperValue!, config: () => this.config, stop: async (run, actor) => { await this.cancelWallpaper(run, actor, current => wallpaperCanvasState(this.domain, current).status === 'paused', true) }, cropTestSessions: () => this.cropTestSessions, preparationSessions: () => this.wallpaperPreparationSessions, batchAgents: () => this.dependencies.batchAgents ?? this.wallpaperBatchAgents, ...(this.ctx.llm && typeof this.ctx.llm.listImageModels === 'function' ? { imageModels: async (provider: string, sourceId: string) => {
       if (sourceId) {
         const source = (await this.ctx.llm!.listImageSources(provider)).find(item => item.id === sourceId)
@@ -256,6 +259,8 @@ export class CuratorService {
       }
       return this.ctx.llm!.listImageModels(provider)
     } } : {}) })
+    // Recovery closes any streaming intake left open by an interrupted sourcing run, so it needs both task services.
+    await this.sourcingValue.reconcile()
     this.serverQueueValue = new ServerQueue({ domain: this.domain, files: this.files, engine: this.engine, direct: this.directCropValue, config: () => this.config, credentials: this.ctx.credentials, signal: this.lifetime.signal })
     await this.serverQueueValue.initialize()
     this.lifetime.signal.throwIfAborted()
@@ -590,9 +595,10 @@ export class CuratorService {
   planAgentOperation(mode: AgentMode, kind: AgentOperationKind, raw: Record<string, Json>, actor: DomainActor, signal: AbortSignal): Promise<Json> {
     return this.agentRequest(actor, signal, true, async lifetime => {
       const curator = kind.startsWith('sourcing-')
-      if ((mode === 'curator') !== curator) throw new CuratorError('owner-denied', 'agent-plan', 'This operation belongs to another preset mode.')
+      if (mode === 'curator' && !curator) throw new CuratorError('owner-denied', 'agent-plan', 'This operation belongs to another preset mode.')
+      if (mode === 'wallpaper' && !kind.startsWith('wallpaper-')) throw new CuratorError('owner-denied', 'agent-plan', 'This operation belongs to another preset mode.')
       const planId = randomUUID()
-      const args = { ...raw, ...(['sourcing-local-start', 'sourcing-handoff-crop', 'wallpaper-start', 'wallpaper-preview-review'].includes(kind) ? { operationId: planId } : {}) }
+      const args = { ...raw, ...(['sourcing-local-start', 'sourcing-auto-start', 'sourcing-handoff-crop', 'wallpaper-start', 'wallpaper-preview-review'].includes(kind) ? { operationId: planId } : {}) }
       const inspection = await this.inspectAgentPlan(kind, args, actor, lifetime)
       const plan = this.agentOperations.createPlan({ planId, actor, mode, kind, args, snapshotDigest: inspection.snapshotDigest, summary: inspection.summary,
         approvalReason: `Visual Curator ${kind}: ${JSON.stringify(inspection.summary)}. Operation ${planId}.`,
@@ -604,6 +610,7 @@ export class CuratorService {
   private async inspectAgentPlan(kind: AgentOperationKind, args: Record<string, Json>, actor: DomainActor, signal: AbortSignal): Promise<{ summary: Json; snapshotDigest: string }> {
     switch (kind) {
       case 'sourcing-local-start': return await this.sourcingValue!.inspectLocalStartPlan(args, actor)
+      case 'sourcing-auto-start': return await this.sourcingValue!.inspectAutoStartPlan(args, actor)
       case 'sourcing-accept-unclear': return this.sourcingValue!.inspectAcceptUnclearPlan(args, actor)
       case 'sourcing-handoff-crop': return this.sourcingValue!.inspectHandoffPlan(args, actor)
       case 'wallpaper-start': return await this.directCropValue!.inspectLocalStartPlan(args, actor, signal)
@@ -633,6 +640,7 @@ export class CuratorService {
     const args = plan.frozenArgs
     switch (plan.kind) {
       case 'sourcing-local-start': return await this.sourcingValue!.startLocalApproved(args, actor, receipt, signal)
+      case 'sourcing-auto-start': return await this.sourcingValue!.startAutoApproved(args, actor, receipt, signal)
       case 'sourcing-accept-unclear': return await this.sourcingValue!.acceptUnclearApproved(args, actor, receipt, signal)
       case 'sourcing-handoff-crop': return await this.sourcingValue!.handoffCropApproved(args, actor, receipt, signal)
       case 'wallpaper-start': return toJson(await this.directCropValue!.startLocalApproved(args, actor, receipt, signal))

@@ -1,5 +1,5 @@
 /** Editable sourcing criteria and fixed exact-image admission checks. */
-import { z } from 'zod'
+import * as z from 'zod'
 
 const label = z.string().trim().min(1).max(160)
 const guidance = z.string().trim().max(2000)
@@ -96,11 +96,44 @@ export const sourcingAdaptationSchema = z.strictObject({ potential: sourcingPote
 export type SourcingAdaptation = z.infer<typeof sourcingAdaptationSchema>
 /** Original image-version IDs bind the guidance to the exact reviewed images. */
 export const sourcingNotesSchema = z.record(z.string().min(1), sourcingAdaptationSchema)
-/** Saved reviews from earlier runs can lack composition guidance. */
-export const sourcingReviewSchema = z.strictObject({ policy: sourcingPolicyReviewSchema, style: observationSchema, adaptation: sourcingAdaptationSchema.optional() })
+/** Composition guidance keyed by image-version ID. */
+export type SourcingNotes = z.infer<typeof sourcingNotesSchema>
+/** Clarity failure categories observed at 100% original pixel scale. */
+export const sourcingClarityIssueSchema = z.enum([
+  'low-resolution', 'out-of-focus', 'motion-blur', 'haze-glare', 'heavy-noise', 'compression', 'soft-detail',
+])
+/** Specific 100% pixel clarity defect category. */
+export type SourcingClarityIssue = z.infer<typeof sourcingClarityIssueSchema>
+/** Pixel-level 100% sharpness and detail assessment on the full-resolution original. */
+export const sourcingClaritySchema = z.strictObject({
+  decision: z.enum(['pass', 'fail', 'unclear']),
+  issue: sourcingClarityIssueSchema.optional(),
+  evidence,
+})
+/** Original-pixel clarity review decision and visible detail evidence. */
+export type SourcingClarity = z.infer<typeof sourcingClaritySchema>
+/** Saved 100% unscaled crop patch metadata shown in the candidate inspector. */
+export const sourcingClarityCropSchema = z.strictObject({
+  image: z.string().min(1),
+  label: z.enum(['primary-focus', 'secondary-detail']),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  rect: z.strictObject({ x: z.number().min(0).max(1), y: z.number().min(0).max(1), width: z.number().gt(0).max(1), height: z.number().gt(0).max(1) }),
+})
+/** Saved 100% unscaled crop patch exposed to the browser. */
+export type SourcingClarityCropView = z.infer<typeof sourcingClarityCropSchema>
+/** Saved reviews from earlier runs can lack composition guidance or original clarity checks. */
+export const sourcingReviewSchema = z.strictObject({
+  policy: sourcingPolicyReviewSchema,
+  style: observationSchema,
+  adaptation: sourcingAdaptationSchema.optional(),
+  clarity: sourcingClaritySchema.optional(),
+})
 /** Every new review assesses 9:16 feasibility, clothing and style independently. */
 export const sourcingReviewOutputSchema = sourcingReviewSchema.required({ adaptation: true })
-/** Rule and style observations for one exact input. */
+/** Original-stage reviews with 100% crops also report pixel-level clarity. */
+export const sourcingReviewOriginalOutputSchema = sourcingReviewOutputSchema.required({ clarity: true })
+/** Rule, style, adaptation and optional 100% clarity observations for one exact input. */
 export type SourcingReview = z.infer<typeof sourcingReviewSchema>
 
 /** The reviewer stage identifies which image was actually sent to vision. */
@@ -126,17 +159,22 @@ export const sourcingRetrievalNoticeSchema = z.enum(['visual-fallback-keyword', 
 /** Recoverable retrieval limitation displayed with the run. */
 export type SourcingRetrievalNotice = z.infer<typeof sourcingRetrievalNoticeSchema>
 /** Candidate state returned by the Host. */
-export const sourcingStatusSchema = z.enum(['pending', 'passed', 'blocked', 'style-rejected', 'needs-review', 'error'])
+export const sourcingStatusSchema = z.enum(['pending', 'passed', 'low-clarity', 'blocked', 'style-rejected', 'needs-review', 'error'])
 /** Candidate state derived from Host observations. */
 export type SourcingStatus = z.infer<typeof sourcingStatusSchema>
+/** Streaming crop admission run by the Host after a live source passes review. */
+export const sourcingCropStageSchema = z.enum(['promoting', 'original-reviewing', 'queued-crop', 'promotion-failed'])
+/** Stage reached by one candidate in the linked streaming crop batch. */
+export type SourcingCropStage = z.infer<typeof sourcingCropStageSchema>
 
-/** @param review Exact-image observations. @param styleAccepted Whether the owner accepted an unclear style result. @returns The candidate state, with any rule failure taking precedence. */
-export function sourcingStatus(review: SourcingReview, styleAccepted = false): SourcingStatus {
+/** @param review Exact-image observations. @param styleAccepted Whether the owner accepted an unclear style result. @param clarityAccepted Whether the owner overrode a low-clarity result. @returns The candidate state, with any rule failure taking precedence, definite style or adaptation rejection next, unclear checks next, and unaccepted original clarity failure classified as `low-clarity`. */
+export function sourcingStatus(review: SourcingReview, styleAccepted = false, clarityAccepted = false): SourcingStatus {
   const rules = sourcingRuleIds.map(rule => review.policy[rule].decision)
   if (rules.includes('fail')) return 'blocked'
-  if (rules.includes('unclear')) return 'needs-review'
   if (review.style.decision === 'fail' || review.adaptation?.potential === 'unsuitable') return 'style-rejected'
+  if (rules.includes('unclear')) return 'needs-review'
   if (review.style.decision === 'unclear' && !styleAccepted) return 'needs-review'
+  if (review.clarity && review.clarity.decision !== 'pass' && !clarityAccepted) return 'low-clarity'
   return 'passed'
 }
 
@@ -171,7 +209,9 @@ export const sourcingCandidateSchema = z.strictObject({
   createdAt: z.iso.datetime().optional(), reviewedAt: z.iso.datetime().optional(),
   preview: z.string().optional(), reviewImage: z.string().optional(), photographer: label.optional(), photographerUrl: z.url().optional(), photoUrl: z.url().optional(),
   review: sourcingReviewSchema.optional(), reviewStage: sourcingStageSchema.optional(), styleAccepted: z.boolean().optional(),
+  clarityAccepted: z.boolean().optional(), clarityCrops: z.array(sourcingClarityCropSchema).max(2).optional(),
   issue: z.string().optional(), retrievalSource: sourcingRetrievalSourceSchema.optional(), canFindRelated: z.boolean().optional(), canStartRelated: z.boolean().optional(),
+  cropStage: sourcingCropStageSchema.optional(), cropIssue: z.string().optional(),
 })
 /** Candidate with the current exact-image observations. */
 export type SourcingCandidate = z.infer<typeof sourcingCandidateSchema>
@@ -204,6 +244,7 @@ export const sourcingRunSchema = z.strictObject({
   relatedSource: z.strictObject({ runId: id.brand<'SourcingRunId'>(), candidateId: id.brand<'SourcingCandidateId'>(), name: label }).optional(),
   activity: sourcingActivitySchema.optional(),
   issue: z.string().optional(),
+  autoCrop: z.boolean().optional(), autoCropRunId: z.string().min(1).optional(), autoCropIssue: z.string().optional(),
 })
 /** Workbench projection for one run. */
 export type SourcingRun = z.infer<typeof sourcingRunSchema>

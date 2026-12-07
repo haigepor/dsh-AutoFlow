@@ -1,7 +1,7 @@
 /** Conversational tools for the two built-in Visual Curator presets. */
 import type { Context } from '@deepseek-ai/cordis'
 import { randomUUID } from 'node:crypto'
-import { z } from 'zod'
+import * as z from 'zod'
 import { ToolArgsError, ToolContextUnavailableError, type ToolRunContext, type ToolCallKind } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from './plugin.ts'
@@ -16,8 +16,8 @@ import { directCropStartSchema, previewQualityReviewStartSchema } from '../share
 export const name = 'visual-curator-agent'
 /** Required profile provider and preset-scoped tool registry. */
 export const inject = ['visualCurator', 'tools']
-/** Each built-in preset selects one tool catalog. */
-export const Config = z.strictObject({ mode: z.enum(['curator', 'wallpaper']) })
+/** Each built-in preset selects one tool catalog; `unified` registers both. */
+export const Config = z.strictObject({ mode: z.enum(['unified', 'curator', 'wallpaper']).default('unified') })
 
 const workflowTools = ['read', 'read_image', 'skill', 'job_output', 'job_list', 'job_kill', 'todo_write', 'ask_user_question']
 const empty = z.strictObject({})
@@ -32,6 +32,8 @@ const start = z.strictObject({
   orientation: sourcingOrientationSchema.optional(), searchMode: sourcingSearchModeSchema.optional(),
   allowDuplicates: z.boolean().optional(), seedImageId: id.optional(),
   targetPassedCount: sourcingRunSchema.shape.targetPassedCount,
+  /** Online sources admit reviewed originals into one streaming crop batch after a single approval. */
+  autoCrop: z.boolean().optional(),
   files: z.array(file).min(1).optional(),
 }).superRefine((args, ctx) => {
   if (args.mode === 'local' && !args.files?.length) ctx.addIssue({ code: 'custom', path: ['files'], message: 'Local sourcing requires files.' })
@@ -86,16 +88,17 @@ export function apply(ctx: Context, config: z.infer<typeof Config>): void {
   tool('vc_status', 'Read Visual Curator readiness, model names and limits. Setup and native exports are available in the workbench; no credentials or endpoints are returned.', empty, 'read', (_args, exec) => service.getAgentStatus(actor(exec), exec.signal))
   tool('vc_local_files_list', 'List image metadata at an explicit local file or folder path. Does not import bytes. Continue with nextOffset; choose files before proposing an import.', z.strictObject({ path: id, kind: z.enum(['file', 'folder']), offset, limit: z.number().int().positive().optional() }), 'read', (args, exec) => service.listAgentLocalFiles(args, actor(exec), exec.signal))
   tool('vc_operation_apply', 'Apply a plan returned by this preset in this Session. Requests DSH human approval, rechecks current files and task revisions, and consumes the plan once. Never claim execution before this succeeds; recreate expired or changed plans.', z.strictObject({ planId: z.uuid() }), 'execute', (args, exec) => service.applyAgentPlan(mode, args.planId, exec, ctx.get('approval')))
-  if (mode === 'curator') {
+  if (mode === 'curator' || mode === 'unified') {
     tool('vc_sourcing_skills', 'Read saved sourcing Skills and their exact criteria. Select a returned skillId; use its criteria for search and pixel review.', page, 'read', (args, exec) => service.readAgentSourcing('skills', jsonArgs(args), actor(exec), exec.signal))
     tool('vc_sourcing_runs', 'List sourcing tasks or read a candidate page for id. Copy returned cursors and IDs. Distinguish pixel-review failures from request errors; do not call pending images accepted.', page.extend({ id: id.optional() }), 'read', (args, exec) => service.readAgentSourcing('runs', jsonArgs(args), actor(exec), exec.signal))
     tool('vc_sourcing_history', 'Read a bounded page of saved candidate review history. No changes to deduplication or stored images.', sourcingHistoryListInputSchema, 'read', (args, exec) => service.readAgentSourcing('history', jsonArgs(args), actor(exec), exec.signal))
-    tool('vc_sourcing_start', 'Start online sourcing with mode unsplash-api, or propose local image screening with mode local. Local imports return an approval plan, not a started task. Uses saved Skill criteria and exact-image reviews; a launch receipt is not a successful image review.', start, 'search', (args, exec) => args.mode === 'local' ? plan('sourcing-local-start', args, exec) : service.runAgentSourcing('start', jsonArgs({ ...args, operationId: randomUUID() }), actor(exec), exec.signal))
+    tool('vc_sourcing_start', 'Start online sourcing with mode unsplash-api, or propose a local import with mode local. Local imports return an approval plan. With autoCrop true, online sourcing returns an approval plan that admits every original its review confirms into one streaming crop batch owned by the Host. A launch receipt is not a successful image review.', start, 'search', (args, exec) => args.mode === 'local' || args.autoCrop === true ? plan(args.mode === 'local' ? 'sourcing-local-start' : 'sourcing-auto-start', args, exec) : service.runAgentSourcing('start', jsonArgs({ ...args, operationId: randomUUID() }), actor(exec), exec.signal))
     tool('vc_sourcing_more', 'Continue one sourcing task: more fetches another page, related uses a returned candidate, new-related starts a distinct related task. Never invent candidate IDs or restart an unchanged completed search automatically.', more, 'search', (args, exec) => service.runAgentSourcing('more', jsonArgs({ ...args, ...(args.kind === 'new-related' ? { operationId: randomUUID() } : {}) }), actor(exec), exec.signal))
     tool('vc_sourcing_stop', 'Stop one sourcing task by its returned id. Preserves saved candidates and reports.', runKey, 'execute', (args, exec) => service.runAgentSourcing('stop', args, actor(exec), exec.signal))
     tool('vc_sourcing_accept_unclear', 'Propose accepting an unclear style review for one candidate. Policy failures remain blocked. Present the plan and use vc_operation_apply for human confirmation.', candidate, 'read', (args, exec) => plan('sourcing-accept-unclear', args, exec))
     tool('vc_sourcing_handoff_crop', 'Propose acquiring reviewed originals and handing selected candidate IDs to a named crop batch. Requires human approval; original-image review still applies before crop work.', runKey.extend({ name: z.string().trim().min(1).max(160), candidateIds: z.array(id).min(1).max(200) }), 'read', (args, exec) => plan('sourcing-handoff-crop', args, exec))
-  } else {
+  }
+  if (mode === 'wallpaper' || mode === 'unified') {
     tool('vc_wallpaper_batches', 'Read a page of visible wallpaper source batches. Specify runId for a particular batch; continue with returned pagination information.', z.strictObject({ offset, runId: id.optional() }), 'read', (args, exec) => service.readAgentWallpaper('batches', args, actor(exec), exec.signal))
     tool('vc_wallpaper_read', 'Read composition, crop, expansion and review results for a sourceRunId and optional execution runId. Saved status, not a launch receipt, establishes completion.', z.strictObject({ sourceRunId: id, runId: id.optional(), offset, limit: z.number().int().positive().optional() }), 'read', (args, exec) => service.readAgentWallpaper('read', args, actor(exec), exec.signal))
     tool('vc_wallpaper_start', 'Propose a named wallpaper batch from explicit local original files. Returns a plan with route and processing details; use vc_operation_apply after presenting it for human approval.', localStart, 'read', (args, exec) => plan('wallpaper-start', args, exec))

@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { assertHumanApproval, type HumanApprovalReceipt } from './agent-operations.ts'
 import { setTimeout as waitForRetry } from 'node:timers/promises'
-import { z } from 'zod'
+import * as z from 'zod'
 import type { JobRegistry, JobHandle, JobOutcome } from '@deepseek-ai/dsh-jobs'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { LlmError } from '@deepseek-ai/dsh-llm'
@@ -444,21 +444,21 @@ export class RunEngine {
    * @param operationId Stable admission identity. @param inheritedBudgetFrom Authorized predecessor whose limits and continuation identity must match.
    * @returns Accepted or previously accepted task.
    */
-  create(spec: ExecutionSpec, actor: DomainActor, worker: Worker, operationId: string = randomUUID(), inheritedBudgetFrom?: string): Promise<RunRecord> {
-    return this.createAuthorized(spec, actor, worker, operationId, inheritedBudgetFrom)
+  create(spec: ExecutionSpec, actor: DomainActor, worker: Worker, operationId: string = randomUUID(), inheritedBudgetFrom?: string, initialCheckpoint?: Record<string, Json>): Promise<RunRecord> {
+    return this.createAuthorized(spec, actor, worker, operationId, inheritedBudgetFrom, undefined, initialCheckpoint)
   }
-  /** @param spec Frozen inputs and limits. @param actor Original authenticated caller. @param receipt Human approval for this profile. @param worker Processing implementation. @param operationId Stable admission identity; omission creates a new identity. @param inheritedBudgetFrom Settled predecessor retaining its budget; omission starts a new budget. @returns Accepted profile-owned task. */
-  createApproved(spec: ExecutionSpec, actor: DomainActor, receipt: HumanApprovalReceipt, worker: Worker, operationId: string = randomUUID(), inheritedBudgetFrom?: string): Promise<RunRecord> {
+  /** @param spec Frozen inputs and limits. @param actor Original authenticated caller. @param receipt Human approval for this profile. @param worker Processing implementation. @param operationId Stable admission identity; omission creates a new identity. @param inheritedBudgetFrom Settled predecessor retaining its budget; omission starts a new budget. @param initialCheckpoint Checkpoint committed with the first Run record before dispatch. @returns Accepted profile-owned task. */
+  createApproved(spec: ExecutionSpec, actor: DomainActor, receipt: HumanApprovalReceipt, worker: Worker, operationId: string = randomUUID(), inheritedBudgetFrom?: string, initialCheckpoint?: Record<string, Json>): Promise<RunRecord> {
     assertHumanApproval(receipt, { actor, profileId: this.repository.profileId })
-    return this.createAuthorized(spec, actor, worker, operationId, inheritedBudgetFrom, receipt)
+    return this.createAuthorized(spec, actor, worker, operationId, inheritedBudgetFrom, receipt, initialCheckpoint)
   }
-  private createAuthorized(spec: ExecutionSpec, actor: DomainActor, worker: Worker, operationId: string, inheritedBudgetFrom?: string, receipt?: HumanApprovalReceipt): Promise<RunRecord> {
+  private createAuthorized(spec: ExecutionSpec, actor: DomainActor, worker: Worker, operationId: string, inheritedBudgetFrom?: string, receipt?: HumanApprovalReceipt, initialCheckpoint?: Record<string, Json>): Promise<RunRecord> {
     if (this.closed) return Promise.reject(new CuratorError('capability-unavailable', 'run-start', 'The plugin is stopping.'))
-    const task = this.admissions.then(() => this.createNow(spec, actor, worker, operationId, inheritedBudgetFrom, receipt))
+    const task = this.admissions.then(() => this.createNow(spec, actor, worker, operationId, inheritedBudgetFrom, receipt, initialCheckpoint))
     this.admissions = task.then(() => {}, () => {})
     return task
   }
-  private async createNow(spec: ExecutionSpec, actor: DomainActor, worker: Worker, operationId: string, inheritedBudgetFrom?: string, receipt?: HumanApprovalReceipt): Promise<RunRecord> {
+  private async createNow(spec: ExecutionSpec, actor: DomainActor, worker: Worker, operationId: string, inheritedBudgetFrom?: string, receipt?: HumanApprovalReceipt, initialCheckpoint?: Record<string, Json>): Promise<RunRecord> {
     if (this.closed) throw new CuratorError('capability-unavailable', 'run-start', 'The plugin is stopping.')
     if (actor.kind === 'agent' && !actor.sessionId) throw new CuratorError('owner-denied', 'run-start', 'Agent tasks require their Session.')
     if (receipt) assertHumanApproval(receipt, { actor, profileId: this.repository.profileId })
@@ -473,7 +473,7 @@ export class RunEngine {
     const predecessor = inheritedBudgetFrom ? this.readAuthorized(inheritedBudgetFrom, actor, receipt) : undefined
     if (predecessor && (spec.input.continuationOf !== predecessor.id || ['created', 'running', 'pausing', 'cancelling'].includes(predecessor.status) || contentDigest(specOf(predecessor).config.limits) !== contentDigest(spec.config.limits) || taskTiming(specOf(predecessor)) !== taskTiming(spec))) throw new CuratorError('constraint-conflict', 'run-start', 'The continuation must retain its settled predecessor and frozen budget policy.')
     const initialBudget = predecessor ? dataOf(predecessor).budget : undefined
-    const run = runSchema.parse({ schemaVersion: 1, profileId: actor.profileId, id, createdAt: now, kind: 'run', owner: !receipt && actor.sessionId ? { kind: 'session', sessionId: actor.sessionId } : { kind: 'profile' }, revision: 1, status: 'created', stage: null, spec: toJson(spec), data: toJson({ attemptId: randomUUID(), attempts: 1, budget: new BudgetLedger(spec.config.limits, initialBudget, Date.now, taskTiming(spec), modelCallLimit(spec)).snapshot(), checkpoint: {}, counts: {}, warnings: [], resultIds: [], requestIds: [], ...(spec.kind === 'search' && (spec.fixed.workflowExecution === true || spec.fixed.searchAgentBatch !== undefined) || (spec.input.workflow === 'wallpaper-v1' || spec.input.workflow === 'wallpaper-direct-v1') || spec.fixed.wallpaperLearning === true ? { autoResume: true } : {}) }) })
+    const run = runSchema.parse({ schemaVersion: 1, profileId: actor.profileId, id, createdAt: now, kind: 'run', owner: !receipt && actor.sessionId ? { kind: 'session', sessionId: actor.sessionId } : { kind: 'profile' }, revision: 1, status: 'created', stage: null, spec: toJson(spec), data: toJson({ attemptId: randomUUID(), attempts: 1, budget: new BudgetLedger(spec.config.limits, initialBudget, Date.now, taskTiming(spec), modelCallLimit(spec)).snapshot(), checkpoint: toJson(initialCheckpoint ?? {}), counts: {}, warnings: [], resultIds: [], requestIds: [], ...(spec.kind === 'search' && (spec.fixed.workflowExecution === true || spec.fixed.searchAgentBatch !== undefined) || (spec.input.workflow === 'wallpaper-v1' || spec.input.workflow === 'wallpaper-direct-v1') || spec.fixed.wallpaperLearning === true ? { autoResume: true } : {}) }) })
     await this.repository.commit({ aggregateId: `run:${id}`, expectedRevision: 0, operationId: id, request: run, records: [run], state: { runId: id, presentationUpdatedAt: now } })
     this.onCommitted?.(run)
     if (this.closed) {
@@ -484,6 +484,42 @@ export class RunEngine {
     catch (error) { await this.update(id, old => ({ run: { ...old, status: 'failed', data: toJson({ ...dataOf(old), error: safeFailure(error) }) } })); throw error }
     await this.chains.get(id)
     return this.repository.get('run', id)!
+  }
+  /** Mutate the saved checkpoint inside the Run's serial writer so a live worker never overwrites it.
+   * @param id Saved task identity.
+   * @param mutate Checkpoint transformer; returning undefined keeps the committed checkpoint.
+   * @returns The committed Run after the transform.
+   */
+  async updateCheckpoint(id: string, mutate: (checkpoint: Record<string, Json>, run: RunRecord) => Record<string, Json> | undefined): Promise<RunRecord> {
+    await this.update(id, old => {
+      const data = dataOf(old), next = mutate(data.checkpoint, old)
+      return next === undefined ? { run: old } : { run: { ...old, data: toJson({ ...data, checkpoint: next }) } }
+    })
+    return this.repository.get('run', id)!
+  }
+  /** Requeue a settled direct-crop batch that must accept more originals.
+   * @param id Saved batch identity.
+   * @param worker Batch worker; the saved checkpoint and budget stay frozen.
+   * @returns The current Run; a batch that is already active or not completed is untouched.
+   */
+  reopenForStreamingIntake(id: string, worker: Worker): Promise<RunRecord> {
+    const task = this.admissions.then(async () => {
+      if (this.closed || this.stopIntents.has(id)) throw new CuratorError('capability-unavailable', 'run-resume', 'The plugin is stopping.')
+      const run = this.repository.get('run', id)
+      if (!run) throw new CuratorError('reference-unavailable', 'run-resume', 'The saved task is unavailable.')
+      if (run.status !== 'completed') return run
+      await this.update(id, old => {
+        if (old.status !== 'completed') return { run: old }
+        const data = dataOf(old), { error: _error, ...rest } = data
+        return { run: { ...old, status: 'created', outcome: undefined, data: toJson({ ...rest, autoResume: true, attempts: data.attempts + 1, attemptId: randomUUID() }) } }
+      })
+      const reopened = this.repository.get('run', id)!
+      if (reopened.status !== 'created') return reopened
+      await this.enqueue(reopened, worker)
+      return this.repository.get('run', id)!
+    })
+    this.admissions = task.then(() => {}, () => {})
+    return task
   }
   private schedule(saved: RunRecord, worker: Worker): void {
     const controller = new AbortController(), spec = specOf(saved)

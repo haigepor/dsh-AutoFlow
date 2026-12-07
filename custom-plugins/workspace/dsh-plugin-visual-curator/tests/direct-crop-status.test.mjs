@@ -412,13 +412,15 @@ test('the failed manual inspection displays its own result and accepts another i
   assert.deepEqual(control.events, [{ details: 'detail' }, { recover: 1 }])
 }))
 
-test('the task bar keeps image retry visible and moves secondary actions into the menu',async()=>fixture(async rendered=>{
+test('the task bar keeps image retry visible and moves secondary actions into the 3-group menu',async()=>fixture(async rendered=>{
  const control=controller(),components=createWallpaperCanvas(React,ui)
  control.replaceImage=()=>control.events.push({replace:control.item.imageVersionId})
  control.cancelImage=()=>control.events.push({cancel:control.item.imageVersionId})
+ control.replanCurrentImage=()=>control.events.push({replanImage:control.item.imageVersionId})
+ control.replanUnresolvedImages=()=>control.events.push({replanUnresolved:true})
  control.item.status='technical-failed';control.item.failedStep='rendering';control.attempt.checks=[];control.attempt.plan.uncertainties=[]
  control.recover=revision=>control.events.push({recover:revision})
- const paint=()=>act(async()=>rendered.render(React.createElement(components.TaskStatus,{control,t:key=>zh[key]})))
+ const paint=()=>act(async()=>rendered.render(React.createElement(components.TaskStatus,{control,t:key=>zh[key],debugActions:[{id:'main-session',label:zh.wallpaperOpenMainSession,onSelect:()=>control.events.push({mainSession:true})}]})))
  await paint()
  const buttons=()=>[...document.querySelectorAll('.vc-direct-task-actions button')]
  const button=label=>buttons().find(node=>node.textContent===label)
@@ -427,19 +429,32 @@ test('the task bar keeps image retry visible and moves secondary actions into th
  assert.deepEqual(buttons().map(node=>node.textContent),[expected.recovery.retry,zh.wallpaperMoreActions])
  assert.deepEqual(control.events,[])
  await act(async()=>button(expected.recovery.retry).click())
- for(const label of [zh.wallpaperReplaceImage,zh.wallpaperCancelImage,zh.wallpaperCancelAllImages]){
+ await openMenu()
+ assert.equal(entry(zh.directCropInspect),undefined,'Redundant inspect reason item is removed from the menu')
+ assert.equal(entry(zh.wallpaperStopBatch),undefined,'Settled batches hide the stop-batch action')
+ assert.deepEqual([...document.querySelectorAll('[role="menuitem"]')].map(node=>node.textContent),[
+  zh.wallpaperRetryCurrentImage,zh.wallpaperReplaceImage,zh.wallpaperSkipImage,
+  zh.wallpaperRetryUnresolvedImages,
+  zh.wallpaperOpenMainSession,zh.wallpaperExperience,
+ ])
+ await openMenu()
+ for(const label of [zh.wallpaperRetryCurrentImage,zh.wallpaperReplaceImage,zh.wallpaperSkipImage,zh.wallpaperRetryUnresolvedImages,zh.wallpaperOpenMainSession]){
   await openMenu()
   await act(async()=>entry(label).click())
  }
- assert.deepEqual(control.events,[{recover:1},{replace:'source'},{cancel:'source'},{command:'cancel'}])
+ assert.deepEqual(control.events,[{recover:1},{replanImage:'source'},{replace:'source'},{cancel:'source'},{replanUnresolved:true},{mainSession:true}])
 
  control.value.status='running';await paint()
  assert.deepEqual(buttons().map(node=>node.textContent),[expected.recovery.retry,zh.wallpaperPause,zh.wallpaperMoreActions])
  assert.equal(button(expected.recovery.retry).disabled,false)
  await openMenu()
+ assert.equal(entry(zh.wallpaperRetryCurrentImage),undefined)
  assert.equal(entry(zh.wallpaperReplaceImage),undefined)
- assert.equal(entry(zh.wallpaperCancelImage),undefined)
- await openMenu()
+ assert.equal(entry(zh.wallpaperSkipImage),undefined)
+ assert.equal(entry(zh.wallpaperRetryUnresolvedImages),undefined)
+ assert.ok(entry(zh.wallpaperStopBatch),'Running batches expose stop-batch in the menu')
+ await act(async()=>entry(zh.wallpaperStopBatch).click())
+ assert.deepEqual(control.events.at(-1),{command:'cancel'})
 
  control.item.status='planning';delete control.item.failedStep;await paint()
  assert.deepEqual(buttons().map(node=>node.textContent),[zh.wallpaperPause,zh.wallpaperMoreActions])
@@ -447,6 +462,22 @@ test('the task bar keeps image retry visible and moves secondary actions into th
  assert.equal(button(zh.wallpaperPause),undefined)
  await act(async()=>button(zh.wallpaperResume).click())
  assert.deepEqual(control.events.at(-1),{command:'resume'})
+}))
+
+test('a framing-conflict needs-review image exposes primary retry-current-image action directly in the toolbar',async()=>fixture(async rendered=>{
+ const control=controller(),{TaskStatus}=createWallpaperCanvas(React,ui)
+ control.replanCurrentImage=()=>control.events.push({replanImage:control.item.imageVersionId})
+ control.value.status='completed'
+ control.item.status='needs-review'
+ control.item.failedStep='planning'
+ control.item.attempts=[]
+ control.attempt=undefined
+ control.item.framingConflict={version:'source-framing-review-v1',observation:{version:1,imageVersionId:'source',mode:'single',subject:'Portrait',evidence:'Tight',priorities:[],anchors:[],truncations:[],uncertainties:[],regions:[],objectRoles:[],sourceMedium:'photograph',reason:'Tight'},diagnostics:{version:'source-framing-conflict-v1',edges:['left','right','bottom'],minimumScale:0.46,maximumScale:0.41,limits:[]},resolution:'blocked',inspection:{requestId:'r:framing:1',status:'resolved',detailIds:['d1'],reason:'Confirmed'}}
+ await act(async()=>rendered.render(React.createElement(TaskStatus,{control,t:key=>zh[key]})))
+ const buttons=[...document.querySelectorAll('.vc-direct-task-actions button')]
+ assert.deepEqual(buttons.map(node=>node.textContent),[zh.wallpaperRetryCurrentImage,zh.wallpaperMoreActions])
+ await act(async()=>buttons[0].click())
+ assert.deepEqual(control.events,[{replanImage:'source'}])
 }))
 
 test('the compact image bar keeps quality and controls while batch metrics open without starting work',async()=>fixture(async rendered=>{
@@ -486,9 +517,12 @@ test('a settled run with unresolved evidence stays attention and offers diagnost
  assert(summary.textContent.includes(expected.hint))
  assert(!summary.textContent.includes(zh.workflowPhaseCompleted))
  assert.equal(control.events.length,0)
+ control.replanCurrentImage=()=>control.events.push({replanImage:control.item.imageVersionId})
+ await paint()
  await act(async()=>button(zh.wallpaperMoreActions).click())
- await act(async()=>[...document.querySelectorAll('[role="menuitem"]')].find(node=>node.textContent===zh.directCropInspect).click())
- assert.deepEqual(control.events,[{details:'planning'}])
+ assert.equal([...document.querySelectorAll('[role="menuitem"]')].find(node=>node.textContent===zh.directCropInspect),undefined)
+ await act(async()=>[...document.querySelectorAll('[role="menuitem"]')].find(node=>node.textContent===zh.wallpaperRetryCurrentImage).click())
+ assert.deepEqual(control.events,[{replanImage:'source'}])
  control.value.status='running';await paint()
  assert.equal(summary.dataset.phase,'running')
  await act(async()=>button(zh.wallpaperPause).click())

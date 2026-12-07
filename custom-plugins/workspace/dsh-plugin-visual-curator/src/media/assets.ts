@@ -157,18 +157,44 @@ export class AssetFiles {
       const normalized = await sharp(bytes, { limitInputPixels: this.limits.maxPixels }).autoOrient().toColourspace('srgb').png().toBuffer({ resolveWithObject: true })
       const preview = await sharp(normalized.data, { limitInputPixels: this.limits.maxPixels }).resize({ width: this.limits.previewMaxDimension, height: this.limits.previewMaxDimension, fit: 'inside', withoutEnlargement: true }).webp({ lossless: true }).toBuffer({ resolveWithObject: true })
       checkCancelled(signal)
-      const originalBlob = await this.put(bytes, mime, signal)
-      const normalizedBlob = await this.put(normalized.data, 'image/png', signal)
-      const previewBlob = await this.put(preview.data, 'image/webp', signal)
+      const [originalBlob, normalizedBlob, previewBlob] = await this.putBatch([
+        { bytes, mime }, { bytes: normalized.data, mime: 'image/png' }, { bytes: preview.data, mime: 'image/webp' },
+      ], signal)
       checkCancelled(signal)
       return {
-        originalBlob,
-        normalized: { blob: normalizedBlob, width: normalized.info.width, height: normalized.info.height, sourceOrientation, processorVersion: this.processorVersion, colorSpace: 'srgb' },
-        preview: { blob: previewBlob, width: preview.info.width, height: preview.info.height, sourceOrientation, processorVersion: this.processorVersion, colorSpace: 'srgb' },
+        originalBlob: originalBlob!,
+        normalized: { blob: normalizedBlob!, width: normalized.info.width, height: normalized.info.height, sourceOrientation, processorVersion: this.processorVersion, colorSpace: 'srgb' },
+        preview: { blob: previewBlob!, width: preview.info.width, height: preview.info.height, sourceOrientation, processorVersion: this.processorVersion, colorSpace: 'srgb' },
       }
     } catch (error) {
       if (error instanceof MediaError) throw error
       throw invalidInput('The image could not be decoded safely.')
+    }
+  }
+
+  /** Verify and store one bounded preview copy for sourcing review.
+   * @param input Downloaded preview bytes; input is copied before asynchronous work.
+   * @param declaredMime Optional HTTP MIME; absent uses verified magic and decoder format.
+   * @param signal Optional cancellation; absent allows completion.
+   * @returns One immutable file shared by the original, normalized and preview references. Pixels stay in their source encoding whenever no EXIF rotation is required, so a review copy costs the downloaded bytes instead of a lossless PNG expansion.
+   */
+  async importPreviewBytes(input: Uint8Array, declaredMime?: string, signal?: AbortSignal): Promise<ImportedFiles> {
+    try {
+      const { bytes, mime, metadata } = await this.checkedRaster(input, declaredMime, signal)
+      const sourceOrientation = metadata.orientation ?? 1, geometry = { sourceOrientation, processorVersion: this.processorVersion, colorSpace: 'srgb' as const }
+      if (sourceOrientation === 1) {
+        const blob = await this.put(bytes, mime, signal)
+        return { originalBlob: blob, normalized: { blob, width: metadata.width!, height: metadata.height!, ...geometry }, preview: { blob, width: metadata.width!, height: metadata.height!, ...geometry } }
+      }
+      const oriented = await sharp(bytes, { limitInputPixels: this.limits.maxPixels }).autoOrient().toColourspace('srgb').toFormat(mime === 'image/jpeg' ? 'jpeg' : mime === 'image/webp' ? 'webp' : 'png').toBuffer({ resolveWithObject: true })
+      checkCancelled(signal)
+      const [originalBlob, orientedBlob] = await this.putBatch([{ bytes, mime }, { bytes: oriented.data, mime }], signal)
+      checkCancelled(signal)
+      const orientedGeometry = { ...geometry }
+      return { originalBlob: originalBlob!, normalized: { blob: orientedBlob!, width: oriented.info.width, height: oriented.info.height, ...orientedGeometry }, preview: { blob: orientedBlob!, width: oriented.info.width, height: oriented.info.height, ...orientedGeometry } }
+    } catch (error) {
+      if (error instanceof MediaError) throw error
+      throw invalidInput('The preview image could not be decoded safely.')
     }
   }
 
@@ -433,33 +459,46 @@ export class AssetFiles {
   }
 
   private async put(bytes: Buffer, mime: string, signal?: AbortSignal): Promise<BlobRef> {
-    const hash = digest(bytes)
-    const blob = { digest: hash, byteLength: bytes.length, mime, storageRef: storageRef(hash) }
-    const write = this.writing.then(async () => {
-      checkCancelled(signal)
-      await this.privateDirectories(hash, true)
-      const path = join(this.root, blob.storageRef)
-      try { await lstat(path); await this.read(blob, signal); return } catch (error) {
-        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
-      }
-      if (await this.storedBytes(this.root) + bytes.length > this.limits.maxStorageBytes) throw new MediaError('budget-exhausted', 'media', false, 'The private media storage limit is exhausted.', 'Increase the storage limit or choose a smaller import.')
-      const temporary = join(this.root, `.tmp-${randomUUID()}`)
-      const file = await open(temporary, 'wx', 0o600)
-      try {
-        await file.writeFile(bytes)
-        await file.sync()
-      } finally { await file.close() }
-      try {
-        checkCancelled(signal)
-        // 硬链接只在完整写入后发布，且不能覆盖同摘要的既有文件。
-        await link(temporary, path)
-      } finally { await unlink(temporary) }
+    return (await this.putBatch([{ bytes, mime }], signal))[0]!
+  }
+
+  private async putBatch(inputs: readonly { bytes: Buffer; mime: string }[], signal?: AbortSignal): Promise<BlobRef[]> {
+    const blobs = inputs.map(({ bytes, mime }) => {
+      const hash = digest(bytes)
+      return { digest: hash, byteLength: bytes.length, mime, storageRef: storageRef(hash) }
     })
-    this.writing = write.catch(() => { /* Subsequent independent imports may proceed; this caller still receives its error. */ })
+    const write = this.writing.then(async () => {
+      // Capacity belongs to this writer interval; the next operation observes external file changes afresh.
+      let usedBytes: number | undefined
+      for (const [index, { bytes }] of inputs.entries()) {
+        const blob = blobs[index]!
+        checkCancelled(signal)
+        await this.privateDirectories(blob.digest, true)
+        const path = join(this.root, blob.storageRef)
+        try { await lstat(path); await this.read(blob, signal); continue } catch (error) {
+          if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
+        }
+        usedBytes ??= await this.storedBytes(this.root)
+        if (usedBytes + bytes.length > this.limits.maxStorageBytes) throw new MediaError('budget-exhausted', 'media', false, 'The private media storage limit is exhausted.', 'Increase the storage limit or choose a smaller import.')
+        const temporary = join(this.root, `.tmp-${randomUUID()}`)
+        const file = await open(temporary, 'wx', 0o600)
+        try {
+          await file.writeFile(bytes)
+          await file.sync()
+        } finally { await file.close() }
+        try {
+          checkCancelled(signal)
+          // 硬链接只在完整写入后发布，且不能覆盖同摘要的既有文件。
+          await link(temporary, path)
+          usedBytes += bytes.length
+        } finally { await unlink(temporary) }
+      }
+    })
+    this.writing = write.catch((_error: unknown) => { /* Subsequent independent imports may proceed; this caller still receives its error. */ })
     try { await write } catch (error) {
       if (error instanceof MediaError) throw error
       throw new MediaError('storage-commit-failed', 'media', false, 'The private image file could not be committed.', 'Check storage permissions and free space, then retry the operation.')
     }
-    return blob
+    return blobs
   }
 }

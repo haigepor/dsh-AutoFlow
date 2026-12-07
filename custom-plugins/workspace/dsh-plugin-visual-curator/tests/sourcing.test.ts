@@ -9,7 +9,7 @@ import sharp from 'sharp'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { resolveRetryPolicy, type ReasoningEffortId, type GenerateOptions, type LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
-import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type { AttachmentId, ImageAttachmentRef, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { NativeVisionProvider } from '../src/host/native-vision.ts'
 import { type SessionId, SessionStore } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -18,14 +18,16 @@ import { CuratorAgentOperations, type AgentOperationKind, type HumanApprovalRece
 import { z } from 'zod'
 import { CuratorDomain } from '../src/domain/curator.ts'
 import { contentDigest, DomainRepository, MemoryDomainAdapter } from '../src/domain/repository.ts'
-import { resolveConfig } from '../src/host/config.ts'
+import { resolveConfig, resolveCurrentConfig } from '../src/host/config.ts'
 import { DirectCropTasks } from '../src/host/direct-crop.ts'
 import { importedRecords } from '../src/host/imports.ts'
 import { BuiltinSourcingSampleStore, builtinSourcingSkills, builtinSourcingSample, builtinSourcingSampleOrigin } from '../src/host/builtin-sourcing-skills.ts'
-import { SourcingTasks, sourcingImageManifestKey, rankCandidates } from '../src/host/sourcing.ts'
+import { SourcingTasks, recoverSourcingReviewOutput, sourcingImageManifestKey, rankCandidates } from '../src/host/sourcing.ts'
+import { createSubagentScheduler, type SubagentScheduler } from '../src/host/subagent-scheduler.ts'
 import { dataOf, RunEngine, specOf, toJson } from '../src/host/runtime.ts'
 import { WallpaperWorkflows } from '../src/host/wallpaper-workflow.ts'
 import { AssetFiles } from '../src/media/assets.ts'
+import { extractSourcingClarityCrops } from '../src/media/sourcing-clarity.ts'
 import type { HttpClient, HttpRequest, RequestBounds } from '../src/media/network.ts'
 import { UnsplashApi } from '../src/media/unsplash.ts'
 import { MediaError } from '../src/media/errors.ts'
@@ -77,7 +79,7 @@ class FixtureVision extends StructuredVisionProvider {
   }
 }
 
-async function fixture(t: TestContext, options: { reply?: VisionReply; vision?: Dependencies['vision']; unsplash?: GallerySession; crop?: Dependencies['crop']; cropApproved?: Dependencies['cropApproved']; builtinSamples?: BuiltinSourcingSampleStore; documentary?: boolean } = {}) {
+async function fixture(t: TestContext, options: { reply?: VisionReply; vision?: Dependencies['vision']; unsplash?: GallerySession; crop?: Dependencies['crop']; cropApproved?: Dependencies['cropApproved']; builtinSamples?: BuiltinSourcingSampleStore; documentary?: boolean; scheduler?: Dependencies['scheduler']; cropStreamingStart?: Dependencies['cropStreamingStart']; cropStreamingAppend?: Dependencies['cropStreamingAppend']; cropStreamingReopen?: Dependencies['cropStreamingReopen']; cropStreamingClose?: Dependencies['cropStreamingClose'] } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'curator-sourcing-')))
   const repository = new DomainRepository('profile', new MemoryDomainAdapter())
   const domain = new CuratorDomain('profile', repository)
@@ -87,13 +89,34 @@ async function fixture(t: TestContext, options: { reply?: VisionReply; vision?: 
   const config = resolveConfig({})
   const vision = new FixtureVision(options.reply ?? (() => pass))
   const cropCalls: Parameters<Dependencies['crop']>[0][] = []
+  // Auto-crop fixtures observe the streaming crop contract without a real batch engine.
+  const streamingStarts: Parameters<NonNullable<Dependencies['cropStreamingStart']>>[0][] = []
+  const streamingAppends: Parameters<NonNullable<Dependencies['cropStreamingAppend']>>[0][] = []
+  const streamingReopens: string[] = [], streamingCloses: string[] = []
   const tasks = new SourcingTasks({
     domain, files, config: () => config, vision: options.vision ?? (async () => vision), unsplash: async () => { assert.ok(options.unsplash, 'Online fixtures must supply an isolated gallery session'); return options.unsplash },
     ...(options.builtinSamples ? { builtinSamples: options.builtinSamples } : {}),
     ...(options.cropApproved ? { cropApproved: options.cropApproved } : {}),
+    ...(options.scheduler ? { scheduler: options.scheduler } : {}),
     async crop(input, owner, lifetime) {
       cropCalls.push(input)
       return options.crop ? await options.crop(input, owner, lifetime) : { runId: 'crop-batch' }
+    },
+    async cropStreamingStart(input, owner, lifetime, receipt) {
+      streamingStarts.push(input)
+      return options.cropStreamingStart ? await options.cropStreamingStart(input, owner, lifetime, receipt) : { runId: 'streaming-crop-batch' }
+    },
+    async cropStreamingAppend(input, owner, lifetime) {
+      streamingAppends.push(input)
+      return options.cropStreamingAppend ? await options.cropStreamingAppend(input, owner, lifetime) : { admitted: true }
+    },
+    async cropStreamingReopen(runId) {
+      streamingReopens.push(runId)
+      return options.cropStreamingReopen ? await options.cropStreamingReopen(runId) : true
+    },
+    async cropStreamingClose(runId) {
+      streamingCloses.push(runId)
+      await options.cropStreamingClose?.(runId)
     },
   })
   t.after(async () => {
@@ -112,7 +135,7 @@ async function fixture(t: TestContext, options: { reply?: VisionReply; vision?: 
     } while (performance.now() < deadline)
     assert.fail(`Sourcing run ${id} did not settle`)
   }
-  return { root, repository, domain, files, actor, signal, config, vision, tasks, dispatch, cropCalls, settled }
+  return { root, repository, domain, files, actor, signal, config, vision, tasks, dispatch, cropCalls, streamingStarts, streamingAppends, streamingReopens, streamingCloses, settled }
 }
 
 type PickDispatch = [operation: Parameters<SourcingTasks['dispatch']>[0], args: Parameters<SourcingTasks['dispatch']>[1]]
@@ -130,6 +153,25 @@ async function local(root: string, name: string, bytes: Buffer) {
 async function pixels(bytes: Uint8Array | undefined) {
   assert.ok(bytes)
   return await sharp(bytes).raw().toBuffer({ resolveWithObject: true })
+}
+
+/** Low-entropy-free pixels whose lossless PNG stays large, so a byte budget can be exercised without huge dimensions.
+ * @param size Square edge in pixels.
+ * @returns A deterministic PNG buffer.
+ */
+async function noisyImage(size: number) {
+  const raw = Buffer.alloc(size * size * 3)
+  let seed = 12345
+  const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const index = (y * size + x) * 3
+      raw[index] = (x >> 1) + Math.round(next() * 24)
+      raw[index + 1] = (y >> 1) + Math.round(next() * 24)
+      raw[index + 2] = ((x + y) >> 2) + Math.round(next() * 24)
+    }
+  }
+  return await sharp(raw, { raw: { width: size, height: size, channels: 3 } }).png().toBuffer()
 }
 
 test('saving and distilling a custom Skill use its current revision while deletion preserves existing run criteria', async t => {
@@ -292,13 +334,18 @@ test('each attire gate takes precedence over adaptation and owner acceptance', (
     for (const rule of sourcingRuleIds) {
       for (const accepted of [false, true]) {
         assert.equal(sourcingStatus({ ...pass, adaptation, policy: { ...pass.policy, [rule]: violation } }, accepted), 'blocked')
-        assert.equal(sourcingStatus({ ...pass, adaptation, policy: { ...pass.policy, [rule]: uncertain } }, accepted), 'needs-review')
+        assert.equal(sourcingStatus({ ...pass, adaptation, policy: { ...pass.policy, [rule]: uncertain } }, accepted),
+          adaptation.potential === 'unsuitable' ? 'style-rejected' : 'needs-review')
       }
     }
     assert.equal(sourcingStatus({ ...pass, adaptation, style: violation }, true), 'style-rejected')
     assert.equal(sourcingStatus({ ...pass, adaptation }, true), adaptation === unsuitable ? 'style-rejected' : 'passed')
   }
+  // A definite style or feasibility rejection is decided even when attire stays unreadable.
   assert.equal(sourcingStatus({ ...pass, adaptation: unsuitable, style: uncertain }, true), 'style-rejected')
+  assert.equal(sourcingStatus({ ...pass, adaptation: ready, style: uncertain }, false), 'needs-review')
+  assert.equal(sourcingStatus({ ...pass, adaptation: ready, style: uncertain }, true), 'passed')
+  assert.equal(sourcingStatus({ ...pass, adaptation: ready, style: violation, policy: { ...pass.policy, R2: uncertain } }, true), 'style-rejected')
 })
 
 test('reading a historical original preserves missing adaptation until its exact pixels are reviewed at handoff', async t => {
@@ -424,19 +471,28 @@ function galleryPhoto(id = photo.id, premium = false): GalleryPhoto {
     pageUrl: `https://unsplash.com/photos/${id}`, photographer: photo.user.name, photographerUrl: photo.user.links.html, premium }
 }
 
-test('retrieval ranking preserves orientation before author deferral and quality preferences without rejecting metadata', () => {
-  const make = (id: string, overrides: Partial<GalleryPhoto> = {}) => ({ ...galleryPhoto(id), ...overrides })
+test('retrieval ranking preserves orientation before quality preferences without rejecting metadata', () => {
+  const make = (id: string, photographer: string, overrides: Partial<GalleryPhoto> = {}) => ({ ...galleryPhoto(id), photographer, ...overrides })
   const items = [
-    make('landscape', { width: 180, height: 120, promoted: true, likes: 300 }),
-    make('repeat', { photographer: 'Repeated author', promoted: true, likes: 300 }),
-    make('stock', { photographer: 'Getty Images', promoted: true, likes: 300 }),
-    make('unrated'), make('ten', { likes: 10 }), make('fifty', { likes: 50 }),
-    make('popular', { likes: 200 }), make('promoted', { promoted: true, likes: 0 }),
+    make('landscape', 'Landscape Author', { width: 180, height: 120, promoted: true, likes: 300 }),
+    make('stock', 'Getty Images', { promoted: true, likes: 300 }),
+    make('unrated', 'Author A'),
+    make('ten', 'Author B', { likes: 10 }),
+    make('fifty', 'Author C', { likes: 50 }),
+    make('popular', 'Author D', { likes: 200 }),
+    make('promoted', 'Author E', { promoted: true, likes: 0 }),
   ]
-  assert.deepEqual(rankCandidates(items, 'portrait', ['Repeated author', ' repeated AUTHOR ']).map(item => item.id),
-    ['promoted', 'popular', 'fifty', 'ten', 'unrated', 'stock', 'repeat', 'landscape'])
+  assert.deepEqual(rankCandidates(items, 'portrait').map(item => item.id),
+    ['promoted', 'popular', 'fifty', 'ten', 'unrated', 'stock', 'landscape'])
   assert.equal(items[0]?.id, 'landscape')
   assert.equal(rankCandidates(items, 'portrait').length, items.length)
+})
+
+test('retrieval ranking defers the third photo of one author behind another author', () => {
+  const items = ['a1', 'a2', 'a3', 'b1'].map((id, index) => ({ ...galleryPhoto(id), photographer: index === 3 ? 'Bob' : 'Alice', likes: 200 }))
+  assert.deepEqual(rankCandidates(items, undefined).map(item => item.id), ['a1', 'b1', 'a2', 'a3'])
+  // Two photos already reviewed for this author in the saved run exhaust the allowance before the new batch.
+  assert.deepEqual(rankCandidates(items, undefined, ['Alice', 'Alice']).map(item => item.id), ['b1', 'a1', 'a2', 'a3'])
 })
 
 test('retrieval ranking rotates photographers only within equal quality and keeps unranked source order stable', () => {
@@ -863,13 +919,16 @@ test('built-in sourcing library includes only warm human life with 49 S/A remote
   assert.deepEqual(human.samples.slice(0, 4).map(sample => sample.imageId), [
     'builtin-sample:b211695d05858691b1a9151c87640d4eafac64b39698ea44b67ca5a718cf0597',
     'builtin-sample:72f1ab5c7f33ff4e502da75e80d45ba66982efaee7c0141fd53d90910a7b5a3e',
-    'builtin-sample:3fb714e64d3411c1ca8dc7c77ed9b9b6d2a632d5780c5b03bec41fe39e1c2a93',
     'builtin-sample:83be08f1f90455a0838bc426ac7b75a5bf6bbde45d100216fcc224d50538cd8d',
+    'builtin-sample:440d85cfe87ca423901ddc054321788f0180e99dfc7d36ad1224a02af744f49e',
   ])
   assert.deepEqual(human.criteria.queries.slice(-2), ['urban street lifestyle portrait walking', 'people everyday life candid portrait'])
-  assert.ok(human.criteria.markdown.includes('低优先级支线') && human.criteria.subject.includes('低优先级支线'))
+  assert.ok(human.criteria.markdown.includes('蓝天仰拍') && human.criteria.subject.includes('蓝天仰拍'))
+  assert.ok(human.criteria.markdown.includes('两个成年人之间的亲吻') && human.criteria.markdown.includes('亲吻小孩'))
+  assert.ok(human.criteria.negatives.includes('杂乱商业吧台'))
   assert.ok(human.criteria.color.includes('优先自然彩色') && human.criteria.color.includes('纯黑白降级处理'))
-  assert.ok(human.criteria.negatives.includes('纯黑白街头摆拍') && human.criteria.markdown.includes('遮挡时待核验'))
+  assert.ok(human.criteria.negatives.includes('纯黑白街头摆拍') && human.criteria.negatives.includes('泳装、吊带'))
+  assert.ok(human.criteria.markdown.includes('未露出膝上皮肤时直接通过') && human.criteria.markdown.includes('成年与青少年女性'))
   const bytes = await image(40, 50, '#145239')
   const bounds = { maxBytes: 100_000, timeoutMs: 1000, maxRedirects: 0, signal: f.signal }
   const calls: { url: string; request: HttpRequest }[] = []
@@ -1034,7 +1093,7 @@ for (const failure of ['json', 'schema'] as const) test(`invalid ${failure} sour
   assert.ok(saved.diagnostics.rawTextPreview.length > 0 && saved.diagnostics.rawTextPreview.length <= 2000)
   const descriptor = f.vision.describeRequest(second, 'sourcing-review')
   assert.match(descriptor.instructions, /Simplified Chinese/)
-  assert.match(descriptor.instructions, /images\[0\]/)
+  assert.match(descriptor.instructions, /role preview, original or final/)
   assert.match(descriptor.inputText, /preceding sourcing response/)
   assert.doesNotMatch(descriptor.inputText, /subjectIntegrity/)
   assert.equal(z.object({ visionCalls: z.number() }).parse(f.repository.manifest(`sourcing:run:${id}`)?.state).visionCalls, 2)
@@ -1049,6 +1108,24 @@ for (const budget of [1, 3]) test(`output repair stops at the ${budget === 1 ? '
   assert.equal(run.candidates[0]?.status, 'error')
   assert.equal(f.vision.calls.length, Math.min(budget, 2))
   assert.equal(z.object({ visionCalls: z.number() }).parse(f.repository.manifest(`sourcing:run:${id}`)?.state).visionCalls, Math.min(budget, 2))
+})
+
+test('sourcing review recovers unambiguous unclosed-policy JSON without burning an extra retry while preserving policy blocks', async t => {
+  const nestedJson = '{"policy":{"R1":{"decision":"pass","evidence":"幼童豁免。"},"R2":{"decision":"pass","evidence":"幼童豁免。"},"R3":{"decision":"pass","evidence":"幼童豁免。"},"R4":{"decision":"pass","evidence":"幼童豁免。"},"style":{"decision":"pass","evidence":"温暖自然人像。"},"adaptation":{"potential":"crop-outpaint","hint":"上方留白放时钟。"}}'
+  const recovered = sourcingReviewOutputSchema.parse(recoverSourcingReviewOutput(nestedJson))
+  assert.equal(recovered.style.decision, 'pass')
+  assert.equal(recovered.adaptation.potential, 'crop-outpaint')
+  // Full workflow: recovers on attempt 0 with a single vision call.
+  const f = await fixture(t, { reply: () => {
+    throw new MediaError('vision-invalid-output', 'reviewing', true, 'The vision response is not valid JSON.', 'Retry.', { modelOutput: { rawText: nestedJson }, issues: ['invalid-json'] })
+  } })
+  const file = await local(f.root, 'nested.png', await image(80, 120, '#226633')), id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'nested', mode: 'local', files: [file] })
+  assert.equal((await f.settled(id)).candidates[0]?.status, 'passed')
+  assert.equal(f.vision.calls.length, 1)
+  // Policy violations nested inside unclosed policy still block strictly after recovery.
+  const nestedFail = nestedJson.replace('"R1":{"decision":"pass"', '"R1":{"decision":"fail"')
+  assert.equal(sourcingStatus(sourcingReviewOutputSchema.parse(recoverSourcingReviewOutput(nestedFail))), 'blocked')
 })
 
 test('preview review loads graded thumbnail anchors once and keeps candidate attire separate', async t => {
@@ -1517,7 +1594,7 @@ test('visual continuation retains quality metadata and ranks buffered authors ag
   assert.deepEqual(candidatePhotoIds(await f.settled(id)), ['first', 'second'])
   const saved = z.object({ visualSessions: z.array(z.object({ buffer: z.array(z.object({ id: z.string(), promoted: z.boolean(), likes: z.number() })) })) }).parse(savedRetrieval(f, id).searchState)
   assert.deepEqual(saved.visualSessions[0]?.buffer, [
-    { id: 'repeat', promoted: true, likes: 200 }, { id: 'new-author', promoted: false, likes: 50 },
+    { id: 'new-author', promoted: false, likes: 50 }, { id: 'repeat', promoted: true, likes: 200 },
   ])
   await f.dispatch('sourcing-run-more', { id })
   const run = await f.settled(id)
@@ -1535,7 +1612,7 @@ test('a visual-majority hybrid ratio preserves four visual and two keyword slots
   t.mock.method(f.session.api, 'createVisualSearch', async () => 'visual-majority')
   t.mock.method(f.session.api, 'photos', async (scope: GalleryPhotoScope, _cursor: string | null, pageSize: number) => {
     if (scope.kind === 'search') {
-      assert.equal(pageSize, 2)
+      assert.equal(pageSize, 6)
       return { items: ['keyword-one', 'keyword-two'].map(id => ({ ...galleryPhoto(id), promoted: true, likes: 300 })), nextCursor: null }
     }
     assert.deepEqual(scope, { kind: 'visual', visualSearchId: 'visual-majority' })
@@ -1556,7 +1633,7 @@ test('hybrid keyword duplicate refill stops at its quota and surplus keywords pr
   t.mock.method(f.session.api, 'createVisualSearch', async () => 'visual-refill')
   t.mock.method(f.session.api, 'photos', async (scope: GalleryPhotoScope, cursor: string | null, pageSize: number) => {
     if (scope.kind === 'search') {
-      assert.equal(pageSize, 2)
+      assert.equal(pageSize, 6)
       keywordCursors.push(cursor)
       assert.ok(keywordCursors.length <= 2, 'Keyword refill must stop once its two slots are filled')
       return cursor === null
@@ -1580,7 +1657,7 @@ test('hybrid retrieval prioritizes overlap and interleaves visual and keyword ca
   f.config.limits.sourcingVisualSeedLimit = 1
   t.mock.method(f.session.api, 'createVisualSearch', async () => 'hybrid-session')
   t.mock.method(f.session.api, 'photos', async (scope: GalleryPhotoScope, _cursor: string | null, pageSize: number) => {
-    if (scope.kind === 'search') { assert.equal(pageSize, 3); return { items: ['both', 'keyword-1', 'keyword-2'].map(id => galleryPhoto(id)), nextCursor: null } }
+    if (scope.kind === 'search') { assert.equal(pageSize, 9); return { items: ['both', 'keyword-1', 'keyword-2'].map(id => galleryPhoto(id)), nextCursor: null } }
     assert.deepEqual(scope, { kind: 'visual', visualSearchId: 'hybrid-session' })
     assert.equal(pageSize, 30)
     return { items: ['visual-1', 'both', 'visual-2', 'spill'].map(id => galleryPhoto(id)), nextCursor: 'visual-next' }
@@ -1702,7 +1779,7 @@ for (const code of ['source-protocol-error', 'source-access-check']) test(`hybri
   let keywordPages = 0
   t.mock.method(f.session.api, 'photos', async (scope: GalleryPhotoScope, cursor: string | null, pageSize: number) => {
     assert.equal(scope.kind, 'search')
-    assert.equal(pageSize, 2)
+    assert.equal(pageSize, 6)
     keywordPages++
     assert.equal(cursor, keywordPages === 1 ? null : 'keyword-next')
     return { items: [galleryPhoto(`keyword-${keywordPages}-1`), galleryPhoto(`keyword-${keywordPages}-2`)], nextCursor: keywordPages === 1 ? 'keyword-next' : null }
@@ -2797,10 +2874,128 @@ test('sourcing review descriptor retains the complete owner-local prompt snapsho
     'cold empty glass-and-metal interiors with tiny peripheral people',
     'harsh illuminated maps or signs dominating a casual night snapshot',
     'obvious gadget, VR or commercial stock staging',
-    'Preserve readable back and side views, quiet solitude and naturally warm moments',
+    'Preserve readable back and side views, quiet solitude, modern minimalist portraits and naturally warm moments',
+    'Reject two adults kissing',
+    'Reject cluttered commercial counter, bar, kitchen, or workstation back-view snapshots',
     'do not require smiling or golden light',
     'Apply these warm-life exclusions only when the supplied criteria call for that aesthetic, not to other custom styles',
   ]) assert.ok(actual.instructions.includes(instruction), instruction)
+})
+
+test('built-in sample reads reuse one fetched image and never cache a failed fetch', async () => {
+  const bytes = await image(40, 50, '#1d5130'), imageId = builtinSourcingSkills[0]!.samples[0]!.imageId
+  let requests = 0, failNext = false
+  const store = new BuiltinSourcingSampleStore({ async request() {
+    requests++
+    if (failNext) { failNext = false; return { status: 503, bytes: Buffer.alloc(0), headers: {} } }
+    return { status: 200, bytes, headers: { 'content-type': 'image/jpeg' } }
+  } })
+  const bounds = { maxBytes: 100_000, timeoutMs: 1000, maxRedirects: 0 }
+  const [first, concurrent] = await Promise.all([store.read(imageId, bounds), store.read(imageId, bounds)])
+  assert.equal(requests, 1)
+  assert.equal(first.digest, concurrent.digest)
+  assert.deepEqual(await store.read(imageId, bounds), first)
+  assert.equal(requests, 1)
+  assert.equal(first.storageRef, builtinSourcingSample(imageId)!.sourceUrl)
+  failNext = true
+  await assert.rejects(store.read(imageId, bounds, 'thumbnail'), { code: 'reference-unavailable' })
+  assert.equal(requests, 2)
+  // A rejected read is evicted, so the retry performs real work instead of replaying the failure.
+  assert.equal((await store.read(imageId, bounds, 'thumbnail')).digest, first.digest)
+  assert.equal(requests, 3)
+  await assert.rejects(store.read(imageId, { ...bounds, maxBytes: 1 }), { code: 'reference-unavailable' })
+  await assert.rejects(store.read('builtin-sample:missing', bounds), { code: 'reference-unavailable' })
+})
+
+test('sourcing review forwards the frozen token ceiling and temperature as request controls', async t => {
+  const f = await fixture(t), file = await local(f.root, 'controls.png', await image(80, 120, '#2f5f3a')), id = randomUUID()
+  f.config.limits.visionTemperature = 0.25
+  f.config.limits.maxVisionOutputTokens = 1234
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'controls', mode: 'local', files: [file] })
+  await f.settled(id)
+  assert.deepEqual(f.vision.calls[0]?.requestControls, { maxTokens: 1234, temperature: 0.25 })
+})
+
+test('sourcing review keeps registered model budgets by omitting request controls when the route owns its defaults', async t => {
+  const f = await fixture(t), file = await local(f.root, 'model-defaults.png', await image(80, 120, '#2f5f3a')), id = randomUUID()
+  f.config.vision.useModelDefaults = true
+  f.config.limits.visionTemperature = 0.25
+  f.config.limits.maxVisionOutputTokens = 1234
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'model defaults', mode: 'local', files: [file] })
+  await f.settled(id)
+  // A reasoning model spends the output budget on thinking first; a frozen plugin ceiling starves its answer.
+  assert.equal(f.vision.calls[0]?.requestControls, undefined)
+})
+
+test('crop handoff downloads and reviews distinct originals concurrently in the requested order', async t => {
+  const session = isolatedSession(), items = ['one', 'two', 'three'].map(id => ({ ...galleryPhoto(id), referenceUrl: `https://images.unsplash.com/preview-${id}`, originalUrl: `https://images.unsplash.com/original-${id}` }))
+  const colors = new Map([['one', '#a04a2a'], ['two', '#2a5aa0'], ['three', '#4a8a3a']])
+  const preview = await image(60, 90, '#224b55')
+  t.mock.method(session.api, 'photos', async () => ({ items, nextCursor: null }))
+  t.mock.method(session.media, 'request', async (url: string) => {
+    const item = items.find(candidate => candidate.referenceUrl === url || candidate.originalUrl === url)
+    assert.ok(item)
+    return { status: 200, bytes: item.referenceUrl === url ? preview : await image(120, 180, colors.get(item.id)!), headers: { 'content-type': 'image/png' } }
+  })
+  let activeOriginals = 0, peakOriginals = 0
+  const overlap = Promise.withResolvers<void>()
+  t.after(() => overlap.resolve())
+  const f = await fixture(t, { unsplash: session, reply: async (input, _operation) => {
+    if (input.images[0]?.role !== 'original') return pass
+    activeOriginals++; peakOriginals = Math.max(peakOriginals, activeOriginals)
+    if (activeOriginals >= 2) overlap.resolve()
+    await overlap.promise
+    activeOriginals--
+    return pass
+  } })
+  f.config.limits.sourcingPreviewConcurrency = 3
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'concurrent handoff', mode: 'unsplash-api' })
+  const run = await f.settled(id)
+  const selected = run.candidates.map(candidate => candidate.id)
+  assert.equal(selected.length, 3)
+  await f.dispatch('sourcing-handoff-crop', { id, operationId: randomUUID(), name: 'Concurrent batch', candidateIds: [...selected].reverse() })
+  assert.ok(peakOriginals >= 2, 'Independent originals must overlap instead of reviewing one at a time')
+  const saved = z.object({ candidates: z.array(z.object({ id: z.string(), imageId: z.string() })) }).parse(f.repository.manifest(`sourcing:run:${id}`)?.state)
+  const ordered = [...selected].sort().map(candidateId => saved.candidates.find(candidate => candidate.id === candidateId)!.imageId)
+  assert.equal(new Set(ordered).size, 3)
+  assert.deepEqual(f.cropCalls[0]?.imageIds, ordered)
+})
+
+test('surplus keyword photos feed later batches and visual fallback without another search request', async t => {
+  const f = await hybridFixture(t), id = randomUUID()
+  f.config.limits.pageSize = 4
+  const listing = t.mock.method(f.session.api, 'photos', async (scope: GalleryPhotoScope) => {
+    assert.equal(scope.kind, 'search')
+    return { items: ['keyword-1', 'keyword-2', 'keyword-3', 'keyword-4', 'keyword-5', 'keyword-6'].map(id => galleryPhoto(id)), nextCursor: null }
+  })
+  t.mock.method(f.session.api, 'createVisualSearch', async () => { throw new MediaError('source-protocol-error', 'gallery', true, 'Unavailable.', 'Retry.') })
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: 'warm-human-life', query: 'buffered keywords', mode: 'unsplash-api', searchMode: 'keyword' })
+  const first = await f.settled(id)
+  assert.deepEqual(candidatePhotoIds(first), ['keyword-1', 'keyword-2', 'keyword-3', 'keyword-4'])
+  assert.equal(first.hasMore, true)
+  assert.equal(listing.mock.callCount(), 1)
+  assert.deepEqual(z.object({ keywordBuffer: z.array(z.object({ id: z.string() })) }).parse(savedRetrieval(f, id).searchState).keywordBuffer.map(photo => photo.id), ['keyword-5', 'keyword-6'])
+  await f.dispatch('sourcing-run-more', { id })
+  const second = await f.settled(id)
+  assert.deepEqual(candidatePhotoIds(second).slice(4), ['keyword-5', 'keyword-6'])
+  assert.equal(listing.mock.callCount(), 1)
+  assert.equal(second.hasMore, false)
+
+  // A hybrid run whose visual source fails drains the same buffer even after the keyword page exhausted its cursor.
+  const hybrid = await hybridFixture(t), hybridId = randomUUID()
+  hybrid.config.limits.pageSize = 4
+  const hybridListing = t.mock.method(hybrid.session.api, 'photos', async (scope: GalleryPhotoScope) => {
+    assert.equal(scope.kind, 'search')
+    return { items: ['keyword-a', 'keyword-b', 'keyword-c', 'keyword-d', 'keyword-e', 'keyword-f'].map(id => galleryPhoto(id)), nextCursor: null }
+  })
+  t.mock.method(hybrid.session.api, 'createVisualSearch', async () => { throw new MediaError('source-protocol-error', 'gallery', true, 'Unavailable.', 'Retry.') })
+  await hybrid.dispatch('sourcing-run-start', { operationId: hybridId, skillId: 'warm-human-life', query: 'fallback buffer', mode: 'unsplash-api' })
+  const fallback = await hybrid.settled(hybridId)
+  assert.equal(fallback.status, 'complete')
+  assert.equal(fallback.retrievalNotice, 'visual-fallback-keyword')
+  assert.deepEqual(candidatePhotoIds(fallback), ['keyword-a', 'keyword-b', 'keyword-c', 'keyword-d'])
+  assert.equal(hybridListing.mock.callCount(), 1)
 })
 
 function sourcingAgent(f: SourcingFixture): DomainActor {
@@ -2982,4 +3177,558 @@ test('agent approved handoff reviews exact originals, passes the receipt to crop
   assert.deepEqual(originals[0]!.exportConfirmedBy, confirmedBy)
   assert.equal((await f.settled(id)).candidates[0]?.reviewStage, 'original')
   assert.equal(f.vision.calls.filter(call => call.images[0]?.role === 'original').length, 1)
+})
+
+/** @param id Photo identity. @param preview Distinct preview URL. @param original Distinct original URL. @returns One online candidate with per-photo media routes. */
+function streamingPhoto(id: string) {
+  return { ...galleryPhoto(id), thumbnailUrl: `https://images.unsplash.com/thumb-${id}`,
+    referenceUrl: `https://images.unsplash.com/preview-${id}`, originalUrl: `https://images.unsplash.com/original-${id}` }
+}
+
+/** @param source Response bytes. @param matches Buffers that answer an originals route. @param preview Fallback preview bytes. @returns A bounded media response. */
+function mediaReply(source: string, matches: ReadonlyMap<string, Buffer>, preview: Buffer) {
+  const key = [...matches.keys()].find(candidate => source.endsWith(`original-${candidate}`))
+  return { status: 200, bytes: key ? matches.get(key)! : preview, headers: { 'content-type': 'image/png' } }
+}
+
+test('online auto-crop streams every confirmed original into one linked crop batch', { timeout: 20_000 }, async t => {
+  const session = isolatedSession(), preview = await image(60, 90, '#224b55')
+  const originals = new Map([['stream-1', await image(120, 180, '#a04a2a')], ['stream-2', await image(120, 180, '#2a5aa0')]])
+  const photos = [...originals.keys()].map(id => streamingPhoto(id))
+  t.mock.method(session.api, 'photos', async () => ({ items: photos, nextCursor: null }))
+  t.mock.method(session.media, 'request', async (url: string) => mediaReply(url, originals, preview))
+  const f = await fixture(t, { unsplash: session })
+  await addSampleGroups(f, [{ role: 'positive', grade: 'S', prefix: 'anchor', count: 1 }])
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'streaming batch', mode: 'unsplash-api', searchMode: 'keyword', autoCrop: true })
+  const run = await f.settled(id)
+  assert.equal(run.status, 'complete')
+  assert.equal(run.autoCrop, true)
+  // The first confirmed original owns the batch identity; later ones append to it.
+  assert.equal(run.autoCropRunId, 'streaming-crop-batch')
+  assert.equal(run.candidates.length, 2)
+  for (const candidate of run.candidates) assert.partialDeepStrictEqual(candidate, { status: 'passed', reviewStage: 'original', cropStage: 'queued-crop' })
+  assert.equal(f.streamingStarts.length, 1)
+  const start = f.streamingStarts[0]!
+  assert.equal(start.streamingSourcingRunId, id)
+  assert.equal(start.imageIds.length, 1)
+  assert.equal(start.streamingExpectedCount, undefined)
+  assert.deepEqual(start.sourcingNotes?.[start.imageIds[0]!], ready)
+  assert.equal(f.streamingAppends.length, 1)
+  assert.equal(f.streamingAppends[0]!.runId, 'streaming-crop-batch')
+  assert.deepEqual(f.streamingAppends[0]!.sourcingNote, ready)
+  assert.ok(f.streamingCloses.includes('streaming-crop-batch'))
+  assert.deepEqual(f.cropCalls, [])
+  // Stage 2 reuses the anchors loaded for preview review instead of reloading them per original.
+  const operations = sourcingExecutionListSchema.parse(await f.dispatch('sourcing-execution-list', { id })).requests.filter(entry => entry.kind === 'operation')
+  assert.equal(operations.filter(entry => entry.operation === 'load-references').length, 1)
+  const reviews = f.vision.calls.filter(call => ['preview', 'original'].includes(call.images[0]!.role))
+  assert.equal(reviews.length, 4)
+  for (const call of reviews) {
+    assert.equal(call.images.length, 2)
+    assert.equal(call.images[1]!.role, 'skill-positive')
+  }
+})
+
+test('a native original review re-encodes an oversized lossless source to full-resolution JPEG without changing its recorded source identity', { timeout: 20_000 }, async t => {
+  const session = isolatedSession(), preview = await image(60, 90, '#224b55'), original = await noisyImage(320)
+  assert.ok(original.byteLength > 200_000)
+  const photo = streamingPhoto('oversized'), attachmentLimit = 150_000
+  t.mock.method(session.api, 'photos', async () => ({ items: [photo], nextCursor: null }))
+  t.mock.method(session.media, 'request', async (url: string) => ({ status: 200, bytes: url === photo.originalUrl ? original : preview, headers: { 'content-type': 'image/png' } }))
+  const saved: SaveImageAttachment[] = [], stored = new Map<string, { ref: ImageAttachmentRef; data: Uint8Array }>(), dispatched: GenerateOptions[] = []
+  const nativeConfig = resolveConfig({ vision: { backend: 'native', provider: 'fixture', model: 'registered' }, limits: { maxReferenceBytes: 50_000, maxVisionRequestBytes: 100_000 } })
+  const native = new NativeVisionProvider(nativeConfig, {
+    llm: { async prepareCall(proposed) {
+      return { config: proposed, retryPolicy: resolveRetryPolicy({ mode: 'normal', maxRetries: 0 }, 'fixture.native.retry'), adapterDefaults: {}, inputModalities: ['image'],
+        async *stream(options) {
+          dispatched.push(options)
+          const text = JSON.stringify(pass)
+          yield { type: 'text-delta', index: 0, text }
+          yield { type: 'block-end', index: 0, block: { type: 'text', text } }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        },
+      }
+    } },
+    attachments: {
+      imageLimits: { maxImageBytes: attachmentLimit, maxImagesPerMessage: 20, maxMessageImageBytes: 500_000, maxImagePixels: 64_000_000, maxImageDimension: 65_535, mediaTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] },
+      async saveImages(inputs) {
+        saved.push(...inputs)
+        return inputs.map(input => {
+          if (input.data.byteLength > attachmentLimit) assert.fail('A review image exceeded the attachment byte limit')
+          const attachmentId = brandString<AttachmentId>(createHash('sha256').update(input.data).digest('hex'))
+          const ref: ImageAttachmentRef = { attachmentId, mediaType: input.mediaType, bytes: input.data.byteLength, width: 320, height: 320 }
+          stored.set(attachmentId, { ref, data: input.data })
+          return ref
+        })
+      },
+      async readImage(ref) { const value = stored.get(ref.attachmentId); assert.ok(value); return value },
+    },
+    media: { async request() { assert.fail('Only the isolated gallery session downloads sourcing media') } },
+  })
+  const visioned = await fixture(t, { unsplash: session, vision: async () => native })
+  Object.assign(visioned.config.limits, { maxReferenceBytes: 50_000, maxVisionRequestBytes: 100_000 })
+  const id = randomUUID()
+  await visioned.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'oversized original', mode: 'unsplash-api', searchMode: 'keyword', autoCrop: true })
+  const run = await visioned.settled(id)
+  assert.equal(run.status, 'complete')
+  assert.partialDeepStrictEqual(run.candidates[0], { status: 'passed', reviewStage: 'original', cropStage: 'queued-crop' })
+  // The lossless original exceeds both configured review byte budgets; only its encoding changes.
+  assert.ok(original.byteLength > attachmentLimit)
+  const reencoded = saved.filter(entry => entry.mediaType === 'image/jpeg')
+  assert.equal(reencoded.length, 1)
+  const jpeg = reencoded[0]!
+  assert.ok(jpeg.data.byteLength <= attachmentLimit)
+  const geometry = await sharp(Buffer.from(jpeg.data)).metadata()
+  assert.equal(geometry.width, 320)
+  assert.equal(geometry.height, 320)
+  const savedOriginal = visioned.domain.authorizedImage(visioned.streamingStarts[0]!.imageIds[0]!, visioned.actor).image
+  const [summary] = sourcingExecutionListSchema.parse(await visioned.dispatch('sourcing-execution-list', { kind: 'model', id })).requests
+  assert.ok(summary)
+  const detail = sourcingExecutionReadSchema.parse(await visioned.dispatch('sourcing-execution-read', { id, requestId: summary.requestId })).detail
+  const images = z.array(z.object({ imageVersionId: z.string(), sourceDigest: z.string(), byteDigest: z.string() })).parse(z.record(z.string(), z.json()).parse(detail.metadata).images)
+  assert.equal(images.length, 1)
+  assert.equal(images[0]!.imageVersionId, savedOriginal.id)
+  // The saved source keeps its lossless identity, so the review is still bound to the exact stored original.
+  assert.equal(images[0]!.sourceDigest, savedOriginal.blob.digest)
+  assert.equal(images[0]!.byteDigest, createHash('sha256').update(jpeg.data).digest('hex'))
+  assert.notEqual(images[0]!.byteDigest, images[0]!.sourceDigest)
+  assert.equal(dispatched.length, 2)
+})
+
+test('local auto-crop reuses the exact original review and streams it once', async t => {
+  const f = await fixture(t), id = randomUUID()
+  const file = await local(f.root, 'streaming-local.png', await image(80, 120, '#2f5f3a'))
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'local streaming', mode: 'local', files: [file], autoCrop: true })
+  const run = await f.settled(id)
+  assert.equal(run.status, 'complete')
+  // Local candidates are reviewed on their exact bytes, so Stage 2 must not review them again.
+  assert.equal(f.vision.calls.length, 1)
+  assert.equal(f.vision.calls[0]!.images[0]!.role, 'original')
+  assert.equal(f.streamingStarts.length, 1)
+  assert.equal(f.streamingStarts[0]!.streamingSourcingRunId, id)
+  assert.equal(f.streamingStarts[0]!.imageIds.length, 1)
+  assert.deepEqual(f.streamingStarts[0]!.sourcingNotes?.[f.streamingStarts[0]!.imageIds[0]!], ready)
+  assert.deepEqual(f.streamingAppends, [])
+  assert.partialDeepStrictEqual(run.candidates[0], { status: 'passed', reviewStage: 'original', cropStage: 'queued-crop' })
+  assert.equal(run.autoCropRunId, 'streaming-crop-batch')
+  assert.ok(f.streamingCloses.includes('streaming-crop-batch'))
+})
+
+test('a failed original review isolates its candidate and the target backfills from the next page', { timeout: 20_000 }, async t => {
+  const session = isolatedSession(), preview = await image(60, 90, '#224b55')
+  const originals = new Map([['backfill-1', await image(120, 180, '#a04a2a')], ['backfill-2', await image(120, 180, '#2a5aa0')], ['backfill-3', await image(120, 180, '#4a8a3a')]])
+  const photos = [...originals.keys()].map(id => streamingPhoto(id))
+  const pages = [{ items: photos.slice(0, 2), nextCursor: 'page-2' }, { items: photos.slice(2), nextCursor: null }]
+  let page = 0
+  const listing = t.mock.method(session.api, 'photos', async () => pages[Math.min(page++, pages.length - 1)]!)
+  t.mock.method(session.media, 'request', async (url: string) => mediaReply(url, originals, preview))
+  const failedPixels = (await pixels(originals.get('backfill-1')!)).data
+  const f = await fixture(t, { unsplash: session, reply: async input => input.images[0]?.role === 'original' && (await pixels(input.images[0].bytes)).data.equals(failedPixels) ? blocked : pass })
+  f.config.limits.pageSize = 2
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'backfill target', mode: 'unsplash-api', searchMode: 'keyword', autoCrop: true, targetPassedCount: 2 })
+  const run = await f.settled(id)
+  assert.equal(run.status, 'complete')
+  assert.equal(listing.mock.callCount(), 2)
+  const byPhoto = new Map(run.candidates.map(candidate => [candidate.photoUrl?.split('/').at(-1), candidate]))
+  assert.equal(byPhoto.size, 3)
+  // The original's own review decides admission; its preview status never leaks into the batch.
+  assert.partialDeepStrictEqual(byPhoto.get('backfill-1'), { status: 'blocked', reviewStage: 'original' })
+  assert.equal(byPhoto.get('backfill-1')?.cropStage, undefined)
+  for (const photoId of ['backfill-2', 'backfill-3']) assert.partialDeepStrictEqual(byPhoto.get(photoId), { status: 'passed', reviewStage: 'original', cropStage: 'queued-crop' })
+  assert.equal(f.streamingStarts.length, 1)
+  assert.equal(f.streamingAppends.length, 1)
+  const summary = z.object({ run: z.object({ confirmedPassedCount: z.number() }) }).parse(f.tasks.listRunsForAgent({ id }, sourcingAgent(f)))
+  assert.equal(summary.run.confirmedPassedCount, 2)
+})
+
+test('a style acceptance after settlement admits the original it confirms into a new batch', { timeout: 20_000 }, async t => {
+  const session = isolatedSession(), preview = await image(60, 90, '#224b55'), original = await image(120, 180, '#a04a2a')
+  const photo = streamingPhoto('unclear-settled')
+  t.mock.method(session.api, 'photos', async () => ({ items: [photo], nextCursor: null }))
+  t.mock.method(session.media, 'request', async (url: string) => ({ status: 200, bytes: url === photo.originalUrl ? original : preview, headers: { 'content-type': 'image/png' } }))
+  const f = await fixture(t, { unsplash: session, reply: () => ({ ...pass, style: uncertain }) })
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'unclear settled', mode: 'unsplash-api', searchMode: 'keyword', autoCrop: true })
+  const settledRun = await f.settled(id)
+  assert.equal(settledRun.status, 'complete')
+  assert.equal(f.streamingStarts.length, 0)
+  assert.equal(settledRun.autoCropRunId, undefined)
+  const candidate = settledRun.candidates[0]!
+  assert.equal(candidate.status, 'needs-review')
+  await f.dispatch('sourcing-candidate-decide', { id, candidateId: candidate.id })
+  for (const deadline = performance.now() + 10_000; f.tasks.busy && performance.now() < deadline;) await setImmediate()
+  assert.equal(f.tasks.busy, false)
+  const after = await f.settled(id)
+  assert.partialDeepStrictEqual(after.candidates[0], { status: 'passed', styleAccepted: true, reviewStage: 'original', cropStage: 'queued-crop' })
+  assert.equal(after.autoCropRunId, 'streaming-crop-batch')
+  assert.equal(f.streamingStarts.length, 1)
+  // The post-settlement promotion created the batch, so it must also close its intake.
+  assert.ok(f.streamingCloses.includes('streaming-crop-batch'))
+})
+
+test('a live style acceptance joins the same streaming batch before the search settles', { timeout: 20_000 }, async t => {
+  const session = isolatedSession(), held = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  t.after(() => release.resolve())
+  const previews = new Map([['live-1', await image(60, 90, '#224b55')], ['live-2', await image(60, 90, '#a04a2a')], ['live-3', await image(60, 90, '#2a5aa0')]])
+  const originals = new Map([['live-1', await image(120, 180, '#4a8a3a')], ['live-2', await image(120, 180, '#c0a060')], ['live-3', await image(120, 180, '#60a0c0')]])
+  const photos = [...previews.keys()].map(id => streamingPhoto(id))
+  t.mock.method(session.api, 'photos', async () => ({ items: photos, nextCursor: null }))
+  t.mock.method(session.media, 'request', async (url: string) => {
+    const preview = [...previews.keys()].find(key => url.endsWith(`preview-${key}`))
+    return preview ? { status: 200, bytes: previews.get(preview)!, headers: { 'content-type': 'image/png' } } : mediaReply(url, originals, previews.get('live-1')!)
+  })
+  const unclear = { ...pass, style: uncertain } satisfies SourcingReview
+  const live3Preview = (await pixels(previews.get('live-3')!)).data
+  const live2Preview = (await pixels(previews.get('live-2')!)).data
+  const live2Original = (await pixels(originals.get('live-2')!)).data
+  const f = await fixture(t, { unsplash: session, reply: async input => {
+    const data = (await pixels(input.images[0]?.bytes)).data
+    if (data.equals(live3Preview)) { held.resolve(); await release.promise }
+    if (data.equals(live2Preview) || data.equals(live2Original)) return unclear
+    return pass
+  } })
+  f.config.limits.sourcingPreviewConcurrency = 1
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'unclear live', mode: 'unsplash-api', searchMode: 'keyword', autoCrop: true })
+  await held.promise
+  const pending = runResponse.parse(await f.dispatch('sourcing-run-read', { id })).run
+  assert.equal(pending.status, 'running')
+  const unclearCandidate = pending.candidates.find(candidate => candidate.photoUrl?.endsWith('live-2'))
+  assert.ok(unclearCandidate)
+  assert.equal(unclearCandidate.status, 'needs-review')
+  // Accepting while its worker still owns the mutable run appends to the batch that is already open.
+  await f.dispatch('sourcing-candidate-decide', { id, candidateId: unclearCandidate.id })
+  release.resolve()
+  const run = await f.settled(id)
+  assert.equal(run.status, 'complete')
+  const accepted = run.candidates.find(candidate => candidate.photoUrl?.endsWith('live-2'))
+  assert.partialDeepStrictEqual(accepted, { status: 'passed', styleAccepted: true, reviewStage: 'original', cropStage: 'queued-crop' })
+  assert.equal(f.streamingStarts.length, 1)
+  assert.ok(f.streamingAppends.length >= 1)
+  assert.ok(f.streamingCloses.includes('streaming-crop-batch'))
+})
+
+test('restart reconciliation closes the streaming intake of an orphaned running run', async t => {
+  const f = await fixture(t), id = randomUUID()
+  const file = await local(f.root, 'reconcile-local.png', await image(80, 120, '#2f5f3a'))
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'reconcile intake', mode: 'local', files: [file], autoCrop: true })
+  await f.settled(id)
+  const aggregateId = `sourcing:run:${id}`, manifest = f.repository.manifest(aggregateId)
+  assert.ok(manifest)
+  const state = z.record(z.string(), z.json()).parse(manifest.state)
+  await f.repository.commit({ aggregateId, expectedRevision: manifest.revision, operationId: randomUUID(), request: {}, records: [],
+    state: { ...state, status: 'running', autoCropRunId: 'orphaned-crop-batch' } })
+  f.streamingCloses.length = 0
+  await f.tasks.reconcile()
+  assert.deepEqual(f.streamingCloses, ['orphaned-crop-batch'])
+  assert.equal(runResponse.parse(await f.dispatch('sourcing-run-read', { id })).run.status, 'stopped')
+})
+
+test('sourcing reviews take the shared scheduler at their own stage and report a rate limit', { timeout: 20_000 }, async t => {
+  const real = createSubagentScheduler({ maxConcurrent: () => 4, baseBackoffMs: () => 20, maxBackoffMs: () => 100 })
+  t.after(() => real.dispose())
+  const acquires: { priority: string; scopeId?: string }[] = []
+  let rateLimits = 0, successes = 0
+  const scheduler: SubagentScheduler = {
+    ...real,
+    acquire: async options => {
+      acquires.push({ priority: options.priority, ...(options.scopeId === undefined ? {} : { scopeId: options.scopeId }) })
+      return await real.acquire(options)
+    },
+    reportRateLimit: retryAfterMs => { rateLimits++; real.reportRateLimit(retryAfterMs) },
+    reportSuccess: () => { successes++; real.reportSuccess() },
+  }
+  const session = isolatedSession(), preview = await image(60, 90, '#224b55'), original = await image(120, 180, '#a04a2a')
+  const photo = streamingPhoto('rate-limited')
+  t.mock.method(session.api, 'photos', async () => ({ items: [photo], nextCursor: null }))
+  t.mock.method(session.media, 'request', async (url: string) => ({ status: 200, bytes: url === photo.originalUrl ? original : preview, headers: { 'content-type': 'image/png' } }))
+  const f = await fixture(t, { unsplash: session, scheduler, reply: input => {
+    if (input.images[0]?.role !== 'original') return pass
+    throw Object.assign(new Error('Too Many Requests'), { status: 429 })
+  } })
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'rate limited', mode: 'unsplash-api', searchMode: 'keyword', autoCrop: true })
+  const run = await f.settled(id)
+  assert.deepEqual(acquires, [{ priority: 'screening', scopeId: id }, { priority: 'analysis', scopeId: id }])
+  assert.ok(successes >= 1)
+  assert.ok(rateLimits >= 1)
+  assert.equal(real.stats().effectiveLimit, 2)
+  // A failed promotion stays on its candidate and never waits for an admission that did not happen.
+  assert.partialDeepStrictEqual(run.candidates[0], { reviewStage: 'preview', cropStage: 'promotion-failed' })
+  assert.ok(run.autoCropIssue)
+})
+
+test('auto-crop original download retries retryable idle timeouts with tightened bounds and preserves byte budget', async t => {
+  const session = isolatedSession(), preview = await image(60, 90, '#2a4d5c'), original = await image(120, 180, '#c87d4b')
+  const photo = streamingPhoto('retry-original')
+  t.mock.method(session.api, 'photos', async () => ({ items: [photo], nextCursor: null }))
+  let originalAttempts = 0
+  const observedOriginalBounds: { timeoutMs: number; idleTimeoutMs?: number }[] = []
+  t.mock.method(session.media, 'request', async (url: string, request: HttpRequest) => {
+    if (url === photo.referenceUrl) return { status: 200, bytes: preview, headers: { 'content-type': 'image/png' } }
+    assert.equal(url, photo.originalUrl)
+    originalAttempts++
+    observedOriginalBounds.push({ timeoutMs: request.timeoutMs, ...(request.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: request.idleTimeoutMs }) })
+    if (originalAttempts < 3) throw new MediaError('remote-idle-timeout', 'network', true, 'The original transfer stopped receiving data.', 'Retry.')
+    return { status: 200, bytes: original, headers: { 'content-type': 'image/png' } }
+  })
+  const f = await fixture(t, { unsplash: session })
+  const current = resolveCurrentConfig({})
+  assert.equal(current.limits.sourcingDeadlineMs, 1_800_000)
+  assert.equal(current.limits.sourcingPromotionConcurrency, 3)
+  assert.equal(current.limits.sourcingOriginalDownloadAttempts, 3)
+  f.config.limits.originalDownloadTimeoutMs = 300_000
+  f.config.limits.originalDownloadIdleTimeoutMs = 60_000
+  f.config.limits.sourcingOriginalDownloadAttempts = 3
+  f.config.limits.sourcingOriginalDownloadRetryDelayMs = 0
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'retry original', mode: 'unsplash-api', searchMode: 'keyword', autoCrop: true })
+  const run = await f.settled(id)
+  assert.equal(run.status, 'complete')
+  assert.equal(originalAttempts, 3)
+  assert.deepEqual(observedOriginalBounds, [
+    { timeoutMs: 120_000, idleTimeoutMs: 30_000 },
+    { timeoutMs: 120_000, idleTimeoutMs: 30_000 },
+    { timeoutMs: 120_000, idleTimeoutMs: 30_000 },
+  ])
+  assert.partialDeepStrictEqual(run.candidates[0], { status: 'passed', reviewStage: 'original', cropStage: 'queued-crop' })
+  assert.equal(f.streamingStarts.length, 1)
+})
+
+test('sourcing run honors sourcingDeadlineMs over short deadlineMs and settles stuck original-reviewing stages on abort', async t => {
+  const session = isolatedSession(), preview = await image(60, 90, '#305842'), original = await image(120, 180, '#b5844e')
+  const photo = streamingPhoto('deadline-settle')
+  const originalReviewStarted = Promise.withResolvers<void>()
+  t.mock.method(session.api, 'photos', async () => ({ items: [photo], nextCursor: null }))
+  t.mock.method(session.media, 'request', async (url: string) => ({ status: 200, bytes: url === photo.originalUrl ? original : preview, headers: { 'content-type': 'image/png' } }))
+  const f = await fixture(t, { unsplash: session, reply: async (input, _operation, bounds) => {
+    if (input.images[0]?.role === 'original') {
+      originalReviewStarted.resolve()
+      await new Promise<never>((_resolve, reject) => bounds.signal?.addEventListener('abort', () => reject(bounds.signal?.reason), { once: true }))
+    }
+    return pass
+  } })
+  // Short global deadlineMs must not cut off sourcing when sourcingDeadlineMs is set higher.
+  f.config.limits.deadlineMs = 15
+  f.config.limits.sourcingDeadlineMs = 250
+  const startedAt = performance.now()
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'deadline settle', mode: 'unsplash-api', searchMode: 'keyword', autoCrop: true })
+  await originalReviewStarted.promise
+  const run = await f.settled(id)
+  assert.ok(performance.now() - startedAt >= 100, 'sourcing should outlive deadlineMs and honor sourcingDeadlineMs')
+  assert.equal(run.status, 'stopped')
+  assert.equal(run.issue, 'sourcing-deadline-exceeded')
+  assert.partialDeepStrictEqual(run.candidates[0], { status: 'passed', reviewStage: 'preview', cropStage: 'promotion-failed', cropIssue: 'cancelled' })
+})
+
+test('stopping a sourcing run mid-promotion clears in-progress cropStage to promotion-failed with cancelled issue', async t => {
+  const session = isolatedSession(), preview = await image(60, 90, '#3a4b6c'), original = await image(120, 180, '#9c6844')
+  const photo = streamingPhoto('stop-mid-promotion')
+  const originalReviewStarted = Promise.withResolvers<void>()
+  t.mock.method(session.api, 'photos', async () => ({ items: [photo], nextCursor: null }))
+  t.mock.method(session.media, 'request', async (url: string) => ({ status: 200, bytes: url === photo.originalUrl ? original : preview, headers: { 'content-type': 'image/png' } }))
+  const f = await fixture(t, { unsplash: session, reply: async (input, _operation, bounds) => {
+    if (input.images[0]?.role === 'original') {
+      originalReviewStarted.resolve()
+      await new Promise<never>((_resolve, reject) => bounds.signal?.addEventListener('abort', () => reject(bounds.signal?.reason), { once: true }))
+    }
+    return pass
+  } })
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'stop mid promotion', mode: 'unsplash-api', searchMode: 'keyword', autoCrop: true })
+  await originalReviewStarted.promise
+  const stopped = runResponse.parse(await f.dispatch('sourcing-run-stop', { id })).run
+  assert.equal(stopped.status, 'stopped')
+  assert.equal(stopped.issue, undefined)
+  assert.partialDeepStrictEqual(stopped.candidates[0], { status: 'passed', reviewStage: 'preview', cropStage: 'promotion-failed', cropIssue: 'cancelled' })
+})
+
+test('auto-crop promoter downloads up to configured sourcingPromotionConcurrency originals in parallel', async t => {
+  const session = isolatedSession()
+  const ids = ['conc-1', 'conc-2', 'conc-3']
+  const previews = new Map(await Promise.all(ids.map(async id => [id, await image(60, 90, '#2a4d5c')] as const)))
+  const originals = new Map(await Promise.all(ids.map(async id => [id, await image(120, 180, '#b57b45')] as const)))
+  const photos = ids.map(id => streamingPhoto(id))
+  t.mock.method(session.api, 'photos', async () => ({ items: photos, nextCursor: null }))
+  let inFlight = 0, peak = 0
+  const allThreeActive = Promise.withResolvers<void>()
+  t.mock.method(session.media, 'request', async (url: string) => {
+    const previewId = ids.find(id => url === `https://images.unsplash.com/preview-${id}`)
+    if (previewId) return { status: 200, bytes: previews.get(previewId)!, headers: { 'content-type': 'image/png' } }
+    const originalId = ids.find(id => url === `https://images.unsplash.com/original-${id}`)
+    assert.ok(originalId)
+    inFlight++
+    peak = Math.max(peak, inFlight)
+    if (inFlight >= 3) allThreeActive.resolve()
+    try {
+      await allThreeActive.promise
+      return { status: 200, bytes: originals.get(originalId)!, headers: { 'content-type': 'image/png' } }
+    } finally { inFlight-- }
+  })
+  const f = await fixture(t, { unsplash: session })
+  f.config.limits.sourcingPreviewConcurrency = 4
+  f.config.limits.sourcingPromotionConcurrency = 3
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'promoter concurrency', mode: 'unsplash-api', searchMode: 'keyword', autoCrop: true })
+  const run = await f.settled(id)
+  assert.equal(run.status, 'complete')
+  assert.equal(peak, 3)
+  for (const candidate of run.candidates) assert.partialDeepStrictEqual(candidate, { status: 'passed', reviewStage: 'original', cropStage: 'queued-crop' })
+})
+
+test('extractSourcingClarityCrops locks onto the focal plane at 100% scale and flags low-resolution originals', async () => {
+  const width = 1400, height = 1800
+  // Build a smooth background with a crisp high-contrast checkerboard subject patch in the upper-right quadrant.
+  const raw = Buffer.alloc(width * height * 3, 180)
+  for (let y = 320; y < 760; y++) {
+    for (let x = 760; x < 1180; x++) {
+      const val = (((x >> 2) + (y >> 2)) & 1) === 0 ? 30 : 235
+      const offset = (y * width + x) * 3
+      raw[offset] = val; raw[offset + 1] = val; raw[offset + 2] = val
+    }
+  }
+  const sharpOriginal = await sharp(raw, { raw: { width, height, channels: 3 } }).jpeg({ quality: 92 }).toBuffer()
+  const extracted = await extractSourcingClarityCrops(sharpOriginal, { cropSize: 512, minShortSide: 1200 })
+  assert.equal(extracted.originalWidth, width)
+  assert.equal(extracted.originalHeight, height)
+  assert.equal(extracted.belowRecommendedResolution, false)
+  assert.equal(extracted.crops.length, 2)
+  assert.equal(extracted.crops[0]!.label, 'primary-focus')
+  assert.equal(extracted.crops[0]!.width, 512)
+  assert.equal(extracted.crops[0]!.height, 512)
+  assert.ok(extracted.crops[0]!.denoisedGradientMean > 40, `Expected primary focus crop to capture sharp pattern, got ${extracted.crops[0]!.denoisedGradientMean}`)
+  // Primary focus crop must overlap the sharp upper-right subject region rather than the smooth bottom-left background.
+  assert.ok(extracted.crops[0]!.pixelRect.x + extracted.crops[0]!.width > 760)
+  assert.ok(extracted.crops[0]!.pixelRect.y < 760)
+
+  const lowResOriginal = await sharp({ create: { width: 800, height: 1000, channels: 3, background: '#556677' } }).jpeg().toBuffer()
+  const lowRes = await extractSourcingClarityCrops(lowResOriginal, { cropSize: 512, minShortSide: 1200 })
+  assert.equal(lowRes.belowRecommendedResolution, true)
+  assert.ok(lowRes.crops.length >= 1)
+})
+
+test('low-clarity originals stay out of auto-crop batches until manually overridden via accept-clarity', async t => {
+  const session = isolatedSession()
+  const previewBytes = await image(120, 160, '#3a556a')
+  // Large enough (> 256px) so 100% clarity crops are extracted at original stage.
+  const originalBytes = await sharp({ create: { width: 640, height: 800, channels: 3, background: '#7c6b5a' } }).jpeg({ quality: 88 }).toBuffer()
+  const photo = streamingPhoto('soft-portrait')
+  let originalDownloads = 0, originalReviews = 0
+  t.mock.method(session.api, 'photos', async () => ({ items: [photo], nextCursor: null }))
+  t.mock.method(session.media, 'request', async (url: string) => {
+    if (url === photo.originalUrl) {
+      originalDownloads++
+      return { status: 200, bytes: originalBytes, headers: { 'content-type': 'image/jpeg' } }
+    }
+    return { status: 200, bytes: previewBytes, headers: { 'content-type': 'image/png' } }
+  })
+  const f = await fixture(t, {
+    unsplash: session,
+    reply(input) {
+      const isOriginal = input.images[0]?.role === 'original'
+      if (isOriginal) {
+        originalReviews++
+        assert.ok(input.images.some(img => img.role === 'clarity-crop-1'), 'Original review should include 100% clarity crops')
+        return {
+          ...pass,
+          clarity: { decision: 'fail', issue: 'out-of-focus', evidence: '100%放大后主体眼部与衣物纹理明显失焦。' },
+        }
+      }
+      return pass
+    },
+  })
+  f.config.limits.sourcingClarityCropSize = 256
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'soft focus test', mode: 'unsplash-api', searchMode: 'keyword', autoCrop: true })
+  const settledRun = await f.settled(id)
+  assert.equal(settledRun.status, 'complete')
+  const candidate = settledRun.candidates[0]!
+  assert.equal(candidate.status, 'low-clarity')
+  assert.equal(candidate.reviewStage, 'original')
+  assert.equal(candidate.cropStage, undefined)
+  assert.equal(candidate.review?.clarity?.decision, 'fail')
+  assert.equal(candidate.review?.clarity?.issue, 'out-of-focus')
+  assert.ok(candidate.clarityCrops && candidate.clarityCrops.length >= 1)
+  assert.equal(f.streamingStarts.length, 0)
+  assert.equal(originalDownloads, 1)
+  assert.equal(originalReviews, 1)
+
+  // Manual override promotes the already-confirmed original straight into the crop batch without re-downloading or re-reviewing.
+  const decided = runResponse.parse(await f.dispatch('sourcing-candidate-decide', { id, candidateId: candidate.id, decision: 'accept-clarity' })).run
+  assert.equal(decided.candidates[0]?.status, 'passed')
+  assert.equal(decided.candidates[0]?.clarityAccepted, true)
+  const deadline = performance.now() + 3000
+  while (f.streamingStarts.length === 0 && performance.now() < deadline) await setImmediate()
+  assert.equal(f.streamingStarts.length, 1)
+  assert.equal(originalDownloads, 1)
+  assert.equal(originalReviews, 1)
+})
+
+test('visual-search candidates receive their matched seed sample as the first positive style reference', async t => {
+  const template = builtinSourcingSkills.find(skill => skill.id === 'warm-human-life')!
+  const skyCoatSeed = template.samples.find(sample => sample.name.includes('697562'))!
+  assert.ok(skyCoatSeed)
+  const bytes = await image(60, 90, '#2a4d69')
+  const builtinSamples = new BuiltinSourcingSampleStore({
+    async request() {
+      return { status: 200, bytes, headers: { 'content-type': 'image/png' } }
+    },
+  })
+  const session = isolatedSession()
+  t.mock.method(session.api, 'createVisualSearch', async () => 'vs-sky-coat')
+  t.mock.method(session.api, 'photos', async () => ({ items: [galleryPhoto('sky-match')], nextCursor: null }))
+  t.mock.method(session.media, 'request', async () => ({ status: 200, bytes, headers: { 'content-type': 'image/png' } }))
+  const f = await fixture(t, { unsplash: session, builtinSamples })
+  f.config.limits.sourcingReviewReferenceSamples = 4
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', {
+    operationId: id,
+    skillId: template.id,
+    query: 'urban minimalist sky portrait',
+    mode: 'unsplash-api',
+    searchMode: 'visual',
+    seedImageId: skyCoatSeed.imageId,
+  })
+  const settledRun = await f.settled(id)
+  assert.equal(settledRun.candidates[0]?.status, 'passed')
+  const firstCall = f.vision.calls[0]!
+  assert.equal(firstCall.images[1]?.role, 'skill-positive')
+  assert.equal(firstCall.images[1]?.imageVersionId, skyCoatSeed.imageId)
+  // Run-level references should also span diverse S-grade clusters (not just the first 4 domestic samples).
+  const savedRefs = z.object({ loaded: z.array(z.string()) }).parse(f.repository.manifest(`sourcing:references:${id}`)?.state)
+  const urbanStreetSample = template.samples.find(sample => sample.name.includes('城市街巷手提皮包行走的男士'))!
+  assert.ok(savedRefs.loaded.includes(urbanStreetSample.imageId), 'Default 4-anchor selection should include urban editorial S-grade anchor')
+})
+
+test('sourcing run aborts immediately with storage-limit-exceeded when media storage quota is full', async t => {
+  const session = isolatedSession()
+  const photos = Array.from({ length: 6 }, (_, index) => galleryPhoto(`full-${index}`))
+  let pagesFetched = 0
+  t.mock.method(session.api, 'photos', async () => {
+    pagesFetched++
+    return { items: photos, nextCursor: 'next-page' }
+  })
+  const previewBytes = await image(80, 120, '#3a5d7c')
+  t.mock.method(session.media, 'request', async () => ({ status: 200, bytes: previewBytes, headers: { 'content-type': 'image/png' } }))
+  const f = await fixture(t, { unsplash: session })
+  // Make the media storage limit smaller than a single preview blob so the very first write fails with media budget-exhausted.
+  f.files.limits.maxStorageBytes = 10
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', {
+    operationId: id,
+    skillId: documentarySkill.id,
+    query: 'storage full stop',
+    mode: 'unsplash-api',
+    searchMode: 'keyword',
+    targetPassedCount: 10,
+  })
+  const settledRun = await f.settled(id)
+  assert.equal(settledRun.status, 'error')
+  assert.equal(settledRun.issue, 'storage-limit-exceeded')
+  assert.equal(pagesFetched, 1, 'Storage exhaustion must stop paging immediately')
+  assert.ok(settledRun.candidates.some(candidate => candidate.issue === 'storage-limit-exceeded'))
+  assert.ok(settledRun.candidates.every(candidate => candidate.status !== 'pending'))
 })

@@ -13,8 +13,10 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import type { ToolDefinition, ToolExecutionResult, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import ApprovalService, { type ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
+import { setImmediate } from 'node:timers/promises'
 import { z } from 'zod'
 import * as preset from '../src/host/agent.ts'
+import { UnsplashApi } from '../src/media/unsplash.ts'
 import type { AgentMode } from '../src/host/agent-operations.ts'
 import { serviceFixture } from './helpers/service-fixture.ts'
 
@@ -34,9 +36,9 @@ function failure(result: ToolExecutionResult, code?: string): void {
   if (result.isError && code !== undefined) assert.equal(result.error.info?.code, code, JSON.stringify(result))
 }
 
-async function fixture(t: TestContext, approval: 'ask' | 'never' | false = 'ask') {
+async function fixture(t: TestContext, approval: 'ask' | 'never' | false = 'ask', selection: Parameters<typeof serviceFixture>[2] = {}) {
   const ctx = new Context()
-  const f = await serviceFixture()
+  const f = await serviceFixture(undefined, {}, selection)
   t.after(async () => { await f.cleanup(); await ctx.fiber.dispose() })
   await mountAgentLoopTestDependencies(ctx)
   const harness = await mountAgentLoopTestHarness(ctx)
@@ -75,13 +77,15 @@ async function fixture(t: TestContext, approval: 'ask' | 'never' | false = 'ask'
   return { ctx, f, bodies, forwards, definition, makeAgent, call, local: { name: 'Approved local original', source: { kind: 'local', files: [{ path: file, name: 'explicit-original.png' }] } } }
 }
 
-for (const mode of ['curator', 'wallpaper'] as const) {
+for (const mode of ['curator', 'wallpaper', 'unified'] as const) {
   test(`${mode} exposes its exact catalog and the permitted inherited workflow tools`, async t => {
     const { ctx, makeAgent, call, bodies, definition } = await fixture(t)
     const agent = await makeAgent(mode)
-    assert.deepEqual(ctx.tools.getAll(agent).map(tool => tool.name).sort(), [...generic, ...shared, ...(mode === 'curator' ? curator : wallpaper)].sort())
+    const installed = mode === 'curator' ? curator : mode === 'wallpaper' ? wallpaper : [...curator, ...wallpaper]
+    assert.deepEqual(ctx.tools.getAll(agent).map(tool => tool.name).sort(), [...generic, ...shared, ...installed].sort())
     for (const tool of ctx.tools.getAll(agent)) assert.equal(tool.parameters.type, 'object', tool.name)
-    const foreign = mode === 'curator' ? wallpaper : curator
+    // The unified preset owns both catalogs, so only unrelated tools stay unavailable.
+    const foreign = mode === 'curator' ? wallpaper : mode === 'wallpaper' ? curator : []
     for (const name of [...forbidden, ...foreign]) {
       assert.equal(ctx.tools.get(name, agent), undefined, name)
       failure((await call(name, {}, agent)).result, 'owner-denied')
@@ -240,4 +244,56 @@ test('bounded local file results fail with a structured error before oversized o
   assert.equal(JSON.stringify(result).includes(directory), false)
   assert.doesNotMatch(JSON.stringify(result), /visual-service-|local-originals/)
   assert.equal(f.repository.list('asset').length, 0)
+})
+
+test('the unified preset turns online auto-crop sourcing into one approved plan and then one streaming run', async t => {
+  const api = new UnsplashApi({ async request() { throw new Error('The approval plan must not search before the human decision') } })
+  t.mock.method(api, 'photos', async () => ({ items: [], nextCursor: null }))
+  const { ctx, f, makeAgent, call } = await fixture(t, 'ask', { galleryApi: async () => api })
+  const agent = await makeAgent('unified')
+  let prompted = 0
+  ctx.on('approval/request', async request => {
+    prompted++
+    assert.equal(request.agent, agent)
+    assert.ok(request.displayReason?.en)
+    assert.ok(request.displayReason?.zh)
+    return 'allowed-once' as const
+  }, { prepend: true })
+  ctx.on('tools/pre-execute', async (exec, next) => exec.name === 'vc_operation_apply' ? { kind: 'allow' } : next(), { prepend: true })
+  const args = { mode: 'unsplash-api', skillId: 'warm-human-life', query: 'warm street', searchMode: 'keyword', autoCrop: true }
+  const plan = z.object({ planId: z.uuid(), requiresApproval: z.literal(true), kind: z.literal('sourcing-auto-start'), mode: z.literal('unified'), summary: z.json() }).parse(parsed((await call('vc_sourcing_start', args, agent)).result))
+  // Planning reads the Skill and gallery configuration only; nothing is searched, imported or cropped yet.
+  assert.equal(f.repository.manifests('sourcing:run:').length, 0)
+  assert.equal(f.repository.list('run').length, 0)
+  assert.equal(f.repository.list('asset').length, 0)
+  assert.deepEqual(agent.session.snapshotEvents().filter(event => event.type.startsWith('approval/')), [])
+  const { result, callId } = await call('vc_operation_apply', { planId: plan.planId }, agent)
+  const started = z.object({ run: z.object({ id: z.string(), status: z.string(), autoCrop: z.literal(true), confirmedPassedCount: z.number() }) }).parse(parsed(result))
+  assert.equal(started.run.id, plan.planId)
+  assert.equal(started.run.autoCrop, true)
+  const audit = agent.session.snapshotEvents().filter(event => event.type === 'approval/asked' || event.type === 'approval/decided')
+  assert.equal(audit.length, 2)
+  const [asked, decided] = audit
+  assert.equal(asked?.type, 'approval/asked')
+  assert.equal(decided?.type, 'approval/decided')
+  if (asked?.type === 'approval/asked' && decided?.type === 'approval/decided') {
+    assert.equal(asked.data.toolName, 'vc_operation_apply')
+    assert.equal(asked.data.callId, callId)
+    assert.match(asked.data.reason ?? '', /sourcing-auto-start/)
+    assert.equal(decided.data.outcome, 'allowed-once')
+  }
+  assert.equal(prompted, 1)
+  // The plan is consumed once: a replay cannot reach the business executor again.
+  const replay = await call('vc_operation_apply', { planId: plan.planId }, agent)
+  failure(replay.result, 'AGENT_PLAN_UNAVAILABLE')
+  for (const deadline = performance.now() + 10_000; performance.now() < deadline;) {
+    const { run } = z.object({ run: z.object({ status: z.string() }) }).parse(parsed((await call('vc_sourcing_runs', { id: plan.planId }, agent)).result))
+    if (run.status !== 'running') {
+      assert.equal(run.status, 'complete')
+      assert.equal(f.repository.list('asset').length, 0)
+      return
+    }
+    await setImmediate()
+  }
+  assert.fail('The approved auto-crop run did not settle')
 })

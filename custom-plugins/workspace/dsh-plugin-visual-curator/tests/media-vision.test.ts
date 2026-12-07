@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import sharp from 'sharp'
 import { CompatibleVisionProvider, MediaError } from '../src/media/index.ts'
+import { sourcingReviewWire } from '../src/media/vision.ts'
+import type { SourcingWireItem } from '../src/media/vision.ts'
 import type { HttpClient, HttpRequest, HttpResponse, VisionConfig, VisionImage, VisionInput } from '../src/media/index.ts'
 import { wallpaperSourceReviewSchema } from '../src/shared/wallpaper.ts'
 import { wallpaperPracticalReviewOutputSchema } from '../src/shared/wallpaper-practical.ts'
@@ -148,4 +150,62 @@ test('compact repair guides exact frozen coverage without turning a missing enti
   assert.match(descriptor.outputRepair.instruction, /absent:true and no output rectangle/)
   assert.match(descriptor.outputRepair.instruction, /do not omit an entity or invent measurements/)
   await assert.rejects(provider.wallpaper(retry, 'wallpaper-review', bounds), hasCode('vision-invalid-output'))
+})
+
+test('sourcing review wire keeps a byte-identical cached prefix before request identity and candidate pixels', async () => {
+  const schema = { type: 'object', required: ['policy', 'style', 'adaptation'] }
+  const references = [await image('skill-positive-1', 'skill-positive'), await image('skill-negative-1', 'skill-negative')]
+  const base: VisionInput = { requestId: 'request-a', taskBrief: 'Warm everyday human life.', rules: [{ ruleId: 'R1', statement: 'Shoulders covered.', dimension: 'attire', strength: 'required', stage: 'source' }], images: [] }
+  const first = sourcingReviewWire({ ...base, images: [...references, await image('candidate-a', 'preview')] }, schema)
+  const second = sourcingReviewWire({ ...base, requestId: 'request-b', outputRepair: { requestId: 'request-a', issues: ['invalid-json'] }, images: [...references, await image('candidate-b', 'original')] }, schema)
+  const shape = (items: readonly SourcingWireItem[]) => items.map(item => 'text' in item ? { text: item.text } : { image: item.image.imageVersionId })
+  assert.deepEqual(shape(first).map(item => 'text' in item ? 'text' : 'image'), ['text', 'text', 'image', 'text', 'image', 'text', 'image'])
+  assert.match((first[0] as { text: string }).text, /"outputSchema"/)
+  assert.match((first[1] as { text: string }).text, /skill-positive-1/)
+  assert.match((first[5] as { text: string }).text, /request-a/)
+  assert.equal((first[6] as { image: VisionImage }).image.imageVersionId, 'candidate-a')
+  // Everything through the last style reference is reused byte for byte, so a provider can hit its prompt cache.
+  assert.deepEqual(shape(second).slice(0, 5), shape(first).slice(0, 5))
+  assert.match((second[5] as { text: string }).text, /request-b/)
+  assert.match((second[5] as { text: string }).text, /outputRepair/)
+  assert.match((second[5] as { text: string }).text, /whose role is preview, original or final/)
+  assert.equal((second[6] as { image: VisionImage }).image.imageVersionId, 'candidate-b')
+})
+
+/** Deterministic high-entropy pixels whose lossless PNG stays far above a small byte budget.
+ * @param size Square edge in pixels.
+ * @returns PNG bytes.
+ */
+async function noisyPng(size: number): Promise<Buffer> {
+  const raw = Buffer.alloc(size * size * 3)
+  let seed = 12345
+  const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const index = (y * size + x) * 3
+      raw[index] = (x >> 1) + Math.round(next() * 24)
+      raw[index + 1] = (y >> 1) + Math.round(next() * 24)
+      raw[index + 2] = ((x + y) >> 2) + Math.round(next() * 24)
+    }
+  }
+  return await sharp(raw, { raw: { width: size, height: size, channels: 3 } }).png().toBuffer()
+}
+
+test('sourcing review sends the exact original beyond the reference byte budgets while other operations stay bounded', async () => {
+  const bytes = await noisyPng(320)
+  assert.ok(bytes.byteLength > 200_000)
+  const bounded: VisionConfig = { ...config, maxImageBytes: 1000, maxRequestBytes: 2000 }
+  const observed = { decision: 'pass', evidence: 'The shoulder is visibly covered.' } as const
+  const review = { policy: { R1: observed, R2: observed, R3: observed, R4: observed }, style: observed }
+  const original: VisionImage = { imageVersionId: 'original-1', digest: createHash('sha256').update(bytes).digest('hex'), mime: 'image/png', bytes, role: 'original' }
+  const input: VisionInput = { requestId: 'oversized-original', taskBrief: 'Review the exact original image.', rules: [], usage: { stage: 'original', policyVersion: 'sourcing-attire-v1' }, images: [original] }
+  const fixture = new VisionFixture(review)
+  assert.deepEqual(await new CompatibleVisionProvider(bounded, fixture).sourcing(input, 'sourcing-review', bounds), review)
+  // The transmitted body carries the untouched original, so only the sourcing protocol may bypass the limits.
+  assert.equal(fixture.requests.length, 1)
+  assert.ok((fixture.requests[0]!.body?.byteLength ?? 0) > bounded.maxRequestBytes)
+  assert.ok(new TextDecoder().decode(fixture.requests[0]!.body).includes(Buffer.from(bytes).toString('base64').slice(0, 64)))
+  for (const operation of ['wallpaper-review', 'propose-crop'] as const) {
+    assert.throws(() => new CompatibleVisionProvider(bounded, new VisionFixture(review)).describeRequest({ ...input, wallpaperPrompt: { version: 'wallpaper-review-v1', text: 'Review the supplied original.' } }, operation), hasCode('vision-image-too-large'))
+  }
 })

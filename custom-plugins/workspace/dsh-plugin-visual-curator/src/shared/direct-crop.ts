@@ -1,5 +1,5 @@
 /** Direct-original batches retain their crop root and can display historical source origins. */
-import { z } from 'zod'
+import * as z from 'zod'
 import { galleryAccountIdSchema, galleryMediaUrlSchema } from './gallery.ts'
 import { runSchema } from './model.ts'
 import { runContinuationSchema } from './run-continuation.ts'
@@ -30,12 +30,20 @@ export type DirectCropStart = z.infer<typeof directCropStartSchema>
 /** Host-only handoff of images already committed by sourcing. */
 export const sourcingDirectCropStartSchema = directCropStartSchema.pick({ operationId: true, name: true }).extend({
   imageIds: z.array(z.string().min(1)).min(1).readonly(), sourcingNotes: sourcingNotesSchema.optional(),
+  streamingSourcingRunId: z.string().min(1).optional(), streamingExpectedCount: z.number().int().min(1).max(200).optional(),
 }).refine(({ imageIds, sourcingNotes }) => {
   const selected = new Set(imageIds)
   return Object.keys(sourcingNotes ?? {}).every(id => selected.has(id))
 }, { path: ['sourcingNotes'], message: 'Sourcing notes must refer to a selected original.' })
 /** Archived originals and optional per-original composition guidance. */
 export type SourcingDirectCropStart = z.infer<typeof sourcingDirectCropStartSchema>
+/** Mutable intake state that lets one frozen crop batch accept live sourcing originals. */
+export const streamingIntakeSchema = z.strictObject({
+  open: z.boolean(), sourcingRunId: z.string().min(1),
+  appendedIds: z.array(z.string().min(1)).default([]), sourcingNotes: sourcingNotesSchema.default({}),
+})
+/** Live intake state read from the batch checkpoint. */
+export type StreamingIntake = z.infer<typeof streamingIntakeSchema>
 /** The owner may explicitly stop unfinished work before hiding this root batch. */
 export const directCropDeleteSchema = z.strictObject({ runId: z.string().min(1), operationId: z.string().min(1), stopActive: z.literal(true).optional() })
 /** One confirmation freezes all root identities before any scoped queue entry is released. */
@@ -56,7 +64,7 @@ const imageSchema = z.object({ imageVersionId: z.string(), name: z.string(), wid
 const wallpaperSummary = z.object({ runId: runSchema.shape.id, status: runSchema.shape.status, total: z.number().int().nonnegative(), planned: z.number().int().nonnegative(), rendered: z.number().int().nonnegative(), reviewed: z.number().int().nonnegative(), passed: z.number().int().nonnegative(), cropped: z.number().int().nonnegative().optional(), expansionPreviews: z.number().int().nonnegative().optional(), stopAfter: z.literal('expansion-preview').optional(), previewReady: z.number().int().nonnegative().optional(), attention: z.number().int().nonnegative(), errorCode: z.string().optional(), budgetStopped: z.boolean(), counts: z.record(z.string(), z.number().int().nonnegative()).optional() })
 
 /** Summary of a direct crop batch and its current wallpaper work. */
-export const directCropBatchSchema = z.object({ runId: runSchema.shape.id, sessionId: z.string().optional(), kind: z.enum(['search', 'crop']), status: runSchema.shape.status, progress: z.object({ stage: runSchema.shape.stage, counts: z.record(z.string(), z.number()), requests: z.number().int().nonnegative() }).optional(), continuation: runContinuationSchema.optional(), createdAt: z.string(), taskBrief: z.string(), matched: z.number().int().nonnegative(), unavailable: z.boolean(), images: z.array(imageSchema), nextImagePageToken: z.string().optional(), wallpaper: wallpaperSummary.optional(), postProcessingError: z.string().optional(), errorCode: z.string().optional(), outcome: runSchema.shape.outcome.optional(), directCrop: z.literal(true), cropTest: z.literal(true).optional(), preparationPreview: z.literal(true).optional(), expansionTest: z.literal(true).optional(), previewQualityReview: z.literal(true).optional(), previewCompletion: z.literal(true).optional(), name: z.string(), origin: z.enum(['local', 'gallery', 'server', 'search']), removable: z.boolean() })
+export const directCropBatchSchema = z.object({ runId: runSchema.shape.id, sessionId: z.string().optional(), kind: z.enum(['search', 'crop']), status: runSchema.shape.status, progress: z.object({ stage: runSchema.shape.stage, counts: z.record(z.string(), z.number()), requests: z.number().int().nonnegative() }).optional(), continuation: runContinuationSchema.optional(), createdAt: z.string(), taskBrief: z.string(), matched: z.number().int().nonnegative(), unavailable: z.boolean(), images: z.array(imageSchema), nextImagePageToken: z.string().optional(), wallpaper: wallpaperSummary.optional(), postProcessingError: z.string().optional(), errorCode: z.string().optional(), outcome: runSchema.shape.outcome.optional(), directCrop: z.literal(true), cropTest: z.literal(true).optional(), preparationPreview: z.literal(true).optional(), expansionTest: z.literal(true).optional(), previewQualityReview: z.literal(true).optional(), previewCompletion: z.literal(true).optional(), name: z.string(), origin: z.enum(['local', 'gallery', 'server', 'search']), removable: z.boolean(), streamingIntakeOpen: z.boolean().optional() })
 /** Authorized batch summary for the direct-crop page. */
 export type DirectCropBatch = z.infer<typeof directCropBatchSchema>
 export { directCropPolicySchema } from './direct-crop-policy.ts'

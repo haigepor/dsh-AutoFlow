@@ -118,6 +118,29 @@ test('plan ownership checks reject another preset, session, profile and mismatch
   state.operations.dispose()
 })
 
+test('the merged unified preset plans and applies both business catalogs, while split presets stay exclusive', async () => {
+  const operations = new CuratorAgentOperations({ profileId: 'profile', planTtlMs: () => 600_000, signal: new AbortController().signal })
+  const kinds = ['sourcing-auto-start', 'sourcing-local-start', 'wallpaper-start'] as const
+  try {
+    for (const kind of kinds) {
+      const plan = operations.createPlan({ actor, mode: 'unified', kind, args: {}, snapshotDigest: 'snapshot', summary: {}, approvalReason: 'Start', displayReason: reason })
+      let executed = 0
+      const result = await operations.applyPlan({ actor, mode: 'unified', planId: plan.planId, agent, callId, toolName: 'vc_operation_apply', signal: new AbortController().signal,
+        approval: { request: async () => 'allowed-once' }, verifySnapshot: () => 'snapshot', execute: () => { executed++; return kind } })
+      assert.equal(result, kind)
+      assert.equal(executed, 1)
+    }
+    // A split preset keeps rejecting the other catalog and cannot apply a unified plan.
+    assert.throws(() => operations.createPlan({ actor, mode: 'curator', kind: 'wallpaper-start', args: {}, snapshotDigest: 'snapshot', summary: {}, approvalReason: 'Start', displayReason: reason }), errorCode('invalid-input'))
+    assert.throws(() => operations.createPlan({ actor, mode: 'wallpaper', kind: 'sourcing-auto-start', args: {}, snapshotDigest: 'snapshot', summary: {}, approvalReason: 'Start', displayReason: reason }), errorCode('invalid-input'))
+    const unified = operations.createPlan({ actor, mode: 'unified', kind: 'sourcing-auto-start', args: {}, snapshotDigest: 'snapshot', summary: {}, approvalReason: 'Start', displayReason: reason })
+    for (const mode of ['curator', 'wallpaper'] as const) {
+      await assert.rejects(operations.applyPlan({ actor, mode, planId: unified.planId, agent, callId, toolName: 'vc_operation_apply', signal: new AbortController().signal,
+        approval: { request: async () => 'allowed-once' }, verifySnapshot: () => 'snapshot', execute: () => 'unreachable' }), errorCode('AGENT_PLAN_UNAVAILABLE'))
+    }
+  } finally { operations.dispose() }
+})
+
 test('a structural human confirmation cannot replace a service-issued receipt', () => {
   const forged = { sessionId: 'session', profileId: 'profile', callId, planId: 'plan', approvedAt: new Date().toISOString(), confirmedBy: { kind: 'authenticated-human', id: 'human', confirmationMethod: 'client-action', confirmedAt: new Date().toISOString() } } as HumanApprovalReceipt
   assert.throws(() => assertHumanApproval(forged, { actor, profileId: 'profile' }), { name: 'ApprovalError', code: 'APPROVAL_UNAVAILABLE' })

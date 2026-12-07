@@ -5,13 +5,13 @@ import { assertHumanApproval, type HumanApprovalReceipt } from './agent-operatio
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve, join, sep } from 'node:path'
 import sharp from 'sharp'
-import { z } from 'zod'
+import * as z from 'zod'
 import { wallpaperPromptPreparationPolicySchema, wallpaperGenerationBriefPrompt } from '../shared/wallpaper-generation-brief.ts'
 import type { CuratorDomain } from '../domain/curator.ts'
 import { contentDigest } from '../domain/repository.ts'
 import { importedRecords } from './imports.ts'
-import { directCropStartSchema, sourcingDirectCropStartSchema, directCropDeleteSchema, directCropStopDeleteSchema, directCropMetadataSchema, directCropBatchSchema, previewQualityReviewStartSchema, type DirectCropBatch, type DirectCropStart, type DirectCropStopDeleteReceipt, type SourcingDirectCropStart } from '../shared/direct-crop.ts'
-import { sourcingPolicyVersion } from '../shared/sourcing.ts'
+import { directCropStartSchema, sourcingDirectCropStartSchema, directCropDeleteSchema, directCropStopDeleteSchema, directCropMetadataSchema, directCropBatchSchema, previewQualityReviewStartSchema, streamingIntakeSchema, type DirectCropBatch, type DirectCropStart, type DirectCropStopDeleteReceipt, type SourcingDirectCropStart } from '../shared/direct-crop.ts'
+import { sourcingPolicyVersion, type SourcingAdaptation } from '../shared/sourcing.ts'
 import { cropTestBindingSchema } from '../shared/crop-test.ts'
 import { cropTestPrompts } from '../shared/crop-test-prompts.ts'
 import { wallpaperPreparationBindingSchema, wallpaperPreparationInstructions } from '../shared/wallpaper-preparation.ts'
@@ -181,8 +181,10 @@ export class DirectCropTasks {
     const { sessionId: _session, cropSessionId: _crop, expansionSessionId: _expansion, ...route } = binding
     return toJson(route)
   }
-  private create(spec: ExecutionSpec, actor: DomainActor, operationId: string, receipt?: HumanApprovalReceipt): Promise<RunRecord> {
-    return receipt ? this.deps.engine.createApproved(spec, actor, receipt, this.deps.wallpaper.worker(), operationId) : this.deps.engine.create(spec, actor, this.deps.wallpaper.worker(), operationId)
+  private create(spec: ExecutionSpec, actor: DomainActor, operationId: string, receipt?: HumanApprovalReceipt, initialCheckpoint?: Record<string, Json>): Promise<RunRecord> {
+    return receipt
+      ? this.deps.engine.createApproved(spec, actor, receipt, this.deps.wallpaper.worker(), operationId, undefined, initialCheckpoint)
+      : this.deps.engine.create(spec, actor, this.deps.wallpaper.worker(), operationId, undefined, initialCheckpoint)
   }
   private get(runId: string, actor: DomainActor, receipt?: HumanApprovalReceipt): RunRecord {
     return receipt ? this.deps.engine.getApproved(runId, actor, receipt) : this.deps.engine.get(runId, actor)
@@ -199,6 +201,72 @@ export class DirectCropTasks {
     await this.deps.reviewSourcing(stage, image, actor, signal)
     signal.throwIfAborted()
   }
+  /** Append one reviewed original to an open streaming batch and let its worker pick it up.
+   * @param input Open batch, exact archived original and the reviewed composition guidance.
+   * @param actor Profile owner of the batch.
+   * @param signal Admission lifetime.
+   * @returns Whether the batch accepted the original; a cancelled or hidden batch refuses further intake.
+   */
+  async appendSourcingItem(input: { runId: string; imageId: string; sourcingNote?: SourcingAdaptation }, actor: DomainActor, signal: AbortSignal): Promise<{ admitted: boolean; skippedReason?: 'cancelled' | 'unavailable' }> {
+    signal.throwIfAborted()
+    const run = this.deps.domain.repository.get('run', input.runId)
+    if (!run || run.profileId !== this.deps.domain.profileId || !isDirectCropRun(run)) return { admitted: false, skippedReason: 'unavailable' }
+    if (['cancelled', 'cancelling'].includes(run.status) || hiddenTaskIds(this.deps.domain.repository).has(run.id)) return { admitted: false, skippedReason: 'cancelled' }
+    const { image, asset } = this.deps.domain.authorizedImage(input.imageId, actor)
+    if (image.versionKind !== 'normalized' || image.parentImageVersionId || image.blob.remoteSource || image.blob.localSource || !asset.originalBlob || asset.originalBlob.remoteSource || asset.originalBlob.localSource) {
+      throw new CuratorError('constraint-conflict', 'streaming-intake', 'Choose an original archived by sourcing before appending it to a streaming batch.')
+    }
+    await this.reviewSourcing('original', image, actor, signal)
+    signal.throwIfAborted()
+    let admitted = false
+    await this.deps.engine.updateCheckpoint(run.id, (checkpoint, current) => {
+      const fixedIds = z.array(z.string()).parse(specOf(current).input.imageVersionIds)
+      const existing = streamingIntakeSchema.optional().parse(checkpoint.streamingIntake)
+      if (fixedIds.includes(input.imageId) || existing?.appendedIds.includes(input.imageId)) return undefined
+      const intake = existing ?? { open: true, sourcingRunId: input.runId, appendedIds: [], sourcingNotes: {} }
+      admitted = true
+      return { ...checkpoint, streamingIntake: toJson({ ...intake, appendedIds: [...intake.appendedIds, input.imageId],
+        sourcingNotes: { ...intake.sourcingNotes, ...(input.sourcingNote ? { [input.imageId]: input.sourcingNote } : {}) } }) }
+    })
+    if (!admitted) return { admitted: false }
+    const current = this.deps.domain.repository.get('run', run.id)
+    if (current?.status === 'completed') await this.deps.engine.reopenForStreamingIntake(run.id, this.deps.wallpaper.worker())
+    this.deps.wallpaper.notifyIntake(run.id)
+    return { admitted: true }
+  }
+
+  /** Reopen a settled streaming batch so a continued sourcing run can append more originals.
+   * @param runId Batch identity.
+   * @returns Whether the batch accepts intake; a cancelled or missing batch stays closed.
+   */
+  async reopenSourcingIntake(runId: string): Promise<boolean> {
+    const run = this.deps.domain.repository.get('run', runId)
+    if (!run || !isDirectCropRun(run) || ['cancelled', 'cancelling'].includes(run.status) || hiddenTaskIds(this.deps.domain.repository).has(runId)) return false
+    await this.deps.engine.updateCheckpoint(runId, (checkpoint, current) => {
+      const existing = streamingIntakeSchema.optional().parse(checkpoint.streamingIntake)
+      if (!existing) return { ...checkpoint, streamingIntake: toJson({ open: true, sourcingRunId: String(specOf(current).input.sourceRunId ?? runId), appendedIds: [], sourcingNotes: {} }) }
+      return existing.open ? undefined : { ...checkpoint, streamingIntake: toJson({ ...existing, open: true }) }
+    })
+    const current = this.deps.domain.repository.get('run', runId)
+    if (current?.status === 'completed') await this.deps.engine.reopenForStreamingIntake(runId, this.deps.wallpaper.worker())
+    this.deps.wallpaper.notifyIntake(runId)
+    return true
+  }
+
+  /** Close a streaming batch after its sourcing run settles, releasing the waiting worker.
+   * @param runId Batch identity; a missing or already closed batch is ignored.
+   */
+  async closeSourcingIntake(runId: string): Promise<void> {
+    const run = this.deps.domain.repository.get('run', runId)
+    if (!run || !isDirectCropRun(run) || streamingIntakeSchema.optional().parse(dataOf(run).checkpoint.streamingIntake)?.open !== true) return
+    await this.deps.engine.updateCheckpoint(runId, (checkpoint, _current) => {
+      const existing = streamingIntakeSchema.optional().parse(checkpoint.streamingIntake)
+      if (!existing?.open) return undefined
+      return { ...checkpoint, streamingIntake: toJson({ ...existing, open: false }) }
+    })
+    this.deps.wallpaper.notifyIntake(runId)
+  }
+
   /** Replace one source in a settled batch; the preceding run retains its original, edits and outputs.
    * @param raw Current task, selected image and one local file. @param actor Authenticated profile owner. @param signal Import lifetime.
    * @returns Stable continuation identity for the replacement alone.
@@ -233,10 +301,12 @@ export class DirectCropTasks {
     else if (actor.kind !== 'human' || actor.profileId !== this.deps.domain.profileId) throw new CuratorError('owner-denied', 'direct-crop-start', 'Direct cropping requires the authenticated profile owner.')
     let input: AdmittedInput
     let sourcingNotes: SourcingDirectCropStart['sourcingNotes']
+    let intake: { sourcingRunId: string; expectedCount?: number } | undefined
     if (selection.kind === 'sourcing') {
       const handoff = sourcingDirectCropStartSchema.parse(selection.input)
       input = { operationId: handoff.operationId, name: handoff.name, source: { kind: 'sourcing', photos: handoff.imageIds.map(id => ({ id })) } }
       sourcingNotes = handoff.sourcingNotes
+      if (handoff.streamingSourcingRunId) intake = { sourcingRunId: handoff.streamingSourcingRunId, ...(handoff.streamingExpectedCount === undefined ? {} : { expectedCount: handoff.streamingExpectedCount }) }
     } else {
       input = directCropStartSchema.parse(selection.raw)
     }
@@ -361,9 +431,12 @@ export class DirectCropTasks {
     if (preparation) Object.assign(pipeline, {
       wallpaperPreparation: toJson(preparation), wallpaperPreparationInstructions: toJson(wallpaperPreparationInstructions),
     })
-    const frozenConfig = withWallpaperBatchVisionBudget(config, settings, images.length)
+    // A streaming batch admits originals after admission, so its frozen budget covers the expected intake.
+    const budgetedImages = intake ? Math.min(config.limits.maxImportFiles, Math.max(images.length, intake.expectedCount ?? 20)) : images.length
+    const frozenConfig = withWallpaperBatchVisionBudget(config, settings, budgetedImages)
     const spec = executionSchema.parse({ kind: 'crop', config: frozenConfig, input: normalized, fixed: pipeline, specDigest: contentDigest({ kind: 'crop', config: frozenConfig, input: normalized, fixed: pipeline }) })
-    return { runId: (await this.create(spec, owner, input.operationId, approval)).id }
+    const checkpoint = intake ? { streamingIntake: toJson({ open: true, sourcingRunId: intake.sourcingRunId, appendedIds: [], sourcingNotes: {} }) } : undefined
+    return { runId: (await this.create(spec, owner, input.operationId, approval, checkpoint)).id }
   }
 
   private async prepareDirectInput(input: AdmittedInput, signal: AbortSignal) {
@@ -442,6 +515,7 @@ export class DirectCropTasks {
       const policy = settings.sourceIntentPolicy, fill = policy?.alignment === 'subject-fill-v1' ? policy : undefined
       if (preparation || !policy || fill) settings.sourceIntentPolicy = wallpaperSettingsSchema.shape.sourceIntentPolicy.unwrap().parse({
         version: 'source-intent-v2', alignment: 'subject-fill-v1', ...fill, ...(preparation ? { version: 'source-intent-v2' } : {}), wholeSubjectSafety: 'extrema-v3', peripheralFrameAdaptation: 'verified-v4',
+        portraitShoulderOutpaint: fill?.portraitShoulderOutpaint ?? { maxSingleSideWidthRatio: 0.1, maxTotalWidthRatio: 0.2 },
         ...(!preparation ? { outlineVerification: 'native-crops-v1' } : {}),
         boundaryInspection: input.expansionTest || preparation ? 'original-edge-v2' : 'projected-crop-v1',
         ...(input.expansionTest || preparation ? { criticalExpansionInsetPixels: 96 } : {}),
@@ -619,7 +693,8 @@ export class DirectCropTasks {
         const metadata = directCropMetadataSchema.parse(specOf(root).fixed.directCrop), state = wallpaperDisplayState(canvas.state), counts = wallpaperProgress(state, wallpaperWorkImage(specOf(current).input), canvas.status), data = dataOf(current)
         const fixed = specOf(root).fixed
         const cropTest = fixed.cropTest !== undefined, preparationPreview = fixed.wallpaperPreparation !== undefined, expansionTest = fixed.expansionTest === true, previewQualityReview = fixed.previewQualityReview === true
-        return directCropBatchSchema.parse({ runId: root.id, directCrop: true, ...(cropTest ? { cropTest: true } : {}), ...(preparationPreview ? { preparationPreview: true } : {}), ...(expansionTest ? { expansionTest: true } : {}), ...(previewQualityReview ? { previewQualityReview: true } : {}), ...(fixed.previewCompletion === true ? { previewCompletion: true } : {}), removable: stopped, name: metadata.name, origin: metadata.origin, kind: 'crop', status: canvas.status, createdAt: root.createdAt, taskBrief: metadata.name, matched: state.items.length, unavailable: false, images: [], wallpaper: { runId: current.id, status: canvas.status, total: state.items.length, planned: counts.planned, rendered: counts.rendered, reviewed: counts.reviewed, passed: counts.passed, ...(cropTest || preparationPreview ? { cropped: counts['crop-ready'] } : {}), ...(expansionTest || preparationPreview ? { expansionPreviews: counts['expansion-ready'] } : {}), attention: counts.attention, budgetStopped: state.budgetStopped, counts, ...(data.error ? { errorCode: data.error.code } : {}) } })
+        const streamingIntakeOpen = streamingIntakeSchema.optional().parse(dataOf(current).checkpoint.streamingIntake)?.open === true
+        return directCropBatchSchema.parse({ runId: root.id, directCrop: true, ...(streamingIntakeOpen ? { streamingIntakeOpen } : {}), ...(cropTest ? { cropTest: true } : {}), ...(preparationPreview ? { preparationPreview: true } : {}), ...(expansionTest ? { expansionTest: true } : {}), ...(previewQualityReview ? { previewQualityReview: true } : {}), ...(fixed.previewCompletion === true ? { previewCompletion: true } : {}), removable: stopped, name: metadata.name, origin: metadata.origin, kind: 'crop', status: canvas.status, createdAt: root.createdAt, taskBrief: metadata.name, matched: state.items.length, unavailable: false, images: [], wallpaper: { runId: current.id, status: canvas.status, total: state.items.length, planned: counts.planned, rendered: counts.rendered, reviewed: counts.reviewed, passed: counts.passed, ...(cropTest || preparationPreview ? { cropped: counts['crop-ready'] } : {}), ...(expansionTest || preparationPreview ? { expansionPreviews: counts['expansion-ready'] } : {}), attention: counts.attention, budgetStopped: state.budgetStopped, counts, ...(data.error ? { errorCode: data.error.code } : {}) } })
       })
       return { batches, total: roots.length, ...(offset + limit < roots.length ? { nextOffset: offset + limit } : {}) }
     })

@@ -10,6 +10,8 @@ import { z } from 'zod'
 import { serviceFixture } from './helpers/service-fixture.ts'
 import { serverReworkScenario } from './helpers/server-rework.ts'
 import { ServerQueue } from '../src/host/server-queue.ts'
+import { CuratorDomain } from '../src/domain/curator.ts'
+import { DomainRepository } from '../src/domain/repository.ts'
 import { DirectCropTasks } from '../src/host/direct-crop.ts'
 import { WallpaperWorkflows } from '../src/host/wallpaper-workflow.ts'
 import { RunEngine, dataOf, specOf, toJson } from '../src/host/runtime.ts'
@@ -132,6 +134,30 @@ test('pending pages append every image once and stop at the final page without d
     const refreshed = await f.queue.pull(f.actor, f.deps.signal)
     assert.equal(refreshed.items.length, 20)
     assert.deepEqual(refreshed.pagination, { loaded: 20, hasMore: true })
+  } finally { await f.cleanup() }
+})
+
+test('repeated pending refreshes retain one checkpoint receipt and preserve business operation receipts', async t => {
+  const f = await fixture(20)
+  try {
+    const operation = { aggregateId: 'business-receipt-fixture', expectedRevision: 0, operationId: 'business-original', request: { edit: 1 }, records: [], state: { edit: 1 } }
+    const originalReceipt = await f.repository.commit(operation)
+    await f.repository.commit({ ...operation, expectedRevision: 1, operationId: 'business-later', request: { edit: 2 }, state: { edit: 2 } })
+    const initial = f.repository.manifests('server-snapshot:')[0]!
+    const started = performance.now()
+    for (let index = 0; index < 32; index++) await f.queue.pull(f.actor, f.deps.signal)
+    const saved = f.repository.manifests('server-snapshot:')[0]!, bytes = Buffer.byteLength(JSON.stringify(saved))
+    t.diagnostic(`32 refreshes: ${Math.round(performance.now() - started)} ms, ${Object.keys(saved.receipts).length} receipts, ${bytes} retained manifest bytes`)
+    assert.equal(saved.revision, initial.revision + 32)
+    assert.equal(Object.keys(saved.receipts).length, 1)
+    assert.deepEqual(saved.state, initial.state)
+    assert.ok(bytes <= Buffer.byteLength(JSON.stringify(initial)) + 32, 'A fixed pending page must retain constant manifest bytes across refreshes')
+    assert.deepEqual(await f.repository.commit(operation), originalReceipt)
+    assert.equal(Object.keys(f.repository.manifest(operation.aggregateId)!.receipts).length, 2)
+    const reopened = new DomainRepository(f.profileId, f.adapter), restarted = new ServerQueue({ ...f.deps, domain: new CuratorDomain(f.profileId, reopened) })
+    await restarted.initialize(); await restarted.recover()
+    assert.deepEqual(restarted.read(f.actor), f.queue.read(f.actor))
+    assert.equal(f.downloads(), 0); assert.equal(f.uploads.length, 0)
   } finally { await f.cleanup() }
 })
 
@@ -328,6 +354,32 @@ test('reselected originals belong to the new batch while the previous task and u
     assert.deepEqual(f.uploadBatches, [['12'], ['11']])
     assert(f.queue.read(f.actor).items.every(serverImageComplete))
     assert.equal(f.domain.require('run', first.id).status, 'completed')
+  } finally { await f.cleanup() }
+})
+
+test('legacy upload checkpoints recover as unknown without losing evidence or repeating an admitted operation', async () => {
+  const f = await fixture()
+  try {
+    f.setMode('wrong-id'); const run = await f.start(); await f.queue.deliver(run)
+    let saved = f.repository.manifests('server-transfer:')[0]!
+    const state = z.record(z.string(), z.json()).parse(saved.state)
+    for (let index = 0; index < 3; index++) {
+      await f.repository.commit({ aggregateId: saved.aggregateId, expectedRevision: saved.revision, operationId: `legacy-upload-checkpoint-${index}`, request: { index }, records: [], state: { ...state, status: 'uploading' } })
+      saved = f.repository.manifest(saved.aggregateId)!
+    }
+    assert.ok(Object.keys(saved.receipts).length > 1)
+    const reopened = new DomainRepository(f.profileId, f.adapter), restarted = new ServerQueue({ ...f.deps, domain: new CuratorDomain(f.profileId, reopened) })
+    await restarted.initialize(); await restarted.recover()
+    const recovered = reopened.manifest(saved.aggregateId)!
+    assert.equal(Object.keys(recovered.receipts).length, 1)
+    assert.deepEqual(recovered.state, { ...state, status: 'unknown', message: 'interrupted-upload' })
+    const view = restarted.read(f.actor)
+    const receipt = await restarted.start({ operationId: 'server-test', name: 'Isolated server batch', snapshotId: view.snapshotId, ids: f.items.map(item => item.id) }, f.actor, f.deps.signal)
+    assert.deepEqual(receipt, { runId: run.id })
+    await restarted.transmission({ runId: run.id, id: '11' }, f.actor, false)
+    await assert.rejects(restarted.transmission({ runId: run.id, id: '11' }, f.actor, true), error => error instanceof CuratorError && error.code === 'constraint-conflict')
+    assert.deepEqual(reopened.manifest(saved.aggregateId)!.state, recovered.state)
+    assert.equal(f.downloads(), 1); assert.equal(f.uploads.length, 1)
   } finally { await f.cleanup() }
 })
 

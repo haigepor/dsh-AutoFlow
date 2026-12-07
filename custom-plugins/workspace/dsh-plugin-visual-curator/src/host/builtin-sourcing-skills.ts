@@ -42,17 +42,31 @@ function unavailable(cause?: unknown) {
   return new CuratorError('reference-unavailable', 'sourcing', 'This built-in sample image is unavailable.', { cause })
 }
 
-/** Remote sample reads never write profile image storage. */
+/** Remote sample reads never write profile image storage. Successful reads are reused for the process lifetime so each sample travels from the public origin once. */
 export class BuiltinSourcingSampleStore {
+  private readonly reads = new Map<string, Promise<{ bytes: Buffer; mime: string; digest: string; byteLength: number; storageRef: string }>>()
   constructor(private readonly client: HttpClient = new SafeHttpClient({ allowedOrigins: [builtinSourcingSampleOrigin] })) {}
 
-  /** @param imageId Built-in sample identifier. @param bounds Caller-owned byte, time, redirect and cancellation limits. @param variant Distillation view or compact review thumbnail. @returns Fetched raster bytes and their digest; the source URL identifies the remote reference. */
+  /** @param imageId Built-in sample identifier. @param bounds Caller-owned byte, time, redirect and cancellation limits. @param variant Distillation view or compact review thumbnail. @returns Fetched raster bytes and their digest; the source URL identifies the remote reference. A failed read is never reused. */
   async read(imageId: string, bounds: RequestBounds, variant: 'distill' | 'thumbnail' | 'visual' = 'distill'): Promise<{ bytes: Buffer; mime: string; digest: string; byteLength: number; storageRef: string }> {
     const meta = builtinSourcingSample(imageId)
     if (!meta) throw unavailable()
     bounds.signal?.throwIfAborted()
-    const response = await this.client.request(variant === 'visual' ? meta.visualUrl : variant === 'thumbnail' ? meta.thumbnailUrl : meta.distillUrl, { ...bounds, method: 'GET', headers: { accept: 'image/jpeg,image/png,image/webp' } })
+    const key = `${imageId}:${variant}`
+    let read = this.reads.get(key)
+    if (!read) {
+      read = this.fetch(meta, bounds, variant)
+      this.reads.set(key, read)
+      read.catch(() => { /* Rejections are rethrown to each current caller and must not survive as a cached failure. */ this.reads.delete(key) })
+    }
+    const result = await read
     bounds.signal?.throwIfAborted()
+    if (result.byteLength > bounds.maxBytes) throw unavailable()
+    return result
+  }
+
+  private async fetch(meta: BuiltinSourcingSampleMeta, bounds: RequestBounds, variant: 'distill' | 'thumbnail' | 'visual') {
+    const response = await this.client.request(variant === 'visual' ? meta.visualUrl : variant === 'thumbnail' ? meta.thumbnailUrl : meta.distillUrl, { ...bounds, method: 'GET', headers: { accept: 'image/jpeg,image/png,image/webp' } })
     const mime = response.headers['content-type']?.split(';')[0]?.trim().toLowerCase()
     if (response.status !== 200 || !mime || !['image/jpeg', 'image/png', 'image/webp'].includes(mime) || !response.bytes.length) throw unavailable()
     return { bytes: response.bytes, mime, digest: createHash('sha256').update(response.bytes).digest('hex'), byteLength: response.bytes.length, storageRef: meta.sourceUrl }

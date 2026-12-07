@@ -2,7 +2,7 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
-import { z } from 'zod'
+import * as z from 'zod'
 import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { CuratorDomain } from '../domain/curator.ts'
@@ -73,8 +73,8 @@ export class ServerQueue {
   }
   private settings(): ServerQueueSettings { return serverQueueSettingsSchema.parse(this.deps.domain.repository.manifest(settingsKey)?.state ?? this.deps.config().serverQueue ?? {}) }
   private async save(key: string, value: unknown): Promise<void> {
-    const previous = this.deps.domain.repository.manifest(key)
-    await this.deps.domain.repository.commit({ aggregateId: key, expectedRevision: previous?.revision ?? 0, operationId: randomUUID(), request: toJson(value), records: [], state: toJson(value) })
+    const previous = this.deps.domain.repository.manifestState(key), state = toJson(value)
+    await this.deps.domain.repository.commit({ aggregateId: key, expectedRevision: previous?.revision ?? 0, operationId: randomUUID(), request: state, records: [], state, pruneReceipts: true })
   }
   private serial<T>(work: () => Promise<T>): Promise<T> {
     const result = this.actions.then(work); this.actions = result.then(() => {}, () => {}); return result

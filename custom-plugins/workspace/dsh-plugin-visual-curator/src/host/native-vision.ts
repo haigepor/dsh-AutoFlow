@@ -1,11 +1,12 @@
 /** Native LLM dispatch owns no retries; the durable curator task remains the attempt owner. */
 import { createHash } from 'node:crypto'
+import sharp from 'sharp'
 import { BlockAssembler, LlmError, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, GenerateOptions, LlmFailure, LlmRuntime, PreparedLlmCall, TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { AttachmentStore, ImageAttachmentRef, ImageMediaType, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { isAttachmentError } from '@deepseek-ai/dsh-attachment'
-import { StructuredVisionProvider } from '../media/vision.ts'
-import type { VisionBounds, VisionInput, VisionRequestDescriptor } from '../media/vision.ts'
+import { StructuredVisionProvider, sourcingReviewWire, unboundedLocalVisionOperation } from '../media/vision.ts'
+import type { VisionBounds, VisionImage, VisionInput, VisionRequestDescriptor } from '../media/vision.ts'
 import type { HttpClient } from '../media/network.ts'
 import { MediaError, invalidInput } from '../media/errors.ts'
 import { parseModelJson } from '../shared/model-json.ts'
@@ -16,7 +17,8 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 /** Capabilities resolved by the profile, with no private HTTP model adapter. */
 export interface NativeVisionDependencies {
   llm: Pick<LlmRuntime, 'prepareCall'> & Partial<Pick<LlmRuntime, 'resolveModelInfo'>>
-  attachments: Pick<AttachmentStore, 'saveImages' | 'readImage'>
+  /** `imageLimits` is optional so lightweight doubles need only the storage calls. */
+  attachments: Pick<AttachmentStore, 'saveImages' | 'readImage'> & Partial<Pick<AttachmentStore, 'imageLimits'>>
   media: HttpClient
 }
 
@@ -39,6 +41,20 @@ function waitForImagePreparation(previous: Promise<void>, signal: AbortSignal): 
     signal.addEventListener('abort', abort, { once: true })
     previous.then(() => { signal.removeEventListener('abort', abort); resolve() }, error => { signal.removeEventListener('abort', abort); reject(error) })
   })
+}
+
+/** Re-encode an oversized lossless original as JPEG at its exact pixel dimensions.
+ * The attachment store refuses more bytes than its own limit, while sourcing review must keep the full frame rather than a downscaled view.
+ * @param bytes Lossless source pixels that exceed the attachment byte limit.
+ * @param maxBytes Attachment single-image byte limit.
+ * @returns Full-resolution JPEG bytes that fit `maxBytes`.
+ */
+async function fullResolutionJpeg(bytes: Uint8Array, maxBytes: number): Promise<Uint8Array> {
+  for (const quality of [95, 90, 85, 75]) {
+    const encoded = await sharp(bytes, { limitInputPixels: false }).jpeg({ quality }).toBuffer()
+    if (encoded.byteLength <= maxBytes) return encoded
+  }
+  throw invalidInput('The full-resolution original cannot fit the attachment byte limit even as JPEG.')
 }
 
 /** Uses the registered route and the same attachment normalization as ordinary AI conversations. */
@@ -117,6 +133,7 @@ export class NativeVisionProvider extends StructuredVisionProvider {
       const inputs: SaveImageAttachment[] = [], sources: { imageVersionId: string; sourceDigest: string; byteDigest: string }[] = []
       const refsByIndex = new Map<number, ImageAttachmentRef>(), missing: { index: number; key: string }[] = []
       let totalBytes = 0, downloadedBytes = 0
+      const unboundedLocal = unboundedLocalVisionOperation(operation)
       let reservation: Awaited<ReturnType<NonNullable<VisionBounds['reserveDownload']>>> | undefined
       for (const image of input.images) {
         signal.throwIfAborted()
@@ -124,7 +141,7 @@ export class NativeVisionProvider extends StructuredVisionProvider {
         if (cached) {
           const verified = await this.dependencies.attachments.readImage(cached.attachment, signal)
           totalBytes += verified.data.byteLength
-          if (totalBytes > this.config.maxImageBytes) throw invalidInput('The native image bundle exceeds the configured byte budget.')
+          if (!unboundedLocal && totalBytes > this.config.maxImageBytes) throw invalidInput('The native image bundle exceeds the configured byte budget.')
           refsByIndex.set(sources.length, verified.ref)
           sources.push({ imageVersionId: image.imageVersionId, sourceDigest: image.digest, byteDigest: cached.byteDigest })
           continue
@@ -140,14 +157,22 @@ export class NativeVisionProvider extends StructuredVisionProvider {
           bytes = response.bytes; mime = mediaType(response.headers['content-type'])
           downloadedBytes += bytes.byteLength
         } else { bytes = image.bytes; mime = mediaType(image.mime) }
+        if (unboundedLocal && !image.remoteSource) {
+          const attachmentLimit = this.dependencies.attachments.imageLimits?.maxImageBytes
+          // Sourcing keeps the entire frame: only the encoding changes when the store's own limit is smaller than the lossless original.
+          if (attachmentLimit !== undefined && bytes.byteLength > attachmentLimit) {
+            bytes = await fullResolutionJpeg(bytes, attachmentLimit)
+            mime = 'image/jpeg'
+          }
+        }
         totalBytes += bytes.byteLength
-        if (!bytes.byteLength || totalBytes > this.config.maxImageBytes || Buffer.byteLength(descriptor.instructions + descriptor.inputText) + Math.ceil(totalBytes / 3) * 4 > this.config.maxRequestBytes) throw invalidInput('The native image bundle exceeds the configured byte budget.')
+        if (!bytes.byteLength || !unboundedLocal && (totalBytes > this.config.maxImageBytes || Buffer.byteLength(descriptor.instructions + descriptor.inputText) + Math.ceil(totalBytes / 3) * 4 > this.config.maxRequestBytes)) throw invalidInput('The native image bundle exceeds the configured byte budget.')
         inputs.push({ data: bytes, mediaType: mime, name: image.imageVersionId })
         missing.push({ index: sources.length, key })
         sources.push({ imageVersionId: image.imageVersionId, sourceDigest: image.digest, byteDigest: createHash('sha256').update(bytes).digest('hex') })
       }
       await reservation?.settle(downloadedBytes)
-      if (Buffer.byteLength(descriptor.instructions + descriptor.inputText) + Math.ceil(totalBytes / 3) * 4 > this.config.maxRequestBytes) throw invalidInput('The native image bundle exceeds the configured request byte budget.')
+      if (!unboundedLocal && Buffer.byteLength(descriptor.instructions + descriptor.inputText) + Math.ceil(totalBytes / 3) * 4 > this.config.maxRequestBytes) throw invalidInput('The native image bundle exceeds the configured request byte budget.')
       const admitted = inputs.length ? await this.dependencies.attachments.saveImages(inputs) : []
       for (let index = 0; index < missing.length; index++) {
         const target = missing[index]!, attachment = admitted[index]!
@@ -159,11 +184,15 @@ export class NativeVisionProvider extends StructuredVisionProvider {
       signal.throwIfAborted()
       prepareImagesMs = Date.now() - startedAt - preparationQueueMs
       preparedImages.resolve()
-      const content: ContentBlock[] = [{ type: 'text', text: descriptor.inputText }]
-      for (let index = 0; index < refs.length; index++) {
-        const image = input.images[index]!, attachment = refs[index]!
-        content.push({ type: 'text', text: JSON.stringify({ imageVersionId: image.imageVersionId, digest: image.digest, role: image.role }) }, { type: 'image', attachment })
-      }
+      const refsByImage = new Map<VisionImage, ImageAttachmentRef>(input.images.map((image, index) => [image, refs[index]!]))
+      const content: ContentBlock[] = operation === 'sourcing-review'
+        ? sourcingReviewWire(input, this.describeOutputSchema(input, operation)).map<ContentBlock>(item => 'text' in item
+          ? { type: 'text', text: item.text }
+          : { type: 'image', attachment: refsByImage.get(item.image)! })
+        : [{ type: 'text', text: descriptor.inputText }, ...input.images.flatMap<ContentBlock>((image, index) => [
+          { type: 'text', text: JSON.stringify({ imageVersionId: image.imageVersionId, digest: image.digest, role: image.role }) },
+          { type: 'image', attachment: refs[index]! },
+        ])]
       const options: GenerateOptions = { ...prepared.config, system: descriptor.instructions, messages: [{ role: 'user', content }], signal }
       const base = { transport: 'native-llm', provider: this.provider, model: this.config.model, ...(prepared.context ? { context: prepared.context } : {}), request: { config: prepared.config, system: options.system, messages: options.messages }, images: sources.map((source, index) => ({ ...source, attachment: refs[index] })) }
       const metadata = () => toJson({ ...base, ...(usage ? { usage } : {}), timing: { startedAt: new Date(startedAt).toISOString(), elapsedMs: Date.now() - startedAt, preparationQueueMs, prepareImagesMs, ...(modelStartedAt === undefined ? {} : { modelElapsedMs: Date.now() - modelStartedAt }), firstOutputMs, firstReasoningMs, firstTextMs }, ...(terminal ? { finish: assembler.finish } : {}) })

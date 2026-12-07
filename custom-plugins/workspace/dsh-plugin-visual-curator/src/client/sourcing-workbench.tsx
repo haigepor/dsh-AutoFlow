@@ -1,9 +1,11 @@
 /** @jsxRuntime classic */
 /** @jsx React.createElement */
 /** Finds, reviews, and hands off eligible images through the profile's sourcing operations. */
-import { z } from 'zod'
+import * as z from 'zod'
 import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
 import { sharedPreviewLoader, type PreviewLease } from './preview-loader.ts'
+import { sharedPreviewVisibility } from './preview-visibility.ts'
+import { createPageVisibilityHook } from './page-visibility.ts'
 import { createSourcingCardMotion, type SourcingCardMotion } from './sourcing-card-motion.ts'
 import { createSourcingHistory } from './sourcing-history.tsx'
 import { createSourcingExecution, sourcingExecutionOperationLabels } from './sourcing-execution.tsx'
@@ -23,16 +25,29 @@ import type { WorkbenchText } from './workbench-locale.ts'
 export const skillsViewSchema = z.object({ skills: z.array(sourcingSkillSchema) })
 const runsViewSchema = z.object({ runs: z.array(sourcingRunSchema), pollIntervalMs: z.number().int().positive() })
 const runReadSchema = z.object({ run: sourcingRunSchema })
-const filters = ['all', 'passed', 'blocked', 'style-rejected', 'needs-review', 'pending', 'error'] as const
+const filters = ['all', 'passed', 'low-clarity', 'blocked', 'style-rejected', 'needs-review', 'pending', 'error'] as const
 const potentialFilters = ['all', ...sourcingPotentialSchema.options] as const
 const potentialLabels = { all: 'sourcingAllPotential', ...sourcingPotentialLabels } as const
 const candidateLabels = {
-  all: 'sourcingAll', passed: 'sourcingPassed', blocked: 'sourcingBlocked', 'style-rejected': 'sourcingRejected',
+  all: 'sourcingAll', passed: 'sourcingPassed', 'low-clarity': 'sourcingLowClarity', blocked: 'sourcingBlocked', 'style-rejected': 'sourcingRejected',
   'needs-review': 'sourcingNeedsReview', pending: 'sourcingPending', error: 'sourcingError',
 } as const
 const candidateTones = {
-  passed: 'success', blocked: 'danger', 'style-rejected': 'neutral', 'needs-review': 'warning', pending: 'info', error: 'danger',
+  passed: 'success', 'low-clarity': 'warning', blocked: 'danger', 'style-rejected': 'neutral', 'needs-review': 'warning', pending: 'info', error: 'danger',
 } as const satisfies Record<SourcingStatus, import('@deepseek-ai/dsh-client-ui-primitives/client').TagTone>
+const clarityIssueLabels = {
+  'low-resolution': 'sourcingClarityIssueLowResolution',
+  'out-of-focus': 'sourcingClarityIssueOutOfFocus',
+  'motion-blur': 'sourcingClarityIssueMotionBlur',
+  'haze-glare': 'sourcingClarityIssueHazeGlare',
+  'heavy-noise': 'sourcingClarityIssueHeavyNoise',
+  compression: 'sourcingClarityIssueCompression',
+  'soft-detail': 'sourcingClarityIssueSoftDetail',
+} as const
+const clarityCropLabels = {
+  'primary-focus': 'sourcingClarityCropPrimary',
+  'secondary-detail': 'sourcingClarityCropSecondary',
+} as const
 const runLabels = { running: 'sourcingRunRunning', complete: 'sourcingRunComplete', stopped: 'sourcingRunStopped', error: 'sourcingRunError' } as const
 const runDotStates = { running: 'ongoing', complete: 'done', stopped: 'idle', error: 'error' } as const
 const activityLabels = { searching: 'sourcingActivitySearching', waiting: 'sourcingActivityWaiting', reasoning: 'sourcingActivityReasoning', responding: 'sourcingActivityResponding', saving: 'sourcingActivitySaving', operating: 'sourcingActivityOperation', complete: 'sourcingRunComplete', stopped: 'sourcingRunStopped', error: 'sourcingRunError' } as const
@@ -44,6 +59,19 @@ const retrievalNoticeLabels = { 'no-positive-samples': 'sourcingNoPositiveSample
 const sampleGradeOrder = { S: 0, A: 1, ungraded: 2 } as const
 const decisionLabels = { pass: 'sourcingPass', fail: 'sourcingFail', unclear: 'sourcingUnclear' } as const
 const decisionTones = { pass: 'success', fail: 'danger', unclear: 'warning' } as const
+const cropStageLabels = {
+  promoting: 'sourcingCropStagePromoting', 'original-reviewing': 'sourcingCropStageReviewing',
+  'queued-crop': 'sourcingCropStageQueued', 'promotion-failed': 'sourcingCropStageFailed',
+} as const
+const cropStageTones = { promoting: 'info', 'original-reviewing': 'info', 'queued-crop': 'success', 'promotion-failed': 'danger' } as const
+const cropIssueLabels = {
+  'crop-batch-cancelled': 'sourcingCropIssueCropBatchCancelled', 'crop-batch-unavailable': 'sourcingCropIssueCropBatchUnavailable',
+  'vision-image-too-large': 'sourcingCropIssueImageTooLarge', IMAGE_TOO_LARGE: 'sourcingCropIssueAttachmentTooLarge', IMAGES_TOO_LARGE: 'sourcingCropIssueAttachmentTooLarge',
+  'vision-output-truncated': 'sourcingCropIssueVisionTruncated', 'vision-invalid-output': 'sourcingCropIssueVisionInvalid',
+  'budget-exhausted': 'sourcingCropIssueBudgetExhausted', 'storage-limit-exceeded': 'sourcingCropIssueStorageFull', 'remote-request-failed': 'sourcingCropIssueRemoteFailed',
+  'remote-timeout': 'sourcingCropIssueRemoteFailed', 'remote-idle-timeout': 'sourcingCropIssueRemoteFailed', 'source-protocol-error': 'sourcingCropIssueRemoteFailed',
+  cancelled: 'sourcingCropIssueCancelled', 'review-interrupted': 'sourcingCropIssueInterrupted',
+} as const
 
 type CandidateId = SourcingCandidate['id']
 type Filter = typeof filters[number]
@@ -52,7 +80,7 @@ type RetryKey = { args: string; operationId: string }
 type RelatedState = { starting: boolean; running: boolean; error: TextKey | undefined }
 type RelatedRequest = { retry: RetryKey; controller: AbortController | null }
 function relatedKey(runId: SourcingRun['id'], candidateId: CandidateId) { return JSON.stringify([runId, candidateId]) }
-type Confirmation = { kind: 'delete'; run: SourcingRun; preserveHistory?: boolean } | { kind: 'handoff'; run: SourcingRun; candidateIds: CandidateId[]; name: string } | { kind: 'reset-history'; skill: SourcingSkill }
+type Confirmation = { kind: 'delete'; run: SourcingRun; preserveHistory?: boolean } | { kind: 'batch-delete'; runs: SourcingRun[]; preserveHistory?: boolean } | { kind: 'handoff'; run: SourcingRun; candidateIds: CandidateId[]; name: string } | { kind: 'reset-history'; skill: SourcingSkill }
 
 function withValue(t: WorkbenchText, key: TextKey, value: string | number, token: 'name' | 'count') {
   return t(key).replace(`{${token}}`, () => String(value))
@@ -100,8 +128,18 @@ function canAcceptStyle(candidate: SourcingCandidate) {
   return candidate.status === 'needs-review' && review?.style.decision === 'unclear' && sourcingRuleIds.every(rule => review.policy[rule].decision === 'pass')
 }
 
+function canAcceptClarity(candidate: SourcingCandidate) {
+  const review = candidate.review
+  return candidate.status === 'low-clarity'
+    && review !== undefined
+    && review.adaptation?.potential !== 'unsuitable'
+    && (review.style.decision === 'pass' || (review.style.decision === 'unclear' && candidate.styleAccepted === true))
+    && sourcingRuleIds.every(rule => review.policy[rule].decision === 'pass')
+}
+
 /** @param React Shared React runtime. @param ui Shared controls. @param loadPreview Profile-owned preview leases. @returns Sourcing pages. */
 export function createSourcingWorkbench(React: typeof import('react'), ui: typeof import('@deepseek-ai/dsh-client-ui-primitives/client'), loadPreview: typeof sharedPreviewLoader.load = sharedPreviewLoader.load) {
+  const usePageVisible = createPageVisibilityHook(React)
   const { Button, Checkbox, Input, Modal, SegmentedTabs, StateDot, Tag } = ui
   const SelectField = createSelectField(React, ui)
   const PotentialTag = createSourcingPotentialTag(React, ui)
@@ -143,21 +181,27 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
     return <ui.Menu portal align="end" compact autoFocus open={open} onClose={() => setOpen(false)} items={items} onSelect={action => { setOpen(false); onSelect(action) }} anchor={<Button type="button" size="sm" variant="ghost" className="vc-sourcing-run-menu-btn" disabled={working} aria-label={t('sourcingRunActions')} title={t('sourcingRunActions')} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(current => !current)}><ui.IconEllipsisOutlineRegular size={14} /></Button>} />
   }
 
-  function CandidateImage({ src, t, pending, alt = '' }: { src?: string | undefined; t: WorkbenchText; pending?: boolean; alt?: string }) {
+  function CandidateImage({ src, active, t, pending, alt = '' }: { src?: string | undefined; active: boolean; t: WorkbenchText; pending?: boolean; alt?: string }) {
+    const frame = React.useRef<HTMLDivElement>(null)
+    const [visible, setVisible] = React.useState(false)
     const [loaded, setLoaded] = React.useState<{ src: string; lease: PreviewLease }>()
     const [failed, setFailed] = React.useState<string>()
     React.useEffect(() => {
-      if (!src) return
+      if (src && frame.current) return sharedPreviewVisibility.observe(frame.current, setVisible)
+    }, [src])
+    React.useEffect(() => {
+      setLoaded(undefined)
+      if (!src || !active || !visible) return
       const controller = new AbortController()
       let lease: PreviewLease | undefined
       void loadPreview(src, controller.signal).then(value => {
         if (controller.signal.aborted) { value.release(); return }
-        lease = value; setLoaded({ src, lease: value })
+        lease = value; setFailed(undefined); setLoaded({ src, lease: value })
       }, error => { if (!controller.signal.aborted) setFailed(src) })
       return () => { controller.abort(); lease?.release() }
-    }, [src])
-    const preview = loaded && loaded.src === src ? loaded.lease.url : undefined
-    return <div className="vc-sourcing-image">
+    }, [src, active, visible])
+    const preview = active && visible && loaded && loaded.src === src ? loaded.lease.url : undefined
+    return <div ref={frame} className="vc-sourcing-image">
       {preview && failed !== src ? <img src={preview} alt={alt} decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(src)} />
         : <div className="vc-sourcing-image-empty">{(src ? failed !== src : pending) ? <StateDot state="ongoing" aria-label={t('sourcingPending')} /> : <small>{t('sourcingImageUnavailable')}</small>}</div>}
     </div>
@@ -184,19 +228,21 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
     </div>
   }
 
-  function CandidateActionsMenu({ candidate, running, disabled, t, onInspect, onAccept }: { candidate: SourcingCandidate; running: boolean; disabled: boolean; t: WorkbenchText; onInspect(): void; onAccept(candidate: SourcingCandidate): void }) {
+  function CandidateActionsMenu({ candidate, running, autoCrop, disabled, t, onInspect, onAccept, onAcceptClarity }: { candidate: SourcingCandidate; running: boolean; autoCrop: boolean; disabled: boolean; t: WorkbenchText; onInspect(): void; onAccept(candidate: SourcingCandidate): void; onAcceptClarity(candidate: SourcingCandidate): void }) {
     const [open, setOpen] = React.useState(false)
     return <ui.Menu portal align="end" compact autoFocus open={open} onClose={() => setOpen(false)} items={[
       { id: 'inspect', label: t('sourcingDetails') },
-      ...(canAcceptStyle(candidate) ? [{ id: 'accept', label: t('sourcingAcceptStyle'), disabled: disabled || running }] : []),
-    ]} onSelect={action => { setOpen(false); if (action === 'inspect') onInspect(); if (action === 'accept') onAccept(candidate) }} anchor={<Button type="button" size="sm" variant="ghost" className="vc-sourcing-candidate-menu" aria-label={withValue(t, 'sourcingCandidateActions', candidate.name, 'name')} title={withValue(t, 'sourcingCandidateActions', candidate.name, 'name')} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(current => !current)}><ui.IconEllipsisOutlineRegular size={14} /></Button>} />
+      ...(canAcceptStyle(candidate) ? [{ id: 'accept', label: t('sourcingAcceptStyle'), disabled }] : []),
+      ...(canAcceptClarity(candidate) ? [{ id: 'accept-clarity', label: t(autoCrop ? 'sourcingAcceptClarity' : 'sourcingAcceptClarityPassed'), disabled }] : []),
+    ]} onSelect={action => { setOpen(false); if (action === 'inspect') onInspect(); if (action === 'accept') onAccept(candidate); if (action === 'accept-clarity') onAcceptClarity(candidate) }} anchor={<Button type="button" size="sm" variant="ghost" className="vc-sourcing-candidate-menu" aria-label={withValue(t, 'sourcingCandidateActions', candidate.name, 'name')} title={withValue(t, 'sourcingCandidateActions', candidate.name, 'name')} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(current => !current)}><ui.IconEllipsisOutlineRegular size={14} /></Button>} />
   }
 
-  function CandidateCard({ candidate, hidden, inspected, selected, disabled, running, related, t, inspectorId, selectionMode, canSelectAny, onContextSelect, onInspect, onSelect, onRelated, onAccept }: {
-    hidden: boolean; selectionMode: boolean; canSelectAny: boolean; onContextSelect(): void
-    candidate: SourcingCandidate; inspected: boolean; selected: boolean; disabled: boolean; running: boolean; related: RelatedState; t: WorkbenchText; inspectorId: string
-    onInspect(): void; onSelect(checked: boolean): void; onRelated(candidate: SourcingCandidate): void; onAccept(candidate: SourcingCandidate): void
+  function CandidateCard({ candidate, active, hidden, inspected, selected, disabled, running, autoCrop, related, t, inspectorId, selectionMode, canSelectAny, onContextSelect, onInspect, onSelect, onRelated, onAccept, onAcceptClarity }: {
+    active: boolean; hidden: boolean; selectionMode: boolean; canSelectAny: boolean; onContextSelect(): void
+    candidate: SourcingCandidate; inspected: boolean; selected: boolean; disabled: boolean; running: boolean; autoCrop: boolean; related: RelatedState; t: WorkbenchText; inspectorId: string
+    onInspect(): void; onSelect(checked: boolean): void; onRelated(candidate: SourcingCandidate): void; onAccept(candidate: SourcingCandidate): void; onAcceptClarity(candidate: SourcingCandidate): void
   }) {
+    const clarityIssueKey = candidate.status === 'low-clarity' && candidate.review?.clarity?.issue ? clarityIssueLabels[candidate.review.clarity.issue] : undefined
     return <li className="vc-sourcing-candidate" data-candidate-id={candidate.id} hidden={hidden} data-inspected={inspected || undefined} data-selected={selected || undefined} onContextMenu={event => {
       if (disabled || (candidate.status !== 'passed' && (!canSelectAny || selectionMode))) return
       event.preventDefault(); onContextSelect()
@@ -204,34 +250,62 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
       <div className="vc-sourcing-card-flight"><div className="vc-sourcing-card-front">
       {candidate.status === 'passed' && selectionMode && <button type="button" className="vc-sourcing-candidate-select-btn" aria-pressed={selected} aria-label={withValue(t, 'sourcingSelect', candidate.name, 'name')} title={withValue(t, 'sourcingSelect', candidate.name, 'name')} disabled={disabled} data-selected={selected || undefined} onClick={() => onSelect(!selected)}><ui.IconCheckOutlineRegular size={16} aria-hidden="true" /></button>}
       <button type="button" className="vc-sourcing-candidate-open" aria-label={withValue(t, 'sourcingInspect', candidate.name, 'name')} aria-controls={inspectorId} aria-pressed={inspected} onClick={onInspect}>
-        <CandidateImage src={candidate.preview} t={t} pending={candidate.status === 'pending'} />
+        <CandidateImage src={candidate.preview} active={active && !hidden} t={t} pending={candidate.status === 'pending'} />
         <span className="vc-sourcing-candidate-name" title={candidate.name}>{candidate.name}</span>
       </button>
       <div className="vc-sourcing-candidate-meta">
         <Tag tone={candidateTones[candidate.status]}>{t(candidateLabels[candidate.status])}</Tag>
-        {candidate.review?.adaptation && <PotentialTag potential={candidate.review.adaptation.potential} t={t} />}
+        {clarityIssueKey && <Tag tone="neutral">{t(clarityIssueKey)}</Tag>}
+        {candidate.cropStage && <Tag tone={cropStageTones[candidate.cropStage]}>{t(cropStageLabels[candidate.cropStage])}</Tag>}
+        {candidate.review?.adaptation && !clarityIssueKey && <PotentialTag potential={candidate.review.adaptation.potential} t={t} />}
         {candidate.retrievalSource && <span className="vc-sourcing-source-note">{t(retrievalLabels[candidate.retrievalSource])}</span>}
       </div>
       <footer className="vc-sourcing-candidate-footer">
         <RelatedAction candidate={candidate} state={related} t={t} onRelated={onRelated} />
-        <CandidateActionsMenu candidate={candidate} running={running} disabled={disabled} t={t} onInspect={onInspect} onAccept={onAccept} />
+        <CandidateActionsMenu candidate={candidate} running={running} autoCrop={autoCrop} disabled={disabled} t={t} onInspect={onInspect} onAccept={onAccept} onAcceptClarity={onAcceptClarity} />
       </footer>
       </div><div className="vc-sourcing-card-back" aria-hidden="true" /><div className="vc-sourcing-card-sheen" aria-hidden="true" /></div>
     </li>
   }
 
-  function Inspector({ open, width, maxWidth, dragging, onWidthChange, onDraggingChange, candidate, runs, runsError, loading, selectedRunId, runningCount, t, pending, running, related, id, heading, onClose, onBackToSessions, onSelectRun, onExecution, onStopRun, onDeleteRun, onRetryRuns, onAccept, onRelated }: {
-    width: number; maxWidth: number; dragging: boolean; onWidthChange(width: number): void; onDraggingChange(dragging: boolean): void
+  function Inspector({ active, open, width, maxWidth, dragging, onWidthChange, onDraggingChange, candidate, runs, runsError, loading, selectedRunId, runningCount, autoCrop, t, pending, running, related, id, heading, onClose, onBackToSessions, onSelectRun, onExecution, onStopRun, onDeleteRun, onBatchDeleteRuns, onRetryRuns, onAccept, onAcceptClarity, onRelated }: {
+    active: boolean; width: number; maxWidth: number; dragging: boolean; onWidthChange(width: number): void; onDraggingChange(dragging: boolean): void
     open: boolean; candidate: SourcingCandidate | undefined; runs: readonly SourcingRun[]; runsError: boolean; loading: boolean
-    selectedRunId: SourcingRun['id'] | undefined; runningCount: number; t: WorkbenchText; pending: string | undefined; running: boolean; related: RelatedState; id: string
+    selectedRunId: SourcingRun['id'] | undefined; runningCount: number; autoCrop: boolean; t: WorkbenchText; pending: string | undefined; running: boolean; related: RelatedState; id: string
     heading: import('react').RefCallback<HTMLElement>; onClose(): void; onBackToSessions(): void; onSelectRun(run: SourcingRun): void; onExecution(run: SourcingRun): void
-    onStopRun(run: SourcingRun): void; onDeleteRun(run: SourcingRun): void; onRetryRuns(): void
-    onAccept(candidate: SourcingCandidate): void; onRelated(candidate: SourcingCandidate): void
+    onStopRun(run: SourcingRun): void; onDeleteRun(run: SourcingRun): void; onBatchDeleteRuns(runs: SourcingRun[]): void; onRetryRuns(): void
+    onAccept(candidate: SourcingCandidate): void; onAcceptClarity(candidate: SourcingCandidate): void; onRelated(candidate: SourcingCandidate): void
   }) {
     const asideRef = React.useRef<HTMLElement>(null)
     const dragCleanup = React.useRef<(() => void) | null>(null)
+    const [batchDeleteMode, setBatchDeleteMode] = React.useState(false)
+    const [selectedRunIds, setSelectedRunIds] = React.useState<Set<SourcingRun['id']>>(() => new Set())
+    const deletableRuns = runs.filter(item => item.status !== 'running')
+    const selectedDeletable = deletableRuns.filter(item => selectedRunIds.has(item.id))
+    const allDeletableSelected = deletableRuns.length > 0 && selectedDeletable.length === deletableRuns.length
     React.useLayoutEffect(() => { if (asideRef.current) asideRef.current.inert = !open }, [open])
     React.useEffect(() => () => dragCleanup.current?.(), [])
+    React.useEffect(() => {
+      if (candidate || deletableRuns.length === 0) {
+        setBatchDeleteMode(false)
+        setSelectedRunIds(new Set())
+      } else {
+        setSelectedRunIds(current => {
+          const valid = new Set(deletableRuns.map(item => item.id))
+          let changed = false
+          for (const itemId of current) if (!valid.has(itemId)) { changed = true; break }
+          return changed ? new Set([...current].filter(itemId => valid.has(itemId))) : current
+        })
+      }
+    }, [candidate, runs])
+    function toggleRunSelection(targetId: SourcingRun['id'], checked: boolean) {
+      setSelectedRunIds(current => {
+        const next = new Set(current)
+        if (checked) next.add(targetId)
+        else next.delete(targetId)
+        return next
+      })
+    }
     function resize(value: number) { const next = Math.max(INSPECTOR_MIN, Math.min(maxWidth, value)); onWidthChange(next); return next }
     function startResize(event: import('react').PointerEvent<HTMLDivElement>) {
       if (event.button !== 0 || dragCleanup.current) return
@@ -261,15 +335,22 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
         {candidate ? <Button ref={heading} size="sm" variant="ghost" onClick={onBackToSessions}><ui.IconChevronLeftOutlineRegular size={14} />{t('sourcingBackToSessions')}</Button> : <React.Fragment>
           <h3 ref={heading} id={`${id}-heading`} tabIndex={-1}>{t('sourcingSessions')}</h3>
           {runningCount > 0 && <span className="vc-sourcing-running-count" role="status">{withValue(t, 'sourcingRunningCount', runningCount, 'count')}</span>}
+          {deletableRuns.length > 0 && <Button size="sm" variant="ghost" disabled={pending !== undefined} onClick={() => {
+            setBatchDeleteMode(current => {
+              if (current) setSelectedRunIds(new Set())
+              return !current
+            })
+          }}>{t(batchDeleteMode ? 'sourcingBatchDeleteCancel' : 'sourcingBatchDelete')}</Button>}
           <Button size="sm" variant="ghost" className="vc-sourcing-inspector-close" aria-label={t('sourcingHideSidebar')} title={t('sourcingHideSidebar')} onClick={onClose}><ui.IconCloseOutlineRegular size={16} /></Button>
         </React.Fragment>}
       </div>
       <div className="vc-sourcing-inspector-body">
         {candidate ? <React.Fragment>
           <div className="vc-sourcing-inspector-stage">
-            <CandidateImage key={candidate.id} src={candidate.reviewImage ?? candidate.preview} t={t} pending={candidate.status === 'pending'} />
+            <CandidateImage key={candidate.id} active={active && open} src={candidate.reviewImage ?? candidate.preview} t={t} pending={candidate.status === 'pending'} />
           </div>
-          <div className="vc-sourcing-row vc-sourcing-inspector-summary"><h4>{candidate.name}</h4><Tag tone={candidateTones[candidate.status]}>{t(candidateLabels[candidate.status])}</Tag></div>
+          <div className="vc-sourcing-row vc-sourcing-inspector-summary"><h4>{candidate.name}</h4><Tag tone={candidateTones[candidate.status]}>{t(candidateLabels[candidate.status])}</Tag>{candidate.cropStage && <Tag tone={cropStageTones[candidate.cropStage]}>{t(cropStageLabels[candidate.cropStage])}</Tag>}</div>
+          {candidate.cropIssue && <p className="vc-notice" role="status">{t(cropIssueLabels[candidate.cropIssue as keyof typeof cropIssueLabels] ?? 'sourcingCropStageFailed')}</p>}
           <Attribution candidate={candidate} t={t} source />
           {candidate.retrievalSource && <div className="vc-sourcing-row"><Tag tone="neutral">{t(retrievalLabels[candidate.retrievalSource])}</Tag></div>}
           {candidate.reviewStage && <div className="vc-sourcing-row vc-sourcing-inspector-stage-tag"><span>{t('sourcingStage')}</span><Tag tone="neutral">{t(sourcingStageLabels[candidate.reviewStage])}</Tag></div>}
@@ -283,31 +364,73 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
               <dt><span>{t('sourcingPotential')}</span><PotentialTag potential={candidate.review.adaptation.potential} t={t} /></dt>
               <dd>{candidate.review.adaptation.hint}</dd>
             </div>}
+            {candidate.review.clarity && <div>
+              <dt>
+                <span>{t('sourcingClarityEvidence')}</span>
+                <span className="vc-sourcing-row">
+                  {candidate.review.clarity.issue && <Tag tone="neutral">{t(clarityIssueLabels[candidate.review.clarity.issue])}</Tag>}
+                  <Tag tone={decisionTones[candidate.review.clarity.decision]}>{t(decisionLabels[candidate.review.clarity.decision])}</Tag>
+                </span>
+              </dt>
+              <dd>{candidate.review.clarity.evidence}</dd>
+            </div>}
             <div><dt><span>{t('sourcingStyleEvidence')}</span><Tag tone={decisionTones[candidate.review.style.decision]}>{t(decisionLabels[candidate.review.style.decision])}</Tag></dt><dd>{candidate.review.style.evidence}</dd></div>
           </dl> : <p className="vc-sourcing-muted">{t('sourcingNoEvidence')}</p>}
+          {candidate.clarityCrops && candidate.clarityCrops.length > 0 && <div className="vc-sourcing-clarity-crops">
+            <h5>{t('sourcingClarityCropsHeading')}</h5>
+            <div className="vc-sourcing-clarity-crop-grid">
+              {candidate.clarityCrops.map((crop, index) => <figure key={`${candidate.id}-clarity-${index}`} className="vc-sourcing-clarity-crop">
+                <CandidateImage active={active && open} src={crop.image} t={t} alt={t(clarityCropLabels[crop.label])} />
+                <figcaption>{t(clarityCropLabels[crop.label])} · {crop.width}×{crop.height}</figcaption>
+              </figure>)}
+            </div>
+          </div>}
           {candidate.styleAccepted && <p className="vc-sourcing-accepted">{t('sourcingStyleAccepted')}</p>}
+          {candidate.clarityAccepted && <p className="vc-sourcing-accepted">{t('sourcingClarityAccepted')}</p>}
           <RelatedAction candidate={candidate} state={related} t={t} onRelated={onRelated} />
-          {!running && canAcceptStyle(candidate) && <Button variant="outline" disabled={pending !== undefined} aria-busy={pending === 'accept'} onClick={() => onAccept(candidate)}>{pending === 'accept' && <StateDot state="ongoing" />}{t('sourcingAcceptStyle')}</Button>}
+          {canAcceptStyle(candidate) && <Button variant="outline" disabled={pending !== undefined} aria-busy={pending === 'accept'} onClick={() => onAccept(candidate)}>{pending === 'accept' && <StateDot state="ongoing" />}{t('sourcingAcceptStyle')}</Button>}
+          {canAcceptClarity(candidate) && <Button variant="outline" disabled={pending !== undefined} aria-busy={pending === 'accept-clarity'} onClick={() => onAcceptClarity(candidate)}>{pending === 'accept-clarity' && <StateDot state="ongoing" />}{t(autoCrop ? 'sourcingAcceptClarity' : 'sourcingAcceptClarityPassed')}</Button>}
         </React.Fragment> : <React.Fragment>
           {runsError && <div className="vc-notice vc-sourcing-row" role="alert">{t('sourcingRunLoadError')}<Button size="sm" onClick={onRetryRuns}>{t('retry')}</Button></div>}
+          {batchDeleteMode && deletableRuns.length > 0 && <div className="vc-sourcing-session-batch-bar">
+            <Button size="sm" variant="ghost" disabled={pending !== undefined} onClick={() => setSelectedRunIds(allDeletableSelected ? new Set() : new Set(deletableRuns.map(item => item.id)))}>
+              {t(allDeletableSelected ? 'sourcingBatchDeleteClear' : 'sourcingBatchDeleteSelectAll')}
+            </Button>
+            <Button size="sm" variant="outline" disabled={pending !== undefined || selectedDeletable.length === 0} onClick={() => onBatchDeleteRuns(selectedDeletable)}>
+              {withValue(t, 'sourcingBatchDeleteAction', selectedDeletable.length, 'count')}
+            </Button>
+          </div>}
           {runs.length > 0 ? <ul className="vc-sourcing-session-list" aria-label={t('sourcingSessions')}>{runs.map(item => {
             const passedCount = item.candidates.filter(candidate => candidate.status === 'passed').length
             const activity = taskActivity(item, t)
-            return <li key={item.id} className="vc-sourcing-session-item" data-active={item.id === selectedRunId || undefined} data-status={item.status}>
-              <button type="button" className="vc-sourcing-session-open" aria-pressed={item.id === selectedRunId} onClick={() => onSelectRun(item)}>
-                <span className="vc-sourcing-session-head"><span role="img" aria-label={t(runLabels[item.status])}><StateDot state={runDotStates[item.status]} /></span><span className="vc-sourcing-session-skill">{item.skill.criteria.name}</span>
-                  <span className="vc-sourcing-session-state">{t(runLabels[item.status])}</span><span className="vc-sourcing-session-progress">{item.targetPassedCount === undefined ? withValue(t, 'sourcingSessionPassedCount', passedCount, 'count') : `${passedCount}/${item.targetPassedCount}`}</span>
-                </span>
-                <span className="vc-sourcing-session-query" title={`${item.query} · ${new Date(item.createdAt).toLocaleString()}`}>{item.query}</span>
-                <span className="vc-sourcing-session-activity" title={item.activity?.text || activity.text}>
-                  {activity.prefix && <span className="vc-sourcing-session-activity-label">{activity.prefix}</span>}{activity.text}
-                </span>
-              </button>
-              <footer className="vc-sourcing-session-footer">
+            const canDeleteItem = item.status !== 'running'
+            const checked = selectedRunIds.has(item.id)
+            return <li key={item.id} className="vc-sourcing-session-item" data-active={item.id === selectedRunId || undefined} data-selected={batchDeleteMode && checked || undefined} data-status={item.status}>
+              <div className="vc-sourcing-session-row">
+                {batchDeleteMode && <span className="vc-sourcing-session-check">
+                  <Checkbox checked={checked} disabled={!canDeleteItem || pending !== undefined} onChange={next => toggleRunSelection(item.id, next)} label="" />
+                </span>}
+                <button type="button" className="vc-sourcing-session-open" aria-pressed={batchDeleteMode ? checked : item.id === selectedRunId} onClick={() => {
+                  if (batchDeleteMode) {
+                    if (canDeleteItem && pending === undefined) toggleRunSelection(item.id, !checked)
+                  } else {
+                    onSelectRun(item)
+                  }
+                }}>
+                  <span className="vc-sourcing-session-head"><span role="img" aria-label={t(runLabels[item.status])}><StateDot state={runDotStates[item.status]} /></span><span className="vc-sourcing-session-skill">{item.skill.criteria.name}</span>
+                    <span className="vc-sourcing-session-state">{t(runLabels[item.status])}</span><span className="vc-sourcing-session-progress">{item.targetPassedCount === undefined ? withValue(t, 'sourcingSessionPassedCount', passedCount, 'count') : `${passedCount}/${item.targetPassedCount}`}</span>
+                  </span>
+                  <span className="vc-sourcing-session-query" title={`${item.query} · ${new Date(item.createdAt).toLocaleString()}`}>{item.query}</span>
+                  <span className="vc-sourcing-session-activity" title={item.activity?.text || activity.text}>
+                    {activity.prefix && <span className="vc-sourcing-session-activity-label">{activity.prefix}</span>}{activity.text}
+                  </span>
+                </button>
+              </div>
+              {!batchDeleteMode && <footer className="vc-sourcing-session-footer">
                 <Button className="vc-sourcing-session-execution" size="sm" variant="ghost" aria-label={`${t('sourcingExecutionTitle')} · ${item.query}`} onClick={() => onExecution(item)}>{t('sourcingExecutionTitle')}</Button>
                 {item.status === 'running' ? <Button className="vc-sourcing-session-action" size="sm" variant="ghost" disabled={pending !== undefined} aria-label={`${t('sourcingStop')} · ${item.query}`} onClick={() => onStopRun(item)}>{t('sourcingStop')}</Button>
                   : <Button className="vc-sourcing-session-action" size="sm" variant="ghost" disabled={pending !== undefined} aria-label={`${t('sourcingDeleteRun')} · ${item.query}`} onClick={() => onDeleteRun(item)}>{t('sourcingDeleteRun')}</Button>}
-              </footer>
+              </footer>}
             </li>
           })}</ul> : loading ? <div className="vc-empty" role="status" aria-label={t('workbenchLoading')}><StateDot state="ongoing" /></div>
             : !runsError && <div className="vc-sourcing-session-empty"><p>{t('sourcingNoRuns')}</p><p className="vc-sourcing-muted">{t('sourcingSessionEmptyHint')}</p></div>}
@@ -317,9 +440,9 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
     </aside>
   }
 
-  function SourcingWorkspace({ view, actions, refreshKey, t, onEditSkills, onSearch, onHandoff, renderFactorySlot }: {
+  function SourcingWorkspace({ view, actions, refreshKey, t, onEditSkills, onSearch, onHandoff, onOpenStorageSettings, renderFactorySlot }: {
     view: 'search' | 'skills' | 'hidden'; actions: WorkbenchActions; refreshKey: number; t: WorkbenchText;
-    onEditSkills(): void; onSearch(): void; onHandoff(runId: string): void
+    onEditSkills(): void; onSearch(): void; onHandoff(runId: string): void; onOpenStorageSettings?(): void
   } & Partial<PropsRenderFactories>) {
     const invoke = actions.directCrop
     const [skillsView, setSkillsView] = React.useState<z.infer<typeof skillsViewSchema>>()
@@ -339,6 +462,8 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
     const [orientation, setOrientation] = React.useState<SourcingOrientation>('portrait')
     const [targetPassedCount, setTargetPassedCount] = React.useState('10')
     const [allowDuplicates, setAllowDuplicates] = React.useState(false)
+    // Automatic crop admission is the default end-to-end path; the batch is created on the first confirmed original.
+    const [autoCrop, setAutoCrop] = React.useState(true)
     const [runStripExpanded, setRunStripExpanded] = React.useState(false)
     const [historyNotice, setHistoryNotice] = React.useState<{ name: string; cleared: number }>()
     const [runId, setRunId] = React.useState<SourcingRun['id']>()
@@ -348,6 +473,7 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
     const [inspectorWidth, setInspectorWidth] = React.useState(readInspectorWidth)
     const [inspectorDragging, setInspectorDragging] = React.useState(false)
     const [selectionMode, setSelectionMode] = React.useState(false)
+    const [dismissedStorageRuns, setDismissedStorageRuns] = React.useState<Set<string>>(() => new Set())
     const searchPageRef = React.useRef<HTMLDivElement>(null)
     const candidateGrid = React.useRef<HTMLUListElement>(null)
     const cardMotion = React.useRef<SourcingCardMotion | undefined>(undefined)
@@ -373,7 +499,8 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
     const inspectorId = React.useId()
     const statusTabsId = React.useId()
     const resultsPanelId = `${statusTabsId}-results`
-    const searchActive = view === 'search', sourcingActive = view !== 'hidden'
+    const pageVisible = usePageVisible()
+    const searchActive = view === 'search' && pageVisible, sourcingActive = view !== 'hidden' && pageVisible
     const skill = skillsView?.skills.find(item => item.id === skillId) ?? skillsView?.skills[0]
     const positiveSamples = (skill?.samples.filter(sample => sample.role === 'positive') ?? []).sort((a, b) => sampleGradeOrder[a.grade ?? 'ungraded'] - sampleGradeOrder[b.grade ?? 'ungraded'])
     const selectedSeed = positiveSamples.some(sample => sample.imageId === seedImageId) ? seedImageId : ''
@@ -517,7 +644,7 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
       if (!canStart || !skill) return
       setHistoryNotice(undefined)
       await perform('start', 'sourcingRunStartError', async signal => {
-        const args = { skillId: skill.id, query: query.trim(), mode: 'unsplash-api', orientation, searchMode, ...(allowDuplicates ? { allowDuplicates: true } : {}), ...(targetPassedCount ? { targetPassedCount: Number(targetPassedCount) } : {}), ...(searchMode !== 'keyword' && selectedSeed ? { seedImageId: selectedSeed } : {}) }
+        const args = { skillId: skill.id, query: query.trim(), mode: 'unsplash-api', orientation, searchMode, ...(allowDuplicates ? { allowDuplicates: true } : {}), ...(autoCrop ? { autoCrop: true } : {}), ...(targetPassedCount ? { targetPassedCount: Number(targetPassedCount) } : {}), ...(searchMode !== 'keyword' && selectedSeed ? { seedImageId: selectedSeed } : {}) }
         const retry = operationId(startRetry.current, args)
         startRetry.current = retry
         const result = runReadSchema.parse(await invoke('sourcing-run-start', { ...args, operationId: retry.operationId }, signal))
@@ -537,7 +664,7 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
         })
         if (!files.length) return
         signal.throwIfAborted()
-        const args = { skillId: skill.id, query: skill.criteria.name, mode: 'local', files }
+        const args = { skillId: skill.id, query: skill.criteria.name, mode: 'local', ...(autoCrop ? { autoCrop: true } : {}), files }
         const retry = operationId(startRetry.current, args)
         startRetry.current = retry
         const result = runReadSchema.parse(await invoke('sourcing-run-start', { ...args, operationId: retry.operationId }, signal))
@@ -588,10 +715,15 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
       }
     }
 
-    async function runAction(operation: 'more' | 'stop' | 'accept', candidate?: SourcingCandidate, targetRun = run) {
+    async function runAction(operation: 'more' | 'stop' | 'accept' | 'accept-clarity', candidate?: SourcingCandidate, targetRun = run) {
       if (!targetRun || (operation === 'accept' && targetRun.status === 'running')) return
-      const args = { id: targetRun.id, ...(candidate ? { candidateId: candidate.id } : {}) }
-      const route = operation === 'accept' ? 'sourcing-candidate-decide' : `sourcing-run-${operation}`
+      const isDecision = operation === 'accept' || operation === 'accept-clarity'
+      const args = {
+        id: targetRun.id,
+        ...(candidate ? { candidateId: candidate.id } : {}),
+        ...(operation === 'accept-clarity' ? { decision: 'accept-clarity' } : {}),
+      }
+      const route = isDecision ? 'sourcing-candidate-decide' : `sourcing-run-${operation}`
       await perform(operation, 'sourcingRunActionError', async signal => {
         const result = runReadSchema.parse(await invoke(route, args, signal))
         signal.throwIfAborted()
@@ -608,6 +740,22 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
           const result = z.object({ reset: z.literal(true), cleared: z.number().int().nonnegative() }).parse(await invoke('sourcing-skill-reset-history', { id: target.id }, signal))
           signal.throwIfAborted()
           setHistoryNotice({ name: target.criteria.name, cleared: result.cleared })
+          setConfirmation(undefined)
+        })
+        return
+      }
+      if (confirmation.kind === 'batch-delete') {
+        const targets = confirmation.runs
+        const preserveHistory = confirmation.preserveHistory ?? true
+        await perform('confirm', 'sourcingRunActionError', async signal => {
+          const deletedIds = new Set<string>()
+          for (const target of targets) {
+            await invoke('sourcing-run-delete', { id: target.id, preserveHistory }, signal)
+            signal.throwIfAborted()
+            deletedIds.add(target.id)
+          }
+          setRunsView(current => current && { ...current, runs: current.runs.filter(item => !deletedIds.has(item.id)) })
+          if (currentRunId && deletedIds.has(currentRunId)) selectRun()
           setConfirmation(undefined)
         })
         return
@@ -757,6 +905,7 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
               </div></React.Fragment>
                <div className="vc-sourcing-dedup-controls">
                  <Checkbox checked={allowDuplicates} disabled={working} onChange={setAllowDuplicates} label={t('sourcingAllowDuplicates')} />
+                 <Checkbox checked={autoCrop} disabled={working} onChange={setAutoCrop} label={t('sourcingAutoCrop')} />
                  <Button type="button" size="sm" variant="ghost" disabled={working} onClick={() => setHistoryOpen(true)}>{t('sourcingHistory')}</Button>
                   <Button type="button" size="sm" variant="outline" disabled={working || !skill} title={t('sourcingResetHistory')} aria-label={t('sourcingResetHistory')} onClick={() => { if (skill) { setError(undefined); setConfirmation({ kind: 'reset-history', skill }) } }}><ui.IconRefreshOutlineRegular size={12} aria-hidden="true" />{t('sourcingResetHistoryShort')}</Button>
                </div>
@@ -774,6 +923,8 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
                  <span className="vc-sourcing-run-sep" aria-hidden="true">·</span><span className="vc-sourcing-run-skill" title={run.skill.criteria.name}>{run.skill.criteria.name}</span>
                  {(run.skippedDuplicateCount ?? 0) > 0 && <Tag className="vc-sourcing-skipped-tag" tone="neutral">{withValue(t, 'sourcingSkippedDuplicates', run.skippedDuplicateCount ?? 0, 'count')}</Tag>}
                  {run.allowDuplicates && <Tag tone="neutral">{t('sourcingAllowDuplicatesBadge')}</Tag>}
+                 {run.autoCrop && <Tag tone="info">{t('sourcingAutoCropActive')}</Tag>}
+                 {run.autoCropIssue && <Tag tone="danger">{t('sourcingCropStageFailed')}</Tag>}
                </div>
                <div className="vc-sourcing-run-bar-controls">
                  {showSelection && <div className="vc-sourcing-row vc-sourcing-selection">
@@ -783,6 +934,7 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
                    <Button size="sm" variant="primary" disabled={working || run.status === 'running' || !selectedIds.length} onClick={() => { setError(undefined); setConfirmation({ kind: 'handoff', run, candidateIds: selectedIds, name: run.query }) }}>{t('sourcingCreateBatch')}</Button>
                  </div>}
                  {run.status === 'running' && <Button size="sm" variant="outline" disabled={working} onClick={() => { void runAction('stop') }}>{t('sourcingStop')}</Button>}
+                 {run.autoCropRunId && <Button size="sm" variant="outline" disabled={working} onClick={() => onHandoff(run.autoCropRunId!)}>{t('sourcingOpenAutoCrop')}</Button>}
                  <RunActionsMenu run={run} passedCount={passed.length} selectedCount={selectedIds.length} working={working} t={t} onSelect={action => {
                    if (action === 'select-passed') { setSelectionMode(true); setSelected(new Set(passed.map(candidate => candidate.id))) }
                    else if (action === 'clear-selection') { setSelected(new Set()); setSelectionMode(false) }
@@ -802,7 +954,12 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
              </div>}
            </section>}
 {run?.retrievalNotice && <p className="vc-notice" role="status">{t(retrievalNoticeLabels[run.retrievalNotice])}</p>}
-          {run?.issue && <p className="vc-notice" role="status">{t('sourcingRunIssue')}</p>}
+          {run && (run.issue === 'storage-limit-exceeded' || run.autoCropIssue === 'storage-limit-exceeded')
+            ? <div className="vc-notice vc-sourcing-row" role="alert">
+                <span>{t('sourcingStorageLimitBody')}</span>
+                {onOpenStorageSettings && <Button size="sm" variant="primary" onClick={() => onOpenStorageSettings()}>{t('sourcingGoToStorageSettings')}</Button>}
+              </div>
+            : run?.issue && <p className="vc-notice" role="status">{t('sourcingRunIssue')}</p>}
           {run && pollError && <div className="vc-notice vc-sourcing-row" role="alert">{t('sourcingRunReadError')}<Button size="sm" disabled={working} onClick={() => { if (runningCount) setPollRefresh(value => value + 1); void readRun(run.id) }}>{t('retry')}</Button></div>}
           {skillsError && <div className="vc-notice vc-sourcing-row" role="alert">{t('sourcingSkillReadError')}<Button size="sm" onClick={() => setSkillsRefresh(value => value + 1)}>{t('retry')}</Button></div>}
           {runsError && <div className="vc-notice vc-sourcing-row" role="alert">{t('sourcingRunLoadError')}<Button size="sm" onClick={() => setRunsRefresh(value => value + 1)}>{t('retry')}</Button></div>}
@@ -834,15 +991,15 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
                    <span className="vc-sourcing-placeholder-dot" />
                  </div>
                </li>)}
-               {candidates.map(candidate => <CandidateCard key={candidate.id} hidden={!visibleIds.has(candidate.id)} candidate={candidate} selectionMode={showSelection} canSelectAny={passed.length > 0} onContextSelect={() => handleCardContextSelect(candidate)} t={t} inspectorId={inspectorId} inspected={inspected?.id === candidate.id} selected={selected.has(candidate.id)} disabled={working} running={runStatus === 'running'} related={relatedState(candidate)}
-               onAccept={candidate => { void runAction('accept', candidate) }} onRelated={candidate => { void startRelated(candidate) }} onInspect={() => openInspector(candidate)} onSelect={checked => updateSelection(candidate.id, checked)} />)}</ul>}
+               {candidates.map(candidate => <CandidateCard key={candidate.id} active={searchActive} hidden={!visibleIds.has(candidate.id)} candidate={candidate} selectionMode={showSelection} canSelectAny={passed.length > 0} onContextSelect={() => handleCardContextSelect(candidate)} t={t} inspectorId={inspectorId} inspected={inspected?.id === candidate.id} selected={selected.has(candidate.id)} disabled={working} running={runStatus === 'running'} autoCrop={run?.autoCrop === true} related={relatedState(candidate)}
+               onAccept={candidate => { void runAction('accept', candidate) }} onAcceptClarity={candidate => { void runAction('accept-clarity', candidate) }} onRelated={candidate => { void startRelated(candidate) }} onInspect={() => openInspector(candidate)} onSelect={checked => updateSelection(candidate.id, checked)} />)}</ul>}
              {!visibleCandidates.length && runStatus !== 'running' && <div className="vc-sourcing-empty"><span className="vc-sourcing-empty-icon" aria-hidden="true"><ui.IconSearchOutlineRegular size={20} /></span><p>{run && !run.candidates.length && (run.skippedDuplicateCount ?? 0) > 0 ? withValue(t, 'sourcingAllSkippedEmpty', run.skippedDuplicateCount ?? 0, 'count') : t(!run ? 'sourcingEmptySearch' : run.candidates.length ? 'sourcingNoMatches' : 'sourcingEmptyResults')}</p></div>}</div>
 </section>
         </div>
-        <Inspector open={inspectorOpen} width={inspectorWidth} maxWidth={maxInspectorWidth} dragging={inspectorDragging} onWidthChange={setInspectorWidth} onDraggingChange={setInspectorDragging} candidate={inspected} runs={runsView?.runs ?? []} runsError={runsError} loading={!runsView && !runsError} selectedRunId={currentRunId} runningCount={runningCount}
-          t={t} pending={pending} running={runStatus === 'running'} related={relatedState(inspected)} id={inspectorId} heading={bindInspectorHeading} onSelectRun={handleSelectRun} onExecution={setExecutionRun}
-          onStopRun={target => { void runAction('stop', undefined, target) }} onDeleteRun={target => { setError(undefined); setConfirmation({ kind: 'delete', run: target }) }} onRetryRuns={() => setRunsRefresh(value => value + 1)}
-          onClose={closeInspector} onBackToSessions={backToSessions} onRelated={candidate => { void startRelated(candidate) }} onAccept={candidate => { void runAction('accept', candidate) }} />
+        <Inspector active={searchActive} open={inspectorOpen} width={inspectorWidth} maxWidth={maxInspectorWidth} dragging={inspectorDragging} onWidthChange={setInspectorWidth} onDraggingChange={setInspectorDragging} candidate={inspected} runs={runsView?.runs ?? []} runsError={runsError} loading={!runsView && !runsError} selectedRunId={currentRunId} runningCount={runningCount}
+          autoCrop={run?.autoCrop === true} t={t} pending={pending} running={runStatus === 'running'} related={relatedState(inspected)} id={inspectorId} heading={bindInspectorHeading} onSelectRun={handleSelectRun} onExecution={setExecutionRun}
+          onStopRun={target => { void runAction('stop', undefined, target) }} onDeleteRun={target => { setError(undefined); setConfirmation({ kind: 'delete', run: target }) }} onBatchDeleteRuns={targets => { setError(undefined); setConfirmation({ kind: 'batch-delete', runs: targets }) }} onRetryRuns={() => setRunsRefresh(value => value + 1)}
+          onClose={closeInspector} onBackToSessions={backToSessions} onRelated={candidate => { void startRelated(candidate) }} onAccept={candidate => { void runAction('accept', candidate) }} onAcceptClarity={candidate => { void runAction('accept-clarity', candidate) }} />
       </div>
       <div className="vc-sourcing-view" hidden={view !== 'skills'}>
         {skillsError && <div className="vc-notice vc-sourcing-row" role="alert">{t('sourcingSkillReadError')}<Button size="sm" onClick={() => setSkillsRefresh(value => value + 1)}>{t('retry')}</Button></div>}
@@ -853,12 +1010,19 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
       </div>
       {historyOpen && view === 'search' && <SourcingHistoryModal invoke={invoke} skills={skillsView?.skills ?? []} t={t} onClose={() => setHistoryOpen(false)} />}
       {executionRun && view === 'search' && <SourcingExecutionModal key={executionRun.id} run={runsView?.runs.find(item => item.id === executionRun.id) ?? executionRun} invoke={invoke} follow={actions.followSourcingExecution} t={t} onClose={() => setExecutionRun(undefined)} {...(renderFactorySlot ? { renderFactorySlot } : {})} />}
-      {confirmation && view === 'search' && <Modal open className="vc-sourcing-confirm-modal" title={t(confirmation.kind === 'reset-history' ? 'sourcingResetHistory' : confirmation.kind === 'delete' ? 'sourcingDeleteRun' : 'sourcingCreateBatch')} closeLabel={t('close')} onClose={closeConfirmation} footer={<div className="vc-sourcing-row">
+      {run && view === 'search' && !confirmation && (run.issue === 'storage-limit-exceeded' || run.autoCropIssue === 'storage-limit-exceeded') && !dismissedStorageRuns.has(run.id) && <Modal open className="vc-sourcing-confirm-modal" title={t('sourcingStorageLimitTitle')} closeLabel={t('close')} onClose={() => setDismissedStorageRuns(current => new Set([...current, run.id]))} footer={<div className="vc-sourcing-row">
+        <Button variant="outline" onClick={() => setDismissedStorageRuns(current => new Set([...current, run.id]))}>{t('sourcingDismiss')}</Button>
+        {onOpenStorageSettings && <Button variant="primary" data-modal-autofocus onClick={() => { setDismissedStorageRuns(current => new Set([...current, run.id])); onOpenStorageSettings() }}>{t('sourcingGoToStorageSettings')}</Button>}
+      </div>}>
+        <p>{t('sourcingStorageLimitBody')}</p>
+      </Modal>}
+      {confirmation && view === 'search' && <Modal open className="vc-sourcing-confirm-modal" title={t(confirmation.kind === 'reset-history' ? 'sourcingResetHistory' : confirmation.kind === 'delete' ? 'sourcingDeleteRun' : confirmation.kind === 'batch-delete' ? 'sourcingBatchDeleteTitle' : 'sourcingCreateBatch')} closeLabel={t('close')} onClose={closeConfirmation} footer={<div className="vc-sourcing-row">
         <Button variant="outline" disabled={working} data-modal-autofocus={confirmation.kind !== 'handoff' || undefined} onClick={closeConfirmation}>{t('cancel')}</Button>
-        <Button variant="primary" disabled={working || (confirmation.kind === 'handoff' && !confirmation.name.trim())} onClick={() => { void confirm() }}>{working && <StateDot state="ongoing" />}{t(confirmation.kind === 'reset-history' ? 'sourcingResetHistory' : confirmation.kind === 'delete' ? 'sourcingDeleteRun' : 'sourcingCreateBatch')}</Button>
+        <Button variant="primary" disabled={working || (confirmation.kind === 'handoff' && !confirmation.name.trim())} onClick={() => { void confirm() }}>{working && <StateDot state="ongoing" />}{t(confirmation.kind === 'reset-history' ? 'sourcingResetHistory' : confirmation.kind === 'delete' ? 'sourcingDeleteRun' : confirmation.kind === 'batch-delete' ? 'sourcingBatchDelete' : 'sourcingCreateBatch')}</Button>
       </div>}>
         {confirmation.kind === 'reset-history' ? <p>{withValue(t, 'sourcingResetHistoryConfirm', confirmation.skill.criteria.name, 'name')}</p>
           : confirmation.kind === 'delete' ? <div className="vc-sourcing-stack"><p>{withValue(t, 'sourcingDeleteRunConfirm', confirmation.run.query, 'name')}</p><Checkbox checked={confirmation.preserveHistory ?? true} disabled={working} onChange={preserveHistory => setConfirmation({ ...confirmation, preserveHistory })} label={t('sourcingPreserveHistory')} /><p className="vc-sourcing-muted">{t('sourcingPreserveHistoryHint')}</p></div>
+          : confirmation.kind === 'batch-delete' ? <div className="vc-sourcing-stack"><p>{withValue(t, 'sourcingBatchDeleteConfirm', confirmation.runs.length, 'count')}</p><Checkbox checked={confirmation.preserveHistory ?? true} disabled={working} onChange={preserveHistory => setConfirmation({ ...confirmation, preserveHistory })} label={t('sourcingPreserveHistory')} /><p className="vc-sourcing-muted">{t('sourcingPreserveHistoryHint')}</p></div>
           : <div className="vc-sourcing-stack">
             <p>{withValue(t, 'sourcingBatchConfirm', confirmation.candidateIds.length, 'count')}</p>
             <label className="vc-sourcing-field">{t('sourcingBatchName')}<Input maxLength={160} value={confirmation.name} disabled={working} onChange={event => setConfirmation({ ...confirmation, name: event.target.value })} /></label>
