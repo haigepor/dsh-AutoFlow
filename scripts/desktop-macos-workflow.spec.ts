@@ -105,7 +105,7 @@ describe('artifact-only native macOS Desktop workflow', () => {
     expect(configure).toBeLessThan(preflight)
     expect(preflight).toBeLessThan(build)
     expect(steps.find(step => step.uses?.startsWith('actions/checkout@'))?.with?.['persist-credentials']).toBe(false)
-    expect(steps.find(step => step.uses?.startsWith('actions/setup-node@'))?.with).toMatchObject({ 'node-version': '24.14.0', architecture: '${{ env.DESKTOP_ARCH }}', cache: 'pnpm' })
+    expect(steps.find(step => step.uses?.startsWith('actions/setup-node@'))?.with).toMatchObject({ 'node-version': '24.22.3', architecture: '${{ env.DESKTOP_ARCH }}', cache: 'pnpm' })
     expect(steps.find(step => step.uses?.startsWith('actions/setup-node@'))?.with?.['cache-dependency-path']).toBe('pnpm-lock.yaml\n.github/workflows/desktop-macos-build.yml\n')
     expect(steps.filter(step => Object.values(step.env ?? {}).some(value => value.includes('secrets.')))).toHaveLength(1)
     const signed = steps.find(step => Object.values(step.env ?? {}).some(value => value.includes('secrets.')))
