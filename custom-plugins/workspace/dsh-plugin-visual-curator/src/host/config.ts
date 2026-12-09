@@ -74,6 +74,8 @@ export const limitsSchema = z.object({
   sourcingClarityCheckEnabled: z.boolean().optional(),
   sourcingClarityCropSize: positive.min(128).max(1024).optional(),
   sourcingClarityMinShortSide: positive.max(8000).optional(),
+  sourcingMinSubjectSpanRatio: z.number().min(0).max(1).optional(),
+  sourcingMinSubjectAreaRatio: z.number().min(0).max(1).optional(),
   maxRedirects: z.number().int().min(0).max(8).default(3), maxResponseBytes: positive.default(4 * 1024 * 1024),
   maxReferenceImages: positive.default(8), maxReferenceBytes: positive.default(20 * 1024 * 1024),
   maxVisionRequestBytes: positive.default(64 * 1024 * 1024), maxVisionOutputTokens: positive.default(4096),

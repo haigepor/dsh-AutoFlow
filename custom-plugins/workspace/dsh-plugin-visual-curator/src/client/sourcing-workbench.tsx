@@ -22,7 +22,7 @@ import type { WorkbenchActions } from './workbench.tsx'
 import type { WorkbenchText } from './workbench-locale.ts'
 
 /** Skills returned by the active profile. */
-export const skillsViewSchema = z.object({ skills: z.array(sourcingSkillSchema) })
+export const skillsViewSchema = z.object({ skills: z.array(sourcingSkillSchema), nextQueries: z.record(z.string(), z.string()).optional() })
 const runsViewSchema = z.object({ runs: z.array(sourcingRunSchema), pollIntervalMs: z.number().int().positive() })
 const runReadSchema = z.object({ run: sourcingRunSchema })
 const filters = ['all', 'passed', 'low-clarity', 'blocked', 'style-rejected', 'needs-review', 'pending', 'error'] as const
@@ -505,7 +505,8 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
     const positiveSamples = (skill?.samples.filter(sample => sample.role === 'positive') ?? []).sort((a, b) => sampleGradeOrder[a.grade ?? 'ungraded'] - sampleGradeOrder[b.grade ?? 'ungraded'])
     const selectedSeed = positiveSamples.some(sample => sample.imageId === seedImageId) ? seedImageId : ''
     const missingVisualSample = searchMode === 'visual' && !positiveSamples.length
-    const query = phrase ?? skill?.criteria.queries[0] ?? ''
+    const defaultQuery = (skill && skillsView?.nextQueries?.[skill.id]) ?? skill?.criteria.queries[0] ?? ''
+    const query = phrase ?? defaultQuery
     const run = runsView?.runs.find(item => item.id === runId) ?? runsView?.runs[0]
     const currentRunId = run?.id
     const runStatus = run?.status
@@ -517,7 +518,10 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
     const runningCount = runsView?.runs.filter(item => item.status === 'running').length ?? 0
     const previousRunningCount = React.useRef(runningCount)
     React.useEffect(() => {
-      if (runningCount < previousRunningCount.current) setError(current => current === 'sourcingRunLimit' ? undefined : current)
+      if (runningCount < previousRunningCount.current) {
+        setError(current => current === 'sourcingRunLimit' ? undefined : current)
+        setSkillsRefresh(current => current + 1)
+      }
       previousRunningCount.current = runningCount
     }, [runningCount])
     // Measure source/target positions before the new grid cells paint.
@@ -651,6 +655,9 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
         signal.throwIfAborted()
         updateRun(result.run)
         selectRun(result.run.id)
+        if (!allowDuplicates && searchMode !== 'visual' && skill.criteria.queries.some(item => item.trim().toLowerCase() === query.trim().toLowerCase())) {
+          setPhrase(undefined)
+        }
         startRetry.current = undefined
       })
     }
@@ -740,6 +747,8 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
           const result = z.object({ reset: z.literal(true), cleared: z.number().int().nonnegative() }).parse(await invoke('sourcing-skill-reset-history', { id: target.id }, signal))
           signal.throwIfAborted()
           setHistoryNotice({ name: target.criteria.name, cleared: result.cleared })
+          if (target.id === skill?.id) setPhrase(undefined)
+          setSkillsRefresh(current => current + 1)
           setConfirmation(undefined)
         })
         return

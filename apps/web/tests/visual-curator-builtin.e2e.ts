@@ -143,6 +143,8 @@ it('opens the five-view Visual Curator sourcing workbench with desktop inspector
   await inspector.waitFor({ state: 'visible' })
   expect(await toggleInspector.getAttribute('aria-expanded')).toBe('true')
   await workbench.getByRole('button', { name: '风格 Skill', exact: true }).click()
+  await page.getByRole('menuitem', { name: '运动瞬间人文', exact: true }).waitFor()
+  await capture('sports-skill-choice-desktop')
   await page.getByRole('menuitem', { name: '人文纪实', exact: true }).click()
   await workbench.locator('.vc-sourcing-search').getByText('人文纪实', { exact: true }).waitFor()
   await workbench.getByRole('button', { name: '本地图片', exact: true }).waitFor()
@@ -165,8 +167,8 @@ it('opens the five-view Visual Curator sourcing workbench with desktop inspector
   const columns = await workbench.locator('.vc-sourcing-sidebar, .vc-sourcing-search, .vc-sourcing-inspector').evaluateAll(elements =>
     elements.map(element => ({ left: element.getBoundingClientRect().left, right: element.getBoundingClientRect().right })))
   const [sidebar, center, right] = columns
-  expect(sidebar!.right).toBeLessThanOrEqual(center!.left)
-  expect(center!.right).toBeLessThanOrEqual(right!.left)
+  expect(sidebar.right).toBeLessThanOrEqual(center.left)
+  expect(center.right).toBeLessThanOrEqual(right.left)
   await capture('search-inspector-desktop')
   await inspector.getByRole('button', { name: '收起任务栏' }).click()
   await expectInspectorClosed()
@@ -241,7 +243,7 @@ it('opens the five-view Visual Curator sourcing workbench with desktop inspector
   const visionTab = tabs.getByRole('tab', { name: '视觉模型' })
   const sourceTab = tabs.getByRole('tab', { name: '图库来源' })
   await visionTab.waitFor()
-  expect(await tabs.getByRole('tab').count()).toBe(3)
+  expect(await tabs.getByRole('tab').count()).toBe(4)
   expect(await visionTab.getAttribute('aria-selected')).toBe('true')
   expect(await settings.locator('input[type="password"]:visible').count()).toBe(0)
   await capture('settings-vision-desktop')

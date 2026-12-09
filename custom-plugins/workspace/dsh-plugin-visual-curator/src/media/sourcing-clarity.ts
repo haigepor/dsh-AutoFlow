@@ -31,12 +31,22 @@ export interface SourcingClarityCrop {
   readonly noiseRatio: number
 }
 
+/** Measured raw pixel span of the focal subject when anchored from a subject bounding box. */
+export interface SourcingSubjectResolution {
+  readonly width: number
+  readonly height: number
+  readonly minRecommendedLongSide: number
+  readonly tooSmallForDetail: boolean
+}
+
 /** Result of extracting 100% original-pixel clarity inspection crops. */
 export interface SourcingClarityExtraction {
   readonly originalWidth: number
   readonly originalHeight: number
   readonly minShortSide: number
   readonly belowRecommendedResolution: boolean
+  readonly cropSource: 'subject-anchored' | 'gradient-fallback'
+  readonly subjectResolution?: SourcingSubjectResolution
   readonly crops: readonly SourcingClarityCrop[]
 }
 
@@ -45,6 +55,8 @@ export interface SourcingClarityOptions {
   readonly cropSize: number
   readonly minShortSide: number
   readonly minSourceDimensionForCrop?: number
+  readonly minSubjectLongSide?: number
+  readonly focalBox?: ClarityNormalizedRect
   readonly maxPixels?: number
 }
 
@@ -55,7 +67,13 @@ interface CandidateWindow {
   readonly cx: number
   readonly cy: number
   readonly score: number
-  readonly centerWeight: number
+  readonly weight: number
+}
+
+interface BorderStats {
+  readonly r: number
+  readonly g: number
+  readonly b: number
 }
 
 function roundMetric(value: number): number {
@@ -66,9 +84,18 @@ function roundNorm(value: number): number {
   return Math.round(Math.max(0, Math.min(1, value)) * 10000) / 10000
 }
 
-function windowGradientScore(data: Uint8Array, imgW: number, left: number, top: number, size: number): number {
-  const xEnd = left + size - 1
-  const yEnd = top + size - 1
+function clampFocalBox(box: ClarityNormalizedRect): ClarityNormalizedRect | undefined {
+  const x = Math.max(0, Math.min(0.99, box.x))
+  const y = Math.max(0, Math.min(0.99, box.y))
+  const width = Math.max(0, Math.min(1 - x, box.width))
+  const height = Math.max(0, Math.min(1 - y, box.height))
+  if (width < 0.01 || height < 0.01) return undefined
+  return { x, y, width, height }
+}
+
+function windowGradientScore(data: Uint8Array, imgW: number, left: number, top: number, sizeW: number, sizeH: number): number {
+  const xEnd = left + sizeW - 1
+  const yEnd = top + sizeH - 1
   let sum = 0
   let count = 0
   for (let y = top + 1; y < yEnd; y++) {
@@ -83,6 +110,40 @@ function windowGradientScore(data: Uint8Array, imgW: number, left: number, top: 
     }
   }
   return count > 0 ? sum / count : 0
+}
+
+function estimateBorderBackground(rgb: Uint8Array, w: number, h: number): BorderStats {
+  const bandX = Math.max(1, Math.floor(w * 0.08))
+  const bandY = Math.max(1, Math.floor(h * 0.08))
+  let rSum = 0, gSum = 0, bSum = 0, count = 0
+  for (let y = 0; y < h; y += 2) {
+    for (let x = 0; x < w; x += 2) {
+      if (y >= bandY && y < h - bandY && x >= bandX && x < w - bandX) continue
+      const off = (y * w + x) * 3
+      rSum += rgb[off]!; gSum += rgb[off + 1]!; bSum += rgb[off + 2]!
+      count++
+    }
+  }
+  if (count === 0) return { r: 128, g: 128, b: 128 }
+  return { r: rSum / count, g: gSum / count, b: bSum / count }
+}
+
+function windowSaliencyScore(rgb: Uint8Array, w: number, left: number, top: number, size: number, border: BorderStats): number {
+  const xEnd = left + size
+  const yEnd = top + size
+  let diffSum = 0
+  let count = 0
+  for (let y = top; y < yEnd; y += 2) {
+    for (let x = left; x < xEnd; x += 2) {
+      const off = (y * w + x) * 3
+      const dr = rgb[off]! - border.r
+      const dg = rgb[off + 1]! - border.g
+      const db = rgb[off + 2]! - border.b
+      diffSum += Math.hypot(dr, dg, db)
+      count++
+    }
+  }
+  return count > 0 ? diffSum / count : 0
 }
 
 async function measureRawCropSharpness(cropBytes: Buffer): Promise<{ denoisedGradientMean: number; strongEdgeRatio: number; noiseRatio: number }> {
@@ -126,41 +187,59 @@ async function measureRawCropSharpness(cropBytes: Buffer): Promise<{ denoisedGra
   }
 }
 
-/** Extract up to two unresized 100% original-pixel crops locked onto the focal plane of a full-resolution image.
- * @param bytes Full-resolution original raster bytes.
- * @param options Crop window size and resolution threshold configuration.
- * @returns Resolution metadata and unresized 1:1 JPEG crops for visual clarity verification.
- */
-export async function extractSourcingClarityCrops(bytes: Uint8Array, options: SourcingClarityOptions): Promise<SourcingClarityExtraction> {
-  const limitInputPixels = options.maxPixels ?? 80_000_000
-  const meta = await sharp(bytes, { limitInputPixels }).autoOrient().metadata()
-  const originalWidth = meta.width ?? 0
-  const originalHeight = meta.height ?? 0
-  const minSourceDimensionForCrop = options.minSourceDimensionForCrop ?? 256
-  const shortSide = Math.min(originalWidth, originalHeight)
-  const belowRecommendedResolution = shortSide > 0 && shortSide < options.minShortSide
-  if (originalWidth < minSourceDimensionForCrop || originalHeight < minSourceDimensionForCrop || (originalWidth <= options.cropSize && originalHeight <= options.cropSize)) {
-    return { originalWidth, originalHeight, minShortSide: options.minShortSide, belowRecommendedResolution, crops: [] }
+function selectAnchoredWindows(scanData: Uint8Array, sw: number, sh: number, winSize: number, focalBox: ClarityNormalizedRect, originalWidth: number, originalHeight: number, cropSize: number): { label: SourcingClarityCrop['label']; cx: number; cy: number }[] {
+  const subjectW = focalBox.width * originalWidth
+  const subjectH = focalBox.height * originalHeight
+  const centerCx = focalBox.x + focalBox.width / 2
+  const centerCy = focalBox.y + focalBox.height / 2
+
+  // Small/distant subject fits completely inside one 1:1 crop: center directly on the subject and avoid unrelated background crops.
+  if (subjectW <= cropSize * 0.9 && subjectH <= cropSize * 0.9) {
+    return [{ label: 'primary-focus', cx: centerCx, cy: centerCy }]
   }
 
-  const cropSize = Math.max(64, Math.min(options.cropSize, originalWidth, originalHeight))
-  // Downscale to a bounded luminance map for fast focal-plane scanning, suppressing high-ISO noise before gradient scoring.
-  const scanMax = 960
-  const { data: scanData, info: scanInfo } = await sharp(bytes, { limitInputPixels })
-    .autoOrient()
-    .resize({ width: scanMax, height: scanMax, fit: 'inside', withoutEnlargement: true })
-    .greyscale()
-    .blur(0.8)
-    .raw()
-    .toBuffer({ resolveWithObject: true })
+  // Sample candidate points strictly inside the subject bounding box on a fine grid.
+  const scanWin = Math.max(12, Math.min(winSize, Math.round(Math.min(focalBox.width * sw, focalBox.height * sh) * 0.65)))
+  const boxLeft = Math.max(0, Math.floor(focalBox.x * sw))
+  const boxTop = Math.max(0, Math.floor(focalBox.y * sh))
+  const boxRight = Math.min(sw, Math.ceil((focalBox.x + focalBox.width) * sw))
+  const boxBottom = Math.min(sh, Math.ceil((focalBox.y + focalBox.height) * sh))
+  const effW = Math.max(4, Math.min(scanWin, boxRight - boxLeft))
+  const effH = Math.max(4, Math.min(scanWin, boxBottom - boxTop))
+  const spanX = Math.max(0, boxRight - boxLeft - effW)
+  const spanY = Math.max(0, boxBottom - boxTop - effH)
 
-  const sw = scanInfo.width
-  const sh = scanInfo.height
-  const scaleX = originalWidth / sw
-  const scaleY = originalHeight / sh
-  const winSize = Math.max(16, Math.min(sw - 2, sh - 2, Math.round(cropSize / Math.max(scaleX, scaleY))))
+  const grid = 4
+  const points: CandidateWindow[] = []
+  for (let iy = 0; iy < grid; iy++) {
+    const top = boxTop + (grid > 1 ? Math.round((spanY * iy) / (grid - 1)) : 0)
+    for (let ix = 0; ix < grid; ix++) {
+      const left = boxLeft + (grid > 1 ? Math.round((spanX * ix) / (grid - 1)) : 0)
+      const cx = (left + effW / 2) / sw
+      const cy = (top + effH / 2) / sh
+      const relY = (cy - focalBox.y) / focalBox.height
+      // Prefer head/face/upper-torso region (~30-45% from top of subject box) for primary focus.
+      const headBias = Math.max(0.55, 1 - Math.abs(relY - 0.32) * 0.75)
+      const score = windowGradientScore(scanData, sw, left, top, effW, effH)
+      points.push({ left, top, size: Math.min(effW, effH), cx, cy, score, weight: headBias })
+    }
+  }
 
-  // Scan the central subject zone (avoiding outer 8% border artifacts) on a 5x5 grid.
+  points.sort((a, b) => (b.score * b.weight) - (a.score * a.weight))
+  const primary = points[0]!
+  const minSep = Math.max(0.08, Math.min(0.22, Math.hypot(focalBox.width, focalBox.height) * 0.32))
+  // Pick a distinct secondary detail patch inside the same subject box (e.g. clothing weave, hands, or gear).
+  const secondary = [...points]
+    .sort((a, b) => b.score - a.score)
+    .find(point => Math.hypot(point.cx - primary.cx, point.cy - primary.cy) >= minSep)
+
+  return secondary
+    ? [{ label: 'primary-focus', cx: primary.cx, cy: primary.cy }, { label: 'secondary-detail', cx: secondary.cx, cy: secondary.cy }]
+    : [{ label: 'primary-focus', cx: primary.cx, cy: primary.cy }]
+}
+
+function selectFallbackWindows(scanData: Uint8Array, rgbData: Uint8Array, sw: number, sh: number, winSize: number): { label: SourcingClarityCrop['label']; cx: number; cy: number }[] {
+  const border = estimateBorderBackground(rgbData, sw, sh)
   const marginX = Math.floor(sw * 0.08)
   const marginY = Math.floor(sh * 0.08)
   const spanX = Math.max(0, sw - winSize - marginX * 2)
@@ -173,28 +252,103 @@ export async function extractSourcingClarityCrops(bytes: Uint8Array, options: So
       const left = marginX + (steps > 1 ? Math.round((spanX * ix) / (steps - 1)) : 0)
       const cx = (left + winSize / 2) / sw
       const cy = (top + winSize / 2) / sh
-      // Slight preference toward upper-middle subject area (where faces and primary details usually sit).
-      const dist = Math.hypot(cx - 0.5, (cy - 0.44) * 1.1)
-      const centerWeight = Math.max(0.7, 1 - dist * 0.45)
-      const score = windowGradientScore(scanData, sw, left, top, winSize)
-      candidates.push({ left, top, size: winSize, cx, cy, score, centerWeight })
+      const grad = windowGradientScore(scanData, sw, left, top, winSize, winSize)
+      const saliency = windowSaliencyScore(rgbData, sw, left, top, winSize, border)
+      // Favor upper-to-middle subject zone and heavily downweight the bottom ground/snow/foliage strip (cy > 0.72).
+      const dist = Math.hypot((cx - 0.5) * 0.9, (cy - 0.38) * 1.25)
+      const groundPenalty = cy > 0.72 ? 0.38 : cy > 0.64 ? 0.68 : 1
+      const spatialWeight = Math.max(0.35, 1 - dist * 0.55) * groundPenalty
+      const saliencyBoost = 1 + Math.min(1.8, saliency / 75)
+      candidates.push({ left, top, size: winSize, cx, cy, score: grad * saliencyBoost, weight: spatialWeight })
     }
   }
 
-  candidates.sort((a, b) => (b.score * b.centerWeight) - (a.score * a.centerWeight))
+  candidates.sort((a, b) => (b.score * b.weight) - (a.score * a.weight))
   const primary = candidates[0]!
-  // Pick a spatially distinct secondary detail patch so a single foreground twig cannot mask an out-of-focus subject.
   const minSeparation = Math.max(0.18, (winSize / Math.min(sw, sh)) * 0.85)
   const secondary = candidates.find(window => Math.hypot(window.cx - primary.cx, window.cy - primary.cy) >= minSeparation)
 
-  const selected: readonly { label: SourcingClarityCrop['label']; window: CandidateWindow }[] = secondary
-    ? [{ label: 'primary-focus', window: primary }, { label: 'secondary-detail', window: secondary }]
-    : [{ label: 'primary-focus', window: primary }]
+  return secondary
+    ? [{ label: 'primary-focus', cx: primary.cx, cy: primary.cy }, { label: 'secondary-detail', cx: secondary.cx, cy: secondary.cy }]
+    : [{ label: 'primary-focus', cx: primary.cx, cy: primary.cy }]
+}
+
+/** Extract up to two unresized 100% original-pixel crops locked onto the focal subject of a full-resolution image.
+ * @param bytes Full-resolution original raster bytes.
+ * @param options Crop window size, resolution thresholds and optional normalized focal subject box.
+ * @returns Resolution metadata and unresized 1:1 JPEG crops for visual clarity verification.
+ */
+export async function extractSourcingClarityCrops(bytes: Uint8Array, options: SourcingClarityOptions): Promise<SourcingClarityExtraction> {
+  const limitInputPixels = options.maxPixels ?? 80_000_000
+  const meta = await sharp(bytes, { limitInputPixels }).autoOrient().metadata()
+  const originalWidth = meta.width ?? 0
+  const originalHeight = meta.height ?? 0
+  const minSourceDimensionForCrop = options.minSourceDimensionForCrop ?? 256
+  const minSubjectLongSide = options.minSubjectLongSide ?? 420
+  const shortSide = Math.min(originalWidth, originalHeight)
+  const belowRecommendedResolution = shortSide > 0 && shortSide < options.minShortSide
+  const anchored = options.focalBox ? clampFocalBox(options.focalBox) : undefined
+  const subjectResolution: SourcingSubjectResolution | undefined = anchored && originalWidth > 0 && originalHeight > 0
+    ? (() => {
+        const width = Math.round(anchored.width * originalWidth)
+        const height = Math.round(anchored.height * originalHeight)
+        return {
+          width,
+          height,
+          minRecommendedLongSide: minSubjectLongSide,
+          tooSmallForDetail: Math.max(width, height) < minSubjectLongSide,
+        }
+      })()
+    : undefined
+
+  if (originalWidth < minSourceDimensionForCrop || originalHeight < minSourceDimensionForCrop || (originalWidth <= options.cropSize && originalHeight <= options.cropSize)) {
+    return {
+      originalWidth,
+      originalHeight,
+      minShortSide: options.minShortSide,
+      belowRecommendedResolution,
+      cropSource: anchored ? 'subject-anchored' : 'gradient-fallback',
+      ...(subjectResolution ? { subjectResolution } : {}),
+      crops: [],
+    }
+  }
+
+  const cropSize = Math.max(64, Math.min(options.cropSize, originalWidth, originalHeight))
+  // Downscale to a bounded scan map for fast focal-plane scanning, suppressing high-ISO noise before gradient scoring.
+  const scanMax = 640
+  const [scanBuf, rgbBuf] = await Promise.all([
+    sharp(bytes, { limitInputPixels })
+      .autoOrient()
+      .resize({ width: scanMax, height: scanMax, fit: 'inside', withoutEnlargement: true })
+      .greyscale()
+      .blur(1.1)
+      .raw()
+      .toBuffer({ resolveWithObject: true }),
+    anchored
+      ? Promise.resolve(undefined)
+      : sharp(bytes, { limitInputPixels })
+          .autoOrient()
+          .resize({ width: scanMax, height: scanMax, fit: 'inside', withoutEnlargement: true })
+          .removeAlpha()
+          .toColourspace('srgb')
+          .raw()
+          .toBuffer({ resolveWithObject: true }),
+  ])
+
+  const sw = scanBuf.info.width
+  const sh = scanBuf.info.height
+  const scaleX = originalWidth / sw
+  const scaleY = originalHeight / sh
+  const winSize = Math.max(16, Math.min(sw - 2, sh - 2, Math.round(cropSize / Math.max(scaleX, scaleY))))
+
+  const selected = anchored
+    ? selectAnchoredWindows(scanBuf.data, sw, sh, winSize, anchored, originalWidth, originalHeight, cropSize)
+    : selectFallbackWindows(scanBuf.data, rgbBuf!.data, sw, sh, winSize)
 
   const crops: SourcingClarityCrop[] = []
   for (const item of selected) {
-    const left = Math.max(0, Math.min(originalWidth - cropSize, Math.round(item.window.cx * originalWidth - cropSize / 2)))
-    const top = Math.max(0, Math.min(originalHeight - cropSize, Math.round(item.window.cy * originalHeight - cropSize / 2)))
+    const left = Math.max(0, Math.min(originalWidth - cropSize, Math.round(item.cx * originalWidth - cropSize / 2)))
+    const top = Math.max(0, Math.min(originalHeight - cropSize, Math.round(item.cy * originalHeight - cropSize / 2)))
     const cropBytes = await sharp(bytes, { limitInputPixels })
       .autoOrient()
       .extract({ left, top, width: cropSize, height: cropSize })
@@ -223,6 +377,8 @@ export async function extractSourcingClarityCrops(bytes: Uint8Array, options: So
     originalHeight,
     minShortSide: options.minShortSide,
     belowRecommendedResolution,
+    cropSource: anchored ? 'subject-anchored' : 'gradient-fallback',
+    ...(subjectResolution ? { subjectResolution } : {}),
     crops,
   }
 }

@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-sourcing-query-rotation",
+  "category": "improvements",
+  "text": {
+    "en": "Repeated sourcing runs rotate through a Skill's search phrases and sample seeds. Failed searches retain their position, and resetting history returns rotation to the beginning.",
+    "zh-CN": "连续找图会轮换技能中的搜索词和样图种子；搜索失败保留当前位置，重置历史后从头开始。"
+  }
+}

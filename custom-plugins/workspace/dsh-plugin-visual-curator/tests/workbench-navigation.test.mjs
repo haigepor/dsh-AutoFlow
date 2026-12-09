@@ -39,7 +39,7 @@ class LocalVision extends StructuredVisionProvider {
   }
 }
 
-async function localFixture(context, { noSkills = false } = {}) {
+async function localFixture(context, { noSkills = false, nextQuery } = {}) {
   const picker = { response: null, wait: undefined, error: undefined, calls: [] }, transport = { loseReceipt: false }
   const host = await serviceFixture(undefined, { pollIntervalMs: 30000 }, { pickLocalPaths: async (kind, title, signal) => {
     picker.calls.push({ kind, title, signal })
@@ -58,7 +58,7 @@ async function localFixture(context, { noSkills = false } = {}) {
   const actions = {
     async directCrop(operation, args, signal) {
       calls.push({ operation, args, signal }); signal.throwIfAborted()
-      if (operation === 'sourcing-skills-list') return { skills: noSkills ? [] : [first, second] }
+      if (operation === 'sourcing-skills-list') return { skills: noSkills ? [] : [first, second], nextQueries: nextQuery ? { [first.id]: nextQuery } : {} }
       const response = await host.action(operation, args)
       if (operation === 'sourcing-run-start' && transport.loseReceipt) { transport.loseReceipt = false; throw new Error('receipt-lost') }
       return response
@@ -101,6 +101,15 @@ async function localFixture(context, { noSkills = false } = {}) {
   }
   return { host, file, picker, transport, first, second, vision, calls, document, click, button, idle, settle }
 }
+
+test('the search field uses the Host next query and falls back for Skills without a suggestion', async context => {
+  const f = await localFixture(context, { nextQuery: 'next sport phrase' })
+  const input = () => f.document.querySelector('input[aria-label="' + zh.sourcingQuery + '"]')
+  assert.equal(input().value, 'next sport phrase')
+  await f.click(f.document.querySelector('button[aria-label="' + zh.sourcingSkill + '"]'))
+  await f.click(f.button(f.second.criteria.name))
+  assert.equal(input().value, f.second.criteria.queries[0])
+})
 
 test('the local entry sends chosen files and Skill to the Host, preserves the task across navigation and needs no online search seed', async context => {
   const f = await localFixture(context)

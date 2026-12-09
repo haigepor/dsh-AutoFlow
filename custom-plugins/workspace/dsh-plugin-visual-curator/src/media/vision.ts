@@ -240,7 +240,7 @@ export abstract class StructuredVisionProvider {
     const sourcingSchema = operation === 'sourcing-distill'
       ? sourcingCriteriaSchema
       : operation === 'sourcing-review'
-        ? (input.images.some(image => image.role.startsWith('clarity-crop-')) ? sourcingReviewOriginalOutputSchema : sourcingReviewOutputSchema)
+        ? (input.images.some(image => image.role.startsWith('clarity-crop-')) || (input.usage !== null && typeof input.usage === 'object' && !Array.isArray(input.usage) && 'clarityInspection' in input.usage) ? sourcingReviewOriginalOutputSchema : sourcingReviewOutputSchema)
         : undefined
     const schema = sourcingSchema ?? wallpaperSchema ?? cropSchema
     return jsonSchema.parse(z.toJSONSchema(schema, { unrepresentable: 'any', reused: compactWallpaperContext && operation === 'wallpaper-review' ? 'ref' : 'inline', io: operation === 'wallpaper-decision' ? 'input' : 'output' }))

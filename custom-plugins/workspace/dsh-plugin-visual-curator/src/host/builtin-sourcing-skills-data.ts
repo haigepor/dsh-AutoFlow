@@ -3,7 +3,7 @@ import type { SourcingCriteria, SourcingSkill } from '../shared/sourcing.ts'
 
 type Definition = { id: string; criteria: SourcingCriteria; samples: (SourcingSkill['samples'][number] & { sha256: string; sourceUrl: string; mime: 'image/jpeg' })[] }
 
-/** Warm human life template with S/A ratings and public source URLs. */
+/** Built-in sourcing templates with S/A ratings and public source URLs. */
 export const curatedBuiltinSourcingSkillDefinitions: readonly Definition[] = [
   {
     "id": "warm-human-life",
@@ -471,6 +471,466 @@ export const curatedBuiltinSourcingSkillDefinitions: readonly Definition[] = [
         "sha256": "ea4ff3b39e19300a9a26437c112ccc2bebf4aaa830a885882e015dfed852764f",
         "mime": "image/jpeg",
         "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/05/24/0349473709.jpg"
+      }
+    ]
+  },
+  {
+    "id": "sports-human-moments",
+    "criteria": {
+      "name": "运动瞬间人文",
+      "markdown": "以自然彩色的真实运动纪实摄影与户外高能动作人像为主，定格全年龄人物在户外自然与赛场空间中的真实发力峰值、腾空动作或真挚竞技情绪。画面须具备编辑级体育与户外摄影的审美完成度：人物动作舒展有力或神态专注真挚，光线通透利落，构图秩序与大面积纯净留白共同传递生命张力；不能仅因画面出现球场、单车、雪山或运动服就通过。\n\n核心谱系均衡覆盖六大动态方向：球类竞技与赛场人文（棒球投球跑垒、板球、橄榄球托举争顶、足球凌空抽射与停球、网球与匹克球发球、长者或青少年球场真实互动）、田径体能与腾跃（撑杆跳、起跑冲刺、背越式跳高、双杠体操、林间及高山越野跑）、骑行与机车越野（林荫公路车、山地车腾空下坡、公路弯道压弯机车、沙地越野摩托飞跃）、街头滑板（蓝天仰拍腾空抓板、碗池与街台动作）、水上与悬崖探索（冲浪卷浪、公开水域自由泳、蓝天悬崖攀岩），以及冰雪动态极限（单板/双板腾空飞跃与高速回转压弯、红衣攀冰）。\n\n强调真实高能运动瞬间，严格区分“真实赛场/户外动作摄影”与“静态留影或旅行打卡”：拒绝雪坡扛板站立、抬板留影、山顶静立远眺、普通登山徒步旅行照、室内健身房镜前打卡、刻意秀肌肉健美摆拍、白底棚拍运动电商图与品牌硬广精修照。同时明确排除静态垂钓、夜场舞台演出、科幻概念（如宇航员）以及缺少人物主体的纯器材静物或空场馆照片。\n\n人物主体与关键运动器材须完整可读且在画幅中占据明确视觉比例：头部、躯干、核心四肢动作以及雪板、单车、滑板、球拍、冲浪板等贴身关联器材应清晰入画而不被画幅边缘生硬截断；允许低机位仰拍、高机位球场几何俯拍与中远景完整人物、可读背影，但人物在9:16锁屏画幅中必须仍具备清晰比例与动作可读性。人物占比必须按人物本体（头到脚）衡量，不把巨型滑翔伞/降落伞伞盖、拖伞、风筝、帆面或伞绳算作人物面积；若人物本体在广袤海面、天空、山体或巨型伞盖下方缩成微小黑影/远点（即使伞盖或器材图形很大），或看台观众、场边广告牌、护栏与杂乱标语喧宾夺主，或人物被压成边缘局部碎片，应直接淘汰。\n\n以9:16竖屏实际裁框判断，主体重心偏中下部，上方1/3–1/2优先保留纯净蓝天、雪雾、纯色红土/硬地球场平面或虚化林荫作为锁屏时钟区，避免时钟遮挡人物头部或关键腾空动作。横图或顶部留白不足但背景单一可自然延续的图片可评为裁扩潜力，须明确裁框、扩展方向及必须保全的人物与器材；只延伸低语义天空、雪面、草地或球场背景，不得以扩图补造缺失的头、肢体或运动器材。\n\n原图阶段按100%原始像素核验清晰度：允许高速快门定格下飞溅的雪雾、水花、沙尘或背景景深虚化带来局部动感，但人物主体、核心动作平面与关键器材必须清晰合焦；整身运动拖影失焦、严重逆光起雾吞没人物细节、重度噪点涂抹或低分辨率原图应判清晰度不足。\n\n出现女性时逐项审核：着装核验仅针对画面中可见的成年与青少年女性（男性运动员、幼童与明显非女性主体直接豁免通过）。R1遮盖肩部（女性无袖球衣、运动背心、露肩、挂脖或细吊带拦截）；R2可见下装及膝或更长且不露膝上腿部皮肤（女性网球短裙、膝上运动短裤、高开叉拦截；穿着长袖雪服、冲锋衣裤、长款运动紧身裤、及膝以下七分户外裤或半身构图未露膝上皮肤则通过）；R3遮盖腹部（女性露脐运动上衣拦截）；R4避免低领露沟、内衣、泳装、比基尼及透视暴露；裁扩潜力不豁免R1–R4。\n\nUnsplash预览水印允许通过，最终下载原图时再检查；明确AI-generated、CGI、3D渲染不属于真实摄影。全库样例按球类、田径、骑行、滑板、水上、攀岩、机车与冰雪严格交错排布，冰雪占比控制在15%以内，搜索保持多项目均衡，避免集中于单一雪景或静态徒步。",
+      "composition": "以完整人物连同核心运动器材（雪板、单车、滑板、球拍、冲浪板等）入画的中景、全景或低机位仰拍为主，亦接受几何秩序清晰的球场高机位俯拍与主体比例清晰的中远景完整人物。主体重心偏中下部，上方1/3–1/2优先留出纯净蓝天、雪雾、纯色球场地面或虚化树荫承接9:16锁屏时钟；动态方向与发力关系清楚，不截断关键头部、四肢与器材，主体比例按人物本体衡量，拒绝人物本体过小沦为环境微点（含巨型滑翔伞/降落伞/拖伞/风筝下方人物缩成微小黑影）的大远景空景、纯器材特写与观众/广告牌杂乱干扰构图。",
+      "subject": "涵盖全年龄人物的真实户外与赛场高能运动瞬间及人文情绪：球类竞技与人文（棒球、板球、橄榄球、足球、网球、匹克球、长者持球微笑）、田径体能（冲刺、撑杆跳、跳高、体操、越野跑）、骑行与机车越野（公路车、山地车、公路机车、越野摩托）、街头滑板、水上与悬崖攀岩（冲浪、公开水域游泳、悬崖攀岩）以及冰雪动态极限（单双板腾空与高速压弯、攀冰）；女性主体须穿着遮肩且下装及膝或更长的合规运动装。",
+      "negatives": "女性无袖球衣/运动背心、露肩、露脐运动装、网球短裙、膝上运动短裤、泳装或透视暴露着装（R1–R4硬拦截）；人物本体在广袤海面、天空、山体或巨型滑翔伞/降落伞/拖伞/风筝下方缩成微小黑影或远点、主体人物占比过小的大远景空景图（巨型伞盖或器材图形不能替代人物本体比例）；雪坡扛板站立、抬板留影、山顶静立远眺、普通登山徒步打卡等缺少运动动作峰值的静态旅行照；室内健身房镜前自拍、刻意秀肌肉健美摆拍、白底棚拍运动电商图与品牌商业精修广告；没有可辨认人物主体的纯运动器材、球鞋或空场馆特写；人物头部紧贴顶边、关键四肢或运动器材被画幅边缘截断；人物主体严重失焦或整身运动拖影；看台观众、场边广告牌、栏杆或杂乱文字标语喧宾夺主的赛场随手拍；欠曝死黑剪影、昏暗杂乱室内光与刺眼霓虹灯；静态垂钓、舞台舞裙演出；冷峻高反差纯黑白摆拍；AI生成、CGI、3D渲染或科幻概念图（如宇航员）。不笼统排除高速定格下的雪雾/水花/沙尘局部动感、可读背影、球场俯拍或Unsplash预览水印。",
+      "lighting": "通透晴朗的自然日光、高海拔清冽阳光、黄金时段侧逆光或干净户外散射光，清晰勾勒人物动作姿态、运动服层次与飞溅的雪雾、水花或沙尘。允许有层次的户外阴影与清透暖光，不要求统一夕阳滤镜；拒绝欠曝死黑不可读剪影、严重逆光起雾吞没主体细节、昏暗压抑室内灯光与刺眼棚拍闪光/霓虹灯。",
+      "color": "鲜明通透的自然彩色纪实色调，以纯净天蓝、雪白、红土橙、草地绿、深海蓝与山岩自然色为大面积干净底色，衬托高饱和或利落的运动服与装备色彩，保留真实健康肤色。拒绝重度滤镜、发灰低反差、荧光过饱和、商业过度磨皮及缺少运动生机的冷峻黑白摆拍。",
+      "queries": [
+        "outdoor sports athlete action dynamic motion",
+        "mountain biking cycling downhill trail outdoor action",
+        "surfing wave ocean action athlete wetsuit",
+        "skateboarding trick skatepark ollie action",
+        "baseball soccer player action field stadium",
+        "male tennis player serving court overhead action",
+        "track sprinter pole vault high jump athlete",
+        "snowboarder skier jumping blue sky mountain snow",
+        "rock climber cliff outdoor adventure action",
+        "trail running marathon runner outdoor action",
+        "basketball street court player action outdoor",
+        "motocross dirt bike jump action outdoor"
+      ]
+    },
+    "samples": [
+      {
+        "imageId": "builtin-sample:5414a645449139fe8ddeb8fb10f1e3748b1e9203f44e588144cbb08ab0efd152",
+        "name": "蓝天街头腾空抓板滑手.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "5414a645449139fe8ddeb8fb10f1e3748b1e9203f44e588144cbb08ab0efd152",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/09/1255306871.jpg"
+      },
+      {
+        "imageId": "builtin-sample:ccbf893e352604c18db5c885fdba37f3412d19eacf1ec435ff1fb1c85761c9e1",
+        "name": "蓝天下橄榄球托举争顶瞬间.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "ccbf893e352604c18db5c885fdba37f3412d19eacf1ec435ff1fb1c85761c9e1",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/25/1222597900.jpg"
+      },
+      {
+        "imageId": "builtin-sample:ef55c29c69b52ce5bbe7c88b0b3e96d045b59246f5159993d2a0ca5c70af1d42",
+        "name": "深蓝海浪中御板冲浪的滑手.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "ef55c29c69b52ce5bbe7c88b0b3e96d045b59246f5159993d2a0ca5c70af1d42",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/05/28/1035069224.jpg"
+      },
+      {
+        "imageId": "builtin-sample:87023cdf6aa936aa97df12b582557e7d6748109e68723608359edd6d9140e975",
+        "name": "蓝天雪山单板飞跃扬雪.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "87023cdf6aa936aa97df12b582557e7d6748109e68723608359edd6d9140e975",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2025/03/30/0830152898.jpg"
+      },
+      {
+        "imageId": "builtin-sample:f84c7bb81fc4077f9062d4a8e3424b124e8ef279c7f6813cf94f307c5c9d7c8e",
+        "name": "跑道旁怀抱篮球微笑的长者.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "f84c7bb81fc4077f9062d4a8e3424b124e8ef279c7f6813cf94f307c5c9d7c8e",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/08/28/1014122095.jpg"
+      },
+      {
+        "imageId": "builtin-sample:7b929c1ca3d08163e7094cee92e5d1ccc30531a329187c4deffcce738722b1b9",
+        "name": "日落山脊腾空跃起的山地骑手.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "7b929c1ca3d08163e7094cee92e5d1ccc30531a329187c4deffcce738722b1b9",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/05/07/0927595504.jpg"
+      },
+      {
+        "imageId": "builtin-sample:0ee613d51aa74e5646f8a1f409e0a9573d7a2480862b58bdda4327cb6f50553d",
+        "name": "蓝天田径场撑杆跳起跳瞬间.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "0ee613d51aa74e5646f8a1f409e0a9573d7a2480862b58bdda4327cb6f50553d",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/05/07/0926051873.jpg"
+      },
+      {
+        "imageId": "builtin-sample:219059cc5ea0e111bf176cebc5d4507a1500434fcc3deeccdd48637990b98af5",
+        "name": "蓝天悬崖岩壁攀登的女子.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "219059cc5ea0e111bf176cebc5d4507a1500434fcc3deeccdd48637990b98af5",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/25/1025263676.jpg"
+      },
+      {
+        "imageId": "builtin-sample:9586d9fbfcc2c102a381966ac1d53f25347e6ee7c96d5c48a758326a89b83198",
+        "name": "绿茵场凌空侧身抽射的足球少年.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "9586d9fbfcc2c102a381966ac1d53f25347e6ee7c96d5c48a758326a89b83198",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/08/28/1018397973.jpg"
+      },
+      {
+        "imageId": "builtin-sample:b0a0bf930eba4d96be4bf4917d953f82232c8763788ae2814bdc8a1c31e69fa6",
+        "name": "冰瀑悬壁红衣攀冰者.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "b0a0bf930eba4d96be4bf4917d953f82232c8763788ae2814bdc8a1c31e69fa6",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/05/08/1235021860.jpg"
+      },
+      {
+        "imageId": "builtin-sample:9e39f2b26c52ebcb1375ce70790ff9be460ceb5722e64e1496eec05181dcc5b4",
+        "name": "林荫公路迎面骑行的公路车手.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "9e39f2b26c52ebcb1375ce70790ff9be460ceb5722e64e1496eec05181dcc5b4",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/05/07/0931179706.jpg"
+      },
+      {
+        "imageId": "builtin-sample:04f55ed862945ca3b9d351efa4bc69dcdb18188e7ca219be2f760fdf7ac0dd14",
+        "name": "红土球场俯拍网球发球瞬间.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "04f55ed862945ca3b9d351efa4bc69dcdb18188e7ca219be2f760fdf7ac0dd14",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/25/1228078328.jpg"
+      },
+      {
+        "imageId": "builtin-sample:7a74ba3e6b2b1134fb5ef93db60997e881a444e8e5f0133f3796ed0b72e9ed03",
+        "name": "蓝天浪花中脚踏粉板冲浪的滑手.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "7a74ba3e6b2b1134fb5ef93db60997e881a444e8e5f0133f3796ed0b72e9ed03",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/11/17/1219245099.jpg"
+      },
+      {
+        "imageId": "builtin-sample:3143cc9ada32fc11bdf957c3f7b9985df26c3ee23b95c110cd9abda0a49ab04d",
+        "name": "蓝天沙丘腾空飞跃的越野摩托.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "3143cc9ada32fc11bdf957c3f7b9985df26c3ee23b95c110cd9abda0a49ab04d",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/08/20/1143031524.jpg"
+      },
+      {
+        "imageId": "builtin-sample:640cb5e02b628b06a3bf12ceb0d9b22914f123ce04d79c0b6314096ef719b077",
+        "name": "棒球场抬腿投球的少年投手.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "640cb5e02b628b06a3bf12ceb0d9b22914f123ce04d79c0b6314096ef719b077",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2025/03/28/0302313716.jpg"
+      },
+      {
+        "imageId": "builtin-sample:20504da8662b88c41a98cced99f91368ec77dca78a4ef354356bfeb44a68dc9f",
+        "name": "红色跑道低姿起跑冲刺的短跑选手.jpg",
+        "role": "positive",
+        "grade": "S",
+        "sha256": "20504da8662b88c41a98cced99f91368ec77dca78a4ef354356bfeb44a68dc9f",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/12/1132223018.jpg"
+      },
+      {
+        "imageId": "builtin-sample:aee1ce2d49ff98ad498d0266acb6ac5afa805204ed5918bfe3fcb6ec7c0bd156",
+        "name": "雪山背景土坡冲刺的山地车手.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "aee1ce2d49ff98ad498d0266acb6ac5afa805204ed5918bfe3fcb6ec7c0bd156",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/25/1221359065.jpg"
+      },
+      {
+        "imageId": "builtin-sample:387a9a0a9d486c7b4d93eca3f8474d242af1f2516ceefb40e480c935b32ebada",
+        "name": "板球赛场击球与守门对抗瞬间.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "387a9a0a9d486c7b4d93eca3f8474d242af1f2516ceefb40e480c935b32ebada",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2025/03/28/0329035079.jpg"
+      },
+      {
+        "imageId": "builtin-sample:cdbb72928d08f25b61985ff6af9869162628c21b26b90579fe83ec625fcf174c",
+        "name": "纯蓝天空高高跃起挥臂击球的身影.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "cdbb72928d08f25b61985ff6af9869162628c21b26b90579fe83ec625fcf174c",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/21/0241394006.jpg"
+      },
+      {
+        "imageId": "builtin-sample:514ce392c77d533cc1d91ed41b37c31c0c1485bb4035c50fc9786cedf9cb85a5",
+        "name": "暗光台阶上方腾空跃起的街头滑手.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "514ce392c77d533cc1d91ed41b37c31c0c1485bb4035c50fc9786cedf9cb85a5",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/05/07/0933462516.jpg"
+      },
+      {
+        "imageId": "builtin-sample:ff8c5dc734a94e6ede1247804bd267f81c494d12a94227f10350b0ec12ee0e40",
+        "name": "绿茵草地双手举球掷界外球的男孩.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "ff8c5dc734a94e6ede1247804bd267f81c494d12a94227f10350b0ec12ee0e40",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/25/1225109559.jpg"
+      },
+      {
+        "imageId": "builtin-sample:dd359a041e09a1849bbc2d41da7e73b72364b05a18817aa2c1c47b07d328a7eb",
+        "name": "雪山碎石坡奔跑的橙衣越野跑者.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "dd359a041e09a1849bbc2d41da7e73b72364b05a18817aa2c1c47b07d328a7eb",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/09/15/1111411928.jpg"
+      },
+      {
+        "imageId": "builtin-sample:d015e4c0231726f4e81d768350de093cc25e1ad98785fb15cd76588ad17fcc16",
+        "name": "林间弯道压弯驰骋的公路机车手.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "d015e4c0231726f4e81d768350de093cc25e1ad98785fb15cd76588ad17fcc16",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/07/03/0303536736.jpg"
+      },
+      {
+        "imageId": "builtin-sample:3b82e80fc79656239c83c428fdca61de0c9cf40a28213e57747ba92e2fa0f0bc",
+        "name": "绿茵球场挥臂投球的棒球投手.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "3b82e80fc79656239c83c428fdca61de0c9cf40a28213e57747ba92e2fa0f0bc",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/23/1118366882.jpg"
+      },
+      {
+        "imageId": "builtin-sample:a719841b8fba247bfc978e8c3228974faa78de755884090385193a36f9429f91",
+        "name": "晨光森林步道慢跑的运动青年.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "a719841b8fba247bfc978e8c3228974faa78de755884090385193a36f9429f91",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/27/0827494891.jpg"
+      },
+      {
+        "imageId": "builtin-sample:815111dc674b104e94e6be0c3addd90c034d8722d4fac98f43155673b7904e33",
+        "name": "森林土路下坡骑行的山地车手.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "815111dc674b104e94e6be0c3addd90c034d8722d4fac98f43155673b7904e33",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/07/02/0802118608.jpg"
+      },
+      {
+        "imageId": "builtin-sample:4f33c1dbe778567be138ea309527dd9367195b4fc0957540662e1665670e65c5",
+        "name": "阳光棒球场奔跑的少年小球员.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "4f33c1dbe778567be138ea309527dd9367195b4fc0957540662e1665670e65c5",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/23/1116045911.jpg"
+      },
+      {
+        "imageId": "builtin-sample:7006103e3b85658cb42c21d191a0fce1b02da418f35604e6689ae64bea132792",
+        "name": "暖光训练馆双杠悬体支撑的体操选手.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "7006103e3b85658cb42c21d191a0fce1b02da418f35604e6689ae64bea132792",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/27/0752478001.jpg"
+      },
+      {
+        "imageId": "builtin-sample:0b751ebc71becd4c5fa429c629543f17bc2712d31a36da052fd2308805ce35e9",
+        "name": "纯蓝天空单板腾空跃起的滑雪者.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "0b751ebc71becd4c5fa429c629543f17bc2712d31a36da052fd2308805ce35e9",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/06/02/1132205739.jpg"
+      },
+      {
+        "imageId": "builtin-sample:085b1f93debbcede66165351047145d554598147d8f057381b6a6ac50655f66c",
+        "name": "绿茵场抬脚停球颠球的足球青年.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "085b1f93debbcede66165351047145d554598147d8f057381b6a6ac50655f66c",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/21/0239351476.jpg"
+      },
+      {
+        "imageId": "builtin-sample:de5411f52972bd8b9cf8172421328216660f6c302969de4f983f0acc6d72d0e9",
+        "name": "阳光湖畔草地滑行长板的少年.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "de5411f52972bd8b9cf8172421328216660f6c302969de4f983f0acc6d72d0e9",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/31/0349364417.jpg"
+      },
+      {
+        "imageId": "builtin-sample:b9eda262b279a4c669c884aa9ac396df13dff6f03e60eec4d4a8479369004ec9",
+        "name": "蓝天跑道迎面加速冲刺的短跑选手.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "b9eda262b279a4c669c884aa9ac396df13dff6f03e60eec4d4a8479369004ec9",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/27/0752061760.jpg"
+      },
+      {
+        "imageId": "builtin-sample:fbfbc7bac6ab552eb310f2bc2222236ffbaa42733fff6dff14fb77da89613d2e",
+        "name": "晴日棒球场持手套守备的少年球员.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "fbfbc7bac6ab552eb310f2bc2222236ffbaa42733fff6dff14fb77da89613d2e",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/31/1213004367.jpg"
+      },
+      {
+        "imageId": "builtin-sample:1f9483c2a5ee36101a25b818519a49d59f7c35cff2f177305d1ea4388ce0fd94",
+        "name": "雪峰蓝天下红衣双板高速回转.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "1f9483c2a5ee36101a25b818519a49d59f7c35cff2f177305d1ea4388ce0fd94",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/04/08/0813039897.jpg"
+      },
+      {
+        "imageId": "builtin-sample:23c1c212d66ca0d2ebd9d930bccee52426ac5412c8d4553b6d9a2835ca1a191b",
+        "name": "高原山脊小径骑行的山地车手.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "23c1c212d66ca0d2ebd9d930bccee52426ac5412c8d4553b6d9a2835ca1a191b",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/31/0401148171.jpg"
+      },
+      {
+        "imageId": "builtin-sample:e03e3bd50e7d1944c270a6e73cb6b81967bad16285e5aa3047d13935ec83dc90",
+        "name": "深绿背景高举棒球准备投球的投手.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "e03e3bd50e7d1944c270a6e73cb6b81967bad16285e5aa3047d13935ec83dc90",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/08/28/1008501145.jpg"
+      },
+      {
+        "imageId": "builtin-sample:816ca601607116865af079ba6645abe4645691dc1753fb061ea3b2e962e93985",
+        "name": "晴空沙地扬尘驰骋的四轮越野车手.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "816ca601607116865af079ba6645abe4645691dc1753fb061ea3b2e962e93985",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/07/08/0241113712.jpg"
+      },
+      {
+        "imageId": "builtin-sample:9600241b14005ae4f53dcaf21a2424ed46a1e95918db61f25e5fa44584f1d8f4",
+        "name": "蓝天涂鸦墙顶腾跃滑行的滑板青年.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "9600241b14005ae4f53dcaf21a2424ed46a1e95918db61f25e5fa44584f1d8f4",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/11/1132545740.jpg"
+      },
+      {
+        "imageId": "builtin-sample:518bc61073b16dac98d5e56361d25c9686686b42140bd0502c5d8213651d0fc2",
+        "name": "蓝绿硬地高空俯拍网球发球瞬间.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "518bc61073b16dac98d5e56361d25c9686686b42140bd0502c5d8213651d0fc2",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/12/1145184993.jpg"
+      },
+      {
+        "imageId": "builtin-sample:d3f03b6cd56fe52572321090dea6f3fb146d9818ec8cbd7648b1b4cf417d3bdd",
+        "name": "蓝天白云草地上张臂大跃的少年.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "d3f03b6cd56fe52572321090dea6f3fb146d9818ec8cbd7648b1b4cf417d3bdd",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/02/25/0837105585.jpg"
+      },
+      {
+        "imageId": "builtin-sample:e7bf893c120e7403ac4d69c8ba27c24a821171a56441cbba436b871c02783662",
+        "name": "蓝天雪地扬雪转弯的单板滑雪女子.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "e7bf893c120e7403ac4d69c8ba27c24a821171a56441cbba436b871c02783662",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/25/1203532118.jpg"
+      },
+      {
+        "imageId": "builtin-sample:8c7ce82915a35d626d731d9fb86656ba3cfc4f8ec810412344323d4cbb66f9e7",
+        "name": "晴空网球场仰身挥拍发球的选手.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "8c7ce82915a35d626d731d9fb86656ba3cfc4f8ec810412344323d4cbb66f9e7",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/11/1132104401.jpg"
+      },
+      {
+        "imageId": "builtin-sample:30428ea7155101a0bfd626486a57a1719c3c9d299bbdaa24f53e893d27286972",
+        "name": "碧蓝海域劈波斩浪的自由泳者.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "30428ea7155101a0bfd626486a57a1719c3c9d299bbdaa24f53e893d27286972",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/07/01/1139561161.jpg"
+      },
+      {
+        "imageId": "builtin-sample:cece20b1e8c21a4d4bcf12c9af2174e47be0dc2253ef69cbb0b5ded223ce8873",
+        "name": "阳光碗池边缘飞跃腾空的滑板青年.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "cece20b1e8c21a4d4bcf12c9af2174e47be0dc2253ef69cbb0b5ded223ce8873",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/03/02/0908002923.jpg"
+      },
+      {
+        "imageId": "builtin-sample:03b6751a6fb60249b0e369ea3901cbedb787505a454227f6676cc52c09b32977",
+        "name": "蓝天下背越式腾空过杆的跳高选手.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "03b6751a6fb60249b0e369ea3901cbedb787505a454227f6676cc52c09b32977",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/02/24/1034259766.jpg"
+      },
+      {
+        "imageId": "builtin-sample:53539d63c1402abe598dd2bfdd974bb598a47d913c08ac430999bbfba05f8870",
+        "name": "荒漠沙坡翘头加速的绿色越野摩托.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "53539d63c1402abe598dd2bfdd974bb598a47d913c08ac430999bbfba05f8870",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/08/20/1143197940.jpg"
+      },
+      {
+        "imageId": "builtin-sample:d57de11b90fdce7e2e452ef64593b5e589d1fddb1d4b127488da3ce354069448",
+        "name": "棕榈球场微笑击球的匹克球青年.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "d57de11b90fdce7e2e452ef64593b5e589d1fddb1d4b127488da3ce354069448",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/09/24/0411472876.jpg"
+      },
+      {
+        "imageId": "builtin-sample:a7652c7e021454ab836dbf0ef8c9bb23435c3677c17bb4af6ccaa60803cf5c31",
+        "name": "蓝天高山草坡俯冲下山的山地骑手.jpg",
+        "role": "positive",
+        "grade": "A",
+        "sha256": "a7652c7e021454ab836dbf0ef8c9bb23435c3677c17bb4af6ccaa60803cf5c31",
+        "mime": "image/jpeg",
+        "sourceUrl": "https://shengbo-xjp.oss-ap-southeast-1.aliyuncs.com/Upload/File/2026/09/24/0408324261.jpg"
       }
     ]
   }

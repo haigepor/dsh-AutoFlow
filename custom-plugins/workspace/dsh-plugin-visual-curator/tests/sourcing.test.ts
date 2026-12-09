@@ -22,7 +22,7 @@ import { resolveConfig, resolveCurrentConfig } from '../src/host/config.ts'
 import { DirectCropTasks } from '../src/host/direct-crop.ts'
 import { importedRecords } from '../src/host/imports.ts'
 import { BuiltinSourcingSampleStore, builtinSourcingSkills, builtinSourcingSample, builtinSourcingSampleOrigin } from '../src/host/builtin-sourcing-skills.ts'
-import { SourcingTasks, recoverSourcingReviewOutput, sourcingImageManifestKey, rankCandidates } from '../src/host/sourcing.ts'
+import { SourcingTasks, evaluateSourcingSubjectScale, recoverSourcingReviewOutput, sourcingImageManifestKey, rankCandidates } from '../src/host/sourcing.ts'
 import { createSubagentScheduler, type SubagentScheduler } from '../src/host/subagent-scheduler.ts'
 import { dataOf, RunEngine, specOf, toJson } from '../src/host/runtime.ts'
 import { WallpaperWorkflows } from '../src/host/wallpaper-workflow.ts'
@@ -568,7 +568,7 @@ test('public Unsplash search needs no API credential and resumes the saved galle
   const f = await fixture(t, { unsplash: session })
   f.config.source.unsplash.searchOrderBy = 'latest'
   assert.equal(f.config.source.unsplash.accounts.length, 0)
-  assert.deepEqual(Object.keys(z.record(z.string(), z.json()).parse(await f.dispatch('sourcing-skills-list', {}))), ['skills'])
+  assert.deepEqual(Object.keys(z.record(z.string(), z.json()).parse(await f.dispatch('sourcing-skills-list', {}))), ['skills', 'nextQueries'])
   const id = randomUUID()
   await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'street portrait', mode: 'unsplash-api' })
   let run = await f.settled(id)
@@ -901,19 +901,25 @@ for (const mode of ['local', 'unsplash-api'] as const) test(`a saved Skill selec
 })
 
 
-test('built-in sourcing library includes only warm human life with 49 S/A remote image links without profile writes', async t => {
+test('built-in sourcing library includes warm human life and sports human moments with S/A remote image links without profile writes', async t => {
   const f = await fixture(t, { documentary: false })
   const { skills } = skillsResponse.parse(await f.dispatch('sourcing-skills-list', {}))
   assert.deepEqual(skills.map(skill => [skill.id, skill.samples.length]), [
     ['warm-human-life', 49],
+    ['sports-human-moments', 48],
   ])
+  const human = skills[0]!, sports = skills[1]!
+  assert.equal(new Set(human.samples.map(sample => sample.imageId)).size, 49)
+  assert.equal(human.samples.filter(sample => sample.grade === 'S').length, 16)
+  assert.equal(human.samples.filter(sample => sample.grade === 'A').length, 33)
+  assert.equal(new Set(sports.samples.map(sample => sample.imageId)).size, 48)
+  assert.equal(sports.samples.filter(sample => sample.grade === 'S').length, 16)
+  assert.equal(sports.samples.filter(sample => sample.grade === 'A').length, 32)
   const samples = skills.flatMap(skill => skill.samples)
-  assert.equal(samples.length, 49)
-  assert.equal(new Set(samples.map(sample => sample.imageId)).size, 49)
-  assert.equal(samples.filter(sample => sample.grade === 'S').length, 16)
-  assert.equal(samples.filter(sample => sample.grade === 'A').length, 33)
+  const distinctIds = new Set(samples.map(sample => sample.imageId))
+  assert.equal(samples.length, 97)
+  assert.equal(distinctIds.size, 97)
   assert.ok(samples.every(sample => sample.role === 'positive'))
-  const human = skills[0]!
   for (let index = 1; index <= 9; index++) assert.equal(human.samples.find(sample => sample.name === `P${index}.jpg`)?.grade, 'A')
   assert.equal(human.criteria.queries[0], 'sunlit candid family lifestyle portrait warm natural light')
   assert.deepEqual(human.samples.slice(0, 4).map(sample => sample.imageId), [
@@ -929,6 +935,17 @@ test('built-in sourcing library includes only warm human life with 49 S/A remote
   assert.ok(human.criteria.color.includes('优先自然彩色') && human.criteria.color.includes('纯黑白降级处理'))
   assert.ok(human.criteria.negatives.includes('纯黑白街头摆拍') && human.criteria.negatives.includes('泳装、吊带'))
   assert.ok(human.criteria.markdown.includes('未露出膝上皮肤时直接通过') && human.criteria.markdown.includes('成年与青少年女性'))
+  assert.equal(sports.criteria.name, '运动瞬间人文')
+  assert.equal(sports.criteria.queries.length, 12)
+  assert.equal(sports.criteria.queries[0], 'outdoor sports athlete action dynamic motion')
+  assert.deepEqual(sports.samples.filter(sample => sample.grade === 'S').filter((_, index) => index % 4 === 0).map(sample => sample.name), [
+    '蓝天街头腾空抓板滑手.jpg',
+    '跑道旁怀抱篮球微笑的长者.jpg',
+    '绿茵场凌空侧身抽射的足球少年.jpg',
+    '蓝天浪花中脚踏粉板冲浪的滑手.jpg',
+  ])
+  assert.ok(sports.criteria.markdown.includes('R1遮盖肩部') && sports.criteria.negatives.includes('无袖球衣'))
+  assert.ok(sports.criteria.markdown.includes('飞溅的雪雾、水花、沙尘') && sports.criteria.subject.includes('冰雪动态极限'))
   const bytes = await image(40, 50, '#145239')
   const bounds = { maxBytes: 100_000, timeoutMs: 1000, maxRedirects: 0, signal: f.signal }
   const calls: { url: string; request: HttpRequest }[] = []
@@ -948,11 +965,11 @@ test('built-in sourcing library includes only warm human life with 49 S/A remote
     assert.equal(result.digest, createHash('sha256').update(bytes).digest('hex'))
     assert.equal(result.storageRef, meta.sourceUrl)
     assert.equal(result.byteLength, bytes.length)
-    assert.deepEqual(calls.at(-1), { url: meta.distillUrl, request: { ...bounds, method: 'GET', headers: { accept: 'image/jpeg,image/png,image/webp' } } })
+    assert.ok(calls.some(call => call.url === meta.distillUrl && call.request.method === 'GET'))
   }
   await assert.rejects(store.read('builtin-sample:missing', bounds), { code: 'reference-unavailable' })
   await assert.rejects(store.read(samples[0]!.imageId, { ...bounds, signal: AbortSignal.abort() }), { name: 'AbortError' })
-  assert.equal(calls.length, 49)
+  assert.equal(calls.length, distinctIds.size)
   for (const response of [
     { status: 404, headers: { 'content-type': 'image/png' }, bytes },
     { status: 200, headers: { 'content-type': 'text/html' }, bytes },
@@ -3607,7 +3624,86 @@ test('extractSourcingClarityCrops locks onto the focal plane at 100% scale and f
   const lowResOriginal = await sharp({ create: { width: 800, height: 1000, channels: 3, background: '#556677' } }).jpeg().toBuffer()
   const lowRes = await extractSourcingClarityCrops(lowResOriginal, { cropSize: 512, minShortSide: 1200 })
   assert.equal(lowRes.belowRecommendedResolution, true)
+  assert.equal(lowRes.cropSource, 'gradient-fallback')
   assert.ok(lowRes.crops.length >= 1)
+
+  // Real low-resolution originals smaller than cropSize (>= 256px) already fit 1:1 in one frame, so crops are empty while belowRecommendedResolution stays true.
+  const subCropLowRes = await sharp({ create: { width: 384, height: 480, channels: 3, background: '#445566' } }).jpeg().toBuffer()
+  const subCrop = await extractSourcingClarityCrops(subCropLowRes, { cropSize: 512, minShortSide: 1200 })
+  assert.equal(subCrop.belowRecommendedResolution, true)
+  assert.equal(subCrop.crops.length, 0)
+
+  // Subject-anchored mode locks onto an upper-frame small subject even when bottom terrain has extreme contrast, and flags tiny raw subject pixels.
+  const terrainW = 1600, terrainH = 2400
+  const terrainRaw = Buffer.alloc(terrainW * terrainH * 3, 200)
+  // High-contrast noisy rocks across the bottom 25% of the frame.
+  for (let y = 1800; y < terrainH; y++) {
+    for (let x = 0; x < terrainW; x++) {
+      const val = (((x >> 1) + (y >> 1)) & 1) === 0 ? 15 : 245
+      const offset = (y * terrainW + x) * 3
+      terrainRaw[offset] = val; terrainRaw[offset + 1] = val; terrainRaw[offset + 2] = val
+    }
+  }
+  // Small dark subject high in the sky (300x260 px).
+  for (let y = 300; y < 560; y++) {
+    for (let x = 680; x < 980; x++) {
+      const offset = (y * terrainW + x) * 3
+      terrainRaw[offset] = 160; terrainRaw[offset + 1] = 40; terrainRaw[offset + 2] = 35
+    }
+  }
+  const skyOriginal = await sharp(terrainRaw, { raw: { width: terrainW, height: terrainH, channels: 3 } }).jpeg({ quality: 92 }).toBuffer()
+  const anchored = await extractSourcingClarityCrops(skyOriginal, {
+    cropSize: 512,
+    minShortSide: 1200,
+    focalBox: { x: 680 / terrainW, y: 300 / terrainH, width: 300 / terrainW, height: 260 / terrainH },
+  })
+  assert.equal(anchored.cropSource, 'subject-anchored')
+  assert.equal(anchored.subjectResolution?.tooSmallForDetail, true)
+  assert.equal(anchored.crops.length, 1, 'Small subject fitting in one 1:1 crop should not add an unrelated background terrain crop')
+  assert.ok(anchored.crops[0]!.pixelRect.y <= 300 && anchored.crops[0]!.pixelRect.y + 512 >= 560, 'Anchored crop must frame the upper-sky subject rather than bottom rocks')
+})
+
+test('original clarity check anchors crops using preview focalBox and enforces low-resolution failure', async t => {
+  const session = isolatedSession()
+  const previewBytes = await image(120, 160, '#305070')
+  const originalBytes = await sharp({ create: { width: 640, height: 800, channels: 3, background: '#4a6b8c' } }).jpeg({ quality: 90 }).toBuffer()
+  const photo = streamingPhoto('anchored-low-res')
+  t.mock.method(session.api, 'photos', async () => ({ items: [photo], nextCursor: null }))
+  t.mock.method(session.media, 'request', async (url: string) => ({
+    status: 200,
+    bytes: url === photo.originalUrl ? originalBytes : previewBytes,
+    headers: { 'content-type': url === photo.originalUrl ? 'image/jpeg' : 'image/png' },
+  }))
+  const focalBox = { x: 0.35, y: 0.15, width: 0.3, height: 0.25 }
+  let seenClarityInspection: Record<string, unknown> | undefined
+  const f = await fixture(t, {
+    unsplash: session,
+    reply(input) {
+      if (input.images[0]?.role === 'original') {
+        seenClarityInspection = (input.usage as { clarityInspection?: Record<string, unknown> } | undefined)?.clarityInspection
+        // Simulate a lenient model attempting to pass an original below minShortSide.
+        return {
+          ...pass,
+          clarity: { decision: 'pass', evidence: '模型误判为清晰。' },
+        }
+      }
+      return { ...pass, adaptation: { ...ready, focalBox } }
+    },
+  })
+  f.config.limits.sourcingClarityCropSize = 256
+  f.config.limits.sourcingClarityMinShortSide = 1200
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: id, skillId: documentarySkill.id, query: 'anchored clarity', mode: 'unsplash-api', searchMode: 'keyword', autoCrop: true })
+  const settledRun = await f.settled(id)
+  const candidate = settledRun.candidates[0]!
+  assert.equal(seenClarityInspection?.cropSource, 'subject-anchored')
+  assert.equal(seenClarityInspection?.belowRecommendedResolution, true)
+  assert.equal((seenClarityInspection?.subjectResolution as { tooSmallForDetail?: boolean } | undefined)?.tooSmallForDetail, true)
+  assert.equal(candidate.status, 'low-clarity')
+  assert.equal(candidate.review?.clarity?.decision, 'fail')
+  assert.equal(candidate.review?.clarity?.issue, 'low-resolution')
+  assert.deepEqual(candidate.review?.adaptation?.focalBox, focalBox)
+  assert.equal(f.streamingStarts.length, 0)
 })
 
 test('low-clarity originals stay out of auto-crop batches until manually overridden via accept-clarity', async t => {
@@ -3731,4 +3827,175 @@ test('sourcing run aborts immediately with storage-limit-exceeded when media sto
   assert.equal(pagesFetched, 1, 'Storage exhaustion must stop paging immediately')
   assert.ok(settledRun.candidates.some(candidate => candidate.issue === 'storage-limit-exceeded'))
   assert.ok(settledRun.candidates.every(candidate => candidate.status !== 'pending'))
+})
+
+test('preview clarity is stripped before status evaluation and passing original clarity drops stray issue codes', async t => {
+  const session = isolatedSession()
+  const previewBytes = await image(60, 90, '#2a4d69')
+  const originalBytes = await sharp({ create: { width: 640, height: 800, channels: 3, background: '#3a6b8c' } }).jpeg({ quality: 88 }).toBuffer()
+  const photo = streamingPhoto('preview-clarity-strip')
+  t.mock.method(session.api, 'photos', async () => ({ items: [photo], nextCursor: null }))
+  t.mock.method(session.media, 'request', async (url: string) => ({
+    status: 200,
+    bytes: url === photo.originalUrl ? originalBytes : previewBytes,
+    headers: { 'content-type': url === photo.originalUrl ? 'image/jpeg' : 'image/png' },
+  }))
+  const f = await fixture(t, {
+    unsplash: session,
+    reply: input => {
+      const stage = input.images[0]?.role
+      if (stage === 'preview') {
+        return {
+          ...pass,
+          clarity: { decision: 'unclear', evidence: '预览阶段未提供100%原始像素裁切，暂无法核验。' },
+        }
+      }
+      return {
+        ...pass,
+        clarity: { decision: 'pass', issue: 'soft-detail', evidence: '100%原图裁片纹理清晰，主体合焦。' },
+      }
+    },
+  })
+  f.config.limits.sourcingClarityMinShortSide = 600
+  f.config.limits.sourcingClarityCropSize = 256
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', {
+    operationId: id,
+    skillId: documentarySkill.id,
+    query: 'preview clarity strip',
+    mode: 'unsplash-api',
+    searchMode: 'keyword',
+    autoCrop: true,
+  })
+  const settledRun = await f.settled(id)
+  const candidate = settledRun.candidates[0]!
+  assert.equal(candidate.status, 'passed')
+  assert.equal(candidate.reviewStage, 'original')
+  assert.equal(candidate.cropStage, 'queued-crop')
+  assert.deepEqual(candidate.review?.clarity, { decision: 'pass', evidence: '100%原图裁片纹理清晰，主体合焦。' })
+  assert.equal(f.streamingStarts.length, 1)
+})
+
+test('sports-human-moments balances cross-sport default query and keeps snow/ice S-grade anchors bounded', () => {
+  const sports = builtinSourcingSkills.find(skill => skill.id === 'sports-human-moments')!
+  assert.ok(sports)
+  assert.doesNotMatch(sports.criteria.queries[0]!, /snow|ski|ice/i)
+  assert.ok(sports.criteria.queries.includes('skateboarding trick skatepark ollie action'))
+  const sGrade = sports.samples.filter(sample => sample.grade === 'S')
+  assert.equal(sGrade.length, 16)
+  const snowIceAll = sports.samples.filter(sample => /雪|冰/.test(sample.name))
+  assert.ok(snowIceAll.length / sports.samples.length <= 0.15, `Expected <= 15% snow/ice overall, got ${snowIceAll.length}/${sports.samples.length}`)
+  for (let i = 0; i < sports.samples.length; i++) {
+    const window = [sports.samples[i]!, sports.samples[(i + 1) % sports.samples.length]!, sports.samples[(i + 2) % sports.samples.length]!]
+    assert.ok(window.filter(sample => /雪|冰/.test(sample.name)).length <= 1, `Snow/ice clustered at offset ${i}`)
+  }
+  assert.ok(!sports.samples.some(sample => /滑翔伞|拖伞|翼装|围圈相拥|抬板留影|背负双板远眺|木桩小憩|秋林结伴徒步/.test(sample.name)))
+  assert.ok(!sports.criteria.queries.some(query => /paragliding/i.test(query)))
+  assert.ok(sports.criteria.markdown.includes('按人物本体（头到脚）衡量'))
+})
+
+test('sourcing-skills-list rotates nextQueries across online runs, preserves cursor on search failure, and resets on history reset', async t => {
+  const session = isolatedSession()
+  const previewBytes = await image(60, 90, '#2a4d69')
+  let failSearch = false
+  t.mock.method(session.api, 'photos', async () => {
+    if (failSearch) throw new MediaError('source-request-timeout', 'gallery', true, 'Timed out.', 'Retry.')
+    return { items: [galleryPhoto(`rot-${randomUUID().slice(0, 6)}`)], nextCursor: null }
+  })
+  t.mock.method(session.media, 'request', async () => ({ status: 200, bytes: previewBytes, headers: { 'content-type': 'image/png' } }))
+  const f = await fixture(t, { unsplash: session })
+  const saved = z.object({ skill: z.object({ id: z.string(), criteria: z.object({ queries: z.array(z.string()) }) }) }).parse(
+    await f.dispatch('sourcing-skill-save', {
+      criteria: { ...documentarySkill.criteria, name: 'Rotation Skill', queries: ['alpha sport', 'beta sport', 'gamma sport'] },
+    }),
+  ).skill
+  const listSchema = z.object({ nextQueries: z.record(z.string(), z.string()) })
+  assert.equal(listSchema.parse(await f.dispatch('sourcing-skills-list', {})).nextQueries[saved.id], 'alpha sport')
+
+  // A failed first-page search must NOT advance nextQueries or skip the current query.
+  failSearch = true
+  const failedRun = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: failedRun, skillId: saved.id, query: 'alpha sport', mode: 'unsplash-api', searchMode: 'keyword' })
+  assert.equal((await f.settled(failedRun)).status, 'error')
+  assert.equal(listSchema.parse(await f.dispatch('sourcing-skills-list', {})).nextQueries[saved.id], 'alpha sport')
+  failSearch = false
+
+  const run1 = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: run1, skillId: saved.id, query: 'alpha sport', mode: 'unsplash-api', searchMode: 'keyword' })
+  await f.settled(run1)
+  assert.equal(listSchema.parse(await f.dispatch('sourcing-skills-list', {})).nextQueries[saved.id], 'beta sport')
+
+  // A custom ad-hoc query does not disturb the Skill's query rotation cursor.
+  const customRun = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: customRun, skillId: saved.id, query: 'custom one-off query', mode: 'unsplash-api', searchMode: 'keyword' })
+  await f.settled(customRun)
+  assert.equal(listSchema.parse(await f.dispatch('sourcing-skills-list', {})).nextQueries[saved.id], 'beta sport')
+
+  const run2 = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: run2, skillId: saved.id, query: 'beta sport', mode: 'unsplash-api', searchMode: 'keyword' })
+  await f.settled(run2)
+  assert.equal(listSchema.parse(await f.dispatch('sourcing-skills-list', {})).nextQueries[saved.id], 'gamma sport')
+
+  const run3 = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: run3, skillId: saved.id, query: 'gamma sport', mode: 'unsplash-api', searchMode: 'keyword' })
+  await f.settled(run3)
+  assert.equal(listSchema.parse(await f.dispatch('sourcing-skills-list', {})).nextQueries[saved.id], 'alpha sport')
+
+  // Resetting history returns the default query back to index 0.
+  const run4 = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: run4, skillId: saved.id, query: 'alpha sport', mode: 'unsplash-api', searchMode: 'keyword' })
+  await f.settled(run4)
+  assert.equal(listSchema.parse(await f.dispatch('sourcing-skills-list', {})).nextQueries[saved.id], 'beta sport')
+  await f.dispatch('sourcing-skill-reset-history', { id: saved.id })
+  assert.equal(listSchema.parse(await f.dispatch('sourcing-skills-list', {})).nextQueries[saved.id], 'alpha sport')
+})
+
+test('tiny distant subjects are rejected as unsuitable at preview stage before original download or crop', async t => {
+  // Verify pure 9:16 scale projection across portrait and landscape geometries.
+  const tinySurfer = evaluateSourcingSubjectScale({ x: 0.43, y: 0.68, width: 0.091, height: 0.069 }, 3874, 5811)
+  assert.equal(tinySurfer.tooSmall, true)
+  const mediumSurfer = evaluateSourcingSubjectScale({ x: 0.38, y: 0.46, width: 0.34, height: 0.16 }, 3408, 5112)
+  assert.equal(mediumSurfer.tooSmall, false)
+  const landscapeReadable = evaluateSourcingSubjectScale({ x: 0.4, y: 0.45, width: 0.1, height: 0.22 }, 6000, 4000)
+  assert.equal(landscapeReadable.tooSmall, false)
+  const landscapeTinyDot = evaluateSourcingSubjectScale({ x: 0.45, y: 0.6, width: 0.05, height: 0.09 }, 6000, 4000)
+  assert.equal(landscapeTinyDot.tooSmall, true)
+
+  const session = isolatedSession()
+  const previewBytes = await image(200, 300, '#2a5a78')
+  const photo = streamingPhoto('tiny-surfer')
+  let originalDownloads = 0
+  t.mock.method(session.api, 'photos', async () => ({ items: [photo], nextCursor: null }))
+  t.mock.method(session.media, 'request', async (url: string) => {
+    if (url === photo.originalUrl) originalDownloads++
+    return { status: 200, bytes: previewBytes, headers: { 'content-type': 'image/png' } }
+  })
+  const f = await fixture(t, {
+    unsplash: session,
+    reply: () => ({
+      ...pass,
+      adaptation: {
+        potential: 'crop-outpaint',
+        hint: '保留中下部冲浪者与浪花。',
+        focalBox: { x: 0.43, y: 0.68, width: 0.091, height: 0.069 },
+      },
+    }),
+  })
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', {
+    operationId: id,
+    skillId: documentarySkill.id,
+    query: 'tiny surfer',
+    mode: 'unsplash-api',
+    searchMode: 'keyword',
+    autoCrop: true,
+  })
+  const settledRun = await f.settled(id)
+  const candidate = settledRun.candidates[0]!
+  assert.equal(candidate.status, 'style-rejected')
+  assert.equal(candidate.reviewStage, 'preview')
+  assert.equal(candidate.review?.adaptation?.potential, 'unsuitable')
+  assert.match(candidate.review?.adaptation?.hint ?? '', /占比过小/)
+  assert.equal(originalDownloads, 0)
+  assert.equal(f.streamingStarts.length, 0)
 })

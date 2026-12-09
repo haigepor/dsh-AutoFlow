@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-sourcing-subject-clarity",
+  "category": "fixes",
+  "text": {
+    "en": "Original-image clarity checks focus on the identified subject. Low-resolution originals and distant subjects that remain too small in a lock-screen crop are kept out of automatic crop batches.",
+    "zh-CN": "原图清晰度检查优先定位主体，避免用清晰背景代替主体细节。低分辨率原图和在锁屏画幅中仍过小的远景主体不会自动进入裁剪批次。"
+  }
+}

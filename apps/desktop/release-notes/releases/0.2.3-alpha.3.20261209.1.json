@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "version": "0.2.3-alpha.3.20261209.1",
+  "items": [
+    {
+      "id": "visual-curator-sourcing-query-rotation",
+      "category": "improvements",
+      "text": {
+        "en": "Repeated sourcing runs rotate through a Skill's search phrases and sample seeds. Failed searches retain their position, and resetting history returns rotation to the beginning.",
+        "zh-CN": "连续找图会轮换技能中的搜索词和样图种子；搜索失败保留当前位置，重置历史后从头开始。"
+      }
+    },
+    {
+      "id": "visual-curator-sourcing-subject-clarity",
+      "category": "fixes",
+      "text": {
+        "en": "Original-image clarity checks focus on the identified subject. Low-resolution originals and distant subjects that remain too small in a lock-screen crop are kept out of automatic crop batches.",
+        "zh-CN": "原图清晰度检查优先定位主体，避免用清晰背景代替主体细节。低分辨率原图和在锁屏画幅中仍过小的远景主体不会自动进入裁剪批次。"
+      }
+    },
+    {
+      "id": "visual-curator-sports-sourcing",
+      "category": "features",
+      "text": {
+        "en": "Image sourcing includes a Sports human moments starter Skill with cross-sport search phrases and graded examples.",
+        "zh-CN": "找图技能库新增“运动瞬间人文”，提供跨运动项目的搜索词和分级样图。"
+      }
+    }
+  ]
+}

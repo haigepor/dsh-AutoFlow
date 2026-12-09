@@ -42,6 +42,7 @@ const skillHistorySchema = z.strictObject({
   schemaVersion: z.literal(1), entries: z.array(historyEntrySchema),
   keywordCursors: z.record(z.string().min(1), keywordContinuationSchema).default({}),
   visualSessions: z.record(z.string().min(1), visualContinuationSchema).default({}), nextVisualSeedOffset: z.number().int().nonnegative().default(0),
+  nextQueryOffset: z.number().int().nonnegative().default(0),
 })
 type SkillHistory = z.infer<typeof skillHistorySchema>
 type HistoryEntry = z.infer<typeof historyEntrySchema>
@@ -262,6 +263,38 @@ type AutoCropPromotion = {
 /** Admitted work the run's target accounting and live decisions can observe. */
 type AutoCropIntake = { enqueue(candidate: Candidate): void; pending(): number }
 
+const LOCK_SCREEN_ASPECT = 9 / 16
+const DEFAULT_MIN_SUBJECT_SPAN_RATIO = 0.18
+const DEFAULT_MIN_SUBJECT_AREA_RATIO = 0.025
+
+/** Project a normalized focal subject box onto a 9:16 lock-screen crop to check whether the subject is too tiny to carry the wallpaper.
+ * @param focalBox Normalized subject box from the review.
+ * @param imageWidth Candidate pixel width.
+ * @param imageHeight Candidate pixel height.
+ * @param minSpanRatio Minimum projected long-side ratio (0 disables).
+ * @param minAreaRatio Minimum projected area ratio (0 disables).
+ * @returns Projected 9:16 dimensions and whether the subject falls below the configured floor.
+ */
+export function evaluateSourcingSubjectScale(
+  focalBox: NonNullable<SourcingAdaptation['focalBox']>,
+  imageWidth: number,
+  imageHeight: number,
+  minSpanRatio = DEFAULT_MIN_SUBJECT_SPAN_RATIO,
+  minAreaRatio = DEFAULT_MIN_SUBJECT_AREA_RATIO,
+): { projectedWidth: number; projectedHeight: number; projectedSpan: number; projectedArea: number; tooSmall: boolean } {
+  const srcAspect = imageWidth > 0 && imageHeight > 0 ? imageWidth / imageHeight : LOCK_SCREEN_ASPECT
+  const projectedWidth = srcAspect > LOCK_SCREEN_ASPECT
+    ? Math.min(1, focalBox.width * (srcAspect / LOCK_SCREEN_ASPECT))
+    : focalBox.width
+  const projectedHeight = srcAspect < LOCK_SCREEN_ASPECT
+    ? Math.min(1, focalBox.height * (LOCK_SCREEN_ASPECT / srcAspect))
+    : focalBox.height
+  const projectedSpan = Math.max(projectedWidth, projectedHeight)
+  const projectedArea = projectedWidth * projectedHeight
+  const tooSmall = (minSpanRatio > 0 && projectedSpan < minSpanRatio) || (minAreaRatio > 0 && projectedArea < minAreaRatio)
+  return { projectedWidth, projectedHeight, projectedSpan, projectedArea, tooSmall }
+}
+
 /** Recover a sourcing-review payload when the model forgot to close the `policy` object before `style`/`adaptation`, keeping full schema validation intact.
  * @param rawText Raw model output string when strict JSON parsing failed.
  * @returns Candidate parsed object for strict Zod validation, or undefined when unambiguous recovery is not possible.
@@ -426,7 +459,14 @@ export class SourcingTasks {
         ...builtinSourcingSkills.map(item => saved.get(item.id) ?? structuredClone(item)),
         ...[...saved.values()].filter(item => !isBuiltinSourcingSkill(item.id)),
       ]
-      return toJson({ skills: skills.map(hydrateBuiltinSampleUrls) })
+      const hydrated = skills.map(hydrateBuiltinSampleUrls)
+      const nextQueries = Object.fromEntries(hydrated.flatMap(skill => {
+        const queries = skill.criteria.queries
+        if (!queries.length) return []
+        const offset = this.readHistory(skill.id).nextQueryOffset % queries.length
+        return [[skill.id, queries[offset]!] as const]
+      }))
+      return toJson({ skills: hydrated, nextQueries })
     }
     const work = this.mutations.then(async () => {
       const lifetime = AbortSignal.any([signal, this.lifetime.signal])
@@ -836,7 +876,7 @@ export class SourcingTasks {
         let cleared = 0
         await this.updateHistory(input.id, history => {
           cleared = history.entries.length
-          history.entries = []; history.keywordCursors = {}; history.visualSessions = {}; history.nextVisualSeedOffset = 0
+          history.entries = []; history.keywordCursors = {}; history.visualSessions = {}; history.nextVisualSeedOffset = 0; history.nextQueryOffset = 0
         })
         return toJson({ reset: true, cleared })
       }
@@ -975,7 +1015,7 @@ export class SourcingTasks {
   }
 
   private clearHistoryCursors(history: SkillHistory): void {
-    history.keywordCursors = {}; history.visualSessions = {}; history.nextVisualSeedOffset = 0
+    history.keywordCursors = {}; history.visualSessions = {}; history.nextVisualSeedOffset = 0; history.nextQueryOffset = 0
   }
 
   private readHistory(skillId: string): SkillHistory {
@@ -1170,7 +1210,6 @@ export class SourcingTasks {
             latest.entries = latest.entries.filter(entry => entry.sourceKey !== sourceKey)
             latest.entries.push({ sourceKey, outcome: 'sample', updatedAt: new Date().toISOString() })
           }
-          if (mode !== 'keyword' && !selected && positives.length) latest.nextVisualSeedOffset = (offset + (positives.length > seeds.length ? seeds.length : 1)) % positives.length
         })
       }
     }
@@ -1600,6 +1639,22 @@ export class SourcingTasks {
         const pageNumber = run.nextPage
         const page = api ? await this.executions.trackOperation(run, run.relatedSeedPhotoId ? 'search-related' : 'search-images', toJson({ query: run.query, mode: run.searchMode ?? 'keyword', page: run.nextPage, orientation: run.orientation, seedPhotoId: run.relatedSeedPhotoId }), signal,
           async () => await this.fetchOnlineBatch(run, config, api, actor, capacity, signal), result => toJson({ candidateCount: result.items.length, skippedDuplicateCount: run.skippedDuplicateCount ?? 0, nextPage: run.nextPage })) : undefined
+        if (page && pageNumber === 1 && !run.allowDuplicates && !run.relatedSeedPhotoId) {
+          const mode = run.searchMode ?? config.limits.sourcingDefaultSearchMode
+          const positives = run.skill.samples.filter(sample => sample.role === 'positive').sort(compareSampleGrade)
+          const sessions = run.searchState?.visualSessions ?? []
+          const firstSeedIndex = sessions.length ? positives.findIndex(sample => sample.imageId === sessions[0]!.seedImageId) : -1
+          const normalizedQuery = run.query.trim().toLowerCase()
+          const matchedQueryIndex = run.skill.criteria.queries.findIndex(item => item.trim().toLowerCase() === normalizedQuery)
+          const advanceVisual = mode !== 'keyword' && !run.seedImageId && positives.length > 0 && firstSeedIndex >= 0
+          const advanceQuery = mode !== 'visual' && matchedQueryIndex >= 0 && run.skill.criteria.queries.length > 1
+          if (advanceVisual || advanceQuery) {
+            await this.updateHistory(run.skill.id, latest => {
+              if (advanceVisual) latest.nextVisualSeedOffset = (firstSeedIndex + (positives.length > sessions.length ? sessions.length : 1)) % positives.length
+              if (advanceQuery) latest.nextQueryOffset = (matchedQueryIndex + 1) % run.skill.criteria.queries.length
+            })
+          }
+        }
         const inputs: CandidateInput[] = page ? page.items.map(photo => ({ key: photo.id, name: (photo.title.trim() || String(photo.id)).slice(0, 160), photo })) : files.map(file => ({ key: file.path, name: file.name, file }))
         const pending = this.buildPendingCandidates(run, inputs, capacity, signal, actor)
         await this.save(runPrefix + run.id, run)
@@ -2026,15 +2081,18 @@ export class SourcingTasks {
     const candidateImage = await this.visionImage(image, stage, signal)
     const clarityImages: VisionImage[] = []
     let clarityInspection: Json | undefined
+    let clarityExtraction: Awaited<ReturnType<typeof extractSourcingClarityCrops>> | undefined
+    const priorFocalBox = owner?.candidate.review?.adaptation?.focalBox
     if (stage === 'original' && config.limits.sourcingClarityCheckEnabled !== false && owner?.actor && config.vision.supportsMultipleImages && candidateImage.bytes) {
-      const extraction = await extractSourcingClarityCrops(candidateImage.bytes, {
+      clarityExtraction = await extractSourcingClarityCrops(candidateImage.bytes, {
         cropSize: config.limits.sourcingClarityCropSize ?? 512,
         minShortSide: config.limits.sourcingClarityMinShortSide ?? 1200,
         maxPixels: config.limits.maxPixels,
+        ...(priorFocalBox ? { focalBox: priorFocalBox } : {}),
       })
-      if (extraction.crops.length > 0) {
+      if (clarityExtraction.crops.length > 0 || (clarityExtraction.belowRecommendedResolution && Math.min(clarityExtraction.originalWidth, clarityExtraction.originalHeight) >= 256)) {
         const storedCrops: z.infer<typeof storedClarityCropSchema>[] = []
-        for (const [index, crop] of extraction.crops.entries()) {
+        for (const [index, crop] of clarityExtraction.crops.entries()) {
           signal.throwIfAborted()
           const files = await this.deps.files.importPreviewBytes(crop.bytes, crop.mime, signal)
           const saved = importedRecords(owner.actor.profileId, owner.actor, files, { kind: 'local-import', description: `clarity-crop-${index + 1}` }, 'references-only')
@@ -2049,13 +2107,15 @@ export class SourcingTasks {
             bytes: crop.bytes,
           })
         }
-        owner.candidate.clarityCropIds = storedCrops
+        if (storedCrops.length > 0) owner.candidate.clarityCropIds = storedCrops
         clarityInspection = toJson({
-          originalWidth: extraction.originalWidth,
-          originalHeight: extraction.originalHeight,
-          recommendedMinShortSide: extraction.minShortSide,
-          belowRecommendedResolution: extraction.belowRecommendedResolution,
-          crops: extraction.crops.map((crop, index) => ({
+          originalWidth: clarityExtraction.originalWidth,
+          originalHeight: clarityExtraction.originalHeight,
+          recommendedMinShortSide: clarityExtraction.minShortSide,
+          belowRecommendedResolution: clarityExtraction.belowRecommendedResolution,
+          cropSource: clarityExtraction.cropSource,
+          ...(clarityExtraction.subjectResolution ? { subjectResolution: clarityExtraction.subjectResolution } : {}),
+          crops: clarityExtraction.crops.map((crop, index) => ({
             role: `clarity-crop-${index + 1}`,
             label: crop.label,
             width: crop.width,
@@ -2070,13 +2130,48 @@ export class SourcingTasks {
     }
     const maxStyleRefs = Math.max(0, config.limits.maxReferenceImages - 1 - clarityImages.length)
     const styleRefs = criteria ? references.filter(reference => reference.imageVersionId !== image.id).slice(0, maxStyleRefs) : []
-    const review = await this.ask(vision, config, 'sourcing-review', {
+    const rawReview = await this.ask(vision, config, 'sourcing-review', {
       taskBrief: `Review the exact ${stage} image.`,
       usage: { stage, policyVersion: sourcingPolicyVersion, criteria, ...(clarityInspection ? { clarityInspection } : {}) },
       images: [candidateImage, ...clarityImages, ...styleRefs],
       ...(reasoningEffort ? { reasoningEffort } : {}),
       ...controls,
     }, sourcingReviewOutputSchema, signal, claimVision, owner ? { ...owner, stage, imageVersionId: image.id } : undefined)
+    const { clarity: rawClarity, ...reviewWithoutClarity } = rawReview
+    const effectiveFocalBox = rawReview.adaptation.focalBox ?? priorFocalBox
+    const subjectScale = effectiveFocalBox && rawReview.adaptation.potential !== 'unsuitable'
+      ? evaluateSourcingSubjectScale(
+          effectiveFocalBox,
+          image.geometry.width,
+          image.geometry.height,
+          config.limits.sourcingMinSubjectSpanRatio,
+          config.limits.sourcingMinSubjectAreaRatio,
+        )
+      : undefined
+    const normalizedAdaptation: SourcingAdaptation = {
+      ...rawReview.adaptation,
+      ...(effectiveFocalBox ? { focalBox: effectiveFocalBox } : {}),
+      ...(subjectScale?.tooSmall ? {
+        potential: 'unsuitable' as const,
+        hint: `主体在 9:16 锁屏画幅中占比过小（约 ${(subjectScale.projectedWidth * 100).toFixed(1)}%×${(subjectScale.projectedHeight * 100).toFixed(1)}%，面积 ${(subjectScale.projectedArea * 100).toFixed(2)}%），远景辨识度不足，不适合作为锁屏壁纸。原建议：${rawReview.adaptation.hint}`,
+      } : {}),
+    }
+    const normalizedClarity = stage === 'preview'
+      ? undefined
+      : clarityExtraction?.belowRecommendedResolution && rawClarity?.decision === 'pass'
+        ? {
+            decision: 'fail' as const,
+            issue: 'low-resolution' as const,
+            evidence: `原图实际尺寸 ${clarityExtraction.originalWidth}×${clarityExtraction.originalHeight}，短边低于建议下限 ${clarityExtraction.minShortSide}px，放大至锁屏比例细节不足。`,
+          }
+        : rawClarity?.decision === 'pass'
+          ? { decision: 'pass' as const, evidence: rawClarity.evidence }
+          : rawClarity
+    const review = {
+      ...reviewWithoutClarity,
+      adaptation: normalizedAdaptation,
+      ...(normalizedClarity ? { clarity: normalizedClarity } : {}),
+    }
     if (stage !== 'preview') {
       const key = this.reviewKey(stage, image), prior = this.deps.domain.repository.manifest(key)
       const previous = prior ? sourcingReviewSchema.parse(prior.state) : undefined
