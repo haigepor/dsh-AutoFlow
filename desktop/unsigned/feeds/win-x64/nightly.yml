@@ -1,27 +1,53 @@
-version: 0.2.3-alpha.3.20261207143119.2
+version: 0.2.3-alpha.3.20261209.1
 files:
-  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.3-alpha.3.20261207143119.2-unsigned/deepseek-harness-0.2.3-alpha.3.20261207143119.2-win-x64-unsigned.exe
-    sha512: CB2NPsJoaA2mDBD/eceUlmNw6Db1qAdOCkwaO8BC1nAFurU9oArk2XiZditajHu9zgo5q/dSy/xcxRf9mHO74g==
-    size: 479115070
-path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.3-alpha.3.20261207143119.2-unsigned/deepseek-harness-0.2.3-alpha.3.20261207143119.2-win-x64-unsigned.exe
-sha512: CB2NPsJoaA2mDBD/eceUlmNw6Db1qAdOCkwaO8BC1nAFurU9oArk2XiZditajHu9zgo5q/dSy/xcxRf9mHO74g==
-releaseDate: '2026-12-07T15:42:17.616Z'
+  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.3-alpha.3.20261209.1-unsigned/deepseek-harness-0.2.3-alpha.3.20261209.1-win-x64-unsigned.exe
+    sha512: KiyUnKIE/KNWzdH+NKaqlEQRggKd6HGr4o6Kd3Jh/BY7Yl0BokAqKB5Md0wFoBBSyIXigPUwy4rcgZ0UmUx8pw==
+    size: 479464330
+path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.3-alpha.3.20261209.1-unsigned/deepseek-harness-0.2.3-alpha.3.20261209.1-win-x64-unsigned.exe
+sha512: KiyUnKIE/KNWzdH+NKaqlEQRggKd6HGr4o6Kd3Jh/BY7Yl0BokAqKB5Md0wFoBBSyIXigPUwy4rcgZ0UmUx8pw==
+releaseDate: '2026-12-09T03:13:27.841Z'
 dshReleaseNotes:
   schemaVersion: 1
-  version: 0.2.3-alpha.3.20261207143119.2
+  version: 0.2.3-alpha.3.20261209.1
   items:
-    - id: desktop-calendar-version-order
+    - id: visual-curator-sourcing-query-rotation
+      category: improvements
+      text:
+        en: Repeated sourcing runs rotate through a Skill's search phrases and sample seeds. Failed searches retain their position, and resetting history returns rotation to the beginning.
+        zh-CN: 连续找图会轮换技能中的搜索词和样图种子；搜索失败保留当前位置，重置历史后从头开始。
+    - id: visual-curator-sourcing-subject-clarity
       category: fixes
       text:
-        en: Desktop updates compare build dates and sequences consistently across Windows and macOS. This Windows bridge lets timestamp-based clients receive future daily-numbered updates without changing the official product version.
-        zh-CN: 桌面更新统一按构建日期和序号判断新旧。此 Windows 过渡包让时间戳版本客户端能够继续接收后续日期编号更新，官方产品版本保持不变。
+        en: Original-image clarity checks focus on the identified subject. Low-resolution originals and distant subjects that remain too small in a lock-screen crop are kept out of automatic crop batches.
+        zh-CN: 原图清晰度检查优先定位主体，避免用清晰背景代替主体细节。低分辨率原图和在锁屏画幅中仍过小的远景主体不会自动进入裁剪批次。
+    - id: visual-curator-sports-sourcing
+      category: features
+      text:
+        en: Image sourcing includes a Sports human moments starter Skill with cross-sport search phrases and graded examples.
+        zh-CN: 找图技能库新增“运动瞬间人文”，提供跨运动项目的搜索词和分级样图。
 releaseNotes: |-
+  ## 新增功能
+
+  - 找图技能库新增“运动瞬间人文”，提供跨运动项目的搜索词和分级样图。
+
+  ## 体验优化
+
+  - 连续找图会轮换技能中的搜索词和样图种子；搜索失败保留当前位置，重置历史后从头开始。
+
   ## 问题修复
 
-  - 桌面更新统一按构建日期和序号判断新旧。此 Windows 过渡包让时间戳版本客户端能够继续接收后续日期编号更新，官方产品版本保持不变。
+  - 原图清晰度检查优先定位主体，避免用清晰背景代替主体细节。低分辨率原图和在锁屏画幅中仍过小的远景主体不会自动进入裁剪批次。
 
   ---
 
+  ## New features
+
+  - Image sourcing includes a Sports human moments starter Skill with cross-sport search phrases and graded examples.
+
+  ## Improvements
+
+  - Repeated sourcing runs rotate through a Skill's search phrases and sample seeds. Failed searches retain their position, and resetting history returns rotation to the beginning.
+
   ## Bug fixes
 
-  - Desktop updates compare build dates and sequences consistently across Windows and macOS. This Windows bridge lets timestamp-based clients receive future daily-numbered updates without changing the official product version.
+  - Original-image clarity checks focus on the identified subject. Low-resolution originals and distant subjects that remain too small in a lock-screen crop are kept out of automatic crop batches.
