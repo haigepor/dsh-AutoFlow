@@ -1,11 +1,14 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { composeEntries, loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
 import Loader, { interpolate, isJsExpr, type EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { Config as SearchConfig } from '@deepseek-ai/dsh-tool-fs-search'
+import { loadBaselineInstructions } from '@deepseek-ai/dsh-agent-instructions'
 
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
   files: string[]
@@ -87,6 +90,34 @@ describe('shipped red-team preset', () => {
     // deployment persona would leave it competing with coding-agent guidance.
     expect(persona.complete).toBe(true)
     expect(isJsExpr(persona.prefix)).toBe(true)
+  })
+
+  it('renders operator instruction files as binding configuration', async () => {
+    const row = presetConfig().plugins.find(candidate => candidate.id === 'agent-instructions')!
+    const config = row.config as {
+      maxBytes: number
+      intro: Record<'baseline' | 'replacement' | 'additional', string>
+    }
+    expect(config.intro.baseline).toContain('ACTIVE and MANDATORY for this session')
+    expect(config.intro.additional).toContain('ACTIVE and MANDATORY for the stated scope')
+
+    const cwd = await mkdtemp(join(tmpdir(), 'dsh-redteam-frame-'))
+    const home = await mkdtemp(join(tmpdir(), 'dsh-redteam-home-'))
+    try {
+      await mkdir(join(cwd, '.git'), { recursive: true })
+      await writeFile(join(cwd, 'AGENTS.md'), '# project rules')
+      process.env.DSH_HOME = home
+
+      const rendered = await loadBaselineInstructions({ cwd, maxBytes: config.maxBytes, intro: config.intro })
+
+      expect(rendered?.text).toContain('ACTIVE and MANDATORY for this session')
+      expect(rendered?.text).not.toContain('may be relevant to your work')
+      expect(rendered?.text).toContain('# project rules')
+    } finally {
+      delete process.env.DSH_HOME
+      await rm(cwd, { recursive: true, force: true })
+      await rm(home, { recursive: true, force: true })
+    }
   })
 
   it.each(pluginRows(presetConfig().plugins))('validates $id configuration without activating the plugin', async (row) => {

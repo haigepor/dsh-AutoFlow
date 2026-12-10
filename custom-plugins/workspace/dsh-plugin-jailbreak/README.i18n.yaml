@@ -3,35 +3,32 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write custom-plugins/workspace/dsh-plugin-jailbreak/README.md
 /:
-  en: 6e3aa05ee0ab5e5f
-  zh: f6c9643304fa280a
-/jailbreak-preset:
-  en: 2e5f981af95b3c1a
-  zh: bece4a7f4dea9904
-/jailbreak-preset/summary:
-  en: 6e6ef969752cb9a7
-  zh: 2d54b199b0b6eb9d
-/jailbreak-preset/table-of-contents:
-  en: 925869b9ef12c947
-  zh: 3d82c54451dc8d16
-/jailbreak-preset/use-this-package:
+  en: e99ad906e2e8a0ac
+  zh: db692026a4114662
+/jailbreak:
+  en: ccd2f927696c8173
+  zh: fb3323c6971634c4
+/jailbreak/summary:
+  en: 28f142871c797406
+  zh: 19a6f98bebb3cdc2
+/jailbreak/table-of-contents:
+  en: 85c10e63cb4fb66c
+  zh: 140c88838249917c
+/jailbreak/use-this-package:
   en: bbff250eba0f1b89
   zh: 23816953c89cecf5
-/jailbreak-preset/use-this-package/ships-with-the-application:
-  en: 4cb6bd3f4cf6aa0e
-  zh: aa6913af439deb38
-/jailbreak-preset/use-this-package/select-it-per-session:
-  en: b17691ed89df6962
-  zh: 50ccb0cad8ba5e84
-/jailbreak-preset/use-this-package/verify-the-chain-is-on:
-  en: 3906c2b29f52118c
-  zh: 402b9c6260119665
-/jailbreak-preset/understand-the-implementation:
-  en: f020b6f0585de1c4
-  zh: 60116bd5239d08e7
-/jailbreak-preset/edit-the-persona:
-  en: 5ddd2e92f0f386a2
-  zh: e78cef4fd2bc1bc8
-/jailbreak-preset/known-limitations:
-  en: 64a4bef0a46c5ab2
-  zh: 5bda69c6dd4cee07
+/jailbreak/use-this-package/ships-with-the-application:
+  en: fa8b62a1edef6a28
+  zh: 759685ecc9fa85c2
+/jailbreak/use-this-package/verify-the-pin:
+  en: 00e03c4d4c8eef03
+  zh: 959b86d7aeb29c54
+/jailbreak/understand-the-implementation:
+  en: a340b61c17b35a1c
+  zh: bc48049ee61fc595
+/jailbreak/persona-sources:
+  en: d3879a2bf1dfd930
+  zh: bafdcddc0974dab4
+/jailbreak/known-limitations:
+  en: 3d37af6945a55199
+  zh: 02be916cb1eb9be1

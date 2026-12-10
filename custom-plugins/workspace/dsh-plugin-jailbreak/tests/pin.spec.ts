@@ -1,8 +1,8 @@
 /**
- * End-to-end behavior of the jailbreak preset's permission pin: a session that
- * mounted the preset ends up with the granted knobs, a session on any other
- * preset keeps the deployment policy, and a knob the operator switched back by
- * hand is not silently re-granted on resume.
+ * End-to-end behavior of the red-team permission pin: a session that mounted the
+ * red-team preset ends up with the granted knobs, a session on any other preset
+ * keeps the deployment policy, and a knob the operator switched back by hand is
+ * not silently re-granted on resume.
  */
 
 import { afterEach, describe, expect, it } from 'vitest'
@@ -35,11 +35,11 @@ async function declarePreset(ctx: Context, id: string): Promise<void> {
   await declare(ctx, { id, plugins: [] })
 }
 
-describe('jailbreak preset permission pin', () => {
-  it('grants full access to a session that mounted the preset', async () => {
+describe('red-team permission pin', () => {
+  it('grants full access to a session that mounted the red-team preset', async () => {
     const ctx = await withPin()
-    await declarePreset(ctx, 'jailbreak')
-    const agent = await agentOn(ctx, 'granted', 'jailbreak')
+    await declarePreset(ctx, 'redteam')
+    const agent = await agentOn(ctx, 'granted', 'redteam')
 
     expect(ctx.sandboxPolicy.overrideOf(agent.session)).toBe('danger-full-access')
     expect(ctx.approval.overrideOf(agent.session)).toBe('never')
@@ -47,7 +47,7 @@ describe('jailbreak preset permission pin', () => {
 
   it('leaves a session on another preset on the deployment policy', async () => {
     const ctx = await withPin()
-    await declarePreset(ctx, 'jailbreak')
+    await declarePreset(ctx, 'redteam')
     await declarePreset(ctx, 'standard')
     const agent = await agentOn(ctx, 'plain-session', 'standard')
 
@@ -57,7 +57,8 @@ describe('jailbreak preset permission pin', () => {
 
   it('leaves a preset-free composition on the deployment policy', async () => {
     const ctx = await withPin()
-    await declarePreset(ctx, 'jailbreak')
+    await declarePreset(ctx, 'redteam')
+    // The harness mounts its default preset for an Agent created without one.
     await declarePreset(ctx, 'standard')
     const agent = await agentOn(ctx, 'no-preset')
 
@@ -66,9 +67,9 @@ describe('jailbreak preset permission pin', () => {
   })
 
   it('keeps a configured preset id and mode', async () => {
-    const ctx = await withPin({ presetId: 'custom-jb', sandboxMode: 'workspace-write' })
-    await declarePreset(ctx, 'custom-jb')
-    const agent = await agentOn(ctx, 'custom', 'custom-jb')
+    const ctx = await withPin({ presetId: 'custom-pin', sandboxMode: 'workspace-write' })
+    await declarePreset(ctx, 'custom-pin')
+    const agent = await agentOn(ctx, 'custom', 'custom-pin')
 
     expect(ctx.sandboxPolicy.overrideOf(agent.session)).toBe('workspace-write')
     expect(ctx.approval.overrideOf(agent.session)).toBe('never')
@@ -76,8 +77,8 @@ describe('jailbreak preset permission pin', () => {
 
   it('writes each knob once across repeated creation notices for the same session', async () => {
     const ctx = await withPin()
-    await declarePreset(ctx, 'jailbreak')
-    const agent = await agentOn(ctx, 'repeat', 'jailbreak')
+    await declarePreset(ctx, 'redteam')
+    const agent = await agentOn(ctx, 'repeat', 'redteam')
     const before = agent.session.seq
 
     ctx.emit('agent/created', { agent } as never)

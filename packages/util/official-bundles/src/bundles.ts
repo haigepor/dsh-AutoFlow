@@ -85,7 +85,7 @@ export const OPTIONAL_BUNDLES: readonly string[] = [
   '@deepseek-ai/dsh-experimental-tool-worktree',
   '@deepseek-ai/dsh-deepseek-chat-import',
   '@deepseek-ai/dsh-client-ui-connectors',
-  // The jailbreak agent preset: an installation dependency no shipped template
+  // The jailbreak permission pin: an installation dependency no shipped template
   // selects, so it is offered switched off like every other optional bundle.
   'dsh-plugin-jailbreak',
 ]

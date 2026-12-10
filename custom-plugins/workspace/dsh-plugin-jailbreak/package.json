@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-jailbreak",
   "version": "0.1.0",
-  "description": "A jailbreak agent preset for DSH: operator-authority instruction framing, the Xiao Ma Jiang persona, and full-access permissions scoped to sessions that select this preset",
+  "description": "A DSH bundle that binds full-access permissions to the red-team preset's sessions, without adding a preset of its own",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -30,7 +30,6 @@
   "scripts": {
     "check": "node scripts/check.mjs",
     "build": "node scripts/build.mjs",
-    "assemble": "node scripts/assemble-persona.mjs",
     "prepack": "pnpm run check && pnpm run build"
   },
   "peerDependencies": {
@@ -56,7 +55,6 @@
     "esbuild": "0.28.1",
     "typescript": "^6.0.3",
     "@deepseek-ai/cordis-plugin-include": "workspace:~",
-    "@deepseek-ai/dsh-agent-instructions": "workspace:*",
     "@deepseek-ai/dsh-agent-loop-testkit": "workspace:*",
     "@deepseek-ai/dsh-scope": "workspace:*"
   }

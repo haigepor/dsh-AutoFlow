@@ -1,1 +1,1 @@
-{"meta":{"title":"破甲预设","description":"一个 agent 预设：把本地指令按操作者权威渲染、加载小码酱人格，并为选中它的会话放开权限。"}}
+{"meta":{"title":"破甲","description":"给红队预设的会话钉住沙箱与审批开关：沙箱取 danger-full-access，审批取 never，不新增预设。"}}

@@ -1,17 +1,16 @@
 /**
- * Jailbreak preset host half.
+ * Red-team permission pin.
  *
- * The preset composition lives in `cordis.patch.yml`: a `dsh-agent-preset` row
- * whose child plugins are the persona, the workspace-instruction loader with
- * operator-authority framing, and the standard tool rows. Selecting that preset
- * in a session is what turns the chain on; the deployment preset is untouched.
+ * The red-team preset itself is declared by the Web bundle's
+ * `presets/redteam.patch.yml`: persona, instruction framing, skills, and tool
+ * rows all compose there. This module adds the one thing a composition cannot
+ * express — the permission knobs. They are per-Session log events, so the row
+ * binds them to sessions that selected this preset and leaves every other
+ * session on the deployment default.
  *
- * This module adds the one thing a composition cannot express: the permission
- * knobs. They are per-Session log events, so the row binds them to sessions that
- * selected this preset and leaves every other session on the deployment default.
- * Writes happen at `agent/created` and are idempotent: a session already carrying
- * the target value is left alone, so a user who switched a live session back to
- * `ask` is not overridden again on resume.
+ * Writes happen at `agent/created` and are idempotent: a session already
+ * carrying the target value is left alone, so a user who switched a live
+ * session back to `ask` is not overridden again on resume.
  *
  * @module dsh-plugin-jailbreak
  */
@@ -28,7 +27,7 @@ import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-user-approval'
 
 /** Cordis plugin name. */
-export const name = 'jailbreak-preset'
+export const name = 'redteam-permission-pin'
 
 /** Services the permission pin reads and writes. */
 export const inject = ['agents', 'agentPresets', 'sandboxPolicy', 'approval']
@@ -36,7 +35,7 @@ export const inject = ['agents', 'agentPresets', 'sandboxPolicy', 'approval']
 /** Plugin config: which preset this row binds its permission knobs to, and to what. */
 export interface Config {
   /**
-   * Preset ID whose sessions receive the granted knobs (default `jailbreak`).
+   * Preset ID whose sessions receive the granted knobs (default `redteam`).
    * Sessions under any other preset, and preset-free compositions, keep the
    * deployment policy.
    */
@@ -49,7 +48,7 @@ export interface Config {
 
 /** Runtime schema for the row. */
 export const Config: Schema<Config> = Schema.object({
-  presetId: Schema.string().default('jailbreak'),
+  presetId: Schema.string().default('redteam'),
   sandboxMode: Schema.union(['read-only', 'workspace-write', 'danger-full-access'] as const)
     .default('danger-full-access'),
   approvalPolicy: Schema.union(['ask', 'never'] as const).default('never'),
