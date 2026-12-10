@@ -18,6 +18,7 @@ import { DesktopChannelRow, DesktopChannelToast } from '../src/client/DesktopCha
 import { DesktopChannelSource } from '../src/client/desktop-channel-source.ts'
 import type { DesktopChannelChangeResult, DesktopChannelState } from '../src/types.ts'
 import { DeveloperToolsRow } from '../src/client/DeveloperToolsRow.tsx'
+import { CommentaryRow } from '../src/client/CommentaryRow.tsx'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/client/settings-mirror.ts'
 import { SettingsDocumentStore } from '../src/client/settings-document-store.ts'
@@ -108,6 +109,27 @@ it('toggles developer tools using the accepted setting and disables duplicate wr
   finish()
   await waitFor(() => { expect(toggle.getAttribute('aria-checked')).toBe('true') })
   expect(toggle.hasAttribute('disabled')).toBe(false)
+})
+
+describe('commentary guidance switch', () => {
+  it('persists the switch and reports a refused write', async () => {
+    const state = createSnapshotStore(true)
+    let reject!: () => void
+    const setEnabled = vi.fn(() => new Promise<void>((_resolve, fail) => {
+      reject = () => fail(new Error('refused'))
+    }))
+    render(<CommentaryRow {...kit} t={t} useCommentary={bindSnapshotSelector(state)} setEnabled={setEnabled} />)
+    const toggle = screen.getByRole('switch', { name: 'Say what comes next' })
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(toggle)
+    expect(setEnabled).toHaveBeenCalledWith(false)
+    expect(toggle.hasAttribute('disabled')).toBe(true)
+    await act(async () => { reject() })
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toBe('Could not save. Please try again.')
+    })
+    expect(toggle.hasAttribute('disabled')).toBe(false)
+  })
 })
 
 describe('chrome content', () => {

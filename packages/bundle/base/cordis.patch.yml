@@ -322,6 +322,11 @@
       config:
         maxBytes: 65536
 
+    # A short visible note before the first tool call of each reply. Settings
+    # flips it through the entry's volatile `enabled`.
+    - id: commentary-guidance
+      name: '@deepseek-ai/dsh-commentary-guidance'
+
     - id: skill
       name: '@deepseek-ai/dsh-skill'
 

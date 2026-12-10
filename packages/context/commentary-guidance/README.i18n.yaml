@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/context/commentary-guidance/README.md
+/:
+  en: 38ef0614f39ca008
+  zh: 7a25f6a6712d8b69
+/deepseek-ai-dsh-commentary-guidance:
+  en: ae39a6cd8a49ccf2
+  zh: e6e780a246cfb0ae
+/deepseek-ai-dsh-commentary-guidance/summary:
+  en: ccb2094870a8d617
+  zh: 767eb0365d4171ec
+/deepseek-ai-dsh-commentary-guidance/table-of-contents:
+  en: 0ed7f243c8588b90
+  zh: 7bdf6ebb0262ddee
+/deepseek-ai-dsh-commentary-guidance/use-this-package:
+  en: 2aee778b69c46ce0
+  zh: 67947f3b132f9027
+/deepseek-ai-dsh-commentary-guidance/understand-the-implementation:
+  en: 2fe20649654015d0
+  zh: 1533e18b4d8b24b3
+/deepseek-ai-dsh-commentary-guidance/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-commentary-guidance/model-experience/turn-commentary-and-responsiveness:
+  en: 252384f7980aa9f3
+  zh: 4f5393f252951ead
+/deepseek-ai-dsh-commentary-guidance/model-experience/turn-commentary-and-responsiveness/what-the-model-sees:
+  en: ccad0049db82824e
+  zh: 121e7214cf6cea89
+/deepseek-ai-dsh-commentary-guidance/model-experience/turn-commentary-and-responsiveness/what-the-model-sees/shared-guidance:
+  en: f6f9454c369cd5a2
+  zh: 96863c9fc900fd42
+/deepseek-ai-dsh-commentary-guidance/model-experience/turn-commentary-and-responsiveness/token-effect:
+  en: c720f82bfc42388e
+  zh: 7190a16e07603aab
+/deepseek-ai-dsh-commentary-guidance/model-experience/turn-commentary-and-responsiveness/kv-cache-effect:
+  en: 941ab805b4459f38
+  zh: 40ed404467c2fc3b
+/deepseek-ai-dsh-commentary-guidance/known-limitations-and-deferred-work:
+  en: 467fea4c604e251d
+  zh: 4458c9584634936c

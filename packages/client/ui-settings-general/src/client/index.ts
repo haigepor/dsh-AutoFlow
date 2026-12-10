@@ -40,6 +40,8 @@ import { DesktopUpdateBadge } from './DesktopUpdateIndicator.tsx'
 import type { DesktopUpdateBridge } from '../types.ts'
 import { DesktopChannelSource, type DesktopChannelSnapshot } from './desktop-channel-source.ts'
 import { DesktopChannelRow, DesktopChannelToast } from './DesktopChannelRow.tsx'
+import { CommentaryRow, type CommentaryRowInjected } from './CommentaryRow.tsx'
+import { CommentaryPreference } from './commentary-preference.ts'
 import { DesktopUpdateSource } from './desktop-update-source.ts'
 import { CloseLabel, HeaderContent, TriggerContent } from './chrome.tsx'
 import { GeneralSection, type GeneralSectionInjected } from './GeneralSection.tsx'
@@ -103,6 +105,21 @@ export function apply(ctx: ClientContext): void {
       },
     }),
   }, DeveloperToolsRow))
+  // The turn-commentary paragraph is a Host entry; its switch appears only where
+  // a deployment serves that entry, so an uncomposed plugin leaves no row behind.
+  ctx.effect(() => ctx.configForms.whileServed(['commentary-guidance'], () => ctx.slots.inject(
+    'settings.general.group.display.item',
+    () => {
+      const commentary = new CommentaryPreference(ctx.configForms.get<{ enabled: boolean }>('commentary-guidance'))
+      return ctx.slots.register({
+        name: 'settings.general.group.display.item', id: 'commentary', order: 16, locale: NS,
+        inject: (): CommentaryRowInjected => ({
+          hooks: { commentary: commentary.enabled },
+          setEnabled: enabled => commentary.setEnabled(enabled),
+        }),
+      }, CommentaryRow)
+    },
+  )))
   // Version information follows the core preferences; Desktop binds hidden 5-click channel unlock.
   const inactiveChannel = createSnapshotStore<DesktopChannelSnapshot>({ failed: false })
   let channel: DesktopChannelSource | undefined

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Commentary guidance",
+    "description": "Ask every Agent for a short visible note before its first tool call, switchable from Settings."
+  }
+}

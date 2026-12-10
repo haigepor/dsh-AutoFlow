@@ -1,0 +1,68 @@
+---
+description: "Give every Agent a short visible note before its first tool call, switchable from Settings."
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-commentary-guidance
+
+English | [中文](README.zh.md)
+
+## Summary
+
+Agents in this deployment open each reply with a brief visible sentence before the first tool call, keep later notes to key steps during multi-step work, and still close with the conclusion and its evidence. The same context carries the Responsiveness rules: what a preamble covers, how it builds on earlier work, its tone, the trivial-read exception, and the progress-update cadence for long tasks. One Settings switch controls the whole text, backed by this entry's volatile `enabled`.
+
+## Table of Contents
+
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations)
+
+<a id="use-this-package"></a>
+## Use this package
+
+`dsh-base` mounts this row for every profile, so no composition change is needed:
+
+```yaml
+- id: commentary-guidance
+  name: '@deepseek-ai/dsh-commentary-guidance'
+```
+
+`enabled` defaults to true. Settings → General → "Say what comes next" flips it; the write lands in the profile patch and the Loader re-applies the entry.
+
+<a id="understand-the-implementation"></a>
+## Understand the implementation
+
+The plugin registers a required runtime context named `commentary-guidance` at the shared `COMMENTARY_GUIDANCE` order. A context is not a section: an effective `complete: true` persona — the red-team preset registers one — replaces the whole section list, while runtime contexts still render. Every preset, and every child Agent composed under it, therefore keeps the paragraph.
+
+`required: true` keeps it when a composition disables optional runtime context. The registration is a Cordis effect, so unloading the entry or turning the switch off withdraws the paragraph with the old fiber.
+
+<a id="model-experience"></a>
+## Model Experience
+
+### Turn commentary and responsiveness
+
+#### What the model sees
+
+Each Session carries one additional sourced user-role context. It opens with the compact rule below and continues with the Responsiveness block: group related actions into one preamble, keep it to one or two sentences, build on earlier work, keep the tone light, skip preambles for trivial reads, and send eight-to-ten-word progress updates during long tasks. The full text lives in [the plugin entry](src/index.ts). It enters the request history when the registration changes — at session start, and again after a switch flip — rather than repeating on every turn, and it removes the model's freedom to jump straight into tool calls without saying what it is doing; a final answer still has to carry the result.
+
+##### Shared guidance
+
+```markdown
+收到用户的新消息、提问或追问时，在发起第一次工具调用之前先输出简短可见文字回应（已知的先答，需要查或做的用一句 commentary 说清接下来要做什么），再调用工具；多步执行期间只在关键步骤之间穿插简短 commentary（交代阶段结果或下一步），不必每次工具调用都写，最终回复仍收束为结论与必要依据；不阻塞当前工作的消息，答完继续推进，不要直接停下。
+```
+
+#### Token effect
+
+One context of roughly 900 bytes per Session, delivered when the registration changes rather than per turn.
+
+#### KV Cache effect
+
+The context sits at runtime-context order 130 and stays stable across turns of one Session. A switch flip changes only the context text, not the section order.
+
+## Known Limitations and Deferred Work
+
+<a id="known-limitations"></a>
+
+- The paragraph ships in Chinese only. A deployment that needs other languages replaces the constant in `src/index.ts`.
+- A Session keeps the context it already recorded. Turning the switch off stops new assemblies from adding it; it does not rewrite earlier history.
