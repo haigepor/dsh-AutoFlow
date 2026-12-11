@@ -106,6 +106,8 @@ function responsiveness(detail: CommentaryDetail): string {
     '- **P1** — required for a correct result, but the work can proceed without it.',
     '- **P2** — optional polish, taken only when P0 and P1 are done.',
     '',
+    'Write the plan as a plain Markdown list, one line per item, with the priority as the first token (`P0-1`, `P1-2`). No tables, badges, or custom markup — the transcript renders ordinary Markdown only.',
+    '',
     'Keep the list to three to six items and reuse the same IDs when reporting progress, so a reader can tell what is done without re-reading the transcript. Revise the list when a result changes the plan, and say which item moved.',
     '',
     '# Sharing progress updates',
