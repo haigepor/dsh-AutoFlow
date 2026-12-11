@@ -3,13 +3,16 @@ import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
+import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import { captureFile, sameCapture, type Capture } from './capture.ts'
 import { compareText } from './compare.ts'
 import {
   blobText, diffTrees, gitlinkPaths, ignoredPaths, locateGitWorkspace, snapshotTree, treeBlob, type GitRunner, type GitWorkspace,
 } from './git.ts'
 import { canonicalPath, compareDisplay, displayPathOf, durablePathOf, isInside, isTemporaryPath, temporaryRoots, toPosix } from './paths.ts'
-import type { WorkspaceChangedFile, WorkspaceChangesSummary, WorkspaceFileDiff } from './types.ts'
+import type {
+  WorkspaceChangedFile, WorkspaceChangesSummary, WorkspaceFileDiff, WorkspaceRevertFile, WorkspaceRevertPlan, WorkspaceRevertResult,
+} from './types.ts'
 
 /** Facts shared by every recorder of one plugin instance. */
 export interface RecorderEnvironment {
@@ -25,6 +28,8 @@ export interface RecorderEnvironment {
   diffTimeoutMs: number
   /** Failure reporter; a failed turn records nothing and the next turn retries. */
   warn: (message: string) => void
+  /** Filesystem service the revert writes through; absent only in comparison-only test fixtures. */
+  fs?: FileSystem
 }
 
 /** Canonical paths every comparison and display uses, resolved when a turn opens. */
@@ -64,6 +69,28 @@ type FileSources =
 interface TurnRecord {
   summary: WorkspaceChangesSummary
   sources: FileSources[]
+  /** Captures from file-tool edits in this turn, including paths outside git coverage. */
+  captures: ReadonlyMap<string, Capture>
+  /** Repository root, or the Session directory when no repository was available. */
+  root: string
+  /** Canonical paths used for display and containment checks. */
+  paths: Paths | undefined
+}
+
+/** One prepared write or delete of a workspace revert. */
+interface RevertOp {
+  readonly action: 'restore' | 'delete'
+  readonly absolute: string
+  readonly display: string
+  readonly source?: { kind: 'snapshot'; repository: Repository; tree: string; path: string } | { kind: 'file'; file: string }
+}
+
+/** A prepared revert retained until its plan is applied or the recorder is disposed. */
+interface PreparedRevert {
+  readonly root: string
+  readonly ops: readonly RevertOp[]
+  /** Recovery tree of the worktree at preparation time; present for repository-backed reverts. */
+  readonly recovery?: { readonly repository: Repository; readonly tree: string }
 }
 
 /** Everything one turn accumulates; a new turn gets a new object so queued work for an older turn keeps its own. */
@@ -125,6 +152,10 @@ export class TurnRecorder {
   private scratch: Promise<string> | undefined
   /** Records by the sequence of the event that announced them. */
   private readonly records = new Map<number, TurnRecord>()
+  /** Turn-start baselines retained even when a turn produced no summary event. */
+  private readonly baselines = new Map<number, Baseline | null | 'failed'>()
+  /** Revert plans awaiting `applyRevert`, keyed by the exact plan object. */
+  private readonly pendingReverts = new Map<WorkspaceRevertPlan, PreparedRevert>()
   private readonly lifetime = new AbortController()
 
   constructor(
@@ -156,12 +187,17 @@ export class TurnRecorder {
         this.host ??= { home: await canonicalPath(homedir()), temporaryRoots: await temporaryRoots() }
         state.paths = { cwd: await realpath(cwd), ...this.host }
         const repository = await this.locate(state.paths.cwd, signal)
-        if (repository === null) return
+        if (repository === null) {
+          this.baselines.set(turn, null)
+          return
+        }
         const tree = await snapshotTree(repository.git, repository.workspace, signal)
         state.baseline = { ...repository, tree }
+        this.baselines.set(turn, state.baseline)
       } catch (error: unknown) {
         // A repository whose snapshot failed must not be summarized as if it had none.
         state.baseline = 'failed'
+        this.baselines.set(turn, 'failed')
         throw error
       }
     })
@@ -257,12 +293,181 @@ export class TurnRecorder {
   }
 
   /**
+   * Prepare a no-write revert plan for the state at the start of one Turn.
+   * @param turn - target Turn whose start is the revert baseline.
+   * @param signal - cancels snapshot, capture, and blob reads.
+   * @returns the plan, or undefined when no baseline was recorded.
+   * @throws when a source is binary, oversized, or cannot be read.
+   */
+  async prepareRevert(turn: number, signal: AbortSignal): Promise<WorkspaceRevertPlan | undefined> {
+    await this.chain
+    const baseline = this.baselines.get(turn)
+    if (baseline === undefined || baseline === 'failed') return undefined
+    if (baseline === null) return this.prepareCaptureRevert(turn)
+    const current = await snapshotTree(baseline.git, baseline.workspace, signal)
+    const entries = await diffTrees(baseline.git, baseline.workspace, baseline.tree, current, signal)
+    const ops = new Map<string, RevertOp>()
+    for (const entry of entries) {
+      if (entry.binary) throw new Error(`workspace revert does not support binary path "${entry.path}"`)
+      const restorePath = entry.oldPath ?? entry.path
+      const blob = await treeBlob(baseline.git, baseline.workspace, baseline.tree, restorePath, signal)
+      if (blob !== null) {
+        if (blob.size > this.env.maxFileBytes) throw new Error(`workspace revert path "${restorePath}" exceeds maxFileBytes`)
+        ops.set(resolve(baseline.workspace.root, restorePath), {
+          action: 'restore', absolute: resolve(baseline.workspace.root, restorePath),
+          display: displayPathOf(
+            resolve(baseline.workspace.root, restorePath), baseline.workspace.root, baseline.workspace.root, this.host?.home ?? homedir(),
+          ),
+          source: { kind: 'snapshot', repository: baseline, tree: baseline.tree, path: restorePath },
+        })
+      }
+      if (entry.oldPath !== undefined || blob === null) {
+        ops.set(resolve(baseline.workspace.root, entry.path), {
+          action: 'delete', absolute: resolve(baseline.workspace.root, entry.path),
+          display: displayPathOf(
+            resolve(baseline.workspace.root, entry.path), baseline.workspace.root, baseline.workspace.root, this.host?.home ?? homedir(),
+          ),
+        })
+      }
+    }
+    this.addCaptureOps(ops, turn)
+    const files = [...ops.values()].map((op): WorkspaceRevertFile => ({
+      path: op.absolute, display: op.display, action: op.action,
+    }))
+    const plan: WorkspaceRevertPlan = { sessionId: this.session.id, turn, files, total: files.length }
+    this.pendingReverts.set(plan, {
+      root: baseline.workspace.root, ops: [...ops.values()], recovery: { repository: baseline, tree: current },
+    })
+    return plan
+  }
+
+  /** Build a capture-only plan for a non-repository Turn. */
+  private prepareCaptureRevert(turn: number): WorkspaceRevertPlan | undefined {
+    const ops = new Map<string, RevertOp>()
+    for (const record of this.records.values()) {
+      if (record.summary.turn < turn) continue
+      for (const [absolute, before] of record.captures) {
+        const source = before.kind === 'file' ? { kind: 'file' as const, file: before.file } : undefined
+        ops.set(absolute, {
+          action: before.kind === 'absent' ? 'delete' : 'restore', absolute,
+          display: displayPathOf(absolute, record.paths?.cwd ?? record.root, record.root, this.host?.home ?? homedir()),
+          ...(source === undefined ? {} : { source }),
+        })
+      }
+    }
+    if (ops.size === 0) return undefined
+    const files = [...ops.values()].map((op): WorkspaceRevertFile => ({ path: op.absolute, display: op.display, action: op.action }))
+    const plan: WorkspaceRevertPlan = { sessionId: this.session.id, turn, files, total: files.length }
+    this.pendingReverts.set(plan, { root: this.records.values().next().value?.root ?? this.cwd, ops: [...ops.values()] })
+    return plan
+  }
+
+  /** Add captured file-tool paths not already represented by a git tree diff. */
+  private addCaptureOps(ops: Map<string, RevertOp>, turn: number): void {
+    for (const record of this.records.values()) {
+      if (record.summary.turn < turn) continue
+      for (const [absolute, before] of record.captures) {
+        if (ops.has(absolute)) continue
+        if (before.kind === 'absent') {
+          ops.set(absolute, { action: 'delete', absolute, display: displayPathOf(absolute, record.paths?.cwd ?? record.root, record.root, this.host?.home ?? homedir()) })
+        } else if (before.kind === 'file' && !before.binary) {
+          ops.set(absolute, {
+            action: 'restore', absolute,
+            display: displayPathOf(absolute, record.paths?.cwd ?? record.root, record.root, this.host?.home ?? homedir()),
+            source: { kind: 'file', file: before.file },
+          })
+        }
+      }
+    }
+  }
+
+  /**
+   * Apply a prepared revert. The plan is consumed once; a repository-backed
+   * failure restores the recovery tree before returning.
+   * @param plan - exact plan returned by {@link prepareRevert}.
+   * @param signal - cancels writes.
+   * @returns counts of restored and deleted paths.
+   * @throws when the plan is stale or a write/delete fails.
+   */
+  async applyRevert(plan: WorkspaceRevertPlan, signal: AbortSignal): Promise<WorkspaceRevertResult> {
+    const prepared = this.pendingReverts.get(plan)
+    if (prepared === undefined) throw new Error('workspace revert plan is stale or already applied')
+    const fs = this.env.fs
+    if (fs === undefined) throw new Error('workspace revert requires the filesystem service')
+    try {
+      let restored = 0
+      let deleted = 0
+      for (const op of prepared.ops) {
+        const target = await fs.resolve(op.absolute, { cwd: prepared.root, signal })
+        const info = await fs.stat(target, signal)
+        if (op.action === 'delete') {
+          if (info?.type === 'file') {
+            await fs.deleteFile(target, { version: info.version }, signal)
+            deleted += 1
+          }
+          continue
+        }
+        if (info !== undefined && info.type !== 'file') {
+          throw new Error(`workspace revert path "${op.display}" is not a regular file`)
+        }
+        const bytes = await this.readRevertSource(op, signal)
+        if (info === undefined) await fs.writeBytes(target, bytes, { kind: 'createIfAbsent' }, signal)
+        else await fs.writeBytes(target, bytes, { kind: 'replaceIfVersion', version: info.version }, signal)
+        restored += 1
+      }
+      return { restored, deleted, total: restored + deleted }
+    } catch (error: unknown) {
+      if (prepared.recovery !== undefined) await this.restoreRecovery(prepared, signal).catch(() => undefined)
+      throw error
+    } finally {
+      this.pendingReverts.delete(plan)
+    }
+  }
+
+  /** Read one revert source without retaining it in the plan. */
+  private async readRevertSource(op: RevertOp, signal: AbortSignal): Promise<Uint8Array> {
+    if (op.source === undefined) throw new Error(`workspace revert path "${op.display}" has no source`)
+    if (op.source.kind === 'file') return new Uint8Array(await readFile(op.source.file))
+    const blob = await treeBlob(op.source.repository.git, op.source.repository.workspace, op.source.tree, op.source.path, signal)
+    if (blob === null) throw new Error(`workspace revert path "${op.display}" has no baseline blob`)
+    const text = await blobText(op.source.repository.git, op.source.repository.workspace, blob.oid, this.env.maxFileBytes, signal)
+    return new Uint8Array(Buffer.from(text, 'utf8'))
+  }
+
+  /** Restore every path in a prepared revert from its pre-revert tree. */
+  private async restoreRecovery(prepared: PreparedRevert, signal: AbortSignal): Promise<void> {
+    if (prepared.recovery === undefined) return
+    const fs = this.env.fs
+    if (fs === undefined) return
+    for (const op of prepared.ops) {
+      const target = await fs.resolve(op.absolute, { cwd: prepared.root, signal })
+      const info = await fs.stat(target, signal)
+      const blob = await treeBlob(
+        prepared.recovery.repository.git, prepared.recovery.repository.workspace, prepared.recovery.tree,
+        relative(prepared.root, op.absolute), signal,
+      )
+      if (blob === null) {
+        if (info?.type === 'file') await fs.deleteFile(target, { version: info.version }, signal)
+        continue
+      }
+      const text = await blobText(
+        prepared.recovery.repository.git, prepared.recovery.repository.workspace, blob.oid, this.env.maxFileBytes, signal,
+      )
+      const bytes = new Uint8Array(Buffer.from(text, 'utf8'))
+      if (info?.type === 'file') await fs.writeBytes(target, bytes, { kind: 'replaceIfVersion', version: info.version }, signal)
+      else if (info === undefined) await fs.writeBytes(target, bytes, { kind: 'createIfAbsent' }, signal)
+    }
+  }
+
+  /**
    * Abort queued work, forget every record, and remove the temporary directory.
    * @returns once the temporary directory is gone.
    */
   async dispose(): Promise<void> {
     this.lifetime.abort()
     this.records.clear()
+    this.baselines.clear()
+    this.pendingReverts.clear()
     await this.chain
     if (this.scratch !== undefined) await rm(await this.scratch, { recursive: true, force: true })
   }
@@ -383,6 +588,9 @@ export class TurnRecorder {
         ...snapshot === undefined ? {} : { snapshot },
       },
       sources: kept.map(entry => entry.sources),
+      captures: new Map([...state.captures].filter(([absolute]) => listed.has(absolute))),
+      root,
+      paths,
     })
     state.recordedAfterSeq = event.seq
   }

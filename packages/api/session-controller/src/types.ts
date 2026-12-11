@@ -241,6 +241,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'session/title-invalid': { readonly sessionId: SessionId }
     'session/title-generation-failed': { readonly sessionId: SessionId; readonly reason: string }
     'session/fork-unavailable': { readonly sessionId: SessionId }
+    'rewind/in-flight': { readonly sessionId: SessionId }
+    'rewind/too-old': { readonly sessionId: SessionId; readonly limit: number }
+    'rewind/revert-unavailable': { readonly sessionId: SessionId }
+    'rewind/revert-failed': { readonly sessionId: SessionId; readonly newSessionId?: SessionId }
     'session/migration-required': { readonly sessionId: SessionId }
     'subagent/not-found': {
       readonly parentSessionId: SessionId
@@ -354,12 +358,27 @@ export interface SessionForkRequest {
   /** False asks the Host to check for required migration before forking. Defaults to true. */
   readonly allowMigration?: boolean
   /** Durable classification of the child; omission creates an ordinary Session. */
-  readonly origin?: 'side'
+  readonly origin?: 'side' | 'rewind'
 }
 
 /** Identity of a newly forked Session. */
 export interface SessionForkValue {
   readonly sessionId: SessionId
+}
+
+/** Session rewind request: fork before a sent user message and optionally restore its Turn baseline. */
+export interface SessionRewindRequest {
+  readonly sessionId: SessionId
+  readonly retractedUserMessageId: MessageId
+  /** Restore the workspace to the target Turn's start before archiving the source. */
+  readonly revertChanges?: boolean
+}
+
+/** Result of a Session rewind. */
+export interface SessionRewindValue {
+  readonly newSessionId: SessionId
+  readonly sourceArchived: boolean
+  readonly revertedFiles?: number
 }
 
 /** Session prompt request. */

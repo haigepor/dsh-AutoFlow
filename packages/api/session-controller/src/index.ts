@@ -50,6 +50,8 @@ import type {
   SessionFollowRequest,
   SessionForkRequest,
   SessionForkValue,
+  SessionRewindRequest,
+  SessionRewindValue,
   SessionListRequest,
   SessionListValue,
   SessionOpenWorkspacePathRequest,
@@ -471,6 +473,17 @@ export class SessionController extends TypertRemoteService {
   @Remote('fork')
   fork(request: SessionForkRequest): Promise<SessionForkValue> {
     return this.commands.fork(request)
+  }
+
+  /**
+   * Continue a conversation from before one sent message in a new Session.
+   * @param request - source Session, target message, and optional workspace rollback.
+   * @param signal - caller cancellation for observation and workspace restore.
+   * @returns the child identity and source archive outcome.
+   */
+  @Remote('rewind')
+  rewind(request: SessionRewindRequest, signal?: AbortSignal): Promise<SessionRewindValue> {
+    return this.commands.rewind(request, signal)
   }
 
   /**

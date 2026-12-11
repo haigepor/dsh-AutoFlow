@@ -23,6 +23,7 @@ import type { WorkspaceChanges } from './types.ts'
 
 export type {
   WorkspaceChangedFile, WorkspaceChanges, WorkspaceChangesSummary, WorkspaceDiffHunk, WorkspaceFileDiff,
+  WorkspaceRevertFile, WorkspaceRevertPlan, WorkspaceRevertResult,
 } from './types.ts'
 
 /** Stable Loader identity. */
@@ -118,6 +119,12 @@ export function apply(ctx: Context, config: Config): void {
   const service: WorkspaceChanges = {
     summary: (sessionId, seq) => byId.get(sessionId)?.summary(seq),
     diff: (sessionId, seq, index, signal) => byId.get(sessionId)?.diff(seq, index, signal) ?? Promise.resolve(undefined),
+    prepareRevert: (sessionId, turn, signal) => byId.get(sessionId)?.prepareRevert(turn, signal) ?? Promise.resolve(undefined),
+    applyRevert: (plan, signal) => {
+      const recorder = byId.get(plan.sessionId)
+      if (recorder === undefined) return Promise.reject(new Error(`workspace-changes: session "${plan.sessionId}" is not live`))
+      return recorder.applyRevert(plan, signal)
+    },
   }
   ctx.provide('workspaceChanges', service)
   let runner: Promise<GitRunner | null> | undefined
@@ -137,7 +144,7 @@ export function apply(ctx: Context, config: Config): void {
       // The Session's directory now; `workspace-root/change` events report later moves.
       recorder = new TurnRecorder(session, ctx.get('workingDirectory')?.get(session) ?? original, {
         git: gitRunner(), tempRoot: tmpdir(), maxFiles: config.maxFiles,
-        maxFileBytes: config.maxFileBytes, diffTimeoutMs: config.diffTimeoutMs,
+        maxFileBytes: config.maxFileBytes, diffTimeoutMs: config.diffTimeoutMs, fs: ctx.fs,
         warn: (message) => { ctx.logger.warn(message) },
       })
       recorders.set(session, recorder)

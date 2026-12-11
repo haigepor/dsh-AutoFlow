@@ -160,6 +160,146 @@ describe('Session creation failures', () => {
 
 })
 
+describe('Session rewind', () => {
+  it('forks before the target message, marks the child as rewind, and archives the source', async () => {
+    const ctx = await baseContext()
+    const source = completedSession(ctx, 'rewind-source')
+    source.append('turn/start', { turn: 2 })
+    const target = source.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'retract me' }], source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    source.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    const archive = vi.fn(async () => {})
+    ctx.provide('workspaceRegistry', {
+      list: () => [],
+      archiveSession: archive,
+    } as never)
+    const create = vi.spyOn(ctx.agents, 'create').mockImplementation(
+      (options: CreateAgentOptions) => Promise.resolve(resolvedHandle(ctx, options.sessionId)),
+    )
+    const controller = new SessionCommandController(ctx, controllerAgents(ctx), '/default')
+
+    const result = await controller.rewind({
+      sessionId: source.id,
+      retractedUserMessageId: target.data.id,
+    })
+
+    expect(result.newSessionId).toMatch(/^session-/)
+    expect(result.sourceArchived).toBe(true)
+    expect(create).toHaveBeenCalledOnce()
+    const options = create.mock.calls[0]?.[0]
+    expect(options?.meta).toMatchObject({ origin: 'rewind', parentSession: source.id, isSeeded: true })
+    expect(archive).toHaveBeenCalledWith(source.id, { stopActivity: true })
+    await ctx.fiber.dispose()
+  })
+
+  it('refuses a steering message, an inherited message, and an unknown source', async () => {
+    const ctx = await baseContext()
+    const source = completedSession(ctx, 'rewind-refusals')
+    source.append('turn/start', { turn: 2 })
+    const opener = source.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'open the turn' }], source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    const steering = source.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'steer instead' }], source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    source.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    const firstTurn = completedSession(ctx, 'rewind-first-turn')
+    const firstMessage = firstTurn.snapshotEvents()[1]
+    if (firstMessage?.type !== 'user/message') throw new Error('fixture has no opening message')
+    ctx.provide('workspaceRegistry', { list: () => [], archiveSession: () => Promise.resolve() } as never)
+    vi.spyOn(ctx.agents, 'create').mockImplementation(
+      (options: CreateAgentOptions) => Promise.resolve(resolvedHandle(ctx, options.sessionId)),
+    )
+    const controller = new SessionCommandController(ctx, controllerAgents(ctx), '/default')
+
+    await expectFailure(controller.rewind({
+      sessionId: source.id,
+      retractedUserMessageId: steering.data.id,
+    }), 'rewind/too-old')
+    await expectFailure(controller.rewind({
+      sessionId: source.id,
+      retractedUserMessageId: opener.data.id,
+      revertChanges: true,
+    }), 'rewind/revert-unavailable')
+    await expectFailure(controller.rewind({
+      sessionId: firstTurn.id,
+      retractedUserMessageId: firstMessage.data.id,
+    }), 'session/fork-unavailable')
+    await expectFailure(controller.rewind({
+      sessionId: brandString<SessionId>('rewind-missing'),
+      retractedUserMessageId: firstMessage.data.id,
+    }), 'session/not-found')
+    await ctx.fiber.dispose()
+  })
+
+  it('prepares the revert before forking, applies it after, and reports the restored count', async () => {
+    const ctx = await baseContext()
+    const source = twoTurnSession(ctx, 'rewind-revert')
+    const prepareRevert = vi.fn(async () => ({ sessionId: source.id, turn: 2, files: [], total: 2 }))
+    const applyRevert = vi.fn(async () => ({ restored: 2, deleted: 0, total: 2 }))
+    ctx.provide('workspaceChanges', { prepareRevert, applyRevert } as never)
+    ctx.provide('workspaceRegistry', { list: () => [], archiveSession: () => Promise.resolve() } as never)
+    const create = vi.spyOn(ctx.agents, 'create').mockImplementation(
+      (options: CreateAgentOptions) => Promise.resolve(resolvedHandle(ctx, options.sessionId)),
+    )
+    const controller = new SessionCommandController(ctx, controllerAgents(ctx), '/default')
+
+    const result = await controller.rewind({
+      sessionId: source.id,
+      retractedUserMessageId: source.opener.data.id,
+      revertChanges: true,
+    })
+
+    expect(prepareRevert).toHaveBeenCalledOnce()
+    expect(prepareRevert.mock.calls[0]?.slice(0, 2)).toEqual([source.id, 2])
+    expect(create).toHaveBeenCalledOnce()
+    expect(applyRevert).toHaveBeenCalledOnce()
+    expect(result).toMatchObject({ revertedFiles: 2, sourceArchived: true })
+    await ctx.fiber.dispose()
+  })
+
+  it('keeps the published child and the source when the workspace restore fails', async () => {
+    const ctx = await baseContext()
+    const source = twoTurnSession(ctx, 'rewind-revert-failed')
+    const archive = vi.fn(async () => {})
+    ctx.provide('workspaceChanges', {
+      prepareRevert: async () => ({ sessionId: source.id, turn: 2, files: [], total: 1 }),
+      applyRevert: async () => { throw new Error('disk full') },
+    } as never)
+    ctx.provide('workspaceRegistry', { list: () => [], archiveSession: archive } as never)
+    const create = vi.spyOn(ctx.agents, 'create').mockImplementation(
+      (options: CreateAgentOptions) => Promise.resolve(resolvedHandle(ctx, options.sessionId)),
+    )
+    const controller = new SessionCommandController(ctx, controllerAgents(ctx), '/default')
+
+    const failure = await controller.rewind({
+      sessionId: source.id,
+      retractedUserMessageId: source.opener.data.id,
+      revertChanges: true,
+    }).then(
+      () => { throw new Error('expected the rewind to fail') },
+      (cause: unknown) => cause as { code: string; details: { newSessionId?: string } },
+    )
+
+    expect(failure).toMatchObject({ code: 'rewind/revert-failed' })
+    expect(failure.details.newSessionId).toBe(create.mock.calls[0]?.[0].sessionId)
+    expect(archive).not.toHaveBeenCalled()
+    await ctx.fiber.dispose()
+  })
+})
+
+/** A Session whose second Turn opens with a human message. */
+function twoTurnSession(ctx: Context, id: string) {
+  const session = completedSession(ctx, id)
+  session.append('turn/start', { turn: 2 })
+  const opener = session.append('user/message', createUserMessage({
+    content: [{ type: 'text', text: 'retract me' }], source: { kind: 'user' },
+  }), { surfaceOp: 'append' })
+  session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+  return { session, opener, id: session.id }
+}
+
 function completedSession(
   ctx: Context,
   id: string,

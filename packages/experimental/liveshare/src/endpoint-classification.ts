@@ -101,6 +101,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
 
   // ── owner-only ───────────────────────────────────────────────────────────────
   // No reader role names these, so they remain owner-only unless the share's method policy grants access.
+  'session/rewind': 'owner-only', // rewinding archives the source; never expose it to a confined reader
   'sessionDeletion/deleteSession': 'owner-only',
   'account/cancelSignIn': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getBalance': 'owner-only', // owner account and sign-in; the served page never reads it

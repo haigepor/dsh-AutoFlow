@@ -132,6 +132,26 @@ interface WorkspaceChanges {
    * @throws when a snapshot read fails for a live Session.
    */
   diff(sessionId: SessionId, seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileDiff | undefined>
+  /**
+   * Build a no-write plan restoring the workspace to the state at the start of
+   * `turn`. Earlier Turns remain represented by that baseline; changes made
+   * after it are the revert target.
+   * @param sessionId - the Session whose recorder owns the snapshots.
+   * @param turn - the target Turn whose start is the restore baseline.
+   * @param signal - cancels snapshot and capture reads.
+   * @returns the plan, or undefined when the Session has no usable baseline.
+   * @throws when a source file is unsupported or cannot be read.
+   */
+  prepareRevert(sessionId: SessionId, turn: number, signal: AbortSignal): Promise<WorkspaceRevertPlan | undefined>
+  /**
+   * Apply a plan produced by {@link prepareRevert}. The plan is consumed once;
+   * a stale or already-applied plan is rejected.
+   * @param plan - the exact plan returned by `prepareRevert`.
+   * @param signal - cancels writes.
+   * @returns counts of restored and deleted paths.
+   * @throws when a guarded write or delete fails.
+   */
+  applyRevert(plan: WorkspaceRevertPlan, signal: AbortSignal): Promise<WorkspaceRevertResult>
 }
 ```
 

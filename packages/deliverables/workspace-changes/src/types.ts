@@ -39,6 +39,31 @@ export interface WorkspaceChangesSummary {
   snapshot?: { before: string; after: string }
 }
 
+/** One path a workspace revert will restore or delete. */
+export interface WorkspaceRevertFile {
+  /** Absolute Host path. */
+  readonly path: string
+  /** Human-readable path relative to the Session working directory, or the absolute path outside it. */
+  readonly display: string
+  /** Whether the revert writes the turn-start content or removes a path created after it. */
+  readonly action: 'restore' | 'delete'
+}
+
+/** A validated, no-write revert plan for one Turn baseline. */
+export interface WorkspaceRevertPlan {
+  readonly sessionId: SessionId
+  readonly turn: number
+  readonly files: readonly WorkspaceRevertFile[]
+  readonly total: number
+}
+
+/** Applied workspace revert counts. */
+export interface WorkspaceRevertResult {
+  readonly restored: number
+  readonly deleted: number
+  readonly total: number
+}
+
 /** One unified-diff hunk with three context lines; every line keeps its `+`, `-`, or space prefix. */
 export interface WorkspaceDiffHunk {
   /** First line of the hunk in the turn-start content, 1-based; a side without lines starts at 1 with zero lines. */
@@ -94,6 +119,26 @@ export interface WorkspaceChanges {
    * @throws when a snapshot read fails for a live Session.
    */
   diff(sessionId: SessionId, seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileDiff | undefined>
+  /**
+   * Build a no-write plan restoring the workspace to the state at the start of
+   * `turn`. Earlier Turns remain represented by that baseline; changes made
+   * after it are the revert target.
+   * @param sessionId - the Session whose recorder owns the snapshots.
+   * @param turn - the target Turn whose start is the restore baseline.
+   * @param signal - cancels snapshot and capture reads.
+   * @returns the plan, or undefined when the Session has no usable baseline.
+   * @throws when a source file is unsupported or cannot be read.
+   */
+  prepareRevert(sessionId: SessionId, turn: number, signal: AbortSignal): Promise<WorkspaceRevertPlan | undefined>
+  /**
+   * Apply a plan produced by {@link prepareRevert}. The plan is consumed once;
+   * a stale or already-applied plan is rejected.
+   * @param plan - the exact plan returned by `prepareRevert`.
+   * @param signal - cancels writes.
+   * @returns counts of restored and deleted paths.
+   * @throws when a guarded write or delete fails.
+   */
+  applyRevert(plan: WorkspaceRevertPlan, signal: AbortSignal): Promise<WorkspaceRevertResult>
 }
 
 declare module '@deepseek-ai/dsh-session/types' {

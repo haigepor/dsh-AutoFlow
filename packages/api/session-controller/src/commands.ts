@@ -49,12 +49,22 @@ import type {
   SessionRegenerateTitleRequest,
   SessionRenameRequest,
   SessionRenameValue,
+  SessionRewindRequest,
+  SessionRewindValue,
   SessionSelectModelRequest,
   SessionSelectModelValue,
   SessionUpdateQueueRequest,
   SessionUpdateQueueValue,
   SessionRequestId,
 } from './types.ts'
+import { boundaryBeforeTurn, recentRetractableUserMessageIds } from './rewind.ts'
+
+/** Structural host face needed from workspace-changes without adding a package dependency. */
+interface WorkspaceRevertPlan { readonly total: number }
+interface WorkspaceChangesService {
+  prepareRevert(sessionId: SessionId, turn: number, signal: AbortSignal): Promise<WorkspaceRevertPlan | undefined>
+  applyRevert(plan: WorkspaceRevertPlan, signal: AbortSignal): Promise<{ readonly total: number }>
+}
 
 type PromptContentCandidate =
   | SessionPromptRequest['content'][number]
@@ -88,6 +98,8 @@ function latestCompletedPrefixBoundary(events: readonly SessionEvent[]): Session
 /** Implements Session business commands delegated by the Session Controller Remote service. */
 export class SessionCommandController {
   private readonly titleRefreshes = new Map<SessionId, Promise<SessionRenameValue>>()
+  /** Sessions whose rewind command is in flight. */
+  private readonly rewinds = new Set<SessionId>()
   /** First-insertion facts cached per exact Session; the log remains the recovery source. */
   private readonly promptReceipts = new WeakMap<Session, {
     offset: SessionLogOffset
@@ -263,7 +275,7 @@ export class SessionCommandController {
    * Create a new ordinary Session from an exact event prefix. An explicit
    * `atSeq` is the inclusive cut; an omitted value selects the latest
    * completed-turn prefix. An open cut receives synthetic fork closers. A
-   * `side` child records the source Session as its `parentSession`.
+   * A `side` or `rewind` child records the source Session as its `parentSession`.
    * @param request - source Session, optional exact event boundary, and optional child origin.
    * @returns the new Session identity.
    */
@@ -276,8 +288,8 @@ export class SessionCommandController {
     }
     // The Remote request is untrusted wire input, so a value outside the declared type is rejected here.
     const origin: string | undefined = request.origin
-    if (origin !== undefined && origin !== 'side') {
-      throw new RemoteError('gateway/bad-request', 'origin must be "side"', {})
+    if (origin !== undefined && origin !== 'side' && origin !== 'rewind') {
+      throw new RemoteError('gateway/bad-request', 'origin must be "side" or "rewind"', {})
     }
     if (request.allowMigration === false && this.ctx.sessions.get(request.sessionId) === undefined) {
       const stored = await this.ctx.get('sessionPersistence')?.stat(request.sessionId)
@@ -343,7 +355,7 @@ export class SessionCommandController {
           ...(source.header.cwd === undefined ? {} : { cwd: source.header.cwd }),
           isSeeded: true,
           // A side conversation records its source so the source can list its side conversations.
-          ...(request.origin === 'side' ? { origin: request.origin, parentSession: request.sessionId } : {}),
+          ...(request.origin === undefined ? {} : { origin: request.origin, parentSession: request.sessionId }),
           ...(composition.agentPreset === undefined
             ? {}
             : { agentPreset: composition.agentPreset }),
@@ -370,6 +382,102 @@ export class SessionCommandController {
       }
     }
     return { sessionId: childId }
+  }
+
+  /**
+   * Continue a conversation from before one sent message. The target must be
+   * one of the newest five turn-opening human messages; the source is archived
+   * only after the child is published and an optional workspace revert applied.
+   * @param request - source Session, target message, and optional workspace rollback.
+   * @param signal - cancels observation and workspace restore work.
+   * @returns the child identity and source archive outcome.
+   */
+  async rewind(request: SessionRewindRequest, signal?: AbortSignal): Promise<SessionRewindValue> {
+    const { sessionId } = request
+    if (this.rewinds.has(sessionId)) {
+      throw new RemoteError('rewind/in-flight', `session "${sessionId}" is already being rewound`, { sessionId })
+    }
+    this.rewinds.add(sessionId)
+    const activeSignal = signal ?? new AbortController().signal
+    let observation: SessionObservation | undefined
+    try {
+      let source: SessionObservation
+      try {
+        observation = await this.ctx.sessionQuery.observeSession(sessionId)
+        source = observation
+      } catch (error: unknown) {
+        if (error instanceof SessionQueryError && error.code === 'SESSION_QUERY_SESSION_NOT_FOUND') {
+          throw new RemoteError('session/not-found', `session "${sessionId}" not found`, { sessionId })
+        }
+        throw new RemoteError('gateway/internal', `rewind source unavailable for session "${sessionId}": ${String(error)}`, {})
+      }
+      if (source.header.origin === 'subagent' || source.header.origin === 'side') {
+        throw new RemoteError('gateway/bad-request', 'a subagent or side conversation cannot be rewound', {})
+      }
+      if (!recentRetractableUserMessageIds(source.events).has(request.retractedUserMessageId)) {
+        throw new RemoteError(
+          'rewind/too-old',
+          `message "${request.retractedUserMessageId}" is outside the newest 5 retractable messages`,
+          { sessionId, limit: 5 },
+        )
+      }
+      const cut = boundaryBeforeTurn(source.events, request.retractedUserMessageId)
+      if (cut === undefined) {
+        throw new RemoteError(
+          'session/fork-unavailable',
+          `session "${sessionId}" has no completed prefix before message "${request.retractedUserMessageId}"`,
+          { sessionId },
+        )
+      }
+      let plan: WorkspaceRevertPlan | undefined
+      if (request.revertChanges === true) {
+        const changes = this.ctx.get('workspaceChanges') as WorkspaceChangesService | undefined
+        if (changes === undefined) {
+          throw new RemoteError('rewind/revert-unavailable', 'workspace change tracking is unavailable', { sessionId })
+        }
+        plan = await changes.prepareRevert(sessionId, cut.turn, activeSignal)
+        if (plan === undefined) {
+          throw new RemoteError('rewind/revert-unavailable', `session "${sessionId}" has no Turn baseline to restore`, { sessionId })
+        }
+      }
+      const child = await this.fork({
+        sessionId,
+        atSeq: cut.boundary,
+        origin: 'rewind',
+      })
+      let revertedFiles: number | undefined
+      if (plan !== undefined) {
+        try {
+          revertedFiles = (await (this.ctx.get('workspaceChanges') as WorkspaceChangesService).applyRevert(plan, activeSignal)).total
+        } catch (error: unknown) {
+          throw new RemoteError(
+            'rewind/revert-failed',
+            `workspace changes could not be restored for session "${sessionId}": ${String(error)}`,
+            { sessionId, newSessionId: child.sessionId },
+          )
+        }
+      }
+      const sourceArchived = await this.archiveForRewind(sessionId)
+      return {
+        newSessionId: child.sessionId,
+        sourceArchived,
+        ...(revertedFiles === undefined ? {} : { revertedFiles }),
+      }
+    } finally {
+      observation?.[Symbol.dispose]()
+      this.rewinds.delete(sessionId)
+    }
+  }
+
+  /** Archive a rewound source and stop its active work; a failure is reported, not thrown. */
+  private async archiveForRewind(sessionId: SessionId): Promise<boolean> {
+    try {
+      await this.ctx.workspaceRegistry.archiveSession(sessionId, { stopActivity: true })
+      return true
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`rewind: archiving session "${sessionId}" failed: ${String(error)}`)
+      return false
+    }
   }
 
   /**

@@ -17,6 +17,7 @@
     "src/assistant-stream.ts",
     "src/catalog.ts",
     "src/commands.ts",
+    "src/rewind.ts",
     "src/control.ts",
     "src/file-references.ts",
     "src/history.ts",
