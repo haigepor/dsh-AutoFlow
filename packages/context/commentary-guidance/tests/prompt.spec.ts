@@ -17,7 +17,9 @@ afterEach(async () => {
  * Mount the prompt registry plus this plugin under one settled context.
  * @param config - row fields a test overrides; the schema fills the rest.
  */
-async function mount(config: { enabled?: boolean; detail?: string } = {}): Promise<Context> {
+async function mount(
+  config: { enabled?: boolean; detail?: 'standard' | 'detailed' | 'concise'; quietSteps?: number } = {},
+): Promise<Context> {
   const root = new Context()
   await root.plugin(SessionProjectionRegistry)
   await root.plugin(SystemPrompt, { personaPrefix: '' })

@@ -15,7 +15,7 @@ class Form {
   }
 
   getSnapshot(): { readonly value: { readonly enabled?: boolean; readonly detail?: string } | undefined } {
-    return this.value === undefined ? {} : { value: this.value }
+    return { value: this.value }
   }
 
   subscribe(listener: () => void): () => void {
