@@ -21,8 +21,17 @@ describe('commentary guidance in the shipped headless profile', () => {
       inspect: async (cwd) => {
         const report: unknown = JSON.parse(await readFile(join(cwd, 'commentary-report.json'), 'utf8'))
         expect(report).toEqual({
-          outputs: ['guidance enabled', 'guidance enabled', 'guidance disabled', 'guidance enabled'],
-          snapshotStates: [true, false, true],
+          outputs: [
+            'guidance standard',
+            'guidance standard',
+            'guidance disabled',
+            'guidance standard',
+            'guidance concise',
+            'guidance detailed',
+            'guidance standard',
+          ],
+          // The second turn repeats identical text, so the session records no new context row.
+          snapshotStates: [true, false, true, true, true, true],
           sameFiber: true,
           removed: true,
         })

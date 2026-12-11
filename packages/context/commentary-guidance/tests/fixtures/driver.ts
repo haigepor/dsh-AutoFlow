@@ -27,15 +27,17 @@ try {
     })
     outputs.push(result.output)
   }
-  await turn()
-  await turn()
-  for (const enabled of [false, true]) {
-    const config = { enabled }
+  /** Write one setting without remounting the entry, then run a turn. */
+  const apply = async (config: { enabled?: boolean; detail?: string }) => {
     fiber.resolveConfig(config)
     await entry.update({ config })
     await ctx.loader.await()
     await turn()
   }
+  await turn()
+  await turn()
+  for (const enabled of [false, true]) await apply({ enabled, detail: 'standard' })
+  for (const detail of ['concise', 'detailed', 'standard']) await apply({ enabled: true, detail })
   await fiber.dispose()
   const removed = !(await ctx.systemPrompt.assemble()).contexts.some(context => context.name === 'commentary-guidance')
   await writeFile('commentary-report.json', JSON.stringify({
