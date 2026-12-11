@@ -296,7 +296,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-api-session-controller`
 
 - `inject`: `agentDefaultModel` · `agents` · `attachments` · `fileUploads` · `fs` · `llm` · `remoteAccess` · `sessions` · `sessionProjections` · `sessionQuery` · `typert` · `typertGateway` · `workspaceRegistry`
-- `source`: [`packages/api/session-controller/src/index.ts:88`](../packages/api/session-controller/src/index.ts)
+- `source`: [`packages/api/session-controller/src/index.ts:90`](../packages/api/session-controller/src/index.ts)
 
 ```ts config-catalog
 /** Session Controller deployment policy. */
@@ -1027,19 +1027,29 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-commentary-guidance`
 
-- `inject`: `systemPrompt`
+- `inject`: `systemPrompt` · `sessionProjections`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/context/commentary-guidance/src/index.ts:67`](../packages/context/commentary-guidance/src/index.ts)
+- `source`: [`packages/context/commentary-guidance/src/index.ts:163`](../packages/context/commentary-guidance/src/index.ts)
 
 ```ts config-catalog
-/** Settings-backed switch for the shipped paragraph. */
+/** Settings-backed switches for the shipped paragraph and its quiet window. */
 export interface Config {
   /**
-   * Whether the guidance reaches Agents. Settings updates the volatile value
-   * without remounting the entry; the next request reads the accepted value.
+   * Whether the guidance reaches Agents. Marked volatile so Settings can flip
+   * it without a restart; the entry re-applies and the registration follows.
    */
   enabled: Volatile<boolean>
+  /**
+   * How many steps after a written note stay silent. `2` keeps at most one note
+   * in every three steps of a run.
+   */
+  quietSteps: Volatile<number>
+  /** How much the opening note says; `standard` is the shipped default. */
+  detail: Volatile<CommentaryDetail>
 }
+
+/** How much the opening note says; chosen in Settings. */
+export type CommentaryDetail = 'concise' | 'standard' | 'detailed'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-commentary-guidance -->
 
@@ -2231,6 +2241,30 @@ export interface Config {
 export type Config = LocalConfig
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-fs-sandbox -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-github-cli -->
+<a id="deepseek-aidsh-github-cli"></a>
+
+## `@deepseek-ai/dsh-github-cli`
+
+- `inject`: `subprocess`
+- `source`: [`packages/experimental/github-cli/src/index.ts:46`](../packages/experimental/github-cli/src/index.ts)
+
+```ts config-catalog
+/** Test and host overrides that do not change the public route contract. */
+export interface GitHubCliOptions {
+  /** Operating-system family; defaults to the running process. */
+  readonly platform?: GitHubCliPlatform
+  /** File existence check used for known `gh` locations. */
+  readonly exists?: (path: string) => boolean
+  /** Add one directory to the Host process `PATH`. */
+  readonly prependPath?: (directory: string) => void
+}
+
+/** Operating-system family the Host uses for installation and terminal launch. */
+export type GitHubCliPlatform = 'win32' | 'darwin' | 'linux' | 'other'
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-github-cli -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-goal -->
 <a id="deepseek-aidsh-goal"></a>
@@ -3585,7 +3619,7 @@ export type DocumentRenderer = 'libreoffice' | 'poppler'
 
 - `inject`: `shell` · `approval` · `sessions` · `agents` · `sessionProjections`
 - `refs`: [`ApprovalPolicy`](subsystems/approval.md) · [`SandboxMode`](subsystems/sandbox.md) · `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/interaction/permission-presets/src/index.ts:161`](../packages/interaction/permission-presets/src/index.ts)
+- `source`: [`packages/interaction/permission-presets/src/index.ts:166`](../packages/interaction/permission-presets/src/index.ts)
 
 ```ts config-catalog
 /** The {@link PermissionPresetService} config: preset table and composition default. */
@@ -6372,7 +6406,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-workspace-changes`
 
 - `inject`: `subprocess` · `fs`
-- `source`: [`packages/deliverables/workspace-changes/src/index.ts:35`](../packages/deliverables/workspace-changes/src/index.ts)
+- `source`: [`packages/deliverables/workspace-changes/src/index.ts:36`](../packages/deliverables/workspace-changes/src/index.ts)
 
 ```ts config-catalog
 /** Snapshot, capture, and comparison bounds. Invalid values fail plugin load. */
@@ -6439,6 +6473,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-client-ui-layout` | — | [`packages/client/ui-layout/src/index.ts`](../packages/client/ui-layout/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-message-feedback` | — | [`packages/client/ui-message-feedback/src/index.ts`](../packages/client/ui-message-feedback/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-model-selection` | — | [`packages/client/ui-model-selection/src/index.ts`](../packages/client/ui-model-selection/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-next-prompt` | — | [`packages/client/ui-next-prompt/src/index.ts`](../packages/client/ui-next-prompt/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-open-in-app` | — | [`packages/client/ui-open-in-app/src/index.ts`](../packages/client/ui-open-in-app/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-permission-presets` | — | [`packages/client/ui-permission-presets/src/index.ts`](../packages/client/ui-permission-presets/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-plan` | — | [`packages/client/ui-plan/src/index.ts`](../packages/client/ui-plan/src/index.ts) |
@@ -6449,6 +6484,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-client-ui-reference` | — | [`packages/client/ui-reference/src/index.ts`](../packages/client/ui-reference/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-renderer` | — | [`packages/client/ui-renderer/src/index.ts`](../packages/client/ui-renderer/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-responsive` | — | [`packages/client/ui-responsive/src/index.ts`](../packages/client/ui-responsive/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-rewind` | — | [`packages/client/ui-rewind/src/index.ts`](../packages/client/ui-rewind/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-schedule` | — | [`packages/client/ui-schedule/src/index.ts`](../packages/client/ui-schedule/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-secret-mask` | — | [`packages/client/ui-secret-mask/src/index.ts`](../packages/client/ui-secret-mask/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-session` | — | [`packages/client/ui-session/src/index.ts`](../packages/client/ui-session/src/index.ts) |
