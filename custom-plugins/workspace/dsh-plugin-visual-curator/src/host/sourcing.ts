@@ -2020,6 +2020,7 @@ export class SourcingTasks {
 
   private async ask<T>(vision: StructuredVisionProvider, config: CuratorConfig, operation: SourcingVisionOperation, input: Pick<VisionInput, 'images' | 'taskBrief' | 'usage' | 'reasoningEffort' | 'requestControls'>, schema: z.ZodType<T>, signal: AbortSignal, claimVision?: () => Promise<void>, owner?: { run: Run; candidate: Candidate; stage: SourcingStage; imageVersionId: string }): Promise<T> {
     let outputRepair: VisionInput['outputRepair']
+    let formatAttempts = 0, transientAttempts = 0
     // Live activity reaches readers through executions.activity(); only settlement needs a run snapshot.
     const checkpointActivity = () => {
       if (owner) owner.run.activity = this.executions.activity(owner.run)
@@ -2068,8 +2069,23 @@ export class SourcingTasks {
       } catch (error) {
         await execution.fail(error, signal.aborted)
         checkpointActivity()
-        if (signal.aborted || !(error instanceof MediaError) || error.code !== 'vision-invalid-output' || attempt >= config.limits.sourcingOutputRepairAttempts) throw error
-        outputRepair = { requestId: request.requestId, issues: error.diagnostics?.issues ?? [error.code] }
+        if (signal.aborted || !(error instanceof MediaError)) throw error
+        if (error.code === 'vision-invalid-output' && formatAttempts < config.limits.sourcingOutputRepairAttempts) {
+          formatAttempts++
+          outputRepair = { requestId: request.requestId, issues: error.diagnostics?.issues ?? [error.code] }
+          continue
+        }
+        if (error.retryable && (error.code === 'remote-request-failed' || error.code === 'remote-timeout' || error.code === 'remote-idle-timeout') && transientAttempts < config.limits.maxRetryAttempts) {
+          transientAttempts++
+          const delayMs = config.limits.retryDelayMs * transientAttempts
+          if (delayMs > 0) await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve() }, delayMs)
+            const onAbort = () => { clearTimeout(timer); reject(signal.reason) }
+            signal.addEventListener('abort', onAbort, { once: true })
+          })
+          continue
+        }
+        throw error
       }
     }
   }

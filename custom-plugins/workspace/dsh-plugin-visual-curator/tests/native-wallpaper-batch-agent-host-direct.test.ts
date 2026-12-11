@@ -521,3 +521,190 @@ test('Host-direct retrieval reports running progress, resumes paused work and re
   assert.deepEqual(phases, ['running', 'running', 'settled'])
   await agents.release(binding, lifetime, { summarize: false })
 })
+
+test('plugin reload stops tracked children without draining a still-live host root agent', { timeout: 60_000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'curator-plugin-reload-'))
+  let blockFirstChild = true
+  const firstChildStarted = Promise.withResolvers<void>()
+  let callCounter = 0
+
+  class Adapter extends LlmAdapter {
+    override async resolveModel(provider: string, id: string) {
+      return {
+        provider, id, name: id, inputModalities: ['image' as const], context: { contextWindow: 100000 },
+        reasoning: { efforts: ['low', 'medium', 'high'].map(effort => ({ id: brandString<ReasoningEffortId>(effort), name: effort })), defaultEffort: brandString<ReasoningEffortId>('medium') },
+      }
+    }
+    override async listModels(provider: string) { return [await this.resolveModel(provider, 'vision')] }
+    async *stream(options: GenerateOptions): AsyncGenerator<StreamChunk> {
+      callCounter++
+      const text = options.messages.flatMap(message => message.content).filter(part => part.type === 'text').map(part => part.text).join('\n')
+      const tools = (options.tools ?? []).map(tool => tool.name)
+      if (tools.includes('finish_visual_batch')) {
+        const releaseId = /releaseId=([\w-]+)/.exec(text)?.[1]
+        assert.ok(releaseId)
+        yield { type: 'tool-call-delta', index: 0, id: brandString<ToolCallId>(`reload-fin-${callCounter}`), name: 'finish_visual_batch', argumentsDelta: JSON.stringify({ releaseId }) }
+        yield { type: 'finish', reason: { kind: 'tool-calls' } }
+        return
+      }
+      const tag = /input-tag=([\w-]+)/.exec(text)?.[1]
+      assert.ok(tag)
+      if (tag === 'reload-a' && blockFirstChild) {
+        blockFirstChild = false
+        firstChildStarted.resolve()
+        await new Promise<void>((_resolve, reject) => {
+          if (options.signal?.aborted) reject(options.signal.reason)
+          else options.signal?.addEventListener('abort', () => reject(options.signal?.reason), { once: true })
+        })
+      }
+      const images = options.messages.flatMap(message => message.content).filter(part => part.type === 'image')
+      yield { type: 'tool-call-delta', index: 0, id: brandString<ToolCallId>(`reload-sub-${callCounter}`), name: 'submit_visual_evidence', argumentsDelta: JSON.stringify({ proposal: { tag, imageName: images[0]!.attachment.name } }) }
+      yield { type: 'finish', reason: { kind: 'tool-calls' } }
+    }
+  }
+
+  const owner = await mountTestRuntime(directory, new Adapter())
+  t.after(async () => { await owner.fiber.dispose(); await rm(directory, { recursive: true, force: true }) })
+  const signal = AbortSignal.timeout(50_000)
+
+  // First plugin instance: start an in-flight child, then unload the plugin while the host root Agent stays resident.
+  const firstScope = owner.plugin(function visualCuratorFirst() {})
+  const firstAgents = await createNativeWallpaperBatchAgent(firstScope.ctx)
+  assert.ok(firstAgents)
+  const binding = {
+    ...await firstAgents.preflight({ backend: 'native', provider: 'fixture', model: 'vision' }, 2, signal, undefined, undefined, undefined, 'host-direct-v1'),
+    protocol: 'visual-search-v1' as const,
+  }
+  const execution = { runId: 'reload-run', resumePausedTasks: false, stopDisposition: () => 'paused' as const }
+  await firstAgents.ensure(binding, 'Reloadable host-direct batch', signal, undefined, execution)
+  const reqA = await makeEvidenceRequest('reload-a', 70)
+  const inflight = assert.rejects(firstAgents.ask(binding, reqA, signal), /service stopped|aborted/i)
+  await firstChildStarted.promise
+
+  await firstScope.dispose()
+  await inflight
+
+  const rootAgent = owner.agents.get(brandString<SessionId>(binding.sessionId))
+  assert.ok(rootAgent, 'Host-owned root agent should remain resident across plugin reload')
+  assert.equal(owner.subagents.capacityOf(rootAgent).running, 0, 'Owned child activation should be disposed on plugin unload')
+
+  // Second plugin instance: rebind the exact same live root Agent, resume the interrupted task, and run a new task.
+  const secondScope = owner.plugin(function visualCuratorSecond() {})
+  const secondAgents = await createNativeWallpaperBatchAgent(secondScope.ctx)
+  assert.ok(secondAgents)
+  await secondAgents.ensure(binding, 'Reloadable host-direct batch', signal, undefined, { ...execution, resumePausedTasks: true })
+  const [resA, resB] = await Promise.all([
+    secondAgents.ask(binding, reqA, signal),
+    secondAgents.ask(binding, await makeEvidenceRequest('reload-b', 75), signal),
+  ])
+  assert.deepEqual(resA, { proposal: { tag: 'reload-a', imageName: 'img-reload-a' } })
+  assert.deepEqual(resB, { proposal: { tag: 'reload-b', imageName: 'img-reload-b' } })
+  await secondAgents.release(binding, signal, { summarize: false })
+  await secondScope.dispose()
+
+  // Third plugin instance: reload while idle and verify full task + main summary release on the same live root Agent.
+  const thirdScope = owner.plugin(function visualCuratorThird() {})
+  const thirdAgents = await createNativeWallpaperBatchAgent(thirdScope.ctx)
+  assert.ok(thirdAgents)
+  await thirdAgents.ensure(binding, 'Reloadable host-direct batch', signal, async () => {})
+  const resC = await thirdAgents.ask(binding, await makeEvidenceRequest('reload-c', 80), signal)
+  assert.deepEqual(resC, { proposal: { tag: 'reload-c', imageName: 'img-reload-c' } })
+  await thirdAgents.release(binding, signal)
+  await thirdScope.dispose()
+})
+
+test('native batch compresses oversized multi-image payloads, retries truncated stream failures, and surfaces invalid-request explicitly', { timeout: 60_000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'curator-payload-retry-'))
+  let observedTotalAttachmentBytes = 0
+  let transientAttempts = 0
+  let callCounter = 0
+
+  class Adapter extends LlmAdapter {
+    override async resolveModel(provider: string, id: string) {
+      return {
+        provider, id, name: id, inputModalities: ['image' as const], context: { contextWindow: 100000 },
+        reasoning: { efforts: ['low', 'medium', 'high'].map(effort => ({ id: brandString<ReasoningEffortId>(effort), name: effort })), defaultEffort: brandString<ReasoningEffortId>('medium') },
+      }
+    }
+    override async listModels(provider: string) { return [await this.resolveModel(provider, 'vision')] }
+    async *stream(options: GenerateOptions): AsyncGenerator<StreamChunk> {
+      callCounter++
+      const text = options.messages.flatMap(message => message.content).filter(part => part.type === 'text').map(part => part.text).join('\n')
+      const tag = /input-tag=([\w-]+)/.exec(text)?.[1]
+      assert.ok(tag)
+      if (tag === 'payload-retry') {
+        const images = options.messages.flatMap(message => message.content).filter(part => part.type === 'image')
+        observedTotalAttachmentBytes = images.reduce((sum, img) => sum + img.attachment.bytes, 0)
+        transientAttempts++
+        if (transientAttempts === 1) {
+          yield { type: 'finish', reason: { kind: 'error', failure: { code: 'PI_AI_ERROR', message: 'Command Code Plan: the reply ended before it was complete' } } }
+          return
+        }
+        yield { type: 'tool-call-delta', index: 0, id: brandString<ToolCallId>(`pr-sub-${callCounter}`), name: 'submit_visual_evidence', argumentsDelta: JSON.stringify({ proposal: { tag, imageName: images[0]!.attachment.name } }) }
+        yield { type: 'finish', reason: { kind: 'tool-calls' } }
+        return
+      }
+      if (tag === 'bad-400') {
+        yield { type: 'finish', reason: { kind: 'error', failure: { code: 'INVALID_REQUEST', message: '400: invalid_request_error (param: messages)' } } }
+        return
+      }
+      throw new Error(`Unexpected tag: ${tag}`)
+    }
+  }
+
+  const owner = await mountTestRuntime(directory, new Adapter())
+  t.after(async () => { await owner.fiber.dispose(); await rm(directory, { recursive: true, force: true }) })
+  const maxBytes = 120 * 1024
+  const batchAgents = await createNativeWallpaperBatchAgent(owner, undefined, () => ({
+    nativeVisionMaxTotalImageBytes: maxBytes,
+    nativeTransientRequestRetries: 2,
+    retryDelayMs: 5,
+  }))
+  assert.ok(batchAgents)
+  const signal = AbortSignal.timeout(50_000)
+  const binding = {
+    ...await batchAgents.preflight({ backend: 'native', provider: 'fixture', model: 'vision' }, 2, signal, undefined, undefined, undefined, 'host-direct-v1'),
+    protocol: 'visual-search-v1' as const,
+  }
+  await batchAgents.ensure(binding, 'Payload & retry batch', signal)
+
+  // Build 4 realistic photographic-texture lossless PNGs (> 500 KB total) that exceed maxBytes (120 KB) and compress cleanly under budget as lossy WebP.
+  const makePhotoTexturePng = async (seed: number) => {
+    const w = 512, h = 512
+    const raw = Buffer.alloc(w * h * 3)
+    let s = seed
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        s = (s * 1103515245 + 12345) & 0x7fffffff
+        const grain = ((s >> 16) & 15) - 8
+        const idx = (y * w + x) * 3
+        raw[idx] = Math.max(0, Math.min(255, Math.round(128 + 90 * Math.sin((x + seed) / 19) * Math.cos(y / 23)) + grain))
+        raw[idx + 1] = Math.max(0, Math.min(255, Math.round(128 + 80 * Math.cos((x - y) / 29)) + grain))
+        raw[idx + 2] = Math.max(0, Math.min(255, Math.round(128 + 85 * Math.sin((y + seed) / 17)) + grain))
+      }
+    }
+    return new Uint8Array(await sharp(raw, { raw: { width: w, height: h, channels: 3 } }).png({ compressionLevel: 1 }).toBuffer())
+  }
+  const baseReq = await makeEvidenceRequest('payload-retry', 50)
+  const noisyImages = await Promise.all([1, 2, 3, 4].map(async (n) => ({
+    imageVersionId: n === 1 ? 'img-payload-retry' : `crop-${n}`,
+    digest: `digest-${n}`,
+    mime: 'image/png' as const,
+    bytes: await makePhotoTexturePng(n * 997),
+    role: n === 1 ? 'wallpaper-original' : `edge-crop-${n}`,
+  })))
+  const uncompressedTotal = noisyImages.reduce((sum, img) => sum + img.bytes.byteLength, 0)
+  assert.ok(uncompressedTotal > maxBytes, `Expected noisy test bundle (${uncompressedTotal} B) > ${maxBytes} B`)
+
+  const result = await batchAgents.ask(binding, { ...baseReq, images: noisyImages }, signal)
+  assert.deepEqual(result, { proposal: { tag: 'payload-retry', imageName: 'img-payload-retry' } })
+  assert.equal(transientAttempts, 2, 'Truncated PI_AI_ERROR stream should automatically retry once and succeed')
+  assert.ok(observedTotalAttachmentBytes > 0 && observedTotalAttachmentBytes <= maxBytes, `Expected compressed payload (${observedTotalAttachmentBytes} B) <= ${maxBytes} B`)
+
+  // Deterministic HTTP 400 INVALID_REQUEST must surface explicitly without masquerading as remote-request-failed.
+  await assert.rejects(
+    batchAgents.ask(binding, await makeEvidenceRequest('bad-400', 60), signal),
+    (error: unknown) => error instanceof Error && 'code' in error && error.code === 'invalid-request' && error.message.includes('invalid_request_error'),
+  )
+  await batchAgents.release(binding, signal, { summarize: false })
+})

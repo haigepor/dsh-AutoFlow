@@ -18,6 +18,8 @@ import { createSelectField } from './select-field.tsx'
 import { createSourcingPotentialTag, sourcingPotentialLabels } from './sourcing-adaptation.tsx'
 import { sourcingStageLabels } from './sourcing-policy.tsx'
 import { createSourcingSkills, pickSourcingFiles, sourcingFailure } from './sourcing-skills.tsx'
+import { safeResourcePath } from './store.ts'
+import { createWallpaperImageViewer } from './wallpaper-image-viewer.tsx'
 import type { WorkbenchActions } from './workbench.tsx'
 import type { WorkbenchText } from './workbench-locale.ts'
 
@@ -146,6 +148,12 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
   const SourcingSkills = createSourcingSkills(React, ui)
   const SourcingExecutionModal = createSourcingExecution(React, ui, loadPreview)
   const SourcingHistoryModal = createSourcingHistory(React, ui, loadPreview)
+  const ImageViewer = createWallpaperImageViewer(React, ui)
+  const resolveImageHref = (path: string | undefined) => path && safeResourcePath(path) ? new URL(path.slice(1), document.baseURI).href : undefined
+  const saveImage = (href: string) => {
+    const link = document.createElement('a')
+    link.href = href; link.download = ''; document.body.append(link); link.click(); link.remove()
+  }
 
   function TargetCountField({ value, disabled, t, onChange }: { value: string; disabled: boolean; t: WorkbenchText; onChange(value: string): void }) {
     const [open, setOpen] = React.useState(false)
@@ -280,11 +288,25 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
     const dragCleanup = React.useRef<(() => void) | null>(null)
     const [batchDeleteMode, setBatchDeleteMode] = React.useState(false)
     const [selectedRunIds, setSelectedRunIds] = React.useState<Set<SourcingRun['id']>>(() => new Set())
+    const [viewerIndex, setViewerIndex] = React.useState<number | null>(null)
     const deletableRuns = runs.filter(item => item.status !== 'running')
     const selectedDeletable = deletableRuns.filter(item => selectedRunIds.has(item.id))
     const allDeletableSelected = deletableRuns.length > 0 && selectedDeletable.length === deletableRuns.length
+    const primaryImage = candidate ? candidate.reviewImage ?? candidate.preview : undefined
+    const viewerSlides = React.useMemo(() => {
+      if (!candidate) return []
+      const slides: { src: string; label: string; dimensions?: { width: number; height: number } }[] = []
+      if (primaryImage) slides.push({ src: primaryImage, label: candidate.name })
+      for (const crop of candidate.clarityCrops ?? []) {
+        slides.push({ src: crop.image, label: `${candidate.name} · ${t(clarityCropLabels[crop.label])}`, dimensions: { width: crop.width, height: crop.height } })
+      }
+      return slides
+    }, [candidate, primaryImage, t])
+    const activeViewerSlide = viewerIndex !== null ? viewerSlides[viewerIndex] : undefined
+    const activeViewerHref = resolveImageHref(activeViewerSlide?.src)
     React.useLayoutEffect(() => { if (asideRef.current) asideRef.current.inert = !open }, [open])
     React.useEffect(() => () => dragCleanup.current?.(), [])
+    React.useEffect(() => { setViewerIndex(null) }, [candidate?.id, open])
     React.useEffect(() => {
       if (candidate || deletableRuns.length === 0) {
         setBatchDeleteMode(false)
@@ -347,7 +369,9 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
       <div className="vc-sourcing-inspector-body">
         {candidate ? <React.Fragment>
           <div className="vc-sourcing-inspector-stage">
-            <CandidateImage key={candidate.id} active={active && open} src={candidate.reviewImage ?? candidate.preview} t={t} pending={candidate.status === 'pending'} />
+            <button type="button" className="vc-sourcing-inspector-stage-btn" disabled={!primaryImage} aria-label={t('sourcingPreviewFullImage')} title={t('sourcingPreviewFullImage')} onClick={() => { if (primaryImage) setViewerIndex(0) }}>
+              <CandidateImage key={candidate.id} active={active && open} src={primaryImage} t={t} pending={candidate.status === 'pending'} alt={candidate.name} />
+            </button>
           </div>
           <div className="vc-sourcing-row vc-sourcing-inspector-summary"><h4>{candidate.name}</h4><Tag tone={candidateTones[candidate.status]}>{t(candidateLabels[candidate.status])}</Tag>{candidate.cropStage && <Tag tone={cropStageTones[candidate.cropStage]}>{t(cropStageLabels[candidate.cropStage])}</Tag>}</div>
           {candidate.cropIssue && <p className="vc-notice" role="status">{t(cropIssueLabels[candidate.cropIssue as keyof typeof cropIssueLabels] ?? 'sourcingCropStageFailed')}</p>}
@@ -380,7 +404,9 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
             <h5>{t('sourcingClarityCropsHeading')}</h5>
             <div className="vc-sourcing-clarity-crop-grid">
               {candidate.clarityCrops.map((crop, index) => <figure key={`${candidate.id}-clarity-${index}`} className="vc-sourcing-clarity-crop">
-                <CandidateImage active={active && open} src={crop.image} t={t} alt={t(clarityCropLabels[crop.label])} />
+                <button type="button" className="vc-sourcing-clarity-crop-btn" aria-label={withValue(t, 'sourcingInspect', t(clarityCropLabels[crop.label]), 'name')} title={t('sourcingPreviewFullImage')} onClick={() => setViewerIndex((primaryImage ? 1 : 0) + index)}>
+                  <CandidateImage active={active && open} src={crop.image} t={t} alt={t(clarityCropLabels[crop.label])} />
+                </button>
                 <figcaption>{t(clarityCropLabels[crop.label])} · {crop.width}×{crop.height}</figcaption>
               </figure>)}
             </div>
@@ -437,6 +463,19 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
         </React.Fragment>}
       </div>
       </div>
+      {activeViewerSlide && activeViewerHref && <ImageViewer
+        src={activeViewerHref}
+        label={activeViewerSlide.label}
+        dimensions={activeViewerSlide.dimensions}
+        navigation={viewerSlides.length > 1 && viewerIndex !== null ? {
+          previous: viewerIndex > 0 ? () => setViewerIndex(viewerIndex - 1) : undefined,
+          next: viewerIndex < viewerSlides.length - 1 ? () => setViewerIndex(viewerIndex + 1) : undefined,
+          label: `${viewerIndex + 1} / ${viewerSlides.length}`,
+        } : undefined}
+        onClose={() => setViewerIndex(null)}
+        onSave={() => saveImage(activeViewerHref)}
+        t={t}
+      />}
     </aside>
   }
 

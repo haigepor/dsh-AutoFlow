@@ -44,7 +44,7 @@ import { renderWallpaper, renderCompleteWallpaper, wallpaperGeometry, wallpaperO
 import { wallpaperStackedSubjects, wallpaperFrameSafetyConflict, WallpaperFramingConflictError } from '../shared/wallpaper-geometry.ts'
 import { wallpaperFramingInspectionSchema, applyWallpaperFramingInspection, wallpaperFramingDetailRects, wallpaperUnverifiedFramingEdges, wallpaperVerifiedPeripheralEdges, wallpaperFramingCropCoverage } from '../shared/wallpaper-framing.ts'
 import { wallpaperAppearanceReferences, wallpaperGenerationReferences, wallpaperPositionedGenerationReferences, wallpaperGenerationPrompt, wallpaperSourceContinuationInstructions, wallpaperPositionedCanvasInstructions, wallpaperCompleteCanvasPrompt, wallpaperOriginalScenePrompt, wallpaperStackedGroupGuide, wallpaperTextureCanvasPrompt, wallpaperUsesFullFrameTexture } from '../media/wallpaper-generation.ts'
-import { wallpaperClockContrast } from '../media/wallpaper-clock.ts'
+import { buildClockWhiteSkyInstruction, measureClockWhiteSky, wallpaperClockContrast, type ClockWhiteSkyMeasurement } from '../media/wallpaper-clock.ts'
 import { wallpaperRepairMask, wallpaperSourceRepairNeeded } from '../media/wallpaper-repair.ts'
 import { wallpaperPreservationPlanSchema, wallpaperPreservationObservation } from '../shared/wallpaper-preservation.ts'
 import { wallpaperGenerationAlignment } from '../media/wallpaper-alignment.ts'
@@ -2959,19 +2959,41 @@ export class WallpaperWorkflows {
               }
             }
             const needsRepair = wallpaperSourceRepairNeeded(attempt.plan, settings) || wallpaperGenerativeRepair(settings) && attempt.retryTarget === 'rendering'
-            const needsGeneration = rendered.geometry.needsOutpaint || needsRepair
+            const clockSkyPolicy = settings.processing?.clockSkyTone
+            let clockWhiteSky: ClockWhiteSkyMeasurement | undefined
+            if (clockSkyPolicy && !attempt.outputId) {
+              const skySemanticContext = [
+                editingPlan.subject,
+                editingPlan.anchors,
+                editingPlan.editPrompt,
+                editingPlan.reason,
+                item.preparation?.expansion?.backgroundBrief?.setting,
+                item.preparation?.expansion?.backgroundBrief?.light,
+                item.preparation?.expansion?.backgroundBrief?.palette,
+              ].filter((part): part is string => typeof part === 'string' && part.length > 0).join(' ')
+              clockWhiteSky = await measureClockWhiteSky(
+                await sharp(rendered.image).flatten({ background: { r: 128, g: 128, b: 128 } }).png().toBuffer(),
+                editingPlan.imageVersionId,
+                settings,
+                clockSkyPolicy,
+                skySemanticContext,
+              )
+            }
+            const whiteSkyTriggered = clockWhiteSky?.triggered === true
+            const needsSkyOnlyEdit = whiteSkyTriggered && !rendered.geometry.needsOutpaint && !needsRepair && !!settings.imageModel
+            const needsGeneration = rendered.geometry.needsOutpaint || needsRepair || needsSkyOnlyEdit
             if (attempt.needsOutpaint !== needsGeneration) { attempt.needsOutpaint = needsGeneration; await save() }
             if (!completeCanvasPolicy && wallpaperGenerativeRepair(settings) && !attempt.outputId) {
               const clockPolicy = settings.processing?.clockContrast
               const priorReview = item.attempts.findLast(row => row.review)?.review
-              const clockBackgroundNeedsEdit = !!clockPolicy && !priorReview && (await wallpaperClockContrast(
+              const clockBackgroundNeedsEdit = whiteSkyTriggered || (!!clockPolicy && !priorReview && (await wallpaperClockContrast(
                 await sharp(rendered.image).flatten({ background: { r: 128, g: 128, b: 128 } }).png().toBuffer(),
                 editingPlan.imageVersionId, settings, clockPolicy,
-              )).readableFraction < clockPolicy.minimumReadableFraction
+              )).readableFraction < clockPolicy.minimumReadableFraction)
               rendered.mask = await wallpaperRepairMask(rendered.mask, editingPlan, settings, item.attempts, editingGeometry, clockBackgroundNeedsEdit)
             }
-            if (sourceLockedPreview && expansionPreviewPrompt.version === 'wallpaper-expansion-preview-placement-v8' && !attempt.layoutCorrection && sourceEdgeContinuation.targets.some(target => target.disposition === 'interior')) {
-              rendered.mask = await wallpaperRepairMask(rendered.mask, editingPlan, settings, [], editingGeometry)
+            if (sourceLockedPreview && !attempt.outputId && (whiteSkyTriggered || expansionPreviewPrompt.version === 'wallpaper-expansion-preview-placement-v8' && !attempt.layoutCorrection && sourceEdgeContinuation.targets.some(target => target.disposition === 'interior'))) {
+              rendered.mask = await wallpaperRepairMask(rendered.mask, editingPlan, settings, [], editingGeometry, whiteSkyTriggered)
             }
             const canvasPixels = positionedCanvas ? await sharp(rendered.image).flatten({ background: { r: 128, g: 128, b: 128 } }).png().toBuffer() : rendered.image
             const plannedGuide = positionedCanvas ? await wallpaperOverlays(canvasPixels, rendered.geometry, settings) : undefined
@@ -3121,8 +3143,12 @@ export class WallpaperWorkflows {
                   const aspectCorrection = priorAspectFailure
                     ? `【高优先级比例纠偏】上一轮生成图返回了错误尺寸 ${priorAspectFailure.width}×${priorAspectFailure.height}，画布比例严重偏离目标 ${settings.width}×${settings.height}（9:16）。本次必须严格按图1完整 9:16 竖幅画布输出，把图1左右两侧及上下的全部灰色待扩区都自然延展为连续背景，严禁裁掉左右待扩区或按原图窄比例输出。`
                     : undefined
+                  const clockSkyInstruction = whiteSkyTriggered && clockWhiteSky && clockSkyPolicy
+                    ? buildClockWhiteSkyInstruction(clockWhiteSky, clockSkyPolicy, needsSkyOnlyEdit)
+                    : undefined
                   const prompt = attempt.generationInput ? basePrompt : [basePrompt,
                     ...(aspectCorrection ? [aspectCorrection] : []),
+                    ...(clockSkyInstruction ? [clockSkyInstruction] : []),
                     ...(sourceLockedPreview && expansionInstructions ? [expansionInstructions] : []),
                     ...(positionedInstructions ? [identities.length === 1 ? positionedInstructions.replace('；不要把图2起的局部细节当成完整构图', '') : positionedInstructions] : []),
                     ...(settings.processing?.supportingContinuation === 'interior-structure-v2' || sourceLockedPreview && expansionPreviewPrompt.version === 'wallpaper-expansion-preview-placement-v8' ? [wallpaperSourceContinuationInstructions(sourceEdgeContinuation.targets)] : []),
@@ -3330,7 +3356,8 @@ export class WallpaperWorkflows {
                   const reviewed = await committed(item, 'reviewing', input, 'wallpaper-review', schema, { reservedVision: attempt.reviewReserved === true })
                   attempt.review = await applySourceReview(reviewed)
                   if (await holdSourceMeasurement(item, attempt.review)) return
-                  if (!settings.processing?.clockContrast) {
+                  const effectiveClockPolicy = settings.processing?.clockContrast ?? (whiteSkyTriggered && clockSkyPolicy ? { version: 'white-clock-v1' as const, minimumRatio: clockSkyPolicy.minimumRatio, minimumReadableFraction: clockSkyPolicy.minimumReadableFraction } : undefined)
+                  if (!effectiveClockPolicy) {
                     const currentReview = wallpaperStoredSourceReviewV4Schema.safeParse(attempt.review)
                     if (currentReview.success) attempt.review = applyWallpaperNoClockRequirement(currentReview.data)
                   }
@@ -3340,8 +3367,8 @@ export class WallpaperWorkflows {
                   }
                   let sourceReview = wallpaperStoredSourceReviewV4Schema.safeParse(attempt.review)
                   let boundaryReviewUnavailable = false
-                  if (sourceReview.success && settings.processing?.clockContrast) {
-                    const contrast = await wallpaperClockContrast(layout.image, preview.image.id, settings, settings.processing.clockContrast)
+                  if (sourceReview.success && effectiveClockPolicy) {
+                    const contrast = await wallpaperClockContrast(layout.image, preview.image.id, settings, effectiveClockPolicy)
                     attempt.review = applyWallpaperClockContrast(sourceReview.data, contrast)
                     sourceReview = wallpaperStoredSourceReviewV4Schema.safeParse(attempt.review)
                   }
@@ -3472,7 +3499,10 @@ export class WallpaperWorkflows {
                   const qualityFocus = expansionReview
                     ? '本次验收实际交付的最终文件。检查最终像素的连接、接缝、光晕、纹理、重复主体、关键结构和文字是否完整清晰。主体框基于实际最终图，超分前后画幅一致时Host会统一两次安全区坐标。轻微构图漂移记提示。'
                     : '本次验收实际交付的最终文件。独立比较原图与最终图，检查超分或合成后的细纹、主体、文字、边缘光晕、接缝和保护区；不能沿用原生图通过作为本次通过依据。wallpaper-native-reference-only仅供对照处理前细节；actual-wallpaper是唯一最终坐标系。所有unknown或violated继续阻塞，不允许为了通过要求再次生图。'
-                  const input: VisionInput = { requestId: finalProof.requestId, wallpaperPrompt: { ...prompts.review, text: prompts.review.text + '\n' + qualityFocus + (textureCanvas ? `\n${textureReviewInstruction}` : '') }, ...(settings.processing ? { reasoningEffort: expansionReview ? settings.processing.reasoningEffort : settings.processing.criticalReasoningEffort } : {}), taskBrief, rules: visualRules,
+                  const skyReviewFocus = whiteSkyTriggered
+                    ? '\n本轮对时钟区过曝白天空做了自然调色：请同时核对新天空的色温、光源方向和人物发丝/主体边缘是否与原图画风自然融合；若出现顶部生硬黑色渐变暗角、假蓝天或明显色温割裂，须在 background 或 style 中明确否决。'
+                    : ''
+                  const input: VisionInput = { requestId: finalProof.requestId, wallpaperPrompt: { ...prompts.review, text: prompts.review.text + '\n' + qualityFocus + skyReviewFocus + (textureCanvas ? `\n${textureReviewInstruction}` : '') }, ...(settings.processing ? { reasoningEffort: expansionReview ? settings.processing.reasoningEffort : settings.processing.criticalReasoningEffort } : {}), taskBrief, rules: visualRules,
                     images: [{ imageVersionId: output.id, digest: output.blob.digest, mime: output.blob.mime, bytes: finalBytes, role: 'actual-wallpaper' }, original],
                     usage: toJson({ settings: requestSettings, layoutCoordinates: wallpaperLayoutCoordinates(settings), objectPolicy: { mode: attempt.plan.mode, sourceMedium: attempt.plan.sourceMedium, regions: wallpaperModelPlan(attempt.plan).regions, objectRoles: attempt.plan.objectRoles }, ...adaptedSourceReview, composition: { reviewStage: 'post-resolution-final', nativeImageVersionId: native.id, nativeDigest: native.blob.digest, finalImageVersionId: output.id, finalDigest: output.blob.digest, ...(proof.placementCrop ? { placementCrop: proof.placementCrop } : {}) } }) }
                   if (useAdaptedFramingGuide) await addAdaptedFramingGuide(input, this.deps.domain.require('imageVersion', finalProof.analysisId), provider)
@@ -3482,9 +3512,10 @@ export class WallpaperWorkflows {
                   let review = await applySourceReview(measured)
                   if (await holdSourceMeasurement(item, review)) return
                   const current = wallpaperStoredSourceReviewV4Schema.safeParse(review)
+                  const finalClockPolicy = settings.processing?.clockContrast ?? (whiteSkyTriggered && clockSkyPolicy ? { version: 'white-clock-v1' as const, minimumRatio: clockSkyPolicy.minimumRatio, minimumReadableFraction: clockSkyPolicy.minimumReadableFraction } : undefined)
                   if (current.success) {
                     const quality = corroborated ? applyWallpaperStableFrameReview(current.data, corroborated, settings, sourceLayout, sourceMeasurementContext) : current.data
-                    review = settings.processing?.clockContrast ? applyWallpaperClockContrast(quality, await wallpaperClockContrast(finalBytes, output.id, settings, settings.processing.clockContrast)) : applyWallpaperNoClockRequirement(quality)
+                    review = finalClockPolicy ? applyWallpaperClockContrast(quality, await wallpaperClockContrast(finalBytes, output.id, settings, finalClockPolicy)) : applyWallpaperNoClockRequirement(quality)
                   }
                   finalProof.review = review; finalProof.reviewedAt = new Date().toISOString(); await save()
                 }
@@ -3499,7 +3530,8 @@ export class WallpaperWorkflows {
                     originalScene && (scenePlacementRule === 'focal-target-v2' || scenePlacementRule === 'focal-target-v3') && 'reviewVersion' in attempt.review && attempt.review.reviewVersion === 'wallpaper-review-source-v4' ? attempt.review : undefined,
                     !!corroborated || expansionReview?.version === 'expansion-first-v2' && !!proof.placementCrop, previousSafety, sourceMeasurementContext) : undefined
                 if (finalSafety) {
-                  finalProof.review = settings.processing?.clockContrast ? finalSafety.review : applyWallpaperNoClockRequirement(finalSafety.review)
+                  const finalClockPolicy = settings.processing?.clockContrast ?? (whiteSkyTriggered && clockSkyPolicy ? { version: 'white-clock-v1' as const, minimumRatio: clockSkyPolicy.minimumRatio, minimumReadableFraction: clockSkyPolicy.minimumReadableFraction } : undefined)
+                  finalProof.review = finalClockPolicy ? finalSafety.review : applyWallpaperNoClockRequirement(finalSafety.review)
                   finalProof.reviewedAt = new Date().toISOString()
                   finalBoundaryUnavailable = finalSafety.unavailable
                   await save()

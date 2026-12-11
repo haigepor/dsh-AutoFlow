@@ -10,6 +10,15 @@ export function wallpaperUsesLocalSourceExtrema(policy: WallpaperSettings['sourc
 
 /** Pixel evidence for the white date and time; it can reject but never qualify an image by itself. */
 export const wallpaperClockContrastPolicySchema = z.strictObject({ version: z.literal('white-clock-v1').default('white-clock-v1'), minimumRatio: z.number().min(1).max(21).default(3), minimumReadableFraction: z.number().gt(0).max(1).default(0.9) })
+/** Soft natural sky-recoloring policy when an overexposed white sky collides with white lock-screen clock glyphs. */
+export const wallpaperClockSkyTonePolicySchema = z.strictObject({
+  version: z.literal('natural-sky-v1').default('natural-sky-v1'),
+  minimumRatio: z.number().min(1).max(21).default(2.3),
+  minimumReadableFraction: z.number().gt(0).max(1).default(0.85),
+  whiteSkyFractionThreshold: z.number().gt(0).max(1).default(0.45),
+  whiteSkyMinLuminance: z.number().min(0.4).max(1).default(0.76),
+  whiteSkyMaxChroma: z.number().min(0.02).max(0.6).default(0.18),
+})
 /** Saved contrast of actual opaque output pixels under the shared clock glyphs. */
 export const wallpaperClockContrastSchema = wallpaperClockContrastPolicySchema.extend({ imageVersionId: z.string().min(1), glyphPixels: z.number().int().positive(), readablePixels: z.number().int().nonnegative(), readableFraction: z.number().min(0).max(1), minimumMeasuredRatio: z.number().min(1).max(21) })
 
@@ -104,6 +113,7 @@ export const wallpaperProcessingSchema = z.strictObject({
   reviewStages: z.enum(['final-only-v1', 'native-and-final-v1']).optional(),
   detailReview: z.literal('disabled-v1').optional(),
   clockContrast: wallpaperClockContrastPolicySchema.optional(),
+  clockSkyTone: wallpaperClockSkyTonePolicySchema.optional(),
   maxCanvasAspectCropRatio: z.number().min(0).max(0.1).default(0.04),
   sourceSeam: z.strictObject({ blendPixels: z.number().int().min(1).max(256).default(64), segmentPixels: z.number().int().min(32).max(512).default(256), minimumCrossMean: z.number().min(0).max(255).default(18), minimumRelative: z.number().min(1).max(20).default(4) }).prefault({}),
   maxPeripheralOutsideAreaRatio: z.number().min(0).max(0.02).default(0.005),
@@ -140,7 +150,7 @@ export function resolveWallpaperProcessing(configured?: z.input<typeof wallpaper
     sourceInspectionExecution: visionBackend === 'native' ? 'native-subagents-v1' : 'direct-v1', ...configured,
     ...(admission === 'direct-crop-v1' && configured?.sourceSegmentation?.version === 'mediapipe-interactive-v3' ? { sourceSegmentation: { ownership: 'confidence-seeds-v2', ...configured.sourceSegmentation, auditView: { version: 'focused-v1', frameContactTolerancePixels: 1, ...configured.sourceSegmentation.auditView } } } : {}),
     ...(admission === 'direct-crop-v1' && configured?.sourceSegmentation?.version === 'python-efficientvit-sam-l0-v1' ? { sourceSegmentation: { ...configured.sourceSegmentation, auditView: { version: 'focused-v1', frameContactTolerancePixels: 1, ...configured.sourceSegmentation.auditView } } } : {}),
-    ...(admission === 'direct-crop-v1' ? { ...(configured?.subjectSafety ? { subjectSafety: configured.subjectSafety } : {}), reviewBudget: directReviewBudget } : configured?.reviewBudget ? { reviewBudget: configuredReviewBudget } : {}),
+    ...(admission === 'direct-crop-v1' ? { ...(configured?.subjectSafety ? { subjectSafety: configured.subjectSafety } : {}), clockSkyTone: configured?.clockSkyTone ?? wallpaperClockSkyTonePolicySchema.parse({}), reviewBudget: directReviewBudget } : configured?.reviewBudget ? { reviewBudget: configuredReviewBudget } : {}),
     acceptance: current.version === 'practical-v2' ? { expansionReview: {}, ...current } : current, sourcePreservation: false })
 }
 

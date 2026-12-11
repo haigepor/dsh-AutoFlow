@@ -377,6 +377,9 @@
 .vc-sourcing-inspector-close { inline-size: 28px; padding: 0; }
 .vc-sourcing-inspector-body { display: grid; align-content: start; gap: 14px; padding: 16px 20px 24px; }
 .vc-sourcing-inspector-stage { display: grid; place-items: center; min-inline-size: 0; padding: 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-1); }
+.vc-sourcing-inspector-stage-btn { display: grid; place-items: center; inline-size: 100%; padding: 0; border: 0; border-radius: var(--dsw-radius-md); background: transparent; color: inherit; cursor: zoom-in; }
+.vc-sourcing-inspector-stage-btn:disabled { cursor: default; }
+.vc-sourcing-inspector-stage-btn:focus-visible { outline: 2px solid var(--dsw-alias-border-focus); outline-offset: 2px; }
 .vc-sourcing-inspector .vc-sourcing-image { max-inline-size: 100%; max-block-size: 340px; margin-inline: auto; }
 .vc-sourcing-inspector-summary h4 { flex: 1 1 auto; margin: 0; font-size: 14px; font-weight: 500; }
 .vc-sourcing-inspector-stage-tag { color: var(--dsw-alias-label-secondary); font-size: 12px; }
@@ -398,6 +401,8 @@
 .vc-sourcing-clarity-crops h5 { margin: 0; font-size: 12px; font-weight: 500; color: var(--dsw-alias-label-secondary); }
 .vc-sourcing-clarity-crop-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .vc-sourcing-clarity-crop { display: grid; gap: 4px; margin: 0; }
+.vc-sourcing-clarity-crop-btn { display: block; inline-size: 100%; padding: 0; border: 0; border-radius: var(--dsw-radius-sm); background: transparent; color: inherit; cursor: zoom-in; }
+.vc-sourcing-clarity-crop-btn:focus-visible { outline: 2px solid var(--dsw-alias-border-focus); outline-offset: 2px; }
 .vc-sourcing-clarity-crop .vc-sourcing-image { aspect-ratio: 1 / 1; max-block-size: none; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); overflow: hidden; }
 .vc-sourcing-clarity-crop .vc-sourcing-image img { object-fit: cover; }
 .vc-sourcing-clarity-crop figcaption { font-size: 11px; color: var(--dsw-alias-label-secondary); text-align: center; }

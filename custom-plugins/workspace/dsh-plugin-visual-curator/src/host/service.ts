@@ -360,7 +360,7 @@ export class CuratorService {
   /** @param ctx Profile owning batch conversations. @param signal Dependency-scope cancellation; omission uses the provider lifetime. @returns After registering the batch agent and resuming eligible work. */
   async restoreWallpaperBatchAgents(ctx: Context, signal: AbortSignal = this.lifetime.signal): Promise<void> {
     if (this.stopping || this.wallpaperBatchAgents) return
-    this.wallpaperBatchAgents = await createNativeWallpaperBatchAgent(ctx, this.subagentScheduler)
+    this.wallpaperBatchAgents = await createNativeWallpaperBatchAgent(ctx, this.subagentScheduler, () => this.config.limits)
     signal.throwIfAborted()
     this.lifetime.signal.throwIfAborted()
     await this.stopRecoverySessions()

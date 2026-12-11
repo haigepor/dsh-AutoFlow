@@ -79,6 +79,8 @@ export const limitsSchema = z.object({
   maxRedirects: z.number().int().min(0).max(8).default(3), maxResponseBytes: positive.default(4 * 1024 * 1024),
   maxReferenceImages: positive.default(8), maxReferenceBytes: positive.default(20 * 1024 * 1024),
   maxVisionRequestBytes: positive.default(64 * 1024 * 1024), maxVisionOutputTokens: positive.default(4096),
+  nativeVisionMaxTotalImageBytes: positive.max(32 * 1024 * 1024).default(4 * 1024 * 1024),
+  nativeTransientRequestRetries: z.number().int().min(0).max(5).default(2),
   visionTemperature: z.number().min(0).max(2).default(0),
   sessionGrantTtlMs: positive.default(30 * 60_000),
   maxClientRequestBytes: positive.default(64 * 1024), maxExportPreviewChars: positive.default(2000),

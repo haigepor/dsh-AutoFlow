@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import sharp from 'sharp'
-import { wallpaperClockContrast, wallpaperClockSvg } from '../src/media/wallpaper-clock.ts'
-import { wallpaperClockContrastPolicySchema, resolveWallpaperProcessing } from '../src/shared/wallpaper-policy.ts'
+import { buildClockWhiteSkyInstruction, measureClockWhiteSky, wallpaperClockContrast, wallpaperClockSvg } from '../src/media/wallpaper-clock.ts'
+import { wallpaperClockContrastPolicySchema, wallpaperClockSkyTonePolicySchema, resolveWallpaperProcessing } from '../src/shared/wallpaper-policy.ts'
 import { wallpaperSettingsSchema, wallpaperPlanSchema, wallpaperReviewKeys, wallpaperStoredSourceReviewV4Schema, wallpaperVerdict } from '../src/shared/wallpaper.ts'
 import { applyWallpaperClockContrast, applyWallpaperNoClockRequirement } from '../src/host/wallpaper-review.ts'
 import { renderWallpaper } from '../src/media/wallpaper-render.ts'
@@ -104,4 +104,48 @@ for (const bright of [false, true]) test(`current clock policy ${bright ? 'rejec
     assert.deepEqual({ bright, statuses: child.items.map(item => item.status), modelRequests: calls, edits: child.items.map(item => item.edits), inheritedOutputUnchanged: inherited.attempts.at(-1)!.outputId === state.items[0]!.attempts.at(-1)!.outputId, qualified: f.repository.list('selection').filter(row => row.runId === current.runId).length }, recorded.find(row => row.bright === bright))
     assert.equal(contentDigest(f.domain.require('run', parent.id)), digest)
   } finally { await f.cleanup() }
+})
+
+test('measureClockWhiteSky detects overexposed white sky, infers natural scene tone, and excludes indoor walls or flat synthetic canvases', async () => {
+  const settings = wallpaperSettingsSchema.parse({})
+  const policy = wallpaperClockSkyTonePolicySchema.parse({})
+  const makeTwoBand = async (topRgb: { r: number; g: number; b: number }, bottomRgb: { r: number; g: number; b: number }) => {
+    const splitY = Math.round(settings.height * 0.42)
+    const bottom = await sharp({ create: { width: settings.width, height: settings.height - splitY, channels: 3, background: bottomRgb } }).png().toBuffer()
+    return sharp({ create: { width: settings.width, height: settings.height, channels: 3, background: topRgb } })
+      .composite([{ input: bottom, top: splitY, left: 0 }])
+      .png().toBuffer()
+  }
+
+  // Warm golden sunset meadow with blown-out white sky -> triggers warm-golden recoloring.
+  const warmSunset = await makeTwoBand({ r: 248, g: 246, b: 240 }, { r: 155, g: 112, b: 56 })
+  const warmResult = await measureClockWhiteSky(warmSunset, 'warm-sunset', settings, policy, '户外日落逆光草地家庭合影')
+  assert.equal(warmResult.triggered, true)
+  assert.equal(warmResult.sceneTone, 'warm-golden')
+  assert.ok(warmResult.whiteSkyFraction > 0.9)
+  const warmInstruction = buildClockWhiteSkyInstruction(warmResult, policy, false)
+  assert.ok(warmInstruction.includes('暖金暮霞'))
+  assert.ok(warmInstruction.includes('严禁改成冷蓝色假天空'))
+  assert.ok(warmInstruction.includes('严禁在画面顶部叠加黑色/深灰渐变暗角'))
+
+  // Cool coastal scene with blown-out white sky -> triggers cool-coastal recoloring.
+  const coolCoast = await makeTwoBand({ r: 246, g: 248, b: 250 }, { r: 48, g: 98, b: 148 })
+  const coolResult = await measureClockWhiteSky(coolCoast, 'cool-coast', settings, policy, '海边冲浪逆光人像')
+  assert.equal(coolResult.triggered, true)
+  assert.equal(coolResult.sceneTone, 'cool-coastal')
+  assert.ok(buildClockWhiteSkyInstruction(coolResult, policy, true).includes('雾蓝晴空'))
+
+  // Indoor white wall must never be repainted into sky.
+  const indoorResult = await measureClockWhiteSky(warmSunset, 'indoor-wall', settings, policy, '室内客厅白墙前的人像')
+  assert.equal(indoorResult.triggered, false)
+
+  // Already dark readable sky does not trigger.
+  const readableSky = await makeTwoBand({ r: 62, g: 92, b: 132 }, { r: 155, g: 112, b: 56 })
+  const darkResult = await measureClockWhiteSky(readableSky, 'dark-sky', settings, policy, '晴朗蓝天户外草地')
+  assert.equal(darkResult.triggered, false)
+
+  // Flat solid white synthetic test image without outdoor sky semantics must not false-trigger.
+  const flatWhite = await sharp({ create: { width: settings.width, height: settings.height, channels: 3, background: '#ffffff' } }).png().toBuffer()
+  const flatResult = await measureClockWhiteSky(flatWhite, 'flat-white', settings, policy, 'Isolated qualification fixture')
+  assert.equal(flatResult.triggered, false)
 })

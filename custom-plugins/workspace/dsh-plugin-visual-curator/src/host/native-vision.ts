@@ -23,8 +23,10 @@ export interface NativeVisionDependencies {
 }
 
 function failed(failure: LlmFailure, output: string): MediaError {
-  const retryable = failure.status === 429 || failure.status !== undefined && failure.status >= 500
-    || ['RATE_LIMIT', 'TIMEOUT', 'LLM_STREAM_IDLE_TIMEOUT', 'NETWORK', 'NETWORK_ERROR', 'SERVER_ERROR', 'STREAM_ERROR', 'UNKNOWN'].includes(failure.code)
+  const truncatedStream = failure.code === 'PI_AI_ERROR'
+    && /(?:stream|reply|response) ended (?:before|without)|terminated|premature close|other side closed|socket|connection|time(?:d)?\s*out/i.test(failure.message)
+  const retryable = truncatedStream || failure.status === 429 || failure.status !== undefined && failure.status >= 500
+    || ['RATE_LIMIT', 'TIMEOUT', 'LLM_STREAM_IDLE_TIMEOUT', 'TRANSPORT', 'SERVER', 'EMPTY_RESPONSE', 'NETWORK', 'NETWORK_ERROR', 'SERVER_ERROR', 'STREAM_ERROR', 'UNKNOWN'].includes(failure.code)
   return new MediaError('remote-request-failed', 'reviewing', retryable, 'The native model request failed.', 'Check the native model configuration or continue within the task retry budget.', { modelOutput: { rawText: output }, issues: [failure.code, ...(failure.status === undefined ? [] : [`status:${failure.status}`])] })
 }
 
