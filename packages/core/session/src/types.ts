@@ -121,8 +121,10 @@ export interface SessionHeader {
   readonly isSeeded: boolean
   /**
    * Coarse product classification: `subagent` for a subagent child, `side` for
-   * a side conversation forked from another Session. Absence means an ordinary
-   * Session. This is presentation metadata, not proof that the Session is continuable.
+   * a side conversation forked from another Session, and `rewind` for a child
+   * that continues a conversation in place of its archived source. Absence
+   * means an ordinary Session. This is presentation metadata, not proof that
+   * the Session is continuable.
    */
   readonly origin?: SessionOrigin
   /**
@@ -141,7 +143,7 @@ export interface SessionHeader {
 }
 
 /** Durable product classification of a Session that is not an ordinary top-level Session. */
-export type SessionOrigin = 'subagent' | 'side'
+export type SessionOrigin = 'subagent' | 'side' | 'rewind'
 
 /**
  * Caller-supplied storage fields that `buildSessionHeader` folds into a new {@link SessionHeader}.
