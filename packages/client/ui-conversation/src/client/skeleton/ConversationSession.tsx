@@ -10,6 +10,7 @@ import type {
 } from '../contract/slots.ts'
 import { resolveActiveView } from '../view-selection.ts'
 import { FIXED_VIEW_ID } from '../view-pins.ts'
+import { readViewTabsExpanded, writeViewTabsExpanded } from '../view-tabs-disclosure.ts'
 import { DefaultConversationViews } from './DefaultConversationViews.tsx'
 import css from './ConversationRoot.module.css'
 
@@ -104,7 +105,8 @@ function equalBreadcrumbs(left: readonly Breadcrumb[], right: readonly Breadcrum
 /**
  * Renders Session header chrome above the resident conversation scrollport.
  * @param props - Strict Session store, view ledger, navigation, render, and locale shares.
- * @returns Session navigation with collapsible view tabs that preserve the selected view.
+ * @returns Session navigation with collapsible view tabs that start collapsed, follow
+ * the stored disclosure, and preserve the selected view.
  */
 export function ConversationSessionHeader({
   sessionId, hideChrome, useSessions, useConversationViews, useStore,
@@ -118,7 +120,14 @@ export function ConversationSessionHeader({
   const unpinned = useEntryPins(ids => ids)
   const hasEntryActions = useEntryActions(registered => registered)
   const showTabs = !hideChrome && tabs.length > 1
-  const [tabsExpanded, setTabsExpanded] = useState(true)
+  // The row starts collapsed and follows the reader's last choice, so the
+  // Session header keeps reclaiming its height across Sessions and reloads.
+  const [tabsExpanded, setTabsExpanded] = useState(readViewTabsExpanded)
+  const toggleTabs = (): void => {
+    const expanded = !tabsExpanded
+    writeViewTabsExpanded(expanded)
+    setTabsExpanded(expanded)
+  }
   const tabsId = useId()
   const toggleLabel = t(tabsExpanded ? 'session.collapseTabs' : 'session.expandTabs')
   const tabRow = useRef<HTMLDivElement>(null)
@@ -167,7 +176,7 @@ export function ConversationSessionHeader({
                     aria-label={toggleLabel}
                     aria-expanded={tabsExpanded}
                     aria-controls={tabsId}
-                    onClick={() => { setTabsExpanded(expanded => !expanded) }}
+                    onClick={toggleTabs}
                   >
                     <span className={css.tabsChevron} data-expanded={tabsExpanded || undefined} aria-hidden>
                       <IconChevronDownOutlineRegular />

@@ -49,11 +49,17 @@ describe('conversation view tabs disclosure', () => {
     finally { await scaffold?.close() }
   })
 
-  it('reclaims header height while retaining the selected view and keyboard access to the toggle', async () => {
+  it('starts collapsed, reclaims header height, and retains the selected view and keyboard access', async () => {
     const header = page.locator('[data-slot="conversation.header"] > header')
     const toggle = header.getByRole('button', { name: /^(Collapse|Expand) view tabs$/ })
     const tabs = header.getByRole('tablist')
     await toggle.waitFor()
+    // A reader who never touched the disclosure sees the compact header.
+    expect(await toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(await header.locator('[role="tablist"]').isVisible()).toBe(false)
+    await toggle.click()
+    await tabs.waitFor({ state: 'visible' })
+    expect(await page.evaluate(() => localStorage.getItem('dsh.conversation.viewTabs'))).toBe('true')
     await header.getByRole('tab', { name: 'Trajectory', exact: true }).click()
     const selected = header.locator('[role="tab"][aria-selected="true"]')
     const selectedName = await selected.innerText()
