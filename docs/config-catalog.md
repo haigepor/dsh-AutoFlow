@@ -1029,7 +1029,7 @@ export interface Config {
 
 - `inject`: `systemPrompt`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/context/commentary-guidance/src/index.ts:74`](../packages/context/commentary-guidance/src/index.ts)
+- `source`: [`packages/context/commentary-guidance/src/index.ts:67`](../packages/context/commentary-guidance/src/index.ts)
 
 ```ts config-catalog
 /** Settings-backed switch for the shipped paragraph. */

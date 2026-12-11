@@ -450,6 +450,34 @@ async function mountDeepSeekFields(overrides: Parameters<typeof scriptedFace>[0]
 }
 
 describe('ModelsSection', () => {
+  it('refreshes account provider names when a stable translator changes language', async () => {
+    const { view, controller, face } = await mountSection()
+    const row = controller.store.getSnapshot().rows[0]!
+    await act(async () => {
+      controller.store.update((state) => {
+        state.rows = [{ ...row, accountAvailable: true, entry: { ...row.entry, provider: 'deepseek-account' } }]
+      })
+    })
+    let accountName: string = en.deepSeekAccount
+    const translate: ModelsSectionInjected['t'] = key => key === 'deepSeekAccount' ? accountName : en[key]
+    const props: ModelsSectionProps = {
+      controller, useSnapshot: bindSnapshotSelector(controller.store),
+      operations: operationsWith(face), schema: settingsSchema, t: translate,
+      renderSlot: () => null,
+    }
+    view.rerender(<ModelsSection {...props} />)
+    expect(screen.getByRole('button', { name: providerCopy(en.editProvider, {
+      provider: 'deepseek-account', displayName: en.deepSeekAccount,
+    }) })).toBeTruthy()
+    const snapshot = controller.store.getSnapshot()
+    accountName = fr.deepSeekAccount
+    view.rerender(<ModelsSection {...props} />)
+    expect(screen.getByRole('button', { name: providerCopy(en.editProvider, {
+      provider: 'deepseek-account', displayName: fr.deepSeekAccount,
+    }) })).toBeTruthy()
+    expect(controller.store.getSnapshot()).toBe(snapshot)
+  })
+
   it('shows the model directory first and filters by model name or ID', async () => {
     await mountSection()
     fireEvent.click(screen.getByRole('tab', { name: en.modelDirectory }))

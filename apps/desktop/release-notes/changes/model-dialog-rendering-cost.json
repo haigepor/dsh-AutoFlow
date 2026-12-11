@@ -1,0 +1,8 @@
+{
+  "id": "model-dialog-rendering-cost",
+  "category": "improvements",
+  "text": {
+    "en": "Model configuration dialogs use a dimmed backdrop without a second full-screen blur, and opening or closing them reuses unchanged model-directory data.",
+    "zh-CN": "模型配置弹窗改用遮罩区分背景，减少叠加的全屏模糊；打开或关闭时复用未变化的模型目录数据。"
+  }
+}

@@ -110,6 +110,7 @@
   animation: none;
 }
 [role='presentation']:has(> .modelDialog) { --dsw-modal-enter-duration: 0s; }
+[role='presentation']:has(> .modelDialog) > [aria-hidden='true'] { background: var(--dsw-alias-bg-mask-1); }
 .modelDialog::before { background: var(--dsh-settings-surface, var(--dsw-alias-bg-layer-1)); animation: none; }
 .modelDialog * { transition: none; }
 .modelDialogHeader { position: absolute; z-index: 2; top: 20px; right: 24px; display: flex; align-items: center; }

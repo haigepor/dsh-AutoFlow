@@ -1,0 +1,8 @@
+{
+  "id": "commentary-guidance-stage-updates",
+  "category": "improvements",
+  "text": {
+    "en": "Conversation guidance focuses progress messages on task openings and meaningful stage changes, reducing repeated narration of tool operations.",
+    "zh-CN": "对话节奏指引将进度说明集中在任务开场和阶段变化，减少逐条播报工具操作。"
+  }
+}

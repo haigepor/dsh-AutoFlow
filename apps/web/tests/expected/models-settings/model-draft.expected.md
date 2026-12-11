@@ -1,6 +1,7 @@
 - dialog "模型配置":
-  - heading "模型配置" [level=2]
-  - button "关闭"
+  - banner:
+    - heading "模型配置" [level=2]
+    - button "关闭"
   - heading "Compact model" [level=2]
   - paragraph: 设置模型标识、容量与推理能力
   - region "基本信息":
@@ -20,13 +21,13 @@
     - text: 上下文窗口
     - button "上下文窗口说明"
     - textbox "上下文窗口 1":
-      - /placeholder: 256K
+      - /placeholder: 1M
       - text: 128K
     - button "选择上下文窗口 1"
     - text: 最大输出 token 数
     - button "最大输出 token 数说明"
     - textbox "最大输出 token 数 1":
-      - /placeholder: 32K
+      - /placeholder: 128K
     - group "输入类型 1":
       - text: 输入类型
       - button "输入类型说明"
@@ -34,6 +35,18 @@
       - text: 文本
       - checkbox "图片"
       - text: 图片
+  - region "模型能力":
+    - heading "模型能力" [level=3]
+    - checkbox "原生联网搜索"
+    - text: 原生联网搜索
+    - button "原生联网搜索说明"
+    - heading "速度档位 速度档位说明" [level=4]:
+      - text: 速度档位
+      - button "速度档位说明"
+    - checkbox "支持快速（priority）"
+    - text: 支持快速（priority）
+    - checkbox "支持极速（ultrafast）"
+    - text: 支持极速（ultrafast）
   - region "推理设置":
     - heading "推理设置" [level=3]
     - text: 思考强度
@@ -49,5 +62,6 @@
       - button "最高 · max" [pressed]
       - button "新增档位 1": 新增档位
       - button "高级协议映射"
-  - paragraph: 模型设置将随提供商配置一起保存
-  - button "完成"
+  - contentinfo:
+    - paragraph: 模型设置将随提供商配置一起保存
+    - button "完成"

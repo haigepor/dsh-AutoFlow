@@ -1,5 +1,4 @@
 - heading "模型与连接" [level=1]
-- paragraph: 管理提供商、认证方式与模型目录。
 - button "添加模型提供商"
 - tablist "模型设置导航":
   - tab "模型目录"
@@ -8,13 +7,13 @@
 - tabpanel "提供商":
   - heading "提供商 2" [level=2]
   - paragraph: 管理模型提供商的连接和凭证。
-  - article "DeepSeek":
-    - heading "DeepSeek" [level=3]
+  - article "DeepSeek API":
+    - heading "DeepSeek API" [level=3]
     - code: deepseek-official
     - paragraph: 2 个模型
-    - paragraph: API 密钥缺失
-    - button "编辑 DeepSeek (deepseek-official)": 提供商配置
-    - button "清除 DeepSeek (deepseek-official) 配置"
+    - paragraph: 未配置 API 密钥
+    - button "编辑 DeepSeek API (deepseek-official)": 提供商配置
+    - button "清除 DeepSeek API (deepseek-official) 配置"
   - article "Fixture Gateway":
     - heading "Fixture Gateway" [level=3]
     - code: fixture-gateway

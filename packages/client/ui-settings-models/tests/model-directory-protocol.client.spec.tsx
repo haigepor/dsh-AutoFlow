@@ -20,8 +20,8 @@ function mount(settingsNs: string, api?: string, chinese = false) {
       settingsNs, settingsPath: [], active: true }, adapterNs: settingsNs, configured: true, removable: false,
     apiKeyEnv: undefined, credential: undefined }] }
   const copy = chinese ? zh : en
-  return render(<ModelsDirectory state={state} schema={settingsSchema} t={key => copy[key]}
-    onEdit={() => {}} onRemove={() => {}} onRetry={() => {}} removable={() => false} />)
+  return { ...render(<ModelsDirectory state={state} schema={settingsSchema} t={key => copy[key]}
+    onEdit={() => {}} onRemove={() => {}} onRetry={() => {}} removable={() => false} />), state }
 }
 
 it.each([
@@ -60,6 +60,25 @@ it('localizes the new header and unknown protocol without exposing an internal f
     ]
   `)
   expect(within(table).getByText(zh.directoryProtocolUnknown)).toBeTruthy()
+})
+
+it('refreshes models, provider metadata and localized copy when the settings snapshot changes', () => {
+  const { rerender, state } = mount('llm-pi-ai', 'openai-completions')
+  const namespace = state.namespaces.get('llm-pi-ai')!
+  const refreshed: ModelsSettingsState = {
+    ...state,
+    namespaces: new Map([['llm-pi-ai', { ...namespace, value: {
+      api: 'openai-responses', models: [{ id: 'replacement-model', name: 'Replacement' }],
+    }, revision: 1 }]]),
+    rows: state.rows.map(row => ({ ...row, entry: { ...row.entry, displayName: 'Renamed gateway' } })),
+  }
+  rerender(<ModelsDirectory state={refreshed} schema={settingsSchema} t={key => zh[key]}
+    onEdit={() => {}} onRemove={() => {}} onRetry={() => {}} removable={() => false} />)
+  const catalog = screen.getByRole('table', { name: zh.modelDirectory })
+  expect(within(catalog).queryByText('Fixture')).toBeNull()
+  const row = within(catalog).getByRole('row', { name: /Replacement\s*replacement-model/ })
+  expect(within(row).getByText('Renamed gateway')).toBeTruthy()
+  expect(within(row).getByText(zh.protocolOpenAiResponses)).toBeTruthy()
 })
 
 it('reserves the current catalog columns without decorative content during loading', () => {

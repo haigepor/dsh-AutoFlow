@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "version": "0.2.3-alpha.3.20261211.2",
+  "items": [
+    {
+      "id": "commentary-guidance-stage-updates",
+      "category": "improvements",
+      "text": {
+        "en": "Conversation guidance focuses progress messages on task openings and meaningful stage changes, reducing repeated narration of tool operations.",
+        "zh-CN": "对话节奏指引将进度说明集中在任务开场和阶段变化，减少逐条播报工具操作。"
+      }
+    },
+    {
+      "id": "model-dialog-rendering-cost",
+      "category": "improvements",
+      "text": {
+        "en": "Model configuration dialogs use a dimmed backdrop without a second full-screen blur, and opening or closing them reuses unchanged model-directory data.",
+        "zh-CN": "模型配置弹窗改用遮罩区分背景，减少叠加的全屏模糊；打开或关闭时复用未变化的模型目录数据。"
+      }
+    }
+  ]
+}

@@ -16,7 +16,7 @@ export function ModelEditorDialog({ open, onClose, t, children, footer }: {
   children: ReactNode
   footer?: ReactNode
 }): ReactNode {
-  return <Modal open={open} onClose={onClose} title={t('editModel')} headless surface="opaque"
+  return <Modal open={open} onClose={onClose} title={t('editModel')} headless surface="opaque" backdropBlur={false}
     closeOnBackdropClick={false} className={`${styles['editorDialog']} ${styles['modelDialog']}`}>
     <header className={styles['modelDialogHeader']}>
       <h2>{t('editModel')}</h2>

@@ -1,9 +1,9 @@
 - region "添加模型提供商":
   - region "提供商配置":
     - heading "添加模型提供商" [level=1]
-    - paragraph: 连接服务，管理可用模型
+    - text: 连接服务，管理可用模型
     - button "取消"
-    - button "创建提供商" [disabled]
+    - button "创建提供商"
     - tablist "添加方式":
       - tab "第三方模型提供商": 内置提供商
       - tab "自定义模型 API" [selected]: 自定义 API
@@ -24,11 +24,11 @@
         - text: API 密钥 可选
         - textbox "API 密钥":
           - /placeholder: 输入 API 密钥
-      - region "模型目录":
-        - heading "模型目录" [level=3]
+      - region "模型":
+        - heading "模型" [level=3]
         - button "获取可用模型" [disabled]
         - button "添加模型"
-        - table "模型目录":
+        - table "模型":
           - rowgroup:
             - row "模型 / ID 输入与推理 上下文窗口 操作":
               - columnheader "模型 / ID"

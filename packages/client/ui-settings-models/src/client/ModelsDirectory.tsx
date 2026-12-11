@@ -1,5 +1,5 @@
 /** Model-first catalog and provider navigation built from the shared settings snapshot. */
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { focusWithoutRing } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Button, Input, Menu, SegmentedTabs, Tag, Tooltip, IconChevronDownOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular, IconSearchOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DeepSeekModelDraft } from './DeepSeekModelsEditor.tsx'
@@ -55,11 +55,11 @@ export function ModelsDirectory({
   const [filterOpen, setFilterOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   const addTrigger = useRef<HTMLButtonElement>(null)
-  const groups = modelDirectory(state.rows, state.namespaces, schema)
+  const groups = useMemo(() => modelDirectory(state.rows, state.namespaces, schema), [state.rows, state.namespaces, schema])
   const selected = groups.find(group => group.row.entry.provider === provider)
   const selectedId = selected?.row.entry.provider ?? ''
   const needle = query.trim().toLocaleLowerCase()
-  const entries = groups.flatMap(group => group.models.map((model, index) => ({ group, model, index })))
+  const entries = useMemo(() => groups.flatMap(group => group.models.map((model, index) => ({ group, model, index }))), [groups])
   const visible = entries.filter(({ group, model }) => (selectedId === '' || group.row.entry.provider === selectedId)
     && [model['id'], model['name']].some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(needle)))
   const editable = groups.filter(group => group.editable)
