@@ -135,6 +135,7 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
     expandSidebar: vi.fn(),
     useSessions: hook(sessionState([])),
     useSessionStatus: hook(noPendingInteraction),
+    useTitleGenerating: bindSnapshotSelector(createSnapshotStore<ReadonlySet<SessionId>>(new Set())),
     useSessionRetainInfo: () => undefined,
     usePanelInfo,
     useContextMenu: contextMenuHook(),

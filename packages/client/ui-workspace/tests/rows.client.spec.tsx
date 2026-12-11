@@ -28,6 +28,9 @@ const tEn = makeTranslate(en, commonEn) as never
 
 const sid = (id: string) => id as SessionId
 const wid = (id: string) => id as WorkspaceId
+/** A title-refresh hook reporting one fixed generating set (empty by default). */
+const titleGeneratingHook = (ids: readonly SessionId[]) =>
+  <T,>(select: (value: ReadonlySet<SessionId>) => T): T => select(new Set(ids))
 
 /** The row lists and child seats a Session row renders. */
 type RowSlotName =
@@ -54,12 +57,13 @@ function realDoubleClick(el: Element): void {
 }
 
 function SessionNodeItem({ renderSlot = renderNoRowEntries, onRenameRequest = () => {}, renderFactorySlot = renderMenuButton,
-  useContextMenuOpener = select => select(null), useSessionAccess = allowAllAccess.useSessionAccess, ...props }: Omit<
-    SessionNodeItemProps, 'renderSlot' | 'onRenameRequest' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useSessionAccess' | 'useContextMenu'
-  > & Partial<Pick<SessionNodeItemProps, 'renderSlot' | 'onRenameRequest' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useSessionAccess' | 'useContextMenu'>>) {
+  useContextMenuOpener = select => select(null), useSessionAccess = allowAllAccess.useSessionAccess,
+  useTitleGenerating = titleGeneratingHook([]), ...props }: Omit<
+    SessionNodeItemProps, 'renderSlot' | 'onRenameRequest' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useSessionAccess' | 'useContextMenu' | 'useTitleGenerating'
+  > & Partial<Pick<SessionNodeItemProps, 'renderSlot' | 'onRenameRequest' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useSessionAccess' | 'useContextMenu' | 'useTitleGenerating'>>) {
   return <SessionNodeItemComponent {...props} renderSlot={renderSlot} onRenameRequest={onRenameRequest}
     useContextMenu={props.useContextMenu ?? contextMenuHook()} renderFactorySlot={renderFactorySlot}
-    useContextMenuOpener={useContextMenuOpener} useSessionAccess={useSessionAccess} />
+    useContextMenuOpener={useContextMenuOpener} useSessionAccess={useSessionAccess} useTitleGenerating={useTitleGenerating} />
 }
 
 // Direct header specs hold every access answer unless the case refuses one.
@@ -451,6 +455,23 @@ describe('workspace browser rows', () => {
     geometry(189, 180)
     fireEvent.pointerEnter(row)
     expect(marquee()).toEqual(['', '9px', '300ms'])
+  })
+
+  it('sweeps the title with the shared shimmer only while its refresh is pending', () => {
+    const node: SessionNode = {
+      id: sid('refreshing'), title: 'Title under refresh', blank: false,
+      running: false, runningSubagentCount: 0, completed: false, failed: false, updatedAt: 0,
+      pinned: false, archived: false,
+    }
+    const view = render(<SessionNodeItem node={node} currentId={undefined} now={0} onOpen={vi.fn()} t={t} />)
+    expect(view.container.querySelector('[data-shimmer="true"]')).toBeNull()
+    view.rerender(
+      <SessionNodeItem node={node} currentId={undefined} now={0} onOpen={vi.fn()} t={t}
+        useTitleGenerating={titleGeneratingHook([node.id])} />,
+    )
+    const shimmer = view.container.querySelector('[data-shimmer="true"]')
+    expect(shimmer).not.toBeNull()
+    expect(shimmer?.textContent).toBe(node.title)
   })
 
   it('keeps a title marqueed while its context menu owns the hover highlight', () => {

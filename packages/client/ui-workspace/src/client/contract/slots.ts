@@ -296,6 +296,8 @@ export type WorkspaceBrowserInjected = {
     shortcuts: HostObservable<readonly ShortcutCatalogEntry[]>
     /** Pending gestures drive immediate sidebar feedback without changing Host facts. */
     workspaceActivity: HostObservable<WorkspaceActivity>
+    /** Sessions with one pending explicit title refresh; their row title shimmers while set. */
+    titleGenerating: HostObservable<ReadonlySet<SessionId>>
   }
   /** Open the browser search and focus its input. */
   requestSearch: () => void

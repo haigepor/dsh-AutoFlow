@@ -17,7 +17,7 @@ import {
   IconFolderCloseRegular, IconFolderOpenRegular,
   IconNewChatOutlineRegular, IconPinFillRegular,
   IconTriangleRightFillRegular, IconTrashOutlineRegular, IconUnarchiveOutlineRegular,
-  MarqueeText, useHoverMarquee, Menu, relativeTime, StateDot, Tooltip, useRowDragPreview,
+  MarqueeText, TextShimmer, useHoverMarquee, Menu, relativeTime, StateDot, Tooltip, useRowDragPreview,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -546,7 +546,7 @@ export function SearchResultItem({
  */
 export function SessionNodeItem({
   node, currentId, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenuOpener,
-  useContextMenu, onReveal, drag, home, useSessionAccess, t,
+  useContextMenu, onReveal, drag, home, useSessionAccess, useTitleGenerating, t,
 }: {
   useContextMenu: WorkspaceBrowserProps['useContextMenu']
   renderFactorySlot: WorkspaceBrowserProps['renderFactorySlot']
@@ -564,7 +564,7 @@ export function SessionNodeItem({
   /** Host account home; POSIX home-rooted hover paths display as `~`. */
   home?: string | undefined
   t: RowTranslate
-} & Pick<WorkspaceBrowserProps, 'useSessionAccess'> & PropsRenderSlots<
+} & Pick<WorkspaceBrowserProps, 'useSessionAccess' | 'useTitleGenerating'> & PropsRenderSlots<
   | 'sidebar.workspaces.session.row.action'
   | 'sidebar.session.row.trailing'
   | 'sidebar.session.row.leading'
@@ -573,6 +573,7 @@ export function SessionNodeItem({
   const { getTriggerProps } = useContextMenu()
   const row = node
   const title = displayTitle(node, t)
+  const titleGenerating = useTitleGenerating(ids => ids.has(node.id))
   const selected = node.id === currentId
   const statuses = sessionStatuses(node, t)
   const primaryStatus = statuses[0]
@@ -683,7 +684,9 @@ export function SessionNodeItem({
             onRenameRequest(node.id, row.title)
           }}
       >
-        {title}
+        {titleGenerating
+          ? <TextShimmer active className={css.titleShimmer}>{title}</TextShimmer>
+          : title}
       </MarqueeText>
       {/* Blank rows have no first prompt, so neither trailing details nor
           actions for existing content are available. */}

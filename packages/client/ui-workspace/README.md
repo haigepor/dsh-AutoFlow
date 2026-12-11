@@ -27,7 +27,7 @@ This package lets users browse grouped or flat Session lists, choose a Workspace
 <a id="use-this-package"></a>
 ## Use this package
 
-The Session menu offers Regenerate title. Its pending state survives menu remounts, prevents duplicate dispatch, retains the current title until success, and reports localized sanitized failures.
+The Session menu offers Regenerate title. Its pending state survives menu remounts, prevents duplicate dispatch, retains the current title until success, and reports localized sanitized failures. While a refresh is pending, the row title sweeps with the shared text shimmer so the update is visible in place.
 
 Use the sidebar to browse Workspaces and their Sessions, reorder them, and start new ones. Use the picker in the Session Intent hero to choose a Workspace for a new Session. **Search workspaces** appears above the list when the picker has at least two Workspaces. Opening with a mouse or keyboard focuses the field. On touch, tap the field to search. Every search term must match the displayed name or directory path. Names also match fuzzily from word starts. Search ignores case, character width, and diacritics. Results rank name prefixes, name substrings, fuzzy names, then path substrings. Press Enter in the field to choose the first available result. Delete the search text to restore the full list. Escape closes the picker even when the field has text. The next opening starts with an empty query. The list shows up to six rows at once and scrolls to show the rest. **Add workspace** stays below the list when available. Picker entries that share a name also show the shortest trailing path that tells each apart, and hovering one shows its full path.
 

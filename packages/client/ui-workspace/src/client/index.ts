@@ -414,7 +414,8 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     closeAddWorkspace: shortcutControls.closeAdd,
     setDirectoryBusy: shortcutControls.directoryBusy,
     hooks: { workspaceActionRequest, contextMenuOpener: ctx.contextMenus.opener, directoryFlow: browserFlowSource, hostInfo,
-      workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog, workspaceActivity: uiWorkspace.activity },
+      workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog, workspaceActivity: uiWorkspace.activity,
+      titleGenerating },
   })
   ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: WORKSPACE_OPENING_PANEL_ID, locale: NS }, OpeningWorkspace))
   const pickerInjected = (directoryFlow: HostObservable<boolean>) => (): WorkspacePickerInjected => ({

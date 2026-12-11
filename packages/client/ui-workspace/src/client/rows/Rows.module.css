@@ -201,6 +201,12 @@
   font-weight: 500;
 }
 
+/* While an explicit refresh runs, the row title keeps its cell styling and a
+   theme-token highlight sweeps it through the shared TextShimmer overlay. */
+.titleShimmer {
+  max-width: 100%;
+}
+
 .renameInput {
   min-width: 0;
   font-size: 14px;

@@ -255,7 +255,7 @@ type SessionTreeProps = Pick<
   WorkspaceBrowserProps,
   'useSessionStatus' | 'startSession' | 'open' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'
   | 'insertWorkspaceBefore' | 't' | 'usePanelInfo'
-  | 'useRemoteAccess' | 'useSessionAccess' | 'useWorkspaceAccess'
+  | 'useRemoteAccess' | 'useSessionAccess' | 'useWorkspaceAccess' | 'useTitleGenerating'
 > & PropsRenderSlots<
   | 'sidebar.workspaces.session.row.action'
   | 'sidebar.session.row.trailing'
@@ -322,6 +322,7 @@ function SessionTree({
   list, useSessionStatus, startSession, open, workspaces, ungroupedSessionIds,
   rowState, onLeaveArchivedOnly,
   workspaceReady, creatingWorkspaceIds, animationResetKey, usePanelInfo, useRemoteAccess, useSessionAccess, useWorkspaceAccess,
+  useTitleGenerating,
   onArchiveRequest, onDismissRequest, onSessionRenameRequest,
   renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu,
   insertWorkspaceBefore,
@@ -680,6 +681,7 @@ function SessionTree({
               drag={dragProps}
               home={home}
               useSessionAccess={useSessionAccess}
+              useTitleGenerating={useTitleGenerating}
               t={t}
             />
           )
@@ -758,6 +760,7 @@ function SessionTree({
                       : undefined}
                     home={home}
                     useSessionAccess={useSessionAccess}
+                    useTitleGenerating={useTitleGenerating}
                     t={t}
                   />
                 ))}
@@ -819,12 +822,13 @@ function SessionTree({
 /** The flat "In one list" body: every session is one draggable top-level row. */
 function FlatList({
   list, sessionIds, rowState, onLeaveArchivedOnly, useSessionStatus, useSessionAccess, open, onSessionRenameRequest,
-  usePanelInfo, setSessionOrder, workspaceReady, animationResetKey,
+  usePanelInfo, setSessionOrder, workspaceReady, animationResetKey, useTitleGenerating,
   revealSessionId, onSessionRevealed, renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu, home, t,
 }: Pick<
   SessionTreeProps,
   | 'useSessionStatus'
   | 'useSessionAccess'
+  | 'useTitleGenerating'
   | 'open'
   | 'onSessionRenameRequest'
   | 'renderSlot'
@@ -896,6 +900,7 @@ function FlatList({
                 ? () => { onSessionRevealed(node.id) }
                 : undefined}
               useSessionAccess={useSessionAccess}
+              useTitleGenerating={useTitleGenerating}
               drag={{
                 start: () => {
                   dropCommitted.current = false
@@ -1059,6 +1064,7 @@ export function WorkspaceBrowser({
   useSessions,
   useSessionStatus,
   useSessionAccess,
+  useTitleGenerating,
   useWorkspaceAccess,
   useWorkspaces,
   useStore,
@@ -1566,6 +1572,7 @@ export function WorkspaceBrowser({
             ? (
               <FlatList
                 useSessionAccess={useSessionAccess}
+                useTitleGenerating={useTitleGenerating}
                 usePanelInfo={usePanelInfo}
                 list={list}
                 sessionIds={orderedFlatSessionIds}
@@ -1589,6 +1596,7 @@ export function WorkspaceBrowser({
             : (
               <SessionTree
                 useSessionAccess={useSessionAccess}
+                useTitleGenerating={useTitleGenerating}
                 useWorkspaceAccess={useWorkspaceAccess}
                 usePanelInfo={usePanelInfo}
                 list={list}
