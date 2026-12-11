@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import type { CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import type { OAuthCredential } from '@earendil-works/pi-ai'
-import { accountUsageSchema, authFailureCodeSchema, type AuthFailureCode } from '../../shared/accounts.ts'
+import { accountUsageSchema, authFailureCodeSchema, resetUseRecordSchema, type AuthFailureCode } from '../../shared/accounts.ts'
 import { createHash } from 'node:crypto'
 
 const accountSchema = z.object({
@@ -11,7 +11,10 @@ const accountSchema = z.object({
   userId: z.string().optional(), subscriptionUntil: z.number().finite().optional(), lastRefreshAt: z.number().finite().optional(),
   authFailure: z.object({ credentialTag: z.string().regex(/^[a-f0-9]{64}$/), code: authFailureCodeSchema, at: z.number().finite() }).optional(),
   lastUsage: accountUsageSchema.optional(),
-  enabled: z.boolean(), allowCredits: z.boolean().default(true), priority: z.number().int().min(-1000).max(1000).default(0), revision: z.number().int().positive(), createdAt: z.number().finite(), updatedAt: z.number().finite(), metadataAt: z.number().finite().optional(),
+  enabled: z.boolean(), allowCredits: z.boolean().default(true), autoResetWeek: z.boolean().default(false), autoResetExpiring: z.boolean().default(false),
+  autoResetSpent: z.object({ until: z.number().finite(), at: z.number().finite(), windows: z.number().int().nonnegative() }).optional(),
+  resetsUsed: z.array(resetUseRecordSchema).optional(),
+  priority: z.number().int().min(-1000).max(1000).default(0), revision: z.number().int().positive(), createdAt: z.number().finite(), updatedAt: z.number().finite(), metadataAt: z.number().finite().optional(),
   credential: z.object({ type: z.literal('oauth'), access: z.string().min(1), refresh: z.string().min(1), expires: z.number().finite(),
     accountId: z.string().min(1), idToken: z.string().optional() }),
 })

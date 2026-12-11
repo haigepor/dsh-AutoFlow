@@ -9,7 +9,7 @@ import type {
   SaveImageAttachment,
   StoredImageAttachment,
 } from '@deepseek-ai/dsh-attachment'
-import LlmRuntime, { createToolResultMessage, createUserMessage, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, type ReasoningEffortId, userAgent } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { createToolResultMessage, createUserMessage, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, type ReasoningEffortId, type ServiceTierId, userAgent } from '@deepseek-ai/dsh-llm'
 import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
@@ -1326,4 +1326,46 @@ it.each([
   expect(read.mock.calls[0]?.[1]).toEqual(expected)
   expect(JSON.stringify(server.requests[0])).toContain(`${expected.width}x${expected.height}`)
   expect(ref).toMatchObject({ width: 1146, height: 3657 })
+})
+
+it('exposes configured serviceTiers on OpenAI-compatible routes and injects wire service_tier', async () => {
+  const server = await mockServer([
+    { events: textEvents },
+    { events: textEvents },
+  ])
+  const ctx = await harness(server.url, {
+    api: 'openai-completions',
+    models: [{
+      id: 'gpt-5.4',
+      name: 'GPT-5.4',
+      serviceTiers: ['default', 'priority', 'ultrafast'],
+      defaultServiceTier: 'priority',
+    }],
+  })
+  onTestFinished(() => ctx.fiber.dispose())
+
+  const info = await ctx.llm.resolveModelInfo('deepseek', 'gpt-5.4')
+  expect(info.serviceTiers).toEqual({
+    tiers: [
+      { id: brandString<ServiceTierId>('default'), name: 'default' },
+      { id: brandString<ServiceTierId>('priority'), name: 'priority' },
+      { id: brandString<ServiceTierId>('ultrafast'), name: 'ultrafast' },
+    ],
+    defaultTier: brandString<ServiceTierId>('priority'),
+  })
+
+  for await (const _chunk of ctx.llm.stream({
+    provider: 'deepseek',
+    model: 'gpt-5.4',
+    messages: [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })],
+  })) { /* drain */ }
+  expect((server.requests[0] as Record<string, unknown>)['service_tier']).toBe('priority')
+
+  for await (const _chunk of ctx.llm.stream({
+    provider: 'deepseek',
+    model: 'gpt-5.4',
+    serviceTier: brandString<ServiceTierId>('default'),
+    messages: [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })],
+  })) { /* drain */ }
+  expect((server.requests[1] as Record<string, unknown>)['service_tier']).toBeUndefined()
 })

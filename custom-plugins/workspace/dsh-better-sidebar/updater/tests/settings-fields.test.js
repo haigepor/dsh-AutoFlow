@@ -48,7 +48,8 @@ test('built-in editor uses labeled shared inputs and external renderers remain a
   const { SettingsBody, inputs } = fixture()
   const writes = []
   const prefs = { pluginSettings: { editor: { openWith: { sshHost: 'saved-host', customEditors: [], pinned: [] } } } }
-  const props = { prefs, feature: { id: 'editor', settings: { render: () => React.createElement('span', null, 'Official unstyled form') } }, editor: true, onPluginWrite: (key, value) => writes.push([key, value]) }
+  const labels = { opening: 'Opening behavior', exclusions: 'Exclusion rules', editors: 'Editors', details: 'Details', template: 'URL template' }
+  const props = { prefs, labels, feature: { id: 'editor', settings: { render: () => React.createElement('span', null, 'Official unstyled form') } }, editor: true, onPluginWrite: (key, value) => writes.push([key, value]) }
   const html = renderToStaticMarkup(React.createElement(SettingsBody, props))
   assert.match(html, /data-shared-input="true"/)
   assert.doesNotMatch(html, /Official unstyled form/)
@@ -58,4 +59,26 @@ test('built-in editor uses labeled shared inputs and external renderers remain a
   assert.equal(writes[0][1].sshHost, 'new-host')
   const external = renderToStaticMarkup(React.createElement(SettingsBody, { ...props, editor: false, feature: { id: 'extension', settings: { render: () => React.createElement('span', null, 'External custom form') } } }))
   assert.match(external, /External custom form/)
+})
+
+test('file settings group opening, exclusion and editor controls while keeping long explanations available', () => {
+  const { SettingsBody } = fixture()
+  const labels = { opening: 'Opening behavior', exclusions: 'Exclusion rules', editors: 'Editors', details: 'Details', template: 'URL template' }
+  const props = {
+    editor: true, labels,
+    prefs: { editorExplorer: true, explorerExclude: ['node_modules'], pluginSettings: { editor: { openWith: { sshHost: '', customEditors: [{ id: 'fixture', name: 'A long custom editor name', urlTemplate: 'custom://file/{path}', isVscodeFamily: true }], pinned: [] } } } },
+    feature: { id: 'editor', settings: {
+      toggles: [{ key: 'editorExplorer', type: 'select', title: 'File open behavior', options: [{ value: true, title: 'Merged' }] }, { key: 'explorerExclude', type: 'patterns', title: 'Exclude patterns', desc: 'Exclude matches from the file tree' }],
+      pluginToggles: [{ key: 'openWithAlwaysShowPlugin', title: 'Plugin opening targets', desc: 'Host and plugin opening targets can coexist' }],
+      render: () => null,
+    } },
+    onPluginWrite: () => {},
+  }
+  const html = renderToStaticMarkup(React.createElement(SettingsBody, props))
+  assert.deepEqual([...html.matchAll(/<section[^>]+aria-label="([^"]+)"/g)].map(match => match[1]), ['Opening behavior', 'Exclusion rules', 'Editors'])
+  assert.match(html, /<summary>Details<\/summary><p>Host and plugin opening targets can coexist<\/p>/)
+  assert.doesNotMatch(html, /<details[^>]+open/)
+  assert.match(html, /node_modules/)
+  assert.match(html, /aria-label="URL template"/)
+  assert.match(html, /value="custom:\/\/file\/\{path\}"/)
 })

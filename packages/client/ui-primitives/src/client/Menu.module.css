@@ -362,6 +362,27 @@
   outline: none;
 }
 
+/* Warning row: amber text/icon/check with warm hover fill for elevated-risk selections. */
+.warning {
+  color: var(--dsw-alias-state-warn-label);
+}
+
+.warning .itemIcon,
+.warning .check {
+  color: var(--dsw-alias-state-warn-label);
+}
+
+@media (hover: hover) {
+  .warning:hover:not(:disabled):not([aria-disabled='true']) {
+    background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);
+  }
+}
+
+.warning:focus-visible:not(:disabled) {
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);
+  outline: none;
+}
+
 /* Heading row: non-interactive small grey text, padding aligned with items. */
 .label {
   padding: 6px 8px;

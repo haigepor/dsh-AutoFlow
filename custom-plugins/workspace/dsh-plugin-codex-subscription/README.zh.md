@@ -38,7 +38,7 @@ AutoFlow 将本包作为可选安装依赖分发，各默认 profile 均不启�
 
 每次生图发起后，在对应的工具过程位置显示一个折叠行。行头显示任务状态、已保存张数和原调用的详情入口。展开后加载预览，点击已保存的图片可打开本会话图库。常规结果查询在原位置更新任务。过程摘要显示当前生图状态，生成期间轮换本地化提示。后台标签页暂停提示计时，开启减少动态效果时关闭淡入淡出。展开进行中的任务可查看预估进度，重新打开历史图片时显示预览加载状态。后续记录和后台确认的结束状态优先于进行中快照，部分完成或结果待确认时仍保留已保存图片。离开页面后，已受理的生成任务继续执行。重载图片会读取已保存内容。
 
-模型 provider 为 `autoflow-codex`，发布 `options.catalog` 中明确选择的文字模型；能力和可用账号仍以账号发现结果为准。生图模型使用图片 API。已安装原生目录仅为已知 ID 补充服务端省略的字段。本包不注册供应商页面或登录按钮。
+模型 provider 为 `autoflow-codex`，发布 `options.catalog` 中明确选择的文字模型；能力和可用账号仍以账号发现结果为准。发现结果支持时，文字条目可将 `serviceTier` 设为 `default`、`priority` 或 `ultrafast`。该选择作为模型默认值，Session 可单独覆盖；派发时排除不支持所选档位的账号。生图模型使用图片 API。已安装原生目录仅为已知 ID 补充服务端省略的字段。本包不注册供应商页面或登录按钮。
 
 本地中转默认关闭，地址为 `127.0.0.1:3426`。即使在 loopback 上也需要可独立撤销的网关密钥。`gateway-create` 仅在创建时返回密钥；账号 OAuth token 不进入管理响应。
 
@@ -68,6 +68,7 @@ MCP 同时接受 `/mcp/magpie/image`、Magpie 的 `reference_images` 和 `genera
 | `login-start`、`login-status`、`login-complete`、`login-cancel` | 浏览器授权地址、安全状态、回调提交与取消 |
 | `account-list`、`account-update`、`account-remove`、`model-list` | 安全账号信息、带 revision 的修改及模型发现 |
 | `account-status`、`account-quota`、`account-refresh` | 完整账号状态、last-good 额度或显式刷新额度及模型 |
+| `account-use-reset` | 带 revision 校验，消耗一张可用额度重置卡 |
 | `model-routes` | 完整能力组、稳定 ID、上游模型 ID 及可用账号键 |
 | `model-catalog`、`model-catalog-save` | 明确选择的文字／生图模型及发现候选；带 revision 的保存 |
 | `configure`、`snapshot` | 带 revision 的配置修改及有界状态 |
@@ -88,11 +89,11 @@ MCP 同时接受 `/mcp/magpie/image`、Magpie 的 `reference_images` 和 `genera
 
 Host 插件注入 `codexSubscription` 后，可调用 `accounts.getAccountStatus(accountKey)`、`accounts.getAccountQuota(accountKey)`、`accounts.refreshAccount(accountKey, signal)`、`accounts.modelRoutes()`，以及原有登录、账号修改、模型发现和图片方法。状态／额度默认本地读取；传入 `{ fresh: true, signal }` 会显式刷新额度及模型，绕过 TTL 并合并并发刷新。管理 action 接收 `{ accountKey, fresh? }`，其中 `account-refresh` 只接收 `{ accountKey }`。`requestResponses(body, signal)` 的响应体必须消费或取消；`protocolStatus()` 读取本地传输／版本状态。
 
-`auth.state` 为 `ready`、`refreshing`、`refresh-required` 或 `needs-login`。终止型刷新拒绝按凭据代次持久保存，直到成功刷新或重新授权；网络／5xx 失败仍可重试，旧拒绝不能撤销新凭据。额度包含 credits、allowed／held 状态、消费上限、窗口时长／重置及可用 reset 数量和可选到期时间。`status`、`freshness`、`lastSuccessfulAt`、`attemptedAt` 和安全 `errorCode` 区分 last-good 值与读取失败。reset 明细只读，插件不会自动消耗 reset。
+`auth.state` 为 `ready`、`refreshing`、`refresh-required` 或 `needs-login`。终止型刷新拒绝按凭据代次持久保存，直到成功刷新或重新授权；网络／5xx 失败仍可重试，旧拒绝不能撤销新凭据。额度包含 credits、allowed／held 状态、消费上限、窗口时长／重置及可用 reset 数量和可选到期时间。`status`、`freshness`、`lastSuccessfulAt`、`attemptedAt` 和安全 `errorCode` 区分 last-good 值与读取失败。读取额度不会消耗重置卡。`account-use-reset` 显式消耗一张可用卡，并报告上游结果。
 
 Plus、Pro 和 Business 共用 OAuth 和动态发现，套餐名不代表固定额度或生图权限。可空字段保留有效窗口。Business 工作区超额使用必须明确尚有组织额度，且没有消费／所有者限制；Team 与 `self_serve_business_prolite` 保留 reserve 规则。`credits.usable` 对齐 Magpie 的积分续用提示：不限额，或报告有积分且余额为正／未知。明确的非正余额取消提示；上游 held 状态与用户 `allowCredits` 保持独立。HTTP、超时和响应解析失败使用不同 `errorCode` 和可选 HTTP `errorStatus`，不返回原始上游消息。
 
-`account-update` 通过 revision 修改 `allowCredits`，默认值为 `true`，与 Magpie 一致。设为 `false` 时，已知耗尽且未重置的窗口会阻止文本派发，轮询失败、字段缺失和重启均保留保护。额度轮询及 HTTP／WS 实时观察通过 Home credential provider 持久保存，关闭时等待写入完成。上游 held／工作区超额规则也参与文本调度。有效 `Retry-After-Ms` 优先于 `Retry-After` 秒数及 HTTP 日期，可延长分操作冷却，不缩短已有等待；安全重试／请求信息贯穿原生错误、图片任务存储及本地 HTTP 错误。
+`account-update` 通过 revision 修改 `allowCredits`，默认值为 `true`，与 Magpie 一致；`autoResetWeek` 和 `autoResetExpiring` 均需主动开启，默认 `false`。周额度策略可在消耗付费积分前重置已耗尽的周额度；禁用积分时，仅在没有可用账号后尝试重置。临期策略仅在成功读取最新额度且已有额度消耗时使用即将到期的重置卡。每个账号的重置操作串行执行；重置成功但使用记录无法保存时报告失败，在补写记录成功前阻止继续消耗。将 `allowCredits` 设为 `false` 时，已知耗尽且未重置的窗口会阻止文本派发，轮询失败、字段缺失和重启均保留保护。额度轮询及 HTTP／WS 实时观察通过 Home credential provider 持久保存，关闭时等待写入完成。上游 held／工作区超额规则也参与文本调度。有效 `Retry-After-Ms` 优先于 `Retry-After` 秒数及 HTTP 日期，可延长分操作冷却，不缩短已有等待；安全重试／请求信息贯穿原生错误、图片任务存储及本地 HTTP 错误。
 
 共享请求定义由 [management.ts](src/shared/management.ts) 管理。access、refresh 和 ID token 仅保存在 Host credentials；模型可见的原生图片工具不提供账号或网关管理能力。
 

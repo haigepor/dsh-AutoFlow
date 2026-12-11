@@ -7,6 +7,17 @@ export const authFailureCodeSchema = z.enum(['INVALID_GRANT', 'TOKEN_REVOKED', '
 export type AuthFailureCode = z.infer<typeof authFailureCodeSchema>
 
 const quotaWindow = z.object({ usedPercent: z.number().finite(), resetAt: z.number().finite().optional(), windowSeconds: z.number().positive().optional() })
+/** One recorded consumption of a Codex rate-limit reset credit. */
+export const resetUseRecordSchema = z.object({
+  at: z.number().finite(),
+  why: z.enum(['hand', 'week', 'expiring']),
+  windows: z.number().int().nonnegative(),
+})
+/** Safe reset consumption result returned to the authenticated settings UI. */
+export const resetOutcomeSchema = z.object({
+  code: z.string().min(1).max(64),
+  windows: z.number().int().nonnegative(),
+})
 /** Last successful quota values retain independent attempt and freshness metadata. */
 export const accountUsageSchema = z.object({
   status: z.enum(['ready', 'error']), freshness: z.enum(['fresh', 'stale', 'unknown']), fetchedAt: z.number(), attemptedAt: z.number().optional(), lastSuccessfulAt: z.number().optional(),
@@ -15,7 +26,7 @@ export const accountUsageSchema = z.object({
   plan: z.string().optional(), primary: quotaWindow.optional(), secondary: quotaWindow.optional(), allowed: z.boolean().optional(),
   credits: z.object({ hasCredits: z.boolean().optional(), unlimited: z.boolean().optional(), balance: z.string().optional(), overageLimitReached: z.boolean().optional(), usable: z.boolean().optional() }).optional(),
   spendControlReached: z.boolean().optional(), limitReason: z.string().optional(),
-  resetCredits: z.object({ availableCount: z.number().int().nonnegative(), earliestExpiresAt: z.number().optional() }).optional(),
+  resetCredits: z.object({ availableCount: z.number().int().nonnegative(), earliestExpiresAt: z.number().optional(), expiries: z.array(z.number().nullable()).optional() }).optional(),
   held: z.boolean().optional(), heldReason: z.enum(['usage-limit', 'workspace-limit', 'spending-limit']).optional(),
 })
 
@@ -35,7 +46,9 @@ export const accountViewSchema = z.object({
   accountKey: z.string(), accountId: z.string(), label: z.string(), email: z.string().optional(), userId: z.string().optional(),
   identityStatus: z.enum(['identified', 'legacy']), plan: z.string().optional(), claimPlan: z.string().optional(), planSource: z.enum(['usage', 'token', 'unknown']),
   planUpdatedAt: z.number().optional(), workspace: z.string().optional(), subscriptionUntil: z.number().optional(),
-  enabled: z.boolean(), allowCredits: z.boolean(), priority: z.number(), revision: z.number(), createdAt: z.number(), updatedAt: z.number(),
+  enabled: z.boolean(), allowCredits: z.boolean(), autoResetWeek: z.boolean().default(false), autoResetExpiring: z.boolean().default(false),
+  resetsUsed: z.array(resetUseRecordSchema).optional(),
+  priority: z.number(), revision: z.number(), createdAt: z.number(), updatedAt: z.number(),
   expiresAt: z.number(), tokenExpiresAt: z.number(), metadataAt: z.number(), lastRefreshAt: z.number().optional(),
   auth: z.object({ state: z.enum(['ready', 'refreshing', 'refresh-required', 'needs-login', 'unknown']), errorCode: authFailureCodeSchema.optional(), changedAt: z.number().optional() }),
   cooldowns: z.partialRecord(z.enum(['text', 'image', 'models', 'usage']), z.number()),
@@ -46,3 +59,7 @@ export const accountViewSchema = z.object({
 export type AccountView = z.infer<typeof accountViewSchema>
 /** Quota success and last-attempt status are separate so transient failures cannot restore spent allowance. */
 export type AccountUsage = z.infer<typeof accountUsageSchema>
+/** One durable record of a manually or automatically spent rate-limit reset. */
+export type ResetUseRecord = z.infer<typeof resetUseRecordSchema>
+/** Outcome of attempting to spend one Codex rate-limit reset credit. */
+export type ResetOutcome = z.infer<typeof resetOutcomeSchema>

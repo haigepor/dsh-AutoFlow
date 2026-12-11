@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SkillManagementSnapshot, SkillDirectoryId, ManagedSkillId } from '@deepseek-ai/dsh-skill-manager/types'
@@ -112,19 +112,29 @@ function fixture() {
     } as SkillSettingsProps,
   }
 }
-it('renders the shared illustration and controls the exact skill copy', () => {
+it('renders the compact intro and controls the exact skill copy', () => {
   const { props, operations } = fixture()
-  const { container } = render(<SkillSettings {...props} />)
-  expect(container.querySelector('img')?.getAttribute('src')).toContain('skills-reading-whale-maid-v1.webp')
+  render(<SkillSettings {...props} />)
   expect(screen.getByRole('heading', { name: 'Skills技能' })).toBeTruthy()
   fireEvent.click(screen.getByRole('switch', { name: '启用 demo' }))
   expect(operations.setEnabled).toHaveBeenCalledWith('demo', false, '')
 })
-it('reads full instructions and directory members inside one dialog', () => {
+it('keeps skill details closed while a configuration write is in progress', () => {
+  const { props } = fixture()
+  props.actions.busy(true)
+  render(<SkillSettings {...props} />)
+  const opener = screen.getByRole('button', { name: '查看 demo' })
+  fireEvent.click(opener)
+  expect(screen.queryByRole('heading', { name: 'demo' })).toBeNull()
+  act(() => { props.actions.busy(false) })
+  fireEvent.click(opener)
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Skills技能' }))
+})
+it('reads full instructions and directory members inside an inline subpage', () => {
   const { props } = fixture()
   render(<SkillSettings {...props} />)
   fireEvent.click(screen.getByRole('button', { name: '查看 demo' }))
-  expect(screen.getByRole('dialog', { name: 'demo' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'demo' })).toBeTruthy()
   expect(screen.queryByRole('complementary', { name: '目录结构' })).toBeNull()
   expect(screen.queryByRole('button', { name: '查看完整详情' })).toBeNull()
   expect(screen.getByText('完整技能正文')).toBeTruthy()
@@ -133,9 +143,16 @@ it('reads full instructions and directory members inside one dialog', () => {
   expect(screen.getAllByRole('button', { name: '取消' })).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
   fireEvent.click(screen.getByRole('tab', { name: '目录结构' }))
-  expect(screen.getByRole('dialog', { name: 'demo' })).toBeTruthy()
-  expect(screen.getByRole('heading', { name: 'Skills技能' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'demo' })).toBeTruthy()
   expect(screen.getByRole('complementary', { name: '目录结构' }).textContent).toContain('check.js')
+  fireEvent.click(screen.getByRole('button', { name: 'Skills技能' }))
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '查看 demo' }))
+  fireEvent.click(screen.getByRole('button', { name: '查看 demo' }))
+  const back = screen.getByRole('button', { name: 'Skills技能' })
+  expect(document.activeElement).toBe(back)
+  fireEvent.keyDown(back, { key: 'Escape' })
+  expect(screen.queryByRole('heading', { name: 'demo' })).toBeNull()
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '查看 demo' }))
 })
 it('chooses a workspace and model before preparing an AI skill-authoring chat', async () => {
   const { props, operations } = fixture()

@@ -29,6 +29,7 @@ export function SubscriptionModels({ catalog, catalogStatus, catalogError, busy,
   const [modelOpen, setModelOpen] = useState(false), [makeDefault, setMakeDefault] = useState(false)
   const [editing, setEditing] = useState<SubscriptionCatalogEntry | null>(null)
   const [nativeWebSearch, setNativeWebSearch] = useState<boolean | undefined>()
+  const [serviceTier, setServiceTier] = useState<'default' | 'priority' | 'ultrafast' | undefined>()
   const [pending, setPending] = useState<readonly SubscriptionCatalogEntry[]>([])
   const [pendingDefault, setPendingDefault] = useState<string | undefined>()
   const [imageDirty, setImageDirty] = useState(false)
@@ -41,8 +42,19 @@ export function SubscriptionModels({ catalog, catalogStatus, catalogError, busy,
   const keyOf = (entry: Pick<SubscriptionCatalogEntry, 'kind' | 'id'>): string => `${entry.kind}:${entry.id}`
   const validId = (value: string): boolean => /^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,255}$/.test(value)
   const candidate = catalog?.candidates.find(model => model.id === modelId)
+  const offeredTiers = (tiers: readonly string[] | undefined): readonly ('default' | 'priority' | 'ultrafast')[] => {
+    if (tiers === undefined) return []
+    const hasUltra = tiers.includes('ultrafast')
+    const hasFast = tiers.includes('priority') || hasUltra
+    if (!hasFast) return []
+    return hasUltra ? ['default', 'priority', 'ultrafast'] : ['default', 'priority']
+  }
+  const tierLabel = (tier: 'default' | 'priority' | 'ultrafast'): string =>
+    t(tier === 'ultrafast' ? 'subscriptionSpeedUltrafast' : tier === 'priority' ? 'subscriptionSpeedPriority' : 'subscriptionSpeedStandard')
+  const candidateTiers = offeredTiers(candidate?.serviceTiers)
   const formEntry: SubscriptionCatalogEntry = { kind, id: modelId.trim(), name: name.trim(),
-    ...kind !== 'text' || nativeWebSearch === undefined ? {} : { nativeWebSearch } }
+    ...kind !== 'text' || nativeWebSearch === undefined ? {} : { nativeWebSearch },
+    ...kind !== 'text' || serviceTier === undefined || serviceTier === 'default' ? {} : { serviceTier } }
   const duplicate = catalog?.entries.some(entry => keyOf(entry) === keyOf(formEntry)
     && (editing === null || keyOf(entry) !== keyOf(editing))) === true
     || pending.some(entry => keyOf(entry) === keyOf(formEntry))
@@ -59,11 +71,13 @@ export function SubscriptionModels({ catalog, catalogStatus, catalogError, busy,
   const availableText = catalog?.candidates.filter(model => validId(model.id) && !catalog.entries.some(entry => entry.kind === 'text' && entry.id === model.id)) ?? []
   const edit = (entry: SubscriptionCatalogEntry): void => {
     setNativeWebSearch(entry.nativeWebSearch)
+    setServiceTier(entry.serviceTier)
     setEditing(entry); setKind(entry.kind); setModelId(entry.id); setName(entry.name)
     setMakeDefault(false); setImageDirty(false); setModelOpen(false); setCustomImage(false)
   }
   const chooseKind = (value: 'text' | 'image'): void => {
     setNativeWebSearch(undefined)
+    setServiceTier(undefined)
     setKind(value); setEditing(null); setModelOpen(false); setCustomImage(false); setMakeDefault(false); setImageDirty(false)
     const initial = value === 'image' && !catalog?.entries.some(entry => entry.kind === 'image' && entry.id === catalog.defaultImageModel) ? catalog?.defaultImageModel ?? '' : ''
     setModelId(initial); setName(initial)
@@ -78,7 +92,11 @@ export function SubscriptionModels({ catalog, catalogStatus, catalogError, busy,
     }
     const model = catalog?.candidates.find(item => item.id === value)
     if (model === undefined) return
-    if (editing !== null) { setModelId(model.id); setName(model.name); setModelOpen(false); return }
+    if (editing !== null) {
+      const tiers = offeredTiers(model.serviceTiers)
+      setServiceTier(current => current !== undefined && tiers.includes(current) ? current : undefined)
+      setModelId(model.id); setName(model.name); setModelOpen(false); return
+    }
     setPending(current => current.some(entry => entry.kind === 'text' && entry.id === model.id)
       ? current.filter(entry => entry.kind !== 'text' || entry.id !== model.id)
       : [...current, { kind: 'text', id: model.id, name: model.name }])
@@ -111,6 +129,28 @@ export function SubscriptionModels({ catalog, catalogStatus, catalogError, busy,
             aria-invalid={entry.name.trim() === ''} onChange={(event) => { const value = event.target.value; setPending(current => current.map(item => keyOf(item) === keyOf(entry) ? { ...item, name: value } : item)) }} />
             : <strong>{entry.name}</strong>}<code>{entry.id}</code></div></td>
         <td><div className={css['modelTableTags']}><Tag tone={entry.kind === 'text' ? 'success' : 'info'}>{t(entry.kind === 'text' ? 'subscriptionTextModel' : 'subscriptionImageModel')}</Tag>
+          {entry.kind === 'text' && queued && (() => {
+            const tiers = offeredTiers(catalog?.candidates.find(model => model.id === entry.id)?.serviceTiers)
+            const [first, ...rest] = tiers.map(tier => ({
+              value: tier, label: tierLabel(tier), id: `${id}-pending-${entry.id}-${tier}`, panelId: `${id}-fields`, disabled: busy,
+            }))
+            if (first === undefined) return null
+            return <SegmentedTabs variant="underline" label={`${t('subscriptionModelSpeedTier')} · ${entry.id}`}
+              value={entry.serviceTier ?? 'default'}
+              onChange={(value) => {
+                setPending(current => current.map((item) => {
+                  if (keyOf(item) !== keyOf(entry)) return item
+                  const next = { ...item }
+                  if (value === 'default') delete next.serviceTier
+                  else next.serviceTier = value
+                  return next
+                }))
+              }}
+              items={[first, ...rest]} />
+          })()}
+          {entry.kind === 'text' && !queued && entry.serviceTier !== undefined && entry.serviceTier !== 'default' && (
+            <Tag tone="info">{tierLabel(entry.serviceTier)}</Tag>
+          )}
           {entry.kind === 'image' && entry.id === (queued ? pendingDefault : catalog?.defaultImageModel) && <Tag tone="info">{t('subscriptionDefaultImageTag')}</Tag>}
           {!queued && entry.kind === 'text' && !catalog?.candidates.some(model => model.id === entry.id) && <Tag tone="warning">{t('subscriptionModelUnavailable')}</Tag>}</div></td>
         <td><div className={css['modelTools']}>{!queued && <Tooltip label={t('subscriptionEditModel')}><Button variant="ghost" size="sm" aria-label={`${t('subscriptionEditModel')} · ${entry.name}`} disabled={busy}
@@ -188,9 +228,24 @@ export function SubscriptionModels({ catalog, catalogStatus, catalogError, busy,
               {duplicate && <p className={css['fieldHint']} role="alert">{t('subscriptionModelDuplicate')}</p>}
             </div>}
             {kind === 'text' && editing !== null && <ModelCapabilities model={{ ...formEntry }} api="openai-codex-responses"
-              reported={candidate?.nativeWebSearch} disabled={busy} t={t} onChange={(model) => {
+              reported={candidate?.nativeWebSearch} allowServiceTiers={false} disabled={busy} t={t} onChange={(model) => {
                 setNativeWebSearch(typeof model['nativeWebSearch'] === 'boolean' ? model['nativeWebSearch'] : undefined)
               }} />}
+            {kind === 'text' && editing !== null && (() => {
+              const [first, ...rest] = candidateTiers.map(tier => ({
+                value: tier, label: tierLabel(tier), id: `${id}-speed-${tier}`, panelId: `${id}-fields`, disabled: busy,
+              }))
+              if (first === undefined) return null
+              return <div className={css['modelSpeedRow']}>
+                <div className={css['modelSpeedHeader']}>
+                  <span className={css['modelLabel']}>{t('subscriptionModelSpeedTier')}</span>
+                  <SegmentedTabs variant="underline" label={t('subscriptionModelSpeedTier')} value={serviceTier ?? 'default'}
+                    onChange={(value) => { setServiceTier(value === 'default' ? undefined : value) }}
+                    items={[first, ...rest]} />
+                </div>
+                <p className={css['fieldHint']}>{t('subscriptionSpeedHint')}</p>
+              </div>
+            })()}
             {kind === 'image' && <div className={css['modelDefault']}><span>{t('subscriptionUseImageDefault')}</span>
               <Switch checked={makeDefault} label={t('subscriptionUseImageDefault')} disabled={busy} onChange={(value) => { setMakeDefault(value); setImageDirty(true) }} /></div>}
             {kind === 'image' && editing === null && <div className={css['modelQueueActions']}><Button type="submit" variant="outline" disabled={busy || !valid}

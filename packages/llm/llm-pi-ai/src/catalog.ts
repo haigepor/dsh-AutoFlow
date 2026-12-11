@@ -86,6 +86,35 @@ const THINKING_LEVEL_GATE: Record<ModelThinkingLevel, true> = {
 /** Every pi-ai thinking level a profile may declare, in escalation order. */
 export const THINKING_LEVELS = Object.keys(THINKING_LEVEL_GATE) as readonly ModelThinkingLevel[]
 
+/** Selectable service tiers supported by OpenAI-compatible pi-ai routes, in display order. */
+export const SERVICE_TIERS = ['default', 'priority', 'ultrafast'] as const
+
+/** One selectable service tier a pi-ai model profile may declare. */
+export type PiAiServiceTier = (typeof SERVICE_TIERS)[number]
+
+/** Resolved selectable service tiers and optional default tier for one pi-ai model. */
+export interface PiAiServiceTiersConfig {
+  readonly tiers: readonly PiAiServiceTier[]
+  readonly defaultTier?: PiAiServiceTier
+}
+
+/** Protocols that accept OpenAI `service_tier` request fields. */
+const SERVICE_TIER_PROTOCOLS: ReadonlySet<string> = new Set([
+  'openai-responses',
+  'openai-codex-responses',
+  'openai-completions',
+  'azure-openai-responses',
+])
+
+/**
+ * Report whether a wire protocol accepts OpenAI-style `service_tier` selection.
+ * @param api - resolved wire protocol name.
+ * @returns true when the protocol supports `service_tier`.
+ */
+export function supportsServiceTiers(api: string | undefined): boolean {
+  return api !== undefined && SERVICE_TIER_PROTOCOLS.has(api)
+}
+
 /** One reasoning-dispatch wire format a profile may name. */
 export type PiAiThinkingFormat = NonNullable<OpenAICompletionsCompat['thinkingFormat']>
 
@@ -642,6 +671,10 @@ export interface PiAiModelProfile {
   reasoningEfforts?: false | PiAiReasoningEfforts
   /** Default for requests without a session effort; must be supported by this model. */
   defaultReasoningEffort?: ModelThinkingLevel
+  /** Selectable service tiers (speed tiers) exposed for this model on OpenAI-compatible protocols. */
+  serviceTiers?: PiAiServiceTier[]
+  /** Default service tier when requests omit one; must be offered by this model. */
+  defaultServiceTier?: PiAiServiceTier
   /** pi-ai wire-compatibility switches for this model, winning over the route's per field; one its protocol does not declare is refused. */
   compat?: PiAiCompatProfile
 }
@@ -853,6 +886,8 @@ export interface RouteCatalog {
   configuredMaxTokens: ReadonlyMap<string, number>
   /** Explicit per-model defaults, overriding the provider's reasoning setting. */
   configuredReasoningEfforts: ReadonlyMap<string, ModelThinkingLevel>
+  /** Explicit per-model selectable service tiers and optional default tier. */
+  configuredServiceTiers: ReadonlyMap<string, PiAiServiceTiersConfig>
 }
 
 /**
@@ -919,6 +954,7 @@ export function resolveRouteModels(
   const seen = new Set<string>()
   const configuredMaxTokens = new Map<string, number>()
   const configuredReasoningEfforts = new Map<string, ModelThinkingLevel>()
+  const configuredServiceTiers = new Map<string, PiAiServiceTiersConfig>()
   const resolveEntry = (entry: PiAiModelProfile): Model<Api> => {
     assertOfferedCompatFields(provider, `model "${entry.id}"`, entry.compat)
     if (entry.id.length === 0) invalid(provider, 'has a model with an empty id')
@@ -980,6 +1016,35 @@ export function resolveRouteModels(
       }
       configuredReasoningEfforts.set(entry.id, level)
     }
+    const rawTiers = entry.serviceTiers?.length ? entry.serviceTiers : undefined
+    if (rawTiers !== undefined || entry.defaultServiceTier !== undefined) {
+      if (!supportsServiceTiers(api)) {
+        invalid(provider, `model "${entry.id}" configures service tiers, but protocol "${api}" does not support service_tier`)
+      }
+      for (const tier of rawTiers ?? []) {
+        if (!SERVICE_TIERS.includes(tier)) {
+          invalid(provider, `model "${entry.id}" serviceTiers contains unknown tier "${tier}"`)
+        }
+      }
+      if (entry.defaultServiceTier !== undefined && !SERVICE_TIERS.includes(entry.defaultServiceTier)) {
+        invalid(provider, `model "${entry.id}" defaultServiceTier "${entry.defaultServiceTier}" is not supported`)
+      }
+      const tierSet = new Set<PiAiServiceTier>(
+        rawTiers !== undefined
+          ? ['default', ...rawTiers]
+          : entry.defaultServiceTier === 'ultrafast'
+            ? ['default', 'priority', 'ultrafast']
+            : ['default', 'priority'],
+      )
+      const tiers = SERVICE_TIERS.filter(tier => tierSet.has(tier))
+      if (entry.defaultServiceTier !== undefined && !tierSet.has(entry.defaultServiceTier)) {
+        invalid(provider, `model "${entry.id}" defaultServiceTier "${entry.defaultServiceTier}" is not in serviceTiers`)
+      }
+      configuredServiceTiers.set(entry.id, {
+        tiers,
+        ...entry.defaultServiceTier === undefined ? {} : { defaultTier: entry.defaultServiceTier },
+      })
+    }
     return resolved
   }
   const models: Model<Api>[] = []
@@ -1006,5 +1071,5 @@ export function resolveRouteModels(
     invalid(provider, `sets compat "${field}", but no model on the route speaks a protocol that takes it;`
       + ` it exists on ${takers.join(', ')}`)
   }
-  return { models: serviceableModels, configuredMaxTokens, configuredReasoningEfforts, modelErrors }
+  return { models: serviceableModels, configuredMaxTokens, configuredReasoningEfforts, configuredServiceTiers, modelErrors }
 }

@@ -1,8 +1,7 @@
 /**
  * End-to-end behavior of the red-team permission pin: a session that mounted the
  * red-team preset ends up with the granted knobs, a session on any other preset
- * keeps the deployment policy, and a knob the operator switched back by hand is
- * not silently re-granted on resume.
+ * keeps the deployment policy, and repeated notices preserve matching values.
  */
 
 import { afterEach, describe, expect, it } from 'vitest'

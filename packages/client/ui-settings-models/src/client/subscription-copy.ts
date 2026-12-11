@@ -75,6 +75,35 @@ export const subscriptionEn = {
   subscriptionCatalogUpgrade: 'Update the Codex subscription plugin to use manual model configuration.', subscriptionNoticeModelsSaved: 'Model configuration saved',
   subscriptionUnlimitedCredits: 'Unlimited', subscriptionCreditAllowance: 'This account reports extra credits. They may be used after subscription allowance runs out when enabled.',
   subscriptionWorkspaceLimit: 'The workspace limit has been reached', subscriptionSpendingLimit: 'The spending limit has been reached',
+  subscriptionModelSpeedTier: 'Default speed tier',
+  subscriptionSpeedStandard: 'Standard',
+  subscriptionSpeedPriority: 'Fast',
+  subscriptionSpeedUltrafast: 'Ultrafast',
+  subscriptionSpeedHint: 'Sent with requests when no session override is chosen. Ultrafast falls back to Fast on accounts without Ultrafast.',
+  subscriptionUseReset: 'Use reset',
+  subscriptionUseResetTitle: 'Use a quota reset now?',
+  subscriptionUseResetHint: 'Spend 1 available reset credit on {account} to restart its current Codex usage windows immediately. The soonest-expiring credit is used first. This action cannot be undone.',
+  subscriptionUseResetExpiry: 'Soonest credit expires {time}',
+  subscriptionUseResetConfirm: 'Use reset',
+  subscriptionResetExpires: 'Expires {time}',
+  subscriptionResetNoExpiry: 'No expiration',
+  subscriptionResetSummary: '{count} reset available',
+  subscriptionResetSummaryPlural: '{count} resets available',
+  subscriptionAutoResetWeek: 'Auto-reset when weekly limit runs out',
+  subscriptionAutoResetWeekHint: 'Only triggers when no other enabled account can serve (or before paid credits), at most once per week.',
+  subscriptionAutoResetExpiring: 'Auto-use expiring reset',
+  subscriptionAutoResetExpiringHint: 'Automatically spends a reset before it expires unused when any window has usage.',
+  subscriptionResetHistory: 'Recent resets',
+  subscriptionResetWhyHand: 'Manual',
+  subscriptionResetWhyWeek: 'Weekly auto',
+  subscriptionResetWhyExpiring: 'Before expiry',
+  subscriptionResetHistoryItem: '{why} · {windows} windows · {time}',
+  subscriptionResetApplied: 'Quota reset applied',
+  subscriptionResetNothing: 'Nothing to reset — usage windows are full, reset credit was kept',
+  subscriptionResetNoCredit: 'No available reset credit on this account',
+  subscriptionResetAlreadyRedeemed: 'That reset credit was already redeemed',
+  subscriptionResetFailed: 'Unable to apply quota reset. Check the account and try again.',
+  subscriptionResetStorageFailed: 'Quota reset succeeded, but its history could not be saved. Restore credential storage, then refresh before spending another reset.',
 } as const
 
 /** Chinese subscription copy follows the same typed keys as English. */
@@ -154,10 +183,40 @@ export const subscriptionZh: { [Key in keyof typeof subscriptionEn]: string } = 
   subscriptionCatalogUpgrade: '请更新 Codex 订阅插件后使用手动模型配置', subscriptionNoticeModelsSaved: '模型配置已保存',
   subscriptionUnlimitedCredits: '不限额', subscriptionCreditAllowance: '账号报告有额外积分；启用后，订阅额度用尽时可能继续使用积分',
   subscriptionWorkspaceLimit: '已达到工作区限制', subscriptionSpendingLimit: '已达到消费限制',
+  subscriptionModelSpeedTier: '默认速度档位',
+  subscriptionSpeedStandard: '标准',
+  subscriptionSpeedPriority: '快速',
+  subscriptionSpeedUltrafast: '极速',
+  subscriptionSpeedHint: '会话未单独指定时按此速度发送；账号不支持极速时自动降级为快速。',
+  subscriptionUseReset: '使用重置',
+  subscriptionUseResetTitle: '立即使用一次额度重置？',
+  subscriptionUseResetHint: '将消耗 {account} 的 1 次可用重置额度，立即重新开始当前的 Codex 用量窗口。系统会优先使用最早过期的重置卡，操作不可撤销。',
+  subscriptionUseResetExpiry: '最早过期时间：{time}',
+  subscriptionUseResetConfirm: '确认使用重置',
+  subscriptionResetExpires: '{time} 过期',
+  subscriptionResetNoExpiry: '长期有效',
+  subscriptionResetSummary: '可用重置 {count} 次',
+  subscriptionResetSummaryPlural: '可用重置 {count} 次',
+  subscriptionAutoResetWeek: '周限额耗尽时自动重置',
+  subscriptionAutoResetWeekHint: '仅当账号池无其他可用账号（或消耗付费积分前）时触发，每周最多自动使用 1 次。',
+  subscriptionAutoResetExpiring: '临期自动使用重置',
+  subscriptionAutoResetExpiringHint: '重置卡即将过期且窗口已有消耗时自动使用，避免过期作废。',
+  subscriptionResetHistory: '最近重置记录',
+  subscriptionResetWhyHand: '手动',
+  subscriptionResetWhyWeek: '周限额自动',
+  subscriptionResetWhyExpiring: '临期自动',
+  subscriptionResetHistoryItem: '{why} · 重置 {windows} 个窗口 · {time}',
+  subscriptionResetApplied: '额度已重置',
+  subscriptionResetNothing: '当前无需重置，窗口尚未使用，重置次数已保留',
+  subscriptionResetNoCredit: '该账号当前没有可用的重置次数',
+  subscriptionResetAlreadyRedeemed: '该重置卡已被使用',
+  subscriptionResetFailed: '额度重置失败，请检查账号状态后重试',
+  subscriptionResetStorageFailed: '额度已重置，但使用记录保存失败。请修复凭据存储后刷新，勿重复使用重置卡',
 }
 
 /** Japanese copy for this namespace. */
 export const subscriptionJa: Record<keyof typeof subscriptionEn, string> = {
+  ...subscriptionEn,
   subscriptionChatMessages: 'チャットメッセージ',
   subscriptionChatImages: '画像生成',
   subscriptionCountNotReported: '回数の報告なし',
@@ -306,6 +365,7 @@ export const subscriptionJa: Record<keyof typeof subscriptionEn, string> = {
 
 /** Spanish copy for this namespace. */
 export const subscriptionEs: Record<keyof typeof subscriptionEn, string> = {
+  ...subscriptionEn,
   subscriptionChatMessages: 'Mensajes de Chat',
   subscriptionChatImages: 'Generación de imágenes',
   subscriptionCountNotReported: 'Sin recuento disponible',
@@ -454,6 +514,7 @@ export const subscriptionEs: Record<keyof typeof subscriptionEn, string> = {
 
 /** French copy for this namespace. */
 export const subscriptionFr: Record<keyof typeof subscriptionEn, string> = {
+  ...subscriptionEn,
   subscriptionChatMessages: 'Messages Chat',
   subscriptionChatImages: 'Génération d’images',
   subscriptionCountNotReported: 'Nombre non fourni',
@@ -602,6 +663,7 @@ export const subscriptionFr: Record<keyof typeof subscriptionEn, string> = {
 
 /** German copy for this namespace. */
 export const subscriptionDe: Record<keyof typeof subscriptionEn, string> = {
+  ...subscriptionEn,
   subscriptionChatMessages: 'Chatnachrichten',
   subscriptionChatImages: 'Bilderzeugung',
   subscriptionCountNotReported: 'Keine Anzahl gemeldet',
@@ -750,6 +812,7 @@ export const subscriptionDe: Record<keyof typeof subscriptionEn, string> = {
 
 /** Russian copy for this namespace. */
 export const subscriptionRu: Record<keyof typeof subscriptionEn, string> = {
+  ...subscriptionEn,
   subscriptionChatMessages: 'Сообщения чата',
   subscriptionChatImages: 'Генерация изображений',
   subscriptionCountNotReported: 'Количество не сообщено',
@@ -898,6 +961,7 @@ export const subscriptionRu: Record<keyof typeof subscriptionEn, string> = {
 
 /** Portuguese copy for this namespace. */
 export const subscriptionPt: Record<keyof typeof subscriptionEn, string> = {
+  ...subscriptionEn,
   subscriptionChatMessages: 'Mensagens do Chat',
   subscriptionChatImages: 'Geração de imagens',
   subscriptionCountNotReported: 'Contagem não informada',

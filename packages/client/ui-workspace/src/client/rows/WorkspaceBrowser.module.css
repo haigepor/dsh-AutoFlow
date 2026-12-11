@@ -305,9 +305,10 @@
 .rail .iconButton {
   width: 36px;
   height: 36px;
-  /* Rail hovers share the shell rail's 12px rounding. */
+  /* Rail controls share the shell navigation contour. */
   color: var(--dsw-alias-label-primary);
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-radius-pill);
+  corner-shape: round;
 }
 
 .rail .search {
@@ -316,18 +317,19 @@
   padding: 0;
   margin: 0 0 12px;
   gap: 0;
-  /* The collapsed search frame clips its button's hover, so it must carry the
-     rail's 12px rounding itself. */
+  /* The search frame clips its button, so both use the rail contour. */
   border-color: transparent;
   background: transparent;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-radius-pill);
+  corner-shape: round;
 }
 
 .rail .searchButton {
   width: 36px;
   height: 36px;
   color: var(--dsw-alias-label-primary);
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-radius-pill);
+  corner-shape: round;
 }
 
 @media (hover: hover) {
@@ -524,7 +526,8 @@
   height: 28px;
   border: none;
   border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-radius-pill);
+  corner-shape: round;
   padding: 0 calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset)) 0 calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + 16px + var(--dsh-sidebar-label-gap) + var(--dsh-workspace-indent, 0px));
   background: transparent;
   background-clip: padding-box;
@@ -561,7 +564,8 @@
   gap: 0;
   border: none;
   border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-radius-pill);
+  corner-shape: round;
   padding: 0 8px;
   padding-inline-start: calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + var(--dsh-workspace-indent, 0px));
   background: transparent;
@@ -684,7 +688,8 @@
   height: 28px;
   border: none;
   border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-radius-pill);
+  corner-shape: round;
   padding: 0 calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset)) 0 calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + 16px + var(--dsh-sidebar-label-gap) + var(--dsh-workspace-indent, 0px));
   background: transparent;
   background-clip: padding-box;
@@ -844,7 +849,8 @@
 .glideHighlight {
   position: absolute;
   z-index: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-radius-pill);
+  corner-shape: round;
   background: var(--dsw-specific-sidebar-nav-item-hover);
   opacity: 0;
   pointer-events: none;

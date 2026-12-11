@@ -33,7 +33,7 @@ import {
   type CSSProperties, type KeyboardEvent, type FocusEvent,
 } from 'react'
 import clsx from 'clsx'
-import type { ModelReasoningEffort, ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ModelReasoningEffort, ModelSelection, ModelServiceTier } from '@deepseek-ai/dsh-api-remotes/client'
 import {
   IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseFillRegular,
   IconDataOutlineRegular, IconWarningOutlineRegular, Input, StateDot, Tag, Toast,
@@ -51,6 +51,7 @@ type Pane =
   | { kind: 'root' }
   | { kind: 'model' }
   | { kind: 'effort' }
+  | { kind: 'speed' }
   | { kind: 'detail'; pane: ModelMenuPaneRef }
 
 /** Any pane reached by drilling from the root menu. */
@@ -59,11 +60,19 @@ type DrilledPane = Exclude<Pane, { kind: 'root' }>
 const ROOT_PANE: Pane = { kind: 'root' }
 const MODEL_PANE: DrilledPane = { kind: 'model' }
 const EFFORT_PANE: DrilledPane = { kind: 'effort' }
+const SPEED_PANE: DrilledPane = { kind: 'speed' }
 
 /** One concrete effort row advertised for the selected model. */
 interface EffortChoice {
   key: string
   effort: string
+  label: string
+}
+
+/** One concrete speed-tier row advertised for the selected model. */
+interface SpeedChoice {
+  key: string
+  tier: string
   label: string
 }
 
@@ -125,6 +134,9 @@ export function ModelSelect(
         ...model.reasoning?.defaultEffort === undefined
           ? {}
           : { reasoningEffort: model.reasoning.defaultEffort },
+        ...model.serviceTiers?.defaultTier === undefined
+          ? {}
+          : { serviceTier: model.serviceTiers.defaultTier },
       } satisfies ModelSelection,
     }))), [groups])
   const showSearch = choices.length > 4
@@ -171,6 +183,30 @@ export function ModelSelect(
       key: `effort:${effort.id}`,
       effort: effort.id,
       label: levelName(effort),
+    }))
+  const serviceTiers = currentChoice?.model.serviceTiers
+  const effectiveSpeed = state.current?.serviceTier ?? serviceTiers?.defaultTier ?? serviceTiers?.tiers[0]?.id
+  const speedName = (tier: ModelServiceTier): string => {
+    switch (tier.id) {
+      case 'default': return t('speed.default')
+      case 'priority': return t('speed.priority')
+      case 'ultrafast': return t('speed.ultrafast')
+      default: return tier.name
+    }
+  }
+  const currentSpeed = serviceTiers?.tiers.find(tier => tier.id === effectiveSpeed)
+  const speedLabel = currentChoice === undefined ? undefined : serviceTiers === undefined
+    ? state.retainedServiceTier
+    : effectiveSpeed === undefined
+      ? undefined
+      : currentSpeed === undefined ? effectiveSpeed : speedName(currentSpeed)
+  const triggerSpeedLabel = effectiveSpeed !== undefined && effectiveSpeed !== 'default' ? speedLabel : undefined
+  const speedChoices: readonly SpeedChoice[] = serviceTiers === undefined
+    ? []
+    : serviceTiers.tiers.map((tier: ModelServiceTier) => ({
+      key: `speed:${tier.id}`,
+      tier: tier.id,
+      label: speedName(tier),
     }))
   const { pending } = state
   const busy = pending !== null
@@ -237,7 +273,8 @@ export function ModelSelect(
     const cell = intent.kind === 'detail'
       ? Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[data-model-menu-pane]') ?? [])
         .find(button => button.dataset.modelMenuPane === intent.pane.key)
-      : itemRefs.current[intent.kind === 'effort' ? 1 : 0]
+      : menuRef.current?.querySelector<HTMLButtonElement>(`[data-model-menu-row="${intent.kind}"]`)
+        ?? itemRefs.current[intent.kind === 'effort' ? 1 : 0]
     ;(cell !== null && cell !== undefined && !cell.disabled ? cell : triggerRef.current)?.focus()
   }, [open, pane, showSearch, mobile])
 
@@ -443,6 +480,22 @@ export function ModelSelect(
       provider: state.current.provider,
       model: state.current.model,
       reasoningEffort: effort,
+      ...state.current.serviceTier === undefined ? {} : { serviceTier: state.current.serviceTier },
+    }
+    submit(selection)
+  }
+
+  const chooseSpeed = (tier: string): void => {
+    if (state.current === null) return
+    if (effectiveSpeed === tier) {
+      closeAfterSelection()
+      return
+    }
+    const selection: ModelSelection = {
+      provider: state.current.provider,
+      model: state.current.model,
+      ...state.current.reasoningEffort === undefined ? {} : { reasoningEffort: state.current.reasoningEffort },
+      serviceTier: tier,
     }
     submit(selection)
   }
@@ -452,14 +505,19 @@ export function ModelSelect(
     ? t('trigger.loading')
     : currentChoice?.model.name
       ?? t('trigger.fallback')
-  const triggerLabel = effortLabel === undefined ? modelLabel : `${modelLabel} · ${effortLabel}`
+  const triggerParts = [modelLabel, effortLabel, triggerSpeedLabel].filter((part): part is string => part !== undefined)
+  const triggerLabel = triggerParts.join(' · ')
   const triggerAria = waiting
     ? t('trigger.loading')
     : currentChoice === undefined
       ? t('trigger.selectAria')
-      : effortLabel === undefined
-        ? t('trigger.aria', { model: modelLabel })
-        : t('trigger.ariaEffort', { model: modelLabel, effort: effortLabel })
+      : effortLabel !== undefined && triggerSpeedLabel !== undefined
+        ? t('trigger.ariaEffortSpeed', { model: modelLabel, effort: effortLabel, speed: triggerSpeedLabel })
+        : effortLabel !== undefined
+          ? t('trigger.ariaEffort', { model: modelLabel, effort: effortLabel })
+          : triggerSpeedLabel !== undefined
+            ? t('trigger.ariaSpeed', { model: modelLabel, speed: triggerSpeedLabel })
+            : t('trigger.aria', { model: modelLabel })
   const renderModelLabel = (
     provider: ModelLabelOwner['provider'], model: ModelLabelOwner['model'],
     placement: ModelLabelOwner['placement'], selected: boolean,
@@ -533,6 +591,7 @@ export function ModelSelect(
           {currentChoice === undefined ? modelLabel : renderModelLabel(currentChoice.group.provider, currentChoice.model, 'trigger', true)}
         </span>
         {effortLabel !== undefined && <span className={css.triggerEffort}>{effortLabel}</span>}
+        {triggerSpeedLabel !== undefined && <span className={css.triggerEffort}>{triggerSpeedLabel}</span>}
         {busy
           ? <StateDot state="ongoing" />
           : <IconChevronDownOutlineRegular className={clsx(css.chevron, open && css.chevronOpen)} />}
@@ -557,7 +616,7 @@ export function ModelSelect(
         >
           {pane.kind === 'root' && (
             <>
-              <button ref={itemRef()} type="button" role="menuitem" className={css.cell} onClick={() => { drill(MODEL_PANE) }}>
+              <button ref={itemRef()} type="button" role="menuitem" data-model-menu-row="model" className={css.cell} onClick={() => { drill(MODEL_PANE) }}>
                 <span className={css.cellLabel}>{t('menu.model')}</span>
                 <span className={css.cellValue}>
                   {currentChoice === undefined ? modelLabel : renderModelLabel(currentChoice.group.provider, currentChoice.model, 'menu', true)}
@@ -565,9 +624,16 @@ export function ModelSelect(
                 <IconChevronRightOutlineRegular className={css.cellChevron} />
               </button>
               {reasoning !== undefined && (
-                <button ref={itemRef()} type="button" role="menuitem" className={css.cell} onClick={() => { drill(EFFORT_PANE) }}>
+                <button ref={itemRef()} type="button" role="menuitem" data-model-menu-row="effort" className={css.cell} onClick={() => { drill(EFFORT_PANE) }}>
                   <span className={css.cellLabel}>{t('menu.effort')}</span>
                   <span className={css.cellValue}>{effortLabel}</span>
+                  <IconChevronRightOutlineRegular className={css.cellChevron} />
+                </button>
+              )}
+              {serviceTiers !== undefined && (
+                <button ref={itemRef()} type="button" role="menuitem" data-model-menu-row="speed" className={css.cell} onClick={() => { drill(SPEED_PANE) }}>
+                  <span className={css.cellLabel}>{t('menu.speed')}</span>
+                  <span className={css.cellValue}>{speedLabel}</span>
                   <IconChevronRightOutlineRegular className={css.cellChevron} />
                 </button>
               )}
@@ -708,6 +774,42 @@ export function ModelSelect(
                           && pending.model === state.current.model && pending.reasoningEffort === level.effort
                           ? <StateDot state="ongoing" />
                           : effectiveEffort === level.effort ? <IconCheckOutlineRegular /> : null}
+                      </span>
+                    </button>
+                  ))}
+              </div>
+            </>
+          )}
+          {pane.kind === 'speed' && (
+            <>
+              {state.error !== null && lastActionRef.current === 'load' && (
+                <div className={css.error}>
+                  <span>{t('error.action', { message: state.error })}</span>
+                  <button type="button" className={css.retry} onClick={reload}>{t('action.reload')}</button>
+                </div>
+              )}
+              <div className={clsx(css.groups, 'scrollable')}>
+                {speedChoices.length === 0
+                  ? <div className={css.empty}>{t('empty.speeds')}</div>
+                  : speedChoices.map(tier => (
+                    <button
+                      ref={itemRef()}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={effectiveSpeed === tier.tier}
+                      className={clsx(css.option, effectiveSpeed === tier.tier && css.selected)}
+                      key={tier.key}
+                      disabled={busy}
+                      onClick={() => { chooseSpeed(tier.tier) }}
+                    >
+                      <span className={css.optionCopy}>
+                        <span className={css.modelName}>{tier.label}</span>
+                      </span>
+                      <span className={css.check}>
+                        {pending !== null && pending.provider === state.current?.provider
+                          && pending.model === state.current.model && pending.serviceTier === tier.tier
+                          ? <StateDot state="ongoing" />
+                          : effectiveSpeed === tier.tier ? <IconCheckOutlineRegular /> : null}
                       </span>
                     </button>
                   ))}

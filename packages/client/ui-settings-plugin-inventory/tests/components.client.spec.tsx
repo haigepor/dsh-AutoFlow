@@ -101,7 +101,7 @@ const SNAPSHOT = fromAny<Snapshot, unknown>({
 async function renderReady(snapshot: Snapshot = SNAPSHOT, openPreset = true): Promise<ReturnType<typeof render>> {
   const view = render(<PluginInventorySettingsTab {...props(async () => snapshot)} />)
   await screen.findByRole('searchbox', { name: en.search })
-  if (openPreset && snapshot.agentPresets?.length) fireEvent.click(presetToggle())
+  if (!openPreset && snapshot.agentPresets?.length) fireEvent.click(presetToggle())
   return view
 }
 
@@ -139,12 +139,10 @@ describe('PluginInventorySettingsTab', () => {
     expect(inventoryDescription('@deepseek-ai/dsh-agent-preset', 'include:preset-minimal'))
       .toEqual({ en: 'Compose the minimal terminal-focused Agent.', zh: '组合以终端工具为主的极简 Agent。' })
   })
-  it('starts both scopes folded without mounting cards, and retains an inert visited group', async () => {
-    const view = await renderReady(SNAPSHOT, false)
-    expect(presetToggle().getAttribute('aria-expanded')).toBe('false')
+  it('starts session plugins open and global scope folded, and retains an inert folded group', async () => {
+    const view = await renderReady(SNAPSHOT, true)
+    expect(presetToggle().getAttribute('aria-expanded')).toBe('true')
     expect(globalToggle().getAttribute('aria-expanded')).toBe('false')
-    expect(view.container.querySelectorAll('[data-plugin-module]')).toHaveLength(0)
-    fireEvent.click(presetToggle())
     const first = screen.getByRole('button', { name: 'tool-bash, bash, Enabled' })
     fireEvent.click(first)
     fireEvent.click(presetToggle())
@@ -156,6 +154,7 @@ describe('PluginInventorySettingsTab', () => {
     expect(region.inert).toBe(false)
     expect(screen.getByRole('button', { name: 'tool-bash, bash, Enabled' })).toBe(first)
     expect(first.getAttribute('aria-expanded')).toBe('true')
+    expect(view.container.querySelectorAll('[data-plugin-module]').length).toBeGreaterThan(0)
   })
   it('combines functional filtering with search across both scopes and keeps an expanded entry stable', async () => {
     await renderReady()
@@ -261,7 +260,6 @@ describe('PluginInventorySettingsTab', () => {
     const { locale, pageProps } = localizedProps(list)
     const view = render(<PluginInventorySettingsTab {...pageProps} />)
     await screen.findByRole('searchbox', { name: en.search })
-    fireEvent.click(presetToggle())
     expect(screen.getByText(en.presetSubtitle).textContent).toBe(en.presetSubtitle)
     expect(screen.getByText(en.globalSubtitle).textContent).toBe(en.globalSubtitle)
     fireEvent.click(globalToggle())
@@ -328,7 +326,7 @@ describe('PluginInventorySettingsTab', () => {
     const { locale, pageProps } = localizedProps(list)
     const view = render(<PluginInventorySettingsTab {...pageProps} />)
     await screen.findByRole('searchbox', { name: en.search })
-    fireEvent.click(scope === 'global' ? globalToggle() : presetToggle())
+    if (scope === 'global') fireEvent.click(globalToggle())
     expect(screen.getByRole('button', { name: 'sidebar/navigation, include:navigation, Enabled' })).toBeTruthy()
     expect(screen.getByText('Navigation description.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'English title, include:commands, Enabled' })).toBeTruthy()
@@ -594,7 +592,6 @@ describe('PluginInventorySettingsTab', () => {
       ['standard', 'ptc'].includes(preset.id) ? `Localized ${preset.id}` : preset.name ?? preset.id
     render(<PluginInventorySettingsTab {...props(async () => SNAPSHOT, localized)} />)
     await screen.findByRole('searchbox', { name: en.search })
-    fireEvent.click(presetToggle())
 
     const switcher = screen.getByRole('button', { name: en.switcherLabel })
     expect(switcher.textContent).toBe('Localized standard (default)')

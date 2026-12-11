@@ -1168,3 +1168,40 @@ it('dismisses contributed options with focus on the trigger before opening anoth
   })
   expect(screen.queryByRole('menu')).toBeNull()
 })
+
+it('opens the speed tier pane, selects priority while preserving reasoningEffort, and renders non-default speed on trigger', async () => {
+  const select = vi.fn().mockResolvedValue({ ok: true, value: undefined })
+  const serviceTiers = {
+    tiers: [
+      { id: 'default', name: 'Standard' },
+      { id: 'priority', name: 'Fast' },
+      { id: 'ultrafast', name: 'Ultrafast' },
+    ],
+    defaultTier: 'default',
+  }
+  const groups = [{
+    id: 'autoflow-codex',
+    name: 'ChatGPT / Codex',
+    models: [{ id: 'gpt-5.4', name: 'GPT-5.4', reasoning, serviceTiers }],
+  }]
+  const directory = createSnapshotStore(state({
+    current: { provider: 'autoflow-codex', model: 'gpt-5.4', reasoningEffort: 'high', serviceTier: 'priority' },
+    groups,
+    retainedEffort: 'High',
+  }))
+  render(<ModelSelect {...responsiveHooks()} renderSlot={renderLabel} locked={false} available directory={directory}
+    load={vi.fn()} resolveText={resolveText} select={select} t={t} />)
+  const trigger = screen.getByRole('button', { name: /选择模型，当前/ })
+  expect(trigger.textContent).toContain('GPT-5.4')
+  expect(trigger.textContent).toContain(zh['speed.priority'])
+  fireEvent.click(trigger)
+  fireEvent.click(screen.getByRole('menuitem', { name: new RegExp(`^${zh['menu.speed']}`) }))
+  const ultrafast = screen.getByRole('menuitemradio', { name: zh['speed.ultrafast'] })
+  fireEvent.click(ultrafast)
+  expect(select).toHaveBeenCalledWith({
+    provider: 'autoflow-codex',
+    model: 'gpt-5.4',
+    reasoningEffort: 'high',
+    serviceTier: 'ultrafast',
+  })
+})

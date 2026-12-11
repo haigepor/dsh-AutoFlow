@@ -1,8 +1,8 @@
 /**
  * Default responses for every Remote endpoint the web assembly calls while
  * booting and rendering with no sessions, no workspaces, and default settings.
- * The comment above each row names the plugin that calls it; endpoints boot
- * never touches stay absent so a new call fails loud. `$events` is built into
+ * The comment above each row names the plugin that calls it; other endpoints
+ * stay absent so an unexpected call fails loud. `$events` is built into
  * `RemoteMock`.
  * @module @deepseek-ai/dsh-client-test-runtime/src/assembly/remote-default-responses
  */
@@ -26,6 +26,19 @@ export const remoteDefaultResponses: RemoteTable = {
       routableProviders: [],
       groups: [],
       failures: [],
+    }),
+    // Settings dialog preloads the MCP list and the global skills inventory.
+    'mcpSettings/list': ok({
+      servers: [],
+      defaults: {
+        serverName: '', transport: 'stdio', command: '', args: [], cwd: '', url: '', env: {}, headers: {},
+        toolCallTimeoutMs: 60000,
+        reconnect: { enabled: true, initialDelayMs: 500, maxDelayMs: 30000, maxAttempts: 10 },
+      },
+    }),
+    'skillManagement/list': ok({
+      complete: true, limits: { maxBytes: 1048576, maxFiles: 100 },
+      categories: [], workspaces: [], directories: [], skills: [],
     }),
     // ui-agent-preset hero chip and header label on first mount.
     'agentPresets/list': ok({ presets: [] }),

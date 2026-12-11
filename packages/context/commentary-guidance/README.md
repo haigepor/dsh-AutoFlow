@@ -17,6 +17,7 @@ Agents in this deployment open each reply with a brief visible sentence before t
 - [Understand the implementation](#understand-the-implementation)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations)
+- [Dev Note](#dev-note)
 
 <a id="use-this-package"></a>
 ## Use this package
@@ -28,14 +29,14 @@ Agents in this deployment open each reply with a brief visible sentence before t
   name: '@deepseek-ai/dsh-commentary-guidance'
 ```
 
-`enabled` defaults to true. Settings → General → "Say what comes next" flips it; the write lands in the profile patch and the Loader re-applies the entry.
+`enabled` defaults to true. Settings → General → "Say what comes next" flips it; the write lands in the profile patch and updates the live value without remounting the entry.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
 The plugin registers a required runtime context named `commentary-guidance` at the shared `COMMENTARY_GUIDANCE` order. A context is not a section: an effective `complete: true` persona — the red-team preset registers one — replaces the whole section list, while runtime contexts still render. Every preset, and every child Agent composed under it, therefore keeps the paragraph.
 
-`required: true` keeps it when a composition disables optional runtime context. The registration is a Cordis effect, so unloading the entry or turning the switch off withdraws the paragraph with the old fiber.
+`required: true` keeps it when a composition disables optional runtime context. The registration is a Cordis effect and disappears when its plugin unloads. Turning the switch off keeps the registration and returns empty text on the next request.
 
 <a id="model-experience"></a>
 ## Model Experience
@@ -44,7 +45,7 @@ The plugin registers a required runtime context named `commentary-guidance` at t
 
 #### What the model sees
 
-Each Session carries one additional sourced user-role context. It opens with the compact rule below and continues with the Responsiveness block: group related actions into one preamble, keep it to one or two sentences, build on earlier work, keep the tone light, skip preambles for trivial reads, and send eight-to-ten-word progress updates during long tasks. The full text lives in [the plugin entry](src/index.ts). It enters the request history when the registration changes — at session start, and again after a switch flip — rather than repeating on every turn, and it removes the model's freedom to jump straight into tool calls without saying what it is doing; a final answer still has to carry the result.
+Each Session carries one additional sourced user-role context. It opens with the compact rule below and continues with the Responsiveness block: group related actions into one preamble, keep it to one or two sentences, build on earlier work, keep the tone light, skip preambles for trivial reads, and send eight-to-ten-word progress updates during long tasks. The full text lives in [the plugin entry](src/index.ts). It enters durable request history when its text changes, including the first request and the next request after a switch flip. Stable text does not repeat on every turn. This guidance asks the model to describe its next action before tools and carry the result in its final answer; it does not enforce model behavior.
 
 ##### Shared guidance
 
@@ -54,7 +55,7 @@ Each Session carries one additional sourced user-role context. It opens with the
 
 #### Token effect
 
-One context of roughly 900 bytes per Session, delivered when the registration changes rather than per turn.
+One context containing the Chinese rule and English Responsiveness block, delivered when its text changes rather than per turn. The full UTF-8 text is roughly 4.2 KB before its runtime-context frame; token count depends on the model tokenizer.
 
 #### KV Cache effect
 
@@ -64,5 +65,15 @@ The context sits at runtime-context order 130 and stays stable across turns of o
 
 <a id="known-limitations"></a>
 
-- The paragraph ships in Chinese only. A deployment that needs other languages replaces the constant in `src/index.ts`.
-- A Session keeps the context it already recorded. Turning the switch off stops new assemblies from adding it; it does not rewrite earlier history.
+- The compact rule ships in Chinese and the detailed Responsiveness block in English; changing the UI locale does not translate the model guidance.
+- A Session keeps the context it already recorded. Turning the switch off publishes a replacement runtime-context snapshot on the next request; it does not rewrite earlier history.
+
+<a id="dev-note"></a>
+### Dev Note
+
+<details>
+<summary>Working context for maintainers — click to expand</summary>
+
+None.
+
+</details>

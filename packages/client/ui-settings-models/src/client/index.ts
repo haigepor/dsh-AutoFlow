@@ -87,6 +87,10 @@ export const inject = [
  * @param config - Host-synced credential-onboarding choice, followed live until the official-DeepSeek step mounts.
  */
 export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): void {
+  ctx.on('settings/preload', (sectionId) => {
+    if (sectionId !== 'models') return
+    void import('./ModelsSection.tsx').catch((error: unknown) => { console.error(error) })
+  })
   const nativeShell = 'dshDesktop' in globalThis
   // Whether the official-DeepSeek step opens on its own; the native shell owns its own onboarding.
   const automatic: ObservableSnapshot<boolean> = {
@@ -118,7 +122,9 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
     completeLogin: url => subscription.completeLogin(url), cancelLogin: () => subscription.cancelLogin(),
     loadCatalog: quiet => subscription.loadCatalog(quiet),
     saveCatalog: (entries, defaultImageModel, autoProbeImages) => subscription.saveCatalog(entries, defaultImageModel, autoProbeImages),
-    update: (account, patch) => subscription.update(account, patch), remove: account => subscription.remove(account),
+    update: (account, patch) => subscription.update(account, patch),
+    useReset: account => subscription.useReset(account),
+    remove: account => subscription.remove(account),
     refresh: () => subscription.refresh(), dismissNotice: () => { subscription.dismissNotice() },
   })
   const injected = (): ModelsSectionInjected => ({

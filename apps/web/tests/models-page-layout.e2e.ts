@@ -104,8 +104,7 @@ describe('web e2e: Models workspace layout and reset', () => {
     requestMode = 'normal'
     await models().getByRole('button', { name: '重试', exact: true }).click()
     await models().getByRole('button', { name: '编辑 model-alpha', exact: true }).waitFor()
-    const artwork = models().locator('img[alt=""][aria-hidden="true"]').first()
-    await expect.poll(() => artwork.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(320)
+    expect(await models().locator('[data-settings-content] > [role="tabpanel"]:not([hidden]) img').count()).toBe(0)
     expect(await models().getByRole('tab', { name: '模型目录', exact: true }).getAttribute('aria-selected')).toBe('true')
     await compareOrRefreshGolden(expected('workspace-ready'), await captureStableAria(page,
       '[data-settings-section="models"]', scaffold.workspaceCwd), webSnapshotMode())

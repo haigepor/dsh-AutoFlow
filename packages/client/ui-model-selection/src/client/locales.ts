@@ -19,9 +19,12 @@ export const zh = {
   'trigger.selectAria': '请选择模型',
   'trigger.aria': '选择模型，当前 {model}',
   'trigger.ariaEffort': '选择模型，当前 {model}，思考强度 {effort}',
+  'trigger.ariaSpeed': '选择模型，当前 {model}，速度档位 {speed}',
+  'trigger.ariaEffortSpeed': '选择模型，当前 {model}，思考强度 {effort}，速度档位 {speed}',
   'menu.aria': '模型与思考强度',
   'menu.model': '模型',
   'menu.effort': '思考强度',
+  'menu.speed': '速度档位',
   'effort.off': '关闭',
   'effort.minimal': '最低',
   'effort.low': '低',
@@ -29,6 +32,9 @@ export const zh = {
   'effort.high': '高',
   'effort.xhigh': '极高',
   'effort.max': '最高',
+  'speed.default': '标准',
+  'speed.priority': '快速',
+  'speed.ultrafast': '极速',
   'status.loading': '正在刷新模型列表…',
   'error.action': '模型操作失败：{message}',
   'error.sessionInUse': '当前会话已被占用，可能是其他正在运行的 DSH 导致的（如其他 dsh web、桌面端），请退出其他正在运行的 DSH 后重试。',
@@ -39,6 +45,7 @@ export const zh = {
   'search.empty': '没有匹配的模型。',
   'empty.models': '没有可用的模型。',
   'empty.efforts': '当前模型未提供思考强度。',
+  'empty.speeds': '当前模型未提供速度档位。',
 } satisfies Record<string, string>
 
 /** The model namespace key union. */
@@ -55,9 +62,12 @@ export const en = {
   'trigger.selectAria': 'Select model',
   'trigger.aria': 'Select model, current {model}',
   'trigger.ariaEffort': 'Select model, current {model}, reasoning effort {effort}',
+  'trigger.ariaSpeed': 'Select model, current {model}, speed {speed}',
+  'trigger.ariaEffortSpeed': 'Select model, current {model}, reasoning effort {effort}, speed {speed}',
   'menu.aria': 'Model and reasoning effort',
   'menu.model': 'Model',
   'menu.effort': 'Effort',
+  'menu.speed': 'Speed',
   'effort.off': 'Off',
   'effort.minimal': 'Minimal',
   'effort.low': 'Low',
@@ -65,6 +75,9 @@ export const en = {
   'effort.high': 'High',
   'effort.xhigh': 'Xhigh',
   'effort.max': 'Max',
+  'speed.default': 'Standard',
+  'speed.priority': 'Fast',
+  'speed.ultrafast': 'Ultrafast',
   'status.loading': 'Refreshing model list…',
   'error.action': 'Model operation failed: {message}',
   'error.sessionInUse': 'This session is already in use, possibly by another running DSH instance (such as dsh web or the desktop app). Quit other running DSH instances and try again.',
@@ -75,6 +88,7 @@ export const en = {
   'search.empty': 'No matching models.',
   'empty.models': 'No models available.',
   'empty.efforts': 'This model provides no reasoning effort levels.',
+  'empty.speeds': 'This model provides no speed tiers.',
 } satisfies Record<ModelKey, string>
 
 /** Japanese copy, checked against the English keys. */

@@ -308,6 +308,7 @@
     "tests/desktop-settings.e2e.ts",
     "tests/plugin-updates.e2e.ts",
     "tests/settings-navigation.e2e.ts",
+    "tests/settings-navigation-cache.e2e.ts",
     "tests/settings-layout.e2e.ts",
     "tests/settings-skeleton-style.e2e.ts",
     "tests/sidebar-navigation.e2e.ts",

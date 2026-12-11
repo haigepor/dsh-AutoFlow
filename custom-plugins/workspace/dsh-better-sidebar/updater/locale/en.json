@@ -60,5 +60,10 @@
   "settingsDesc_editor": "Browse folders, open and edit files",
   "settingsDesc_terminal-bottom": "Run terminal commands in the bottom workbench",
   "settingsDesc_subagent": "Follow subagents and background tasks",
-  "settingsDesc_sidechat": "Have a separate conversation in the sidebar"
+  "settingsDesc_sidechat": "Have a separate conversation in the sidebar",
+  "settingsEditorUrl": "URL template",
+  "settingsDetails": "Details",
+  "settingsFilesOpening": "Opening behavior",
+  "settingsFilesEditors": "Editors",
+  "settingsFilesExclusions": "Exclusion rules"
 }

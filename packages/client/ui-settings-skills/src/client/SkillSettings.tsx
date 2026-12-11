@@ -1,5 +1,5 @@
 /** Skill management stays in the same settings content column as MCP services. */
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import {
   Button,
@@ -31,7 +31,6 @@ import { SkillChoice as Choice } from './SkillChoice.tsx'
 import { SkillSkeleton } from './SkillSkeleton.tsx'
 import { SkillDiscover } from './SkillDiscover.tsx'
 import { SkillSourcesDialog } from './SkillSourcesDialog.tsx'
-import skillsArtwork from './assets/skills-reading-whale-maid-v1.webp'
 
 type Tab = 'global' | 'project' | 'discover' | 'trash'
 type Filter = 'all' | 'enabled' | 'disabled' | 'shadowed' | 'invalid'
@@ -52,6 +51,14 @@ export function SkillSettings(props: SkillSettingsProps) {
   const scope = tab === 'global' ? '' : workspace
   const [createOpen, setCreateOpen] = useState(false)
   const [previewSkill, setPreviewSkill] = useState<ManagedSkill | null>(null)
+  const previewButtons = useRef(new Map<ManagedSkillId, HTMLButtonElement>())
+  const returnFocusId = useRef<ManagedSkillId | null>(null)
+  useLayoutEffect(() => {
+    if (previewSkill !== null || returnFocusId.current === null) return
+    const button = previewButtons.current.get(returnFocusId.current)
+    returnFocusId.current = null
+    button?.focus({ preventScroll: true })
+  }, [previewSkill])
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [categoryFilter, setCategoryFilter] = useState('')
@@ -108,6 +115,79 @@ export function SkillSettings(props: SkillSettingsProps) {
       back()
     }
   }
+  if (previewSkill !== null) {
+    return (
+      <section className={css.section} data-skill-settings data-settings-subpage="true">
+        <SkillDetailsDialog
+          {...props}
+          inline
+          skill={previewSkill}
+          detail={detail.value?.skill.id === previewSkill.id ? detail.value : undefined}
+          failed={detail.status === 'failed'}
+          workspace={scope}
+          onClose={() => {
+            returnFocusId.current = previewSkill.id
+            setPreviewSkill(null)
+          }}
+          onTrash={(row) => {
+            setConfirm({ kind: 'trash', row })
+          }}
+        />
+        {confirm !== null ? (
+          <Modal
+            open
+            title={t(
+              confirm.kind === 'trash'
+                ? 'removeTitle'
+                : confirm.kind === 'restore'
+                  ? 'restoreTitle'
+                  : 'permanentTitle',
+            )}
+            description={t(
+              confirm.kind === 'trash'
+                ? 'removeDetail'
+                : confirm.kind === 'restore'
+                  ? 'restoreDetail'
+                  : 'permanentDetail',
+            )}
+            closeLabel={t('cancel')}
+            onClose={() => {
+              if (!busy) setConfirm(null)
+            }}
+            closeOnBackdropClick={!busy}
+            footer={
+              <>
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setConfirm(null)
+                  }}
+                >
+                  {t('cancel')}
+                </Button>
+                <Button
+                  variant="primary"
+                  disabled={busy}
+                  onClick={() => {
+                    void confirmAction()
+                  }}
+                >
+                  {t(
+                    confirm.kind === 'trash'
+                      ? 'remove'
+                      : confirm.kind === 'restore'
+                        ? 'restore'
+                        : 'permanent',
+                  )}
+                </Button>
+              </>
+            }
+          />
+        ) : null}
+      </section>
+    )
+  }
   return (
     <section className={css.section} data-skill-settings>
       <header className={css.header} data-settings-page-header>
@@ -116,6 +196,7 @@ export function SkillSettings(props: SkillSettingsProps) {
           <>
             <Button
               variant="outline"
+              size="sm"
               disabled={busy}
               icon={<IconRefreshOutlineRegular />}
               aria-label={t('refresh')}
@@ -123,6 +204,7 @@ export function SkillSettings(props: SkillSettingsProps) {
             />
             <Button
               variant="outline"
+              size="sm"
               disabled={busy || snapshot === undefined}
               onClick={() => {
                 setSources(true)
@@ -132,6 +214,7 @@ export function SkillSettings(props: SkillSettingsProps) {
             </Button>
             <Button
               variant="outline"
+              size="sm"
               disabled={busy || writable.length === 0}
               onClick={() => {
                 setImportOpen(true)
@@ -141,6 +224,7 @@ export function SkillSettings(props: SkillSettingsProps) {
             </Button>
             <Button
               variant="primary"
+              size="sm"
               disabled={busy}
               icon={<IconPlusOutlineRegular />}
               onClick={() => {
@@ -153,7 +237,6 @@ export function SkillSettings(props: SkillSettingsProps) {
         </div>
       </header>
       <div className={css.introduction}>
-        <img src={skillsArtwork} width={88} height={66} alt="" aria-hidden="true" draggable={false} />
         <div>
           <div className={css.introTitle}>
             <h2>{t('introTitle')}</h2>
@@ -176,18 +259,21 @@ export function SkillSettings(props: SkillSettingsProps) {
         </p>
       ) : null}
       <>
-        <SegmentedTabs<Tab>
-          value={tab}
-          onChange={selectTab}
-          label={t('tabs')}
-          variant="underline"
-          items={[
-            { value: 'global', label: t('global'), id: `${id}-global`, panelId: `${id}-panel` },
-            { value: 'project', label: t('project'), id: `${id}-project`, panelId: `${id}-panel` },
-            { value: 'discover', label: t('discover'), id: `${id}-discover`, panelId: `${id}-panel` },
-            { value: 'trash', label: t('trash'), id: `${id}-trash`, panelId: `${id}-panel` },
-          ]}
-        />
+        <div className={css.tabsWrap}>
+          <SegmentedTabs<Tab>
+            value={tab}
+            onChange={selectTab}
+            label={t('tabs')}
+            variant="segmented"
+            size="sm"
+            items={[
+              { value: 'global', label: t('global'), id: `${id}-global`, panelId: `${id}-panel` },
+              { value: 'project', label: t('project'), id: `${id}-project`, panelId: `${id}-panel` },
+              { value: 'discover', label: t('discover'), id: `${id}-discover`, panelId: `${id}-panel` },
+              { value: 'trash', label: t('trash'), id: `${id}-trash`, panelId: `${id}-panel` },
+            ]}
+          />
+        </div>
         {tab === 'trash' ? (
           <Choice
             label={t('workspace')}
@@ -269,91 +355,118 @@ export function SkillSettings(props: SkillSettingsProps) {
                   <p>{t(query || filter !== 'all' ? 'noMatchesDetail' : 'emptyDetail')}</p>
                 </div>
               ) : null}
-              {snapshot?.directories
-                .filter(root => rows.some(row => row.directoryId === root.id))
-                .map(root => (
-                  <div className={css.source} key={root.id}>
+              {(() => {
+                type SourceLabelKey = 'personalSource' | 'sharedSource' | 'bundledSource' | 'project' | 'externalSource'
+                const labelKeyOf = (source: string): SourceLabelKey =>
+                  source === 'user-dsh'
+                    ? 'personalSource'
+                    : source === 'user-agents'
+                      ? 'sharedSource'
+                      : source === 'bundled'
+                        ? 'bundledSource'
+                        : source.startsWith('project-')
+                          ? 'project'
+                          : 'externalSource'
+                const activeDirs = (snapshot?.directories ?? []).filter(root => rows.some(row => row.directoryId === root.id))
+                const groups: {
+                  key: string
+                  labelKey: SourceLabelKey
+                  sourceName: string
+                  roots: typeof activeDirs
+                  items: typeof rows
+                }[] = []
+                for (const root of activeDirs) {
+                  const labelKey = labelKeyOf(root.source)
+                  const rootRows = rows.filter(row => row.directoryId === root.id)
+                  const existing = root.source === 'bundled' ? groups.find(group => group.key === 'bundled') : undefined
+                  if (existing !== undefined) {
+                    existing.roots.push(root)
+                    existing.items.push(...rootRows)
+                  } else {
+                    groups.push({
+                      key: root.source === 'bundled' ? 'bundled' : root.id,
+                      labelKey,
+                      sourceName: root.source,
+                      roots: [root],
+                      items: [...rootRows],
+                    })
+                  }
+                }
+                return groups.map(group => (
+                  <div className={css.source} data-skill-source={group.sourceName} key={group.key}>
                     <div className={css.sourceHeader}>
-                      <div>
+                      <div className={css.sourceHeading}>
                         <details className={css.sourceInfo}>
                           <summary>
                             <IconFolderOpenOutlineRegular size={16} />
-                            <h2>
-                              {t(
-                                root.source === 'user-dsh'
-                                  ? 'personalSource'
-                                  : root.source === 'user-agents'
-                                    ? 'sharedSource'
-                                    : root.source === 'bundled'
-                                      ? 'bundledSource'
-                                      : root.source.startsWith('project-')
-                                        ? 'project'
-                                        : 'externalSource',
-                              )}
-                            </h2>
-                            <span className={css.sourceCount}>
-                              {rows.filter(row => row.directoryId === root.id).length}
-                            </span>
+                            <h2>{t(group.labelKey)}</h2>
+                            <span className={css.sourceCount}>{group.items.length}</span>
                           </summary>
-                          <p className={css.path}>{root.path}</p>
+                          {group.roots.map(root => (
+                            <p className={css.path} key={root.id}>{root.path}</p>
+                          ))}
                         </details>
                       </div>
-                      <Switch
-                        checked={root.enabled}
-                        disabled={busy}
-                        label={t('toggle', { name: root.source })}
-                        onChange={(enabled) => {
-                          void props.setEnabled(root.id, enabled, scope)
-                        }}
-                      />
+                      <div className={css.sourceControl}>
+                        <span>{t('sourceToggle')}</span>
+                        <Switch
+                          checked={group.roots.every(root => root.enabled)}
+                          disabled={busy}
+                          label={t('toggle', { name: group.sourceName })}
+                          onChange={(enabled) => {
+                            for (const root of group.roots) void props.setEnabled(root.id, enabled, scope)
+                          }}
+                        />
+                      </div>
                     </div>
                     <div className={css.cardGrid}>
-                      {rows
-                        .filter(row => row.directoryId === root.id)
-                        .map(row => (
-                          <div
-                            className={css.card}
-                            data-skill-card
-                            key={row.id}
-                            draggable={!busy}
-                            onDragStart={() => {
-                              setDragged(row.id)
+                      {group.items.map(row => (
+                        <div
+                          className={css.card}
+                          data-skill-card
+                          key={row.id}
+                          draggable={!busy}
+                          onDragStart={() => {
+                            setDragged(row.id)
+                          }}
+                          onDragEnd={() => {
+                            setDragged(null)
+                          }}
+                          onDragOver={(event) => {
+                            if (dragged !== null) event.preventDefault()
+                          }}
+                          onDrop={(event) => {
+                            event.preventDefault()
+                            if (dragged !== null && dragged !== row.id)
+                              void props.arrange(dragged, row.category, row.order - 0.5, scope)
+                            setDragged(null)
+                          }}
+                        >
+                          <button
+                            ref={(button) => {
+                              if (button === null) previewButtons.current.delete(row.id)
+                              else previewButtons.current.set(row.id, button)
                             }}
-                            onDragEnd={() => {
-                              setDragged(null)
-                            }}
-                            onDragOver={(event) => {
-                              if (dragged !== null) event.preventDefault()
-                            }}
-                            onDrop={(event) => {
-                              event.preventDefault()
-                              if (dragged !== null && dragged !== row.id)
-                                void props.arrange(dragged, row.category, row.order - 0.5, scope)
-                              setDragged(null)
+                            className={css.cardMain}
+                            type="button"
+                            disabled={busy}
+                            aria-label={t('open', { name: row.name })}
+                            onClick={() => {
+                              setPreviewSkill(row)
                             }}
                           >
-                            <button
-                              className={css.cardMain}
-                              type="button"
-                              aria-label={t('open', { name: row.name })}
-                              onClick={() => {
-                                setPreviewSkill(row)
-                              }}
-                            >
-                              <span className={css.cardHeading}>
-                                <span className={css.cardIcon}>
-                                  <IconSkillOutlineRegular size={20} />
-                                </span>
-                                <span className={css.skillName}>{row.name}</span>
+                            <span className={css.cardHeading}>
+                              <span className={css.cardIcon}>
+                                <IconSkillOutlineRegular size={18} />
                               </span>
-                              <span className={css.cardDescription}>{row.description || row.path}</span>
-                              <span className={css.cardCategory}>
-                                {row.category}
-                                {!row.writable ? <Tag>{t('readOnly')}</Tag> : null}
-                              </span>
-                            </button>
-                            <div className={css.cardFooter}>
-                              <Tag tone={!row.valid ? 'danger' : row.effective ? 'success' : 'neutral'}>
+                              <span className={css.skillName}>{row.name}</span>
+                            </span>
+                            <span className={css.cardDescription}>{row.description || row.path}</span>
+                            <span className={css.cardCategory}>{row.category}</span>
+                          </button>
+                          <div className={css.cardFooter}>
+                            <div className={css.cardStatus}>
+                              <Tag className={css.cardTag} tone={!row.valid ? 'danger' : row.effective ? 'success' : 'neutral'}>
                                 {t(
                                   !row.valid
                                     ? 'invalid'
@@ -364,6 +477,10 @@ export function SkillSettings(props: SkillSettingsProps) {
                                         : 'shadowed',
                                 )}
                               </Tag>
+                              {!row.writable ? <Tag className={css.cardTag} tone="neutral">{t('readOnly')}</Tag> : null}
+                            </div>
+                            <div className={css.cardControl}>
+                              <span>{t('skillToggle')}</span>
                               <Switch
                                 checked={row.enabled}
                                 disabled={busy || !row.valid}
@@ -374,10 +491,12 @@ export function SkillSettings(props: SkillSettingsProps) {
                               />
                             </div>
                           </div>
-                        ))}
+                        </div>
+                      ))}
                     </div>
                   </div>
-                ))}
+                ))
+              })()}
             </>
           ) : tab === 'discover' ? (
             snapshot === undefined ? (
@@ -441,21 +560,6 @@ export function SkillSettings(props: SkillSettingsProps) {
           {...props}
           onClose={() => {
             setCreateOpen(false)
-          }}
-        />
-      ) : null}
-      {previewSkill ? (
-        <SkillDetailsDialog
-          {...props}
-          skill={previewSkill}
-          detail={detail.value?.skill.id === previewSkill.id ? detail.value : undefined}
-          failed={detail.status === 'failed'}
-          workspace={scope}
-          onClose={() => {
-            setPreviewSkill(null)
-          }}
-          onTrash={(row) => {
-            setConfirm({ kind: 'trash', row })
           }}
         />
       ) : null}

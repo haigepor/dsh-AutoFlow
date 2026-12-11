@@ -8,7 +8,7 @@
 
 /** The slice of a Host form this preference reads and writes. */
 interface CommentaryForm {
-  getSnapshot(): { readonly value?: { readonly enabled?: boolean } }
+  getSnapshot(): { readonly value?: { readonly enabled?: boolean } | undefined }
   subscribe(listener: () => void): () => void
   set(field: string, value: unknown): Promise<boolean>
 }

@@ -32,7 +32,7 @@ import { openImageCatalog } from './image-catalog.ts'
 export const GATEWAY_KEY = credentialKey('codex-subscription', 'gateway')
 const gatewaySchema = z.strictObject({ version: z.literal(1), id: z.string().min(1), secret: z.string().min(32), createdAt: z.number() })
 const identifier = z.string().min(1).max(256)
-const accountMutation = z.strictObject({ accountKey: identifier, revision: z.number().int().positive(), label: z.string().max(256).optional(), enabled: z.boolean().optional(), allowCredits: z.boolean().optional(), priority: z.number().int().min(-1000).max(1000).optional() })
+const accountMutation = z.strictObject({ accountKey: identifier, revision: z.number().int().positive(), label: z.string().max(256).optional(), enabled: z.boolean().optional(), allowCredits: z.boolean().optional(), autoResetWeek: z.boolean().optional(), autoResetExpiring: z.boolean().optional(), priority: z.number().int().min(-1000).max(1000).optional() })
 const accountRead = z.strictObject({ accountKey: identifier, fresh: z.boolean().optional() })
 const imageInput = z.strictObject({ prompt: z.string().min(1), model: z.string().min(1).optional(), size: z.string().optional(), n: z.number().int().min(1).max(4).optional(),
   quality: z.enum(['auto', 'low', 'medium', 'high']).optional(), background: z.enum(['auto', 'opaque', 'transparent']).optional(), outputFormat: z.enum(['png', 'jpeg', 'webp']).optional(), referenceImages: z.array(z.string()).optional(), mask: z.string().optional() })
@@ -83,6 +83,8 @@ export class CodexSubscriptionService {
   private stopped = false
   private readonly lifetime = new AbortController()
   private readonly foreground = new Set<Promise<unknown>>()
+  private expiringTimer: ReturnType<typeof setTimeout> | undefined
+  private expiringRun: Promise<unknown> | undefined
 
   constructor(private readonly ctx: SubscriptionHost, readonly settingsNs: string, private readonly boot: Config, initial: unknown, private readonly dependencies: SubscriptionDependencies = {}) {
     this.options = resolveOptions(initial)
@@ -102,7 +104,10 @@ export class CodexSubscriptionService {
       clientId: 'app_EMoamEEZ73f0CkXaXp7hrann', authorizeUrl: 'https://auth.openai.com/oauth/authorize', tokenUrl: 'https://auth.openai.com/oauth/token',
       callbackPorts: [1455, 1457], loginTimeoutMs: boot.loginTimeoutMs, tokenTimeoutMs: boot.tokenTimeoutMs,
       sessionAffinityLimit: boot.sessionAffinityLimit, modelCooldownLimit: boot.modelCooldownLimit, cooldownMs: boot.cooldownMs, baseUrl: 'https://chatgpt.com/backend-api',
-      clientVersion: boot.clientVersion, discoveryTtlMs: boot.discoveryTtlMs, modelSettings: this.options.models, resolveClientVersion: () => this.versions.current() })
+      clientVersion: boot.clientVersion, discoveryTtlMs: boot.discoveryTtlMs, modelSettings: this.options.models,
+      autoResetLeadMs: this.options.autoReset.leadMs, autoResetWaitMs: this.options.autoReset.waitMs,
+      reportResetStorageFailure: () => { this.ctx.logger.error('Quota reset succeeded but usage history could not be saved. Restore credential storage before retrying; another reset will not be consumed while the record is pending.') },
+      resolveClientVersion: () => this.versions.current() })
     this.transport = new CodexResponsesTransport({ accounts: this.accounts, fetch: this.fetch, endpoint: `${BASE}/responses`,
       originator: 'codex_cli_rs', userAgent: codexUserAgent(boot.clientVersion), clientVersion: boot.clientVersion, sessionStateLimit: boot.sessionAffinityLimit })
   }
@@ -123,10 +128,22 @@ export class CodexSubscriptionService {
    */
   async catalogModels(): Promise<readonly CodexModelView[]> {
     const configured = new Map(this.options.catalog.filter(entry => entry.kind === 'text').map(entry => [entry.id, entry]))
-    return (await this.accounts.models()).flatMap(model => {
-      const entry = configured.get(model.id)
-      return entry === undefined ? [] : [{ ...model, name: entry.name,
-        ...entry.nativeWebSearch === undefined ? {} : { nativeWebSearch: entry.nativeWebSearch } }]
+    const routes = await this.accounts.modelRoutes()
+    const unionTiersByBase = new Map<string, Set<string>>()
+    for (const route of routes) {
+      const set = unionTiersByBase.get(route.baseModelId) ?? new Set<string>()
+      for (const tier of route.serviceTiers ?? []) set.add(tier)
+      unionTiersByBase.set(route.baseModelId, set)
+    }
+    return routes.flatMap(route => {
+      const entry = configured.get(route.id)
+      if (entry === undefined) return []
+      const { baseModelId, capabilityId: _capability, routeKind, accountKeys: _accounts, ...model } = route
+      const mergedTiers = routeKind === 'default' ? [...(unionTiersByBase.get(baseModelId) ?? [])] : model.serviceTiers
+      return [{ ...model, name: entry.name,
+        ...(mergedTiers !== undefined && mergedTiers.length > 0 ? { serviceTiers: [...mergedTiers] } : {}),
+        ...(entry.nativeWebSearch === undefined ? {} : { nativeWebSearch: entry.nativeWebSearch }),
+        ...(entry.serviceTier === undefined ? {} : { defaultServiceTier: entry.serviceTier }) }]
     })
   }
 
@@ -134,12 +151,22 @@ export class CodexSubscriptionService {
    * @returns Safe model configuration and its profile settings revision.
    */
   async modelCatalog(): Promise<ModelCatalog> {
-    const candidates = await this.accounts.models()
+    const routes = await this.accounts.modelRoutes()
+    const unionTiersByBase = new Map<string, Set<string>>()
+    for (const route of routes) {
+      const set = unionTiersByBase.get(route.baseModelId) ?? new Set<string>()
+      for (const tier of route.serviceTiers ?? []) set.add(tier)
+      unionTiersByBase.set(route.baseModelId, set)
+    }
     const { revision, options } = this.catalogConfiguration()
     return { revision, entries: structuredClone(options.catalog), defaultImageModel: options.images.defaultModel,
       ...(this.imageCatalog ? { imageDiscovery: this.imageCatalog.read() } : {}),
-      candidates: candidates.map(model => ({ id: model.id, name: model.name, contextWindow: model.contextWindow, maxTokens: model.maxTokens, input: [...model.input],
-        ...model.nativeWebSearch === undefined ? {} : { nativeWebSearch: model.nativeWebSearch } })) }
+      candidates: routes.map(route => {
+        const mergedTiers = route.routeKind === 'default' ? [...(unionTiersByBase.get(route.baseModelId) ?? [])] : route.serviceTiers
+        return { id: route.id, name: route.name, contextWindow: route.contextWindow, maxTokens: route.maxTokens, input: [...route.input],
+          ...(route.nativeWebSearch === undefined ? {} : { nativeWebSearch: route.nativeWebSearch }),
+          ...(mergedTiers !== undefined && mergedTiers.length > 0 ? { serviceTiers: [...mergedTiers] } : {}) }
+      }) }
   }
 
   /** List configured and officially published image choices without changing the default.
@@ -198,6 +225,25 @@ export class CodexSubscriptionService {
       // 中转状态单独报告；端口冲突或密钥撤销不能撤下订阅模型和授权管理能力。
       this.ctx.logger.error(`Codex relay is unavailable (${error.code}); subscription models and management remain available.`)
     }
+    this.scheduleExpiringResetCheck()
+  }
+
+  private scheduleExpiringResetCheck(): void {
+    if (this.stopped || this.lifetime.signal.aborted) return
+    if (this.expiringTimer !== undefined) { clearTimeout(this.expiringTimer); this.expiringTimer = undefined }
+    const delay = this.options.autoReset.pollIntervalMs
+    this.expiringTimer = setTimeout(() => {
+      this.expiringTimer = undefined
+      if (this.stopped || this.lifetime.signal.aborted) return
+      const run = this.accounts.spendExpiringResets(this.lifetime.signal)
+        .catch(() => { /* Background expiring-reset probe is best effort; next tick retries. */ })
+        .finally(() => {
+          if (this.expiringRun === run) this.expiringRun = undefined
+          this.scheduleExpiringResetCheck()
+        })
+      this.expiringRun = run
+    }, delay)
+    this.expiringTimer.unref?.()
   }
 
   /** Re-read the gateway credential after a local or cross-process credential notification.
@@ -227,6 +273,7 @@ export class CodexSubscriptionService {
       this.upstream.update(next.upstream)
       this.versions.update(next.version)
       this.accounts.updateModelSettings(next.models)
+      this.accounts.updateAutoResetPolicy({ leadMs: next.autoReset.leadMs, waitMs: next.autoReset.waitMs })
       this.images.updateSettings(this.imageSettings(next))
       const keys = await this.gatewayKeys()
       const generation = JSON.stringify({ relay: next.relay, keyIds: keys.map(key => key.id) })
@@ -329,6 +376,10 @@ export class CodexSubscriptionService {
         return await this.accounts.getAccountQuota(value.accountKey, { ...(value.fresh === undefined ? {} : { fresh: value.fresh }), signal }) ?? null
       }
       case 'account-refresh': return this.accounts.refreshAccount(z.strictObject({ accountKey: identifier }).parse(args).accountKey, signal)
+      case 'account-use-reset': {
+        const value = z.strictObject({ accountKey: identifier, revision: z.number().int().positive() }).parse(args)
+        return this.accounts.useReset(value.accountKey, value.revision, signal)
+      }
       case 'model-list': return this.accounts.models()
       case 'model-catalog': return this.modelCatalog()
       case 'model-catalog-save': {
@@ -357,6 +408,8 @@ export class CodexSubscriptionService {
         return this.accounts.update(accountKey, { revision: patch.revision,
           ...(patch.label === undefined ? {} : { label: patch.label }), ...(patch.enabled === undefined ? {} : { enabled: patch.enabled }),
           ...(patch.allowCredits === undefined ? {} : { allowCredits: patch.allowCredits }),
+          ...(patch.autoResetWeek === undefined ? {} : { autoResetWeek: patch.autoResetWeek }),
+          ...(patch.autoResetExpiring === undefined ? {} : { autoResetExpiring: patch.autoResetExpiring }),
           ...(patch.priority === undefined ? {} : { priority: patch.priority }) })
       }
       case 'account-remove': {
@@ -476,7 +529,9 @@ export class CodexSubscriptionService {
 
   private async stop(): Promise<void> {
     this.stopped = true
+    if (this.expiringTimer !== undefined) { clearTimeout(this.expiringTimer); this.expiringTimer = undefined }
     this.lifetime.abort()
+    await Promise.allSettled([this.expiringRun])
     const accountResults = Promise.allSettled([this.accounts.dispose(), this.upstream.dispose()])
     await Promise.allSettled([this.initialization, this.updates, this.controls])
     const results = await Promise.allSettled([this.relay?.close(), this.transport.dispose(), this.images?.dispose()])

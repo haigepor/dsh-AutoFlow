@@ -1,12 +1,11 @@
 /** MCP settings list and detail remain in the existing settings content column. */
 import { useState } from 'react'
-import { Button, FieldHelp, IconCodeOutlineRegular, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, Switch, Tag, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, FieldHelp, IconCodeOutlineRegular, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, Switch, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { McpSettingsProps } from './contract.ts'
 import type { McpServerRow } from '../types.ts'
 import { McpEditor } from './McpEditor.tsx'
 import { McpSkeleton } from './McpSkeleton.tsx'
 import { McpJsonDialog } from './McpJsonDialog.tsx'
-import connectionArtwork from './assets/mcp-connection-whale-maid-v2.webp'
 import css from './McpSettings.module.css'
 
 /** @param props - registered callbacks, resources, locale and operation state. @returns list, new editor or server detail. */
@@ -25,15 +24,14 @@ export function McpSettings(props: McpSettingsProps) {
     <header className={css.header} data-settings-page-header>
       <h1>{t(view.kind === 'create' ? 'newTitle' : view.kind === 'detail' ? 'editTitle' : 'title')}</h1>
       <div className={css.headerActions}>
-        {view.kind === 'list' ? <><Button variant="outline" disabled={busy !== null} icon={<IconRefreshOutlineRegular />} onClick={() => { actions.confirmRestart(true) }}>{t('restartApp')}</Button>
-          <Tooltip label={t('jsonOpen')} side="bottom"><Button variant="outline" disabled={busy !== null || list.value === undefined}
-            aria-label={t('jsonOpen')} icon={<IconCodeOutlineRegular />} onClick={() => { setJsonOpen(true) }} /></Tooltip>
-          <Button variant="primary" disabled={busy !== null || list.value === undefined} icon={<IconPlusOutlineRegular />} onClick={() => { setView({ kind: 'create' }) }}>{t('add')}</Button></>
-          : <Button variant="outline" disabled={busy !== null} icon={<IconChevronLeftOutlineRegular />} onClick={back}>{t('back')}</Button>}
+        {view.kind === 'list' ? <><Button variant="outline" size="sm" disabled={busy !== null} icon={<IconRefreshOutlineRegular />} onClick={() => { actions.confirmRestart(true) }}>{t('restartApp')}</Button>
+          <Button variant="outline" size="sm" disabled={busy !== null || list.value === undefined}
+            aria-label={t('jsonOpen')} icon={<IconCodeOutlineRegular />} onClick={() => { setJsonOpen(true) }}>{t('jsonOpen')}</Button>
+          <Button variant="primary" size="sm" disabled={busy !== null || list.value === undefined} icon={<IconPlusOutlineRegular />} onClick={() => { setView({ kind: 'create' }) }}>{t('add')}</Button></>
+          : <Button variant="outline" size="sm" disabled={busy !== null} icon={<IconChevronLeftOutlineRegular />} onClick={back}>{t('back')}</Button>}
       </div>
     </header>
     <div className={css.introduction} data-mcp-introduction>
-      <img src={connectionArtwork} width={104} height={78} alt="" aria-hidden="true" draggable={false} decoding="async" />
       <div><div className={css.introTitle}><h2>{t('introTitle')}</h2>
         <FieldHelp title={t('introTitle')} text={t('introHelp')} label={t('introHelpLabel')} closeLabel={t('close')} />
       </div><p className={css.intro}>{t('intro')}</p></div>

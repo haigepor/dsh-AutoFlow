@@ -1,0 +1,8 @@
+{
+  "category": "features",
+  "text": {
+    "en": "General settings include a switch for shared conversation guidance about progress updates, tool use and completing requested work.",
+    "zh-CN": "通用设置新增全局对话节奏指引开关，用于控制进度说明、工具调用前回应和任务执行习惯。"
+  },
+  "id": "commentary-guidance-setting"
+}

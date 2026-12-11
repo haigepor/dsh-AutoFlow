@@ -107,6 +107,8 @@ function dirOf(url: string): string {
 }
 
 interface SdkAssertions {
+  /** Explicit initial service tier; resumed processes omit it to exercise restored selection. */
+  serviceTier?: string
   /** Client decisions for the internal approval protocol recording. */
   approvalOutcomes?: readonly ('allowed-once' | 'rejected')[]
   /** Additional profile patches applied after the shared composition. */
@@ -150,6 +152,12 @@ interface SdkAssertions {
 }
 
 const SDK_ASSERTIONS: Readonly<Record<string, SdkAssertions>> = {
+  'service-tier': {
+    serviceTier: 'priority',
+    expectedFinalResponse: 'TWO',
+    patches: [fileURLToPath(new URL('./service-tier/runtime.cordis.yml', import.meta.url))],
+    modelRequestsFile: 'service-tier-requests.jsonl',
+  },
   'team-default-enabled': {
     expectedFinalResponse: 'TEAM_CONFIG_OK',
     patches: [
@@ -472,7 +480,16 @@ function contextOf(logs: readonly { content: string; header: Record<string, unkn
   return {
     sessionIds: logs.flatMap(log => typeof log.header.id === 'string' ? [log.header.id] : []),
     cwd,
+    cwdAliases: [JSON.stringify(cwd).slice(1, -1)],
   }
+}
+
+/** Store the generated cwd even when runtime context JSON-quotes it inside text. */
+function tokenizeSdkFixtureCwd(content: string, context: NormalizeContext): string {
+  for (const alias of context.cwdAliases ?? []) {
+    content = content.split(JSON.stringify(alias).slice(1, -1)).join('{{cwd}}')
+  }
+  return tokenizeSessionFixtureCwd(content, context.cwd)
 }
 
 function contextOfContents(contents: readonly string[]): NormalizeContext {
@@ -869,7 +886,8 @@ async function runScenario(scenario: CorpusScenario): Promise<{
   const actions = scenario.name === 'serial-created'
     ? recordedActions.filter(action => action.kind === 'turn' && action.content !== undefined)
     : recordedActions
-  const resumeReplayFile = scenario.name === 'session-resume' && !recording
+  const resumesSession = scenario.name === 'session-resume' || scenario.name === 'service-tier'
+  const resumeReplayFile = resumesSession && !recording
     ? join(patchRoot, 'resume-replay.json') : undefined
   const prepareTurnReplay = async (turn: number): Promise<void> => {
     if (resumeReplayFile === undefined || parentFixture === undefined) return
@@ -920,7 +938,7 @@ async function runScenario(scenario: CorpusScenario): Promise<{
       return { answers: [{ id: question.id, selected: [choice === 'approve' ? 'Approve' : 'Keep planning'],
         ...choice === 'keep' ? { custom: 'Add rollback.' } : {} }] }
     }
-  const createHarness = (model = route.model): DeepSeekHarness => new DeepSeekHarness({
+  const createHarness = (model = route.model, restoring = false): DeepSeekHarness => new DeepSeekHarness({
     profile: scenario.manifest.profile,
     ...(assertions.approvalOutcomes === undefined ? {} : { approvalRequests: true }),
     patches,
@@ -932,6 +950,7 @@ async function runScenario(scenario: CorpusScenario): Promise<{
     cwd,
     provider: route.provider,
     model,
+    ...!restoring && assertions.serviceTier !== undefined ? { serviceTier: assertions.serviceTier } : {},
     ...onUserQuestion === undefined ? {} : { onUserQuestion },
   })
   let harness = createHarness()
@@ -1009,15 +1028,15 @@ async function runScenario(scenario: CorpusScenario): Promise<{
           )
           continue
         }
-        if (scenario.name === 'session-resume' && results.length > 0) {
+        if (resumesSession && results.length > 0) {
           subscription.close()
           await harness.close()
           await prepareTurnReplay(action.turn)
-          harness = createHarness('deepseek-v4-pro')
+          harness = createHarness(scenario.name === 'session-resume' ? 'deepseek-v4-pro' : route.model, true)
           await harness.start()
           subscription = harness.client.subscribeSessionTree(sessionId)
           await expect(harness.resumeSession('missing-session')).rejects.toThrow()
-          session = await harness.resumeSession(sessionId, { permissionMode: 'read-only' })
+          session = await harness.resumeSession(sessionId, scenario.name === 'session-resume' ? { permissionMode: 'read-only' } : {})
           expect(session.id).toBe(sessionId)
         }
         let result: RunResult | undefined
@@ -1273,7 +1292,7 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
       const retained = scenario.manifest.sessionFormat !== undefined
       const notificationsExpectedPath = join(scenarioDir, retained ? 'notifications.current.expected.jsonl' : 'notifications.expected.jsonl')
       const resultExpectedPath = join(scenarioDir, 'result.expected.json')
-      const hasWireGoldens = existsSync(notificationsExpectedPath) || existsSync(resultExpectedPath)
+      const hasWireGoldens = scenario.name === 'service-tier' || existsSync(notificationsExpectedPath) || existsSync(resultExpectedPath)
       const assertions = SDK_ASSERTIONS[scenario.name] ?? {}
       const writesSessionFixtures = writesCurrentSessionFixtures(scenario.manifest, sessionWriteMode)
 
@@ -1292,6 +1311,18 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
       )
       reconcileCatalogCreationTimes(ordered.map(log => log.content), 'validate')
       const actualContext = contextOf(ordered, cwd)
+      if (scenario.name === 'service-tier') {
+        expect(modelRequests).toHaveLength(2)
+        expect(modelRequests.map(request => request.serviceTier)).toEqual(['priority', 'priority'])
+        const events = parseSessionLog(ordered[0]!.content)
+        expect(events.filter(event => event.type === 'request/header').map(event => ({
+          config: event.data.header.config, reason: event.data.reason,
+        }))).toEqual([
+          { config: { ...modelFromSession(replayContents[0]!), serviceTier: 'priority' }, reason: 'initial' },
+          { config: { ...modelFromSession(replayContents[0]!), serviceTier: 'priority' }, reason: 'resume' },
+        ])
+        expect(events.filter(event => event.type === 'model/selection')).toEqual([])
+      }
       if (scenario.name === 'team-default-enabled') {
         const parent = ordered[0]!
         const events = parseSessionLog(parent.content)
@@ -1722,7 +1753,7 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
 
       if (recording) {
         expectedContents = redactSessionSnapshotIds(stabilizeFixtureMessageIds(
-          ordered.map(log => scrubSessionSnapshot(tokenizeSessionFixtureCwd(log.content))),
+          ordered.map(log => scrubSessionSnapshot(tokenizeSdkFixtureCwd(log.content, actualContext))),
           expectedContents,
         ))
       }
@@ -1738,8 +1769,8 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
         const refreshed = ordered.map((log, index) => {
           const existing = expectedContents[index]
           if (existing === undefined) throw new Error(`no fixture for persisted log ${index}`)
-          return scrubSessionSnapshot(tokenizeSessionFixtureCwd(
-            stabilizeRefreshLog(log.content, existing, replacements, actualContext),
+          return scrubSessionSnapshot(tokenizeSdkFixtureCwd(
+            stabilizeRefreshLog(log.content, existing, replacements, actualContext), actualContext,
           ))
         })
         expectedContents = redactSessionSnapshotIds(stabilizeFixtureMessageIds(reconcileCatalogCreationTimes(refreshed, 'preserve-headers'), expectedContents))

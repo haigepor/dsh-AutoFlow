@@ -28,6 +28,7 @@ function face(owner: SubscriptionController) {
     completeLogin: (value: string) => owner.completeLogin(value), cancelLogin: () => owner.cancelLogin(),
     loadCatalog: () => owner.loadCatalog(), saveCatalog: owner.saveCatalog.bind(owner),
     update: (account: Parameters<SubscriptionController['update']>[0], patch: Parameters<SubscriptionController['update']>[1]) => owner.update(account, patch),
+    useReset: (account: Parameters<SubscriptionController['useReset']>[0]) => owner.useReset(account),
     remove: (account: Parameters<SubscriptionController['remove']>[0]) => owner.remove(account), refresh: () => owner.refresh(), dismissNotice: () => { owner.dismissNotice() } }
 }
 
@@ -241,7 +242,7 @@ it.each([
   else expect(details.getByRole('meter', { name: en.subscriptionPrimary }).getAttribute('aria-valuenow')).toBe(String(remaining))
 })
 
-it.each([false, true])('separates Work meters from an unverified Chat track without inventing a remaining percentage (expanded: %s)', async (expanded) => {
+it.each([false, true])('displays Work meters without the removed Chat image quota section (expanded: %s)', async (expanded) => {
   const owner = new SubscriptionController(async () => {}); owners.push(owner)
   owner.connect({ availability: async () => 'active', activate: async () => 'active', invoke: async operation => operation === 'account-list'
     ? [{ ...rawAccount, allowCredits: false, chatUsage: { status: 'ready', freshness: 'fresh', fetchedAt: Date.now(), imageGeneration: { remaining: 120, resetAt: 1794763433465 } },
@@ -251,35 +252,107 @@ it.each([false, true])('separates Work meters from an unverified Chat track with
   const expand = await screen.findByRole('button', { name: `${en.subscriptionExpand} · ${rawAccount.label}` })
   if (expanded) fireEvent.click(expand)
   const work = within(screen.getByRole('region', { name: en.subscriptionWorkQuota }))
-  const chat = within(screen.getByRole('region', { name: en.subscriptionChatQuota }))
-  expect({ work: {
-    meters: work.getAllByRole('meter').map(meter => ({ label: meter.getAttribute('aria-label'), remaining: Number(meter.getAttribute('aria-valuenow')) })),
-    restriction: work.getByText(en.subscriptionWorkspaceLimit).textContent,
-    link: work.getByRole('link', { name: en.subscriptionWorkQuota }).getAttribute('href'),
-  }, chat: {
-    messageCount: chat.queryByText(en.subscriptionChatMessages)?.textContent ?? null,
-    imagesRemaining: chat.getByText(en.subscriptionImageRemaining.replace('{count}', '120')).textContent,
-    progress: { valueNow: chat.getByRole('progressbar', { name: en.subscriptionChatImages }).getAttribute('aria-valuenow'), valueText: chat.getByRole('progressbar', { name: en.subscriptionChatImages }).getAttribute('aria-valuetext') }, metering: chat.getByText(en.subscriptionImageMeteringUnverified).textContent, meterCount: chat.queryAllByRole('meter').length,
-    link: chat.getByRole('link', { name: en.subscriptionChatQuota }).getAttribute('href'),
-  } }).toEqual(JSON.parse(readFileSync(join(import.meta.dirname, 'expected/subscription-quota-scopes-en.json'), 'utf8')))
-  expect(chat.queryByText(en.subscriptionWorkspaceLimit)).toBeNull()
-  expect(chat.queryByText(en.subscriptionChatQuotaHint)).toBeNull()
-  expect(chat.queryByText(/^Interface reference time:/) !== null).toBe(expanded)
+  expect(work.getAllByRole('meter').map(meter => ({ label: meter.getAttribute('aria-label'), remaining: Number(meter.getAttribute('aria-valuenow')) })))
+    .toEqual([{ label: '5-hour window', remaining: 0 }, { label: en.subscriptionWeekly, remaining: 45 }])
+  expect(work.getByText(en.subscriptionWorkspaceLimit)).toBeTruthy()
+  expect(work.getByRole('link', { name: en.subscriptionWorkQuota }).getAttribute('href')).toBe('https://chatgpt.com/settings/usage?tab=overview')
+  expect(screen.queryByRole('region', { name: en.subscriptionChatQuota })).toBeNull()
   if (expanded) expect(screen.getByRole('switch', { name: en.subscriptionCredits }).getAttribute('aria-checked')).toBe('false')
 })
 
-it.each([0, 120])('a failed Chat refresh keeps its reported image count visible as stale (%s)', async (remaining) => {
+it('supports manual quota reset confirmation and auto-reset switches on the redesigned card', async () => {
   const owner = new SubscriptionController(async () => {}); owners.push(owner)
-  owner.connect({ availability: async () => 'active', activate: async () => 'active', invoke: async operation => operation === 'account-list'
-    ? [{ ...rawAccount, chatUsage: { status: 'error', freshness: 'stale', fetchedAt: Date.now(), imageGeneration: { remaining } } }] : [] })
+  let account = {
+    ...rawAccount,
+    autoResetWeek: false,
+    autoResetExpiring: false,
+    resetsUsed: [{ at: 1800000000000, why: 'week', windows: 2 }],
+    usage: {
+      ...rawAccount.usage,
+      resetCredits: { availableCount: 1, earliestExpiresAt: 2000000000000, expiries: [2000000000000] },
+    },
+  }
+  const calls: Array<{ operation: string; args: Record<string, unknown> }> = []
+  owner.connect({
+    availability: async () => 'active',
+    activate: async () => 'active',
+    invoke: async (operation, args) => {
+      calls.push({ operation, args })
+      if (operation === 'account-list') return [account]
+      if (operation === 'model-list') return []
+      if (operation === 'account-update') {
+        account = { ...account, ...args, revision: account.revision + 1 }
+        return account
+      }
+      if (operation === 'account-use-reset') {
+        account = {
+          ...account,
+          usage: {
+            ...account.usage,
+            primary: { usedPercent: 0, resetAt: 2000000000000 },
+            resetCredits: { availableCount: 0, earliestExpiresAt: 0, expiries: [] },
+          },
+        }
+        return { outcome: { code: 'reset', windows: 2 }, account }
+      }
+      throw new Error(`Unexpected operation: ${operation}`)
+    },
+  })
+  render(<><SubscriptionPage {...face(owner)} /><SubscriptionToast {...face(owner)} /></>)
+  // Compact card surfaces available reset count and quick Use reset button
+  expect(await screen.findByText(en.subscriptionResetSummary.replace('{count}', '1'))).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: `${en.subscriptionExpand} · ${rawAccount.label}` }))
+  const weekSwitch = screen.getByRole('switch', { name: en.subscriptionAutoResetWeek })
+  const expiringSwitch = screen.getByRole('switch', { name: en.subscriptionAutoResetExpiring })
+  expect(weekSwitch.getAttribute('aria-checked')).toBe('false')
+  expect(expiringSwitch.getAttribute('aria-checked')).toBe('false')
+  await act(async () => { fireEvent.click(weekSwitch) })
+  expect(calls.find(c => c.operation === 'account-update')?.args).toMatchObject({ accountKey: rawAccount.accountKey, autoResetWeek: true })
+  // Manual reset opens confirmation modal first
+  const resetButtons = screen.getAllByRole('button', { name: en.subscriptionUseReset })
+  fireEvent.click(resetButtons[0]!)
+  const dialog = await screen.findByRole('dialog', { name: en.subscriptionUseResetTitle })
+  await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: en.subscriptionUseResetConfirm })) })
+  expect(calls.find(c => c.operation === 'account-use-reset')?.args).toMatchObject({ accountKey: rawAccount.accountKey })
+  expect(await screen.findByText(en.subscriptionResetApplied)).toBeTruthy()
+})
+
+it('persists default speed tier when adding a subscription text model', async () => {
+  const owner = new SubscriptionController(async () => {}); owners.push(owner)
+  const saves: Record<string, unknown>[] = []
+  const catalog = {
+    revision: 3,
+    entries: [],
+    defaultImageModel: 'gpt-image-fixture',
+    candidates: [{ id: 'gpt-5.4', name: 'GPT-5.4', serviceTiers: ['default', 'priority', 'ultrafast'] }],
+  }
+  owner.connect({
+    availability: async () => 'active',
+    activate: async () => 'active',
+    invoke: async (operation, args) => {
+      if (operation === 'account-list') return [rawAccount]
+      if (operation === 'model-list') return []
+      if (operation === 'model-catalog') return catalog
+      if (operation === 'model-catalog-save') {
+        saves.push(args)
+        return { ...catalog, revision: 4, entries: args['entries'] }
+      }
+      throw new Error(`Unexpected operation: ${operation}`)
+    },
+  })
   render(<SubscriptionPage {...face(owner)} />)
-  await screen.findByRole('region', { name: en.subscriptionChatQuota })
-  const chat = within(screen.getByRole('region', { name: en.subscriptionChatQuota }))
-  expect(chat.getByText(en.subscriptionImageRemaining.replace('{count}', String(remaining)))).toBeTruthy()
-  expect(chat.getByText(en.subscriptionStale)).toBeTruthy()
-  expect(chat.getByRole('status').textContent).toBe(en.subscriptionQuotaFailed)
-  expect(chat.queryByRole('meter')).toBeNull()
-  expect(chat.getByRole('progressbar', { name: en.subscriptionChatImages }).getAttribute('aria-valuenow')).toBeNull()
+  await waitFor(() => { expect(screen.getByRole('button', { name: en.subscriptionAddModel }).hasAttribute('disabled')).toBe(false) })
+  fireEvent.click(screen.getByRole('button', { name: en.subscriptionAddModel }))
+  const dialog = await screen.findByRole('dialog', { name: en.subscriptionManageModels })
+  fireEvent.click(await within(dialog).findByRole('button', { name: en.subscriptionModelId }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: /GPT-5.4/ }))
+  fireEvent.click(await within(dialog).findByRole('tab', { name: en.modelServiceTierPriority }))
+  fireEvent.click(within(dialog).getByRole('button', { name: en.subscriptionSaveAllModels }))
+  await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+  expect(saves[0]).toMatchObject({
+    revision: 3,
+    entries: [{ kind: 'text', id: 'gpt-5.4', name: 'GPT-5.4', serviceTier: 'priority' }],
+  })
 })
 
 it('multiple accounts expand independently and keep their selection after reordered refreshes', async () => {

@@ -10,10 +10,13 @@ import css from './settings-fields.module.css'
 const text = (value: string | (() => string) | undefined) => typeof value === 'function' ? value() : value ?? ''
 const icon = (value: ReactNode | ((size: number) => ReactNode), size: number) => typeof value === 'function' ? value(size) : value
 type BodyProps = ComponentProps<typeof UpstreamBody>
+type EditorLabels = { opening: string; exclusions: string; editors: string; details: string; template: string }
 
-function Row({ title, description, children, stack = false }: { title: string; description?: string; children: ReactNode; stack?: boolean }) {
-  return <div className={stack ? css.stack : css.row}>
-    <div className={css.copy}><span className={css.title}>{title}</span>{description && <span className={css.description}>{description}</span>}</div>
+function Row({ title, description, children, stack = false, kind, detailsLabel }: { title: string; description?: string; children: ReactNode; stack?: boolean; kind?: string; detailsLabel?: string }) {
+  return <div className={stack ? css.stack : css.row} data-kind={kind}>
+    <div className={css.copy}><span className={css.title}>{title}</span>{description && (detailsLabel
+      ? <details className={css.details}><summary>{detailsLabel}</summary><p>{description}</p></details>
+      : <span className={css.description}>{description}</span>)}</div>
     {children}
   </div>
 }
@@ -25,7 +28,7 @@ export function SettingsSelect({ toggle, value, onChange }: { toggle: SidebarSet
   const picked = toggle.multi ? Array.isArray(value) ? value : [] : [value]
   const selected = options.filter(option => picked.includes(option.value))
   return <Menu open={open} portal autoFocus listClassName={css.menu}
-    anchor={<Button variant="outline" aria-label={text(toggle.title)} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+    anchor={<Button className={css.selectTrigger} variant="outline" aria-label={text(toggle.title)} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
       {!toggle.multi && selected[0]?.icon && icon(selected[0].icon, 14)}
       <span className={css.selection}>{selected.map(option => text(option.title)).join(', ') || toggle.placeholder || '—'}</span>
       <IconChevronDownOutlineRegular size={12} />
@@ -68,7 +71,7 @@ function Patterns({ toggle, value, onChange }: { toggle: SidebarSettingToggle; v
 }
 
 /** Keep arbitrary extension renderers; only the built-in editor has a local form adapter. */
-export function SettingsBody(props: BodyProps & { editor?: boolean }) {
+export function SettingsBody(props: BodyProps & { editor?: boolean; labels: EditorLabels }) {
   const { feature, prefs } = props
   const pluginSettings = prefs.pluginSettings[feature.id] ?? {}
   const rows = (toggles: readonly SidebarSettingToggle[], plugin: boolean) => toggles.map(toggle => {
@@ -81,13 +84,29 @@ export function SettingsBody(props: BodyProps & { editor?: boolean }) {
     else if (toggle.type === 'patterns') control = <Patterns toggle={toggle} value={value} onChange={next => (plugin ? props.onPluginPatterns : props.onPatterns)(toggle, next)} />
     else if (toggle.type === 'text' || toggle.type === 'number') control = <TypedField key={`${toggle.key}:${String(value)}`} toggle={toggle} value={String(value ?? '')} onCommit={commit} />
     else control = <Switch label={title} checked={value === true} onChange={next => (plugin ? props.onPluginToggle : props.onToggle)(toggle, next)} />
-    return <Row key={toggle.key} title={title} description={text(toggle.desc)} stack={toggle.type === 'patterns'}>{control}</Row>
+    return <Row key={toggle.key} title={title} description={text(toggle.desc)} stack={toggle.type === 'patterns'} kind={toggle.type ?? 'toggle'} detailsLabel={props.editor && plugin ? props.labels.details : undefined}>{control}</Row>
   })
   let custom: ReactNode
-  if (props.editor && feature.settings?.render) custom = <OpenWithSettings pluginSettings={pluginSettings} updatePluginSetting={props.onPluginWrite} />
+  if (props.editor && feature.settings?.render) custom = <OpenWithSettings pluginSettings={pluginSettings} updatePluginSetting={props.onPluginWrite} detailsLabel={props.labels.details} templateLabel={props.labels.template} />
   else if (feature.settings?.render) {
     try { custom = feature.settings.render({ store: props.store, service: props.service, prefs, pluginSettings, updatePluginSetting: props.onPluginWrite, close: props.onClose }) }
     catch (error) { custom = <div role="alert">{t('settingsSaveFailed')} {error instanceof Error ? error.message : String(error)}</div> }
+  }
+  if (props.editor) {
+    const toggles = feature.settings?.toggles ?? []
+    const patterns = toggles.filter(toggle => toggle.type === 'patterns')
+    return <div className={css.fields}>
+      <section className={css.section} aria-label={props.labels.opening}>
+        <h3 className={css.sectionTitle}>{props.labels.opening}</h3>
+        {rows(toggles.filter(toggle => toggle.type !== 'patterns'), false)}{rows(feature.settings?.pluginToggles ?? [], true)}
+      </section>
+      {patterns.length > 0 && <section className={css.section} aria-label={props.labels.exclusions}>
+        <h3 className={css.sectionTitle}>{props.labels.exclusions}</h3>{rows(patterns, false)}
+      </section>}
+      {custom && <section className={css.section} aria-label={props.labels.editors}>
+        <h3 className={css.sectionTitle}>{props.labels.editors}</h3>{custom}
+      </section>}
+    </div>
   }
   return <div className={css.fields}>{rows(feature.settings?.toggles ?? [], false)}{rows(feature.settings?.pluginToggles ?? [], true)}{custom}</div>
 }

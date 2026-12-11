@@ -1,13 +1,6 @@
-/**
- * Font-size preference row: title + role description + stepper pill (centered value; hover
- * reveals the up/down arrow column anchored to the pill's right edge) + a px
- * unit label after the pill. The text row is registered into the General
- * section item slot; the code and terminal rows render inside the font
- * settings group. The displayed value follows the persisted setting, never the
- * click echo.
- */
+/** Font-size preferences with persistent values, bounded steppers, reset, and optional font-settings disclosure. */
 import {
-  Button, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular,
+  Button, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { FONT_SIZE_SPECS, type FontRole } from '../theme-settings.ts'
@@ -27,7 +20,7 @@ export interface FontSizeRowInjected {
 export type FontSizeRowComponentProps =
   PropsRuntime<'settings.general.item'> & Pick<PropsStore<ReturnType<typeof createFontRowStore>>, 'useStore'>
   & PropsLocale<'settings.theme'> & FontSizeRowInjected & {
-    /** Disclosure button after the unit label; the font settings group passes it for the text row. */
+    /** Disclosure after the size controls; the font settings group passes it for the text row. */
     expander?: FontSizeRowExpander | undefined
   }
 
@@ -57,17 +50,7 @@ export function FontSizeRow({ t, role, setFontSize, useStore, expander }: FontSi
       </div>
       <div className={css.control}>
         <div className={css.stepper}>
-          <span className={css.value}>{fontSize}</span>
-          <span className={css.arrows}>
-            <button
-              type="button"
-              className={css.arrow}
-              aria-label={t(`fontSize.${role}.increase`)}
-              disabled={fontSize >= spec.max}
-              onClick={() => { setFontSize(fontSize + 1) }}
-            >
-              <IconChevronUpOutlineRegular size={9} />
-            </button>
+          <Tooltip label={t(`fontSize.${role}.decrease`)}>
             <button
               type="button"
               className={css.arrow}
@@ -75,28 +58,43 @@ export function FontSizeRow({ t, role, setFontSize, useStore, expander }: FontSi
               disabled={fontSize <= spec.min}
               onClick={() => { setFontSize(fontSize - 1) }}
             >
-              <IconChevronDownOutlineRegular size={9} />
+              <IconChevronDownOutlineRegular size={12} />
             </button>
+          </Tooltip>
+          <span className={css.measurement}>
+            <span className={css.value}>{fontSize}</span>
+            <span className={css.unit}>{t('fontSize.unit')}</span>
           </span>
+          <Tooltip label={t(`fontSize.${role}.increase`)}>
+            <button
+              type="button"
+              className={css.arrow}
+              aria-label={t(`fontSize.${role}.increase`)}
+              disabled={fontSize >= spec.max}
+              onClick={() => { setFontSize(fontSize + 1) }}
+            >
+              <IconChevronUpOutlineRegular size={12} />
+            </button>
+          </Tooltip>
         </div>
-        <span className={css.unit}>{t('fontSize.unit')}</span>
-        <Button variant="ghost" size="sm" disabled={fontSize === spec.default}
+        <Button className={css.reset} variant="ghost" size="sm" disabled={fontSize === spec.default}
           aria-label={t('fontSize.reset', { role: t(`fontSize.${role}.title`), size: String(spec.default) })}
           onClick={() => { setFontSize(spec.default) }}>
           {t('fontSize.default', { size: String(spec.default) })}
         </Button>
         {expander !== undefined && (
-          <button
-            type="button"
-            className={css.expander}
-            aria-label={t('fontSize.more')}
-            title={t('fontSize.more')}
-            aria-expanded={expander.open}
-            aria-controls={expander.controls}
-            onClick={expander.onToggle}
-          >
-            <IconChevronDownOutlineRegular size={12} />
-          </button>
+          <Tooltip label={t('fontSize.more')}>
+            <button
+              type="button"
+              className={css.expander}
+              aria-label={t('fontSize.more')}
+              aria-expanded={expander.open}
+              aria-controls={expander.controls}
+              onClick={expander.onToggle}
+            >
+              <IconChevronDownOutlineRegular size={14} />
+            </button>
+          </Tooltip>
         )}
       </div>
     </div>

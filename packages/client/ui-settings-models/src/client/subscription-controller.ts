@@ -1,6 +1,6 @@
 /** Models-page subscription state owns login polling and refreshes both sibling directories after mutations. */
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { SubscriptionFailure, subscriptionAccounts, subscriptionLogin, subscriptionModels, subscriptionCatalog } from './subscription-api.ts'
+import { SubscriptionFailure, subscriptionAccounts, subscriptionLogin, subscriptionModels, subscriptionCatalog, subscriptionResetResult } from './subscription-api.ts'
 import type { SubscriptionAccount, SubscriptionAvailability, SubscriptionLogin, SubscriptionModel, SubscriptionOperations, SubscriptionCatalog, SubscriptionCatalogEntry } from './subscription-api.ts'
 
 /** Localized operation feedback survives tab and page navigation through the shell overlay. */
@@ -102,7 +102,7 @@ export class SubscriptionController {
       try {
         const availability = this.operations === undefined ? 'missing' : await this.operations.availability(this.lifetime.signal)
         if (availability !== 'active') { this.patch((state) => { state.availability = availability; state.status = 'ready' }); return }
-        const [rawAccounts, rawModels] = await Promise.all([this.invoke('account-list', { includeChatUsage: true }), this.invoke('model-list')])
+        const [rawAccounts, rawModels] = await Promise.all([this.invoke('account-list', { includeChatUsage: false }), this.invoke('model-list')])
         const accounts = subscriptionAccounts(rawAccounts), models = subscriptionModels(rawModels)
         this.patch((state) => { state.availability = availability; state.accounts = accounts; state.models = models; state.status = 'ready'; state.error = null })
       } catch (error) { this.patch((state) => { state.status = 'error'; state.error = this.code(error) }) }
@@ -252,12 +252,36 @@ export class SubscriptionController {
    */
   update(
     account: SubscriptionAccount,
-    patch: { label?: string; enabled?: boolean; allowCredits?: boolean; priority?: number },
+    patch: {
+      label?: string
+      enabled?: boolean
+      allowCredits?: boolean
+      autoResetWeek?: boolean
+      autoResetExpiring?: boolean
+      priority?: number
+    },
   ): Promise<boolean> {
     return this.track(this.run(account.accountKey, async () => {
       await this.invoke('account-update', { accountKey: account.accountKey, revision: account.revision, ...patch })
       await this.reload(); await this.refreshDirectories()
     }, 'SAVED'))
+  }
+
+  /** Manually spend one rate-limit reset credit for the selected account after UI confirmation.
+   * @param account Current detached row with its revision.
+   * @returns Whether the reset request settled without a transport or conflict failure.
+   */
+  useReset(account: SubscriptionAccount): Promise<boolean> {
+    return this.track(this.run(account.accountKey, async () => {
+      const result = subscriptionResetResult(await this.invoke('account-use-reset', { accountKey: account.accountKey, revision: account.revision }))
+      await this.reload()
+      switch (result.outcome.code) {
+        case 'reset': this.announce('RESET_APPLIED', true); break
+        case 'nothing_to_reset': this.announce('RESET_NOTHING_TO_RESET', true); break
+        case 'no_credit': this.announce('RESET_NO_CREDIT', false); break
+        case 'already_redeemed': this.announce('RESET_ALREADY_REDEEMED', false); break
+      }
+    }))
   }
 
   /** Remove only the selected credential generation after UI confirmation.

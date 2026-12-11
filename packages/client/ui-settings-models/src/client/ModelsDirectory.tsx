@@ -13,9 +13,6 @@ import { providerCopy } from './ModelsSection.tsx'
 import { modelReasoningLevels } from './model-reasoning.ts'
 import { ProviderBrandIcon } from './ProviderBrandIcon.tsx'
 import styles from './ModelsDirectory.module.css'
-import catalogArtwork from './assets/catalog-whale-maid-v1.webp'
-import providerArtwork from './assets/provider-directory-whale-maid-v1.webp'
-import connectionArtwork from './assets/provider-connection-blocks-v1.webp'
 
 /** Compact notation keeps large capacities scannable; the exact token count stays visible. */
 const compactCapacity = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
@@ -72,43 +69,39 @@ export function ModelsDirectory({
     if (addTrigger.current !== null) focusWithoutRing(addTrigger.current)
     onEdit(group.row, { models: [...group.models, { id: '' }], index: group.models.length })
   }
-  return <div className={styles['directory']}>
-    <SegmentedTabs className={styles['tabs']} value={tab} onChange={onTabChange ?? setTab} label={t('directoryNavigation')} variant="underline"
-      items={[
-        { value: 'models', label: t('modelDirectory'), id: `${id}-models`, panelId: `${id}-models-panel` },
-        { value: 'providers', label: t('providers'), id: `${id}-providers`, panelId: `${id}-providers-panel` },
-        { value: 'subscription', label: t('subscriptionTab'), id: `${id}-subscription`, panelId: `${id}-subscription-panel` },
-      ]} />
+  return <div className={styles['directory']} data-settings-content>
+    <div className={styles['tabs']}>
+      <SegmentedTabs value={tab} onChange={onTabChange ?? setTab} label={t('directoryNavigation')} variant="segmented" size="sm"
+        items={[
+          { value: 'models', label: t('modelDirectory'), id: `${id}-models`, panelId: `${id}-models-panel` },
+          { value: 'providers', label: t('providers'), id: `${id}-providers`, panelId: `${id}-providers-panel` },
+          { value: 'subscription', label: t('subscriptionTab'), id: `${id}-subscription`, panelId: `${id}-subscription-panel` },
+        ]} />
+    </div>
     <section role="tabpanel" id={`${id}-models-panel`} aria-labelledby={`${id}-models`} hidden={tab !== 'models'}>
-      <div className={`${styles['heading']} ${styles['catalogHeading']}`}>
-        <div className={styles['catalogIntro']}>
-          <img className={styles['catalogArtwork']} src={catalogArtwork} width={104} height={104}
-            alt="" aria-hidden="true" draggable={false} decoding="async" />
-          <div><h2>{t('modelDirectory')} <span className={styles['count']}>{entries.length}</span></h2>
-            <p>{t('directoryDescription')}</p></div>
-        </div>
-        <Menu open={addOpen} portal autoFocus onClose={() => { setAddOpen(false) }}
-          items={editable.map(group => ({ id: group.row.entry.provider, label: group.row.entry.displayName }))}
-          onSelect={(value) => {
-            const group = editable.find(item => item.row.entry.provider === value)
-            if (group !== undefined) addModel(group)
-          }}
-          anchor={<Button ref={addTrigger} variant="outline" icon={<IconPlusOutlineRegular size={16} />}
-            disabled={!state.writable || editable.length === 0 || state.status !== 'ready'}
-            aria-haspopup="menu" aria-expanded={addOpen} onClick={() => { if (selected?.editable === true) addModel(selected); else setAddOpen(value => !value) }}>
-            {t('addModel')}</Button>} />
-      </div>
       <div className={styles['catalogSurface']}>
         <div className={styles['filters']}>
           <Input className={styles['search'] as string} icon={<IconSearchOutlineRegular size={16} />}
             type="search" value={query} aria-label={t('searchModels')} placeholder={t('searchModels')}
             onChange={(event) => { setQuery(event.target.value) }} />
-          <div className={styles['filter']}><span>{t('provider')}</span>
-            <Menu open={filterOpen} portal autoFocus selectedId={selectedId} onClose={() => { setFilterOpen(false) }}
-              items={[{ id: '', label: t('allProviders') }, ...groups.map(group => ({ id: group.row.entry.provider, label: group.row.entry.displayName }))]}
-              onSelect={(value) => { setProvider(value); setFilterOpen(false) }}
-              anchor={<Button variant="outline" aria-label={t('filterProvider')} aria-haspopup="menu" aria-expanded={filterOpen}
-                onClick={() => { setFilterOpen(value => !value) }}>{selected?.row.entry.displayName ?? t('allProviders')} <IconChevronDownOutlineRegular size={16} /></Button>} />
+          <div className={styles['toolbarActions']}>
+            <div className={styles['filter']}><span>{t('provider')}</span>
+              <Menu open={filterOpen} portal autoFocus selectedId={selectedId} onClose={() => { setFilterOpen(false) }}
+                items={[{ id: '', label: t('allProviders') }, ...groups.map(group => ({ id: group.row.entry.provider, label: group.row.entry.displayName }))]}
+                onSelect={(value) => { setProvider(value); setFilterOpen(false) }}
+                anchor={<Button variant="outline" size="sm" aria-label={t('filterProvider')} aria-haspopup="menu" aria-expanded={filterOpen}
+                  onClick={() => { setFilterOpen(value => !value) }}>{selected?.row.entry.displayName ?? t('allProviders')} <IconChevronDownOutlineRegular size={14} /></Button>} />
+            </div>
+            <Menu open={addOpen} portal autoFocus onClose={() => { setAddOpen(false) }}
+              items={editable.map(group => ({ id: group.row.entry.provider, label: group.row.entry.displayName }))}
+              onSelect={(value) => {
+                const group = editable.find(item => item.row.entry.provider === value)
+                if (group !== undefined) addModel(group)
+              }}
+              anchor={<Button ref={addTrigger} variant="outline" size="sm" icon={<IconPlusOutlineRegular size={14} />}
+                disabled={!state.writable || editable.length === 0 || state.status !== 'ready'}
+                aria-haspopup="menu" aria-expanded={addOpen} onClick={() => { if (selected?.editable === true) addModel(selected); else setAddOpen(value => !value) }}>
+                {t('addModel')}</Button>} />
           </div>
         </div>
         {groups.filter(group => group.row.catalogError !== undefined).map(group => <div role="alert" className={styles['hint']} key={group.row.entry.provider}>
@@ -117,10 +110,11 @@ export function ModelsDirectory({
         <div className={styles['tableScroll']}>
           <table className={styles['table']} aria-label={t('modelDirectory')}>
             <thead><tr><th scope="col">{t('directoryModel')}</th><th scope="col">{t('provider')}</th><th scope="col">{t('directoryProtocol')}</th><th scope="col">{t('directoryCapabilities')}</th><th scope="col">{t('contextWindow')}</th><th scope="col">{t('modelActions')}</th></tr></thead>
-            <tbody>{visible.map(({ group, model, index }, position) => {
+            <tbody>{visible.map(({ group, model, index }) => {
               const modelId = typeof model['id'] === 'string' ? model['id'] : ''
               const metadata = group.metadata.get(modelId)
               const protocol = directoryProtocol(group, schema)
+              const protocolText = protocol === undefined ? undefined : protocolLabel(t, protocol)
               const input = model['inputModalities'] ?? model['input'] ?? metadata?.inputModalities ?? schema.getPath(group.profile, ['defaultInput'])
               const modalities = Array.isArray(input) ? input : []
               const reasoning = modelReasoningLevels(model, group.reasoning, metadata?.reasoning,
@@ -128,13 +122,12 @@ export function ModelsDirectory({
               const context = model['contextWindow'] ?? metadata?.contextWindow ?? schema.getPath(group.profile, ['defaultContextWindow'])
               return <tr key={`${group.row.entry.provider}:${modelId}:${String(index)}`}>
                 <td><div className={styles['modelIdentity']}>
-                  <span className={styles['modelMark']} aria-hidden="true">{(position + 1).toString().padStart(2, '0')}</span>
                   <div className={styles['modelText']}><span className={styles['modelName']}>{typeof model['name'] === 'string' ? model['name'] : modelId}</span>
                     <code>{modelId}</code></div>
                 </div></td>
                 <td><Tag tone="info" className={styles['providerTag']}>{group.row.entry.displayName}</Tag></td>
-                <td>{protocol === undefined ? <span className={styles['hint']}>{t('directoryProtocolUnknown')}</span>
-                  : <Tag tone="info" className={styles['providerTag']}>{protocolLabel(t, protocol)}</Tag>}</td>
+                <td>{protocolText === undefined ? <span className={styles['hint']}>{t('directoryProtocolUnknown')}</span>
+                  : <span className={styles['protocolTag']} title={protocolText}>{protocolText}</span>}</td>
                 <td><div className={styles['capabilities']}>
                   {modalities.includes('image') && <Tag tone="info">{t('modelInputImage')}</Tag>}
                   {modalities.includes('text') && <Tag tone="success">{t('modelInputText')}</Tag>}
@@ -161,8 +154,6 @@ export function ModelsDirectory({
     <section role="tabpanel" id={`${id}-providers-panel`} aria-labelledby={`${id}-providers`} hidden={tab !== 'providers'}>
       <div className={`${styles['heading']} ${styles['catalogHeading']}`}>
         <div className={styles['catalogIntro']}>
-          <img className={styles['catalogArtwork']} src={providerArtwork} width={104} height={104}
-            alt="" aria-hidden="true" draggable={false} decoding="async" />
           <div><h2>{t('providers')} <span className={styles['count']}>{groups.length}</span></h2>
             <p>{t('providerDirectoryHint')}</p></div>
         </div>
@@ -188,7 +179,6 @@ export function ModelsDirectory({
               <p className={styles['providerStatus']} data-state={status === 'credentialConfigured' || status === 'accountSignedIn' ? 'configured' : status === 'credentialMissing' ? 'missing' : 'managed'}>
                 <span aria-hidden="true" />{t(status)}</p>
             </div>
-            <img src={connectionArtwork} width={72} height={72} alt="" aria-hidden="true" draggable={false} decoding="async" />
           </div>
           {row.entry.error !== undefined && <p role="alert">{row.entry.error}</p>}
           <div className={styles['providerActions']}>

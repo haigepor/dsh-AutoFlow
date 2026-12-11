@@ -39,7 +39,6 @@ import { shownFailures, useModelRows } from './useModelRows.ts'
 import type { CapacityField, ModelRowField } from './useModelRows.ts'
 import styles from './ModelsSection.module.css'
 import connectStyles from './ProviderConnect.module.css'
-import emptyArtwork from './assets/provider-empty-whale-maid-v1.webp'
 
 /**
  * One configured model row. Fields this card does not edit must survive an
@@ -436,7 +435,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
           }} />
         {props.connecting === true ? <div className={connectStyles['catalogActions']}>{catalogActions}</div> : catalogActions}
       </div>}
-      {failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}
+      {failure !== undefined ? <p role="alert" className={connectStyles['probeError']}>{failure}</p> : null}
       <AnimatedDisclosure open={props.collapsible === false || rowState.listOpen}>
         {props.connecting === true ? <>
           {models.length === 0 && props.overridden === false && <div className={connectStyles['defaultCatalog']}>
@@ -457,10 +456,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
                 <td><span className={connectStyles['inherited']}>{t('directoryInherited')}</span></td>
               </tr>)
               : <tr><td colSpan={4} className={connectStyles['tableEmpty']}>
-                {props.overridden === false && catalogProvider !== undefined ? t('modelsInherited') : <div className={connectStyles['emptyContent']}>
-                  <img src={emptyArtwork} width={80} height={80} alt="" aria-hidden="true" draggable={false} />
-                  <p>{props.emptyMessage ?? t('modelsEmpty')}</p>
-                </div>}
+                {props.overridden === false && catalogProvider !== undefined ? t('modelsInherited') : <p className={connectStyles['emptyText']}>{props.emptyMessage ?? t('modelsEmpty')}</p>}
               </td></tr>}
           </ProviderModelTable>
         </> : <>

@@ -24,8 +24,10 @@ export function GeneralSection({ renderSlot, useGroups, t }: GeneralSectionCompo
   const headingId = useId()
   return (
     <div className={css.section}>
-      <h1 className={css.title}>{t('general.nav')}</h1>
-      <div className={css.groups}>
+      <header className={css.header} data-settings-page-header>
+        <h1 className={css.title}>{t('general.nav')}</h1>
+      </header>
+      <div className={css.groups} data-settings-content>
         {groups.map((group) => {
           const id = `${headingId}-${encodeURIComponent(group.id)}`
           return (

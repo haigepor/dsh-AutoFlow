@@ -1,17 +1,14 @@
 - heading "模型与连接" [level=1]
-- paragraph: 管理提供商、认证方式与模型目录。
 - button "添加模型提供商"
 - tablist "模型设置导航":
   - tab "模型目录" [selected]
   - tab "提供商"
   - tab "ChatGPT 订阅"
 - tabpanel "模型目录":
-  - heading "模型目录 4" [level=2]
-  - paragraph: 查看模型能力，为不同任务配置合适的模型
-  - button "添加模型"
   - searchbox "搜索模型名称或 ID"
   - text: 提供商
   - button "筛选提供商": 全部提供商
+  - button "添加模型"
   - table "模型目录":
     - rowgroup:
       - row "模型 / ID 提供商 模型协议 输入与推理 上下文窗口 操作":
@@ -22,44 +19,44 @@
         - columnheader "上下文窗口"
         - columnheader "操作"
     - rowgroup:
-      - row "DeepSeek-V4.1-Flash deepseek-flash DeepSeek DeepSeek Messages 图片 文本 推理 1M 1,048,576 tokens 编辑 deepseek-flash":
+      - row "DeepSeek-V4.1-Flash deepseek-flash DeepSeek API DeepSeek Messages 图片 文本 推理 1M 1,048,576 tokens 编辑 deepseek-flash":
         - cell "DeepSeek-V4.1-Flash deepseek-flash":
           - text: DeepSeek-V4.1-Flash
           - code: deepseek-flash
-        - cell "DeepSeek"
+        - cell "DeepSeek API"
         - cell "DeepSeek Messages"
         - cell "图片 文本 推理"
         - cell "1M 1,048,576 tokens"
         - cell "编辑 deepseek-flash":
           - button "编辑 deepseek-flash": 编辑
-      - row "DeepSeek-V4-Pro deepseek-v4-pro DeepSeek DeepSeek Messages 文本 推理 1M 1,048,576 tokens 编辑 deepseek-v4-pro":
+      - row "DeepSeek-V4-Pro deepseek-v4-pro DeepSeek API DeepSeek Messages 文本 推理 1M 1,048,576 tokens 编辑 deepseek-v4-pro":
         - cell "DeepSeek-V4-Pro deepseek-v4-pro":
           - text: DeepSeek-V4-Pro
           - code: deepseek-v4-pro
-        - cell "DeepSeek"
+        - cell "DeepSeek API"
         - cell "DeepSeek Messages"
         - cell "文本 推理"
         - cell "1M 1,048,576 tokens"
         - cell "编辑 deepseek-v4-pro":
           - button "编辑 deepseek-v4-pro": 编辑
-      - row "Alpha model-alpha Fixture Gateway Anthropic Messages 继承 262.1K 262,144 tokens 编辑 model-alpha":
+      - row "Alpha model-alpha Fixture Gateway Anthropic Messages 继承 1M 1,000,000 tokens 编辑 model-alpha":
         - cell "Alpha model-alpha":
           - text: Alpha
           - code: model-alpha
         - cell "Fixture Gateway"
         - cell "Anthropic Messages"
         - cell "继承"
-        - cell "262.1K 262,144 tokens"
+        - cell "1M 1,000,000 tokens"
         - cell "编辑 model-alpha":
           - button "编辑 model-alpha": 编辑
-      - row "Beta model-beta Fixture Gateway Anthropic Messages 继承 262.1K 262,144 tokens 编辑 model-beta":
+      - row "Beta model-beta Fixture Gateway Anthropic Messages 继承 1M 1,000,000 tokens 编辑 model-beta":
         - cell "Beta model-beta":
           - text: Beta
           - code: model-beta
         - cell "Fixture Gateway"
         - cell "Anthropic Messages"
         - cell "继承"
-        - cell "262.1K 262,144 tokens"
+        - cell "1M 1,000,000 tokens"
         - cell "编辑 model-beta":
           - button "编辑 model-beta": 编辑
   - status: 显示 4 / 4 个模型

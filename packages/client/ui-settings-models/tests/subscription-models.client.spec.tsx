@@ -176,6 +176,29 @@ it('retains a concurrent model instead of overwriting it with a conflicting pend
   expect(save).toHaveBeenCalledExactlyOnceWith([existing, external, { kind: 'text', id: 'gpt-b', name: 'Beta' }], undefined)
 })
 
+it.each([
+  { previousTier: 'priority', nextTiers: undefined, expectedTier: undefined },
+  { previousTier: 'ultrafast', nextTiers: ['default', 'priority'], expectedTier: undefined },
+  { previousTier: 'priority', nextTiers: ['default', 'priority'], expectedTier: 'priority' },
+] as const)('keeps only supported service tiers when changing an edited model: $previousTier → $expectedTier', async ({ previousTier, nextTiers, expectedTier }) => {
+  const { save, props, rerender } = mount()
+  rerender(<SubscriptionModels {...props} catalog={{
+    ...catalog,
+    entries: [{ ...existing, serviceTier: previousTier }],
+    candidates: [
+      { id: 'existing', name: 'Existing', serviceTiers: ['default', 'priority', 'ultrafast'] },
+      { id: 'gpt-a', name: 'Alpha', ...nextTiers === undefined ? {} : { serviceTiers: [...nextTiers] } },
+    ],
+  }} />)
+  fireEvent.click(within(screen.getByRole('table', { name: en.subscriptionConfiguredModels })).getByRole('button', { name: `${en.subscriptionEditModel} · Existing` }))
+  fireEvent.click(screen.getByRole('button', { name: en.subscriptionModelId }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: /Alpha/ }))
+  await act(async () => { fireEvent.click(saveButton()) })
+  expect(save).toHaveBeenCalledExactlyOnceWith([
+    { kind: 'text', id: 'gpt-a', name: 'Alpha', ...expectedTier === undefined ? {} : { serviceTier: expectedTier } },
+  ], undefined)
+})
+
 it('discards local selections when cancelling without a catalog write', async () => {
   const { save, close } = mount()
   await select('Alpha', 'Beta')

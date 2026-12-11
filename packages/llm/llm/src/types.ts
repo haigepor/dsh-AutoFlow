@@ -7,7 +7,7 @@
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { FileAttachmentRef, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { LocalizedText } from '@deepseek-ai/dsh-package-manifest'
-import type { MessageId, ToolCallId, ProviderRequestId, ReasoningEffortId } from './brand.ts'
+import type { MessageId, ToolCallId, ProviderRequestId, ReasoningEffortId, ServiceTierId } from './brand.ts'
 import type { Message, UserMessage } from './message.ts'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 
@@ -358,6 +358,8 @@ export interface LlmDiscoveredModel {
   reasoning?: LlmModelReasoningInfo
   /** Installed effort wire spellings, used when materializing a manual capability override. */
   reasoningWireValues?: Readonly<Record<string, string | null>>
+  /** Selectable service tiers advertised by the provider catalog, when disclosed. */
+  serviceTiers?: LlmModelServiceTiersInfo
 }
 
 /**
@@ -440,6 +442,27 @@ export interface LlmModelReasoningInfo {
   defaultEffort?: ReasoningEffortId
 }
 
+/** Display metadata for one adapter-owned service tier (speed tier). */
+export interface LlmServiceTierInfo {
+  /** Opaque stable value accepted by {@link GenerateOptions.serviceTier}. */
+  id: ServiceTierId
+  /** Human-readable service-tier name for selectors and diagnostics. */
+  name: string
+  /** Optional user-facing distinction from otherwise similar service tiers. */
+  description?: string
+}
+
+/** Selectable service tiers for one exact provider/model route. */
+export interface LlmModelServiceTiersInfo {
+  /** Supported service tiers in presentation order. */
+  tiers: readonly LlmServiceTierInfo[]
+  /**
+   * Adapter-configured default materialized into requests when callers omit
+   * a service tier. Absence preserves the provider's standard speed.
+   */
+  defaultTier?: ServiceTierId
+}
+
 /**
  * Whether a model accepts native system updates within conversation history.
  * `'in-history'` preserves later system messages as additions or explicit
@@ -469,6 +492,8 @@ export interface LlmResolvedModelInfo extends LlmModelInfo {
   defaultMaxTokens?: number
   /** Adapter-owned selectable reasoning levels when exposed. */
   reasoning?: LlmModelReasoningInfo
+  /** Adapter-owned selectable service tiers when exposed. */
+  serviceTiers?: LlmModelServiceTiersInfo
   /** Declared mid-conversation system prompt handling; absent means only a leading system message is read. */
   systemPromptUpdate?: SystemPromptUpdate
   /** Declared mid-conversation tool declaration handling; absent means every request declares the complete tool list. */
@@ -604,6 +629,8 @@ export interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {
   model: string
   /** Adapter-owned reasoning effort selected for this exact model. */
   reasoningEffort?: ReasoningEffortId
+  /** Adapter-owned service tier selected for this exact model. */
+  serviceTier?: ServiceTierId
   /**
    * Ordered conversation messages, exactly as the provider sees them. A
    * loop-built request passes the derived history (dsh-agent-loop), whose
@@ -642,4 +669,4 @@ export interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {
   purpose?: Purpose
 }
 
-export type { MessageId, ToolCallId, ProviderRequestId, LlmAttemptId, ReasoningEffortId } from './brand.ts'
+export type { MessageId, ToolCallId, ProviderRequestId, LlmAttemptId, ReasoningEffortId, ServiceTierId } from './brand.ts'

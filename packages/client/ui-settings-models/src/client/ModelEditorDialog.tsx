@@ -1,6 +1,6 @@
 /** Shared dialog frame for catalog models and provider model drafts. */
 import type { ReactNode } from 'react'
-import { Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconCloseOutlineRegular, Modal, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ModelsKey } from './locales.ts'
 import styles from './ModelsDirectory.module.css'
 
@@ -16,9 +16,17 @@ export function ModelEditorDialog({ open, onClose, t, children, footer }: {
   children: ReactNode
   footer?: ReactNode
 }): ReactNode {
-  return <Modal open={open} onClose={onClose} title={t('editModel')} closeLabel={t('close')}
-    closeOnBackdropClick={false} className={`${styles['editorDialog']} ${styles['modelDialog']}`}
-    contentClassName={styles['editorContent'] as string} footer={footer}>
-    {children}
+  return <Modal open={open} onClose={onClose} title={t('editModel')} headless surface="opaque"
+    closeOnBackdropClick={false} className={`${styles['editorDialog']} ${styles['modelDialog']}`}>
+    <header className={styles['modelDialogHeader']}>
+      <h2>{t('editModel')}</h2>
+      <Tooltip label={t('close')} portal>
+        <button type="button" className={styles['modelDialogClose']} aria-label={t('close')} onClick={onClose}>
+          <IconCloseOutlineRegular size={16} />
+        </button>
+      </Tooltip>
+    </header>
+    <div className={styles['modelDialogContent']}>{children}</div>
+    {footer === undefined ? null : <footer className={styles['modelDialogFooter']}>{footer}</footer>}
   </Modal>
 }

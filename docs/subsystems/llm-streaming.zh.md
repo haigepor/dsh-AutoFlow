@@ -618,6 +618,38 @@ interface LlmModelReasoningInfo {
 }
 ```
 
+服务档位同样由确切路由的适配器定义。调用准备会校验显式选择，并为省略的选择填入已声明的默认档位；不支持的选择以 `UNSUPPORTED_SERVICE_TIER` 拒绝。档位顺序用于展示，不保证延迟或价格。
+
+```ts type-equiv
+/** Adapter-owned identifier for one model's selectable service tier (speed tier). */
+type ServiceTierId = Branded<'ServiceTierId'>
+```
+
+```ts type-equiv
+/** Display metadata for one adapter-owned service tier (speed tier). */
+interface LlmServiceTierInfo {
+  /** Opaque stable value accepted by {@link GenerateOptions.serviceTier}. */
+  id: ServiceTierId
+  /** Human-readable service-tier name for selectors and diagnostics. */
+  name: string
+  /** Optional user-facing distinction from otherwise similar service tiers. */
+  description?: string
+}
+```
+
+```ts type-equiv
+/** Selectable service tiers for one exact provider/model route. */
+interface LlmModelServiceTiersInfo {
+  /** Supported service tiers in presentation order. */
+  tiers: readonly LlmServiceTierInfo[]
+  /**
+   * Adapter-configured default materialized into requests when callers omit
+   * a service tier. Absence preserves the provider's standard speed.
+   */
+  defaultTier?: ServiceTierId
+}
+```
+
 ```ts type-equiv
 /** Exact-route model metadata resolved by its owning adapter. */
 interface LlmResolvedModelInfo extends LlmModelInfo {
@@ -629,6 +661,8 @@ interface LlmResolvedModelInfo extends LlmModelInfo {
   defaultMaxTokens?: number
   /** Adapter-owned selectable reasoning levels when exposed. */
   reasoning?: LlmModelReasoningInfo
+  /** Adapter-owned selectable service tiers when exposed. */
+  serviceTiers?: LlmModelServiceTiersInfo
   /** Declared mid-conversation system prompt handling; absent means only a leading system message is read. */
   systemPromptUpdate?: SystemPromptUpdate
   /** Declared mid-conversation tool declaration handling; absent means every request declares the complete tool list. */
@@ -674,6 +708,8 @@ interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {
   model: string
   /** Adapter-owned reasoning effort selected for this exact model. */
   reasoningEffort?: ReasoningEffortId
+  /** Adapter-owned service tier selected for this exact model. */
+  serviceTier?: ServiceTierId
   /**
    * Ordered conversation messages, exactly as the provider sees them. A
    * loop-built request passes the derived history (dsh-agent-loop), whose
@@ -811,6 +847,8 @@ interface LlmDiscoveredModel {
   reasoning?: LlmModelReasoningInfo
   /** Installed effort wire spellings, used when materializing a manual capability override. */
   reasoningWireValues?: Readonly<Record<string, string | null>>
+  /** Selectable service tiers advertised by the provider catalog, when disclosed. */
+  serviceTiers?: LlmModelServiceTiersInfo
 }
 ```
 
@@ -830,6 +868,7 @@ FIXME(call-config-shape)：重新审视其余哪些字段出于缓存目的确�
 /** Concrete generation settings; omitted controls use the selected route's defaults. */
 interface LlmCallControls {
   reasoningEffort?: ReasoningEffortId
+  serviceTier?: ServiceTierId
   temperature?: number
   maxTokens?: number
   stop?: string[]

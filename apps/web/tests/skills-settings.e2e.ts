@@ -55,7 +55,110 @@ afterAll(async () => {
     await rm(home, { recursive: true, force: true })
 })
 
-it('creates a skill, previews three-column cards and opens real resource directories before recoverable deletion', async () => {
+it('separates source controls from the switches on consistently sized skill cards', async () => {
+  const source = page.locator('[data-skill-source="user-dsh"]')
+  await source.getByText('启用来源', { exact: true }).waitFor()
+  const cards = source.locator('[data-skill-card]')
+  expect(await cards.count()).toBe(2)
+  const desktop = await cards.evaluateAll(elements => elements.map((element) => {
+    const { x, y, width } = element.getBoundingClientRect()
+    return { x, y, width }
+  }))
+  expect(desktop[0].y).toBe(desktop[1].y)
+  expect(desktop[0].x).toBeLessThan(desktop[1].x)
+  expect(desktop[0].width).toBe(desktop[1].width)
+  await compareOrRefreshGolden(
+    fileURLToPath(new URL('./expected/skills-settings-source.expected.md', import.meta.url)),
+    await captureStableAria(page, '[data-skill-source="user-dsh"]', scaffold.workspaceCwd),
+    webSnapshotMode(),
+  )
+  await page.setViewportSize({ width: 390, height: 844 })
+  const narrow = await cards.evaluateAll(elements => elements.map((element) => {
+    const { x, y, width } = element.getBoundingClientRect()
+    return { x, y, width }
+  }))
+  expect(narrow[0].x).toBe(narrow[1].x)
+  expect(narrow[0].y).toBeLessThan(narrow[1].y)
+  expect(await source.getByText('启用来源', { exact: true }).isVisible()).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  expect(tripwire.pageErrors).toEqual([])
+})
+
+it('reads skill instructions and directories in an inline detail page', async () => {
+  const preview = page.locator('[data-skill-settings][data-settings-subpage="true"]')
+  await page.getByRole('button', { name: '查看 web-directory', exact: true }).click()
+  await preview.getByRole('heading', { name: '浏览器技能', exact: true }).waitFor()
+  expect(await preview.textContent()).toContain('读取输入并报告检查结果')
+  expect(await page.getByRole('dialog', { name: 'web-directory', exact: true }).count()).toBe(0)
+  await compareOrRefreshGolden(
+    fileURLToPath(new URL('./expected/skills-settings-detail.expected.md', import.meta.url)),
+    await captureStableAria(page, '[data-skill-settings][data-settings-subpage="true"]', scaffold.workspaceCwd),
+    webSnapshotMode(),
+  )
+  const instructions = preview.getByRole('tab', { name: '技能指令', exact: true })
+  await instructions.focus()
+  await page.keyboard.press('ArrowRight')
+  const structure = preview.getByRole('complementary', { name: '目录结构', exact: true })
+  await structure.getByText('helper.js', { exact: true }).waitFor()
+  await structure.locator('summary').click()
+  expect(await structure.getByText('helper.js', { exact: true }).isVisible()).toBe(false)
+  await structure.locator('summary').click()
+  await instructions.click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await preview.getByRole('button', { name: '复制正文', exact: true }).isVisible()).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await preview.getByRole('button', { name: 'Skills技能', exact: true }).click()
+  await preview.waitFor({ state: 'detached' })
+  const opener = page.getByRole('button', { name: '查看 web-directory', exact: true })
+  await expect.poll(() => opener.evaluate(button => button === document.activeElement)).toBe(true)
+  await opener.press('Enter')
+  const back = preview.getByRole('button', { name: 'Skills技能', exact: true })
+  await expect.poll(() => back.evaluate(button => button === document.activeElement)).toBe(true)
+  await page.keyboard.press('Escape')
+  await preview.waitFor({ state: 'detached' })
+  expect(await page.getByRole('dialog').isVisible()).toBe(true)
+  await expect.poll(() => opener.evaluate(button => button === document.activeElement)).toBe(true)
+  expect(tripwire.pageErrors).toEqual([])
+})
+
+it('opens catalog choices beside search without a separate discovery introduction', async () => {
+  const section = page.locator('[data-skill-settings]')
+  await section.getByRole('tab', { name: '发现', exact: true }).click()
+  const discovery = section.locator('[data-skill-discover]')
+  const catalog = discovery.getByRole('button', { name: '公共市场', exact: true })
+  await catalog.waitFor()
+  await compareOrRefreshGolden(
+    fileURLToPath(new URL('./expected/skills-settings-discover.expected.md', import.meta.url)),
+    await captureStableAria(page, '[data-skill-discover]', scaffold.workspaceCwd, {
+      replacements: [[join(home, 'skills'), '<skills-directory>']],
+    }),
+    webSnapshotMode(),
+  )
+  await catalog.press('Enter')
+  const menu = page.getByRole('menu')
+  await menu.getByRole('menuitem', { name: 'ClawHub', exact: true }).press('Enter')
+  expect(await catalog.innerText()).toContain('ClawHub')
+  await catalog.click()
+  await menu.getByRole('menuitem', { name: 'skills.sh', exact: true }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await catalog.click()
+  const box = await menu.boundingBox()
+  expect(box).not.toBeNull()
+  expect(box!.x).toBeGreaterThanOrEqual(0)
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390)
+  await page.keyboard.press('Escape')
+  await menu.waitFor({ state: 'detached' })
+  await expect.poll(() => catalog.evaluate(button => button === document.activeElement)).toBe(true)
+  expect(await page.getByRole('dialog', { name: '设置', exact: true }).isVisible()).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await section.getByRole('tab', { name: '全局技能', exact: true }).click()
+  expect(tripwire.pageErrors).toEqual([])
+})
+
+it('creates a skill, previews two-column cards and reads inline details before recoverable deletion', async () => {
   const section = page.locator('[data-skill-settings]')
   const externalPath = join(home, 'external-skills')
   await mkdir(externalPath)
@@ -96,28 +199,11 @@ it('creates a skill, previews three-column cards and opens real resource directo
     }),
   )
   expect(boxes[0].y).toBe(boxes[1].y)
-  expect(boxes[1].y).toBe(boxes[2].y)
+  expect(boxes[1].y).toBeLessThan(boxes[2].y)
   expect(boxes[0].x).toBeLessThan(boxes[1].x)
-  await section.locator('img').evaluate(async (image) => {
-    await (image as HTMLImageElement).decode()
-  })
   await section.getByRole('button', { name: '查看 web-directory', exact: true }).click()
-  const preview = page.getByRole('dialog', { name: 'web-directory', exact: true })
+  const preview = page.locator('[data-skill-settings][data-settings-subpage="true"]')
   await preview.getByRole('heading', { name: '浏览器技能', exact: true }).waitFor()
-  expect(await preview.textContent()).toContain('读取输入并报告检查结果')
-  expect(await preview.getByRole('button', { name: '查看完整详情', exact: true }).count()).toBe(0)
-  await compareOrRefreshGolden(
-    fileURLToPath(new URL('./expected/skills-settings-detail.expected.md', import.meta.url)),
-    await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd),
-    webSnapshotMode(),
-  )
-  await preview.getByRole('tab', { name: '目录结构', exact: true }).click()
-  const structure = preview.getByRole('complementary', { name: '目录结构', exact: true })
-  await structure.getByText('helper.js', { exact: true }).waitFor()
-  await structure.locator('summary').click()
-  expect(await structure.getByText('helper.js', { exact: true }).isVisible()).toBe(false)
-  await structure.locator('summary').click()
-  await preview.getByRole('tab', { name: '技能指令', exact: true }).click()
   await preview.getByRole('button', { name: '移入回收站', exact: true }).click()
   await page
     .getByRole('dialog', { name: '将技能移入回收站？', exact: true })

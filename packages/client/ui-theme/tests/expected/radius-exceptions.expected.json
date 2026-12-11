@@ -84,19 +84,8 @@
   "ui-schedule/src/client/TaskManagerPage.module.css": [
     ".row: border-radius: 16px"
   ],
-  "ui-settings-account/src/client/AccountSection.module.css": [
-    ".card, .balanceCard: border-radius: 10px"
-  ],
-  "ui-settings-general/src/client/SettingsPage.module.css": [
-    ".content: border-radius: var(--dsh-windows-content-radius, 16px) 0 0 0",
-    ".content: border-radius: 16px 16px 0 0"
-  ],
   "ui-settings-mcp/src/client/McpSettings.module.css": [
-    ".row: border-radius: 14px",
-    ".rowMain:focus-visible: border-radius: 6px",
-    ".panel: border-radius: 16px",
-    ".notice: border-radius: 10px",
-    ".empty: border-radius: 16px"
+    ".rowMain:focus-visible: border-radius: 6px"
   ],
   "ui-settings-models/src/client/ModelsSection.module.css": [
     ".rowCard: border-radius: 16px",

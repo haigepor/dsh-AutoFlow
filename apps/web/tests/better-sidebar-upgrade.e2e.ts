@@ -13,6 +13,11 @@ import { newEnglishPage } from './support.ts'
 const SIDEBAR = fileURLToPath(new URL('../../../custom-plugins/workspace/dsh-better-sidebar/', import.meta.url))
 const SEED = fileURLToPath(new URL('../../../snapshots/web/seeded-history/session.v3.jsonl', import.meta.url))
 const EXPECTED = fileURLToPath(new URL('./expected/better-sidebar-upgrade/jsonl.expected.md', import.meta.url))
+const SETTINGS_EXPECTED = fileURLToPath(new URL('./expected/better-sidebar-upgrade/settings-layout.expected.md', import.meta.url))
+const SSH_HOST = 'developer@long-remote-workspace.example.test'
+const EDITOR_NAME = 'Custom editor for the remote workspace'
+const EDITOR_URL = 'custom-editor://workspace/open?file={path}&workspace=long-workspace-name'
+const PATTERN_DRAFT = '**/generated-artifacts-with-a-long-directory-name/**/*.map'
 const TITLE = 'Better Sidebar upgrade fixture'
 
 describe('web e2e: Better Sidebar v0.28.2 with its AutoFlow companion', () => {
@@ -32,6 +37,11 @@ describe('web e2e: Better Sidebar v0.28.2 with its AutoFlow companion', () => {
     await scaffold.ctx.sessionController.rename({ sessionId, title: TITLE })
     await writeFile(join(scaffold.workspaceCwd, 'events.jsonl'), '{"status":"ready","count":1}\n{"status":"done","count":2}\n', 'utf8')
     await writeFile(join(scaffold.workspaceCwd, 'large.log'), 'sidebar paged preview\n'.repeat(260_000), 'utf8')
+    await scaffold.ctx.settings.update('better-sidebar', { pluginSettings: { editor: { openWith: {
+      sshHost: SSH_HOST,
+      customEditors: [{ id: 'layout-fixture', name: EDITOR_NAME, urlTemplate: EDITOR_URL, isVscodeFamily: true }],
+      pinned: [],
+    } } } })
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
     console = watchConsole(page)
@@ -80,6 +90,93 @@ describe('web e2e: Better Sidebar v0.28.2 with its AutoFlow companion', () => {
     expect(await page.locator('[role="tabpanel"]').evaluateAll((panels, id) => panels.some(panel => panel.id === id), controls)).toBe(true)
     expect(await page.locator('[data-dsh-changes-header]').evaluate(element => getComputedStyle(element).height)).toBe('40px')
     expect(console.pageErrors).toEqual([])
+  })
+
+  it('keeps sidebar settings and file controls aligned and reachable on narrow screens', async () => {
+    const settingsPage = await newEnglishPage(browser)
+    const settingsConsole = watchConsole(settingsPage)
+    const settings = scaffold.ctx.settings
+    const themeBefore = settings.describe().find(item => item.ns === 'ui-theme')?.value
+    const sidebarBefore = JSON.stringify(settings.describe().find(item => item.ns === 'better-sidebar')?.value)
+    try {
+      await settingsPage.setViewportSize({ width: 1280, height: 900 })
+      await settingsPage.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+      await settingsPage.getByRole('button', { name: 'Settings', exact: true }).click()
+      await settingsPage.getByRole('button', { name: 'Side card', exact: true }).click()
+      const local = settingsPage.locator('[data-better-sidebar-settings="local"]')
+      await local.getByRole('button', { name: 'Files Settings', exact: true }).waitFor()
+      const rowHeights = await local.locator('.bs-settings-feature').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height))
+      expect(rowHeights.every(height => height <= 100)).toBe(true)
+      const pageSections = await local.locator(':scope > section').evaluateAll(elements => elements.map(element => element.getAttribute('aria-label')))
+      await local.getByRole('button', { name: 'Files Settings', exact: true }).click()
+      const dialog = settingsPage.getByRole('dialog', { name: 'Files', exact: true })
+      await dialog.waitFor()
+      const sections = await dialog.locator('section').evaluateAll(elements => elements.map(element => element.getAttribute('aria-label')))
+      expect(sections).toEqual(['Opening behavior', 'Exclusion rules', 'Editors'])
+      expect(await dialog.locator('details[open]').count()).toBe(0)
+      const chooser = dialog.getByRole('button', { name: 'File open behavior', exact: true })
+      await chooser.click()
+      const menu = settingsPage.getByRole('menu')
+      await menu.waitFor()
+      expect(await dialog.getByRole('menu').count()).toBe(0)
+      await settingsPage.keyboard.press('Escape')
+      await menu.waitFor({ state: 'hidden' })
+      expect(await dialog.isVisible()).toBe(true)
+      expect(await chooser.evaluate(element => element === document.activeElement)).toBe(true)
+      const sshSection = dialog.getByRole('region', { name: 'Editors', exact: true })
+      await sshSection.locator('summary').click()
+      expect(await sshSection.locator('details').getAttribute('open')).not.toBeNull()
+      await sshSection.locator('summary').click()
+      const patterns = dialog.getByRole('textbox', { name: 'Exclude patterns', exact: true })
+      await patterns.fill(PATTERN_DRAFT)
+      const ssh = dialog.getByRole('textbox', { name: 'SSH remote host', exact: true })
+      const name = dialog.getByRole('textbox', { name: 'Name', exact: true })
+      const url = dialog.getByRole('textbox', { name: 'URL template', exact: true })
+      for (const theme of ['light', 'dark']) {
+        await settings.update('ui-theme', { preference: theme })
+        await expect.poll(() => settingsPage.locator('body').evaluate(element => getComputedStyle(element).colorScheme)).toBe(theme)
+        for (const width of [1280, 390]) {
+          await settingsPage.setViewportSize({ width, height: 900 })
+          const horizontal = await dialog.evaluate((element) => {
+            const rect = element.getBoundingClientRect()
+            return { left: rect.left, right: rect.right, scroll: element.scrollWidth, width: element.clientWidth }
+          })
+          expect(horizontal.left).toBeGreaterThanOrEqual(8)
+          expect(horizontal.right).toBeLessThanOrEqual(width - 8)
+          expect(horizontal.scroll).toBeLessThanOrEqual(horizontal.width + 1)
+          for (const field of [patterns, ssh, name, url]) {
+            await field.scrollIntoViewIfNeeded()
+            const contained = await field.evaluate((element) => {
+              const bounds = element.closest('[role="dialog"]')!.getBoundingClientRect()
+              const rect = element.getBoundingClientRect()
+              return rect.left >= bounds.left + 12 && rect.right <= bounds.right - 12
+            })
+            expect(contained).toBe(true)
+          }
+          expect(await patterns.inputValue()).toBe(PATTERN_DRAFT)
+          await chooser.click()
+          await menu.waitFor()
+          const menuBounds = await menu.boundingBox()
+          expect(menuBounds!.x).toBeGreaterThanOrEqual(4)
+          expect(menuBounds!.x + menuBounds!.width).toBeLessThanOrEqual(width - 4)
+          await settingsPage.keyboard.press('Escape')
+          await menu.waitFor({ state: 'hidden' })
+        }
+      }
+      await compareOrRefreshGolden(SETTINGS_EXPECTED, JSON.stringify({
+        pageSections, fileSections: sections,
+        excludedPatternDraft: await patterns.inputValue(), sshHost: await ssh.inputValue(),
+        customEditor: await name.inputValue(), urlTemplate: await url.inputValue(),
+      }, null, 2), webSnapshotMode())
+      expect(JSON.stringify(settings.describe().find(item => item.ns === 'better-sidebar')?.value)).toBe(sidebarBefore)
+      await dialog.getByRole('button', { name: 'Done', exact: true }).click()
+      await dialog.waitFor({ state: 'hidden' })
+      expect(await local.getByRole('button', { name: 'Files Settings', exact: true }).evaluate(element => element === document.activeElement)).toBe(true)
+      expect(settingsConsole.pageErrors).toEqual([])
+    } finally {
+      await settingsPage.context().close()
+      if (themeBefore !== null && typeof themeBefore === 'object') await settings.update('ui-theme', themeBefore)
+    }
   })
 
   it('persists four independent task preferences through companion CSS saves and a reload', async () => {

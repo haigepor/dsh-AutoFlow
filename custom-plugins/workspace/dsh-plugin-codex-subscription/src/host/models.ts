@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import type { Model, ModelThinkingLevel, ThinkingLevelMap } from '@earendil-works/pi-ai'
 import type { CodexModelView } from './accounts/types.ts'
-import { type ReasoningEffortId, type LlmDiscoveredModel } from '@deepseek-ai/dsh-llm'
+import { type ReasoningEffortId, type ServiceTierId, type LlmDiscoveredModel } from '@deepseek-ai/dsh-llm'
 import { nativeWebSearchEnabled } from '@deepseek-ai/dsh-llm/native-web-search'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -33,15 +33,36 @@ export interface CodexModelSnapshot {
  */
 export function resolveModelSettings(input?: unknown): ModelSettings { return settingsSchema.parse(input ?? {}) }
 
+/** Ordered selectable service tiers derived from upstream Codex `service_tiers`. */
+export type CodexSelectableServiceTier = 'default' | 'priority' | 'ultrafast'
+
+/**
+ * Derive selectable speed tiers from upstream `service_tiers` declarations.
+ * Models without `priority` or `ultrafast` expose no speed selector.
+ * @param declared Upstream tier identifiers advertised by one or more accounts.
+ * @returns Ordered selectable tiers including `'default'`, or undefined when none apply.
+ */
+export function selectableServiceTiers(declared: readonly string[] | undefined): readonly CodexSelectableServiceTier[] | undefined {
+  if (declared === undefined) return undefined
+  const hasUltra = declared.includes('ultrafast')
+  const hasPriority = declared.includes('priority') || hasUltra
+  if (!hasPriority) return undefined
+  return hasUltra ? ['default', 'priority', 'ultrafast'] : ['default', 'priority']
+}
+
 /** Preserve dynamic subscription metadata in the shared Models settings discovery API.
  * @param model One complete, routable capability group.
  * @returns Browser-safe model metadata without account keys or credentials.
  */
 export function codexDiscoveryView(model: CodexModelView): LlmDiscoveredModel {
   const efforts = model.reasoningEfforts ?? []
+  const tiers = selectableServiceTiers(model.serviceTiers)
+  const defaultTier = model.defaultServiceTier !== undefined && tiers?.includes(model.defaultServiceTier) ? model.defaultServiceTier : undefined
   return { id: model.id, name: model.name, api: 'openai-codex-responses', ...model.nativeWebSearch === undefined ? {} : { nativeWebSearch: model.nativeWebSearch }, contextWindow: model.contextWindow, maxTokens: model.maxTokens, inputModalities: [...model.input],
     ...(efforts.some(effort => effort !== 'off') ? { reasoning: { efforts: efforts.map(effort => ({ id: brandString<ReasoningEffortId>(effort), name: effort })),
-      ...(model.defaultReasoningEffort === undefined ? {} : { defaultEffort: brandString<ReasoningEffortId>(model.defaultReasoningEffort) }) } } : {}) }
+      ...(model.defaultReasoningEffort === undefined ? {} : { defaultEffort: brandString<ReasoningEffortId>(model.defaultReasoningEffort) }) } } : {}),
+    ...(tiers === undefined ? {} : { serviceTiers: { tiers: tiers.map(tier => ({ id: brandString<ServiceTierId>(tier), name: tier })),
+      ...(defaultTier === undefined ? {} : { defaultTier: brandString<ServiceTierId>(defaultTier) }) } }) }
 }
 
 function levelOf(value: string): ModelThinkingLevel | undefined {

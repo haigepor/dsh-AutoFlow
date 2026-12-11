@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import type { ComponentType } from 'react'
+import { Activity, useState, type ComponentType } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { DeferredView } from '../src/client/DeferredView.tsx'
 
@@ -21,6 +21,55 @@ it('starts loading on mount and forwards props updated while the import is pendi
   await act(async () => { pending.resolve(View) })
   expect(screen.getByText('latest')).toBeTruthy()
   expect(load).toHaveBeenCalledOnce()
+})
+
+it('retains a resolved view and its draft when an Activity resumes', async () => {
+  const load = vi.fn(async () => DraftView)
+  const root = render(<Activity mode="visible"><DeferredView load={load} viewProps={{ value: 'Draft' }} {...labels} /></Activity>)
+  const input = await screen.findByRole('textbox', { name: 'Draft' })
+  fireEvent.change(input, { target: { value: 'unsaved' } })
+  root.rerender(<Activity mode="hidden"><DeferredView load={load} viewProps={{ value: 'Draft' }} {...labels} /></Activity>)
+  expect(screen.queryByRole('textbox')).toBeNull()
+  root.rerender(<Activity mode="visible"><DeferredView load={load} viewProps={{ value: 'Latest' }} {...labels} /></Activity>)
+  expect(await screen.findByRole('textbox', { name: 'Latest' })).toBe(input)
+  expect(input.getAttribute('value')).toBe('unsaved')
+  expect(load).toHaveBeenCalledOnce()
+})
+
+function DraftView({ value }: Props) {
+  const [draft, setDraft] = useState('')
+  return <input aria-label={value} value={draft} onChange={(event) => { setDraft(event.target.value) }} />
+}
+
+it('loads a changed loader instead of rendering its previous view', async () => {
+  const first = vi.fn(async () => View)
+  const next = Promise.withResolvers<ComponentType<Props>>()
+  const second = vi.fn(() => next.promise)
+  const root = render(<DeferredView load={first} viewProps={{ value: 'first' }} {...labels} />)
+  expect(await screen.findByText('first')).toBeTruthy()
+  root.rerender(<DeferredView load={second} viewProps={{ value: 'second' }} {...labels} />)
+  expect(screen.queryByText('first')).toBeNull()
+  expect(screen.getByRole('status')).toBeTruthy()
+  await act(async () => { next.resolve(View) })
+  expect(await screen.findByText('second')).toBeTruthy()
+  expect(first).toHaveBeenCalledOnce()
+  expect(second).toHaveBeenCalledOnce()
+})
+
+it('restores the original loader after an intervening pending loader and ignores its late completion', async () => {
+  const first = vi.fn(async () => View)
+  const pending = Promise.withResolvers<ComponentType<Props>>()
+  const second = vi.fn(() => pending.promise)
+  const root = render(<DeferredView load={first} viewProps={{ value: 'first' }} {...labels} />)
+  expect(await screen.findByText('first')).toBeTruthy()
+  root.rerender(<DeferredView load={second} viewProps={{ value: 'second' }} {...labels} />)
+  await waitFor(() => { expect(second).toHaveBeenCalledOnce() })
+  root.rerender(<DeferredView load={first} viewProps={{ value: 'restored' }} {...labels} />)
+  expect(await screen.findByText('restored')).toBeTruthy()
+  await act(async () => { pending.resolve(DraftView) })
+  expect(screen.getByText('restored')).toBeTruthy()
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(first).toHaveBeenCalledTimes(2)
 })
 
 it('reports a failed import locally and retries without discarding the current props', async () => {

@@ -28,6 +28,19 @@ export type {
   SettingsDescribeFace, SettingsDescribeView, SettingsMirrorSnapshot,
 } from './settings-mirror.ts'
 
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * Prepare read-only settings code and resources without mounting components or writing settings.
+     * Owners contain and report preparation failures; opening the section remains available.
+     * @param sectionId - Registered settings section to prepare.
+     * @param signal - Aborts when this settings dialog closes or its shell unloads; retained resources release then.
+     * @mode emit
+     */
+    'settings/preload'(sectionId: string, signal: AbortSignal): void
+  }
+}
+
 /**
  * Required services: the Remote namespace the mirror reads through and the
  * forwarded settings invalidation it refreshes on.

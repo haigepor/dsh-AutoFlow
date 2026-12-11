@@ -102,6 +102,7 @@ export function PermissionSelect({
   const currentLabel = current === undefined
     ? permissionLabel(currentValue, currentValue, t)
     : permissionLabel(current.value, current.name, t)
+  const isFullAccess = currentValue === FULL_ACCESS
   const busy = pick !== null || confirmation !== null
 
   const items: MenuEntry[] = catalog.options.map((option) => {
@@ -119,6 +120,7 @@ export function PermissionSelect({
           </span>
         ),
       ...icon === undefined ? {} : { icon },
+      ...option.value === FULL_ACCESS && isFullAccess ? { warning: true } : {},
     }
   })
 
@@ -176,7 +178,8 @@ export function PermissionSelect({
         anchor={
           <button
             type="button"
-            className={css.trigger}
+            className={clsx(css.trigger, isFullAccess && css.triggerWarning)}
+            data-tone={isFullAccess ? 'warning' : undefined}
             aria-label={t('mode', { name: currentLabel })}
             title={current === undefined ? undefined : optionDescription(current, t)}
             disabled={locked || busy}

@@ -4,45 +4,57 @@
   flex-direction: column;
   width: 100%;
   min-width: 0;
-  padding-bottom: 32px;
+  padding-bottom: 16px;
   color: var(--dsw-alias-label-primary);
 }
 
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
 .title {
-  margin: 0 0 24px;
-  font-size: 26px;
-  line-height: 36px;
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
   font-weight: 500;
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: var(--dsh-settings-content-max-width, 900px);
+  margin-inline: auto;
+  min-width: 0;
 }
 
 .group {
   position: relative;
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
-}
-
-.groups {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.rows {
+  gap: 6px;
   min-width: 0;
 }
 
 .groupTitle {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
+  margin: 0;
+  padding: 0 4px 2px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.rows {
+  min-width: 0;
+  padding: 0 20px;
+  border: 0.5px solid var(--dsh-settings-card-border, var(--dsw-alias-border-l3));
+  border-radius: var(--dsh-settings-r-card, var(--dsw-radius-lg));
+  background: var(--dsh-settings-surface, var(--dsw-alias-bg-layer-1));
 }
 
 /* Empty outlets remain mounted so late registrations can reveal the group. */
@@ -54,21 +66,10 @@
   display: none;
 }
 
-/* Only populated groups participate in the final separator. */
-.group:nth-last-child(1 of .group:not(
-  :has(.rows > [data-slot='settings.general.group'] > [data-slot-item]:empty),
-  :has(.rows > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot]:only-child):not(:has(
-    .rows > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item]:not(:empty),
-    .rows > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-error]
-  ))
-)) {
-  border-bottom: none;
-}
-
 /* Each registration owns its internal layout; only its final root receives a shared divider. */
 .rows > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item] > :last-child,
 .rows > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-error] {
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  border-bottom: 0.5px solid var(--dsh-settings-hairline, var(--dsw-alias-border-l2));
 }
 
 /* css-selector-gate: Only sibling output in this settings outlet determines the final registration; null entries retain empty wrappers. */

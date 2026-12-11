@@ -35,10 +35,11 @@
 }
 
 .failure button {
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-sm);
+  border: 0;
+  border-radius: var(--dsh-settings-r-pill, 999px);
+  corner-shape: round;
   padding: 4px 10px;
-  background: transparent;
+  background: var(--dsh-settings-control, var(--dsw-alias-bg-module-platform));
   color: var(--dsw-alias-label-primary);
   font: inherit;
   cursor: pointer;
@@ -48,6 +49,9 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  width: 100%;
+  max-width: var(--dsh-settings-content-max-width, 900px);
+  margin-inline: auto;
 }
 
 .search {
@@ -67,11 +71,11 @@
 .search input {
   width: 100%;
   height: 36px;
-  border: 0.5px solid var(--dsw-alias-border-l4);
-  border-radius: var(--dsw-radius-md);
+  border: 0;
+  border-radius: var(--dsh-settings-r-control, var(--dsw-radius-md));
   padding: 0 34px 0 36px;
   outline: none;
-  background: var(--dsw-alias-bg-layer-1);
+  background: var(--dsh-settings-inset, var(--dsw-alias-bg-layer-2));
   color: var(--dsw-alias-label-primary);
   font: inherit;
   font-size: 13px;
@@ -105,15 +109,10 @@
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
-  border: 0;
-  box-shadow: var(--dsw-elevation-panel);
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-layer-1);
-}
-
-.card[data-open='true'] {
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
+  border: 0.5px solid var(--dsh-settings-card-border, var(--dsw-alias-border-l3));
+  box-shadow: none;
+  border-radius: var(--dsh-settings-r-card, var(--dsw-radius-lg));
+  background: var(--dsh-settings-surface, var(--dsw-alias-bg-layer-1));
 }
 
 /* The other card in an expanded card's row keeps its own height instead of
@@ -140,7 +139,7 @@
 }
 
 .card[data-open='true'] > .cardContent {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsh-settings-surface-hover, var(--dsw-alias-interactive-bg-hover));
 }
 
 /* Hover stays behind @media (hover: hover) so a tap cannot latch it; the press
@@ -151,7 +150,7 @@
 
 @media (hover: hover) {
   .cardContent:hover {
-    background: var(--dsw-alias-interactive-bg-hover);
+    background: var(--dsh-settings-surface-hover, var(--dsw-alias-interactive-bg-hover));
   }
 }
 
@@ -218,7 +217,7 @@
 }
 
 .group + .group {
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  border-top: 0.5px solid var(--dsh-settings-hairline, var(--dsw-alias-border-l2));
   padding-top: 14px;
 }
 
@@ -280,9 +279,9 @@
   height: 36px;
   white-space: nowrap;
   border: none;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--dsh-settings-r-control, var(--dsw-radius-md));
   padding: 0 14px;
-  background: var(--dsw-alias-bg-module-platform);
+  background: var(--dsh-settings-control, var(--dsw-alias-bg-module-platform));
   color: var(--dsw-alias-label-primary);
   font: inherit;
   font-size: 14px;
@@ -296,7 +295,7 @@
 
 @media (hover: hover) {
   .switcher:hover {
-    background: var(--dsw-alias-interactive-bg-hover);
+    background: var(--dsh-settings-surface-hover, var(--dsw-alias-interactive-bg-hover));
   }
 }
 
@@ -368,9 +367,9 @@
   box-sizing: border-box;
   min-width: 0;
   min-height: 64px;
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsh-settings-card-border, var(--dsw-alias-border-l3));
+  border-radius: var(--dsh-settings-r-card, var(--dsw-radius-lg));
+  background: var(--dsh-settings-surface, var(--dsw-alias-bg-layer-1));
 }
 
 .skeletonBar {
@@ -404,9 +403,9 @@
 }
 
 .cardDetails {
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  border-top: 0.5px solid var(--dsh-settings-hairline, var(--dsw-alias-border-l2));
   padding: 10px 14px 12px;
-  background: var(--dsw-alias-bg-module-platform);
+  background: var(--dsh-settings-inset, var(--dsw-alias-bg-module-platform));
 }
 
 .entryValue {
@@ -481,14 +480,14 @@
 .toolbar > .search { flex: 1; min-width: 0; }
 .toolbar > :last-child { flex: none; }
 .categories { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
-.category { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); padding: 4px 10px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; line-height: 20px; cursor: pointer; }
-.category[aria-pressed='true'] { color: var(--dsw-alias-state-business-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, var(--dsw-alias-border-l2)); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, var(--dsw-alias-bg-layer-1)); }
-.category:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color); outline-offset: 2px; }
+.category { border: 0; border-radius: var(--dsh-settings-r-pill, 999px); corner-shape: round; padding: 4px 10px; background: var(--dsh-settings-control, var(--dsw-alias-bg-module-platform)); color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; line-height: 20px; cursor: pointer; }
+.category[aria-pressed='true'] { color: var(--dsh-settings-accent-soft-fg, var(--dsw-alias-state-business-primary)); background: var(--dsh-settings-accent-soft, color-mix(in oklab, var(--dsw-alias-state-business-primary) 14%, transparent)); }
+.category:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
 @media (hover: hover) {
-.category:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.category:hover { background: var(--dsh-settings-control-hover, var(--dsw-alias-interactive-bg-hover)); }
 }
 
-.cardArtwork { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-module-platform); }
+.cardArtwork { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--dsw-radius-md); background: var(--dsh-settings-control, var(--dsw-alias-bg-module-platform)); }
 .cardArtwork > svg { width: 32px; height: 32px; }
 .cardCopy { display: flex; flex-direction: column; justify-content: center; min-width: 0; gap: 3px; }
 .groupSub > * + *::before {

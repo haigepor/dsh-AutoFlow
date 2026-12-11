@@ -1,8 +1,9 @@
-/** Complete skill reading and editing in a fixed-chrome native modal. */
-import { useId, useState } from 'react'
+/** Skill reading and editing in an inline settings page or standalone modal. */
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import {
   Button,
   CodeEditor,
+  IconChevronLeftOutlineRegular,
   IconCloseOutlineRegular,
   IconCopyOutlineRegular,
   IconEditOutlineRegular,
@@ -18,12 +19,13 @@ import type { SkillSettingsProps } from './contract.ts'
 import { SkillStructure, SkillMetadata } from './SkillPreview.tsx'
 import css from './SkillSettings.module.css'
 
-/** Keep skill identity, navigation and actions visible while the selected pane scrolls.
+/** Display complete instructions, directory members and source information for one skill.
  * @param props - selected copy, current detail and management operations.
- * @returns one complete skill dialog with independent instruction and metadata views.
+ * @returns the inline detail page or standalone dialog.
  */
 export function SkillDetailsDialog(
   props: SkillSettingsProps & {
+    inline?: boolean
     skill: ManagedSkill
     detail: ManagedSkillDetail | undefined
     failed: boolean
@@ -35,6 +37,10 @@ export function SkillDetailsDialog(
   const { t, detail, workspace } = props
   const [pane, setPane] = useState<'instructions' | 'structure' | 'source'>('instructions')
   const paneId = useId()
+  const backRef = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (props.inline) backRef.current?.focus({ preventScroll: true })
+  }, [props.inline, props.skill.id])
   const [editing, setEditing] = useState(false)
   const [document, setDocument] = useState(detail?.document ?? '')
   const [revision, setRevision] = useState(detail?.skill.revision ?? '')
@@ -62,49 +68,80 @@ export function SkillDetailsDialog(
       if (ok) setEditing(false)
     })
   }
-  return (
-    <Modal
-      open
-      headless
-      title={skill.name}
-      onClose={close}
-      closeOnBackdropClick={!busy}
-      className={css.skillDialog ?? ''}
-    >
-      <header className={css.dialogHero}>
-        <span className={css.dialogSkillIcon}>
-          <IconSkillOutlineRegular size={22} />
-        </span>
-        <div className={css.dialogHeading}>
-          <div className={css.dialogTitle}>
-            <h2>{skill.name}</h2>
-            {editing ? <Tag>{t('editing')}</Tag> : null}
+  const content = (
+    <>
+      {props.inline ? (
+        <header className={css.inlineHeader} data-settings-page-header>
+          <Button
+            ref={backRef}
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            icon={<IconChevronLeftOutlineRegular size={14} />}
+            onClick={close}
+          >
+            {t('title')}
+          </Button>
+          {editing ? <Tag>{t('editing')}</Tag> : null}
+        </header>
+      ) : (
+        <header className={css.dialogHero}>
+          <span className={css.dialogSkillIcon}>
+            <IconSkillOutlineRegular size={22} />
+          </span>
+          <div className={css.dialogHeading}>
+            <div className={css.dialogTitle}>
+              <h2>{skill.name}</h2>
+              {editing ? <Tag>{t('editing')}</Tag> : null}
+            </div>
+            <p>{skill.description}</p>
           </div>
-          <p>{skill.description}</p>
+          <Button
+            size="sm"
+            className={css.dialogClose}
+            disabled={busy}
+            icon={<IconCloseOutlineRegular size={16} />}
+            aria-label={t('close')}
+            onClick={close}
+          />
+        </header>
+      )}
+      {props.inline ? (
+        <section className={css.detailOverview}>
+          <div className={css.detailIdentity}>
+            <span className={css.dialogSkillIcon} aria-hidden="true">
+              <IconSkillOutlineRegular size={20} />
+            </span>
+            <div className={css.detailIdentityCopy}>
+              <h1>{skill.name}</h1>
+              {skill.description ? <p className={css.description}>{skill.description}</p> : null}
+            </div>
+          </div>
+          <div className={css.inlineSummary}>
+            <SkillMetadata skill={skill} t={t} />
+          </div>
+        </section>
+      ) : (
+        <div className={css.dialogSummary}>
+          <SkillMetadata skill={skill} t={t} />
         </div>
-        <Button
-          size="sm"
-          disabled={busy}
-          icon={<IconCloseOutlineRegular size={16} />}
-          aria-label={t('close')}
-          onClick={close}
-        />
-      </header>
-      <div className={css.dialogSummary}>
-        <SkillMetadata skill={skill} t={t} />
-      </div>
+      )}
       <div className={css.dialogNavigation}>
-        <SegmentedTabs
-          value={pane}
-          onChange={setPane}
-          variant="underline"
-          label={t('detailTabs')}
-          items={[
-            { value: 'instructions', label: t('document'), id: `${paneId}-instructions`, panelId: `${paneId}-panel` },
-            { value: 'structure', label: t('structure'), id: `${paneId}-structure`, panelId: `${paneId}-panel` },
-            { value: 'source', label: t('sourceInfo'), id: `${paneId}-source`, panelId: `${paneId}-panel` },
-          ]}
-        />
+        <div className={css.detailTabsWrap}>
+          <SegmentedTabs
+            value={pane}
+            onChange={setPane}
+            variant="segmented"
+            size="sm"
+            className={css.detailTabs}
+            label={t('detailTabs')}
+            items={[
+              { value: 'instructions', label: t('document'), id: `${paneId}-instructions`, panelId: `${paneId}-panel` },
+              { value: 'structure', label: t('structure'), id: `${paneId}-structure`, panelId: `${paneId}-panel` },
+              { value: 'source', label: t('sourceInfo'), id: `${paneId}-source`, panelId: `${paneId}-panel` },
+            ]}
+          />
+        </div>
         <div className={css.dialogActions}>
           <Button
             variant="outline"
@@ -130,7 +167,7 @@ export function SkillDetailsDialog(
           ) : null}
         </div>
       </div>
-      <div id={`${paneId}-panel`} role="tabpanel" aria-labelledby={`${paneId}-${pane}`} className={css.dialogPane}>
+      <div id={`${paneId}-panel`} role="tabpanel" aria-labelledby={`${paneId}-${pane}`} tabIndex={0} className={css.dialogPane}>
         {props.failed ? (
           <p role="alert">{t('loadFailed')}</p>
         ) : !detail ? (
@@ -320,7 +357,7 @@ export function SkillDetailsDialog(
           </>
         )}
       </div>
-      <footer className={css.dialogFooter}>
+      {!props.inline || skill.writable || editing ? <footer className={props.inline ? css.inlineFooter : css.dialogFooter}>
         <div>
           {skill.writable ? (
             <Button
@@ -349,7 +386,30 @@ export function SkillDetailsDialog(
             </Button>
           )}
         </div>
-      </footer>
+      </footer> : null}
+    </>
+  )
+  if (props.inline) return (
+    <div className={css.inlineDetail} onKeyDown={(event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing
+        || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (!event.repeat) close()
+    }}>
+      {content}
+    </div>
+  )
+  return (
+    <Modal
+      open
+      headless
+      title={skill.name}
+      onClose={close}
+      closeOnBackdropClick={!busy}
+      className={css.skillDialog ?? ''}
+    >
+      {content}
     </Modal>
   )
 }

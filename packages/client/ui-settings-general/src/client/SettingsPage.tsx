@@ -1,11 +1,13 @@
-/** Full-window Settings page: section navigation and the selected section. */
-import { useEffect, useId, useRef, useState } from 'react'
+/** Modal Settings shell: grouped navigation rail and sticky-header section pane. */
+import { Activity, useEffect, useId, useRef, useState } from 'react'
 import clsx from 'clsx'
 import {
-  IconChevronLeftOutlineMedium, IconPanelLeftOutlineRegular,
-  IconSearchOutlineRegular, IconCloseOutlineRegular, Tooltip,
+  IconCloseOutlineRegular,
+  IconRightUpOutlineRegular,
+  IconSearchOutlineRegular,
+  Modal,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { SettingsPageComponentProps, SettingsSearchRow } from './shell-contract.ts'
+import type { SettingsPageComponentProps, SettingsSearchRow, SettingsSectionRow } from './shell-contract.ts'
 import { SettingsNavIcon } from './SettingsNavIcon.tsx'
 import css from './SettingsPage.module.css'
 
@@ -15,71 +17,84 @@ function sectionGroup(id: string): 'preferences' | 'agent' | 'apps' {
   return 'apps'
 }
 
+/** Sections that dismiss Settings and navigate to a dedicated full-window surface. */
+function isExternalSection(id: string): boolean {
+  return id === 'plugin-manager'
+}
+
+type SettingsSectionsProps = Pick<SettingsPageComponentProps, 'renderFactorySlot' | 'closeSettings'> & {
+  rows: readonly SettingsSectionRow[]
+  active: SettingsSectionRow | undefined
+}
+
+/** Visited pages retain local state only for this dialog; inactive effects are disconnected. */
+function SettingsSections({ rows, active, renderFactorySlot, closeSettings }: SettingsSectionsProps) {
+  const [visited, setVisited] = useState<readonly string[]>(() => active === undefined ? [] : [active.id])
+  const retained = visited.filter(id => rows.some(row => row.id === id))
+  if (active !== undefined && !retained.includes(active.id)) retained.push(active.id)
+  if (retained.length !== visited.length || retained.some((id, index) => id !== visited[index])) setVisited(retained)
+  return retained.map(id => (
+    <Activity key={id} mode={id === active?.id ? 'visible' : 'hidden'}>
+      <div className={css.options} data-settings-section={id} hidden={id !== active?.id} inert={id !== active?.id}>
+        <div className={css.optionBody} data-settings-body>
+          {renderFactorySlot('settings.section.view', { id, close: () => { closeSettings(false) } })}
+        </div>
+      </div>
+    </Activity>
+  ))
+}
+
 /**
- * Render the settings navigation in the app's main page slot.
- * @param props - Shared settings store, live section ledger, and page slots.
- * @returns The two-column page.
+ * Render the settings modal over the active workspace, preserving conversation state underneath.
+ * @param props - Shared settings store, live section ledger, and modal seats.
+ * @returns The settings modal dialog when open, or null while closed.
  */
 export function SettingsPage({
-  renderSlot, renderFactorySlot, useSections, useSearchEntries, useStore, actions, closeSettings, t,
+  renderSlot, renderFactorySlot, useSections, useSearchEntries, useStore, actions, closeSettings, preloadSection, t,
 }: SettingsPageComponentProps) {
+  const open = useStore(state => state.open)
+  const activeId = useStore(state => state.activeId)
   const rows = useSections(snapshot => snapshot)
   const entries = useSearchEntries(snapshot => snapshot)
-  const activeId = useStore(state => state.activeId)
   // A section can unload while open; the first available section takes its place.
   const active = rows.find(row => row.id === activeId) ?? rows.find(row => row.id === 'general') ?? rows[0]
   const titleId = useId()
   const navId = useId()
-  const [collapsed, setCollapsed] = useState(false)
-  const [settled, setSettled] = useState(false)
-  const wide = !collapsed || !settled
   const [query, setQuery] = useState('')
   const searchRef = useRef<HTMLInputElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
-  const scrollRef = useRef<HTMLDivElement>(null)
   const [target, setTarget] = useState<SettingsSearchRow | null>(null)
-  const [displayed, setDisplayed] = useState(active?.id)
-  const [leaving, setLeaving] = useState(false)
-  const shown = rows.find(row => row.id === displayed) ?? active
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
   const results = [
     ...entries.filter(entry => rows.some(row => row.id === entry.sectionId)),
     ...rows.map(row => ({ id: `page.${row.id}`, sectionId: row.id, label: row.label })),
   ].filter(entry => terms.every(term => `${entry.label} ${rows.find(row => row.id === entry.sectionId)?.label ?? ''}`.toLocaleLowerCase().includes(term)))
-  const windowsTitlebar = document.documentElement.hasAttribute('data-windows-titlebar')
   const [pointerInside, setPointerInside] = useState(false)
   const quietTimer = useRef<number | undefined>(undefined)
-  const toggleLabel = t(collapsed ? 'sidebar.expand' : 'sidebar.collapse')
-  const selectedRef = useRef<HTMLButtonElement>(null)
-  const backRef = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    (selectedRef.current ?? backRef.current)?.focus({ preventScroll: true })
-  }, [])
 
   useEffect(() => () => { window.clearTimeout(quietTimer.current) }, [])
 
   useEffect(() => {
-    if (!collapsed) { setSettled(false); return }
-    const timer = window.setTimeout(() => { setSettled(true) }, 150)
+    if (!open) return
+    const prepare = (): void => {
+      for (const row of rows) if (!isExternalSection(row.id)) preloadSection(row.id)
+    }
+    if (typeof window.requestIdleCallback === 'function') {
+      const idle = window.requestIdleCallback(prepare)
+      return () => { window.cancelIdleCallback(idle) }
+    }
+    const timer = window.setTimeout(prepare, 0)
     return () => { window.clearTimeout(timer) }
-  }, [collapsed])
+  }, [open, rows, preloadSection])
 
   useEffect(() => {
-    if (active?.id === displayed) { setLeaving(false); return }
-    // 与参考项目一致，旧页先退场；只挂载选中的表单，避免隐藏页触发读取或写入。
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    setLeaving(!reduceMotion)
-    const timer = window.setTimeout(() => {
-      setDisplayed(active?.id)
-      setLeaving(false)
-      if (scrollRef.current) scrollRef.current.scrollTop = 0
-    }, reduceMotion ? 0 : 175)
-    return () => { window.clearTimeout(timer) }
-  }, [active?.id, displayed])
+    if (open) return
+    setQuery('')
+    setTarget(null)
+  }, [open])
 
   useEffect(() => {
-    if (target === null || target.sectionId !== shown?.id || leaving) return
+    if (!open || target === null || target.sectionId !== active?.id) return
     const body = bodyRef.current
     if (body === null) return
     let highlighted: HTMLElement | null = null
@@ -87,10 +102,13 @@ export function SettingsPage({
     let found = false
     const locate = (): void => {
       if (found) return
+      const section = [...body.querySelectorAll<HTMLElement>('[data-settings-section]')]
+        .find(node => node.dataset.settingsSection === target.sectionId)
+      if (section === undefined) return
       const element = target.target === undefined
-        ? [...body.querySelectorAll<HTMLElement>('h1,h2,h3,label,button,div,span')]
+        ? [...section.querySelectorAll<HTMLElement>('h1,h2,h3,label,button,div,span')]
           .filter(node => node.textContent.trim() === target.label).at(-1)
-        : body.querySelector<HTMLElement>(target.target)
+        : section.querySelector<HTMLElement>(target.target)
       if (element === undefined || element === null) return
       found = true
       highlighted = element
@@ -114,7 +132,7 @@ export function SettingsPage({
         else highlighted.setAttribute('tabindex', previousTabIndex)
       }
     }
-  }, [target, shown?.id, leaving])
+  }, [open, target, active?.id])
 
   const selectResult = (entry: SettingsSearchRow): void => {
     setTarget(entry)
@@ -122,87 +140,141 @@ export function SettingsPage({
     actions.select(entry.sectionId)
   }
 
-  const sidebarToggle = (
-    <Tooltip label={toggleLabel} side={windowsTitlebar ? 'bottom' : 'right'} portal={windowsTitlebar}>
-      <button type="button" className={css.toggle} aria-label={toggleLabel} aria-expanded={!collapsed}
-        aria-controls={navId} onClick={() => { setCollapsed(value => !value) }}>
-        <IconPanelLeftOutlineRegular size={collapsed && !windowsTitlebar ? 18 : 16} />
-      </button>
-    </Tooltip>
-  )
-
   return (
-    <div className={clsx(css.page, collapsed && css.collapsed, !wide && css.rail, collapsed && wide && css.fading)}
-      data-settings-page data-collapsed={collapsed}>
-      {windowsTitlebar && <div className={css.captionToggle} data-settings-sidebar-caption>{sidebarToggle}</div>}
-      <div className={css.navViewport}>
-        <nav className={clsx(css.nav, !pointerInside && css.quietBars)} aria-labelledby={titleId}
-          onPointerEnter={() => { window.clearTimeout(quietTimer.current); setPointerInside(true) }}
-          onPointerLeave={() => { quietTimer.current = window.setTimeout(() => { setPointerInside(false) }, 2000) }}>
-          <span id={titleId} className={css.srOnly}>{renderSlot('settings.header', {})}</span>
-          <div className={css.navTop} data-window-drag>
-            <button ref={backRef} type="button" className={css.back} aria-label={t('back')} title={collapsed ? t('back') : undefined} onClick={() => { closeSettings(true) }}>
-              <IconChevronLeftOutlineMedium size={16} />
-              <span key={wide ? 'wide' : 'rail'} className={clsx(css.backLabel, wide && css.wide)}>{renderSlot('settings.close', {})}</span>
-            </button>
-            {!windowsTitlebar && sidebarToggle}
-          </div>
-          {wide ? <div className={clsx(css.searchBox, css.wide)}>
-            <IconSearchOutlineRegular size={16} />
-            <input ref={searchRef} type="search" aria-label={t('search.label')} placeholder={t('search.placeholder')}
-              value={query} onChange={(event) => { setQuery(event.target.value) }}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape' && query !== '') { event.stopPropagation(); setQuery('') }
-                if (event.key === 'Enter' && terms.length > 0 && results[0] !== undefined) { event.preventDefault(); selectResult(results[0]) }
-              }} />
-            {query !== '' && <button type="button" aria-label={t('search.clear')} onClick={() => { setQuery(''); searchRef.current?.focus() }}><IconCloseOutlineRegular size={14} /></button>}
-          </div> : <Tooltip label={t('search.label')} side="right"><button type="button" className={css.searchRail} aria-label={t('search.label')} onClick={() => {
-            setCollapsed(false)
-            window.requestAnimationFrame(() => { searchRef.current?.focus() })
-          }}><IconSearchOutlineRegular size={18} /></button></Tooltip>}
-          <div id={navId} className={css.navList}>
-            {wide && terms.length > 0 ? <div className={css.searchResults} aria-label={t('search.results')}>
-              <p className={css.searchStatus} role="status">{results.length === 0 ? t('search.empty') : t('search.count', { count: results.length })}</p>
-              {results.map(entry => <button key={entry.id} type="button" className={css.result}
-                aria-label={`${entry.label} ${rows.find(row => row.id === entry.sectionId)?.label ?? ''}`} onClick={() => { selectResult(entry) }}>
-                <span>{entry.label}</span><small>{rows.find(row => row.id === entry.sectionId)?.label}</small>
-              </button>)}
-            </div> : (['preferences', 'agent', 'apps'] as const).map((group) => {
-              const groupRows = rows.filter(row => sectionGroup(row.id) === group)
-              if (groupRows.length === 0) return null
-              return <div key={group} className={css.navGroup}>
-                {wide && <h2 className={clsx(css.groupTitle, css.wide)}>{t(`group.${group}`)}<span aria-hidden="true">{groupRows.length}</span></h2>}
-                {groupRows.map(row => (
-                  <Tooltip key={row.id} label={row.label} side="right" disabled={!collapsed}>
-                    <button ref={row.id === active?.id ? selectedRef : undefined}
-                      onFocus={(event) => { event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }}
-                      data-settings-nav-row
-                      type="button" className={clsx(css.navCell, row.id === active?.id && css.active)}
-                      aria-label={row.label}
-                      aria-current={row.id === active?.id ? 'page' : undefined}
-                      onClick={() => { actions.select(row.id) }}>
-                      <span className={css.navGlyph} aria-hidden="true">
-                        {renderSlot('settings.section.icon', { size: 16, active: active?.id === row.id }, {
-                          only: row.id, fallback: <SettingsNavIcon id={row.id} />,
-                        })}
-                      </span>
-                      {wide && <span className={clsx(css.navLabel, css.wide)}>{row.label}</span>}
+    <Modal
+      open={open}
+      onClose={() => { closeSettings(true) }}
+      title={t('title')}
+      headless
+      surface="opaque"
+      shortcutModal="settings"
+      {...(css.modal === undefined ? {} : { className: css.modal })}
+    >
+      <div className={css.page} data-settings-page>
+        <div className={css.navViewport}>
+          <nav
+            className={clsx(css.nav, !pointerInside && css.quietBars)}
+            aria-labelledby={titleId}
+            onPointerEnter={() => { window.clearTimeout(quietTimer.current); setPointerInside(true) }}
+            onPointerLeave={() => { quietTimer.current = window.setTimeout(() => { setPointerInside(false) }, 2000) }}
+          >
+            <div className={css.navTop}>
+              <span id={titleId} className={css.navTitle}>{renderSlot('settings.header', {})}</span>
+              <button
+                type="button"
+                className={css.mobileClose}
+                aria-label={t('close')}
+                onClick={() => { closeSettings(true) }}
+              >
+                <IconCloseOutlineRegular size={14} />
+              </button>
+            </div>
+            <div className={css.searchBox}>
+              <IconSearchOutlineRegular size={14} />
+              <input
+                ref={searchRef}
+                type="search"
+                aria-label={t('search.label')}
+                placeholder={t('search.placeholder')}
+                value={query}
+                onChange={(event) => { setQuery(event.target.value) }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && query !== '') {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    setQuery('')
+                  }
+                  if (event.key === 'Enter' && terms.length > 0 && results[0] !== undefined) {
+                    event.preventDefault()
+                    selectResult(results[0])
+                  }
+                }}
+              />
+              {query !== '' && (
+                <button
+                  type="button"
+                  aria-label={t('search.clear')}
+                  onClick={() => { setQuery(''); searchRef.current?.focus() }}
+                >
+                  <IconCloseOutlineRegular size={12} />
+                </button>
+              )}
+            </div>
+            <div id={navId} className={css.navList}>
+              {terms.length > 0 ? (
+                <div className={css.searchResults} aria-label={t('search.results')}>
+                  <p className={css.searchStatus} role="status">
+                    {results.length === 0 ? t('search.empty') : t('search.count', { count: results.length })}
+                  </p>
+                  {results.map(entry => (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      className={css.result}
+                      aria-label={`${entry.label} ${rows.find(row => row.id === entry.sectionId)?.label ?? ''}`}
+                      onClick={() => { selectResult(entry) }}
+                    >
+                      <span>{entry.label}</span>
+                      <small>{rows.find(row => row.id === entry.sectionId)?.label}</small>
                     </button>
-                  </Tooltip>
-                ))}
-              </div>
-            })}
-          </div>
-        </nav>
-      </div>
-      <section className={css.content} aria-label={shown?.label ?? t('title')}>
-        <div ref={scrollRef} className={css.options} data-settings-section={shown?.id}>
-          <div key={shown?.id} ref={bodyRef} className={clsx(css.optionBody, leaving && css.leaving)} data-settings-body>
-            {shown !== undefined && renderFactorySlot('settings.section.view', { id: shown.id, close: () => { closeSettings(false) } })}
-          </div>
-          {shown?.id !== 'mcp' && shown?.id !== 'models' && shown?.id !== 'skills' && <footer className={css.actions}>{renderSlot('settings.action', {})}</footer>}
+                  ))}
+                </div>
+              ) : (['preferences', 'agent', 'apps'] as const).map((group) => {
+                const groupRows = rows.filter(row => sectionGroup(row.id) === group)
+                if (groupRows.length === 0) return null
+                return (
+                  <div key={group} className={css.navGroup}>
+                    <h2 className={css.groupTitle}>
+                      {t(`group.${group}`)}
+                      <span aria-hidden="true">{groupRows.length}</span>
+                    </h2>
+                    {groupRows.map(row => (
+                      <button
+                        key={row.id}
+                        data-modal-autofocus={row.id === active?.id ? '' : undefined}
+                        onFocus={(event) => { preloadSection(row.id); event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }}
+                        onPointerEnter={() => { preloadSection(row.id) }}
+                        data-settings-nav-row
+                        type="button"
+                        className={clsx(css.navCell, row.id === active?.id && css.active)}
+                        aria-label={row.label}
+                        aria-current={row.id === active?.id ? 'page' : undefined}
+                        onClick={() => { actions.select(row.id) }}
+                      >
+                        <span className={css.navGlyph} aria-hidden="true">
+                          {renderSlot('settings.section.icon', { size: 16, active: active?.id === row.id }, {
+                            only: row.id, fallback: <SettingsNavIcon id={row.id} />,
+                          })}
+                        </span>
+                        <span className={css.navLabel}>{row.label}</span>
+                        {isExternalSection(row.id) && (
+                          <span className={css.externalIcon} aria-hidden="true">
+                            <IconRightUpOutlineRegular size={12} />
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )
+              })}
+            </div>
+            <footer className={css.navFooter}>
+              <div className={css.navActions}>{renderSlot('settings.action', {})}</div>
+            </footer>
+          </nav>
         </div>
-      </section>
-    </div>
+        <section ref={bodyRef} className={css.content} aria-label={active?.label ?? t('title')}>
+          <button
+            type="button"
+            className={css.closeButton}
+            aria-label={t('close')}
+            onClick={() => { closeSettings(true) }}
+          >
+            <IconCloseOutlineRegular size={14} />
+          </button>
+          <SettingsSections rows={rows} active={active} renderFactorySlot={renderFactorySlot} closeSettings={closeSettings} />
+        </section>
+      </div>
+    </Modal>
   )
 }

@@ -14,7 +14,7 @@ type OptionalProps<T, K extends keyof T> = { [P in K]?: T[P] | undefined }
 /** Package-internal row props: the `MenuItemButton` row fields plus data- and child-row presentation. */
 type MenuRowProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>
   & Pick<MenuItemButtonProps, 'children'>
-  & OptionalProps<MenuItemButtonProps, 'icon' | 'shortcut' | 'current' | 'disabledReason' | 'danger' | 'separatorBefore'>
+  & OptionalProps<MenuItemButtonProps, 'icon' | 'shortcut' | 'current' | 'disabledReason' | 'danger' | 'warning' | 'separatorBefore'>
   & {
     /** Whether this data row is the menu's current selection. */
     selected?: boolean
@@ -32,7 +32,7 @@ type MenuRowProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>
  * @param props - row content, native button events, and optional pointer wrapper events.
  * @returns one menu item; explained disabled rows remain focusable but never activate.
  */
-export function MenuRow({ children, icon, shortcut, current, disabled = false, disabledReason, danger,
+export function MenuRow({ children, icon, shortcut, current, disabled = false, disabledReason, danger, warning,
   separatorBefore, selected, selection = 'check', reserveIcon, decorativeIcon = true, wrapperProps, ...button }: MenuRowProps) {
   const reasonId = useId()
   const explained = disabled && disabledReason !== undefined
@@ -41,7 +41,13 @@ export function MenuRow({ children, icon, shortcut, current, disabled = false, d
     {separatorBefore && <div className={css.separator} role="separator" />}
     <Tooltip label={disabledReason ?? ''} disabled={!explained} side="bottom" delayMs={500} maxWidth={300} portal>
       <button {...button} type="button" role="menuitem"
-        className={clsx(css.item, selected && (selection === 'fill' ? css.selectedFill : css.selected), danger && css.danger)}
+        className={clsx(
+          css.item,
+          selected && (selection === 'fill' ? css.selectedFill : css.selected),
+          danger && css.danger,
+          warning && css.warning,
+        )}
+        data-tone={danger ? 'danger' : warning ? 'warning' : undefined}
         disabled={disabled && !explained} aria-disabled={explained || undefined}
         aria-describedby={explained ? reasonId : undefined} aria-keyshortcuts={shortcut?.aria}
         aria-current={current === true ? 'page' : undefined} onClick={explained ? undefined : button.onClick}>

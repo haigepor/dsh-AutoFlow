@@ -25,6 +25,8 @@ export interface MenuItem {
   icon?: ReactNode
   /** Destructive row: error-colored text/icon and danger hover fill. */
   danger?: boolean
+  /** Warning row: amber-colored text/icon/check and warm hover fill. */
+  warning?: boolean
   /** Child choices opened by hover, focus, click, or ArrowRight; placement follows available space. */
   submenu?: readonly MenuEntry[]
 }
@@ -65,6 +67,8 @@ export interface MenuItemButtonProps {
   disabledReason?: string | undefined
   /** Destructive row: error-colored text/icon and danger hover fill. */
   danger?: boolean
+  /** Warning row: amber-colored text/icon/check and warm hover fill. */
+  warning?: boolean
   /**
    * Start a new group: a hairline above this row, the same one a
    * `{ type: 'separator' }` data entry draws. It comes and goes with the row,
@@ -89,6 +93,7 @@ export interface MenuItemButtonProps {
  * @param props.disabled - whether the row cannot be activated.
  * @param props.disabledReason - why a disabled row cannot be activated, shown in a tooltip and read as its description.
  * @param props.danger - whether to use the destructive row colors.
+ * @param props.warning - whether to use the amber warning row colors.
  * @param props.separatorBefore - whether this row starts a new group (hairline above it).
  * @param props.onSelect - row activation callback.
  * @returns one menu-item row.
@@ -537,7 +542,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
     if ('type' in entry) return renderMenuDecoration(entry)
     const hasSub = entry.submenu !== undefined && entry.submenu.length > 0
     return <MenuRow key={entry.id} icon={entry.icon} reserveIcon={columns.has(entry)}
-      disabled={entry.disabled} danger={entry.danger} shortcut={entry.shortcut}
+      disabled={entry.disabled} danger={entry.danger} warning={entry.warning} shortcut={entry.shortcut}
       selected={entry.id === selectedId || selectedIds?.includes(entry.id) === true} selection={selection}
       aria-haspopup={hasSub ? 'menu' : undefined}
       aria-expanded={hasSub ? submenu.entry?.id === entry.id && !submenu.hidden : undefined}

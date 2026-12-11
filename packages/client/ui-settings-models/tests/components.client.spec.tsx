@@ -516,6 +516,7 @@ describe('ModelsSection', () => {
       operations={operationsWith(scripted.face)} schema={settingsSchema} t={t} renderSlot={() => null} />)
     expect(screen.getByRole('heading', { name: en.title })).toBeTruthy()
     expect(view.container.querySelector('[data-models-skeleton]')).toBeTruthy()
+    expect(view.container.querySelector('[data-models-skeleton] img')).toBeNull()
     expect(view.container.querySelector('[aria-busy="true"]')).toBeTruthy()
     await act(async () => { release(); await gate })
     fireEvent.click(await screen.findByRole('tab', { name: en.providers }))

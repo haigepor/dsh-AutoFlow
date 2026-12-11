@@ -21,8 +21,12 @@
       - text: 创造模式
       - code: cordis
       - text: 用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。
+  - listitem:
+    - button "红队模式 redteam 用于经授权的安全测试，提供文件检索、终端和红队技能。":
+      - text: 红队模式
+      - code: redteam
+      - text: 用于经授权的安全测试，提供文件检索、终端和红队技能。
 - heading "自定义" [level=3]
 - list:
   - listitem:
     - button "让 Agent 帮我创建预设模式": 让 Agent 帮我创建预设模式 用对话编写插件，或组合工具与提示词创建新模式
-- button "打开配置文件"

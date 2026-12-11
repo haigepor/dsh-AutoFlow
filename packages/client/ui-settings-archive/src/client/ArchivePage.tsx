@@ -12,7 +12,6 @@ import type { SessionStatus } from '@deepseek-ai/dsh-client-ui-session-status/cl
 import type { ArchivePageProps } from './contract.ts'
 import type { ArchiveKey } from './locales.ts'
 import { matchesDates, presetDates, sortSessions, type ArchiveDates } from './view.ts'
-import artwork from './assets/archive-whale-maid-v1.webp'
 import css from './ArchivePage.module.css'
 
 function FilterMenu({ label, value, items, onChange }: {
@@ -144,17 +143,17 @@ export function ArchivePage(props: ArchivePageProps) {
       ? [...current.filter(value => value !== sessionId), sessionId] : current.filter(value => value !== sessionId))
   }
   return <div className={css.page} data-archive-settings>
-    <header data-settings-page-header><h1>{t('title')}</h1></header>
-    <div className={css.intro}>
-      <img src={artwork} width={104} height={104} alt="" aria-hidden="true" draggable={false} decoding="async" />
-      <div className={css.introCopy}><h2>{t('introTitle')}</h2><p>{t('intro')}</p></div>
-      <Button variant="outline" disabled={refreshing || busy} aria-busy={refreshing} onClick={refreshList}>{t('refresh')}</Button>
+    <header className={css.header} data-settings-page-header>
+      <h1>{t('title')}</h1>
+      <Button variant="outline" size="sm" disabled={refreshing || busy} aria-busy={refreshing} onClick={refreshList}>{t('refresh')}</Button>
+    </header>
+    <div className={css.tabsWrap}>
+      <SegmentedTabs className={css.tabs} variant="segmented" size="sm" label={t('tabs')} value={tab}
+        onChange={(value) => { setTab(value); clearSelection() }} items={[
+          { value: 'archived', label: <>{t('archived')}<span className={css.tabCount}>{catalog.filter(row => archivedIds.has(row.id)).length}</span></>, id: `${id}-archived`, panelId: `${id}-panel` },
+          { value: 'unarchived', label: <>{t('unarchived')}<span className={css.tabCount}>{catalog.filter(row => !archivedIds.has(row.id)).length}</span></>, id: `${id}-unarchived`, panelId: `${id}-panel` },
+        ]} />
     </div>
-    <SegmentedTabs className={css.tabs} variant="underline" label={t('tabs')} value={tab}
-      onChange={(value) => { setTab(value); clearSelection() }} items={[
-        { value: 'archived', label: <>{t('archived')}<span className={css.tabCount}>{catalog.filter(row => archivedIds.has(row.id)).length}</span></>, id: `${id}-archived`, panelId: `${id}-panel` },
-        { value: 'unarchived', label: <>{t('unarchived')}<span className={css.tabCount}>{catalog.filter(row => !archivedIds.has(row.id)).length}</span></>, id: `${id}-unarchived`, panelId: `${id}-panel` },
-      ]} />
     <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${tab}`} className={css.panel}>
       <div className={css.toolbar}>
         <Input className={css.search as string} icon={<IconSearchOutlineRegular size={16} />} type="search" aria-label={t('search')}
@@ -234,8 +233,10 @@ export function ArchivePage(props: ArchivePageProps) {
                   onDelete={() => { setDeleteTargets([row]) }}
                   useSessionAccess={props.useSessionAccess} run={(operation, ids, openAfter) => {
                     setSelection(current => current.filter(value => !ids.includes(value)))
-                    return run(operation, ids, openAfter)
-                  }} favorite={props.favorite} open={props.open} t={t} />)}
+                    const pending = run(operation, ids, openAfter)
+                    if (openAfter !== undefined) props.close()
+                    return pending
+                  }} favorite={props.favorite} open={(sessionId) => { props.open(sessionId); props.close() }} t={t} />)}
               </ul>
             </AnimatedCollapse>
           </section>

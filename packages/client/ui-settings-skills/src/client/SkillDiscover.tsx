@@ -53,11 +53,7 @@ export function SkillDiscover(
     }
   }
   return (
-    <div className={css.discover}>
-      <div className={css.discoveryIntro}>
-        <h2>{t('discoverTitle')}</h2>
-        <p>{t('discoverHelp')}</p>
-      </div>
+    <div className={css.discover} data-skill-discover>
       <div className={css.installTarget}>
         <label className={css.field}>
           {t('workspaceContext')}

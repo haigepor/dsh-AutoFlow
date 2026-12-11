@@ -1,7 +1,4 @@
-/* Font-size row: title + stepper pill, same cell rhythm as the Language and
- * Enter-behavior rows (gap 8, pad 16/0, hairline separator; the section
- * column strips the separator on its last child). */
-
+/* Font preference rows share typography and separators with the family fields. */
 .row {
   display: flex;
   align-items: center;
@@ -20,19 +17,42 @@
 }
 
 @media (max-width: 767px) {
-  /* The wide-row gutter squeezes labels beside steppers in narrow browser panels. */
-  :global(html:not([data-windows-titlebar]):not([data-platform='darwin'])) .row:not(.stacked) .rowText {
-    padding-right: 16px;
-  }
-
-  .stacked {
+  .row {
     flex-direction: column;
     align-items: stretch;
+    gap: 12px;
   }
 
-  .stacked .rowText {
+  .rowText {
     flex: none;
     padding-right: 0;
+  }
+
+  .control {
+    align-self: flex-end;
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
+@container font-settings (max-width: 520px) {
+  .row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .rowText {
+    flex: none;
+    padding-right: 0;
+  }
+
+  .control {
+    align-self: flex-end;
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 }
 
@@ -50,7 +70,6 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* Standard-size stepper with an always-visible arrow column and an external unit label. */
 .control {
   display: inline-flex;
   align-items: center;
@@ -58,18 +77,26 @@
 }
 
 .stepper {
-  position: relative; /* the arrow column anchors to the pill's right edge */
+  flex: none;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  min-width: 72px;
+  gap: 4px;
   height: 36px;
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-module-platform);
+  box-sizing: border-box;
+  padding: 4px;
+  border-radius: var(--dsh-settings-r-control, var(--dsw-radius-md));
+  background: var(--dsh-settings-control, var(--dsw-alias-bg-module-platform));
+}
+
+.measurement {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  min-width: 40px;
 }
 
 .value {
-  min-width: 18px;
   text-align: center;
   font-size: 14px;
   line-height: 22px;
@@ -78,59 +105,34 @@
 }
 
 .unit {
-  font-size: 14px;
-  line-height: 22px;
+  font-size: 12px;
+  line-height: 18px;
   color: var(--dsw-alias-label-secondary);
 }
 
-/* Arrow column: anchored right so the value stays pill-centered whether or
-   not the arrows are showing; revealed on hover/focus-within. Hidden with
-   opacity, not visibility: the buttons stay in tab order and in the
-   accessibility tree, so keyboard focus itself triggers the reveal. */
-.arrows {
-  position: absolute;
-  right: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  opacity: 0;
-}
-
-@media (hover: hover) {
-  .stepper:hover .arrows {
-    opacity: 1;
-  }
-}
-
-.stepper:focus-within .arrows {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .arrows { opacity: 1; }
-}
-
-/* Arrow buttons: small chips carrying a translucent wash of the layer-1
-   surface (white in light, the elevated layer in dark) over the module fill;
-   hover raises the full layer-1 chip. */
 .arrow {
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 17px;
-  height: 12px;
+  width: 28px;
+  height: 28px;
   padding: 0;
-  border: none;
-  border-radius: var(--dsw-radius-xs);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 75%, transparent);
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
 }
 
 @media (hover: hover) {
   .arrow:hover:not(:disabled) {
-    background: var(--dsw-alias-bg-layer-1);
+    background: var(--dsw-alias-interactive-bg-hover);
   }
+}
+
+.arrow:active:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-active);
 }
 
 .arrow:disabled {
@@ -138,18 +140,29 @@
   cursor: default;
 }
 
-/* Disclosure for the per-role font settings; rotates while open. */
+.control .reset {
+  --dsh-button-radius: var(--dsh-settings-r-control, var(--dsw-radius-md));
+  --dsh-button-fill: transparent;
+  --dsh-button-hover-fill: var(--dsw-alias-interactive-bg-hover);
+  height: 36px;
+  max-width: 100%;
+  padding-inline: 8px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
 .expander {
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 36px;
+  height: 36px;
   padding: 0;
-  border: none;
-  border-radius: var(--dsw-radius-xs);
+  border: 0;
+  border-radius: var(--dsh-settings-r-control, var(--dsw-radius-md));
   background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   cursor: pointer;
 }
 
@@ -159,10 +172,37 @@
   }
 }
 
-.expander svg {
-  transition: transform var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+.expander:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.arrow:focus-visible,
+.expander:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 
 .expander[aria-expanded='true'] svg {
   transform: rotate(180deg);
+}
+
+@media (pointer: coarse) {
+  .stepper {
+    height: 44px;
+  }
+
+  .arrow {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--dsh-settings-r-control, var(--dsw-radius-md));
+  }
+
+  .control .reset,
+  .expander {
+    min-height: 44px;
+  }
+
+  .expander {
+    width: 44px;
+  }
 }

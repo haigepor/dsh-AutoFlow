@@ -31,6 +31,7 @@ import {
   MODALITIES,
   PiAiCatalogError,
   resolveRouteModels,
+  SERVICE_TIERS,
   SUPPORTED_THINKING_FORMATS,
   THINKING_LEVELS,
   THINKING_TOKEN_BUDGET_FIELDS,
@@ -41,6 +42,7 @@ import type {
   PiAiModelOverride,
   PiAiModelProfile,
   PiAiReasoningEfforts,
+  PiAiServiceTiersConfig,
   RouteCatalog,
 } from './catalog.ts'
 import { buildProvider, supportedProtocols } from './provider.ts'
@@ -99,6 +101,8 @@ export type {
   PiAiModelOverride,
   PiAiModelProfile,
   PiAiReasoningEfforts,
+  PiAiServiceTier,
+  PiAiServiceTiersConfig,
   PiAiThinkingFormat,
 } from './catalog.ts'
 
@@ -255,6 +259,8 @@ export interface ResolvedPiAiProviderProfile
   configuredMaxTokens: ReadonlyMap<string, number>
   /** Explicit model effort defaults, validated against the resolved capabilities. */
   configuredReasoningEfforts: ReadonlyMap<string, ModelThinkingLevel>
+  /** Explicit model service-tier capabilities and defaults. */
+  configuredServiceTiers?: ReadonlyMap<string, PiAiServiceTiersConfig>
   /** Explicit native-search choices by model ID; absence retains automatic matching. */
   configuredNativeWebSearch?: ReadonlyMap<string, boolean>
 }
@@ -366,6 +372,8 @@ const modelFields = {
   // installed catalog's capability", while `false` disables reasoning.
   reasoningEfforts: z.union([z.const(false), reasoningEfforts]),
   defaultReasoningEffort: z.union(THINKING_LEVELS),
+  serviceTiers: z.array(z.union(SERVICE_TIERS)),
+  defaultServiceTier: z.union(SERVICE_TIERS),
   compat: compatProfile,
 }
 
@@ -612,6 +620,7 @@ export function resolveProfiles(
       ...rest.thinkingBudgets === undefined ? {} : { thinkingBudgets: { ...rest.thinkingBudgets } },
       configuredMaxTokens: catalog?.configuredMaxTokens ?? new Map(),
       configuredReasoningEfforts: catalog?.configuredReasoningEfforts ?? new Map(),
+      configuredServiceTiers: catalog?.configuredServiceTiers ?? new Map(),
       configuredNativeWebSearch: new Map((source.models?.length ? source.models
         : Object.entries(source.modelOverrides ?? {}).map(([id, fields]) => ({ id, ...fields })))
         .flatMap((model) => {

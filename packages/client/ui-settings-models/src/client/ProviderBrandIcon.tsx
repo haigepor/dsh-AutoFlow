@@ -1,5 +1,5 @@
 /** Locally bundled provider marks from Magpie; aliases identify explicit provider routes. */
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { IconGlobeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import bedrockColor from './assets/providers/bedrock-color.svg'
 import anthropic from './assets/providers/anthropic.svg'
@@ -123,10 +123,13 @@ const providers: Readonly<Record<string, { src: string; monochrome: boolean }>> 
  */
 export function ProviderBrandIcon({ provider, size = 20 }: { provider: string; size?: number }): ReactNode {
   const asset = providers[provider]
-  if (asset === undefined) return <IconGlobeOutlineRegular size={size} />
+  const [failed, setFailed] = useState(false)
+  useEffect(() => { setFailed(false) }, [provider])
+  if (asset === undefined || failed) return <IconGlobeOutlineRegular size={size} />
   // 单色 SVG 通过遮罩继承主题文字色，避免暗色主题中固定黑色图标消失。
   return asset.monochrome
     ? <span aria-hidden="true" className={styles['brandMask']}
       style={{ width: size, height: size, maskImage: `url("${asset.src}")`, WebkitMaskImage: `url("${asset.src}")` }} />
-    : <img src={asset.src} className={styles['brandImage']} width={size} height={size} alt="" aria-hidden="true" draggable={false} />
+    : <img src={asset.src} className={styles['brandImage']} width={size} height={size} alt="" aria-hidden="true" draggable={false}
+      onError={() => { setFailed(true) }} />
 }

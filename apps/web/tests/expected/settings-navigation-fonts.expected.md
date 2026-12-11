@@ -1,0 +1,25 @@
+- text: 字号大小 仅影响会话内容的字号
+- button "减小字号"
+- text: 14 px
+- button "增大字号"
+- button "将字号大小恢复为默认 14px" [disabled]: 默认 14px
+- button "更多字体设置" [expanded]
+- text: 正文字体 用于界面与会话正文。多个字体用逗号分隔，留空使用默认字体
+- textbox "正文字体":
+  - /placeholder: 默认
+- text: 代码字体 用于代码块、行内代码与工具输出。多个字体用逗号分隔，留空使用默认字体
+- textbox "代码字体":
+  - /placeholder: 默认
+- text: 代码字号 用于代码块、行内代码与工具输出
+- button "减小代码字号"
+- text: 11 px
+- button "增大代码字号"
+- button "将代码字号恢复为默认 11px" [disabled]: 默认 11px
+- text: 终端字体 用于侧栏终端。多个字体用逗号分隔，留空使用默认字体
+- textbox "终端字体":
+  - /placeholder: 默认
+- text: 终端字号 用于侧栏终端
+- button "减小终端字号"
+- text: 13 px
+- button "增大终端字号"
+- button "将终端字号恢复为默认 13px" [disabled]: 默认 13px

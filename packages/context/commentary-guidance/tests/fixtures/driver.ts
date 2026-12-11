@@ -1,0 +1,49 @@
+/** Exercise live commentary settings through the shipped headless Loader tree. */
+import { writeFile } from 'node:fs/promises'
+import { resolveConfigPath } from '@deepseek-ai/dsh-app-boot'
+import { runFixtureTurn } from '@deepseek-ai/dsh-loader-smoke'
+import { bootProductionProfile } from '../../../../test-support/loader-smoke/tests/fixtures/production-profile.ts'
+
+const configPath = process.argv[2]
+if (configPath === undefined) throw new Error('commentary driver requires a config path')
+const ctx = await bootProductionProfile({
+  binName: 'commentary-loader',
+  profile: 'headless',
+  overlayPaths: [resolveConfigPath(configPath, undefined)],
+})
+try {
+  const entry = [...ctx.loader.entries()].find(candidate => candidate.options.id === 'commentary-guidance')
+  if (entry?.fiber === undefined) throw new Error('shipped profile did not mount commentary guidance')
+  const fiber = entry.fiber
+  const outputs: string[] = []
+  const snapshots: string[] = []
+  const turn = async () => {
+    const result = await runFixtureTurn(ctx, {
+      task: 'report current commentary state',
+      onEvent: (_sessionId, event) => {
+        if (event.type !== 'user/message' || event.data.source.kind !== 'runtime-context') return
+        snapshots.push(event.data.content.filter(block => block.type === 'text').map(block => block.text).join('\n'))
+      },
+    })
+    outputs.push(result.output)
+  }
+  await turn()
+  await turn()
+  for (const enabled of [false, true]) {
+    const config = { enabled }
+    fiber.resolveConfig(config)
+    await entry.update({ config })
+    await ctx.loader.await()
+    await turn()
+  }
+  await fiber.dispose()
+  const removed = !(await ctx.systemPrompt.assemble()).contexts.some(context => context.name === 'commentary-guidance')
+  await writeFile('commentary-report.json', JSON.stringify({
+    outputs,
+    snapshotStates: snapshots.map(text => text.includes('# Responsiveness')),
+    sameFiber: entry.fiber === fiber,
+    removed,
+  }))
+} finally {
+  await ctx.fiber.dispose()
+}

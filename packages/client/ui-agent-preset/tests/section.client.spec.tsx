@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { Activity } from 'react'
 import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -60,10 +61,13 @@ function view(
     useDeveloperTools: bindSnapshotSelector(developerTools),
     t: key => translations.get(key) ?? key,
   }
-  render(outerClose === undefined
+  const content = outerClose === undefined
     ? <AgentPresetSection {...props} />
-    : <Modal open onClose={outerClose} title="Settings" closeLabel="Close"><AgentPresetSection {...props} /></Modal>)
-  return { ...actions, store, developerTools }
+    : <Modal open onClose={outerClose} title="Settings" closeLabel="Close"><AgentPresetSection {...props} /></Modal>
+  const rendered = render(<Activity mode="visible">{content}</Activity>)
+  return { ...actions, store, developerTools,
+    setVisible: (visible: boolean) => { rendered.rerender(<Activity mode={visible ? 'visible' : 'hidden'}>{content}</Activity>) },
+  }
 }
 
 function rowFor(id: string): HTMLElement {
@@ -86,6 +90,18 @@ it('keeps the heading and four skeleton items until the initial roster arrives',
   expect(screen.queryByRole('status')).toBeNull()
   expect(screen.getByRole('heading', { name: en.nav }).closest('section')?.getAttribute('aria-busy')).toBe('false')
   expect(rowFor('standard')).toBeTruthy()
+})
+
+it('retains the selected detail tab without reloading the roster when settings navigation hides and restores it', () => {
+  const actions = view()
+  expect(actions.load).toHaveBeenCalledOnce()
+  openDetail('standard')
+  fireEvent.click(screen.getByRole('tab', { name: en.howToUse }))
+  actions.setVisible(false)
+  expect(screen.queryByRole('tab', { name: en.howToUse })).toBeNull()
+  actions.setVisible(true)
+  expect(screen.getByRole('tab', { name: en.howToUse }).getAttribute('aria-selected')).toBe('true')
+  expect(actions.load).toHaveBeenCalledOnce()
 })
 
 it('shows Red team mode in the built-in group with Coding Tools off and opens its configuration', async () => {

@@ -174,3 +174,12 @@ it('a committed login with failed directory synchronization reports the remainin
   expect(owner.store.getSnapshot()).toMatchObject({ login: null, error: 'DIRECTORY_REFRESH_FAILED', notice: { code: 'DIRECTORY_REFRESH_FAILED', success: false } })
   expect(JSON.stringify(owner.store.getSnapshot())).not.toContain('private transport')
 })
+
+it('unknown reset outcomes produce failure feedback without reporting applied quota', async () => {
+  const owner = new SubscriptionController(async () => {}, loginBrowser); owners.push(owner)
+  owner.connect({ availability: async () => 'active', activate: async () => 'active', invoke: async () => ({
+    outcome: { code: 'unexpected_failure', windows: 0 }, account: account(),
+  }) })
+  expect(await owner.useReset(subscriptionAccounts([account()])[0]!)).toBe(false)
+  expect(owner.store.getSnapshot().notice).toMatchObject({ code: 'INVALID_RESPONSE', success: false })
+})

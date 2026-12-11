@@ -8,8 +8,19 @@ import { AccountError, AccountRejected, accountErrorCause, credentialTag, readCr
 import { accountRefusal, failureDetails } from './failures.ts'
 import { preflightResponse } from './preflight.ts'
 import { parseAccountUsage, quotaBlocks, resetCreditExpiry, imageProbeQuotaAllowed } from './quota.ts'
+import {
+  appendResetHistory,
+  consumeResetCredit,
+  expiringResetDue,
+  parseAvailableResetCredits,
+  RESET_HISTORY_VIEW_LIMIT,
+  waitsForWeekRenewal,
+  weekUsedUpAt,
+  type AutoResetPolicy,
+  type AvailableResetCredit,
+} from './resets.ts'
 import { parseChatUsage } from './chat-usage.ts'
-import type { AccountChatUsage } from '../../shared/accounts.ts'
+import type { AccountChatUsage, ResetOutcome, ResetUseRecord } from '../../shared/accounts.ts'
 import { createOAuthAttempt, exchangeTokens, tokenMetadata, type OAuthAttempt } from './oauth.ts'
 import type { AccountsFacade, AccountsOptions, AccountView, LoginView, AccountLease, AccountRequest, AccountOperation, CodexModelView, CodexModelRouteView, AccountUsage, AccountReadOptions } from './types.ts'
 import { buildModelRoutes, selectModelRoute, type CodexModelRoute } from './routes.ts'
@@ -60,6 +71,9 @@ export class CodexAccounts implements AccountsFacade {
   private readonly chatUsageCache = new Map<string, AccountChatUsage>()
   private readonly chatUsagePending = new Map<string, Promise<void>>()
   private readonly accountRefreshes = new Map<string, Promise<AccountView>>()
+  private readonly resetLocks = new Map<string, Promise<unknown>>()
+  private readonly pendingResets = new Map<string, { record: ResetUseRecord; weekUntil?: number }>()
+  private readonly autoResetNext = new Map<string, number>()
   private readonly liveUsageRevision = new Map<string, number>()
   private readonly logins = new Map<string, LoginState>()
   private active: LoginState | undefined
@@ -72,8 +86,23 @@ export class CodexAccounts implements AccountsFacade {
   private disposal: Promise<void> | undefined
   private modelSettings: ModelSettings
   private modelSettingsRevision = 0
+  private autoResetPolicy: AutoResetPolicy
 
-  constructor(readonly options: AccountsOptions) { this.clock = options.now ?? Date.now; this.modelSettings = resolveModelSettings(options.modelSettings) }
+  constructor(readonly options: AccountsOptions) {
+    this.clock = options.now ?? Date.now
+    this.modelSettings = resolveModelSettings(options.modelSettings)
+    this.autoResetPolicy = {
+      leadMs: options.autoResetLeadMs ?? 30 * 60 * 1000,
+      waitMs: options.autoResetWaitMs ?? 0,
+    }
+  }
+
+  /** Update automatic reset timing thresholds from volatile profile configuration.
+   * @param policy Validated lead and wait windows in milliseconds.
+   */
+  updateAutoResetPolicy(policy: AutoResetPolicy): void {
+    this.autoResetPolicy = { ...policy }
+  }
 
   /** Change defaults for future directory generations; already prepared calls keep their snapshots.
    * @param input Model deployment settings, before or after parsing.
@@ -110,11 +139,14 @@ export class CodexAccounts implements AccountsFacade {
     this.unmount?.(); this.unmount = undefined
     const login = this.active?.settled
     this.disposal = (async () => {
-      await Promise.allSettled([...this.modelPending.values(), ...this.usagePending.values(), ...this.chatUsagePending.values(), ...this.accountRefreshes.values(), ...this.leases, ...(login ? [login] : [])])
+      await Promise.allSettled([...this.modelPending.values(), ...this.usagePending.values(), ...this.chatUsagePending.values(), ...this.accountRefreshes.values(), ...this.resetLocks.values(), ...this.leases, ...(login ? [login] : [])])
       // 已启动的 refresh 可能已轮换上游 token，必须等待持久化，不能随消费者取消丢弃。
       while (this.writes.size) await Promise.allSettled([...this.writes])
+      const resetWrites = await Promise.allSettled([...this.pendingResets.keys()].map(key => this.persistSpentReset(key)))
       this.affinity.clear(); this.native.clear(); this.modelCache.clear(); this.usageCache.clear(); this.chatUsageCache.clear(); this.liveUsageRevision.clear(); this.logins.clear()
-      this.cooldowns.clear(); this.cooldownStatuses.clear(); this.modelCooldowns.clear(); this.modelEtags.clear(); this.refreshing.clear(); this.inflight.clear()
+      this.cooldowns.clear(); this.cooldownStatuses.clear(); this.modelCooldowns.clear(); this.modelEtags.clear(); this.refreshing.clear(); this.inflight.clear(); this.autoResetNext.clear()
+      const failed = resetWrites.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+      if (failed.length > 0) throw new AggregateError(failed.map(result => result.reason), 'Quota resets succeeded but their usage history could not be saved.')
     })()
     return this.disposal
   }
@@ -148,7 +180,11 @@ export class CodexAccounts implements AccountsFacade {
       ...(account.plan === undefined ? {} : { claimPlan: account.plan }), ...((livePlan ?? account.plan) === undefined ? {} : { plan: livePlan ?? account.plan }),
       planSource: livePlan !== undefined ? 'usage' : account.plan !== undefined ? 'token' : 'unknown',
       ...(livePlan !== undefined ? { planUpdatedAt: usage!.lastSuccessfulAt ?? usage!.fetchedAt } : account.plan === undefined ? {} : { planUpdatedAt: account.metadataAt ?? account.createdAt }),
-      ...(account.workspace === undefined ? {} : { workspace: account.workspace }), enabled: account.enabled, allowCredits: account.allowCredits, priority: account.priority,
+      ...(account.workspace === undefined ? {} : { workspace: account.workspace }), enabled: account.enabled, allowCredits: account.allowCredits,
+      autoResetWeek: account.autoResetWeek ?? false, autoResetExpiring: account.autoResetExpiring ?? false,
+      ...(account.resetsUsed !== undefined && account.resetsUsed.length > 0
+        ? { resetsUsed: account.resetsUsed.slice(-RESET_HISTORY_VIEW_LIMIT).reverse() } : {}),
+      priority: account.priority,
       revision: account.revision, createdAt: account.createdAt, updatedAt: account.updatedAt, metadataAt: account.metadataAt ?? account.createdAt,
       expiresAt: account.credential.expires, tokenExpiresAt: account.credential.expires, cooldowns: { ...this.cooldowns.get(account.accountKey) },
       ...(account.subscriptionUntil !== undefined && account.subscriptionUntil > this.clock() ? { subscriptionUntil: account.subscriptionUntil } : {}),
@@ -298,7 +334,11 @@ export class CodexAccounts implements AccountsFacade {
       const accountKey = existing?.accountKey ?? `acct-${createHash('sha256').update(JSON.stringify([tokens.accountId, identity])).digest('hex').slice(0, 24)}`
       const previous = grant.accounts[accountKey], now = this.clock()
       grant.accounts[accountKey] = { accountKey, accountId: tokens.accountId, label: previous?.label ?? tokens.email ?? tokens.accountId,
-        enabled: previous?.enabled ?? true, allowCredits: previous?.allowCredits ?? true, priority: previous?.priority ?? 0, revision: (previous?.revision ?? 0) + 1, createdAt: previous?.createdAt ?? now, updatedAt: now, metadataAt: now,
+        enabled: previous?.enabled ?? true, allowCredits: previous?.allowCredits ?? true,
+        autoResetWeek: previous?.autoResetWeek ?? false, autoResetExpiring: previous?.autoResetExpiring ?? false,
+        ...(previous?.autoResetSpent === undefined ? {} : { autoResetSpent: previous.autoResetSpent }),
+        ...(previous?.resetsUsed === undefined ? {} : { resetsUsed: previous.resetsUsed }),
+        priority: previous?.priority ?? 0, revision: (previous?.revision ?? 0) + 1, createdAt: previous?.createdAt ?? now, updatedAt: now, metadataAt: now,
         ...(tokens.email === undefined ? {} : { email: tokens.email }), ...(tokens.plan === undefined ? {} : { plan: tokens.plan }),
         ...(tokens.workspace === undefined ? {} : { workspace: tokens.workspace }), ...(tokens.userId === undefined ? {} : { userId: tokens.userId }),
         ...(tokens.subscriptionUntil === undefined ? {} : { subscriptionUntil: tokens.subscriptionUntil }),
@@ -309,7 +349,7 @@ export class CodexAccounts implements AccountsFacade {
   }
 
   /** Change account controls using compare-and-swap semantics. */
-  async update(accountKey: string, patch: { label?: string; enabled?: boolean; allowCredits?: boolean; priority?: number; revision: number }): Promise<AccountView> {
+  async update(accountKey: string, patch: { label?: string; enabled?: boolean; allowCredits?: boolean; autoResetWeek?: boolean; autoResetExpiring?: boolean; priority?: number; revision: number }): Promise<AccountView> {
     this.lifetime.signal.throwIfAborted()
     const label = patch.label?.trim()
     if (label !== undefined && (!label || label.length > 200)) throw new AccountError('账号名称需为 1–200 个字符。', 'INVALID_LABEL')
@@ -319,10 +359,228 @@ export class CodexAccounts implements AccountsFacade {
       if (!account) throw new AccountError('账号不存在。', 'ACCOUNT_NOT_FOUND')
       if (account.revision !== patch.revision) throw new AccountError('账号已更新，请刷新后重试。', 'REVISION_CONFLICT', 409)
       grant.accounts[accountKey] = { ...account, ...(label === undefined ? {} : { label }), ...(patch.enabled === undefined ? {} : { enabled: patch.enabled }),
-        ...(patch.allowCredits === undefined ? {} : { allowCredits: patch.allowCredits }), ...(patch.priority === undefined ? {} : { priority: patch.priority }), revision: account.revision + 1, updatedAt: this.clock() }
+        ...(patch.allowCredits === undefined ? {} : { allowCredits: patch.allowCredits }),
+        ...(patch.autoResetWeek === undefined ? {} : { autoResetWeek: patch.autoResetWeek }),
+        ...(patch.autoResetExpiring === undefined ? {} : { autoResetExpiring: patch.autoResetExpiring }),
+        ...(patch.priority === undefined ? {} : { priority: patch.priority }), revision: account.revision + 1, updatedAt: this.clock() }
       return true
     })
     return this.view(grant.accounts[accountKey]!)
+  }
+
+  /** Serialize all reset operations (manual, weekly auto-reset, expiring auto-reset) per account. */
+  private withResetLock<T>(accountKey: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.resetLocks.get(accountKey) ?? Promise.resolve()
+    const current = previous.catch(() => undefined).then(fn)
+    const release = (): void => { if (this.resetLocks.get(accountKey) === tracked) this.resetLocks.delete(accountKey) }
+    const tracked = current.then(release, release)
+    this.resetLocks.set(accountKey, tracked)
+    return current
+  }
+
+  private async fetchAvailableResetCredits(accountKey: string, signal: AbortSignal): Promise<readonly AvailableResetCredit[]> {
+    return this.withAccount({ kind: 'usage', accountKey, signal }, async lease => {
+      const response = await this.options.fetch(this.endpoint('wham/rate-limit-reset-credits'), {
+        headers: lease.headers,
+        signal: AbortSignal.any([lease.signal, AbortSignal.timeout(this.options.tokenTimeoutMs)]),
+        redirect: 'error',
+      })
+      if (!response.ok) {
+        await response.body?.cancel()
+        throw new AccountError('无法读取可用重置次数，未消耗任何重置卡。', 'RESET_CREDITS_READ_FAILED', response.status)
+      }
+      const parsed = parseAvailableResetCredits(await readBoundedJson(response, 262_144, lease.signal))
+      if (parsed === undefined) throw new AccountError('重置卡列表格式无效，未消耗任何重置卡。', 'RESET_INVALID_RESPONSE')
+      return parsed
+    })
+  }
+
+  private clearQuotaBlockAfterReset(accountKey: string): void {
+    const cooldown = this.cooldowns.get(accountKey)
+    if (cooldown !== undefined) delete cooldown.text
+    const statuses = this.cooldownStatuses.get(accountKey)
+    if (statuses !== undefined) delete statuses.text
+    this.clearModelFailures(accountKey)
+    const cached = this.usageCache.get(accountKey)
+    if (cached !== undefined && cached.heldReason === 'usage-limit') {
+      const next: AccountUsage = { ...cached, held: false }
+      delete next.heldReason
+      delete next.allowed
+      this.usageCache.set(accountKey, next)
+    }
+  }
+
+  private async recordSpentReset(accountKey: string, why: 'hand' | 'week' | 'expiring', outcome: ResetOutcome, weekUntil?: number): Promise<void> {
+    if (outcome.code !== 'reset') return
+    this.pendingResets.set(accountKey, { record: { at: this.clock(), why, windows: outcome.windows }, ...(weekUntil === undefined ? {} : { weekUntil }) })
+    await this.persistSpentReset(accountKey)
+  }
+
+  private async persistSpentReset(accountKey: string): Promise<ResetOutcome | undefined> {
+    const pending = this.pendingResets.get(accountKey)
+    if (pending === undefined) return undefined
+    const { record, weekUntil } = pending
+    try {
+      await this.mutate(async grant => {
+        const account = grant.accounts[accountKey]
+        if (account === undefined) return false
+        grant.accounts[accountKey] = {
+          ...account,
+          resetsUsed: appendResetHistory(account.resetsUsed, record, this.clock()),
+          ...(record.why === 'week' && weekUntil !== undefined ? { autoResetSpent: { until: weekUntil, at: record.at, windows: record.windows } } : {}),
+        }
+        return true
+      })
+    } catch (_error) {
+      this.options.reportResetStorageFailure?.(accountKey)
+      throw new AccountError('额度已重置，但使用记录保存失败；请修复凭据存储后刷新，勿重复消费重置卡。', 'RESET_STORAGE_FAILED')
+    }
+    this.pendingResets.delete(accountKey)
+    return { code: 'reset', windows: record.windows }
+  }
+
+  /** Manually spend the soonest-expiring rate-limit reset credit for one account, matching Magpie's UseCodexReset.
+   * @param accountKey Stable account identifier.
+   * @param revision Compare-and-swap account revision from the caller's view.
+   * @param signal Optional cancellation signal.
+   * @returns Upstream outcome and the refreshed account view.
+   */
+  async useReset(accountKey: string, revision: number, signal?: AbortSignal): Promise<{ outcome: ResetOutcome; account: AccountView }> {
+    const combined = AbortSignal.any([this.lifetime.signal, ...(signal === undefined ? [] : [signal])])
+    combined.throwIfAborted()
+    return this.withResetLock(accountKey, async () => {
+      combined.throwIfAborted()
+      const recovered = await this.persistSpentReset(accountKey)
+      if (recovered !== undefined) return { outcome: recovered, account: await this.getAccountStatus(accountKey) }
+      const current = (await this.grant()).accounts[accountKey]
+      if (current === undefined) throw new AccountError('账号不存在。', 'ACCOUNT_NOT_FOUND')
+      if (current.revision !== revision) throw new AccountError('账号已更新，请刷新后重试。', 'REVISION_CONFLICT', 409)
+      if (this.authFailure(current) !== undefined) throw new AccountError('账号授权已失效，请重新登录。', 'ACCOUNT_RELOGIN_REQUIRED', 401)
+      const credits = await this.fetchAvailableResetCredits(accountKey, combined)
+      const target = credits[0]
+      if (target === undefined) {
+        return { outcome: { code: 'no_credit', windows: 0 }, account: await this.getAccountStatus(accountKey) }
+      }
+      const outcome = await this.withAccount({ kind: 'usage', accountKey, signal: combined }, async lease =>
+        consumeResetCredit(this.options.fetch, this.endpoint('wham/rate-limit-reset-credits/consume'), lease.headers, target.id, randomUUID(),
+          AbortSignal.any([lease.signal, AbortSignal.timeout(this.options.tokenTimeoutMs)])))
+      if (outcome.code === 'reset') {
+        this.clearQuotaBlockAfterReset(accountKey)
+        await this.recordSpentReset(accountKey, 'hand', outcome)
+        await this.refreshUsage(accountKey, true).catch(() => undefined)
+      }
+      return { outcome, account: await this.getAccountStatus(accountKey) }
+    })
+  }
+
+  /** Automatically spend one reset for an account whose weekly window is exhausted (at most once per week). */
+  async autoUseWeeklyReset(accountKey: string, signal?: AbortSignal): Promise<ResetOutcome | undefined> {
+    const combined = AbortSignal.any([this.lifetime.signal, ...(signal === undefined ? [] : [signal])])
+    if (combined.aborted) return undefined
+    const askedAt = this.clock()
+    return this.withResetLock(accountKey, async () => {
+      if (combined.aborted) return undefined
+      await this.persistSpentReset(accountKey)
+      const now = this.clock()
+      const account = (await this.grant()).accounts[accountKey]
+      if (account === undefined || !account.enabled || !account.autoResetWeek || this.authFailure(account) !== undefined) return undefined
+      if (account.autoResetSpent !== undefined) {
+        // 并发请求在刚刚消费的同一周等待锁释放后直接复用结果。
+        if (askedAt < account.autoResetSpent.at) return { code: 'reset', windows: account.autoResetSpent.windows }
+        if (now < account.autoResetSpent.until) return undefined
+      }
+      if (now < (this.autoResetNext.get(accountKey) ?? 0)) return undefined
+      try {
+        await this.refreshUsage(accountKey, true)
+      } catch (_error) {
+        this.autoResetNext.set(accountKey, now + 10 * 60 * 1000)
+        return undefined
+      }
+      const usage = this.usageCache.get(accountKey)
+      if (usage?.status !== 'ready') {
+        this.autoResetNext.set(accountKey, this.clock() + 10 * 60 * 1000)
+        return undefined
+      }
+      const weekUntil = weekUsedUpAt(usage, this.clock())
+      if (weekUntil === undefined || (usage?.resetCredits?.availableCount ?? 0) <= 0) {
+        this.autoResetNext.set(accountKey, this.clock() + (weekUntil === undefined ? 60 * 1000 : 10 * 60 * 1000))
+        return undefined
+      }
+      let credits: readonly AvailableResetCredit[]
+      try { credits = await this.fetchAvailableResetCredits(accountKey, combined) }
+      catch (_error) { this.autoResetNext.set(accountKey, this.clock() + 10 * 60 * 1000); return undefined }
+      const target = credits[0]
+      if (target === undefined) {
+        this.autoResetNext.set(accountKey, this.clock() + 10 * 60 * 1000)
+        return { code: 'no_credit', windows: 0 }
+      }
+      if (waitsForWeekRenewal(weekUntil, target.expiresAt, this.clock(), this.autoResetPolicy.waitMs)) {
+        this.autoResetNext.set(accountKey, this.clock() + 10 * 60 * 1000)
+        return { code: 'week_renews', windows: 0 }
+      }
+      let outcome: ResetOutcome
+      try {
+        outcome = await this.withAccount({ kind: 'usage', accountKey, signal: combined }, async lease =>
+          consumeResetCredit(this.options.fetch, this.endpoint('wham/rate-limit-reset-credits/consume'), lease.headers, target.id, randomUUID(),
+            AbortSignal.any([lease.signal, AbortSignal.timeout(this.options.tokenTimeoutMs)])))
+      } catch (_error) {
+        this.autoResetNext.set(accountKey, this.clock() + 10 * 60 * 1000)
+        return undefined
+      }
+      if (outcome.code !== 'reset') {
+        this.autoResetNext.set(accountKey, this.clock() + 10 * 60 * 1000)
+        return outcome
+      }
+      this.clearQuotaBlockAfterReset(accountKey)
+      await this.recordSpentReset(accountKey, 'week', outcome, weekUntil)
+      await this.refreshUsage(accountKey, true).catch(() => undefined)
+      return outcome
+    })
+  }
+
+  /** Check enabled accounts opted into expiring auto-reset and spend credits about to expire unused.
+   * Matches Magpie's `SpendExpiringCodexResets` with under-lock re-verification (`stillExpiring`).
+   * @param signal Cancellation signal.
+   * @returns Outcomes for any accounts that triggered an expiring reset.
+   */
+  async spendExpiringResets(signal?: AbortSignal): Promise<readonly { accountKey: string; outcome: ResetOutcome }[]> {
+    const combined = AbortSignal.any([this.lifetime.signal, ...(signal === undefined ? [] : [signal])])
+    if (combined.aborted) return []
+    const accounts = Object.values((await this.grant()).accounts).filter(account => account.enabled && account.autoResetExpiring && this.authFailure(account) === undefined)
+    const results: { accountKey: string; outcome: ResetOutcome }[] = []
+    for (const candidate of accounts) {
+      if (combined.aborted) break
+      const spent = await this.withResetLock(candidate.accountKey, async () => {
+        if (combined.aborted) return undefined
+        await this.persistSpentReset(candidate.accountKey)
+        const current = (await this.grant()).accounts[candidate.accountKey]
+        if (current === undefined || !current.enabled || !current.autoResetExpiring || this.authFailure(current) !== undefined) return undefined
+        try { await this.refreshUsage(candidate.accountKey, true) }
+        catch (_error) { return undefined }
+        const usage = this.usageCache.get(candidate.accountKey)
+        if (usage?.status !== 'ready' || (usage.resetCredits?.availableCount ?? 0) <= 0) return undefined
+        let credits: readonly AvailableResetCredit[]
+        try { credits = await this.fetchAvailableResetCredits(candidate.accountKey, combined) }
+        catch (_error) { return undefined }
+        const target = credits[0]
+        if (target === undefined || !expiringResetDue(target.expiresAt, usage, this.clock(), this.autoResetPolicy.leadMs)) return undefined
+        let outcome: ResetOutcome
+        try {
+          outcome = await this.withAccount({ kind: 'usage', accountKey: candidate.accountKey, signal: combined }, async lease =>
+            consumeResetCredit(this.options.fetch, this.endpoint('wham/rate-limit-reset-credits/consume'), lease.headers, target.id, randomUUID(),
+              AbortSignal.any([lease.signal, AbortSignal.timeout(this.options.tokenTimeoutMs)])))
+        } catch (_error) { return undefined }
+        if (outcome.code === 'reset') {
+          this.clearQuotaBlockAfterReset(candidate.accountKey)
+          await this.recordSpentReset(candidate.accountKey, 'expiring', outcome)
+          await this.refreshUsage(candidate.accountKey, true).catch(() => undefined)
+          return outcome
+        }
+        return undefined
+      })
+      if (spent !== undefined) results.push({ accountKey: candidate.accountKey, outcome: spent })
+    }
+    return results
   }
 
   /** Remove one account without deleting the shared authorization record. */
@@ -447,7 +705,7 @@ export class CodexAccounts implements AccountsFacade {
     try { return await task } finally { this.leases.delete(task) }
   }
 
-  private async runCandidates<T>(request: AccountRequest & { signal: AbortSignal }, allowed: ReadonlySet<string> | undefined, operation: (lease: AccountLease) => Promise<T>, wireModel?: string): Promise<T> {
+  private async runCandidates<T>(request: AccountRequest & { signal: AbortSignal }, allowed: ReadonlySet<string> | undefined, operation: (lease: AccountLease) => Promise<T>, wireModel?: string, triedAutoReset = false): Promise<T> {
     request.signal?.throwIfAborted()
     if (request.kind === 'text' && request.model !== undefined && allowed === undefined) {
       const route = selectModelRoute(await this.discoverRoutes(), request.model, request.reasoningEffort, request.serviceTier)
@@ -478,7 +736,28 @@ export class CodexAccounts implements AccountsFacade {
     eligible.sort((a, b) => (b.priority - a.priority) || ((this.inflight.get(a.accountKey) ?? 0) - (this.inflight.get(b.accountKey) ?? 0))
       || ((this.usageCache.get(a.accountKey)?.primary?.usedPercent ?? 0) - (this.usageCache.get(b.accountKey)?.primary?.usedPercent ?? 0)))
     const account = eligible.find(account => account.accountKey === sticky) ?? eligible[0]
+    if (account && request.kind === 'text' && !triedAutoReset && account.allowCredits && account.autoResetWeek) {
+      // Magpie resetBeforeCredits: 周限额已耗尽且允许花额外积分时，先用免费重置卡而不是先扣付费积分。
+      const usage = this.usageCache.get(account.accountKey)
+      if (weekUsedUpAt(usage, now) !== undefined && (usage?.resetCredits?.availableCount ?? 0) > 0) {
+        await this.autoUseWeeklyReset(account.accountKey, request.signal)
+      }
+    }
     if (!account) {
+      // Magpie autoReset: 仅当账号池中没有其他可用账号时，才尝试对周限额耗尽且开启自动重置的候选账号消费重置卡。
+      if (request.kind === 'text' && !triedAutoReset) {
+        const autoResetCandidates = Object.values(grant.accounts)
+          .filter(candidate => candidate.enabled && candidate.autoResetWeek && this.authFailure(candidate) === undefined
+            && (allowed === undefined || allowed.has(candidate.accountKey))
+            && (request.accountKey === undefined || request.accountKey === candidate.accountKey))
+          .sort((a, b) => b.priority - a.priority)
+        for (const candidate of autoResetCandidates) {
+          const outcome = await this.autoUseWeeklyReset(candidate.accountKey, request.signal)
+          if (outcome?.code === 'reset') {
+            return this.runCandidates(request, allowed, operation, wireModel, true)
+          }
+        }
+      }
       const waiting = Object.values(grant.accounts).filter(account => account.enabled && this.authFailure(account) === undefined
         && (allowed === undefined || allowed.has(account.accountKey)) && (request.accountKey === undefined || request.accountKey === account.accountKey)
         && Math.max(this.cooldowns.get(account.accountKey)?.[request.kind] ?? 0, this.modelWait(account.accountKey, request, wireModel ?? request.model)?.until ?? 0) > now)
@@ -687,8 +966,13 @@ export class CodexAccounts implements AccountsFacade {
           const details = await this.options.fetch(this.endpoint('wham/rate-limit-reset-credits'), { headers: lease.headers,
             signal: AbortSignal.any([lease.signal, AbortSignal.timeout(this.options.tokenTimeoutMs)]), redirect: 'error' })
           if (details.ok) {
-            const earliestExpiresAt = resetCreditExpiry(await readBoundedJson(details, 262_144, lease.signal), value.resetCredits!.availableCount, this.clock())
+            const rawDetails = await readBoundedJson(details, 262_144, lease.signal)
+            const earliestExpiresAt = resetCreditExpiry(rawDetails, value.resetCredits!.availableCount, this.clock())
             if (earliestExpiresAt !== undefined) value.resetCredits!.earliestExpiresAt = earliestExpiresAt
+            const parsedCredits = parseAvailableResetCredits(rawDetails)
+            if (parsedCredits !== undefined && parsedCredits.length === value.resetCredits!.availableCount) {
+              value.resetCredits!.expiries = parsedCredits.map(credit => credit.expiresAt)
+            }
           } else await details.body?.cancel()
         } catch (_error) { lease.signal.throwIfAborted() /* 明细是只读补充；失败时保留 usage 已确认的数量。 */ }
       }
@@ -759,6 +1043,53 @@ export class CodexAccounts implements AccountsFacade {
    */
   async captureModelRoute(model: string): Promise<CodexModelRoute | undefined> {
     return selectModelRoute(await this.discoverRoutes(), model)
+  }
+
+  /** Capture a model's primary route together with sibling service-tier accounts for Magpie-style tier fallback.
+   * @param model Public model ID or capability alias.
+   * @returns Primary route, per-account snapshots/tiers, and unioned declared service tiers across compatible accounts.
+   */
+  async captureModelTierPool(model: string): Promise<{
+    readonly primary: CodexModelRoute
+    readonly accounts: ReadonlyMap<string, { readonly snapshot: CodexModelSnapshot; readonly baseModelId: string; readonly serviceTiers?: readonly string[] }>
+    readonly serviceTiers?: readonly string[]
+  } | undefined> {
+    const routes = await this.discoverRoutes()
+    const primary = selectModelRoute(routes, model)
+    if (primary === undefined) return undefined
+    const siblingRoutes = primary.view.routeKind === 'capability'
+      ? [primary]
+      : routes.filter(route => route.view.baseModelId === primary.view.baseModelId
+        && route.view.contextWindow === primary.view.contextWindow
+        && route.view.maxTokens === primary.view.maxTokens
+        && route.view.nativeWebSearch === primary.view.nativeWebSearch
+        && route.view.defaultReasoningEffort === primary.view.defaultReasoningEffort
+        && JSON.stringify(route.snapshot.models[0]?.thinkingLevelMap) === JSON.stringify(primary.snapshot.models[0]?.thinkingLevelMap)
+        && JSON.stringify(route.snapshot.models[0]?.compat) === JSON.stringify(primary.snapshot.models[0]?.compat)
+        && JSON.stringify([...route.view.input].sort()) === JSON.stringify([...primary.view.input].sort())
+        && JSON.stringify(route.view.reasoningEfforts ?? []) === JSON.stringify(primary.view.reasoningEfforts ?? []))
+    const accounts = new Map<string, { readonly snapshot: CodexModelSnapshot; readonly baseModelId: string; readonly serviceTiers?: readonly string[] }>()
+    const unionTiers = new Set<string>()
+    for (const route of [primary, ...siblingRoutes]) {
+      for (const tier of route.view.serviceTiers ?? []) unionTiers.add(tier)
+      for (const accountKey of route.view.accountKeys) {
+        const cachedView = this.modelCache.get(accountKey)?.snapshot.views.find(view => view.id === route.view.baseModelId)
+        const tiers = cachedView?.serviceTiers ?? route.view.serviceTiers
+        for (const tier of tiers ?? []) unionTiers.add(tier)
+        if (!accounts.has(accountKey)) {
+          accounts.set(accountKey, {
+            snapshot: primary.snapshot,
+            baseModelId: primary.view.baseModelId,
+            ...(tiers === undefined ? {} : { serviceTiers: tiers }),
+          })
+        }
+      }
+    }
+    return {
+      primary,
+      accounts,
+      ...(unionTiers.size === 0 ? {} : { serviceTiers: [...unionTiers] }),
+    }
   }
 
   /** Capture only accounts that can satisfy every advertised capability of the route. */

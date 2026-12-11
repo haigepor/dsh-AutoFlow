@@ -29,6 +29,7 @@ import {
   type Agent,
   type AgentSetup,
   type CreateAgentOptions,
+  type ModelSelection,
   type ResumeAgentOptions,
 } from '@deepseek-ai/dsh-agent'
 import { snapshotSubagentDescriptor } from '@deepseek-ai/dsh-subagent'
@@ -96,11 +97,7 @@ declare module '@deepseek-ai/dsh-llm' {
 declare module '@deepseek-ai/dsh-session' {
   interface SessionEventMap {
     /** Session-local model selection for the next request. */
-    'model/selection': {
-      provider: string
-      model: string
-      reasoningEffort?: ReasoningEffortId
-    }
+    'model/selection': ModelSelection
   }
 }
 

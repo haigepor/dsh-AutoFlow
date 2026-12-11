@@ -404,7 +404,7 @@ test('quota information exposes live plan, credits, held reasons, relative reset
     assert.equal(view.usage?.heldReason, 'spending-limit')
     assert.equal(view.usage?.primary?.resetAt, now + 3600000)
     assert.equal(view.usage?.primary?.windowSeconds, 18000)
-    assert.deepEqual(view.usage?.resetCredits, { availableCount: 1, earliestExpiresAt: until })
+    assert.deepEqual(view.usage?.resetCredits, { availableCount: 1, earliestExpiresAt: until, expiries: [until] })
     assert.equal(JSON.stringify(view).includes('private-reset'), false)
     await assert.rejects(f.accounts.withAccount({ kind: 'text' }, async () => true), { code: 'NO_AVAILABLE_ACCOUNT' })
   } finally { await f.close() }

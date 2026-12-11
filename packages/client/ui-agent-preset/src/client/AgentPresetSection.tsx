@@ -70,10 +70,15 @@ export function AgentPresetSection({
   const [detailId, setDetailId] = useState<string | null>(null)
   const returnFocusId = useRef<string | null>(null)
   const closeViewOnUnmount = useRef(closeView)
+  const initialized = useRef(false)
   const creatorTitleId = useId()
   const creatorHintId = useId()
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    if (initialized.current) return
+    initialized.current = true
+    void load()
+  }, [load])
   useLayoutEffect(() => { closeViewOnUnmount.current = closeView }, [closeView])
   useEffect(() => () => { closeViewOnUnmount.current() }, [])
 

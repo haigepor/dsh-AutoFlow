@@ -26,6 +26,7 @@ export class DeepSeekHarness implements AsyncDisposable {
   private readonly provider: string
   private readonly model: string
   private readonly reasoningEffort: DeepSeekHarnessOptions['reasoningEffort']
+  private readonly serviceTier: DeepSeekHarnessOptions['serviceTier']
   private readonly maxTokens: number | undefined
   private readonly approvalRequests: boolean | undefined
   private initialized: Promise<void> | undefined
@@ -43,6 +44,7 @@ export class DeepSeekHarness implements AsyncDisposable {
     this.provider = options.provider ?? 'deepseek-official'
     this.model = options.model ?? 'deepseek-v4-flash'
     this.reasoningEffort = options.reasoningEffort
+    this.serviceTier = options.serviceTier
     this.maxTokens = options.maxTokens
     this.approvalRequests = options.approvalRequests
   }
@@ -77,6 +79,7 @@ export class DeepSeekHarness implements AsyncDisposable {
           provider: this.provider,
           model: this.model,
           ...this.reasoningEffort === undefined ? {} : { reasoningEffort: this.reasoningEffort },
+          ...this.serviceTier === undefined ? {} : { serviceTier: this.serviceTier },
           ...this.maxTokens === undefined ? {} : { maxTokens: this.maxTokens },
           ...this.approvalRequests === undefined ? {} : { approvalRequests: this.approvalRequests },
         })

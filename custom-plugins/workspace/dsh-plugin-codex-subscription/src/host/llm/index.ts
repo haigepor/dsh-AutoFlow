@@ -1,5 +1,5 @@
 /** Public LLM route backed by per-account native Codex adapters and the shared account pool. */
-import { LlmAdapter, LlmError, resolveRetryPolicy, type GenerateOptions, type LlmModelInfo, type LlmResolvedModelInfo, type PreparedAdapterCall, type StreamChunk, type ProviderRequestId, type NativeWebSearchRequest, type NativeWebSearchResult } from '@deepseek-ai/dsh-llm'
+import { LlmAdapter, LlmError, resolveRetryPolicy, type GenerateOptions, type LlmModelInfo, type LlmResolvedModelInfo, type PreparedAdapterCall, type StreamChunk, type ProviderRequestId, type ServiceTierId, type NativeWebSearchRequest, type NativeWebSearchResult } from '@deepseek-ai/dsh-llm'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { PiAiAdapter, type ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import type { CodexAccounts } from '../accounts/index.ts'
@@ -7,7 +7,7 @@ import type { AccountLease, PoolAdapterOptions } from '../accounts/types.ts'
 import { nativeRequest, wrapReplay } from './replay.ts'
 import { AccountError } from '../accounts/index.ts'
 import { AccountRejected } from '../accounts/record.ts'
-import type { CodexModelSnapshot } from '../models.ts'
+import { selectableServiceTiers, type CodexSelectableServiceTier, type CodexModelSnapshot } from '../models.ts'
 import type { StreamOptions } from '@earendil-works/pi-ai'
 import { requestImageDimensions, type ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 
@@ -63,10 +63,11 @@ export class CodexPoolAdapter extends LlmAdapter {
     if (provider !== this.config.provider) throw new LlmError('订阅适配器不拥有该 provider。', 'NO_ADAPTER')
   }
 
-  private inner(accountKey: string, snapshot: CodexModelSnapshot, baseModelId: string, onRefusal?: (failure: AccountRejected) => void, nativeSearch = false): PiAiAdapter {
+  private inner(accountKey: string, snapshot: CodexModelSnapshot, baseModelId: string, onRefusal?: (failure: AccountRejected) => void, nativeSearch = false, tiers?: readonly CodexSelectableServiceTier[]): PiAiAdapter {
     const native = this.accounts.nativeFor(accountKey)
     const upstream = onRefusal === undefined ? native.provider : native.providerWithRefusal(onRefusal)
     const models = snapshot.models.map(model => Object.freeze({ ...model, baseUrl: this.config.baseUrl }))
+    const configuredServiceTiers = tiers === undefined ? undefined : new Map(snapshot.views.map(view => [view.id, { tiers }] as const))
     const profile: ResolvedPiAiProviderProfile = { provider: 'openai-codex', displayName: this.config.displayName,
       baseURL: this.config.baseUrl, piProvider: { ...upstream, baseUrl: this.config.baseUrl,
         getModels: () => models, getAllModels: () => models,
@@ -81,6 +82,7 @@ export class CodexPoolAdapter extends LlmAdapter {
       maxRequestImages: this.config.maxRequestImages, imageOffloadCountQuantum: this.config.imageOffloadCountQuantum,
       requestImageBudgetCount: this.config.requestImageBudgetCount, maxImageBytes: this.config.requestImageMaxBytes, retryPolicy: this.retryPolicy,
       modelErrors: new Map(), configuredMaxTokens: new Map(), configuredReasoningEfforts: snapshot.defaults,
+      ...(configuredServiceTiers === undefined ? {} : { configuredServiceTiers }),
       configuredNativeWebSearch: new Map(snapshot.views.flatMap(view => nativeSearch || view.nativeWebSearch !== undefined
         ? [[view.id, nativeSearch || view.nativeWebSearch === true] as const] : [])) }
     const profiles = new Map([['openai-codex', profile]])
@@ -104,17 +106,27 @@ export class CodexPoolAdapter extends LlmAdapter {
   /** Capture model capabilities and eligible account keys; credential freshness is checked at dispatch. */
   override async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
     this.check(provider); signal?.throwIfAborted()
-    const route = await this.accounts.captureModelRoute(model)
-    if (route === undefined || route.view.accountKeys.length === 0) throw new LlmError('账号模型目录未提供该模型，请检查登录和目录状态。', 'UNKNOWN_MODEL')
-    const allowed = new Set(route.view.accountKeys)
-    const calls = new Map(await Promise.all([...allowed].map(async accountKey => {
-      const snapshot = route.snapshot, baseModelId = route.view.baseModelId
-      const prepared = await this.inner(accountKey, snapshot, baseModelId).prepareCall('openai-codex', model, signal)
-      return [accountKey, { model: prepared.model, stream: options => this.nativeStream(accountKey, snapshot, baseModelId, model, options) } satisfies PreparedAdapterCall] as const
+    const pool = await this.accounts.captureModelTierPool(model)
+    if (pool === undefined || pool.accounts.size === 0) throw new LlmError('账号模型目录未提供该模型，请检查登录和目录状态。', 'UNKNOWN_MODEL')
+    const tiers = selectableServiceTiers(pool.serviceTiers)
+    const calls = new Map(await Promise.all([...pool.accounts.entries()].map(async ([accountKey, entry]) => {
+      const prepared = await this.inner(accountKey, entry.snapshot, entry.baseModelId, undefined, false, tiers).prepareCall('openai-codex', model, signal)
+      return [accountKey, {
+        model: prepared.model,
+        ...(entry.serviceTiers === undefined ? {} : { serviceTiers: entry.serviceTiers }),
+        stream: (options: GenerateOptions) => this.nativeStream(accountKey, entry.snapshot, entry.baseModelId, model, options, tiers),
+      }] as const
     })))
-    const configured = (await this.config.listModels?.())?.find(item => item.id === model)?.nativeWebSearch
+    const configuredEntry = (await this.config.listModels?.())?.find(item => item.id === model)
+    const configuredSearch = configuredEntry?.nativeWebSearch
+    const configuredTier = configuredEntry?.defaultServiceTier
+    const serviceTiers = tiers === undefined ? undefined : {
+      tiers: tiers.map(id => ({ id: brandString<ServiceTierId>(id), name: id })),
+      ...(configuredTier !== undefined && tiers.includes(configuredTier) ? { defaultTier: brandString<ServiceTierId>(configuredTier) } : {}),
+    }
     return { model: { ...commonCapabilities([...calls.values()].map(call => call.model), provider),
-      ...configured === undefined ? {} : { nativeWebSearch: configured } }, stream: options => this.streamPrepared(options, calls) }
+      ...configuredSearch === undefined ? {} : { nativeWebSearch: configuredSearch },
+      ...serviceTiers === undefined ? {} : { serviceTiers } }, stream: options => this.streamPrepared(options, calls, serviceTiers?.defaultTier) }
   }
 
   /**
@@ -137,10 +149,10 @@ export class CodexPoolAdapter extends LlmAdapter {
     yield* prepared.stream(options)
   }
 
-  private async *nativeStream(accountKey: string, snapshot: CodexModelSnapshot, baseModelId: string, model: string, options: GenerateOptions): AsyncGenerator<StreamChunk> {
+  private async *nativeStream(accountKey: string, snapshot: CodexModelSnapshot, baseModelId: string, model: string, options: GenerateOptions, tiers?: readonly CodexSelectableServiceTier[]): AsyncGenerator<StreamChunk> {
     let refusal: AccountRejected | undefined
     // 每次消费独立持有拒绝信息，避免 SDK 的字符串错误投影丢掉 402，也避免并发请求互串状态。
-    const prepared = await this.inner(accountKey, snapshot, baseModelId, failure => { refusal = failure }).prepareCall('openai-codex', model, options.signal)
+    const prepared = await this.inner(accountKey, snapshot, baseModelId, failure => { refusal = failure }, false, tiers).prepareCall('openai-codex', model, options.signal)
     for await (const chunk of prepared.stream(options)) {
       if (chunk.type === 'finish' && chunk.reason.kind === 'error' && refusal !== undefined) {
         throw new NativeRefusal(refusal, { ...chunk, reason: { kind: 'error', failure: { message: refusal.message, code: 'ACCOUNT_REJECTED', status: refusal.status!,
@@ -151,25 +163,60 @@ export class CodexPoolAdapter extends LlmAdapter {
     }
   }
 
-  private async *streamPrepared(options: GenerateOptions, calls: ReadonlyMap<string, PreparedAdapterCall>): AsyncGenerator<StreamChunk> {
-    const remaining = new Map(calls)
-    while (remaining.size > 0) {
-      try { yield* this.streamAccount(options, remaining); return }
-      catch (error) {
-        if (!(error instanceof UnstartedRefusal)) throw error
-        remaining.delete(error.accountKey)
-        if (remaining.size === 0) { yield error.finish; return }
+  private async *streamPrepared(
+    options: GenerateOptions,
+    calls: ReadonlyMap<string, PreparedAdapterCall & { readonly serviceTiers?: readonly string[] }>,
+    defaultTier?: ServiceTierId,
+  ): AsyncGenerator<StreamChunk> {
+    const effectiveTier = options.serviceTier ?? defaultTier
+    const requestedTier = effectiveTier === 'priority' || effectiveTier === 'ultrafast' ? effectiveTier : undefined
+    const phases: { candidates: Map<string, PreparedAdapterCall>; tier: 'priority' | 'ultrafast' | undefined }[] = []
+    if (requestedTier === 'ultrafast') {
+      const ultra = new Map([...calls.entries()].filter(([, call]) => call.serviceTiers?.includes('ultrafast') === true))
+      const fallback = new Map([...calls.entries()].filter(([key, call]) => !ultra.has(key) && (call.serviceTiers === undefined || call.serviceTiers.includes('priority'))))
+      if (ultra.size > 0) phases.push({ candidates: ultra, tier: 'ultrafast' })
+      if (fallback.size > 0) phases.push({ candidates: fallback, tier: 'priority' })
+      if (phases.length === 0) phases.push({ candidates: new Map(calls), tier: 'priority' })
+    } else if (requestedTier === 'priority') {
+      const fast = new Map([...calls.entries()].filter(([, call]) => call.serviceTiers === undefined || call.serviceTiers.includes('priority') || call.serviceTiers.includes('ultrafast')))
+      phases.push({ candidates: fast.size > 0 ? fast : new Map(calls), tier: 'priority' })
+    } else {
+      phases.push({ candidates: new Map(calls), tier: undefined })
+    }
+    let lastFinish: Extract<StreamChunk, { type: 'finish' }> | undefined
+    let lastError: unknown
+    for (let index = 0; index < phases.length; index++) {
+      const phase = phases[index]!, hasNext = index < phases.length - 1
+      const remaining = new Map(phase.candidates)
+      while (remaining.size > 0) {
+        try { yield* this.streamAccount(options, remaining, phase.tier); return }
+        catch (error) {
+          if (error instanceof UnstartedRefusal) {
+            remaining.delete(error.accountKey)
+            lastFinish = error.finish
+            if (remaining.size === 0 && !hasNext) { yield error.finish; return }
+            continue
+          }
+          if (hasNext && error instanceof AccountError && ['NO_AVAILABLE_ACCOUNT', 'ACCOUNT_COOLDOWN', 'ACCOUNT_QUOTA'].includes(error.code)) {
+            lastError = error
+            break
+          }
+          throw error
+        }
       }
     }
+    if (lastFinish !== undefined) { yield lastFinish; return }
+    if (lastError !== undefined) throw lastError
   }
 
-  private async *streamAccount(options: GenerateOptions, calls: ReadonlyMap<string, PreparedAdapterCall>): AsyncGenerator<StreamChunk> {
+  private async *streamAccount(options: GenerateOptions, calls: ReadonlyMap<string, PreparedAdapterCall>, effectiveTier?: 'priority' | 'ultrafast'): AsyncGenerator<StreamChunk> {
     this.check(options.provider)
     const ready = deferred<AccountLease>(), completed = deferred<void>()
     let acquired = false
     // 持有账号直到消费者完成或 return；仅拿到 HTTP headers 不代表请求已结束。
     const holding = this.accounts.withCandidates({ kind: 'text', model: options.model,
       ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: options.reasoningEffort }),
+      ...(effectiveTier === undefined ? {} : { serviceTier: effectiveTier }),
       ...(options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) }),
       ...(options.signal === undefined ? {} : { signal: options.signal }) }, new Set(calls.keys()), async lease => {
       acquired = true; ready.resolve(lease); await completed.promise
@@ -180,7 +227,13 @@ export class CodexPoolAdapter extends LlmAdapter {
       const prepared = calls.get(lease.accountKey)
       if (!prepared) throw new LlmError('选中账号不属于本次已准备请求。', 'NO_ADAPTER')
       let emitted = false, pendingUsage: Extract<StreamChunk, { type: 'usage' }> | undefined
-      try { for await (const chunk of prepared.stream(nativeRequest({ ...options, signal: lease.signal }, lease.accountKey, this.config.provider))) {
+      const { serviceTier: _requestedTier, ...restOptions } = options
+      const dispatchedOptions: GenerateOptions = {
+        ...restOptions,
+        ...(effectiveTier === undefined ? {} : { serviceTier: brandString<ServiceTierId>(effectiveTier) }),
+        signal: lease.signal,
+      }
+      try { for await (const chunk of prepared.stream(nativeRequest(dispatchedOptions, lease.accountKey, this.config.provider))) {
         if (chunk.type === 'usage' && !emitted && Object.values(chunk.usage).every(value => value === undefined || value === 0)) { pendingUsage = chunk; continue }
         if (chunk.type === 'finish' && chunk.reason.kind === 'error') {
           const failure = chunk.reason.failure

@@ -62,8 +62,10 @@ it('localizes the new header and unknown protocol without exposing an internal f
   expect(within(table).getByText(zh.directoryProtocolUnknown)).toBeTruthy()
 })
 
-it('reserves the same six columns in the initial catalog skeleton', () => {
+it('reserves the current catalog columns without decorative content during loading', () => {
   const { container } = render(<ModelsSkeleton />)
+  expect(container.querySelector('img')).toBeNull()
+  expect(container.querySelector('h2')).toBeNull()
   expect(container.querySelectorAll('thead th')).toHaveLength(6)
   expect([...container.querySelectorAll('tbody tr')].map(row => row.querySelectorAll('td').length)).toEqual([6, 6, 6, 6])
 })

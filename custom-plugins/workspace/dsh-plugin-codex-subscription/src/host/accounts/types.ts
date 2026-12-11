@@ -4,8 +4,8 @@ import type { AuthorizationService } from '@deepseek-ai/dsh-authorization'
 import type { PiAiAdapterOptions } from '@deepseek-ai/dsh-llm-pi-ai'
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
 import type { ModelSettings } from '../models.ts'
-import type { AccountView, AccountUsage } from '../../shared/accounts.ts'
-export type { AccountView, AccountUsage } from '../../shared/accounts.ts'
+import type { AccountView, AccountUsage, ResetOutcome } from '../../shared/accounts.ts'
+export type { AccountView, AccountUsage, ResetOutcome } from '../../shared/accounts.ts'
 
 /** Independent capacity and failure domain used by the account scheduler. */
 export type AccountOperation = 'text' | 'image' | 'models' | 'usage'
@@ -33,6 +33,7 @@ export interface CodexModelView {
   reasoningEfforts?: readonly ModelThinkingLevel[]
   defaultReasoningEffort?: ModelThinkingLevel
   serviceTiers?: readonly string[]
+  defaultServiceTier?: 'default' | 'priority' | 'ultrafast'
 }
 
 /** One complete model capability group and the safe account keys that can satisfy it. */
@@ -87,6 +88,10 @@ export interface AccountsOptions {
   clientVersion: string
   discoveryTtlMs: number
   modelSettings?: ModelSettings
+  autoResetLeadMs?: number
+  autoResetWaitMs?: number
+  /** Report a completed upstream reset whose local history is still pending; callers must restore storage before retrying. */
+  reportResetStorageFailure?(accountKey: string): void
   resolveClientVersion?(): Promise<string>
   now?: () => number
 }
@@ -101,7 +106,8 @@ export interface AccountsFacade {
   loginStatus(loginId: string): LoginView
   completeLogin(loginId: string, callbackUrl: string): Promise<LoginView>
   cancelLogin(loginId: string): Promise<void>
-  update(accountKey: string, patch: { label?: string; enabled?: boolean; allowCredits?: boolean; priority?: number; revision: number }): Promise<AccountView>
+  update(accountKey: string, patch: { label?: string; enabled?: boolean; allowCredits?: boolean; autoResetWeek?: boolean; autoResetExpiring?: boolean; priority?: number; revision: number }): Promise<AccountView>
+  useReset(accountKey: string, revision: number, signal?: AbortSignal): Promise<{ outcome: ResetOutcome; account: AccountView }>
   remove(accountKey: string, revision: number): Promise<void>
   models(): Promise<readonly CodexModelView[]>
   modelRoutes(): Promise<readonly CodexModelRouteView[]>

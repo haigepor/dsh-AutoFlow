@@ -23,6 +23,9 @@ export const inject = ['slots', 'locale', 'resources', 'remote', 'remote.mcpSett
 /** @param ctx - browser plugin context. @returns after registration; all owned listeners and requests are disposed with the plugin. */
 export function apply(ctx: Context): void {
   const NS = 'settings.mcp'
+  ctx.on('settings/preload', (sectionId, signal) => {
+    if (sectionId === 'mcp') ctx.resources.pin('dsh-resource://mcp-servers/list', signal)
+  })
   const store = createMcpSettingsStore()
   const refreshers = new Set<() => void>()
   const refresh = (): void => { for (const listener of refreshers) listener() }

@@ -12,6 +12,7 @@ import LlmRuntime, {
   LlmError,
   type ProviderRequestId,
   type ReasoningEffortId,
+  type ServiceTierId,
   resolveRetryPolicy,
   StreamChunk,
   createMessage,
@@ -24,6 +25,7 @@ import type {
   LlmModelContext,
   LlmModelInfo,
   LlmModelReasoningInfo,
+  LlmModelServiceTiersInfo,
   LlmProviderInfo,
   LlmResolvedModelInfo,
   SystemPromptUpdate,
@@ -1744,5 +1746,59 @@ it('delegates image coordinate projections and preserves images for adapters wit
       width: 320, height: 240, maxImageBytes: 100, imageTargetBytes: 100,
     })
     expect(() => ctx.llm.imageRequestTarget('absent', 'vision', image)).toThrow()
+  } finally { await ctx.fiber.dispose() }
+})
+
+it('normalizes serviceTiers metadata, materializes defaultTier, and rejects invalid or unsupported service tiers', async () => {
+  const ctx = new Context()
+  await ctx.plugin(LlmRuntime)
+  try {
+    const adapter = new class extends ScriptedAdapter {
+      override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+        if (model === 'tiered') {
+          const serviceTiers: LlmModelServiceTiersInfo = {
+            tiers: [
+              { id: brandString<ServiceTierId>('default'), name: 'Standard' },
+              { id: brandString<ServiceTierId>('priority'), name: 'Fast' },
+            ],
+            defaultTier: brandString<ServiceTierId>('priority'),
+          }
+          return Promise.resolve({ provider, id: model, name: 'Tiered', serviceTiers })
+        }
+        if (model === 'invalid-tiers') {
+          return Promise.resolve({
+            provider,
+            id: model,
+            name: 'Invalid',
+            serviceTiers: {
+              tiers: [{ id: brandString<ServiceTierId>('default'), name: 'Standard' }],
+              defaultTier: brandString<ServiceTierId>('missing'),
+            },
+          })
+        }
+        return Promise.resolve({ provider, id: model, name: model })
+      }
+    }(SCRIPT)
+    ctx.llm.registerAdapter(['route'], adapter)
+
+    const resolved = await ctx.llm.resolveModelInfo('route', 'tiered')
+    expect(resolved.serviceTiers?.defaultTier).toBe(brandString<ServiceTierId>('priority'))
+    await expect(ctx.llm.resolveCallConfig({ provider: 'route', model: 'tiered' })).resolves.toEqual({
+      provider: 'route',
+      model: 'tiered',
+      serviceTier: brandString<ServiceTierId>('priority'),
+    })
+    await expect(ctx.llm.resolveCallConfig({
+      provider: 'route',
+      model: 'tiered',
+      serviceTier: brandString<ServiceTierId>('ultrafast'),
+    })).rejects.toMatchObject({ code: 'UNSUPPORTED_SERVICE_TIER' })
+    await expect(ctx.llm.resolveCallConfig({
+      provider: 'route',
+      model: 'plain',
+      serviceTier: brandString<ServiceTierId>('priority'),
+    })).rejects.toMatchObject({ code: 'UNSUPPORTED_SERVICE_TIER' })
+    await expect(ctx.llm.resolveModelInfo('route', 'invalid-tiers'))
+      .rejects.toMatchObject({ code: 'INVALID_MODEL_SERVICE_TIERS' })
   } finally { await ctx.fiber.dispose() }
 })

@@ -60,5 +60,10 @@
   "settingsDesc_editor": "浏览文件夹、打开与编辑文件",
   "settingsDesc_terminal-bottom": "在底部工作台运行终端命令",
   "settingsDesc_subagent": "查看子代理与后台任务进度",
-  "settingsDesc_sidechat": "在侧栏中进行独立对话"
+  "settingsDesc_sidechat": "在侧栏中进行独立对话",
+  "settingsEditorUrl": "URL 模板",
+  "settingsDetails": "查看说明",
+  "settingsFilesOpening": "打开方式",
+  "settingsFilesEditors": "编辑器",
+  "settingsFilesExclusions": "排除规则"
 }

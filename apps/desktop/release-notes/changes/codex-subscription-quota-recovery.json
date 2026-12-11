@@ -1,0 +1,8 @@
+{
+  "category": "features",
+  "text": {
+    "en": "Codex subscription accounts show quota reset availability and provide manual resets and an optional automatic reset policy.",
+    "zh-CN": "Codex 订阅账号展示额度重置可用情况，支持手动重置及可选的自动重置策略。"
+  },
+  "id": "codex-subscription-quota-recovery"
+}

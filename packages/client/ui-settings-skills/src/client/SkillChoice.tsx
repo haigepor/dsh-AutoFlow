@@ -29,6 +29,7 @@ export function SkillChoice({
       portal
       minWidthFromAnchor
       className={css.choiceAnchor}
+      listClassName={css.choiceMenu}
       items={items}
       selectedId={value}
       onSelect={(id) => {

@@ -151,83 +151,96 @@ export function AccountSection({ t, useAccount, useTheme, start, cancel, openPla
     : attempt?.phase === 'expired' ? t('expired')
       : active ? t(attempt.phase === 'initializing' ? 'initializing' : attempt.phase === 'waiting-browser' ? 'waiting' : 'completing')
         : signedIn ? profile?.contact ?? t(details?.profile === undefined ? 'loading' : 'profileUnavailable') : t('signInDescription')
+  const pageHeader = (
+    <header className={css.header} data-settings-page-header>
+      <h1>{t('nav')}</h1>
+    </header>
+  )
   if (!signedIn && !active) return (
-    <section className={css.signedOut} aria-label={t('nav')}>
-      <div className={css.signedOutContent}>
-        <div className={css.signedOutCopy}>
-          <span className={css.signedOutTitle}>{t('settingsSignedOutTitle')}</span>
-          <span className={css.signedOutDescription} role="status">
-            {failed || streamFailed ? t('failed') : t('settingsSignedOutDescription')}
-          </span>
+    <section className={css.signedOutWrap} aria-label={t('nav')}>
+      {pageHeader}
+      <div className={css.signedOut} data-settings-content>
+        <div className={css.signedOutContent}>
+          <div className={css.signedOutCopy}>
+            <span className={css.signedOutTitle}>{t('settingsSignedOutTitle')}</span>
+            <span className={css.signedOutDescription} role="status">
+              {failed || streamFailed ? t('failed') : t('settingsSignedOutDescription')}
+            </span>
+          </div>
+          <div className={css.signedOutActions}>
+            <Button variant="primary" className={css.signInButton} disabled={busy || state === undefined}
+              onClick={() => { void run(start) }}>{t('signIn')}</Button>
+            {accountActions}
+          </div>
         </div>
-        <Button variant="primary" className={css.signInButton} disabled={busy || state === undefined}
-          onClick={() => { void run(start) }}>{t('signIn')}</Button>
-        {accountActions}
       </div>
     </section>
   )
   return (
     <section className={css.section} aria-label={t('nav')}>
-      <div className={css.card}>
-        <div className={css.identity}>
-          <span className={css.avatar} data-avatar-status={signedIn ? avatar?.status : undefined}>
-            <AccountAvatar avatar={signedIn ? avatar : undefined} avatarFailed={avatarFailed} />
-          </span>
-          <div className={css.identityCopy}>
-            <span className={css.name}>{signedIn ? profile?.name ?? t('signedIn') : t('signedOut')}</span>
-            <span className={css.status} role="status">{status}</span>
+      {pageHeader}
+      <div className={css.body} data-settings-content>
+        <div className={css.card}>
+          <div className={css.identity}>
+            <span className={css.avatar} data-avatar-status={signedIn ? avatar?.status : undefined}>
+              <AccountAvatar avatar={signedIn ? avatar : undefined} avatarFailed={avatarFailed} />
+            </span>
+            <div className={css.identityCopy}>
+              <span className={css.name}>{signedIn ? profile?.name ?? t('signedIn') : t('signedOut')}</span>
+              <span className={css.status} role="status">{status}</span>
+            </div>
           </div>
+          {signedIn && <a className={css.accountInfo} href={new URL('/', state.links.usageUrl).href} target="_blank" rel="noopener noreferrer">
+            {t('accountInfo')}<IconRightUpOutlineRegular size={12} />
+          </a>}
         </div>
-        {signedIn && <a className={css.accountInfo} href={new URL('/', state.links.usageUrl).href} target="_blank" rel="noopener noreferrer">
-          {t('accountInfo')}<IconRightUpOutlineRegular size={12} />
-        </a>}
-      </div>
-      {active && <div className={css.actions}>
-        {attempt.authorizeUrl && <a className={css.linkButton} href={authorizeUrlWithTheme(attempt.authorizeUrl, colorScheme)}
-          target="_blank" rel="noreferrer">
-          {t('open')}
-        </a>}
-        <Button variant="outline" disabled={busy || attempt.phase === 'committing'}
-          onClick={() => { void run(() => cancel(attempt.id)) }}>{t('cancel')}</Button>
-      </div>}
-      <div className={css.balanceCard}>
-        <div className={css.row}>
-          <span>{t('balance')}</span>
-          {signedIn && wallets !== undefined && wallets.length > 0
-            ? <span className={css.amount}>{wallets.map(wallet => <span key={wallet.currency}>
-              {formatBalance(wallet.balance, wallet.currency === 'CNY' ? '¥' : '$')}
-            </span>)}</span>
-            : !signedIn || details?.balance === undefined
-              ? <span className={css.unavailable}>{t(!signedIn ? 'balanceSignedOut' : 'loading')}</span>
-              : platformLink(t('balanceUnavailable'), css.unavailableLink)}
-        </div>
-        {signedIn && showBonusRow && <>
+        {active && <div className={css.actions}>
+          {attempt.authorizeUrl && <a className={css.linkButton} href={authorizeUrlWithTheme(attempt.authorizeUrl, colorScheme)}
+            target="_blank" rel="noreferrer">
+            {t('open')}
+          </a>}
+          <Button variant="outline" disabled={busy || attempt.phase === 'committing'}
+            onClick={() => { void run(() => cancel(attempt.id)) }}>{t('cancel')}</Button>
+        </div>}
+        <div className={css.balanceCard}>
+          <div className={css.row}>
+            <span>{t('balance')}</span>
+            {signedIn && wallets !== undefined && wallets.length > 0
+              ? <span className={css.amount}>{wallets.map(wallet => <span key={wallet.currency}>
+                {formatBalance(wallet.balance, wallet.currency === 'CNY' ? '¥' : '$')}
+              </span>)}</span>
+              : !signedIn || details?.balance === undefined
+                ? <span className={css.unavailable}>{t(!signedIn ? 'balanceSignedOut' : 'loading')}</span>
+                : platformLink(t('balanceUnavailable'), css.unavailableLink)}
+          </div>
+          {signedIn && showBonusRow && <>
+            <div className={css.divider} />
+            <div className={css.row}>
+              <span>{t('bonusBalance')}</span>
+              <span className={css.bonusValue}>
+                {bonusWallets.length > 0
+                  ? <span className={css.amount}>{bonusWallets.map(wallet => <span key={wallet.currency}>
+                    {formatBalance(wallet.balance, wallet.currency === 'CNY' ? '¥' : '$')}
+                  </span>)}</span>
+                  : details?.balance === undefined
+                    ? <span className={css.unavailable}>{t('loading')}</span>
+                    : platformLink(t('balanceUnavailable'), css.unavailableLink)}
+              </span>
+            </div>
+          </>}
           <div className={css.divider} />
           <div className={css.row}>
-            <span>{t('bonusBalance')}</span>
-            <span className={css.bonusValue}>
-              {bonusWallets.length > 0
-                ? <span className={css.amount}>{bonusWallets.map(wallet => <span key={wallet.currency}>
-                  {formatBalance(wallet.balance, wallet.currency === 'CNY' ? '¥' : '$')}
-                </span>)}</span>
-                : details?.balance === undefined
-                  ? <span className={css.unavailable}>{t('loading')}</span>
-                  : platformLink(t('balanceUnavailable'), css.unavailableLink)}
-            </span>
-          </div>
-        </>}
-        <div className={css.divider} />
-        <div className={css.row}>
-          <span className={css.secondary}>{t('more')}</span>
-          <div className={css.links}>
-            {platformLink(t('usage'), css.linkButton)}
-            <a className={`${css.linkButton} ${css.primary}`} href={state?.links.topUpUrl} aria-disabled={state === undefined}
-              target="_blank" rel="noreferrer"
-              onClick={(event) => { if (openPlatformPage !== undefined && signedIn) { event.preventDefault(); showPage(openPlatformPage, 'top-up') } }}>{t('topUp')}</a>
+            <span className={css.secondary}>{t('more')}</span>
+            <div className={css.links}>
+              {platformLink(t('usage'), css.linkButton)}
+              <a className={`${css.linkButton} ${css.primary}`} href={state?.links.topUpUrl} aria-disabled={state === undefined}
+                target="_blank" rel="noreferrer"
+                onClick={(event) => { if (openPlatformPage !== undefined && signedIn) { event.preventDefault(); showPage(openPlatformPage, 'top-up') } }}>{t('topUp')}</a>
+            </div>
           </div>
         </div>
+        {accountActions}
       </div>
-      {accountActions}
     </section>
   )
 }

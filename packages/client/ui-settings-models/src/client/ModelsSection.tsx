@@ -19,7 +19,6 @@ import styles from './ModelsSection.module.css'
 import { ModelsDirectory, type ModelEditTarget, type ModelsDirectoryTab } from './ModelsDirectory.tsx'
 import { ProviderAddNavigation } from './ProviderAddNavigation.tsx'
 import { ProviderPicker } from './ProviderPicker.tsx'
-import { useProviderPageTransition } from './useProviderPageTransition.ts'
 import { ModelEditorDialog } from './ModelEditorDialog.tsx'
 import connectStyles from './ProviderConnect.module.css'
 import { EditorIntroduction } from './EditorIntroduction.tsx'
@@ -262,8 +261,6 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   const [providerMenuOpen, setProviderMenuOpen] = useState(false)
   const [addActionsTarget, setAddActionsTarget] = useState<HTMLDivElement | null>(null)
   const [addOpen, setAddOpen] = useState(false)
-  const subpageRoot = useRef<HTMLDivElement>(null)
-  const pageTransition = useProviderPageTransition(subpageRoot)
   const addPageRef = useRef<HTMLElement>(null)
   const addTriggerRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -306,17 +303,13 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
    * unmounts before it can report idle.
    */
   const closeAdd = (): void => {
-    const close = (): void => {
-      setEditing(undefined)
-      setModelEdit(undefined)
-      setAddOpen(false)
-      setProviderMenuOpen(false)
-      setCatalogBusy(false)
-      setCustomBusy(false)
-      setEditorBusy(false)
-    }
-    if (addOpen) pageTransition.transition(close)
-    else close()
+    setEditing(undefined)
+    setModelEdit(undefined)
+    setAddOpen(false)
+    setProviderMenuOpen(false)
+    setCatalogBusy(false)
+    setCustomBusy(false)
+    setEditorBusy(false)
   }
 
   const closeEditor = (changed: boolean, target: ProviderIdentity): void => {
@@ -353,12 +346,12 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
       .finally(() => { setDeleting(false) })
   }
 
-  const pageHeader = <header className={styles['pageHeader']} data-settings-page-header>
-    <div><h1 className={styles['title']}>{t('title')}</h1><p className={styles['intro']}>{t('intro')}</p></div>
+  const emptyPageHeader = <header className={styles['pageHeader']} data-settings-page-header>
+    <h1 className={styles['title']}>{t('title')}</h1>
   </header>
   if ((state.status === 'idle' || state.status === 'loading') && state.namespaces.size === 0) {
     return <div className={styles['section']} aria-busy="true">
-      {pageHeader}<span className={styles['srOnly']} role="status">{t('loading')}</span><ModelsSkeleton />
+      {emptyPageHeader}<span className={styles['srOnly']} role="status">{t('loading')}</span><ModelsSkeleton />
     </div>
   }
   if (state.status === 'error' && state.namespaces.size === 0) {
@@ -366,7 +359,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     const errorText = state.error ?? ''
     return (
       <div className={styles['section']}>
-        {pageHeader}
+        {emptyPageHeader}
         <p className={styles['error']}>{`${t('loadFailed')}: ${errorText}`}</p>
         <button type="button" className={styles['secondaryButton']} onClick={() => { void controller.load() }}>
           {t('retry')}
@@ -377,7 +370,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   if (!hasReadySnapshot && state.status !== 'ready') {
     return (
       <div className={styles['section']}>
-        <h2 className={styles['title']}>{t('title')}</h2>
+        {emptyPageHeader}
         <p className={styles['intro']}>{t('intro')}</p>
       </div>
     )
@@ -421,7 +414,22 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   const bothOffered = catalogOffered && customOffered
   const mode: AddMode = bothOffered ? addMode : customOffered ? 'custom' : 'catalog'
   const mounted = (candidate: AddMode): boolean => mode === candidate || visited.has(candidate)
-  const switchLocked = catalogBusy || customBusy || editorBusy || deleting || pageTransition.leaving
+  const switchLocked = catalogBusy || customBusy || editorBusy || deleting
+  const addButton = directoryTab !== 'subscription' && (catalogOffered || customOffered) ? (
+    <Button ref={addTriggerRef} variant="primary" size="sm" icon={<IconPlusOutlineRegular size={14} />}
+      disabled={state.status !== 'ready' || !state.writable || switchLocked || (!catalogEnabled && !customEnabled)}
+      onClick={() => { if (controller.store.getSnapshot().status !== 'ready') return
+        const first = addable[0]
+        const initial: AddMode = catalogEnabled ? 'catalog' : 'custom'
+        setSavedTarget(undefined); setModelEdit(undefined)
+        setEditing(first === undefined ? undefined : targetOf(first.row))
+        setAddMode(initial); setVisited(new Set([initial])); setAddOpen(true)
+      }}>{t('add')}</Button>
+  ) : null
+  const pageHeader = <header className={styles['pageHeader']} data-settings-page-header>
+    <h1 className={styles['title']}>{t('title')}</h1>
+    {addButton}
+  </header>
   // The catalog draft: the row the user chose, kept through a refresh that
   // adopts or withdraws it elsewhere so a typed key is never discarded, for as
   // long as its namespace can still take the write; else the first row still
@@ -604,21 +612,9 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   </>)
 
   return (
-    <div ref={subpageRoot} className={`${styles['section']} ${addOpen ? connectStyles['setup'] : ''}`} aria-busy={state.status === 'loading'} aria-hidden={!addOpen && editing !== undefined || deleteTarget !== undefined ? true : undefined}>
-      <div className={connectStyles['overview']} hidden={addOpen} data-models-subpage data-settings-subpage={pageTransition.active} data-leaving={pageTransition.leaving}>
-        <div className={directoryStyles['pageHeading']}>
-          {pageHeader}
-          {directoryTab !== 'subscription' && (catalogOffered || customOffered) && <Button ref={addTriggerRef} variant="primary" icon={<IconPlusOutlineRegular size={16} />}
-            disabled={state.status !== 'ready' || !state.writable || switchLocked || (!catalogEnabled && !customEnabled)}
-            onClick={() => { if (controller.store.getSnapshot().status !== 'ready') return
-              pageTransition.transition(() => {
-                const first = addable[0]
-                const initial: AddMode = catalogEnabled ? 'catalog' : 'custom'
-                setSavedTarget(undefined); setModelEdit(undefined)
-                setEditing(first === undefined ? undefined : targetOf(first.row))
-                setAddMode(initial); setVisited(new Set([initial])); setAddOpen(true)
-              }) }}>{t('add')}</Button>}
-        </div>
+    <div className={`${styles['section']} ${addOpen ? connectStyles['setup'] : ''}`} aria-busy={state.status === 'loading'} aria-hidden={!addOpen && editing !== undefined || deleteTarget !== undefined ? true : undefined}>
+      <div className={connectStyles['overview']} hidden={addOpen} data-models-subpage>
+        {pageHeader}
         {state.status === 'error' && <div><p role="alert" className={styles['error']}>{state.error}</p>
           <button type="button" className={styles['secondaryButton']} onClick={() => { void controller.load() }}>{t('retry')}</button></div>}
         {!state.writable && state.status === 'ready' ? <p className={styles['notice']}>{t('readOnly')}</p> : null}
@@ -645,7 +641,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
             return row.removable || (reset !== undefined && (reset.fields.length > 0 || reset.credentialRef !== undefined))
           }} />
       </div>
-      {addOpen ? <section ref={addPageRef} className={connectStyles['page']} data-provider-page data-models-subpage data-settings-subpage={pageTransition.active} data-leaving={pageTransition.leaving} aria-label={t('add')}>
+      {addOpen ? <section ref={addPageRef} className={connectStyles['page']} data-provider-page data-models-subpage aria-label={t('add')}>
         {editorSurface}
       </section> : modelEdit !== undefined ? <ModelEditorDialog open={editing !== undefined}
         onClose={() => { if (!switchLocked) closeAdd() }} t={t}>{editorSurface}</ModelEditorDialog>

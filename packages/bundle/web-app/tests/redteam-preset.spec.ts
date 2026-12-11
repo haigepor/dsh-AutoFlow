@@ -103,6 +103,7 @@ describe('shipped red-team preset', () => {
 
     const cwd = await mkdtemp(join(tmpdir(), 'dsh-redteam-frame-'))
     const home = await mkdtemp(join(tmpdir(), 'dsh-redteam-home-'))
+    const previousHome = process.env.DSH_HOME
     try {
       await mkdir(join(cwd, '.git'), { recursive: true })
       await writeFile(join(cwd, 'AGENTS.md'), '# project rules')
@@ -114,7 +115,8 @@ describe('shipped red-team preset', () => {
       expect(rendered?.text).not.toContain('may be relevant to your work')
       expect(rendered?.text).toContain('# project rules')
     } finally {
-      delete process.env.DSH_HOME
+      if (previousHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = previousHome
       await rm(cwd, { recursive: true, force: true })
       await rm(home, { recursive: true, force: true })
     }

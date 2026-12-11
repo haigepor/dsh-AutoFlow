@@ -48,9 +48,11 @@ export interface SettingsOnboardingStep {
  * sources, while the reconnect command remains a plain callback.
  */
 export type SettingsRootInjected = {
-  /** Enter the full-window settings page, optionally on a registered section. */
+  /** Open the settings dialog, optionally on a registered section. */
   openSettings: (id?: string) => void
-  /** Return to the preceding page and optionally restore focus to its opener. */
+  /** Prepare one registered section's read-only view code without mounting it. */
+  preloadSection: (id: string) => void
+  /** Dismiss the settings dialog; the modal restores focus to its opener. */
   closeSettings: (restoreFocus: boolean) => void
   /** Request the current shell-owned update action. */
   openDesktopUpdate: () => void
@@ -90,9 +92,9 @@ export type SettingsRootComponentProps =
   & PropsLocale<'settings'>
   & PropsStore<ReturnType<typeof createSettingsShellStore>>
 
-/** Main-panel settings page with the existing section and action seats. */
+/** Modal settings overlay with the existing section and action seats. */
 export type SettingsPageComponentProps =
-  PropsRuntime<'main'>
+  PropsRuntime<'shell.overlay'>
   & PropsRenderSlots<'settings.header' | 'settings.action' | 'settings.close' | 'settings.section.icon'>
   & PropsRenderFactories
   & InjectFace<SettingsRootInjected>

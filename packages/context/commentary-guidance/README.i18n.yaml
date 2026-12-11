@@ -10,16 +10,16 @@
   zh: e6e780a246cfb0ae
 /deepseek-ai-dsh-commentary-guidance/summary:
   en: ccb2094870a8d617
-  zh: 767eb0365d4171ec
+  zh: a34bfce6f8afb438
 /deepseek-ai-dsh-commentary-guidance/table-of-contents:
-  en: 0ed7f243c8588b90
-  zh: 7bdf6ebb0262ddee
+  en: 87a3c88cef3503c1
+  zh: 230b7f2046d1af0a
 /deepseek-ai-dsh-commentary-guidance/use-this-package:
-  en: 2aee778b69c46ce0
-  zh: 67947f3b132f9027
+  en: c57b4c6d994e6994
+  zh: 550843f77a0d6291
 /deepseek-ai-dsh-commentary-guidance/understand-the-implementation:
-  en: 2fe20649654015d0
-  zh: 1533e18b4d8b24b3
+  en: 20fee6fe00fdd541
+  zh: 1c84648d354900da
 /deepseek-ai-dsh-commentary-guidance/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -27,17 +27,20 @@
   en: 252384f7980aa9f3
   zh: 4f5393f252951ead
 /deepseek-ai-dsh-commentary-guidance/model-experience/turn-commentary-and-responsiveness/what-the-model-sees:
-  en: ccad0049db82824e
-  zh: 121e7214cf6cea89
+  en: ed7a49452ad0ce6c
+  zh: fe20ec124f312858
 /deepseek-ai-dsh-commentary-guidance/model-experience/turn-commentary-and-responsiveness/what-the-model-sees/shared-guidance:
   en: f6f9454c369cd5a2
   zh: 96863c9fc900fd42
 /deepseek-ai-dsh-commentary-guidance/model-experience/turn-commentary-and-responsiveness/token-effect:
-  en: c720f82bfc42388e
-  zh: 7190a16e07603aab
+  en: de7183d496e29b9c
+  zh: 707d036116c91547
 /deepseek-ai-dsh-commentary-guidance/model-experience/turn-commentary-and-responsiveness/kv-cache-effect:
   en: 941ab805b4459f38
   zh: 40ed404467c2fc3b
 /deepseek-ai-dsh-commentary-guidance/known-limitations-and-deferred-work:
-  en: 467fea4c604e251d
-  zh: 4458c9584634936c
+  en: c99095017df83f6b
+  zh: 6985f2bfff54ac1a
+/deepseek-ai-dsh-commentary-guidance/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: e88aeb617ffb74ea

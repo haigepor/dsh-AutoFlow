@@ -7,7 +7,7 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { WebSocketServer } from 'ws'
 import { brandString, type Branded } from '@deepseek-ai/dsh-brand'
-import { createAssistantMessage, createToolResultMessage, createUserMessage, expandAssistantStream, BlockAssembler, type ReasoningEffortId, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { createAssistantMessage, createToolResultMessage, createUserMessage, expandAssistantStream, BlockAssembler, type ReasoningEffortId, type ServiceTierId, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { Context } from '@deepseek-ai/cordis'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -398,4 +398,63 @@ test('native adapter consumes real WebSocket reasoning, tool calls, usage and re
     await new Promise<void>(resolve => wss.close(() => resolve()))
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
   }
+})
+
+test('CodexPoolAdapter exposes serviceTiers, sends wire service_tier and degrades ultrafast to priority when only priority accounts are ready', async () => {
+  const f = fixture(
+    undefined,
+    headers => {
+      const account = headers.get('chatgpt-account-id')
+      if (account === 'pro') {
+        return [{ slug: model, context_window: 65536, input_modalities: ['text'], service_tiers: [{ id: 'priority' }, { id: 'ultrafast' }] }]
+      }
+      return [{ slug: model, context_window: 65536, input_modalities: ['text'], service_tiers: [{ id: 'priority' }] }]
+    },
+  )
+  try {
+    await f.seed(['pro', 'plus'])
+    const resolved = await f.adapter.resolveModel(provider, model)
+    assert.deepEqual(resolved.serviceTiers?.tiers.map(t => t.id), ['default', 'priority', 'ultrafast'])
+
+    // Explicit priority goes straight through
+    await collect(f.adapter.stream({ ...request(), serviceTier: brandString<ServiceTierId>('priority') }))
+    assert.equal(f.requests[0]?.payload.service_tier, 'priority')
+
+    // Disable pro account so only the priority-capable account remains, then ask for ultrafast:
+    // adapter should gracefully degrade to priority (Magpie-aligned fallback)
+    await f.accounts.update(accountKey('pro'), { revision: 1, enabled: false })
+    await collect(f.adapter.stream({ ...request(), serviceTier: brandString<ServiceTierId>('ultrafast') }))
+    assert.equal(f.requests[1]?.headers.get('chatgpt-account-id'), 'plus')
+    assert.equal(f.requests[1]?.payload.service_tier, 'priority')
+  } finally { await f.accounts.dispose() }
+})
+
+test('tier pooling never adds a sibling account that lacks the route native-search capability', async () => {
+  const f = fixture(undefined, headers => [{ slug: model, context_window: 65536, input_modalities: ['text'],
+    supports_search_tool: headers.get('chatgpt-account-id') === 'search',
+    service_tiers: [{ id: 'priority' }],
+  }])
+  try {
+    await f.seed(['search', 'plain'])
+    await f.accounts.update(accountKey('plain'), { revision: 1, priority: 100 })
+    const prepared = await f.adapter.prepareCall(provider, model)
+    assert.equal(prepared.model.nativeWebSearch, true)
+    await collect(prepared.stream(request()))
+    assert.equal(f.requests[0]?.headers.get('chatgpt-account-id'), 'search')
+  } finally { await f.accounts.dispose() }
+})
+
+test('a configured default service tier reaches direct adapter requests and explicit standard clears it', async () => {
+  const f = fixture(undefined, () => [{ slug: model, context_window: 65536, input_modalities: ['text'], service_tiers: [{ id: 'priority' }] }])
+  const adapter = new CodexPoolAdapter(f.accounts, { ...f.poolOptions,
+    listModels: async () => (await f.accounts.models()).map(entry => ({ ...entry, defaultServiceTier: 'priority' })),
+  })
+  try {
+    await f.seed(['a'])
+    assert.equal((await adapter.resolveModel(provider, model)).serviceTiers?.defaultTier, 'priority')
+    await collect(adapter.stream(request()))
+    assert.equal(f.requests[0]?.payload.service_tier, 'priority')
+    await collect(adapter.stream({ ...request(), serviceTier: brandString<ServiceTierId>('default') }))
+    assert.equal(f.requests[1]?.payload.service_tier, undefined)
+  } finally { await f.accounts.dispose() }
 })

@@ -24,6 +24,7 @@ class DeepSeekHarnessConfig:
     provider: str = "deepseek-official"
     model: str = "deepseek-v4-flash"
     reasoning_effort: str | None = None
+    service_tier: str | None = None
     max_tokens: int | None = None
     cwd: str | None = None
     runtime_cwd: str | None = None
@@ -163,6 +164,7 @@ class DeepSeekHarness:
             provider=self.config.provider,
             model=self.config.model,
             reasoning_effort=self.config.reasoning_effort,
+            service_tier=self.config.service_tier,
             max_tokens=self.config.max_tokens,
             approval_requests=self.config.approval_requests,
         )

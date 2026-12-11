@@ -5,12 +5,14 @@
   height: 32px;
   padding: 0 8px;
   border: 0.5px solid var(--dsw-alias-border-l4);
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-1);
+  border-width: var(--dsh-input-border-width, 0.5px);
+  border-radius: var(--dsh-input-radius, var(--dsw-radius-md));
+  background: var(--dsh-input-fill, var(--dsw-alias-bg-layer-1));
 }
 
 .wrap:focus-within {
   border-color: var(--dsw-alias-state-business-primary);
+  box-shadow: var(--dsh-input-focus-shadow, none);
 }
 
 .icon {

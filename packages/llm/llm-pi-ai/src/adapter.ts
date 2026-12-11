@@ -52,6 +52,7 @@ import type {
   PreparedAdapterCall,
   ReasoningEffortId as ReasoningEffortIdType,
   ResolvedRetryPolicy,
+  ServiceTierId as ServiceTierIdType,
   StreamChunk,
   ToolSchema,
   NativeWebSearchRequest,
@@ -385,6 +386,7 @@ export class PiAiAdapter extends LlmAdapter {
     // Only a cap the deployment configured is a request default; the
     // catalog's `maxTokens` sizes the model and stops there.
     const configuredMaxTokens = profile.configuredMaxTokens.get(model)
+    const configuredServiceTiers = profile.configuredServiceTiers?.get(model)
     return {
       provider,
       id: model,
@@ -394,6 +396,16 @@ export class PiAiAdapter extends LlmAdapter {
       context: { contextWindow: resolvedModel.contextWindow },
       ...configuredMaxTokens === undefined ? {} : { defaultMaxTokens: configuredMaxTokens },
       ...reasoningInfo(resolvedModel, defaultLevel),
+      ...configuredServiceTiers === undefined
+        ? {}
+        : {
+          serviceTiers: {
+            tiers: configuredServiceTiers.tiers.map(id => ({ id: brandString<ServiceTierIdType>(id), name: id })),
+            ...configuredServiceTiers.defaultTier === undefined
+              ? {}
+              : { defaultTier: brandString<ServiceTierIdType>(configuredServiceTiers.defaultTier) },
+          },
+        },
       ...conversationUpdates(resolvedModel),
     }
   }
@@ -503,10 +515,20 @@ export class PiAiAdapter extends LlmAdapter {
       const { context, digest } = bindThinkingToPrefix(converted, model.api, prefixDigests, manualThinking, (count) => {
         this.config.onThinkingOmitted?.({ provider: options.provider, model: options.model, count })
       })
+      const effectiveServiceTier = options.serviceTier ?? profile.configuredServiceTiers?.get(options.model)?.defaultTier
+      const applyServiceTier = effectiveServiceTier === 'priority' || effectiveServiceTier === 'ultrafast'
+      const onPayload = nativeSearch !== undefined || applyServiceTier
+        ? (payload: unknown): unknown => {
+          const next = nativeSearch === undefined ? payload : nativeSearch.onPayload(payload)
+          if (!applyServiceTier || next === null || typeof next !== 'object' || Array.isArray(next)) return next
+          return { ...(next as Record<string, unknown>), service_tier: effectiveServiceTier }
+        }
+        : undefined
       const events = snapshot.models.streamSimple(model, context, {
         ...profileOptions(profile, reasoning, apiKey),
+        ...onPayload === undefined ? {} : { onPayload },
         ...nativeSearch === undefined ? {} : {
-          onPayload: nativeSearch.onPayload, onProviderStreamEvent: nativeSearch.onProviderStreamEvent,
+          onProviderStreamEvent: nativeSearch.onProviderStreamEvent,
         },
         ...options.temperature === undefined ? {} : { temperature: options.temperature },
         ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },

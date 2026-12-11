@@ -292,7 +292,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
           aria-label={`${t('removeModel')} ${String(position)}`} disabled={disabled} onClick={props.onRemove}><IconTrashOutlineRegular size={14} /></Button></Tooltip>
       </div>
       <ModelEditorDialog open={props.expanded} onClose={props.onToggle} t={t}
-        footer={<div className={connectStyles['modelDialogFooter']}>
+        footer={<div className={directoryStyles['modelDraftFooter']}>
           <p>{t('providerModelDraftHint')}</p>
           <Button variant="primary" onClick={props.onToggle}>{t('providerModelDone')}</Button>
         </div>}>
@@ -300,7 +300,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
           <div className={styles['providerDetail']}>
             <EditorIntroduction kind="model" title={id.length === 0 ? t('addModel') : name}
               description={t('modelEditorDraftDescription')} t={t} />
-            <div className={connectStyles['modelDialogBody']}>{modelForm}</div>
+            <div className={directoryStyles['modelDraftBody']}>{modelForm}</div>
           </div>
         </section>
       </ModelEditorDialog></td>

@@ -8,6 +8,7 @@
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { createClientTest, type TestClient, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
+import { ok } from '@deepseek-ai/dsh-remote-mock'
 import { inject } from '../src/client/index.ts'
 import type { SettingsRootInjected } from '../src/client/shell-contract.ts'
 import { SettingsRoot } from '../src/client/SettingsRoot.tsx'
@@ -47,7 +48,7 @@ const CHILD_NAMES = Object.keys(CHILD_SPECS) as Array<keyof typeof CHILD_SPECS>
  * adding a section changes this list.
  */
 const PRODUCT_SECTIONS: readonly string[] = [
-  'account', 'general', 'appearance-theme', 'models', 'plugins', 'plugin-manager', 'remote-connection', 'agent-presets', 'mcp', 'skills', 'archived-sessions',
+  'account', 'general', 'appearance-theme', 'models', 'plugins', 'plugin-manager', 'agent-presets', 'remote-connection', 'mcp', 'skills', 'archived-sessions',
 ]
 /** Onboarding steps the web-app roster registers, in coordinator order; both come from ui-settings-models. */
 const PRODUCT_ONBOARDING: readonly { id: string; order: number }[] = [
@@ -56,6 +57,123 @@ const PRODUCT_ONBOARDING: readonly { id: string; order: number }[] = [
 ]
 
 describe('ui-settings-general shell', () => {
+  it('preloads each resource once per dialog, follows invalidations, and releases pins on close', async ({ start }) => {
+    const c = await start()
+    const settings = injectedOf(c)
+    const preload = vi.fn<(id: string, signal: AbortSignal) => void>()
+    const offPreload = c.ctx.on('settings/preload', preload)
+    onTestFinished(() => { offPreload() })
+    const mcp = c.ctx.resources.source('dsh-resource://mcp-servers/list')
+    const skills = c.ctx.resources.source('dsh-resource://skill-inventory/list?workspace=')
+    settings.preloadSection('mcp')
+    expect(preload).not.toHaveBeenCalled()
+    const firstVisit = mcp.subscribe(vi.fn())
+    onTestFinished(firstVisit)
+    await vi.waitFor(() => { expect(mcp.getSnapshot().status).toBe('live') })
+    firstVisit()
+    const secondVisit = mcp.subscribe(vi.fn())
+    onTestFinished(secondVisit)
+    await vi.waitFor(() => { expect(mcp.getSnapshot().status).toBe('live') })
+    secondVisit()
+    await c.flush()
+    expect(c.mock.remote.mcpSettings.list).toHaveBeenCalledTimes(2)
+    c.mock.remote.mcpSettings.list.mockClear()
+    settings.openSettings()
+    settings.preloadSection('missing-section')
+    settings.preloadSection('mcp')
+    settings.preloadSection('skills')
+    settings.preloadSection('mcp')
+    settings.preloadSection('skills')
+    await vi.waitFor(() => {
+      expect(mcp.getSnapshot().status).toBe('live')
+      expect(skills.getSnapshot().status).toBe('live')
+    })
+    expect(preload).toHaveBeenCalledTimes(2)
+    expect(c.mock.remote.mcpSettings.list).toHaveBeenCalledOnce()
+    expect(c.mock.remote.skillManagement.list).toHaveBeenCalledExactlyOnceWith('')
+    const leave = mcp.subscribe(vi.fn())
+    leave()
+    const revisit = mcp.subscribe(vi.fn())
+    revisit()
+    expect(c.mock.remote.mcpSettings.list).toHaveBeenCalledOnce()
+    const latest = {
+      servers: [],
+      defaults: {
+        serverName: 'refreshed', transport: 'stdio' as const, command: '', args: [], cwd: '', url: '', env: {}, headers: {},
+        toolCallTimeoutMs: 60000,
+        reconnect: { enabled: true, initialDelayMs: 500, maxDelayMs: 30000, maxAttempts: 10 },
+      },
+    }
+    c.mock.remote.mcpSettings.list.mockResolvedValue(ok(latest))
+    c.mock.streams.push('$events', { type: 'emit', event: 'mcp-settings/changed', args: [] })
+    await vi.waitFor(() => { expect(mcp.getSnapshot().value).toEqual(latest) })
+    expect(c.mock.remote.mcpSettings.list).toHaveBeenCalledTimes(2)
+    const signals = preload.mock.calls.map(([, signal]) => signal)
+    settings.closeSettings(false)
+    await vi.waitFor(() => {
+      expect(signals.every(signal => signal.aborted)).toBe(true)
+      expect(mcp.getSnapshot().value).toBeUndefined()
+      expect(skills.getSnapshot().value).toBeUndefined()
+    })
+    c.mock.streams.push('$events', { type: 'emit', event: 'mcp-settings/changed', args: [] })
+    await c.flush()
+    expect(c.mock.remote.mcpSettings.list).toHaveBeenCalledTimes(2)
+    settings.openSettings()
+    settings.preloadSection('mcp')
+    await vi.waitFor(() => { expect(mcp.getSnapshot().status).toBe('live') })
+    expect(c.mock.remote.mcpSettings.list).toHaveBeenCalledTimes(3)
+    expect(preload.mock.calls.at(-1)?.[1].aborted).toBe(false)
+    await c.unload(SELF)
+    await c.flush()
+    expect(preload.mock.calls.at(-1)?.[1].aborted).toBe(true)
+    expect(mcp.getSnapshot().value).toBeUndefined()
+  }, COLD_BOOT_TIMEOUT_MS)
+
+  it('releases an unregistered page and prepares a replacement with the same id independently', async ({ start }) => {
+    const c = await start()
+    const settings = injectedOf(c)
+    const preload = vi.fn<(id: string, signal: AbortSignal) => void>()
+    const offPreload = c.ctx.on('settings/preload', preload)
+    onTestFinished(() => { offPreload() })
+    const remove = c.ctx.slots.register({ name: 'settings.section', id: 'cache-test', label: 'Cache test' }, () => null)
+    settings.openSettings()
+    settings.preloadSection('cache-test')
+    settings.preloadSection('cache-test')
+    expect(preload).toHaveBeenCalledOnce()
+    const first = preload.mock.calls[0]![1]
+    remove()
+    await c.flush()
+    expect(first.aborted).toBe(true)
+    c.ctx.slots.register({ name: 'settings.section', id: 'cache-test', label: 'Replacement' }, () => null)
+    settings.preloadSection('cache-test')
+    expect(preload).toHaveBeenCalledTimes(2)
+    const second = preload.mock.calls[1]![1]
+    expect(second).not.toBe(first)
+    expect(second.aborted).toBe(false)
+    settings.closeSettings(false)
+    await c.flush()
+    expect(second.aborted).toBe(true)
+  }, COLD_BOOT_TIMEOUT_MS)
+
+  it('releases prepared resources when their contributing plugin unloads', async ({ start }) => {
+    const c = await start()
+    const settings = injectedOf(c)
+    const preload = vi.fn<(id: string, signal: AbortSignal) => void>()
+    const offPreload = c.ctx.on('settings/preload', preload)
+    onTestFinished(() => { offPreload() })
+    const mcp = c.ctx.resources.source('dsh-resource://mcp-servers/list')
+    settings.openSettings()
+    settings.preloadSection('mcp')
+    await vi.waitFor(() => { expect(mcp.getSnapshot().status).toBe('live') })
+    const signal = preload.mock.calls[0]![1]
+    await c.unload('@deepseek-ai/dsh-client-ui-settings-mcp')
+    await c.flush()
+    expect(signal.aborted).toBe(true)
+    expect(mcp.getSnapshot()).toEqual({ status: 'none', value: undefined, failure: undefined })
+    settings.preloadSection('mcp')
+    expect(preload).toHaveBeenCalledOnce()
+  }, COLD_BOOT_TIMEOUT_MS)
+
   it('projects one navigation item for a shadowed section and restores its original label', async ({ start }) => {
     const c = await start()
     const rows = injectedOf(c).hooks.sections
@@ -97,30 +215,25 @@ describe('ui-settings-general shell', () => {
     expect(inject).toEqual(['slots', 'locale', 'connection', 'remote', 'remote.settings', 'configForms', 'shortcuts', 'layout', 'settingsSearch', 'modules', 'remoteAccess'])
   })
 
-  it('occupies sidebar.settings, declared by ui-sidebar, and declares every child slot', async ({ start }) => {
+  it('occupies sidebar.settings and shell.overlay, and declares every child slot', async ({ start }) => {
     const c = await start()
     expect(c.ctx.slots.entries('sidebar.settings').map(entry => entry.component)).toEqual([SettingsRoot])
-    expect(c.ctx.slots.entries('main').find(entry => entry.options.key === 'settings')?.component).toBe(SettingsPage)
+    expect(c.ctx.slots.entries('shell.overlay').find(entry => entry.options.id === 'settings-modal')?.component).toBe(SettingsPage)
     for (const name of CHILD_NAMES) expect(c.ctx.slots.spec(name)).toEqual(CHILD_SPECS[name])
   }, COLD_BOOT_TIMEOUT_MS)
 
-  it('returns to the page that opened Settings and falls back when that page unloads', async ({ start }) => {
+  it('keeps the active main panel untouched while opening and closing the settings modal', async ({ start }) => {
     const c = await start()
     const settings = injectedOf(c)
     const disposeTask = c.ctx.slots.register({ name: 'main', key: 'tasks' as MainPanelId }, () => null)
     for (const page of [null, 'plugins', 'tasks'] as const) {
       if (page !== null) c.ctx.layout.selectPanel(page as MainPanelId)
       settings.openSettings('models')
-      expect(c.ctx.layout.panelInfo.getSnapshot().activePanelId).toBe('settings')
-      expect(c.ctx.slots.entries('main').find(entry => entry.options.key === 'settings')).toBeDefined()
+      expect(c.ctx.layout.panelInfo.getSnapshot().activePanelId).toBe(page)
       settings.closeSettings(false)
       expect(c.ctx.layout.panelInfo.getSnapshot().activePanelId).toBe(page)
     }
-    c.ctx.layout.selectPanel('tasks' as MainPanelId)
-    settings.openSettings()
     disposeTask()
-    settings.closeSettings(false)
-    expect(c.ctx.layout.panelInfo.getSnapshot().activePanelId).toBeNull()
   }, COLD_BOOT_TIMEOUT_MS)
 
   withoutSettingsAccess('leaves sidebar.settings unoccupied while the current Peer may not read the settings description', async ({ start }) => {
@@ -157,15 +270,15 @@ describe('ui-settings-general shell', () => {
     const c = await start()
     const { sections } = injectedOf(c).hooks
     await c.mock.streams.opened('account/watch', 1)
-    expect(sections.getSnapshot().map(row => row.id)).toEqual(PRODUCT_SECTIONS)
+    expect(sections.getSnapshot().map(row => row.id)).toEqual(PRODUCT_SECTIONS.filter(id => id !== 'remote-connection'))
     c.mock.streams.push('account/watch', { type: 'snapshot', state: { status: 'credential-stored', attempt: null } })
     await vi.waitFor(() => {
-      expect(sections.getSnapshot().map(row => row.id)).toEqual(PRODUCT_SECTIONS)
+      expect(sections.getSnapshot().map(row => row.id)).toEqual(PRODUCT_SECTIONS.filter(id => id !== 'remote-connection'))
     })
     c.mock.streams.push('account/watch', { type: 'snapshot', state: { status: 'credential-stored', attempt: null } })
     await vi.waitFor(() => { expect(sections.getSnapshot().filter(row => row.id === 'account')).toHaveLength(1) })
     c.mock.streams.push('account/watch', { type: 'snapshot', state: { status: 'signed-out', attempt: null } })
-    await vi.waitFor(() => { expect(sections.getSnapshot().map(row => row.id)).toEqual(PRODUCT_SECTIONS) })
+    await vi.waitFor(() => { expect(sections.getSnapshot().map(row => row.id)).toEqual(PRODUCT_SECTIONS.filter(id => id !== 'remote-connection')) })
   })
 
   it('projects the roster Connection control without copying its state; reconnect opens a new $events generation', async ({ start }) => {

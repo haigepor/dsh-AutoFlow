@@ -6,10 +6,10 @@
  */
 
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import LlmRuntime, { createUserMessage, LlmError, type ReasoningEffortId  } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { createUserMessage, LlmError, type ReasoningEffortId, type ServiceTierId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmModelReasoningInfo, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import SessionStore, { Session, type SessionId, foldRequestHeader } from '@deepseek-ai/dsh-session'
@@ -268,6 +268,49 @@ describe('request stability across the loop', () => {
       expect(resumedHeaders.at(-1)?.data.header.config.reasoningEffort).toBe(effort)
       expect(resumedHeaders.at(-1)?.data.reason).toBe('resume')
     }
+  })
+
+  it('keeps an omitted service tier defaulted across live changes and session recovery', async () => {
+    const priority = brandString<ServiceTierId>('priority')
+    const standard = brandString<ServiceTierId>('default')
+    let defaultTier = priority
+    class TierAdapter extends MockAdapter {
+      override async resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+        return {
+          ...await super.resolveModel(provider, model),
+          serviceTiers: { tiers: [{ id: priority, name: 'Priority' }, { id: standard, name: 'Default' }], defaultTier },
+        }
+      }
+    }
+    const adapter = new TierAdapter([textResponse('one'), textResponse('two')])
+    const ctx = await harness(adapter)
+    onTestFinished(() => ctx.fiber.dispose())
+    const selected = { provider: 'mock', model: 'mock' }
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('default-tier'), selected)
+    send(agent, 'first')
+    await waitForIdle(ctx, agent)
+    expect(adapter.requests[0]?.serviceTier).toBe(priority)
+    expect(agent.model.current()).toEqual(selected)
+    expect(agent.session.snapshotEvents().filter(event => event.type === 'model/selection'))
+      .toMatchObject([{ data: selected }])
+
+    defaultTier = standard
+    send(agent, 'second')
+    await waitForIdle(ctx, agent)
+    expect(adapter.requests[1]?.serviceTier).toBe(standard)
+    const seed = structuredClone(agent.session.snapshotEvents())
+    const resumedAdapter = new TierAdapter([textResponse('resumed')])
+    const resumedCtx = await harness(resumedAdapter)
+    onTestFinished(() => resumedCtx.fiber.dispose())
+    const resumed = await resumedCtx.agents.create({ sessionId: brandString<SessionId>('resumed-tier'), seed, agentOptions: selected })
+    expect(resumed.agent.model.current()).toEqual(selected)
+    defaultTier = priority
+    send(resumed.agent, 'resumed')
+    await waitForIdle(resumedCtx, resumed.agent)
+    expect(resumedAdapter.requests[0]?.serviceTier).toBe(priority)
+    const headers = resumed.agent.session.snapshotEvents().filter(event => event.type === 'request/header')
+    expect(headers.map(event => event.data.header.config.serviceTier)).toEqual([priority, standard, priority])
+    expect(headers.every(event => event.data.header.adapterDefaults === undefined)).toBe(true)
   })
 
   it('logs an adapter-owned maxTokens default before dispatch', async () => {

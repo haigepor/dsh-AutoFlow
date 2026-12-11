@@ -1,0 +1,11 @@
+- group:
+  - heading "个人技能" [level=2]
+  - text: "2"
+- text: 启用来源
+- switch "启用 user-dsh" [checked]
+- button "查看 web-directory": web-directory 浏览器验收技能
+- text: 当前生效 启用
+- switch "启用 web-directory" [checked]
+- button "查看 web-second": web-second 浏览器验收技能
+- text: 当前生效 启用
+- switch "启用 web-second" [checked]

@@ -20,15 +20,24 @@ export function RemoteConnectionSection(props: RemoteConnectionSectionProps) {
   const available = useRemoteConnection(state => state.deployment?.availability === 'available')
   const loading = useRemoteConnection(state => state.phase === 'loading' && state.deployment === null)
   if (loading) return <section className={css.section} aria-label={t('title')}>
-    {pairingAvailable && <PairingRequests {...props} />}
-    <div className={css.loading} role="status" aria-label={t('loading')}><StateDot state="ongoing" size={20} /></div>
+    <header className={css.pageHeader} data-settings-page-header>
+      <h1 className={css.title}>{t('title')}</h1>
+    </header>
+    <div className={css.body}>
+      {pairingAvailable && <PairingRequests {...props} />}
+      <div className={css.loading} role="status" aria-label={t('loading')}><StateDot state="ongoing" size={20} /></div>
+    </div>
   </section>
   return <section className={css.section} aria-label={t('title')}>
-    <h2 className={css.title}>{t('title')}</h2>
-    <ConnectionNotice {...props} />
-    <AccessAddressCard {...props} />
-    {available && <QrLoginCard {...props} />}
-    {pairingAvailable && <PairingRequests {...props} />}
+    <header className={css.pageHeader} data-settings-page-header>
+      <h1 className={css.title}>{t('title')}</h1>
+    </header>
+    <div className={css.body}>
+      <ConnectionNotice {...props} />
+      <AccessAddressCard {...props} />
+      {available && <QrLoginCard {...props} />}
+      {pairingAvailable && <PairingRequests {...props} />}
+    </div>
   </section>
 }
 

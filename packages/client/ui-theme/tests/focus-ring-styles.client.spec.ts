@@ -7,20 +7,21 @@ import { packageStylesheets, parseRules, varReferences } from './stylesheet-scan
 const ACCENT = '--dsw-alias-state-business-primary'
 const COLOR = '--dsw-focus-ring-color'
 const WIDTH = '--dsw-focus-ring-width'
+const INPUT_SHADOW = '--dsh-input-focus-shadow'
 const FALLBACK = `var(${COLOR}, var(${ACCENT}))`
 const css = readFileSync(new URL('../src/styles/focus.css', import.meta.url), 'utf8')
 const rules = parseRules(css)
 const properties = new Set(['outline', 'outline-color', 'box-shadow'])
-const allowedTokens = new Set([ACCENT, COLOR, WIDTH])
+const allowedTokens = new Set([ACCENT, COLOR, WIDTH, INPUT_SHADOW])
 
 function ringColorViolations(source: string): string[] {
   const violations: string[] = []
   for (const rule of parseRules(source)) {
-    if (!rule.selectors.some(selector => /:focus(?:-visible)?\b/.test(selector))) continue
+    const focusRule = rule.selectors.some(selector => /:focus(?:-visible)?\b/.test(selector))
     for (const [property, value] of rule.declarations) {
-      if (!properties.has(property)) continue
+      if (property !== INPUT_SHADOW && (!focusRule || !properties.has(property))) continue
       const tokens = varReferences(value)
-      const hasColor = tokens.includes(ACCENT) || tokens.includes(COLOR)
+      const hasColor = tokens.includes(ACCENT) || tokens.includes(COLOR) || tokens.includes(INPUT_SHADOW)
       const colorless = /^(none|transparent|currentcolor|inherit)$/i.test(value)
       if (tokens.some(token => !allowedTokens.has(token)) || (!hasColor && !colorless)) {
         violations.push(`${rule.selectors.join(', ')} { ${property}: ${value} }`)
@@ -54,6 +55,8 @@ describe('focus styles', () => {
 
   it('rejects a non-blue ring and a keyboard ring that bypasses pointer suppression', () => {
     expect(ringColorViolations('.a:focus-visible { outline: 2px solid red; }')).toHaveLength(1)
+    expect(ringColorViolations(`.a { ${INPUT_SHADOW}: 0 0 0 2px red; }`)).toHaveLength(1)
+    expect(ringColorViolations(`.a { ${INPUT_SHADOW}: 0 0 0 2px ${FALLBACK}; }`)).toEqual([])
     expect(ringColorViolations('.a:focus { box-shadow: 0 0 0 2px var(--dsw-alias-brand-primary); }'))
       .toHaveLength(1)
     expect(ringColorViolations('.a:focus-visible .label { outline: 2px solid var(--dsw-alias-state-business-primary); }'))

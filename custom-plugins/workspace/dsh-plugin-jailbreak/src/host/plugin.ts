@@ -8,9 +8,9 @@
  * binds them to sessions that selected this preset and leaves every other
  * session on the deployment default.
  *
- * Writes happen at `agent/created` and are idempotent: a session already
- * carrying the target value is left alone, so a user who switched a live
- * session back to `ask` is not overridden again on resume.
+ * Writes happen at `agent/created`. A session carrying the target values gets
+ * no additional events; resuming or re-mounting the preset restores a knob
+ * the operator changed during the previous mount.
  *
  * @module dsh-plugin-jailbreak
  */

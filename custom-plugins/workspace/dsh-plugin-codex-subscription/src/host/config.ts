@@ -51,6 +51,11 @@ const options = z.strictObject({
   }).default(() => ({ mode: 'auto' as const, connectTimeoutMs: 30_000, cooldownMs: 600_000, closeTimeoutMs: 1000,
     maxMessageBytes: 16 * 1024 * 1024, maxRequestBytes: 32 * 1024 * 1024, maxBufferedBytes: 32 * 1024 * 1024, maxBufferedFrames: 16 })),
   models: z.strictObject({ fallbackMaxTokens: positive.max(1_048_576).default(8192) }).default(() => ({ fallbackMaxTokens: 8192 })),
+  autoReset: z.strictObject({
+    leadMs: positive.min(60_000).max(24 * 60 * 60 * 1000).default(30 * 60 * 1000),
+    waitMs: z.number().int().min(0).max(72 * 60 * 60 * 1000).default(0),
+    pollIntervalMs: positive.min(30_000).max(60 * 60 * 1000).default(5 * 60 * 1000),
+  }).default(() => ({ leadMs: 30 * 60 * 1000, waitMs: 0, pollIntervalMs: 5 * 60 * 1000 })),
   version: z.strictObject({ discoverLocal: z.boolean().default(true), probeIntervalMs: positive.max(3_600_000).default(600_000),
     maxCacheBytes: positive.max(32 * 1024 * 1024).default(4 * 1024 * 1024),
   }).default(() => ({ discoverLocal: true, probeIntervalMs: 600_000, maxCacheBytes: 4 * 1024 * 1024 })),

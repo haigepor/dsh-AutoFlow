@@ -1,0 +1,28 @@
+- id: tool-bash
+  disabled: true
+
+- id: tool-pwsh
+  disabled: true
+
+- id: session-log-deepseek
+  config:
+    enabled: false
+
+- id: session-title-llm
+  disabled: true
+
+- id: llm-replay
+  config:
+    providers:
+      - id: deepseek-official
+        name: DeepSeek
+        models:
+          - id: deepseek-v4-flash
+            serviceTiers: [standard, priority]
+            defaultServiceTier: standard
+
+- insert:
+    - id: service-tier-request-capture
+      name: './capture-requests.mjs'
+      config:
+        path: !!js dshHomePath('service-tier-requests.jsonl')

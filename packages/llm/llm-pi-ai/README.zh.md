@@ -27,6 +27,8 @@ kind: "package-reference"
 
 `models` 条目和 `modelOverrides` 值均接受 `nativeWebSearch`：省略时自动匹配能力，`true` 声明支持，`false` 关闭。界面将发现的提供方默认值保存在 `nativeWebSearchDefault`，与手动覆盖分开。原生搜索适配 OpenAI Responses、Codex Responses、Anthropic Messages、Gemini 搜索增强以及专用 OpenAI Chat Completions 搜索模型。网关必须实际提供所选协议；普通函数调用能力不能证明支持原生搜索。调用选路见[网页工具](../../web/tool-web/README.zh.md)。
 
+采用 OpenAI Chat Completions、Responses、Codex Responses 或 Azure Responses 的模型可声明 `serviceTiers`，并从该列表指定可选的 `defaultServiceTier`。LLM 服务在派发前校验显式选择。`priority` 和 `ultrafast` 将对应值写入请求的 `service_tier` 字段；`default` 省略该字段。其他协议拒绝这项配置。
+
 当组合需要通过 pi-ai 的提供方目录、或通过 pi-ai 已安装目录未描述的网关路由模型请求时挂载本插件。`providers` 字典配置本条目自己的路由：每个键都是请求用 `GenerateOptions.provider` 选择的提供方路由名。需要添加路由而又不重写该字典的配置层，改为写一个[提供方条目](#add-a-route-from-another-composition-layer)。
 
 适配器接受 LLM 服务的[仅供请求使用的 user 输入](../llm/README.zh.md#use-this-package)，并可将其与持久历史混用。user 身份与来源不会进入 pi-ai 内容；assistant 回放元数据和工具调用关联仍由持久消息携带。

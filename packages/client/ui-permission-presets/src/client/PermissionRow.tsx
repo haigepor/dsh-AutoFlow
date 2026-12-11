@@ -5,6 +5,7 @@
  */
 
 import { useEffect, useState } from 'react'
+import clsx from 'clsx'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
@@ -60,6 +61,7 @@ export function PermissionRow({ load, select, usePermission, t }: PermissionRowP
   const busy = state.status === 'loading' || state.status === 'saving' || confirmingFullAccess
   const optionLabel = (option: PermissionSettingsState['options'][number]): string =>
     displayPermissionPreset(option.id, option.label, t)
+  const isFullAccess = state.currentValue === FULL_ACCESS_PRESET
   const label = selected !== undefined ? optionLabel(selected) : (busy ? t('loading') : t('unavailable'))
   const description: string = state.error ?? t('description')
 
@@ -73,7 +75,11 @@ export function PermissionRow({ load, select, usePermission, t }: PermissionRowP
         <Menu
           open={open}
           onClose={() => { setOpen(false) }}
-          items={state.options.map(option => ({ id: option.id, label: optionLabel(option) }))}
+          items={state.options.map(option => ({
+            id: option.id,
+            label: optionLabel(option),
+            ...option.id === FULL_ACCESS_PRESET && isFullAccess ? { warning: true } : {},
+          }))}
           selectedId={state.currentValue}
           onSelect={(id) => {
             setOpen(false)
@@ -90,7 +96,8 @@ export function PermissionRow({ load, select, usePermission, t }: PermissionRowP
           anchor={(
             <button
               type="button"
-              className={css.selector}
+              className={clsx(css.selector, isFullAccess && css.selectorWarning)}
+              data-tone={isFullAccess ? 'warning' : undefined}
               aria-haspopup="menu"
               aria-expanded={open}
               disabled={busy || !state.writable || state.options.length === 0}

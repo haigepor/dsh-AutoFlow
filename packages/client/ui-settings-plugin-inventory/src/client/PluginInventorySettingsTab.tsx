@@ -348,8 +348,8 @@ export function PluginInventorySettingsTab(
   const otherMatchCount = otherPresetMatches
     .reduce((total, preset) => total + preset.rows.filter(rowMatch).length, 0)
 
-  // 两个分组默认折叠；筛选时自动显示匹配项，清空筛选后恢复手动状态。
-  const presetEffectiveOpen = filtering || (presetOpen ?? false)
+  // 会话插件默认展开以便直观查阅，全局插件默认折叠；筛选时自动展开两项，清空筛选后恢复手动状态。
+  const presetEffectiveOpen = filtering || (presetOpen ?? true)
   const globalEffectiveOpen = filtering || (globalOpen ?? false)
   const nothingMatches = filtering && globalCount === 0 && selectedRows.length === 0
     && otherPresetMatches.length === 0

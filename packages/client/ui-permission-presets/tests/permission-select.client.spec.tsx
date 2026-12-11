@@ -238,4 +238,16 @@ describe('PermissionSelect', () => {
     act(() => { selection.set({ value: { currentValue: 'workspace-write' } }) })
     expect(trigger().textContent).toBe('工作区内修改')
   })
+
+  it('applies warning tone only when Full access is selected', () => {
+    const { selection } = setup({ selection: { currentValue: 'read-only' } })
+    expect(trigger().getAttribute('data-tone')).toBeNull()
+    fireEvent.click(trigger())
+    expect(screen.getByRole('menuitem', { name: '完全权限' }).getAttribute('data-tone')).toBeNull()
+
+    act(() => { selection.set({ value: { currentValue: 'danger-full-access' } }) })
+    expect(trigger().getAttribute('data-tone')).toBe('warning')
+    expect(screen.getByRole('menuitem', { name: '完全权限' }).getAttribute('data-tone')).toBe('warning')
+    expect(screen.getByRole('menuitem', { name: '仅可查看' }).getAttribute('data-tone')).toBeNull()
+  })
 })

@@ -1,6 +1,6 @@
 /**
  * Settings shell and ownerless-copy plugin, browser half: renders the
- * `sidebar.settings` occupant, full-window main page, and onboarding stage;
+ * `sidebar.settings` occupant, settings modal, and onboarding stage;
  * registers everything on the Settings pages that
  * belongs to no single feature: the trigger/header chrome content,
  * local-document action, General section, `settings` dictionaries, and the
@@ -18,7 +18,6 @@ import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client
 import type {} from '@deepseek-ai/dsh-client-modules/client'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 // Type-only: the settings slot declarations plus the ctx.configForms Context
 // merge. Cross-plugin collaboration goes through the service, never a value
 // import (client bundle purity gate).
@@ -75,7 +74,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 /** Dictionary namespace owned by this plugin (shell chrome + General copy). */
 const NS = 'settings'
-const PANEL_ID = 'settings' as MainPanelId
 
 /**
  * Required services (cordis fiber inject). The target slots are declared by
@@ -210,37 +208,51 @@ export function apply(ctx: ClientContext): void {
   const shellHandle = createSettingsShellStore()
   const shellInstance = shellHandle.create()
   const shellStore: typeof shellHandle = { ...shellHandle, create: () => shellInstance }
-  let returnPanel: MainPanelId | null = null
-  let opener: HTMLElement | null = null
+  const prepared = new Map<string, { entry: object; controller: AbortController }>()
+  const releasePrepared = (): void => {
+    for (const { controller } of prepared.values()) controller.abort()
+    prepared.clear()
+  }
+  const preloadSection = (id: string): void => {
+    if (!shellInstance.getSnapshot().open) return
+    const entry = ctx.slots.entriesOfSlot('settings.section').find(entry => entry.options.id === id)
+    if (entry === undefined || prepared.get(id)?.entry === entry) return
+    prepared.get(id)?.controller.abort()
+    const controller = new AbortController()
+    prepared.set(id, { entry, controller })
+    ctx.emit('settings/preload', id, controller.signal)
+  }
+  ctx.effect(() => {
+    const unsubscribe = shellInstance.subscribe(() => {
+      if (!shellInstance.getSnapshot().open) releasePrepared()
+    })
+    const offSections = ctx.slots.subscribe('settings.section', () => {
+      const entries = ctx.slots.entriesOfSlot('settings.section')
+      for (const [id, { entry, controller }] of prepared) {
+        if (entries.some(current => current === entry)) continue
+        controller.abort()
+        prepared.delete(id)
+      }
+    })
+    return () => { unsubscribe(); offSections(); releasePrepared() }
+  }, 'ui-settings-general: dialog preparation lifetime')
+  let observedPanel = ctx.layout.panelInfo.getSnapshot().activePanelId
 
   const openSettings = (id?: string): void => {
-    if (ctx.layout.panelInfo.getSnapshot().activePanelId !== PANEL_ID) {
-      returnPanel = ctx.layout.panelInfo.getSnapshot().activePanelId
-      opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    }
+    observedPanel = ctx.layout.panelInfo.getSnapshot().activePanelId
     if (id === undefined) shellInstance.actions.open()
     else shellInstance.actions.openSection(id)
-    ctx.layout.selectPanel(PANEL_ID, { fullWindow: true })
   }
-  const closeSettings = (restoreFocus: boolean): void => {
-    const wasOpen = ctx.layout.panelInfo.getSnapshot().activePanelId === PANEL_ID
-    const destination = returnPanel !== null && ctx.slots.entries('main').some(entry => entry.options.key === returnPanel)
-      ? returnPanel : null
-    const focusTarget = opener
+  const closeSettings = (_restoreFocus: boolean): void => {
+    if (!shellInstance.getSnapshot().open) return
     shellInstance.actions.close()
-    if (wasOpen) ctx.layout.selectPanel(destination)
-    returnPanel = null
-    opener = null
-    if (wasOpen && restoreFocus && focusTarget?.isConnected) {
-      requestAnimationFrame(() => { if (focusTarget.isConnected) focusTarget.focus({ preventScroll: true }) })
-    }
   }
   ctx.effect(() => ctx.layout.panelInfo.subscribe(() => {
-    if (ctx.layout.panelInfo.getSnapshot().activePanelId === PANEL_ID || !shellInstance.getSnapshot().open) return
-    shellInstance.actions.close()
-    returnPanel = null
-    opener = null
-  }), 'ui-settings-general: leave settings page')
+    const nextPanel = ctx.layout.panelInfo.getSnapshot().activePanelId
+    const changed = nextPanel !== observedPanel
+    observedPanel = nextPanel
+    if (changed && shellInstance.getSnapshot().open) shellInstance.actions.close()
+  }), 'ui-settings-general: close modal on background panel switch')
   // The settings shell: this package occupies the sidebar-owned hole and
   // declares the settings slots. Ledger → nav-row projection as an observable
   // source (uSES contract: getSnapshot returns the cached rows until the
@@ -257,6 +269,7 @@ export function apply(ctx: ClientContext): void {
   let searchRows: readonly SettingsSearchRow[] = []
   const shellInjected = (): SettingsRootInjected => ({
     openSettings,
+    preloadSection,
     closeSettings,
     openDesktopUpdate: () => { desktopUpdate.open() },
     reconnect: () => { connection.reconnect() },
@@ -344,11 +357,11 @@ export function apply(ctx: ClientContext): void {
         'web:macos': { code: 'Comma', modifiers: ['primary', 'alt'] },
         'web:windows': { code: 'Comma', modifiers: ['primary', 'alt'] },
       },
-      regions: ['page', 'editable', 'terminal'], modals: [],
+      regions: ['page', 'editable', 'terminal'], modals: ['settings'],
       resolve: ({ modal }) => {
-        if (modal !== null) return { status: 'blocked', reason: 'modal' }
+        if (modal !== null && modal !== 'settings') return { status: 'blocked', reason: 'modal' }
         return { status: 'handled', run: () => {
-          if (ctx.layout.panelInfo.getSnapshot().activePanelId === PANEL_ID) closeSettings(true)
+          if (shellInstance.getSnapshot().open) closeSettings(true)
           else openSettings()
         } }
       },
@@ -368,8 +381,8 @@ export function apply(ctx: ClientContext): void {
     }, SettingsRoot)
     return () => { disposeCommand(); disposeSlot() }
   }))
-  ctx.remoteAccess.whenAccess('settings/describe', () => ctx.slots.inject('main', () => ctx.slots.register({
-    name: 'main', key: PANEL_ID, locale: NS, store: shellStore, inject: shellInjected,
+  ctx.remoteAccess.whenAccess('settings/describe', () => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+    name: 'shell.overlay', id: 'settings-modal', locale: NS, store: shellStore, inject: shellInjected,
     children: {
       'settings.header': { kind: 'single', scope: 'root' },
       'settings.action': { kind: 'list', scope: 'root' },

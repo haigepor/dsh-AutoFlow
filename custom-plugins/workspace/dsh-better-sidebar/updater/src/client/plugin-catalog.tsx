@@ -15,7 +15,7 @@ const text = (value: string | (() => string)) => typeof value === 'function' ? v
 export function PluginListBody({ kind }: { service: BetterSidebarService; kind: PluginKind }) {
   const [query, setQuery] = useState('')
   const [copied, setCopied] = useState<string | null>(null)
-  const timer = useRef<ReturnType<typeof setTimeout>>()
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; clearTimeout(timer.current) } }, [])
   const catalog = kind === 'tab' ? builtinTabPlugins : builtinViewerPlugins

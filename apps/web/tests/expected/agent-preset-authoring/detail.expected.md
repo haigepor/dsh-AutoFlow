@@ -1,0 +1,18 @@
+- button "Agent 预设"
+- heading "PTC 模式" [level=2]
+- button "设为新任务默认"
+- code: ptc
+- text: 内置
+- paragraph: 包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。
+- tablist "预设详情":
+  - tab "模式说明" [selected]
+  - tab "如何使用"
+  - tab "查看配置"
+- tabpanel "模式说明":
+  - paragraph: 新建任务时选择「PTC 模式」，说明输入文件、处理规则和输出格式。代码由 Agent 编写。
+  - heading "怎样调用工具" [level=3]
+  - paragraph: PTC 是 Programmatic Tool Calling，即通过程序调用工具。当前内置预设让 Agent 通过 run_code 编写 TypeScript 程序，使用生成的工具 SDK 发起调用。程序可以组织循环、条件判断、错误处理，以及适合并发执行的调用。
+  - heading "哪些结果交给模型" [level=3]
+  - paragraph: 工具返回的数据先交给程序，经过筛选、计算或合并，再通过输出或返回值交给模型；图片结果会另行附加。程序中的工具调用仍会被记录，也仍受工具权限约束。
+  - heading "与标准模式的区别" [level=3]
+  - paragraph: 两种模式都能编程、批量处理文件。标准模式直接向模型提供各个工具；PTC 让模型用代码组织工具调用。当前 PTC 预设未启用 workflow 工具。速度和 token 用量取决于具体任务与结果处理方式。

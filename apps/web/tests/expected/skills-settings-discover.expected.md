@@ -1,0 +1,14 @@
+- text: 工作区上下文
+- button "选择项目": 全局技能
+- text: 写入位置
+- button "写入位置": <skills-directory>
+- tablist "发现来源":
+  - tab "公共市场" [selected]
+  - tab "GitHub 仓库"
+- tabpanel "公共市场":
+  - button "公共市场": skills.sh
+  - textbox "搜索公共技能":
+    - /placeholder: 搜索技能名称或用途
+  - button "搜索" [disabled]
+  - heading "搜索社区技能" [level=3]
+  - paragraph: 选择市场并输入关键词，查看可安装的技能

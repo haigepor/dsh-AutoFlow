@@ -30,7 +30,7 @@ function mountPage(overrides: Partial<ThemePageState> = {}) {
 
 it('switches modes and palettes directly from cards and persists the remaining menu values', () => {
   const { container, writes } = mountPage()
-  expect(container.querySelectorAll('[data-appearance-settings] > section')).toHaveLength(6)
+  expect(container.querySelectorAll('[data-appearance-settings] section')).toHaveLength(6)
   const modeGroup = screen.getByRole('group', { name: 'Appearance mode' })
   expect(modeGroup.querySelectorAll('button')).toHaveLength(3)
   expect(screen.getByRole('button', { name: 'Dark' }).getAttribute('aria-pressed')).toBe('true')

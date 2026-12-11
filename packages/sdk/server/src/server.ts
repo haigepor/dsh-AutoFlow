@@ -16,7 +16,7 @@ import { queryCommandImages, queryContent } from './query-content.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
 import { admitEncodedImages, type EncodedImageAttachment, type ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
-import { createUserMessage, type ReasoningEffortId, type ContentBlock, type LlmRuntime } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, type ReasoningEffortId, type ServiceTierId, type ContentBlock, type LlmRuntime } from '@deepseek-ai/dsh-llm'
 import type { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import { canonicalClientTimeZone } from '@deepseek-ai/dsh-util-time'
 import type {} from '@deepseek-ai/dsh-working-directory'
@@ -144,6 +144,7 @@ export class HarnessSdkJsonRpcServer {
   private provider = 'deepseek-official'
   private model = 'deepseek-official'
   private reasoningEffort: ReasoningEffortId | undefined
+  private serviceTier: ServiceTierId | undefined
   private maxTokens: number | undefined
   private llmFiber: { dispose(): Promise<void> } | undefined
   private authFiber: { dispose(): Promise<void> } | undefined
@@ -291,6 +292,10 @@ export class HarnessSdkJsonRpcServer {
       && (typeof params.reasoningEffort !== 'string' || params.reasoningEffort.length === 0)) {
       throw new TypeError('initialize reasoningEffort must be a non-empty string')
     }
+    if (params.serviceTier !== undefined
+      && (typeof params.serviceTier !== 'string' || params.serviceTier.length === 0)) {
+      throw new TypeError('initialize serviceTier must be a non-empty string')
+    }
     if (params.maxTokens !== undefined
       && (!Number.isSafeInteger(params.maxTokens) || params.maxTokens <= 0)) {
       throw new TypeError('initialize maxTokens must be a positive safe integer')
@@ -301,6 +306,9 @@ export class HarnessSdkJsonRpcServer {
     const reasoningEffort = params.reasoningEffort === undefined
       ? undefined
       : brandString<ReasoningEffortId>(params.reasoningEffort)
+    const serviceTier = params.serviceTier === undefined
+      ? undefined
+      : brandString<ServiceTierId>(params.serviceTier)
     if (!this.hasAdapterFor(provider)) {
       if (provider !== 'deepseek-official') throw new Error(`no adapter registered for provider "${provider}"`)
       // The route requires the DeepSeek authentication service; a composition without one gets it with the fallback route.
@@ -321,6 +329,7 @@ export class HarnessSdkJsonRpcServer {
       provider,
       model,
       ...reasoningEffort === undefined ? {} : { reasoningEffort },
+      ...serviceTier === undefined ? {} : { serviceTier },
       ...params.maxTokens === undefined ? {} : { maxTokens: params.maxTokens },
     })
     await this.awaitStartup()
@@ -328,6 +337,7 @@ export class HarnessSdkJsonRpcServer {
     this.provider = provider
     this.model = model
     this.reasoningEffort = reasoningEffort
+    this.serviceTier = serviceTier
     this.maxTokens = params.maxTokens
     this.approvalRequests = params.approvalRequests === true
     this.userQuestions.enabled = params.capabilities?.userQuestions === true
@@ -722,6 +732,7 @@ export class HarnessSdkJsonRpcServer {
       provider: this.provider,
       model: this.model,
       ...this.reasoningEffort === undefined ? {} : { reasoningEffort: this.reasoningEffort },
+      ...this.serviceTier === undefined ? {} : { serviceTier: this.serviceTier },
       ...this.maxTokens === undefined ? {} : { maxTokens: this.maxTokens },
     }
     // The header records the canonical spelling of the configured directory; see SessionHeader.cwd.
@@ -737,10 +748,13 @@ export class HarnessSdkJsonRpcServer {
         }
         const previous = agent.model.current()
         const selection = { ...agentOptions }
-        if (selection.reasoningEffort === undefined && previous !== undefined
-          && previous.provider === selection.provider && previous.model === selection.model
-          && previous.reasoningEffort !== undefined) {
-          selection.reasoningEffort = previous.reasoningEffort
+        if (previous !== undefined && previous.provider === selection.provider && previous.model === selection.model) {
+          if (selection.reasoningEffort === undefined && previous.reasoningEffort !== undefined) {
+            selection.reasoningEffort = previous.reasoningEffort
+          }
+          if (selection.serviceTier === undefined && previous.serviceTier !== undefined) {
+            selection.serviceTier = previous.serviceTier
+          }
         }
         agent.model.select(selection)
       },

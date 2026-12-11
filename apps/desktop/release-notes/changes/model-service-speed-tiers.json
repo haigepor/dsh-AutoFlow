@@ -1,0 +1,8 @@
+{
+  "category": "features",
+  "text": {
+    "en": "Models can expose supported service speed tiers. A session can choose a tier or follow the model default, and the selection is restored with the session.",
+    "zh-CN": "模型可提供其支持的服务速度档位，会话可单独选择或跟随模型默认值，并在恢复会话时保留选择。"
+  },
+  "id": "model-service-speed-tiers"
+}

@@ -46,7 +46,8 @@
   font-family: inherit;
   font-size: 14px;
   height: 32px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-radius-pill);
+  corner-shape: round;
   color: var(--dsw-alias-label-secondary);
   font-weight: 500;
   line-height: 20px;
@@ -59,8 +60,7 @@
   }
 }
 
-/* Rail trigger: the same 36x36 box and 12px rounding as the other rail
-   controls. */
+/* Rail trigger shares the navigation's round 36px control. */
 .trigger.rail {
   flex: none;
   width: 36px;
@@ -71,7 +71,8 @@
   padding: 0;
   border-inline: 0;
   background-clip: border-box;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-radius-pill);
+  corner-shape: round;
 }
 
 .triggerLabel {

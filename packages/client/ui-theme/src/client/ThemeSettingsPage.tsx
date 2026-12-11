@@ -69,7 +69,10 @@ function AppearanceRow<Value extends string | number>({ id, title, description, 
       }}
       anchor={<button type="button" className={css.selector} aria-labelledby={id}
         aria-haspopup="menu" aria-expanded={open} onClick={() => { setOpen(value => !value) }}>
-        <span>{label}</span><IconChevronDownOutlineRegular className={css.chevron} size={14} />
+        <span className={css.selectorLabel}>
+          {typeof label === 'string' ? <span className={css.selectorText}>{label}</span> : label}
+        </span>
+        <IconChevronDownOutlineRegular className={css.chevron} size={14} />
       </button>}
     />
   </section>
@@ -80,7 +83,7 @@ function LoaderOption({ value, t }: { value: SessionLoaderStyle; t: ThemeSetting
   return (
     <span className={css.loaderOption}>
       <StateDot state="ongoing" loader={value} />
-      <span>{t(`preset.sessionLoader.${value}`)}</span>
+      <span className={css.selectorText}>{t(`preset.sessionLoader.${value}`)}</span>
     </span>
   )
 }
@@ -102,57 +105,62 @@ export function ThemeSettingsPage({
 
   return <div className={css.section} data-appearance-settings>
     <header className={css.header} data-settings-page-header>
-      <h1 className={css.heading}>{t('preset.pageTitle')}</h1>
+      <h1 className={css.heading}>{t('page.title')}</h1>
       <button type="button" className={css.resetButton} onClick={resetAppearance}>
         <IconRefreshOutlineRegular size={14} />{t('preset.reset')}
       </button>
     </header>
-    <section className={css.row} aria-labelledby="appearance-mode-heading">
-      <div className={css.rowText}>
-        <h2 id="appearance-mode-heading" className={css.rowTitle}>{t('preset.modeHeading')}</h2>
-        <p className={css.description}>{t('mode.description')}</p>
-      </div>
-      <div className={css.modeCards} role="group" aria-labelledby="appearance-mode-heading">
-        {MODES.map((mode) => {
-          const Icon = mode === 'system' ? IconFollowsystemOutlineRegular
-            : mode === 'light' ? IconLightOutlineRegular : IconDarkOutlineRegular
-          return <button key={mode} type="button" className={css.modeCard}
-            aria-pressed={state.preference === mode} onClick={() => { setTheme(mode) }}>
-            <Icon size={18} aria-hidden="true" /><span>{t(`preset.mode.${mode}.label`)}</span>
-          </button>
-        })}
-      </div>
-    </section>
-    <section className={css.row} aria-labelledby="appearance-palette-heading">
-      <div className={css.rowText}>
-        <h2 id="appearance-palette-heading" className={css.rowTitle}>{t('preset.colorHeading')}</h2>
-        <p className={css.description}>{state.legacyAccent ? t('preset.theme.custom.label') : t('preset.paletteDescription')}</p>
-      </div>
-      <div className={`${css.modeCards} ${css.paletteCards}`} role="group" aria-labelledby="appearance-palette-heading">
-        {THEME_SETS.map(themeSet => <button key={themeSet} type="button" className={css.modeCard}
-          aria-pressed={state.themeSet === themeSet && !state.legacyAccent} onClick={() => { setThemeSet(themeSet) }}>
-          <PalettePreview palette={themeSet} />
-          <span>{t(`preset.theme.${themeSet}.label`)}</span>
-        </button>)}
-      </div>
-    </section>
-    <AppearanceRow id="appearance-font-heading" title={t('preset.fontHeading')} description={t('font.description')}
-      label={<span className={css.fontSample} data-font={state.fontFamily}>{t(`preset.font.${state.fontFamily}.label`)}</span>}
-      selected={state.fontFamily}
-      options={fonts.map(value => ({ value,
-        label: <span className={css.fontSample} data-font={value}>{t(`preset.font.${value}.label`)}</span>,
-      }))} onSelect={setFontFamily} />
-    <FontSettingsGroup useDocumentPortal={useDocumentPortal} useDocumentViewport={useDocumentViewport}
-      useTheme={useTheme} t={t} useStore={useStore} setFontSize={setRoleFontSize} setFontFamily={setRoleFontFamily} />
-    <AppearanceRow id="appearance-radius-heading" title={t('preset.radiusHeading')} description={t('corners.description')}
-      label={t(`preset.radius.${radius}.label`)} selected={radius}
-      options={RADII.map(value => ({ value, label: t(`preset.radius.${value}.label`) }))} onSelect={setCorners} />
-    <AppearanceRow id="appearance-motion-heading" title={t('preset.motionHeading')} description={t('preset.motionDescription')}
-      label={t(`preset.motion.${state.glideDuration}`)} selected={state.glideDuration}
-      options={GLIDE_DURATIONS.map(value => ({ value, label: t(`preset.motion.${value}`) }))} onSelect={setGlideDuration} />
-    <AppearanceRow id="appearance-loader-heading" title={t('preset.sessionLoaderHeading')} description={t('preset.sessionLoaderDescription')}
-      label={<LoaderOption value={state.sessionLoader} t={t} />} selected={state.sessionLoader}
-      options={SESSION_LOADER_STYLES.map(value => ({ value, label: <LoaderOption value={value} t={t} /> }))}
-      onSelect={setSessionLoader} />
+    <div className={css.sheet} data-settings-content>
+      <section className={css.row} aria-labelledby="appearance-mode-heading">
+        <div className={css.rowText}>
+          <h2 id="appearance-mode-heading" className={css.rowTitle}>{t('preset.modeHeading')}</h2>
+          <p className={css.description}>{t('mode.description')}</p>
+        </div>
+        <div className={css.modeCards} role="group" aria-labelledby="appearance-mode-heading">
+          {MODES.map((mode) => {
+            const Icon = mode === 'system' ? IconFollowsystemOutlineRegular
+              : mode === 'light' ? IconLightOutlineRegular : IconDarkOutlineRegular
+            return <button key={mode} type="button" className={css.modeCard}
+              aria-pressed={state.preference === mode} onClick={() => { setTheme(mode) }}>
+              <Icon size={18} aria-hidden="true" /><span>{t(`preset.mode.${mode}.label`)}</span>
+            </button>
+          })}
+        </div>
+      </section>
+      <section className={css.row} aria-labelledby="appearance-palette-heading">
+        <div className={css.rowText}>
+          <h2 id="appearance-palette-heading" className={css.rowTitle}>{t('preset.colorHeading')}</h2>
+          <p className={css.description}>{state.legacyAccent ? t('preset.theme.custom.label') : t('preset.paletteDescription')}</p>
+        </div>
+        <div className={`${css.modeCards} ${css.paletteCards}`} role="group" aria-labelledby="appearance-palette-heading">
+          {THEME_SETS.map(themeSet => <button key={themeSet} type="button" className={`${css.modeCard} ${css.paletteCard}`}
+            aria-pressed={state.themeSet === themeSet && !state.legacyAccent} onClick={() => { setThemeSet(themeSet) }}>
+            <span className={css.paletteFrame}><PalettePreview palette={themeSet} /></span>
+            <span className={css.paletteMeta}>
+              <span className={css.paletteDot} data-preview-palette={themeSet} aria-hidden="true" />
+              <span>{t(`preset.theme.${themeSet}.label`)}</span>
+            </span>
+          </button>)}
+        </div>
+      </section>
+      <AppearanceRow id="appearance-font-heading" title={t('preset.fontHeading')} description={t('font.description')}
+        label={<span className={css.fontSample} data-font={state.fontFamily}>{t(`preset.font.${state.fontFamily}.label`)}</span>}
+        selected={state.fontFamily}
+        options={fonts.map(value => ({ value,
+          label: <span className={css.fontSample} data-font={value}>{t(`preset.font.${value}.label`)}</span>,
+        }))} onSelect={setFontFamily} />
+      <FontSettingsGroup useDocumentPortal={useDocumentPortal} useDocumentViewport={useDocumentViewport}
+        useTheme={useTheme} t={t} useStore={useStore} setFontSize={setRoleFontSize} setFontFamily={setRoleFontFamily} />
+      <AppearanceRow id="appearance-radius-heading" title={t('preset.radiusHeading')} description={t('corners.description')}
+        label={t(`preset.radius.${radius}.label`)} selected={radius}
+        options={RADII.map(value => ({ value, label: t(`preset.radius.${value}.label`) }))} onSelect={setCorners} />
+      <AppearanceRow id="appearance-motion-heading" title={t('preset.motionHeading')} description={t('preset.motionDescription')}
+        label={t(`preset.motion.${state.glideDuration}`)} selected={state.glideDuration}
+        options={GLIDE_DURATIONS.map(value => ({ value, label: t(`preset.motion.${value}`) }))} onSelect={setGlideDuration} />
+      <AppearanceRow id="appearance-loader-heading" title={t('preset.sessionLoaderHeading')} description={t('preset.sessionLoaderDescription')}
+        label={<LoaderOption value={state.sessionLoader} t={t} />} selected={state.sessionLoader}
+        options={SESSION_LOADER_STYLES.map(value => ({ value, label: <LoaderOption value={value} t={t} /> }))}
+        onSelect={setSessionLoader} />
+    </div>
   </div>
 }

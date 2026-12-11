@@ -22,6 +22,8 @@ export interface ModelDirectoryState {
   current: ModelSelection | null
   /** Saved effort caption retained when the selected model is unavailable. */
   retainedEffort?: string
+  /** Saved service-tier caption retained when the selected model is unavailable. */
+  retainedServiceTier?: string
   /** Whether the current selection is present in the available catalog; null while unresolved. */
   routable: boolean | null
   /** Successfully loaded provider groups (last good load). */
@@ -172,10 +174,15 @@ export class ModelDirectory {
     const effort = intended?.reasoningEffort ?? reasoning?.defaultEffort
     const retainedEffort = effort === undefined ? undefined
       : reasoning?.efforts.find(level => level.id === effort)?.name ?? effort
+    const serviceTiers = intended === undefined ? undefined : this.catalog.serviceTiersFor(intended)
+    const speed = intended?.serviceTier ?? serviceTiers?.defaultTier
+    const retainedServiceTier = speed === undefined ? undefined
+      : serviceTiers?.tiers.find(tier => tier.id === speed)?.name ?? speed
     if (catalog.status !== 'ready' || catalog.value === null || projected === undefined) {
       this.store.set({
         current: catalog.value === null ? null : this.store.getSnapshot().current,
         ...retainedEffort === undefined ? {} : { retainedEffort },
+        ...retainedServiceTier === undefined ? {} : { retainedServiceTier },
         routable: null,
         groups: catalog.value?.groups ?? [],
         failures: catalog.value?.failures ?? [],
@@ -191,6 +198,7 @@ export class ModelDirectory {
     this.store.set({
       current: selection ?? null,
       ...retainedEffort === undefined ? {} : { retainedEffort },
+      ...retainedServiceTier === undefined ? {} : { retainedServiceTier },
       routable,
       groups: catalog.value.groups,
       failures: catalog.value.failures,

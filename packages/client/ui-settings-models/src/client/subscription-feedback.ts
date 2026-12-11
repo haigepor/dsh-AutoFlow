@@ -11,4 +11,12 @@ export const subscriptionFeedback: Readonly<Record<string, ModelsKey>> = {
   MODELS_SAVED: 'subscriptionNoticeModelsSaved', MODEL_NOT_AVAILABLE: 'subscriptionModelError', INVALID_IMAGE_MODEL: 'subscriptionModelError',
   CATALOG_UPDATE_REQUIRED: 'subscriptionCatalogUpgrade',
   QUOTA_REFRESH_FAILED: 'subscriptionQuotaFailed',
+  RESET_APPLIED: 'subscriptionResetApplied',
+  RESET_NOTHING_TO_RESET: 'subscriptionResetNothing',
+  RESET_NO_CREDIT: 'subscriptionResetNoCredit',
+  RESET_ALREADY_REDEEMED: 'subscriptionResetAlreadyRedeemed',
+  RESET_HTTP_FAILED: 'subscriptionResetFailed',
+  RESET_STORAGE_FAILED: 'subscriptionResetStorageFailed',
+  RESET_CREDITS_READ_FAILED: 'subscriptionResetFailed',
+  RESET_INVALID_RESPONSE: 'subscriptionErrorInvalid',
 }

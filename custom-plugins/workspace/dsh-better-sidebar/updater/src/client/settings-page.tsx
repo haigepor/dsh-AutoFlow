@@ -103,12 +103,12 @@ export function SidebarSettingsPage({ store, service, t }: SideCardSectionProps 
         : text('description' in item ? item.description : undefined)
     return <div className="bs-settings-feature" key={item.id} data-enabled={enabled}>
       <span className="bs-settings-icon" aria-hidden="true">{icon}</span>
-      <div className="bs-settings-feature-copy"><span className="bs-settings-title">{name}</span><span className="bs-settings-description">{desc}</span></div>
-      <div className="bs-settings-feature-actions">
+      <div className="bs-settings-feature-copy"><h3 className="bs-settings-title">{name}</h3><p className="bs-settings-description">{desc}</p></div>
+      <div className="bs-settings-feature-actions" data-empty={!configured(item) && !(kind === 'tab' && 'hidden' in item && item.hidden) || undefined}>
         {kind === 'tab' && 'hidden' in item && item.hidden && <small className="bs-settings-on-demand">{t('settingsOnDemand')}</small>}
-        {configured(item) && <Button variant="outline" className="bs-settings-outline bs-settings-configure" disabled={!view.ready} aria-label={`${name} ${t('settingsConfigure')}`} onClick={() => setSettingsFor({ kind, id: item.id })}>{t('settingsConfigure')}</Button>}
-        <Toggle label={name} checked={enabled} disabled={!view.ready} onChange={next => { void write(current => ({ [map]: { ...current[map], [item.id]: next } })) }} />
+        {configured(item) && <Button variant="ghost" size="sm" className="bs-settings-configure" disabled={!view.ready} aria-label={`${name} ${t('settingsConfigure')}`} onClick={() => setSettingsFor({ kind, id: item.id })}>{t('settingsConfigure')}<IconChevronRightOutlineRegular size={12} /></Button>}
       </div>
+      <Toggle label={name} checked={enabled} disabled={!view.ready} onChange={next => { void write(current => ({ [map]: { ...current[map], [item.id]: next } })) }} />
     </div>
   }
   const behavior = (key: 'agentOpenTools' | 'mobileNoAutoOpen' | 'mobileDefaultTree', label: string, description: string) => <div className="bs-settings-behavior-row">
@@ -117,17 +117,21 @@ export function SidebarSettingsPage({ store, service, t }: SideCardSectionProps 
   </div>
   return <div className="bs-settings" data-better-sidebar-settings="local">
     <style>{styles}</style>
-    <header className="bs-settings-header">
-      <h1>{t('settingsPageTitle')}</h1>
-      <div className="bs-settings-header-meta"><span className="bs-settings-version">v{service.version}</span><span className="bs-settings-save-state" role="status">{view.error ? '' : t(view.loading ? 'settingsLoading' : view.pending ? 'settingsSaving' : 'settingsAutoSave')}</span></div>
+    <header className="bs-settings-header" data-settings-page-header>
+      <div className="bs-settings-header-title">
+        <h1>{t('settingsPageTitle')}</h1>
+        <span className="bs-settings-version">v{service.version}</span>
+      </div>
+      <span className="bs-settings-save-state" role="status">{view.error ? '' : t(view.loading ? 'settingsLoading' : view.pending ? 'settingsSaving' : 'settingsAutoSave')}</span>
     </header>
+    <p className="bs-settings-intro">{t('settingsPageIntro')}</p>
     {view.error && <div className="bs-settings-feedback" role="alert"><span>{t('settingsSaveFailed')}</span><Button size="sm" variant="outline" disabled={view.loading || view.pending > 0} onClick={() => { void writer.current?.load() }}>{t('settingsReload')}</Button></div>}
     <section className="bs-settings-section" aria-label={t('settingsTabs')}>
-      <div className="bs-settings-heading"><h2>{t('settingsTabs')} <small>{tabs.length}</small></h2><Button className="bs-settings-outline" variant="outline" onClick={() => setAdd('tab')}>{t('settingsAdd')}</Button></div>
+      <div className="bs-settings-heading"><h2>{t('settingsTabs')} <small>{tabs.length}</small></h2><Button size="sm" className="bs-settings-outline" variant="outline" onClick={() => setAdd('tab')}>{t('settingsAdd')}</Button></div>
       <div className="bs-settings-list">{tabs.map(item => row(item, 'tab'))}</div>
     </section>
     <section className="bs-settings-section" aria-label={t('settingsViewers')}>
-      <div className="bs-settings-heading"><h2>{t('settingsViewers')} <small>{viewers.length}</small></h2><Button className="bs-settings-outline" variant="outline" onClick={() => setAdd('viewer')}>{t('settingsAdd')}</Button></div>
+      <div className="bs-settings-heading"><h2>{t('settingsViewers')} <small>{viewers.length}</small></h2><Button size="sm" className="bs-settings-outline" variant="outline" onClick={() => setAdd('viewer')}>{t('settingsAdd')}</Button></div>
       <div className="bs-settings-list">{viewers.map(item => row(item, 'viewer'))}</div>
     </section>
     <section className="bs-settings-section" aria-label={t('settingsBehavior')}>
@@ -141,7 +145,7 @@ export function SidebarSettingsPage({ store, service, t }: SideCardSectionProps 
     {feature && settingsFor && <SettingsDialog onClose={() => setSettingsFor(null)} title={title(feature)} description={t('settingsFeatureHint')}
       icon={settingsIcon(settingsFor.kind, feature.id)} closeLabel={upstreamT('close')} doneLabel={upstreamT('settingsDone')}
       feedback={t(view.error ? 'settingsSaveFailed' : view.pending ? 'settingsSaving' : 'settingsAutoSave')} error={Boolean(view.error)}>
-      <SettingsBody editor={settingsFor.kind === 'tab' && feature.id === 'editor'} feature={feature} prefs={prefs} store={store} service={service}
+      <SettingsBody editor={settingsFor.kind === 'tab' && feature.id === 'editor'} labels={{ opening: t('settingsFilesOpening'), exclusions: t('settingsFilesExclusions'), editors: t('settingsFilesEditors'), details: t('settingsDetails'), template: t('settingsEditorUrl') }} feature={feature} prefs={prefs} store={store} service={service}
         onToggle={(toggle, value) => pref(toggle.key, value)} onCommit={(toggle, raw) => commit(toggle, raw)} onSelectValue={(toggle, value) => pref(toggle.key, value)} onPatterns={(toggle, value) => pref(toggle.key, value)}
         onPluginToggle={(toggle, value) => pluginPref(toggle.key, value)} onPluginCommit={(toggle, raw) => commit(toggle, raw, true)} onPluginSelectValue={(toggle, value) => pluginPref(toggle.key, value)} onPluginPatterns={(toggle, value) => pluginPref(toggle.key, value)} onPluginWrite={pluginPref} onClose={() => setSettingsFor(null)} />
     </SettingsDialog>}

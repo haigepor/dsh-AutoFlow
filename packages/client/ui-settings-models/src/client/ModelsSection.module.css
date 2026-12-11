@@ -1469,40 +1469,74 @@ select.input {
 .providerDialogForm [data-provider-disclosure]:hover { background: transparent; color: var(--dsw-alias-label-primary); }
 }
 .providerDialogForm .modelCatalog { padding-top: 20px; border-top: 1px solid var(--dsw-alias-border-l3); }
-.singleModelForm { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.singleModelForm { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .singleFormSection, .providerFormSection { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.singleFormSection + .singleFormSection { padding-top: 20px; border-top: 1px solid var(--dsw-alias-border-l3); }
 .singleFormSection h3, .providerFormSection h3 { margin: 0; color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 20px; font-weight: 500; }
-.singleFormGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.singleModelForm .singleFormSection { gap: 16px; }
-.singleModelForm .singleFormSection h3 { font-size: 14px; line-height: 22px; }
-.singleModelForm .modelIdentityField, .singleModelForm .modelField, .singleModelForm .modelReasoningCell { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.singleModelForm .modelMobileLabel, .singleModelForm .modelFieldLabel, .modelLabelContent { display: flex; align-items: center; gap: 8px; }
-.singleModelForm .modelMobileLabel, .singleModelForm .modelFieldLabel { margin: 0; padding: 0; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 22px; font-weight: 500; }
-.singleModelForm .modelTextInput { box-sizing: border-box; display: flex; gap: 10px; width: 100%; height: 42px; padding-inline: 12px; border-width: 1px; border-color: var(--dsw-alias-border-l3); background: var(--dsw-alias-bg-layer-1); }
-.singleModelForm .modelTextInput > span { flex: none; color: var(--dsw-alias-label-secondary); }
-.singleModelForm .modelTextInput > input { height: 100%; padding: 0; font-size: 14px; line-height: 22px; }
-.singleModelForm .modelTextInput:focus-within { border-color: var(--dsw-alias-state-business-primary); }
-.singleModelForm .modelIdentityField .input { border-color: var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }
-.singleModelForm .modelIdentityField .input:focus { border-color: var(--dsw-alias-state-business-primary); }
-.singleModelForm .modelReasoningCell { grid-column: auto; grid-row: auto; width: min(320px, 100%); }
-.singleModelForm .reasoningTrigger { gap: 10px; height: 42px; min-height: 42px; padding-inline: 12px; border-width: 1px; border-color: var(--dsw-alias-border-l3); font-size: 14px; }
+.singleFormGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.singleModelForm > .singleFormSection { gap: 12px; padding: 0; border: 0; background: transparent; }
+.singleModelForm .singleFormSection > h3 { padding: 0; font-size: 13px; line-height: 20px; font-weight: 500; }
+.singleModelForm .singleFormGrid { padding: 0; background: transparent; }
+.singleModelForm .modelIdentityField, .singleModelForm .modelField, .singleModelForm .modelReasoningCell { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.singleModelForm .singleFormGrid > .modelIdentityField { grid-area: auto; }
+.singleModelForm .modelMobileLabel, .singleModelForm .modelFieldLabel, .modelLabelContent { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.singleModelForm .modelMobileLabel, .singleModelForm .modelFieldLabel { margin: 0; padding: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; font-weight: 400; }
+.singleModelForm .modelTextInput { box-sizing: border-box; display: flex; gap: 8px; width: 100%; height: 40px; padding-inline: 12px; border: 0; border-radius: var(--dsh-settings-r-control, var(--dsw-radius-md)); background: var(--dsh-settings-control, var(--dsw-alias-bg-module-platform)); }
+.singleModelForm .modelTextInput > span { flex: none; color: var(--dsw-alias-label-tertiary); }
+.singleModelForm .modelTextInput > input { height: 100%; padding: 0; font-size: 13px; line-height: 20px; }
+.singleModelForm .modelTextInput:focus-within { box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); }
+.singleModelForm .modelIdentityField .input { border-color: transparent; background: var(--dsh-settings-control, var(--dsw-alias-bg-module-platform)); }
+.singleModelForm .modelReasoningCell { grid-column: auto; grid-row: auto; box-sizing: border-box; width: min(280px, 100%); padding: 0; background: transparent; }
+.singleModelForm .reasoningTrigger { gap: 8px; height: 40px; min-height: 40px; padding-inline: 12px; border: 0; border-radius: var(--dsh-settings-r-control, var(--dsw-radius-md)); background: var(--dsh-settings-control, var(--dsw-alias-bg-module-platform)); font-size: 13px; line-height: 20px; }
 .singleModelForm .reasoningTrigger > span { flex: 1; text-align: left; }
-.singleModelForm .reasoningTrigger > svg { flex: none; color: var(--dsw-alias-label-secondary); }
-.singleModelForm .capacityControl { gap: 10px; height: 42px; padding-inline-start: 12px; border-width: 1px; border-color: var(--dsw-alias-border-l3); }
-.singleModelForm .capacityControl > svg { flex: none; color: var(--dsw-alias-label-secondary); }
-.singleModelForm .capacityControl .input { height: 100%; padding: 0; font-size: 14px; line-height: 22px; }
-.singleModelForm .capacityControl:focus-within { border-color: var(--dsw-alias-state-business-primary); }
-.singleModelForm .capacityMenuButton { width: 36px; min-height: 36px; }
+.singleModelForm .reasoningTrigger > svg { flex: none; color: inherit; }
+.singleModelForm .capacityControl { gap: 8px; height: 40px; padding-inline-start: 12px; border: 0; border-radius: var(--dsh-settings-r-control, var(--dsw-radius-md)); background: var(--dsh-settings-control, var(--dsw-alias-bg-module-platform)); }
+.singleModelForm .capacityControl > svg { flex: none; color: var(--dsw-alias-label-tertiary); }
+.singleModelForm .capacityControl .input { height: 100%; padding: 0; font-size: 13px; line-height: 20px; }
+.singleModelForm .capacityControl:focus-within { box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); }
+.singleModelForm .capacityMenuButton { width: 36px; min-height: 36px; border-radius: var(--dsh-settings-r-control, var(--dsw-radius-md)); }
+.singleModelForm .modelInputTypes { box-sizing: border-box; margin-top: 4px; padding: 0; border: 0; background: transparent; }
 .singleModelForm .modelInputTypes legend { margin-bottom: 8px; }
 .singleModelForm .modelInputChoices { gap: 8px; }
-.singleModelForm .modelInputChoices .modelChoice { height: 36px; min-height: 36px; padding-inline: 10px; }
-.singleModelForm .reasoningChip, .singleModelForm .reasoningAddLevel { min-height: 36px; }
-.singleModelForm .reasoningMapping .input { height: 42px; font-size: 14px; }
-.singleModelForm .modelReasoningCapabilities { padding-top: 0; border-top: none; }
+.singleModelForm label.modelChoice { box-sizing: border-box; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; height: auto; min-height: 36px; padding: 7px 12px; border: 0; border-radius: var(--dsh-settings-r-pill, 999px); corner-shape: round; background: var(--dsh-settings-control, var(--dsw-alias-bg-module-platform)); color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 20px; }
+.singleModelForm label.modelChoice:has(input:checked) { border-color: var(--dsw-alias-border-l3); background: var(--dsw-alias-button-ghost-active-fill); }
+.singleModelForm label.modelChoice:has(input:disabled) { cursor: default; opacity: 0.55; }
+.singleModelForm label.modelChoice > span:first-child { display: inline-flex; position: relative; flex: none; }
+.singleModelForm label.modelChoice > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.singleModelForm label.modelChoice input { appearance: none; box-sizing: border-box; position: relative; flex: none; width: 16px; height: 16px; margin: 0; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 4px; background: var(--dsw-alias-bg-layer-1); }
+.singleModelForm label.modelChoice input:checked { border-color: var(--dsw-alias-button-primary-fill); background: var(--dsw-alias-button-primary-fill); }
+.singleModelForm label.modelChoice input:checked::after { content: ''; position: absolute; left: 4px; top: 1px; width: 5px; height: 9px; border-right: 2px solid var(--dsw-alias-label-primary-foreground); border-bottom: 2px solid var(--dsw-alias-label-primary-foreground); transform: rotate(45deg); }
+.singleModelForm label.modelChoice input + span { display: none; }
+.singleModelForm label.modelChoice input:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
+.singleModelForm .reasoningChip, .singleModelForm .reasoningAddLevel { min-height: 34px; border: 0; border-radius: var(--dsh-settings-r-pill, 999px); corner-shape: round; background: var(--dsh-settings-control, var(--dsw-alias-bg-module-platform)); }
+.singleModelForm .reasoningChip[aria-pressed='true'] { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-button-ghost-active-fill); }
+.singleModelForm .reasoningMapping .input { height: 40px; border: 0; border-radius: var(--dsh-settings-r-control, var(--dsw-radius-md)); background: var(--dsh-settings-control, var(--dsw-alias-bg-module-platform)); font-size: 13px; line-height: 20px; }
+.singleModelForm .modelReasoningCapabilities { padding: 0; border: 0; background: transparent; }
+.modelCapabilityGroup { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding-top: 4px; }
+.modelCapabilityGroup h4 { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; font-weight: 400; }
+.modelCapabilityRow { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
+.modelCapabilityRow .modelChoice { min-height: 32px; font-size: 13px; line-height: 20px; }
+.modelCapabilityRow > button { flex: none; margin-inline-start: auto; }
+.modelServiceTierDefault { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding-top: 2px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; }
+.modelServiceTierDefault > [role='tablist'] { width: fit-content; max-width: 100%; overflow-x: auto; border: 0; border-radius: var(--dsh-settings-r-pill, 999px); corner-shape: round; background: var(--dsh-settings-control, var(--dsw-alias-bg-module-platform)); }
+.modelServiceTierDefault > [role='tablist'] > span[aria-hidden='true'] { border: 0; border-radius: var(--dsh-settings-r-pill, 999px); corner-shape: round; background: var(--dsh-settings-segment, var(--dsw-alias-button-elevated-fill)); transition: none; }
+.modelServiceTierDefault [role='tab'] { border-radius: var(--dsh-settings-r-pill, 999px); corner-shape: round; font-size: 12px; font-weight: 500; white-space: nowrap; transition: none; }
+.detail[data-model-editor='true'] .providerDetail { gap: 0; overflow: hidden; }
+.detail[data-model-editor='true'] .editor[data-pinned='true'] { gap: 0; overflow: hidden; }
+.detail[data-model-editor='true'] .editorScroll { padding: 2px 4px 20px 2px; }
+.detail[data-model-editor='true'] .editorFooter { flex: none; gap: 8px; padding-block: 14px; border-top: 0.5px solid var(--dsh-settings-hairline, var(--dsw-alias-border-l2)); }
+.detail[data-model-editor='true'] .editorActions { flex-wrap: wrap; margin: 0; padding: 0; }
 .detail[data-model-editor='true'] .customized { padding: 0; border: 0; }
 .detail[data-model-editor='true'] .customizedBody, .detail[data-model-editor='true'] .modelCatalog { padding-top: 0; }
 .detail[data-model-editor='true'] .modelList { padding: 0; border: 0; border-radius: 0; background: transparent; }
+@media (forced-colors: active) {
+  .singleModelForm label.modelChoice input { appearance: auto; }
+  .singleModelForm label.modelChoice input:checked::after { content: none; }
+}
+@media (pointer: coarse) {
+  .singleModelForm .modelTextInput > input,
+  .singleModelForm .capacityControl .input,
+  .singleModelForm .reasoningMapping .input { font-size: 16px; }
+}
 .providerFormSection + .providerFormSection { padding-top: 18px; border-top: 1px solid var(--dsw-alias-border-l3); }
 .detail[data-model-editor='false'] .addCard,
 .detail[data-model-editor='false'] .addPanel,
@@ -1523,7 +1557,7 @@ select.input {
 .customizedSummary[aria-expanded='true']::before {
   transform: rotate(45deg) translate(-1px, -1px);
 }
-.customizedSummary:focus-visible { outline: 2px solid var(--dsw-focus-ring-color); outline-offset: 2px; }
+.customizedSummary:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
 .disclosure { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 250ms var(--ds-ease-in-out), opacity 250ms ease; }
 .disclosure[data-open='true'] { grid-template-rows: 1fr; opacity: 1; }
 .disclosureClip { min-height: 0; overflow: hidden; }
@@ -1628,7 +1662,7 @@ select.input {
 }
 
 .modelDragHandle:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
 }
 
@@ -1738,7 +1772,7 @@ select.input {
 .capacityMenuButton:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 }
 .capacityMenuButton:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 2px;
 }
 .capacityMenuButton:disabled { cursor: default; opacity: 0.6; }
@@ -1778,7 +1812,7 @@ select.input {
   .modelAdvanced { grid-template-columns: minmax(0, 1fr); }
 }
 .reasoningChip:focus-visible, .reasoningAdvancedToggle:focus-visible, .reasoningAddLevel:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color); outline-offset: 2px;
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px;
 }
 
 .modelInputChoices .modelChoice {

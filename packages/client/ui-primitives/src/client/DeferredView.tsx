@@ -1,12 +1,12 @@
 /** Package-local view loading with localized failure recovery and unmount ownership. */
-import { createElement, useEffect, useState, type ComponentType, type ReactNode } from 'react'
+import { createElement, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { Button } from './Button.tsx'
 import { StateDot } from './StateDot.tsx'
 import css from './DeferredView.module.css'
 
 /** A deferred component, its current props, and carrier-owned localized feedback. */
 export interface DeferredViewProps<P extends object> {
-  /** Stable loader; called when mounted and again after an explicit retry. */
+  /** Stable loader; called for an unresolved mount or an explicit retry. */
   readonly load: () => Promise<ComponentType<P>>
   readonly viewProps: P
   readonly loadingLabel: string
@@ -31,30 +31,37 @@ function assertNever(value: never): never {
  */
 export function DeferredView<P extends object>({ load, viewProps, loadingLabel, errorLabel, retryLabel }: DeferredViewProps<P>): ReactNode {
   const [attempt, setAttempt] = useState(0)
-  const [state, setState] = useState<ViewState<P>>({ status: 'loading' })
+  const [state, setState] = useState<ViewState<P> & { load: typeof load; attempt: number }>({ status: 'loading', load, attempt })
+  const settled = useRef<{ load: typeof load; attempt: number } | undefined>(undefined)
   useEffect(() => {
+    if (settled.current?.load === load && settled.current.attempt === attempt) return
+    settled.current = undefined
     let cancelled = false
-    setState({ status: 'loading' })
+    setState({ status: 'loading', load, attempt })
     void Promise.resolve().then(load).then((component) => {
-      if (!cancelled) setState({ status: 'ready', component })
+      if (cancelled) return
+      settled.current = { load, attempt }
+      setState({ status: 'ready', component, load, attempt })
     }, (error: unknown) => {
       if (cancelled) return
+      settled.current = { load, attempt }
       console.error(error)
-      setState({ status: 'failed' })
+      setState({ status: 'failed', load, attempt })
     })
     return () => { cancelled = true }
   }, [load, attempt])
 
-  switch (state.status) {
+  const current = state.load === load && state.attempt === attempt ? state : { status: 'loading' as const }
+  switch (current.status) {
     case 'loading':
       return <div className={css.placeholder} role="status" aria-label={loadingLabel}><StateDot state="ongoing" size={24} /></div>
     case 'failed':
       return <div className={css.placeholder} role="alert"><span className={css.error}>{errorLabel}</span>
         <Button size="sm" variant="outline" onClick={() => { setAttempt(value => value + 1) }}>{retryLabel}</Button></div>
     case 'ready':
-      return createElement(state.component, viewProps)
+      return createElement(current.component, viewProps)
     /* v8 ignore next -- every current view state is handled above */
     default:
-      return assertNever(state)
+      return assertNever(current)
   }
 }

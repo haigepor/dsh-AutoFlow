@@ -1,6 +1,6 @@
 import { MESSAGES_RESPONSE } from './messages-response.ts'
 import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
-import { createUserMessage, LlmAdapter, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, LlmAdapter, type ReasoningEffortId, type ServiceTierId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
@@ -1444,14 +1444,23 @@ describe('HarnessSdkJsonRpcServer', () => {
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx)
     await ctx.plugin(AgentLoop, { agents: [] })
-    ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('answer')], {
+    class TierAdapter extends MockAdapter {
+      override async resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+        return {
+          ...await super.resolveModel(provider, model),
+          serviceTiers: { tiers: [{ id: brandString<ServiceTierId>('priority'), name: 'Priority' }] },
+        }
+      }
+    }
+    const adapter = new TierAdapter([textResponse('answer')], {
       efforts: [{ id: brandString<ReasoningEffortId>('high'), name: 'High' }],
-    }))
+    })
+    ctx.llm.registerAdapter(['mock'], adapter)
     const create = vi.spyOn(ctx.agents, 'create')
     const resolveCallConfig = vi.spyOn(ctx.llm, 'resolveCallConfig')
     const server = new HarnessSdkJsonRpcServer(ctx, new FakeTransport())
     try {
-      await server.initialize({ cwd: '.', provider: 'mock', model: 'model', reasoningEffort: brandString<ReasoningEffortId>('high'), maxTokens: 123 })
+      await server.initialize({ cwd: '.', provider: 'mock', model: 'model', reasoningEffort: brandString<ReasoningEffortId>('high'), serviceTier: brandString<ServiceTierId>('priority'), maxTokens: 123 })
       await server.prompt({ sessionId: 'relative', contentBlocks: [{ type: 'text', text: 'test relative cwd' }] })
       await server.wait({ sessionId: 'relative' })
 
@@ -1459,6 +1468,7 @@ describe('HarnessSdkJsonRpcServer', () => {
         provider: 'mock',
         model: 'model',
         reasoningEffort: brandString<ReasoningEffortId>('high'),
+        serviceTier: brandString<ServiceTierId>('priority'),
         maxTokens: 123,
       })
       expect(create).toHaveBeenCalledWith(expect.objectContaining({
@@ -1467,9 +1477,13 @@ describe('HarnessSdkJsonRpcServer', () => {
           provider: 'mock',
           model: 'model',
           reasoningEffort: brandString<ReasoningEffortId>('high'),
+          serviceTier: brandString<ServiceTierId>('priority'),
           maxTokens: 123,
         },
       }))
+      expect(adapter.requests[0]?.serviceTier).toBe('priority')
+      const session = ctx.agents.get(brandString<SessionId>('relative'))?.session
+      expect(session?.requestHeader()?.config.serviceTier).toBe('priority')
     } finally {
       await server.shutdown()
       await ctx.fiber.dispose()

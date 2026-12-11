@@ -33,6 +33,22 @@
   cursor: default;
 }
 
+.triggerWarning {
+  color: var(--dsw-alias-state-warn-label);
+}
+
+.triggerWarning .chevron {
+  color: var(--dsw-alias-state-warn-label);
+}
+
+.triggerWarning:disabled {
+  color: var(--dsw-alias-label-dimmed);
+}
+
+.triggerWarning:disabled .chevron {
+  color: var(--dsw-alias-label-dimmed);
+}
+
 .triggerIcon {
   display: inline-flex;
   flex: 0 0 auto;

@@ -41,19 +41,27 @@ describe('web e2e: preset roster guidance', () => {
       expect(await page.locator('[data-preset-skeleton-card]').count()).toBe(4)
       expect(await page.locator('[data-settings-section="agent-presets"] [aria-busy]').getAttribute('aria-busy')).toBe('true')
       expect(await page.locator('[data-agent-preset-id]').count()).toBe(0)
+      const firstCard = page.locator('[data-preset-skeleton-card]').first()
+      const placeholder = firstCard.locator(':scope > div')
+      const initialFill = await placeholder.evaluate(element => getComputedStyle(element).backgroundColor)
+      await placeholder.hover()
+      expect(await placeholder.evaluate(element => getComputedStyle(element).backgroundColor)).toBe(initialFill)
+      const cardBox = await firstCard.boundingBox()
+      const placeholderBox = await placeholder.boundingBox()
+      expect(placeholderBox!.x + placeholderBox!.width).toBeLessThanOrEqual(cardBox!.x + cardBox!.width)
       const snapshot = await captureStableAria(page, '[data-settings-section="agent-presets"]', scaffold.workspaceCwd)
       await compareOrRefreshGolden(join(EXPECTED, 'loading.expected.md'), snapshot, mode)
       await page.emulateMedia({ reducedMotion: 'reduce' })
       expect(await page.locator('[data-preset-skeleton-card] span').first().evaluate(el => getComputedStyle(el).animationName)).toBe('none')
       await page.emulateMedia({ reducedMotion: 'no-preference' })
     } finally { initialRead.resolve(undefined) }
-    await expect.poll(() => page.locator('[data-agent-preset-id]').count()).toBe(4)
+    await expect.poll(() => page.locator('[data-agent-preset-id]').count()).toBe(5)
     expect(await page.locator('[data-agent-presets-skeleton]').count()).toBe(0)
   })
 
   it('shows the shipped roster with mode help and a read-only view, and no editing actions', async () => {
     onTestFailed(() => saveFailureShot(page, 'preset-roster-section'))
-    await expect.poll(() => page.locator('[data-agent-preset-id]').count()).toBe(4)
+    await expect.poll(() => page.locator('[data-agent-preset-id]').count()).toBe(5)
     const snapshot = await captureStableAria(page, '[data-settings-section="agent-presets"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(join(EXPECTED, 'section.expected.md'), snapshot, mode)
     expect(snapshot).toContain('让 Agent 帮我创建预设模式')
@@ -73,6 +81,8 @@ describe('web e2e: preset roster guidance', () => {
     await ptcRow.getByRole('button').click()
     const detail = settings.locator('[data-agent-preset-detail="ptc"]')
     await detail.getByRole('heading', { name: '怎样调用工具', exact: true }).waitFor()
+    await compareOrRefreshGolden(join(EXPECTED, 'detail.expected.md'),
+      await captureStableAria(page, '[data-agent-preset-detail="ptc"]', scaffold.workspaceCwd), mode)
     await detail.getByRole('tab', { name: '如何使用', exact: true }).click()
     await detail.getByRole('heading', { name: '批量检查配置文件', exact: true }).waitFor()
     await detail.getByRole('tab', { name: '如何使用', exact: true }).press('Escape')
@@ -87,7 +97,7 @@ describe('web e2e: preset roster guidance', () => {
       const box = el.getBoundingClientRect()
       return { top: box.top, width: box.width }
     }))
-    expect(boxes).toHaveLength(4)
+    expect(boxes).toHaveLength(5)
     expect(boxes[1]!.top).toBeCloseTo(boxes[0]!.top, 0)
     expect(boxes[2]!.top).toBeGreaterThan(boxes[0]!.top + 20)
     expect(boxes[3]!.top).toBeCloseTo(boxes[2]!.top, 0)
@@ -100,7 +110,7 @@ describe('web e2e: preset roster guidance', () => {
     }))
     expect(rowStyles.every(style => style.shadow === 'none' && style.borderTopWidth === '0px')).toBe(true)
 
-    await expect.poll(() => settings.locator('[data-preset-art] [data-agent-avatar] svg').count()).toBe(4)
+    await expect.poll(() => settings.locator('[data-preset-art] [data-agent-avatar] svg').count()).toBe(5)
 
     await page.setViewportSize({ width: 390, height: 844 })
     const narrowTops = await settings.locator('[data-agent-preset-id]').evaluateAll(es => es.map(el => el.getBoundingClientRect().top))

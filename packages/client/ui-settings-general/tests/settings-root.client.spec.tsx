@@ -129,6 +129,7 @@ function mount({
     wide,
     reconnect,
     openSettings: (id) => { shell.actions.openSection(id ?? 'general') },
+    preloadSection: vi.fn(),
     closeSettings: () => { shell.actions.close() },
     openDesktopUpdate: () => {},
     useDesktopUpdate: select => select(desktopUpdate),

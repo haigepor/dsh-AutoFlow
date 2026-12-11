@@ -42,6 +42,9 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
 
  */
 export function apply(ctx: Context): void {
+  ctx.on('settings/preload', (sectionId, signal) => {
+    if (sectionId === 'skills') ctx.resources.pin('dsh-resource://skill-inventory/list?workspace=', signal)
+  })
   const store = createSkillSettingsStore()
   const refreshers = new Set<() => void>()
   let writing = false

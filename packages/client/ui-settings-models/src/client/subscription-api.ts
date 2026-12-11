@@ -14,6 +14,9 @@ export interface SubscriptionAccount {
   workspace?: string
   enabled: boolean
   allowCredits: boolean
+  autoResetWeek: boolean
+  autoResetExpiring: boolean
+  resetsUsed?: readonly { at: number; why: 'hand' | 'week' | 'expiring'; windows: number }[]
   priority: number
   revision: number
   tokenExpiresAt: number
@@ -37,6 +40,8 @@ export interface SubscriptionAccount {
     usableCredits?: boolean
     heldReason?: 'usage-limit' | 'workspace-limit' | 'spending-limit'
     resetCount?: number
+    resetEarliestExpiresAt?: number
+    resetExpiries?: readonly (number | null)[]
     fetchedAt: number
     errorCode?: string
     errorStatus?: number
@@ -45,9 +50,14 @@ export interface SubscriptionAccount {
 /** Progress contains an authorization challenge, never a verifier or token. */
 export interface SubscriptionLogin { loginId: string; state: 'waiting' | 'exchanging' | 'authorized' | 'cancelled' | 'failed'; authorizationUrl: string; expiresAt: number }
 /** Model membership shown as a count; the model directory owns its full capability rendering. */
-export interface SubscriptionModel { id: string; name: string; nativeWebSearch?: boolean }
+export interface SubscriptionModel { id: string; name: string; nativeWebSearch?: boolean; serviceTiers?: readonly string[] }
 /** Profile-level choices share the account pool; image entries use the image tools and MCP. */
-export interface SubscriptionCatalogEntry extends SubscriptionModel { kind: 'text' | 'image' }
+export interface SubscriptionCatalogEntry extends SubscriptionModel { kind: 'text' | 'image'; serviceTier?: 'default' | 'priority' | 'ultrafast' }
+/** Outcome of manually consuming one rate-limit reset credit. */
+export interface SubscriptionResetResult {
+  outcome: { code: 'reset' | 'nothing_to_reset' | 'no_credit' | 'already_redeemed'; windows: number }
+  account: SubscriptionAccount
+}
 /** Official publication does not imply that a connected subscription can execute the model. */
 export interface SubscriptionImageDiscovery {
   sourceUrl: string
@@ -119,7 +129,14 @@ export function subscriptionAccounts(value: unknown): SubscriptionAccount[] {
     return { accountKey: text(record['accountKey']), accountId: text(record['accountId']), label: text(record['label']),
       ...record['email'] === undefined ? {} : { email: text(record['email']) }, ...record['plan'] === undefined ? {} : { plan: text(record['plan']) },
       ...record['workspace'] === undefined ? {} : { workspace: text(record['workspace']) },
-      enabled: boolean(record['enabled']), allowCredits: boolean(record['allowCredits']), priority: number(record['priority']), revision: number(record['revision']),
+      enabled: boolean(record['enabled']), allowCredits: boolean(record['allowCredits']),
+      autoResetWeek: record['autoResetWeek'] === undefined ? false : boolean(record['autoResetWeek']),
+      autoResetExpiring: record['autoResetExpiring'] === undefined ? false : boolean(record['autoResetExpiring']),
+      ...(record['resetsUsed'] === undefined ? {} : { resetsUsed: list(record['resetsUsed']).map((entry) => {
+        const use = object(entry)
+        return { at: number(use['at']), why: choice(use['why'], ['hand', 'week', 'expiring']), windows: number(use['windows']) }
+      }) }),
+      priority: number(record['priority']), revision: number(record['revision']),
       tokenExpiresAt: number(record['tokenExpiresAt']), ...record['subscriptionUntil'] === undefined ? {} : { subscriptionUntil: number(record['subscriptionUntil']) },
       auth: choice(object(record['auth'])['state'], ['ready', 'refreshing', 'refresh-required', 'needs-login', 'unknown']),
       modelsStatus: choice(record['modelsStatus'], ['unfetched', 'ready', 'error']),
@@ -133,7 +150,9 @@ export function subscriptionAccounts(value: unknown): SubscriptionAccount[] {
         ...usage['heldReason'] === undefined ? {} : { heldReason: choice(usage['heldReason'], ['usage-limit', 'workspace-limit', 'spending-limit']) },
         ...credits?.['unlimited'] === undefined ? {} : { unlimitedCredits: boolean(credits['unlimited']) },
         ...credits?.['usable'] === undefined ? {} : { usableCredits: boolean(credits['usable']) },
-        ...resets?.['availableCount'] === undefined ? {} : { resetCount: number(resets['availableCount']) } } },
+        ...resets?.['availableCount'] === undefined ? {} : { resetCount: number(resets['availableCount']) },
+        ...resets?.['earliestExpiresAt'] === undefined ? {} : { resetEarliestExpiresAt: number(resets['earliestExpiresAt']) },
+        ...resets?.['expiries'] === undefined ? {} : { resetExpiries: list(resets['expiries']).map(item => item === null ? null : number(item)) } } },
     }
   })
 }
@@ -155,7 +174,8 @@ export function subscriptionLogin(value: unknown): SubscriptionLogin {
  */
 export function subscriptionModels(value: unknown): SubscriptionModel[] {
   return list(value).map((item) => { const record = object(item); return { id: text(record['id']), name: text(record['name']),
-    ...record['nativeWebSearch'] === undefined ? {} : { nativeWebSearch: boolean(record['nativeWebSearch']) } } })
+    ...record['nativeWebSearch'] === undefined ? {} : { nativeWebSearch: boolean(record['nativeWebSearch']) },
+    ...record['serviceTiers'] === undefined ? {} : { serviceTiers: list(record['serviceTiers']).map(text) } } })
 }
 
 /** Validate the optional plugin's manual catalog before rendering or replacing its entries.
@@ -167,7 +187,20 @@ export function subscriptionCatalog(value: unknown): SubscriptionCatalog {
   return { revision: number(record['revision']), defaultImageModel: text(record['defaultImageModel']), candidates: subscriptionModels(record['candidates']),
     ...(record['imageDiscovery'] === undefined ? {} : { imageDiscovery: imageDiscovery(record['imageDiscovery']) }),
     entries: list(record['entries']).map((item) => { const entry = object(item); return { id: text(entry['id']), name: text(entry['name']), kind: choice(entry['kind'], ['text', 'image']),
-      ...entry['nativeWebSearch'] === undefined ? {} : { nativeWebSearch: boolean(entry['nativeWebSearch']) } } }) }
+      ...entry['nativeWebSearch'] === undefined ? {} : { nativeWebSearch: boolean(entry['nativeWebSearch']) },
+      ...entry['serviceTier'] === undefined ? {} : { serviceTier: choice(entry['serviceTier'], ['default', 'priority', 'ultrafast']) } } }) }
+}
+
+/** Validate a manual quota-reset response without trusting upstream strings.
+ * @param value Untrusted owner-action result.
+ * @returns Structured reset outcome and refreshed account view.
+ */
+export function subscriptionResetResult(value: unknown): SubscriptionResetResult {
+  const record = object(value)
+  const outcome = object(record['outcome'])
+  const [account] = subscriptionAccounts([record['account']])
+  if (account === undefined) throw new SubscriptionFailure('INVALID_RESPONSE')
+  return { outcome: { code: choice(outcome['code'], ['reset', 'nothing_to_reset', 'no_credit', 'already_redeemed']), windows: number(outcome['windows']) }, account }
 }
 
 function imageDiscovery(value: unknown): SubscriptionImageDiscovery {

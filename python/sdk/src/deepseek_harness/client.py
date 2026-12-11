@@ -158,6 +158,7 @@ class HarnessClient:
         provider: str,
         model: str,
         reasoning_effort: str | None = None,
+        service_tier: str | None = None,
         max_tokens: int | None = None,
         approval_requests: bool = False,
     ) -> InitializeResponse:
@@ -176,6 +177,8 @@ class HarnessClient:
             payload["approvalRequests"] = True
         if reasoning_effort is not None:
             payload["reasoningEffort"] = reasoning_effort
+        if service_tier is not None:
+            payload["serviceTier"] = service_tier
         if max_tokens is not None:
             payload["maxTokens"] = max_tokens
         if self._user_question_handler is not None:

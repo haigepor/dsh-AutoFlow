@@ -961,48 +961,95 @@ export class LlmRuntime extends TypertRemoteService {
       ...resolved.nativeWebSearch === undefined ? {} : { nativeWebSearch: resolved.nativeWebSearch },
     }
     const reasoning = resolved.reasoning
-    if (reasoning === undefined) return info
-    if (reasoning.efforts.length === 0) {
-      throw new LlmError(
-        `adapter returned invalid reasoning metadata for provider "${provider}" model "${model}"`,
-        'INVALID_MODEL_REASONING',
-      )
-    }
-    const seen = new Set<string>()
-    const efforts = reasoning.efforts.map((effort) => {
-      if (
-        typeof effort.id !== 'string'
-        || effort.id.length === 0
-        || typeof effort.name !== 'string'
-        || effort.name.length === 0
-        || (effort.description !== undefined && typeof effort.description !== 'string')
-        || seen.has(effort.id)
-      ) {
+    let normalized: LlmResolvedModelInfo = info
+    if (reasoning !== undefined) {
+      if (reasoning.efforts.length === 0) {
         throw new LlmError(
-          `adapter returned invalid or duplicate reasoning effort metadata for provider "${provider}" model "${model}"`,
+          `adapter returned invalid reasoning metadata for provider "${provider}" model "${model}"`,
           'INVALID_MODEL_REASONING',
         )
       }
-      seen.add(effort.id)
-      return {
-        id: effort.id,
-        name: effort.name,
-        ...effort.description === undefined ? {} : { description: effort.description },
+      const seen = new Set<string>()
+      const efforts = reasoning.efforts.map((effort) => {
+        if (
+          typeof effort.id !== 'string'
+          || effort.id.length === 0
+          || typeof effort.name !== 'string'
+          || effort.name.length === 0
+          || (effort.description !== undefined && typeof effort.description !== 'string')
+          || seen.has(effort.id)
+        ) {
+          throw new LlmError(
+            `adapter returned invalid or duplicate reasoning effort metadata for provider "${provider}" model "${model}"`,
+            'INVALID_MODEL_REASONING',
+          )
+        }
+        seen.add(effort.id)
+        return {
+          id: effort.id,
+          name: effort.name,
+          ...effort.description === undefined ? {} : { description: effort.description },
+        }
+      })
+      if (reasoning.defaultEffort !== undefined && !seen.has(reasoning.defaultEffort)) {
+        throw new LlmError(
+          `adapter returned an unknown default reasoning effort for provider "${provider}" model "${model}"`,
+          'INVALID_MODEL_REASONING',
+        )
       }
-    })
-    if (reasoning.defaultEffort !== undefined && !seen.has(reasoning.defaultEffort)) {
-      throw new LlmError(
-        `adapter returned an unknown default reasoning effort for provider "${provider}" model "${model}"`,
-        'INVALID_MODEL_REASONING',
-      )
+      normalized = {
+        ...normalized,
+        reasoning: {
+          efforts,
+          ...reasoning.defaultEffort === undefined ? {} : { defaultEffort: reasoning.defaultEffort },
+        },
+      }
     }
-    return {
-      ...info,
-      reasoning: {
-        efforts,
-        ...reasoning.defaultEffort === undefined ? {} : { defaultEffort: reasoning.defaultEffort },
-      },
+    const serviceTiers = resolved.serviceTiers
+    if (serviceTiers !== undefined) {
+      if (serviceTiers.tiers.length === 0) {
+        throw new LlmError(
+          `adapter returned invalid service tier metadata for provider "${provider}" model "${model}"`,
+          'INVALID_MODEL_SERVICE_TIERS',
+        )
+      }
+      const seenTiers = new Set<string>()
+      const tiers = serviceTiers.tiers.map((tier) => {
+        if (
+          typeof tier.id !== 'string'
+          || tier.id.length === 0
+          || typeof tier.name !== 'string'
+          || tier.name.length === 0
+          || (tier.description !== undefined && typeof tier.description !== 'string')
+          || seenTiers.has(tier.id)
+        ) {
+          throw new LlmError(
+            `adapter returned invalid or duplicate service tier metadata for provider "${provider}" model "${model}"`,
+            'INVALID_MODEL_SERVICE_TIERS',
+          )
+        }
+        seenTiers.add(tier.id)
+        return {
+          id: tier.id,
+          name: tier.name,
+          ...tier.description === undefined ? {} : { description: tier.description },
+        }
+      })
+      if (serviceTiers.defaultTier !== undefined && !seenTiers.has(serviceTiers.defaultTier)) {
+        throw new LlmError(
+          `adapter returned an unknown default service tier for provider "${provider}" model "${model}"`,
+          'INVALID_MODEL_SERVICE_TIERS',
+        )
+      }
+      normalized = {
+        ...normalized,
+        serviceTiers: {
+          tiers,
+          ...serviceTiers.defaultTier === undefined ? {} : { defaultTier: serviceTiers.defaultTier },
+        },
+      }
     }
+    return normalized
   }
 
   /**
@@ -1056,6 +1103,27 @@ export class LlmRuntime extends TypertRemoteService {
           )
         }
         if (requested !== effective) resolvedConfig = { ...defaulted, reasoningEffort: effective }
+      }
+    }
+    const serviceTiers = info.serviceTiers
+    const requestedTier = resolvedConfig.serviceTier
+    if (serviceTiers === undefined) {
+      if (requestedTier !== undefined) {
+        throw new LlmError(
+          `provider "${config.provider}" model "${config.model}" does not support service tier "${requestedTier}"`,
+          'UNSUPPORTED_SERVICE_TIER',
+        )
+      }
+    } else {
+      const effectiveTier = requestedTier ?? serviceTiers.defaultTier
+      if (effectiveTier !== undefined) {
+        if (!serviceTiers.tiers.some(tier => tier.id === effectiveTier)) {
+          throw new LlmError(
+            `provider "${config.provider}" model "${config.model}" does not support service tier "${effectiveTier}"`,
+            'UNSUPPORTED_SERVICE_TIER',
+          )
+        }
+        if (requestedTier !== effectiveTier) resolvedConfig = { ...resolvedConfig, serviceTier: effectiveTier }
       }
     }
     return {

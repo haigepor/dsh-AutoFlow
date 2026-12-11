@@ -61,6 +61,10 @@
   }
 }
 
+.selectorWarning {
+  color: var(--dsw-alias-state-warn-label);
+}
+
 .selector:disabled {
   cursor: default;
 }

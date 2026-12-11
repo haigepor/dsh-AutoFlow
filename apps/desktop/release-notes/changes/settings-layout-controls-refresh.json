@@ -1,0 +1,8 @@
+{
+  "category": "improvements",
+  "text": {
+    "en": "Settings use consistent spacing, navigation highlights and controls. Model, preset, Skill and sidebar configuration views have clearer groups and adapt to narrow windows.",
+    "zh-CN": "统一设置页面的间距、导航高亮与控件样式，重新整理模型、预设、技能和侧边栏配置的信息分组，并改善窄窗口布局。"
+  },
+  "id": "settings-layout-controls-refresh"
+}

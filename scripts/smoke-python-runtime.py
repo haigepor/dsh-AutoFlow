@@ -161,6 +161,8 @@ RECOVERY_SNAPSHOT_DIRECTORY = (
     Path(__file__).resolve().parent / "snapshots" / "python-sdk-single-exe" / "scheduler-recovery"
 )
 RECOVERY_SNAPSHOT_FILENAMES = ("result.json", "requests.json", "session.v4.jsonl")
+SERVICE_TIER_SNAPSHOT_DIRECTORY = ADVANCED_SNAPSHOT_ROOT / "service-tier"
+SERVICE_TIER_SNAPSHOT_FILENAMES = ("result.json", "requests.json", "session.v4.jsonl")
 MCP_SERVER_SCRIPT = """\
 import json
 import os
@@ -852,7 +854,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--scenario",
-        choices=("all", "sdk-default", "sdk-custom", "sdk-minimal", "sdk-minimal-in-history", "sdk-dynamic-tools", "sdk-fs-search", "sdk-spawn-node", "sdk-mcp", "sdk-snapshot", "sdk-recovery", "sdk-restart", "sdk-profile-plugin", "sdk-plugin-manager", "sdk-office", "sdk-authoring", "sdk-live", "runner", "direct"),
+        choices=("all", "sdk-default", "sdk-custom", "sdk-minimal", "sdk-minimal-in-history", "sdk-dynamic-tools", "sdk-fs-search", "sdk-spawn-node", "sdk-mcp", "sdk-snapshot", "sdk-recovery", "sdk-restart", "sdk-service-tier", "sdk-profile-plugin", "sdk-plugin-manager", "sdk-office", "sdk-authoring", "sdk-live", "runner", "direct"),
         default="all",
     )
     parser.add_argument("--exe", type=Path)
@@ -873,8 +875,8 @@ def main() -> None:
         args.exe = assert_installed_wheel_environment()
     if args.scenario in {"all", "sdk-custom", "sdk-minimal", "sdk-minimal-in-history", "sdk-dynamic-tools", "sdk-fs-search", "sdk-spawn-node", "sdk-snapshot", "sdk-recovery", "sdk-restart", "sdk-office", "sdk-authoring", "sdk-plugin-manager", "runner", "direct"} and args.exe is None:
         parser.error("--exe is required for custom, minimal, dynamic-tools, fs-search, spawn-node, snapshot, recovery, restart, office, runner, and direct scenarios")
-    if args.update_snapshots and args.scenario not in {"all", "sdk-minimal", "sdk-minimal-in-history", "sdk-dynamic-tools", "sdk-snapshot", "sdk-recovery", "sdk-restart", "sdk-authoring"}:
-        parser.error("--update-snapshots requires --scenario sdk-minimal, sdk-minimal-in-history, sdk-dynamic-tools, sdk-snapshot, sdk-recovery, sdk-restart, sdk-authoring, or all")
+    if args.update_snapshots and args.scenario not in {"all", "sdk-minimal", "sdk-minimal-in-history", "sdk-dynamic-tools", "sdk-snapshot", "sdk-recovery", "sdk-restart", "sdk-service-tier", "sdk-authoring"}:
+        parser.error("--update-snapshots requires --scenario sdk-minimal, sdk-minimal-in-history, sdk-dynamic-tools, sdk-snapshot, sdk-recovery, sdk-restart, sdk-service-tier, sdk-authoring, or all")
     if args.exe is not None and not args.exe.is_file():
         parser.error(f"runtime executable does not exist: {args.exe}")
 
@@ -899,6 +901,11 @@ def main() -> None:
 
     # Child processes that sample their own time zone inherit the snapshot zone.
     os.environ["TZ"] = SNAPSHOT_TIME_ZONE
+    if args.scenario in {"all", "sdk-service-tier"}:
+        smoke_sdk_service_tier(None if args.exe is None else args.exe.resolve(), args.update_snapshots)
+    if args.scenario == "sdk-service-tier":
+        print("smoke-python-runtime: sdk-service-tier passed")
+        return
     with MockModel() as model:
         if args.scenario == "sdk-plugin-manager":
             assert args.exe is not None
@@ -2177,6 +2184,127 @@ def smoke_sdk_scheduler_recovery(base_url: str, executable: Path, update_snapsho
         compare_snapshot_files(
             files, update_snapshots, RECOVERY_SNAPSHOT_DIRECTORY, RECOVERY_SNAPSHOT_FILENAMES,
         )
+
+
+def smoke_sdk_service_tier(executable: Path | None, update_snapshots: bool) -> None:
+    """Retain an explicitly initialized service tier across a same-route SDK restart."""
+    from deepseek_harness import DeepSeekHarness
+
+    repo = Path(__file__).resolve().parent.parent
+    scenario = repo / "snapshots/sdk/service-tier"
+    selected = (selected_snapshot_session_files(SERVICE_TIER_SNAPSHOT_DIRECTORY)
+                if SERVICE_TIER_SNAPSHOT_DIRECTORY.is_dir() else {})
+    source = selected.get(0)
+    if source is None:
+        if not update_snapshots:
+            raise AssertionError("service-tier snapshot is missing; refresh its authored input first")
+        source = selected_snapshot_session_files(scenario)[0]
+    fixture = [json.loads(line) for line in source.read_text(encoding="utf-8").splitlines() if line.strip()]
+    prompts = [
+        row["data"]["content"] for row in fixture
+        if row.get("type") == "user/message" and row["data"].get("source", {}).get("kind") == "user"
+    ]
+    if len(prompts) != 2:
+        raise AssertionError(f"service-tier snapshot requires two recorded prompts: {prompts}")
+    with tempfile.TemporaryDirectory(prefix="dsh-sdk-service-tier-") as temporary:
+        root = Path(temporary).resolve()
+        home = root / "home"
+        sessions = home / "sessions"
+        replay_file = root / "session.v4.jsonl"
+        replay_file.write_text(source.read_text(encoding="utf-8").replace(
+            "{{cwd}}", json.dumps(str(root))[1:-1],
+        ), encoding="utf-8")
+        override = root / "replay.json"
+        captured = root / "requests.jsonl"
+        patch = write_profile_patch(root, "service-tier.patch.yml", sessions, [
+            {"id": "tool-bash", "disabled": True},
+            {"id": "tool-pwsh", "disabled": True},
+            {"id": "llm-deepseek", "disabled": True},
+            {"id": "session-title-llm", "disabled": True},
+            {"id": "session-log-deepseek", "config": {"enabled": False}},
+            {"id": "skill-filesystem", "config": {"includeDefaultRoots": False}},
+            {"insert": [
+                {"id": "service-tier-clock", "name": (scenario.parent / "desktop-context/clock.mjs").as_uri()},
+                {"id": "llm-replay", "name": (repo / "packages/test-support/llm-replay/lib/index.js").as_uri(),
+                 "config": {"file": str(replay_file), "overrideFile": str(override), "providers": [
+                     {"id": "deepseek-official", "models": [{"id": "deepseek-v4-flash",
+                      "serviceTiers": ["standard", "priority"], "defaultServiceTier": "standard"}]},
+                 ]}},
+                {"id": "service-tier-capture", "name": (scenario / "capture-requests.mjs").as_uri(),
+                 "config": {"path": str(captured)}},
+            ]},
+        ])
+
+        def prepare_replay(turn: int) -> None:
+            entries = [{"kind": "chunks", "chunks": [
+                chunk for member in row["data"]["stream"] for chunk in expand_snapshot_stream_member(member)
+            ]} for row in fixture if row.get("type") == "assistant/message" and row["data"].get("turn") == turn]
+            if len(entries) != 1:
+                raise AssertionError(f"service-tier turn {turn} requires one recorded model response")
+            override.write_text(json.dumps(entries), encoding="utf-8")
+
+        launch_args = None
+        if executable is None:
+            node = shutil.which("node")
+            binary = repo / "apps/cli/lib/bin.js"
+            if node is None or not binary.is_file():
+                raise FileNotFoundError("service-tier snapshot requires Node and the built dsh CLI, or --exe")
+            # Match the private built-profile carrier used by the Python SDK runtime tests.
+            launch_args = (node, str(binary), "--profile", "sdk", "--patch", str(patch))
+
+        def connect(service_tier: str | None = None) -> DeepSeekHarness:
+            return DeepSeekHarness(
+                _launch_args=launch_args,
+                provider="deepseek-official", model="deepseek-v4-flash", service_tier=service_tier,
+                cwd=str(root), dsh_bin=None if executable is None else str(executable), dsh_home=str(home),
+                patches=(str(patch),), initialize_timeout_seconds=110, request_timeout_seconds=110,
+                env={"DSH_HOME": str(home), "DSH_PERMISSION_MODE": "workspace-write", "DSH_TELEMETRY_DISABLED": "1",
+                     "DSH_AGENTS_HOME": str(root / "agents")},
+            )
+
+        session_id = "service-tier"
+        prepare_replay(1)
+        with connect("priority") as harness:
+            first = harness.run(prompts[0], session_id=session_id, time_zone=SNAPSHOT_TIME_ZONE)
+        before = read_session_logs(sessions)[session_id]
+        prepare_replay(2)
+        with connect() as harness:
+            resumed = harness.resume_session(session_id)
+            second = resumed.run(prompts[1], time_zone=SNAPSHOT_TIME_ZONE)
+        results = [first, second]
+        if [result.finish_reason for result in results] != ["completed", "completed"]:
+            raise AssertionError(f"service-tier turns did not complete: {results}")
+        if [result.final_response for result in results] != ["ONE", "TWO"]:
+            raise AssertionError("service-tier replay lost a recorded response")
+        requests = [json.loads(line) for line in captured.read_text(encoding="utf-8").splitlines()]
+        if [request.get("serviceTier") for request in requests] != ["priority", "priority"]:
+            raise AssertionError(f"service-tier initialization or restore changed the resolved tier: {requests}")
+        records = read_session_logs(sessions)[session_id]
+        if records[:len(before)] != before:
+            raise AssertionError("service-tier resume replaced saved history")
+        headers = [row["data"] for row in records if row.get("type") == "request/header"]
+        if [(header["reason"], header["header"]["config"].get("serviceTier")) for header in headers] != [
+            ("initial", "priority"), ("resume", "priority"),
+        ]:
+            raise AssertionError(f"service-tier request headers changed after restart: {headers}")
+        replacements = [*snapshot_directory_replacements(root, "{{cwd}}"), (session_id, "{{parent}}")]
+        result_value = [{
+            "session_id": result.session_id,
+            "final_response": result.final_response,
+            "finish_reason": result.finish_reason,
+            "eventTypes": [event.get("type") for event in result.events],
+            "notifications": [{"method": notification.method, "payload": notification.payload}
+                              for notification in result.notifications],
+        } for result in results]
+        content = render_jsonl(project_session_snapshot([
+            normalize_snapshot_value(row, replacements) for row in records
+        ]))
+        files = {
+            "result.json": json.dumps(normalize_snapshot_value(result_value, replacements), indent=2) + "\n",
+            "requests.json": json.dumps(requests, indent=2) + "\n",
+            snapshot_session_filename(0, session_header_version(content, "service tier")): content,
+        }
+        compare_snapshot_files(files, update_snapshots, SERVICE_TIER_SNAPSHOT_DIRECTORY, SERVICE_TIER_SNAPSHOT_FILENAMES)
 
 
 def smoke_direct(base_url: str, executable: Path) -> None:

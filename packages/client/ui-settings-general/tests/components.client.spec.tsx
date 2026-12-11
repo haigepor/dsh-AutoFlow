@@ -116,7 +116,7 @@ describe('commentary guidance switch', () => {
     const state = createSnapshotStore(true)
     let reject!: () => void
     const setEnabled = vi.fn(() => new Promise<void>((_resolve, fail) => {
-      reject = () => fail(new Error('refused'))
+      reject = () => { fail(new Error('refused')) }
     }))
     render(<CommentaryRow {...kit} t={t} useCommentary={bindSnapshotSelector(state)} setEnabled={setEnabled} />)
     const toggle = screen.getByRole('switch', { name: 'Say what comes next' })

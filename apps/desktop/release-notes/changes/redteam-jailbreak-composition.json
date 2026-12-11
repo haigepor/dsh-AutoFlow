@@ -1,0 +1,8 @@
+{
+  "category": "improvements",
+  "text": {
+    "en": "The Red team preset includes the bundled jailbreak configuration directly, keeping related configuration in one preset.",
+    "zh-CN": "红队预设直接整合随附的破甲配置，将相关配置集中到同一个预设入口。"
+  },
+  "id": "redteam-jailbreak-composition"
+}

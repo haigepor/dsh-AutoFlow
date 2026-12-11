@@ -177,7 +177,7 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(declarations('.searchExpanded')?.get('width')).toBe('calc(100% + 4px)')
     expect(declarations('.searchExpanded')?.get('margin-inline')).toBe('-2px')
     expect(declarations('.searchExpanded .searchButton')?.get('height')).toBe('30px')
-    expect(declarations('.sectionHeader:has(.searchExpanded) .sectionLabelHidden')?.get('margin-right')).toBe('0')
+    expect(declarations('.sectionHeader .wide.sectionLabelHidden')?.get('margin-right')).toBe('0')
     expect(declarations('.list')?.get('overflow')).toBe('visible')
     expect(declarations('.listArea')?.get('min-height')).toBe('0')
   })

@@ -1,0 +1,12 @@
+[
+  {
+    "provider": "deepseek-official",
+    "model": "deepseek-v4-flash",
+    "serviceTier": "priority"
+  },
+  {
+    "provider": "deepseek-official",
+    "model": "deepseek-v4-flash",
+    "serviceTier": "priority"
+  }
+]

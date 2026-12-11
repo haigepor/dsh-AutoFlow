@@ -27,6 +27,8 @@ English | [中文](README.zh.md)
 
 Each `models` entry or `modelOverrides` value accepts `nativeWebSearch`; omit it for automatic capability matching, set `true` to declare support, or set `false` to opt out. The UI retains discovered provider defaults in `nativeWebSearchDefault`, separately from manual overrides. Native search supports OpenAI Responses, Codex Responses, Anthropic Messages, Gemini grounding and search-specific OpenAI Chat Completions models. A gateway must serve the selected protocol; ordinary function calling alone does not establish native search support. See [web-tool routing](../../web/tool-web/README.md).
 
+Models using OpenAI Chat Completions, Responses, Codex Responses or Azure Responses may declare `serviceTiers` and an optional `defaultServiceTier` from that list. The LLM service validates explicit selections before dispatch. `priority` and `ultrafast` add the corresponding `service_tier` request field; `default` leaves that field omitted. Other protocols reject this configuration.
+
 Mount this plugin when a composition routes model requests through pi-ai's provider catalogs or through gateways that pi-ai's installed catalog does not describe. The `providers` dictionary configures the routes of the row itself: each key is the provider route name a request selects with `GenerateOptions.provider`. A composition layer that adds a route without restating that dictionary writes a [provider row](#add-a-route-from-another-composition-layer) instead.
 
 The adapter accepts the LLM service's [request-only user inputs](../llm/README.md#use-this-package) alongside durable history. User identity and attribution do not enter pi-ai content; assistant replay metadata and tool-call correlation remain attached to durable messages.

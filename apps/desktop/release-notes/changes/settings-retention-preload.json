@@ -1,0 +1,8 @@
+{
+  "category": "improvements",
+  "text": {
+    "en": "Settings retain page state while switching sections and preload page code and shared inventories while the dialog is open.",
+    "zh-CN": "设置窗口内切换页面时保留搜索、展开项和详情状态，并预加载页面代码与共享列表。"
+  },
+  "id": "settings-retention-preload"
+}

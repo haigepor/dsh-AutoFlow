@@ -12,6 +12,7 @@ import LlmRuntime, {
   AssistantStreamAccumulator,
   BlockAssembler,
   type ToolCallId,
+  type ServiceTierId,
   createAssistantMessage,
   createToolResultMessage,
   createUserMessage,
@@ -1416,10 +1417,12 @@ describe('installLlmReplay (through the real LlmRuntime)', () => {
               defaultMaxTokens: 64_000,
               reasoningEfforts: ['off', 'max'],
               defaultReasoningEffort: 'max',
+              serviceTiers: ['standard', 'priority'],
+              defaultServiceTier: 'standard',
               systemPromptUpdate: 'in-history',
               toolUpdate: 'addition-only',
             },
-            { id: 'pro', name: 'Pro', description: 'Larger model', reasoningEfforts: ['high'], badge: { text: { en: 'New', zh: '新' }, tone: 'info' } },
+            { id: 'pro', name: 'Pro', description: 'Larger model', reasoningEfforts: ['high'], serviceTiers: ['standard'], badge: { text: { en: 'New', zh: '新' }, tone: 'info' } },
           ],
         },
         { id: 'empty' },
@@ -1443,6 +1446,10 @@ describe('installLlmReplay (through the real LlmRuntime)', () => {
         efforts: [{ id: 'off', name: 'off' }, { id: 'max', name: 'max' }],
         defaultEffort: 'max',
       },
+      serviceTiers: {
+        tiers: [{ id: 'standard', name: 'standard' }, { id: 'priority', name: 'priority' }],
+        defaultTier: 'standard',
+      },
       systemPromptUpdate: 'in-history',
       toolUpdate: 'addition-only',
     })
@@ -1450,6 +1457,9 @@ describe('installLlmReplay (through the real LlmRuntime)', () => {
     await expect(ctx.llm.resolveModelInfo('deepseek', 'pro')).resolves.not.toHaveProperty('toolUpdate')
     await expect(ctx.llm.resolveModelInfo('deepseek', 'pro')).resolves.not.toHaveProperty('inputModalities')
     await expect(ctx.llm.resolveModelInfo('deepseek', 'pro')).resolves.not.toHaveProperty('context')
+    await expect(ctx.llm.resolveModelInfo('deepseek', 'pro')).resolves.toMatchObject({
+      serviceTiers: { tiers: [{ id: 'standard', name: 'standard' }] },
+    })
     // Efforts without a configured default preserve the provider's own default.
     await expect(ctx.llm.resolveModelInfo('deepseek', 'pro')).resolves.toMatchObject({
       reasoning: { efforts: [{ id: 'high', name: 'high' }] },
@@ -1475,6 +1485,11 @@ describe('installLlmReplay (through the real LlmRuntime)', () => {
       provider: 'deepseek', model: 'flash',
     }, undefined, (controls, model) => ({ ...controls, reasoningEffort: model.reasoning!.efforts[0]!.id }))
     expect(prepared.config.reasoningEffort).toBe('off')
+    expect(prepared.config.serviceTier).toBe('standard')
+    const priority = await ctx.llm.prepareCall({
+      provider: 'deepseek', model: 'flash', serviceTier: brandString<ServiceTierId>('priority'),
+    })
+    expect(priority.config.serviceTier).toBe('priority')
     expect(await drain(prepared.stream({ ...prepared.config, messages: [] }))).toEqual(TEXT_CHUNKS)
 
     dispose()

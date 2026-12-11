@@ -23,7 +23,7 @@ import type {
   ModelSelectionProjectionState,
 } from '@deepseek-ai/dsh-agent'
 import { modelSelectionProjectionDefinition } from '@deepseek-ai/dsh-agent'
-import { errorChain, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { errorChain, type ReasoningEffortId, type ServiceTierId } from '@deepseek-ai/dsh-llm'
 import { interruptedTurnClosers, SessionLogOffset, SessionPreparation } from '@deepseek-ai/dsh-session'
 import type { Session, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-system-prompt'
@@ -299,6 +299,7 @@ export class AgentLoop extends Service implements AgentFactory {
       provider: z.string(),
       model: z.string(),
       reasoningEffort: z.string().min(1) as z<ReasoningEffortId>,
+      serviceTier: z.string().min(1) as z<ServiceTierId>,
       maxTokens: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER),
       cwd: z.string(),
       resumeSessionId: z.string(),
@@ -370,14 +371,22 @@ export class AgentLoop extends Service implements AgentFactory {
   }
 
   private applyConfiguredRoute(agent: Agent, options: AgentOptions): void {
-    const { provider, model, reasoningEffort } = options
+    const { provider, model, reasoningEffort, serviceTier } = options
     if (!provider || !model) return
     const previous = agent.model.current()
-    const selection: ModelSelection = { provider, model, ...reasoningEffort === undefined ? {} : { reasoningEffort } }
-    if (selection.reasoningEffort === undefined && previous !== undefined
-      && previous.provider === selection.provider && previous.model === selection.model
-      && previous.reasoningEffort !== undefined) {
-      selection.reasoningEffort = previous.reasoningEffort
+    const selection: ModelSelection = {
+      provider,
+      model,
+      ...reasoningEffort === undefined ? {} : { reasoningEffort },
+      ...serviceTier === undefined ? {} : { serviceTier },
+    }
+    if (previous !== undefined && previous.provider === selection.provider && previous.model === selection.model) {
+      if (selection.reasoningEffort === undefined && previous.reasoningEffort !== undefined) {
+        selection.reasoningEffort = previous.reasoningEffort
+      }
+      if (selection.serviceTier === undefined && previous.serviceTier !== undefined) {
+        selection.serviceTier = previous.serviceTier
+      }
     }
     agent.model.select(selection)
   }

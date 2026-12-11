@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "version": "0.2.3-alpha.3.20261211.1",
+  "items": [
+    {
+      "id": "codex-subscription-quota-recovery",
+      "category": "features",
+      "text": {
+        "en": "Codex subscription accounts show quota reset availability and provide manual resets and an optional automatic reset policy.",
+        "zh-CN": "Codex 订阅账号展示额度重置可用情况，支持手动重置及可选的自动重置策略。"
+      }
+    },
+    {
+      "id": "commentary-guidance-setting",
+      "category": "features",
+      "text": {
+        "en": "General settings include a switch for shared conversation guidance about progress updates, tool use and completing requested work.",
+        "zh-CN": "通用设置新增全局对话节奏指引开关，用于控制进度说明、工具调用前回应和任务执行习惯。"
+      }
+    },
+    {
+      "id": "model-service-speed-tiers",
+      "category": "features",
+      "text": {
+        "en": "Models can expose supported service speed tiers. A session can choose a tier or follow the model default, and the selection is restored with the session.",
+        "zh-CN": "模型可提供其支持的服务速度档位，会话可单独选择或跟随模型默认值，并在恢复会话时保留选择。"
+      }
+    },
+    {
+      "id": "redteam-jailbreak-composition",
+      "category": "improvements",
+      "text": {
+        "en": "The Red team preset includes the bundled jailbreak configuration directly, keeping related configuration in one preset.",
+        "zh-CN": "红队预设直接整合随附的破甲配置，将相关配置集中到同一个预设入口。"
+      }
+    },
+    {
+      "id": "settings-layout-controls-refresh",
+      "category": "improvements",
+      "text": {
+        "en": "Settings use consistent spacing, navigation highlights and controls. Model, preset, Skill and sidebar configuration views have clearer groups and adapt to narrow windows.",
+        "zh-CN": "统一设置页面的间距、导航高亮与控件样式，重新整理模型、预设、技能和侧边栏配置的信息分组，并改善窄窗口布局。"
+      }
+    },
+    {
+      "id": "settings-retention-preload",
+      "category": "improvements",
+      "text": {
+        "en": "Settings retain page state while switching sections and preload page code and shared inventories while the dialog is open.",
+        "zh-CN": "设置窗口内切换页面时保留搜索、展开项和详情状态，并预加载页面代码与共享列表。"
+      }
+    }
+  ]
+}

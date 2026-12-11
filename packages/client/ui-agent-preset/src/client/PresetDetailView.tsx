@@ -243,39 +243,42 @@ export function PresetDetailView({
       <div className={css.detailHero}>
         <div className={css.detailHeroMain}>
           <span className={css.detailAvatar}>
-            <PresetIllustration id={row.id} size={64} />
+            <PresetIllustration id={row.id} size={44} />
           </span>
           <div className={css.detailMeta}>
             <div className={css.detailTitleRow}>
               <h2 className={css.detailTitle}>{display.name}</h2>
-              <code className={css.itemId}>{row.id}</code>
-              <Tag tone="neutral">{t(builtIn ? 'builtInGroup' : 'customGroup')}</Tag>
-              {row.broken === undefined ? null : <Tag tone="danger">{t('brokenBadge')}</Tag>}
+              {row.isDefault && row.broken === undefined ? (
+                <span className={css.defaultDonePill} aria-live="polite">
+                  <IconCheckOutlineRegular size={14} />
+                  {t('inUse')}
+                </span>
+              ) : null}
+              <div className={css.detailActions}>
+                {row.id === 'cordis' && onEnterCreator !== undefined ? (
+                  <Button variant="outline" size="sm" disabled={saving} onClick={onEnterCreator}>
+                    {t('enterCreatorMode')}
+                  </Button>
+                ) : null}
+                {row.broken !== undefined ? (
+                  <Button variant="primary" size="sm" disabled aria-disabled="true">
+                    {t('brokenBadge')}
+                  </Button>
+                ) : row.isDefault ? null : (
+                  <Button variant="primary" size="sm" disabled={saving} onClick={onMakeDefault}>
+                    {pending ? t('switching') : t('setDefault')}
+                  </Button>
+                )}
+              </div>
             </div>
-            <p className={css.detailDesc}>{display.description ?? t('noDescription')}</p>
+            <div className={css.detailMetadata}>
+              <code className={css.detailId} title={row.id}>{row.id}</code>
+              <Tag tone="neutral" className={css.detailTag}>{t(builtIn ? 'builtInGroup' : 'customGroup')}</Tag>
+              {row.broken === undefined ? null : <Tag tone="danger" className={css.detailTag}>{t('brokenBadge')}</Tag>}
+            </div>
           </div>
         </div>
-        <div className={css.detailActions}>
-          {row.id === 'cordis' && onEnterCreator !== undefined ? (
-            <Button variant="outline" disabled={saving} onClick={onEnterCreator}>
-              {t('enterCreatorMode')}
-            </Button>
-          ) : null}
-          {row.broken !== undefined ? (
-            <Button variant="primary" disabled aria-disabled="true">
-              {t('brokenBadge')}
-            </Button>
-          ) : row.isDefault ? (
-            <span className={css.defaultDonePill} aria-live="polite">
-              <IconCheckOutlineRegular size={14} />
-              {t('inUse')}
-            </span>
-          ) : (
-            <Button variant="primary" disabled={saving} onClick={onMakeDefault}>
-              {pending ? t('switching') : t('setDefault')}
-            </Button>
-          )}
-        </div>
+        <p className={css.detailDesc}>{display.description ?? t('noDescription')}</p>
       </div>
 
       {row.broken === undefined ? null : (
@@ -295,21 +298,24 @@ export function PresetDetailView({
         </div>
       ) : (
         <>
-          <SegmentedTabs<PresetDetailTab>
-            variant="underline"
-            className={css.detailTabs}
-            label={t('detailTabs')}
-            value={tab}
-            onChange={(next) => {
-              setTab(next)
-              setVisited(current => current.includes(next) ? current : [...current, next])
-            }}
-            items={[
-              { value: 'explanation', label: t('modeExplanation'), id: `${detailId}-explanation-tab`, panelId: `${detailId}-explanation-panel` },
-              { value: 'usage', label: t('howToUse'), id: `${detailId}-usage-tab`, panelId: `${detailId}-usage-panel` },
-              { value: 'yaml', label: t('view'), id: `${detailId}-yaml-tab`, panelId: `${detailId}-yaml-panel` },
-            ]}
-          />
+          <div className={css.detailTabBar}>
+            <SegmentedTabs<PresetDetailTab>
+              variant="segmented"
+              size="sm"
+              className={css.detailTabs}
+              label={t('detailTabs')}
+              value={tab}
+              onChange={(next) => {
+                setTab(next)
+                setVisited(current => current.includes(next) ? current : [...current, next])
+              }}
+              items={[
+                { value: 'explanation', label: t('modeExplanation'), id: `${detailId}-explanation-tab`, panelId: `${detailId}-explanation-panel` },
+                { value: 'usage', label: t('howToUse'), id: `${detailId}-usage-tab`, panelId: `${detailId}-usage-panel` },
+                { value: 'yaml', label: t('view'), id: `${detailId}-yaml-tab`, panelId: `${detailId}-yaml-panel` },
+              ]}
+            />
+          </div>
           {(['explanation', 'usage', 'yaml'] as const).map(section => (
             <div
               key={section}

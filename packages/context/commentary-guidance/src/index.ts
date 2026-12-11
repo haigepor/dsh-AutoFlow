@@ -73,8 +73,8 @@ const COMMENTARY_GUIDANCE = `${TURN_COMMENTARY}\n\n${RESPONSIVENESS}`
 /** Settings-backed switch for the shipped paragraph. */
 export interface Config {
   /**
-   * Whether the guidance reaches Agents. Marked volatile so Settings can flip
-   * it without a restart; the entry re-applies and the registration follows.
+   * Whether the guidance reaches Agents. Settings updates the volatile value
+   * without remounting the entry; the next request reads the accepted value.
    */
   enabled: Volatile<boolean>
 }
