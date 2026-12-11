@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "version": "0.2.3-alpha.3.20261211.3",
+  "items": [
+    {
+      "id": "style-prompt-bundle-retired",
+      "category": "other",
+      "text": {
+        "en": "The Style Prompt bundle is no longer installed or listed; an existing profile drops it from its bundle list on the next start and keeps loading the remaining plugins.",
+        "zh-CN": "风格提示词组合包不再随包安装或列出；已有档案会在下次启动时把它从组合列表移除，其余插件照常加载。"
+      }
+    }
+  ]
+}
