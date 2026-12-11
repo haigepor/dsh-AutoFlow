@@ -28,3 +28,9 @@ it.each([
 ])('rejects %j', (options, message) => {
   expect(() => resolveAdapterOptions({ models: [{ id: 'custom' }], ...options })).toThrow(message)
 })
+
+it('enables the route by default and honors an explicit disable', () => {
+  expect(plainOptions(Config({})).enabled).toBe(true)
+  expect(resolveAdapterOptions(plainOptions(Config({}))).enabled).toBe(true)
+  expect(resolveAdapterOptions(plainOptions(Config({ enabled: false }))).enabled).toBe(false)
+})

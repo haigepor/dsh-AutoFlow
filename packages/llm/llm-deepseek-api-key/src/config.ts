@@ -18,18 +18,23 @@ const OFFICIAL_ORIGIN = new URL(PUBLIC_BASE_URL).origin
 export interface Config extends ProtocolConfig, ModelListingConfig {
   /** Credential reference resolved per request; defaults to DEEPSEEK_API_KEY. */
   apiKeyEnv: Volatile<string>
+  /** Whether this route serves models; the built-in route starts off. */
+  enabled: Volatile<boolean>
 }
 export const Config = z.object({
   ...deepSeekConfigFields,
   ...modelListingConfigFields,
   apiKeyEnv: z.string().role('credential-ref').default('DEEPSEEK_API_KEY').volatile(),
+  enabled: z.boolean().default(true).volatile(),
 })
 /** Plain deployment inputs for the API-key provider. */
-export type Options = ProtocolOptions & ModelListingOptions & { apiKeyEnv?: string }
+export type Options = ProtocolOptions & ModelListingOptions & { apiKeyEnv?: string; enabled?: boolean }
 /** Endpoint and credential reference captured from the same configuration generation. */
 export interface ResolvedDeepSeekOptions extends DeepSeekConnectionOptions {
   /** Credential reference used only for this connection snapshot. */
   apiKeyEnv: CredentialRef
+  /** Whether the route currently serves models. */
+  enabled: boolean
   /**
    * The official `/models` listing this generation follows; absent when `models`
    * differs from the built-in catalog or the endpoint is not the official API.
@@ -41,7 +46,7 @@ export interface ResolvedDeepSeekOptions extends DeepSeekConnectionOptions {
  * @returns detached resolver inputs.
  */
 export function plainOptions(config: Config): Options {
-  return { ...protocolOptions(config), apiKeyEnv: config.apiKeyEnv.get() }
+  return { ...protocolOptions(config), apiKeyEnv: config.apiKeyEnv.get(), enabled: config.enabled.get() }
 }
 /** Resolve API-key, listing, and protocol settings together.
  * @param config - raw deployment settings.
@@ -49,12 +54,13 @@ export function plainOptions(config: Config): Options {
  * @returns validated endpoint facts, the matching credential reference, and the listing the catalog follows.
  */
 export function resolveAdapterOptions(config: Options, environment?: LaunchEnvironmentSnapshot): ResolvedDeepSeekOptions {
-  const { modelsTimeoutMs: _timeout, modelsMaxAgeMs: _maxAge, apiKeyEnv, ...messages } = config
+  const { modelsTimeoutMs: _timeout, modelsMaxAgeMs: _maxAge, apiKeyEnv, enabled, ...messages } = config
   const timing = resolveListingTiming(config, 'llm-deepseek-api-key')
   const connection = resolveProtocolOptions(messages, environment)
   const listed = new URL(connection.baseURL).origin === OFFICIAL_ORIGIN && isBuiltInCatalog(connection.models)
   return {
     ...connection,
+    enabled: enabled === true,
     apiKeyEnv: credentialRef(apiKeyEnv ?? 'DEEPSEEK_API_KEY'),
     ...listed ? { listing: { url: modelListingURL(connection.baseURL), ...timing } } : {},
   }

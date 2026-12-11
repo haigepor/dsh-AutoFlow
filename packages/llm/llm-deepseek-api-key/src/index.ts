@@ -72,6 +72,10 @@ export function apply(ctx: Context, config: Config): void {
   let reportedListing: ModelListing | undefined
   /** Resolve the catalog, reporting each listing's hidden entries and dropped badges once. */
   const connectionOf = (connection: ResolvedDeepSeekOptions, view: ListingView | undefined): OfficialConnection => {
+    // A disabled route advertises no models, so callers cannot select or call one.
+    if (!connection.enabled) {
+      return { ...connection, models: [], offered: [], refusals: new Map(), badges: new Map() }
+    }
     if (view === undefined) return { ...connection, offered: connection.models, refusals: new Map(), badges: new Map() }
     const catalog = resolveListedCatalog({
       listing: view.listing?.entries,
@@ -110,9 +114,15 @@ export function apply(ctx: Context, config: Config): void {
     },
     resolveAuth,
     missingCredential,
-    admit: (connection, model) => { refuseListedModel(model, connection.refusals.get(model)) },
+    admit: (connection, model) => {
+      if (!connection.enabled) {
+        throw new LlmError('The DeepSeek API route is disabled; enable it in Models settings.', 'MODEL_UNSUPPORTED')
+      }
+      refuseListedModel(model, connection.refusals.get(model))
+    },
     discoverModels: async (provider) => {
       const connection = options()
+      if (!connection.enabled) return []
       if (connection.listing === undefined) {
         if (await resolveAuth(connection, connection.baseURL) === undefined) return []
         return connection.models.map(model => catalogModelInfo(provider, model))
@@ -133,5 +143,15 @@ export function apply(ctx: Context, config: Config): void {
     catch (_rejectedConfiguration) { return }
     if (next !== following) listings.invalidate()
     following = next
+  })
+  let serving = options().enabled
+  ctx.on('loader/volatile-update', () => {
+    let next: boolean
+    try { next = options().enabled }
+    catch (_rejectedConfiguration) { return }
+    if (next === serving) return
+    serving = next
+    listings.invalidate()
+    ctx.emit('llm/models-updated', PROVIDER)
   })
 }

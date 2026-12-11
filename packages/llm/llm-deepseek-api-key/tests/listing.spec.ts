@@ -175,6 +175,19 @@ it('reloads the listing once when the catalog returns to the built-in one', asyn
   expect(requests).toHaveLength(2)
 })
 
+it('stops serving models while disabled and resumes when enabled', async () => {
+  const requests = officialListing(listing(FLASH, PRO))
+  const { ctx } = await host()
+  await ctx.plugin(DeepSeekAuth)
+  const live = await liveConfig(ctx, ApiKey, {})
+  expect(await ids(ctx)).toEqual(BUILT_IN)
+  await live.update({ enabled: false })
+  expect(await ids(ctx)).toEqual([])
+  await live.update({ enabled: true })
+  expect(await ids(ctx)).toEqual(BUILT_IN)
+  expect(requests).toHaveLength(2)
+})
+
 it('keeps following the listing across an update the adapter rejects', async () => {
   const requests = officialListing(listing(FLASH, PRO))
   const { ctx } = await host()

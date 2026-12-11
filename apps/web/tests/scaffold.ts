@@ -716,7 +716,7 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
         ...options.deepSeekSearch.baseURL === undefined ? {} : { baseURL: options.deepSeekSearch.baseURL },
       },
     }],
-    { id: 'llm-deepseek', disabled: mode !== 'record' && !maskDeepSeekCredential },
+    { id: 'llm-deepseek', disabled: mode !== 'record' && !maskDeepSeekCredential, config: { enabled: true } },
   ]
 
   // Live fields use a shared deployment layer; process-specific ports and roots stay in CLI overlays.

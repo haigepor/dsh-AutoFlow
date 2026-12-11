@@ -35,6 +35,22 @@ it('advertises configured models with an API key', async () => {
   }
 })
 
+it('serves no models while the route is disabled', async () => {
+  vi.stubEnv('DEEPSEEK_API_KEY', 'fixture-api-key')
+  const ctx = new Context()
+  try {
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(DeepSeekAuth)
+    await ctx.plugin(ApiKey, { enabled: false, models: [{ id: 'configured-model' }] })
+    expect(await ctx.llm.listModels('deepseek-official')).toEqual([])
+    await expect(ctx.llm.prepareCall({ provider: 'deepseek-official', model: 'configured-model' }))
+      .rejects.toMatchObject({ code: 'MODEL_UNSUPPORTED' })
+  } finally {
+    await ctx.fiber.dispose()
+    vi.unstubAllEnvs()
+  }
+})
+
 it('reports malformed credentials during discovery under the settings namespace the provider directory lists', async () => {
   vi.stubEnv('DEEPSEEK_API_KEY', 'invalid\nheader')
   const ctx = new Context()
