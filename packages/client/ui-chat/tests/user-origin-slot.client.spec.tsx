@@ -23,6 +23,7 @@ afterEach(cleanup)
 
 const t: ChatNodeViewProps['t'] = makeTranslate(zh, commonZh)
 type UserSlots = PropsRenderSlots<'conversation.chat.user.before'>
+  & Pick<PropsRenderSlots<'conversation.chat.user-actions'>, 'renderSlot'>
 const userSlots: UserSlots = {
   renderSlot: () => null,
   renderSlotChain: (_key, _owner, opts) => opts?.fallback ?? null,

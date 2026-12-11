@@ -98,65 +98,54 @@
   position: absolute;
   top: 50%;
   left: 0;
-  width: 22px;
-  height: 1.5px;
-  border-radius: 999px;
-  background: var(--dsw-alias-border-l4);
+  width: 8px;
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 20%, transparent);
   content: '';
-  opacity: 0.72;
-  transform: translateY(-50%) scaleX(0.5);
+  opacity: 0.85;
+  transform: translateY(-50%);
   transform-origin: left center;
-  will-change: transform, opacity;
   transition:
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 220ms cubic-bezier(0.22, 1, 0.36, 1),
     height 200ms cubic-bezier(0.22, 1, 0.36, 1),
     background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 180ms ease-out;
 }
 
-/* Ordered before hover/active so those states keep their stronger tick. */
 .markUnloaded::before {
-  transform: translateY(-50%) scaleX(0.36);
+  width: 6px;
   opacity: 0.45;
 }
 
-.mark[data-wave='5']::before {
-  transform: translateY(-50%) scaleX(0.56);
-  opacity: 0.78;
-}
-
-.mark[data-wave='4']::before {
-  transform: translateY(-50%) scaleX(0.65);
-  opacity: 0.84;
-}
-
+/* Codex-style ladder: 10 / 14 / 19 / 26px around the pointer. */
 .mark[data-wave='3']::before {
-  transform: translateY(-50%) scaleX(0.78);
-  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 75%, var(--dsw-alias-border-l4));
+  width: 10px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 30%, transparent);
   opacity: 0.9;
 }
 
 .mark[data-wave='2']::before {
+  width: 14px;
   height: 2px;
-  transform: translateY(-50%) scaleX(0.95);
-  background: var(--dsw-alias-label-secondary);
-  opacity: 0.96;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 40%, transparent);
+  opacity: 0.95;
 }
 
 .mark[data-wave='1']::before {
-  height: 2px;
-  transform: translateY(-50%) scaleX(1.16);
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 68%, var(--dsw-alias-label-primary));
+  width: 19px;
+  height: 2.2px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 58%, transparent);
   opacity: 1;
 }
 
 .markPreview::before,
 .mark[data-wave='0']::before {
+  width: 26px;
   height: 2.5px;
-  transform: translateY(-50%) scaleX(1.4);
-  background: var(--dsw-alias-state-business-primary);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--dsw-alias-state-business-primary) 34%, transparent);
+  background: var(--dsw-alias-label-primary);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--dsw-alias-label-primary) 38%, transparent);
   opacity: 1;
 }
 
@@ -165,17 +154,18 @@
 }
 
 .markActive::before {
+  width: 16px;
   height: 2px;
-  transform: translateY(-50%) scaleX(1.04);
   background: var(--dsw-alias-label-primary);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--dsw-alias-label-primary) 20%, transparent);
   opacity: 1;
 }
 
 .markActive[data-wave='0']::before {
+  width: 26px;
   height: 2.5px;
-  transform: translateY(-50%) scaleX(1.4);
-  background: var(--dsw-alias-state-business-primary);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--dsw-alias-state-business-primary) 34%, transparent);
+  background: var(--dsw-alias-label-primary);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--dsw-alias-label-primary) 38%, transparent);
   opacity: 1;
 }
 
@@ -183,7 +173,7 @@
    the rest of the rail never uses, and a hairline ring keeps it legible
    against a busy transcript. */
 .mark:focus-visible::before {
-  transform: translateY(-50%) scaleX(1.1);
+  width: 18px;
   background: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
 }
 

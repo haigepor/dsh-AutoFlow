@@ -54,7 +54,7 @@ Session 作用域的 `conversation.chat.user.content` Factory 只渲染用户内
 
 root 范围的 `conversation.chat.user.preview` 在 Session 外复用同一内容区域，展示只读预处理文本和显式授权附件；文本按原文保留，不执行 Session 引用变换。root 范围的 `conversation.chat.assistant.content` 接收 `{ text, streaming, interrupted? }`，与 Chat 使用相同的 `AssistantText` 渲染器和排版，包括本地化 Markdown 与代码控件；不隐式解析本地文件，不提供 Session 操作或模型执行。消息身份、元信息、滚动和任务控制由调用方负责，独立推理正文使用 `conversation.chat.reasoning.content`。
 
-`UserStyleBubble` 和[各来源包装层](<src/client/chat/MessageItem.tsx#L157-L309>) 保留用户行、key、pending／echo 标记、时间、复制控件及其他消息操作。内容 Factory 不读取来源专属模型或私有 Context，也不是全局用户内容替换入口。
+`UserStyleBubble` 和[各来源包装层](<src/client/chat/MessageItem.tsx#L157-L309>) 保留用户行、key、pending／echo 标记、时间、复制控件及其他消息操作。`user` 注册项还声明 session-scoped `conversation.chat.user-actions` list；每个条目接收持久化 `messageId`、完整拼接文本和 `readOnly`，在共享操作行中渲染，不改变内置复制／时间行为。内容 Factory 不读取来源专属模型或私有 Context，也不是全局用户内容替换入口。
 
 官方 user 与 steering 共用的渲染器在 `user` 注册项上声明 session-scoped `conversation.chat.user.before` chain slot，并在气泡上方直接通过 `renderSlotChain` 渲染；`steering` 注册项复用该渲染器但不拥有该槽位。owner props 携带 Session 记录的持久化消息 `source` 与行 `kind`；各条目的 `select` 匹配自己负责的来源，首个非 null 结果作为 `matched` 交给获选组件。无匹配时不显示内容。条目自行拥有标记和文案；Chat 不解析消息来源。
 

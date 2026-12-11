@@ -34,11 +34,12 @@ afterEach(() => {
 
 const t: ChatNodeViewProps['t'] = makeTranslate(zh, commonZh)
 const renderUserImages: Parameters<ReturnType<typeof createUserContentFixture>>[1] = () => null
-const userSlots: PropsRenderSlots<'conversation.chat.user.before'> = {
-  renderSlot: () => null,
-  renderSlotChain: (_key, _owner, opts) => opts?.fallback ?? null,
-  SessionProvider: ({ children }) => <>{children}</>,
-}
+const userSlots: PropsRenderSlots<'conversation.chat.user.before'>
+  & Pick<PropsRenderSlots<'conversation.chat.user-actions'>, 'renderSlot'> = {
+    renderSlot: () => null,
+    renderSlotChain: (_key, _owner, opts) => opts?.fallback ?? null,
+    SessionProvider: ({ children }) => <>{children}</>,
+  }
 let renderUserContent: ReturnType<typeof createUserContentFixture>
 beforeEach(() => { renderUserContent = createUserContentFixture() })
 const RETRY_ID = 'retry-fixture' as Extract<ConversationNode, { kind: 'model-retry' }>['retryId']

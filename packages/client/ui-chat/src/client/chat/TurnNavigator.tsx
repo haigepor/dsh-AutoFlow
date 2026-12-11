@@ -43,7 +43,7 @@ interface TurnMarkProps extends Pick<TurnNavigatorProps, 'onNavigate' | 't'> {
   readonly index: number
   readonly active: boolean
   readonly busy: boolean
-  readonly waveLevel: 0 | 1 | 2 | 3 | 4 | 5 | undefined
+  readonly waveLevel: 0 | 1 | 2 | 3 | undefined
   readonly previewId: string | undefined
   readonly registerElement: (element: HTMLButtonElement | null) => void
   readonly onPreview: (turn: number | null) => void
@@ -249,7 +249,7 @@ function TurnNavigatorRail(
               const item = items[index]
               if (item === undefined) return null
               const dist = previewIndex === undefined ? undefined : Math.abs(index - previewIndex)
-              const waveLevel = dist !== undefined && dist <= 5 ? (dist as 0 | 1 | 2 | 3 | 4 | 5) : undefined
+              const waveLevel = dist !== undefined && dist <= 3 ? (dist as 0 | 1 | 2 | 3) : undefined
               return (
                 <TurnMark
                   key={key}

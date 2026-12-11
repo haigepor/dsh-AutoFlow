@@ -57,8 +57,9 @@ export interface UiWorkspace {
   /**
    * Select a Session and show its Conversation as one UI navigation action.
    * @param target - known Session identity or durable direct-parent subagent address to display.
+   * @param beforeOpen - optional synchronous preparation for the selected Session, skipped after supersession.
    */
-  openSession(target: SessionTarget): void
+  openSession(target: SessionTarget, beforeOpen?: (sessionId: SessionId) => void): void
   /**
    * Connect a Workspace and open its Session unless a later navigation supersedes it.
    * @param workspaceId - target Workspace.
@@ -328,8 +329,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     }
   }
 
-  openSession(target: SessionTarget): void {
-    this.replaceMain(target, this.lifetime.signal, 'reveal')
+  openSession(target: SessionTarget, beforeOpen?: (sessionId: SessionId) => void): void {
+    this.replaceMain(target, this.lifetime.signal, 'reveal', beforeOpen)
   }
 
   openWorkspace(

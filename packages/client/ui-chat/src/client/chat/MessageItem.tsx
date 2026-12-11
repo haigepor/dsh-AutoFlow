@@ -358,10 +358,12 @@ export function PendingSubmissionBubble({ submission, loadImage, renderFactorySl
  * bubble without asking for it.
  */
 export const UserMessageNodeView = memo(function UserMessageNodeView({
-  node, renderFactorySlot, loadImage, renderSlotChain, t,
+  node, renderFactorySlot, loadImage, renderSlotChain, renderSlot, readOnly, t,
 }: ChatNodeViewProps<'user' | 'steering'> & {
   /** Bound by the `user` keyed registration, the only entry that declares the seat. */
   renderSlotChain: PropsRenderSlots<'conversation.chat.user.before'>['renderSlotChain']
+  /** Bound by the `user` keyed registration; absent for standalone fixtures. */
+  renderSlot?: PropsRenderSlots<'conversation.chat.user-actions'>['renderSlot'] | undefined
 }) {
   const data = node.data
   return (
@@ -375,14 +377,14 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
       batchStart={node.kind === 'steering' && node.data.batchStart === true}
       {...data.referenceLabels === undefined ? {} : { referenceLabels: data.referenceLabels }}
       {...data.skillNames === undefined ? {} : { skillNames: data.skillNames }}
-      actions={text => (
-        <MessageIconActions
-          text={text}
-          time={data.time}
-          clock="start"
-          t={t}
-        />
-      )}
+      actions={(text) => {
+        const userActions = node.kind === 'user' && data.messageId !== undefined && readOnly !== true
+          ? renderSlot?.('conversation.chat.user-actions', { messageId: data.messageId, text, readOnly }) ?? null
+          : null
+        return (
+          <MessageIconActions text={text} time={data.time} clock="start" extraActions={userActions} t={t} />
+        )
+      }}
     />
   )
 })
@@ -419,7 +421,9 @@ export const CompactionNodeView = memo(function CompactionNodeView({
 })
 
 /** Divider between a forked Session's inherited history and its own messages. */
-export const InheritedHistoryNodeView = memo(function InheritedHistoryNodeView({ t }: ChatNodeViewProps<'inherited-history'>) {
+export const InheritedHistoryNodeView = memo(function InheritedHistoryNodeView({ sessionId, useSessions, t }: ChatNodeViewProps<'inherited-history'>) {
+  const origin = useSessions(snapshot => snapshot.byId[sessionId]?.origin)
+  if (origin === 'rewind') return null
   return (
     <div className={css.inheritedHistoryRow} role="separator" aria-label={t('message.inheritedHistory')}>
       <span className={css.inheritedHistoryLine} aria-hidden />
