@@ -108,7 +108,9 @@ try {
 } finally {
   if (child && child.exitCode === null && child.signalCode === null) { child.kill(); await once(child, 'exit') }
   if (installedPid) {
-    const deadline = Date.now() + 10000
+    // A hosted Intel runner can take tens of seconds to reap the relaunched
+    // fixture after its window closes; the process must still exit.
+    const deadline = Date.now() + 60000
     for (;;) {
       try { process.kill(installedPid, 0) } catch (_error) { break }
       if (Date.now() >= deadline) throw new Error('Private relaunched fixture did not exit; retain its temporary files')
