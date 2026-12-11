@@ -82,24 +82,19 @@ describe('ui-session-panel browser half', () => {
     attach({} as HTMLElement)
     expect(panel.hooks.probes.getSnapshot().get('main')).toBe(false)
     expect(toggle.hooks.dockable.getSnapshot().get(SID)).toBe(false)
-    expect(panel.hooks.visibility.getSnapshot()).toEqual({ hidden: false, expanded: new Set() })
+    expect(panel.hooks.visibility.getSnapshot()).toEqual({ hidden: false, expanded: true })
     toggle.toggle(SID)
     expect(panel.hooks.visibility.getSnapshot().hidden).toBe(true)
     toggle.toggle(SID)
-    panel.expand(SID, 'main')
-    expect(panel.hooks.visibility.getSnapshot()).toEqual({ hidden: false, expanded: new Set([SID]) })
     panel.collapse(SID)
-    expect(panel.hooks.visibility.getSnapshot().expanded.size).toBe(0)
-    // The exposed dock probe is narrow, so dismissing its overlay collapses the overview too.
+    expect(panel.hooks.visibility.getSnapshot().expanded).toBe(false)
     panel.expand(SID, 'main')
-    panel.closeOverlay(SID)
-    expect(panel.hooks.visibility.getSnapshot().expanded.size).toBe(0)
-    panel.expand(SID, 'main')
+    expect(panel.hooks.visibility.getSnapshot()).toEqual({ hidden: false, expanded: true })
     // Disposing the plugin withdraws the probe and its overlay without resetting the reader's expansion.
     await fiber.dispose()
     expect(toggle.hooks.dockable.getSnapshot().has(SID)).toBe(false)
     attach(null)
-    expect(panel.hooks.visibility.getSnapshot().expanded.has(SID)).toBe(true)
+    expect(panel.hooks.visibility.getSnapshot().expanded).toBe(true)
   })
 
   it('projects the section roster in the active locale and keeps it stable between changes', async () => {

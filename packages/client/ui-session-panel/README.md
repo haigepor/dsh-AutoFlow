@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-client-ui-session-panel` shows a compact overview capsule with the current task progress and status reminders. Expand the capsule to read the task plan, plugin sections, and working folder together. The overview docks beside the conversation when its container is wide enough and opens as an overlay in narrower containers. One header button shows or hides the overview, and one control inside the expanded panel returns it to the capsule.
+`dsh-client-ui-session-panel` shows a compact overview capsule with the current task progress and status reminders. Expand the capsule to read the task plan, plugin sections, and working folder together. The overview is expanded by default, docks beside the conversation when its container is wide enough, and hides automatically in narrower containers. One header button shows or hides the overview, and one control inside the expanded panel returns it to the capsule.
 
 ## Table of Contents
 
@@ -28,15 +28,15 @@ English | [中文](README.zh.md)
 The `@deepseek-ai/dsh-web-app` bundle loads this package by default. Its first Session header utility shows or hides the overview and retains the current expansion state. The icon button includes status indicators in its accessible name and explains the action in a tooltip after 500ms of hover or immediately on keyboard focus.
 
 <a id="docking"></a>
-### Capsule, docking, and overlay
+### Capsule and docking
 
-The overview starts as a 34px capsule. It shows completed tasks as a fraction of the total, or the overview name when no task plan exists, together with compact status reminders. Activating the capsule expands the overview. The panel has one collapse icon that returns it to the capsule without hiding the overview.
+The overview starts expanded and reserves its rail width when the conversation is wide enough. A collapsed overview shows a 34px capsule with completed tasks as a fraction of the total, or the overview name when no task plan exists, together with compact status reminders. Activating the capsule expands the overview. The panel has one collapse icon that returns it to the capsule without hiding the overview.
 
 A Conversation container at least 920px wide can dock the expanded overview. Its width is `clamp(280px, 28cqi, 340px)`, capped by the available width. The Conversation body reserves the rail width plus 20px once for the conversation and composer; the expanded panel does not ask the transcript for a second gutter. The task plan appears before plugin sections, and Environment stays last with its details initially folded.
 
-All Session bodies share one hidden preference, while each Session keeps its own expansion. The hidden preference persists in `localStorage` under `dsh:conversation-task-rail-hidden`, where boolean `true` and the former numeric `1` both mean hidden, and the default is a visible capsule. The expanded Session ids persist as a JSON array under `dsh.sessionPanel.expanded`; any other stored value, including the boolean an earlier version wrote, counts as no expansion. Expanding, collapsing, resizing, or reloading therefore changes only the Session at hand, and switching to another Session shows that Session's own expanded overview or capsule.
+All Session bodies share one hidden preference and one expansion preference. The hidden preference persists in `localStorage` under `dsh:conversation-task-rail-hidden`, where boolean `true` and the former numeric `1` both mean hidden, and the default is visible. The expansion preference persists under `dsh.sessionPanel.expanded`, where `true` expands the overview in every Session and `false` shows every Session's capsule; an array written by the earlier per-Session form counts as expanded while it holds at least one non-empty Session id. Expanding, collapsing, resizing, or reloading therefore applies to every Session, and switching Sessions keeps the same overview presentation and conversation width.
 
-In a narrower container, the expanded overview covers the conversation. Escape pressed inside the overview collapses it; Escape elsewhere on the page, a pointer press anywhere, a modal, text composition, or a handler that already consumed the key leaves it expanded. Escape returns focus to the header button. The same Session's expansion answers at every width, so widening the container docks the overview again and narrowing it covers the transcript, while another Session keeps its own state.
+In a narrower container, the overview hides without taking any conversation width. Escape pressed inside the overview collapses it; Escape elsewhere on the page, a pointer press anywhere, a modal, text composition, or a handler that already consumed the key leaves it expanded. Escape returns focus to the header button. The shared expansion answers at every width and in every Session, so widening the container docks the overview again.
 
 The overview belongs to the Conversation body, so it remains available across conversation Views. The header button is unavailable while no mounted Conversation body shows the Session. If hiding the overview removes the focused control, focus returns to the header button. A subagent Session shows neither the overview nor the header button, since its navigation belongs to the subagent lineage header and catalog.
 
@@ -50,7 +50,7 @@ The order is one preference for every Session, persisted in the browser's `local
 <a id="contribute-a-section"></a>
 ### Contribute a section
 
-A section is one `conversation.session.panel.section` list registration: `id` addresses it, `order` sorts movable sections until the reader [arranges them](#section-order), and the required `label` provides its localized title. Its component receives `presentation` (`docked` or `overlay`) and `dismissOverlay()`. Rendering nothing hides the title too. Register trailing title content in the keyed `conversation.session.panel.section.actions` slot under the same `id`; the drag handle replaces it on hover. A section without a label is reported to the console and omitted. The built-in Environment section uses `order: 1000` and stays last regardless of saved order.
+A section is one `conversation.session.panel.section` list registration: `id` addresses it, `order` sorts movable sections until the reader [arranges them](#section-order), and the required `label` provides its localized title. Its component receives `presentation` (`docked`) and a no-op `dismissOverlay()`. Rendering nothing hides the title too. Register trailing title content in the keyed `conversation.session.panel.section.actions` slot under the same `id`; the drag handle replaces it on hover. A section without a label is reported to the console and omitted. The built-in Environment section uses `order: 1000` and stays last regardless of saved order.
 
 Plugins share a title by registering rows in a section owner's row slot. The built-in Environment section (`id: 'environment'`, `order: 1000`) declares `conversation.session.panel.environment.row`, whose rows receive the same owner props as a section; its `project` row (`order: 0`) shows the Session's working folder: the current directory from the `workingDirectory` projection, or, before the projection arrives or when it records none, the directory the Session was created in, then the directory of the Workspace that lists the Session. The row shows the folder name followed by its parent folder in tertiary ink, which clips with an ellipsis; its tooltip, shown after 500ms of hover, names the working folder and gives the full path. Both abbreviate the Host home to `~`. Right-clicking the row or pressing its More button opens the shared `directory` context menu. The forge bundle adds its checkout and local changes rows at orders 20 and 30. A plugin that owns a shared section declares its own row slot the same way.
 
@@ -97,7 +97,7 @@ The panel projects the section list's live registrations (`entriesOfSlot`, so a 
 |---|---|
 | [`src/client/index.ts`](src/client/index.ts) | Dictionaries, the toggle, the panel, the Environment section, and the project row |
 | [`src/client/slots.ts`](src/client/slots.ts) | Slot declarations and component props |
-| [`src/client/visibility.ts`](src/client/visibility.ts) | Presentation, the shared hidden state, each Session's expansion, the dock probes, and each Session's room to dock |
+| [`src/client/visibility.ts`](src/client/visibility.ts) | Presentation, the shared hidden and expansion state, the dock probes, and each Session's room to dock |
 | [`src/client/sections.ts`](src/client/sections.ts) | Section roster and persisted reader order, with Environment held last |
 | [`src/client/SessionPanel.tsx`](src/client/SessionPanel.tsx) | The panel, its dock probe, its section titles with their drag reordering, and Escape handling |
 | [`src/client/SessionPanelToggle.tsx`](src/client/SessionPanelToggle.tsx) | The header visibility control and its indicators |
@@ -135,13 +135,13 @@ None; the package never assembles or sends provider requests.
 
 These limits define current package constraints, not a task backlog.
 
-- **Narrow containers use an overlay** — below the 920px docking breakpoint, expansion covers part of the conversation until the overview is collapsed.
+- **Narrow containers hide the overview** — below the 920px docking breakpoint, the overview is hidden and the header toggle is unavailable.
 - **No execution environment row** — the Client has no per-Session fact for the local machine, an SSH host, or the sandbox mode, so the Environment section names only the working folder.
 - **Sections cannot be hidden** — every live section shows; the reader can reorder sections but not hide one.
 - **Reordering needs a mouse** — dragging uses the browser's drag and drop, which a touch does not start, and the panel offers no keyboard way to reorder.
 - **The section order stays in one browser** — it is stored in `localStorage`, so it does not follow the reader to another browser or device.
 - **Visibility stays in one browser** — neither the hidden preference nor the expanded Session ids follow the reader to another browser or device.
-- **An overlay can appear in multiple occurrences of its Session** — every mounted overview reads the same Session expansion state.
+- **Expanded overviews share one state** — every mounted overview reads the shared expansion state.
 
 <a id="dev-note"></a>
 ### Dev Note

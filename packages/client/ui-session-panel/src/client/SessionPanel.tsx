@@ -1,10 +1,10 @@
 /** Unified overview rail: task contributions, runtime sections, and environment details. */
 import {
-  useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type FocusEvent, type ReactNode,
+  useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type FocusEvent, type ReactNode,
 } from 'react'
 import {
   Button, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconFlatListOutlineRegular, Tooltip,
-  IconDragHandleOutlineRegular, isBehindModal, observeComposition, useRowDragPreview,
+  IconDragHandleOutlineRegular, useRowDragPreview,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { panelElementId, toggleElementId } from './element-ids.ts'
 import { ENVIRONMENT_SECTION_ID } from './sections.ts'
@@ -12,35 +12,7 @@ import type { SessionPanelProps, SessionPanelSectionOwnerProps } from './slots.t
 import { presentationOf } from './visibility.ts'
 import css from './SessionPanel.module.css'
 
-/**
- * Collapse the overlay on Escape pressed inside it. A press anywhere else, a
- * modal above the page, and an input method composing text leave the overlay
- * open, as does a handler that already took the key. Escape returns focus to
- * the toggle.
- * @param panel - the overlay element.
- * @param open - whether the overlay shows; false detaches the listeners.
- * @param toggleId - id of the Session's toggle.
- * @param close - closes the overlay.
- */
-function useOverlayDismissal(panel: { readonly current: HTMLElement | null }, open: boolean, toggleId: string, close: () => void): void {
-  useEffect(() => {
-    if (!open) return
-    const composition = observeComposition(document)
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape' || composition.guards(event) || event.defaultPrevented || isBehindModal(panel.current)) return
-      // Only the overlay's own keys close it: a press elsewhere belongs to whatever the reader used last.
-      if (panel.current?.contains(document.activeElement) !== true) return
-      event.preventDefault()
-      close()
-      document.getElementById(toggleId)?.focus()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      composition.dispose()
-    }
-  }, [panel, open, toggleId, close])
-}
+const NOOP = (): void => {}
 
 /**
  * Hand focus to the header toggle when a focused expanded panel is removed.
@@ -182,24 +154,34 @@ export function SessionPanel(props: SessionPanelProps): ReactNode {
  * Full plugin sections mount only while expanded; lightweight indicators remain in the header and capsule.
  */
 function RootSessionPanel({
-  sessionId, useVisibility, useSections, useProbes, createProbeRef, closeOverlay, expand, collapse,
+  sessionId, useVisibility, useSections, useProbes, createProbeRef, expand, collapse,
   moveSection, renderSlot, renderFactorySlot, useProjection, t,
 }: SessionPanelProps): ReactNode {
   const probe = useId()
   const [probeRef] = useState(() => createProbeRef(sessionId, probe))
   const fits = useProbes(probes => probes.get(probe) === true)
-  const presentation = useVisibility(visibility => presentationOf(fits, visibility, sessionId))
+  const fitKnown = useProbes(probes => probes.has(probe))
+  const expanded = useVisibility(visibility => visibility.expanded && !visibility.hidden)
+  const presentation = useVisibility(visibility => presentationOf(fits, visibility))
   const sections = useSections(entries => entries)
   const todos = useProjection('todos')
   const completed = todos?.filter(item => item.status === 'completed').length ?? 0
   const panel = useRef<HTMLElement>(null)
   const capsule = useRef<HTMLButtonElement>(null)
   const [environmentOpen, setEnvironmentOpen] = useState(false)
-  const dismissOverlay = useCallback(() => { closeOverlay(sessionId) }, [closeOverlay, sessionId])
   const owner = useMemo((): SessionPanelSectionOwnerProps | undefined =>
-    presentation === 'docked' || presentation === 'overlay' ? { presentation, dismissOverlay } : undefined,
-  [presentation, dismissOverlay])
-  useOverlayDismissal(panel, presentation === 'overlay', toggleElementId(sessionId), dismissOverlay)
+    presentation === 'docked' ? { presentation, dismissOverlay: NOOP } : undefined,
+  [presentation])
+  useLayoutEffect(() => {
+    const width = expanded && fitKnown && fits && panel.current !== null
+      ? Math.round(panel.current.getBoundingClientRect().width)
+      : 0
+    if (expanded && !fitKnown) return
+    document.documentElement.style.setProperty(
+      '--dsh-conversation-rail-clearance-global',
+      width > 0 ? `calc(${width}px + var(--dsh-conversation-rail-gap))` : '0px',
+    )
+  }, [expanded, fitKnown, fits, sessionId])
   const focus = useFocusReturn(presentation === 'hidden' || presentation === 'capsule', toggleElementId(sessionId))
   const reorder = useSectionReorder(moveSection)
   const collapsePanel = (): void => {

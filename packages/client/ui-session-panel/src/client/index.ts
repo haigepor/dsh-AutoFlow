@@ -88,7 +88,6 @@ export function apply(ctx: ClientContext): void {
       createProbeRef: (sessionId, probe) => state.createProbeRef(sessionId, probe),
       expand: (sessionId, probe) => { state.expand(sessionId, probe) },
       collapse: (sessionId) => { state.collapse(sessionId) },
-      closeOverlay: (sessionId) => { state.closeOverlay(sessionId) },
       moveSection: (id, target, placement) => { sections.move(id, target, placement) },
     }),
   }, SessionPanel))

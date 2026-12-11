@@ -118,15 +118,13 @@ export interface PanelFoldProps {
 /** How the panel currently shows. */
 export type SessionPanelPresentation =
   /** Beside the transcript in a wide Conversation container; its rail reserves the overview width and gap. */
-  | 'docked'
-  /** Over the transcript while the reader asked for the expanded overview and the container is too narrow to dock it. */
-  | 'overlay'
+  'docked'
 
 /** Values every section receives from the panel. */
 export interface SessionPanelSectionOwnerProps {
-  /** Current presentation; sections may lower their density in the overlay. */
+  /** Current presentation. */
   readonly presentation: SessionPanelPresentation
-  /** Close the overlay, for example after a row opened another surface; no effect while docked. */
+  /** Retained for section components; it has no effect while docked. */
   readonly dismissOverlay: () => void
 }
 
@@ -151,12 +149,12 @@ export interface SessionPanelVisibility {
   /** Whether the overview and its capsule are hidden; one choice for every Session, persisted across reloads. */
   readonly hidden: boolean
   /**
-   * Sessions whose reader asked for the expanded overview, each choice kept
-   * apart from the others and persisted across reloads. A wide container docks
-   * an expanded Session's overview and a narrow one covers the transcript with
-   * it; a Session absent from the set shows its capsule.
+   * Whether the overview is expanded; one choice for every Session, persisted
+   * across reloads and defaulting to expanded. A wide container docks the
+   * overview; one without room hides it, and a collapsed overview shows its
+   * capsule in a wide container.
    */
-  readonly expanded: ReadonlySet<SessionId>
+  readonly expanded: boolean
 }
 
 /** Whether any mounted Conversation container for a Session can dock its overview; absent Sessions have no panel. */
@@ -176,8 +174,8 @@ export interface SessionPanelToggleInjected {
     readonly dockable: ObservableSnapshot<SessionPanelDockable>
   }
   /**
-   * Toggle the shared overview visibility, retaining every Session's own
-   * expansion choice. No effect while no Conversation body shows the Session.
+   * Toggle the shared overview visibility, retaining the shared expansion
+   * choice. No effect while no Conversation body shows the Session.
    * @param sessionId - Session whose header holds the toggle.
    */
   readonly toggle: (sessionId: SessionId) => void
@@ -205,23 +203,14 @@ export interface SessionPanelInjected {
    */
   readonly createProbeRef: (sessionId: SessionId, probe: string) => (element: HTMLElement | null) => void
   /**
-   * Narrow this Session's overview back to its capsule, for example after a row
-   * opened another surface. Other Sessions keep their own expansion, and no
-   * effect applies while the Session cannot show its expanded overview as an
-   * overlay here, so its docked overview stays docked.
-   * @param sessionId - Session whose narrow overlay is dismissed.
-   */
-  readonly closeOverlay: (sessionId: SessionId) => void
-  /**
-   * Expand this Session's overview from its capsule; a narrow container then
-   * shows it as an overlay over the transcript. Other Sessions keep theirs.
+   * Expand the shared overview from its capsule; a narrow container then shows
+   * it as an overlay over the transcript.
    * @param sessionId - Session whose capsule was activated.
    * @param probe - mounted occurrence the activation came from.
    */
   readonly expand: (sessionId: SessionId, probe: string) => void
   /**
-   * Return this Session's overview to its summary capsule. Other Sessions keep
-   * theirs.
+   * Return the shared overview to its summary capsule.
    * @param sessionId - Session whose overview collapses.
    */
   readonly collapse: (sessionId: SessionId) => void

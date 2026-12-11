@@ -62,22 +62,22 @@ function probeOf(state: SessionPanelState, sessionId: SessionId, width = 0) {
 
 function newState() {
   const state = createState()
-  return { state, a: probeOf(state, A), b: probeOf(state, B) }
+  const a = probeOf(state, A)
+  const b = probeOf(state, B)
+  state.collapse(A)
+  return { state, a, b }
 }
 
 describe('presentationOf', () => {
-  const expanded = (...ids: SessionId[]): ReadonlySet<SessionId> => new Set(ids)
-  it.each<readonly [boolean, boolean, ReadonlySet<SessionId>, string]>([
-    [true, false, expanded(), 'capsule'],
-    [true, false, expanded(A), 'docked'],
-    [false, false, expanded(), 'capsule'],
-    [false, false, expanded(A), 'overlay'],
-    [true, false, expanded(B), 'capsule'],
-    [false, false, expanded(B), 'capsule'],
-    [true, true, expanded(), 'hidden'],
-    [false, true, expanded(A), 'hidden'],
-  ])('fits=%s hidden=%s expanded=%s shows %s', (fits, hidden, ids, expected) => {
-    expect(presentationOf(fits, { hidden, expanded: ids }, A)).toBe(expected)
+  it.each<readonly [boolean, boolean, boolean, string]>([
+    [true, false, false, 'capsule'],
+    [true, false, true, 'docked'],
+    [false, false, false, 'hidden'],
+    [false, false, true, 'hidden'],
+    [true, true, false, 'hidden'],
+    [false, true, true, 'hidden'],
+  ])('fits=%s hidden=%s expanded=%s shows %s', (fits, hidden, expanded, expected) => {
+    expect(presentationOf(fits, { hidden, expanded })).toBe(expected)
   })
 })
 
@@ -166,22 +166,23 @@ describe('SessionPanelState dock probes', () => {
 })
 
 describe('SessionPanelState visibility', () => {
-  it('shows a capsule by default and keeps the snapshot until a member changes', () => {
-    const { state } = newState()
+  it('starts expanded and keeps the snapshot until a member changes', () => {
+    const state = createState()
     const first = state.visibility.getSnapshot()
-    expect(first).toEqual({ hidden: false, expanded: new Set() })
+    expect(first).toEqual({ hidden: false, expanded: true })
     expect(state.visibility.getSnapshot()).toBe(first)
-    expect(presentationOf(false, first, A)).toBe('capsule')
+    expect(presentationOf(true, first)).toBe('docked')
+    expect(presentationOf(false, first)).toBe('hidden')
   })
 
   it('persists hide and show without expanding a capsule', () => {
     const { state } = newState()
     state.toggle(A)
-    expect(state.visibility.getSnapshot()).toEqual({ hidden: true, expanded: new Set() })
+    expect(state.visibility.getSnapshot()).toEqual({ hidden: true, expanded: false })
     expect(JSON.parse(localStorage.getItem(HIDDEN_STORAGE_KEY) ?? 'null')).toBe(true)
     expect(createState().visibility.getSnapshot().hidden).toBe(true)
     state.toggle(A)
-    expect(state.visibility.getSnapshot()).toEqual({ hidden: false, expanded: new Set() })
+    expect(state.visibility.getSnapshot()).toEqual({ hidden: false, expanded: false })
     expect(JSON.parse(localStorage.getItem(HIDDEN_STORAGE_KEY) ?? 'null')).toBe(false)
   })
 
@@ -189,25 +190,24 @@ describe('SessionPanelState visibility', () => {
     const { state, a } = newState()
     state.expand(A, a.id)
     state.toggle(A)
-    expect(state.visibility.getSnapshot()).toEqual({ hidden: true, expanded: new Set([A]) })
-    expect(presentationOf(false, state.visibility.getSnapshot(), A)).toBe('hidden')
+    expect(state.visibility.getSnapshot()).toEqual({ hidden: true, expanded: true })
+    expect(presentationOf(false, state.visibility.getSnapshot())).toBe('hidden')
     state.toggle(A)
-    expect(presentationOf(false, state.visibility.getSnapshot(), A)).toBe('overlay')
+    expect(presentationOf(true, state.visibility.getSnapshot())).toBe('docked')
   })
 
-  it('expands each Session separately and restores the choices from storage', () => {
+  it('expands every Session at once and restores the choice from storage', () => {
     const { state, a, b } = newState()
     state.expand(A, a.id)
-    expect(JSON.parse(localStorage.getItem(EXPANDED_STORAGE_KEY) ?? 'null')).toEqual([A])
-    expect(presentationOf(false, state.visibility.getSnapshot(), A)).toBe('overlay')
-    // A second Session's wide container still shows its capsule: the expansion is A's alone.
+    expect(JSON.parse(localStorage.getItem(EXPANDED_STORAGE_KEY) ?? 'null')).toBe(true)
+    expect(presentationOf(true, state.visibility.getSnapshot())).toBe('docked')
+    // A second Session's wide container docks the same shared expansion.
     b.resize(1)
-    expect(presentationOf(true, state.visibility.getSnapshot(), B)).toBe('capsule')
-    state.expand(B, b.id)
-    expect(JSON.parse(localStorage.getItem(EXPANDED_STORAGE_KEY) ?? 'null')).toEqual([A, B])
-    expect(presentationOf(true, state.visibility.getSnapshot(), B)).toBe('docked')
+    expect(presentationOf(true, state.visibility.getSnapshot())).toBe('docked')
+    state.collapse(B)
+    expect(presentationOf(true, state.visibility.getSnapshot())).toBe('capsule')
     const restored = createState()
-    expect(restored.visibility.getSnapshot().expanded).toEqual(new Set([A, B]))
+    expect(restored.visibility.getSnapshot().expanded).toBe(false)
   })
 
   it('ignores an expansion the Session already holds', () => {
@@ -216,82 +216,51 @@ describe('SessionPanelState visibility', () => {
     const before = state.visibility.getSnapshot()
     state.expand(A, a.id)
     expect(state.visibility.getSnapshot()).toBe(before)
-    expect(JSON.parse(localStorage.getItem(EXPANDED_STORAGE_KEY) ?? 'null')).toEqual([A])
+    expect(JSON.parse(localStorage.getItem(EXPANDED_STORAGE_KEY) ?? 'null')).toBe(true)
   })
 
-  it('collapses only the Session asked, leaving the other expanded and persisted', () => {
-    const { state, a, b } = newState()
+  it('collapses every Session at once', () => {
+    const { state, a } = newState()
     state.expand(A, a.id)
-    state.expand(B, b.id)
     state.collapse(A)
-    expect(state.visibility.getSnapshot().expanded).toEqual(new Set([B]))
-    expect(JSON.parse(localStorage.getItem(EXPANDED_STORAGE_KEY) ?? 'null')).toEqual([B])
-    expect(presentationOf(false, state.visibility.getSnapshot(), A)).toBe('capsule')
+    expect(state.visibility.getSnapshot().expanded).toBe(false)
+    expect(JSON.parse(localStorage.getItem(EXPANDED_STORAGE_KEY) ?? 'null')).toBe(false)
+    expect(presentationOf(true, state.visibility.getSnapshot())).toBe('capsule')
     const before = state.visibility.getSnapshot()
     state.collapse(A)
     expect(state.visibility.getSnapshot()).toBe(before)
-    expect(createState().visibility.getSnapshot().expanded).toEqual(new Set([B]))
+    expect(createState().visibility.getSnapshot().expanded).toBe(false)
   })
 
-  it('keeps each expansion while its probe resizes or its panel detaches and returns', () => {
+  it('keeps the expansion while a probe resizes or a panel detaches and returns', () => {
     const { state, a, b } = newState()
     a.resize(1)
     state.expand(A, a.id)
-    expect(presentationOf(true, state.visibility.getSnapshot(), A)).toBe('docked')
+    expect(presentationOf(true, state.visibility.getSnapshot())).toBe('docked')
     a.resize(0)
-    expect(state.visibility.getSnapshot().expanded).toEqual(new Set([A]))
-    expect(presentationOf(false, state.visibility.getSnapshot(), A)).toBe('overlay')
+    expect(state.visibility.getSnapshot().expanded).toBe(true)
+    expect(presentationOf(false, state.visibility.getSnapshot())).toBe('hidden')
     a.resize(1)
-    expect(presentationOf(true, state.visibility.getSnapshot(), A)).toBe('docked')
+    expect(presentationOf(true, state.visibility.getSnapshot())).toBe('docked')
     // Switching to another Session detaches this probe; its own attach enters narrow and keeps the expansion.
     a.detach()
-    expect(state.visibility.getSnapshot().expanded).toEqual(new Set([A]))
+    expect(state.visibility.getSnapshot().expanded).toBe(true)
     expect(state.dockable.getSnapshot().has(A)).toBe(false)
     const returning = probeOf(state, A)
-    expect(presentationOf(false, state.visibility.getSnapshot(), A)).toBe('overlay')
+    expect(presentationOf(false, state.visibility.getSnapshot())).toBe('hidden')
     returning.detach()
-    expect(state.visibility.getSnapshot().expanded).toEqual(new Set([A]))
+    expect(state.visibility.getSnapshot().expanded).toBe(true)
     b.detach()
-    expect(state.visibility.getSnapshot().expanded).toEqual(new Set([A]))
+    expect(state.visibility.getSnapshot().expanded).toBe(true)
   })
 
   it('keeps the expansion when the plugin disposes, so a reload of the same page shows it again', () => {
     const { state, a } = newState()
     state.expand(A, a.id)
     state.dispose()
-    expect(state.visibility.getSnapshot().expanded).toEqual(new Set([A]))
+    expect(state.visibility.getSnapshot().expanded).toBe(true)
     expect(state.dockable.getSnapshot().size).toBe(0)
-    expect(createState().visibility.getSnapshot().expanded).toEqual(new Set([A]))
-  })
-
-  it('dismisses one narrow overlay without collapsing a docked overview or another Session', () => {
-    const state = createState()
-    const wide = probeOf(state, A, 1)
-    const narrow = probeOf(state, B)
-    state.expand(A, wide.id)
-    expect(presentationOf(true, state.visibility.getSnapshot(), A)).toBe('docked')
-    // Session A's own overview docks, so dismissing its overlay would contradict what the reader sees.
-    state.closeOverlay(A)
-    expect(state.visibility.getSnapshot().expanded).toEqual(new Set([A]))
-    state.expand(B, narrow.id)
-    // Session B covers its transcript, so its overlay closes; A's docked overview stays expanded.
-    state.closeOverlay(B)
-    expect(state.visibility.getSnapshot().expanded).toEqual(new Set([A]))
-    expect(JSON.parse(localStorage.getItem(EXPANDED_STORAGE_KEY) ?? 'null')).toEqual([A])
-    const before = state.visibility.getSnapshot()
-    state.closeOverlay(B)
-    expect(state.visibility.getSnapshot()).toBe(before)
-  })
-
-  it('dismisses an overlay opened from a narrow occurrence even when another occurrence of the Session docks', () => {
-    const state = createState()
-    probeOf(state, A, 1)
-    const narrow = probeOf(state, A)
-    state.expand(A, narrow.id)
-    expect(state.dockable.getSnapshot().get(A)).toBe(true)
-    expect(presentationOf(false, state.visibility.getSnapshot(), A)).toBe('overlay')
-    state.closeOverlay(A)
-    expect(state.visibility.getSnapshot().expanded).toEqual(new Set())
+    expect(createState().visibility.getSnapshot().expanded).toBe(true)
   })
 
   it('ignores actions for a Session that no Conversation body shows', () => {
@@ -301,7 +270,6 @@ describe('SessionPanelState visibility', () => {
     state.expand(A, 'missing')
     state.expand(A, '')
     state.collapse(A)
-    state.closeOverlay(A)
     expect(state.visibility.getSnapshot()).toBe(before)
   })
 
@@ -314,17 +282,25 @@ describe('SessionPanelState visibility', () => {
     localStorage.setItem(HIDDEN_STORAGE_KEY, stored)
     localStorage.setItem(EXPANDED_STORAGE_KEY, stored)
     const visibility = createState().visibility.getSnapshot()
-    expect(visibility).toEqual({ hidden: false, expanded: new Set() })
+    expect(visibility).toEqual({ hidden: false, expanded: false })
   })
 
-  it.each(['true', 'false', '1'])('ignores the boolean expansion an earlier version stored: %s', (stored) => {
-    localStorage.setItem(EXPANDED_STORAGE_KEY, stored)
-    expect(createState().visibility.getSnapshot().expanded.size).toBe(0)
-  })
+  it.each([['true', true], ['false', false], ['1', true], ['0', false]])(
+    'reads the stored expansion %s as %s',
+    (stored, expected) => {
+      localStorage.setItem(EXPANDED_STORAGE_KEY, stored)
+      expect(createState().visibility.getSnapshot().expanded).toBe(expected)
+    },
+  )
 
-  it('reads only non-empty string Session ids from the stored expansion', () => {
+  it('carries a non-empty legacy expanded Session id into the shared expansion', () => {
     localStorage.setItem(EXPANDED_STORAGE_KEY, JSON.stringify(['', 1, null, A, A, B]))
-    expect(createState().visibility.getSnapshot().expanded).toEqual(new Set([A, B]))
+    expect(createState().visibility.getSnapshot().expanded).toBe(true)
+  })
+
+  it('treats an empty legacy expansion array as collapsed', () => {
+    localStorage.setItem(EXPANDED_STORAGE_KEY, '[]')
+    expect(createState().visibility.getSnapshot().expanded).toBe(false)
   })
 
   it('notifies subscribers of visibility changes and stops after unsubscribe', () => {

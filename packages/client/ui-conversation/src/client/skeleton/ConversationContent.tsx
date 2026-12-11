@@ -53,11 +53,14 @@ function EditableConversationContent(props: ConversationContentProps) {
       const width = expanded !== null && body.getBoundingClientRect().width >= 920
         ? Math.round(expanded.getBoundingClientRect().width)
         : 0
+      const clearance = width > 0 ? `calc(${width}px + var(--dsh-conversation-rail-gap))` : '0px'
       if (width > 0) {
-        body.style.setProperty('--dsh-conversation-rail-clearance', `calc(${width}px + var(--dsh-conversation-rail-gap))`)
+        body.style.setProperty('--dsh-conversation-rail-clearance', clearance)
         body.setAttribute('data-rail-docked', '')
       } else {
-        body.style.setProperty('--dsh-conversation-rail-clearance', '0px')
+        // Leave the inherited reservation in place until the next panel reports
+        // its own presentation; this keeps a Session switch from flashing wider.
+        body.style.removeProperty('--dsh-conversation-rail-clearance')
         body.removeAttribute('data-rail-docked')
       }
     }

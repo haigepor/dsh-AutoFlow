@@ -29,12 +29,15 @@ function RootSessionPanelToggle({
   const dockable = useDockable(entries => entries.get(sessionId))
   const shown = useVisibility(visibility => !visibility.hidden)
   const panelShown = useVisibility((visibility) => {
-    const presentation = presentationOf(dockable === true, visibility, sessionId)
-    return dockable !== undefined && (presentation === 'docked' || presentation === 'overlay')
+    const presentation = presentationOf(dockable === true, visibility)
+    return dockable !== undefined && presentation === 'docked'
   })
   const available = dockable !== undefined
-  const open = available && shown
-  const label = available ? t(open ? 'toggle.hide' : 'toggle.show') : t('toggle.unavailable')
+  const fits = dockable === true
+  const open = available && fits && shown
+  const label = !available
+    ? t('toggle.unavailable')
+    : fits ? t(open ? 'toggle.hide' : 'toggle.show') : t('toggle.noRoom')
   const nameId = useId()
   const indicatorsId = useId()
   return (
@@ -45,11 +48,11 @@ function RootSessionPanelToggle({
         className={css.trigger}
         aria-pressed={open}
         aria-controls={open ? panelElementId(sessionId) : undefined}
-        aria-disabled={available ? undefined : true}
+        aria-disabled={available && fits ? undefined : true}
         // The name and the indicators' text join with a space, as the referenced elements of a label do.
         aria-labelledby={`${nameId} ${indicatorsId}`}
         data-session-panel-toggle=""
-        onClick={() => { toggle(sessionId) }}
+        onClick={() => { if (available && fits) toggle(sessionId) }}
       >
         <IconFlatListOutlineRegular size={16} />
         <span id={nameId} className={css.name}>{t('panel.name')}</span>

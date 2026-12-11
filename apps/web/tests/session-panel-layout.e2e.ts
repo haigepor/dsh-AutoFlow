@@ -164,18 +164,17 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     expect(tripwire.pageErrors).toEqual([])
   })
 
-  it('starts as one capsule and uses one header visibility control to restore the prior expanded state', async () => {
+  it('starts docked and uses one header visibility control to restore the prior expanded state', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-session-panel-states'))
     await openSession()
-    await shows(page, 'capsule')
-    expect(await layout(page)).toMatchObject({ controls: 1, pressed: 'true', padding: 0 })
+    await shows(page, 'docked')
+    expect(await layout(page)).toMatchObject({ controls: 1, pressed: 'true' })
+    expect((await layout(page)).padding).toBeGreaterThan(0)
     const toggle = page.locator('[data-session-panel-toggle]')
     await toggle.click()
     await shows(page, null)
     expect((await layout(page)).pressed).toBe('false')
     await toggle.click()
-    await shows(page, 'capsule')
-    await page.locator('[data-session-panel-capsule]').click()
     await shows(page, 'docked')
     const expanded = await layout(page)
     expect(expanded.panel?.edge).toBeCloseTo(16, 0)
@@ -219,41 +218,23 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     expect(tripwire.pageErrors).toEqual([])
   })
 
-  it('docks at 920px and keeps one expanded overlay through narrower widths until the reader dismisses it', async () => {
+  it('docks at 920px and hides automatically when the container is narrower', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-session-panel-breakpoint'))
     await openSession()
     await showSessionPanel(page)
     await setFrame(920)
     await shows(page, 'docked')
     expect((await layout(page)).probe).toBe(1)
-    await page.locator('[data-conversation-scroll]').click({ position: { x: 8, y: 8 } })
-    await page.keyboard.press('Escape')
-    await shows(page, 'docked')
-    // Narrowing keeps the overview expanded: the same choice now covers the transcript.
+    // Narrowing hides the overview instead of covering the transcript.
     await setFrame(919)
-    await shows(page, 'overlay')
+    await shows(page, null)
     expect((await layout(page)).probe).toBe(0)
     const toggle = page.locator('[data-session-panel-toggle]')
-    const panel = page.locator('[data-session-panel]')
-    const panelBox = (await panel.boundingBox())!
-    const toggleBox = (await toggle.boundingBox())!
-    expect(panelBox.y).toBeGreaterThanOrEqual(toggleBox.y + toggleBox.height)
-    // A press outside the overlay leaves it open, so reading the transcript keeps the overview.
-    await page.locator('[data-conversation-scroll]').click({ position: { x: 8, y: 8 } })
-    await shows(page, 'overlay')
-    // Escape from a control inside the overlay collapses it and returns focus to the toggle.
-    await panel.getByRole('button', { name: 'Collapse session overview', exact: true }).focus()
-    await page.keyboard.press('Escape')
-    await shows(page, 'capsule')
-    expect(await toggle.evaluate(element => document.activeElement === element)).toBe(true)
-    await page.locator('[data-session-panel-capsule]').click()
-    await shows(page, 'overlay')
+    expect(await toggle.getAttribute('aria-disabled')).toBe('true')
+    expect(await page.locator('[data-session-panel]').count()).toBe(0)
     await page.setViewportSize({ width: 390, height: 1000 })
-    await shows(page, 'overlay')
+    await shows(page, null)
     expect((await layout(page)).sideways).toBe(0)
-    const mobilePanel = (await panel.boundingBox())!
-    expect(mobilePanel.x).toBeGreaterThanOrEqual(0)
-    expect(mobilePanel.x + mobilePanel.width).toBeLessThanOrEqual(390)
     await setFrame(920)
     await shows(page, 'docked')
     expect((await layout(page)).sideways).toBe(0)

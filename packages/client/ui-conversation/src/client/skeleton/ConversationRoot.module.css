@@ -555,6 +555,25 @@
   --dsh-conversation-rail-gap: 20px;
 }
 
+/* The overview is docked by default at the conversation widths that can hold
+   it. Reserving here, before the panel's first layout effect, keeps a Session
+   switch from painting one frame at the wider capsule width. A panel that is
+   hidden or collapsed publishes 0px through the root variable. */
+.body[data-content-phase='active'],
+.body[data-content-phase='settling'] {
+  --dsh-conversation-rail-clearance: var(
+    --dsh-conversation-rail-clearance-global,
+    calc(clamp(280px, 28cqi, 340px) + var(--dsh-conversation-rail-gap))
+  );
+}
+
+@container conversation-layout (max-width: 919px) {
+  .body[data-content-phase='active'],
+  .body[data-content-phase='settling'] {
+    --dsh-conversation-rail-clearance: 0px;
+  }
+}
+
 /* Rebalance side gutters when a docked right-side card reserves rail clearance,
    so the transcript keeps a generous centered share without excessive dead margin. */
 .body[data-rail-docked] {
