@@ -1,0 +1,8 @@
+{
+  "id": "composer-next-prompt-guess",
+  "category": "features",
+  "text": {
+    "en": "An empty composer shows the line the agent expects next; pressing Tab turns it into an editable draft without sending anything.",
+    "zh-CN": "空输入框会显示模型推测的下一条消息，按 Tab 把这句话变成可编辑草稿，不会直接发送。"
+  }
+}

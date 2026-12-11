@@ -1,0 +1,8 @@
+{
+  "id": "view-tabs-start-collapsed",
+  "category": "improvements",
+  "text": {
+    "en": "The Session header's view tabs start collapsed and reuse the last choice across Sessions and reloads, leaving more height for the conversation.",
+    "zh-CN": "会话标题栏的视图标签默认收起，并记住上一次选择，跨会话与重载生效，给对话留出更多高度。"
+  }
+}

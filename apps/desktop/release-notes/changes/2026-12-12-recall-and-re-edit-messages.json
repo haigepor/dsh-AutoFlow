@@ -1,0 +1,8 @@
+{
+  "id": "recall-and-re-edit-messages",
+  "category": "features",
+  "text": {
+    "en": "Sent user messages offer a recall action that reopens the text in the composer for editing, optionally rolling the workspace back to the files that Turn started from.",
+    "zh-CN": "已发送的用户消息新增撤回动作：把原文放回输入框继续编辑，并可选择把工作区回滚到该轮开始时的文件状态。"
+  }
+}

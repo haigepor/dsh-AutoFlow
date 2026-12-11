@@ -1,0 +1,8 @@
+{
+  "id": "github-cli-plugin",
+  "category": "features",
+  "text": {
+    "en": "The GitHub CLI plugin installs gh and starts its browser sign-in from one settings card, for tasks that need the CLI on the host.",
+    "zh-CN": "GitHub CLI 插件用一张设置卡完成 gh 安装并打开浏览器登录，供需要本机 gh 的任务使用。"
+  }
+}

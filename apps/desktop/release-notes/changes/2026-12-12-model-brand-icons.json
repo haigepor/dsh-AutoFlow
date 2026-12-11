@@ -1,0 +1,8 @@
+{
+  "id": "model-brand-icons",
+  "category": "features",
+  "text": {
+    "en": "Model rows show a brand icon you can change from the row itself, so entries stay distinguishable in a long list.",
+    "zh-CN": "模型条目显示品牌图标，可直接在行内更换，条目一多也能一眼区分。"
+  }
+}

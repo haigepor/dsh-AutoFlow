@@ -1,0 +1,8 @@
+{
+  "id": "session-overview-shared-expansion",
+  "category": "improvements",
+  "text": {
+    "en": "The Session overview keeps one expansion choice for every Session, docks by default, and hides instead of covering the conversation when the window is narrow.",
+    "zh-CN": "会话概览改为所有会话共用一份展开状态，默认停靠在侧边；窗口较窄时直接隐藏，不再盖住正文。"
+  }
+}

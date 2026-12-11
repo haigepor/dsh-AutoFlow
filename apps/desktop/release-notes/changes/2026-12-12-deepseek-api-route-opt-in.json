@@ -1,0 +1,8 @@
+{
+  "id": "deepseek-api-route-opt-in",
+  "category": "other",
+  "text": {
+    "en": "The built-in DeepSeek API-key route starts switched off; enable it in Models settings to use an API key instead of a subscription.",
+    "zh-CN": "内置的 DeepSeek API-key 路由默认关闭，需要在模型设置里打开才能用 API key 而不是订阅方式访问。"
+  }
+}
