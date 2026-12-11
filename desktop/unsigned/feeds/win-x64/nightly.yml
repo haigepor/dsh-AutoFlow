@@ -1,53 +1,68 @@
-version: 0.2.3-alpha.3.20261209.1
+version: 0.2.3-alpha.3.20261211.1
 files:
-  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.3-alpha.3.20261209.1-unsigned/deepseek-harness-0.2.3-alpha.3.20261209.1-win-x64-unsigned.exe
-    sha512: KiyUnKIE/KNWzdH+NKaqlEQRggKd6HGr4o6Kd3Jh/BY7Yl0BokAqKB5Md0wFoBBSyIXigPUwy4rcgZ0UmUx8pw==
-    size: 479464330
-path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.3-alpha.3.20261209.1-unsigned/deepseek-harness-0.2.3-alpha.3.20261209.1-win-x64-unsigned.exe
-sha512: KiyUnKIE/KNWzdH+NKaqlEQRggKd6HGr4o6Kd3Jh/BY7Yl0BokAqKB5Md0wFoBBSyIXigPUwy4rcgZ0UmUx8pw==
-releaseDate: '2026-12-09T03:13:27.841Z'
+  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.3-alpha.3.20261211.1-unsigned/deepseek-harness-0.2.3-alpha.3.20261211.1-win-x64-unsigned.exe
+    sha512: 1fQlRMLYyMMrJ9WHa33K/ZLf8Hig6BHOxnFxjX3EGvkQA6zHQWVlbuLRtwaA5ksCXqr7F9HTh32l1CMCVatRQw==
+    size: 479421883
+path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.3-alpha.3.20261211.1-unsigned/deepseek-harness-0.2.3-alpha.3.20261211.1-win-x64-unsigned.exe
+sha512: 1fQlRMLYyMMrJ9WHa33K/ZLf8Hig6BHOxnFxjX3EGvkQA6zHQWVlbuLRtwaA5ksCXqr7F9HTh32l1CMCVatRQw==
+releaseDate: '2026-12-11T04:17:09.018Z'
 dshReleaseNotes:
   schemaVersion: 1
-  version: 0.2.3-alpha.3.20261209.1
+  version: 0.2.3-alpha.3.20261211.1
   items:
-    - id: visual-curator-sourcing-query-rotation
-      category: improvements
-      text:
-        en: Repeated sourcing runs rotate through a Skill's search phrases and sample seeds. Failed searches retain their position, and resetting history returns rotation to the beginning.
-        zh-CN: 连续找图会轮换技能中的搜索词和样图种子；搜索失败保留当前位置，重置历史后从头开始。
-    - id: visual-curator-sourcing-subject-clarity
-      category: fixes
-      text:
-        en: Original-image clarity checks focus on the identified subject. Low-resolution originals and distant subjects that remain too small in a lock-screen crop are kept out of automatic crop batches.
-        zh-CN: 原图清晰度检查优先定位主体，避免用清晰背景代替主体细节。低分辨率原图和在锁屏画幅中仍过小的远景主体不会自动进入裁剪批次。
-    - id: visual-curator-sports-sourcing
+    - id: codex-subscription-quota-recovery
       category: features
       text:
-        en: Image sourcing includes a Sports human moments starter Skill with cross-sport search phrases and graded examples.
-        zh-CN: 找图技能库新增“运动瞬间人文”，提供跨运动项目的搜索词和分级样图。
+        en: Codex subscription accounts show quota reset availability and provide manual resets and an optional automatic reset policy.
+        zh-CN: Codex 订阅账号展示额度重置可用情况，支持手动重置及可选的自动重置策略。
+    - id: commentary-guidance-setting
+      category: features
+      text:
+        en: General settings include a switch for shared conversation guidance about progress updates, tool use and completing requested work.
+        zh-CN: 通用设置新增全局对话节奏指引开关，用于控制进度说明、工具调用前回应和任务执行习惯。
+    - id: model-service-speed-tiers
+      category: features
+      text:
+        en: Models can expose supported service speed tiers. A session can choose a tier or follow the model default, and the selection is restored with the session.
+        zh-CN: 模型可提供其支持的服务速度档位，会话可单独选择或跟随模型默认值，并在恢复会话时保留选择。
+    - id: redteam-jailbreak-composition
+      category: improvements
+      text:
+        en: The Red team preset includes the bundled jailbreak configuration directly, keeping related configuration in one preset.
+        zh-CN: 红队预设直接整合随附的破甲配置，将相关配置集中到同一个预设入口。
+    - id: settings-layout-controls-refresh
+      category: improvements
+      text:
+        en: Settings use consistent spacing, navigation highlights and controls. Model, preset, Skill and sidebar configuration views have clearer groups and adapt to narrow windows.
+        zh-CN: 统一设置页面的间距、导航高亮与控件样式，重新整理模型、预设、技能和侧边栏配置的信息分组，并改善窄窗口布局。
+    - id: settings-retention-preload
+      category: improvements
+      text:
+        en: Settings retain page state while switching sections and preload page code and shared inventories while the dialog is open.
+        zh-CN: 设置窗口内切换页面时保留搜索、展开项和详情状态，并预加载页面代码与共享列表。
 releaseNotes: |-
   ## 新增功能
 
-  - 找图技能库新增“运动瞬间人文”，提供跨运动项目的搜索词和分级样图。
+  - Codex 订阅账号展示额度重置可用情况，支持手动重置及可选的自动重置策略。
+  - 通用设置新增全局对话节奏指引开关，用于控制进度说明、工具调用前回应和任务执行习惯。
+  - 模型可提供其支持的服务速度档位，会话可单独选择或跟随模型默认值，并在恢复会话时保留选择。
 
   ## 体验优化
 
-  - 连续找图会轮换技能中的搜索词和样图种子；搜索失败保留当前位置，重置历史后从头开始。
-
-  ## 问题修复
-
-  - 原图清晰度检查优先定位主体，避免用清晰背景代替主体细节。低分辨率原图和在锁屏画幅中仍过小的远景主体不会自动进入裁剪批次。
+  - 红队预设直接整合随附的破甲配置，将相关配置集中到同一个预设入口。
+  - 统一设置页面的间距、导航高亮与控件样式，重新整理模型、预设、技能和侧边栏配置的信息分组，并改善窄窗口布局。
+  - 设置窗口内切换页面时保留搜索、展开项和详情状态，并预加载页面代码与共享列表。
 
   ---
 
   ## New features
 
-  - Image sourcing includes a Sports human moments starter Skill with cross-sport search phrases and graded examples.
+  - Codex subscription accounts show quota reset availability and provide manual resets and an optional automatic reset policy.
+  - General settings include a switch for shared conversation guidance about progress updates, tool use and completing requested work.
+  - Models can expose supported service speed tiers. A session can choose a tier or follow the model default, and the selection is restored with the session.
 
   ## Improvements
 
-  - Repeated sourcing runs rotate through a Skill's search phrases and sample seeds. Failed searches retain their position, and resetting history returns rotation to the beginning.
-
-  ## Bug fixes
-
-  - Original-image clarity checks focus on the identified subject. Low-resolution originals and distant subjects that remain too small in a lock-screen crop are kept out of automatic crop batches.
+  - The Red team preset includes the bundled jailbreak configuration directly, keeping related configuration in one preset.
+  - Settings use consistent spacing, navigation highlights and controls. Model, preset, Skill and sidebar configuration views have clearer groups and adapt to narrow windows.
+  - Settings retain page state while switching sections and preload page code and shared inventories while the dialog is open.
