@@ -156,6 +156,7 @@ const testIncludes = [
   // this runner inlines. `custom-plugins/workspace/dsh-better-sidebar/tests`
   // stays outside every gate it was outside before this entry.
   'custom-plugins/workspace/dsh-plugin-jailbreak/tests/**/*.spec.ts',
+  'custom-plugins/workspace/dsh-plugin-next-prompt/tests/**/*.spec.ts',
   'scripts/**/*.spec.ts',
   'website/tests/**/*.spec.ts',
 ]

@@ -483,6 +483,10 @@
       "@deepseek-ai/dsh-client-ui-directory-picker-native": ["./packages/client/ui-directory-picker-native/src"],
       "@deepseek-ai/dsh-client-ui-open-in-app": ["./packages/client/ui-open-in-app/src"],
       "@deepseek-ai/dsh-client-ui-secret-mask": ["./packages/client/ui-secret-mask/src"],
+      // next-prompt carries a host tool half beside its client producer, so the
+      // generated block leaves both faces to this entry.
+      "@deepseek-ai/dsh-client-ui-next-prompt": ["./packages/client/ui-next-prompt/src"],
+      "@deepseek-ai/dsh-client-ui-next-prompt/client": ["./packages/client/ui-next-prompt/src/client/index.ts"],
       // sdk/ folders are role-named without their npm-side sdk/jsonrpc prefixes,
       // so their names do not match their directories and the generated aliases
       // below cannot map them; these three stay hand-written.
@@ -535,6 +539,8 @@
       "@deepseek-ai/dsh-session-log-export/client": ["./packages/session-query/session-log-export/src/client"],
       "@deepseek-ai/dsh-deepseek-chat-import/client": ["./packages/experimental/deepseek-chat-import/src/client/index.ts"],
       "@deepseek-ai/dsh-deepseek-chat-import/types": ["./packages/experimental/deepseek-chat-import/src/types.ts"],
+      "@deepseek-ai/dsh-github-cli/client": ["./packages/experimental/github-cli/src/client/index.ts"],
+      "@deepseek-ai/dsh-github-cli/types": ["./packages/experimental/github-cli/src/types.ts"],
       "@deepseek-ai/dsh-compaction-image-offload/projection": ["./packages/compaction/compaction-image-offload/src/projection.ts"],
       "@deepseek-ai/dsh-session-format-catalog/message-projections": ["./packages/session/session-format-catalog/src/message-projections.ts"],
       "@deepseek-ai/dsh-native-command/types": ["./packages/util/native-command/src/types.ts"],
@@ -597,6 +603,7 @@
       "@deepseek-ai/dsh-error": ["./packages/util/error/src"],
       "@deepseek-ai/dsh-feishu": ["./packages/connector/feishu/src"],
       "@deepseek-ai/dsh-file-reference": ["./packages/context/file-reference/src"],
+      "@deepseek-ai/dsh-github-cli": ["./packages/experimental/github-cli/src"],
       "@deepseek-ai/dsh-file-reference-local": ["./packages/context/file-reference-local/src"],
       "@deepseek-ai/dsh-fs": ["./packages/fs/fs/src"],
       "@deepseek-ai/dsh-fs-local": ["./packages/fs/fs-local/src"],

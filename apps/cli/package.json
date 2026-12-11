@@ -107,6 +107,7 @@
     "@deepseek-ai/dsh-agent-preset": "workspace:*",
     "@deepseek-ai/dsh-experimental-voice-input-bundle": "workspace:*",
     "@deepseek-ai/dsh-read-aloud-bundle": "workspace:*",
+    "@deepseek-ai/dsh-github-cli": "workspace:*",
     "@deepseek-ai/dsh-experimental-auto-review": "workspace:*",
     "@deepseek-ai/dsh-experimental-cot-translation-bundle": "workspace:*",
     "@deepseek-ai/dsh-experimental-badge-skill-bundle": "workspace:*",
@@ -133,6 +134,7 @@
     "dsh-better-sidebar": "workspace:*",
     "dsh-plugin-better-sidebar-updater": "workspace:*",
     "dsh-plugin-jailbreak": "workspace:*",
+    "dsh-plugin-next-prompt": "workspace:*",
     "dsh-plugin-redteam-chain": "workspace:*"
   },
   "devDependencies": {
