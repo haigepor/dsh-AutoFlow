@@ -17,6 +17,7 @@
     "apps/web/tests/sidebar-drawer.e2e.ts",
     "apps/web/tests/sidebar-fullscreen.e2e.ts",
     "apps/web/tests/session-panel-layout.e2e.ts",
+    "apps/web/tests/session-panel-session-switch.e2e.ts",
     "apps/web/tests/creation-recommendations.e2e.ts",
     "apps/web/tests/cordis-inspect-subagent.e2e.ts",
     "apps/web/tests/plugin-recommendations.e2e.ts",
