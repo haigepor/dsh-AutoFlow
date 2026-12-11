@@ -123,7 +123,7 @@ const REFUSED = {
 } satisfies Record<string, RemoteResult<never>>
 
 function isSectionFace(value: Record<string, unknown>): value is Record<string, unknown> & ChangeRequestsSectionInjected {
-  return typeof value.merge === 'function' && typeof value.viewChanges === 'function'
+  return typeof value.merge === 'function' && typeof value.viewChanges === 'function' && typeof value.openGithubCli === 'function'
 }
 
 function isActionsFace(value: Record<string, unknown>): value is Record<string, unknown> & ChangeRequestsActionsInjected {

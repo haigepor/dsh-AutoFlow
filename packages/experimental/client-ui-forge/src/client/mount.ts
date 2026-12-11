@@ -360,6 +360,11 @@ function registerUi(ctx: Context): void {
       },
       openLink,
       copyText,
+      openGithubCli: () => {
+        const navigation = ctx.get('pluginNavigation')
+        if (navigation !== undefined) navigation.openBundle('@deepseek-ai/dsh-github-cli')
+        else openLink('https://github.com/cli/cli#installation')
+      },
       viewChanges: (entry) => { openChanges(sessionId, { kind: 'change', url: entry.url }) },
     }
   }

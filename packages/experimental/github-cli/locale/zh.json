@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "GitHub CLI",
+    "description": "安装并登录 GitHub CLI，为变更请求面板提供 GitHub 访问。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

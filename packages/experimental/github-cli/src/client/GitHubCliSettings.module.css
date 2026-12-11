@@ -1,0 +1,79 @@
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-label-tertiary);
+}
+
+.status[data-state='ready'] .dot {
+  background: var(--dsw-alias-state-success-primary);
+}
+
+.status[data-state='missing'] .dot,
+.status[data-state='signedOut'] .dot {
+  background: var(--dsw-alias-state-business-primary);
+}
+
+.version {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.hint {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  line-height: 1.5;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.link {
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.commandLabel {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.command {
+  display: block;
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.alert {
+  margin: 0;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.notice {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+}

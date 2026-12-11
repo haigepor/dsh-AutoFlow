@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "GitHub CLI",
+    "description": "変更リクエストパネルで GitHub にアクセスするため、GitHub CLI をインストールしてサインインします。",
+    "detail": "docs/DETAIL.md"
+  }
+}

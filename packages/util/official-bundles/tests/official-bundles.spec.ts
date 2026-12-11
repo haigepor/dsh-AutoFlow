@@ -40,6 +40,18 @@ describe('Optional Office bundle', () => {
   })
 })
 
+describe('GitHub CLI bundle', () => {
+  it('ships disabled in the Experimental plugins list', () => {
+    const name = '@deepseek-ai/dsh-github-cli'
+    expect(OPTIONAL_BUNDLES).toContain(name)
+    expect(EXPERIMENTAL_BUNDLES.has(name)).toBe(true)
+    expect(MORE_BUNDLES).not.toContain(name)
+    for (const template of Object.values(PROFILE_TEMPLATES)) {
+      expect(template.bundles).not.toContain(name)
+    }
+  })
+})
+
 describe('Shipped profile templates', () => {
   it('stack each mode bundle on base except the standalone minimal SDK', () => {
     expect(PROFILE_TEMPLATES).toEqual({

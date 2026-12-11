@@ -72,6 +72,7 @@ function section(
     reviewerCandidates: vi.fn<ChangeRequestsSectionProps['reviewerCandidates']>(async () => []),
     openLink: vi.fn<(url: string) => void>(),
     copyText: vi.fn<(text: string) => void>(),
+    openGithubCli: vi.fn<() => void>(),
     viewChanges: vi.fn<(entry: ChangeRequestEntry) => void>(),
     dismissOverlay: vi.fn<() => void>(),
     // Plugins' card actions: a marker naming the change request it was drawn for.
@@ -95,7 +96,7 @@ function section(
     t,
   } as Pick<ChangeRequestsSectionProps,
     'sessionId' | 'presentation' | 'usePanel' | 'useLocale' | 'useStore' | 'actions' | 'dismissOverlay' | 'refresh'
-    | 'remove' | 'markReady' | 'merge' | 'readChecks' | 'requestReviews' | 'reviewerCandidates' | 'openLink' | 'copyText'
+    | 'remove' | 'markReady' | 'merge' | 'readChecks' | 'requestReviews' | 'reviewerCandidates' | 'openLink' | 'copyText' | 'openGithubCli'
     | 'viewChanges' | 'renderSlot' | 'renderFactorySlot' | 'useMediaQuery' | 't'> as ChangeRequestsSectionProps
   const view = render(<ChangeRequestsSection {...props} />)
   return { view, panel, store, ...handlers }
@@ -312,6 +313,8 @@ describe('ChangeRequestsSection', () => {
     expect(copy.textContent).toBe(en['signin.copyShort'])
     fireEvent.click(copy)
     expect(b.copyText).toHaveBeenCalledWith(command)
+    fireEvent.click(within(row).getByRole('button', { name: en['signin.manage'] }))
+    expect(b.openGithubCli).toHaveBeenCalledOnce()
     expect(within(row).queryByRole('button', { name: en['reason.show'] })).toBeNull()
   })
 
@@ -330,8 +333,9 @@ describe('ChangeRequestsSection', () => {
       readiness: { state, message: 'token expired', signIn: null },
     }))
     const row = b.view.getByRole('status')
-    expect([row.textContent, row.querySelector('code, [data-forge-signin] button:not([data-forge-reason])')]).toEqual([title, null])
+    expect([row.textContent, row.querySelector('code')]).toEqual([`${title}${en['signin.manage']}`, null])
     expect(rowParts(row)).toBe('body(icon content) trailing')
+    expect(within(row).getByRole('button', { name: en['signin.manage'] })).toBeTruthy()
     const reason = within(row).getByRole('button', { name: en['reason.show'] })
     fireEvent.click(reason)
     expect(screen.getByRole('tooltip').textContent).toBe('token expired')
@@ -346,8 +350,9 @@ describe('ChangeRequestsSection', () => {
       repository: { forge, host: 'github.com', owner: 'octo', name: 'demo' },
       readiness: { state, message: null, signIn: null },
     }))
-    expect(within(b.view.getByRole('status')).queryByRole('button')).toBeNull()
-    expect(rowParts(b.view.getByRole('status'))).toBe('body(icon content)')
+    expect(within(b.view.getByRole('status')).queryByRole('button', { name: en['reason.show'] })).toBeNull()
+    expect(within(b.view.getByRole('status')).getByRole('button', { name: en['signin.manage'] })).toBeTruthy()
+    expect(rowParts(b.view.getByRole('status'))).toBe('body(icon content) trailing')
   })
 
   it.each([

@@ -1,0 +1,5 @@
+# Optional experimental GitHub CLI setup: a plugin-page status, install and
+# sign-in entry for the `gh` executable the change requests panel reads.
+- insert:
+    - id: github-cli
+      name: '@deepseek-ai/dsh-github-cli'

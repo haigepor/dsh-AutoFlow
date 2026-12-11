@@ -55,6 +55,8 @@ export interface ChangeRequestsSectionInjected {
   readonly openLink: (url: string) => void
   /** Copy text to the clipboard and report the outcome. */
   readonly copyText: (text: string) => void
+  /** Open the GitHub CLI setup page. */
+  readonly openGithubCli: () => void
   /** Open the changes view of a bound change request in the right sidebar. */
   readonly viewChanges: (entry: ChangeRequestEntry) => void
 }
@@ -103,9 +105,10 @@ function signInNeedOf(state: ForgePanelState): SignInNeed | null {
  * one, or a failed sign-in check. A reason the host gave shows from the info button; a clipped
  * title or command crawls into view while the pointer rests on the row.
  */
-function SignInRow({ need, copyText, t }: {
+function SignInRow({ need, copyText, openGithubCli, t }: {
   readonly need: SignInNeed
   readonly copyText: (text: string) => void
+  readonly openGithubCli: () => void
   readonly t: Translate
 }): ReactNode {
   const titleRef = useRef<HTMLSpanElement>(null)
@@ -116,17 +119,22 @@ function SignInRow({ need, copyText, t }: {
   const unavailable = readiness.state === 'unavailable'
   const command = unavailable ? undefined : readiness.signIn?.command
   const marquee = command === undefined ? titleMarquee : commandMarquee
+  const manage = <Button size="sm" variant="outline" onClick={openGithubCli}>{t('signin.manage')}</Button>
   let trailing: ReactNode
   if (command !== undefined) {
     trailing = (
-      <Button size="sm" variant="outline" aria-label={t('signin.copy')} onClick={() => { copyText(command) }}>
-        {t('signin.copyShort')}
-      </Button>
+      <>
+        {manage}
+        <Button size="sm" variant="outline" aria-label={t('signin.copy')} onClick={() => { copyText(command) }}>
+          {t('signin.copyShort')}
+        </Button>
+      </>
     )
   }
   else if (readiness.message !== null && readiness.message !== '') {
-    trailing = <ReasonButton reason={readiness.message} label={t('reason.show')} />
+    trailing = <>{manage}<ReasonButton reason={readiness.message} label={t('reason.show')} /></>
   }
+  else trailing = manage
   const title = (
     <span data-row-part="content">
       <MarqueeText ref={titleRef} className={css.statusTitle}>{t(unavailable ? 'signin.unavailable' : 'signin.title', { host })}</MarqueeText>
@@ -143,7 +151,7 @@ function SignInRow({ need, copyText, t }: {
           </span>
         )}
       </span>
-      {trailing !== undefined && <span data-row-part="trailing">{trailing}</span>}
+      <span data-row-part="trailing">{trailing}</span>
     </div>
   )
 }
@@ -164,7 +172,7 @@ function SignInRow({ need, copyText, t }: {
 export function ChangeRequestsSection({
   usePanel, useLocale, dismissOverlay, refresh, remove, markReady, merge, autoMerge, readChecks,
   rerunChecks, requestReviews, reviewerCandidates, updateBranch, openLink, copyText, viewChanges, useStore, actions: store, renderSlot,
-  renderFactorySlot, useMediaQuery, t,
+  renderFactorySlot, useMediaQuery, openGithubCli, t,
 }: ChangeRequestsSectionProps): ReactNode {
   const snapshot = usePanel(current => current)
   const locale = useLocale(value => value)
@@ -197,7 +205,7 @@ export function ChangeRequestsSection({
   const label = unfolded ? t('fold.less') : t('fold.more', { count: state.changeRequests.length - FOLD_LIMIT })
   return (
     <div className={css.cards} data-forge-panel="">
-      {signIn !== null && <SignInRow need={signIn} copyText={copyText} t={t} />}
+      {signIn !== null && <SignInRow need={signIn} copyText={copyText} openGithubCli={openGithubCli} t={t} />}
       {shown.length > 0 && (
         // Moving between cards swaps their hover cards without another dwell.
         <HoverCardGroup>

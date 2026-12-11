@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "GitHub CLI",
+    "description": "Установите GitHub CLI и войдите в него для панели запросов на изменение.",
+    "detail": "docs/DETAIL.md"
+  }
+}
