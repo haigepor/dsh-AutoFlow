@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-这个部署里的 Agent 每次回复先输出一句可见的简短说明再调用工具，多步执行期间只在关键步骤之间补一句，最终回复仍然收束为结论与依据。同一条上下文还带着 Responsiveness 规则：开场说明覆盖什么、如何接上之前的工作、语气、只读操作可以省略，以及长任务的进度更新节奏。设置页一个开关控制整段文本，写的是本条目 `enabled` 这个 volatile 字段。
+这个部署里的 Agent 每次回复先输出一句可见的简短说明再调用工具，多步执行期间只在关键步骤之间补一句，最终回复仍然收束为结论与依据。同一条上下文还带着 Responsiveness 规则：一段说明覆盖什么、什么算阶段边界、长任务的进度节奏。说完一段之后会开一个静默窗口，接下来 `quietSteps` 个请求都带一条「保持安静、直接调工具」的提醒，让几次结果先攒起来再总结。设置页一个开关控制整段文本，写的是本条目 `enabled` 这个 volatile 字段。
 
 ## 目录
 
@@ -29,7 +29,7 @@ kind: "package-reference"
   name: '@deepseek-ai/dsh-commentary-guidance'
 ```
 
-`enabled` 默认 true。设置 → 通用 → 「开场说明」可以关掉；写入落在档案补丁里，并更新实时值，不重新挂载条目。
+`enabled` 默认 true。设置 → 通用 → 「开场说明」可以关掉；写入落在档案补丁里，并更新实时值，不重新挂载条目。`quietSteps` 默认 2：说完一段后两步保持安静，之后才允许再开口。
 
 <a id="understand-the-implementation"></a>
 ## 实现说明
@@ -37,6 +37,8 @@ kind: "package-reference"
 插件在共享的 `COMMENTARY_GUIDANCE` 顺序位上注册一条 `required` 运行时上下文，名为 `commentary-guidance`。上下文不是段落：生效中的 `complete: true` 人格——红队预设就注册了一个——会把整个段落列表替换掉，运行时上下文仍然渲染。因此每个预设、以及挂在它们下面的每个子 Agent 都留得住这段话。
 
 `required: true` 让它在组合关闭可选运行时上下文时仍然可见。注册是一个 Cordis effect，卸载插件时会撤销。关掉开关会保留注册，在下次请求时返回空文本。
+
+静默窗口要的是一个按请求做的判断，段落给不了。`commentaryCadence` 投影记下当前轮里最后一条带正文的 assistant 消息所在步号，`agent/pre-step` 拿即将执行的步号与它比较，落在 `(narratedStep, narratedStep + quietSteps]` 时追加一条 `<system-reminder>` 要求闭嘴。判断来自会话日志，恢复的会话得到同样的结论；提醒按自己的消息来源落盘。
 
 <a id="model-experience"></a>
 ## 模型体验
@@ -55,7 +57,7 @@ kind: "package-reference"
 
 #### token 影响
 
-一条包含中文规则和英文 Responsiveness 整块的上下文，在文本变化时投递，不是每轮重复。运行时上下文包装前的完整 UTF-8 文本约 4.2 KB；token 数量取决于模型分词器。
+一条包含中文规则和英文 Responsiveness 整块的上下文，在文本变化时投递，不是每轮重复。运行时上下文包装前的完整 UTF-8 文本约 4.2 KB；token 数量取决于模型分词器。静默窗口内的每一步只多一条很短的 `<system-reminder>` 消息。
 
 #### KV 缓存影响
 

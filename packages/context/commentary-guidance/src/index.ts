@@ -1,26 +1,37 @@
 /**
  * Turn-commentary guidance for every Agent in the deployment.
  *
- * The paragraph rides a runtime context rather than a system-prompt section: an
- * effective `complete: true` persona — the red-team preset registers one —
- * replaces the whole section list, while runtime contexts survive it. Every
- * preset, and every child Agent under them, therefore keeps the guidance.
+ * Two mechanisms keep one written note from turning into one note per command.
+ * The paragraph rides a runtime context so every preset and every child Agent
+ * keeps it; a `complete: true` persona would otherwise replace the whole section
+ * list. On top of that, a step that just wrote prose opens a quiet window: the
+ * next requests carry a reminder to call tools silently, so several results
+ * accumulate before the model speaks again.
  *
  * @module @deepseek-ai/dsh-commentary-guidance
  */
 
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { ContextFormed } from '@deepseek-ai/dsh-llm'
+import type { PreStepDecision } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
+import { cadenceProjection, quietWindowOpen } from './cadence.ts'
+
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap {
+    'commentary-guidance': { kind: 'commentary-guidance' } & ContextFormed
+  }
+}
 
 /** Stable Loader identity. */
 export const name = 'commentary-guidance'
 
-/** Prompt registry shared by every composition that mounts this plugin. */
-export const inject = ['systemPrompt']
-
-/** Runtime-context name the guidance registers under. */
-const CONTEXT_NAME = 'commentary-guidance'
+/** Prompt registry and the Session projection store the quiet window reads. */
+export const inject = ['systemPrompt', 'sessionProjections']
 
 /**
  * The compact rule: when a short visible reply is expected, how often to
@@ -63,39 +74,73 @@ const RESPONSIVENESS = [
 /** The shipped guidance: the compact rule followed by the detailed elaboration. */
 const COMMENTARY_GUIDANCE = `${TURN_COMMENTARY}\n\n${RESPONSIVENESS}`
 
-/** Settings-backed switch for the shipped paragraph. */
+/**
+ * The reminder injected for a step inside the quiet window. It restates the
+ * rule where the model reads it last, and names the exchange the rule buys:
+ * silent tool calls now, one note once several results are in.
+ */
+const QUIET_REMINDER = 'You wrote a note in the previous step. Keep this step silent: call the tools you need and let their results accumulate. Speak again when several results are in and the plan changes — not after each command.'
+
+/** Stable section name carried by the reminder's source record. */
+const QUIET_SECTION = 'quiet-window'
+
+/** Settings-backed switches for the shipped paragraph and its quiet window. */
 export interface Config {
   /**
-   * Whether the guidance reaches Agents. Settings updates the volatile value
-   * without remounting the entry; the next request reads the accepted value.
+   * Whether the guidance reaches Agents. Marked volatile so Settings can flip
+   * it without a restart; the entry re-applies and the registration follows.
    */
   enabled: Volatile<boolean>
+  /**
+   * How many steps after a written note stay silent. `2` keeps at most one note
+   * in every three steps of a run.
+   */
+  quietSteps: Volatile<number>
 }
 
-/** Runtime validation for {@link Config}; the volatile field keeps a live reference. */
+/** Runtime validation for {@link Config}; both fields keep live references. */
 export const Config = z.object({
   enabled: z.boolean().default(true).volatile(),
+  quietSteps: z.number().step(1).min(1).default(2).volatile(),
 })
 
 /**
- * Register the guidance as required runtime context.
+ * Register the guidance context and the quiet-window reminder.
  *
- * `required` keeps the paragraph when a preset disables optional runtime
- * context, so switching the persona cannot silently drop it. The registration
- * is an effect, and its text reads the volatile switch at assembly time: turning
- * the switch off withdraws the paragraph without remounting the entry.
- * @param ctx - context carrying the prompt registry.
- * @param config - resolved row configuration; `enabled` is a live reference.
+ * The context is an effect, and its text reads the volatile switch at assembly
+ * time: turning the switch off withdraws the paragraph without remounting. The
+ * pre-step listener answers from the Session log, so a resumed turn reaches the
+ * same decision as a live one.
+ * @param ctx - context carrying the prompt registry and the projection store.
+ * @param config - resolved row configuration; every field is a live reference.
  */
-export function apply(ctx: Context, config: Config): void {
+export async function apply(ctx: Context, config: Config): Promise<void> {
   ctx.effect(() => ctx.systemPrompt.context({
-    name: CONTEXT_NAME,
+    name: 'commentary-guidance',
     order: ctx.systemPrompt.getContextOrder('COMMENTARY_GUIDANCE'),
     interpolate: false,
     required: true,
-    // `enabled` is a volatile reference: Settings can flip it without
-    // remounting this entry, so the paragraph is read at assembly time and an
-    // empty string withdraws it.
     text: () => config.enabled.get() ? COMMENTARY_GUIDANCE : '',
   }))
+
+  const cadence = await ctx.sessionProjections.register(cadenceProjection)
+
+  ctx.on('agent/pre-step', async (
+    { agent, turn, step, signal },
+    next,
+  ): Promise<PreStepDecision> => {
+    const decision = await next()
+    if (!config.enabled.get() || decision.kind === 'reject' || signal.aborted) return decision
+    if (!quietWindowOpen(cadence.stateOf(agent.session), turn, step, config.quietSteps.get())) return decision
+    return {
+      ...decision,
+      messages: [
+        ...decision.messages,
+        createUserMessage({
+          content: [{ type: 'text', text: `<system-reminder>\n${QUIET_REMINDER}\n</system-reminder>` }],
+          source: { kind: name, form: 'snapshot', sections: [{ name: QUIET_SECTION, text: QUIET_REMINDER }] },
+        }),
+      ],
+    }
+  }, { prepend: true })
 }

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Agents in this deployment open each reply with a brief visible sentence before the first tool call, keep later notes to key steps during multi-step work, and still close with the conclusion and its evidence. The same context carries the Responsiveness rules: what a preamble covers, how it builds on earlier work, its tone, the trivial-read exception, and the progress-update cadence for long tasks. One Settings switch controls the whole text, backed by this entry's volatile `enabled`.
+Agents in this deployment open each reply with a brief visible sentence before the first tool call, keep later notes to key steps during multi-step work, and still close with the conclusion and its evidence. The same context carries the Responsiveness rules: what a note covers, when a phase boundary earns one, and the progress cadence for long tasks. A note then opens a quiet window, and the next `quietSteps` requests carry a reminder to call tools silently so several results accumulate before the model speaks again. One Settings switch controls the text, backed by this entry's volatile `enabled`.
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ Agents in this deployment open each reply with a brief visible sentence before t
   name: '@deepseek-ai/dsh-commentary-guidance'
 ```
 
-`enabled` defaults to true. Settings → General → "Say what comes next" flips it; the write lands in the profile patch and updates the live value without remounting the entry.
+`enabled` defaults to true. Settings → General → "Say what comes next" flips it; the write lands in the profile patch and updates the live value without remounting the entry. `quietSteps` defaults to 2, so a note is followed by two silent steps before speech is allowed again.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
@@ -37,6 +37,8 @@ Agents in this deployment open each reply with a brief visible sentence before t
 The plugin registers a required runtime context named `commentary-guidance` at the shared `COMMENTARY_GUIDANCE` order. A context is not a section: an effective `complete: true` persona — the red-team preset registers one — replaces the whole section list, while runtime contexts still render. Every preset, and every child Agent composed under it, therefore keeps the paragraph.
 
 `required: true` keeps it when a composition disables optional runtime context. The registration is a Cordis effect and disappears when its plugin unloads. Turning the switch off keeps the registration and returns empty text on the next request.
+
+The quiet window needs a decision the paragraph cannot make per request. A `commentaryCadence` Session projection records the last step of the current turn whose assistant message carried prose; `agent/pre-step` compares the coming step against it and, inside `(narratedStep, narratedStep + quietSteps]`, appends one `<system-reminder>` asking for silence. The answer comes from the Session log, so a resumed turn decides the same way, and the reminder is saved with its own message source.
 
 <a id="model-experience"></a>
 ## Model Experience
@@ -55,7 +57,7 @@ Each Session carries one additional sourced user-role context. It opens with the
 
 #### Token effect
 
-One context containing the Chinese rule and English Responsiveness block, delivered when its text changes rather than per turn. The full UTF-8 text is roughly 4.2 KB before its runtime-context frame; token count depends on the model tokenizer.
+One context containing the Chinese rule and English Responsiveness block, delivered when its text changes rather than per turn. The full UTF-8 text is roughly 4.2 KB before its runtime-context frame; token count depends on the model tokenizer. A quiet-window step adds one short `<system-reminder>` message and nothing else.
 
 #### KV Cache effect
 
