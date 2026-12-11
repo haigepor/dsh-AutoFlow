@@ -4,7 +4,7 @@
 
 ## Summary
 
-插件与桌面端共用源码仓库，但独立发版。版本标签对应单个产品的冻结源码；公开 Release 包含该产品已验证的可安装资产。开发里程碑保存在 Git 历史、PR 或 Actions artifact 中。插件发布遵循 [AFP](../workspace/dsh-plugin-afp/release/README.zh.md)、[Codex 订阅](../workspace/dsh-plugin-codex-subscription/release/README.zh.md)、[视觉策展](../workspace/dsh-plugin-visual-curator/release/README.zh.md)、[风格提示词](../workspace/dsh-plugin-style-prompt/release/README.zh.md)或[启动动画](../workspace/dsh-boot-animation/release/README.zh.md)指南；[桌面端指南](../../apps/desktop/README.zh.md)负责打包、签名和生产上传。
+插件与桌面端共用源码仓库，但独立发版。版本标签对应单个产品的冻结源码；公开 Release 包含该产品已验证的可安装资产。开发里程碑保存在 Git 历史、PR 或 Actions artifact 中。插件发布遵循 [AFP](../workspace/dsh-plugin-afp/release/README.zh.md)、[Codex 订阅](../workspace/dsh-plugin-codex-subscription/release/README.zh.md)、[视觉策展](../workspace/dsh-plugin-visual-curator/release/README.zh.md)或[启动动画](../workspace/dsh-boot-animation/release/README.zh.md)指南；[桌面端指南](../../apps/desktop/README.zh.md)负责打包、签名和生产上传。
 
 快速本地打包、桌面手动替换与源码预览遵循[本地测试规范](local-development/README.zh.md)。不带 `:local` 的命令发布正式版本，本地命令不发布。
 
@@ -15,7 +15,6 @@
 | AFP | AFP `package.json` | `afp-v<semver>` | `.tgz`、`SHA256SUMS`、`afp-update.json`；插件仅检查声明的稳定标签族 |
 | Codex 订阅 | 自身包清单 | `codex-subscription-v<semver>` | `.tgz`、`SHA256SUMS`、`codex-subscription-update.json` |
 | 视觉策展 | 自身包清单 | `visual-curator-v<semver>` | `.tgz`、`SHA256SUMS`、`visual-curator-update.json` |
-| 风格提示词 | 自身包清单 | `style-prompt-v<semver>` | `.tgz`、`SHA256SUMS`、`style-prompt-update.json` |
 | 启动动画 | 自身包清单 | `boot-animation-v<semver>` | `.tgz`、`SHA256SUMS`、`boot-animation-update.json` |
 | 其他自定义插件 | 各自包清单 | `<plugin>-v<semver>` | 各自 tarball、校验和与元数据资产 |
 | 桌面端 | 桌面构建版本 | `desktop-v<version>` | 已签名安装包、更新清单和匹配的更新产物；当前生产分发使用腾讯 COS |

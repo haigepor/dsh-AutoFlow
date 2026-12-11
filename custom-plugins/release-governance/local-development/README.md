@@ -15,7 +15,6 @@ Each supported plugin has a formal publication command and a separate local pack
 | Visual Curator | `pnpm run dsh-plugin-visual-curator` | `pnpm run dsh-plugin-visual-curator:local` |
 | AFP | `pnpm run dsh-plugin-afp` | `pnpm run dsh-plugin-afp:local` |
 | Codex Subscription | `pnpm run dsh-plugin-codex-subscription` | `pnpm run dsh-plugin-codex-subscription:local` |
-| Style Prompt | `pnpm run dsh-plugin-style-prompt` | `pnpm run dsh-plugin-style-prompt:local` |
 | Boot Animation | `pnpm run dsh-boot-animation` | `pnpm run dsh-boot-animation:local` |
 
 Local packaging permits uncommitted changes by default. It builds the selected plugin into staging, checks its declared entries and dependencies, calculates SHA256, and prints progress and an absolute `.tgz` path. It does not contact GitHub, run the native platform matrix, install a plugin, restart Desktop or change the source manifest. Generated workspace files remain untouched in quick mode. Add `--full-checks` to run the package's existing `check` and `test` commands before packaging; those commands retain their existing build side effects.

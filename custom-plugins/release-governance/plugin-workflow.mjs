@@ -12,7 +12,7 @@ import { releaseMetadata } from './prepare-plugin-release.mjs'
 import { packLocalPlugin, progress } from './local-package.mjs'
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url))
-const products = ['dsh-plugin-afp', 'dsh-plugin-codex-subscription', 'dsh-plugin-visual-curator', 'dsh-plugin-style-prompt', 'dsh-boot-animation']
+const products = ['dsh-plugin-afp', 'dsh-plugin-codex-subscription', 'dsh-plugin-visual-curator', 'dsh-boot-animation']
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 
 function git(args) {

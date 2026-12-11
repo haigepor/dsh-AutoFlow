@@ -15,7 +15,7 @@ test('the entry delegates first workbench use to its package-local chunk and sha
     assert.ok(resolve(root).startsWith(resolve(prefix)))
     await rm(root, { recursive: true, force: true })
   })
-  const require = createRequire(new URL('../../workspace/dsh-plugin-style-prompt/package.json', import.meta.url))
+  const require = createRequire(new URL('../../workspace/dsh-plugin-visual-curator/package.json', import.meta.url))
   await mkdir(join(root, 'src/client'), { recursive: true })
   await mkdir(join(root, 'node_modules'), { recursive: true })
   // The fixture's manifest resolves the real compiler installed for the independent plugin.

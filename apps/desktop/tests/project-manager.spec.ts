@@ -156,7 +156,6 @@ describe('desktop external plugin profile', () => {
     expect(manifest.dsh.profile.bundles).toEqual([
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp',
       'dsh-plugin-visual-curator',
-      'dsh-plugin-style-prompt',
       'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater',
       'dsh-boot-animation',
     ])
@@ -202,7 +201,7 @@ describe('desktop external plugin profile', () => {
     }
     manifest.dsh.profile.bundles = [
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-plugin-afp',
-      'dsh-plugin-visual-curator', 'dsh-plugin-style-prompt',
+      'dsh-plugin-visual-curator',
       'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater',
     ]
     manifest.dependencies.saved = '1.0.0'
@@ -219,7 +218,6 @@ describe('desktop external plugin profile', () => {
     { selected: [] }, { selected: ['dsh-better-sidebar'] }, { selected: ['dsh-plugin-better-sidebar-updater'] },
     { selected: ['dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater'] },
     { selected: ['dsh-plugin-visual-curator'] },
-    { selected: ['dsh-plugin-style-prompt'] },
     { selected: ['dsh-boot-animation'] },
   ])('retains existing Desktop bundle choices $selected across application launches', async ({ selected }) => {
     const { manager } = setup()
@@ -263,7 +261,7 @@ describe('desktop external plugin profile', () => {
     await manager.applyRelease()
     const restored = JSON.parse(readFileSync(path, 'utf8')) as typeof manifest
     expect(restored.dsh.profile.bundles).toEqual([
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp', 'dsh-plugin-visual-curator', 'dsh-plugin-style-prompt',
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp', 'dsh-plugin-visual-curator',
       'dsh-boot-animation',
     ])
     for (const name of sidebars) {

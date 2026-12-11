@@ -14,7 +14,7 @@ export const PROFILE_TEMPLATES: Record<string, ProfileTemplate> = {
   web: {
     bundles: [
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp',
-      'dsh-plugin-visual-curator', 'dsh-plugin-style-prompt',
+      'dsh-plugin-visual-curator',
       'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater',
       'dsh-boot-animation',
     ],
@@ -52,6 +52,9 @@ export const RETIRED_BUNDLES: ReadonlySet<string> = new Set([
   // The Web composition mounts personalized recommendations itself
   // ([upgrade guide](../../../../docs/upgrade-guide/v0.2.2-rc.5/personalized-recommendations-bundle-retired/guide.md)).
   '@deepseek-ai/dsh-personalized-recommendations',
+  // Style Prompt was removed from the shipped custom plugin set
+  // ([upgrade guide](../../../../docs/upgrade-guide/v0.2.3-alpha.3/style-prompt-bundle-retired/guide.md)).
+  'dsh-plugin-style-prompt',
 ])
 
 /** The bundle list a `dsh plugin` init uses for a name with no shipped template. */

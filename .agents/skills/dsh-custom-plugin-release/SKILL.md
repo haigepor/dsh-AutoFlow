@@ -1,7 +1,7 @@
 ---
 name: dsh-custom-plugin-release
 description: >-
-  Prepare and publish independent custom DSH plugin Releases for AFP, Codex Subscription, Visual Curator, Style Prompt or Boot Animation. Identify changed products, verify their frozen source and package assets, then confirm the shared official update index. Use for first or subsequent releases, release-adapter configuration and recovery. Download verification and isolated installation are conditional. Do not use for runtime updater implementation, ordinary installation, npm publication, desktop application releases or upstream synchronization.
+  Prepare and publish independent custom DSH plugin Releases for AFP, Codex Subscription, Visual Curator or Boot Animation. Identify changed products, verify their frozen source and package assets, then confirm the shared official update index. Use for first or subsequent releases, release-adapter configuration and recovery. Download verification and isolated installation are conditional. Do not use for runtime updater implementation, ordinary installation, npm publication, desktop application releases or upstream synchronization.
 compatibility: Requires Git, the repository Node.js/pnpm runtime and an authenticated GitHub CLI; publication requires explicit user authorization.
 ---
 
@@ -16,7 +16,6 @@ compatibility: Requires Git, the repository Node.js/pnpm runtime and an authenti
 | `dsh-plugin-afp` | [release.config.json](../../../custom-plugins/workspace/dsh-plugin-afp/release.config.json) | [AFP](../../../custom-plugins/workspace/dsh-plugin-afp/release/README.zh.md) | Host、Client、Skill、execute |
 | `dsh-plugin-codex-subscription` | [release.config.json](../../../custom-plugins/workspace/dsh-plugin-codex-subscription/release.config.json) | [Codex 订阅](../../../custom-plugins/workspace/dsh-plugin-codex-subscription/release/README.zh.md) | Host、tools；不要求 Client |
 | `dsh-plugin-visual-curator` | [release.config.json](../../../custom-plugins/workspace/dsh-plugin-visual-curator/release.config.json) | [视觉策展](../../../custom-plugins/workspace/dsh-plugin-visual-curator/release/README.zh.md) | Host、Client、tools、Skill、page |
-| `dsh-plugin-style-prompt` | [release.config.json](../../../custom-plugins/workspace/dsh-plugin-style-prompt/release.config.json) | [风格提示词](../../../custom-plugins/workspace/dsh-plugin-style-prompt/release/README.zh.md) | Host、Client、workbench |
 | `dsh-boot-animation` | [release.config.json](../../../custom-plugins/workspace/dsh-boot-animation/release.config.json) | [启动动画](../../../custom-plugins/workspace/dsh-boot-animation/release/README.zh.md) | Host、Client、媒体、上游许可 |
 
 仓库、稳定标签前缀、元数据资产名与 `latest=false` 由对应配置维护；发布前核对包清单 `dsh.bundle.update` 与配置一致。不能把 AFP 的资产名或必须存在 Client 的要求套给 Codex。运行时下载、摘要校验、配置保留和重启由既有插件管理器负责，本 Skill 配置发布来源而不另写更新器。
@@ -46,7 +45,6 @@ compatibility: Requires Git, the repository Node.js/pnpm runtime and an authenti
 pnpm --filter dsh-plugin-afp run release:prepare --out .artifacts/afp-release
 pnpm --filter dsh-plugin-codex-subscription run release:prepare --out .artifacts/codex-subscription-release
 pnpm --filter dsh-plugin-visual-curator run release:prepare --out .artifacts/visual-curator-release
-pnpm --filter dsh-plugin-style-prompt run release:prepare --out .artifacts/style-prompt-release
 pnpm --filter dsh-boot-animation run release:prepare --out .artifacts/boot-animation-release
 ```
 
@@ -68,13 +66,13 @@ pnpm --filter dsh-boot-animation run release:prepare --out .artifacts/boot-anima
 
 ## 4. 推进共享官方索引
 
-五个插件共用官方 Pages 的 `plugins/stable/index.json`，仓库、包名及稳定标签前缀以各包 `dsh.bundle.update` 为准。AFP 或自定义插件 Release 工作流成功后，等待 [Publish plugin update index](../../../.github/workflows/plugin-update-index.yml) 完成；手动初始化或修复索引也使用此工作流。它从默认分支运行[索引发布器](../../../custom-plugins/release-governance/publish-update-index.mjs)，验证各族最新公开版本、标签提交、元数据及完整安装包字节的大小和 SHA256，成功后才合并索引。
+四个插件共用官方 Pages 的 `plugins/stable/index.json`，仓库、包名及稳定标签前缀以各包 `dsh.bundle.update` 为准。AFP 或自定义插件 Release 工作流成功后，等待 [Publish plugin update index](../../../.github/workflows/plugin-update-index.yml) 完成；手动初始化或修复索引也使用此工作流。它从默认分支运行[索引发布器](../../../custom-plugins/release-governance/publish-update-index.mjs)，验证各族最新公开版本、标签提交、元数据及完整安装包字节的大小和 SHA256，成功后才合并索引。
 
 发布索引的凭据仅留在 Actions。验证失败保留旧索引；并发发布由合并及 Git 引用条件更新保护，不能手工覆盖整个 `desktop-updates` 分支或丢弃其他插件与桌面 feed、策略。分支移动时按发布器的有限重试结果处理；同版本不同字节必须使用新版本，不能改旧资产来通过校验。
 
 匿名读取已部署的官方索引，核对本插件条目的包名、仓库、版本、标签、源码提交、安装包 URL、大小和 SHA256，同时确认其他插件条目及 Desktop 策略仍存在。索引中的哈希应匹配发布器已核验的 Release 资产，不为重复证明再次下载整包。Release 成功但索引未推进时分别报告两者状态，不能宣称远程更新已交付。
 
-客户端的共享检查缓存默认 15 分钟；可配置项、在途复用和持久化冷却由[插件管理器](../../../packages/boot/plugin-manager/README.zh.md)维护。验收延迟时区分未部署索引、已有缓存和旧宿主，不绕过 REST 冷却或把 GitHub 连接器凭据放入客户端。索引读取逻辑位于宿主，单独更新五个插件不能修复旧桌面宿主的检查逻辑。
+客户端的共享检查缓存默认 15 分钟；可配置项、在途复用和持久化冷却由[插件管理器](../../../packages/boot/plugin-manager/README.zh.md)维护。验收延迟时区分未部署索引、已有缓存和旧宿主，不绕过 REST 冷却或把 GitHub 连接器凭据放入客户端。索引读取逻辑位于宿主，单独更新四个插件不能修复旧桌面宿主的检查逻辑。
 
 ## 5. 确认发布与交付
 

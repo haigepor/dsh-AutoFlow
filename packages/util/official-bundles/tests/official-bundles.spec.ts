@@ -46,7 +46,7 @@ describe('Shipped profile templates', () => {
       acp: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-acp-app'] },
       web: { bundles: [
         '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp',
-        'dsh-plugin-visual-curator', 'dsh-plugin-style-prompt',
+        'dsh-plugin-visual-curator',
         'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater', 'dsh-boot-animation',
       ] },
       headless: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'] },

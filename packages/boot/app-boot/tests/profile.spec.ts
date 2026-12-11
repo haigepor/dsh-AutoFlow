@@ -392,7 +392,6 @@ describe('loadProfile', () => {
     expect(PROFILE_TEMPLATES.web?.bundles).toEqual([
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp',
       'dsh-plugin-visual-curator',
-      'dsh-plugin-style-prompt',
       'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater',
       'dsh-boot-animation',
     ])
@@ -414,12 +413,10 @@ describe('loadProfile', () => {
     { selected: [] }, { selected: ['dsh-better-sidebar'] }, { selected: ['dsh-plugin-better-sidebar-updater'] },
     { selected: ['dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater'] },
     { selected: ['dsh-plugin-visual-curator'] },
-    { selected: ['dsh-plugin-style-prompt'] },
     { selected: ['dsh-boot-animation'] },
   ])('preserves existing Web bundle selections $selected when defaults change', ({ selected }) => {
     const names = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-plugin-afp',
       'dsh-plugin-visual-curator',
-      'dsh-plugin-style-prompt',
       'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater', 'dsh-boot-animation']
     const anchor = stageInstallation(Object.fromEntries(names.map(name => [name, { patch: '[]\n' }])))
     const home = tmp()
@@ -435,19 +432,22 @@ describe('loadProfile', () => {
     expect(readFileSync(join(dir, PROFILE_PATCH_FILENAME), 'utf8')).toBe(patch)
   })
 
-  it('preserves the former Web tuple without re-enabling startup animation', () => {
+  it('preserves the former Web tuple without re-enabling startup animation and drops retired style-prompt', () => {
+    const kept = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-plugin-afp',
+      'dsh-plugin-visual-curator',
+      'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater']
     const bundles = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-plugin-afp',
       'dsh-plugin-visual-curator', 'dsh-plugin-style-prompt',
       'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater']
-    const anchor = stageInstallation(Object.fromEntries([...bundles, 'dsh-boot-animation'].map(name => [name, { patch: '[]\n' }])))
+    const anchor = stageInstallation(Object.fromEntries([...kept, 'dsh-boot-animation'].map(name => [name, { patch: '[]\n' }])))
     const home = tmp()
     const dir = resolveProfileDir('web', home)
     initProfile(dir, bundles)
     const patch = '- id: dsh-boot-animation\n  disabled: true\n'
     writeFileSync(join(dir, PROFILE_PATCH_FILENAME), patch, 'utf8')
     const loaded = loadProfile('t', 'web', anchor, home)
-    expect(loaded.layers.map(layer => layer.packageName)).toEqual(bundles)
-    expect(readProfileManifest('t', dir).dsh?.profile?.bundles).toEqual(bundles)
+    expect(loaded.layers.map(layer => layer.packageName)).toEqual(kept)
+    expect(readProfileManifest('t', dir).dsh?.profile?.bundles).toEqual(kept)
     expect(readFileSync(join(dir, PROFILE_PATCH_FILENAME), 'utf8')).toBe(patch)
   })
 

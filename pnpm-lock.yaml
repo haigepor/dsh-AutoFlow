@@ -662,9 +662,6 @@ importers:
       dsh-plugin-redteam-chain:
         specifier: workspace:*
         version: link:../../custom-plugins/workspace/dsh-plugin-redteam-chain
-      dsh-plugin-style-prompt:
-        specifier: workspace:*
-        version: link:../../custom-plugins/workspace/dsh-plugin-style-prompt
       dsh-plugin-visual-curator:
         specifier: workspace:*
         version: link:../../custom-plugins/workspace/dsh-plugin-visual-curator
@@ -2067,82 +2064,6 @@ importers:
       '@deepseek-ai/dsh-user-approval':
         specifier: workspace:*
         version: link:../../../packages/interaction/user-approval
-
-  custom-plugins/workspace/dsh-plugin-style-prompt:
-    dependencies:
-      '@deepseek-ai/schemastery':
-        specifier: link:../../../vendor/schemastery
-        version: link:../../../vendor/schemastery
-      '@xyflow/react':
-        specifier: 12.12.1
-        version: 12.12.1(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(immer@10.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      react-dom:
-        specifier: ^19.3.1
-        version: 19.3.1(react@19.3.1)
-      zod:
-        specifier: ^4.4.3
-        version: 4.6.6
-    devDependencies:
-      '@deepseek-ai/cordis':
-        specifier: workspace:~
-        version: link:../../../vendor/cordis
-      '@deepseek-ai/dsh-api-remotes':
-        specifier: workspace:*
-        version: link:../../../packages/api/remotes
-      '@deepseek-ai/dsh-app-boot':
-        specifier: workspace:*
-        version: link:../../../packages/boot/app-boot
-      '@deepseek-ai/dsh-atomic-write':
-        specifier: workspace:*
-        version: link:../../../packages/util/atomic-write
-      '@deepseek-ai/dsh-attachment':
-        specifier: workspace:*
-        version: link:../../../packages/attachment/attachment
-      '@deepseek-ai/dsh-brand':
-        specifier: workspace:*
-        version: link:../../../packages/util/brand
-      '@deepseek-ai/dsh-client-connection':
-        specifier: workspace:*
-        version: link:../../../packages/client/connection
-      '@deepseek-ai/dsh-client-locale':
-        specifier: workspace:*
-        version: link:../../../packages/client/locale
-      '@deepseek-ai/dsh-client-ui-layout':
-        specifier: workspace:*
-        version: link:../../../packages/client/ui-layout
-      '@deepseek-ai/dsh-client-ui-primitives':
-        specifier: workspace:*
-        version: link:../../../packages/client/ui-primitives
-      '@deepseek-ai/dsh-client-ui-renderer':
-        specifier: workspace:*
-        version: link:../../../packages/client/ui-renderer
-      '@deepseek-ai/dsh-llm':
-        specifier: workspace:*
-        version: link:../../../packages/llm/llm
-      '@deepseek-ai/dsh-plugin-manager':
-        specifier: workspace:*
-        version: link:../../../packages/boot/plugin-manager
-      '@deepseek-ai/dsh-storage-domain':
-        specifier: workspace:*
-        version: link:../../../packages/storage/storage-domain
-      '@types/node':
-        specifier: ^22.20.1
-        version: 22.20.1
-      '@types/react':
-        specifier: ~19.3.2
-        version: 19.3.2
-      esbuild:
-        specifier: 0.28.1
-        version: 0.28.1
-      react:
-        specifier: ^19.3.1
-        version: 19.3.1
-      tsx:
-        specifier: ^4.23.13
-        version: 4.23.13
-      typescript:
-        specifier: ^6.0.3
-        version: 6.0.3
 
   custom-plugins/workspace/dsh-plugin-visual-curator:
     dependencies:

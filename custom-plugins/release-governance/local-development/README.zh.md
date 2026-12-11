@@ -15,7 +15,6 @@
 | 视觉策展 | `pnpm run dsh-plugin-visual-curator` | `pnpm run dsh-plugin-visual-curator:local` |
 | AFP | `pnpm run dsh-plugin-afp` | `pnpm run dsh-plugin-afp:local` |
 | Codex 订阅 | `pnpm run dsh-plugin-codex-subscription` | `pnpm run dsh-plugin-codex-subscription:local` |
-| 风格提示词 | `pnpm run dsh-plugin-style-prompt` | `pnpm run dsh-plugin-style-prompt:local` |
 | 启动动画 | `pnpm run dsh-boot-animation` | `pnpm run dsh-boot-animation:local` |
 
 本地打包默认允许未提交修改，将所选插件构建到隔离目录，检查声明入口与依赖，计算 SHA256，输出进度和 `.tgz` 绝对路径。它不访问 GitHub，不运行原生平台矩阵，不安装插件，不重启桌面端，也不修改源码清单。快速模式保持工作区生成文件不变。添加 `--full-checks` 可在打包前运行本包已有的 `check` 和 `test`；这些命令保留原有构建副作用。

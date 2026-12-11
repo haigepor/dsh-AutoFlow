@@ -9,7 +9,7 @@ let page: Page
 
 beforeAll(async () => {
   scaffold = await launchWebScaffold({ profile: { packages: [], bundles: [
-    'dsh-boot-animation', 'dsh-plugin-afp', 'dsh-plugin-visual-curator', 'dsh-plugin-style-prompt',
+    'dsh-boot-animation', 'dsh-plugin-afp', 'dsh-plugin-visual-curator',
   ] } })
   browser = await chromium.launch()
   page = await browser.newPage({ locale: 'en-US', reducedMotion: 'no-preference' })
@@ -120,7 +120,7 @@ it('uses native sidebar glyphs, enlarged detail artwork and title-based introduc
   const navigation = page.getByRole('navigation', { name: 'Global panels' })
   await navigation.getByRole('button', { name: 'Plugins', exact: true }).click()
   const panel = page.locator('[data-plugin-panel]')
-  const names = ['dsh-boot-animation', 'dsh-plugin-afp', 'dsh-plugin-codex-subscription', 'dsh-plugin-style-prompt', 'dsh-plugin-visual-curator']
+  const names = ['dsh-boot-animation', 'dsh-plugin-afp', 'dsh-plugin-codex-subscription', 'dsh-plugin-visual-curator']
   for (const name of names) {
     const card = panel.locator(`[data-plugin-package="${name}"]`)
     await card.waitFor()
@@ -150,7 +150,7 @@ it('uses native sidebar glyphs, enlarged detail artwork and title-based introduc
     await detail.getByRole('button', { name: 'Back to plugins', exact: true }).click()
   }
 
-  for (const glyph of ['search-outline', 'inspect-outline', 'list-pen-outline']) {
+  for (const glyph of ['search-outline', 'inspect-outline']) {
     const icon = navigation.locator(`svg[data-icon="dsw-icon-${glyph}-regular"]`)
     await icon.waitFor()
     expect(await icon.evaluate(element => ({

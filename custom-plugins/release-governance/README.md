@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Plugins and Desktop share a source repository but publish independently. A version tag identifies one product's frozen source; a public Release contains that product's verified installable assets. Development milestones belong in Git history, PRs or Actions artifacts. Plugin publication follows the [AFP](../workspace/dsh-plugin-afp/release/README.md), [Codex Subscription](../workspace/dsh-plugin-codex-subscription/release/README.md), [Visual Curator](../workspace/dsh-plugin-visual-curator/release/README.md), [Style Prompt](../workspace/dsh-plugin-style-prompt/release/README.md) or [Boot Animation](../workspace/dsh-boot-animation/release/README.md) guide; the [Desktop guide](../../apps/desktop/README.md) owns packaging, signing and production uploads.
+Plugins and Desktop share a source repository but publish independently. A version tag identifies one product's frozen source; a public Release contains that product's verified installable assets. Development milestones belong in Git history, PRs or Actions artifacts. Plugin publication follows the [AFP](../workspace/dsh-plugin-afp/release/README.md), [Codex Subscription](../workspace/dsh-plugin-codex-subscription/release/README.md), [Visual Curator](../workspace/dsh-plugin-visual-curator/release/README.md) or [Boot Animation](../workspace/dsh-boot-animation/release/README.md) guide; the [Desktop guide](../../apps/desktop/README.md) owns packaging, signing and production uploads.
 
 For fast local plugin archives, manual Desktop replacement and source preview, follow the [local testing guide](local-development/README.md). Commands without `:local` publish formal versions; local commands never publish.
 
@@ -15,7 +15,6 @@ For fast local plugin archives, manual Desktop replacement and source preview, f
 | AFP | AFP `package.json` | `afp-v<semver>` | `.tgz`, `SHA256SUMS`, `afp-update.json`; plugin checks only its declared stable tag family |
 | Codex Subscription | Its package manifest | `codex-subscription-v<semver>` | `.tgz`, `SHA256SUMS`, `codex-subscription-update.json` |
 | Visual Curator | Its package manifest | `visual-curator-v<semver>` | `.tgz`, `SHA256SUMS`, `visual-curator-update.json` |
-| Style Prompt | Its package manifest | `style-prompt-v<semver>` | `.tgz`, `SHA256SUMS`, `style-prompt-update.json` |
 | Boot Animation | Its package manifest | `boot-animation-v<semver>` | `.tgz`, `SHA256SUMS`, `boot-animation-update.json` |
 | Another custom plugin | Its package manifest | `<plugin>-v<semver>` | Its own tarball, checksum and metadata asset |
 | Desktop | Desktop build version | `desktop-v<version>` | Signed installer, update manifest and matching update artifacts; current production delivery uses Tencent COS |
