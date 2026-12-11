@@ -35,6 +35,8 @@ import { ConversationController, UnsupportedImageMediaTypeError, isImageMediaTyp
 import type { IConversation } from './service.ts'
 import { ComposerBlockRegistry } from './input/blocks.ts'
 import type { ComposerBlock } from './contract/composer-blocks.ts'
+import { NextPromptRegistry } from './input/next-prompt.ts'
+import type { NextPrompt } from './contract/next-prompt.ts'
 import { InputHub } from './input/hub.ts'
 import { createComposerFileIntake } from './input/file-intake.ts'
 import { ComposerSubmissionPolicy } from './input/submission-policy.ts'
@@ -89,6 +91,10 @@ const ABSENT_NOTICES = {
 }
 const ABSENT_BLOCK = {
   getSnapshot: (): ComposerBlock | undefined => undefined,
+  subscribe: () => () => {},
+}
+const ABSENT_NEXT_PROMPT = {
+  getSnapshot: (): NextPrompt | undefined => undefined,
   subscribe: () => () => {},
 }
 const EMPTY_LEXICON: ReadonlyMap<'/' | '@', readonly string[]> = new Map()
@@ -321,6 +327,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
 
   const inputHub = new InputHub(ctx, t)
   const composerBlocks = new ComposerBlockRegistry()
+  const nextPrompts = new NextPromptRegistry()
 
   ctx.inject(['commandUi'], (scope) => {
     const commands = scope.get('commandUi') as FileCommandRegistry
@@ -521,6 +528,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
             notices: ABSENT_NOTICES,
             lexicon: ABSENT_LEXICON,
             menuLauncher: ABSENT_MENU_LAUNCHER,
+            nextPrompt: ABSENT_NEXT_PROMPT,
           },
         }
       }
@@ -601,6 +609,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
           notices: shell.notices,
           lexicon: shell.lexicon,
           menuLauncher: inputTriggers?.launcher ?? ABSENT_MENU_LAUNCHER,
+          nextPrompt: nextPrompts.storeFor(sessionId),
         },
       }
     },
@@ -637,6 +646,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
   ctx.plugin(ConversationController, {
     input: inputHub,
     blocks: composerBlocks,
+    nextPrompt: nextPrompts,
     maxConcurrentFileUploads: fileUploadLimit,
   })
   ctx.plugin(todoDockEntry)

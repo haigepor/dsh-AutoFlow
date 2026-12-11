@@ -17,8 +17,10 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { EMPTY_CONVERSATION_SNAPSHOT } from '../src/client/contract/snapshot.ts'
+import type { NextPrompt } from '../src/client/contract/next-prompt.ts'
 import type { ConversationSnapshot } from '../src/client/contract/snapshot.ts'
 import { createConversationStore } from '../src/client/stores.ts'
+import { VIEW_TABS_STORAGE_KEY } from '../src/client/view-tabs-disclosure.ts'
 import { SessionInputShell } from '../src/client/input/facade.ts'
 import { en, zh } from '../src/client/locales.ts'
 import { ConversationContent } from '../src/client/skeleton/ConversationContent.tsx'
@@ -153,6 +155,8 @@ function mount(
     unpinnedViews?: readonly string[]
     /** Whether the View actions list has registrations. */
     entryActions?: boolean
+    /** Seed the stored View tab row disclosure before the header mounts. */
+    viewTabsExpanded?: boolean
     /** Isolate header capability checks from the composer's required layout observers. */
     headerOnly?: boolean
     /** Session rail supplied through the single body rail slot. */
@@ -160,6 +164,9 @@ function mount(
   } = {},
 ) {
   const sessionId = 'sessionId' in options ? options.sessionId : SID
+  if (options.viewTabsExpanded !== undefined) {
+    localStorage.setItem(VIEW_TABS_STORAGE_KEY, String(options.viewTabsExpanded))
+  }
   const root = sid('root')
   const parent = sid('parent')
   const rootRow = { id: root, displayTitle: 'Root', running: false, retainedBy: {}, blank: false, updatedAt: 1 }
@@ -336,6 +343,7 @@ function mount(
           useNotices={bindSnapshotSelector(wiring.notices)}
           useLexicon={bindSnapshotSelector(wiring.lexicon)}
           useMenuLauncher={bindSnapshotSelector(createSnapshotStore<string | null>(null))}
+          useNextPrompt={bindSnapshotSelector(createSnapshotStore<NextPrompt | undefined>(undefined))}
           stop={stop}
           t={t}
           renderSlotChain={(_key, _owner, options) => options?.fallback}
@@ -738,7 +746,7 @@ describe('ConversationRoot resident composer', () => {
       { id: 'chat', label: 'Chat' },
       { id: 'trajectory', label: 'Trajectory' },
     ]
-    const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs })
+    const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs, viewTabsExpanded: true })
     // A removed dynamic view leaves its persisted id behind. The visible
     // fallback is Chat and must stay Chat when another lower-order view lands.
     act(() => { b.store.actions.setView('removed-view') })
@@ -755,8 +763,28 @@ describe('ConversationRoot resident composer', () => {
     expect(b.view.getByRole('tablist').hasAttribute('data-conversation-tabs')).toBe(true)
   })
 
+  it('starts the view row collapsed and remembers every disclosure choice', () => {
+    const collapsed = mount(sessionSnapshotOf())
+    expect(collapsed.view.queryByRole('tablist')).toBeNull()
+    const toggle = collapsed.view.getByRole('button', { name: '展开视图标签栏' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(localStorage.getItem(VIEW_TABS_STORAGE_KEY)).toBeNull()
+
+    fireEvent.click(toggle)
+    expect(collapsed.view.getByRole('tablist')).toBeTruthy()
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(localStorage.getItem(VIEW_TABS_STORAGE_KEY)).toBe('true')
+    collapsed.view.unmount()
+
+    const remembered = mount(sessionSnapshotOf())
+    expect(remembered.view.getByRole('tablist')).toBeTruthy()
+    fireEvent.click(remembered.view.getByRole('button', { name: '收起视图标签栏' }))
+    expect(remembered.view.queryByRole('tablist')).toBeNull()
+    expect(localStorage.getItem(VIEW_TABS_STORAGE_KEY)).toBe('false')
+  })
+
   it('collapses view navigation without changing or remounting the selected view', () => {
-    const b = mount(sessionSnapshotOf())
+    const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabsExpanded: true })
     fireEvent.click(b.view.getByRole('tab', { name: 'Trajectory' }))
     const content = b.view.getByTestId('view-trajectory')
     const tab = b.view.getByRole('tab', { name: 'Trajectory' })
@@ -796,7 +824,7 @@ describe('ConversationRoot resident composer', () => {
   })
 
   it('closes a portalled More menu when collapsing the retained view row', () => {
-    const b = mount(sessionSnapshotOf(), undefined, undefined, { entryActions: true })
+    const b = mount(sessionSnapshotOf(), undefined, undefined, { entryActions: true, viewTabsExpanded: true })
     fireEvent.click(b.view.getByRole('button', { name: zh['session.moreViews'] }))
     expect(b.view.getByRole('menu')).toBeTruthy()
     fireEvent.click(b.view.getByRole('button', { name: '收起视图标签栏' }))
@@ -810,7 +838,7 @@ describe('ConversationRoot resident composer', () => {
 
   it('keeps Chat outside at the narrowest width even when it registers after other Views', () => {
     const viewTabs = ['trajectory', 'timeline', 'chat', 'notes'].map(id => ({ id, label: id }))
-    const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs, entryActions: true })
+    const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs, entryActions: true, viewTabsExpanded: true })
     act(() => { fireResize(b.view.getByRole('tablist').parentElement!, 180) })
     expect(within(b.view.getByRole('tablist')).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['chat'])
     fireEvent.click(b.view.getByRole('button', { name: zh['session.moreViews'] }))
@@ -824,7 +852,9 @@ describe('ConversationRoot resident composer', () => {
   it('keeps every preferred View outside when ResizeObserver is unavailable', () => {
     vi.stubGlobal('ResizeObserver', undefined)
     const viewTabs = ['chat', 'trajectory', 'timeline'].map(id => ({ id, label: id }))
-    const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs, entryActions: true, headerOnly: true })
+    const b = mount(sessionSnapshotOf(), undefined, undefined, {
+      viewTabs, entryActions: true, headerOnly: true, viewTabsExpanded: true,
+    })
     expect(within(b.view.getByRole('tablist')).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['chat', 'trajectory', 'timeline'])
     fireEvent.click(b.view.getByRole('button', { name: zh['session.moreViews'] }))
     expect(b.actionsOwner().entries).toEqual([])
@@ -836,7 +866,9 @@ describe('ConversationRoot resident composer', () => {
       { id: 'trajectory', label: 'Trajectory' },
       { id: 'timeline', label: 'Timeline' },
     ]
-    const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs, unpinnedViews: ['chat', 'trajectory', 'removed-view'] })
+    const b = mount(sessionSnapshotOf(), undefined, undefined, {
+      viewTabs, unpinnedViews: ['chat', 'trajectory', 'removed-view'], viewTabsExpanded: true,
+    })
     act(() => { b.store.actions.setView('trajectory') })
     const tabs = (): HTMLElement[] => within(b.view.getByRole('tablist')).getAllByRole('tab')
     expect(tabs().map(tab => [tab.textContent, tab.getAttribute('aria-selected')])).toEqual([
@@ -848,7 +880,9 @@ describe('ConversationRoot resident composer', () => {
   })
 
   it('keeps the tab row and More after the tabs while every other View is unpinned', () => {
-    const b = mount(sessionSnapshotOf(), undefined, undefined, { unpinnedViews: ['trajectory'], entryActions: true })
+    const b = mount(sessionSnapshotOf(), undefined, undefined, {
+      unpinnedViews: ['trajectory'], entryActions: true, viewTabsExpanded: true,
+    })
     const tablist = b.view.getByRole('tablist')
     expect(within(tablist).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Chat'])
     const more = b.view.getByRole('button', { name: zh['session.moreViews'] })
@@ -866,6 +900,7 @@ describe('ConversationRoot resident composer', () => {
         { id: 'long-latin', label: 'A very long view name' },
       ],
       headerOnly: true,
+      viewTabsExpanded: true,
     })
     const tooltipFor = (label: string): string | null => {
       const span = within(b.view.getByRole('tab', { name: label })).getByText(label)
@@ -888,7 +923,7 @@ describe('ConversationRoot resident composer', () => {
       { id: 'timeline', label: 'Timeline' },
       { id: 'inspector', label: 'Inspector' },
     ]
-    const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs, entryActions: true })
+    const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs, entryActions: true, viewTabsExpanded: true })
     const external = () => within(b.view.getByRole('tablist')).getAllByRole('tab').map(tab => tab.textContent)
     const row = b.view.getByRole('tablist').parentElement!
     // Every preferred View stays outside until the first delivery; the budget never reads layout.
@@ -915,7 +950,7 @@ describe('ConversationRoot resident composer', () => {
   it('folds and restores Views on container resize without changing selection, and disconnects on unmount', () => {
     const liveWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
     const viewTabs = ['chat', 'trajectory', 'timeline', 'inspector', 'notes'].map(id => ({ id, label: id }))
-    const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs, entryActions: true })
+    const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs, entryActions: true, viewTabsExpanded: true })
     const row = b.view.getByRole('tablist').parentElement!
     const external = () => within(b.view.getByRole('tablist')).getAllByRole('tab').map(tab => tab.textContent)
     expect(external()).toEqual(viewTabs.map(tab => tab.label))
@@ -941,7 +976,7 @@ describe('ConversationRoot resident composer', () => {
 
   it('keeps all five Views outside when the sampled width budget is sufficient', () => {
     const viewTabs = ['chat', 'trajectory', 'timeline', 'inspector', 'notes'].map(id => ({ id, label: id }))
-    const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs, entryActions: true })
+    const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs, entryActions: true, viewTabsExpanded: true })
     act(() => { fireResize(b.view.getByRole('tablist').parentElement!, 1000) })
     expect(within(b.view.getByRole('tablist')).getAllByRole('tab').map(tab => tab.textContent))
       .toEqual(viewTabs.map(tab => tab.label))
@@ -950,7 +985,7 @@ describe('ConversationRoot resident composer', () => {
   })
 
   it('omits More while the View actions list has no registrations', () => {
-    const b = mount(sessionSnapshotOf())
+    const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabsExpanded: true })
     expect(b.view.getByRole('tablist')).toBeTruthy()
     expect(b.view.queryByRole('button', { name: zh['session.moreViews'] })).toBeNull()
   })
@@ -962,7 +997,9 @@ describe('ConversationRoot resident composer', () => {
   })
 
   it('hands the More menu the non-Chat Views with their pin state and this Session\'s selection', () => {
-    const b = mount(sessionSnapshotOf(), undefined, undefined, { unpinnedViews: ['trajectory'], entryActions: true })
+    const b = mount(sessionSnapshotOf(), undefined, undefined, {
+      unpinnedViews: ['trajectory'], entryActions: true, viewTabsExpanded: true,
+    })
     const more = b.view.getByRole('button', { name: zh['session.moreViews'] })
     fireEvent.click(more)
     expect(more.getAttribute('aria-expanded')).toBe('true')

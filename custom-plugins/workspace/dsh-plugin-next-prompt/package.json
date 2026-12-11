@@ -1,0 +1,86 @@
+{
+  "name": "dsh-plugin-next-prompt",
+  "version": "0.1.0",
+  "description": "Offers the empty composer the message the user is most likely to send next: a suggest_next_prompt tool plus one cheap completion per idle turn, read back from the session log",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "0.2.3-alpha.3"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md",
+    "README.zh.md"
+  ],
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ]
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml",
+      "listedByDefault": true,
+      "features": [
+        {
+          "id": "next-prompt",
+          "rowId": "next-prompt",
+          "title": {
+            "en": "Next-message suggestion",
+            "zh": "下一句提示"
+          },
+          "description": {
+            "en": "Offers the empty composer the line you are most likely to send next; Tab takes it as a draft.",
+            "zh": "在空输入框里给出你最可能发来的下一句；按 Tab 把它填成草稿。"
+          },
+          "kind": "ui",
+          "defaultEnabled": true
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "build": "node scripts/build.mjs",
+    "prepack": "pnpm run check && pnpm run build"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-llm": "workspace:*",
+    "@deepseek-ai/dsh-session": "workspace:*",
+    "@deepseek-ai/dsh-tools": "workspace:*",
+    "@deepseek-ai/schemastery": "workspace:~"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-api-remotes": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-primitives": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-renderer": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-settings": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-conversation": "workspace:*",
+    "@deepseek-ai/dsh-llm": "workspace:*",
+    "@deepseek-ai/dsh-session": "workspace:*",
+    "@deepseek-ai/dsh-tools": "workspace:*",
+    "@deepseek-ai/schemastery": "workspace:~",
+    "@types/node": "^22.20.1",
+    "esbuild": "0.28.1",
+    "react": "^19.3.1",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.11"
+  }
+}

@@ -22,6 +22,7 @@ import type {
 } from '../contract/input.ts'
 import type { ComposerKeyboard } from '../contract/draft-editor.ts'
 import type { ComposerBlocks } from '../contract/composer-blocks.ts'
+import type { NextPrompts } from '../contract/next-prompt.ts'
 import type { InputSubmitMode } from '../contract/composer-submission.ts'
 import type { PopupDismissFace } from './facade.ts'
 import { SessionInputShell } from './facade.ts'
@@ -43,6 +44,7 @@ interface InputTriggerServiceFace {
 /** Attachment-send face resolved lazily to keep hub/service construction acyclic. */
 interface ConversationAttachmentFace {
   readonly blocks: ComposerBlocks
+  readonly nextPrompt: NextPrompts
   sendSession(
     session: SessionFace,
     text: string,
@@ -184,6 +186,7 @@ export class InputHub implements SessionInputResolver {
       quoteRemoveLabel: () => this.t('quote.remove'),
       session: () => session.getSnapshot(),
       composerBlock: () => this.conversation().blocks.storeFor(session.sessionId).getSnapshot(),
+      takeNextPrompt: () => this.conversation().nextPrompt.take(session.sessionId),
       steerQueue: () => { void this.steerQueue(session, shell) },
       historyScope: () => historyScopeOf(this.sessionCwd(session.sessionId), session.sessionId),
       commandAttachments: {

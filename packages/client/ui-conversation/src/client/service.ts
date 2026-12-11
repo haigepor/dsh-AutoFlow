@@ -27,6 +27,7 @@ import type {
 import type { QueueAction } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { ComposerBlocks } from './contract/composer-blocks.ts'
+import type { NextPrompts } from './contract/next-prompt.ts'
 import type {
   DraftAttachmentId, DraftAttachmentSerializationResult, SessionInputResolver, SubmitAttachment, SubmitOutcome,
 } from './contract/input.ts'
@@ -45,6 +46,11 @@ export interface IConversation {
    * cannot import makes a session's input inert with its own reason.
    */
   readonly blocks: ComposerBlocks
+  /**
+   * The per-session next-prompt registry: how a plugin the composer cannot
+   * import offers the empty composer one line that Tab types into the draft.
+   */
+  readonly nextPrompt: NextPrompts
   /**
    * Send a prompt into the caller scope's session (queued turn).
    * @param text - prompt text, sent verbatim as one text block.
@@ -158,6 +164,8 @@ export class ConversationController extends Service implements IConversation {
   readonly input: SessionInputResolver
   /** The per-session composer-block registry. */
   readonly blocks: ComposerBlocks
+  /** The per-session next-prompt registry. */
+  readonly nextPrompt: NextPrompts
   /** Live upload state per draft that uploads when added: every file draft and every uploaded image draft. */
   readonly fileUploads: SnapshotStore<Record<string, DraftFileUpload>> = createSnapshotStore<Record<string, DraftFileUpload>>({})
   private readonly draftAttachments = new Map<DraftAttachmentId, ComposerAttachment>()
@@ -183,12 +191,14 @@ export class ConversationController extends Service implements IConversation {
   constructor(ctx: Context, config: {
     input: SessionInputResolver
     blocks: ComposerBlocks
+    nextPrompt: NextPrompts
     /** Live upload concurrency limit, absent until the Host sends one; a raised limit starts queued uploads at once. */
     maxConcurrentFileUploads: ObservableSnapshot<number | undefined>
   }) {
     super(ctx, 'conversation')
     this.input = config.input
     this.blocks = config.blocks
+    this.nextPrompt = config.nextPrompt
     this.maxConcurrentFileUploads = config.maxConcurrentFileUploads
     ctx.effect(() => config.maxConcurrentFileUploads.subscribe(() => { this.pumpFileUploads() }), 'conversation: upload concurrency')
     ctx.effect(() => async () => {

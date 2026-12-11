@@ -8,6 +8,7 @@ import { MutableSessionEventSource } from '@deepseek-ai/dsh-api-session-controll
 import { SessionSeq, type SessionId } from '@deepseek-ai/dsh-session/types'
 import { UiConversation } from '../src/client/conversation/assembly.ts'
 import { ComposerBlockRegistry } from '../src/client/input/blocks.ts'
+import { NextPromptRegistry } from '../src/client/input/next-prompt.ts'
 import { InputHub } from '../src/client/input/hub.ts'
 import { ConversationController } from '../src/client/service.ts'
 import { installStopShortcut } from '../src/client/stop-shortcut.ts'
@@ -32,6 +33,7 @@ async function bench() {
   const hub = new InputHub(runtime.ctx, makeTranslate(zh, {}))
   const fiber = runtime.ctx.plugin(ConversationController, {
     input: hub, blocks: new ComposerBlockRegistry(), maxConcurrentFileUploads: createSnapshotStore(2),
+    nextPrompt: new NextPromptRegistry(),
   })
   await fiber.await()
   const conversation = new UiConversation(runtime.ctx, runtime.sessions)

@@ -29,6 +29,13 @@ export interface DraftEditorProps {
   readonly hint: string | null
   /** The ↑↓ history hint beside the placeholder; null hides it. */
   readonly historyHint: string | null
+  /**
+   * The next-message guess shown in the placeholder's place; null shows the
+   * placeholder. Tab types it into the draft.
+   */
+  readonly suggestion: string | null
+  /** Localized name of the key that takes the guess. */
+  readonly suggestionKey: string
   readonly showPlaceholder: boolean
 }
 
@@ -39,7 +46,8 @@ export interface DraftEditorProps {
  */
 export function DraftEditor({
   classNames: css, editor, scrollRef, editable, editorDisabled, phase, placeholderText, ariaLabel,
-  workspaceTrigger, workspacePickerOpen, onWorkspaceKeyDown, hint, historyHint, showPlaceholder, placeholderSessionId, renderSlotChain,
+  workspaceTrigger, workspacePickerOpen, onWorkspaceKeyDown, hint, historyHint, suggestion, showPlaceholder,
+  suggestionKey, placeholderSessionId, renderSlotChain,
 }: DraftEditorProps): ReactNode {
   const placeholderId = useId()
   return (
@@ -63,13 +71,15 @@ export function DraftEditor({
         {showPlaceholder && (
           <div id={placeholderId}
             aria-hidden
-            className={clsx(css.placeholder, historyHint !== null && css.placeholderWithHint)}
+            className={clsx(css.placeholder, historyHint !== null && suggestion === null && css.placeholderWithHint)}
             data-composer-placeholder
           >
-            {placeholderSessionId === undefined
-              ? placeholderText
-              : renderSlotChain('conversation.input.placeholder', { sessionId: placeholderSessionId }, { fallback: placeholderText })}
-            {historyHint !== null && <span className={css.historyHint}>{historyHint}</span>}
+            {suggestion !== null
+              ? <><span className={css.suggestionText}>{suggestion}</span><kbd className={css.suggestionKey}>{suggestionKey}</kbd></>
+              : placeholderSessionId === undefined
+                ? placeholderText
+                : renderSlotChain('conversation.input.placeholder', { sessionId: placeholderSessionId }, { fallback: placeholderText })}
+            {historyHint !== null && suggestion === null && <span className={css.historyHint}>{historyHint}</span>}
           </div>
         )}
         <DecoratorPortals editor={workspaceTrigger ? null : editor} />

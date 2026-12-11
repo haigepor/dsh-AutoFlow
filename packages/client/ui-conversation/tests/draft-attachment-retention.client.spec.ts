@@ -9,6 +9,7 @@ import { makeTranslate, SlotTestRuntime } from '@deepseek-ai/dsh-client-test-run
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ComposerBlockRegistry } from '../src/client/input/blocks.ts'
+import { NextPromptRegistry } from '../src/client/input/next-prompt.ts'
 import { InputHub } from '../src/client/input/hub.ts'
 import { ConversationController } from '../src/client/service.ts'
 import { zh } from '../src/client/locales.ts'
@@ -60,6 +61,7 @@ async function bench(prepare?: () => void) {
   await runtime.ctx.plugin(ConversationController, {
     input: hub,
     blocks: new ComposerBlockRegistry(),
+    nextPrompt: new NextPromptRegistry(),
     maxConcurrentFileUploads: createSnapshotStore(2),
   }).await()
   const root = runtime.ctx.get('conversation') as ConversationController

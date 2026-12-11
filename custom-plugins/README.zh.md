@@ -28,6 +28,7 @@ kind: "package-group"
 - [AFP 版本发布](workspace/dsh-plugin-afp/release/README.zh.md)：有版本的 GitHub 产物和可复用发布流程。
 - [视觉策展](workspace/dsh-plugin-visual-curator/README.zh.md)使用可复用的找图 Skill 审核本地图片及经授权的 Unsplash 候选图片，并导入本地、图库及服务器原图，制作经独立复审的壁纸。应用随附此组合包。
 - [破甲](workspace/dsh-plugin-jailbreak/README.zh.md)：给红队预设的会话钉住完全访问权限，不新增预设。安装后默认关闭，并在档案启用前不出现在插件列表里。
+- [下一句提示](workspace/dsh-plugin-next-prompt/README.zh.md)：在空输入框里给出用户最可能发来的下一句，来源是 `suggest_next_prompt` 工具，或每轮空闲后的一次廉价补全；按 Tab 把它填成草稿。
 - [架构文档](architecture.md)：包目录、功能声明、UI 位置、文件生命周期与分发规则。
 
 ## Structure

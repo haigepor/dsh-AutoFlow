@@ -1,0 +1,61 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write custom-plugins/workspace/dsh-plugin-next-prompt/README.md
+/:
+  en: f47cca020de9a54e
+  zh: 7f1a160256e7245d
+/dsh-plugin-next-prompt:
+  en: 158a484c53f366b7
+  zh: 444a8669670d075e
+/dsh-plugin-next-prompt/summary:
+  en: 498d3b91379c441b
+  zh: 4d86d7c84ca4151e
+/dsh-plugin-next-prompt/table-of-contents:
+  en: a21ed992a4917aba
+  zh: a21ed992a4917aba
+/dsh-plugin-next-prompt/use-this-bundle:
+  en: 6903e006188e5b4a
+  zh: 2cf9d8e6b90025a0
+/dsh-plugin-next-prompt/use-this-bundle/when-to-choose-it:
+  en: 73a57163e0de16f1
+  zh: 5e4110533e57a977
+/dsh-plugin-next-prompt/use-this-bundle/minimal-configuration:
+  en: fbf55f7c7106fff2
+  zh: e70d1035d4a2720e
+/dsh-plugin-next-prompt/use-this-bundle/choosing-a-model:
+  en: b2ac6ce45251e34b
+  zh: 40564a37d22a4cfd
+/dsh-plugin-next-prompt/understand-the-implementation:
+  en: ee4615a04fa6503d
+  zh: ee4615a04fa6503d
+/dsh-plugin-next-prompt/understand-the-implementation/source-map:
+  en: 2c4734684a1b6656
+  zh: e7bf6eabf5805c47
+/dsh-plugin-next-prompt/understand-the-implementation/where-the-guess-is-stored:
+  en: 9659574d1d4d1596
+  zh: 7bc8466b21eb3301
+/dsh-plugin-next-prompt/further-exploration:
+  en: 90588aef720ba434
+  zh: 77cf48ea220f9715
+/dsh-plugin-next-prompt/dev-note:
+  en: da35e9034d1f8164
+  zh: d1aa14522a845b44
+/dsh-plugin-next-prompt/model-experience:
+  en: 215e7ba838619b7b
+  zh: 215e7ba838619b7b
+/dsh-plugin-next-prompt/model-experience/guess-completion:
+  en: de00a0f988df4228
+  zh: de00a0f988df4228
+/dsh-plugin-next-prompt/model-experience/guess-completion/what-the-model-sees:
+  en: 4778eb3f12699955
+  zh: 276d66373f97baab
+/dsh-plugin-next-prompt/model-experience/guess-completion/token-effect:
+  en: 4c41cddbfd87b2d1
+  zh: 3a569ee045996878
+/dsh-plugin-next-prompt/model-experience/guess-completion/kv-cache-effect:
+  en: b451d45a38c6928b
+  zh: d959423405de983a
+/dsh-plugin-next-prompt/known-limitations-and-deferred-work:
+  en: 5a3ba4c19f7836cf
+  zh: e717b430b5f14983

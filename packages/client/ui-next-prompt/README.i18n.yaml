@@ -1,0 +1,55 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/client/ui-next-prompt/README.md
+/:
+  en: bc7d51db7c14362d
+  zh: b559affe9e432821
+/deepseek-ai-dsh-client-ui-next-prompt:
+  en: 24717ceff34ce70e
+  zh: 55185129e2301441
+/deepseek-ai-dsh-client-ui-next-prompt/summary:
+  en: fb51a4214eea4331
+  zh: 5cfadbc71cf22ac0
+/deepseek-ai-dsh-client-ui-next-prompt/table-of-contents:
+  en: 07f3642294ee905d
+  zh: 07f3642294ee905d
+/deepseek-ai-dsh-client-ui-next-prompt/use-this-package:
+  en: 3fd71cb22fd09256
+  zh: 138c64fb67ea7f7f
+/deepseek-ai-dsh-client-ui-next-prompt/use-this-package/when-to-choose-it:
+  en: b7deaede5b19de4f
+  zh: 57f726f6d48889a6
+/deepseek-ai-dsh-client-ui-next-prompt/use-this-package/minimal-configuration:
+  en: 83b7648fad72d843
+  zh: 4c32400646fbfc52
+/deepseek-ai-dsh-client-ui-next-prompt/understand-the-implementation:
+  en: ee4615a04fa6503d
+  zh: ee4615a04fa6503d
+/deepseek-ai-dsh-client-ui-next-prompt/understand-the-implementation/source-map:
+  en: 817885637ebe3877
+  zh: 018500bf607c0098
+/deepseek-ai-dsh-client-ui-next-prompt/further-exploration:
+  en: 648042841ed952f6
+  zh: 7ccc65cebdbf5d4e
+/deepseek-ai-dsh-client-ui-next-prompt/dev-note:
+  en: 310fa110c1641c81
+  zh: e9ac872623d87f5b
+/deepseek-ai-dsh-client-ui-next-prompt/model-experience:
+  en: 215e7ba838619b7b
+  zh: 215e7ba838619b7b
+/deepseek-ai-dsh-client-ui-next-prompt/model-experience/row-content:
+  en: 0d7c0e44f19b55a8
+  zh: 0d7c0e44f19b55a8
+/deepseek-ai-dsh-client-ui-next-prompt/model-experience/row-content/what-the-model-sees:
+  en: 2f5cf0d0306db6d7
+  zh: 7bc9357fe5dc9907
+/deepseek-ai-dsh-client-ui-next-prompt/model-experience/row-content/token-effect:
+  en: 6829a1567458f296
+  zh: 4911c62e4474940b
+/deepseek-ai-dsh-client-ui-next-prompt/model-experience/row-content/kv-cache-effect:
+  en: 9a75fd48fbe203fe
+  zh: 7fc626cc85fdf635
+/deepseek-ai-dsh-client-ui-next-prompt/known-limitations-and-deferred-work:
+  en: 16e6d3896afb5011
+  zh: bc78b5f3a30c49a9

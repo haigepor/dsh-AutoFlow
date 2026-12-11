@@ -88,6 +88,11 @@ export interface SessionInputDeps {
   session?: (() => Pick<SessionSnapshot, 'removed' | 'subagent'>) | undefined
   /** Read the Session's current composer block; absent means never blocked. */
   composerBlock?: (() => ComposerBlock | undefined) | undefined
+  /**
+   * Next-prompt consumer: an empty-draft Tab takes this Session's guess and
+   * types it into the box. Absent = the gesture passes through to the browser.
+   */
+  takeNextPrompt?: (() => string | null) | undefined
   /** Current localized quote removal copy. */
   quoteRemoveLabel?: () => string
   /** Command-plane attachment plumbing (the hub owns the conversation face and the copy). */
@@ -521,10 +526,34 @@ export class SessionInputShell implements SessionInput {
    * Keyboard arbitration while the menu is open.
    * @param key - the intercepted key.
    * @param composing - IME composition guard state.
-   * @returns the menu's verdict; 'pass' when no pipeline is mounted.
+   * @returns the menu's verdict; the empty-box guess answers Tab next; 'pass'
+   * when neither the menu nor a guess claims the key.
    */
   arbitrate(key: ArbitrateKey, composing: boolean): ArbitrateOutcome {
-    return this.deps.inputTriggers?.()?.arbitrate(key, composing) ?? 'pass'
+    // An open trigger menu owns every key it answers: its Tab settles or drills
+    // a candidate, so the guess is only reachable after the menu passes.
+    const menu = this.deps.inputTriggers?.()?.arbitrate(key, composing) ?? 'pass'
+    if (menu !== 'pass') return menu
+    if (key !== 'tab' || composing) return 'pass'
+    return this.takeNextPrompt() ? 'consumed' : 'pass'
+  }
+
+  /**
+   * Type this Session's next-prompt guess into the empty draft as one ordinary
+   * undoable edit. The user keeps it as drafted text: it can be edited,
+   * extended, or undone, and nothing is sent.
+   * @returns whether a guess existed and the draft took it.
+   */
+  takeNextPrompt(): boolean {
+    if (this.disposed || this.snapshot.draft !== '' || this.snapshot.phase !== 'plain') return false
+    const guess = this.deps.takeNextPrompt?.() ?? null
+    if (guess === null || guess === '') return false
+    this.recallPosition = undefined
+    this.cancelCommandRestore()
+    // The recall path's write shape: one history entry, so Tab is a single undo.
+    this.draftEditor.setDraft(guess, true)
+    this.focus()
+    return true
   }
 
   /**

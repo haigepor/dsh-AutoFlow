@@ -50,6 +50,7 @@ export const InputBar = memo(function InputBar({
   retryFileUpload, registerFileIntake,
   toggleCommandMenu, stop, retry, t,
   renderSlot, renderSlotChain, useBusyEnter, useFileUploads, useNotices, useLexicon, useMenuLauncher, useStopShortcut,
+  useNextPrompt,
   useAccess, useMobile, useDocumentPortal,
   useProjection, sessionId, variant, occurrence, disabled: inert = false, blocked,
   workspacePickerOpen = false, onRequestWorkspace,
@@ -58,6 +59,7 @@ export const InputBar = memo(function InputBar({
   const input = useInput(s => s)
   const notice = useNotices(s => s)
   const busyEnter = useBusyEnter(s => s)
+  const nextPrompt = useNextPrompt(s => s)
   const stopKeys = useStopShortcut(keys => keys)
   const mobile = useMobile()
   const Portal = useDocumentPortal()
@@ -461,6 +463,16 @@ export const InputBar = memo(function InputBar({
     ? t('input.historyHint')
     : null
 
+  // The next-message guess takes the placeholder's place across exactly the
+  // empty-box window the placeholder occupies. It never competes with a claim
+  // hint, a steer hint, plan mode, a running turn, or a phone — none of those
+  // leaves the Tab key that takes it.
+  const suggestion = live && editable && empty && !claimActive && !canSteerQueue
+    && !planActive && !running && !mobile
+    && nextPrompt !== undefined && nextPrompt.message.trim() !== ''
+    ? nextPrompt.message
+    : null
+
   return (
     <div className={clsx(css.root, variant === 'hero' && css.hero)}>
       {toast !== null && (
@@ -487,6 +499,7 @@ export const InputBar = memo(function InputBar({
         tabIndex={-1}
         className={clsx(css.card, workspaceTrigger && css.cardWorkspaceTrigger)}
         data-composer-card
+        data-composer-attachments={attachments.length > 0 ? '' : undefined}
         onClick={workspaceTrigger ? onRequestWorkspace : undefined}
         onPointerDown={workspaceTrigger ? (e) => { e.stopPropagation() } : undefined}
         onMouseDown={onCardMouseDown}
@@ -529,6 +542,8 @@ export const InputBar = memo(function InputBar({
           onWorkspaceKeyDown={onWorkspaceKeyDown}
           hint={hint}
           historyHint={historyHint}
+          suggestion={suggestion}
+          suggestionKey={t('input.suggestionKey')}
           showPlaceholder={draft === '' && attachments.length === 0 && !claimActive}
         />
         <div ref={rowRef} className={css.row}>

@@ -28,6 +28,7 @@ import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { SubmitOutcome } from '../src/client/contract/input.ts'
+import type { NextPrompt } from '../src/client/contract/next-prompt.ts'
 import { SessionInputShell } from '../src/client/input/facade.ts'
 import { $replaceDetectSpanWithText, $selectDetectSpan } from '../src/client/input/editor/span-map.ts'
 import type {
@@ -172,6 +173,7 @@ function bench(over?: BenchOptions) {
   const retry = vi.fn()
   const removeAttachment = vi.fn((id: DraftAttachmentId) => { shell.removeAttachment(id) })
   const menuLauncher = createSnapshotStore<string | null>(over?.commandMenuOpen === true ? 'command' : null)
+  const nextPrompt = createSnapshotStore<NextPrompt | undefined>(undefined)
   const busyEnter = createSnapshotStore<'queue' | 'steer'>(over?.busyEnter ?? 'queue')
   const stopShortcut = createSnapshotStore<readonly string[]>(['Esc', 'Esc'])
   const slotCalls: { key: string; owner: unknown }[] = []
@@ -234,6 +236,7 @@ function bench(over?: BenchOptions) {
     useNotices: bindSnapshotSelector(shell.notices),
     useLexicon: bindSnapshotSelector(shell.lexicon),
     useMenuLauncher: bindSnapshotSelector(menuLauncher),
+    useNextPrompt: bindSnapshotSelector(nextPrompt),
     stop,
     // Mirrors the real lookup chain (conversation namespace, then common).
     t: over?.t ?? makeTranslate(zh, commonZh),
@@ -499,6 +502,17 @@ describe('composer placeholder visibility', () => {
     expect(view.container.querySelector('[data-composer-placeholder]')).toBeNull()
     act(() => { shell.removeAttachment(id) })
     expect(view.getByRole('textbox', { name: 'Review @ files' })).toBe(textarea)
+  })
+
+  it('marks a draft that carries attachments so its hero floor collapses', () => {
+    const id = 'image' as DraftAttachmentId
+    const { view, shell } = bench({
+      attachments: [{ kind: 'image', id, file: new File([], 'x.png'), previewUrl: 'blob:test' }],
+    })
+    const card = view.container.querySelector('[data-composer-card]')!
+    expect(card.getAttribute('data-composer-attachments')).toBe('')
+    act(() => { shell.removeAttachment(id) })
+    expect(card.hasAttribute('data-composer-attachments')).toBe(false)
   })
 
   it.each([

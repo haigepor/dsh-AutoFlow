@@ -1,0 +1,16 @@
+# 下一句提示：在一轮结束后，把用户最可能发来的那一句送进空输入框。
+#
+# 两个写入方，同一行显示：本 bundle 的 `suggest_next_prompt` 工具让模型在
+# 最终回复前自己说出候选；模型没有调用时，本行在 agent 空闲后跑一次补全。
+# 两条路都落在会话日志里，由 `ui-conversation` 的候选行读取，按 Tab 填入草稿。
+# 补全使用会话当前模型，没有第二条路线可配。
+
+- insert:
+    - id: next-prompt
+      name: dsh-plugin-next-prompt
+      config:
+        provider: ''
+        model: ''
+        maxOutputTokens: 96
+        timeoutMs: 15000
+        maxInputChars: 4000

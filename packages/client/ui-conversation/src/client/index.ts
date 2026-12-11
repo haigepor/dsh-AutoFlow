@@ -108,6 +108,7 @@ export type {
 } from './contract/input.ts'
 export type { ArbitrateKey, ArbitrateOutcome, DraftInput, DraftQuote, DraftReference, DraftSnapshot, ReferenceInsert, TokenSpan } from './contract/draft-editor.ts'
 export type { ComposerBlock, ComposerBlocks } from './contract/composer-blocks.ts'
+export type { NextPrompt, NextPrompts } from './contract/next-prompt.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {

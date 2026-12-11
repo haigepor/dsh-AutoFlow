@@ -14,6 +14,7 @@ import type {
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { ComposerBlockRegistry } from '../src/client/input/blocks.ts'
+import { NextPromptRegistry } from '../src/client/input/next-prompt.ts'
 import { InputHub } from '../src/client/input/hub.ts'
 import { reportMessageSubmission } from '../src/client/input/submission-analytics.ts'
 import { ConversationController } from '../src/client/service.ts'
@@ -67,6 +68,7 @@ async function bench(maxConcurrentFileUploads: number | 'absent' = 2) {
   const fiber = runtime.ctx.plugin(ConversationController, {
     input: hub,
     blocks: new ComposerBlockRegistry(),
+    nextPrompt: new NextPromptRegistry(),
     maxConcurrentFileUploads: uploadLimit,
   })
   await fiber.await()
@@ -624,6 +626,7 @@ describe('ConversationController', () => {
     await bare.plugin(ConversationController, {
       input: new InputHub(bare, makeTranslate(zh, {})),
       blocks: new ComposerBlockRegistry(),
+      nextPrompt: new NextPromptRegistry(),
       maxConcurrentFileUploads: createSnapshotStore(2),
     }).await()
     const orphan = bare.get('conversation') as ConversationController

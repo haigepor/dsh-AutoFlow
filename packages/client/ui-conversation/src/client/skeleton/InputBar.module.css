@@ -259,6 +259,13 @@
   min-height: 52px;
 }
 
+/* A draft that carries attachments shows no placeholder, so the hero's floor
+   would reserve a second line of nothing above the button row. Keep the docked
+   single-line floor instead; the draft still grows with what the user types. */
+.card[data-composer-attachments] .input {
+  min-height: 36px;
+}
+
 /* The hero's 52px floor fits two lines, so its placeholder clamps at two
    instead of the docked single line. */
 .hero .placeholder {
@@ -505,6 +512,32 @@
   }
 
   .historyHint {
+    display: none;
+  }
+}
+
+/* The next-message guess keeps the placeholder's own line: the same absolute
+   box, one ellipsized row, no pointer target of its own (the caret belongs to
+   the editor underneath). The keycap names the gesture that types it. */
+.suggestionText {
+  font: inherit;
+}
+
+.suggestionKey {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-tertiary);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 18px;
+  vertical-align: 1px;
+}
+
+@media (max-width: 640px) {
+  .suggestionKey {
     display: none;
   }
 }
