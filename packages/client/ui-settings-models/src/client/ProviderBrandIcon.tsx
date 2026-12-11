@@ -28,6 +28,7 @@ import zhipuColor from './assets/providers/zhipu-color.svg'
 import xiaomimimo from './assets/providers/xiaomimimo.svg'
 import zenmux from './assets/providers/zenmux.svg'
 import ollama from './assets/providers/ollama.svg'
+import magpie from './assets/providers/magpie.svg'
 import togetherColor from './assets/providers/together-color.svg'
 import nvidiaColor from './assets/providers/nvidia-color.svg'
 import qwenColor from './assets/providers/qwen-color.svg'
@@ -62,6 +63,7 @@ const artwork = {
   'xiaomimimo': { src: xiaomimimo, monochrome: true },
   'zenmux': { src: zenmux, monochrome: true },
   'ollama': { src: ollama, monochrome: true },
+  'magpie': { src: magpie, monochrome: true },
   'together-color': { src: togetherColor, monochrome: false },
   'nvidia-color': { src: nvidiaColor, monochrome: false },
   'qwen-color': { src: qwenColor, monochrome: false },
@@ -114,6 +116,7 @@ const providers: Readonly<Record<string, { src: string; monochrome: boolean }>> 
   'zhipu': artwork['zhipu-color'],
   'zenmux': artwork['zenmux'],
   'ollama': artwork['ollama'],
+  'magpie': artwork['magpie'],
 }
 
 /**
@@ -130,6 +133,6 @@ export function ProviderBrandIcon({ provider, size = 20 }: { provider: string; s
   return asset.monochrome
     ? <span aria-hidden="true" className={styles['brandMask']}
       style={{ width: size, height: size, maskImage: `url("${asset.src}")`, WebkitMaskImage: `url("${asset.src}")` }} />
-    : <img src={asset.src} className={styles['brandImage']} width={size} height={size} alt="" aria-hidden="true" draggable={false}
+    : <img src={asset.src} className={styles['brandImage']} width={size} height={size} alt="" aria-hidden="true" draggable={false} data-brand-icon
       onError={() => { setFailed(true) }} />
 }

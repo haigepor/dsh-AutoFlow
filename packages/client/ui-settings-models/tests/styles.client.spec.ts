@@ -91,4 +91,10 @@ describe('ModelsSection theme styles', () => {
     // branch, and a literal here is a single colour for both themes.
     expect(css).not.toMatch(/var\(--dsw-[a-z0-9-]+\s*,\s*(?:#|rgb|rgba|hsl|hsla)/)
   })
+
+  it('keeps the provider setup page scrollable to its footer', () => {
+    const rule = /^\.page \{([^}]*)\}/m.exec(connectCss)
+    expect(rule?.[1]).toContain('overflow-y: auto')
+    expect(rule?.[1]).toContain('min-height: 0')
+  })
 })

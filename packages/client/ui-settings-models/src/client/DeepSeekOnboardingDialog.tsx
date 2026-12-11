@@ -109,6 +109,17 @@ export function DeepSeekOnboardingDialog(props: DeepSeekOnboardingDialogProps): 
       complete()
       return
     }
+    const settingsNs = row.entry.settingsNs
+    const section = state.namespaces.get(settingsNs)
+    if (row.entry.provider === 'deepseek-official' && section !== undefined) {
+      // Saving the first-run key is what the user means by turning this route on.
+      void operations.writeSettings(settingsNs, [{
+        op: 'set', path: [...row.entry.settingsPath, 'enabled'], value: true,
+      }], section.revision)
+        .catch(() => undefined)
+        .then(() => controller.load())
+      return
+    }
     void controller.load()
   }
 

@@ -12,6 +12,7 @@
     - code: deepseek-official
     - paragraph: 2 个模型
     - paragraph: 未配置 API 密钥
+    - switch "停用 DeepSeek API" [checked]: 停用
     - button "编辑 DeepSeek API (deepseek-official)": 提供商配置
     - button "清除 DeepSeek API (deepseek-official) 配置"
   - article "Fixture Gateway":

@@ -6,6 +6,8 @@
   - paragraph: 设置模型标识、容量与推理能力
   - region "基本信息":
     - heading "基本信息" [level=3]
+    - text: 模型图标
+    - 'button "模型图标: 自动匹配"': 自动匹配
     - text: 模型 ID
     - button "模型 ID说明"
     - textbox "模型 ID 1":
@@ -35,18 +37,6 @@
       - text: 文本
       - checkbox "图片"
       - text: 图片
-  - region "模型能力":
-    - heading "模型能力" [level=3]
-    - checkbox "原生联网搜索"
-    - text: 原生联网搜索
-    - button "原生联网搜索说明"
-    - heading "速度档位 速度档位说明" [level=4]:
-      - text: 速度档位
-      - button "速度档位说明"
-    - checkbox "支持快速（priority）"
-    - text: 支持快速（priority）
-    - checkbox "支持极速（ultrafast）"
-    - text: 支持极速（ultrafast）
   - region "推理设置":
     - heading "推理设置" [level=3]
     - text: 思考强度
@@ -62,6 +52,18 @@
       - button "最高 · max" [pressed]
       - button "新增档位 1": 新增档位
       - button "高级协议映射"
+  - region "模型能力":
+    - heading "模型能力" [level=3]
+    - checkbox "原生联网搜索"
+    - text: 原生联网搜索
+    - button "原生联网搜索说明"
+    - heading "速度档位 速度档位说明" [level=4]:
+      - text: 速度档位
+      - button "速度档位说明"
+    - checkbox "支持快速（priority）"
+    - text: 支持快速（priority）
+    - checkbox "支持极速（ultrafast）"
+    - text: 支持极速（ultrafast）
   - contentinfo:
     - paragraph: 模型设置将随提供商配置一起保存
     - button "完成"

@@ -168,6 +168,7 @@ function wireNamespaces(): SettingsNamespaceView[] {
       value: {
         apiKeyEnv: 'DEEPSEEK_API_KEY',
         baseURL: 'https://base',
+        enabled: true,
         defaultContextWindow: 1_000_000,
         maxTokens: 256_000,
         models: DEFAULT_DEEPSEEK_MODELS,
@@ -247,6 +248,8 @@ function scriptedFace(overrides: {
   mutate?: ReturnType<typeof vi.fn>
   set?: ReturnType<typeof vi.fn>
   unset?: ReturnType<typeof vi.fn>
+  /** Store the built-in DeepSeek API key so its default-off catalog is enabled. */
+  deepseekKey?: boolean
 } = {}) {
   const providerNamespace = wireNamespaces().find(view => view.ns === 'llm-pi-ai')!
   const update = overrides.update ?? vi.fn(() => Promise.resolve(remoteOk(providerNamespace)))
@@ -287,8 +290,10 @@ function scriptedFace(overrides: {
       describe: vi.fn((refs: string[]): Promise<RemoteResult<Record<string, CredentialInfo>>> =>
         Promise.resolve(remoteOk(
           Object.fromEntries(refs.map(ref => [ref, {
-            configured: ref === 'OPENAI_API_KEY',
-            ...ref === 'OPENAI_API_KEY' ? { source: 'file', masked: '••••••••' } : {},
+            configured: ref === 'OPENAI_API_KEY'
+              || overrides.deepseekKey === true && (ref === 'DEEPSEEK_API_KEY' || ref === 'DEEPSEEK_OFFICIAL_API_KEY'),
+            ...ref === 'OPENAI_API_KEY' || overrides.deepseekKey === true && (ref === 'DEEPSEEK_API_KEY' || ref === 'DEEPSEEK_OFFICIAL_API_KEY')
+              ? { source: 'file', masked: '••••••••' } : {},
             writable: true,
           }])),
         ))),
@@ -479,7 +484,7 @@ describe('ModelsSection', () => {
   })
 
   it('shows the model directory first and filters by model name or ID', async () => {
-    await mountSection()
+    await mountSection({ deepseekKey: true })
     fireEvent.click(screen.getByRole('tab', { name: en.modelDirectory }))
     const catalog = screen.getByRole('table', { name: en.modelDirectory })
     expect(within(catalog).getAllByText('1M')).toHaveLength(2)
@@ -489,12 +494,40 @@ describe('ModelsSection', () => {
     expect(screen.getByRole('button', { name: 'Edit deepseek-v4-pro' })).toBeTruthy()
   })
 
+  it('keeps the built-in DeepSeek API route off until a key enables it', async () => {
+    const scripted = scriptedFace()
+    const views = wireNamespaces().map(view => view.ns === 'llm-deepseek'
+      ? { ...view, value: { ...(view.value as Record<string, unknown>), enabled: false } }
+      : view)
+    scripted.face.settings.describe.mockResolvedValue(remoteOk({
+      writable: true, hasDocument: false, namespaces: views,
+    }))
+    const { mutate } = await mountFace(scripted)
+    fireEvent.click(screen.getByRole('tab', { name: en.modelDirectory }))
+    expect(screen.queryByRole('button', { name: 'Edit deepseek-v4-flash' })).toBeNull()
+    expect(screen.getByText(en.directoryDefaultOffHint)).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: en.providers }))
+    const card = screen.getByRole('article', { name: 'DeepSeek' })
+    expect(card).toBeTruthy()
+    expect(within(card).getByText(en.providerDefaultOff)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Edit deepseek-v4-flash' })).toBeNull()
+    fireEvent.click(within(card).getByRole('switch', { name: `${en.providerEnable} DeepSeek` }))
+    await waitFor(() => {
+      expect(mutate).toHaveBeenCalledWith('llm-deepseek', [{ op: 'set', path: ['enabled'], value: true }], 0)
+    })
+  })
+
   it('edits one model without dropping sibling models or hidden metadata', async () => {
-    const { mutate } = await mountSection()
+    const { mutate } = await mountSection({ deepseekKey: true })
     fireEvent.click(screen.getByRole('tab', { name: en.modelDirectory }))
     fireEvent.click(screen.getByRole('button', { name: 'Edit deepseek-v4-flash' }))
     expect(screen.queryByLabelText(en.keyInput)).toBeNull()
     expect(screen.queryByLabelText(`${en.modelName} 2`)).toBeNull()
+    const dialog = screen.getByRole('dialog', { name: en.editModel })
+    const labels = within(dialog).getAllByRole('region').map(region => region.getAttribute('aria-label'))
+    const sections = [en.modelBasicSection, en.modelCapacitySection, en.modelReasoningSection, en.modelCapabilities, en.customized]
+    expect(labels.filter(label => label !== null && sections.includes(label))).toEqual(sections)
+    expect(within(dialog).getByRole('button', { name: `${en.modelIcon}: ${en.modelIconAuto}` })).toBeTruthy()
     fireEvent.change(screen.getByLabelText(`${en.modelName} 1`), { target: { value: 'Renamed Flash' } })
     fireEvent.click(screen.getByRole('button', { name: en.apply }))
     await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })

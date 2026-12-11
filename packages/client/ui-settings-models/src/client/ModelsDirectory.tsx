@@ -12,11 +12,31 @@ import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { providerCopy } from './ModelsSection.tsx'
 import { modelReasoningLevels } from './model-reasoning.ts'
 import { ProviderBrandIcon } from './ProviderBrandIcon.tsx'
+import { ModelBrandIcon } from './ModelBrandIcon.tsx'
 import styles from './ModelsDirectory.module.css'
 
 /** Compact notation keeps large capacities scannable; the exact token count stays visible. */
 const compactCapacity = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
 const exactCapacity = new Intl.NumberFormat('en-US')
+
+/** Whether one provider route currently serves models. */
+function providerEnabled(group: ModelDirectoryGroup, schema: SettingsSchemaOperations): boolean {
+  return group.row.entry.provider !== 'deepseek-official'
+    || schema.getPath(group.profile, ['enabled']) !== false
+}
+
+/** Credential fact shown on one provider card. */
+function providerStatus(row: ProviderRow, enabled: boolean): ModelsKey {
+  if (!enabled) return 'providerDefaultOff'
+  if (row.entry.provider === 'autoflow-codex') {
+    if (row.accountAvailable === true) return 'accountSignedIn'
+    return row.accountAvailable === false ? 'subscriptionNeedsLogin' : 'directoryAuthManaged'
+  }
+  if (row.entry.provider === 'deepseek-account') return 'accountSignedIn'
+  if (row.credential?.configured === true) return 'credentialConfigured'
+  if (row.credential?.configured === false && row.apiKeyEnv !== undefined) return 'credentialMissing'
+  return row.apiKeyEnv !== undefined ? 'keyFallbackUnchecked' : 'directoryAuthManaged'
+}
 
 /** A single-model draft keeps the entire array to preserve sibling records on save. */
 export interface ModelEditTarget {
@@ -35,6 +55,8 @@ interface ModelsDirectoryProps extends Partial<PropsRenderSlots<'settings.models
   onRemove: (row: ProviderRow) => void
   removable: (row: ProviderRow) => boolean
   onRetry: () => void
+  /** Toggle whether the built-in DeepSeek API route serves models. */
+  onToggleProvider?: (row: ProviderRow, enabled: boolean) => Promise<void>
   tab?: ModelsDirectoryTab
   onTabChange?: (tab: ModelsDirectoryTab) => void
 }
@@ -45,7 +67,7 @@ interface ModelsDirectoryProps extends Partial<PropsRenderSlots<'settings.models
  * @returns catalog tabs, filters, model table, and provider cards.
  */
 export function ModelsDirectory({
-  state, schema, t, onEdit, onRemove, removable, onRetry, tab: controlledTab, onTabChange, renderSlot,
+  state, schema, t, onEdit, onRemove, removable, onRetry, onToggleProvider, tab: controlledTab, onTabChange, renderSlot,
 }: ModelsDirectoryProps): ReactNode {
   const id = useId()
   const [localTab, setTab] = useState<ModelsDirectoryTab>('models')
@@ -54,15 +76,42 @@ export function ModelsDirectory({
   const [provider, setProvider] = useState('')
   const [filterOpen, setFilterOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
+  const [toggleBusy, setToggleBusy] = useState<string | null>(null)
+  const [toggleFailure, setToggleFailure] = useState<string | undefined>(undefined)
   const addTrigger = useRef<HTMLButtonElement>(null)
-  const groups = useMemo(() => modelDirectory(state.rows, state.namespaces, schema), [state.rows, state.namespaces, schema])
-  const selected = groups.find(group => group.row.entry.provider === provider)
+  const allGroups = useMemo(() => modelDirectory(state.rows, state.namespaces, schema), [state.rows, state.namespaces, schema])
+  // The direct DeepSeek API route is built in but off until its key exists.
+  // Keep its provider card available for setup while leaving its catalog out
+  // of the model directory and provider filter until it is usable.
+  const catalogGroups = useMemo(() => allGroups.filter(group => providerEnabled(group, schema)), [allGroups, schema])
+  const selected = allGroups.find(group => group.row.entry.provider === provider)
   const selectedId = selected?.row.entry.provider ?? ''
   const needle = query.trim().toLocaleLowerCase()
-  const entries = useMemo(() => groups.flatMap(group => group.models.map((model, index) => ({ group, model, index }))), [groups])
+  const entries = useMemo(() => catalogGroups.flatMap(group =>
+    group.models.map((model, index) => ({ group, model, index }))), [catalogGroups])
   const visible = entries.filter(({ group, model }) => (selectedId === '' || group.row.entry.provider === selectedId)
     && [model['id'], model['name']].some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(needle)))
-  const editable = groups.filter(group => group.editable)
+  const onlyDefaultOff = entries.length === 0 && allGroups.some(group => group.row.entry.provider === 'deepseek-official'
+    && !providerEnabled(group, schema))
+  let emptyHint: ModelsKey = entries.length === 0 ? 'directoryEmptyHint' : 'directoryNoResultsHint'
+  if (entries.length === 0 && onlyDefaultOff) emptyHint = 'directoryDefaultOffHint'
+  if (selected?.row.entry.provider === 'deepseek-official' && !providerEnabled(selected, schema)) {
+    emptyHint = 'directoryDefaultOffHint'
+  }
+  const editable = allGroups.filter(group => group.editable)
+  const toggleProvider = async (group: ModelDirectoryGroup): Promise<void> => {
+    if (onToggleProvider === undefined) return
+    const enabled = providerEnabled(group, schema)
+    setToggleBusy(group.row.entry.provider)
+    setToggleFailure(undefined)
+    try {
+      await onToggleProvider(group.row, !enabled)
+    } catch (error) {
+      setToggleFailure(error instanceof Error ? error.message : String(error))
+    } finally {
+      setToggleBusy(null)
+    }
+  }
   const addModel = (group: ModelDirectoryGroup): void => {
     setAddOpen(false)
     // 菜单项会卸载，先将焦点还给持久入口，供弹窗记录并在取消后恢复。
@@ -87,7 +136,7 @@ export function ModelsDirectory({
           <div className={styles['toolbarActions']}>
             <div className={styles['filter']}><span>{t('provider')}</span>
               <Menu open={filterOpen} portal autoFocus selectedId={selectedId} onClose={() => { setFilterOpen(false) }}
-                items={[{ id: '', label: t('allProviders') }, ...groups.map(group => ({ id: group.row.entry.provider, label: group.row.entry.displayName }))]}
+                items={[{ id: '', label: t('allProviders') }, ...allGroups.map(group => ({ id: group.row.entry.provider, label: group.row.entry.displayName }))]}
                 onSelect={(value) => { setProvider(value); setFilterOpen(false) }}
                 anchor={<Button variant="outline" size="sm" aria-label={t('filterProvider')} aria-haspopup="menu" aria-expanded={filterOpen}
                   onClick={() => { setFilterOpen(value => !value) }}>{selected?.row.entry.displayName ?? t('allProviders')} <IconChevronDownOutlineRegular size={14} /></Button>} />
@@ -104,7 +153,7 @@ export function ModelsDirectory({
                 {t('addModel')}</Button>} />
           </div>
         </div>
-        {groups.filter(group => group.row.catalogError !== undefined).map(group => <div role="alert" className={styles['hint']} key={group.row.entry.provider}>
+        {allGroups.filter(group => group.row.catalogError !== undefined).map(group => <div role="alert" className={styles['hint']} key={group.row.entry.provider}>
           {group.row.entry.displayName}: {group.row.catalogError}
           <Button variant="ghost" size="sm" disabled={state.status !== 'ready'} onClick={onRetry}>{t('retry')}</Button></div>)}
         <div className={styles['tableScroll']}>
@@ -122,6 +171,7 @@ export function ModelsDirectory({
               const context = model['contextWindow'] ?? metadata?.contextWindow ?? schema.getPath(group.profile, ['defaultContextWindow'])
               return <tr key={`${group.row.entry.provider}:${modelId}:${String(index)}`}>
                 <td><div className={styles['modelIdentity']}>
+                  <span className={styles['modelBrand']} aria-hidden="true"><ModelBrandIcon model={{ id: modelId, name: model['name'], icon: model['icon'] }} size={18} /></span>
                   <div className={styles['modelText']}><span className={styles['modelName']}>{typeof model['name'] === 'string' ? model['name'] : modelId}</span>
                     <code>{modelId}</code></div>
                 </div></td>
@@ -146,7 +196,7 @@ export function ModelsDirectory({
           </table>
         </div>
         {visible.length === 0 && <div className={styles['empty']}><h3>{t(entries.length === 0 ? 'directoryEmpty' : 'directoryNoResults')}</h3>
-          <p>{t(entries.length === 0 ? 'directoryEmptyHint' : 'directoryNoResultsHint')}</p>
+          <p>{t(emptyHint)}</p>
           {entries.length > 0 && <Button variant="outline" onClick={() => { setQuery(''); setProvider('') }}>{t('clearFilters')}</Button>}</div>}
         <p className={styles['summary']} role="status">{t('directoryCount').replace('{shown}', String(visible.length)).replace('{total}', String(entries.length))}</p>
       </div>
@@ -154,16 +204,14 @@ export function ModelsDirectory({
     <section role="tabpanel" id={`${id}-providers-panel`} aria-labelledby={`${id}-providers`} hidden={tab !== 'providers'}>
       <div className={`${styles['heading']} ${styles['catalogHeading']}`}>
         <div className={styles['catalogIntro']}>
-          <div><h2>{t('providers')} <span className={styles['count']}>{groups.length}</span></h2>
+          <div><h2>{t('providers')} <span className={styles['count']}>{allGroups.length}</span></h2>
             <p>{t('providerDirectoryHint')}</p></div>
         </div>
       </div>
-      <div className={styles['providerGrid']}>{groups.map((group) => {
+      <div className={styles['providerGrid']}>{allGroups.map((group) => {
         const { row } = group
-        const status = row.entry.provider === 'autoflow-codex' ? row.accountAvailable === true ? 'accountSignedIn' : row.accountAvailable === false ? 'subscriptionNeedsLogin' : 'directoryAuthManaged'
-          : row.entry.provider === 'deepseek-account' ? 'accountSignedIn' : row.credential?.configured === true ? 'credentialConfigured'
-            : row.credential?.configured === false && row.apiKeyEnv !== undefined ? 'credentialMissing'
-              : row.apiKeyEnv !== undefined ? 'keyFallbackUnchecked' : 'directoryAuthManaged'
+        const enabled = providerEnabled(group, schema)
+        const status = providerStatus(row, enabled)
         return <article className={styles['providerCard']} key={row.entry.provider} aria-labelledby={`${id}-${row.entry.provider}-name`}>
           <div className={styles['providerHeading']}>
             <span className={styles['providerBrand']} aria-hidden="true"><ProviderBrandIcon provider={row.entry.provider} size={24} /></span>
@@ -174,14 +222,20 @@ export function ModelsDirectory({
             {row.entry.declared === true && <Tag tone="neutral">{t('customTag')}</Tag>}
           </div>
           <div className={styles['providerFacts']}>
-            <div>
-              <p className={styles['providerModels']}>{t('providerModelCount').replace('{count}', String(group.models.length))}</p>
-              <p className={styles['providerStatus']} data-state={status === 'credentialConfigured' || status === 'accountSignedIn' ? 'configured' : status === 'credentialMissing' ? 'missing' : 'managed'}>
-                <span aria-hidden="true" />{t(status)}</p>
-            </div>
+            <p className={styles['providerModels']}>{t('providerModelCount').replace('{count}', String(group.models.length))}</p>
+            <p className={styles['providerStatus']} data-state={status === 'credentialConfigured' || status === 'accountSignedIn' ? 'configured' : status === 'credentialMissing' ? 'missing' : 'managed'}>
+              <span aria-hidden="true" />{t(status)}</p>
           </div>
           {row.entry.error !== undefined && <p role="alert">{row.entry.error}</p>}
+          {toggleFailure !== undefined && toggleBusy === null && row.entry.provider === 'deepseek-official'
+            && <p role="alert">{toggleFailure}</p>}
           <div className={styles['providerActions']}>
+            {row.entry.provider === 'deepseek-official' && onToggleProvider !== undefined && <Button
+              variant="outline" size="sm" role="switch" aria-checked={enabled}
+              aria-label={`${t(enabled ? 'providerDisable' : 'providerEnable')} ${row.entry.displayName}`}
+              disabled={state.status !== 'ready' || toggleBusy !== null}
+              onClick={() => { void toggleProvider(group) }}
+            >{enabled ? t('providerDisable') : t('providerEnable')}</Button>}
             <Button variant="outline" size="sm" icon={<IconEditOutlineRegular size={14} />} data-provider-row disabled={state.status !== 'ready'} aria-label={providerCopy(t('editProvider'), row.entry)} onClick={() => { onEdit(row) }}>{t('providerDetails')}</Button>
             {removable(row) && <Tooltip label={providerCopy(t(row.entry.provider === 'deepseek-official' ? 'resetProvider' : 'removeProvider'), row.entry)} portal>
               <Button className={styles['providerRemove']} variant="ghost" size="sm" disabled={!state.writable || state.status !== 'ready'} icon={<IconTrashOutlineRegular size={16} />}

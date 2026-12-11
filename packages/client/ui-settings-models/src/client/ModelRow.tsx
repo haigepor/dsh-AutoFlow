@@ -17,6 +17,8 @@ import type { DeepSeekModelDraft, ModelFailureField } from './DeepSeekModelsEdit
 import type { ModelsKey } from './locales.ts'
 import { ModelInputTypes } from './ModelInputTypes.tsx'
 import { ModelCapabilities } from './ModelCapabilities.tsx'
+import { ModelBrandIcon } from './ModelBrandIcon.tsx'
+import { ModelIconPicker } from './ModelIconPicker.tsx'
 import { AnimatedDisclosure } from './AnimatedDisclosure.tsx'
 import { ModelReasoningCapabilities, ModelReasoningDefault } from './ModelReasoningCapabilities.tsx'
 import { ModelReasoningEfforts } from './ModelReasoningEfforts.tsx'
@@ -245,6 +247,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
   const modelForm = <div ref={formRef} className={styles['singleModelForm']}>
     <section className={styles['singleFormSection']} aria-label={t('modelBasicSection')}>
       <h3>{t('modelBasicSection')}</h3>
+      <ModelIconPicker model={model} disabled={disabled} t={t} onChange={props.onChange} />
       <div className={styles['singleFormGrid']}>{identityFields}</div>
     </section>
     <section className={styles['singleFormSection']} aria-label={t('modelCapacitySection')}>
@@ -252,13 +255,13 @@ export function ModelRow(props: ModelRowProps): ReactNode {
       <div className={styles['singleFormGrid']}>{capacityFields}</div>
       {inputTypes}
     </section>
-    <ModelCapabilities model={model} api={props.nativeSearchApi ?? (props.inputField === 'inputModalities' ? 'deepseek-messages' : undefined)}
-      reported={props.nativeSearchReported} disabled={disabled} t={t} onChange={props.onChange} />
     <section className={styles['singleFormSection']} aria-label={t('modelReasoningSection')}>
       <h3>{t('modelReasoningSection')}</h3>
       {defaultReasoning}
       {capabilityFields}
     </section>
+    <ModelCapabilities model={model} api={props.nativeSearchApi ?? (props.inputField === 'inputModalities' ? 'deepseek-messages' : undefined)}
+      reported={props.nativeSearchReported} disabled={disabled} t={t} onChange={props.onChange} />
   </div>
 
   if (props.single === true) return <div ref={entryRef}>{modelForm}</div>
@@ -274,7 +277,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
       {...dragProps}>
       <td><div className={connectStyles['tableIdentity']}>
         {orderControl}<div className={connectStyles['previewIdentity']} id={`${panelId}-identity`}>
-          <span>{name}</span>{id !== name && id.length > 0 && <code>{id}</code>}
+          <span className={connectStyles['previewName']}><ModelBrandIcon model={model} size={16} /><span>{name}</span></span>{id !== name && id.length > 0 && <code>{id}</code>}
         </div>
       </div></td>
       <td>

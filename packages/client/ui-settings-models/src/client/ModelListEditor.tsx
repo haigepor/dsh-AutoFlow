@@ -37,6 +37,7 @@ import { AnimatedDisclosure } from './AnimatedDisclosure.tsx'
 import { ModelCatalogHeading } from './ModelCatalogHeading.tsx'
 import { shownFailures, useModelRows } from './useModelRows.ts'
 import type { CapacityField, ModelRowField } from './useModelRows.ts'
+import { applyModelInference } from './model-icons.ts'
 import styles from './ModelsSection.module.css'
 import connectStyles from './ProviderConnect.module.css'
 
@@ -173,7 +174,7 @@ function newModel(id: string, levelsOnly: boolean): ModelDraft {
 
 /** Adopt a candidate, preserving disclosed capacities and input types. */
 function adopt(candidate: LlmDiscoveredModel, levelsOnly: boolean): ModelDraft {
-  return {
+  const adopted: ModelDraft = {
     ...newModel(candidate.id, levelsOnly),
     ...candidate.name === undefined ? {} : { name: candidate.name },
     ...candidate.contextWindow === undefined ? {} : { contextWindow: candidate.contextWindow },
@@ -181,6 +182,7 @@ function adopt(candidate: LlmDiscoveredModel, levelsOnly: boolean): ModelDraft {
     ...candidate.inputModalities === undefined ? {} : { input: [...candidate.inputModalities] },
     ...candidate.nativeWebSearch === undefined ? {} : { nativeWebSearchDefault: candidate.nativeWebSearch },
   }
+  return applyModelInference(adopted, 'input', candidate.id, candidate.name)
 }
 
 /**
@@ -394,6 +396,12 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
         onPreset: (text) => { chooseCapacity(index, 'maxTokens', text) },
       }}
       onFieldChange={(field, value) => { patch(index, { [field]: value }) }}
+      onIdBlur={(value) => {
+        const trimmed = value.trim()
+        const inferred = applyModelInference(model, 'input', trimmed,
+          typeof model['name'] === 'string' ? model['name'] : undefined)
+        onChange(models.map((row, at) => at === index ? { ...inferred, id: trimmed } : row))
+      }}
       onChange={(next) => { onChange(models.map((row, at) => at === index ? next : row)) }}
       onToggle={() => { rowState.toggle(index) }}
       onRemove={() => {

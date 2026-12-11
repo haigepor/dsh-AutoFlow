@@ -13,6 +13,7 @@ import { AddModelButton } from './AddModelButton.tsx'
 import { ProviderModelTable } from './ProviderModelTable.tsx'
 import { validateModelReasoning } from './model-reasoning.ts'
 import type { ModelReasoningOptions } from './model-reasoning.ts'
+import { applyModelInference } from './model-icons.ts'
 import { AnimatedDisclosure } from './AnimatedDisclosure.tsx'
 import { ModelCatalogHeading } from './ModelCatalogHeading.tsx'
 import { shownFailures, useModelRows } from './useModelRows.ts'
@@ -263,7 +264,11 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
       onFieldChange={(field, value) => { update(index, field, value) }}
       onIdBlur={(value) => {
         const trimmed = value.trim()
-        if (trimmed !== value) update(index, 'id', trimmed)
+        const inferred = applyModelInference(model, 'inputModalities', trimmed,
+          typeof model['name'] === 'string' ? model['name'] : undefined)
+        props.onChange(props.models.map((row, at) => at === index
+          ? { ...inferred, id: trimmed }
+          : row))
       }}
       onChange={(next) => { props.onChange(props.models.map((row, at) => at === index ? next : row)) }}
       onToggle={() => { rowState.toggle(index) }}

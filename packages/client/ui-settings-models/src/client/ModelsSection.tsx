@@ -23,6 +23,7 @@ import { ModelEditorDialog } from './ModelEditorDialog.tsx'
 import connectStyles from './ProviderConnect.module.css'
 import { EditorIntroduction } from './EditorIntroduction.tsx'
 import { ProviderBrandIcon } from './ProviderBrandIcon.tsx'
+import { ModelBrandIcon } from './ModelBrandIcon.tsx'
 import directoryStyles from './ModelsDirectory.module.css'
 import { ModelsSkeleton } from './ModelsSkeleton.tsx'
 import { providerResetTarget, resetProviderConfiguration } from './provider-reset.ts'
@@ -327,6 +328,18 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     setDeleteFailure(undefined)
   }
 
+  const setProviderEnabled = async (row: ProviderRow, enabled: boolean): Promise<void> => {
+    const namespace = state.namespaces.get(row.entry.settingsNs)
+    if (namespace === undefined) throw new Error(t('settingsPathUnresolvable'))
+    const written = await operations.writeSettings(row.entry.settingsNs, [{
+      op: 'set', path: [...row.entry.settingsPath, 'enabled'], value: enabled,
+    }], namespace.revision)
+    if (written.kind !== 'written') {
+      throw new Error(written.kind === 'conflict' ? t('conflict') : written.message)
+    }
+    await controller.load()
+  }
+
   const confirmDelete = (): void => {
     /* v8 ignore next -- the action only renders with a target and is disabled while a deletion is pending */
     if (deleteTarget === undefined || deleting) return
@@ -576,7 +589,9 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
               {...modelEdit === undefined ? {
                 icon: <ProviderBrandIcon provider={target.provider} size={22} />,
                 ...target.provider === target.displayName ? {} : { help: { title: t('customRoute'), text: target.provider } },
-              } : {}}
+              } : {
+                icon: <ModelBrandIcon model={modelEdit.models[modelEdit.index] ?? {}} size={22} />,
+              }}
               title={modelEdit === undefined ? target.displayName : (() => {
                 const model = modelEdit.models[modelEdit.index]
                 const name = model?.['name'] ?? model?.['id']
@@ -628,6 +643,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
           )}
         <ModelsDirectory state={state} schema={schema} t={t} tab={directoryTab} onTabChange={setDirectoryTab} renderSlot={renderSlot}
           onRetry={() => { void controller.load() }}
+          onToggleProvider={setProviderEnabled}
           onEdit={(row, model) => {
             if (controller.store.getSnapshot().status !== 'ready') return
             if (row.entry.provider === 'autoflow-codex') { setDirectoryTab('subscription'); return }
