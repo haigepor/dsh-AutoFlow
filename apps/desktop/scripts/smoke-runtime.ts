@@ -111,7 +111,9 @@ export async function smokeDesktopRuntime(
   const profile = join(home, 'profiles', 'desktop')
   // Hosted Intel macOS builds have missed the default Office deadline at both smoke stages.
   const intelMacCI = environment.GITHUB_ACTIONS === 'true' && runtime.platform === 'darwin' && runtime.arch === 'x64'
-  const ciOfficeTimeoutMs = 120_000
+  // A cold LibreOffice start on the two-core hosted Intel runner has needed over
+  // four minutes for one xlsx conversion, so this deadline must outlast it.
+  const ciOfficeTimeoutMs = 300_000
   const officeRequestTimeoutMs = intelMacCI ? ciOfficeTimeoutMs + 30_000 : 120_000
   const hostEnvironment = {
     ...Object.fromEntries(Object.entries(environment).filter(([name]) => !/^(?:npm|pnpm|corepack)_/iu.test(name))),
