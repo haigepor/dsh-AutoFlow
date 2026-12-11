@@ -1,27 +1,88 @@
-version: 0.2.3-alpha.3.20261211.3
+version: 0.2.3-alpha.3.20261212.1
 files:
-  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.3-alpha.3.20261211.3-unsigned/deepseek-harness-0.2.3-alpha.3.20261211.3-win-x64-unsigned.exe
-    sha512: vgYxkyWtWoKgcq49g6OBDmntotqdM5//E8Hb2zHS0KyYbTVLRz1YAMJG3+T0ybQvXbV9evMDFNPVyjwmJacE6w==
-    size: 477151210
-path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.3-alpha.3.20261211.3-unsigned/deepseek-harness-0.2.3-alpha.3.20261211.3-win-x64-unsigned.exe
-sha512: vgYxkyWtWoKgcq49g6OBDmntotqdM5//E8Hb2zHS0KyYbTVLRz1YAMJG3+T0ybQvXbV9evMDFNPVyjwmJacE6w==
-releaseDate: '2026-12-11T11:04:52.815Z'
+  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.3-alpha.3.20261212.1-unsigned/deepseek-harness-0.2.3-alpha.3.20261212.1-win-x64-unsigned.exe
+    sha512: jKIPaFnLK20pqmiBI2u0iduDvG+1JVByXxnI/4ZCHIpW+0l26MLSCvUzqabxKUGw9SbWioWBiTMI2/4PudUjAA==
+    size: 478491299
+path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.3-alpha.3.20261212.1-unsigned/deepseek-harness-0.2.3-alpha.3.20261212.1-win-x64-unsigned.exe
+sha512: jKIPaFnLK20pqmiBI2u0iduDvG+1JVByXxnI/4ZCHIpW+0l26MLSCvUzqabxKUGw9SbWioWBiTMI2/4PudUjAA==
+releaseDate: '2026-12-11T21:17:18.829Z'
 dshReleaseNotes:
   schemaVersion: 1
-  version: 0.2.3-alpha.3.20261211.3
+  version: 0.2.3-alpha.3.20261212.1
   items:
-    - id: style-prompt-bundle-retired
+    - id: composer-next-prompt-guess
+      category: features
+      text:
+        en: An empty composer shows the line the agent expects next; pressing Tab turns it into an editable draft without sending anything.
+        zh-CN: 空输入框会显示模型推测的下一条消息，按 Tab 把这句话变成可编辑草稿，不会直接发送。
+    - id: deepseek-api-route-opt-in
       category: other
       text:
-        en: The Style Prompt bundle is no longer installed or listed; an existing profile drops it from its bundle list on the next start and keeps loading the remaining plugins.
-        zh-CN: 风格提示词组合包不再随包安装或列出；已有档案会在下次启动时把它从组合列表移除，其余插件照常加载。
+        en: The built-in DeepSeek API-key route starts switched off; enable it in Models settings to use an API key instead of a subscription.
+        zh-CN: 内置的 DeepSeek API-key 路由默认关闭，需要在模型设置里打开才能用 API key 而不是订阅方式访问。
+    - id: github-cli-plugin
+      category: features
+      text:
+        en: The GitHub CLI plugin installs gh and starts its browser sign-in from one settings card, for tasks that need the CLI on the host.
+        zh-CN: GitHub CLI 插件用一张设置卡完成 gh 安装并打开浏览器登录，供需要本机 gh 的任务使用。
+    - id: model-brand-icons
+      category: features
+      text:
+        en: Model rows show a brand icon you can change from the row itself, so entries stay distinguishable in a long list.
+        zh-CN: 模型条目显示品牌图标，可直接在行内更换，条目一多也能一眼区分。
+    - id: recall-and-re-edit-messages
+      category: features
+      text:
+        en: Sent user messages offer a recall action that reopens the text in the composer for editing, optionally rolling the workspace back to the files that Turn started from.
+        zh-CN: 已发送的用户消息新增撤回动作：把原文放回输入框继续编辑，并可选择把工作区回滚到该轮开始时的文件状态。
+    - id: session-overview-shared-expansion
+      category: improvements
+      text:
+        en: The Session overview keeps one expansion choice for every Session, docks by default, and hides instead of covering the conversation when the window is narrow.
+        zh-CN: 会话概览改为所有会话共用一份展开状态，默认停靠在侧边；窗口较窄时直接隐藏，不再盖住正文。
+    - id: view-tabs-start-collapsed
+      category: improvements
+      text:
+        en: The Session header's view tabs start collapsed and reuse the last choice across Sessions and reloads, leaving more height for the conversation.
+        zh-CN: 会话标题栏的视图标签默认收起，并记住上一次选择，跨会话与重载生效，给对话留出更多高度。
+    - id: commentary-guidance-detail-tiers
+      category: improvements
+      text:
+        en: Opening notes now have three detail levels in Settings — concise, standard, and detailed — with standard as the default.
+        zh-CN: 开场说明在设置页新增三档详略：精简、标准、详细，默认为标准。
 releaseNotes: |-
+  ## 新增功能
+
+  - 空输入框会显示模型推测的下一条消息，按 Tab 把这句话变成可编辑草稿，不会直接发送。
+  - GitHub CLI 插件用一张设置卡完成 gh 安装并打开浏览器登录，供需要本机 gh 的任务使用。
+  - 模型条目显示品牌图标，可直接在行内更换，条目一多也能一眼区分。
+  - 已发送的用户消息新增撤回动作：把原文放回输入框继续编辑，并可选择把工作区回滚到该轮开始时的文件状态。
+
+  ## 体验优化
+
+  - 会话概览改为所有会话共用一份展开状态，默认停靠在侧边；窗口较窄时直接隐藏，不再盖住正文。
+  - 会话标题栏的视图标签默认收起，并记住上一次选择，跨会话与重载生效，给对话留出更多高度。
+  - 开场说明在设置页新增三档详略：精简、标准、详细，默认为标准。
+
   ## 其他变更
 
-  - 风格提示词组合包不再随包安装或列出；已有档案会在下次启动时把它从组合列表移除，其余插件照常加载。
+  - 内置的 DeepSeek API-key 路由默认关闭，需要在模型设置里打开才能用 API key 而不是订阅方式访问。
 
   ---
 
+  ## New features
+
+  - An empty composer shows the line the agent expects next; pressing Tab turns it into an editable draft without sending anything.
+  - The GitHub CLI plugin installs gh and starts its browser sign-in from one settings card, for tasks that need the CLI on the host.
+  - Model rows show a brand icon you can change from the row itself, so entries stay distinguishable in a long list.
+  - Sent user messages offer a recall action that reopens the text in the composer for editing, optionally rolling the workspace back to the files that Turn started from.
+
+  ## Improvements
+
+  - The Session overview keeps one expansion choice for every Session, docks by default, and hides instead of covering the conversation when the window is narrow.
+  - The Session header's view tabs start collapsed and reuse the last choice across Sessions and reloads, leaving more height for the conversation.
+  - Opening notes now have three detail levels in Settings — concise, standard, and detailed — with standard as the default.
+
   ## Other changes
 
-  - The Style Prompt bundle is no longer installed or listed; an existing profile drops it from its bundle list on the next start and keeps loading the remaining plugins.
+  - The built-in DeepSeek API-key route starts switched off; enable it in Models settings to use an API key instead of a subscription.
