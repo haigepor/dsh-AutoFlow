@@ -25,7 +25,7 @@ The package declares no agent preset. The red-team preset — persona, instructi
 
 ### Ships with the application
 
-The Desktop and Web installations ship this bundle as an optional one, listed switched off in the plugin page. Enable it once in a profile and every red-team session in that profile is granted full access; no separate install is involved.
+The Desktop and Web installations ship this bundle as an optional one, switched off and hidden from the plugin lists. Enable the shipped copy once in a profile — **Add plugin** accepts its exact package name — and every red-team session in that profile is granted full access; no separate install is involved.
 
 ### Verify the pin
 

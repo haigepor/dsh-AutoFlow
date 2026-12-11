@@ -28,7 +28,7 @@ Develop maintained plugin bundles under `workspace/`, with independently version
 - [AFP releases](workspace/dsh-plugin-afp/release/README.md): versioned GitHub artifacts and the reusable release procedure.
 - [Visual Curator](workspace/dsh-plugin-visual-curator/README.md) reviews local and authorized Unsplash candidates with reusable sourcing Skills, and imports local, gallery and server originals for independently reviewed wallpapers. The application carries this bundle.
 - [Style Prompt](workspace/dsh-plugin-style-prompt/README.md): installation-supplied reference-style analysis through configured APIs and differentiated prompts for manual image generation.
-- [Jailbreak](workspace/dsh-plugin-jailbreak/README.md): binds full-access permissions to the red-team preset's sessions without adding a preset of its own. The installation ships it switched off.
+- [Jailbreak](workspace/dsh-plugin-jailbreak/README.md): binds full-access permissions to the red-team preset's sessions without adding a preset of its own. The installation ships it switched off and hidden from the plugin lists until a profile enables it.
 - [Architecture](architecture.md): package layout, feature declarations, UI placement, file lifecycle, and distribution rules.
 
 ## Structure
