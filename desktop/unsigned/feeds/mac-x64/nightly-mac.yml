@@ -1,34 +1,27 @@
-version: 0.2.3-alpha.3.20261211.2
+version: 0.2.3-alpha.3.20261211.3
 files:
-  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.3-alpha.3.20261211.2-mac-x64-unsigned/deepseek-harness-0.2.3-alpha.3.20261211.2-mac-x64-unsigned.zip
-    sha512: y2mM7bj65iXGvhE1i46FTV/PVCz4Tul8l1L7R18gQyrDhUwDyHdktAImfyajRPl48sGCspUvcpC2gigBDKCGUg==
-    size: 543773314
-path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.3-alpha.3.20261211.2-mac-x64-unsigned/deepseek-harness-0.2.3-alpha.3.20261211.2-mac-x64-unsigned.zip
-sha512: y2mM7bj65iXGvhE1i46FTV/PVCz4Tul8l1L7R18gQyrDhUwDyHdktAImfyajRPl48sGCspUvcpC2gigBDKCGUg==
-releaseDate: '2026-12-11T08:01:40.415Z'
+  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.3-alpha.3.20261211.3-mac-x64-unsigned/deepseek-harness-0.2.3-alpha.3.20261211.3-mac-x64-unsigned.zip
+    sha512: cnjPLm3y2BHg8plVyenOQrBnM6A/IMgnLBgsD0Kky39Zt9zupwkEEovC1LeXsvY364ZS8kCFCFb6kGHnF3FCxA==
+    size: 540997776
+path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.2.3-alpha.3.20261211.3-mac-x64-unsigned/deepseek-harness-0.2.3-alpha.3.20261211.3-mac-x64-unsigned.zip
+sha512: cnjPLm3y2BHg8plVyenOQrBnM6A/IMgnLBgsD0Kky39Zt9zupwkEEovC1LeXsvY364ZS8kCFCFb6kGHnF3FCxA==
+releaseDate: '2026-12-11T11:30:48.544Z'
 dshReleaseNotes:
   schemaVersion: 1
-  version: 0.2.3-alpha.3.20261211.2
+  version: 0.2.3-alpha.3.20261211.3
   items:
-    - id: commentary-guidance-stage-updates
-      category: improvements
+    - id: style-prompt-bundle-retired
+      category: other
       text:
-        en: Conversation guidance focuses progress messages on task openings and meaningful stage changes, reducing repeated narration of tool operations.
-        zh-CN: 对话节奏指引将进度说明集中在任务开场和阶段变化，减少逐条播报工具操作。
-    - id: model-dialog-rendering-cost
-      category: improvements
-      text:
-        en: Model configuration dialogs use a dimmed backdrop without a second full-screen blur, and opening or closing them reuses unchanged model-directory data.
-        zh-CN: 模型配置弹窗改用遮罩区分背景，减少叠加的全屏模糊；打开或关闭时复用未变化的模型目录数据。
+        en: The Style Prompt bundle is no longer installed or listed; an existing profile drops it from its bundle list on the next start and keeps loading the remaining plugins.
+        zh-CN: 风格提示词组合包不再随包安装或列出；已有档案会在下次启动时把它从组合列表移除，其余插件照常加载。
 releaseNotes: |-
-  ## 体验优化
+  ## 其他变更
 
-  - 对话节奏指引将进度说明集中在任务开场和阶段变化，减少逐条播报工具操作。
-  - 模型配置弹窗改用遮罩区分背景，减少叠加的全屏模糊；打开或关闭时复用未变化的模型目录数据。
+  - 风格提示词组合包不再随包安装或列出；已有档案会在下次启动时把它从组合列表移除，其余插件照常加载。
 
   ---
 
-  ## Improvements
+  ## Other changes
 
-  - Conversation guidance focuses progress messages on task openings and meaningful stage changes, reducing repeated narration of tool operations.
-  - Model configuration dialogs use a dimmed backdrop without a second full-screen blur, and opening or closing them reuses unchanged model-directory data.
+  - The Style Prompt bundle is no longer installed or listed; an existing profile drops it from its bundle list on the next start and keeps loading the remaining plugins.
