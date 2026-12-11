@@ -178,4 +178,23 @@ describe('chat flow font-size axis', () => {
       'line-height: 18px',
     ]))
   })
+
+  it('process narration sits one tier below the closing answer', () => {
+    // Between tool calls the model narrates inside a step group; that text is
+    // process, so it reads at the secondary tier against a quiet rule while the
+    // closing answer keeps the primary label and the larger line.
+    const css = read('AssistantMarkdown.module.css')
+    expect(declarationsFrom(css, ':global([data-chat-group-part="reasoning"]) .root')).toEqual(expect.arrayContaining([
+      'color: var(--dsw-alias-label-secondary)',
+      'font-size: var(--dsh-content-font-size-secondary, 13px)',
+      'line-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px))',
+    ]))
+    expect(declarationsFrom(css, ':global([data-chat-group-part="reasoning"]) .body')).toEqual(expect.arrayContaining([
+      'border-left: 2px solid var(--dsw-alias-border-l2)',
+      '--dsh-assistant-block-gap: 8px',
+    ]))
+    expect(declarationsFrom(css, '.root')).toEqual(expect.arrayContaining([
+      'color: var(--dsw-alias-label-primary)',
+    ]))
+  })
 })

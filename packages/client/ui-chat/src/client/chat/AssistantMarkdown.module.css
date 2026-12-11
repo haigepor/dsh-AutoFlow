@@ -22,10 +22,19 @@
 }
 
 /* A step-group reasoning part (its Chat seat carries data-chat-group-part)
-   holds only reasoning rows, which are process rows: they sit 4px apart, like
-   rows of different steps. */
+   holds the model's narration between tool calls: process, not answer. It
+   reads one tier down the type axis, on the secondary label, behind a quiet
+   rule, so a Turn's notes never compete with its closing summary. */
+:global([data-chat-group-part="reasoning"]) .root {
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px));
+}
+
 :global([data-chat-group-part="reasoning"]) .body {
-  --dsh-assistant-block-gap: 4px;
+  --dsh-assistant-block-gap: 8px;
+  padding-left: calc(10px + var(--dsh-content-font-delta-secondary, 0px) * 0.25);
+  border-left: 2px solid var(--dsw-alias-border-l2);
 }
 
 /* Tables stay on the message axis; only their own viewport may scroll. */
