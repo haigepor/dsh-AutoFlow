@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-11-workspace-permission-inheritance.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-11-workspace-permission-inheritance.md
+/agent-note-workspace-scoped-permission-inheritance:
+  en: 101c3065c5f74e31
+  zh: 3d0c241e58d3325a
+/agent-note-workspace-scoped-permission-inheritance/problem:
+  en: d638caadac92169a
+  zh: c8ba3570e0702bed
+/agent-note-workspace-scoped-permission-inheritance/decision:
+  en: cba46c8a8039f4c0
+  zh: 18d453ff1a155576
+/agent-note-workspace-scoped-permission-inheritance/alternatives-considered:
+  en: 51846ce03b402f22
+  zh: e9d2eb1e64aa799b
+/agent-note-workspace-scoped-permission-inheritance/consequences:
+  en: 78596aee1f02fb49
+  zh: ecbc45968de26c95
+/agent-note-workspace-scoped-permission-inheritance/testing:
+  en: 1b5e2dc8ae6d6117
+  zh: 472931c0876eac30

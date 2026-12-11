@@ -76,6 +76,12 @@ interface PresetOption {
 
 `permission/preset` 是持久、仅记日志的用户意图：它不进入模型 transcript（文本记录），模型可见的后果由 knob 事件经各自消费方承担；它存在是为了在两个预设共享同一个旋钮组合时，让 `current()` 仍能保住用户选择的究竟是哪一个预设。`permissions` 投影把该选择与两个 knob 事件一同折叠，并保留用于区分空恢复 seed 与新会话的 `session/end-seed` 边界；回放不需要任何追赶状态或原始日志重扫。恢复的 `auto` 选择在 agent 发布前必须存在 live Auto 注册。完整事件声明见[持久化日志事件目录](../persistence-catalog.zh.md)；方法签名见生成的[服务目录](#ctxpermissionpresets--permissionpresetservice)。
 
+## 工作区默认值
+
+在工作区成员上显式执行 `/permission <preset>` 后，配置预设会记录为该工作区的默认值，保存在 `permission_presets` 域的 `workspace_defaults` 表中，以 `WorkspaceId` 为键。Agent 发布时，`SessionHeader.cwd` 等于该工作区路径的全新或仍为空白普通 Session，会优先采用已记录的预设，其次才用 `permission.defaultPreset` 设置。存活中的空白 Session 会立即切换到新默认值，持久化但未运行的空白会话会在重新打开时采用它。已开始会话、fork、side conversation、subagent 以及工作区之外的 Session 都保留各自已记录的权限。`auto` 与推导出的 `custom` 绝不会被存储。较低层的 `set()` 与 `setPreset()` 写入仍只影响当前会话。
+
+Agent 创建会同步读取该默认值，并在 Session 权限事件之后后台写入。缺少 `workspaceRegistry` 时不查找工作区；缺少 `storageDomain` 时取值仅保留在进程内。若记录的预设已从配置表移除，该记录会被忽略，因此回退设置仍会生效。
+
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>

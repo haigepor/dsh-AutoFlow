@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Offer named permission modes that set sandbox and approval together while each enforcement service keeps its own value. Configured presets supply future-session defaults; an explicitly loaded Auto review integration can add one current-session-only option. Clients read selectable entries from a process catalog and the current choice from the Session projection. Unmatched knob combinations appear as `custom`, which users can leave but cannot select. This package owns selection and defaults; the sandbox, approval, and Auto integration own execution.
+Offer named permission modes that set sandbox and approval together while each enforcement service keeps its own value. Configured presets supply the fallback default for future sessions; an explicit `/permission` selection is remembered per Workspace for its later sessions, while an explicitly loaded Auto review integration can add one current-session-only option. Clients read selectable entries from a process catalog and the current choice from the Session projection. Unmatched knob combinations appear as `custom`, which users can leave but cannot select. This package owns selection and defaults; the sandbox, approval, and Auto integration own execution.
 
 ## Table of Contents
 
@@ -61,7 +61,9 @@ Clients render selectable entries from the process catalog: configured presets i
 
 ### Session defaults
 
-The `permission` settings namespace holds `defaultPreset` for future sessions and accepts configured presets only. Agent creation reads it, applies it to the Session's sandbox mode and approval policy, and records the applied preset as a `permission/preset` selection. Later settings changes never alter an existing session. A resumed seed, including an explicitly empty one marked by `session/end-seed`, preserves its effective permission and receives only missing durable facts rather than the latest user default; a persisted `auto` identity requires the live Auto registration and its admission before publication.
+The `permission` settings namespace holds `defaultPreset` as the fallback for future sessions and accepts configured presets only. An explicit `/permission <preset>` selection on a Workspace member also records that preset as the Workspace's default. The service stores Workspace defaults in the `permission_presets` domain's `workspace_defaults` table, keyed by `WorkspaceId`; a fresh or still-blank ordinary Session whose `SessionHeader.cwd` equals that Workspace's path uses the recorded preset before `defaultPreset`. Live blank Sessions move to the new default immediately, and persisted blanks adopt it when reopened. Started Sessions, forks, side conversations, subagents, and Sessions outside a Workspace keep their recorded permission. `auto` and derived `custom` are never stored as Workspace defaults. The lower-level `set()` and `setPreset()` methods remain current-session-only.
+
+Agent creation applies the selected preset to the Session's sandbox mode and approval policy and records it as a `permission/preset` selection. Later settings changes never alter an existing session. A resumed seed, including an explicitly empty one marked by `session/end-seed`, preserves its effective permission and receives only missing durable facts rather than the latest user default; a persisted `auto` identity requires the live Auto registration and its admission before publication.
 
 -----
 
@@ -77,8 +79,9 @@ The observable behavior is covered in [Use this package](#use-this-package); thi
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `PermissionPresetService`: configured table, fixed Auto registration, write path, settings namespace, session pinning, children |
+| [`src/index.ts`](src/index.ts) | `PermissionPresetService`: configured table, fixed Auto registration, write path, settings namespace, Workspace inheritance, session pinning, children |
 | [`src/types.ts`](src/types.ts) | Process catalog, catalog-change event, and `permissions` current-selection types |
+| [`src/workspace-defaults.ts`](src/workspace-defaults.ts) | Durable Workspace default table and its synchronous in-memory view |
 
 ### Write path
 
@@ -108,6 +111,7 @@ The service requires `ctx.sessionProjections` and awaits registration of `permis
 Read these pages when the package-level contract is not enough. They move from the preset vocabulary to the enforcement knobs and the design rationale.
 
 - [Permission presets subsystem reference](../../../docs/subsystems/permission-presets.md) — the preset table, process catalog, current selection, and `ctx.permissionPresets` Cordis API.
+- [Workspace-scoped permission inheritance Agent Note](../../../.agents/notes/implemented/feature/2026-12-11-workspace-permission-inheritance.md) — why Workspace defaults are separate from the global fallback and the current-session write APIs.
 - [historical Sandbox switching design Agent Note](../../../.agents/notes/archived/feature/2026-07-06-sandbox.md) — how sandbox mode and approval policy compose and switch.
 - [Approval subsystem reference](../../../docs/subsystems/approval.md) — the approval policy knob this service bundles.
 - [Interaction group map](../README.md) — adjacent command, approval, and question packages.
@@ -135,6 +139,7 @@ These limits define what the preset service does not offer. They are current pac
 - **The configured preset table is fixed for the plugin lifetime** — only the fixed Auto contribution can change the live process catalog without reloading this service.
 - **Auto cannot become a default** — it exists only while its integration effect is live and is intentionally absent from the `permission` settings schema.
 - **Configured defaults must name a configured preset** — removing a referenced preset requires changing `defaultPreset` in the same Config edit.
+- **Workspace defaults need the optional data services** — without `storageDomain` the recorded values live only for the process lifetime, and without `workspaceRegistry` no Workspace default is read or written.
 
 <a id="dev-note"></a>
 ### Dev Note

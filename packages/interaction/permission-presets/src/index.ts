@@ -5,16 +5,20 @@
  * and replay keep reading their knob folds. The preset event preserves user
  * intent when two presets share a bundle. The Auto review integration may
  * publish one fixed, current-session-only preset with a synchronous admission
- * check; settings defaults remain limited to the configured table. The read
- * side exposes a process catalog plus the current-value-only `permissions`
- * Session projection; the write side ships as the `/permission` command and
- * the `set` Remote, whose Session resource the session controller's resolver
- * names from `request.sessionId`.
+ * check; settings defaults remain limited to the configured table. An
+ * explicit `/permission` command selection also records a configured preset
+ * as the Workspace default for later blank Sessions. The read side exposes a
+ * process catalog plus the current-value-only `permissions` Session
+ * projection; the write side ships as the `/permission` command and the `set`
+ * Remote, whose Session resource the session controller's resolver names from
+ * `request.sessionId`.
  *
  * @module dsh-permission-presets
  */
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-storage-domain'
+import type { Workspace } from '@deepseek-ai/dsh-workspace'
 
 import type { Volatile } from '@deepseek-ai/cordis'
 
@@ -41,6 +45,7 @@ import type {
   PermissionSelection,
   PresetOption,
 } from './types.ts'
+import { WorkspacePermissionDefaults } from './workspace-defaults.ts'
 
 export type * from './types.ts'
 
@@ -203,6 +208,7 @@ export class PermissionPresetService extends TypertRemoteService {
   static inject = ['shell', 'approval', 'sessions', 'agents', 'sessionProjections']
 
   private readonly presets: Record<string, PresetSpec>
+  private readonly workspaceDefaults: WorkspacePermissionDefaults
   private autoAdmit: (() => void) | undefined
   private defaultSettings: () => PermissionSettings
 
@@ -212,6 +218,8 @@ export class PermissionPresetService extends TypertRemoteService {
     super(ctx, 'permissionPresets')
 
     ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
+    this.workspaceDefaults = new WorkspacePermissionDefaults(ctx)
+    ctx.effect(() => () => { this.workspaceDefaults.dispose() }, 'permissionPresets: workspace defaults memory')
     // The schema defaulted the table — the cast records that runtime fact.
     this.presets = config.presets
     if (CUSTOM_PRESET in this.presets) {
@@ -238,9 +246,12 @@ export class PermissionPresetService extends TypertRemoteService {
 
   protected async [Service.init](): Promise<void> {
     const ctx = this.ctx
-    ctx.on('agent/created', ({ agent }) => {
-      this.pinInitialPermission(agent.session)
+    ctx.on('agent/created', async ({ agent }) => {
+      await this.pinInitialPermission(agent.session)
     }, { prepend: true })
+    // Hold Agent creation behind the same readiness barrier as projection
+    // registration, while the durable defaults load from storage.
+    await this.workspaceDefaults.open()
     const selectionSchema = zod.object({
       currentValue: zod.string().min(1),
     }) as zod.ZodType<PermissionSelection>
@@ -253,7 +264,7 @@ export class PermissionPresetService extends TypertRemoteService {
       wire: { viewSchema: selectionSchema, view: state => ({ currentValue: this.derive(state) }) },
     })
     for (const agent of ctx.agents.list()) {
-      this.pinInitialPermission(agent.session)
+      await this.pinInitialPermission(agent.session)
     }
 
     // The /permission command: the one write path a web client uses (the
@@ -276,7 +287,7 @@ export class PermissionPresetService extends TypertRemoteService {
           if (!this.names.includes(name)) {
             return { kind: 'error', text: `unknown preset "${name}" (available: ${this.names.join(', ')})` }
           }
-          this.apply(agent.session, name, (policy) => { this.ctx.approval.setPolicy(agent, policy) })
+          this.apply(agent.session, name, (policy) => { this.ctx.approval.setPolicy(agent, policy) }, true)
           return { kind: 'success', text: `preset ${name}` }
         },
       })
@@ -472,7 +483,12 @@ export class PermissionPresetService extends TypertRemoteService {
   }
 
   /** Apply one preset through its durable identity and canonical knob setters. */
-  private apply(session: Session, name: string, setApproval: (policy: ApprovalPolicy) => void): void {
+  private apply(
+    session: Session,
+    name: string,
+    setApproval: (policy: ApprovalPolicy) => void,
+    rememberWorkspace = false,
+  ): void {
     const spec = this.resolve(name)
     if (name === AUTO_PRESET) this.autoAdmit?.()
     const current = this.current(session)
@@ -487,6 +503,7 @@ export class PermissionPresetService extends TypertRemoteService {
     }
     if (current !== name) session.append('permission/preset', { preset: name })
     updateKnobs()
+    if (rememberWorkspace) this.rememberWorkspaceDefault(session, name)
   }
 
   /**
@@ -498,8 +515,15 @@ export class PermissionPresetService extends TypertRemoteService {
    * creation completes. Creation while the permission reader is still registering
    * fails so the publishing caller can roll back.
    */
-  private pinInitialPermission(session: Session): void {
+  private async pinInitialPermission(session: Session): Promise<void> {
+    await this.workspaceDefaults.ensureOpen()
     const state = this.permissionState(session)
+    const workspacePreset = this.workspaceDefaultForBlank(session, state)
+    if (workspacePreset !== undefined) {
+      this.apply(session, workspacePreset, (policy) => { setApprovalPolicy(session, policy) })
+      this.pinMissingPermissionFacts(session, workspacePreset)
+      return
+    }
     const { preset, sandbox, approval, seeded } = state
     if (preset === AUTO_PRESET) {
       if (this.autoAdmit === undefined) {
@@ -509,10 +533,7 @@ export class PermissionPresetService extends TypertRemoteService {
     }
     if (preset === null && sandbox === null && approval === null && !seeded) {
       const name = this.defaultPreset
-      const spec = this.resolve(name)
-      session.append('permission/preset', { preset: name })
-      setSandboxMode(session, spec.sandbox)
-      setApprovalPolicy(session, spec.approval)
+      this.pinMissingPermissionFacts(session, name)
       return
     }
 
@@ -526,6 +547,101 @@ export class PermissionPresetService extends TypertRemoteService {
     if (approval === null) {
       setApprovalPolicy(session, this.ctx.approval.config.policy ?? 'ask')
     }
+  }
+
+  /**
+   * Read the Workspace default that should seed a fresh or still-blank
+   * ordinary Session. Started Sessions, forks, side conversations, and
+   * subagents keep their recorded permission.
+   * @param session - Session being published.
+   * @param state - Its folded permission state.
+   * @returns A configured preset key, or undefined outside a Workspace or
+   * without a recorded default.
+   */
+  private workspaceDefaultForBlank(
+    session: Session,
+    state: PermissionProjectionState,
+  ): string | undefined {
+    if (!this.isBlankOrdinary(session, state)) return undefined
+    const workspace = this.workspaceOf(session, false)
+    if (workspace === undefined) return undefined
+    const preset = this.workspaceDefaults.get(workspace.id)
+    return preset !== undefined && Object.hasOwn(this.presets, preset) ? preset : undefined
+  }
+
+  /**
+   * Persist the explicit user selection of a Workspace member as its future
+   * default. Current-session-only Auto and unmatched custom values are ignored.
+   * @param session - Session where the user made the selection.
+   * @param name - Selected preset key.
+   */
+  private rememberWorkspaceDefault(session: Session, name: string): void {
+    if (session.header.origin !== undefined || !Object.hasOwn(this.presets, name)) return
+    const workspace = this.workspaceOf(session, true)
+    if (workspace === undefined) return
+    this.workspaceDefaults.set(workspace.id, name)
+    this.syncWorkspaceBlanks(workspace, name)
+  }
+
+  /**
+   * Bring still-live blank Sessions of a Workspace onto its new default. The
+   * sidebar can reuse one of these without another `agent/created` event.
+   * @param workspace - Workspace whose default changed.
+   * @param name - New configured preset key.
+   */
+  private syncWorkspaceBlanks(workspace: Workspace, name: string): void {
+    for (const sessionId of workspace.sessionIds) {
+      const agent = this.ctx.agents.get(sessionId)
+      if (agent === undefined) continue
+      const state = this.permissionState(agent.session)
+      if (!this.isBlankOrdinary(agent.session, state)) continue
+      this.apply(agent.session, name, (policy) => { setApprovalPolicy(agent.session, policy) })
+      this.pinMissingPermissionFacts(agent.session, name)
+    }
+  }
+
+  /**
+   * Whether a Session is an ordinary, unseeded conversation that has not
+   * started its first turn. An explicit Auto selection remains current-session
+   * only and is never overwritten by a Workspace default.
+   * @param session - Session to classify.
+   * @param state - Its folded permission state.
+   * @returns whether the Workspace default may seed it.
+   */
+  private isBlankOrdinary(session: Session, state: PermissionProjectionState): boolean {
+    if (session.header.origin !== undefined || session.header.isSeeded || state.seeded
+      || state.preset === AUTO_PRESET) return false
+    const boundary = this.ctx.agents.turnBoundaryOf(session)
+    return boundary.openTurnStartSeq === null && boundary.lastTurn === 0
+  }
+
+  /**
+   * Resolve the Workspace that owns a Session's canonical directory.
+   * @param session - Session whose header cwd names the directory.
+   * @param requireMembership - Whether the Session must already be in the
+   * Workspace's session account; Agent creation reads before that attach.
+   * @returns The matching Workspace, when one exists.
+   */
+  private workspaceOf(session: Session, requireMembership: boolean): Workspace | undefined {
+    const cwd = session.header.cwd
+    if (cwd === undefined) return undefined
+    return this.ctx.get('workspaceRegistry')?.list().find(workspace => workspace.path === cwd
+      && (!requireMembership || workspace.sessionIds.includes(session.id)))
+  }
+
+  /**
+   * Fill any permission facts a fresh or workspace-seeded Session still lacks.
+   * Existing facts stay untouched, so selecting a preset whose sandbox matches
+   * the composition default still records the durable selection.
+   * @param session - Session to complete.
+   * @param name - Preset whose bundle supplies missing facts.
+   */
+  private pinMissingPermissionFacts(session: Session, name: string): void {
+    const spec = this.resolve(name)
+    const state = this.permissionState(session)
+    if (state.preset === null) session.append('permission/preset', { preset: name })
+    if (state.sandbox === null) setSandboxMode(session, spec.sandbox)
+    if (state.approval === null) setApprovalPolicy(session, spec.approval)
   }
 
   /** Publish a non-vetoing payload-free catalog invalidation. */

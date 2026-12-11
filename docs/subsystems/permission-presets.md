@@ -76,6 +76,12 @@ The `permissionPresets/set` Remote (`setPreset`) is the write's Remote face: it 
 
 `permission/preset` is durable, log-only user intent: it stays out of the model transcript (the knob events own the model-visible consequences through their consumers), and it exists so `current()` can preserve which preset the user chose when two presets share a bundle. The `permissions` projection folds that selection with both knob events and retains the `session/end-seed` boundary used to distinguish a restored empty seed from a fresh session; replay needs no catch-up state or raw-log rescan. A restored `auto` selection requires the live Auto registration before Agent publication. The complete event declaration is in the [persistence log event catalog](../persistence-catalog.md); the method signatures are in the generated [service catalog](#ctxpermissionpresets--permissionpresetservice).
 
+## Workspace defaults
+
+An explicit `/permission <preset>` selection on a Session that belongs to a Workspace records the configured preset as that Workspace's default in the `permission_presets` domain's `workspace_defaults` table, keyed by `WorkspaceId`. On Agent publication, a fresh or still-blank ordinary Session whose `SessionHeader.cwd` equals the Workspace path uses the recorded preset before the `permission.defaultPreset` setting. Live blank Sessions move to the new default immediately, and persisted blanks adopt it when reopened. Started Sessions, forks, side conversations, subagents, and Sessions outside a Workspace retain their recorded permission. `auto` and derived `custom` are never stored. The lower-level `set()` and `setPreset()` writes remain current-session-only.
+
+The default is read synchronously for Agent creation and written in the background after the Session's permission events. A missing `workspaceRegistry` disables Workspace lookup; without `storageDomain` the values remain process-local. A recorded preset removed from the configured table is ignored, so the fallback setting still applies.
+
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>

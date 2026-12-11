@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-提供具名权限模式，同时设置沙箱与审批，但各执行服务仍保留自己的值。配置预设提供未来会话默认值；显式加载的 Auto review integration 可以增加一个仅限当前会话的选项。客户端从进程目录读取可选项，从 Session 投影读取当前选择。不匹配任何预设的旋钮组合显示为 `custom`，用户可以离开该状态，但不能选择它。本包拥有选择与默认值；沙箱、审批和 Auto integration 拥有执行行为。
+提供具名权限模式，同时设置沙箱与审批，但各执行服务仍保留自己的值。配置预设提供未来会话的回退默认值；显式执行 `/permission` 选择后，该预设会按工作区记忆并用于其后续会话；显式加载的 Auto review integration 可以增加一个仅限当前会话的选项。客户端从进程目录读取可选项，从 Session 投影读取当前选择。不匹配任何预设的旋钮组合显示为 `custom`，用户可以离开该状态，但不能选择它。本包拥有选择与默认值；沙箱、审批和 Auto integration 拥有执行行为。
 
 ## 目录
 
@@ -61,7 +61,9 @@ kind: "package-reference"
 
 ### 会话默认值
 
-`permission` 设置命名空间为未来会话持有 `defaultPreset`，且只接受配置预设。创建 Agent 时读取它，将其应用于 Session 的沙箱模式与审批策略，并把应用的预设记录为一次 `permission/preset` 选择。之后的设置变更绝不会改变现有会话。恢复的 seed（包括由 `session/end-seed` 明确标记的空 seed）会保留其有效权限，并只接收缺失的持久事实，而不会接收最新用户默认值；持久化的 `auto` 身份在发布前必须存在 live Auto 注册并通过准入。
+`permission` 设置命名空间以 `defaultPreset` 作为未来会话的回退默认值，且只接受配置预设。工作区成员上显式执行 `/permission <preset>` 时，该预设还会记录为这个工作区的默认值。服务把工作区默认值保存在 `permission_presets` 域的 `workspace_defaults` 表中，以 `WorkspaceId` 为键；`SessionHeader.cwd` 等于该工作区路径的全新或仍为空白普通 Session，会优先采用已记录的预设，否则采用 `defaultPreset`。存活中的空白 Session 会立即切换到新默认值，持久化但未运行的空白会话会在重新打开时采用它。已开始会话、fork、side conversation、subagent 以及工作区之外的 Session 都保留各自已记录的权限。`auto` 与推导出的 `custom` 绝不会记录为工作区默认值。较低层的 `set()` 与 `setPreset()` 仍只影响当前会话。
+
+创建 Agent 时，服务把选中的预设应用于 Session 的沙箱模式与审批策略，并将其记录为一次 `permission/preset` 选择。之后的设置变更绝不会改变现有会话。恢复的 seed（包括由 `session/end-seed` 明确标记的空 seed）会保留其有效权限，并只接收缺失的持久事实，而不会接收最新用户默认值；持久化的 `auto` 身份在发布前必须存在 live Auto 注册并通过准入。
 
 -----
 
@@ -77,8 +79,9 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `PermissionPresetService`：配置表、固定 Auto 注册、写入路径、设置命名空间、会话固定、子功能 |
+| [`src/index.ts`](src/index.ts) | `PermissionPresetService`：配置表、固定 Auto 注册、写入路径、设置命名空间、工作区继承、会话固定、子功能 |
 | [`src/types.ts`](src/types.ts) | 进程级目录、目录变化事件与 `permissions` 当前选择类型 |
+| [`src/workspace-defaults.ts`](src/workspace-defaults.ts) | 持久化工作区默认值表及其同步内存视图 |
 
 ### 写入路径
 
@@ -108,6 +111,7 @@ kind: "package-reference"
 当包级约定不够用时阅读以下页面。它们从预设词汇逐步进入执行旋钮与设计依据。
 
 - [权限预设子系统参考](../../../docs/subsystems/permission-presets.zh.md)——预设表、进程级目录、当前选择与 `ctx.permissionPresets` Cordis API。
+- [按工作区继承权限的 Agent Note](../../../.agents/notes/implemented/feature/2026-12-11-workspace-permission-inheritance.zh.md)——工作区默认值与全局回退、当前会话写入 API 分开的原因。
 - [历史沙箱切换设计 Agent Note](../../../.agents/notes/archived/feature/2026-07-06-sandbox.md)——沙箱模式与审批策略如何组合与切换。
 - [审批子系统参考](../../../docs/subsystems/approval.zh.md)——此服务捆绑的审批策略旋钮。
 - [交互组映射](../README.zh.md)——相邻的命令、审批与问答包。
@@ -135,6 +139,7 @@ kind: "package-reference"
 - **配置预设表在插件生命周期内固定**：只有固定的 Auto contribution 可以在不重新加载本服务的情况下改变实时进程目录。
 - **Auto 不能成为默认值**：它只在 integration effect 存活期间存在，并且有意不进入 `permission` 设置 schema。
 - **配置的默认值必须指向已配置预设**——移除被引用预设时，必须在同一次 Config 编辑中修改 `defaultPreset`。
+- **工作区默认值依赖可选数据服务**：未组合 `storageDomain` 时，记录值只在进程生命周期内有效；未组合 `workspaceRegistry` 时，不读取也不写入工作区默认值。
 
 <a id="dev-note"></a>
 ### 开发备注

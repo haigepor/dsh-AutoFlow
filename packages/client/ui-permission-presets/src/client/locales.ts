@@ -6,7 +6,7 @@ export const PERMISSION_ACCESS_NS = 'permission.access'
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
   'title': '会话默认权限',
-  'description': '选择新会话的默认权限模式',
+  'description': '工作区未记录权限选择时，新会话使用的默认权限模式',
   'loading': '加载中',
   'unavailable': '不可用',
   'preset.readOnly': '仅可查看',
@@ -25,7 +25,7 @@ export type PermissionSettingsKey = keyof typeof zh
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
   'title': 'Default session permission',
-  'description': 'Choose the default permission mode for new sessions',
+  'description': 'Default permission mode for new sessions in workspaces without a recorded choice',
   'loading': 'Loading',
   'unavailable': 'Unavailable',
   'preset.readOnly': 'Read Only',
@@ -86,7 +86,7 @@ export const accessEn = {
 /** Japanese copy, checked against the English keys. */
 export const ja = {
   'title': 'セッションのデフォルト権限',
-  'description': '新しいセッションのデフォルトの権限モードを選択',
+  'description': 'ワークスペースに権限の選択が記録されていない場合に、新しいセッションで使う既定の権限モード',
   'loading': '読み込み中',
   'unavailable': '利用不可',
   'preset.readOnly': '読み取り専用',
@@ -102,7 +102,7 @@ export const ja = {
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
   'title': 'Permiso predeterminado de sesión',
-  'description': 'Elija el modo de permiso predeterminado para nuevas sesiones',
+  'description': 'Modo de permiso predeterminado para sesiones nuevas en espacios de trabajo sin una selección registrada',
   'loading': 'Cargando',
   'unavailable': 'No disponible',
   'preset.readOnly': 'Sólo lectura',
@@ -118,7 +118,7 @@ export const es = {
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'title': 'Autorisation par défaut des sessions',
-  'description': "Choisissez le mode d'autorisation par défaut pour les nouvelles sessions",
+  'description': 'Mode d’autorisation par défaut des nouvelles sessions dans les espaces de travail sans choix enregistré',
   'loading': 'Chargement',
   'unavailable': 'Indisponible',
   'preset.readOnly': 'Lecture seule',
@@ -134,7 +134,7 @@ export const fr = {
 /** German dictionary, checked against the English keys. */
 export const de = {
   'title': 'Standardberechtigung für Sitzungen',
-  'description': 'Wählen Sie den Standardberechtigungsmodus für neue Sitzungen',
+  'description': 'Standardberechtigungsmodus für neue Sitzungen in Arbeitsbereichen ohne gespeicherte Auswahl',
   'loading': 'Laden',
   'unavailable': 'Nicht verfügbar',
   'preset.readOnly': 'Nur lesen',
@@ -150,7 +150,7 @@ export const de = {
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'title': 'Разрешение сеанса по умолчанию',
-  'description': 'Выберите режим разрешений по умолчанию для новых сеансов',
+  'description': 'Режим разрешений по умолчанию для новых сеансов в рабочих областях без сохранённого выбора',
   'loading': 'Загрузка',
   'unavailable': 'Недоступно',
   'preset.readOnly': 'Только чтение',
@@ -166,7 +166,7 @@ export const ru = {
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
   'title': 'Permissão padrão da sessão',
-  'description': 'Escolha o modo de permissão padrão para novas sessões',
+  'description': 'Modo de permissão padrão para novas sessões em espaços de trabalho sem uma seleção registrada',
   'loading': 'Carregando',
   'unavailable': 'Indisponível',
   'preset.readOnly': 'Somente leitura',
