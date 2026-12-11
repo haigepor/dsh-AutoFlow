@@ -1,20 +1,20 @@
-/** Accepted value and write queue of the turn-commentary switch. */
+/** Accepted values and write queue of the turn-commentary settings. */
 
 import { describe, expect, it, vi } from 'vitest'
 import { CommentaryPreference } from '../src/client/commentary-preference.ts'
 
-/** Minimal Host-form stand-in: one boolean field, ordered writes, manual notify. */
+/** Minimal Host-form stand-in: two fields, ordered writes, manual notify. */
 class Form {
-  value: { enabled?: boolean } | undefined
+  value: { enabled?: boolean; detail?: string } | undefined
   accept = true
   readonly written: Array<[string, unknown]> = []
   private readonly listeners = new Set<() => void>()
 
-  constructor(value?: { enabled?: boolean }) {
+  constructor(value?: { enabled?: boolean; detail?: string }) {
     this.value = value
   }
 
-  getSnapshot(): { readonly value?: { readonly enabled?: boolean } } {
+  getSnapshot(): { readonly value: { readonly enabled?: boolean; readonly detail?: string } | undefined } {
     return this.value === undefined ? {} : { value: this.value }
   }
 
@@ -29,7 +29,7 @@ class Form {
   }
 
   /** Publish a Host-side value the way an accepted write would. */
-  publish(value: { enabled?: boolean }): void {
+  publish(value: { enabled?: boolean; detail?: string }): void {
     this.value = value
     for (const listener of [...this.listeners]) listener()
   }
@@ -41,41 +41,61 @@ class Form {
 }
 
 describe('commentary preference', () => {
-  it('keeps the guidance on until the Host publishes a value', () => {
+  it('keeps the guidance on and the standard tier until the Host publishes a value', () => {
     const preference = new CommentaryPreference(new Form())
     expect(preference.enabled.getSnapshot()).toBe(true)
+    expect(preference.detail.getSnapshot()).toBe('standard')
+  })
+
+  it('reads a published tier and falls back for an unknown one', () => {
+    const preference = new CommentaryPreference(new Form({ detail: 'detailed' }))
+    expect(preference.detail.getSnapshot()).toBe('detailed')
+
+    const unknown = new CommentaryPreference(new Form({ detail: 'verbose' }))
+    expect(unknown.detail.getSnapshot()).toBe('standard')
   })
 
   it('notifies only when the accepted value changes', () => {
-    const form = new Form({ enabled: true })
+    const form = new Form({ enabled: true, detail: 'standard' })
     const preference = new CommentaryPreference(form)
-    const listener = vi.fn()
-    const unsubscribe = preference.enabled.subscribe(listener)
+    const switchListener = vi.fn()
+    const detailListener = vi.fn()
+    const stopSwitch = preference.enabled.subscribe(switchListener)
+    const stopDetail = preference.detail.subscribe(detailListener)
 
     form.notify()
-    expect(listener).not.toHaveBeenCalled()
+    expect(switchListener).not.toHaveBeenCalled()
+    expect(detailListener).not.toHaveBeenCalled()
 
-    form.publish({ enabled: false })
-    expect(listener).toHaveBeenCalledTimes(1)
-    expect(preference.enabled.getSnapshot()).toBe(false)
+    form.publish({ enabled: false, detail: 'standard' })
+    expect(switchListener).toHaveBeenCalledTimes(1)
+    expect(detailListener).not.toHaveBeenCalled()
 
-    unsubscribe()
-    form.publish({ enabled: true })
-    expect(listener).toHaveBeenCalledTimes(1)
+    form.publish({ enabled: false, detail: 'concise' })
+    expect(detailListener).toHaveBeenCalledTimes(1)
+    expect(preference.detail.getSnapshot()).toBe('concise')
+
+    stopSwitch()
+    stopDetail()
+    form.publish({ enabled: true, detail: 'detailed' })
+    expect(switchListener).toHaveBeenCalledTimes(1)
+    expect(detailListener).toHaveBeenCalledTimes(1)
   })
 
-  it('writes the accepted state through the ordered queue', async () => {
-    const form = new Form({ enabled: true })
+  it('writes both fields through the ordered queue', async () => {
+    const form = new Form({ enabled: true, detail: 'standard' })
     const preference = new CommentaryPreference(form)
 
     await preference.setEnabled(false)
-    expect(form.written).toEqual([['enabled', false]])
+    await preference.setDetail('detailed')
+    expect(form.written).toEqual([['enabled', false], ['detail', 'detailed']])
   })
 
-  it('rejects when the Host refuses the write', async () => {
-    const form = new Form({ enabled: true })
+  it('rejects when the Host refuses a write', async () => {
+    const form = new Form({ enabled: true, detail: 'standard' })
     form.accept = false
 
     await expect(new CommentaryPreference(form).setEnabled(false)).rejects.toThrow('Commentary guidance was not saved')
+    await expect(new CommentaryPreference(form).setDetail('concise')).rejects.toThrow('Commentary detail was not saved')
   })
 })

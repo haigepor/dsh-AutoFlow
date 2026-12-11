@@ -33,43 +33,81 @@ export const name = 'commentary-guidance'
 /** Prompt registry and the Session projection store the quiet window reads. */
 export const inject = ['systemPrompt', 'sessionProjections']
 
+/** How much the opening note says; chosen in Settings. */
+export type CommentaryDetail = 'concise' | 'standard' | 'detailed'
+
+/** Every tier, in the order Settings offers them. */
+export const COMMENTARY_DETAILS: readonly CommentaryDetail[] = ['concise', 'standard', 'detailed']
+
 /**
- * The compact rule: when a short visible reply is expected, how often to
- * interleave one during multi-step work, and that a final answer still carries
- * the conclusion and its evidence.
+ * The opening rule per tier. All three keep the same rhythm — speak once before
+ * the first tool call, then only at a phase boundary — and differ in how much
+ * the opening note carries before work starts.
  */
-const TURN_COMMENTARY = '收到用户的新消息、提问或追问时，在发起第一次工具调用之前先输出一句简短可见的文字回应（已知的先答，要查或要做的先说清接下来做什么），再调用工具；之后只在阶段变化时补一句——计划变了、结果推翻了做法、遇到阻碍，或长任务需要一行进度；连续同类命令不再逐条播报，能并行的命令放进同一步一次说清；工具结果之后只说它对计划的影响，不重述已经打印出来的内容；最终回复仍收束为结论与必要依据；不阻塞当前工作的消息，答完继续推进，不要直接停下。'
+const OPENING: Record<CommentaryDetail, string> = {
+  concise: '收到用户的新消息、提问或追问时，在发起第一次工具调用之前先输出一句简短可见的文字回应（已知的先答，要查或要做的先说清接下来做什么），再调用工具；之后只在阶段变化时补一句——计划变了、结果推翻了做法、遇到阻碍，或长任务需要一行进度；连续同类命令不再逐条播报，能并行的命令放进同一步一次说清；工具结果之后只说它对计划的影响，不重述已经打印出来的内容；最终回复仍收束为结论与必要依据；不阻塞当前工作的消息，答完继续推进，不要直接停下。',
+  standard: '收到用户的新消息、提问或追问时，先用一两句话开场：已经知道什么、接下来要查或要做什么、这一步做完能判断出什么，然后才调用工具。多步执行期间只在阶段变化时补一句——计划变了、结果推翻了做法、遇到阻碍，或长任务需要一行进度——并说清这一步改变了什么判断。连续同类命令不再逐条播报，能并行的调用放进同一步一次说清；工具结果之后只说它对计划的影响，不复述已经打印出来的内容。最终回复仍收束为结论与必要依据；不阻塞当前工作的消息，答完继续推进，不要直接停下。',
+  detailed: '收到用户的新消息、提问或追问时，先用一小段话交代这轮的做法：目标是什么、打算怎么查或怎么做、做到什么程度算完成，步骤多时用两三条要点列出，然后再调用工具。多步执行期间在每个阶段边界补一句，说清三件事：这一步得到了什么、它让计划发生了什么变化、下一步做什么；遇到阻碍时说明卡在哪里、准备换哪条路。连续同类命令不再逐条播报，能并行的调用放进同一步一次说清；工具结果之后只说它对计划的影响，不复述已经打印出来的内容。阶段说明保持紧凑，长任务每完成一个子目标更新一次进度。最终回复仍收束为结论与必要依据；不阻塞当前工作的消息，答完继续推进，不要直接停下。',
+}
+
+/** The length rule the shared block states for each tier. */
+const LENGTH_RULE: Record<CommentaryDetail, string> = {
+  concise: '- **Keep it short and light**: one or two sentences, 8-12 words for a progress line; a small touch of personality belongs here, never in the substance.',
+  standard: '- **Keep it short and useful**: one or two sentences that name what was found and what it changes; a small touch of personality belongs here, never in the substance.',
+  detailed: '- **Stay compact but complete**: a short paragraph, or two or three bullets; every line adds a fact, a decision, or a next action.',
+}
+
+/** Rules only the richer tiers carry. */
+const EXTRA_RULES: Record<CommentaryDetail, readonly string[]> = {
+  concise: [],
+  standard: [
+    '- **Name what the step decides**: say which question this step settles, so the note carries a fact instead of motion.',
+  ],
+  detailed: [
+    '- **Open with the approach**: state the goal, the method, and the finish line; list two or three steps when the turn has that many.',
+    '- **Close each phase with the decision**: what the result settles, what it rules out, and what runs next.',
+    '- **Update on subgoals**: in a long run, one line per completed subgoal, including the ones that turned out unnecessary.',
+  ],
+}
 
 /**
  * The detailed elaboration: one note per phase rather than per command, the
  * batching that lets one note cover several calls, what a note says after a
  * result, and the progress cadence for long work.
+ * @param detail - the selected tier, which sets the length rule.
+ * @returns the shared Responsiveness block.
  */
-const RESPONSIVENESS = [
-  '# Responsiveness',
-  '',
-  '## When to speak',
-  '',
-  'A turn speaks once before its first tool call, then only at a phase boundary: the plan changed, a result invalidated the approach, a blocker appeared, or a long run needs one progress line.',
-  '',
-  '- **Do not narrate every command**: a run of related commands gets one sentence for the run, never one sentence per command.',
-  '- **Group related actions into one step**: several tool calls in the same step share one note, so batch commands that belong together instead of serializing them.',
-  '- **Report the consequence, not the output**: after a result, say what it changes for the plan; the transcript already shows what the tool printed.',
-  '- **Stay quiet on the obvious**: a single read, a retry of the same command, or a repeated pattern needs no new sentence.',
-  '- **Keep it short and light**: one or two sentences, 8-12 words for a progress line; a small touch of personality belongs here, never in the substance.',
-  '',
-  '**Examples (phase boundaries, not every command):**',
-  '',
-  '- "Found the entry point; next I will trace where the config is read."',
-  '- "That route rejects the request without a token, so I am switching to the login flow."',
-  '- "Both builds are downloaded; comparing their protocols next."',
-  '',
-  '# Sharing progress updates',
-  '',
-  'Long work gets a progress line about every minute of wall time, or when a subgoal closes — not after each tool call. A progress line is one short sentence: what is done, what is next, and what still blocks it.',
-  '',
-  'Before a large chunk of work that will take a while (writing a large file, running a long command), say once what it is for. Do not start it silently.',
-  '',
+function responsiveness(detail: CommentaryDetail): string {
+  return [
+    '# Responsiveness',
+    '',
+    '## When to speak',
+    '',
+    'A turn speaks once before its first tool call, then only at a phase boundary: the plan changed, a result invalidated the approach, a blocker appeared, or a long run needs one progress line.',
+    '',
+    '- **Do not narrate every command**: a run of related commands gets one sentence for the run, never one sentence per command.',
+    '- **Group related actions into one step**: several tool calls in the same step share one note, so batch commands that belong together instead of serializing them.',
+    '- **Report the consequence, not the output**: after a result, say what it changes for the plan; the transcript already shows what the tool printed.',
+    '- **Stay quiet on the obvious**: a single read, a retry of the same command, or a repeated pattern needs no new sentence.',
+    LENGTH_RULE[detail],
+    ...EXTRA_RULES[detail],
+    '',
+    '**Examples (phase boundaries, not every command):**',
+    '',
+    '- "Found the entry point; next I will trace where the config is read."',
+    '- "That route rejects the request without a token, so I am switching to the login flow."',
+    '- "Both builds are downloaded; comparing their protocols next."',
+    '',
+    '# Sharing progress updates',
+    '',
+    'Long work gets a progress line about every minute of wall time, or when a subgoal closes — not after each tool call. A progress line is one short sentence: what is done, what is next, and what still blocks it.',
+    '',
+    'Before a large chunk of work that will take a while (writing a large file, running a long command), say once what it is for. Do not start it silently.',
+  ].join('\n')
+}
+
+/** The closing summary; one form for every tier. */
+const FINAL_ANSWER = [
   '# Final answer',
   '',
   'Close the turn with a scannable summary, not a recap of the process. The transcript already shows what ran.',
@@ -82,8 +120,14 @@ const RESPONSIVENESS = [
   '- **Bound the structure**: six sections at most, five lines each. Skip a section that has nothing real in it.',
 ].join('\n')
 
-/** The shipped guidance: the compact rule followed by the detailed elaboration. */
-const COMMENTARY_GUIDANCE = `${TURN_COMMENTARY}\n\n${RESPONSIVENESS}`
+/**
+ * Compose the shipped guidance for one opening tier.
+ * @param detail - how much the opening note says.
+ * @returns the tier's opening rule, the shared Responsiveness block, and the closing summary.
+ */
+export function composeGuidance(detail: CommentaryDetail): string {
+  return `${OPENING[detail]}\n\n${responsiveness(detail)}\n\n${FINAL_ANSWER}`
+}
 
 /**
  * The reminder injected for a step inside the quiet window. It restates the
@@ -107,12 +151,15 @@ export interface Config {
    * in every three steps of a run.
    */
   quietSteps: Volatile<number>
+  /** How much the opening note says; `standard` is the shipped default. */
+  detail: Volatile<CommentaryDetail>
 }
 
-/** Runtime validation for {@link Config}; both fields keep live references. */
+/** Runtime validation for {@link Config}; every field keeps a live reference. */
 export const Config = z.object({
   enabled: z.boolean().default(true).volatile(),
   quietSteps: z.number().step(1).min(1).default(2).volatile(),
+  detail: z.union(['concise', 'standard', 'detailed'] as const).default('standard').volatile(),
 })
 
 /**
@@ -131,7 +178,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     order: ctx.systemPrompt.getContextOrder('COMMENTARY_GUIDANCE'),
     interpolate: false,
     required: true,
-    text: () => config.enabled.get() ? COMMENTARY_GUIDANCE : '',
+    text: () => config.enabled.get() ? composeGuidance(config.detail.get() ?? 'standard') : '',
   }))
 
   const cadence = await ctx.sessionProjections.register(cadenceProjection)

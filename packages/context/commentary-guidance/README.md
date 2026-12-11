@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Agents in this deployment open each reply with a brief visible sentence before the first tool call, keep later notes to key steps during multi-step work, and close with a scannable summary instead of a process recap. The same context carries the Responsiveness rules — what a note covers, when a phase boundary earns one, the progress cadence for long tasks — and the closing format: outcome first, changed paths as bullets, verification as command plus result, unfinished items named, at most three next steps, no question at the end. A note then opens a quiet window, and the next `quietSteps` requests carry a reminder to call tools silently so several results accumulate before the model speaks again. One Settings switch controls the text, backed by this entry's volatile `enabled`.
+Agents in this deployment open each reply with a visible note before the first tool call, keep later notes to key steps during multi-step work, and close with a scannable summary instead of a process recap. The opening note has three tiers — concise (one line), standard (what is known, what comes next, what the step decides), and detailed (the turn's approach before work starts) — selected in Settings and shipped as `standard`. The same context carries the Responsiveness rules, the progress cadence for long tasks, and the closing format: outcome first, changed paths as bullets, verification as command plus result, unfinished items named, at most three next steps, no question at the end. A note then opens a quiet window, and the next `quietSteps` requests carry a reminder to call tools silently so several results accumulate before the model speaks again. One Settings switch controls the text, backed by this entry's volatile `enabled`.
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ Agents in this deployment open each reply with a brief visible sentence before t
   name: '@deepseek-ai/dsh-commentary-guidance'
 ```
 
-`enabled` defaults to true. Settings → General → "Say what comes next" flips it; the write lands in the profile patch and updates the live value without remounting the entry. `quietSteps` defaults to 2, so a note is followed by two silent steps before speech is allowed again.
+`enabled` defaults to true. Settings → General → "Say what comes next" flips it; "Opening note detail" chooses the tier; both writes land in the profile patch and update the live value without remounting the entry. `quietSteps` defaults to 2, so a note is followed by two silent steps before speech is allowed again.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation

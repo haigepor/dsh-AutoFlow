@@ -1,32 +1,36 @@
 /**
- * Accepted switch state for the shipped turn-commentary guidance.
+ * Accepted switch and detail state for the shipped turn-commentary guidance.
  *
- * The value lives in the Host settings document under the guidance entry;
- * this class exposes it to the renderer as one observable fact and owns the
- * ordered write.
+ * Both values live in the Host settings document under the guidance entry;
+ * this class exposes them to the renderer as observable facts and owns the
+ * ordered writes.
  */
+
+/** The three tiers the Host accepts. */
+export type CommentaryDetail = 'concise' | 'standard' | 'detailed'
 
 /** The slice of a Host form this preference reads and writes. */
 interface CommentaryForm {
-  getSnapshot(): { readonly value?: { readonly enabled?: boolean } | undefined }
+  getSnapshot(): { readonly value: { readonly enabled?: boolean; readonly detail?: string } | undefined }
   subscribe(listener: () => void): () => void
   set(field: string, value: unknown): Promise<boolean>
 }
 
-/** Shared preference for the General Settings row. */
+/** Shared preference for the General Settings rows. */
 export class CommentaryPreference {
   /** Whether the guidance reaches Agents; a Host that never answered keeps it on. */
   readonly enabled = {
     getSnapshot: (): boolean => this.form.getSnapshot().value?.enabled ?? true,
-    subscribe: (listener: () => void): (() => void) => {
-      let previous = this.enabled.getSnapshot()
-      return this.form.subscribe(() => {
-        const next = this.enabled.getSnapshot()
-        if (next === previous) return
-        previous = next
-        listener()
-      })
+    subscribe: (listener: () => void): (() => void) => this.watch(() => this.enabled.getSnapshot(), listener),
+  }
+
+  /** How much the opening note says; a Host that never answered keeps the default tier. */
+  readonly detail = {
+    getSnapshot: (): CommentaryDetail => {
+      const value = this.form.getSnapshot().value?.detail
+      return value === 'concise' || value === 'detailed' ? value : 'standard'
     },
+    subscribe: (listener: () => void): (() => void) => this.watch(() => this.detail.getSnapshot(), listener),
   }
 
   /**
@@ -41,5 +45,30 @@ export class CommentaryPreference {
    */
   async setEnabled(enabled: boolean): Promise<void> {
     if (!await this.form.set('enabled', enabled)) throw new Error('Commentary guidance was not saved')
+  }
+
+  /**
+   * Persist the opening-note tier through the same queue.
+   * @param detail - requested tier.
+   * @returns settlement after Host acceptance; rejects after a refused write recovers.
+   */
+  async setDetail(detail: CommentaryDetail): Promise<void> {
+    if (!await this.form.set('detail', detail)) throw new Error('Commentary detail was not saved')
+  }
+
+  /**
+   * Notify a listener only when the read value moves.
+   * @param read - reads the observable's current value.
+   * @param listener - renderer-bound subscriber.
+   * @returns unsubscribe.
+   */
+  private watch(read: () => string | boolean, listener: () => void): () => void {
+    let previous = read()
+    return this.form.subscribe(() => {
+      const next = read()
+      if (next === previous) return
+      previous = next
+      listener()
+    })
   }
 }

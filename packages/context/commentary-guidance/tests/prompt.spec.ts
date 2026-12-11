@@ -13,26 +13,56 @@ afterEach(async () => {
   ctx = undefined
 })
 
-/** Mount the prompt registry plus this plugin under one settled context. */
-async function mount(enabled?: boolean): Promise<Context> {
+/**
+ * Mount the prompt registry plus this plugin under one settled context.
+ * @param config - row fields a test overrides; the schema fills the rest.
+ */
+async function mount(config: { enabled?: boolean; detail?: string } = {}): Promise<Context> {
   const root = new Context()
   await root.plugin(SessionProjectionRegistry)
   await root.plugin(SystemPrompt, { personaPrefix: '' })
-  await root.plugin({ apply, inject, Config }, enabled === undefined ? {} : { enabled }).await()
+  await root.plugin({ apply, inject, Config }, config).await()
   return root
+}
+
+/**
+ * Read the one guidance context this plugin registers.
+ * @param context - settled root carrying the prompt registry.
+ * @returns the context text, or an empty string when the switch withdrew it.
+ */
+async function guidanceText(context: Context): Promise<string> {
+  const contexts = (await context.systemPrompt.assemble()).contexts
+  return contexts.find(entry => entry.name === 'commentary-guidance')?.text ?? ''
 }
 
 describe('commentary guidance', () => {
   it('registers the shipped paragraph as required runtime context', async () => {
     ctx = await mount()
-    const contexts = (await ctx.systemPrompt.assemble()).contexts
-    const guidance = contexts.find(entry => entry.name === 'commentary-guidance')
+    const guidance = await guidanceText(ctx)
 
-    expect(guidance?.text).toContain('收到用户的新消息、提问或追问时，在发起第一次工具调用之前先输出一句简短可见的文字回应')
-    expect(guidance?.text).toContain('# Responsiveness')
-    expect(guidance?.text).toContain('- **Do not narrate every command**')
-    expect(guidance?.text).toContain('# Sharing progress updates')
-    expect(guidance?.text).toContain('# Final answer')
+    expect(guidance).toContain('收到用户的新消息、提问或追问时')
+    expect(guidance).toContain('# Responsiveness')
+    expect(guidance).toContain('- **Do not narrate every command**')
+    expect(guidance).toContain('# Sharing progress updates')
+    expect(guidance).toContain('# Final answer')
+  })
+
+  it.each([
+    ['concise', '在发起第一次工具调用之前先输出一句简短可见的文字回应'],
+    ['standard', '先用一两句话开场'],
+    ['detailed', '先用一小段话交代这轮的做法'],
+  ] as const)('renders the %s closing tier', async (detail, marker) => {
+    ctx = await mount({ detail })
+
+    expect(await guidanceText(ctx)).toContain(marker)
+  })
+
+  it('defaults to the standard closing tier', async () => {
+    ctx = await mount()
+    const guidance = await guidanceText(ctx)
+
+    expect(guidance).toContain('先用一两句话开场')
+    expect(guidance).not.toContain('先用一小段话交代这轮的做法')
   })
 
   it('survives a complete-prompt persona that replaces every section', async () => {
@@ -47,8 +77,7 @@ describe('commentary guidance', () => {
   })
 
   it('registers nothing while the switch is off', async () => {
-    ctx = await mount(false)
-    const contexts = (await ctx.systemPrompt.assemble()).contexts
-    expect(contexts.find(entry => entry.name === 'commentary-guidance')?.text ?? '').toBe('')
+    ctx = await mount({ enabled: false })
+    expect(await guidanceText(ctx)).toBe('')
   })
 })

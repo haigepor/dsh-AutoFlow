@@ -19,6 +19,7 @@ import { DesktopChannelSource } from '../src/client/desktop-channel-source.ts'
 import type { DesktopChannelChangeResult, DesktopChannelState } from '../src/types.ts'
 import { DeveloperToolsRow } from '../src/client/DeveloperToolsRow.tsx'
 import { CommentaryRow } from '../src/client/CommentaryRow.tsx'
+import { CommentaryDetailRow } from '../src/client/CommentaryDetailRow.tsx'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/client/settings-mirror.ts'
 import { SettingsDocumentStore } from '../src/client/settings-document-store.ts'
@@ -129,6 +130,37 @@ describe('commentary guidance switch', () => {
       expect(screen.getByRole('alert').textContent).toBe('Could not save. Please try again.')
     })
     expect(toggle.hasAttribute('disabled')).toBe(false)
+  })
+})
+
+describe('commentary detail selector', () => {
+  it('offers the three tiers and persists the chosen one', async () => {
+    const state = createSnapshotStore<'concise' | 'standard' | 'detailed'>('standard')
+    const setDetail = vi.fn((detail: 'concise' | 'standard' | 'detailed') => {
+      state.set(detail)
+      return Promise.resolve()
+    })
+    render(<CommentaryDetailRow {...kit} t={t} useCommentaryDetail={bindSnapshotSelector(state)} setDetail={setDetail} />)
+    const trigger = screen.getByRole('button', { name: 'Opening note detail' })
+    expect(trigger.textContent).toContain('Standard')
+
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByText('Detailed'))
+
+    await waitFor(() => { expect(setDetail).toHaveBeenCalledWith('detailed') })
+    await waitFor(() => { expect(trigger.textContent).toContain('Detailed') })
+  })
+
+  it('reports a refused write', async () => {
+    const state = createSnapshotStore<'concise' | 'standard' | 'detailed'>('standard')
+    const setDetail = vi.fn(() => Promise.reject(new Error('refused')))
+    render(<CommentaryDetailRow {...kit} t={t} useCommentaryDetail={bindSnapshotSelector(state)} setDetail={setDetail} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Opening note detail' }))
+    fireEvent.click(screen.getByText('Concise'))
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toBe('Could not save. Please try again.')
+    })
   })
 })
 

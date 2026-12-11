@@ -40,6 +40,7 @@ import type { DesktopUpdateBridge } from '../types.ts'
 import { DesktopChannelSource, type DesktopChannelSnapshot } from './desktop-channel-source.ts'
 import { DesktopChannelRow, DesktopChannelToast } from './DesktopChannelRow.tsx'
 import { CommentaryRow, type CommentaryRowInjected } from './CommentaryRow.tsx'
+import { CommentaryDetailRow, type CommentaryDetailRowInjected } from './CommentaryDetailRow.tsx'
 import { CommentaryPreference } from './commentary-preference.ts'
 import { DesktopUpdateSource } from './desktop-update-source.ts'
 import { CloseLabel, HeaderContent, TriggerContent } from './chrome.tsx'
@@ -107,15 +108,24 @@ export function apply(ctx: ClientContext): void {
   // a deployment serves that entry, so an uncomposed plugin leaves no row behind.
   ctx.effect(() => ctx.configForms.whileServed(['commentary-guidance'], () => ctx.slots.inject(
     'settings.general.group.display.item',
-    () => {
-      const commentary = new CommentaryPreference(ctx.configForms.get<{ enabled: boolean }>('commentary-guidance'))
-      return ctx.slots.register({
+    function* () {
+      const commentary = new CommentaryPreference(
+        ctx.configForms.get<{ enabled: boolean; detail: string }>('commentary-guidance'),
+      )
+      yield ctx.slots.register({
         name: 'settings.general.group.display.item', id: 'commentary', order: 16, locale: NS,
         inject: (): CommentaryRowInjected => ({
           hooks: { commentary: commentary.enabled },
           setEnabled: enabled => commentary.setEnabled(enabled),
         }),
       }, CommentaryRow)
+      yield ctx.slots.register({
+        name: 'settings.general.group.display.item', id: 'commentary-detail', order: 17, locale: NS,
+        inject: (): CommentaryDetailRowInjected => ({
+          hooks: { commentaryDetail: commentary.detail },
+          setDetail: detail => commentary.setDetail(detail),
+        }),
+      }, CommentaryDetailRow)
     },
   )))
   // Version information follows the core preferences; Desktop binds hidden 5-click channel unlock.
