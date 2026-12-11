@@ -1,12 +1,14 @@
 /** Ordered Chat rows, local echoes, and running status share the flow slot's parent. */
-import { memo, type ReactElement } from 'react'
+import { memo, useState, type ReactElement } from 'react'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { DisclosureRow, IconClockOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ChatFlowSlotProps } from '../contract/slots.ts'
 import { ChatNodeSeat } from './ChatNodeSeat.tsx'
 import { ChatGroupSeat } from './ChatGroupSeat.tsx'
 import { PendingSteeringBubble, PendingSubmissionBubble } from './MessageItem.tsx'
 import { chatRenderKey } from './render-entry.ts'
+import { openTurnWindow } from './process-window.ts'
 import { RunningStatus } from './RunningStatus.tsx'
 import { inputNotificationGroups } from './notification-groups.ts'
 
@@ -51,6 +53,24 @@ export const ChatFlow = memo(function ChatFlow({
     const location = node?.location
     return (location?.kind === 'turn' || location?.kind === 'step') && location.turn.status === 'open'
   })
+  const latestTurnNumber = useChatNode(latestTurnAnchor ?? '', (node) => {
+    const location = node?.location
+    return location?.kind === 'turn' || location?.kind === 'step' ? location.turn.turn : undefined
+  })
+  // A Turn stays expanded while it runs, so a long one stacks a hundred process
+  // rows. The reader can restore the earlier runs for the Turn they are reading.
+  const [restoredTurns, setRestoredTurns] = useState<ReadonlySet<number>>(() => new Set())
+  const window = openTurnWindow({
+    entries,
+    openTurn: latestTurnOpen ? latestTurnNumber : undefined,
+    turnAt: (index) => {
+      const entry = entries[index]
+      if (entry?.kind !== 'node') return undefined
+      const location = nodeStore.get(entry.key)?.location
+      return location?.kind === 'turn' || location?.kind === 'step' ? location.turn.turn : undefined
+    },
+  })
+  const restored = latestTurnNumber !== undefined && restoredTurns.has(latestTurnNumber)
   const holding = !running && latestTurnOpen
   const seatProps = {
     nodeStore, useChatNode, useChatNodeBottom, useChatNodeProcess, usePresentation,
@@ -58,20 +78,41 @@ export const ChatFlow = memo(function ChatFlow({
     cwd, openFile, inspectCall, inspectRequest, forkAt, loadImage, readOnly, expandProcess,
   }
   const notifications = inputNotificationGroups(entries, key => nodeStore.get(key))
-  const rows = entries.map((entry) => {
-    switch (entry.kind) {
-      case 'node': {
-        const details = notifications.get(entry.key)
-        return <ChatNodeSeat {...seatProps} key={chatRenderKey(entry)} nodeKey={entry.key}
-          {...details === undefined ? {} : { inputNotifications: details }}
-          {...entry.groupPart === undefined ? {} : { groupPart: entry.groupPart }} />
+  const rows = entries.flatMap((entry, index) => {
+    if (window.hidden.has(index) && !restored) return []
+    const row = ((): ReactElement => {
+      switch (entry.kind) {
+        case 'node': {
+          const details = notifications.get(entry.key)
+          return <ChatNodeSeat {...seatProps} key={chatRenderKey(entry)} nodeKey={entry.key}
+            {...details === undefined ? {} : { inputNotifications: details }}
+            {...entry.groupPart === undefined ? {} : { groupPart: entry.groupPart }} />
+        }
+        case 'group':
+          return <ChatGroupSeat {...seatProps} key={chatRenderKey(entry)} groupKey={entry.key}
+            useChatGroup={useChatGroup} useChatProcessStatus={useChatProcessStatus} useGroupHeaderAction={useGroupHeaderAction} />
+        default:
+          return assertNever(entry)
       }
-      case 'group':
-        return <ChatGroupSeat {...seatProps} key={chatRenderKey(entry)} groupKey={entry.key}
-          useChatGroup={useChatGroup} useChatProcessStatus={useChatProcessStatus} useGroupHeaderAction={useGroupHeaderAction} />
-      default:
-        return assertNever(entry)
-    }
+    })()
+    if (window.foldAt !== index || latestTurnNumber === undefined) return [row]
+    const fold = <DisclosureRow
+      key={`earlier-runs-${latestTurnNumber}`}
+      icon={<IconClockOutlineRegular size={14} />}
+      title={t('chat.earlierRuns', { count: window.count })}
+      open={restored}
+      expandable
+      expandOnRowClick
+      onToggle={() => {
+        setRestoredTurns((current) => {
+          const next = new Set(current)
+          if (next.has(latestTurnNumber)) next.delete(latestTurnNumber)
+          else next.add(latestTurnNumber)
+          return next
+        })
+      }}
+    />
+    return [fold, row]
   })
   // Transcript echoes open the running Turn and precede the status; steering
   // and Inbox echoes follow it, so the status stays on the running Turn's tail.
