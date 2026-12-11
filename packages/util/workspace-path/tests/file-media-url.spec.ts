@@ -14,6 +14,18 @@ describe('fileMediaUrl', () => {
       expect(fileMediaUrl('https://host/', path)).toBeUndefined()
     },
   )
+  it.each([
+    ['/C:/work/测试 文件.png', 'C:/work/测试 文件.png'],
+    ['/c:\\work\\a.png', 'c:\\work\\a.png'],
+  ])('addresses the drive behind the root-slash spelling %s', (authored, path) => {
+    const url = new URL(fileMediaUrl('https://host/tools/dsh/', authored)!)
+    expect(url.pathname).toBe('/tools/dsh/api/file')
+    expect(url.searchParams.get('path')).toBe(path)
+  })
+  it('keeps a POSIX root segment that names no drive', () => {
+    const url = new URL(fileMediaUrl('https://host/', '/C/image.png')!)
+    expect(url.searchParams.get('path')).toBe('/C/image.png')
+  })
   it.each(['dsh-app://app/', 'dsh-app://app/index.html'])(
     'serves decoded native paths through the Desktop application %s', (base) => {
       for (const path of ['/work/测试 文件#100%.png', 'C:\\work\\测试 文件.png']) {

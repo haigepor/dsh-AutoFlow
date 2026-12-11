@@ -108,13 +108,27 @@ export function relativizeToCwd(text: string, cwd: string | undefined): string {
 }
 
 /**
+ * Read the drive-absolute path behind a root-slash Windows spelling.
+ * An author who writes `/C:/work/a.png` means the `C:` drive, but on Windows the
+ * leading slash makes the path drive-relative and it resolves to
+ * `<current drive>:\C:\work\a.png`, so the file route reads nothing. Only a drive
+ * segment is ambiguous this way: a POSIX root such as `/work/a.png` keeps its slash.
+ * @param path - decoded authored path.
+ * @returns `C:/work/a.png` for `/<drive>:/…`, otherwise `path` unchanged.
+ */
+function driveAbsolutePath(path: string): string {
+  return /^\/[A-Za-z]:[/\\]/u.test(path) ? path.slice(1) : path
+}
+
+/**
  * Address a decoded absolute file path through the authenticated file route.
  * @param base - HTTP(S) application base, including its deployment prefix, or `dsh-app://app/`.
  * @param path - Native file path; URL escapes in authored Markdown must already be decoded.
  * @returns File URL, or undefined for unsupported transports and non-absolute paths.
  */
 export function fileMediaUrl(base: string, path: string): string | undefined {
-  if ((!/^https?:/u.test(base) && !base.startsWith('dsh-app://app/')) || !isAbsoluteWorkspacePath(path)
-    || /^[/\\]{2}/u.test(path) || /[\u0000-\u001f\u007f]/u.test(path)) return undefined
-  return new URL(`api/file?path=${encodeURIComponent(path)}`, base).href
+  const address = driveAbsolutePath(path)
+  if ((!/^https?:/u.test(base) && !base.startsWith('dsh-app://app/')) || !isAbsoluteWorkspacePath(address)
+    || /^[/\\]{2}/u.test(address) || /[\u0000-\u001f\u007f]/u.test(address)) return undefined
+  return new URL(`api/file?path=${encodeURIComponent(address)}`, base).href
 }
