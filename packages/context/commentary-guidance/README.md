@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Agents in this deployment open each reply with a brief visible sentence before the first tool call, keep later notes to key steps during multi-step work, and still close with the conclusion and its evidence. The same context carries the Responsiveness rules: what a note covers, when a phase boundary earns one, and the progress cadence for long tasks. A note then opens a quiet window, and the next `quietSteps` requests carry a reminder to call tools silently so several results accumulate before the model speaks again. One Settings switch controls the text, backed by this entry's volatile `enabled`.
+Agents in this deployment open each reply with a brief visible sentence before the first tool call, keep later notes to key steps during multi-step work, and close with a scannable summary instead of a process recap. The same context carries the Responsiveness rules — what a note covers, when a phase boundary earns one, the progress cadence for long tasks — and the closing format: outcome first, changed paths as bullets, verification as command plus result, unfinished items named, at most three next steps, no question at the end. A note then opens a quiet window, and the next `quietSteps` requests carry a reminder to call tools silently so several results accumulate before the model speaks again. One Settings switch controls the text, backed by this entry's volatile `enabled`.
 
 ## Table of Contents
 

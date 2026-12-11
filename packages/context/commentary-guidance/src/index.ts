@@ -69,6 +69,17 @@ const RESPONSIVENESS = [
   'Long work gets a progress line about every minute of wall time, or when a subgoal closes — not after each tool call. A progress line is one short sentence: what is done, what is next, and what still blocks it.',
   '',
   'Before a large chunk of work that will take a while (writing a large file, running a long command), say once what it is for. Do not start it silently.',
+  '',
+  '# Final answer',
+  '',
+  'Close the turn with a scannable summary, not a recap of the process. The transcript already shows what ran.',
+  '',
+  '- **Lead with the outcome**: one line saying what now works, and the strongest evidence for it.',
+  '- **List what changed**: one bullet per file or module, the path first, then one clause of purpose. Keep file lists as bullets, not as an aligned code block.',
+  '- **Show verification**: the command and its decisive result, one line each. Do not paste whole logs.',
+  '- **Name what is unfinished**: a numbered list, each item marked as your own gap or a pre-existing one.',
+  '- **Offer next steps**: at most three, each one action. Never close by asking whether to proceed.',
+  '- **Bound the structure**: six sections at most, five lines each. Skip a section that has nothing real in it.',
 ].join('\n')
 
 /** The shipped guidance: the compact rule followed by the detailed elaboration. */

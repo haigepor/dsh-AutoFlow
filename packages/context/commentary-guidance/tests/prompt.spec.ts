@@ -32,6 +32,7 @@ describe('commentary guidance', () => {
     expect(guidance?.text).toContain('# Responsiveness')
     expect(guidance?.text).toContain('- **Do not narrate every command**')
     expect(guidance?.text).toContain('# Sharing progress updates')
+    expect(guidance?.text).toContain('# Final answer')
   })
 
   it('survives a complete-prompt persona that replaces every section', async () => {
