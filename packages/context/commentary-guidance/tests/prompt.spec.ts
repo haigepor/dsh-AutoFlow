@@ -28,9 +28,9 @@ describe('commentary guidance', () => {
     const contexts = (await ctx.systemPrompt.assemble()).contexts
     const guidance = contexts.find(entry => entry.name === 'commentary-guidance')
 
-    expect(guidance?.text).toContain('收到用户的新消息、提问或追问时，在发起第一次工具调用之前先输出简短可见文字回应')
+    expect(guidance?.text).toContain('收到用户的新消息、提问或追问时，在发起第一次工具调用之前先输出一句简短可见的文字回应')
     expect(guidance?.text).toContain('# Responsiveness')
-    expect(guidance?.text).toContain('- **Logically group related actions**')
+    expect(guidance?.text).toContain('- **Do not narrate every command**')
     expect(guidance?.text).toContain('# Sharing progress updates')
   })
 

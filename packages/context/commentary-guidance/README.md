@@ -45,7 +45,7 @@ The plugin registers a required runtime context named `commentary-guidance` at t
 
 #### What the model sees
 
-Each Session carries one additional sourced user-role context. It opens with the compact rule below and continues with the Responsiveness block: group related actions into one preamble, keep it to one or two sentences, build on earlier work, keep the tone light, skip preambles for trivial reads, and send eight-to-ten-word progress updates during long tasks. The full text lives in [the plugin entry](src/index.ts). It enters durable request history when its text changes, including the first request and the next request after a switch flip. Stable text does not repeat on every turn. This guidance asks the model to describe its next action before tools and carry the result in its final answer; it does not enforce model behavior.
+Each Session carries one additional sourced user-role context. It opens with the compact rule below and continues with the Responsiveness block: one note when a turn starts work and again only at a phase boundary, no per-command narration, related calls batched into one step so a single note covers them, consequences rather than tool output, and one progress line per minute of long work. The full text lives in [the plugin entry](src/index.ts). It enters durable request history when its text changes, including the first request and the next request after a switch flip. Stable text does not repeat on every turn. This guidance asks the model to describe its next phase before tools and carry the result in its final answer; it does not enforce model behavior.
 
 ##### Shared guidance
 
