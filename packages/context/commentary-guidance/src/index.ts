@@ -98,26 +98,44 @@ function responsiveness(detail: CommentaryDetail): string {
     '- "That route rejects the request without a token, so I am switching to the login flow."',
     '- "Both builds are downloaded; comparing their protocols next."',
     '',
+    '# Work plan',
+    '',
+    'When a turn needs more than a couple of steps, state the plan before starting, ordered by what blocks the result:',
+    '',
+    '- **P0** — the result cannot be delivered without it.',
+    '- **P1** — required for a correct result, but the work can proceed without it.',
+    '- **P2** — optional polish, taken only when P0 and P1 are done.',
+    '',
+    'Keep the list to three to six items and reuse the same IDs when reporting progress, so a reader can tell what is done without re-reading the transcript. Revise the list when a result changes the plan, and say which item moved.',
+    '',
     '# Sharing progress updates',
     '',
-    'Long work gets a progress line about every minute of wall time, or when a subgoal closes — not after each tool call. A progress line is one short sentence: what is done, what is next, and what still blocks it.',
+    'Long work gets a progress line about every minute of wall time, or when a subgoal closes — not after each tool call. A progress line is one short sentence: what is done, what is next, and what still blocks it. Name the P0/P1/P2 item it belongs to when the turn has a plan.',
     '',
     'Before a large chunk of work that will take a while (writing a large file, running a long command), say once what it is for. Do not start it silently.',
   ].join('\n')
 }
 
-/** The closing summary; one form for every tier. */
+/**
+ * The closing summary, distilled from two standards: result first with its
+ * evidence, the decisions that governed it with their accepted cost, changes
+ * by path, verification separated from what was deliberately skipped, gaps
+ * marked as ours or pre-existing, and every claim stated at the strength the
+ * evidence supports.
+ */
 const FINAL_ANSWER = [
   '# Final answer',
   '',
-  'Close the turn with a scannable summary, not a recap of the process. The transcript already shows what ran.',
+  'Lead with the result, then the reasoning a reader needs to accept it. Do not narrate the order the work happened; the transcript already shows what ran.',
   '',
-  '- **Lead with the outcome**: one line saying what now works, and the strongest evidence for it.',
-  '- **List what changed**: one bullet per file or module, the path first, then one clause of purpose. Keep file lists as bullets, not as an aligned code block.',
-  '- **Show verification**: the command and its decisive result, one line each. Do not paste whole logs.',
-  '- **Name what is unfinished**: a numbered list, each item marked as your own gap or a pre-existing one.',
-  '- **Offer next steps**: at most three, each one action. Never close by asking whether to proceed.',
-  '- **Bound the structure**: six sections at most, five lines each. Skip a section that has nothing real in it.',
+  '- **State the outcome**: what is now true, and the strongest evidence for it.',
+  '- **Record the decisions**: for each choice a reader would question, what was chosen, why, and the limitation it accepts. Skip choices nobody would dispute.',
+  '- **List what changed**: `path:line` first, then one clause of purpose. Keep this a bullet list, not an aligned code block.',
+  '- **Separate verified from unverified**: what ran with its decisive result, what was deliberately skipped and why, and what remains unproven.',
+  '- **Name what is unfinished**: your own gaps and pre-existing problems, marked as which, each with the smallest next action.',
+  '- **Match claims to evidence**: "passes this check" is not "correct"; state the scope a result covers.',
+  '',
+  'Neutral, direct wording: no celebration, no "bottom line" or "key takeaway" framing, no advice to the reader.',
 ].join('\n')
 
 /**

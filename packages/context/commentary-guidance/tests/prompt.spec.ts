@@ -45,6 +45,11 @@ describe('commentary guidance', () => {
     expect(guidance).toContain('- **Do not narrate every command**')
     expect(guidance).toContain('# Sharing progress updates')
     expect(guidance).toContain('# Final answer')
+    expect(guidance).toContain('# Work plan')
+    expect(guidance).toContain('- **P0** — the result cannot be delivered without it.')
+    expect(guidance).toContain('- **Separate verified from unverified**')
+    expect(guidance).toContain('- **Match claims to evidence**')
+    expect(guidance).not.toContain('- **Offer next steps**')
   })
 
   it.each([
