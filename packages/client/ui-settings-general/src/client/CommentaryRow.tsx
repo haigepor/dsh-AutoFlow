@@ -27,7 +27,7 @@ export function CommentaryRow({ useCommentary, setEnabled, t }:
       <div className={css.description}>{t('commentary.description')}</div>
       {failed && <div role="alert">{t('commentary.error')}</div>}
     </div>
-    <Switch checked={enabled} disabled={busy} label={t('commentary.title')}
+    <Switch checked={enabled} loading={busy} label={t('commentary.title')}
       onChange={(next) => {
         setFailed(false)
         setBusy(true)

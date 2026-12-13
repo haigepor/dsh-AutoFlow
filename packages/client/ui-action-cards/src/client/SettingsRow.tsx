@@ -45,7 +45,7 @@ export function SettingsRow({ useCardSettings, setEnabled, t }:
       {failed && <div role="alert">{t('settings.error')}</div>}
     </div>
     <Switch checked={settings.value?.enabled === true} label={t('settings.title')}
-      disabled={busy || settings.status !== 'ready' || !settings.writable}
+      loading={busy} disabled={settings.status !== 'ready' || !settings.writable}
       onChange={(enabled) => {
         setFailed(false)
         setBusy(true)

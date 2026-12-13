@@ -7,6 +7,12 @@
 
 .document {
   min-width: 0;
+  --dsw-font-markdown-base: 400 13px/1.65 var(--ds-font-family, system-ui, sans-serif);
+  --dsw-font-markdown-base-strong: 500 13px/1.6 var(--ds-font-family, system-ui, sans-serif);
+  --dsw-font-markdown-h1: 500 17px/24px var(--ds-font-family, system-ui, sans-serif);
+  --dsw-font-markdown-h2: 500 15px/22px var(--ds-font-family, system-ui, sans-serif);
+  --dsw-font-markdown-h3: 500 14px/22px var(--ds-font-family, system-ui, sans-serif);
+  --dsw-font-markdown-h4: var(--dsw-font-markdown-base-strong);
   /* A long README scrolls inside the section instead of pushing the page's later sections out of reach. */
   max-height: min(560px, 60vh);
   overflow-y: auto;
@@ -16,6 +22,20 @@
   scrollbar-gutter: stable;
   padding: 12px 0;
   overflow-wrap: anywhere;
+}
+
+.document > :first-child :is(h1, h2, h3, h4) { margin-block: 18px 8px; }
+.document > :first-child > :first-child { margin-top: 0; }
+.document > :first-child p { margin-block: 10px; }
+.document > :first-child > :last-child { margin-bottom: 0; }
+.document > :first-child :not(pre) > code {
+  display: inline;
+  padding: 2px 5px;
+  font-weight: 400;
+  line-height: inherit;
+  overflow-wrap: anywhere;
+  white-space: break-spaces;
+  box-decoration-break: clone;
 }
 
 .document:focus-visible {

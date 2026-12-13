@@ -27,7 +27,7 @@ export function DeveloperToolsRow({ useDeveloperTools, setEnabled, t }:
       <div className={css.description}>{t('developerTools.description')}</div>
       {failed && <div role="alert">{t('developerTools.error')}</div>}
     </div>
-    <Switch checked={enabled} disabled={busy} label={t('developerTools.title')}
+    <Switch checked={enabled} loading={busy} label={t('developerTools.title')}
       onChange={(next) => {
         setFailed(false)
         setBusy(true)

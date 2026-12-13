@@ -72,7 +72,7 @@
   place-items: center;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 180ms cubic-bezier(.2, .8, .2, 1);
+  transition: opacity 100ms ease-out;
 }
 
 .progressIcon {

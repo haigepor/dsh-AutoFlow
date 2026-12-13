@@ -150,7 +150,7 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
           <Switch
             checked={state.enabled}
             label={t('subagentModelSelectionToggle')}
-            disabled={!state.writable || state.saving}
+            saving={state.saving} disabled={!state.writable}
             onChange={props.toggleEnabled}
           />
         </div>

@@ -32,7 +32,7 @@ export function UploadRow({ useUpload, useMutation, setEnabled, t }: PropsRuntim
       <div className={css.description}>{t('description')}</div>
     </div>
     <Switch checked={upload.value?.enabled === true} label={t('title')}
-      disabled={busy || upload.status !== 'ready' || !upload.writable}
+      loading={busy} disabled={upload.status !== 'ready' || !upload.writable}
       onChange={(enabled) => { void setEnabled(enabled) }} />
   </div>
 }

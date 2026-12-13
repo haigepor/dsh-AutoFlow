@@ -108,6 +108,17 @@ describe('Toast', () => {
     }
   })
 
+  it('stacks notifications from separate owners and releases the empty stack', () => {
+    const first = render(<Toast text="Saved" tone="success" onDone={vi.fn()} />)
+    const second = render(<Toast text="Failed" icon={<svg />} onDone={vi.fn()} />)
+    const stack = document.querySelector('[data-dsh-toast-stack]')!
+    expect(stack.querySelectorAll('[role="alert"]')).toHaveLength(2)
+    first.unmount()
+    expect(stack.textContent).toBe('Failed')
+    second.unmount()
+    expect(stack.isConnected).toBe(false)
+  })
+
   it('renders without an icon and cancels its timer on unmount', () => {
     vi.useFakeTimers()
     try {

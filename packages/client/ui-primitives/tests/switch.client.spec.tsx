@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
@@ -22,6 +22,29 @@ describe('Switch', () => {
     rerender(<Switch checked label="Toggle" onChange={onChange} />)
     fireEvent.click(screen.getByRole('switch'))
     expect(onChange).toHaveBeenCalledWith(false)
+  })
+
+  it('keeps progress on the activated switch while its group saves', () => {
+    vi.useFakeTimers()
+    try {
+      const group = (busy: boolean) => <>
+        <Switch checked={false} saving={busy} label="First" onChange={() => {}} />
+        <Switch checked saving={busy} label="Second" onChange={() => {}} />
+      </>
+      const view = render(group(false))
+      const first = screen.getByRole('switch', { name: 'First' })
+      fireEvent.click(first)
+      expect(first.dataset.loading).toBe('true')
+      view.rerender(group(true))
+      act(() => { vi.advanceTimersByTime(1000) })
+      expect(first.dataset.loading).toBe('true')
+      expect(screen.getByRole('switch', { name: 'Second' }).dataset.loading).toBe('false')
+      view.rerender(group(false))
+      act(() => { vi.advanceTimersByTime(1000) })
+      expect(first.dataset.loading).toBe('false')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('stays silent while disabled', () => {

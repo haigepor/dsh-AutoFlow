@@ -9,6 +9,29 @@ const HOLD_MS = 3000
 /** Fade duration. Must agree with the stylesheet's toast-fade duration. */
 const FADE_MS = 1000
 
+/** Each owner keeps its own timer and portal while sharing one top-center stack. */
+function useToastStack(anchored: boolean): HTMLElement | null {
+  const [host, setHost] = useState<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (anchored) return
+    let stack = document.querySelector<HTMLElement>('[data-dsh-toast-stack]')
+    if (stack === null) {
+      stack = document.createElement('div')
+      stack.className = css.stack ?? ''
+      stack.setAttribute('data-dsh-toast-stack', '')
+      document.body.append(stack)
+    }
+    const seat = document.createElement('div')
+    stack.append(seat)
+    setHost(seat)
+    return () => {
+      seat.remove()
+      if (!stack.childElementCount) stack.remove()
+    }
+  }, [anchored])
+  return anchored ? document.body : host
+}
+
 /**
  * Transient top-center banner: slides in, holds at full opacity, fades out,
  * then reports done so the owner can unmount it. Re-showing the same text
@@ -72,12 +95,15 @@ export function Toast({ text, icon, tone, anchor, holdMs = HOLD_MS, actions, onD
     window.addEventListener('resize', measure)
     return () => { window.removeEventListener('resize', measure) }
   }, [anchor])
+  const host = useToastStack(anchor != null)
+  if (host === null) return null
   return createPortal(
     <div
       className={css.toast}
+      data-anchored={anchor != null || undefined}
       role="alert"
       style={{
-        ...left === null ? {} : { left },
+        ...anchor == null || left === null ? {} : { left },
         '--dsh-toast-hold': `${String(holdMs)}ms`,
       } as CSSProperties}
     >
@@ -96,6 +122,6 @@ export function Toast({ text, icon, tone, anchor, holdMs = HOLD_MS, actions, onD
         ))}
       </span>
     </div>,
-    document.body,
+    host,
   )
 }
