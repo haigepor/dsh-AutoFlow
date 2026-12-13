@@ -1,16 +1,17 @@
 /** Composer branch entry and local Git actions, sharing Forge's checkout and changes view. */
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
-  Button, Checkbox, IconBranchOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconCloseOutlineRegular,
-  IconInfoOutlineRegular, IconSearchOutlineRegular, IconSparkleRegular, IconUploadOutlineRegular, IconWorkspaceTreeOutlineRegular,
+  Button, IconBranchOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconCloseOutlineRegular,
+  IconDeliverDocRegular, IconFilesDiffOutlineRegular, IconInfoOutlineRegular, IconRemoteConnectionOutlineRegular,
+  IconSearchOutlineRegular, IconSparkleRegular, IconUploadOutlineRegular, IconWorkspaceTreeOutlineRegular,
   Input, Menu, MenuItemButton,
   Modal, StateDot, TextArea, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { ForgeBranches, ForgeGitStatus, ForgeGitTarget } from '../types.ts'
+import type { ForgeBranches, ForgeGitFile, ForgeGitStatus, ForgeGitTarget } from '../types.ts'
 import type { NS, ForgePanelKey } from './locales.ts'
 import type { PanelSnapshot } from './source.ts'
 import { WorktreeToggle, type WorktreeToggleInjected } from './WorktreeToggle.tsx'
@@ -37,6 +38,38 @@ export interface GitBranchInjected {
 /** Standard Session and locale props plus the entry's own injection. */
 export type GitBranchProps = InjectFace<GitBranchInjected> & PropsLocale<typeof NS>
   & Pick<PropsRuntime<'conversation.composer.dock'>, 'useSession' | 'useAccess'>
+
+/** Split a repository-relative path into its base file name and parent directory. */
+function splitFilePath(path: string): { readonly name: string; readonly dir: string } {
+  const slash = path.lastIndexOf('/')
+  return slash === -1 ? { name: path, dir: '' } : { name: path.slice(slash + 1), dir: path.slice(0, slash) }
+}
+
+/** Resolve the localized status key for one changed file. */
+function statusKeyOf(file: ForgeGitFile): ForgePanelKey {
+  if (file.conflicted) return 'git.status.conflicted'
+  if (file.index === '?' && file.worktree === '?') return 'git.status.untracked'
+  if (file.index !== ' ' && file.worktree !== ' ') {
+    if (file.index === 'R') return 'git.status.renamed'
+    if (file.index === 'C') return 'git.status.copied'
+    return 'git.status.stagedAndModified'
+  }
+  const code = file.index === ' ' ? file.worktree : file.index
+  switch (code) {
+    case 'A': return 'git.status.added'
+    case 'D': return 'git.status.deleted'
+    case 'R': return 'git.status.renamed'
+    case 'C': return 'git.status.copied'
+    case '?': return 'git.status.untracked'
+    default: return 'git.status.modified'
+  }
+}
+
+/** Primary status token driving the status letter's semantic color. */
+function statusToneOf(file: ForgeGitFile): string {
+  if (file.conflicted) return 'conflicted'
+  return file.index === ' ' ? file.worktree : file.index
+}
 
 /**
  * Render the branch entry and Git dialog, or a checkout inspection failure entry.
@@ -67,8 +100,10 @@ export function GitBranch({
   const [remoteMenu, setRemoteMenu] = useState(false)
   const [branchList, setBranchList] = useState<RemoteResult<ForgeBranches> | null>(null)
   const [query, setQuery] = useState('')
+  const [fileQuery, setFileQuery] = useState('')
   const messageId = useId()
   const filesTitleId = useId()
+  const selectAllRef = useRef<HTMLInputElement | null>(null)
   const known = checkout?.state === 'ready'
   const readRevision = useRef(0)
   const reload = useCallback(async (signal: AbortSignal) => {
@@ -106,13 +141,32 @@ export function GitBranch({
     return () => { control.abort() }
   }, [branchMenu, branches])
 
+  const current = known && status?.root === checkout.checkout.root ? status : null
+  const trimmedFileQuery = fileQuery.trim().toLowerCase()
+  const visibleFiles = useMemo(() => {
+    if (current === null) return []
+    if (trimmedFileQuery === '') return current.files
+    return current.files.filter(file =>
+      file.path.toLowerCase().includes(trimmedFileQuery)
+      || (file.originalPath !== null && file.originalPath.toLowerCase().includes(trimmedFileQuery)))
+  }, [current, trimmedFileQuery])
+  const visibleSelectedCount = useMemo(
+    () => visibleFiles.reduce((count, file) => count + (selected.has(file.path) ? 1 : 0), 0),
+    [visibleFiles, selected],
+  )
+  const allVisibleSelected = visibleFiles.length > 0 && visibleSelectedCount === visibleFiles.length
+  const someVisibleSelected = visibleSelectedCount > 0 && visibleSelectedCount < visibleFiles.length
+
+  useEffect(() => {
+    if (selectAllRef.current !== null) selectAllRef.current.indeterminate = someVisibleSelected
+  }, [someVisibleSelected, allVisibleSelected, visibleFiles.length, open])
+
   if (checkout?.state === 'failed') return <Tooltip label={checkout.message} side="top" portal>
     <button type="button" className={css.trigger} aria-label={t('checkout.failed')} data-forge-git="" onClick={viewCheckout}>
       <IconInfoOutlineRegular size={14} /><span className={css.branch}>{t('checkout.failed')}</span>
     </button>
   </Tooltip>
   if (!known) return null
-  const current = status?.root === checkout.checkout.root ? status : null
   const name = current === null ? checkout.checkout.branch ?? checkout.checkout.commit ?? t('checkout.detached')
     : current.branch ?? current.head?.slice(0, 7) ?? t('checkout.detached')
   const entryLabel = t('git.entry', { branch: name })
@@ -131,6 +185,8 @@ export function GitBranch({
   const pushable = !locked && canPush && remote !== '' && current.branch !== null && current.head !== null
   const committable = !locked && canCommit && !conflicted && paths.length > 0 && message.trim() !== ''
   const switchReason = blocked ?? (current !== null && current.files.length > 0 ? t('git.dirtySwitch') : null)
+  const branchLabel = current?.branch ?? name
+  const branchTip = t('git.branchTip', { branch: branchLabel, reason: switchReason ?? t('git.switch') })
   const close = (): void => { setOpen(false); setBranchMenu(false); setRemoteMenu(false) }
   const run = async (work: () => Promise<void>, kind: 'write' | 'generate' = 'write'): Promise<void> => {
     if (pending || current === null) return
@@ -150,7 +206,7 @@ export function GitBranch({
     void run(async () => {
       const result = await commit(current, paths, message)
       if (!result.ok) { setError(t('git.failed', { message: result.error.message })); return }
-      setMessage(''); setSelected(new Set()); report('git.committed')
+      setMessage(''); setSelected(new Set()); setFileQuery(''); report('git.committed')
       if (!andPush) return
       const latest = await read(new AbortController().signal)
       if (!latest.ok) { setError(t('git.committedPushFailed')); return }
@@ -168,8 +224,27 @@ export function GitBranch({
       report('git.switched', { branch })
     })
   }
+  const toggleSelectAllVisible = (checked: boolean): void => {
+    setSelected((value) => {
+      const next = new Set(value)
+      for (const file of visibleFiles) {
+        if (checked) next.add(file.path)
+        else next.delete(file.path)
+      }
+      return next
+    })
+  }
   const title = t('git.title')
   const hasChanges = current !== null && current.files.length > 0
+  const isClean = current !== null && current.files.length === 0 && readError === null
+  const fileFilterActive = trimmedFileQuery !== ''
+  const trackingLabel = current !== null && current.upstream !== null && current.ahead !== null && current.behind !== null
+    ? t('git.tracking', { upstream: current.upstream, ahead: current.ahead, behind: current.behind }) : null
+  const charCount = Array.from(message).length
+  const filesHeadingText = fileFilterActive && current !== null
+    ? t('git.filesFiltered', { matched: visibleFiles.length, total: current.files.length })
+    : t('git.files', { count: current?.files.length ?? 0 })
+
   return <>
     <Tooltip label={entryTip} side="top" portal>
       <button type="button" className={css.trigger} aria-haspopup="dialog" aria-expanded={open}
@@ -180,23 +255,34 @@ export function GitBranch({
         <IconChevronDownOutlineRegular size={12} />
       </button>
     </Tooltip>
-    <Modal open={open} title={title} onClose={close} surface="opaque" headless className={clsx(css.dialog, hasChanges && css.withChanges)}>
+    <Modal open={open} title={title} onClose={close} surface="opaque" headless className={clsx(css.dialog, hasChanges && css.withChanges)}
+      onKeyDownCapture={(event) => {
+        if (event.key === 'Escape' && !branchMenu && !remoteMenu && fileQuery !== '') {
+          event.preventDefault()
+          event.stopPropagation()
+          setFileQuery('')
+        }
+      }}>
       <div className={css.body} data-forge-git-panel="" aria-busy={pending || loading}>
         <header className={css.header}>
           <h2>{title}</h2>
-          <Button size="sm" className={css.iconAction} aria-label={t('review.close')} icon={<IconCloseOutlineRegular size={16} />}
+          <Button size="sm" className={css.closeAction} aria-label={t('review.close')} icon={<IconCloseOutlineRegular size={18} />}
             onClick={close} />
         </header>
         <div className={css.content}>
           <div className={css.toolbar}>
             <Menu open={branchMenu} portal dense onClose={() => { setBranchMenu(false) }}
               className={css.branchMenu} listClassName={css.menu} anchor={(
-                <Tooltip label={switchReason ?? t('git.switch')} portal side="bottom">
-                  <button type="button" className={css.branchPicker} disabled={locked || !canSwitch || switchReason !== null}
-                    aria-label={t('git.switch')} aria-haspopup="menu" aria-expanded={branchMenu} onClick={() => { setBranchMenu(value => !value) }}>
-                    <IconBranchOutlineRegular size={14} />
-                    <span className={css.branch}>{current?.branch ?? name}</span><IconChevronDownOutlineRegular size={12} />
-                  </button>
+                <Tooltip label={branchTip} portal side="bottom">
+                  <span className={css.branchAnchor}>
+                    <button type="button" className={css.branchPicker} disabled={locked || !canSwitch || switchReason !== null}
+                      aria-label={t('git.switch')} aria-haspopup="menu" aria-expanded={branchMenu}
+                      onClick={() => { setBranchMenu(value => !value) }}>
+                      <IconBranchOutlineRegular size={14} />
+                      <span className={css.branch}>{branchLabel}</span>
+                      <IconChevronDownOutlineRegular size={12} />
+                    </button>
+                  </span>
                 </Tooltip>
               )}>
               <div className={css.search} data-forge-branch-search=""><Input className={clsx(css.searchInput)} icon={<IconSearchOutlineRegular size={14} />}
@@ -211,91 +297,163 @@ export function GitBranch({
                       </MenuItemButton>
                     ))}
             </Menu>
-            <Tooltip label={t('diff.refresh')} portal side="top">
-              <Button size="sm" variant="outline" className={css.iconAction} aria-label={t('diff.refresh')} disabled={pending || loading}
-                icon={<RefreshGlyph busy={loading} size={14} />} onClick={() => { void reload(new AbortController().signal) }} />
-            </Tooltip>
-            <Button size="sm" variant="outline" onClick={() => { close(); viewChanges() }}>{t('git.changes')}</Button>
+            {current !== null && current.upstream !== null && current.ahead !== null
+              && current.behind !== null && trackingLabel !== null && (
+              <Tooltip label={trackingLabel} portal side="bottom" openOnClick>
+                <button type="button" className={css.tracking} aria-label={trackingLabel}>
+                  <IconRemoteConnectionOutlineRegular size={14} />
+                  <span className={css.branch}>{current.upstream}</span>
+                  <span className={clsx(css.trackingCount, current.ahead > 0 && css.trackingAhead)}>↑{current.ahead}</span>
+                  <span className={css.trackingCount}>↓{current.behind}</span>
+                </button>
+              </Tooltip>
+            )}
+            <div className={css.tools}>
+              <Tooltip label={t('diff.refresh')} portal side="bottom">
+                <Button size="sm" className={css.iconAction} aria-label={t('diff.refresh')} disabled={pending || loading}
+                  icon={<RefreshGlyph busy={loading} size={15} />} onClick={() => { void reload(new AbortController().signal) }} />
+              </Tooltip>
+              <Button size="sm" variant="outline" className={css.viewChanges} icon={<IconFilesDiffOutlineRegular size={14} />}
+                onClick={() => { close(); viewChanges() }}>{t('git.changes')}</Button>
+            </div>
           </div>
           <WorktreeToggle usePanel={usePanel} {...worktree} showCurrentBranch={false} t={t} />
-          {current !== null && current.upstream !== null && current.ahead !== null && current.behind !== null && (
-            <Tooltip label={t('git.tracking', { upstream: current.upstream, ahead: current.ahead, behind: current.behind })}
-              portal side="top" openOnClick>
-              <button type="button" className={css.tracking}>{current.upstream} · ↑{current.ahead} ↓{current.behind}</button>
-            </Tooltip>
-          )}
           {blocked !== null && <p className={css.hint} role="status">{blocked}</p>}
           {readError !== null && <p className={css.error} role="alert">{t('git.statusFailed', { message: readError })}</p>}
           {error !== null && <p className={css.error} role="alert">{error}</p>}
+          {conflicted && <p className={css.error} role="alert">{t('git.conflict')}</p>}
           {current === null && loading && <div className={css.hint} role="status"><StateDot state="ongoing" /></div>}
-          {current !== null && (hasChanges ? <div className={css.workbench}>
-            <section className={css.changes} aria-labelledby={filesTitleId}>
-              <div className={css.sectionBar}>
-                <div className={css.counts}>
-                  <h3 id={filesTitleId}>{t('git.files', { count: current.files.length })}</h3>
-                  <span className={css.hint} aria-live="polite">{t('git.selected', { count: paths.length })}</span>
+          {hasChanges && (
+            <div className={css.workbench}>
+              <section className={css.changes} aria-labelledby={filesTitleId}>
+                <div className={css.sectionBar}>
+                  <Tooltip label={t('git.selectAllFilteredHint')} disabled={!fileFilterActive} portal side="top">
+                    <label className={css.selectAll} data-disabled={(pending || visibleFiles.length === 0) || undefined}>
+                      <input
+                        ref={selectAllRef}
+                        type="checkbox"
+                        className={css.checkbox}
+                        aria-label={t(fileFilterActive ? 'git.selectAllVisible' : 'git.selectAll')}
+                        checked={allVisibleSelected}
+                        disabled={pending || visibleFiles.length === 0}
+                        onChange={(event) => { toggleSelectAllVisible(event.target.checked) }}
+                      />
+                      <h3 id={filesTitleId} className={css.sectionTitle}>{filesHeadingText}</h3>
+                    </label>
+                  </Tooltip>
+                  <span className={css.selectedCount} aria-live="polite">{t('git.selected', { count: paths.length })}</span>
+                  <label className={css.fileFilter}>
+                    <IconSearchOutlineRegular size={14} />
+                    <input
+                      type="search"
+                      className={css.fileFilterInput}
+                      aria-label={t('git.filterFiles')}
+                      placeholder={t('git.filterFiles')}
+                      value={fileQuery}
+                      onChange={(event) => { setFileQuery(event.target.value) }}
+                    />
+                  </label>
                 </div>
-                <Checkbox label={t('git.selectAll')} disabled={pending} checked={paths.length === current.files.length}
-                  onChange={(checked) => { setSelected(new Set(checked ? current.files.map(file => file.path) : [])) }} />
-              </div>
-              <ul className={css.files} role="list" data-forge-git-files="">{current.files.map(file => (
-                <li key={file.path} className={css.file} data-selected={selected.has(file.path) || undefined}>
-                  <Checkbox className={css.fileCheck} label={file.originalPath === null ? file.path : `${file.originalPath} → ${file.path}`}
-                    checked={selected.has(file.path)} disabled={pending} onChange={(checked) => {
-                      setSelected((value) => {
-                        const next = new Set(value)
-                        if (checked) next.add(file.path)
-                        else next.delete(file.path)
-                        return next
-                      })
-                    }} />
-                  <code className={css.fileStatus}
-                    data-change={file.conflicted ? 'conflicted' : file.index === ' ' ? file.worktree : file.index}>{file.index}{file.worktree}</code>
-                </li>
-              ))}</ul>
-              {conflicted && <p className={css.conflict} role="status">{t('git.conflict')}</p>}
-            </section>
-            <section className={css.commitForm} aria-labelledby={`${messageId}-label`}>
-              <div className={css.messageHeading}>
-                <label id={`${messageId}-label`} htmlFor={messageId}>{t('git.message')}</label>
-                <Tooltip label={`${t('git.generateHint')}\n${t('git.selectionHint')}`} portal side="top" openOnClick>
-                  <Button size="sm" className={css.iconAction} aria-label={t('git.info')} icon={<IconInfoOutlineRegular size={14} />} />
-                </Tooltip>
-              </div>
-              <TextArea id={messageId} className={css.message} value={message} rows={4} disabled={pending}
-                placeholder={t('git.messagePlaceholder')} onChange={(event) => { setMessage(event.target.value) }} />
-              <Button size="sm" variant="outline" className={css.generate} icon={<IconSparkleRegular size={14} />}
-                disabled={pending || running || loading || readError !== null || !canGenerate || paths.length === 0}
-                onClick={() => { void run(async () => {
-                  const result = await generate(current, paths)
-                  if (result.ok) setMessage(result.value)
-                  else setError(t('git.generateFailed', { message: result.error.message }))
-                }, 'generate') }}>{t(operation === 'generate' ? 'git.generating' : 'git.generate')}</Button>
-            </section>
-          </div> : <div className={css.clean} role="status">
-            <IconCheckOutlineRegular size={18} /><span>{t('git.clean')}</span>
-          </div>)}
+                <ul className={css.files} role="list" data-forge-git-files="">
+                  {visibleFiles.length === 0
+                    ? <li className={css.noMatch} role="status">{t('git.noMatchingFiles')}</li>
+                    : visibleFiles.map((file) => {
+                      const isSelected = selected.has(file.path)
+                      const { name: fileName, dir } = splitFilePath(file.path)
+                      const fullPath = file.originalPath === null ? file.path : `${file.originalPath} → ${file.path}`
+                      const dirDisplay = file.originalPath === null ? dir
+                        : dir === '' ? file.originalPath : `${file.originalPath} → ${dir}`
+                      const fileTip = t('git.fileTip', { path: fullPath, status: t(statusKeyOf(file)) })
+                      return (
+                        <li key={file.path} className={css.fileItem}>
+                          <Tooltip label={fileTip} portal side="top" delayMs={350} focusDelayMs={80}>
+                            <label className={css.file} data-selected={isSelected || undefined}>
+                              <input
+                                type="checkbox"
+                                className={css.checkbox}
+                                aria-label={fullPath}
+                                checked={isSelected}
+                                disabled={pending}
+                                onChange={(event) => {
+                                  const checked = event.target.checked
+                                  setSelected((value) => {
+                                    const next = new Set(value)
+                                    if (checked) next.add(file.path)
+                                    else next.delete(file.path)
+                                    return next
+                                  })
+                                }}
+                              />
+                              <span className={css.fileIcon} aria-hidden="true"><IconDeliverDocRegular size={14} /></span>
+                              <span className={css.fileName}>{fileName}</span>
+                              <span className={css.fileDir}>{dirDisplay !== '' && <bdi className={css.fileDirText}>{dirDisplay}</bdi>}</span>
+                              <code className={css.fileStatus} data-change={statusToneOf(file)}>{file.index}{file.worktree}</code>
+                            </label>
+                          </Tooltip>
+                        </li>
+                      )
+                    })}
+                </ul>
+              </section>
+              <section className={css.commitForm} aria-labelledby={`${messageId}-label`}>
+                <div className={css.messageHeading}>
+                  <label id={`${messageId}-label`} className={css.messageLabel} htmlFor={messageId}>{t('git.message')}</label>
+                  <Tooltip label={`${t('git.generateHint')}\n${t('git.selectionHint')}`} portal side="top" openOnClick>
+                    <Button size="sm" className={css.infoAction} aria-label={t('git.info')} icon={<IconInfoOutlineRegular size={14} />} />
+                  </Tooltip>
+                  <Button size="sm" variant="outline" className={css.generate} icon={<IconSparkleRegular size={14} />}
+                    disabled={pending || running || loading || readError !== null || !canGenerate || paths.length === 0}
+                    onClick={() => { void run(async () => {
+                      const result = await generate(current, paths)
+                      if (result.ok) setMessage(result.value)
+                      else setError(t('git.generateFailed', { message: result.error.message }))
+                    }, 'generate') }}>{t(operation === 'generate' ? 'git.generating' : 'git.generate')}</Button>
+                </div>
+                <div className={css.editor}>
+                  <TextArea id={messageId} className={css.message} value={message} rows={4} disabled={pending}
+                    placeholder={t('git.messagePlaceholder')} onChange={(event) => { setMessage(event.target.value) }} />
+                  <div className={css.editBottom}>
+                    <IconBranchOutlineRegular size={14} />
+                    <span className={css.destination}>{branchLabel}</span>
+                    <span className={css.charCount}>{t('git.chars', { count: charCount })}</span>
+                  </div>
+                </div>
+              </section>
+            </div>
+          )}
+          {isClean && (
+            <div className={css.clean} role="status">
+              <IconCheckOutlineRegular size={18} /><span>{t('git.clean')}</span>
+            </div>
+          )}
         </div>
         {current !== null && (
           <div className={css.footer}>
-            <div className={css.toolbar}>
+            <div className={css.footerStart}>
               {remote === '' ? <span className={css.hint}>{t('git.noRemote')}</span> : <Menu
                 open={remoteMenu} portal dense onClose={() => { setRemoteMenu(false) }} anchor={(
-                  <Button size="sm" variant="outline" disabled={pending} aria-haspopup="menu" aria-expanded={remoteMenu}
-                    onClick={() => { setRemoteMenu(value => !value) }}>{t('git.remote', { remote })}</Button>
+                  <button type="button" className={css.remoteTrigger} disabled={pending} aria-haspopup="menu" aria-expanded={remoteMenu}
+                    onClick={() => { setRemoteMenu(value => !value) }}>
+                    <IconRemoteConnectionOutlineRegular size={14} />
+                    <span>{t('git.remote', { remote })}</span>
+                    <IconChevronDownOutlineRegular size={12} />
+                  </button>
                 )}>{current.remotes.map(candidate => <MenuItemButton key={candidate} current={remote === candidate}
                   onSelect={() => { setChosenRemote(candidate); setRemoteMenu(false) }}>{candidate}</MenuItemButton>)}</Menu>}
-              <Button size="sm" variant="outline" icon={<IconUploadOutlineRegular size={14} />} disabled={!pushable} onClick={() => { void run(async () => {
-                const result = await push(current, remote)
-                if (result.ok) report('git.pushed'); else setError(t('git.failed', { message: result.error.message }))
-              }) }}>{t('git.push')}</Button>
+              <Button size="sm" variant="outline" className={css.footerButton} icon={<IconUploadOutlineRegular size={14} />}
+                disabled={!pushable} onClick={() => { void run(async () => {
+                  const result = await push(current, remote)
+                  if (result.ok) report('git.pushed'); else setError(t('git.failed', { message: result.error.message }))
+                }) }}>{t('git.push')}</Button>
             </div>
             {hasChanges && <div className={css.actions}>
               {pending && <StateDot state="ongoing" />}
-              <Button size="sm" variant={remote === '' ? 'primary' : 'outline'} disabled={!committable}
+              <Button size="sm" variant={remote === '' ? 'primary' : 'outline'} className={css.footerButton} disabled={!committable}
                 onClick={() => { commitSelected(false) }}>{t('git.commit')}</Button>
-              <Button size="sm" variant="primary" disabled={!committable || !canPush || remote === '' || current.branch === null}
-                onClick={() => { commitSelected(true) }}>{t('git.commitPush')}</Button>
+              {remote !== '' && (
+                <Button size="sm" variant="primary" className={css.footerButton} disabled={!committable || !canPush || current.branch === null}
+                  onClick={() => { commitSelected(true) }}>{t('git.commitPush')}</Button>
+              )}
             </div>}
           </div>
         )}

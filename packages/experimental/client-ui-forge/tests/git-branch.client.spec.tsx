@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** User control of generated commit drafts, selected-file commits, and write restrictions. */
+/** User control of generated commit drafts, selected-file commits, file filtering, and write restrictions. */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -38,8 +38,11 @@ async function fixture(status = STATUS, running = false) {
   } satisfies GitBranchProps
   render(<GitBranch {...props} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Git branch: main' }))
-  if (status.files.length > 0) await screen.findByRole('checkbox', { name: 'tracked.txt' })
-  else await screen.findByText(en['git.clean'])
+  if (status.files.length > 0) {
+    const first = status.files[0]!
+    const label = first.originalPath === null ? first.path : `${first.originalPath} → ${first.path}`
+    await screen.findByRole('checkbox', { name: label })
+  } else await screen.findByText(en['git.clean'])
   await waitFor(() => { expect(screen.getByRole('button', { name: en['diff.refresh'] }).hasAttribute('disabled')).toBe(false) })
   return { ...props, panel }
 }
@@ -103,6 +106,7 @@ it('generates an editable draft for selected files and waits for the user to com
   expect(f.commit).not.toHaveBeenCalled()
   expect(f.push).not.toHaveBeenCalled()
   fireEvent.change(message, { target: { value: 'My edited message' } })
+  expect(screen.getByText('17 chars')).toBeTruthy()
   await waitFor(() => { expect(screen.getByRole('button', { name: en['git.commit'] }).hasAttribute('disabled')).toBe(false) })
   fireEvent.click(screen.getByRole('button', { name: en['git.commit'] }))
   await waitFor(() => { expect(f.commit).toHaveBeenCalledWith(STATUS, ['tracked.txt'], 'My edited message') })
@@ -129,4 +133,113 @@ it.each([['read-only', false], [null, true]] as const)('blocks Git writes with b
   expect(screen.getByRole('button', { name: en['git.push'] })).toHaveProperty('disabled', true)
   expect(screen.getByRole('button', { name: en['git.switch'] })).toHaveProperty('disabled', true)
   expect(f.commit).not.toHaveBeenCalled()
+})
+
+it('filters files independently of selection, updates indeterminate select-all, and commits hidden selections', async () => {
+  const status: ForgeGitStatus = {
+    ...STATUS,
+    files: [
+      { path: 'packages/a/index.ts', originalPath: null, index: 'M', worktree: 'M', conflicted: false },
+      { path: 'packages/b/index.ts', originalPath: null, index: 'A', worktree: ' ', conflicted: false },
+      { path: 'src/ui/ChangesTab.tsx', originalPath: 'src/ui/LocalChanges.tsx', index: 'R', worktree: ' ', conflicted: false },
+      { path: 'README.md', originalPath: null, index: '?', worktree: '?', conflicted: false },
+    ],
+  }
+  const f = await fixture(status)
+  const selectAll = screen.getByRole('checkbox', { name: en['git.selectAll'] }) as HTMLInputElement
+  expect(selectAll.checked).toBe(false)
+  expect(selectAll.indeterminate).toBe(false)
+
+  // Select a file that will be hidden once filtered.
+  fireEvent.click(screen.getByRole('checkbox', { name: 'README.md' }))
+  expect(selectAll.checked).toBe(false)
+  expect(selectAll.indeterminate).toBe(true)
+  expect(screen.getByText('1 selected')).toBeTruthy()
+
+  // Filter matches renamed file by its previous path.
+  const filter = screen.getByRole('searchbox', { name: en['git.filterFiles'] })
+  fireEvent.change(filter, { target: { value: 'LocalChanges' } })
+  expect(screen.getByText('1 / 4 items')).toBeTruthy()
+  expect(screen.getByRole('checkbox', { name: 'src/ui/LocalChanges.tsx → src/ui/ChangesTab.tsx' })).toBeTruthy()
+  expect(screen.queryByRole('checkbox', { name: 'README.md' })).toBeNull()
+
+  // Filtered select-all only toggles visible rows and preserves hidden selections.
+  const selectAllVisible = screen.getByRole('checkbox', { name: en['git.selectAllVisible'] }) as HTMLInputElement
+  expect(selectAllVisible.checked).toBe(false)
+  expect(selectAllVisible.indeterminate).toBe(false)
+  fireEvent.click(selectAllVisible)
+  expect(selectAllVisible.checked).toBe(true)
+  expect(screen.getByText('2 selected')).toBeTruthy()
+
+  // Committing includes both the hidden and visible selected files in status order.
+  fireEvent.change(screen.getByRole('textbox', { name: en['git.message'] }), { target: { value: 'Commit filtered + hidden' } })
+  fireEvent.click(screen.getByRole('button', { name: en['git.commit'] }))
+  await waitFor(() => {
+    expect(f.commit).toHaveBeenCalledWith(status, ['src/ui/ChangesTab.tsx', 'README.md'], 'Commit filtered + hidden')
+  })
+})
+
+it('disables select-all when filter has no matches and clears filter on Escape before closing', async () => {
+  await fixture({
+    ...STATUS,
+    files: [
+      { path: 'src/a.ts', originalPath: null, index: ' ', worktree: 'M', conflicted: false },
+      { path: 'src/b.ts', originalPath: null, index: 'D', worktree: ' ', conflicted: false },
+    ],
+  })
+  const filter = screen.getByRole('searchbox', { name: en['git.filterFiles'] })
+  fireEvent.change(filter, { target: { value: 'nonexistent-xyz' } })
+  expect(screen.getByText(en['git.noMatchingFiles'])).toBeTruthy()
+  expect(screen.getByRole('checkbox', { name: en['git.selectAllVisible'] })).toHaveProperty('disabled', true)
+
+  // First Escape clears filter without closing the dialog.
+  fireEvent.keyDown(filter, { key: 'Escape' })
+  expect(filter).toHaveProperty('value', '')
+  expect(screen.getByRole('dialog', { name: en['git.title'] })).toBeTruthy()
+  expect(screen.getByRole('checkbox', { name: 'src/a.ts' })).toBeTruthy()
+})
+
+it('blocks commit when conflicts exist, hides commit-and-push without remotes, and keeps independent push working', async () => {
+  const conflictedStatus: ForgeGitStatus = {
+    ...STATUS,
+    remotes: [],
+    files: [
+      { path: 'src/conflict.ts', originalPath: null, index: 'U', worktree: 'U', conflicted: true },
+    ],
+  }
+  await fixture(conflictedStatus)
+  expect(screen.getByRole('alert').textContent).toContain(en['git.conflict'])
+  expect(screen.getByText(en['git.noRemote'])).toBeTruthy()
+  expect(screen.queryByRole('button', { name: en['git.commitPush'] })).toBeNull()
+  expect(screen.getByRole('button', { name: en['git.push'] })).toHaveProperty('disabled', true)
+  fireEvent.click(screen.getByRole('checkbox', { name: 'src/conflict.ts' }))
+  fireEvent.change(screen.getByRole('textbox', { name: en['git.message'] }), { target: { value: 'Blocked by conflict' } })
+  expect(screen.getByRole('button', { name: en['git.commit'] })).toHaveProperty('disabled', true)
+})
+
+it('separates upstream tracking from push remote and allows independent push without selecting files', async () => {
+  const status: ForgeGitStatus = {
+    ...STATUS,
+    upstream: 'origin/main',
+    ahead: 3,
+    behind: 1,
+    remotes: ['origin', 'upstream'],
+  }
+  const f = await fixture(status)
+  expect(screen.getByRole('button', { name: /origin\/main/ })).toBeTruthy()
+  // Switch push remote without altering upstream tracking text.
+  fireEvent.click(screen.getByRole('button', { name: 'Push to origin' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'upstream' }))
+  expect(screen.getByRole('button', { name: /origin\/main/ })).toBeTruthy()
+  // Push without selecting any file.
+  fireEvent.click(screen.getByRole('button', { name: en['git.push'] }))
+  await waitFor(() => { expect(f.push).toHaveBeenCalledWith(status, 'upstream') })
+})
+
+it('never presents a status read failure as a clean working tree', async () => {
+  const f = await fixture({ ...STATUS, files: [] })
+  f.read.mockResolvedValueOnce({ ok: false, error: new RemoteError('forgePanel/git-failed', 'git died', {}) })
+  fireEvent.click(screen.getByRole('button', { name: en['diff.refresh'] }))
+  await screen.findByRole('alert')
+  expect(screen.queryByText(en['git.clean'])).toBeNull()
 })

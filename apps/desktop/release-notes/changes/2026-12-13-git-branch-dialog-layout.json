@@ -1,0 +1,8 @@
+{
+  "id": "git-branch-dialog-layout",
+  "category": "improvements",
+  "text": {
+    "en": "The Git branches and changes dialog uses a balanced two-column layout with per-path file filtering, clear spacing between selected rows, inline upstream counts, and character count feedback.",
+    "zh-CN": "重构「Git 分支与改动」弹窗为 3:2 双栏布局，支持按路径筛选变更、清晰的选中行间距、同行上游跟踪计数以及提交说明字数统计。"
+  }
+}
