@@ -183,7 +183,11 @@ export function TeamBoard({ sessionId, useProjection, useStore, actions, renderF
 export function TeamProgress({ useProjection, t }: TeamProgressProps) {
   const team = useProjection('agentTeam')
   if (!team?.enabled) return null
-  const progress = progressLabel(visibleTasks(team), t)
-  if (progress === '') return null
-  return <span className={css.progress}>{progress}</span>
+  const tasks = visibleTasks(team)
+  if (tasks.length === 0) return null
+  const summary = progressLabel(tasks, t)
+  const completed = tasks.filter(task => task.status === 'completed').length
+  return <Tooltip label={summary} delayMs={500} portal>
+    <span className={css.progress} aria-label={summary}>{completed}/{tasks.length}</span>
+  </Tooltip>
 }

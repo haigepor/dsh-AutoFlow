@@ -13,7 +13,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { hasClass, installAssembledBootEnv, mountAssembledApp, REFRESHING_GOLDEN } from './assembled-boot.ts'
 
 const EXPECTED = join(process.cwd(), 'apps/web/tests/expected/todo-row/parallel-plan.expected.txt')
@@ -42,6 +42,11 @@ function todoShape(row: Element, panel: Element): string {
 
 describe('assembled todo surfaces', () => {
   it('renders the parallel plan as a row summary, a separate active count, and the dock plan strip', async () => {
+    // jsdom has no layout engine. Supply a positive docking probe, as in a wide Conversation.
+    vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }))
+    using geometry = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-session-panel-probe') ? new DOMRect(0, 0, 1, 1) : Element.prototype.getBoundingClientRect.call(this)
+    })
     mountAssembledApp()
 
     const tree = await screen.findByRole('tree', { name: 'Sessions' }, { timeout: 10_000 })
@@ -53,15 +58,14 @@ describe('assembled todo surfaces', () => {
       expect(found).not.toBeNull()
       return found!
     }, { timeout: 10_000 })
-    // The panel is the standing plan the turn's `todo/write` event feeds; it
-    // mounts above the composer, outside the row, and starts collapsed — its
-    // list only exists once expanded.
+    // The plan precedes the plugin sections. Its list mounts only on expansion.
     const panel = await screen.findByTestId('todo-panel', undefined, { timeout: 10_000 })
+    expect(geometry).toHaveBeenCalled()
     const toggle = panel.querySelector('button[aria-expanded]')
     if (toggle === null) throw new Error('the plan strip must expose its expand toggle')
     if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
 
-    const shape = todoShape(row, panel)
+    const shape = `${todoShape(row, panel)}\n`
     if (REFRESHING_GOLDEN) {
       mkdirSync(dirname(EXPECTED), { recursive: true })
       writeFileSync(EXPECTED, shape)

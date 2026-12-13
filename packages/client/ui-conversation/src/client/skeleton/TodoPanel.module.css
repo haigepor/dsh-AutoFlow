@@ -1,98 +1,17 @@
-.root {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  margin: 0;
-}
-
-.header {
-  display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 10px 6px 8px;
-}
-
-.lead {
-  width: 16px;
-  height: 20px;
-  display: grid;
-  flex: none;
-  place-items: center;
-  color: var(--dsw-alias-label-tertiary);
-}
-
-.title {
-  flex: none;
-  font-size: 13px;
-  line-height: 20px;
-  font-weight: 500;
-  color: var(--dsw-alias-label-primary);
-}
-
 .progress {
-  margin-inline-start: auto;
-  min-width: 0;
-  font-size: 12px;
-  line-height: 20px;
-  font-weight: 400;
-  color: var(--dsw-alias-label-tertiary);
-  overflow-wrap: anywhere;
+  font: var(--dsw-font-xxs-12);
   font-variant-numeric: tabular-nums;
-}
-
-.list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  margin: 0;
-  padding: 0 6px 6px;
-  list-style: none;
-}
-
-.item {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  min-width: 0;
-  font-size: 13px;
-  line-height: 20px;
   color: var(--dsw-alias-label-secondary);
 }
 
-.glyph {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 16px;
-  height: 20px;
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.content {
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
+.list [tabindex]:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+  border-radius: var(--panel-corner);
 }
-
-.meter {
-  appearance: none;
-  height: 4px;
-  margin: 0 6px 8px;
-  width: calc(100% - 12px);
-  border: 0;
-  border-radius: 4px;
-  overflow: hidden;
-  background: var(--dsw-alias-border-l2);
-  accent-color: var(--dsw-alias-state-business-primary);
-}
-
-.meter::-webkit-progress-bar { background: transparent; }
-.meter::-webkit-progress-value { background: var(--dsw-alias-state-business-primary); }
-.meter::-moz-progress-bar { background: var(--dsw-alias-state-business-primary); }
-
-.item[data-status="in_progress"] {
-  color: var(--dsw-alias-label-primary);
-  font-weight: 500;
-}
-
-.item[data-status="completed"] { color: var(--dsw-alias-label-tertiary); }

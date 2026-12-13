@@ -1,3 +1,4 @@
+import { useId, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // The domain's client-namespace pure-type outlet: one import edge delivers
@@ -6,7 +7,7 @@ import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots
 // free of host value imports, so no host Context merge enters this program.
 import type { TodoItem } from '@deepseek-ai/dsh-tool-todo/client'
 import {
-  IconChecklistOutlineRegular, StateDot,
+  IconChecklistOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, StateDot, Tooltip,
   type StateDotState,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { NS } from '../locales.ts'
@@ -59,25 +60,40 @@ function progressLabel(todos: readonly TodoItem[], done: number, t: TodoPanelPro
 }
 
 export function TodoPanel({ todos, t }: TodoPanelProps) {
-  if (todos.length === 0) return null
-  const done = todos.filter(item => item.status === 'completed').length
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  const remaining = todos.filter(item => item.status !== 'completed')
+  const current = remaining.find(item => item.status === 'in_progress') ?? remaining[0]
+  if (!current) return null
+  const done = todos.length - remaining.length
   const summary = progressLabel(todos, done, t)
-
+  const Chevron = open ? IconChevronDownOutlineRegular : IconChevronRightOutlineRegular
   return (
-    <section className={css.root} data-testid="todo-panel" aria-label={t('todo.title')}>
-      <div className={css.header}>
-        <span className={css.lead} aria-hidden><IconChecklistOutlineRegular /></span>
-        <span className={css.title}>{t('todo.title')}</span>
-        <span className={css.progress} title={summary}>{done}/{todos.length}</span>
-      </div>
-      <progress className={css.meter} value={done} max={todos.length} aria-label={summary} />
-      <ul className={css.list}>
-        {todos.map(item => (
-          <li key={item.content} className={css.item} data-status={item.status}>
-            <span className={css.glyph} role="img" aria-label={statusLabel(item.status, t)}>
-              <StateDot state={statusDotState(item.status)} />
+    <section data-testid="todo-panel" aria-label={t('todo.title')}>
+      <div data-session-panel-row="">
+        <Tooltip label={open ? summary : current.content} delayMs={500} portal>
+          <button type="button" data-row-part="body" aria-expanded={open} aria-controls={id}
+            aria-description={summary} onClick={() => { setOpen(value => !value) }}>
+            <span data-row-part="icon" data-panel-symbol="" aria-hidden="true">
+              <IconChecklistOutlineRegular size={16} />
+              <Chevron size={16} />
             </span>
-            <span className={css.content}>{item.content}</span>
+            <span data-row-part="content">{open ? t('todo.title') : current.content}</span>
+          </button>
+        </Tooltip>
+        <span data-row-part="trailing" className={css.progress}>{done}/{todos.length}</span>
+      </div>
+      <ul className={css.list} id={id} hidden={!open}>
+        {open && remaining.map(item => (
+          <li key={item.content} data-session-panel-row="" data-status={item.status}>
+            <Tooltip label={item.content} delayMs={500} portal>
+              <span data-row-part="body" tabIndex={0}>
+                <span data-row-part="icon" role="img" aria-label={statusLabel(item.status, t)}>
+                  <StateDot state={statusDotState(item.status)} />
+                </span>
+                <span data-row-part="content">{item.content}</span>
+              </span>
+            </Tooltip>
           </li>
         ))}
       </ul>

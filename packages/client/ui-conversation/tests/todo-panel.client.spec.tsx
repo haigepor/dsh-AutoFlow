@@ -35,14 +35,14 @@ describe('TodoPanel', () => {
     expect(container.innerHTML).toBe('')
   })
 
-  it('shows its named region, status summary, and task list together', () => {
+  it('shows the current step and the progress of the full plan', () => {
     render(<TodoPanel todos={LIST} t={t} />)
     expect(screen.getByRole('region', { name: '任务' })).toBeTruthy()
-    expect(screen.getByRole('progressbar', { name: '1 已完成 · 1 进行中 · 1 待处理' })).toBeTruthy()
+    expect(screen.getByRole('button').getAttribute('aria-description')).toBe('1 已完成 · 1 进行中 · 1 待处理')
     expect(screen.getByText('1/3')).toBeTruthy()
-    expect(screen.getByRole('progressbar').getAttribute('max')).toBe('3')
-    expect(screen.getByRole('list')).toBeTruthy()
-    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByRole('list')).toBeNull()
+    expect(screen.getByRole('button').textContent).toBe('写组件')
+    expect(screen.getByRole('button').getAttribute('aria-expanded')).toBe('false')
   })
 
   it('omits the completed segment while nothing is done yet', () => {
@@ -50,43 +50,44 @@ describe('TodoPanel', () => {
       { content: '写组件', status: 'in_progress' },
       { content: '补测试', status: 'pending' },
     ]} t={t} />)
-    expect(screen.getByRole('progressbar', { name: '1 进行中 · 1 待处理' })).toBeTruthy()
+    expect(screen.getByRole('button').getAttribute('aria-description')).toBe('1 进行中 · 1 待处理')
     expect(screen.queryByText(/已完成/)).toBeNull()
   })
 
-  it('shows one row per item with its status glyph', () => {
+  it('expands to one row per unfinished item with its status glyph', () => {
     render(<TodoPanel todos={LIST} t={t} />)
+    fireEvent.click(screen.getByRole('button'))
     const items = screen.getAllByRole('listitem')
-    expect(items.map(li => li.getAttribute('data-status'))).toEqual(['completed', 'in_progress', 'pending'])
-    expect(screen.getByText('搭骨架')).toBeTruthy()
+    expect(items.map(li => li.getAttribute('data-status'))).toEqual(['in_progress', 'pending'])
+    expect(screen.queryByText('搭骨架')).toBeNull()
     expect(screen.getByText('写组件')).toBeTruthy()
     expect(items.map(li => li.querySelector('[data-state]')?.getAttribute('data-state')))
-      .toEqual(['done', 'ongoing', 'idle'])
+      .toEqual(['ongoing', 'idle'])
     expect(screen.getAllByRole('img').map(node => node.getAttribute('aria-label')))
-      .toEqual(['已完成', '进行中', '待处理'])
+      .toEqual(['进行中', '待处理'])
   })
 
   it('keeps long task content available in full', () => {
     const content = 'A long task description with full implementation details '.repeat(12)
     render(<TodoPanel todos={[{ content, status: 'pending' }]} t={t} />)
+    expect(screen.getByRole('button').textContent).toBe(content)
+    fireEvent.click(screen.getByRole('button'))
     expect(screen.getByRole('listitem').textContent).toBe(content)
-    expect(screen.queryByRole('button')).toBeNull()
   })
 
   it('marks every parallel active item, and counts them all in the header', () => {
     render(<TodoPanel todos={PARALLEL} t={t} />)
+    fireEvent.click(screen.getByRole('button'))
     const statuses = screen.getAllByRole('listitem').map(li => li.getAttribute('data-status'))
     expect(statuses.filter(s => s === 'in_progress')).toHaveLength(3)
     expect(screen.getByText('跑后台构建')).toBeTruthy()
     expect(screen.getByText('读源码')).toBeTruthy()
-    expect(screen.getByRole('progressbar', { name: '1 已完成 · 3 进行中 · 1 待处理' })).toBeTruthy()
+    expect(screen.getByRole('button').getAttribute('aria-description')).toBe('1 已完成 · 3 进行中 · 1 待处理')
   })
 
-  it('an all-completed list shows the done count alone', () => {
+  it('removes the entire plan after completion', () => {
     render(<TodoPanel todos={[{ content: '都完了', status: 'completed' }]} t={t} />)
-    expect(screen.getByText('都完了')).toBeTruthy()
-    expect(screen.getByRole('progressbar', { name: '1 已完成' })).toBeTruthy()
-    expect(screen.queryByText(/进行中|待处理/)).toBeNull()
+    expect(screen.queryByTestId('todo-panel')).toBeNull()
   })
 
   it('delegates Escape to the containing rail', () => {
@@ -94,7 +95,7 @@ describe('TodoPanel', () => {
     render(<div onKeyDown={onKeyDown}><TodoPanel todos={LIST} t={t} /></div>)
     fireEvent.keyDown(screen.getByRole('region', { name: '任务' }), { key: 'Escape' })
     expect(onKeyDown).toHaveBeenCalledOnce()
-    expect(screen.getAllByRole('listitem')).toHaveLength(3)
+    expect(screen.getByRole('button').getAttribute('aria-expanded')).toBe('false')
   })
 })
 
@@ -111,7 +112,7 @@ describe('TodoDock', () => {
     render(<TodoDock {...dockProps(store)} />)
     expect(screen.queryByTestId('todo-panel')).toBeNull()
     act(() => { store.set({ value: LIST }) })
-    expect(screen.getByRole('progressbar', { name: '1 已完成 · 1 进行中 · 1 待处理' })).toBeTruthy()
+    expect(screen.getByRole('button').getAttribute('aria-description')).toBe('1 已完成 · 1 进行中 · 1 待处理')
     act(() => { store.set({ value: null }) })
     expect(screen.queryByTestId('todo-panel')).toBeNull()
   })

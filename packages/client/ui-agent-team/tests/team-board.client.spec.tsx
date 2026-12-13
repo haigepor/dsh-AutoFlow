@@ -206,9 +206,7 @@ describe('TeamBoard', () => {
     ] } })
     render(<TeamBoard {...b.props} />)
     expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Active third', 'Pending first', 'Completed second'])
-    expect(progressText(b.props)).toBe([
-      b.props.t('progress.completed', { count: 1 }), b.props.t('progress.active', { count: 1 }), b.props.t('progress.pending', { count: 1 }),
-    ].join('\u2002·\u2002'))
+    expect(progressText(b.props)).toBe('1/3')
     expect(screen.queryByText('Deleted task')).toBeNull()
     expect(row('Pending first').querySelector('[data-state="idle"]')).toBeTruthy()
     expect(row('Completed second').querySelector('[data-state="done"]')).toBeTruthy()
@@ -254,9 +252,7 @@ describe('TeamBoard', () => {
     fireEvent.click(fold() as HTMLElement)
     expect(shownTasks()).toHaveLength(5)
     // The progress beside the title counts every task, shown or held back.
-    expect(progressText(b.props)).toBe([
-      b.props.t('progress.completed', { count: 2 }), b.props.t('progress.active', { count: 1 }), b.props.t('progress.pending', { count: 4 }),
-    ].join('\u2002·\u2002'))
+    expect(progressText(b.props)).toBe('2/7')
   })
 
   it('keeps the fold in the Session store while the section is unmounted', () => {
@@ -424,7 +420,7 @@ describe('TeamBoard', () => {
   it('uses translated English progress and details without Show more or Show less controls', () => {
     const b = bench()
     render(<TeamBoard {...b.props} t={makeTranslate(en)} />)
-    expect(progressText({ ...b.props, t: makeTranslate(en) })).toBe(makeTranslate(en)('progress.active', { count: 1 }))
+    expect(progressText({ ...b.props, t: makeTranslate(en) })).toBe('0/1')
     fireEvent.click(row())
     expect(ownerValue()).toBe('lead')
     expect(document.querySelector('[data-team-task-owner]')?.textContent).toBe(`${en.owner}: lead`)
