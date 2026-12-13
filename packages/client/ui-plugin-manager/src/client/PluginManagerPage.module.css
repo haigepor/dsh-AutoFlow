@@ -7,6 +7,7 @@
    for a focused field under 16px and leaves the page pannable afterwards. */
 
 .page {
+  --plugin-page-width: 960px;
   --plugin-page-inset: clamp(24px, 4vw, 48px);
   /* Every head row's top inset; the collapsed page bar narrows it. */
   --plugin-page-top-inset: 28px;
@@ -38,7 +39,7 @@
 .page > * {
   flex: none;
   width: 100%;
-  max-width: 960px;
+  max-width: var(--plugin-page-width);
 }
 
 .pageBody > .pageBar {
@@ -57,7 +58,7 @@
 .pageBar > .pageHead {
   align-self: center;
   width: 100%;
-  max-width: 960px;
+  max-width: var(--plugin-page-width);
 }
 
 /* Spans the page's full width, so its scrollbar sits at the page edge, and re-centres the column inside. */
@@ -87,7 +88,7 @@
 .pageBody > * {
   flex: none;
   width: 100%;
-  max-width: 960px;
+  max-width: var(--plugin-page-width);
 }
 
 /* Endpoint copies never enter the scroll layout or the accessibility tree. */
@@ -1371,8 +1372,14 @@ label.registryOption {
 .packagePreview {
   display: block;
   align-self: center;
+  box-sizing: border-box;
+  margin-top: 16px;
+  width: auto;
   max-width: 100%;
-  height: auto;
+  max-height: 248px;
+  object-fit: contain;
+  border-radius: var(--dsw-radius-lg);
+  box-shadow: var(--dsw-elevation-stroke);
 }
 
 /* The failed screen's actions beside the details toggle: change the registry, retry. */
@@ -1570,14 +1577,17 @@ label.registryOption {
   --dsw-alias-button-primary-hover: var(--dsw-alias-state-error-primary);
 }
 
-.detail {
+.pageBody > .detail, .detail {
+  width: 100%;
+  max-width: var(--plugin-page-width);
+  margin-inline: auto;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   container: plugin-detail / inline-size;
 }
 
-/* The head row every detail view shares: the crumb over the icon/actions row.
-   It carries the same top clearance as .pageHead — the crumb is the detail
+/* The shared back link carries the same top clearance as .pageHead — the crumb is the detail
    views' leading content and otherwise lands under the traffic lights — and the
    same drag ownership: it marks itself `data-window-drag`, so this row's own box
    is the window's draggable geometry. The detail container below stays
@@ -1605,7 +1615,8 @@ label.registryOption {
   font: inherit;
   cursor: pointer;
   display: flex;
-  gap: 8px;
+  gap: 5px;
+  margin-inline-start: -8px;
   box-sizing: border-box;
   width: fit-content;
   max-width: min(100%, 240px);
@@ -1613,9 +1624,9 @@ label.registryOption {
   border-radius: var(--dsw-radius-sm);
   padding: 6px 8px;
   background: transparent;
-  color: var(--dsw-alias-label-primary);
-  font-size: 14px;
-  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  font-weight: 400;
   line-height: 20px;
   text-align: left;
   transition: background-color 150ms var(--ds-ease-in-out), color 150ms var(--ds-ease-in-out);
@@ -1636,35 +1647,51 @@ label.registryOption {
   flex: none;
 }
 
-/* Head row: the pack's icon at one edge, its actions at the other; the name
-   block sits under the icon (figma detail handoff). */
-.detailHead {
-  display: flex;
+.detailMain {
+  display: grid;
+  box-sizing: border-box;
+  padding: 18px;
+  border: .5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-bg-layer-1);
+  grid-template-columns: 52px minmax(0, 1fr);
   align-items: center;
-  margin: 28px 0 0;
+  gap: 4px 14px;
+  min-width: 0;
+  margin-top: 14px;
 }
 
-.detailMain {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  margin-top: 18px;
+.detailMain > .cardIcon {
+  width: 52px;
+  height: 52px;
+  box-sizing: border-box;
+  grid-row: 1 / span 2;
+  align-self: start;
+  border: .5px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-module-platform);
 }
+
+.detailMain > .cardIcon > * { max-width: 100%; max-height: 100%; }
+.detailMain > :not(.cardIcon) { grid-column: 2; }
+.detailMain .titleRow { flex: 1 1 auto; }
+.detailMain .detailActions { max-width: 100%; }
+.detailActions:empty, .detailDesc:empty { display: none; }
 
 .detailTitle {
   margin: 0;
+  overflow-wrap: anywhere;
   font-weight: 500;
-  font-size: 24px;
-  line-height: 32px;
+  font-size: 18px;
+  line-height: 24px;
+  letter-spacing: -.02em;
 }
 
 .detailDesc {
   margin: 0;
   color: var(--dsw-alias-label-secondary);
-  font-size: 14px;
-  line-height: 22px;
-  max-width: 74ch;
+  font-size: 13px;
+  line-height: 21px;
+  overflow-wrap: anywhere;
 }
 
 /* The package or row identity under the title, where a title of its own or a
@@ -1681,30 +1708,50 @@ label.registryOption {
   font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 
-/* The unknown-package note under the name block. */
-.detail > .detailDesc {
-  margin-top: 12px;
-}
-
 .detailSections {
   display: flex;
   flex-direction: column;
-  gap: 40px;
-  margin-top: 40px;
+  gap: 14px;
+  margin-top: 16px;
+  min-width: 0;
 }
+
+.detailSections:empty, .detailSection:empty { display: none; }
 
 .detailSection {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
+}
+
+.detail :is(.detailSection, .detailInformation, .managedModules, [data-plugin-update-card]) {
+  box-sizing: border-box;
+  background: var(--dsw-alias-bg-layer-1);
+  border: .5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+}
+
+.detailSection:not(.updatesDisclosure), .detailInformation, .managedModules {
+  padding: 16px 18px;
 }
 
 .sectionHead {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
+  align-items: center;
+  gap: 8px;
   padding-bottom: 12px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  border-bottom: .5px solid var(--dsw-alias-border-l2);
+}
+
+.detailSection.partsDisclosure { display: block; }
+.partsDisclosure[open] > summary { margin-bottom: 12px; }
+.partsDisclosure:not([open]) > summary { border: 0; padding-bottom: 0; }
+.partsDisclosure > summary .sectionCount { margin-inline-start: auto; text-align: end; }
+.detailSection:not(.partsDisclosure) > .sectionHead .sectionCount {
+  border-radius: 999px;
+  padding: 1px 7px;
+  background: var(--dsw-alias-bg-module-platform);
 }
 
 .sectionCount {
@@ -2449,28 +2496,6 @@ button.versionSummary:focus-visible {
   color: var(--dsw-alias-label-secondary);
 }
 
-.bundleDetail {
-  max-width: 780px;
-}
-
-.bundleDetail .detailHead {
-  margin-top: 20px;
-}
-
-.bundleDetail .detailHead .cardIcon {
-  width: 80px;
-  height: 80px;
-}
-
-.bundleDetail .detailMain {
-  margin-top: 16px;
-}
-.bundleDetail[data-managed-bundle] { max-width: 720px; }
-.bundleDetail[data-managed-bundle] .detailTitleLine { gap: 12px; flex-wrap: nowrap; flex-direction: row; align-items: center; }
-.bundleDetail[data-managed-bundle] .detailTitle { font-size: 22px; line-height: 30px; }
-.managedBrandIcon { display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; width: 64px; height: 64px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md); }
-.bundleDetail[data-managed-bundle] .bundleDescription { padding-top: 12px; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 20px; }
-.bundleDetail[data-managed-bundle] .detailSections { margin-top: 24px; gap: 20px; }
 .managedModules { min-width: 0; }
 .managedSectionHead h4 { margin: 0; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 20px; font-weight: 500; }
 .managedModule { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }
@@ -2480,8 +2505,8 @@ button.versionSummary:focus-visible {
 .managedModuleText small { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }
 .managedModule .rowState { font-size: 12px; }
 .managedUpdaterInactive { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 20px; }
-.bundleDetail[data-managed-bundle] .detailInformation { margin-top: 24px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
-.bundleDetail[data-managed-bundle] .detailInformation > summary { align-items: center; gap: 8px; padding: 12px 0; border: 0; cursor: pointer; list-style: none; color: var(--dsw-alias-label-secondary); }
+
+.bundleDetail[data-managed-bundle] .detailInformation > summary { align-items: center; gap: 8px; padding: 0; border: 0; cursor: pointer; list-style: none; color: var(--dsw-alias-label-secondary); }
 .bundleDetail[data-managed-bundle] .detailInformation > summary::-webkit-details-marker { display: none; }
 .bundleDetail[data-managed-bundle] .detailInformation > summary:focus-visible { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: 2px; }
 .bundleDetail[data-managed-bundle] .detailInformation[open] .partsChevron { transform: rotate(90deg); }
@@ -2606,13 +2631,6 @@ button.versionSummary:focus-visible {
   background: var(--dsw-alias-plugin-example-arrow-fill);
 }
 
-.bundleDescription {
-  margin: 0;
-  padding-top: 24px;
-  font-size: 14px;
-  line-height: 23px;
-  color: var(--dsw-alias-label-primary);
-}
 
 @media (hover: hover) {
 
@@ -2628,24 +2646,19 @@ button.versionSummary:focus-visible {
   white-space: nowrap;
 }
 
-.detailHead .cardIcon {
-  width: 64px;
-  height: 64px;
-  background: var(--dsw-alias-bg-layer-2);
-}
 
 .detailTitleLine {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px 20px;
+  gap: 8px 14px;
   min-width: 0;
 }
 
 .sectionTitle,
 :global([data-plugin-update-card] [data-update-title]) {
   margin: 0;
-  font-size: 16px;
+  font-size: 14px;
   line-height: 22px;
   font-weight: 500;
 }
@@ -2784,8 +2797,53 @@ button.versionSummary:focus-visible {
 .featureDetails p + p { margin-top: 6px; }
 .featureConfigDialog { width: min(560px, 100%); max-height: 100%; }
 .detailAbout { flex: none; color: var(--dsw-alias-label-secondary); }
-.detailAboutDialog { width: min(800px, 100%); max-height: min(800px, 100%); }
-.detailAboutContent { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.detailAboutDialog[role='dialog'] {
+  width: min(620px, 100%);
+  max-height: min(680px, 100%);
+  padding: 0;
+  gap: 0;
+  border-radius: var(--dsw-radius-xl);
+}
+.aboutHeader {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  padding: 14px 20px;
+  border-bottom: .5px solid var(--dsw-alias-border-l2);
+}
+.aboutIcon, .aboutHeader .aboutClose {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: var(--dsw-alias-bg-module-platform);
+  border-radius: var(--dsw-radius-md);
+}
+.aboutHeader h2 { margin: 0; font-size: 15px; line-height: 22px; font-weight: 500; }
+.aboutHeader .aboutClose { margin-inline-start: auto; border-radius: 50%; }
+.detailAboutContent {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 22px 22px;
+  font-size: 13px;
+  line-height: 21px;
+}
+.detailAboutContent > p { margin: 0; color: var(--dsw-alias-label-secondary); }
+.detailAboutContent [data-detail-document] > [role='region'] {
+  max-height: none;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  scrollbar-gutter: auto;
+}
+@media (max-width: 520px) {
+  .aboutHeader { padding: 12px 14px; gap: 8px; }
+  .detailAboutContent { padding: 14px; }
+}
 .featureConfigContent { min-height: 0; overflow: hidden; }
 .featureConfigContent > :first-child { flex: none; }
 .featureConfigContent > :last-child { flex: 1; min-height: 0; margin-top: 12px; overflow: auto; }
@@ -2794,10 +2852,14 @@ button.versionSummary:focus-visible {
 .partsChevron { flex: none; transition: transform 180ms ease; }
 .partsDisclosure[open] .partsChevron { transform: rotate(90deg); }
 
-@media (max-width: 520px) {
+@container plugin-detail (max-width: 520px) {
+  .featureLine { gap: 8px; }
+  .featureActions { gap: 4px; }
+}
+@container plugin-detail (max-width: 330px) {
   .featureLine { flex-wrap: wrap; }
   .featureText { flex-basis: calc(100% - 48px); }
-  .featureActions { margin-left: 48px; }
+  .featureActions { margin-inline-start: 44px; }
 }
 
 .featureIcon {
@@ -2874,38 +2936,26 @@ button.versionSummary:focus-visible {
 .installFeatures p { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .installFeatures label { display: flex; align-items: center; gap: 8px; }
 
-.detailInformation {
-  margin-top: 40px;
-}
+.detail > .detailInformation { margin-top: 14px; }
+.detailInformation { min-width: 0; }
 
 .informationList {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 204px), 1fr));
+  gap: 14px 20px;
   margin: 14px 0 0;
 }
-
 .informationRow {
-  display: grid;
-  grid-template-columns: minmax(96px, 140px) minmax(0, 1fr);
-  gap: 12px;
-  padding: 7px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
   font-size: 13px;
   line-height: 20px;
 }
-
-.informationRow dt {
-  color: var(--dsw-alias-label-secondary);
-}
-
-.informationRow dd {
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.informationRow code {
-  font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-}
+.informationRow dt { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+.informationRow dd { margin: 0; overflow-wrap: anywhere; }
+.informationRow code { font-family: var(--dsw-font-mono, ui-monospace, monospace); font-size: 12px; }
 
 @container plugin-detail (max-width: 520px) {
   .bundleHero {
@@ -2920,20 +2970,15 @@ button.versionSummary:focus-visible {
   .bundleExampleIdentity {
     display: none;
   }
-  .detailTitleLine {
-    align-items: flex-start;
-    flex-direction: column;
-  }
+  .detailMain { padding: 14px; gap: 10px; grid-template-columns: 48px minmax(0, 1fr); }
+  .detailMain > .cardIcon { grid-row: 1; width: 48px; height: 48px; align-self: center; }
+  .detailMain > :is(.detailDesc, .detailName) { grid-column: 1 / -1; }
+  .detailMain .titleRow { flex: 1 1 100px; }
+  .detailTitle { font-size: 16px; line-height: 22px; }
+  .detailSection:not(.updatesDisclosure), .detailInformation, .managedModules { padding: 12px; }
+  .detailSections { margin-top: 16px; gap: 12px; }
 
-  .detailActions {
-    justify-content: flex-start;
-    margin-left: 0;
-  }
-
-  .informationRow {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
+  .informationList { grid-template-columns: minmax(0, 1fr); gap: 10px; }
 }
 
 .rowDescription {

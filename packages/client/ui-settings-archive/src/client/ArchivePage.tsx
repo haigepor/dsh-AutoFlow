@@ -2,7 +2,7 @@
 import { useId, useState } from 'react'
 import {
   AnimatedCollapse, Button, Checkbox, Input, Menu, Modal, SegmentedTabs, StateDot, Tag, Tooltip,
-  IconArchiveOutlineRegular, IconUnarchiveOutlineRegular, IconSearchOutlineRegular,
+  IconArchiveOutlineRegular, IconUnarchiveOutlineRegular, IconSearchOutlineRegular, IconRefreshOutlineRegular,
   IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconFolderCloseRegular,
   IconPinOutlineRegular, IconPinFillRegular, IconTrashOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -57,7 +57,7 @@ function SessionRow({ row, archived, favorited, status, selected, busy, favorite
     <Checkbox className={css.rowCheckbox} label={t('selectSession', { title })} checked={selected}
       disabled={busy || !allowed || blocked} onChange={onSelect} />
     <div className={css.rowMain}>
-      <button type="button" className={css.sessionTitle} disabled={busy || !readAllowed || (archived && !allowed)}
+      <button type="button" className={css.sessionTitle} title={title} disabled={busy || !readAllowed || (archived && !allowed)}
         aria-label={`${t(archived ? 'restoreOpen' : 'open')} · ${title}`}
         onClick={() => { if (archived) void run('restore', [row.id], row.id); else open(row.id) }}>{title}</button>
       <div className={css.rowMeta}><span>{updated}</span>
@@ -67,10 +67,10 @@ function SessionRow({ row, archived, favorited, status, selected, busy, favorite
       <Tooltip label={favoriteLabel} portal><Button variant="ghost" size="sm" disabled={busy || !favoritesWritable} aria-label={favoriteLabel} aria-pressed={favorited}
         icon={favorited ? <IconPinFillRegular size={16} /> : <IconPinOutlineRegular size={16} />}
         onClick={() => { void favorite(row.id, !favorited) }} /></Tooltip>
-      <Button variant="ghost" size="sm" disabled={busy || !allowed || blocked}
+      <Tooltip label={t(archived ? 'restore' : 'archive')} portal><Button variant="ghost" size="sm" disabled={busy || !allowed || blocked}
         aria-label={t(archived ? 'restore' : 'archive')}
         icon={archived ? <IconUnarchiveOutlineRegular size={16} /> : <IconArchiveOutlineRegular size={16} />}
-        onClick={() => { void run(archived ? 'restore' : 'archive', [row.id]) }}>{t(archived ? 'restore' : 'archive')}</Button>
+        onClick={() => { void run(archived ? 'restore' : 'archive', [row.id]) }} /></Tooltip>
       {archived && <Button variant="outline" size="sm" className={css.openAction} disabled={busy || !allowed || !readAllowed}
         onClick={() => { void run('restore', [row.id], row.id) }}>{t('restoreOpen')}<IconChevronRightOutlineRegular size={12} /></Button>}
       {archived && <Tooltip label={t('deleteSession', { title })} portal><Button variant="ghost" size="sm" className={css.danger}
@@ -145,7 +145,7 @@ export function ArchivePage(props: ArchivePageProps) {
   return <div className={css.page} data-archive-settings>
     <header className={css.header} data-settings-page-header>
       <h1>{t('title')}</h1>
-      <Button variant="outline" size="sm" disabled={refreshing || busy} aria-busy={refreshing} onClick={refreshList}>{t('refresh')}</Button>
+      <Button variant="outline" size="sm" icon={<IconRefreshOutlineRegular size={14} />} disabled={refreshing || busy} aria-busy={refreshing} onClick={refreshList}>{t('refresh')}</Button>
     </header>
     <div className={css.tabsWrap}>
       <SegmentedTabs className={css.tabs} variant="segmented" size="sm" label={t('tabs')} value={tab}
@@ -153,11 +153,11 @@ export function ArchivePage(props: ArchivePageProps) {
           { value: 'archived', label: <>{t('archived')}<span className={css.tabCount}>{catalog.filter(row => archivedIds.has(row.id)).length}</span></>, id: `${id}-archived`, panelId: `${id}-panel` },
           { value: 'unarchived', label: <>{t('unarchived')}<span className={css.tabCount}>{catalog.filter(row => !archivedIds.has(row.id)).length}</span></>, id: `${id}-unarchived`, panelId: `${id}-panel` },
         ]} />
+      <Input className={css.search as string} icon={<IconSearchOutlineRegular size={16} />} type="search" aria-label={t('search')}
+        placeholder={t('search')} value={query} onChange={(event) => { setQuery(event.target.value); clearSelection() }} />
     </div>
     <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${tab}`} className={css.panel}>
       <div className={css.toolbar}>
-        <Input className={css.search as string} icon={<IconSearchOutlineRegular size={16} />} type="search" aria-label={t('search')}
-          placeholder={t('search')} value={query} onChange={(event) => { setQuery(event.target.value); clearSelection() }} />
         <div className={css.filters}>
           <FilterMenu label={t('workspace')} value={workspace} items={[
             { id: 'all', label: t('allWorkspaces') }, ...workspaces.items.map(item => ({ id: item.workspaceId, label: item.title })),
@@ -174,25 +174,25 @@ export function ArchivePage(props: ArchivePageProps) {
           <Button variant={favoritesOnly ? 'outline' : 'ghost'} className={css.pinFilter} aria-pressed={favoritesOnly} disabled={favorites.value === undefined}
             icon={<IconPinOutlineRegular size={14} />} onClick={() => { setPinnedOnly(!favoritesOnly); clearSelection() }}>{t('favoritesOnly')}</Button>
         </div>
-      </div>
-      {datePreset === 'custom' && <div className={css.customRange}><span>{t('date')}: {dateLabel}</span><Button size="sm" variant="ghost"
-        onClick={() => { setDateDraft(dates) }}>{t('customDate')}</Button></div>}
-      <div className={css.selectionBar}>
-        <Checkbox label={t('selectAll')} checked={selectable.length > 0 && selectable.every(row => selected.includes(row.id))}
-          disabled={busy || selectable.length === 0} onChange={(checked) => {
-            setSelection(checked ? selectable.filter(row => canChange(row.id, archived)).map(row => row.id) : [])
-          }} />
-        <span className={css.count} role="status">{operation.progress !== null
-          ? t('progress', { done: operation.progress.done, total: operation.progress.total })
-          : selected.length > 0 ? t('selected', { count: selected.length }) : t('count', { count: rows.length })}</span>
-        <div className={css.bulkActions}>
-          {selected.length > 0 && <Button size="sm" variant="ghost" onClick={clearSelection}>{t('clearSelection')}</Button>}
-          {archived && <Button size="sm" variant="ghost" className={css.danger}
-            disabled={busy || selected.length === 0 || selected.some(sessionId => !props.canDelete(sessionId))}
-            icon={<IconTrashOutlineRegular size={14} />} onClick={() => { setDeleteTargets(rows.filter(row => selected.includes(row.id))) }}>{t('deleteSelected')}</Button>}
-          <Button size="sm" variant={selected.length > 0 ? 'primary' : 'outline'} disabled={busy || selected.length === 0}
-            icon={archived ? <IconUnarchiveOutlineRegular size={14} /> : <IconArchiveOutlineRegular size={14} />}
-            onClick={() => { void run(archived ? 'restore' : 'archive', selected); clearSelection() }}>{t(archived ? 'restoreSelected' : 'archiveSelected')}</Button>
+        {datePreset === 'custom' && <div className={css.customRange}><span>{t('date')}: {dateLabel}</span><Button size="sm" variant="ghost"
+          onClick={() => { setDateDraft(dates) }}>{t('customDate')}</Button></div>}
+        <div className={css.selectionBar} data-active={selected.length > 0}>
+          <Checkbox label={t('selectAll')} checked={selectable.length > 0 && selectable.every(row => selected.includes(row.id))}
+            disabled={busy || selectable.length === 0} onChange={(checked) => {
+              setSelection(checked ? selectable.filter(row => canChange(row.id, archived)).map(row => row.id) : [])
+            }} />
+          <span className={css.count} role="status">{operation.progress !== null
+            ? t('progress', { done: operation.progress.done, total: operation.progress.total })
+            : selected.length > 0 ? t('selected', { count: selected.length }) : t('count', { count: rows.length })}</span>
+          {selected.length > 0 && <div className={css.bulkActions}>
+            <Button size="sm" variant="ghost" onClick={clearSelection}>{t('clearSelection')}</Button>
+            {archived && <Button size="sm" variant="ghost" className={css.danger}
+              disabled={busy || selected.some(sessionId => !props.canDelete(sessionId))}
+              icon={<IconTrashOutlineRegular size={14} />} onClick={() => { setDeleteTargets(rows.filter(row => selected.includes(row.id))) }}>{t('deleteSelected')}</Button>}
+            <Button size="sm" variant="primary" className={css.bulkPrimary} disabled={busy}
+              icon={archived ? <IconUnarchiveOutlineRegular size={14} /> : <IconArchiveOutlineRegular size={14} />}
+              onClick={() => { void run(archived ? 'restore' : 'archive', selected); clearSelection() }}>{t(archived ? 'restoreSelected' : 'archiveSelected')}</Button>
+          </div>}
         </div>
       </div>
       {failed && <div className={css.error} role="alert"><span>{t('loadError')}</span><Button variant="ghost" size="sm" disabled={refreshing} onClick={refreshList}>{t('retry')}</Button></div>}

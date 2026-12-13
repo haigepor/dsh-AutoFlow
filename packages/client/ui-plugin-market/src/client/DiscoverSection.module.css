@@ -240,12 +240,17 @@
 }
 
 .detail {
+  container: market-detail / inline-size;
+  width: 100%;
+  max-width: var(--plugin-page-width, 960px);
+  margin-inline: auto;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
 .crumb {
+  min-height: 32px;
   display: inline-flex;
   align-self: flex-start;
   align-items: center;
@@ -274,23 +279,36 @@
   transform: rotate(90deg);
 }
 
+.detailHead > .icon {
+  box-sizing: border-box;
+  width: 52px;
+  height: 52px;
+  background: var(--dsw-alias-bg-module-platform);
+  border-color: var(--dsw-alias-border-l1);
+}
+
 .detailHead {
   display: flex;
+  padding: 18px;
+  border-radius: var(--dsw-radius-xl);
+  border: .5px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-1);
   align-items: center;
   gap: 14px;
 }
 
 .detailTitle {
   margin: 0;
-  font-size: 20px;
-  line-height: 28px;
+  overflow-wrap: anywhere;
+  font-size: 18px;
+  line-height: 24px;
   font-weight: 500;
 }
 
 .detailDescription {
-  margin: 0;
-  font-size: 14px;
-  line-height: 22px;
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 21px;
   color: var(--dsw-alias-label-secondary);
   overflow-wrap: anywhere;
 }
@@ -299,11 +317,22 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-top: 16px;
 }
 
-.detailDocument {
-  margin-top: 16px;
+.detailDocument, .detailSection {
+  padding: 16px 18px;
+  min-width: 0;
+  border: .5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+@container market-detail (max-width: 520px) {
+  .detailHead { flex-wrap: wrap; gap: 10px; padding: 14px; }
+  .detailHead .main { flex-basis: 110px; }
+  .detailTitle { font-size: 18px; overflow-wrap: anywhere; }
+  .detailDescription { margin: 0; }
+  .detailDocument, .detailSection { padding: 12px; }
 }
 
 .detailDocument:empty {
@@ -330,6 +359,8 @@
   padding: 8px 2px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
+
+.facts div:last-child { border-bottom: 0; }
 
 .facts dt {
   flex: none;

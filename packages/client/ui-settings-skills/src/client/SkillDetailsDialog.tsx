@@ -71,17 +71,11 @@ export function SkillDetailsDialog(
   const content = (
     <>
       {props.inline ? (
-        <header className={css.inlineHeader} data-settings-page-header>
-          <Button
-            ref={backRef}
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            icon={<IconChevronLeftOutlineRegular size={14} />}
-            onClick={close}
-          >
+        <header className={css.inlineHeader}>
+          <button ref={backRef} type="button" className={css.detailCrumb} disabled={busy} onClick={close}>
+            <IconChevronLeftOutlineRegular size={16} />
             {t('title')}
-          </Button>
+          </button>
           {editing ? <Tag>{t('editing')}</Tag> : null}
         </header>
       ) : (

@@ -1,0 +1,8 @@
+{
+  "id": "plugin-details-and-feedback",
+  "category": "improvements",
+  "text": {
+    "en": "Plugin details use the full list width and a more compact introduction. Notifications stack at the top and switches show progress as changes apply.",
+    "zh-CN": "插件详情与列表同宽，详细介绍更紧凑。多条通知在顶部依次排列，切换开关时会显示进度。"
+  }
+}

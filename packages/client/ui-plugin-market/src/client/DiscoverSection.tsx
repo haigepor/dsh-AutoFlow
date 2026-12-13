@@ -243,17 +243,17 @@ function EntryDetail({ entry, listing, t, face, hooks, language, onBack, onInsta
         <span>{t('backToList')}</span>
       </button>
       <div className={css.detailHead}>
-        <span className={css.icon} aria-hidden="true"><MarketIcon src={entry.icon} size={ICON} /></span>
+        <span className={css.icon} aria-hidden="true"><MarketIcon src={entry.icon} size={50} /></span>
         <div className={css.main}>
           <div className={css.titleRow}>
             <h3 className={css.detailTitle}>{title}</h3>
             <Tag tone="neutral">{version.version}</Tag>
           </div>
           {title === entry.name ? null : <span className={css.meta}>{entry.name}</span>}
+          {entry.description === undefined ? null : <p className={css.detailDescription}>{face.resolveText(entry.description)}</p>}
         </div>
         <EntryAction entry={entry} title={title} t={t} onInstall={onInstall} onUpdate={onUpdate} onOpenInstalled={onOpenInstalled} />
       </div>
-      {entry.description === undefined ? null : <p className={css.detailDescription}>{face.resolveText(entry.description)}</p>}
       {compatibility.compatible ? null : (
         <p className={css.notice} role="note">
           <IconWarningOutlineRegular size={14} aria-hidden="true" />

@@ -530,16 +530,11 @@ function ListSkeleton({ label }: { readonly label: string }): ReactNode {
   )
 }
 
-/**
- * The top every page shares: the crumb that leads back, then the icon with the page's actions at its right. A page
- * without an icon, as a contributed tab's own page is, has the crumb alone.
- */
-function DetailTop({ crumbLabel, crumbText, onBack, icon, actions }: {
+/** The detail page's back link shares the window drag strip with the list. */
+function DetailTop({ crumbLabel, crumbText, onBack }: {
   readonly crumbLabel: string
   readonly crumbText: string
   readonly onBack: () => void
-  readonly icon?: ReactNode
-  readonly actions?: ReactNode
 }): ReactNode {
   return (
     <div className={css.detailTop} data-window-drag>
@@ -547,10 +542,6 @@ function DetailTop({ crumbLabel, crumbText, onBack, icon, actions }: {
         <IconChevronLeftOutlineMedium className={css.crumbIcon} size={16} aria-hidden="true" />
         <span>{crumbText}</span>
       </button>
-      {icon === null ? null : <div className={css.detailHead}>
-        <span className={css.cardIcon} aria-hidden="true">{icon}</span>
-        {actions === undefined ? null : <div className={css.detailActions}>{actions}</div>}
-      </div>}
     </div>
   )
 }
@@ -732,9 +723,9 @@ function ItemDetail({ item, t, onBack, renderSlot, form }: {
         crumbLabel={t('backToList')}
         crumbText={t('crumbRoot')}
         onBack={onBack}
-        icon={itemArtwork(item.id)}
       />
       <div className={css.detailMain}>
+        <span className={css.cardIcon} aria-hidden="true">{itemArtwork(item.id)}</span>
         <div className={css.detailTitleLine}>
           <div className={css.titleRow}>
             <h3 className={css.detailTitle}>{item.label}</h3>
@@ -781,14 +772,18 @@ function RowDetail({ pkg, row, t, resolveText, onBack, renderSlot, renderFactory
         crumbLabel={t('backToPackage', { name: title })}
         crumbText={title}
         onBack={onBack}
-        icon={<PackageArtwork key={row.meta?.icon} src={row.meta?.icon} row size={CARD_ARTWORK_SIZE} />}
       />
       <div className={css.detailMain}>
-        <div className={css.titleRow}>
-          <h3 className={css.detailTitle}>{rowTitle}</h3>
-          {renderSlot('plugins.detail.badge', { subject })}
+        <span className={css.cardIcon} aria-hidden="true">
+          <PackageArtwork key={row.meta?.icon} src={row.meta?.icon} row size={44} />
+        </span>
+        <div className={css.detailTitleLine}>
+          <div className={css.titleRow}>
+            <h3 className={css.detailTitle}>{rowTitle}</h3>
+            {renderSlot('plugins.detail.badge', { subject })}
+          </div>
+          <div className={css.detailActions}>{renderSlot('plugins.detail.actions', { subject })}</div>
         </div>
-        <div className={css.detailActions}>{renderSlot('plugins.detail.actions', { subject })}</div>
         {rowTitle === row.rowId ? null : <p className={css.detailName}><code>{row.rowId}</code></p>}
         <p className={css.detailName}><code>{row.moduleName}</code></p>
         <p className={css.detailDesc}>{description ?? renderSlot('plugins.row.config', { view: 'summary' }, { entryKey: key })}</p>
@@ -972,7 +967,7 @@ function UpdatesSection({ pkg, t, language, busy, checking, onCheck, onUpdate, o
       </div>}
       <div className={css.updatePreference}>
         <div className={css.updatePreferenceText}><span className={css.updatePreferenceTitle}>{t('updatesAutomatic')}</span><p className={css.updateHint}>{t('updatesHint')}</p></div>
-        <Switch checked={update.automatic} disabled={busy || installing} label={t('updatesAutomatic')} onChange={onAutoUpdate} />
+        <Switch checked={update.automatic} saving={busy} disabled={installing} label={t('updatesAutomatic')} onChange={onAutoUpdate} />
       </div>
     </div>
   </details>
@@ -1033,7 +1028,7 @@ function PackageDetail({
   readonly rowForm: (row: PackageRow) => ConfigPageForm | undefined
   /** Whether the bundle registered a configuration of its own. */
   readonly configured: boolean
-  readonly configure: RowConfigure
+  readonly configure: RowConfigure & { readonly usesSettingsPage: (row: PackageRow) => boolean }
   /**
    * The settings pages the bundle's own package registered, shown when the bundle has no configuration and no listed
    * row's module is that package.
@@ -1061,6 +1056,10 @@ function PackageDetail({
   readonly onUpdateVersion: (version: string) => void
 }): ReactNode {
   const [editing, setEditing] = useState<{ rowId: string; featureId?: string } | null>(null)
+  const openConfiguration = (row: PackageRow, featureId?: string): void => {
+    if (configure.usesSettingsPage(row)) configure.open(row)
+    else setEditing({ rowId: row.rowId, ...featureId === undefined ? {} : { featureId } })
+  }
   const [detailsOpen, setDetailsOpen] = useState(false)
   const editingRow = pkg.rows.find(row => row.rowId === editing?.rowId)
   const editingFeature = pkg.features?.find(feature => feature.id === editing?.featureId)
@@ -1077,13 +1076,12 @@ function PackageDetail({
         crumbLabel={inMore ? t('backToPackage', { name: t('moreTitle') }) : t('backToList')}
         crumbText={t(inMore ? 'moreTitle' : 'crumbRoot')}
         onBack={onBack}
-        icon={companion === undefined ? <PackageArtwork key={pkg.meta?.icon} src={pkg.meta?.icon} size={72} /> : null}
       />
       <div className={css.detailMain}>
+        <span className={css.cardIcon} aria-hidden="true">
+          <PackageArtwork key={pkg.meta?.icon} src={pkg.meta?.icon} size={50} />
+        </span>
         <div className={css.detailTitleLine}>
-          {companion === undefined ? null : <span className={css.managedBrandIcon} aria-hidden="true">
-            <PackageArtwork key={pkg.meta?.icon} src={pkg.meta?.icon} size={56} />
-          </span>}
           <div className={css.titleRow}>
             <h3 className={css.detailTitle}>{title}</h3>
             <Tooltip label={t('detailTitle')} portal>
@@ -1127,8 +1125,8 @@ function PackageDetail({
             {companion === undefined ? <EnableSwitch pkg={pkg} title={title} t={t} busy={busy || pkg.update?.restartRequired === true}
               target={targets[pkg.name]} onSetEnabled={onSetEnabled} /> : null}
           </div>
-
         </div>
+        {description === undefined ? null : <p className={css.detailDesc}>{description}</p>}
       </div>
       {pkg.examples === undefined ? null : <div className={css.bundleHero}>
         <div className={css.bundleExamples}>
@@ -1143,7 +1141,6 @@ function PackageDetail({
           })}
         </div>
       </div>}
-      {description === undefined ? null : <p className={css.bundleDescription}>{description}</p>}
       <MetadataError error={pkg.meta?.error} t={t} />
       {pkg.availability === 'missing' && pkg.installed
         ? <p className={css.reason} role="status">{t('statusMissingFiles')}</p> : null}
@@ -1181,7 +1178,7 @@ function PackageDetail({
                       locked={pkg.readOnlyReason !== undefined || pkg.update?.restartRequired === true}
                       restartRequired={pkg.update?.restartRequired === true}
                       configure={row !== undefined && configure.has(row)
-                        ? () => { setEditing({ rowId: row.rowId, featureId: feature.id }) } : undefined}
+                        ? () => { openConfiguration(row, feature.id) } : undefined}
                       onChange={(enabled) => { onSetFeature(feature.id, enabled) }} />
                   })}
                 </ul>
@@ -1214,7 +1211,7 @@ function PackageDetail({
             onSetEnabled: onSetRowEnabled } : undefined}
           targets={targets}
           configure={{ has: row => configure.has(row) && !pkg.features?.some(feature => feature.rowId === row.rowId),
-            open: (row) => { setEditing({ rowId: row.rowId }) } }}
+            open: openConfiguration }}
         />)}
         <VersionSection
           pkg={pkg} check={versions} t={t} busy={busy} onEnsure={onEnsureVersions} onCheck={onCheckVersions} onUpdate={onUpdateVersion}
@@ -1234,10 +1231,16 @@ function PackageDetail({
         ]} />
         {renderSlot('plugins.detail.section', { subject })}
       </div>
-      {detailsOpen ? <Modal open title={t('detailTitle')} closeLabel={t('close')}
-        onClose={() => { setDetailsOpen(false) }} className={css.detailAboutDialog as string}
-        contentClassName={css.detailAboutContent as string}>
-        {detail}
+      {detailsOpen ? <Modal open headless surface="opaque" title={t('detailTitle')}
+        onClose={() => { setDetailsOpen(false) }} className={css.detailAboutDialog as string}>
+        <header className={css.aboutHeader}>
+          <span className={css.aboutIcon} aria-hidden="true"><PackageArtwork src={pkg.meta?.icon} size={28} /></span>
+          <h2>{t('detailTitle')}</h2>
+          {pkg.version === undefined ? null : <Tag tone="neutral">{pkg.version}</Tag>}
+          <Button variant="ghost" size="sm" className={css.aboutClose} aria-label={t('close')}
+            icon={<IconCloseOutlineMedium size={15} />} onClick={() => { setDetailsOpen(false) }} />
+        </header>
+        <div className={css.detailAboutContent}>{detail}</div>
       </Modal> : null}
       {editing === null || editingRow === undefined || !configure.has(editingRow) ? null : <Modal open
         title={t('configureRow', { name: editingFeature === undefined ? rowText(editingRow, resolveText).title : resolveText(editingFeature.title) })} closeLabel={t('close')}
@@ -2118,9 +2121,10 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     /* v8 ignore next -- a row without a live entry has its switch disabled */
     if (row.entryId !== undefined) props.setRowEnabled(row.entryId, enabled)
   }
-  const configure = (pkg: PackageView): RowConfigure => ({
-    has: row => ledger.rows.has(rowConfigKey(pkg.name, row.rowId)) || sectionsOf(pkg, row).length > 0,
-    open: (row) => { setView({ kind: 'row', name: pkg.name, rowId: row.rowId, ...pkgOrigin }) },
+  const configure = (pkg: PackageView) => ({
+    usesSettingsPage: (row: PackageRow) => sectionsOf(pkg, row).length > 0,
+    has: (row: PackageRow) => ledger.rows.has(rowConfigKey(pkg.name, row.rowId)) || sectionsOf(pkg, row).length > 0,
+    open: (row: PackageRow) => { setView({ kind: 'row', name: pkg.name, rowId: row.rowId, ...pkgOrigin }) },
   })
   const updates = updatesNote(mine, state, t)
   const updatePkg = state.update === null ? undefined : state.packages.find(pkg => pkg.name === state.update?.packageName)

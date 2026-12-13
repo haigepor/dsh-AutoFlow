@@ -1741,10 +1741,8 @@ export class PluginManagerController {
       this.patch({ notice: failedNotice(error, subject, ++this.noticeSeq) })
     }
     try {
-      await this.load()
-    } finally {
-      // Keep the target until the Host refresh settles, including a failed read.
       await this.refreshAfterWrite()
+    } finally {
       this.finishSwitches([key])
     }
   }

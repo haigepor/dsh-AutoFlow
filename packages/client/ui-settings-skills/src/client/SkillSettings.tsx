@@ -411,7 +411,7 @@ export function SkillSettings(props: SkillSettingsProps) {
                         <span>{t('sourceToggle')}</span>
                         <Switch
                           checked={group.roots.every(root => root.enabled)}
-                          disabled={busy}
+                          saving={busy}
                           label={t('toggle', { name: group.sourceName })}
                           onChange={(enabled) => {
                             for (const root of group.roots) void props.setEnabled(root.id, enabled, scope)
@@ -483,7 +483,7 @@ export function SkillSettings(props: SkillSettingsProps) {
                               <span>{t('skillToggle')}</span>
                               <Switch
                                 checked={row.enabled}
-                                disabled={busy || !row.valid}
+                                saving={busy} disabled={!row.valid}
                                 label={t('toggle', { name: row.name })}
                                 onChange={(enabled) => {
                                   void props.setEnabled(row.id, enabled, scope)

@@ -54,7 +54,7 @@ export function SkillCreateDialog(props: SkillSettingsProps & { onClose: () => v
               void props
                 .createConversation(workspace.workspaceId, model.selection)
                 .then((ok) => {
-                  if (ok) props.onClose()
+                  if (ok) props.close()
                 })
                 .finally(() => {
                   setOpening(false)

@@ -1085,7 +1085,7 @@ describe('PluginManagerPage', () => {
       expect(screen.getAllByRole('alert')).toHaveLength(1)
       const toast = screen.getByRole('alert')
       expect(toast.textContent).toBe(dict.refreshError)
-      expect(toast.parentElement).toBe(document.body)
+      expect(toast.closest('[data-dsh-toast-stack]')?.parentElement).toBe(document.body)
       expect(document.querySelector('[data-plugin-panel]')?.contains(toast)).toBe(false)
       expect(screen.queryByRole('button', { name: dict.retry })).toBeNull()
       expect(content?.isConnected).toBe(true)
@@ -1802,7 +1802,7 @@ describe('PluginManagerPage', () => {
       rowId: `extra-${String(index)}`, entryId: `include:extra-${String(index)}` as PluginEntryId, moduleName: '@acme/other',
       ...index === 0 ? { meta: { title: 'Plain extra row' } } : {},
     }))]
-    const { actions, setLanguage } = renderTab(
+    const { actions, setLanguage, navigation } = renderTab(
       { packages: [pkg({ meta: { title: { en: 'Personal tools', zh: '个人工具' } }, rows })] },
       { rows: new Set(['dsh-better-sidebar#sidebar']) },
       { 'plugins.row.config:dsh-better-sidebar#sidebar': view => view === 'summary' ? 'Config summary' : <form aria-label="row settings" /> },
@@ -1845,12 +1845,18 @@ describe('PluginManagerPage', () => {
     fireEvent.change(search, { target: { value: 'Sidebar component' } })
     expect(screen.getByRole('button', { name: en.configureRow.replace('{name}', 'Sidebar component') })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: en.configureRow.replace('{name}', 'Sidebar component') }))
+    const dialog = screen.getByRole('dialog', { name: en.configureRow.replace('{name}', 'Sidebar component') })
+    expect(within(dialog).getByRole('form', { name: 'row settings' })).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: en.close }))
+    act(() => { navigation.actions.setView({ kind: 'row', name: 'dsh-better-sidebar', rowId: 'sidebar' }) })
     expect(document.querySelector('[data-plugin-row-detail]')?.getAttribute('data-plugin-row-detail')).toBe('dsh-better-sidebar#sidebar')
     expect(screen.getByRole('form', { name: 'row settings' })).toBeTruthy()
     expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Sidebar component')
     expect(screen.getByText('Sidebar navigation')).toBeTruthy()
     expect(screen.queryByText('Config summary')).toBeNull()
     setLanguage(zh)
+    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('导航组件')
+    fireEvent.click(screen.getByRole('button', { name: zh.backToPackage.replace('{name}', '个人工具') }))
     expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('个人工具')
   })
 

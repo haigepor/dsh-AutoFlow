@@ -55,6 +55,7 @@ function fixture() {
     ],
   }
   const operations = {
+    close: vi.fn(),
     createConversation: vi.fn<SkillSettingsProps['createConversation']>(async () => true),
     refresh: vi.fn(),
     setEnabled: vi.fn(async () => true),
@@ -164,6 +165,7 @@ it('chooses a workspace and model before preparing an AI skill-authoring chat', 
   fireEvent.click(screen.getByRole('button', { name: '进入 AI 对话' }))
   await waitFor(() => {
     expect(operations.createConversation).toHaveBeenCalledWith('workspace', { provider: 'test', model: 'model' })
+    expect(operations.close).toHaveBeenCalledOnce()
   })
   expect(operations.importFiles).not.toHaveBeenCalled()
 })

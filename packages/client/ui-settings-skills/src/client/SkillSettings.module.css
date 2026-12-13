@@ -83,9 +83,34 @@ button.rowMain:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--
 .cardStatus { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .cardTag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; border: 0; border-radius: var(--dsh-settings-r-pill, 999px); white-space: nowrap; }
 .cardControl { display: inline-flex; align-items: center; flex: none; gap: 8px; margin-inline-start: auto; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; white-space: nowrap; }
-.inlineDetail { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-.detailOverview, .inlineDetail .dialogNavigation, .inlineDetail .dialogPane, .inlineFooter { width: 100%; max-width: var(--dsh-settings-form-max-width, 760px); margin-inline: auto; box-sizing: border-box; }
-.inlineHeader { display: flex; align-items: center; gap: 12px; }
+.inlineDetail { display: flex; flex-direction: column; gap: 20px; min-width: 0; width: 100%; max-width: var(--dsh-settings-form-max-width, 760px); margin-inline: auto; box-sizing: border-box; padding-top: 16px; }
+.inlineHeader { display: flex; align-items: center; gap: 12px; margin-bottom: -4px; }
+.detailCrumb {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 48px);
+  min-height: 32px;
+  box-sizing: border-box;
+  margin-inline-start: -4px;
+  padding: 6px 10px 6px 4px;
+  border: 0;
+  border-radius: var(--dsh-settings-r-pill, 999px);
+  corner-shape: round;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.detailCrumb:disabled { opacity: .5; cursor: default; }
+.detailCrumb:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -2px; }
+@media (hover: hover) {
+  .detailCrumb:hover:not(:disabled) { background: var(--dsh-settings-surface-hover, var(--dsw-alias-interactive-bg-hover)); color: var(--dsw-alias-label-primary); }
+}
 .detailOverview { display: flex; flex-direction: column; gap: 20px; }
 .detailIdentity { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
 .detailIdentityCopy { flex: 1; min-width: 0; }
