@@ -126,7 +126,11 @@ describe('apply', () => {
       [expect.objectContaining({ kind: 'subagentchat' })],
       [expect.objectContaining({ kind: 'subagentcatalog', keepMounted: true })],
     ])
-    expect(ctx.slots.entries('conversation.session.header.actions.subagent.footer')).toHaveLength(1)
+    const footer = 'conversation.session.header.actions.subagent.footer'
+    const dispose = ctx.slots.register({ name: footer, id: 'catalog-footer' }, () => null)
+    expect(ctx.slots.entries(footer).map(entry => entry.options.id)).toEqual(['catalog-footer'])
+    dispose()
+    expect(ctx.slots.entries(footer)).toHaveLength(0)
     expect(ctx.slots.entries('conversation.session.panel.section').map(entry => entry.options.id)).toEqual(['subagents'])
   })
 
@@ -199,7 +203,7 @@ describe('apply', () => {
     expect(ctx.slots.entries('conversation.session.panel.section.actions').map(entry => entry.options.key)).toEqual(['subagents'])
     expect(ctx.slots.entries('conversation.session.panel.indicator')[0]).toMatchObject({ options: { id: 'subagents.running', order: 10 } })
     const sectionActions = (sectionEntry.inject as (id: SessionId) => SubagentCatalogInjected)(sid('parent'))
-    expect(Object.keys(sectionActions).sort()).toEqual(['openChild', 'openChildAside', 'prepareCatalog', 'refreshProjection'])
+    expect(Object.keys(sectionActions).sort()).toEqual(['openCatalogSidebar', 'openChild', 'openChildAside', 'prepareCatalog', 'refreshProjection'])
 
     const composerEntry = ctx.slots.entries('conversation.composer')
       .find(entry => entry.component === SubagentReadOnlyComposer)!
