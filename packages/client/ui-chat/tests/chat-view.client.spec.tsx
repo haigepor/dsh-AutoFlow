@@ -3897,6 +3897,32 @@ describe('ChatView', () => {
     expect(turnProcessControl(view.container)?.textContent).toBe(reason.kind === 'error' ? '处理失败' : '已停止')
   })
 
+  it('renders a streamed routine update only inside its command group and keeps the answer outside', () => {
+    const progress = (seq: number, step: number, text: string, callId: string): AssistantMessageNode => ({
+      ...assistant(seq, text, 1, step),
+      blocks: [{ kind: 'text', text }, { kind: 'tool-call', name: 'bash', argsRaw: '{}', callId }],
+    })
+    const nodes = [userInTurn(1, 'question', 1), progress(2, 1, 'Starting work', 'a'), { ...toolResult(3, 'a'), turn: 1 }]
+    const builder = new ChatSnapshotBuilder(), state = new ProcessState(), groups = new ConversationGroupStore<ProcessGroupData>()
+    const project = (input: Parameters<typeof chatSnapshotFixture>[0]) =>
+      installGroupedSnapshot(builder, state, groups, chatSnapshotFixture({ turnTimings: new Map([[1, { startTime: 0 }]]), ...input }))
+    const h = makeHarness({ chat: project({ nodes }) }, { running: true })
+    h.setGrouped(groups)
+    h.setTranscriptView('compact')
+    const view = render(<h.ChatView {...h.props} />)
+    const update = progress(4, 2, 'Routine note', 'b')
+    for (const blocks of [update.blocks.slice(0, 1), update.blocks]) {
+      act(() => { h.set({ chat: project({ nodes, partial: { turn: 1, step: 2, blocks } }) }) })
+      expect(view.queryByText('Routine note')).toBeNull()
+    }
+    const settled = [...nodes, update, { ...toolResult(5, 'b'), turn: 1, step: 2 }]
+    act(() => { h.set({ chat: project({ nodes: settled }) }) })
+    expect(view.getByText('Routine note').closest('[data-chat-group-key]')).toBeTruthy()
+    act(() => { h.set({ chat: project({ nodes: [...settled, assistant(6, 'Final reply', 1, 3)], turnEnds: new Map([[1, 7]]) }), running: false }) })
+    expect(view.getByText('Final reply').closest('[data-chat-group-key]')).toBeNull()
+    expect(view.getByText('Routine note').closest('[data-chat-group-key]')).toBeTruthy()
+  })
+
   it('keeps progress typography from streaming through completion and reopening', () => {
     const prompt = user(1, 'question')
     const progress = assistant(2, 'Checking `README.md`', 1, 1)

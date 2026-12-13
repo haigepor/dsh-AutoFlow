@@ -609,6 +609,50 @@ describe('Definition-owned Chat process groups', () => {
     expect(members.map(member => member.key)).toEqual(['note-1', 'a', 'note-2', 'b', 'c', 'd', 'e', 'note-5', 'f', 'note-6', 'g', 'note-8', 'h'])
   })
 
+  it('never paints a short tool update as a standalone response during streaming', () => {
+    const next = note(2)
+    const h = harness([note(1), tool('a', 3)])
+    const responses = () => h.store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : [])
+    const members = () => h.store.entries.flatMap(e => e.kind === 'group'
+      ? h.store.groupSource(e.key).getSnapshot()!.members.filter(m => m.key === next.key) : [])
+    for (const blocks of [next.data.blocks.slice(0, -1), next.data.blocks]) {
+      h.builder.apply({ upserts: [{ ...next, data: { ...next.data, status: 'running', blocks } }], timeline })
+      h.commit()
+      expect(responses()).toEqual(['note-1'])
+      expect(members()).toEqual([{ key: next.key, kind: 'node', groupPart: 'reasoning' }])
+    }
+    h.builder.apply({ upserts: [next], timeline })
+    h.commit()
+    expect(responses()).toEqual(['note-1'])
+    expect(members()).toEqual([{ key: next.key, kind: 'node' }])
+  })
+
+  it.each(['settled', 'interrupted'] as const)('releases pending prose once on a %s answer without tools', (status) => {
+    const next = note(2)
+    const data = { ...next.data, blocks: next.data.blocks.slice(0, -1) }
+    const h = harness([note(1), tool('a', 3), { ...next, data: { ...data, status: 'running' } }])
+    const responses = () => h.store.entries.filter(e => e.kind === 'node' && e.key === next.key)
+    expect(responses()).toHaveLength(0)
+    h.builder.apply({ upserts: [{ ...next, data: { ...data, status } }], timeline })
+    h.commit()
+    expect(responses()).toEqual([{ kind: 'node', key: next.key, groupPart: 'response' }])
+  })
+
+  it('keeps substantial streaming text in the body when tools arrive later', () => {
+    const next = note(2, 2_000, 'bash', 'x'.repeat(161))
+    const short = note(2)
+    const h = harness([note(1), tool('a', 3), { ...short, data: {
+      ...short.data, status: 'running', blocks: short.data.blocks.slice(0, -1),
+    } }])
+    for (const data of [
+      { ...next.data, status: 'running' as const, blocks: next.data.blocks.slice(0, -1) }, next.data,
+    ]) {
+      h.builder.apply({ upserts: [{ ...next, data }], timeline })
+      h.commit()
+      expect(h.store.entries.at(-1)).toEqual({ kind: 'node', key: next.key, groupPart: 'response' })
+    }
+  })
+
   it('requires both time and work before promoting routine progress and keeps repeated text in the group', () => {
     const { store } = harness([
       note(1), tool('a', 3), note(2, 91_000),

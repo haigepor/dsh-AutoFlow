@@ -208,9 +208,9 @@ Grouping reads each Node's [group-tree position](../contract/group-tree.ts), whi
 | Input | Membership and segmentation |
 |---|---|
 | Non-blank Assistant reasoning | Append one `reasoning` reference for that Assistant to the current group, creating a group if necessary. |
-| Assistant reply | Keep routine tool updates inside the run until five calls or one minute since the last standalone note. Otherwise end the preceding group and emit an independent `response` reference. If the same Node has reasoning, append that reasoning before ending the group. |
+| Assistant reply | Show the first progress note and updates after a failed operation separately. Hold a short streaming reply that could join a group until its destination is known. Replies over 160 UTF-16 code units stay in the main transcript. Keep routine repeats inside the group. Show the next distinct update after eight calls and 90 seconds, or after three minutes. Emit standalone replies as `response` references after grouping any reasoning from the same Node. |
 | Node at `process` or an outer position: `model-retry`, Turn inputs, `turn-error`, `turn-max-tokens`, `turn-tail`, and the `turn-process` control | Retain the Node as an independent root and split the preceding group. A `turn` output can appear while work continues, so it does not mark that group completed; Turn end still closes it. Other positions end the preceding group. |
-| Other visible Nodes owned by a Turn without a position, including tools | Append the whole Node to the current group, creating a group if necessary. |
+| Other visible Nodes owned by a Turn without a position, including tools | Append the Node to the current group. Start a new group when the tool changes after 12 calls or the group reaches 16 calls. Splitting a group preserves the progress counters. |
 | Node from another Turn or without a Turn | Break the same-Turn sequence. A Node without a Turn remains independent, including an unsplit Assistant. |
 | Hidden Nodes, system prompts, and `permission` commands | Excluded from the grouping input; they neither join nor split a group. |
 

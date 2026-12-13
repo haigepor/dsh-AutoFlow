@@ -1,0 +1,8 @@
+{
+  "id": "chat-progress-groups",
+  "category": "improvements",
+  "text": {
+    "en": "Routine progress notes appear directly in their command groups. After three minutes of silent work, the next model request asks for a brief update. Expand shorter groups to review all commands and updates. Notes after failures stay visible.",
+    "zh-CN": "常规进度直接显示在对应的命令组内。长任务连续 3 分钟没有进度说明时，会在工具返回后提醒模型简短汇报。展开分组可查看完整命令和进度，单组最多 16 次工具调用。"
+  }
+}

@@ -29,6 +29,25 @@ function reply(node: ChatNode): boolean {
   return node.kind === 'assistant-step' && hasAssistantReplyContent(node.data.blocks)
 }
 
+// A text delta can precede either a tool call or the final answer. Reserve short
+// ambiguous replies until settlement, but let substantial answers stream in place.
+const SHORT_NOTE_LIMIT = 160
+
+function shortProse(node: ChatNode): boolean {
+  if (node.kind !== 'assistant-step' || !reply(node)) return false
+  let length = 0
+  for (const block of node.data.blocks) {
+    if (block.kind === 'text') length += block.text.length
+    else if (block.kind !== 'reasoning' && block.kind !== 'tool-call') return false
+    if (length > SHORT_NOTE_LIMIT) return false
+  }
+  return true
+}
+
+function pendingProse(node: ChatNode): boolean {
+  return node.kind === 'assistant-step' && node.data.status === 'running' && shortProse(node)
+}
+
 /** Only committed prose followed by routine work can share the surrounding run. */
 function progressNote(node: ChatNode): boolean {
   if (node.kind !== 'assistant-step' || node.data.status !== 'settled' || !reply(node)) return false
@@ -138,6 +157,7 @@ class ProcessGroup {
 /** One Turn's grouping result and member lookup; summaries stay with their groups. */
 class TurnGroups {
   private groups = new Map<GroupKey, ProcessGroup>()
+  readonly deferred = new Set<NodeKey>()
   private membership = new Map<NodeKey, GroupKey>()
   private roots = new Map<NodeKey, readonly RenderEntry[]>()
   logicalProcess: { readonly key: string; readonly marker: NodeKey; readonly sectionKey?: string } | undefined
@@ -177,6 +197,7 @@ class TurnGroups {
   }
 
   rebuild(input: ProcessInput, added: ReadonlySet<NodeKey>): void {
+    this.deferred.clear()
     const roots = new Map<NodeKey, readonly RenderEntry[]>()
     const groups = new Map<GroupKey, ProcessGroup>()
     const membership = new Map<NodeKey, GroupKey>()
@@ -238,12 +259,17 @@ class TurnGroups {
           flush(true)
         }
         const note = progressNote(node)
-        const text = note ? node.data.blocks.flatMap(block => block.kind === 'text' ? [block.text] : []).join('').trim() : ''
-        if (note && lastNoteTime !== undefined && phaseCalls > 0 && !lastFailed) {
+        const pendingReply = pendingProse(node)
+        const text = note || pendingReply ? node.data.blocks.flatMap(block => block.kind === 'text' ? [block.text] : []).join('').trim() : ''
+        if ((pendingReply || (note && shortProse(node))) && lastNoteTime !== undefined && phaseCalls > 0 && !lastFailed) {
           const elapsed = node.data.time - lastNoteTime
           const milestone = elapsed >= PHASE_MS && phaseCalls >= PHASE_CALLS
-          if (text === lastNoteText || (!milestone && elapsed < LONG_WAIT_MS)) {
-            pending.push({ kind: 'node', key })
+          const duplicate = pendingReply ? lastNoteText.startsWith(text) : text === lastNoteText
+          if (duplicate || (!milestone && elapsed < LONG_WAIT_MS)) {
+            if (pendingReply) {
+              this.deferred.add(key)
+              if (reasoning(node)) pending.push({ kind: 'node', key, groupPart: 'reasoning' })
+            } else pending.push({ kind: 'node', key })
             continue
           }
         }
@@ -362,7 +388,8 @@ export class ProcessState {
       const after = change.current as ChatNode
       const turn = turnOf(after)
       if (before === undefined || !isVisibleChatNode(before)) added.add(after.key as NodeKey)
-      if (structureChanged(before, after)) {
+      const released = turn !== undefined && this.turns.get(turn)?.deferred.has(after.key as NodeKey) && !pendingProse(after)
+      if (released || structureChanged(before, after)) {
         const previousTurn = before === undefined ? undefined : turnOf(before)
         if (previousTurn !== undefined) regroup.add(previousTurn)
         if (turn !== undefined) regroup.add(turn)
