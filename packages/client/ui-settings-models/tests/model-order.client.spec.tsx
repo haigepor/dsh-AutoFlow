@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Model rows fold to text, and dragging a folded row reorders one provider's list with its row state. */
+/** A model's drag handle reorders one provider's list with its row state. */
 import { useState } from 'react'
 import { act, cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -37,11 +37,17 @@ function toggle(position: number, root: HTMLElement = document.body): HTMLButton
   return within(root).getByRole('button', { name: `${en.modelAdvanced} ${String(position)}` })
 }
 
-/** The row at a one-based position: the drag source while folded, and a drop target in either state. */
+/** The row at a one-based position accepts drops in either state. */
 function entry(position: number, root: HTMLElement = document.body): HTMLElement {
   const row = toggle(position, root).closest('[data-row-key]')
   if (!(row instanceof HTMLElement)) throw new Error('Model row is missing')
   return row
+}
+
+function handle(row: HTMLElement): HTMLButtonElement {
+  const button = row.querySelector<HTMLButtonElement>('button[data-model-order-position]')
+  if (!button) throw new Error('Missing model reorder handle')
+  return button
 }
 
 function transfer() {
@@ -62,9 +68,9 @@ function fireDrag(target: HTMLElement, kind: 'dragOver' | 'drop', clientY: numbe
 function dragTo(source: HTMLElement, destination: HTMLElement, half: 'before' | 'after') {
   vi.spyOn(destination, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 200, 40))
   const dataTransfer = transfer()
-  fireEvent.dragStart(source, { dataTransfer })
+  fireEvent.dragStart(handle(source), { dataTransfer })
   fireDrag(destination, 'drop', half === 'before' ? 110 : 130, dataTransfer)
-  fireEvent.dragEnd(source)
+  fireEvent.dragEnd(handle(source))
 }
 
 function leave(target: HTMLElement, relatedTarget: Node | null = null) {
@@ -74,27 +80,22 @@ function leave(target: HTMLElement, relatedTarget: Node | null = null) {
 }
 
 describe.each(['deepseek', 'pi-ai'] as const)('%s model ordering', (family) => {
-  it('shows a folded row as its model ID and display name without fields', () => {
+  it('shows editable model identity while advanced options are folded', () => {
     render(<Editor family={family} initial={[{ id: 'first', name: 'First' }, {}]} changed={vi.fn()} />)
     expect(toggle(1).getAttribute('aria-expanded')).toBe('false')
-    expect(within(entry(1)).queryByRole('textbox')).toBeNull()
-    expect(within(entry(1)).getByText('first').dataset.unnamed).toBeUndefined()
-    expect(within(entry(1)).getByText('First')).toBeDefined()
-    expect(within(entry(2)).queryByRole('textbox')).toBeNull()
-    expect(within(entry(2)).getByText(en.modelId).dataset.unnamed).toBe('true')
-    expect(entry(2).textContent).toBe(en.modelId)
+    expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 1`).value).toBe('first')
+    expect(screen.getByLabelText<HTMLInputElement>(`${en.modelName} 1`).value).toBe('First')
+    expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 2`).value).toBe('')
+    expect(screen.getByLabelText<HTMLInputElement>(`${en.modelName} 2`).value).toBe('')
   })
 
-  it('unfolds a row from its text or its disclosure and keeps focus on the disclosure when folding', () => {
+  it('unfolds a row from its name input or disclosure and keeps focus on the disclosure when folding', () => {
     const changed = vi.fn()
     render(<Editor family={family} initial={[{ id: 'first', name: 'First' }]} changed={changed} />)
-    fireEvent.click(within(entry(1)).getByText('First'))
+    fireEvent.focus(screen.getByDisplayValue('First'))
     expect(toggle(1).getAttribute('aria-expanded')).toBe('true')
-    expect(within(entry(1)).queryByText('first')).toBeNull()
-    const controls = [...entry(1).querySelectorAll('input, button')].slice(0, 4)
-    expect(controls.map(control => control.getAttribute('aria-label'))).toEqual([
-      `${en.modelId} 1`, `${en.modelName} 1`, `${en.modelAdvanced} 1`, `${en.removeModel} 1`,
-    ])
+    expect(handle(entry(1)).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: `${en.removeModel} 1` })).toBeDefined()
     const identity = screen.getByLabelText<HTMLInputElement>(`${en.modelId} 1`)
     const name = screen.getByLabelText<HTMLInputElement>(`${en.modelName} 1`)
     expect([identity.value, name.value]).toEqual(['first', 'First'])
@@ -111,7 +112,7 @@ describe.each(['deepseek', 'pi-ai'] as const)('%s model ordering', (family) => {
     fireEvent.click(toggle(1))
     expect(toggle(1).getAttribute('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(toggle(1))
-    expect(entry(1).textContent).toBe('second')
+    expect(screen.getByLabelText<HTMLInputElement>(en.modelId + ' 1').value).toBe('second')
     fireEvent.click(toggle(1))
     expect(toggle(1).getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 1`).value).toBe('second')
@@ -134,14 +135,14 @@ describe.each(['deepseek', 'pi-ai'] as const)('%s model ordering', (family) => {
     changed.mockClear()
 
     const dataTransfer = transfer()
-    fireEvent.dragStart(source, { dataTransfer })
+    fireEvent.dragStart(handle(source), { dataTransfer })
     expect(dataTransfer.effectAllowed).toBe('move')
     expect(dataTransfer.setData).toHaveBeenCalledExactlyOnceWith('application/x-dsh-model-order', '1')
     fireEvent.dragOver(destination, { dataTransfer })
     expect(dataTransfer.dropEffect).toBe('move')
     expect(changed).not.toHaveBeenCalled()
     fireEvent.drop(destination, { dataTransfer })
-    fireEvent.dragEnd(source)
+    fireEvent.dragEnd(handle(source))
 
     expect(changed).toHaveBeenCalledExactlyOnceWith([
       second, third, { ...first, contextWindow: Number.NaN, maxTokens: 2000 },
@@ -171,7 +172,7 @@ describe.each(['deepseek', 'pi-ai'] as const)('%s model ordering', (family) => {
     expect(screen.getByLabelText(`${en.modelId} 3`)).toBe(identity)
     expect(screen.getByLabelText<HTMLInputElement>(`${en.contextWindow} 3`).value).toBe('unfinished')
     expect(toggle(2).getAttribute('aria-expanded')).toBe('false')
-    expect(entry(2).textContent).toBe('third')
+    expect(screen.getByLabelText<HTMLInputElement>(en.modelId + ' 2').value).toBe('third')
   })
 
   it('marks and inserts before or after a row, ignoring adjacent insertions that keep the order', () => {
@@ -181,7 +182,7 @@ describe.each(['deepseek', 'pi-ai'] as const)('%s model ordering', (family) => {
     const destination = entry(1)
     vi.spyOn(destination, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 200, 40))
     const dataTransfer = transfer()
-    fireEvent.dragStart(source, { dataTransfer })
+    fireEvent.dragStart(handle(source), { dataTransfer })
     expect(source.dataset.dragging).toBe('true')
     fireDrag(source, 'dragOver', 0, dataTransfer)
     expect(source.dataset.dropTarget).toBeUndefined()
@@ -191,7 +192,7 @@ describe.each(['deepseek', 'pi-ai'] as const)('%s model ordering', (family) => {
     expect(destination.dataset.dropTarget).toBe('after')
     fireDrag(destination, 'dragOver', 130, dataTransfer)
     fireDrag(destination, 'drop', 110, dataTransfer)
-    fireEvent.dragEnd(source)
+    fireEvent.dragEnd(handle(source))
     expect(changed).toHaveBeenCalledExactlyOnceWith([{ id: 'third' }, { id: 'first' }, { id: 'second' }])
     expect(destination.dataset.dropTarget).toBeUndefined()
     expect(source.dataset.dragging).toBeUndefined()
@@ -200,50 +201,49 @@ describe.each(['deepseek', 'pi-ai'] as const)('%s model ordering', (family) => {
 
     const adjacent = entry(2)
     vi.spyOn(adjacent, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 200, 40))
-    fireEvent.dragStart(source, { dataTransfer })
+    fireEvent.dragStart(handle(source), { dataTransfer })
     fireDrag(adjacent, 'drop', 110, dataTransfer)
-    fireEvent.dragEnd(source)
-    fireEvent.dragStart(adjacent, { dataTransfer })
+    fireEvent.dragEnd(handle(source))
+    fireEvent.dragStart(handle(adjacent), { dataTransfer })
     fireDrag(source, 'drop', 0, dataTransfer)
-    fireEvent.dragEnd(adjacent)
+    fireEvent.dragEnd(handle(adjacent))
     expect(changed).not.toHaveBeenCalled()
   })
 
   it('previews the folded row it drags and cleans the preview up at drag end or unmount', () => {
-    const view = render(<Editor family={family} initial={[{ id: 'first', name: 'First' }]} changed={vi.fn()} />)
+    const view = render(<Editor family={family} initial={[{ id: 'first', name: 'First' }, { id: 'second' }]} changed={vi.fn()} />)
     const source = entry(1)
-    expect(source.getAttribute('draggable')).toBe('true')
+    expect(handle(source).draggable).toBe(true)
     const dataTransfer = transfer()
-    fireEvent.dragStart(source, { dataTransfer })
+    fireEvent.dragStart(handle(source), { dataTransfer })
     const preview = dataTransfer.setDragImage.mock.calls[0]![0]
     expect(preview.inert).toBe(true)
     expect(preview.getAttribute('aria-hidden')).toBe('true')
     expect(preview.querySelector('[data-row-key]')).toBeNull()
-    expect(preview.textContent).toBe('first First')
+    expect(within(preview).getByDisplayValue('first')).toBeDefined()
+    expect(within(preview).getByDisplayValue('First')).toBeDefined()
     expect(within(preview).getByLabelText(`${en.modelAdvanced} 1`).tabIndex).toBe(-1)
-    fireEvent.dragEnd(source)
+    fireEvent.dragEnd(handle(source))
     expect(preview.isConnected).toBe(false)
-    fireEvent.dragEnd(source)
-    fireEvent.dragStart(source, { dataTransfer })
+    fireEvent.dragEnd(handle(source))
+    fireEvent.dragStart(handle(source), { dataTransfer })
     const nextPreview = dataTransfer.setDragImage.mock.calls[1]![0]
     view.unmount()
     expect(nextPreview.isConnected).toBe(false)
   })
 
-  it('marks a row that can be dragged with a hidden six-dot mark, and no other row', () => {
+  it('exposes an accessible handle for both states and disables it with the editor', () => {
     const models = [{ id: 'first' }, { id: 'second' }]
     const view = render(<Editor family={family} initial={models} changed={vi.fn()} />)
-    const mark = (position: number) => entry(position).querySelector('[data-icon^="dsw-icon-drag-dots-fill"]')
-    expect(mark(1)?.parentElement?.getAttribute('aria-hidden')).toBe('true')
-    // The mark names nothing: the row's text stays the model alone.
-    expect(entry(1).textContent).toBe('first')
-
+    const grip = handle(entry(1))
+    expect(grip.getAttribute('aria-label')).toBe(`${en.reorderModel} 1`)
+    expect(grip.querySelector('[aria-hidden="true"]')).not.toBeNull()
+    expect(grip.draggable).toBe(true)
     fireEvent.click(toggle(1))
-    expect(mark(1)).toBeNull()
-    expect(mark(2)).not.toBeNull()
-
+    expect(grip.draggable).toBe(true)
     view.rerender(<Editor family={family} initial={models} changed={vi.fn()} disabled />)
-    expect(mark(2)).toBeNull()
+    expect(grip.disabled).toBe(true)
+    expect(grip.draggable).toBe(false)
   })
 
   it('does not drag an unfolded row, which still accepts a dropped row', () => {
@@ -267,7 +267,19 @@ describe.each(['deepseek', 'pi-ai'] as const)('%s model ordering', (family) => {
     expect(changed).toHaveBeenCalledExactlyOnceWith([{ id: 'second' }, { id: 'first' }])
     expect(toggle(2).getAttribute('aria-expanded')).toBe('true')
     fireEvent.click(toggle(2))
-    expect(unfolded.getAttribute('draggable')).toBe('true')
+    expect(handle(unfolded).draggable).toBe(true)
+  })
+
+  it('moves a model with the arrow keys on its handle and respects the list boundaries', () => {
+    const changed = vi.fn()
+    const models = [{ id: 'first' }, { id: 'second' }]
+    render(<Editor family={family} initial={models} changed={changed} />)
+    const button = handle(entry(1))
+    fireEvent.keyDown(button, { key: 'ArrowUp' })
+    expect(changed).not.toHaveBeenCalled()
+    fireEvent.keyDown(button, { key: 'ArrowDown' })
+    expect(changed).toHaveBeenCalledExactlyOnceWith([models[1], models[0]])
+    expect(handle(entry(2))).toBe(button)
   })
 
   it('keeps canceled, same-row, foreign, and disabled drops from changing the draft', () => {
@@ -278,22 +290,24 @@ describe.each(['deepseek', 'pi-ai'] as const)('%s model ordering', (family) => {
     const destination = entry(2)
     const dataTransfer = transfer()
     fireEvent.drop(destination, { dataTransfer })
-    fireEvent.dragStart(source, { dataTransfer })
+    fireEvent.dragStart(handle(source), { dataTransfer })
     fireEvent.drop(source, { dataTransfer })
-    fireEvent.dragStart(source, { dataTransfer })
+    fireEvent.dragStart(handle(source), { dataTransfer })
     fireEvent.dragOver(destination, { dataTransfer })
-    fireEvent.dragEnd(source)
+    fireEvent.dragEnd(handle(source))
     fireEvent.drop(destination, { dataTransfer })
     expect(changed).not.toHaveBeenCalled()
 
     view.rerender(<Editor family={family} initial={initial} changed={changed} disabled />)
     expect(source.getAttribute('draggable')).toBeNull()
     const refused = transfer()
+    expect(handle(source).disabled).toBe(true)
+    expect(handle(source).draggable).toBe(false)
     fireEvent.dragStart(source, { dataTransfer: refused })
     fireEvent.dragOver(destination, { dataTransfer: refused })
     expect(destination.dataset.dropTarget).toBeUndefined()
     fireEvent.drop(destination, { dataTransfer: refused })
-    fireEvent.dragEnd(source)
+    fireEvent.dragEnd(handle(source))
     expect(refused.setData).not.toHaveBeenCalled()
     expect(changed).not.toHaveBeenCalled()
   })
@@ -305,7 +319,7 @@ describe.each(['deepseek', 'pi-ai'] as const)('%s model ordering', (family) => {
     const second = entry(2)
     const third = entry(3)
     const dataTransfer = transfer()
-    fireEvent.dragStart(source, { dataTransfer })
+    fireEvent.dragStart(handle(source), { dataTransfer })
     fireEvent.dragOver(second, { dataTransfer })
     leave(second, second.querySelector('button'))
     expect(second.dataset.dropTarget).toBe('after')
@@ -317,7 +331,7 @@ describe.each(['deepseek', 'pi-ai'] as const)('%s model ordering', (family) => {
     fireEvent.dragOver(second, { dataTransfer })
     leave(second)
     expect(second.dataset.dropTarget).toBeUndefined()
-    fireEvent.dragEnd(source)
+    fireEvent.dragEnd(handle(source))
     expect(changed).not.toHaveBeenCalled()
   })
 
@@ -327,8 +341,7 @@ describe.each(['deepseek', 'pi-ai'] as const)('%s model ordering', (family) => {
     fireEvent.click(screen.getByRole('button', { name: `${en.removeModel} 1` }))
     expect(list.isConnected).toBe(true)
     expect(list.querySelector('[data-row-key]')).toBeNull()
-    // Only the DeepSeek catalog explains an empty list; a hand-declared pi-ai route has nothing to inherit.
-    expect(screen.queryByText(en.modelsEmpty) !== null).toBe(family === 'deepseek')
+    expect(screen.getByText(en.modelsEmpty)).toBeDefined()
     expect(screen.queryByText(en.modelsInherited)).toBeNull()
   })
 
@@ -363,7 +376,7 @@ describe.each(['deepseek', 'pi-ai'] as const)('%s model ordering', (family) => {
     fireEvent.click(toggle(1))
     fireEvent.change(screen.getByLabelText(`${en.contextWindow} 1`), { target: { value: 'bad' } })
     dragTo(entry(2), entry(1), 'before')
-    expect(entry(1).textContent).toBe('second')
+    expect(screen.getByLabelText<HTMLInputElement>(en.modelId + ' 1').value).toBe('second')
     fireEvent.click(screen.getByRole('button', { name: `${en.removeModel} 1` }))
     fireEvent.click(screen.getByRole('button', { name: en.resetModels }))
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 1`).value).toBe('first')
@@ -381,11 +394,11 @@ it('does not accept another provider editor\'s dragged model', () => {
   const source = entry(1, first.container)
   const destination = entry(2, second.container)
   const dataTransfer = transfer()
-  fireEvent.dragStart(source, { dataTransfer })
+  fireEvent.dragStart(handle(source), { dataTransfer })
   fireEvent.dragOver(destination, { dataTransfer })
   expect(destination.dataset.dropTarget).toBeUndefined()
   fireEvent.drop(destination, { dataTransfer })
-  fireEvent.dragEnd(source)
+  fireEvent.dragEnd(handle(source))
   expect(firstChanged).not.toHaveBeenCalled()
   expect(secondChanged).not.toHaveBeenCalled()
 })

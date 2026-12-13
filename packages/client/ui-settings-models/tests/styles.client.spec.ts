@@ -94,7 +94,10 @@ describe('ModelsSection theme styles', () => {
 
   it('keeps the provider setup page scrollable to its footer', () => {
     const rule = /^\.page \{([^}]*)\}/m.exec(connectCss)
-    expect(rule?.[1]).toContain('overflow-y: auto')
-    expect(rule?.[1]).toContain('min-height: 0')
+    expect(rule?.[1]).toContain('min-width: 0')
+    expect(rule?.[1]).not.toMatch(/overflow(?:-y)?\s*:/)
+    const section = /^\.page > section \{([^}]*)\}/m.exec(connectCss)
+    expect(section?.[1]).toContain('overflow: visible')
+    expect(section?.[1]).toContain('overscroll-behavior: auto')
   })
 })
