@@ -20,7 +20,7 @@ export function stepRunsGrouped(
 }
 
 /**
- * Compose a closed group's localized title from its top three categories without counts.
+ * Prefer a concrete outcome, then combine up to two types of work.
  * @param summary - ranked work and phase evidence for this range.
  * @param t - Chat namespace translator.
  * @returns the secondary disclosure title.
@@ -29,19 +29,33 @@ export function processTitle(
   summary: ProcessActivitySummary,
   t: ChatViewSlotProps['t'],
 ): string {
-  const labels = summary.counts.slice(0, 3).map(({ kind }) => t(`message.stepProcess.done.${kind}`))
+  const { outcome, amount, integrations } = summary
+  if (outcome === 'integrationSearch' && integrations?.length === 1 && integrations[0]) {
+    return t('message.recap.integrationSearch', { name: integrations[0] })
+  }
+  if (outcome && outcome !== 'integrationSearch') {
+    return t(`message.recap.${outcome}`, { count: amount ?? 0 })
+  }
+  const ranked = [...summary.counts].sort((a, b) => {
+    const priority = (kind: typeof a.kind): number => kind === 'tools' && integrations ? 3
+      : kind === 'edit' || kind === 'write' ? 2 : kind === 'commands' ? 0 : 1
+    return priority(b.kind) - priority(a.kind)
+  })
+  const labels = ranked.slice(0, 2).map(({ kind }) => {
+    if (kind === 'tools' && summary.integrations) {
+      return t('message.stepProcess.integration', { name: summary.integrations.join(t('message.stepProcess.comma')) })
+    }
+    if (kind === 'readImage' && summary.images) return t('message.stepProcess.images', { count: summary.images.length })
+    return t(`message.stepProcess.done.${kind}`)
+  })
   const first = labels[0]
   if (first === undefined) return t('message.stepProcess.done.thinking')
   const continuation = (label: string): string => label.charAt(0).toLowerCase() + label.slice(1)
   const second = labels[1]
   if (second === undefined) return first
-  if (labels.length === 2) {
-    const prefix = t('message.stepProcess.sharedPrefix')
-    const shared = prefix !== '' && first.startsWith(prefix) && second.startsWith(prefix)
-    return t('message.stepProcess.joinTwo', { first, second: continuation(shared ? second.slice(prefix.length) : second) })
-  }
-  const title = [first, ...labels.slice(1).map(continuation)].join(t('message.stepProcess.comma'))
-  return summary.counts.length > 3 ? t('message.stepProcess.more', { title }) : title
+  const prefix = t('message.stepProcess.sharedPrefix')
+  const shared = prefix !== '' && first.startsWith(prefix) && second.startsWith(prefix)
+  return t('message.stepProcess.joinTwo', { first, second: continuation(shared ? second.slice(prefix.length) : second) })
 }
 
 /**

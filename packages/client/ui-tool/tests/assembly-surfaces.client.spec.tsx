@@ -128,6 +128,12 @@ async function bench(nodes: ToolResultNode[]) {
 
 describe('todo_write assembly (product registrations, no outlet twins)', () => {
   it('reaches the keyed toolview row and the session overview, and its inline plan follows projection retirement', async () => {
+    localStorage.setItem('dsh.sessionPanel.expanded', 'false')
+    const measure = HTMLElement.prototype.getBoundingClientRect
+    const probe = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-session-panel-probe') ? new DOMRect(0, 0, 1, 0) : measure.call(this)
+    })
+    onTestFinished(() => probe.mockRestore())
     const runtime = await bench([todoResult(3)])
     // The overview and its inline plan share the host-computed todos projection.
     runtime.sessions.behavior(SID).projections.set('todos', TODOS)
@@ -147,7 +153,7 @@ describe('todo_write assembly (product registrations, no outlet twins)', () => {
     const panel = overview.querySelector('[data-testid="todo-panel"]')
     expect(panel).not.toBeNull()
     expect(view.container.querySelectorAll('[data-testid="todo-panel"]')).toHaveLength(1)
-    expect(panel!.textContent).toContain('1 已完成\u2002·\u20021 进行中\u2002·\u20021 待处理')
+    expect(panel!.querySelector('progress')?.getAttribute('aria-label')).toBe('1 已完成 · 1 进行中 · 1 待处理')
     expect(panel!.querySelector('button')).toBeNull()
     expect([...panel!.querySelectorAll('li')].map(li => li.getAttribute('data-status')))
       .toEqual(['completed', 'in_progress', 'pending'])

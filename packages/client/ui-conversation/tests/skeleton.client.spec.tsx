@@ -513,7 +513,7 @@ describe('ConversationRoot resident composer', () => {
     // asking for the one thing it prevents — every block this contract has is
     // cleared by choosing a model.
     const seat = (key: string) => b.seatOwners.filter(call => call.key === key).at(-1)?.owner
-    expect(seat('conversation.input.model')).toEqual({ locked: false })
+    expect(seat('conversation.input.model')).toEqual({ locked: false, optionsLocked: true })
     expect(seat('conversation.input.plan')).toEqual({ locked: true })
   })
 

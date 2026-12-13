@@ -75,7 +75,7 @@ export function DetailsRow({ toolName, block, cwd, home, openFile, inspect, useD
       variant={model.variant}
       toolName={toolName}
       icon={detailIcon(toolName)}
-      title={isWait ? details?.summary ?? t(titleKey) : t(titleKey)}
+      title={toolName === 'session_event_read' && model.state === 'ok' ? t('tool.done.chat') : isWait ? details?.summary ?? t(titleKey) : t(titleKey)}
       summary={isWait ? '' : taskSummary ?? details?.summary ?? details?.items[0]?.title ?? details?.empty ?? model.summary}
       details={details}
       bodyRaw={model.bodyRaw}

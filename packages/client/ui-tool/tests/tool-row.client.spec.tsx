@@ -653,7 +653,7 @@ describe('GenericToolCard', () => {
   it('renders the classified variant row from the frozen slice', () => {
     const view = render(<GenericToolCard {...props('bash', result())}
       getFileTriggerProps={() => ({})} />)
-    expect(view.getByText('运行命令')).toBeTruthy()
+    expect(view.getByText('已运行')).toBeTruthy()
     expect(view.getByText('List files')).toBeTruthy()
     expect(view.container.querySelector('[data-variant="bash"]')).not.toBeNull()
   })
@@ -715,7 +715,7 @@ describe('GenericToolCard', () => {
     const inspect = vi.fn()
     const view = render(<GenericToolCard {...props('bash', result())} inspect={inspect}
       getFileTriggerProps={() => ({})} />)
-    fireEvent.click(view.getByRole('button', { name: /运行命令/ }))
+    fireEvent.click(view.getByRole('button', { name: /已运行/ }))
     fireEvent.click(view.getByText('查看'))
     expect(inspect).toHaveBeenCalledTimes(1)
   })

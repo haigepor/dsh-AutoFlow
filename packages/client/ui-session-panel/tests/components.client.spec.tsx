@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { SlotTestRuntime, bindSnapshotSelector, contextMenuHook, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -251,7 +251,7 @@ describe('SessionPanel', () => {
     const base = panelProps(true, CAPSULE)
     const renderSlot = vi.fn(() => null)
     const renderFactorySlot = vi.fn(() => <span>需要处理</span>)
-    render(<SessionPanel {...base.props} useProjection={() => todos} renderSlot={renderSlot} renderFactorySlot={renderFactorySlot} />)
+    render(<SessionPanel {...base.props} useProjection={(key: string) => key === 'todos' ? todos : undefined} renderSlot={renderSlot} renderFactorySlot={renderFactorySlot} />)
     const capsule = screen.getByRole('button', { name: '展开会话概览' })
     expect(capsule.textContent).toContain('会话概览')
     expect(capsule.textContent).toContain('需要处理')
@@ -276,7 +276,7 @@ describe('SessionPanel', () => {
       createProbeRef: (sid: SessionId, probe: string) => state.createProbeRef(sid, probe),
       expand: (sid: SessionId, probe: string) => { state.expand(sid, probe) },
       collapse: (sid: SessionId) => { state.collapse(sid) },
-      useProjection: () => [
+      useProjection: (key: string) => key === 'workingDirectory' ? '/work/Example' : [
         { content: 'First', status: 'completed' }, { content: 'Second', status: 'in_progress' }, { content: 'Third', status: 'pending' },
       ],
     } as SessionPanelProps
@@ -284,10 +284,12 @@ describe('SessionPanel', () => {
     state.collapse(SID)
     render(<SessionPanel {...props} />)
     expect(screen.getByRole('button', { name: '展开会话概览' }).textContent).toContain('任务 1/3')
+    expect(screen.getByRole('button', { name: '展开会话概览' }).textContent).toContain('Second')
     expect(base.owners).toHaveLength(0)
     fireEvent.click(screen.getByRole('button', { name: '展开会话概览' }))
     expect(screen.getByRole('complementary').getAttribute('data-session-panel')).toBe('docked')
-    fireEvent.click(screen.getByRole('button', { name: '收起会话概览' }))
+    expect(screen.getByRole('button', { name: '环境' }).textContent).toContain('Example')
+    fireEvent.click(within(screen.getByRole('button', { name: '收起会话概览' })).getByText('会话概览'))
     act(() => { for (const callback of callbacks) callback(0) })
     expect(screen.queryByRole('complementary')).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: '展开会话概览' }))

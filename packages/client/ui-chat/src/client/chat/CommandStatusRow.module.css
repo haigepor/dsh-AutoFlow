@@ -11,7 +11,8 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-.title {
+.root .title {
+  line-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px));
   font-weight: 400;
   transition: color 100ms ease;
 }
@@ -31,7 +32,7 @@
   flex: 1 1 auto;
   color: var(--dsw-alias-label-tertiary);
   font-size: var(--dsh-content-font-size-secondary, 13px);
-  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  line-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px));
   text-overflow: ellipsis;
   white-space: nowrap;
   transition: color 100ms ease;

@@ -18,7 +18,7 @@ export interface ChatPresentationPolicy {
   readonly stepGrouping: 'collapsed' | 'history' | 'none'
   /** Show the running command, path, query, or reasoning detail in group titles. */
   readonly liveProcessDetail: boolean
-  /** Whether a settled reasoning row previews its first line beside the Think title. */
+  /** Whether reasoning rows and live group headers preview reasoning text. */
   readonly settledReasoningPreview: boolean
 }
 
@@ -35,7 +35,7 @@ const POLICIES: Readonly<Record<TranscriptViewMode, Omit<ChatPresentationPolicy,
     foldCompletedTurns: true,
     stepGrouping: 'collapsed',
     liveProcessDetail: true,
-    settledReasoningPreview: true,
+    settledReasoningPreview: false,
   },
   detailed: {
     mode: 'detailed',

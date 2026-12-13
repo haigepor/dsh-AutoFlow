@@ -346,8 +346,8 @@ describe('program sub-calls through the real chat machinery', () => {
     const nest = view.container.querySelector('[data-subcalls]')
     expect(nest).not.toBeNull()
     expect(nest!.querySelector('[data-sample="bash"]')).not.toBeNull()
-    expect(view.getByText('Bash')).toBeTruthy()
-    expect(view.getByText('List notes')).toBeTruthy()
+    expect(view.getByText('Ran')).toBeTruthy()
+    expect(view.getByText('ls notes')).toBeTruthy()
     expect(view.getByText('Tool call')).toBeTruthy()
 
     const bashRow = nest!.querySelector('[data-sample="bash"]')!
@@ -423,7 +423,7 @@ describe('program sub-calls through the real chat machinery', () => {
       expect(b.sidebarRight.openResource).toHaveBeenCalledWith('dsh-resource://file/session/s1//w/notes/demo.txt')
     })
     expect(b.openWorkspacePath).not.toHaveBeenCalled()
-    view.getByText('List notes').click()
+    view.getByText('ls notes').click()
     expect(b.sidebarRight.openResource).toHaveBeenCalledTimes(1)
   })
 

@@ -394,7 +394,7 @@ describe('chat row terminal body', () => {
   it('the expanded body is the command output inside the row scroll container', () => {
     const view = render(<GenericToolCard {...ownerProps(settled())} />)
     // Collapsed: the one-line summary row only, no output.
-    expect(view.getByText('List files')).toBeTruthy()
+    expect(view.getByText('ls -la')).toBeTruthy()
     expect(view.queryByText(/a\.ts/)).toBeNull()
     toggleRow(view)
     expect(view.getByText('a.ts  b.ts', RAW)).toBeTruthy()
@@ -425,11 +425,19 @@ describe('chat row terminal body', () => {
     expect(view.container.querySelectorAll('[data-terminal] [data-state]')).toHaveLength(1)
   })
 
-  it('the fallback row shows the call description', () => {
+  it('uses the description when the input contains a credential parameter', () => {
+    const view = render(<GenericToolCard {...ownerProps(settled({
+      call: { name: 'bash', argsRaw: shellArgs({ command: 'build --token=example', description: 'Build project' }) },
+    }))} />)
+    expect(view.getByText('Build project')).toBeTruthy()
+    expect(view.container.textContent).not.toContain('--token')
+  })
+
+  it('the fallback row shows the command', () => {
     const view = render(<GenericToolCard {...ownerProps(settled({
       call: { name: 'bash', argsRaw: shellArgs({ description: 'Terminal 3' }) },
     }))} />)
-    expect(view.getByText('Terminal 3')).toBeTruthy()
+    expect(view.getByText('ls -la')).toBeTruthy()
     expect(view.queryByText('List files')).toBeNull()
   })
 
@@ -437,7 +445,7 @@ describe('chat row terminal body', () => {
     const view = render(<GenericToolCard {...ownerProps(settled({
       call: { name: 'bash', argsRaw: shellArgs({ description: 'Terminal 3' }) },
     }))} />)
-    expect(view.getByText('Terminal 3')).toBeTruthy()
+    expect(view.getByText('ls -la')).toBeTruthy()
     toggleRow(view)
     expect(view.container.querySelector('[data-terminal]')).not.toBeNull()
     expect(view.getByText('Terminal 3')).toBeTruthy()
@@ -491,7 +499,7 @@ describe('chat row terminal body', () => {
     }))} />)
     expect(view.container.querySelector('[data-state]')?.getAttribute('data-state')).toBe('error')
     expect(view.getByText('退出码 2')).toBeTruthy()
-    expect(view.getByText('退出码 2').previousElementSibling?.textContent).toBe('List files')
+    expect(view.getByText('退出码 2').previousElementSibling?.textContent).toBe('ls -la')
     expect(view.container.querySelector('[class*="_errorSummary_"]')).toBeNull()
   })
 })
@@ -512,7 +520,7 @@ describe('BashRow terminal card', () => {
 
   it('collapses to the summary row; the whole row toggles the command output', () => {
     const view = render(<BashRow {...rowProps(settled())} />)
-    expect(view.getByText('List files')).toBeTruthy()
+    expect(view.getByText('ls -la')).toBeTruthy()
     expect(view.queryByText(/a\.ts/)).toBeNull()
     fireEvent.click(view.container.querySelector('[data-expandable]')!)
     expect(view.getByText('a.ts  b.ts', RAW)).toBeTruthy()
@@ -520,7 +528,7 @@ describe('BashRow terminal card', () => {
     // Collapse back in place: the summary row returns, the card unmounts.
     fireEvent.click(view.container.querySelector('[data-expandable]')!)
     expect(view.queryByText(/a\.ts/)).toBeNull()
-    expect(view.getByText('List files')).toBeTruthy()
+    expect(view.getByText('ls -la')).toBeTruthy()
   })
 
   it('expands a completed command that carries Host-accepted blank escalation fields', () => {
@@ -552,17 +560,17 @@ describe('BashRow terminal card', () => {
     expect(view.container.querySelector('[data-variant="bash"]')?.getAttribute('data-state')).toBe('error')
     expect(view.container.querySelector('[class*="_errorSummary_"]')).toBeNull()
     expect(view.getByText('退出码 2')).toBeTruthy()
-    expect(view.getByText('List files')).toBeTruthy()
+    expect(view.getByText('ls -la')).toBeTruthy()
     fireEvent.keyDown(view.getByRole('button'), { key: 'Enter' })
     expect(view.getAllByText('退出码 2')).toHaveLength(2)
     expect(view.getByText('boom', RAW)).toBeTruthy()
   })
 
-  it('shows the call description as the terminal summary', () => {
+  it('shows the command as the terminal summary', () => {
     const view = render(<BashRow {...rowProps(settled({
       call: { name: 'bash', argsRaw: shellArgs({ description: 'Terminal 3' }) },
     }))} />)
-    expect(view.getByText('Terminal 3')).toBeTruthy()
+    expect(view.getByText('ls -la')).toBeTruthy()
     expect(view.queryByText('List files')).toBeNull()
   })
 

@@ -11,13 +11,12 @@
   border: 0;
   background: none;
   font: inherit;
-  font-size: var(--dsh-content-font-size, 14px);
-  /* One process-row height, so a header fills the slot the running status keeps for it. */
-  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px));
   text-align: left;
   cursor: pointer;
   transition: color 100ms ease;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--dsw-alias-label-tertiary);
 }
 
 /* The leading box and its glyph ride the body font-size delta so the icon
@@ -55,7 +54,7 @@
 }
 
 .body {
-  --dsh-chat-flow-gap: 4px;
+  --dsh-chat-flow-gap: 8px;
   max-height: min(400px, 50vh);
   overflow-y: auto;
   overscroll-behavior-y: auto;
@@ -169,6 +168,17 @@
   display: flex;
   flex-direction: column;
 }
+.root:not([data-group-expanded-mode], [data-chat-logical-process]) .content {
+  border-inline-start: 1px solid var(--dsw-alias-border-l2);
+  padding-inline-start: 16px;
+  margin-inline-start: 7px;
+  padding-block: 2px;
+}
+
+.root:not([data-group-expanded-mode]) .content :global([data-disclosure-header]) {
+  color: var(--dsw-alias-label-tertiary);
+}
+
 .content > * { flex-shrink: 0; }
 .content > :not([hidden]):not(:empty) ~ [data-chat-flow-key]:not([hidden]):not(:empty) {
   margin-top: var(--dsh-chat-flow-gap, 4px);
@@ -196,3 +206,16 @@
   color: var(--dsw-alias-label-primary);
 }
 }
+
+.images {
+  min-width: 0;
+  margin-block: 4px 8px;
+}
+
+.root[data-quiet-process] .content:not(:has(> [data-chat-flow-kind="tool-call"])) {
+  border-inline-start: none;
+  padding-inline-start: 0;
+  margin-inline-start: 0;
+}
+
+.root[data-quiet-process] .title { font-weight: 500; }

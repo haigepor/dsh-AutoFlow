@@ -50,7 +50,7 @@ export function WebRow({ toolName, block, useContextMenu, sessionId, inspect, us
       variant={model.variant}
       toolName={toolName}
       icon={icon}
-      title={t(toolName === 'web_search'
+      title={model.state === 'ok' ? t(toolName === 'web_search' ? 'tool.done.web' : 'tool.done.fetch') : t(toolName === 'web_search'
         ? WEB_TITLE_KEYS.web_search
         : toolName === 'web_fetch' ? WEB_TITLE_KEYS.web_fetch : model.titleKey)}
       summary={model.summary}

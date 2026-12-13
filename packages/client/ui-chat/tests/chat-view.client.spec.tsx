@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 
+import { TurnOverview } from '../src/client/chat/TurnOverview.tsx'
 import { ChatViewport } from '../src/client/chat/use-chat-viewport.ts'
 import type { ProcessGroupData } from '../src/client/contract/process-groups.ts'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
@@ -1160,6 +1161,30 @@ describe('ChatView', () => {
     expect(view.queryByRole('textbox', { name: outside.key })).toBeNull()
   })
 
+  it('retains command history in standard mode and restores the first hidden run from Compact', () => {
+    const builder = new ChatSnapshotBuilder(), state = new ProcessState(), groups = new ConversationGroupStore<ProcessGroupData>()
+    const nodes: ConversationNode[] = [userInTurn(1, 'review', 1)]
+    for (let step = 1; step <= 11; step++) {
+      nodes.push(assistant(step * 2, 'note ' + step, 1, step), toolResult(step * 2 + 1, 'run-' + step))
+    }
+    const source = chatSnapshotFixture({ nodes, turnTimings: new Map([[1, { startTime: 0 }]]) })
+    const h = makeHarness({ chat: installGroupedSnapshot(builder, state, groups, source) }, { running: true })
+    h.setGrouped(groups)
+    h.setTranscriptView('standard')
+    const view = render(<h.ChatView {...h.props} />)
+    const runs = () => view.container.querySelectorAll('[data-chat-group-key]').length
+    expect(runs()).toBe(11)
+    act(() => { h.setTranscriptView('compact') })
+    expect(runs()).toBe(8)
+    const earlier = view.getByRole('button', { name: /更早的 3 步/ })
+    fireEvent.click(earlier)
+    expect(runs()).toBe(11)
+    fireEvent.click(earlier)
+    expect(runs()).toBe(8)
+    act(() => { h.setTranscriptView('standard') })
+    expect(runs()).toBe(11)
+  })
+
   it.each(['compact', 'standard', 'detailed', 'verbose'] as const)('uses only native disclosures for an all-Context process in %s mode', (mode) => {
     const builder = new ChatSnapshotBuilder(), state = new ProcessState(), groups = new ConversationGroupStore<ProcessGroupData>()
     const source = chatSnapshotFixture({ nodes: [userInTurn(1, 'inspect this image', 1),
@@ -1936,7 +1961,7 @@ describe('ChatView', () => {
     { counts: [{ kind: 'read', count: 3 }, { kind: 'search', count: 1 }], title: '已读取文件并搜索代码，正在思考下一步' },
     {
       counts: [{ kind: 'read', count: 3 }, { kind: 'search', count: 2 }, { kind: 'write', count: 1 }, { kind: 'commands', count: 1 }],
-      title: '已读取文件，已搜索代码，已写入文件等，正在思考下一步',
+      title: '已写入文件并读取文件，正在思考下一步',
     },
   ] as const)('titles a running group without a live tool from its completed work: $title', ({ counts, title }) => {
     const snapshot = chatSnapshotFixture({ nodes: [user(1, 'inside')] })
@@ -1957,7 +1982,7 @@ describe('ChatView', () => {
     expect(header.getAttribute('data-process-activity')).toBe('thinking')
     expect(header.textContent).toBe(title)
     act(() => { h.setTranscriptView('standard') })
-    expect(header.textContent).toBe(`${title}${h.props.t('message.turnProcess.separator')}weighing results`)
+    expect(header.textContent).toBe(title)
   })
 
   it('holds the completed-work thinking title for its minimum time when a tool starts', () => {
@@ -3549,6 +3574,53 @@ describe('ChatView', () => {
     expect(notice.getAttribute('hidden')).toBeNull()
   })
 
+  it('keeps the call count when the label runs out of room and restores the label when the panel widens', () => {
+    const h = makeHarness({
+      nodes: [user(1, 'question'), assistant(2, 'Checking', 1, 1), toolResult(3, 'check'), assistant(4, 'done', 1, 2)],
+      turnTimings: new Map([[1, { startTime: 1_000, endTime: 46_800_000 }]]),
+      turnEnds: new Map([[1, 5]]),
+    })
+    let resize: () => void
+    vi.stubGlobal('ResizeObserver', class implements ResizeObserver {
+      constructor(callback: ResizeObserverCallback) { resize = () => callback([], this) }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    })
+    const view = render(<TurnOverview {...h.props} />)
+    const label = view.getByText('1 次工具调用')
+    let width = 30
+    Object.defineProperties(label, { clientWidth: { get: () => width }, scrollWidth: { value: 80 } })
+    act(() => resize())
+    expect(view.getByTitle('1 次工具调用').contains(view.getByText('1'))).toBe(true)
+    expect(view.getByTitle('12小时59分59秒').contains(view.getByText('12:59:59'))).toBe(true)
+    width = 100
+    act(() => resize())
+    expect(view.queryByTitle('1 次工具调用')).toBeNull()
+    expect(view.queryByText('1')).toBeNull()
+    expect(label.hasAttribute('data-compact')).toBe(false)
+  })
+
+  it('shows elapsed time and calls with a long answer while retaining the original evidence', () => {
+    const answer = ['## Conclusion', '**Check failed**', '## Evidence', 'detail '.repeat(190), '## Risks', 'Unverified'].join('\n\n')
+    const h = makeHarness({
+      nodes: [user(1, 'question'), assistant(2, 'Checking', 1, 1), toolResult(3, 'check'), assistant(4, answer, 1, 2)],
+      turnTimings: new Map([[1, { startTime: 1_000, endTime: 5_000 }]]),
+      turnEnds: new Map([[1, 5]]),
+    })
+    h.setTranscriptView('standard')
+    const view = render(<><TurnOverview {...h.props} /><h.ChatView {...h.props} /></>)
+    const summary = view.container.querySelector('[data-turn-overview]')
+    expect(summary?.getAttribute('data-phase')).toBe('completed')
+    expect(summary?.textContent).toContain('4秒')
+    expect(summary?.textContent).toContain('00:04')
+    expect(summary?.textContent).toContain('1 次工具调用')
+    expect(view.getByText('Check failed').closest('details')).toBeNull()
+    expect(view.container.querySelectorAll('[data-answer] h2')).toHaveLength(3)
+    expect(view.getByText('Risks').closest('details')).toBeNull()
+    expect(view.getByText('Unverified').closest('details, [hidden]')).toBeNull()
+  })
+
   it('folds Think and Tool rows around visible replies without unmounting them', () => {
     const first = {
       ...assistant(2, 'earlier reply', 1, 1),
@@ -3570,7 +3642,7 @@ describe('ChatView', () => {
       turnEnds: new Map([[1, 6]]),
     })
     const view = render(<h.ChatView {...h.props} />)
-    const toggle = view.getByRole('button', { name: '已完成，用时 4秒' })
+    const toggle = view.getByRole('button', { name: '已完成，用时 4秒 · 1 次工具调用' })
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(toggle.getAttribute('data-turn-process-tool-calls')).toBe('1')
     expect(toggle.getAttribute('data-turn-process-messages')).toBe('1')
@@ -3602,7 +3674,7 @@ describe('ChatView', () => {
     act(() => { h.set({
       nodes: [user(1, 'question'), first, toolResult(3, 'a'), toolResult(4, 'b', 'subagent'), second],
     }) })
-    const renewedToggle = view.getByRole('button', { name: '已完成，用时 4秒' })
+    const renewedToggle = view.getByRole('button', { name: '已完成，用时 4秒 · 1 次工具调用' })
     expect(renewedToggle.getAttribute('aria-expanded')).toBe('true')
     expect(reasoning()).toBeNull()
   })
@@ -3823,6 +3895,35 @@ describe('ChatView', () => {
     }) })
     const view = render(<h.ChatView {...h.props} />)
     expect(turnProcessControl(view.container)?.textContent).toBe(reason.kind === 'error' ? '处理失败' : '已停止')
+  })
+
+  it('keeps progress typography from streaming through completion and reopening', () => {
+    const prompt = user(1, 'question')
+    const progress = assistant(2, 'Checking `README.md`', 1, 1)
+    const h = makeHarness({
+      nodes: [prompt],
+      partial: { turn: 1, step: 1, blocks: [{ kind: 'text', text: 'Checking `README.md`' }] },
+      running: true,
+      turnTimings: new Map([[1, { startTime: 0 }]]),
+    })
+    h.setFoldedReplies('final')
+    const view = render(<h.ChatView {...h.props} />)
+    const progressRow = () => view.getByText('README.md').closest('[data-commentary]')
+    expect(progressRow()).not.toBeNull()
+    const nodes = [prompt, progress, toolResult(3, 'inspect')]
+    act(() => { h.set({ nodes, partial: null, running: true }) })
+    expect(progressRow()).not.toBeNull()
+    act(() => {
+      h.set({
+        nodes: [...nodes, assistant(4, 'final answer', 1, 2)],
+        running: false, turnEnds: new Map([[1, 5]]),
+      })
+    })
+    expect(progressRow()?.closest('[hidden]')).toBeTruthy()
+    fireEvent.click(turnProcessControl(view.container)!)
+    expect(progressRow()?.closest('[hidden]')).toBeNull()
+    expect(view.getByText('final answer').closest('[data-answer]')).toBeTruthy()
+    expect(view.getByText('final answer').closest('[data-commentary]')).toBeNull()
   })
 
   it('keeps a live Turn expanded and folds it once at turn/end', withClock(3_000, () => {
@@ -4090,7 +4191,7 @@ describe('ChatView', () => {
     const h = makeHarness({ chat: snapshot, hasMore: true })
     if (grouped) h.setGrouped(groups)
     const view = render(<h.ChatView {...h.props} />)
-    const toggle = view.getByRole('button', { name: h.props.t('message.turnProcess.worked') })
+    const toggle = view.getByRole('button', { name: '已完成 · 1 次工具调用' })
     let row = view.container.querySelector<HTMLElement>('[data-chat-node-key="fixture:tool:partial"]')!
     let group = view.container.querySelector<HTMLElement>('[data-chat-group-key]')
     for (const mode of ['compact', 'standard', 'detailed'] as const) {
@@ -4166,7 +4267,7 @@ describe('ChatView', () => {
       expect(view.container.querySelector('[data-chat-group-key]')).toBe(group)
       expect(group?.hasAttribute('hidden')).toBe(!manualOpen)
     }
-    expect(toggle.textContent).toBe(h.props.t('message.turnProcess.took') + formatRunDuration(4_000, h.props.t))
+    expect(toggle.textContent).toBe(h.props.t('message.turnProcess.took') + formatRunDuration(4_000, h.props.t) + ' · 1 次工具调用')
     act(() => { h.set({ hasMore: false }) })
     expect(toggle.getAttribute('aria-expanded')).toBe(String(manualOpen))
   })

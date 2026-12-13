@@ -1,10 +1,11 @@
 /** Stable process container; display policy changes visibility, never member parents. */
 import { memo, useCallback, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import {
-  IconAgentPresetOutlineRegular, IconApiOutlineRegular, IconBrowseOutlineRegular, IconChevronDownOutlineRegular,
+  IconCheckCircleOutlineRegular, IconWarningOutlineRegular, IconClockOutlineRegular, IconAgentPresetOutlineRegular,
+  IconApiOutlineRegular, IconBrowseOutlineRegular, IconChevronDownOutlineRegular,
   IconChevronRightOutlineRegular, IconCodeOutlineRegular, IconContextInjectionOutlineRegular, IconEditOutlineRegular,
   IconGlobeOutlineRegular, IconPlanOutlineRegular, IconQuestionOutlineRegular, IconSearchOutlineRegular, IconSparkleRegular,
-  IconThinkOutlineRegular, TextShimmer,
+  IconThinkOutlineRegular, IconPluginPinwheelOutlineRegular, LinkIconRegular, TextShimmer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { GroupKey, NodeReference } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { LogicalProcessSection, ProcessActivity, RunningProcessActivity } from '../contract/process-groups.ts'
@@ -21,7 +22,7 @@ import { inputNotificationGroups } from './notification-groups.ts'
 import css from './ChatGroupSeat.module.css'
 
 type SeatProps = Omit<ComponentProps<typeof ChatNodeSeat>, 'nodeKey' | 'groupPart'>
-type ChatGroupSeatProps = SeatProps & {
+type ChatGroupSeatProps = SeatProps & Pick<ChatFlowSlotProps, 'renderFactorySlot'> & {
   readonly groupKey: GroupKey
   readonly useChatGroup: ChatFlowSlotProps['useChatGroup']
   readonly useChatProcessStatus: ChatFlowSlotProps['useChatProcessStatus']
@@ -42,11 +43,11 @@ interface LiveProcessTitle {
 const PROCESS_ICONS: Record<ProcessTitleActivity, ReactNode> = {
   thinking: <IconThinkOutlineRegular />,
   read: <IconBrowseOutlineRegular size={14} />,
-  readImage: <IconBrowseOutlineRegular size={14} />,
+  readImage: <LinkIconRegular kind="image" />,
   search: <IconSearchOutlineRegular size={14} />,
   edit: <IconEditOutlineRegular size={14} />,
   write: <IconEditOutlineRegular size={14} />,
-  commands: <IconApiOutlineRegular />,
+  commands: <IconApiOutlineRegular size={14} />,
   code: <IconCodeOutlineRegular size={14} />,
   webSearch: <IconGlobeOutlineRegular />,
   webFetch: <IconBrowseOutlineRegular size={14} />,
@@ -176,9 +177,10 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({
 }) {
   const data = useChatGroup(groupKey, group => group?.data)
   const detailed = usePresentation(policy => data?.closed === false && policy.liveProcessDetail)
+  const previewReasoning = usePresentation(policy => policy.settledReasoningPreview)
   const live = useStableLiveProcessTitle({
     activity: data?.summary.running ?? 'thinking',
-    detail: data?.summary.runningDetail ?? '',
+    detail: data?.summary.running === undefined && !previewReasoning ? '' : data?.summary.runningDetail ?? '',
     preparing: data?.summary.preparing === true,
     thinking: data === undefined || data.closed || data.summary.running !== undefined ? '' : thinkingTitle(data.summary, t),
   }, data !== undefined && !data.closed)
@@ -188,12 +190,23 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({
       : live.activity === 'thinking' ? live.thinking : t(`message.stepProcess.${live.activity}`)
   const detail = detailed && !data.closed ? live.detail : ''
   const title = detail === '' ? label : `${label}${t('message.turnProcess.separator')}${detail}`
-  const activity = data.closed ? data.summary.counts[0]?.kind ?? 'thinking' : live.activity
+  const outcome = data.summary.outcome
+  const activity = !data.closed ? live.activity
+    : outcome === 'dependencies' || outcome === 'structure' ? 'read'
+      : outcome === 'editedTested' || outcome === 'files' ? 'edit'
+        : data.summary.counts[0]?.kind ?? 'thinking'
   const renderLeadingIcon = (icon: ReactNode) => (
     <span className={css.leading} aria-hidden="true" data-step-process-icon>{icon}</span>
   )
+  const integration = data.closed ? data.summary.integrations?.[0] : undefined
+  const icon = data.closed && (outcome === 'passed' || outcome === 'retried') ? <IconCheckCircleOutlineRegular size={14} />
+    : data.closed && outcome === 'failed' ? <IconWarningOutlineRegular size={14} />
+      : data.closed && outcome === 'background' ? <IconClockOutlineRegular size={14} />
+        : integration === 'GitHub' ? <LinkIconRegular kind="url" href="https://github.com" />
+          : integration === 'Playwright' ? <IconGlobeOutlineRegular size={14} />
+            : integration ? <IconPluginPinwheelOutlineRegular size={14} /> : PROCESS_ICONS[activity]
   const fallback = <>
-    {renderLeadingIcon(PROCESS_ICONS[activity])}
+    {renderLeadingIcon(icon)}
     <TextShimmer active={!data.closed}>
       <TextShimmer className={css.label}>{title}</TextShimmer>
     </TextShimmer>
@@ -215,10 +228,12 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({
 /** Render a process group with local disclosure and the existing outer-Turn visibility. */
 export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGroup, useGroupHeaderAction, ...props }: ChatGroupSeatProps) {
   const members = useChatGroup(groupKey, group => group?.members)
+  const images = useChatGroup(groupKey, group => group?.data.summary.images)
+  const quiet = props.usePresentation(policy => policy.mode === 'compact' || policy.mode === 'standard')
   const turn = useChatGroup(groupKey, group => group?.data.turn)
   const closed = useChatGroup(groupKey, group => group?.data.closed)
   const logicalMarker = useChatGroup(groupKey, group => group?.data.logicalMarker)
-  const contextOnly = useChatGroup(groupKey, group => group?.data.summary.counts[0]?.kind === 'context') && logicalMarker === undefined
+  const contextSummary = useChatGroup(groupKey, group => group?.data.summary.counts[0]?.kind === 'context')
   const logicalSections = useChatGroup(groupKey, group => group?.data.logicalSections)
   const hasToolError = useChatGroup(groupKey, group => group?.data.summary.hasToolError === true)
   const toolName = useChatGroup(groupKey, (group) => {
@@ -229,6 +244,7 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGrou
   const foldCompleted = props.usePresentation(policy => policy.foldCompletedTurns) && !props.expandProcess
   const { expanded: open, setExpanded: setOpen } = useDisclosure()
   const firstKey = members?.[0]?.key ?? ''
+  const contextOnly = props.useChatNode(firstKey, node => node?.kind === 'context') && contextSummary && logicalMarker === undefined
   const bottom = props.useChatNodeBottom(firstKey)
   const deferCollapse = bottom === true && props.deferCollapse
   const presentation = props.useChatNodeProcess(firstKey)
@@ -284,6 +300,7 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGrou
     <div ref={rootRef} className={css.root} data-chat-group-key={groupKey}
       data-chat-flow-key={groupKey} data-chat-anchor-key={`group:${groupKey}`} data-chat-turn={turn}
       data-chat-paging-anchor={grouped && !open || undefined}
+      data-quiet-process={grouped && quiet && !logicalMarker || undefined}
       data-step-process data-chat-logical-process={logicalMarker !== undefined || undefined}
       data-group-expanded-mode={!grouped || undefined}>
       {!contextOnly && <div ref={headerRef}>
@@ -306,6 +323,11 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGrou
         data-scroll-up={edges.canScrollUp || undefined} data-scroll-down={edges.canScrollDown || undefined}
         {...events}>
         <div ref={contentRef} className={css.content} data-step-process-content data-chat-flow="">
+          {grouped && open && images && <div className={css.images}>
+            {props.renderFactorySlot('conversation.images.content', {
+              images, loadImage: props.loadImage, align: 'start', thumbnail: true,
+            })}
+          </div>}
           {logicalMarker !== undefined && logicalSections !== undefined &&
             <ChatLogicalGroupNode {...props} nodeKey={logicalMarker} groupPart="logical-process-actions" />}
           {logicalSections === undefined ? <GroupMembers {...props} members={members} compactNotifications={logicalMarker === undefined} />

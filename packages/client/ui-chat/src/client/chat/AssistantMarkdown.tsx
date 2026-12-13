@@ -35,6 +35,8 @@ export interface AssistantMarkdownProps extends
   /** Stable Hook forwarded to each independently expandable reasoning block. */
   useDisclosure: UseDisclosure
   blocks: readonly AssistantBlock[]
+  finalAnswer?: boolean
+  commentary?: boolean
   streaming: boolean
   /** Only finalized durable Assistant messages supply selection sources. */
   textInteractionSource?: boolean
@@ -56,7 +58,8 @@ export interface AssistantMarkdownProps extends
 
 /** Renders non-blank reasoning blocks as independent disclosures alongside the response. */
 export const AssistantMarkdown = memo(function AssistantMarkdown({
-  blocks, streaming, textInteractionSource = false, interrupted, loadImage, groupPart, useDisclosure,
+  blocks, streaming, finalAnswer = false, commentary = false, textInteractionSource = false, interrupted,
+  loadImage, groupPart, useDisclosure,
   reasoningHidden = false, usePresentation, revealProcess, mentions, renderSlot, useGroupAction, t,
 }: AssistantMarkdownProps) {
   // MarkdownText memoizes its vocabulary; keep its identity stable across renders.
@@ -143,7 +146,8 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
     }
   }
   return (
-    <div className={css.root} data-streaming={streaming || undefined}>
+    <div className={css.root} data-answer={finalAnswer || undefined} data-commentary={commentary || undefined}
+      data-streaming={streaming || undefined}>
       <div className={css.body}>
         {rendered}
         {interrupted && (groupPart === undefined || groupPart === 'response'

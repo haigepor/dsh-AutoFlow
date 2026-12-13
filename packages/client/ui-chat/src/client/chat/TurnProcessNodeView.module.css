@@ -41,10 +41,10 @@
 .label {
   min-width: 0;
   overflow: hidden;
-  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--dsh-content-font-size-secondary, 13px);
+  font-size: max(11px, calc(var(--dsh-content-font-size-secondary, 13px) - 1px));
 }
 
 .durationNumber {
@@ -58,7 +58,7 @@
   margin-inline-start: 8px;
   overflow: hidden;
   color: var(--dsw-alias-state-error-primary);
-  font-size: var(--dsh-content-font-size-secondary, 13px);
+  font-size: max(11px, calc(var(--dsh-content-font-size-secondary, 13px) - 1px));
   text-overflow: ellipsis;
   white-space: nowrap;
 }

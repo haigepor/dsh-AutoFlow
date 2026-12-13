@@ -20,6 +20,7 @@ import {
 import { formatToolBody, toolRowModel, type ToolRowState } from '../models/tool-call-model.ts'
 import { CONVERSATION_NS as NS } from '../../locale.ts'
 import { ExitCodeBadge } from '../components/ExitCodeBadge.tsx'
+import { commandPreview } from '../models/command-preview.ts'
 import css from './bash-sample.module.css'
 
 type BashRowProps = ToolCallViewProps & PropsLocale<'conversation'>
@@ -71,7 +72,10 @@ export const BashRow = memo(function BashRow({ toolName, block, sessionId, useSe
       : null,
     [genericBody, model.bodyRaw, model.variant, open],
   )
-  const normalSummary = terminal?.description ?? model.summary
+  const description = terminal?.description ?? model.summary
+  const normalSummary = open || state === 'running' ? description : commandPreview(terminalModel, description)
+  const title = state === 'error' ? t('tool.done.failed')
+    : state === 'ok' ? t(background ? 'tool.done.started' : 'tool.done.ran') : t(model.titleKey)
   const exitLabel = terminalExitLabel(terminalModel, t)
   const settlementLine = exitLabel !== null ? null : state === 'error'
     ? model.errorSummary ?? normalSummary
@@ -109,7 +113,7 @@ export const BashRow = memo(function BashRow({ toolName, block, sessionId, useSe
         <span className={css.leading}>{leading}</span>
         {status !== null && <span className={css.visuallyHidden}>{status}</span>}
         <TextShimmer active={running}>
-          <TextShimmer className={css.title}>{t(model.titleKey)}</TextShimmer>
+          <TextShimmer className={css.title}>{title}</TextShimmer>
           <span className={css.sep} data-shimmer-decoration aria-hidden />
           <span className={clsx(
             css.summary,

@@ -46,9 +46,14 @@ export const AssistantNodeView = memo(function AssistantNodeView({
       : turnProcess.spec.answerStep === data.step && turnProcess.spec.inlineReasoning)
     && !turnProcess.open
   const revealProcess = useCallback(() => { turnProcess?.setOpen(true) }, [turnProcess])
+  const answerStep = turnProcess?.spec.answerStep
+  const completed = turn?.end?.data.reason.kind === 'completed'
+  const live = turn?.status === 'open' || data.status === 'running'
   return (
     <AssistantMarkdown
       blocks={data.blocks}
+      finalAnswer={completed && groupPart !== 'reasoning' && answerStep === data.step}
+      commentary={groupPart !== 'reasoning' && (live || (completed && answerStep != null && data.step < answerStep))}
       groupPart={groupPart}
       useDisclosure={useDisclosure}
       streaming={data.status === 'running'}

@@ -57,12 +57,12 @@ export const ChatFlow = memo(function ChatFlow({
     const location = node?.location
     return location?.kind === 'turn' || location?.kind === 'step' ? location.turn.turn : undefined
   })
-  // A Turn stays expanded while it runs, so a long one stacks a hundred process
-  // rows. The reader can restore the earlier runs for the Turn they are reading.
+  // Only Compact limits the number of run headers. Explicit expansion keeps every anchor.
+  const limitRuns = usePresentation(policy => policy.mode === 'compact') && !expandProcess
   const [restoredTurns, setRestoredTurns] = useState<ReadonlySet<number>>(() => new Set())
   const window = openTurnWindow({
     entries,
-    openTurn: latestTurnOpen ? latestTurnNumber : undefined,
+    openTurn: limitRuns && latestTurnOpen ? latestTurnNumber : undefined,
     turnAt: (index) => {
       const entry = entries[index]
       if (entry?.kind !== 'node') return undefined
@@ -79,7 +79,8 @@ export const ChatFlow = memo(function ChatFlow({
   }
   const notifications = inputNotificationGroups(entries, key => nodeStore.get(key))
   const rows = entries.flatMap((entry, index) => {
-    if (window.hidden.has(index) && !restored) return []
+    const hidden = window.hidden.has(index) && !restored
+    if (hidden && window.foldAt !== index) return []
     const row = ((): ReactElement => {
       switch (entry.kind) {
         case 'node': {
@@ -89,7 +90,7 @@ export const ChatFlow = memo(function ChatFlow({
             {...entry.groupPart === undefined ? {} : { groupPart: entry.groupPart }} />
         }
         case 'group':
-          return <ChatGroupSeat {...seatProps} key={chatRenderKey(entry)} groupKey={entry.key}
+          return <ChatGroupSeat {...seatProps} renderFactorySlot={renderFactorySlot} key={chatRenderKey(entry)} groupKey={entry.key}
             useChatGroup={useChatGroup} useChatProcessStatus={useChatProcessStatus} useGroupHeaderAction={useGroupHeaderAction} />
         default:
           return assertNever(entry)
@@ -112,7 +113,7 @@ export const ChatFlow = memo(function ChatFlow({
         })
       }}
     />
-    return [fold, row]
+    return hidden ? [fold] : [fold, row]
   })
   // Transcript echoes open the running Turn and precede the status; steering
   // and Inbox echoes follow it, so the status stays on the running Turn's tail.

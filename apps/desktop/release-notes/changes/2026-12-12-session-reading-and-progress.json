@@ -1,0 +1,8 @@
+{
+  "id": "session-reading-and-progress",
+  "category": "improvements",
+  "text": {
+    "en": "Progress notes inside command groups use smaller text in the same color as reasoning summaries. Expand a group to revisit reasoning after tools finish. Turn navigation fits narrower chats. The Session overview keeps status, elapsed time and tool calls on one line above the task plan. Command failures stay in the conversation without a separate exit count in the overview. Click the header to collapse the overview and keep the current task in view. Expand a change request notice to retry or open settings.",
+    "zh-CN": "命令组内的进度说明使用较小字号，颜色与思考摘要一致，展开后仍可查看思考。较窄的会话也能使用轮次导航。会话概览顶部同一行显示本轮状态、耗时和工具调用次数，下方显示任务进度。命令失败详情保留在会话记录中，概览不再单独统计非零退出次数。点击标题行收起概览后仍可查看当前任务。展开变更请求提示可重试或打开设置。"
+  }
+}

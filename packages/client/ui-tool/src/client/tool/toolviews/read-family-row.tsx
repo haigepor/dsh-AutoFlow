@@ -7,7 +7,7 @@
 // row assembly lives here once instead of being copied per tool.
 
 import type { ReactNode } from 'react'
-import { IconBrowseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconBrowseOutlineRegular, LinkIconRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ContextMenuBindings } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type { ToolFileInjected } from '../file-menu.ts'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -54,8 +54,8 @@ export function readFamilyRow(
       t={t}
       variant={model.variant}
       toolName={toolName}
-      icon={<IconBrowseOutlineRegular size={14} />}
-      title={t(model.titleKey)}
+      icon={toolName === 'read_image' ? <LinkIconRegular kind="image" /> : <IconBrowseOutlineRegular size={14} />}
+      title={model.state === 'ok' ? t(toolName === 'read_image' ? 'tool.done.image' : 'tool.done.read') : t(model.titleKey)}
       summary={model.summary}
       bodyRaw={null}
       output={model.output}

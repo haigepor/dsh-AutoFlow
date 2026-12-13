@@ -48,29 +48,29 @@ function statusLabel(status: TodoItem['status'], t: TodoPanelProps['t']): string
 }
 
 /** Header summary: "·"-joined per-status counts; zero-count segments are omitted as noise (a non-empty list keeps at least one). */
-function progressLabel(todos: readonly TodoItem[], t: TodoPanelProps['t']): string {
-  const done = todos.filter(item => item.status === 'completed').length
+function progressLabel(todos: readonly TodoItem[], done: number, t: TodoPanelProps['t']): string {
   const active = todos.filter(item => item.status === 'in_progress').length
   const pending = todos.length - done - active
-  // En spaces (U+2002): HTML collapses runs of ASCII spaces, so widening the
-  // separator breathing room needs a literal wide space.
   return [
     ...done > 0 ? [t('todo.progress.done', { done })] : [],
     ...active > 0 ? [t('todo.progress.active', { active })] : [],
     ...pending > 0 ? [t('todo.progress.pending', { pending })] : [],
-  ].join('\u2002·\u2002')
+  ].join(' · ')
 }
 
 export function TodoPanel({ todos, t }: TodoPanelProps) {
   if (todos.length === 0) return null
+  const done = todos.filter(item => item.status === 'completed').length
+  const summary = progressLabel(todos, done, t)
 
   return (
     <section className={css.root} data-testid="todo-panel" aria-label={t('todo.title')}>
       <div className={css.header}>
         <span className={css.lead} aria-hidden><IconChecklistOutlineRegular /></span>
         <span className={css.title}>{t('todo.title')}</span>
-        <span className={css.progress}>{progressLabel(todos, t)}</span>
+        <span className={css.progress} title={summary}>{done}/{todos.length}</span>
       </div>
+      <progress className={css.meter} value={done} max={todos.length} aria-label={summary} />
       <ul className={css.list}>
         {todos.map(item => (
           <li key={item.content} className={css.item} data-status={item.status}>

@@ -1,5 +1,5 @@
 /** Business data for Chat process groups; source Nodes remain in the Chat store. */
-import type { NodeKey, NodeReference } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { MessageImageSource, NodeKey, NodeReference } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ToolCallBlock } from './snapshot.ts'
 
 /** Process-group category ranked by distinct calls; `context` names a group whose members are all Context. */
@@ -14,6 +14,13 @@ export interface ProcessActivitySummary {
   readonly counts: readonly { readonly kind: ProcessActivity; readonly count: number }[]
   readonly running: RunningProcessActivity | undefined
   readonly runningDetail: string
+  /** Completed actions with evidence beyond the raw tool names. */
+  readonly outcome?: 'passed' | 'retried' | 'failed' | 'editedTested' | 'tested' | 'dependencies' | 'structure' | 'analysis' | 'background' | 'jobs' | 'files' | 'commands' | 'integrationSearch'
+  readonly amount?: number
+  /** Distinct integration labels in first-use order. */
+  readonly integrations?: readonly string[]
+  /** Settled image results in call order. */
+  readonly images?: readonly Extract<MessageImageSource, { attachment: object }>[]
   /** The group contains a failed result, including results from nested calls. */
   readonly hasToolError?: true
   /** Present only while the selected live activity has not reached tool/call. */

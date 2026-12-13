@@ -32,10 +32,10 @@ describe('chat flow font-size axis', () => {
     ]))
   })
 
-  it('command and context summaries read the secondary tier on the shared row line', () => {
+  it('keeps command and context summaries on the secondary tier', () => {
     expect(declarationsFrom(read('CommandStatusRow.module.css'), '.summary')).toEqual(expect.arrayContaining([
       'font-size: var(--dsh-content-font-size-secondary, 13px)',
-      'line-height: calc(24px + var(--dsh-content-font-delta, 0px))',
+      'line-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px))',
     ]))
     const context = read('ContextInjectionRow.module.css')
     for (const selector of ['.source', '.summary']) {
@@ -179,20 +179,37 @@ describe('chat flow font-size axis', () => {
     ]))
   })
 
-  it('process narration sits one tier below the closing answer', () => {
-    // Between tool calls the model narrates inside a step group; that text is
-    // process, so it reads at the secondary tier against a quiet rule while the
-    // closing answer keeps the primary label and the larger line.
+  it('uses the content preference for both progress and answers with different leading', () => {
+    const css = read('AssistantMarkdown.module.css')
+    expect(declarationsFrom(css, '.root:is([data-commentary], [data-answer]) .body > div:not(.reasoning)'))
+      .toContain('font-size: var(--dsh-content-font-size, 14px)')
+    expect(declarationsFrom(css, '.root[data-commentary] .body > div:not(.reasoning)')).toEqual(expect.arrayContaining([
+      'color: var(--dsw-alias-label-secondary)',
+      'line-height: calc(22px + var(--dsh-content-font-delta, 0px))',
+    ]))
+    expect(declarationsFrom(css, '.root[data-answer] .body > div:not(.reasoning)')).toEqual(expect.arrayContaining([
+      'color: var(--dsw-alias-label-primary)',
+      'line-height: calc(24px + var(--dsh-content-font-delta, 0px))',
+    ]))
+  })
+
+  it('matches nested tool commentary to the reasoning preview without changing flat progress', () => {
+    const nested = declarationsFrom(read('AssistantMarkdown.module.css'), ':global([data-step-process]:not([data-group-expanded-mode])) .root[data-commentary] .body > div:not(.reasoning)')
+    const preview = declarationsFrom(read('ReasoningRow.module.css'), '.summary')
+    expect(nested).toEqual(expect.arrayContaining(preview.filter(rule => /^(color|font-size):/.test(rule))))
+    expect(nested).toContain('line-height: calc(21px + var(--dsh-content-font-delta-secondary, 0px))')
+  })
+
+  it('keeps reasoning on the secondary tier without a separate vertical rule', () => {
     const css = read('AssistantMarkdown.module.css')
     expect(declarationsFrom(css, ':global([data-chat-group-part="reasoning"]) .root')).toEqual(expect.arrayContaining([
       'color: var(--dsw-alias-label-secondary)',
       'font-size: var(--dsh-content-font-size-secondary, 13px)',
       'line-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px))',
     ]))
-    expect(declarationsFrom(css, ':global([data-chat-group-part="reasoning"]) .body')).toEqual(expect.arrayContaining([
-      'border-left: 2px solid var(--dsw-alias-border-l2)',
-      '--dsh-assistant-block-gap: 8px',
-    ]))
+    const reasoning = declarationsFrom(css, ':global([data-chat-group-part="reasoning"]) .body')
+    expect(reasoning).toContain('--dsh-assistant-block-gap: 8px')
+    expect(reasoning.some(rule => rule.startsWith('border-left:'))).toBe(false)
     expect(declarationsFrom(css, '.root')).toEqual(expect.arrayContaining([
       'color: var(--dsw-alias-label-primary)',
     ]))

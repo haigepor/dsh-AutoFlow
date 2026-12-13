@@ -39,7 +39,14 @@ export function FileMutationRow({
   const path = model.filePath
   const diff = diffCardModel(block)
   const kilobytes = contentKilobytes(block)
-  const size = kilobytes === null ? null : t('tool.preparing.content', { kilobytes })
+  const size = model.state === 'ok' || kilobytes === null ? null : t('tool.preparing.content', { kilobytes })
+  const applied = 'kind' in block && block.meta !== null && typeof block.meta === 'object'
+    && 'diffs' in block.meta && Array.isArray(block.meta.diffs) && block.meta.diffs.length > 0
+  const created = 'kind' in block && typeof block.meta === 'object' && block.meta !== null
+    && 'operation' in block.meta && block.meta.operation === 'create'
+    || applied && diff?.card.diffs.every(item => item.oldText === null)
+  const title = model.state !== 'ok' ? t(model.titleKey)
+    : t(created ? 'tool.done.created' : toolName === 'write' && !applied ? 'tool.done.written' : 'tool.done.edited')
   return (
     <ToolRow
       fileContextMenuProps={getTriggerProps(path === undefined ? undefined : () => ({
@@ -50,7 +57,7 @@ export function FileMutationRow({
       variant={model.variant}
       toolName={toolName}
       icon={FILE_MUTATION_ICON}
-      title={t(model.titleKey)}
+      title={title}
       summary={model.summary}
       summarySuffix={size !== null && model.summary !== '' ? size : undefined}
       output={model.output}

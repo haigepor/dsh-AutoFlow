@@ -28,9 +28,26 @@ function reply(node: ChatNode): boolean {
   return node.kind === 'assistant-step' && hasAssistantReplyContent(node.data.blocks)
 }
 
+/** Only committed prose followed by routine work can share the surrounding run. */
+function progressNote(node: ChatNode): boolean {
+  if (node.kind !== 'assistant-step' || node.data.status !== 'settled' || !reply(node)) return false
+  const blocks = node.data.blocks
+  return blocks.some(block => block.kind === 'tool-call')
+    && blocks.every(block => block.kind === 'reasoning' || block.kind === 'text'
+      || (block.kind === 'tool-call' && block.name !== 'ask_user_question' && block.name !== 'request_user_input'))
+}
+
+const PHASE_CALLS = 5
+const PHASE_MS = 60_000
+
 function sameSummary(left: ProcessActivitySummary, right: ProcessActivitySummary): boolean {
   return left.running === right.running && left.runningDetail === right.runningDetail
+    && left.outcome === right.outcome && left.amount === right.amount
     && left.preparing === right.preparing && left.hasToolError === right.hasToolError
+    && left.integrations?.length === right.integrations?.length
+    && (left.integrations?.every((name, index) => name === right.integrations?.[index]) ?? true)
+    && left.images?.length === right.images?.length
+    && (left.images?.every((image, index) => image.attachment === right.images?.[index]?.attachment) ?? true)
     && left.counts.length === right.counts.length && left.counts.every((value, index) =>
     value.kind === right.counts[index]?.kind && value.count === right.counts[index].count)
 }
@@ -63,6 +80,7 @@ function structureChanged(previous: ChatNode | undefined, current: ChatNode): bo
     || previous.turnProcessGroup?.key !== current.turnProcessGroup?.key
     || previous.turnProcessGroup?.sectionKey !== current.turnProcessGroup?.sectionKey
     || previous.turnProcessGroup?.sectionMember !== current.turnProcessGroup?.sectionMember
+    || progressNote(previous) !== progressNote(current)
     || reasoning(previous) !== reasoning(current) || reply(previous) !== reply(current)
 }
 
@@ -86,8 +104,9 @@ class ProcessGroup {
     const unchanged = nodes.length === this.nodes.length && nodes.every((node, index) => node === this.nodes[index])
     const previous = this.snapshot.data
     const activity = unchanged && previous.closed === closed ? previous.summary : processActivity(nodes)
-    const summary = closed ? { counts: activity.counts, running: undefined, runningDetail: '',
-      ...activity.hasToolError ? { hasToolError: activity.hasToolError } : {} } : activity
+    const { preparing, ...settled } = activity
+    const summary = closed && (activity.running !== undefined || activity.runningDetail !== '' || preparing)
+      ? { ...settled, running: undefined, runningDetail: '' } : activity
     const lastTool = nodes.findLast(node => node.kind === 'tool-call')?.data.root
     this.nodes = nodes
     if (previous.closed !== closed || previous.lastTool !== lastTool || !sameSummary(previous.summary, summary)) {
@@ -145,6 +164,8 @@ class TurnGroups {
     const groups = new Map<GroupKey, ProcessGroup>()
     const membership = new Map<NodeKey, GroupKey>()
     let pending: NodeReference[] = []
+    let lastNoteTime: number | undefined
+    let calls = 0
     const emit = (key: NodeKey, entry: RenderEntry): void => {
       roots.set(key, [...roots.get(key) ?? [], entry])
     }
@@ -161,6 +182,7 @@ class TurnGroups {
       emit(first.key, { kind: 'group', key: group.key })
       for (const member of pending) membership.set(member.key, group.key)
       pending = []
+      calls = 0
     }
     let previous: NodeKey | undefined
     let followed = false
@@ -180,18 +202,29 @@ class TurnGroups {
         logicalProcess = { ...group, marker: key }
       }
       if (isAtOrOutside(node, 'process')) {
+        lastNoteTime = undefined
         // Turn-owned outputs can appear while their tools are still running.
         // Input and process separators close the preceding work; a Turn output does not.
         flush(node.groupTree !== 'turn')
         emit(key, { kind: 'node', key })
       } else if (node.kind === 'assistant-step') {
-        // One Node, two rows: reasoning joins the step run, a reply stands outside it.
+        // Keep brief updates with their commands. A standalone answer, steering
+        // boundary or a fresh phase always gets its own row.
+        if (lastNoteTime !== undefined && calls > 0 && calls < PHASE_CALLS
+          && node.data.time - lastNoteTime < PHASE_MS && progressNote(node)) {
+          pending.push({ kind: 'node', key })
+          continue
+        }
         if (reasoning(node)) pending.push({ kind: 'node', key, groupPart: 'reasoning' })
         if (reply(node)) {
+          lastNoteTime = node.data.time
           flush(true)
           emit(key, { kind: 'node', key, groupPart: 'response' })
         }
-      } else pending.push({ kind: 'node', key })
+      } else {
+        if (node.kind === 'tool-call') calls++
+        pending.push({ kind: 'node', key })
+      }
     }
     flush(followed)
     this.groups = groups

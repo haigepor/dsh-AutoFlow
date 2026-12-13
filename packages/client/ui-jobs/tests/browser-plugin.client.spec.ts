@@ -45,6 +45,14 @@ async function bench(): Promise<{ ctx: Context; fiber: ReturnType<Context['plugi
       'conversation.session.panel.indicator': { kind: 'list', scope: 'session' },
     },
   } as never, () => null)
+  ctx.provide('sessions', {
+    binding: () => ({ eventSource: createSnapshotStore({ revision: 1, entries: [
+      { event: { type: 'turn/start' } },
+      { event: { type: 'tool/call', data: { callId: 'check', name: 'pwsh', arguments: JSON.stringify({ description: 'Check build' }) } } },
+      { event: { type: 'job/registered', data: { jobId: 'j', toolCall: { callId: 'check' } } } },
+      { event: { type: 'job/settled', data: { jobId: 'j', toolCall: { callId: 'check' }, label: 'pnpm build', detail: 'exit code: 1' } } },
+    ] }) }),
+  } as never)
   ctx.provide('jobs', {
     state: { getSnapshot: () => ({ rows: {}, observed: {} }), subscribe: () => () => {} },
     watchRows: (sessionId: string) => {
@@ -77,7 +85,7 @@ async function bench(): Promise<{ ctx: Context; fiber: ReturnType<Context['plugi
 
 describe('ui-jobs browser half', () => {
   it('declares the services it binds', () => {
-    expect(inject).toEqual(['jobs', 'slots', 'locale'])
+    expect(inject).toEqual(['jobs', 'slots', 'locale', 'sessions'])
   })
 
   it('exposes the jobs source and the roster, observation, and kill controls through the inject face', async () => {
@@ -89,6 +97,7 @@ describe('ui-jobs browser half', () => {
     if (inject === undefined) throw new Error('background-jobs entry registered no inject face')
     const face = inject()
     expect(face.hooks.jobs).toBeDefined()
+    expect(face.history.getSnapshot().labels.get('j')).toBe('Check build')
     const release = face.watchRows(brandString<SessionId>('session'))
     expect(watched).toEqual(['session'])
     release()
@@ -107,6 +116,7 @@ describe('ui-jobs browser half', () => {
 
   it('registers the Session panel section, and fiber teardown removes it (HMR safety)', async () => {
     const { ctx, fiber } = await bench()
+    expect(sectionEntryIds(ctx)).not.toContain('command-exits')
     expect(sectionEntryIds(ctx)).toContain('background-jobs')
     const entry = ctx.slots.entries('conversation.session.panel.section').find(candidate => candidate.options.id === 'background-jobs')
     expect(entry?.options.order).toBe(300)

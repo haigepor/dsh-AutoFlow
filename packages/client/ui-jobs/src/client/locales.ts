@@ -6,6 +6,7 @@ export const NS = 'job'
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
   'list.aria': '后台任务',
+  'list.empty': '暂无后台任务',
   'indicator.running': '{count} 个后台任务运行中',
   'indicator.summary': '{count} 个任务运行中',
   'section.settledCount': '已结束 {count}',
@@ -51,6 +52,7 @@ export const zh = {
 /** English dictionary, key-identical to the Chinese source of truth. */
 export const en: Record<JobKey, string> = {
   'list.aria': 'Background jobs',
+  'list.empty': 'No background jobs',
   'indicator.running': 'Background jobs running: {count}',
   'indicator.summary': '{count} jobs running',
   'section.settledCount': 'Finished {count}',
@@ -99,6 +101,7 @@ export type JobKey = keyof typeof zh
 /** Japanese copy, checked against the English keys. */
 export const ja = {
   'list.aria': 'バックグラウンドジョブ',
+  'list.empty': 'バックグラウンドジョブはありません',
   'indicator.running': '実行中のバックグラウンドジョブ: {count}',
   'indicator.summary': '{count} 件のジョブを実行中',
   'section.settledCount': '完了 {count} 件',
@@ -144,6 +147,7 @@ export const ja = {
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
   'list.aria': 'Trabajos en segundo plano',
+  'list.empty': 'No hay trabajos en segundo plano',
   'indicator.running': 'Trabajos en segundo plano en ejecución: {count}',
   'indicator.summary': '{count} trabajos en ejecución',
   'section.settledCount': 'Terminado {count}',
@@ -189,6 +193,7 @@ export const es = {
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'list.aria': 'Travaux en arrière-plan',
+  'list.empty': 'Aucun travail en arrière-plan',
   'indicator.running': 'Travaux en arrière-plan en cours : {count}',
   'indicator.summary': '{count} tâches en cours',
   'section.settledCount': 'Terminé {count}',
@@ -234,6 +239,7 @@ export const fr = {
 /** German dictionary, checked against the English keys. */
 export const de = {
   'list.aria': 'Hintergrundjobs',
+  'list.empty': 'Keine Hintergrundjobs',
   'indicator.running': 'Laufende Hintergrundjobs: {count}',
   'indicator.summary': '{count} Jobs laufen',
   'section.settledCount': 'Fertig {count}',
@@ -279,6 +285,7 @@ export const de = {
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'list.aria': 'Фоновые задания',
+  'list.empty': 'Фоновых заданий нет',
   'indicator.running': 'Выполняется фоновых заданий: {count}',
   'indicator.summary': 'Выполняется задач: {count}',
   'section.settledCount': 'Закончено {count}',
@@ -324,6 +331,7 @@ export const ru = {
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
   'list.aria': 'Trabalhos em segundo plano',
+  'list.empty': 'Nenhum trabalho em segundo plano',
   'indicator.running': 'Trabalhos em segundo plano em execução: {count}',
   'indicator.summary': '{count} tarefas em execução',
   'section.settledCount': 'Concluído {count}',

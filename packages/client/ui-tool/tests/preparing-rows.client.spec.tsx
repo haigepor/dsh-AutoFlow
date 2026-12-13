@@ -164,13 +164,13 @@ describe('tool preparation', () => {
     view.rerender(<FileMutationRow {...props} phase="result" block={result} />)
     expect(view.container.querySelector('[data-tool="write"]')).toBe(row)
     expect(view.container.querySelector('[data-state="ok"]')).not.toBeNull()
-    expect(view.getByText('1KB')).toBeTruthy()
-    expect(row?.textContent).toMatch(/1KB.*\+1 -0/)
+    expect(view.getByText('Created')).toBeTruthy()
+    expect(row?.textContent).toMatch(/hello.txt.*\+1 -0/)
     fireEvent.click(view.getByRole('button', { name: 'hello.txt' }))
     expect(props.openFile).toHaveBeenCalledWith('/workspace/hello.txt')
   })
 
-  it('keeps the combined edit size before diff totals in every stage', () => {
+  it('replaces the edit size with the applied diff totals after settlement', () => {
     const argsRaw = JSON.stringify({ file_path: 'hello.txt', old_string: 'a'.repeat(600), new_string: 'b'.repeat(425) })
     const args = PartialArguments.fromText(argsRaw)
     const props = preparation('edit', args)
@@ -187,7 +187,7 @@ describe('tool preparation', () => {
     }
     view.rerender(<FileMutationRow {...props} phase="result" block={result} />)
     expect(view.container.querySelector('[data-tool="edit"]')).toBe(row)
-    expect(row?.textContent).toMatch(/2KB.*\+1 -1/)
+    expect(row?.textContent).toMatch(/Edited.*\+1 -1/)
   })
 
   it.each([

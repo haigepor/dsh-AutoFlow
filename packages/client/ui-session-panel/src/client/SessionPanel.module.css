@@ -13,10 +13,15 @@
 }
 
 .panel {
+  /* The overview's one inner corner. Every surface inside it rounds with this
+     value — the two title rows, plugin rows, the fold control, and the row
+     controls — so the panel reads as one family of rounded blocks nested in
+     the R20 card. The capsule and its status pill keep their pill radius. */
+  --panel-corner: var(--dsw-radius-sm);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: clamp(280px, 28cqi, 340px);
+  width: var(--dsh-conversation-rail-width, clamp(264px, 24cqi, 304px));
   max-width: 100%;
   max-height: calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px) - 24px);
   overflow: hidden;
@@ -29,29 +34,39 @@
 }
 
 .panelHeader {
-  display: flex;
   flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 40px;
-  padding: 4px 8px 4px 12px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  margin: 7px 10px 0;
 }
 
-.panelTitle {
+.panelTitle, .environmentToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
   min-width: 0;
-  margin: 0;
+  min-height: 32px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--panel-corner);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  text-align: start;
+}
+
+.panelTitle { font: var(--dsw-font-s-14); font-weight: 600; }
+.panelTitle > svg, .environmentToggle > svg { flex: none; }
+.panelTitle > span {
+  flex: 1;
   overflow: hidden;
-  font: var(--dsw-font-xs-13);
-  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .content {
   min-height: 0;
-  padding: 4px 8px;
+  padding: 0 6px 7px 10px;
   overflow-y: auto;
   overscroll-behavior: contain;
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
@@ -60,25 +75,15 @@
   scrollbar-gutter: stable;
 }
 
-.tasks {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.tasks:has(> [data-slot]:empty) { display: none; }
+.tasks:not(:has(> [data-slot] > :not([data-slot-item]:empty))) { display: none; }
 
 .tasks > [data-slot] {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  margin-bottom: 2px;
 }
 
-.tasks:has(> [data-slot] > [data-slot-item]:not(:empty)) {
-  margin-bottom: 4px;
-  padding-bottom: 8px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
-}
+.tasks > [data-slot] > [data-slot-item]:empty { display: none; }
 
 /* One line at every content length: the pill height is fixed, so a long status
    never inflates it into a multi-line oval, and nothing here wraps. */
@@ -178,7 +183,7 @@
   --panel-running-summary-display: none;
 }
 
-.capsule:focus-visible, .environmentToggle:focus-visible {
+.capsule:focus-visible, .environmentToggle:focus-visible, .panelTitle:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
 }
@@ -190,27 +195,30 @@
   .capsule:hover > svg:last-child { color: var(--dsw-alias-label-secondary); }
 }
 
-.environmentToggle {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+.folder, .activeTask {
   min-width: 0;
-  min-height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--dsw-radius-sm);
+  overflow: hidden;
   color: var(--dsw-alias-label-secondary);
-  background: transparent;
-  cursor: pointer;
+  font: var(--dsw-font-xxs-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.environmentToggle[aria-expanded='true'] > svg { transform: rotate(180deg); }
+.folder { max-width: 52%; }
+.activeTask { flex: 1 1 auto; }
+.capsule:has(.activeTask) .capsulePrimary { flex: none; }
+.environmentToggle .title { flex: 1; }
+.head:has(> .environmentToggle) { padding: 0; }
+.environmentToggle[aria-expanded='true'] > svg:last-child { transform: rotate(180deg); }
+
+@media (hover: hover) {
+  .panelTitle:hover, .environmentToggle:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
 
 .section {
   position: relative;
-  padding: 4px 0 6px;
+  padding: 2px 0;
+  --section-drag-target: none;
   /* What its title row offers: nothing, unless the reader can move the section (see the rule before `.head`). */
   --section-head-cursor: auto;
   --section-grip-opacity: 0;
@@ -245,7 +253,8 @@
 
 /* The copy of a title row that follows the pointer during a drag. */
 .dragPreview {
-  border-radius: var(--dsw-radius-sm);
+  /* The preview is appended to the document body, outside the panel, so the corner falls back to the shared control value. */
+  border-radius: var(--panel-corner, var(--dsw-radius-sm));
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -258,13 +267,38 @@
   display: none;
 }
 
+/* A hairline and its air open every shown section after the first, so the
+   panel reads as one stack of blocks: the task plan, each plugin section, and
+   Environment. The filter lists the shown sections alone, so an empty section
+   takes its rule away with its title and the first block keeps no seam above
+   it. */
 .section:nth-child(n + 2 of .section:has(> .body > [data-slot] > :not([data-slot-item]:empty)):not(
   :has(> .body > [data-slot] > * > [data-slot]:only-child:empty),
   :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty)))
 )) {
   margin-top: 2px;
-  padding-top: 8px;
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  padding-top: 4px;
+  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+/* A disclosure supplies its own visible title. Keep the section label for
+   assistive technology and its drag handle over the leading icon when movable. */
+.section:has([data-session-panel-disclosure]) > .head {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: 2px;
+  top: 6px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  pointer-events: var(--section-drag-target);
+}
+
+.section:has([data-session-panel-disclosure]) > .head > :not(.grip) { display: none; }
+.section:has([data-session-panel-disclosure]) > .head .grip {
+  right: 0;
+  border-radius: var(--panel-corner);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 /* The box a title row's drag handle is placed in; the row of a section the reader can move shows the grab cursor. */
@@ -289,18 +323,18 @@
   :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty)))
 )) {
   --section-head-cursor: grab;
+  --section-drag-target: auto;
   --section-grip-opacity: 1;
   --section-trailing-visibility: hidden;
 }
 
-/* Secondary ink at medium weight: apart from the primary rows below and the tertiary counts beside it. */
 .title {
   flex: 0 1 auto;
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  color: var(--dsw-alias-label-secondary);
-  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -410,7 +444,8 @@
   min-width: 0;
   min-height: 28px;
   padding: 0 6px;
-  border-radius: var(--dsw-radius-sm);
+  /* A fold control can render outside the panel, where the corner falls back to the shared control value. */
+  border-radius: var(--panel-corner, var(--dsw-radius-sm));
   color: var(--dsw-alias-label-primary);
   font: var(--dsw-font-xs-13);
 }
@@ -545,7 +580,7 @@
   margin: -4px;
   padding: 0;
   border: 0;
-  border-radius: var(--dsw-radius-xs);
+  border-radius: var(--panel-corner);
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;

@@ -152,7 +152,7 @@ Settings → General → Replies after collapse appears directly below Collapse 
 
 ### Group-title rules
 
-A closed group's header names the first three categories from its ranked summary, without displaying counts. A group without categories uses the thinking label. A running header names its live tool category; without one it uses the thinking label until a non-Context category is counted, then the completed-work title followed by the next-step phrase. Standard appends live detail. Live titles remain visible for at least 150ms, retaining only the newest pending title.
+Closed groups prefer a verified outcome or task description, otherwise up to two actions. Each displayable reasoning row remains available after tools finish. Standard previews its first sentence. Compact keeps the latest eight running groups and offers earlier groups on request. Other modes keep all groups. A group without categories uses the thinking label. A running header names its live tool category; without one it uses the thinking label until a non-Context category is counted, then the completed-work title followed by the next-step phrase. Standard appends live detail. Live titles remain visible for at least 150ms, retaining only the newest pending title.
 
 All three stages share the tool-name classification below. A preparing Tool node uses its category's preparation label: read files for `read`, read images for `read_image`, write files for `write`, edit files for `edit` and `apply_patch`, and update the plan for `todo_write` and goal tools. Standard mode appends available argument detail using the same readers as dispatched calls. It contributes one call and renders one non-expandable row. A named live delta can create this node; historical calls start directly from tool/call without replaying preparation.
 
@@ -181,10 +181,8 @@ The labels below describe recorded activity, not successful outcomes. For exampl
 | Not closed, with a running tool | Use the live category, not the highest-count category. Standard appends nonempty detail with ` · `; Compact omits detail. |
 | Not closed, without a running tool | With zero categories or only `context`, use the analysis label. Otherwise compose the closed-group title from the same counts and append the next-step phrase, for example `Read files and searched code, thinking about the next step`. Standard may append running reasoning detail. |
 | Closed, zero categories | Use the completed-analysis label. |
-| Closed, one category | Use its closed label without a count. |
-| Closed, two categories | Join ranked labels with “and”. Chinese removes the second leading `已` only when both labels start with it. |
-| Closed, three categories | Join all three ranked labels with commas. |
-| Closed, more than three categories | Show the first three labels followed by “etc.” (`等` in Chinese). |
+| Closed, known task | Report the outcome or action. Count distinct changed paths, actual commands or returned images where available. Background launches do not establish success. |
+| Closed, other tasks | Combine up to two actions, preferring integrations and edits over generic commands. |
 
 English lowercases the initial letter of joined labels after the first. Closing a group immediately selects the completed summary; the 150ms minimum applies to running-title changes, not to delaying completion. Detailed hides group headers in running Turns, including groups ended by a reply or steering before their Turn ends. Verbose also hides historical group headers.
 
@@ -210,7 +208,7 @@ Grouping reads each Node's [group-tree position](../contract/group-tree.ts), whi
 | Input | Membership and segmentation |
 |---|---|
 | Non-blank Assistant reasoning | Append one `reasoning` reference for that Assistant to the current group, creating a group if necessary. |
-| Assistant reply | End the preceding group and emit an independent `response` reference. If the same Node has reasoning, append that reasoning before ending the group. |
+| Assistant reply | Keep routine tool updates inside the run until five calls or one minute since the last standalone note. Otherwise end the preceding group and emit an independent `response` reference. If the same Node has reasoning, append that reasoning before ending the group. |
 | Node at `process` or an outer position: `model-retry`, Turn inputs, `turn-error`, `turn-max-tokens`, `turn-tail`, and the `turn-process` control | Retain the Node as an independent root and split the preceding group. A `turn` output can appear while work continues, so it does not mark that group completed; Turn end still closes it. Other positions end the preceding group. |
 | Other visible Nodes owned by a Turn without a position, including tools | Append the whole Node to the current group, creating a group if necessary. |
 | Node from another Turn or without a Turn | Break the same-Turn sequence. A Node without a Turn remains independent, including an unsplit Assistant. |

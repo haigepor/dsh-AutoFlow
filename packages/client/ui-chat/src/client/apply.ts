@@ -34,6 +34,7 @@ import { EMPTY_CHAT_SNAPSHOT } from './contract/snapshot.ts'
 import { ApprovalCommand } from './chat/ApprovalCommand.tsx'
 import { sessionFilePath } from './file-path.ts'
 import { ChatView } from './chat/ChatView.tsx'
+import { TurnOverview } from './chat/TurnOverview.tsx'
 import { ChatFlow } from './chat/ChatFlow.tsx'
 import { registerChatNodeRenderers } from './chat/register-node-renderers.ts'
 import { UserContent } from './chat/UserContent.tsx'
@@ -271,6 +272,10 @@ export function apply(ctx: Context): void {
       },
     }
   }
+
+  ctx.slots.inject('conversation.body.overlay', () => ctx.slots.register({
+    name: 'conversation.body.overlay', id: 'turn-overview', order: -20, locale: NS,
+  }, TurnOverview))
 
   ctx.slots.inject('conversation.chat.flow', () => ctx.slots.register({
     name: 'conversation.chat.flow', locale: NS, store: chatStore,

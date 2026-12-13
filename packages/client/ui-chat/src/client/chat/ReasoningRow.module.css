@@ -81,3 +81,18 @@
   padding: 4px 0 4px calc(22px + var(--dsh-content-font-delta, 0px));
   min-width: 0;
 }
+
+.thinkBody [data-markdown-variant="compact"] {
+  line-height: calc(21px + var(--dsh-content-font-delta-secondary, 0px));
+}
+
+/* Override compact Markdown's 1em inline code only inside expanded reasoning. */
+.thinkBody [data-markdown-variant="compact"] :not(pre) > code {
+  font-size: max(11px, calc(var(--dsh-content-font-size-secondary, 13px) - 1px)) !important;
+  font-weight: 400;
+  line-height: calc(18px + var(--dsh-content-font-delta-secondary, 0px));
+  padding: 1px 3px;
+  border: 0;
+  background-color: color-mix(in srgb, currentColor 6%, transparent);
+  overflow-wrap: anywhere;
+}

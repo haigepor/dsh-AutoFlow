@@ -25,7 +25,7 @@ export function SearchRow({ toolName, block, inspect, useDisclosure, t }: Search
       variant={model.variant}
       toolName={toolName}
       icon={<IconSearchOutlineRegular size={14} />}
-      title={t(toolName === 'grep'
+      title={model.state === 'ok' ? t(toolName === 'grep' ? 'tool.done.search' : 'tool.done.files') : t(toolName === 'grep'
         ? SEARCH_TITLE_KEYS.grep
         : toolName === 'glob' ? SEARCH_TITLE_KEYS.glob : model.titleKey)}
       summary={model.summary}

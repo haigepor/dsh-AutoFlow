@@ -248,7 +248,18 @@
   50% { opacity: 0.35; }
 }
 
+/* The docked overview already occupies its own column. Fit the marks inside
+   the remaining 32px transcript padding, even at minimum docking width. */
 @container (max-width: 900px) {
+  .frame {
+    left: 6px;
+    width: 22px;
+  }
+
+  .mark::before, .mark:focus-visible::after { max-width: 20px; }
+}
+
+@container (width < 560px) {
   .frame {
     display: none;
   }

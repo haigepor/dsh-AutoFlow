@@ -49,6 +49,21 @@
   border-top: 0;
 }
 
+/* The line a session without jobs shows in place of the list: quiet text in
+   the row type, indented to the column the command labels start in, so the
+   section keeps its 28px rhythm and its title with no rows at all. */
+.empty {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 6px 0 30px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 20px;
+}
+
 .sectionToggle,
 .sectionClear {
   display: inline-flex;
@@ -199,7 +214,7 @@ button.row:focus-visible {
   margin: -2px -4px;
   padding: 0;
   border: 0;
-  border-radius: var(--dsw-radius-xs);
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
@@ -271,4 +286,11 @@ button.row:focus-visible {
 
 .noticeError {
   color: var(--dsw-alias-state-error-primary);
+}
+
+.exit {
+  color: var(--dsw-alias-state-warn-primary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }

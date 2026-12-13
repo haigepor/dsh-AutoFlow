@@ -62,9 +62,12 @@ export const ReasoningRow = memo(function ReasoningRow({
     return { text, hidden: text !== rawText && text.trim() === '' }
   }, [rawText])
   const summaryText = running ? latestCompletedParagraphFirstLine(text) : firstLine(text)
-  const summary = useMemo(() => summaryText.replaceAll('**', ''), [summaryText])
+  const summary = useMemo(() => {
+    const line = summaryText.replaceAll('**', '').trim().replace(/^#{1,6}\s+/, '')
+    return running ? line : line.match(/^.{1,100}?[。！？]|^.{1,100}?[.!?](?=\s|$)/u)?.[0] ?? line
+  }, [running, summaryText])
   const preview = usePresentation(policy => !expanded && summary !== ''
-    && (running || policy.settledReasoningPreview))
+    && (policy.settledReasoningPreview || policy.mode === 'standard'))
   const collapsedContent = useMemo(() => (
     <>
       <span className={css.separator} data-shimmer-decoration aria-hidden />

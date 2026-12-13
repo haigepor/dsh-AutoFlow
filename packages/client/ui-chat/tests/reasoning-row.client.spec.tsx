@@ -202,6 +202,17 @@ describe('ReasoningRow', () => {
     expect(root.hasAttribute('data-preview')).toBe(summary !== '')
   })
 
+  it('shows a sentence in standard mode and preserves the full display text on expansion', () => {
+    const mode = createSnapshotStore<TranscriptViewMode>('standard')
+    const usePresentation = bindSnapshotSelector(derivePresentationPolicy(mode, createSnapshotStore<CollapseTiming>('completion'), createSnapshotStore<FoldedReplies>('all')))
+    const view = render(<ReasoningRow renderSlot={renderSlot} useDisclosure={useDisclosure}
+      text={'<signature>hidden</signature>检查依赖。然后重试。'} running={false} usePresentation={usePresentation} t={t} />)
+    expect(view.getByText('检查依赖。')).toBeTruthy()
+    expect(view.container.textContent).not.toContain('hidden')
+    fireEvent.click(view.getByRole('button'))
+    expect(view.getByText('检查依赖。然后重试。')).toBeTruthy()
+  })
+
   it('retains summaries and expanded Markdown when the work-details mode changes', () => {
     const reset = createSnapshotStore(0)
     const useDisclosure = bindDisclosure(reset)
@@ -232,14 +243,14 @@ describe('ReasoningRow', () => {
     expect(view.getByRole('button')).toBe(toggle)
   })
 
-  it('keeps a running preview enabled in Compact and hides it on settlement without removing it', () => {
+  it('keeps Compact reasoning previews hidden while running and after settlement', () => {
     const mode = createSnapshotStore<TranscriptViewMode>('compact')
     const usePresentation = bindSnapshotSelector(derivePresentationPolicy(mode, createSnapshotStore<CollapseTiming>('completion'), createSnapshotStore<FoldedReplies>('all')))
     const props = { text: 'First line\n', usePresentation, t }
     const view = render(<ReasoningRow renderSlot={renderSlot} useDisclosure={useDisclosure} {...props} running />)
     const summary = view.getByText('First line')
     const root = view.container.querySelector('[data-variant="think"]')!
-    expect(root.hasAttribute('data-preview')).toBe(true)
+    expect(root.hasAttribute('data-preview')).toBe(false)
     view.rerender(<ReasoningRow renderSlot={renderSlot} useDisclosure={useDisclosure} {...props} running={false} />)
     expect(root.hasAttribute('data-preview')).toBe(false)
     expect(view.getByText('First line')).toBe(summary)
@@ -380,7 +391,7 @@ describe('ReasoningRow', () => {
     expect(view.container.querySelector('[class*="thinkBody"]')?.textContent).not.toContain('**')
   })
 
-  it('keeps heading syntax in the collapsed summary and renders compact headings when expanded', () => {
+  it('omits heading markers in the collapsed summary and renders compact headings when expanded', () => {
     const text = Array.from({ length: 6 }, (_, index) => `${'#'.repeat(index + 1)} Section ${index + 1}`)
       .join('\n\n') + '\n\nReasoning body.'
     const view = render(
@@ -392,7 +403,7 @@ describe('ReasoningRow', () => {
         loadImage={unusedImageLoader}
       />,
     )
-    const summary = view.getByText('# Section 1')
+    const summary = view.getByText('Section 1')
     expect(summary.tagName).toBe('SPAN')
     expect(view.queryByRole('heading')).toBeNull()
 
@@ -403,7 +414,7 @@ describe('ReasoningRow', () => {
     expect(compact?.querySelector('p')?.textContent).toBe('Reasoning body.')
 
     fireEvent.click(view.getByText('思考'))
-    expect(view.getByText('# Section 1').tagName).toBe('SPAN')
+    expect(view.getByText('Section 1').tagName).toBe('SPAN')
     expect(view.queryByRole('heading')).toBeNull()
   })
 

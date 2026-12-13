@@ -1,3 +1,4 @@
+import { parseShellExitStatus } from '@deepseek-ai/dsh-client-ui-primitives/client'
 /** Pure terminal-card derivation from raw Tool call and result fields. @module */
 import type { TerminalBlockLabels, TerminalBlockProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -285,20 +286,6 @@ function terminalSendCall(name: string, args: Record<string, unknown>): Terminal
 }
 
 /**
- * Parse the marker literals owned by `@deepseek-ai/dsh-shell/render` without
- * importing that Host-only package into the Client dependency graph.
- * @param text - rendered shell result text.
- * @returns output with a trailing exit-code or signal marker extracted.
- */
-function parseExitStatus(text: string): { output: string; exitCode?: number | null; signal?: string } {
-  const signal = /\n\[killed by signal: ([^\]\n]+)\]$/.exec(text)
-  if (signal?.[1] !== undefined) return { output: text.slice(0, signal.index), signal: signal[1] }
-  const exit = /\n\[exit code: (-?\d+|null)\]$/.exec(text)
-  if (exit?.[1] !== undefined) return { output: text.slice(0, exit.index), exitCode: exit[1] === 'null' ? null : Number(exit[1]) }
-  return { output: text, exitCode: 0 }
-}
-
-/**
  * Derive terminal props for supported shell and terminal-send calls, including
  * nested PTC dispatch calls. Standard shell results parse their final status
  * marker. Successful background shell launches retain only their command after
@@ -346,7 +333,7 @@ export function terminalCardModel(
   }
   const output = singleResultText(block)
   if (output === undefined) return null
-  const status = call.kind === 'terminal-send' ? { output } : parseExitStatus(output)
+  const status = call.kind === 'terminal-send' ? { output } : parseShellExitStatus(output)
   return {
     copy,
     card: {

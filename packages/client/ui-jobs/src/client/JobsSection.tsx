@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { JobsSnapshot, JobView, ObservedJob } from '@deepseek-ai/dsh-api-job-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
@@ -7,12 +7,14 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime, PropsStore, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { createJobsSectionStore, JobGroup } from './jobs-store.ts'
+import type { commandHistory } from './command-history.ts'
 import { NS } from './locales.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import css from './JobsSection.module.css'
 
 /** Registration-side business face for the background-jobs section. */
 export interface JobsSectionInjected {
+  history: ReturnType<typeof commandHistory>
   hooks: {
     /** Client jobs snapshot (rosters and observations) bound by the renderer as useJobs. */
     jobs: {
@@ -190,8 +192,9 @@ function ordered(jobs: readonly JobView[]): JobView[] {
 type KillState = 'idle' | 'armed' | 'pending' | 'failed'
 
 /** One job row plus, when observable and expanded, its live output panel. */
-function JobItem({ job, view, expanded, now, onToggle, kill, renderFactorySlot, t }: Pick<JobsSectionProps, 'renderFactorySlot'> & {
+function JobItem({ job, title, view, expanded, now, onToggle, kill, renderFactorySlot, t }: Pick<JobsSectionProps, 'renderFactorySlot'> & {
   job: JobView
+  title: string
   view: ObservedJob | undefined
   expanded: boolean
   /** Clock sample live rows derive their running duration from. */
@@ -213,13 +216,15 @@ function JobItem({ job, view, expanded, now, onToggle, kill, renderFactorySlot, 
   const summaryId = useId()
   // The stop control names its action in its own tooltip, so the row's hover card stays closed while the pointer is on it.
   const [onStop, setOnStop] = useState(false)
-  const state = detail ?? status
+  const exit = job.exitCode !== undefined && job.exitCode !== 0 ? t('terminal.exitCode', { code: job.exitCode }) : undefined
+  const state = detail ?? exit ?? status
   // The row shows the command alone; the kind and state reach assistive technology here and sighted users in the hover card.
   const body = (
     <>
       <span className={css.glyph}><StateDot state={dotState(job)} /></span>
-      <MarqueeText ref={labelRef} className={css.label} data-job-label="">{job.label}</MarqueeText>
+      <MarqueeText ref={labelRef} className={css.label} data-job-label="">{title}</MarqueeText>
       <span id={summaryId} className={css.visuallyHidden}>{`${job.kind} · ${state}`}</span>
+      {exit && <span className={css.exit}>{exit}</span>}
       <span className={css.duration}>{duration}</span>
     </>
   )
@@ -234,7 +239,7 @@ function JobItem({ job, view, expanded, now, onToggle, kill, renderFactorySlot, 
         grouped
         disabled={onStop && kill !== undefined}
         content={renderFactorySlot('conversation.session.panel.details', {
-          lines: [job.kind],
+          lines: title === job.label ? [job.kind] : [job.kind, job.label],
           status: { state: dotState(job), label: state },
           facts: [{ kind: 'duration', label: duration }],
         })}
@@ -319,24 +324,25 @@ function JobItem({ job, view, expanded, now, onToggle, kill, renderFactorySlot, 
 
 /**
  * Session panel section for this session's background jobs. Mounting it keeps
- * the session's roster stream open; it renders nothing until the session can
- * see at least one job, so the panel hides the section with its title. Live
- * rows come first; settled rows fold under a count that expands and clears
- * client-side. Each of the two groups shows five rows and then a fold control
- * that shows the rest, once that holds back two rows or more; the choice is
- * kept per Session. Expanding an observable row (a live job, or a settled one
- * with retained output) starts its observation stream, and collapsing it or
- * folding it out of the list stops it — output only flows while someone is
- * watching. A running row carries a two-press stop button that requests a
- * human kill through the job controller.
+ * the session's roster stream open. A session that can see no job shows one
+ * quiet empty line instead, so the section keeps its place and its title at
+ * every moment. Live rows come first; settled rows fold under a count that
+ * expands and clears client-side. Each of the two groups shows five rows and
+ * then a fold control that shows the rest, once that holds back two rows or
+ * more; the choice is kept per Session. Expanding an observable row (a live
+ * job, or a settled one with retained output) starts its observation stream,
+ * and collapsing it or folding it out of the list stops it — output only flows
+ * while someone is watching. A running row carries a two-press stop button
+ * that requests a human kill through the job controller.
  * @param props - runtime slot currency, the jobs snapshot hook, the roster,
  *   observation, and kill controls, the fold store, and the namespace translator.
- * @returns the job list, or null when there is nothing to show.
+ * @returns the job list, or the empty line when the session has no job.
  */
 export function JobsSection({
-  sessionId, useJobs, watchRows, observe, killJob, useStore, actions, renderFactorySlot, t, useAccess,
+  sessionId, history, useJobs, watchRows, observe, killJob, useStore, actions, renderFactorySlot, t, useAccess,
 }: JobsSectionProps) {
   // The stop control follows job/kill; a reader that may list a job but not stop it sees the row only.
+  const { labels } = useSyncExternalStore(history.subscribe, history.getSnapshot)
   const mayKill = useAccess('job/kill')
   const jobs = useJobs(state => state.rows[sessionId]) ?? NO_JOBS
   const observedViews = useJobs(state => state.observed)
@@ -427,7 +433,9 @@ export function JobsSection({
     })
   }
 
-  if (liveRows.length + settledRows.length === 0) return null
+  if (liveRows.length + settledRows.length === 0) {
+    return <p className={css.empty} data-jobs-empty="">{t('list.empty')}</p>
+  }
 
   const clearSettled = (): void => {
     actions.cleared(settledRows.map(job => String(job.id)))
@@ -440,6 +448,7 @@ export function JobsSection({
     <JobItem
       key={String(job.id)}
       job={job}
+      title={labels.get(job.id) ?? job.label}
       view={isObservable(job) ? observedViews[String(job.id)] : undefined}
       expanded={expandedKey === String(job.id)}
       now={now}

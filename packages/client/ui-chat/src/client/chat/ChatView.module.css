@@ -89,17 +89,17 @@
 }
 
 /* Process rows sit 4px apart; an Assistant response is separated from its
-   neighbours by 12px. */
+   neighbours by 10px. */
 .flowItem[data-chat-group-part="response"] {
-  --dsh-chat-flow-gap: 12px;
+  --dsh-chat-flow-gap: 10px;
 }
 
 :is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-group-part="response"]:not([hidden]):not(:empty)
   + :not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))):not(.running):not(:has(> [data-slot="conversation.chat.node"] > [data-chat-steering-batch])) {
-  --dsh-chat-flow-gap: 12px;
+  --dsh-chat-flow-gap: 10px;
 }
 
-/* A message bubble below a process row takes the 12px response gap. The
+/* A message bubble below a process row takes a 12px gap. The
    listed process rows always render content, so none of them is an empty
    Seat. */
 .flowItem[data-chat-flow-kind="question-reply"],
@@ -110,7 +110,7 @@
 
 /* Below a message's actions row, whose 28px height separates the two, the
    next question reply or response takes the 4px process gap. These rules
-   override the 12px set above and by the response rule; in a folded Turn a
+   override the gaps set above; in a folded Turn a
    hidden process group sits between the two rows. */
 :is(.column, :global([data-slot="conversation.chat.flow"])) > :is([data-chat-flow-kind="user"], [data-chat-flow-kind="steering"], [data-chat-flow-kind="question-reply"]) + .flowItem[data-chat-flow-kind="question-reply"],
 :is(.column, :global([data-slot="conversation.chat.flow"])) > :is([data-chat-flow-kind="user"], [data-chat-flow-kind="steering"], [data-chat-flow-kind="question-reply"]) + [hidden] + .flowItem[data-chat-flow-kind="question-reply"],

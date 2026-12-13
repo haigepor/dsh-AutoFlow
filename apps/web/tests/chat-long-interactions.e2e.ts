@@ -241,8 +241,11 @@ describe('web e2e: long Chat interaction contract', () => {
       { timeout: 5_000 },
     ).toBe(1)
 
-    // Desktop-only affordance: a narrow Chat container hides the rail outright.
-    await page.setViewportSize({ width: 800, height: 900 })
+    // The slim rail remains usable alongside a docked overview.
+    await page.setViewportSize({ width: 1_260, height: 900 })
+    await turnNavigation.waitFor({ state: 'visible', timeout: 5_000 })
+    // A narrow Chat container hides the rail outright.
+    await page.setViewportSize({ width: 600, height: 900 })
     await turnNavigation.waitFor({ state: 'hidden', timeout: 5_000 })
     await page.setViewportSize({ width: 1_680, height: 900 })
     await turnNavigation.waitFor({ state: 'visible', timeout: 5_000 })

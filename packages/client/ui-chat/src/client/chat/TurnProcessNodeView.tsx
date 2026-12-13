@@ -55,6 +55,10 @@ export const TurnProcessNodeView = memo(function TurnProcessNodeView({
           {duration?.map((part, index) => (
             <span key={index} className={part.numeric ? css.durationNumber : undefined}>{part.text}</span>
           ))}
+          {node.data.toolCallCount > 0 && <>
+            {t('message.turnProcess.separator')}
+            {t(node.data.toolCallCount === 1 ? 'message.turnProcess.toolCalls.one' : 'message.turnProcess.toolCalls.other', { count: node.data.toolCallCount })}
+          </>}
         </span>
         {!open && turnProcess.hasToolError && <span className={css.errorStatus}>{t('message.toolError')}</span>}
         {canCollapse && <IconChevronDownOutlineRegular className={css.chevron} />}

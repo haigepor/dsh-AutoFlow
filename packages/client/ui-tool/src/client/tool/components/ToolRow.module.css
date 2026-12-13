@@ -1,5 +1,5 @@
 /* Tool summary row (figma 122:9479): 24px single line at the default size —
-   [16 leading] gap6 [title 13/24] gap8 [2x2 dot] gap8 [summary FILL truncate].
+   [16 leading] gap6 [title 13/22] gap6 [summary FILL truncate].
    The Settings font-size preference rides the body-published axis: the shared
    DisclosureRow chrome scales the row height and leading glyph by the body px
    delta; the title and the summary texts here read the secondary tier
@@ -16,21 +16,20 @@
 }
 
 .root[data-tool^='cordis_'] .title {
+  color: var(--dsw-alias-label-tertiary);
   font-weight: 500;
 }
 
-.title {
+.root .title {
+  line-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px));
+  color: var(--dsw-alias-label-tertiary);
   font-weight: 400;
   transition: color 100ms ease;
 }
 
 .sep {
   flex: none;
-  width: 2px;
-  height: 2px;
-  border-radius: 1px;
-  margin: 0 8px;
-  background: var(--dsw-alias-label-caption);
+  width: 6px;
 }
 
 .summary {
@@ -40,7 +39,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--dsh-content-font-size-secondary, 13px);
-  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  line-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px));
   color: var(--dsw-alias-label-tertiary);
   transition: color 100ms ease;
 }
@@ -55,7 +54,7 @@
   margin-left: 4px;
   white-space: nowrap;
   font-size: var(--dsh-content-font-size-secondary, 13px);
-  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  line-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px));
   color: var(--dsw-alias-label-tertiary);
   transition: color 100ms ease;
 }
@@ -112,7 +111,7 @@
   font: inherit;
   text-align: left;
   font-size: var(--dsh-content-font-size-secondary, 13px);
-  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  line-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px));
   color: inherit;
 }
 
@@ -126,7 +125,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--dsh-content-font-size-secondary, 13px);
-  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  line-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px));
 }
 
 /* One file inside .fileLinks: .fileLink's affordance without its own box, so the
@@ -387,3 +386,5 @@
   text-decoration-color: currentColor;
 }
 }
+
+.root[data-state="error"] .title { color: var(--dsw-alias-state-error-primary); }

@@ -1,18 +1,19 @@
 /** Tool-category and live-detail interpretation owned by Chat grouping. */
+import { processRecap } from './process-recap.ts'
 import { reasoningText } from '../reasoning-text.ts'
-import type { ToolArgs } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { MessageImageSource, ToolArgs } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ProcessActivity, ProcessActivitySummary, RunningProcessActivity } from '../contract/process-groups.ts'
 import type { ChatNode } from '../contract/chat-nodes.ts'
 import { isRunningTool } from '../contract/chat-nodes.ts'
 import type { ToolCallBlock } from '../contract/snapshot.ts'
 
 function activity(name: string): RunningProcessActivity {
-  if (name === 'read') return 'read'
+  if (name === 'read' || name === 'session_event_read') return 'read'
   if (name === 'read_image') return 'readImage'
   if (name === 'grep' || name === 'glob' || name.endsWith('_inspect')) return 'search'
   if (name === 'write') return 'write'
   if (name === 'edit' || name === 'apply_patch') return 'edit'
-  if (['bash', 'pwsh', 'exec_command', 'write_stdin'].includes(name) || name.startsWith('terminal_')) return 'commands'
+  if (['bash', 'pwsh', 'exec_command', 'write_stdin', 'job_output', 'job_kill'].includes(name) || name.startsWith('terminal_')) return 'commands'
   if (name === 'run_code' || name === 'cua_run_code') return 'code'
   if (name === 'web_search') return 'webSearch'
   if (name === 'web_fetch') return 'webFetch'
@@ -136,6 +137,8 @@ function liveToolDetail(name: string, args: ToolArgs): string {
 export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySummary {
   const counts = new Map<ProcessActivity, number>()
   const seen = new Set<string>()
+  const integrations = new Set<string>()
+  const images: Extract<MessageImageSource, { attachment: object }>[] = []
   let running: RunningProcessActivity | undefined
   let runningDetail = ''
   let runningTime = -Infinity
@@ -148,6 +151,16 @@ export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySumm
     hasToolError ||= !runningTool && tool.isError
     const call = runningTool ? tool : tool.call
     if (call !== null) {
+      const server = /^mcp__(.+?)__/.exec(call.name)?.[1]
+      if (server) {
+        const id = server.toLowerCase()
+        integrations.add(id === 'github' ? 'GitHub' : id === 'playwright' ? 'Playwright' : server)
+      }
+      if (call.name === 'read_image' && !runningTool && !tool.isError) {
+        for (const part of tool.content) {
+          if (part.type === 'image') images.push({ attachment: part.attachment })
+        }
+      }
       const kind = activity(call.name)
       if (runningTool && tool.time >= runningTime) {
         running = kind
@@ -165,9 +178,12 @@ export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySumm
   if (running === undefined) runningDetail = liveReasoningDetail(nodes)
   if (nodes.length > 0 && nodes.every(node => node.kind === 'context')) counts.set('context', nodes.length)
   return {
+    ...processRecap(nodes, activity),
     counts: [...counts].map(([kind, count]) => ({ kind, count })).sort((a, b) => b.count - a.count),
     running,
     runningDetail,
+    ...integrations.size ? { integrations: [...integrations] } : {},
+    ...images.length ? { images } : {},
     ...hasToolError ? { hasToolError: true } : {},
     ...preparing ? { preparing: true } : {},
   }

@@ -147,7 +147,7 @@ describe('Chat apply wiring', () => {
     expect(b.runtime.slots.entries('settings.general.group.display.item').map(row => row.options.id))
       .toEqual(['transcript-view', 'performance-usage'])
     expect(b.runtime.slots.entries('settings.general.group.interaction.item').map(row => row.options.id))
-      .toEqual(['composer-enter', 'link-opening'])
+      .toEqual(['link-opening', 'composer-enter'])
     expect(b.runtime.slots.spec('conversation.chat.markdown.fence')).toMatchObject({ kind: 'hoc', scope: 'session' })
     expect(b.runtime.slots.entries('conversation.chat.markdown.fence').map(row => [row.options.key, row.options.id]))
       .toEqual([

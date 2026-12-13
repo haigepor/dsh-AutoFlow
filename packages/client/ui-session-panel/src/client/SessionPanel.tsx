@@ -3,9 +3,10 @@ import {
   useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type FocusEvent, type ReactNode,
 } from 'react'
 import {
-  Button, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconFlatListOutlineRegular, Tooltip,
-  IconDragHandleOutlineRegular, useRowDragPreview,
+  IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconGaugeOutlineRegular, Tooltip,
+  IconDragHandleOutlineRegular, IconSettingsOutlineRegular, useRowDragPreview,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
 import { panelElementId, toggleElementId } from './element-ids.ts'
 import { ENVIRONMENT_SECTION_ID } from './sections.ts'
 import type { SessionPanelProps, SessionPanelSectionOwnerProps } from './slots.ts'
@@ -154,7 +155,7 @@ export function SessionPanel(props: SessionPanelProps): ReactNode {
  * Full plugin sections mount only while expanded; lightweight indicators remain in the header and capsule.
  */
 function RootSessionPanel({
-  sessionId, useVisibility, useSections, useProbes, createProbeRef, expand, collapse,
+  sessionId, useSessions, useVisibility, useSections, useProbes, createProbeRef, expand, collapse,
   moveSection, renderSlot, renderFactorySlot, useProjection, t,
 }: SessionPanelProps): ReactNode {
   const probe = useId()
@@ -164,7 +165,12 @@ function RootSessionPanel({
   const expanded = useVisibility(visibility => visibility.expanded && !visibility.hidden)
   const presentation = useVisibility(visibility => presentationOf(fits, visibility))
   const sections = useSections(entries => entries)
+  const cwd = useProjection('workingDirectory')
+  const initialPath = useSessions(snapshot => snapshot.byId[sessionId]?.cwd)
+  const directory = cwd ?? initialPath
+  const folder = directory && pathPartsOf(directory).name
   const todos = useProjection('todos')
+  const activeTask = todos?.find(item => item.status === 'in_progress') ?? todos?.find(item => item.status === 'pending')
   const completed = todos?.filter(item => item.status === 'completed').length ?? 0
   const panel = useRef<HTMLElement>(null)
   const capsule = useRef<HTMLButtonElement>(null)
@@ -197,9 +203,10 @@ function RootSessionPanel({
             data-conversation-rail-state="capsule" data-session-panel-capsule=""
             aria-label={t('panel.expand')} aria-describedby={`${panelElementId(sessionId)}-progress ${panelElementId(sessionId)}-summary`}
             aria-expanded={false} onClick={() => { expand(sessionId, probe) }}>
-            <IconFlatListOutlineRegular size={16} />
+            <IconGaugeOutlineRegular size={16} />
             <span id={`${panelElementId(sessionId)}-progress`} className={css.capsulePrimary}>{todos != null && todos.length > 0
               ? t('panel.taskProgress', { completed, total: todos.length }) : t('panel.name')}</span>
+            {activeTask && <span className={css.activeTask}>{activeTask.content}</span>}
             <span id={`${panelElementId(sessionId)}-summary`} className={css.summary}>{renderFactorySlot('conversation.session.panel.indicators', { panelShown: false, summary: true })}</span>
             <IconChevronDownOutlineRegular size={12} />
           </button>
@@ -209,15 +216,15 @@ function RootSessionPanel({
         <aside id={panelElementId(sessionId)} className={css.panel} aria-label={t('panel.name')} ref={panel}
           onFocus={focus.onFocus} onBlur={focus.onBlur} data-session-panel={owner.presentation}
           data-conversation-rail-state="expanded">
-          <div className={css.panelHeader}>
-            <h2 className={css.panelTitle}>{t('panel.name')}</h2>
-            <Tooltip label={t('panel.collapse')} side="bottom">
-              <Button size="sm" aria-label={t('panel.collapse')} onClick={collapsePanel}>
-                <IconChevronUpOutlineRegular size={16} />
-              </Button>
-            </Tooltip>
-          </div>
-          <div className={css.content}>
+          <h2 className={css.panelHeader}>
+            <button type="button" className={css.panelTitle} aria-label={t('panel.collapse')} aria-expanded
+              aria-controls={panelElementId(sessionId) + '-content'} onClick={collapsePanel}>
+              <IconGaugeOutlineRegular size={16} />
+              <span>{t('panel.name')}</span>
+              <IconChevronUpOutlineRegular size={14} />
+            </button>
+          </h2>
+          <div className={css.content} id={panelElementId(sessionId) + '-content'}>
             <div className={css.tasks}>{renderSlot('conversation.body.overlay', {})}</div>
             {sections.map((section) => {
               const titleId = `${panelElementId(sessionId)}-${section.id}`
@@ -231,8 +238,10 @@ function RootSessionPanel({
                   <div className={css.head} {...reorder.head(section.id)}>
                     {environment ? <button type="button" className={css.environmentToggle} aria-expanded={environmentOpen}
                       aria-controls={titleId + '-body'} onClick={() => { setEnvironmentOpen(value => !value) }}>
+                      <IconSettingsOutlineRegular size={16} />
                       <span id={titleId} className={css.title}>{section.label}</span>
-                      <IconChevronDownOutlineRegular size={12} />
+                      {!environmentOpen && folder && <span aria-hidden="true" className={css.folder} dir="auto">{folder}</span>}
+                      <IconChevronDownOutlineRegular size={14} />
                     </button> : <h3 id={titleId} className={css.title}>{section.label}</h3>}
                     <div className={css.actions}>{renderSlot('conversation.session.panel.section.actions', {}, { entryKey: section.id })}</div>
                     {!environment && <span className={css.grip} aria-hidden="true" data-session-panel-grip=""><IconDragHandleOutlineRegular size={14} /></span>}

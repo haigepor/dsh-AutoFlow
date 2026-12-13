@@ -101,11 +101,13 @@ function props(
   function useJobs<T>(select: (value: JobsSnapshot) => T): T {
     return select(jobsState)
   }
+  const empty = { labels: new Map<string, string>() }
+  const history = { getSnapshot: () => empty, subscribe: () => () => {} }
   return {
-    sessionId: SESSION, useJobs, watchRows, observe, killJob, useStore: hookOf(store), actions: store.actions, t,
+    history, sessionId: SESSION, useJobs, watchRows, observe, killJob, useStore: hookOf(store), actions: store.actions, t,
     useAccess: () => mayKill, renderFactorySlot: renderPanelFactory,
   } as Pick<JobsSectionProps,
-    'sessionId' | 'useJobs' | 'watchRows' | 'observe' | 'killJob' | 'useStore' | 'actions' | 't' | 'useAccess' | 'renderFactorySlot'> as JobsSectionProps
+    'history' | 'sessionId' | 'useJobs' | 'watchRows' | 'observe' | 'killJob' | 'useStore' | 'actions' | 't' | 'useAccess' | 'renderFactorySlot'> as JobsSectionProps
 }
 
 describe('JobsRunningIndicator', () => {
@@ -361,6 +363,7 @@ describe('JobsSection rows', () => {
     ])} />)
     expect([...screen.getByRole('list').querySelectorAll('li [data-state]')].map(node => node.getAttribute('data-state')))
       .toEqual(['warning', 'done', 'done'])
+    expect(screen.getByText('退出码 71')).toBeDefined()
     expect(screen.getByText('bash · exit code: 71')).toBeDefined()
   })
 

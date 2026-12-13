@@ -38,7 +38,9 @@ describe('TodoPanel', () => {
   it('shows its named region, status summary, and task list together', () => {
     render(<TodoPanel todos={LIST} t={t} />)
     expect(screen.getByRole('region', { name: '任务' })).toBeTruthy()
-    expect(screen.getByText('1 已完成 · 1 进行中 · 1 待处理')).toBeTruthy()
+    expect(screen.getByRole('progressbar', { name: '1 已完成 · 1 进行中 · 1 待处理' })).toBeTruthy()
+    expect(screen.getByText('1/3')).toBeTruthy()
+    expect(screen.getByRole('progressbar').getAttribute('max')).toBe('3')
     expect(screen.getByRole('list')).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
   })
@@ -48,7 +50,7 @@ describe('TodoPanel', () => {
       { content: '写组件', status: 'in_progress' },
       { content: '补测试', status: 'pending' },
     ]} t={t} />)
-    expect(screen.getByText('1 进行中 · 1 待处理')).toBeTruthy()
+    expect(screen.getByRole('progressbar', { name: '1 进行中 · 1 待处理' })).toBeTruthy()
     expect(screen.queryByText(/已完成/)).toBeNull()
   })
 
@@ -77,13 +79,13 @@ describe('TodoPanel', () => {
     expect(statuses.filter(s => s === 'in_progress')).toHaveLength(3)
     expect(screen.getByText('跑后台构建')).toBeTruthy()
     expect(screen.getByText('读源码')).toBeTruthy()
-    expect(screen.getByText('1 已完成 · 3 进行中 · 1 待处理')).toBeTruthy()
+    expect(screen.getByRole('progressbar', { name: '1 已完成 · 3 进行中 · 1 待处理' })).toBeTruthy()
   })
 
   it('an all-completed list shows the done count alone', () => {
     render(<TodoPanel todos={[{ content: '都完了', status: 'completed' }]} t={t} />)
     expect(screen.getByText('都完了')).toBeTruthy()
-    expect(screen.getByText('1 已完成')).toBeTruthy()
+    expect(screen.getByRole('progressbar', { name: '1 已完成' })).toBeTruthy()
     expect(screen.queryByText(/进行中|待处理/)).toBeNull()
   })
 
@@ -109,7 +111,7 @@ describe('TodoDock', () => {
     render(<TodoDock {...dockProps(store)} />)
     expect(screen.queryByTestId('todo-panel')).toBeNull()
     act(() => { store.set({ value: LIST }) })
-    expect(screen.getByText('1 已完成 · 1 进行中 · 1 待处理')).toBeTruthy()
+    expect(screen.getByRole('progressbar', { name: '1 已完成 · 1 进行中 · 1 待处理' })).toBeTruthy()
     act(() => { store.set({ value: null }) })
     expect(screen.queryByTestId('todo-panel')).toBeNull()
   })

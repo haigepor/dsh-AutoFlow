@@ -1,14 +1,15 @@
 import type { ContextMenuTriggerProps } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type { ReactNode } from 'react'
 import {
-  IconApiOutlineRegular, IconBrowseOutlineRegular, IconCodeOutlineRegular, IconEditOutlineRegular, IconSearchOutlineRegular,
+  IconPluginPinwheelOutlineRegular, IconGlobeOutlineRegular, LinkIconRegular, IconApiOutlineRegular,
+  IconBrowseOutlineRegular, IconCodeOutlineRegular, IconEditOutlineRegular, IconSearchOutlineRegular,
   IconSparkleRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ToolCallOwnerProps, ToolTreeProps } from '../../contract/slots.ts'
 import { readCardModel } from '../models/read-card-model.ts'
 import { diffCardModel } from '../models/diff-card-model.ts'
 import { searchCardModel } from '../models/search-card-model.ts'
-import { terminalCardModel, terminalFailed } from '../models/terminal-card-model.ts'
+import { isBackgroundShellCall, terminalCardModel, terminalFailed } from '../models/terminal-card-model.ts'
 import { webCardModel } from '../models/web-card-model.ts'
 import { formatResultImage, toolRowModel, type ToolRowVariant } from '../models/tool-call-model.ts'
 import { localizeAutoReviewDenial } from '../models/auto-review-denial.ts'
@@ -50,6 +51,19 @@ export function GenericToolCard({
   const state = model.state === 'ok' && terminal !== null && terminalFailed(terminal)
     ? 'error'
     : model.state
+  const shell = toolName === 'pwsh' || toolName === 'bash'
+  const integration = /^mcp__(.+?)__(.+)$/.exec(toolName)
+  const action = integration?.[2]
+  const server = integration?.[1]?.toLowerCase()
+  const integrationName = server === 'github' ? 'GitHub' : server === 'playwright' ? 'Playwright' : integration?.[1]
+  const icon = server === 'github' ? <LinkIconRegular kind="url" href="https://github.com" />
+    : server === 'playwright' ? <IconGlobeOutlineRegular size={14} />
+      : integration ? <IconPluginPinwheelOutlineRegular size={14} />
+        : VARIANT_ICONS[model.variant]
+  const searchedCode = action === 'search_code' && state === 'ok'
+  const title = shell && state === 'error' ? t('tool.done.failed')
+    : shell && state === 'ok' ? t(terminal?.card.background || isBackgroundShellCall(block) ? 'tool.done.started' : 'tool.done.ran')
+      : searchedCode ? t('tool.done.search') : integrationName ?? t(model.titleKey)
   const singleFile = model.filePath !== undefined
   return (
     <ToolRow
@@ -58,9 +72,10 @@ export function GenericToolCard({
       t={t}
       variant={model.variant}
       toolName={toolName}
-      icon={VARIANT_ICONS[model.variant]}
-      title={t(model.titleKey)}
-      summary={model.summary}
+      icon={icon}
+      title={title}
+      summary={searchedCode ? block.args.text('query') ?? block.args.text('q') ?? action ?? model.summary
+        : action ?? model.summary}
       // Single-file tools never expose an args body — the path link is the only
       // args interaction. A card is not an args body: a read/write/edit row is
       // single-file AND carries a card, so the card expands under the path link.

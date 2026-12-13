@@ -71,7 +71,7 @@ describe('ToolRow.module.css summary line', () => {
     for (const selector of ['.summary', '.summarySuffix', '.fileLink']) {
       expect(declarations(selector)).toEqual(expect.arrayContaining([
         'font-size: var(--dsh-content-font-size-secondary, 13px)',
-        'line-height: calc(24px + var(--dsh-content-font-delta, 0px))',
+        'line-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px))',
       ]))
     }
   })

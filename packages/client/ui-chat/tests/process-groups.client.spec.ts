@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { ConversationTimelineSnapshot, TurnLocation } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -70,7 +72,56 @@ function harness(nodes: readonly ChatConversationViewNode[], currentTimeline = t
   return { builder, state, store, snapshot, commit }
 }
 
+function result(key: string, command: string, text: string, background = false): ChatNode<'tool-call'> {
+  const argsRaw = JSON.stringify({ command, run_in_background: background })
+  return { ...tool(key, 1), data: { root: {
+    kind: 'tool-result', callId: key, name: 'bash', call: { name: 'bash', argsRaw },
+    args: PartialArguments.fromText(argsRaw), seq: 2, time: 3, callTime: 2, isError: false,
+    subCalls: [], content: [{ type: 'text', text }],
+  } } }
+}
+
 describe('Definition-owned Chat process groups', () => {
+  it('reports only verified foreground test outcomes and matches retries by command', () => {
+    const failure = result('1', 'pnpm test', '1 passed\n[exit code: 1]')
+    const pass = result('2', 'pnpm test', '2 passed')
+    expect(processActivity([failure]).outcome).toBe('failed')
+    expect(processActivity([pass]).outcome).toBe('passed')
+    expect(processActivity([failure, assistant('Retry with the corrected fixture.'), pass])).toMatchObject({
+      outcome: 'retried',
+    })
+    expect(processActivity([failure, result('3', 'npm test', '2 passed')]).outcome).toBe('failed')
+    expect(processActivity([result('4', 'pnpm test', '2 passed', true)]).outcome).toBe('background')
+    expect(processActivity([result('5', 'pytest', '0 passed')]).outcome).toBe('tested')
+    expect(processActivity([result('6', 'pytest', '2 passed, 1 failed')]).outcome).toBe('tested')
+  })
+
+  it('recognizes project exploration across reasoning rows', () => {
+    const summary = processActivity([result('1', 'ls', ''), assistant('Continuing.'), result('2', 'cat README.md', '')])
+    expect(summary.outcome).toBe('structure')
+    expect(processActivity([result('1', 'pwd', ''), result('2', 'date', '')])).toMatchObject({ outcome: 'commands', amount: 2 })
+  })
+
+  it('distinguishes integrations, commands and returned images while grouping repeated calls', () => {
+    const picture = tool('pic', 1, 'read_image')
+    const attachment = {
+      attachmentId: brandString<AttachmentId>('test-image'), mediaType: 'image/png' as const,
+      bytes: 68, width: 1, height: 1,
+    }
+    const summary = processActivity([
+      tool('a', 2, 'mcp__github__search_code'), tool('b', 3, 'mcp__github__get_file'),
+      tool('c', 4, 'mcp__playwright__browser_click'), tool('d', 5, 'pwsh'), tool('e', 6, 'job_output'),
+      { ...picture, data: { root: {
+        kind: 'tool-result', callId: 'pic', name: 'read_image', call: { name: 'read_image', argsRaw: '{}' },
+        args: PartialArguments.EMPTY, seq: 7, time: 7, callTime: 1, isError: false,
+        subCalls: [], content: [{ type: 'image', attachment }],
+      } } },
+    ])
+    expect(summary.integrations).toEqual(['GitHub', 'Playwright'])
+    expect(summary.images).toEqual([{ attachment }])
+    expect(summary.counts).toContainEqual({ kind: 'commands', count: 2 })
+  })
+
   it.each([
     ['<sig', ''],
     ['<signature>metadata.payload</signature>\n\n', ''],
@@ -534,6 +585,27 @@ describe('Definition-owned Chat process groups', () => {
     expect(source.getSnapshot()?.data.closed).toBe(false)
     expect(source.getSnapshot()?.data.summary.running).toBe('commands')
     expect(source.getSnapshot()?.data.summary.runningDetail).toBe('pwd')
+  })
+
+  it('keeps rapid updates with the work and breaks for a phase, a long wait, steering or a final reply', () => {
+    function note(step: number, time = step * 1000): ChatNode<'assistant-step'> {
+      const base = assistant('thinking', 'working')
+      const key = 'note-' + step
+      return { ...base, key, id: key, anchorSeq: step * 2, data: {
+        ...base.data, step, time, status: 'settled',
+        blocks: [...base.data.blocks, { kind: 'tool-call', callId: key, name: 'bash', argsRaw: '{}' }],
+      } }
+    }
+    const finish = assistant('', 'done')
+    const { store } = harness([
+      note(1), tool('a', 3), note(2), tool('b', 5), tool('c', 6), tool('d', 7), tool('e', 8),
+      note(5), tool('f', 11), note(6, 65_000), tool('g', 13), separator(14, true), note(8, 70_000),
+      tool('h', 17), { ...finish, anchorSeq: 18, data: { ...finish.data, status: 'settled', step: 9, time: 72_000 } },
+    ])
+    expect(store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
+      .toEqual(['note-1', 'note-5', 'note-6', 'note-8', 'assistant'])
+    const members = store.entries.flatMap(e => e.kind === 'group' ? store.groupSource(e.key).getSnapshot()!.members : [])
+    expect(members.map(member => member.key)).toEqual(['note-1', 'a', 'note-2', 'b', 'c', 'd', 'e', 'note-5', 'f', 'note-6', 'g', 'note-8', 'h'])
   })
 
   it('splits reasoning from replies and starts later groups after tools and steering in one Step', () => {

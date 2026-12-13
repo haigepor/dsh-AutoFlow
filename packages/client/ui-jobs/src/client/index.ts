@@ -5,7 +5,9 @@
  * transport state of its own.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { JobId } from '@deepseek-ai/dsh-jobs/types'
+import { commandHistory } from './command-history.ts'
 import { JobsRunningIndicator, JobsSection } from './JobsSection.tsx'
 import type { JobsRunningIndicatorInjected, JobsSectionInjected } from './JobsSection.tsx'
 import { createJobsSectionStore } from './jobs-store.ts'
@@ -26,7 +28,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 export type { JobsRunningIndicatorInjected, JobsRunningIndicatorProps, JobsSectionProps, JobsSectionInjected } from './JobsSection.tsx'
 
 /** Required services: the jobs rosters, observations, and kill, the slot registry, and dictionaries. */
-export const inject = ['jobs', 'slots', 'locale']
+export const inject = ['jobs', 'slots', 'locale', 'sessions']
 
 /**
  * Client plugin body: register the dictionaries, the Session panel section, and its running dot on the panel toggle.
@@ -35,6 +37,17 @@ export const inject = ['jobs', 'slots', 'locale']
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-jobs: dictionaries')
   const t = ctx.locale.bind(NS)
+  const readers = new WeakMap<object, ReturnType<typeof commandHistory>>()
+  const historyFor = (id: SessionId) => {
+    const binding = ctx.sessions.binding(id)
+    if (!binding) throw new Error('ui-jobs: missing Session binding')
+    let history = readers.get(binding)
+    if (!history) {
+      history = commandHistory(binding.eventSource)
+      readers.set(binding, history)
+    }
+    return history
+  }
   ctx.slots.inject(
     'conversation.session.panel.section',
     () => ctx.slots.register({
@@ -45,7 +58,8 @@ export function apply(ctx: ClientContext): void {
       label: () => t('list.aria'),
       locale: NS,
       store: createJobsSectionStore(),
-      inject: (): JobsSectionInjected => ({
+      inject: (id): JobsSectionInjected => ({
+        history: historyFor(id),
         hooks: { jobs: ctx.jobs.state },
         watchRows: sessionId => ctx.jobs.watchRows(sessionId),
         observe: (sessionId, id) => ctx.jobs.observe(sessionId, id),

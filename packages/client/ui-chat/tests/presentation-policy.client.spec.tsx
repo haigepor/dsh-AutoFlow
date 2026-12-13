@@ -14,7 +14,7 @@ afterEach(cleanup)
 describe('Chat presentation policy', () => {
   it.each([
     ['compact', true, 'collapsed', false, false],
-    ['standard', true, 'collapsed', true, true],
+    ['standard', true, 'collapsed', false, true],
     ['detailed', true, 'history', true, true],
     ['verbose', false, 'none', true, false],
   ] as const)('maps %s to stable presentation capabilities', (mode, foldCompletedTurns, stepGrouping, settledReasoningPreview, liveProcessDetail) => {
@@ -94,7 +94,7 @@ describe('Chat presentation policy', () => {
     expect(previewRender).toHaveBeenCalledTimes(2)
     act(() => { mode.set('standard') })
     expect(foldRender).toHaveBeenCalledTimes(1)
-    expect(previewRender).toHaveBeenCalledTimes(2)
+    expect(previewRender).toHaveBeenCalledTimes(3)
     act(() => { mode.set('compact') })
     expect(foldRender).toHaveBeenCalledTimes(1)
     expect(previewRender).toHaveBeenCalledTimes(3)

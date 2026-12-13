@@ -180,6 +180,9 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
     node, groupPart, cwd, openFile, inspectCall, inspectRequest, forkAt, readOnly,
     loadImage, turnProcess, inputNotifications, stepRunsGroupedHere,
   ])
+  const quiet = usePresentation(policy => policy.mode === 'compact' || policy.mode === 'standard')
+  if (quiet && routedNode?.kind === 'context' && routedNode.data.producer.label === 'commentary-guidance'
+    && inputNotifications === undefined) return null
   if (routedNode === undefined || owner === null || inputNotifications?.length === 0
     || (routedNode.kind === 'turn-process'
       && (processPresentation?.compact === true || processPresentation?.quietCompletion === true))) return null

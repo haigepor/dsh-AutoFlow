@@ -51,7 +51,7 @@ describe('SessionPanel.module.css overview geometry', () => {
 
   it('caps the panel width and scrolls its content above the composer', () => {
     expect(declarationsOf('.panel')).toMatchObject({
-      'width': 'clamp(280px, 28cqi, 340px)', 'max-width': '100%', 'overflow': 'hidden',
+      'width': 'var(--dsh-conversation-rail-width, clamp(264px, 24cqi, 304px))', 'max-width': '100%', 'overflow': 'hidden',
       'max-height': 'calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px) - 24px)',
     })
     expect(declarationsOf('.content')).toMatchObject({ 'min-height': '0', 'overflow-y': 'auto', 'scrollbar-gutter': 'stable' })
@@ -233,5 +233,39 @@ describe('SessionPanel.module.css row rules', () => {
       ["[data-session-panel-row]:has(> button[data-row-part='body']:active)", '', ".fold:where(:has(> button[data-row-part='body']:active))"],
     ]
     for (const [inner, tail, own] of pairs) expect(rulesWith(own)[0]!.at).toBe(rowAt(inner, tail))
+  })
+})
+
+describe('SessionPanel.module.css separators', () => {
+  it('opens every shown section after the first with one hairline and its air', () => {
+    // The filter lists the shown sections alone, so an empty section is hidden
+    // and takes its seam away with its title.
+    expect(css).toContain('.section:nth-child(n + 2 of .section:has(> .body > [data-slot] > :not([data-slot-item]:empty))')
+    expect(ruleOpeningWith('.section:nth-child(n + 2 of .section:has(> .body')).toEqual({
+      'margin-top': '2px',
+      'padding-top': '4px',
+      'border-block-start': '0.5px solid var(--dsw-alias-border-l2)',
+    })
+  })
+
+  it('keeps the section box itself edgeless, so the first block and the task plan above it share one surface', () => {
+    expect(Object.keys(declarationsOf('.section')).filter(name => name.startsWith('border'))).toEqual([])
+  })
+})
+
+describe('SessionPanel.module.css corners', () => {
+  const menu = ".panel :where([data-session-panel-row] > [data-row-part='menu']) button"
+
+  it('rounds every surface inside the overview with one corner', () => {
+    expect(declarationsOf('.panel')['--panel-corner']).toBe('var(--dsw-radius-sm)')
+    expect(declarationsOf('.panelTitle, .environmentToggle')['border-radius']).toBe('var(--panel-corner)')
+    expect(declarationsOf('.dragPreview')['border-radius']).toBe('var(--panel-corner, var(--dsw-radius-sm))')
+    expect(rulesWith(menu)[0]!.declarations['border-radius']).toBe('var(--panel-corner)')
+    // No inner control keeps a corner of its own any more.
+    expect(css).not.toContain('--dsw-radius-xs')
+  })
+
+  it('keeps the capsule full-round, which is a deliberate pill rather than a surface corner', () => {
+    expect(declarationsOf('.capsule')).toMatchObject({ 'border-radius': '999px', 'corner-shape': 'round' })
   })
 })
