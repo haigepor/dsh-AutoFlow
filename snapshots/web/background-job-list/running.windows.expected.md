@@ -1,0 +1,8 @@
+- region "Background jobs":
+  - heading "Background jobs" [level=3]:
+    - button "Background jobs" [expanded]
+  - text: 1 running
+  - list:
+    - listitem:
+      - 'button "Show live output of for ($i = 0; $i -lt 3000; $i++) { if (Test-Path -LiteralPath .background-job-list.release) { break }; Start-Sleep -Milliseconds 200 }"': "for ($i = 0; $i -lt 3000; $i++) { if (Test-Path -LiteralPath .background-job-list.release) { break }; Start-Sleep -Milliseconds 200 } pwsh · running {{duration}}"
+      - 'button "Stop task for ($i = 0; $i -lt 3000; $i++) { if (Test-Path -LiteralPath .background-job-list.release) { break }; Start-Sleep -Milliseconds 200 }"'

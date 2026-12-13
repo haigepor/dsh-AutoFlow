@@ -160,13 +160,13 @@ describe('JobsRunningIndicator', () => {
 })
 
 describe('JobsSection visibility', () => {
-  it('keeps the section with one quiet empty line while the session sees no jobs', () => {
-    render(<JobsSection {...props([])} />)
-    expect(document.querySelector('[data-jobs-empty]')?.textContent).toBe(zh['list.empty'])
+  it('leaves the section outlet empty until the roster has jobs', () => {
+    const { container } = render(<JobsSection {...props([])} />)
+    expect(container.childElementCount).toBe(0)
     expect(screen.queryByRole('list')).toBeNull()
   })
 
-  it('replaces the empty line with the list as soon as a job appears', () => {
+  it('renders the list as soon as a job appears', () => {
     const { rerender } = render(<JobsSection {...props([])} />)
     rerender(<JobsSection {...props([job()])} />)
     expect(document.querySelector('[data-jobs-empty]')).toBeNull()
@@ -488,6 +488,24 @@ describe('JobsSection group folds', () => {
     expect(screen.getByRole('button', { name: zh['row.collapseAria'].replace('{label}', 'live-0') })).toBeDefined()
   })
 
+  it('releases only the output stream when the containing section closes', async () => {
+    const stop = vi.fn()
+    const observe = vi.fn(() => stop)
+    const input = props(live(1), observe)
+    const section = (open: boolean) => <section data-session-panel-section="background-jobs" data-section-open={open}>
+      <div hidden={!open}><JobsSection {...input} /></div>
+    </section>
+    const view = render(section(true))
+    fireEvent.click(screen.getByRole('button', { name: zh['row.expandAria'].replace('{label}', 'live-0') }))
+    expect(observe).toHaveBeenCalledOnce()
+    await act(async () => { view.rerender(section(false)) })
+    expect(stop).toHaveBeenCalledOnce()
+    await act(async () => { view.rerender(section(true)) })
+    expect(observe).toHaveBeenCalledTimes(2)
+    view.unmount()
+    expect(stop).toHaveBeenCalledTimes(2)
+  })
+
   it('stops observing an expanded settled row while its group is closed', () => {
     const stop = vi.fn()
     const observe = vi.fn(() => stop)
@@ -710,7 +728,7 @@ it('renders the Russian settled-count copy', () => {
 })
 
 describe('JobsSection hover', () => {
-  it('shows the kind, state, and duration without the command in a hover card after 500ms, and the kind and state to assistive technology', () => {
+  it('shows the kind, state, and duration with the command in a hover card after 500ms, and the kind and state to assistive technology', () => {
     vi.useFakeTimers({ now: 1_700_000_010_000 })
     vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(any-hover: hover)' })))
     try {
@@ -724,7 +742,7 @@ describe('JobsSection hover', () => {
       expect(document.querySelector('[data-session-panel-details]')).toBeNull()
       act(() => { vi.advanceTimersByTime(1) })
       const card = document.querySelector('[data-session-panel-details]') as HTMLElement
-      expect([...card.children].map(child => child.textContent)).toEqual(['bash', '运行中', '10秒'])
+      expect([...card.children].map(child => child.textContent)).toEqual(['pnpm run build', 'bash', '运行中', '10秒'])
     } finally {
       vi.useRealTimers()
     }
@@ -758,7 +776,7 @@ describe('JobsSection hover', () => {
     }
   })
 
-  it('reveals a clipped command on row hover instead of native titles, and names only the stop action in a tooltip after 500ms', () => {
+  it('keeps a clipped command stationary on hover, and names only the stop action in a tooltip after 500ms', () => {
     vi.useFakeTimers()
     try {
       const view = render(<JobsSection {...props([job()])} />)
@@ -768,7 +786,7 @@ describe('JobsSection hover', () => {
       Object.defineProperty(label, 'clientWidth', { value: 200, configurable: true })
       const row = label.closest<HTMLElement>('[data-job-row]')!
       fireEvent.pointerEnter(row)
-      expect([label.hasAttribute('data-marquee'), label.style.getPropertyValue('--dsh-marquee-range')]).toEqual([true, '100px'])
+      expect([label.hasAttribute('data-marquee'), label.style.getPropertyValue('--dsh-marquee-range')]).toEqual([false, ''])
       fireEvent.pointerLeave(row)
       expect([label.hasAttribute('data-marquee'), label.style.getPropertyValue('--dsh-marquee-range')]).toEqual([false, ''])
       const stop = screen.getByRole('button', { name: zh['kill.stopAria'].replace('{label}', 'pnpm run build') })

@@ -1,5 +1,6 @@
 - region "Background jobs":
-  - heading "Background jobs" [level=2]
+  - heading "Background jobs" [level=3]:
+    - button "Background jobs" [expanded]
   - list:
     - listitem:
       - button "Finished 1" [expanded]

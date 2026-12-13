@@ -42,8 +42,8 @@ describe('JobsSection.module.css', () => {
     expect(rule('.stopArmed')).toMatch(/border-radius:\s*var\(--dsw-radius-sm\)/)
   })
 
-  it('holds the 28px line for a session without jobs, its text in the command column', () => {
-    expect(rule('.empty')).toMatch(/min-height:\s*28px/)
-    expect(rule('.empty')).toMatch(/padding:\s*0 6px 0 30px/)
+  it('clips a long label without displacing the duration', () => {
+    expect(rule('.label')).toMatch(/text-overflow:\s*ellipsis/)
+    expect(rule('.duration')).toMatch(/flex:\s*none/)
   })
 })

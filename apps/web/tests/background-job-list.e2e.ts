@@ -20,8 +20,10 @@ import { foldControlLayout, newEnglishPage, saveFailureShot, sessionPanelToggle,
 
 const FIXTURE = fileURLToPath(new URL('../../../snapshots/web/fresh-round-trip/session.v3.jsonl', import.meta.url))
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/background-job-list', import.meta.url))
-const RUNNING_EXPECTED = join(SNAPSHOT_DIR, 'running.expected.md')
-const SETTLED_EXPECTED = join(SNAPSHOT_DIR, 'settled.expected.md')
+const WINDOWS = process.platform === 'win32'
+const SHELL = WINDOWS ? 'pwsh' : 'bash'
+const RUNNING_EXPECTED = join(SNAPSHOT_DIR, WINDOWS ? 'running.windows.expected.md' : 'running.expected.md')
+const SETTLED_EXPECTED = join(SNAPSHOT_DIR, WINDOWS ? 'settled.windows.expected.md' : 'settled.expected.md')
 const SECTION = '[data-session-panel-section="background-jobs"]'
 const MODE = webSnapshotMode()
 const SEED_ID = 'background-job-list-web-e2e'
@@ -30,7 +32,9 @@ const SEED_ID = 'background-job-list-web-e2e'
 // The bounded loop only caps an orphan's lifetime if the runner dies before
 // `afterAll` releases the barrier.
 const RELEASE = '.background-job-list.release'
-const COMMAND = `for _ in $(seq 1 3000); do [ -e ${RELEASE} ] && break; sleep 0.2; done`
+const COMMAND = WINDOWS
+  ? `for ($i = 0; $i -lt 3000; $i++) { if (Test-Path -LiteralPath ${RELEASE}) { break }; Start-Sleep -Milliseconds 200 }`
+  : `for _ in $(seq 1 3000); do [ -e ${RELEASE} ] && break; sleep 0.2; done`
 
 /**
  * Wait for opening a session to publish its live Agent.
@@ -89,9 +93,6 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     const toggle = sessionPanelToggle(page)
     const section = (await showSessionPanel(page)).locator(SECTION)
     const list = section.getByRole('list')
-    // The mounted section keeps the roster stream open but renders no rows
-    // yet, so the panel hides it with its title. A one-shot check: polling for
-    // zero would pass at t=0 before delivery and prove nothing.
     expect(await section.count()).toBe(1)
     expect(await section.isVisible()).toBe(false)
     expect(await list.count()).toBe(0)
@@ -99,19 +100,21 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     const started = await executeToolFixture(scaffold.ctx, {
       signal: new AbortController().signal,
       callId: brandString<ToolCallId>('background-job-list-e2e'),
-      name: 'bash',
+      name: SHELL,
       arguments: { command: COMMAND, description: 'Hold a background slot open', run_in_background: true },
       agent,
     })
     const reported = started.content.map(block => block.type === 'text' ? block.text : '').join('')
-    const matched = /\bbash-[0-9a-f]{16}\b/.exec(reported)
-    if (matched === null) throw new Error(`background bash reported no job id: ${reported}`)
+    const matched = /\b(?:bash|pwsh)-[0-9a-f]{16}\b/.exec(reported)
+    if (matched === null) throw new Error(`background ${SHELL} reported no job id: ${reported}`)
     const jobId = brandString<JobId>(matched[0])
 
     const row = list.getByRole('listitem').first()
     await row.waitFor({ timeout: 15_000 })
+    expect(await section.isVisible()).toBe(true)
+    expect(await section.getByText('No background jobs', { exact: true }).count()).toBe(0)
     await expect.poll(() => row.textContent()).toContain(COMMAND)
-    expect(await section.getByRole('heading', { name: 'Background jobs', level: 2 }).isVisible()).toBe(true)
+    expect(await section.getByRole('heading', { name: 'Background jobs', level: 3 }).isVisible()).toBe(true)
     expect(await row.locator('[data-state="ongoing"]').count()).toBe(1)
     expect(await page.locator('[data-jobs-running]').count()).toBe(0)
     // Hiding the panel unmounts the section, and a blue dot on the toggle reports the running job.
@@ -119,12 +122,12 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     await list.waitFor({ state: 'detached' })
     const dot = page.locator('[data-jobs-running]')
     await dot.waitFor()
-    await page.getByRole('button', { name: 'Session panel Background jobs running: 1', exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Session overview Background jobs running: 1', exact: true }).waitFor()
     expect(await dot.evaluate(element => getComputedStyle(element).width)).toBe('6px')
     // Showing it again lists the live job, and the dot goes away.
     await showSessionPanel(page)
     await row.waitFor({ timeout: 10_000 })
-    expect(await toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(await toggle.getAttribute('aria-pressed')).toBe('true')
     await dot.waitFor({ state: 'detached' })
 
     const running = await captureStableAria(page, SECTION, scaffold.workspaceCwd)
@@ -144,7 +147,7 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     // The unclaimed report's reason lands in the settled row's detail; presses
     // inside the overlay leave it open.
     await expect.poll(() => list.textContent(), { timeout: 15_000 }).toContain('cancelled by the user')
-    expect(await toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(await toggle.getAttribute('aria-pressed')).toBe('true')
     expect(scaffold.ctx.jobs.get(jobId, agent.id).status).toBe('killed')
 
     const settled = await captureStableAria(page, SECTION, scaffold.workspaceCwd)
@@ -153,19 +156,20 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     expect(tripwire.warnings).toEqual([])
   }, 90_000)
 
-  it('opens the section over the conversation beside the expanded right sidebar and closes it with Escape', async () => {
+  it('docks beside the expanded right sidebar and returns focus to the header on Escape', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-background-job-right-sidebar'))
     const toggle = sessionPanelToggle(page)
+    await page.setViewportSize({ width: 2000, height: 1000 })
     await page.getByRole('button', { name: 'Open right sidebar' }).click()
     const sidebar = page.locator('[data-rightbar-col]')
     // A toggle holds data-animating on the frame until its tracks settle.
     await expect.poll(() => sidebar.evaluate(column => column.parentElement?.hasAttribute('data-animating'))).toBe(false)
     const panel = await showSessionPanel(page)
-    expect(await panel.getAttribute('data-session-panel')).toBe('overlay')
+    expect(await panel.getAttribute('data-session-panel')).toBe('docked')
     const section = panel.locator(SECTION)
     const settledToggle = section.getByRole('button', { name: 'Finished 1', exact: true })
     await settledToggle.waitFor({ timeout: 10_000 })
-    // The overlay stays in the conversation body, clear of the sidebar column.
+    // The rail stays in the conversation body, clear of the sidebar column.
     const [panelBox, sidebarBox] = await Promise.all([panel.boundingBox(), sidebar.boundingBox()])
     if (panelBox === null || sidebarBox === null) throw new Error('Session panel geometry is unavailable')
     expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(sidebarBox.x)
@@ -181,15 +185,16 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     })
     expect(covered).toEqual([])
 
-    // Escape from a control in the section closes the overlay and returns focus to the toggle.
+    // Escape collapses the rail while keeping it visible as a capsule.
     await settledToggle.focus()
     await page.keyboard.press('Escape')
     await panel.waitFor({ state: 'detached', timeout: 10_000 })
-    expect(await toggle.getAttribute('aria-expanded')).toBe('false')
+    await page.locator('[data-session-panel-capsule]').waitFor()
+    expect(await toggle.getAttribute('aria-pressed')).toBe('true')
     expect(await toggle.evaluate(node => node === document.activeElement)).toBe(true)
   }, 60_000)
 
-  it('fits the section into the narrow overlay and closes it on a press outside', async () => {
+  it('hides the rail below the docking breakpoint and fits long commands after widening', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-background-job-narrow-overlay'))
     const toggle = sessionPanelToggle(page)
     const viewport = page.viewportSize()!
@@ -203,8 +208,12 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     try {
       await page.setViewportSize({ width: 390, height: 700 })
       expect(await original.evaluate(element => element.isConnected && element === document.activeElement)).toBe(true)
+      await expect.poll(() => toggle.getAttribute('aria-disabled')).toBe('true')
+      expect(await page.locator('[data-session-panel], [data-session-panel-capsule]').count()).toBe(0)
+      await page.setViewportSize(viewport)
+      await expect.poll(() => toggle.getAttribute('aria-disabled')).toBeNull()
       const panel = await showSessionPanel(page)
-      expect(await panel.getAttribute('data-session-panel')).toBe('overlay')
+      expect(await panel.getAttribute('data-session-panel')).toBe('docked')
       const list = panel.locator(SECTION).getByRole('list')
       await list.getByRole('button', { name: 'Finished 1', exact: true }).waitFor()
       // The long command truncates inside its row instead of widening the panel past the viewport.
@@ -218,13 +227,8 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
         }
       })
       expect(fit).toEqual({ inViewport: true, panelOverflow: false, rowOverflow: false })
-      // The overlay's inline margin is transcript: a press there is outside the panel.
-      const box = await panel.boundingBox()
-      if (box === null) throw new Error('Session panel geometry is unavailable')
-      expect(box.x).toBeGreaterThan(4)
-      await page.mouse.click(box.x / 2, box.y + box.height / 2)
-      await panel.waitFor({ state: 'detached' })
-      expect(await toggle.getAttribute('aria-expanded')).toBe('false')
+      await page.mouse.click(5, 200)
+      expect(await panel.isVisible()).toBe(true)
     } finally {
       await page.setViewportSize(viewport)
       await original.dispose()
@@ -236,13 +240,13 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     await executeToolFixture(scaffold.ctx, {
       signal: new AbortController().signal,
       callId: brandString<ToolCallId>('background-job-list-nonzero-e2e'),
-      name: 'bash',
+      name: SHELL,
       arguments: { command: 'exit 3', description: 'Exit with a failure', run_in_background: true },
       agent: scaffold.ctx.agents.list()[0]!,
     })
     const panel = await showSessionPanel(page)
     const row = panel.locator(SECTION).getByRole('listitem').filter({ hasText: 'exit 3' })
-    await row.getByText('bash · exit code: 3', { exact: true }).waitFor({ timeout: 15_000 })
+    await row.getByText(`${SHELL} · exit code: 3`, { exact: true }).waitFor({ timeout: 15_000 })
     expect(await row.locator('[data-state]').getAttribute('data-state')).toBe('warning')
   })
 
@@ -253,8 +257,8 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
       await executeToolFixture(scaffold.ctx, {
         signal: new AbortController().signal,
         callId: brandString<ToolCallId>(`background-job-list-fold-${String(index)}`),
-        name: 'bash',
-        arguments: { command: `: fold-${String(index)}; ${COMMAND}`, description: 'Hold a slot for the fold', run_in_background: true },
+        name: SHELL,
+        arguments: { command: `${WINDOWS ? '$null =' : ':'} 'fold-${String(index)}'; ${COMMAND}`, description: 'Hold a slot for the fold', run_in_background: true },
         agent,
       })
     }
@@ -301,6 +305,6 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
   }, 120_000)
 
   it('keeps its snapshot inventory closed', async () => {
-    await assertFixtureInventory(SNAPSHOT_DIR, ['running.expected.md', 'settled.expected.md'])
+    await assertFixtureInventory(SNAPSHOT_DIR, ['running.expected.md', 'running.windows.expected.md', 'settled.expected.md', 'settled.windows.expected.md'])
   })
 })

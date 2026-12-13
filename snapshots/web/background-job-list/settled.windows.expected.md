@@ -1,0 +1,8 @@
+- region "Background jobs":
+  - heading "Background jobs" [level=3]:
+    - button "Background jobs" [expanded]
+  - list:
+    - listitem:
+      - button "Finished 1" [expanded]
+      - button "Clear"
+    - listitem: "for ($i = 0; $i -lt 3000; $i++) { if (Test-Path -LiteralPath .background-job-list.release) { break }; Start-Sleep -Milliseconds 200 } pwsh · killed before exit; cancelled by the user {{duration}}"

@@ -8,7 +8,7 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { JobId } from '@deepseek-ai/dsh-jobs/types'
 import { commandHistory } from './command-history.ts'
-import { JobsRunningIndicator, JobsSection } from './JobsSection.tsx'
+import { JobsProgress, JobsRunningIndicator, JobsSection } from './JobsSection.tsx'
 import type { JobsRunningIndicatorInjected, JobsSectionInjected } from './JobsSection.tsx'
 import { createJobsSectionStore } from './jobs-store.ts'
 import type {} from '@deepseek-ai/dsh-api-job-controller/client'
@@ -53,7 +53,6 @@ export function apply(ctx: ClientContext): void {
     () => ctx.slots.register({
       name: 'conversation.session.panel.section',
       id: 'background-jobs',
-      // After change requests (100) and subagents (200).
       order: 300,
       label: () => t('list.aria'),
       locale: NS,
@@ -69,6 +68,10 @@ export function apply(ctx: ClientContext): void {
       }),
     }, JobsSection),
   )
+  ctx.slots.inject('conversation.session.panel.section.actions', () => ctx.slots.register({
+    name: 'conversation.session.panel.section.actions', key: 'background-jobs', locale: NS,
+    inject: (): Pick<JobsSectionInjected, 'hooks'> => ({ hooks: { jobs: ctx.jobs.state } }),
+  }, JobsProgress))
   ctx.slots.inject('conversation.session.panel.indicator', () => ctx.slots.register({
     name: 'conversation.session.panel.indicator',
     id: 'background-jobs.running',
