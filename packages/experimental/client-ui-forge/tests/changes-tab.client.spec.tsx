@@ -29,7 +29,8 @@ import treeCss from '../src/client/ChangedFiles.module.css'
 import threadCss from '../src/client/ReviewThreads.module.css'
 import type {
   ForgeBaseBranch, ForgeBaseBranches, ForgeChangeRequestDiff, ForgeDiffFile, ForgeExtensionState, ForgeLensId, ForgeLocalDiff,
-  ForgeLocalDiffSnapshotId, ForgePanelChangeRequest, ForgePanelState,
+  ForgeLocalDiffEntryId, ForgeLocalDiffSnapshotId, ForgeLocalDiffSummary, ForgeLocalDiffSummaryFile, ForgePanelChangeRequest,
+  ForgePanelState,
 } from '../src/types.ts'
 import type {
   ChangeRequestKey, ForgeCommitList, ForgeReviewData, ForgeReviewId, ForgeReviewThread, ForgeReviewWriteResult, ForgeThreadId,
@@ -683,13 +684,13 @@ describe('ChangesTab local reads', () => {
   it.each([
     ['no fork point', REFUSED.noForkPoint, en['diff.noForkPoint']],
     ['a directory outside a checkout', REFUSED.notCheckout, en['checkout.none']],
-    ['changes over the size limit', REFUSED.tooLarge, en['diff.tooLarge']],
-  ])('explains %s without a retry', async (_label, result, message) => {
+  ])('explains %s without a retry and hides the file counter', async (_label, result, message) => {
     const m = mount({ setup: (faces) => { faces.localDiff.mockResolvedValue(result) } })
     await settle()
     expect(m.view.getByRole('status').textContent).toBe(message)
     expect(m.view.queryByRole('button', { name: en.retry })).toBeNull()
-    expect(m.view.getByRole('button', { name: 'All 0 files' }).hasAttribute('disabled')).toBe(true)
+    expect(m.view.queryByRole('button', { name: 'All 0 files' })).toBeNull()
+    expect(m.view.queryByRole('button', { name: en['diff.expandAll'] })).toBeNull()
   })
 
   it.each([['en', en], ['zh', zh]] as const)('explains a filter configuration failure in %s and retries the comparison', async (_locale, dictionary) => {
@@ -719,11 +720,11 @@ describe('ChangesTab local reads', () => {
   it('names a later failure that has its own message beside the changes, without a retry', async () => {
     const m = mount()
     await settle()
-    m.faces.localDiff.mockResolvedValueOnce(REFUSED.tooLarge)
+    m.faces.localDiff.mockResolvedValueOnce(REFUSED.noForkPoint)
     fireEvent.click(m.view.getByRole('button', { name: en['diff.refresh'] }))
     await settle()
     expect(m.paths()).toHaveLength(6)
-    expect(m.view.getAllByRole('status')[0]?.textContent).toBe(en['diff.tooLarge'])
+    expect(m.view.getAllByRole('status')[0]?.textContent).toBe(en['diff.noForkPoint'])
     expect(m.view.queryByRole('button', { name: en.retry })).toBeNull()
   })
 
@@ -3509,5 +3510,276 @@ describe('ChangesTab heads', () => {
     act(() => { m.store.actions.headed(TAB, CACHE_HEAD) })
     await settle()
     expect(viewed().checked).toBe(true)
+  })
+})
+
+describe('ChangesTab oversized local diff summary', () => {
+  function summaryFile(index: number, overrides: Partial<ForgeLocalDiffSummaryFile> = {}): ForgeLocalDiffSummaryFile {
+    return {
+      entryId: brandString<ForgeLocalDiffEntryId>(`e-${index}`),
+      path: `src/file-${index}.ts`,
+      previousPath: null,
+      status: 'modified',
+      binary: false,
+      untracked: false,
+      submodule: false,
+      additions: 10,
+      deletions: 4,
+      ...overrides,
+    }
+  }
+
+  function makeSummary(files: readonly ForgeLocalDiffSummaryFile[], overrides: Partial<ForgeLocalDiffSummary> = {}): ForgeLocalDiffSummary {
+    return {
+      snapshotId: brandString<ForgeLocalDiffSnapshotId>('snap-1'),
+      base: BASE,
+      limitBytes: 8_388_608,
+      files,
+      completeness: 'complete',
+      omittedUntracked: 0,
+      ...overrides,
+    }
+  }
+
+  const PATCH_TOO_LARGE: RemoteResult<never> = {
+    ok: false,
+    error: new RemoteError('forgePanel/diff-too-large', 'too large', { stage: 'patch', limitBytes: 8_388_608 }),
+  }
+  const ATTRS_TOO_LARGE: RemoteResult<never> = {
+    ok: false,
+    error: new RemoteError('forgePanel/diff-too-large', 'attributes too large', { stage: 'attributes', limitBytes: 8_388_608 }),
+  }
+  const LISTING_TOO_LARGE: RemoteResult<never> = {
+    ok: false,
+    error: new RemoteError('forgePanel/diff-too-large', 'listing too large', { stage: 'listing', limitBytes: 8_388_608 }),
+  }
+
+  it('never shows All 0 files or calls localDiffSummary when a remote change request fails', async () => {
+    const m = mount({
+      source: { kind: 'change', url: URL7 },
+      setup: (faces) => { faces.changeRequestDiff.mockResolvedValue(REFUSED.tooLarge) },
+    })
+    await settle()
+    expect(m.view.getByRole('status').textContent).toBe(`${en['diff.tooLarge']}${ON_GITHUB.view}`)
+    expect(m.view.queryByRole('button', { name: 'All 0 files' })).toBeNull()
+    expect(m.faces.localDiffSummary).not.toHaveBeenCalled()
+  })
+
+  it('shows attributes stage failure with retry without falling back to summary', async () => {
+    const m = mount({
+      setup: (faces) => { faces.localDiff.mockResolvedValue(ATTRS_TOO_LARGE) },
+    })
+    await settle()
+    expect(m.view.getByRole('status').textContent).toContain(en['diff.summary.attributesTooLarge'])
+    expect(m.view.getByRole('button', { name: en.retry })).toBeTruthy()
+    expect(m.view.queryByRole('button', { name: 'All 0 files' })).toBeNull()
+    expect(m.faces.localDiffSummary).not.toHaveBeenCalled()
+  })
+
+  it('falls back to localDiffSummary once, filters, paginates, opens files on demand, and restores focus on Escape', async () => {
+    const files: ForgeLocalDiffSummaryFile[] = [
+      summaryFile(1, { path: 'src/app.ts', additions: 2, deletions: 2 }),
+      summaryFile(2, { path: 'lib/b.txt', previousPath: 'lib/a.txt', status: 'renamed', additions: 0, deletions: 0 }),
+      summaryFile(3, { path: 'assets/logo.png', status: 'added', binary: true, additions: null, deletions: null }),
+      ...Array.from({ length: 52 }, (_, i) => summaryFile(i + 4, { path: `pkg/mod-${i + 4}.ts`, status: i % 2 === 0 ? 'added' : 'deleted' })),
+    ]
+    const summary = makeSummary(files)
+    const m = mount({
+      setup: (faces) => {
+        faces.localDiff.mockResolvedValue(PATCH_TOO_LARGE)
+        faces.localDiffSummary.mockResolvedValue(ok(summary))
+        faces.localDiffFile.mockImplementation(async (_snap, entryId) => {
+          if (entryId === files[0]?.entryId) return ok({ kind: 'file', file: APP })
+          if (entryId === files[1]?.entryId) return ok({ kind: 'file', file: MOVED })
+          if (entryId === files[2]?.entryId) return ok({ kind: 'file', file: LOGO })
+          return ok({ kind: 'oversized', limitBytes: 8_388_608 })
+        })
+      },
+    })
+    await settle()
+
+    // Summary loaded once, no auto-open, no fake All 0 files.
+    expect(m.faces.localDiff).toHaveBeenCalledTimes(1)
+    expect(m.faces.localDiffSummary).toHaveBeenCalledTimes(1)
+    expect(m.faces.localDiffFile).not.toHaveBeenCalled()
+    expect(m.view.queryByRole('button', { name: 'All 0 files' })).toBeNull()
+    expect(m.view.container.querySelector('[data-forge-summary-list]')).toBeTruthy()
+    expect(m.view.getByText('55 files')).toBeTruthy()
+    expect(m.view.getByText('1–50 / 55')).toBeTruthy()
+
+    // Dismissing the explanation note preserves the list and shortcuts stay accessible before dismissal.
+    fireEvent.click(m.view.getByRole('button', { name: en['diff.summary.dismissNote'] }))
+    expect(m.view.queryByText(en['diff.summary.title'])).toBeNull()
+    expect(m.view.getByText('55 files')).toBeTruthy()
+
+    // Pagination switches to page 2 without re-reading Host diff or summary.
+    fireEvent.click(m.view.getByRole('button', { name: en['diff.summary.nextPage'] }))
+    expect(m.view.getByText('51–55 / 55')).toBeTruthy()
+    expect(m.faces.localDiff).toHaveBeenCalledTimes(1)
+    expect(m.faces.localDiffSummary).toHaveBeenCalledTimes(1)
+
+    // Filtering matches previousPath (case-insensitive trimmed) and resets to page 1.
+    const search = m.view.getByRole('searchbox', { name: en['diff.summary.searchAria'] })
+    fireEvent.change(search, { target: { value: '  LIB/A.TXT  ' } })
+    expect(m.view.getByText('1 / 55 files')).toBeTruthy()
+    fireEvent.change(search, { target: { value: '' } })
+    expect(m.view.getByText('55 files')).toBeTruthy()
+
+    // Open first file -> loads single file patch and shows hunks.
+    const firstRow = m.view.container.querySelector<HTMLButtonElement>('[data-summary-entry="e-1"]')
+    if (firstRow === null) throw new Error('missing first summary row')
+    fireEvent.click(firstRow)
+    await settle()
+    expect(m.faces.localDiffFile).toHaveBeenCalledWith(summary.snapshotId, files[0]?.entryId, expect.any(AbortSignal))
+    expect(m.view.container.querySelector('[data-forge-summary-detail]')).toBeTruthy()
+    expect(m.view.getByText('Hunk 1 / 2')).toBeTruthy()
+
+    // Navigate to next file (pure rename) -> displays rename note without empty repo confusion.
+    fireEvent.click(m.view.getByRole('button', { name: en['diff.summary.nextFile'] }))
+    await settle()
+    expect(m.view.getByText('Renamed from lib/a.txt with no content changes')).toBeTruthy()
+
+    // Navigate to next file (binary) -> displays binary notice.
+    fireEvent.click(m.view.getByRole('button', { name: en['diff.summary.nextFile'] }))
+    await settle()
+    expect(m.view.getByText(en['diff.binary'])).toBeTruthy()
+
+    // Navigate to next file (oversized) -> displays oversized state and allows moving back to list via Escape.
+    const nextButtons = m.view.getAllByRole('button', { name: en['diff.summary.nextFile'] })
+    const nextButton = nextButtons[0]
+    if (nextButton === undefined) throw new Error('missing next file button')
+    fireEvent.click(nextButton)
+    await settle()
+    expect(m.view.getByText(t('diff.summary.fileOversizedTitle', { limit: '8 MiB' }))).toBeTruthy()
+    expect(m.faces.localDiff).toHaveBeenCalledTimes(1)
+
+    // Pressing Escape returns to list and restores focus to the last viewed row.
+    const detail = m.view.container.querySelector('[data-forge-summary-detail]')
+    if (detail === null) throw new Error('missing detail view')
+    fireEvent.keyDown(detail, { key: 'Escape' })
+    expect(m.view.container.querySelector('[data-forge-summary-detail]')).toBeNull()
+    expect(document.activeElement?.getAttribute('data-summary-entry')).toBe('e-4')
+  })
+
+  it('aborts and ignores stale single-file responses when rapidly switching files', async () => {
+    const f1 = summaryFile(1, { path: 'src/first.ts' })
+    const f2 = summaryFile(2, { path: 'src/second.ts' })
+    const summary = makeSummary([f1, f2])
+    const firstRead = deferred<RemoteResult<{ readonly kind: 'file'; readonly file: ForgeDiffFile }>>()
+    const secondRead = deferred<RemoteResult<{ readonly kind: 'file'; readonly file: ForgeDiffFile }>>()
+    const signals: AbortSignal[] = []
+    const m = mount({
+      setup: (faces) => {
+        faces.localDiff.mockResolvedValue(PATCH_TOO_LARGE)
+        faces.localDiffSummary.mockResolvedValue(ok(summary))
+        faces.localDiffFile.mockImplementation((_snap, entryId, signal) => {
+          signals.push(signal)
+          return entryId === f1.entryId ? firstRead.promise : secondRead.promise
+        })
+      },
+    })
+    await settle()
+    const row1 = m.view.container.querySelector<HTMLButtonElement>('[data-summary-entry="e-1"]')
+    if (row1 === null) throw new Error('missing row1')
+    fireEvent.click(row1)
+    fireEvent.click(m.view.getByRole('button', { name: en['diff.summary.nextFile'] }))
+    expect(signals[0]?.aborted).toBe(true)
+
+    secondRead.settle(ok({ kind: 'file', file: file('src/second.ts', { additions: 1, hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: ['+second'] }] }) }))
+    await settle()
+    expect(m.view.getByText('second')).toBeTruthy()
+
+    // Late settlement of aborted first read must not overwrite second file.
+    firstRead.settle(ok({ kind: 'file', file: file('src/first.ts', { additions: 1, hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: ['+first'] }] }) }))
+    await settle()
+    expect(m.view.getByText('second')).toBeTruthy()
+    expect(m.view.queryByText('first')).toBeNull()
+  })
+
+  it('shows recoverable listing failure without All 0 files, and preserves stale summary only on same-scope refresh failure', async () => {
+    const f1 = summaryFile(1, { path: 'src/app.ts' })
+    const summary1 = makeSummary([f1], { snapshotId: brandString<ForgeLocalDiffSnapshotId>('snap-a') })
+    const summary2 = makeSummary([summaryFile(9, { path: 'src/app.ts' })], { snapshotId: brandString<ForgeLocalDiffSnapshotId>('snap-b') })
+    const m = mount({
+      setup: (faces) => {
+        faces.localDiff.mockResolvedValue(PATCH_TOO_LARGE)
+        faces.localDiffSummary
+          .mockResolvedValueOnce(LISTING_TOO_LARGE)
+          .mockResolvedValueOnce(ok(summary1))
+          .mockResolvedValueOnce(REFUSED.failed)
+          .mockResolvedValueOnce(ok(summary2))
+        faces.localDiffFile.mockResolvedValue(ok({ kind: 'file', file: APP }))
+      },
+    })
+    await settle()
+
+    // 1. Initial listing failure: alert with Retry and shortcuts, no All 0 files.
+    expect(m.view.container.querySelector('[data-forge-listing-failed]')).toBeTruthy()
+    expect(m.view.queryByRole('button', { name: 'All 0 files' })).toBeNull()
+    expect(m.view.getByRole('button', { name: en['diff.summary.latestCommit'] })).toBeTruthy()
+    expect(m.view.getByRole('button', { name: en['diff.summary.uncommitted'] })).toBeTruthy()
+
+    // 2. Retry succeeds and shows summary1.
+    fireEvent.click(m.view.getByRole('button', { name: en.retry }))
+    await settle()
+    expect(m.view.container.querySelector('[data-forge-summary-list]')).toBeTruthy()
+
+    // 3. Refresh on the same scope calls localDiffSummary directly; when it fails, keeps summary1 marked stale.
+    const diffCallsBeforeRefresh = m.faces.localDiff.mock.calls.length
+    fireEvent.click(m.view.getByRole('button', { name: en['diff.refresh'] }))
+    await settle()
+    expect(m.faces.localDiff).toHaveBeenCalledTimes(diffCallsBeforeRefresh)
+    expect(m.view.getByText(en['diff.summary.staleTitle'])).toBeTruthy()
+    const staleRow = m.view.container.querySelector<HTMLButtonElement>('[data-summary-entry="e-1"]')
+    expect(staleRow?.getAttribute('aria-disabled')).toBe('true')
+    if (staleRow !== null) fireEvent.click(staleRow)
+    expect(m.faces.localDiffFile).not.toHaveBeenCalled()
+
+    // 4. Reload recovers to summary2 and clears stale warning.
+    fireEvent.click(m.view.getByRole('button', { name: en['diff.summary.reload'] }))
+    await settle()
+    expect(m.view.queryByText(en['diff.summary.staleTitle'])).toBeNull()
+
+    // 5. Switching to uncommitted scope clears summary and renders normal diff (or empty).
+    m.faces.localDiff.mockResolvedValueOnce(ok({ base: null, files: [], omitted: 0 }))
+    fireEvent.click(m.view.getByRole('button', { name: en['diff.summary.uncommitted'] }))
+    await settle()
+    expect(m.view.container.querySelector('[data-forge-summary-list]')).toBeNull()
+    expect(m.view.getByText(en['diff.empty'])).toBeTruthy()
+  })
+
+  it('offers latest commit shortcut using real commits and relocates open file on snapshot refresh', async () => {
+    const f1 = summaryFile(1, { path: 'src/app.ts' })
+    const summary1 = makeSummary([f1], { snapshotId: brandString<ForgeLocalDiffSnapshotId>('snap-1'), completeness: 'truncated' })
+    const f1Updated = summaryFile(99, { path: 'src/app.ts' })
+    const summary2 = makeSummary([f1Updated], { snapshotId: brandString<ForgeLocalDiffSnapshotId>('snap-2') })
+    const m = mount({
+      setup: (faces) => {
+        faces.localDiff.mockImplementation(async (scope) => {
+          if (scope.kind === 'branch' && scope.commits !== null) return ok({ base: BASE, files: [APP], omitted: 0 })
+          return PATCH_TOO_LARGE
+        })
+        faces.localDiffSummary.mockResolvedValueOnce(ok(summary1)).mockResolvedValueOnce(ok(summary2))
+        faces.localDiffFile.mockResolvedValue(ok({ kind: 'file', file: APP }))
+      },
+    })
+    await settle()
+    expect(m.view.getByText('Showing the first 1 files')).toBeTruthy()
+
+    // Open src/app.ts and trigger refresh -> relocates by path to e-99 in snap-2.
+    const row = m.view.container.querySelector<HTMLButtonElement>('[data-summary-entry="e-1"]')
+    if (row === null) throw new Error('missing row')
+    fireEvent.click(row)
+    await settle()
+    fireEvent.click(m.view.getByRole('button', { name: en['diff.refresh'] }))
+    await settle()
+    expect(m.faces.localDiffFile).toHaveBeenLastCalledWith(summary2.snapshotId, f1Updated.entryId, expect.any(AbortSignal))
+
+    // Back to list and click Latest commit only -> narrows branch scope to newest commit SHA from localCommits.
+    fireEvent.click(m.view.getByRole('button', { name: en['diff.summary.backToList'] }))
+    fireEvent.click(m.view.getByRole('button', { name: en['diff.summary.latestCommit'] }))
+    await settle()
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toEqual({ from: '3'.repeat(40), to: '3'.repeat(40) })
+    expect(m.paths()).toEqual(['src/app.ts'])
   })
 })

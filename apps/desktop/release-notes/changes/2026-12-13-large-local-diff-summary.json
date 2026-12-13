@@ -1,0 +1,8 @@
+{
+  "id": "large-local-diff-summary",
+  "category": "fixes",
+  "text": {
+    "en": "Oversized local diffs now fall back to a bounded file list with on-demand single-file patch viewing, and read failures no longer display a false \"0 files\" count.",
+    "zh-CN": "大型本地差异超过上限时自动切换为受限文件清单与按需单文件差异查看，读取失败不再误显示「0 个文件」。"
+  }
+}

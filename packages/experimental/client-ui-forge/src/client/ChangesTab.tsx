@@ -57,6 +57,7 @@ import { FileTreePane, type FileTreePosition } from './FileTreePane.tsx'
 import { changedFileTree, filesInTreeOrder } from './file-tree.ts'
 import { ChangedFilesMenu, type ChangedFilesProps, type ChangedFilesState } from './ChangedFiles.tsx'
 import { ChangesLoading } from './ChangesLoading.tsx'
+import { LocalSummaryView } from './LocalSummaryView.tsx'
 import { drawnLines, matchesHunks, revealGap, textLines, type GapExpansion, type GapReveal } from './diff-rows.ts'
 import { ChangeRequestGlyph, ForgeGlyph } from './glyphs.tsx'
 import { useLocalWrites } from './local-writes.ts'
@@ -303,6 +304,39 @@ const GIT_HEAD = 'HEAD'
 const BASE_FAILURE: Partial<Record<string, ForgePanelKey>> = {
   'forgePanel/base-missing': 'diff.baseMissing',
   'forgePanel/no-fork-point': 'diff.baseUnrelated',
+}
+
+type TooLargeStage = 'patch' | 'listing' | 'attributes' | 'file'
+
+/** Extract optional stage and byte limit carried on a `forgePanel/diff-too-large` remote error. */
+function tooLargeDetails(details: unknown): { readonly stage?: TooLargeStage; readonly limitBytes?: number } {
+  if (typeof details !== 'object' || details === null) return {}
+  const rawStage = 'stage' in details ? details.stage : undefined
+  const rawLimit = 'limitBytes' in details ? details.limitBytes : undefined
+  const stage = rawStage === 'patch' || rawStage === 'listing'
+    || rawStage === 'attributes' || rawStage === 'file' ? rawStage : undefined
+  const limitBytes = typeof rawLimit === 'number' && Number.isFinite(rawLimit) ? rawLimit : undefined
+  return {
+    ...(stage !== undefined ? { stage } : {}),
+    ...(limitBytes !== undefined ? { limitBytes } : {}),
+  }
+}
+
+/** Failure metadata recorded for one comparison scope. */
+interface FailureRecord {
+  readonly key: string
+  readonly code: string
+  readonly stage?: TooLargeStage
+  readonly limitBytes?: number
+  readonly listingFailed?: boolean
+}
+
+/** Host-backed bounded summary kept for one oversized local scope. */
+interface SummaryRecord {
+  readonly key: string
+  readonly version: string | null
+  readonly summary: ForgeLocalDiffSummary
+  readonly stale: boolean
 }
 
 /**
@@ -627,7 +661,7 @@ export function ChangesTab({ useTabInfo, sessionId, usePanel, useAnnotations, ..
  */
 export function ChangesView({
   tab, source, target: viewTarget, snapshot, annotations: viewAnnotations, openFile, quoteCopy, useStore, actions, reconnect, localDiff,
-  localWrite, diffBases, localText,
+  localDiffSummary, localDiffFile, localWrite, diffBases, localText,
   localCommits, changeRequestDiff, changeRequestText, changeRequestCommits, changeRequestReview, changeRequestReviewWrite, viewedFiles,
   changeRequestViewed, setFileViewed, openLink, copyPath, createChangeRequest, addReviewToInput, addThreadToInput, reviewQueue,
   submitReview, report, useLenses, useExtensions, changesLens, renderSlot, t: translate,
@@ -794,7 +828,11 @@ export function ChangesView({
     ? `${headRef ?? ''}\n${baseRef ?? ''}\n${headCommit ?? ''}\n${JSON.stringify(state?.local ?? null)}` : head ?? ''}`
   const dataKey = source.kind === 'local' ? JSON.stringify(localScope) : `change\n${JSON.stringify(changeCommits)}`
   const [loaded, setLoaded] = useState<{ readonly key: string; readonly data: ChangesData } | null>(null)
-  const [failure, setFailure] = useState<{ readonly key: string; readonly code: string } | null>(null)
+  const [summaryState, setSummaryState] = useState<SummaryRecord | null>(null)
+  const [listing, setListing] = useState(false)
+  const [failure, setFailure] = useState<FailureRecord | null>(null)
+  const summaryRef = useRef<SummaryRecord | null>(null)
+  summaryRef.current = summaryState
   // Names the read the inputs ask for; it is in flight until `finished` matches it.
   const read = version === null ? null : `${dataKey}\n${navigation.revision}\n${attempt}\n${version}`
   const [finished, setFinished] = useState<string | null>(null)
@@ -814,6 +852,66 @@ export function ChangesView({
     const readAt = latestStatusAt.current
     const fresh = finishedAttempt.current !== attempt
     const reads = { localDiff, changeRequestDiff, changeRequestViewed }
+    const existingSummary = source.kind === 'local' && summaryRef.current !== null && summaryRef.current.key === dataKey
+      ? summaryRef.current : null
+    // Refreshing an already-confirmed oversized local scope updates its summary directly while inputs stay unchanged.
+    const refreshSummaryDirectly = existingSummary !== null && existingSummary.version === version && fresh
+    const applySummaryResult = (summaryResult: RemoteResult<ForgeLocalDiffSummary>): void => {
+      if (controller.signal.aborted) return
+      setListing(false)
+      if (!summaryResult.ok && summaryResult.error.code === 'forgePanel/no-working-tree') {
+        setFinished(null)
+        setLoaded(null)
+        setSummaryState(null)
+        actions.rooted(tab.id, null)
+        return
+      }
+      finishedAttempt.current = attempt
+      setFinished(read)
+      if (summaryResult.ok) {
+        const value = summaryResult.value
+        if (value.files.length === 0 && value.completeness === 'complete' && value.omittedUntracked === 0) {
+          setLoaded({
+            key: dataKey,
+            data: {
+              kind: 'local',
+              files: [],
+              scope: localScope,
+              head: localHead,
+              worktree: value.worktree ?? null,
+              base: value.base,
+              omitted: 0,
+            },
+          })
+          setSummaryState(null)
+        } else {
+          setSummaryState({ key: dataKey, version, summary: value, stale: false })
+          setLoaded(null)
+        }
+        setFailure(null)
+        if (localHead !== null && (value.worktree ?? null) !== localHead.worktree) {
+          actions.rooted(tab.id, value.worktree ?? null)
+        }
+        return
+      }
+      if (existingSummary !== null) {
+        setSummaryState({ ...existingSummary, stale: true })
+        setFailure(null)
+        return
+      }
+      setSummaryState(null)
+      setLoaded(null)
+      const info = tooLargeDetails(summaryResult.error.details)
+      setFailure({ key: dataKey, code: summaryResult.error.code, ...info, listingFailed: true })
+    }
+    if (refreshSummaryDirectly) {
+      setListing(true)
+      void localDiffSummary(localScope, controller.signal).then(applySummaryResult)
+      return () => {
+        controller.abort()
+        setListing(false)
+      }
+    }
     void readChanges(source, localScope, localHead, changeCommits, head, fresh, reads, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return
@@ -827,26 +925,49 @@ export function ChangesView({
         if (!result.ok && result.error.code === 'forgePanel/no-working-tree') {
           setFinished(null)
           setLoaded(null)
+          setSummaryState(null)
           actions.rooted(tab.id, null)
           return
         }
-        finishedAttempt.current = attempt
-        setFinished(read)
         if (result.ok) {
+          finishedAttempt.current = attempt
+          setFinished(read)
           setLoaded({ key: dataKey, data: result.value })
+          setSummaryState(null)
           setFailure(null)
           // A worktree added or removed since the branch was listed decides which scopes the branch has.
           if (result.value.kind === 'local' && localHead !== null && result.value.worktree !== localHead.worktree) {
             actions.rooted(tab.id, result.value.worktree)
           }
-        } else {
-          setFailure({ key: dataKey, code: result.error.code })
+          return
         }
+        const info = tooLargeDetails(result.error.details)
+        if (source.kind === 'local' && result.error.code === 'forgePanel/diff-too-large'
+          && (info.stage === undefined || info.stage === 'patch')) {
+          setListing(true)
+          void localDiffSummary(localScope, controller.signal).then(applySummaryResult)
+          return
+        }
+        finishedAttempt.current = attempt
+        setFinished(read)
+        if (existingSummary !== null) {
+          setSummaryState({ ...existingSummary, stale: true })
+          setFailure(null)
+          return
+        }
+        setFailure({ key: dataKey, code: result.error.code, ...info })
       })
-    return () => { controller.abort() }
-  }, [tab.visible, tab.id, actions, read, refused, waiting, source, localScope, localHead, changeCommits, head, attempt, dataKey, localDiff,
-    changeRequestDiff, changeRequestViewed])
+    return () => {
+      controller.abort()
+      setListing(false)
+    }
+  }, [tab.visible, tab.id, actions, read, refused, waiting, source, localScope, localHead, changeCommits, head, attempt, dataKey, version,
+    localDiff, localDiffSummary, changeRequestDiff, changeRequestViewed])
   const data = loaded !== null && loaded.key === dataKey ? loaded.data : null
+  const summaryRecord = source.kind === 'local' && summaryState !== null && summaryState.key === dataKey ? summaryState : null
+  const summaryData = summaryRecord?.summary ?? null
+  const summaryStale = summaryRecord?.stale ?? false
+  const inSummaryMode = summaryData !== null
   // Threads show only while they were read at the head of the latest status and, for the whole change request, at
   // the head the shown diff was read at, so their positions number the shown files.
   const prHead = pending ? null : entry?.snapshot?.headSha ?? null
@@ -940,8 +1061,34 @@ export function ChangesView({
   const viewedPaths = useMemo(() => new Set(files.filter(file => viewedStateOf(marks, file.path, file.digest) === 'viewed').map(file => file.path)),
     [files, marks])
   // The centered loader marks a first read; the toolbar's glyph turns only while shown changes are read again.
-  const rereading = read !== null && finished !== read && data !== null
-  const failed = failure !== null && failure.key === dataKey ? failure.code : null
+  const rereading = read !== null && finished !== read && (data !== null || inSummaryMode)
+  const activeFailure = failure !== null && failure.key === dataKey ? failure : null
+  const failed = activeFailure?.code ?? null
+  // Read the latest branch commit lazily only when summary or listing-failure shortcuts can offer narrowing to it.
+  const needLatestCommit = source.kind === 'local' && scope === 'branch' && chosenCommits === null
+    && (inSummaryMode || activeFailure?.listingFailed === true)
+  const [latestCommit, setLatestCommit] = useState<{ readonly key: string; readonly sha: string | null } | null>(null)
+  useEffect(() => {
+    if (!tab.visible || !needLatestCommit) return
+    const controller = new AbortController()
+    void listLocalCommits(controller.signal).then((result) => {
+      if (controller.signal.aborted) return
+      if (!result.ok || result.value.commits.length === 0) {
+        setLatestCommit({ key: commitsVersion, sha: null })
+        return
+      }
+      const newest = result.value.commits[result.value.commits.length - 1]
+      setLatestCommit({ key: commitsVersion, sha: newest?.sha ?? null })
+    })
+    return () => { controller.abort() }
+  }, [tab.visible, needLatestCommit, listLocalCommits, commitsVersion])
+  const latestCommitSha = latestCommit !== null && latestCommit.key === commitsVersion ? latestCommit.sha : null
+  const onLatestCommit = source.kind === 'local' && scope === 'branch' && chosenCommits === null && latestCommitSha !== null
+    ? () => { actions.committed(tab.id, { from: latestCommitSha, to: latestCommitSha }) }
+    : undefined
+  const onUncommitted = source.kind === 'local' && scope === 'branch' && (localHead === null || localHead.worktree !== null)
+    ? () => { actions.scoped(tab.id, 'uncommitted') }
+    : undefined
   // Review marks can refresh while a file read is in flight. The commit supplies its text and the patch digests identify its gaps.
   const expansionSource = useMemo(() => data?.kind === 'change'
     ? JSON.stringify([data.url, data.headSha, data.commits?.from, data.commits?.to, data.files.map(file => file.digest)])
@@ -1015,8 +1162,17 @@ export function ChangesView({
   const changeUrl = source.kind === 'change' ? entry?.snapshot?.url ?? source.url : null
   // A head that is gone offers the Session's own checkout instead of a retry.
   const headMissing = failed === 'forgePanel/head-missing' && localHead !== null
-  const failureText = baseFailure ?? (headMissing ? t('diff.headMissing', { head: localHead.name }) : t(message ?? 'diff.error'))
-  const retry = baseFailure === undefined && !headMissing && (message === undefined || failed === 'forgePanel/filter-config-failed')
+  const attributesTooLarge = activeFailure?.code === 'forgePanel/diff-too-large' && activeFailure.stage === 'attributes'
+  const listingTooLarge = activeFailure?.code === 'forgePanel/diff-too-large' && activeFailure.stage === 'listing'
+  const failureText = baseFailure ?? (
+    headMissing ? t('diff.headMissing', { head: localHead.name })
+      : attributesTooLarge ? t('diff.summary.attributesTooLarge')
+        : listingTooLarge || activeFailure?.listingFailed === true ? t('diff.summary.listingFailedTitle')
+          : t(message ?? 'diff.error')
+  )
+  const retry = baseFailure === undefined && !headMissing
+    && (message === undefined || failed === 'forgePanel/filter-config-failed' || attributesTooLarge || listingTooLarge
+      || activeFailure?.listingFailed === true)
   const automaticBase = baseFailure !== undefined ? (
     <Button size="sm" variant="outline" onClick={() => { actions.based(tab.id, null) }}>{t('diff.useAutomaticBase')}</Button>
   ) : headMissing ? (
@@ -1376,7 +1532,20 @@ export function ChangesView({
   }, [shownSource, addReviewToInput, quoteCopy, queue, openLink, reviewStarted, publishingBlocked, queueable, single, target])
 
   let body: ReactNode
-  if (data === null) {
+  if (summaryData !== null) {
+    body = (
+      <LocalSummaryView
+        scopeKey={dataKey}
+        summary={summaryData}
+        stale={summaryStale}
+        readFile={localDiffFile}
+        onRefresh={refresh}
+        onLatestCommit={onLatestCommit}
+        onUncommitted={onUncommitted}
+        t={t}
+      />
+    )
+  } else if (data === null) {
     if (state === null && snapshot?.disconnected) {
       body = (
         <div className={css.centered}>
@@ -1384,8 +1553,30 @@ export function ChangesView({
           <Button size="sm" variant="outline" onClick={reconnect}>{t('retry')}</Button>
         </div>
       )
+    } else if (listing) {
+      body = (
+        <div className={css.centered} role="status" aria-busy="true">
+          <span>{t('diff.summary.listingLoading')}</span>
+        </div>
+      )
     } else if (failed === null) {
       body = <div className={css.files} aria-busy="true"><ChangesLoading split={split} t={t} /></div>
+    } else if (activeFailure?.listingFailed === true) {
+      body = (
+        <div className={css.centered} role="alert" data-forge-listing-failed="">
+          <span>{failureText}</span>
+          <span>{t('diff.summary.listingFailedBody')}</span>
+          <div className={css.actions}>
+            <Button size="sm" variant="outline" onClick={refresh}>{t('retry')}</Button>
+            {onLatestCommit !== undefined && (
+              <Button size="sm" variant="outline" onClick={onLatestCommit}>{t('diff.summary.latestCommit')}</Button>
+            )}
+            {onUncommitted !== undefined && (
+              <Button size="sm" variant="outline" onClick={onUncommitted}>{t('diff.summary.uncommitted')}</Button>
+            )}
+          </div>
+        </div>
+      )
     } else {
       body = (
         <div className={css.centered} role="status">
@@ -1478,12 +1669,14 @@ export function ChangesView({
     list={source.kind === 'local' ? listLocalCommits : listChangeCommits} kept={source.kind === 'local' ? 'newest' : 'oldest'}
     version={commitsVersion}
     choose={(next) => { actions.committed(tab.id, next) }} t={t} />
+  // Full-diff file controls stay hidden in summary mode, while fetching a summary, or after a read failed with no data.
+  const showFullControls = !inSummaryMode && !listing && (data !== null || failed === null)
   const toolbarStyle: CSSProperties & { '--forge-tree-width': string } = { '--forge-tree-width': `${treeWidth}px` }
   return (
     <div className={css.root} data-forge-changes={source.kind} onKeyDown={toggleViewed}>
       {source.kind === 'local'
         ? <LocalHeader state={state} scope={scope} head={localHead} headMissing={headMissing} base={base}
-          baseLabel={data?.kind === 'local' ? data.base : null} missing={failed === 'forgePanel/base-missing'} visible={tab.visible}
+          baseLabel={data?.kind === 'local' ? data.base : summaryData?.base ?? null} missing={failed === 'forgePanel/base-missing'} visible={tab.visible}
           diffBases={diffBases} chooseHead={(next) => { actions.headed(tab.id, next) }}
           choose={(next) => { actions.based(tab.id, next) }} commitMenu={commitMenu}
           bulk={writeSide === undefined ? null : {
@@ -1510,7 +1703,7 @@ export function ChangesView({
           {/* A branch that no worktree has checked out has neither a working tree nor an index, so it has the `branch` scope alone. */}
           {tab.visible && source.kind === 'local' && (localHead === null || localHead.worktree !== null)
             && <ScopeMenu scope={scope} choose={(next) => { actions.scoped(tab.id, next) }} t={t} />}
-          {tab.visible && (
+          {tab.visible && showFullControls && (
             <span className={css.filesSlot}><ChangedFilesMenu {...navigator} loading={data === null && failed === null} visible /></span>
           )}
           {tab.visible && allFiles.length > 0 && (
@@ -1526,7 +1719,9 @@ export function ChangesView({
             </span>
           )}
           <span className={css.spacer} data-fold-spacer="" />
-          <span className={css.foldPlugins}>{target !== null && renderSlot('forge.changes.toolbar', { target, form: 'bar', close: noop })}</span>
+          {showFullControls && (
+            <span className={css.foldPlugins}>{target !== null && renderSlot('forge.changes.toolbar', { target, form: 'bar', close: noop })}</span>
+          )}
           {/* A truncated read keeps the list, whose footer says so, even when it kept no thread. */}
           {review !== null && (review.threads.length > 0 || review.truncated) && (
             <button ref={threadsToggle} type="button" className={css.threadsToggle} aria-pressed={threadList.open} data-forge-threads-toggle=""
@@ -1535,49 +1730,52 @@ export function ChangesView({
               {t('thread.list')}<span className={css.threadsTotal}>{review.threads.length}</span>
             </button>
           )}
-          <span className={css.progressSlot}><ViewedProgress viewed={viewedCount} total={files.length} t={t} /></span>
+          {data !== null && <span className={css.progressSlot}><ViewedProgress viewed={viewedCount} total={files.length} t={t} /></span>}
           {files.length > 0 && (
             <span className={clsx(css.totals, css.foldViews)}><Counts file={{ additions, deletions, binary: false }} t={t} /></span>
           )}
           <span className={css.tools}>
             <Tooltip label={t('diff.refresh')} side="bottom" delayMs={500}>
-              <button type="button" className={clsx(css.tool, css.foldRefresh)} aria-label={t('diff.refresh')} onClick={refresh}>
-                <RefreshGlyph busy={rereading} size={16} />
+              <button type="button" className={clsx(css.tool, css.foldRefresh)} aria-label={t('diff.refresh')}
+                aria-busy={rereading || listing} onClick={refresh}>
+                <RefreshGlyph busy={rereading || listing} size={16} />
               </button>
             </Tooltip>
-            <Tooltip label={expansionLabel} side="bottom" delayMs={500}>
-              <button type="button" className={clsx(css.tool, css.foldViews)} data-expanded={anyExpanded ? '' : undefined} aria-label={expansionLabel}
-                disabled={files.length === 0} onClick={toggleExpansion}>
-                <IconChevronsUpDownOutlineRegular />
-              </button>
-            </Tooltip>
-            <Tooltip label={t(split ? 'diff.unified' : 'diff.split')} side="bottom" delayMs={500}>
-              <button type="button" className={clsx(css.tool, css.foldViews)} aria-pressed={split} aria-label={t('diff.splitAria')}
-                onClick={toggleSplit}>
-                <IconCompareSplitOutlineRegular className={css.compareIcon} />
-              </button>
-            </Tooltip>
-            <Tooltip label={t(wrap ? 'diff.nowrap' : 'diff.wrap')} side="bottom" delayMs={500}>
-              <button type="button" className={clsx(css.tool, css.foldViews)} aria-pressed={wrap} aria-label={t('diff.wrapAria')}
-                onClick={toggleWrap}>
-                {wrap ? <IconNowrapFillRegular /> : <IconWrapFillRegular />}
-              </button>
-            </Tooltip>
-            <span className={css.treeToggle}>
-              <Tooltip label={treeAction} side="bottom" delayMs={500}>
-                <button type="button" className={css.tool} aria-label={treeAction} aria-expanded={treePosition !== 'hidden'}
-                  aria-controls={treeId} disabled={allFiles.length === 0}
-                  onClick={() => { setTreePosition(value => value === 'left' ? 'right' : value === 'right' ? 'hidden' : 'left') }}>
-                  <IconWorkspaceTreeOutlineRegular />
+            {showFullControls && <>
+              <Tooltip label={expansionLabel} side="bottom" delayMs={500}>
+                <button type="button" className={clsx(css.tool, css.foldViews)} data-expanded={anyExpanded ? '' : undefined} aria-label={expansionLabel}
+                  disabled={files.length === 0} onClick={toggleExpansion}>
+                  <IconChevronsUpDownOutlineRegular />
                 </button>
               </Tooltip>
-            </span>
-            <ViewOptionsMenu visible={tab.visible} options={{
-              anyExpanded, hasFiles: files.length > 0, toggleExpansion, split, toggleSplit, wrap, toggleWrap,
-              hideTests: allFiles.length > 0 ? hideTests : undefined, toggleTests, refresh,
-              lenses: allFiles.length > 0 && activeLens === null ? lensChoices : [], chooseLens,
-              plugins: close => target === null ? null : renderSlot('forge.changes.toolbar', { target, form: 'menu', close }),
-            }} t={t} />
+              <Tooltip label={t(split ? 'diff.unified' : 'diff.split')} side="bottom" delayMs={500}>
+                <button type="button" className={clsx(css.tool, css.foldViews)} aria-pressed={split} aria-label={t('diff.splitAria')}
+                  onClick={toggleSplit}>
+                  <IconCompareSplitOutlineRegular className={css.compareIcon} />
+                </button>
+              </Tooltip>
+              <Tooltip label={t(wrap ? 'diff.nowrap' : 'diff.wrap')} side="bottom" delayMs={500}>
+                <button type="button" className={clsx(css.tool, css.foldViews)} aria-pressed={wrap} aria-label={t('diff.wrapAria')}
+                  onClick={toggleWrap}>
+                  {wrap ? <IconNowrapFillRegular /> : <IconWrapFillRegular />}
+                </button>
+              </Tooltip>
+              <span className={css.treeToggle}>
+                <Tooltip label={treeAction} side="bottom" delayMs={500}>
+                  <button type="button" className={css.tool} aria-label={treeAction} aria-expanded={treePosition !== 'hidden'}
+                    aria-controls={treeId} disabled={allFiles.length === 0}
+                    onClick={() => { setTreePosition(value => value === 'left' ? 'right' : value === 'right' ? 'hidden' : 'left') }}>
+                    <IconWorkspaceTreeOutlineRegular />
+                  </button>
+                </Tooltip>
+              </span>
+              <ViewOptionsMenu visible={tab.visible} options={{
+                anyExpanded, hasFiles: files.length > 0, toggleExpansion, split, toggleSplit, wrap, toggleWrap,
+                hideTests: allFiles.length > 0 ? hideTests : undefined, toggleTests, refresh,
+                lenses: allFiles.length > 0 && activeLens === null ? lensChoices : [], chooseLens,
+                plugins: close => target === null ? null : renderSlot('forge.changes.toolbar', { target, form: 'menu', close }),
+              }} t={t} />
+            </>}
           </span>
         </div>
       </div>
