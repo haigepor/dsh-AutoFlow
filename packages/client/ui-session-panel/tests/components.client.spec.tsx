@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { act, cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { SlotTestRuntime, bindSnapshotSelector, contextMenuHook, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -263,6 +263,21 @@ describe('SessionPanel', () => {
     expect(base.props.expand).toHaveBeenCalledWith(SID, expect.any(String))
   })
 
+  it.each([
+    { label: 'the Session title', summary: { displayTitle: 'Refactor the docking rules' }, directory: '/work/Example', heading: 'Refactor the docking rules' },
+    { label: 'the folder, with no Session title', summary: { displayTitle: '' }, directory: '/work/Example', heading: 'Example' },
+    { label: 'the overview name, with neither', summary: undefined, directory: undefined, heading: '会话概览' },
+  ])('opens on $label as its heading', ({ summary, directory, heading }) => {
+    const base = panelProps(true, DOCKED)
+    const props = {
+      ...base.props,
+      useSessions: selectorOf({ byId: summary === undefined ? {} : { [SID]: summary } }),
+      useProjection: (key: string) => key === 'workingDirectory' ? directory : undefined,
+    } as SessionPanelProps
+    render(<SessionPanel {...props} />)
+    expect(screen.getByRole('button', { name: '收起会话概览' }).textContent).toBe(heading)
+  })
+
   it('summarizes completed task progress and opens the docked overview only after capsule activation', () => {
     const state = new SessionPanelState()
     onTestFinished(() => { state.dispose() })
@@ -288,11 +303,13 @@ describe('SessionPanel', () => {
     expect(base.owners).toHaveLength(0)
     fireEvent.click(screen.getByRole('button', { name: '展开会话概览' }))
     expect(screen.getByRole('complementary').getAttribute('data-session-panel')).toBe('docked')
-    expect(screen.getByRole('button', { name: '环境' }).textContent).toContain('Example')
-    fireEvent.click(within(screen.getByRole('button', { name: '收起会话概览' })).getByText('会话概览'))
+    // The header names the Session and where it works; the Environment title no longer repeats it.
+    expect(screen.getByRole('button', { name: '收起会话概览' }).textContent).toContain('Example')
+    expect(screen.getByRole('button', { name: '环境' }).textContent).not.toContain('Example')
+    fireEvent.click(screen.getByRole('button', { name: '收起会话概览' }))
     act(() => { for (const callback of callbacks) callback(0) })
     expect(screen.queryByRole('complementary')).toBeNull()
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: '展开会话概览' }))
+    expect(screen.getByRole('button', { name: '展开会话概览' }).getAttribute('aria-expanded')).toBe('false')
   })
 
   it('places the task plan before sections and keeps Environment details folded until activated', () => {
@@ -402,7 +419,7 @@ describe('SessionPanel', () => {
       createProbeRef: (sid: SessionId, probe: string) => state.createProbeRef(sid, probe),
       expand: (sid: SessionId, probe: string) => { state.expand(sid, probe) },
       collapse: (sid: SessionId) => { state.collapse(sid) },
-    } as SessionPanelProps} />)
+    }} />)
     expect(screen.getByRole('button', { name: '展开会话概览' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '展开会话概览' }))
     expect(screen.getByRole('complementary').getAttribute('data-session-panel')).toBe('docked')
@@ -509,17 +526,17 @@ describe('SessionPanel', () => {
       return { ...base, props: { ...base.props, useSections: selectorOf(THREE) } as SessionPanelProps }
     }
 
-    it('makes every title row but Environment a drag source that ends with a handle, which is a mark and no control', () => {
+    it('makes every title row but Environment a drag source that ends with a handle, with keyboard shortcuts', () => {
       const { props } = threeSections()
       render(<SessionPanel {...props} />)
       for (const id of ['change-requests', 'jobs']) {
         expect(headOf(id).draggable).toBe(true)
         const grip = gripOf(id)!
         expect(headOf(id).lastElementChild).toBe(grip)
-        expect([grip.tagName, grip.getAttribute('aria-hidden')]).toEqual(['SPAN', 'true'])
+        expect(grip.getAttribute('aria-keyshortcuts')).toBe('Alt+ArrowUp Alt+ArrowDown')
       }
       // The overview collapse control precedes section actions.
-      expect(screen.getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['收起会话概览', '环境', '刷新'])
+      expect(screen.getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['收起会话概览', '环境', '变更请求', '刷新', '后台任务'])
       // Environment keeps its place: its title row is no drag source and has no handle.
       expect(headOf('environment').draggable).toBe(false)
       expect(gripOf('environment')).toBeNull()
@@ -586,6 +603,13 @@ describe('SessionPanel', () => {
       fireEvent(headOf('text'), start)
       expect(start.defaultPrevented).toBe(!movable)
       fireEvent.dragEnd(headOf('text'))
+    })
+
+    it('moves the focused section using Alt and the arrow keys', () => {
+      const { props, moveSection } = threeSections()
+      render(<SessionPanel {...props} />)
+      fireEvent.keyDown(gripOf('jobs')!, { altKey: true, key: 'ArrowUp' })
+      expect(moveSection).toHaveBeenCalledWith('jobs', 'change-requests', 'before')
     })
 
     it('starts no drag while only one shown section can move, since it could land nowhere else', () => {

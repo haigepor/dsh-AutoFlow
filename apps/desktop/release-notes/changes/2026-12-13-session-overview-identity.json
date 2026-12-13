@@ -1,0 +1,8 @@
+{
+  "id": "session-overview-identity",
+  "category": "improvements",
+  "text": {
+    "en": "The session overview shows the current step and hides empty sections. Collapse sections individually, check your branch beside Environment, and copy a code host sign-in command directly from its row.",
+    "zh-CN": "会话概览显示当前步骤，隐藏空分区。各分区可单独折叠，环境栏可直接查看分支，登录提示旁可复制命令。"
+  }
+}

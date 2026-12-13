@@ -1,0 +1,8 @@
+{
+  "id": "session-overview-surfaces",
+  "category": "improvements",
+  "text": {
+    "en": "The session overview groups the plan, activity, and project details in panels that slide in and out in sequence. Hover over a heading or focus it with the keyboard to reveal its disclosure arrow.",
+    "zh-CN": "会话概览按计划、运行活动和项目状态分组显示，展开和收起时各面板依次滑入或滑出。悬停或用键盘聚焦分区标题时，图标会切换为折叠箭头。"
+  }
+}

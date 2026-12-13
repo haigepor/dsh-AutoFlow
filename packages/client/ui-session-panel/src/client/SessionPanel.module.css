@@ -13,10 +13,6 @@
 }
 
 .panel {
-  /* The overview's one inner corner. Every surface inside it rounds with this
-     value — the two title rows, plugin rows, the fold control, and the row
-     controls — so the panel reads as one family of rounded blocks nested in
-     the R20 card. The capsule and its status pill keep their pill radius. */
   --panel-corner: var(--dsw-radius-sm);
   box-sizing: border-box;
   display: flex;
@@ -25,26 +21,21 @@
   max-width: 100%;
   max-height: calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px) - 24px);
   overflow: hidden;
-  border: 0;
-  border-radius: var(--dsw-radius-xl);
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-1);
-  box-shadow: var(--dsw-elevation-panel);
   pointer-events: auto;
 }
 
 .panelHeader {
-  flex: none;
-  margin: 7px 10px 0;
+  margin: 0;
 }
 
-.panelTitle, .environmentToggle {
+.panelTitle, .sectionToggle {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
   min-width: 0;
-  min-height: 32px;
+  height: 28px;
   padding: 0 6px;
   border: 0;
   border-radius: var(--panel-corner);
@@ -54,25 +45,104 @@
   text-align: start;
 }
 
-.panelTitle { font: var(--dsw-font-s-14); font-weight: 600; }
-.panelTitle > svg, .environmentToggle > svg { flex: none; }
-.panelTitle > span {
-  flex: 1;
-  overflow: hidden;
+.panelTitle {
+  font: var(--dsw-font-s-14);
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
+}
+
+.panelTitle > svg { flex: none; }
+.panelTitle > svg:last-child { margin-inline-start: auto; }
+.headingTitle {
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 .content {
   min-height: 0;
-  padding: 0 6px 7px 10px;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
-  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
-  --dsh-scrollbar-track-margin: 8px;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: auto;
+}
+
+.surface {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* An empty outlet has no padding, paint, or inter-group gap. */
+.surface[data-panel-surface], .panel[data-compact] .content {
+  padding: 8px;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l1);
+}
+
+.surface[data-panel-surface] ~ .surface[data-panel-surface] { margin-top: 8px; }
+.panel[data-compact] .surface { display: contents; }
+.panel[data-compact] .section { margin-top: 8px; }
+
+:is(.panel, .dragPreview) [data-panel-symbol] {
+  flex: none;
+  position: relative;
+  width: 16px;
+  height: 16px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+:is(.panel, .dragPreview) [data-panel-symbol] > svg {
+  position: absolute;
+  inset: 0;
+  opacity: var(--disclosure-arrow, 0);
+}
+
+:is(.panel, .dragPreview) [data-panel-symbol] > svg:first-child {
+  opacity: calc(1 - var(--disclosure-arrow, 0));
+}
+
+:is(.panel, .dragPreview) [data-panel-symbol] > svg:last-child { color: var(--dsw-alias-label-primary); }
+.panel button:focus-visible { --disclosure-arrow: 1; }
+
+@media (hover: hover) {
+  .head:hover, .tasks button:hover { --disclosure-arrow: 1; }
+}
+
+@media (hover: none) {
+  .panel { --disclosure-arrow: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .panel [data-panel-symbol] > svg { transition: opacity 100ms ease; }
+
+  /* Only a focused disclosure animates. A fresh dock paints its rows at full height. */
+  @supports (height: calc-size(auto, size)) {
+    .section:focus-within > .body {
+      height: calc-size(auto, size);
+      overflow: clip;
+      transition: height 180ms ease, opacity 180ms ease, display 180ms allow-discrete;
+    }
+
+    .section:focus-within > .body[hidden] {
+      height: 0;
+      opacity: 0;
+      transition-duration: 150ms;
+    }
+
+    @starting-style {
+      .section:focus-within > .body { height: 0; opacity: 0; }
+    }
+  }
 }
 
 .tasks:not(:has(> [data-slot] > :not([data-slot-item]:empty))) { display: none; }
@@ -80,7 +150,7 @@
 .tasks > [data-slot] {
   display: flex;
   flex-direction: column;
-  margin-bottom: 2px;
+  margin-bottom: 0;
 }
 
 .tasks > [data-slot] > [data-slot-item]:empty { display: none; }
@@ -98,11 +168,11 @@
   min-height: 34px;
   padding: 0 10px 0 12px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--dsw-radius-xl);
   corner-shape: round;
   color: var(--dsw-alias-label-secondary);
   background: var(--dsw-alias-bg-layer-1);
-  box-shadow: var(--dsw-elevation-panel);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l1);
   font: var(--dsw-font-xs-13);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -112,12 +182,11 @@
   transition: background-color 140ms ease, color 140ms ease;
 }
 
-.capsule > svg { flex: none; color: var(--dsw-alias-label-secondary); }
+.capsule > svg { margin-inline-start: auto; flex: none; color: var(--dsw-alias-label-secondary); }
 .capsule > svg:last-child { color: var(--dsw-alias-label-tertiary); }
-/* The name states what the control opens, so it holds its width and lets the
-   status pill beside it truncate. Without a status it may shrink. */
+/* The title truncates beside a status. A progress fraction keeps its full width. */
 .capsulePrimary {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--dsw-alias-label-primary);
@@ -125,7 +194,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.capsule:not(:has([data-panel-summary])) .capsulePrimary { flex: 0 1 auto; }
+.capsulePrimary:has(+ .activeTask) { flex: none; }
 /* Status sits in its own inset pill: a 6px vertical inset inside the 34px
    capsule, so the inner curve stays concentric with the outer one. */
 .summary {
@@ -137,7 +206,7 @@
   min-width: 0;
   padding: 0 8px;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--dsw-radius-xl);
   corner-shape: round;
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent);
   font: var(--dsw-font-xxs-12);
@@ -179,12 +248,12 @@
   white-space: nowrap;
 }
 .summary :where([data-panel-summary='attention']) > svg { flex: none; }
-.summary [data-slot='conversation.session.panel.indicator'] > [data-slot-item]:has(> [data-panel-summary='running']) ~ [data-slot-item]:has(> [data-panel-summary='running']) {
+.summary [data-slot='conversation.session.panel.indicator'] > [data-slot-item]:nth-child(n + 2 of [data-slot-item]:has(> [data-panel-summary='running'])) {
   --panel-running-summary-display: none;
 }
 
-.capsule:focus-visible, .environmentToggle:focus-visible, .panelTitle:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+.capsule:focus-visible, .panelTitle:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: -2px;
 }
 
@@ -195,7 +264,8 @@
   .capsule:hover > svg:last-child { color: var(--dsw-alias-label-secondary); }
 }
 
-.folder, .activeTask {
+.activeTask {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--dsw-alias-label-secondary);
@@ -204,30 +274,53 @@
   white-space: nowrap;
 }
 
-.folder { max-width: 52%; }
-.activeTask { flex: 1 1 auto; }
-.capsule:has(.activeTask) .capsulePrimary { flex: none; }
-.environmentToggle .title { flex: 1; }
-.head:has(> .environmentToggle) { padding: 0; }
-.environmentToggle[aria-expanded='true'] > svg:last-child { transform: rotate(180deg); }
+.capsulePrimary + .summary { max-width: 60%; flex-shrink: 0; }
+.sectionHeading {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+
+.sectionToggle {
+  font: var(--dsw-font-xs-13);
+  padding: 0;
+  background: none;
+  color: var(--dsw-alias-label-primary);
+}
+
+.actions button { position: relative; }
+.sectionToggle::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  border-radius: var(--panel-corner);
+}
+
+.head:has(.sectionToggle:focus-visible), .grip:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+
+.sectionToggle:focus-visible { outline: none; }
+.head:active { background: var(--dsw-alias-interactive-bg-active); }
 
 @media (hover: hover) {
-  .panelTitle:hover, .environmentToggle:hover { background: var(--dsw-alias-interactive-bg-hover); }
+  .panelTitle:hover, .head:hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
 
 .section {
   position: relative;
-  padding: 2px 0;
+  padding: 0;
+  --grip-display: none;
   --section-drag-target: none;
   /* What its title row offers: nothing, unless the reader can move the section (see the rule before `.head`). */
   --section-head-cursor: auto;
   --section-grip-opacity: 0;
-  --section-trailing-visibility: visible;
+  --grip-space: 0px;
 }
 
 /* Reordering. The dragged section dims, and the section the pointer is over
-   shows a 2px line on the edge the dragged one would land at: on the
-   hairline between two sections, or 1px outside the first and last. */
+   shows a 2px line on the edge where the dragged section would land. */
 .section[data-dragging] {
   opacity: 0.5;
 }
@@ -267,65 +360,24 @@
   display: none;
 }
 
-/* A hairline and its air open every shown section after the first, so the
-   panel reads as one stack of blocks: the task plan, each plugin section, and
-   Environment. The filter lists the shown sections alone, so an empty section
-   takes its rule away with its title and the first block keeps no seam above
-   it. */
-.section:nth-child(n + 2 of .section:has(> .body > [data-slot] > :not([data-slot-item]:empty)):not(
-  :has(> .body > [data-slot] > * > [data-slot]:only-child:empty),
-  :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty)))
-)) {
-  margin-top: 2px;
-  padding-top: 4px;
-  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
-}
-
-/* A disclosure supplies its own visible title. Keep the section label for
-   assistive technology and its drag handle over the leading icon when movable. */
-.section:has([data-session-panel-disclosure]) > .head {
-  position: absolute;
-  z-index: 1;
-  inset-inline-start: 2px;
-  top: 6px;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  pointer-events: var(--section-drag-target);
-}
-
-.section:has([data-session-panel-disclosure]) > .head > :not(.grip) { display: none; }
-.section:has([data-session-panel-disclosure]) > .head .grip {
-  right: 0;
-  border-radius: var(--panel-corner);
-  background: var(--dsw-alias-bg-layer-1);
-}
-
 /* The box a title row's drag handle is placed in; the row of a section the reader can move shows the grab cursor. */
 .head {
   position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 24px;
+  height: 28px;
+  border-radius: var(--panel-corner);
   padding: 0 6px;
   cursor: var(--section-head-cursor);
 }
 
-/* A drag changes the order only with another shown, movable section before
-   or after this one. Environment's title never has a handle. */
-.section:nth-child(n + 2 of .section:has(> .head > .grip):has(> .body > [data-slot] > :not([data-slot-item]:empty)):not(
-  :has(> .body > [data-slot] > * > [data-slot]:only-child:empty),
-  :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty)))
-)),
-.section:nth-last-child(n + 2 of .section:has(> .head > .grip):has(> .body > [data-slot] > :not([data-slot-item]:empty)):not(
-  :has(> .body > [data-slot] > * > [data-slot]:only-child:empty),
-  :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty)))
-)) {
+.panel[data-reorderable] .section:has(> .head > .grip) {
+  --grip-display: inline-flex;
   --section-head-cursor: grab;
   --section-drag-target: auto;
   --section-grip-opacity: 1;
-  --section-trailing-visibility: hidden;
+  --grip-space: 24px;
 }
 
 .title {
@@ -343,7 +395,12 @@
 /* Takes what the title leaves and clips first, so long progress never squeezes the title. */
 .actions {
   display: inline-flex;
-  flex: 1 1000 0;
+  margin-inline-start: auto;
+  margin-inline-end: var(--grip-space);
+  flex: 0 1000 auto;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
   align-items: center;
   justify-content: flex-end;
   gap: 2px;
@@ -355,20 +412,13 @@
   display: none;
 }
 
-/* The drag handle lies over the end of a draggable title row, in the column
-   of the rows' More buttons: a 24px box whose center is 14px from the row's
-   end. It is a mark, not a control: the whole title row is the drag source,
-   and the mark passes pointer events through to it and, at rest, to the
-   trailing content under it. It takes no room in the row, so the title's
-   trailing content runs to the row's end as it does without the handle. The
-   row's end shows one of the two: the trailing content at rest, and the
-   handle in its place while the pointer is over the title row and during a
-   drag. The hidden content keeps its box, so the title does not move. */
+/* A keyboard target only when at least two visible sections can move. */
 .grip {
   position: absolute;
-  top: 0;
+  top: 2px;
   right: 2px;
-  display: inline-flex;
+  display: var(--grip-display);
+  border-radius: var(--panel-corner);
   align-items: center;
   justify-content: center;
   width: 24px;
@@ -378,32 +428,17 @@
   pointer-events: none;
 }
 
+.grip:focus-visible { opacity: 1; }
+
+.head[draggable='true'] .sectionToggle { cursor: var(--section-head-cursor); }
 .section[data-dragging] .grip {
   opacity: 1;
-}
-
-.section[data-dragging] > .head > .actions {
-  visibility: hidden;
 }
 
 @media (hover: hover) {
   .head:hover > .grip {
     opacity: var(--section-grip-opacity);
   }
-
-  .head:hover:has(> .grip) > .actions {
-    visibility: var(--section-trailing-visibility);
-  }
-}
-
-@keyframes dsh-session-panel-enter {
-  from { opacity: 0; transform: translateX(var(--panel-edge)); }
-  to { opacity: 1; transform: translateX(0); }
-}
-
-@keyframes dsh-session-panel-exit {
-  from { opacity: 1; transform: translateX(0); }
-  to { opacity: 0; transform: translateX(var(--panel-edge)); }
 }
 
 /* Rows. The rows of every section share one look without sharing a
@@ -487,7 +522,7 @@
 
 .panel :where([data-session-panel-row]:has(> button[data-row-part='body']:focus-visible)),
 .fold:where(:has(> button[data-row-part='body']:focus-visible)) {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: -2px;
 }
 
@@ -515,7 +550,7 @@
   white-space: nowrap;
 }
 
-/* A detail line under the content: the row grows by its 17px line and 4px
+/* A detail line under the content: the row grows by its 18px line and 4px
    insets, and the icon keeps the first line's 20px box, so its center stays
    level with that line. */
 .panel :where([data-session-panel-row] > [data-row-part='body']:has([data-row-part='detail'])) {
@@ -539,8 +574,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  line-height: 17px;
+  font: var(--dsw-font-xxs-12);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

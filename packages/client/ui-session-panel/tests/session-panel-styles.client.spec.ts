@@ -41,20 +41,6 @@ function rulesWith(selector: string): { at: number; declarations: Record<string,
   return rules
 }
 
-/**
- * Declarations of the first rule whose selector opens with this text, for a
- * selector whose own brackets and commas defeat the exact-list matchers.
- * @param opening - the rule's opening selector text.
- * @returns the rule's declarations, with whitespace collapsed.
- */
-function ruleOpeningWith(opening: string): Record<string, string> {
-  const at = css.indexOf(opening)
-  if (at < 0) throw new Error(`SessionPanel.module.css has no rule opening with \`${opening}\``)
-  const open = css.indexOf('{', at)
-  if (open < 0) throw new Error(`SessionPanel.module.css opens no block after \`${opening}\``)
-  return parseBlock(css.slice(open + 1, css.indexOf('}', open)))
-}
-
 describe('SessionPanel.module.css overview geometry', () => {
   it('lets the Conversation container decide docking at 920px', () => {
     expect(declarationsOf('.dockProbe')).toMatchObject({
@@ -68,7 +54,7 @@ describe('SessionPanel.module.css overview geometry', () => {
       'width': 'var(--dsh-conversation-rail-width, clamp(264px, 24cqi, 304px))', 'max-width': '100%', 'overflow': 'hidden',
       'max-height': 'calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px) - 24px)',
     })
-    expect(declarationsOf('.content')).toMatchObject({ 'min-height': '0', 'overflow-y': 'auto', 'scrollbar-gutter': 'stable' })
+    expect(declarationsOf('.content')).toMatchObject({ 'min-height': '0', 'overflow-y': 'auto', 'scrollbar-gutter': 'auto' })
   })
 
   it('keeps the capsule a single line and gives text a constrained width', () => {
@@ -76,13 +62,13 @@ describe('SessionPanel.module.css overview geometry', () => {
       'height': '34px', 'min-height': '34px', 'max-width': 'min(100%, 360px)', 'white-space': 'nowrap', 'pointer-events': 'auto',
     })
     expect(declarationsOf('.capsulePrimary')).toMatchObject({
-      'flex': '0 0 auto', 'min-width': '0', 'overflow': 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap',
+      'flex': '0 1 auto', 'min-width': '0', 'overflow': 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap',
     })
   })
 
   it('draws the status pill at an inset concentric with the capsule', () => {
     expect(declarationsOf('.summary')).toMatchObject({
-      'height': '22px', 'padding': '0 8px', 'border-radius': '999px', 'corner-shape': 'round', 'white-space': 'nowrap',
+      'height': '22px', 'padding': '0 8px', 'border-radius': 'var(--dsw-radius-xl)', 'corner-shape': 'round', 'white-space': 'nowrap',
     })
   })
 
@@ -92,7 +78,7 @@ describe('SessionPanel.module.css overview geometry', () => {
       - Number.parseInt(declarationsOf('.summary')['height'] ?? '', 10)).toBe(12)
     // The label holds its width while a status pill is present, so a long status
     // truncates inside the pill instead of eating the name of the control.
-    expect(declarationsOf('.capsule:not(:has([data-panel-summary])) .capsulePrimary')).toEqual({ flex: '0 1 auto' })
+    expect(declarationsOf('.capsulePrimary:has(+ .activeTask)')).toEqual({ flex: 'none' })
   })
 
   it('keeps the hover surface opaque so the transcript below cannot show through', () => {
@@ -115,7 +101,7 @@ describe('SessionPanel.module.css overview geometry', () => {
     // A later running summary re-states the same status through the inherited
     // display value: the slot item itself keeps the inline `display: contents`
     // that the slot renderer owns.
-    expect(declarationsOf(".summary [data-slot='conversation.session.panel.indicator'] > [data-slot-item]:has(> [data-panel-summary='running']) ~ [data-slot-item]:has(> [data-panel-summary='running'])"))
+    expect(declarationsOf(".summary [data-slot='conversation.session.panel.indicator'] > [data-slot-item]:nth-child(n + 2 of [data-slot-item]:has(> [data-panel-summary='running']))"))
       .toEqual({ '--panel-running-summary-display': 'none' })
   })
 })
@@ -125,22 +111,21 @@ describe('SessionPanel.module.css section reordering', () => {
     expect(declarationsOf('.head')).toMatchObject({ position: 'relative', cursor: 'var(--section-head-cursor)' })
     // Out of the row's flow: 2px in and 24px wide puts its center 14px from the row's end, the rows' More column.
     expect(declarationsOf('.grip')).toMatchObject({
-      'position': 'absolute', 'top': '0', 'right': '2px', 'width': '24px', 'height': '24px',
+      'position': 'absolute', 'top': '2px', 'right': '2px', 'width': '24px', 'height': '24px',
       'color': 'var(--dsw-alias-label-tertiary)', 'opacity': '0',
     })
     // A mark over the row's end: presses reach the title row, and at rest the trailing content, through it.
     expect(declarationsOf('.grip')['pointer-events']).toBe('none')
   })
 
-  it('shows the handle in place of the trailing content on title-row hover and during a drag', () => {
+  it('keeps the summary beside the handle on title-row hover and during a drag', () => {
     expect(declarationsOf('.section[data-dragging] .grip')).toEqual({ opacity: '1' })
-    // Hidden, not removed: the trailing content keeps its box, so the title beside it does not move.
-    expect(declarationsOf('.section[data-dragging] > .head > .actions')).toEqual({ visibility: 'hidden' })
+    expect(declarationsOf('.actions')['margin-inline-end']).toBe('var(--grip-space)')
     // The pointer rules stay inside the hover media query, so a touch that latches hover shows no handle.
     // A title row without a handle, Environment's, keeps its trailing content on hover.
     const hover = [...css.matchAll(/@media \(hover: hover\) \{([\s\S]*?)\n\}/g)].map(block => block[1]).join('\n')
     expect(hover).toMatch(/\.head:hover > \.grip \{\s*opacity: var\(--section-grip-opacity\);/)
-    expect(hover).toMatch(/\.head:hover:has\(> \.grip\) > \.actions \{\s*visibility: var\(--section-trailing-visibility\);/)
+    expect(declarationsOf('.grip:focus-visible')).toEqual({ opacity: '1' })
   })
 
   it('dims the dragged section and draws the landing line on the edge of the section under the pointer', () => {
@@ -179,7 +164,7 @@ describe('SessionPanel.module.css row rules', () => {
     expect(row(`${tall} > [data-row-part='icon']`)).toEqual({ height: '20px' })
     expect(row("[data-session-panel-row] [data-row-part='lines']")).toMatchObject({ 'display': 'flex', 'flex-direction': 'column', 'min-width': '0' })
     expect(row("[data-session-panel-row] [data-row-part='detail']")).toMatchObject({
-      'color': 'var(--dsw-alias-label-tertiary)', 'font-size': '12px', 'line-height': '17px', 'text-overflow': 'ellipsis', 'white-space': 'nowrap',
+      'color': 'var(--dsw-alias-label-tertiary)', 'font': 'var(--dsw-font-xxs-12)', 'text-overflow': 'ellipsis', 'white-space': 'nowrap',
     })
     // The two-line rules follow the one-line ones they adjust, since every rule for a part has the same specificity.
     expect(rowAt(tall)).toBeGreaterThan(rowAt("[data-session-panel-row] > button[data-row-part='body']"))
@@ -250,19 +235,14 @@ describe('SessionPanel.module.css row rules', () => {
   })
 })
 
-describe('SessionPanel.module.css separators', () => {
-  it('opens every shown section after the first with one hairline and its air', () => {
-    // The filter lists the shown sections alone, so an empty section is hidden
-    // and takes its seam away with its title.
-    expect(css).toContain('.section:nth-child(n + 2 of .section:has(> .body > [data-slot] > :not([data-slot-item]:empty))')
-    expect(ruleOpeningWith('.section:nth-child(n + 2 of .section:has(> .body')).toEqual({
-      'margin-top': '2px',
-      'padding-top': '4px',
-      'border-block-start': '0.5px solid var(--dsw-alias-border-l2)',
+describe('SessionPanel.module.css surfaces', () => {
+  it('reserves the inset and rounded background for populated groups', () => {
+    expect(declarationsOf('.surface')).toMatchObject({ display: 'flex', gap: '8px' })
+    expect(declarationsOf('.surface')['padding']).toBeUndefined()
+    expect(rulesWith('.surface[data-panel-surface]')[0]!.declarations).toMatchObject({
+      padding: '8px', 'border-radius': 'var(--dsw-radius-lg)', background: 'var(--dsw-alias-bg-layer-1)',
     })
-  })
-
-  it('keeps the section box itself edgeless, so the first block and the task plan above it share one surface', () => {
+    expect(declarationsOf('.surface[data-panel-surface] ~ .surface[data-panel-surface]')).toEqual({ 'margin-top': '8px' })
     expect(Object.keys(declarationsOf('.section')).filter(name => name.startsWith('border'))).toEqual([])
   })
 })
@@ -272,7 +252,7 @@ describe('SessionPanel.module.css corners', () => {
 
   it('rounds every surface inside the overview with one corner', () => {
     expect(declarationsOf('.panel')['--panel-corner']).toBe('var(--dsw-radius-sm)')
-    expect(declarationsOf('.panelTitle, .environmentToggle')['border-radius']).toBe('var(--panel-corner)')
+    expect(declarationsOf('.panelTitle, .sectionToggle')['border-radius']).toBe('var(--panel-corner)')
     expect(declarationsOf('.dragPreview')['border-radius']).toBe('var(--panel-corner, var(--dsw-radius-sm))')
     expect(rulesWith(menu)[0]!.declarations['border-radius']).toBe('var(--panel-corner)')
     // No inner control keeps a corner of its own any more.
@@ -280,6 +260,14 @@ describe('SessionPanel.module.css corners', () => {
   })
 
   it('keeps the capsule full-round, which is a deliberate pill rather than a surface corner', () => {
-    expect(declarationsOf('.capsule')).toMatchObject({ 'border-radius': '999px', 'corner-shape': 'round' })
+    expect(declarationsOf('.capsule')).toMatchObject({ 'border-radius': 'var(--dsw-radius-xl)', 'corner-shape': 'round' })
+  })
+})
+
+describe('SessionPanel.module.css identity header', () => {
+  it('keeps the Session name and collapse action on a single line', () => {
+    expect(declarationsOf('.headingTitle')).toMatchObject({ 'text-overflow': 'ellipsis', 'white-space': 'nowrap' })
+    expect(declarationsOf('.panelTitle, .sectionToggle')).toMatchObject({ 'align-items': 'center', height: '28px' })
+    expect(declarationsOf('.panelTitle > svg:last-child')).toEqual({ 'margin-inline-start': 'auto' })
   })
 })

@@ -533,7 +533,8 @@ export async function showSessionPanel(page: Page): Promise<Locator> {
   if (!await panel.isVisible()) await page.locator('[data-session-panel-capsule]').click()
   await panel.waitFor({ state: 'visible', timeout: 20_000 })
   await panel.evaluate(async (element) => {
-    await Promise.all(element.getAnimations().map(animation => animation.finished))
+    const surfaces = [element, ...element.querySelectorAll('[data-panel-surface]')]
+    await Promise.all(surfaces.flatMap(surface => surface.getAnimations().map(animation => animation.finished)))
   })
   return panel
 }

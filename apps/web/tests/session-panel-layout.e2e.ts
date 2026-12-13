@@ -187,9 +187,10 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     await shows(page, 'docked')
     await page.getByRole('button', { name: 'Collapse session overview', exact: true }).click()
     await shows(page, 'capsule')
-    expect(await page.locator('[data-session-panel-capsule]').evaluate(element => document.activeElement === element)).toBe(true)
+    expect(await page.locator('[data-session-panel-toggle]').evaluate(element => document.activeElement === element)).toBe(true)
     await page.locator('[data-session-panel-capsule]').click()
     await shows(page, 'docked')
+    await expect.poll(() => page.locator('[data-session-panel] h2 button').evaluate(element => element === document.activeElement)).toBe(true)
     expect(tripwire.pageErrors).toEqual([])
   })
 
@@ -207,9 +208,13 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     const panel = await showSessionPanel(page)
     const todos = panel.getByRole('region', { name: 'To-dos', exact: true })
     await todos.getByText(longTask, { exact: true }).waitFor()
-    expect(await todos.getByRole('listitem').count()).toBe(3)
-    expect(await todos.getByRole('button').count()).toBe(0)
-    expect(await todos.getByText(longTask, { exact: true }).evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThan(20)
+    const plan = todos.getByRole('button')
+    expect(await plan.getAttribute('aria-expanded')).toBe('false')
+    expect(await plan.evaluate(element => element.getBoundingClientRect().height)).toBe(28)
+    await plan.click()
+    expect(await todos.getByRole('listitem').count()).toBe(2)
+    expect(await todos.getByText('Inspect the shared overview').count()).toBe(0)
+    await plan.click()
     await panel.getByRole('button', { name: 'Collapse session overview', exact: true }).click()
     await shows(page, 'capsule')
     expect(await page.locator('[data-session-panel-capsule]').textContent()).toContain('Tasks 1/3')
@@ -225,6 +230,13 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     await setFrame(920)
     await shows(page, 'docked')
     expect((await layout(page)).probe).toBe(1)
+    for (const [width, rail] of [[920, 264], [1200, 288], [1400, 304]] as const) {
+      await setFrame(width)
+      await expect.poll(async () => (await layout(page)).panel?.width).toBe(rail)
+      const overview = page.locator('[data-session-panel]')
+      expect(await overview.locator('[data-turn-overview], [data-jobs-empty]').count()).toBe(0)
+      expect(await overview.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0)
+    }
     // Narrowing hides the overview instead of covering the transcript.
     await setFrame(919)
     await shows(page, null)
@@ -259,7 +271,8 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     // Both the hidden preference and the expansion survive the reload.
     await page.locator('[data-session-panel-toggle]').click()
     await shows(page, 'docked')
-    expect(await environment.locator('button[aria-controls]').first().getAttribute('aria-expanded')).toBe('false')
+    expect(await environment.locator('button[aria-controls]').first().getAttribute('aria-expanded')).toBe('true')
+    await environment.locator('button[aria-controls]').first().click()
     expect(tripwire.pageErrors).toEqual([])
   })
 
@@ -305,6 +318,8 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     await setFrame(1400)
     await showSessionPanel(page)
     await shows(page, 'docked')
+    const empty = page.locator('[data-session-panel-section="background-jobs"]')
+    expect(await empty.isVisible()).toBe(false)
     // Give the Session a subagent and a running background job, so the panel shows three sections.
     const agent = scaffold.ctx.agents.get(SEED_ID)
     if (agent === undefined) throw new Error('the seeded Session has no live Agent')
@@ -314,21 +329,6 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
       version: 2, childId: brandString<SessionId>('session-panel-layout-external'), childCreatedAt: Date.now(), mode: 'external',
       label: 'Review the docking rules',
     })
-    // With Environment and one other section there is nowhere to move it: its title row offers no drag.
-    const lone = page.locator('[data-session-panel] [data-session-panel-section="subagents"]').locator(':scope > div').first()
-    await lone.waitFor({ timeout: 20_000 })
-    await lone.hover()
-    expect(await lone.evaluate(element => ({
-      cursor: getComputedStyle(element).cursor,
-      handle: getComputedStyle(element.querySelector('[data-session-panel-grip]')!).opacity,
-      trailing: getComputedStyle(element.children[1]!).visibility,
-    }))).toEqual({ cursor: 'auto', handle: '0', trailing: 'visible' })
-    const start = (await lone.boundingBox())!
-    await page.mouse.move(start.x + 40, start.y + start.height / 2)
-    await page.mouse.down()
-    await page.mouse.move(start.x + 40, start.y - 30, { steps: 6 })
-    expect(await page.locator('[data-session-panel-section][data-dragging]').count()).toBe(0)
-    await page.mouse.up()
     scaffold.ctx.jobs.start({
       kind: 'bash', label: 'pnpm run build', owner: agent.id,
       run: () => ({ done: release.promise, cancel: () => { release.resolve({ status: 'completed' }) } }),
@@ -343,11 +343,53 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
       JSON.parse(await page.evaluate(() => localStorage.getItem('dsh.sessionPanel.sectionOrder')) ?? 'null')
     const registered = ['subagents', 'background-jobs', 'environment']
     await expect.poll(order, { timeout: 20_000 }).toEqual(registered)
-    expect(await panel.locator('[data-session-panel-section]:visible').evaluateAll(sections => sections.map(element => [
-      getComputedStyle(element).marginTop, getComputedStyle(element).borderTopStyle,
-    ]))).toEqual([['0px', 'none'], ['2px', 'solid'], ['2px', 'solid']])
+    const surfaces = panel.locator('[data-panel-surface]')
+    await expect.poll(() => surfaces.evaluateAll(groups => groups.map(group => group.getAttribute('data-panel-group'))))
+      .toEqual(['session', 'activity', 'project'])
+    expect(await surfaces.evaluateAll(groups => groups.slice(1).map((group, i) =>
+      group.getBoundingClientRect().top - groups[i]!.getBoundingClientRect().bottom))).toEqual([8, 8])
+    expect(await panel.locator('[data-session-panel-section]:visible h3').evaluateAll(headings =>
+      headings.map(heading => heading.getBoundingClientRect().height))).toEqual([28, 28, 28])
+
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    const symbol = head('subagents').locator('[data-panel-symbol]')
+    const icons = () => symbol.evaluate(mark => [...mark.children].map(icon => getComputedStyle(icon).opacity))
+    await page.mouse.move(5, 5)
+    await expect.poll(icons).toEqual(['1', '0'])
+    const restingBox = await symbol.boundingBox()
+    await head('subagents').hover()
+    await expect.poll(icons).toEqual(['0', '1'])
+    expect(await symbol.boundingBox()).toEqual(restingBox)
+    await page.mouse.move(5, 5)
+    await expect.poll(icons).toEqual(['1', '0'])
+
+    const stagger = () => surfaces.evaluateAll(groups => groups.map(group =>
+      group.getAnimations()[0]?.effect?.getTiming().delay))
+    await panel.locator('h2 button').press('Escape')
+    expect(await stagger()).toEqual([70, 35, 0])
+    expect(await panel.getAttribute('inert')).toBe('')
+    expect(await page.locator('[data-session-panel-toggle]').evaluate(toggle => document.activeElement === toggle)).toBe(true)
+    await shows(page, 'capsule')
+    await page.locator('[data-session-panel-capsule]').click()
+    expect(await stagger()).toEqual([0, 35, 70])
+    await shows(page, 'docked')
+    const settled = () => surfaces.evaluateAll(groups => groups.length === 3 && groups.every(group => group.getAnimations().length === 0))
+    await expect.poll(settled).toBe(true)
 
     const toggle = page.locator('[data-session-panel-toggle]')
+    const instance = await panel.elementHandle()
+    if (!instance) throw new Error('Missing overview before reversing its exit')
+    try {
+      await toggle.click()
+      expect(await panel.getAttribute('inert')).toBe('')
+      await toggle.click()
+      await expect.poll(settled).toBe(true)
+      expect(await instance.evaluate(node => node.isConnected && !node.hasAttribute('inert'))).toBe(true)
+    } finally {
+      await instance.dispose()
+    }
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+
     await toggle.click()
     await shows(page, null)
     const dot = toggle.locator('[data-jobs-running]')
@@ -361,8 +403,7 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     await shows(page, 'docked')
     expect(await dot.count()).toBe(0)
 
-    // At rest the handle does not show and takes no room: the title's trailing count runs to the row's 6px padding.
-    // Over the title row the handle shows on the rows' More column in place of the count, which keeps its box.
+    // The handle gets its own column so hovering cannot hide a warning or move a count.
     await page.mouse.move(5, 5)
     const handle = (id: string) => head(id).evaluate((element) => {
       const mark = element.querySelector<HTMLElement>('[data-session-panel-grip]')!
@@ -379,14 +420,14 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
         shown: getComputedStyle(trailing).visibility === 'visible',
       }
     })
-    const resting = { cursor: 'grab', size: [24, 24], center: 14, trailing: '1 external', trailingEnd: 6 }
+    const resting = { cursor: 'grab', size: [24, 24], center: 14, trailing: '1 external', trailingEnd: 30 }
     expect(await handle('subagents')).toEqual({ ...resting, opacity: '0', shown: true })
     await head('subagents').hover()
     await expect.poll(async () => (await handle('subagents')).opacity).toBe('1')
-    expect(await handle('subagents')).toEqual({ ...resting, opacity: '1', shown: false })
+    expect(await handle('subagents')).toEqual({ ...resting, opacity: '1', shown: true })
     expect(await head('background-jobs').locator('[data-session-panel-grip]').evaluate(element => getComputedStyle(element).opacity)).toBe('0')
     await head('background-jobs').hover()
-    expect(await handle('background-jobs')).toMatchObject({ cursor: 'grab', opacity: '1', shown: false })
+    expect(await handle('background-jobs')).toMatchObject({ cursor: 'grab', opacity: '1', shown: true })
     // Environment does not move: its title row is no drag source and has no handle.
     expect(await head('environment').evaluate(element => ({
       draggable: (element as HTMLElement).draggable,
@@ -443,10 +484,16 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     await showSessionPanel(page)
     await shows(page, 'docked')
     await expect.poll(order, { timeout: 20_000 }).toEqual(['background-jobs', 'subagents', 'environment'])
-    // The arrow keys move nothing: only a drag reorders.
+    // Plain arrows leave the order alone. Alt+Arrow moves the focused section.
     await head('background-jobs').click()
     await page.keyboard.press('ArrowDown')
     expect(await order()).toEqual(['background-jobs', 'subagents', 'environment'])
+    await head('background-jobs').locator('[data-session-panel-grip]').press('Alt+ArrowDown')
+    await expect.poll(order).toEqual(['subagents', 'background-jobs', 'environment'])
+    await page.keyboard.press('Escape')
+    await shows(page, 'capsule')
+    expect(await toggle.evaluate(element => element === document.activeElement)).toBe(true)
+    await showSessionPanel(page)
     expect(tripwire.pageErrors).toEqual([])
   })
 

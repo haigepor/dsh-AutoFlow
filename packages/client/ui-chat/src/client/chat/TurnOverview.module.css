@@ -1,20 +1,22 @@
 .overview {
   --phase-color: var(--dsw-alias-label-secondary);
-  padding-block: 4px;
+  padding-block: 0;
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxs-12);
   font-variant-numeric: tabular-nums;
 }
 
+/* One flat line of facts, the way a session header names them: the phase and
+   its duration on the left, the tool count pushed to the end, hairlines
+   between them. No band fill: the overview card already groups them. */
 .metrics {
   display: flex;
   align-items: center;
-  justify-content: space-evenly;
-  min-height: 34px;
-  gap: 4px;
-  padding-inline: 4px;
+  justify-content: flex-start;
+  min-height: 28px;
+  gap: 8px;
+  padding-inline: 6px;
   border-radius: var(--dsw-radius-sm);
-  background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
   white-space: nowrap;
 }
 
@@ -39,15 +41,16 @@
 .duration {
   flex: none;
   padding-inline: 7px;
-  border-inline-start: 1px solid var(--dsw-alias-border-l2);
+  border-inline-start: 0.5px solid var(--dsw-alias-border-l2);
   line-height: 14px;
 }
 
-.duration:not(:last-child) { border-inline-end: 1px solid var(--dsw-alias-border-l2); }
+.duration:not(:last-child) { border-inline-end: 0.5px solid var(--dsw-alias-border-l2); }
 .duration > svg, .calls > svg { color: var(--dsw-alias-label-tertiary); }
 .calls {
   display: inline-grid;
   grid-template-columns: auto minmax(0, 1fr);
+  margin-inline-start: auto;
   min-width: 0;
 }
 
@@ -60,4 +63,4 @@
 /* Keep the translated text available to assistive technology and ResizeObserver. */
 .callLabel[data-compact] { opacity: 0; }
 .count { user-select: none; }
-.agents { margin: 6px 6px 0; }
+.agents { margin: 2px 6px 0; }
