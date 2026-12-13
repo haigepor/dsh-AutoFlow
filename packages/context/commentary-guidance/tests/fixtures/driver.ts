@@ -15,12 +15,16 @@ try {
   const entry = [...ctx.loader.entries()].find(candidate => candidate.options.id === 'commentary-guidance')
   if (entry?.fiber === undefined) throw new Error('shipped profile did not mount commentary guidance')
   const fiber = entry.fiber
+  await writeFile('progress.txt', 'Ready for verification.', 'utf8')
   const outputs: string[] = []
   const snapshots: string[] = []
+  const trace: string[] = []
   const turn = async () => {
     const result = await runFixtureTurn(ctx, {
       task: 'report current commentary state',
       onEvent: (_sessionId, event) => {
+        if (event.type === 'tool/result') trace.push(event.data.message.isError ? 'failed' : 'read')
+        if (event.type === 'user/message' && event.data.source.kind === 'commentary-guidance') trace.push('quiet')
         if (event.type !== 'user/message' || event.data.source.kind !== 'runtime-context') return
         snapshots.push(event.data.content.filter(block => block.type === 'text').map(block => block.text).join('\n'))
       },
@@ -42,6 +46,7 @@ try {
   const removed = !(await ctx.systemPrompt.assemble()).contexts.some(context => context.name === 'commentary-guidance')
   await writeFile('commentary-report.json', JSON.stringify({
     outputs,
+    trace,
     snapshotStates: snapshots.map(text => text.includes('# Responsiveness')),
     sameFiber: entry.fiber === fiber,
     removed,

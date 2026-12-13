@@ -19,7 +19,7 @@ import type { PreStepDecision } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
-import { cadenceProjection, quietWindowOpen } from './cadence.ts'
+import { cadenceProjection, PROGRESS_SECTION, progressDue, quietWindowOpen } from './cadence.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -45,69 +45,31 @@ export const COMMENTARY_DETAILS: readonly CommentaryDetail[] = ['concise', 'stan
  * the opening note carries before work starts.
  */
 const OPENING: Record<CommentaryDetail, string> = {
-  concise: '收到用户的新消息、提问或追问时，在发起第一次工具调用之前先输出一句简短可见的文字回应（已知的先答，要查或要做的先说清接下来做什么），再调用工具；之后只在阶段变化时补一句——计划变了、结果推翻了做法、遇到阻碍，或长任务需要一行进度；连续同类命令不再逐条播报，能并行的命令放进同一步一次说清；工具结果之后只说它对计划的影响，不重述已经打印出来的内容；最终回复仍收束为结论与必要依据；不阻塞当前工作的消息，答完继续推进，不要直接停下。',
-  standard: '收到用户的新消息、提问或追问时，先用一两句话开场：已经知道什么、接下来要查或要做什么、这一步做完能判断出什么，然后才调用工具。多步执行期间只在阶段变化时补一句——计划变了、结果推翻了做法、遇到阻碍，或长任务需要一行进度——并说清这一步改变了什么判断。连续同类命令不再逐条播报，能并行的调用放进同一步一次说清；工具结果之后只说它对计划的影响，不复述已经打印出来的内容。最终回复仍收束为结论与必要依据；不阻塞当前工作的消息，答完继续推进，不要直接停下。',
-  detailed: '收到用户的新消息、提问或追问时，先用一小段话交代这轮的做法：目标是什么、打算怎么查或怎么做、做到什么程度算完成，步骤多时用两三条要点列出，然后再调用工具。多步执行期间在每个阶段边界补一句，说清三件事：这一步得到了什么、它让计划发生了什么变化、下一步做什么；遇到阻碍时说明卡在哪里、准备换哪条路。连续同类命令不再逐条播报，能并行的调用放进同一步一次说清；工具结果之后只说它对计划的影响，不复述已经打印出来的内容。阶段说明保持紧凑，长任务每完成一个子目标更新一次进度。最终回复仍收束为结论与必要依据；不阻塞当前工作的消息，答完继续推进，不要直接停下。',
+  concise: '收到用户的新消息、提问或追问时，在发起第一次工具调用之前先输出一句简短可见的文字回应，说明要做什么。',
+  standard: '收到用户的新消息、提问或追问时，先用一两句话开场，说明目标和准备怎么验证，再调用工具。',
+  detailed: '收到用户的新消息、提问或追问时，先用一小段话交代这轮的做法，说明目标、关键步骤和验收方式，再调用工具。',
 }
 
-/** The length rule the shared block states for each tier. */
-const LENGTH_RULE: Record<CommentaryDetail, string> = {
-  concise: '- **Keep it short and light**: one or two sentences, 8-12 words for a progress line; a small touch of personality belongs here, never in the substance.',
-  standard: '- **Keep it short and useful**: one or two sentences that name what was found and what it changes; a small touch of personality belongs here, never in the substance.',
-  detailed: '- **Stay compact but complete**: a short paragraph, or two or three bullets; every line adds a fact, a decision, or a next action.',
-}
-
-/** Rules only the richer tiers carry. */
-const EXTRA_RULES: Record<CommentaryDetail, readonly string[]> = {
-  concise: [],
-  standard: [
-    '- **Name what the step decides**: say which question this step settles, so the note carries a fact instead of motion.',
-  ],
-  detailed: [
-    '- **Open with the approach**: state the goal, the method, and the finish line; list two or three steps when the turn has that many.',
-    '- **Close each phase with the decision**: what the result settles, what it rules out, and what runs next.',
-    '- **Update on subgoals**: in a long run, one line per completed subgoal, including the ones that turned out unnecessary.',
-  ],
-}
-
-/**
- * The detailed elaboration: one note per phase rather than per command, the
- * batching that lets one note cover several calls, what a note says after a
- * result, and the progress cadence for long work.
- * @param detail - the selected tier, which sets the length rule.
- * @returns the shared Responsiveness block.
- */
-function responsiveness(detail: CommentaryDetail): string {
+/** All detail levels use the same criteria for interrupting work with an update. */
+function responsiveness(): string {
   return [
     '# Responsiveness',
     '',
     '## When to speak',
     '',
-    'A turn speaks once before its first tool call, then only at a phase boundary: the plan changed, a result invalidated the approach, a blocker appeared, or a long run needs one progress line.',
+    'Only a real user request starts an opening note. Tool results, background notifications and system reminders are not new requests. Answer a direct follow-up promptly, then resume unfinished work.',
     '',
-    '- **Do not narrate every command**: a run of related commands gets one sentence for the run, never one sentence per command.',
-    '- **Group related actions into one step**: several tool calls in the same step share one note, so batch commands that belong together instead of serializing them.',
-    '- **Report the consequence, not the output**: after a result, say what it changes for the plan; the transcript already shows what the tool printed.',
-    '- **Stay quiet on the obvious**: a single read, a retry of the same command, or a repeated pattern needs no new sentence.',
-    LENGTH_RULE[detail],
-    ...EXTRA_RULES[detail],
-    '',
-    '**Examples (phase boundaries, not every command):**',
-    '',
-    '- "Found the entry point; next I will trace where the config is read."',
-    '- "That route rejects the request without a token, so I am switching to the login flow."',
-    '- "Both builds are downloaded; comparing their protocols next."',
+    '- **Do not narrate every command**. While working, default to tool calls alone. Batch independent actions. Keep routine reads, edits, retries, checks and intermediate findings silent.',
+    '- Interrupt immediately for a blocker that needs user action or a material change to the agreed plan. State the impact and the decision needed.',
     '',
     '# Work plan',
     '',
-    'For three or more distinct milestones, use todo_write when available. Create a short plan before substantive work, with one item in progress. Update it as each milestone starts or finishes, including verification. Keep blocked items open and explain the blocker. Skip plans for simple questions and routine commands.',
-    'Give the user one sentence about the approach. Do not duplicate the checklist in chat. If the tool is unavailable, give a short plain-language plan.',
+    'For three or more distinct milestones, use todo_write when available. Keep one item active and update the plan as milestones finish. Leave blocked items open. Do not repeat the checklist or announce each status change in chat.',
     '',
     '# Sharing progress updates',
     '',
-    'Let a batch of related operations finish before reporting. After roughly a minute of work, give one short update only if there is a useful result. Combine small findings into one phase update. Report a blocker that requires user input immediately. Never delay the final answer.',
-    '',
-    'The opening note covers the planned work. Do not repeat it before a long command or announce each retry.',
+    'Let a batch of related operations finish before reporting. Time alone never warrants a message. Follow the current request’s reminder only. At a progress checkpoint, give one concrete finding or remaining uncertainty before continuing. Otherwise speak only if a verified result changes what the user should expect. Combine findings into one short sentence in the user’s language.',
+    'Skip routine transitions, upcoming commands, still-working messages and updates that would repeat the final answer. Never delay the final answer.',
   ].join('\n')
 }
 
@@ -129,7 +91,7 @@ const FINAL_ANSWER = [
  * @returns the tier's opening rule, the shared Responsiveness block, and the closing summary.
  */
 export function composeGuidance(detail: CommentaryDetail): string {
-  return `${OPENING[detail]}\n\n${responsiveness(detail)}\n\n${FINAL_ANSWER}`
+  return `${OPENING[detail]}\n\n${responsiveness()}\n\n${FINAL_ANSWER}`
 }
 
 /**
@@ -137,10 +99,12 @@ export function composeGuidance(detail: CommentaryDetail): string {
  * rule where the model reads it last, and names the exchange the rule buys:
  * silent tool calls now, one note once several results are in.
  */
-const QUIET_REMINDER = 'You recently sent a progress note. If more work remains, call the tools directly without new progress text. Batch related checks and retries. If you need user input or the task is complete, ask or give the final answer now.'
+const QUIET_REMINDER = '仅本次请求有效。继续执行时直接调用工具，省略进度文字、结果复述和下一步预告。遇到需要用户决定的阻塞、原方案必须改变或用户直接提问时，立即简短说明。任务已完成时直接给出最终答复。'
 
 /** Stable section name carried by the reminder's source record. */
 const QUIET_SECTION = 'quiet-window'
+
+const PROGRESS_REMINDER = '仅本次请求有效。若还需继续调用工具，先用用户的语言写一句简短的阶段进展，说明已确认的结果和剩余问题。尚未确认时，说清已排除什么或仍在等待哪项验证。不要编造结果、重复上次说明或罗列命令。如果任务已结束，直接给出最终答复。'
 
 /** Settings-backed switches for the shipped paragraph and its quiet window. */
 export interface Config {
@@ -154,6 +118,12 @@ export interface Config {
    * ask for input or finish the turn.
    */
   quietSteps: Volatile<number>
+  /** Minimum number of completed tool results between routine updates. */
+  minResults: Volatile<number>
+  /** Minimum elapsed seconds for routine updates. */
+  minSeconds: Volatile<number>
+  /** Allow slow operations to report a useful result despite a low call count. */
+  longWaitSeconds: Volatile<number>
   /** How much the opening note says; `standard` is the shipped default. */
   detail: Volatile<CommentaryDetail>
 }
@@ -162,6 +132,9 @@ export interface Config {
 export const Config = z.object({
   enabled: z.boolean().default(true).volatile(),
   quietSteps: z.number().step(1).min(1).default(4).volatile(),
+  minResults: z.number().step(1).min(1).default(8).volatile(),
+  minSeconds: z.number().step(1).min(1).default(90).volatile(),
+  longWaitSeconds: z.number().step(1).min(1).default(180).volatile(),
   detail: z.union(['concise', 'standard', 'detailed'] as const).default('standard').volatile(),
 })
 
@@ -192,14 +165,25 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   ): Promise<PreStepDecision> => {
     const decision = await next()
     if (!config.enabled.get() || decision.kind === 'reject' || signal.aborted) return decision
-    if (!quietWindowOpen(cadence.stateOf(agent.session), turn, step, config.quietSteps.get())) return decision
+    if (decision.messages.some(message => message.source.kind === 'user')) return decision
+    const state = cadence.stateOf(agent.session)
+    const longWaitSeconds = config.longWaitSeconds.get()
+    const due = progressDue(state, turn, longWaitSeconds)
+    if (!due && !quietWindowOpen(state, turn, step, {
+      quietSteps: config.quietSteps.get(),
+      minResults: config.minResults.get(),
+      minSeconds: config.minSeconds.get(),
+      longWaitSeconds,
+    })) return decision
+    const text = due ? PROGRESS_REMINDER : QUIET_REMINDER
+    const section = due ? PROGRESS_SECTION : QUIET_SECTION
     return {
       ...decision,
       messages: [
         ...decision.messages,
         createUserMessage({
-          content: [{ type: 'text', text: `<system-reminder>\n${QUIET_REMINDER}\n</system-reminder>` }],
-          source: { kind: name, form: 'snapshot', sections: [{ name: QUIET_SECTION, text: QUIET_REMINDER }] },
+          content: [{ type: 'text', text: `<system-reminder>\n${text}\n</system-reminder>` }],
+          source: { kind: name, form: 'snapshot', sections: [{ name: section, text }] },
         }),
       ],
     }

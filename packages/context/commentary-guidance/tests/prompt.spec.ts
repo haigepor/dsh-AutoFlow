@@ -65,7 +65,13 @@ describe('commentary guidance', () => {
   ] as const)('renders the %s closing tier', async (detail, marker) => {
     ctx = await mount({ detail })
 
-    expect(await guidanceText(ctx)).toContain(marker)
+    const guidance = await guidanceText(ctx)
+    expect(guidance).toContain(marker)
+    expect(guidance).toContain('Time alone never warrants a message')
+    expect(guidance).toContain('Only a real user request starts an opening note')
+    expect(guidance).toContain('Interrupt immediately for a blocker')
+    expect(guidance).toContain('At a progress checkpoint')
+    expect(guidance).not.toMatch(/roughly a minute|per completed subgoal|每完成一个子目标/)
   })
 
   it('defaults to the standard closing tier', async () => {

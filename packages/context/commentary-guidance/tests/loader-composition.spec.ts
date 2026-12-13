@@ -21,8 +21,9 @@ describe('commentary guidance in the shipped headless profile', () => {
       inspect: async (cwd) => {
         const report: unknown = JSON.parse(await readFile(join(cwd, 'commentary-report.json'), 'utf8'))
         expect(report).toEqual({
+          trace: ['read', 'quiet'],
           outputs: [
-            'guidance standard',
+            'quiet after tools',
             'guidance standard',
             'guidance disabled',
             'guidance standard',

@@ -1,12 +1,5 @@
 /**
- * Which step of the current turn last carried written prose.
- *
- * The guidance paragraph alone cannot hold a model to one note per phase: every
- * step is its own request, and a narrated step leaves the next request free to
- * narrate again. This projection answers the one question the quiet window
- * needs — when did the model last write something — from the Session log, so a
- * resumed turn reaches the same decision as a live one.
- *
+ * Track completed work since the last visible update using recorded event times.
  * @module @deepseek-ai/dsh-commentary-guidance/cadence
  */
 
@@ -16,11 +9,18 @@ import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 /** Projection key carrying the cadence state. */
 export const CADENCE_PROJECTION = 'commentaryCadence'
 
+/** Section identity recorded when a long task needs a progress checkpoint. */
+export const PROGRESS_SECTION = 'progress-checkpoint'
+
 const cadenceSchema = z.object({
   /** Turn the recorded step belongs to. */
   turn: z.number(),
   /** Last step of that turn whose assistant message contained prose, or null. */
   narratedStep: z.number().nullable(),
+  narratedAt: z.number(),
+  results: z.number(),
+  elapsedMs: z.number(),
+  requestedAtMs: z.number(),
 })
 
 /** Folded cadence state. */
@@ -43,33 +43,66 @@ function hasProse(message: { content: readonly { type: string; text?: string }[]
  */
 export const cadenceProjection = {
   key: CADENCE_PROJECTION,
-  stateVersion: 1,
+  stateVersion: 2,
   stateSchema: cadenceSchema,
-  init: () => ({ turn: 0, narratedStep: null }),
+  init: () => ({ turn: 0, narratedStep: null, narratedAt: 0, results: 0, elapsedMs: 0, requestedAtMs: 0 }),
   apply: (state, event) => {
+    if (event.type === 'step/start' && event.data.turn !== state.turn) {
+      return { turn: event.data.turn, narratedStep: null, narratedAt: event.time, results: 0, elapsedMs: 0, requestedAtMs: 0 }
+    }
+    if (event.type === 'user/message') {
+      const source = event.data.source
+      if (source.kind === 'commentary-guidance' && source.form === 'snapshot'
+        && source.sections.some(section => section.name === PROGRESS_SECTION)) {
+        return { ...state, requestedAtMs: state.elapsedMs }
+      }
+      return state
+    }
+    if (event.type === 'tool/result' && event.data.turn === state.turn) {
+      return {
+        ...state,
+        results: state.results + 1,
+        elapsedMs: Math.max(state.elapsedMs, event.time - state.narratedAt),
+      }
+    }
     if (event.type !== 'assistant/message') return state
     const { turn, step, message } = event.data
-    const narrated = hasProse(message) ? step : null
-    if (turn !== state.turn) return { turn, narratedStep: narrated }
-    return narrated === null ? state : { ...state, narratedStep: narrated }
+    if (hasProse(message)) return { turn, narratedStep: step, narratedAt: event.time, results: 0, elapsedMs: 0, requestedAtMs: 0 }
+    return turn === state.turn ? state : { turn, narratedStep: null, narratedAt: 0, results: 0, elapsedMs: 0, requestedAtMs: 0 }
   },
 } satisfies ProjectionDefinition<typeof CADENCE_PROJECTION, CadenceState>
 
 /**
- * Whether the step about to run still sits inside the window that follows a
- * written note.
- *
- * The window is `(narratedStep, narratedStep + quietSteps]`: the step after a
- * note runs silent, and speech resumes once the window closes, which is the
- * point where several results can be summarized together.
- * @param state - folded cadence state for the Session.
- * @param turn - turn the coming step belongs to.
- * @param step - ordinal of the coming step.
- * @param quietSteps - how many steps after a note stay silent.
- * @returns true when this step must ask for no new prose.
+ * Only ask again after another full interval of recorded work, even if the
+ * model ignored the previous request. A fresh note starts a new interval.
+ * @param state - progress and reminder positions from recorded events.
+ * @param turn - upcoming turn number.
+ * @param seconds - maximum interval of silent tool work.
+ * @returns whether the next request should ask for a progress sentence.
  */
-export function quietWindowOpen(state: CadenceState, turn: number, step: number, quietSteps: number): boolean {
-  if (state.narratedStep === null || state.turn !== turn) return false
-  const gap = step - state.narratedStep
-  return gap > 0 && gap <= quietSteps
+export function progressDue(state: CadenceState, turn: number, seconds: number): boolean {
+  return state.turn === turn && state.results > 0 && state.elapsedMs - state.requestedAtMs >= seconds * 1000
+}
+
+/** Minimum work before an optional routine update and the allowance for slow operations. */
+interface CadenceLimits {
+  quietSteps: number
+  minResults: number
+  minSeconds: number
+  longWaitSeconds: number
+}
+
+/**
+ * Decide whether to request tool-only output during routine work.
+ * @param state - folded history through the preceding step.
+ * @param turn - turn about to run.
+ * @param step - upcoming step ordinal.
+ * @param limits - deployment settings for batching and slow operations.
+ * @returns whether to attach a reminder, without constraining questions or final replies.
+ */
+export function quietWindowOpen(state: CadenceState, turn: number, step: number, limits: CadenceLimits): boolean {
+  if (state.narratedStep === null || state.turn !== turn || step <= state.narratedStep) return false
+  if (state.elapsedMs >= limits.longWaitSeconds * 1000) return false
+  return step - state.narratedStep <= limits.quietSteps
+    || state.results < limits.minResults || state.elapsedMs < limits.minSeconds * 1000
 }

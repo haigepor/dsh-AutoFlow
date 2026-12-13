@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Agents in this deployment open each reply with a visible note before the first tool call, keep later notes to key steps during multi-step work, and close with a structured summary instead of a process recap. The opening note has three tiers — concise (one line), standard (what is known, what comes next, what the step decides), and detailed (the turn's approach before work starts) — selected in Settings and shipped as `standard`. The same context carries a work plan ordered P0/P1/P2 by what blocks the result, the progress cadence for long tasks, and the closing format: outcome with its evidence, the decisions that governed it and the cost each accepts, changes by `path:line`, verification separated from what was deliberately skipped, gaps marked as ours or pre-existing, and claims held to the scope the evidence covers. A note then opens a quiet window, and the next `quietSteps` requests carry a reminder to call tools silently so several results accumulate before the model speaks again. One Settings switch controls the text, backed by this entry's volatile `enabled`.
+Agents open a tool-using turn with a brief plan. The opening detail setting changes the length of this note. All tiers ask for quiet routine work, prompt questions when a decision is needed, and a final answer as soon as the work is complete.
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ Agents in this deployment open each reply with a visible note before the first t
   name: '@deepseek-ai/dsh-commentary-guidance'
 ```
 
-`enabled` defaults to true. Settings → General → "Say what comes next" flips it; "Opening note detail" chooses the tier; both writes land in the profile patch and update the live value without remounting the entry. `quietSteps` defaults to 4. After a note, the next four steps request quiet tool use. The model can still ask for input or deliver the final answer.
+Settings → General controls the opening note (enabled by default) and its detail (standard by default). The profile also accepts `quietSteps` (4), `minResults` (8), `minSeconds` (90) and `longWaitSeconds` (180). After a note, routine updates wait until the first four steps have passed and eight tool results span at least 90 seconds since the note. After three minutes of silent work, the next request following a tool result asks for one verified finding or remaining uncertainty. A final answer takes priority. The request repeats at most once per interval, even if the model ignores it.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
@@ -38,7 +38,7 @@ The plugin registers a required runtime context named `commentary-guidance` at t
 
 `required: true` keeps it when a composition disables optional runtime context. The registration is a Cordis effect and disappears when its plugin unloads. Turning the switch off keeps the registration and returns empty text on the next request.
 
-The quiet window needs a decision the paragraph cannot make per request. A `commentaryCadence` Session projection records the last step of the current turn whose assistant message carried prose; `agent/pre-step` compares the coming step against it and, inside `(narratedStep, narratedStep + quietSteps]`, appends one `<system-reminder>` asking for silence. The answer comes from the Session log, so a resumed turn decides the same way, and the reminder is saved with its own message source.
+The `commentaryCadence` projection tracks the last written step, its timestamp, completed tool results and elapsed time through the last result and the last progress request. It rebuilds those facts from recorded events on recovery. At `agent/pre-step`, a quiet request carries a logged `<system-reminder>` for that request only. A new user message takes priority.
 
 <a id="model-experience"></a>
 ## Model Experience
@@ -47,17 +47,17 @@ The quiet window needs a decision the paragraph cannot make per request. A `comm
 
 #### What the model sees
 
-Each Session carries one additional sourced user-role context. It opens with the compact rule below and continues with the Responsiveness block: one note when a turn starts work and again only at a phase boundary, no per-command narration, related calls batched into one step so a single note covers them, consequences rather than tool output, and one progress line per minute of long work. The full text lives in [the plugin entry](src/index.ts). It enters durable request history when its text changes, including the first request and the next request after a switch flip. Stable text does not repeat on every turn. This guidance asks the model to describe its next phase before tools and carry the result in its final answer; it does not enforce model behavior.
+The [guidance](src/index.ts) distinguishes user requests from tool results and reminders. It asks the model to batch routine operations and report only information that affects the expected outcome. Questions, material changes of plan and final answers can interrupt the quiet period. The model controls its output.
 
 ##### Shared guidance
 
 ```markdown
-收到用户的新消息、提问或追问时，在发起第一次工具调用之前先输出简短可见文字回应（已知的先答，需要查或做的用一句 commentary 说清接下来要做什么），再调用工具；多步执行期间只在关键步骤之间穿插简短 commentary（交代阶段结果或下一步），不必每次工具调用都写，最终回复仍收束为结论与必要依据；不阻塞当前工作的消息，答完继续推进，不要直接停下。
+收到用户的新消息、提问或追问时，先用一两句话开场，说明目标和准备怎么验证，再调用工具。
 ```
 
 #### Token effect
 
-One context containing the Chinese rule and English Responsiveness block, delivered when its text changes rather than per turn. The full UTF-8 text is roughly 4.2 KB before its runtime-context frame; token count depends on the model tokenizer. A quiet-window step adds one short `<system-reminder>` message and nothing else.
+Runtime context is sent when its text changes. During quiet steps, a short reminder is added to each request. Token count depends on the model tokenizer.
 
 #### KV Cache effect
 
