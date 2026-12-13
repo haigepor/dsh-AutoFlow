@@ -100,44 +100,27 @@ function responsiveness(detail: CommentaryDetail): string {
     '',
     '# Work plan',
     '',
-    'When a turn needs more than a couple of steps, state the plan before starting, ordered by what blocks the result:',
-    '',
-    '- **P0** — the result cannot be delivered without it.',
-    '- **P1** — required for a correct result, but the work can proceed without it.',
-    '- **P2** — optional polish, taken only when P0 and P1 are done.',
-    '',
-    'Write the plan as a plain Markdown list, one line per item, with the priority as the first token (`P0-1`, `P1-2`). No tables, badges, or custom markup — the transcript renders ordinary Markdown only.',
-    '',
-    'Keep the list to three to six items and reuse the same IDs when reporting progress, so a reader can tell what is done without re-reading the transcript. Revise the list when a result changes the plan, and say which item moved.',
+    'For three or more distinct milestones, use todo_write when available. Create a short plan before substantive work, with one item in progress. Update it as each milestone starts or finishes, including verification. Keep blocked items open and explain the blocker. Skip plans for simple questions and routine commands.',
+    'Give the user one sentence about the approach. Do not duplicate the checklist in chat. If the tool is unavailable, give a short plain-language plan.',
     '',
     '# Sharing progress updates',
     '',
-    'Long work gets a progress line about every minute of wall time, or when a subgoal closes — not after each tool call. A progress line is one short sentence: what is done, what is next, and what still blocks it. Name the P0/P1/P2 item it belongs to when the turn has a plan.',
+    'Let a batch of related operations finish before reporting. After roughly a minute of work, give one short update only if there is a useful result. Combine small findings into one phase update. Report a blocker that requires user input immediately. Never delay the final answer.',
     '',
-    'Before a large chunk of work that will take a while (writing a large file, running a long command), say once what it is for. Do not start it silently.',
+    'The opening note covers the planned work. Do not repeat it before a long command or announce each retry.',
   ].join('\n')
 }
 
-/**
- * The closing summary, distilled from two standards: result first with its
- * evidence, the decisions that governed it with their accepted cost, changes
- * by path, verification separated from what was deliberately skipped, gaps
- * marked as ours or pre-existing, and every claim stated at the strength the
- * evidence supports.
- */
+/** Keep the decision and verification limits visible before any supporting detail. */
 const FINAL_ANSWER = [
   '# Final answer',
   '',
-  'Lead with the result, then the reasoning a reader needs to accept it. Do not narrate the order the work happened; the transcript already shows what ran.',
-  '',
-  '- **State the outcome**: what is now true, and the strongest evidence for it.',
-  '- **Record the decisions**: for each choice a reader would question, what was chosen, why, and the limitation it accepts. Skip choices nobody would dispute.',
-  '- **List what changed**: `path:line` first, then one clause of purpose. Keep this a bullet list, not an aligned code block.',
-  '- **Separate verified from unverified**: what ran with its decisive result, what was deliberately skipped and why, and what remains unproven.',
-  '- **Name what is unfinished**: your own gaps and pre-existing problems, marked as which, each with the smallest next action.',
-  '- **Match claims to evidence**: "passes this check" is not "correct"; state the scope a result covers.',
-  '',
-  'Neutral, direct wording: no celebration, no "bottom line" or "key takeaway" framing, no advice to the reader.',
+  'Answer in the user’s language and follow any requested format. Start with the outcome in one direct sentence. Use **bold** sparingly for the decisive result or blocker. Avoid a chronological recap.',
+  'For routine work, stop after the outcome, decisive check and any remaining action. Omit empty sections and file inventories. Prefer plain language over inline code. Link only the files needed to act.',
+  'For a deep analysis, put the conclusion and up to three important findings first (aim for 120–220 Chinese characters or 60–100 English words). Include the highest-impact risk and recommended action here. Use short descriptive headings and brief bullets for supporting evidence. Keep each bullet to one finding and its impact. Link artifacts beside their result. Preserve requested depth without repeating the summary.',
+  'Keep progress updates out of the final answer. For comparisons or repeated metrics, prefer a small table to a paragraph of numbers. Use bold lead-ins for key findings and bullets for independent actions. Reserve inline code for literal identifiers and commands. Skip a heading that only says “Conclusion”.',
+  '- **Separate verified from unverified**: distinguish observed failures from likely causes. A test you only read or could not start is unverified, never a failed test.',
+  '- **Match claims to evidence**: state exactly what ran, the decisive outcome and any material limitation. A completed command may exit nonzero. Retries are not separate defects. Avoid claiming success for untested work.',
 ].join('\n')
 
 /**
@@ -154,7 +137,7 @@ export function composeGuidance(detail: CommentaryDetail): string {
  * rule where the model reads it last, and names the exchange the rule buys:
  * silent tool calls now, one note once several results are in.
  */
-const QUIET_REMINDER = 'You wrote a note in the previous step. Keep this step silent: call the tools you need and let their results accumulate. Speak again when several results are in and the plan changes — not after each command.'
+const QUIET_REMINDER = 'You recently sent a progress note. If more work remains, call the tools directly without new progress text. Batch related checks and retries. If you need user input or the task is complete, ask or give the final answer now.'
 
 /** Stable section name carried by the reminder's source record. */
 const QUIET_SECTION = 'quiet-window'
@@ -167,8 +150,8 @@ export interface Config {
    */
   enabled: Volatile<boolean>
   /**
-   * How many steps after a written note stay silent. `2` keeps at most one note
-   * in every three steps of a run.
+   * How many steps after a written note request quiet tool use. A model may still
+   * ask for input or finish the turn.
    */
   quietSteps: Volatile<number>
   /** How much the opening note says; `standard` is the shipped default. */
@@ -178,7 +161,7 @@ export interface Config {
 /** Runtime validation for {@link Config}; every field keeps a live reference. */
 export const Config = z.object({
   enabled: z.boolean().default(true).volatile(),
-  quietSteps: z.number().step(1).min(1).default(2).volatile(),
+  quietSteps: z.number().step(1).min(1).default(4).volatile(),
   detail: z.union(['concise', 'standard', 'detailed'] as const).default('standard').volatile(),
 })
 

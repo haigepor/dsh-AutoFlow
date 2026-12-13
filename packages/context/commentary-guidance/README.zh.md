@@ -29,7 +29,7 @@ kind: "package-reference"
   name: '@deepseek-ai/dsh-commentary-guidance'
 ```
 
-`enabled` 默认 true。设置 → 通用 → 「开场说明」可以关掉；「开场说明详略」选择档位；两处写入都落在档案补丁里，并更新实时值，不重新挂载条目。`quietSteps` 默认 2：说完一段后两步保持安静，之后才允许再开口。
+`enabled` 默认 true。设置 → 通用 → 「开场说明」可以关掉；「开场说明详略」选择档位；两处写入都落在档案补丁里，并更新实时值，不重新挂载条目。`quietSteps` 默认为 4。每次说明进度后，接下来四步提示模型直接调用工具，仍可及时提问或给出最终回答。
 
 <a id="understand-the-implementation"></a>
 ## 实现说明

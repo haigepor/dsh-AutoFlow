@@ -29,7 +29,7 @@ Agents in this deployment open each reply with a visible note before the first t
   name: '@deepseek-ai/dsh-commentary-guidance'
 ```
 
-`enabled` defaults to true. Settings → General → "Say what comes next" flips it; "Opening note detail" chooses the tier; both writes land in the profile patch and update the live value without remounting the entry. `quietSteps` defaults to 2, so a note is followed by two silent steps before speech is allowed again.
+`enabled` defaults to true. Settings → General → "Say what comes next" flips it; "Opening note detail" chooses the tier; both writes land in the profile patch and update the live value without remounting the entry. `quietSteps` defaults to 4. After a note, the next four steps request quiet tool use. The model can still ask for input or deliver the final answer.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
