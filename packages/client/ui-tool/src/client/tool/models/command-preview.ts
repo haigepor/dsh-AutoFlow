@@ -5,6 +5,7 @@ import type { TerminalCardModel } from './terminal-card-model.ts'
 const SENSITIVE = /(?:token|password|passwd|authorization|api[_-]?key|secret|credential|bearer\s|:\/\/[^/\s]+@)/i
 
 /**
+ * Use the tool description when a command cannot be shown safely.
  * @param terminal - the parsed terminal event.
  * @param fallback - short tool description when command text is unavailable or sensitive.
  * @returns the first bounded line of shell input, never the output.

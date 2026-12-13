@@ -27,7 +27,7 @@ function taskOf(tool: ToolCallBlock, kind: RunningProcessActivity): Task {
  * @param tool - projected tool call or result.
  * @returns the parsed shell status when a single text result is available.
  */
-export function commandStatus(tool: ToolCallBlock) {
+export function commandStatus(tool: ToolCallBlock): ReturnType<typeof parseShellExitStatus> | undefined {
   if (!isSettledTool(tool) || (tool.name !== 'bash' && tool.name !== 'pwsh')
     || tool.args.value('run_in_background') === true) return undefined
   const output = tool.content.length === 1 ? tool.content[0] : undefined

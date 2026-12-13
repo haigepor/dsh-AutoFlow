@@ -25,7 +25,7 @@ function description(raw: string): string | undefined {
  * @param events - retained event window of one Session.
  * @returns a reader that skips token frames and rebuilds after prepends or missed revisions.
  */
-export function commandHistory(events: Events) {
+export function commandHistory(events: Events): { getSnapshot: () => History; subscribe: (listener: () => void) => () => void } {
   let revision: number | undefined
   let current: History = { labels: new Map() }
   const calls = new Map<string, string | undefined>()
