@@ -95,6 +95,8 @@ function changesFaces(threads: readonly ForgeReviewThread[] = []): ReviewChanges
   const queue = new ReviewQueue('review-page-test')
   return {
     localDiff: vi.fn(local),
+    localDiffSummary: vi.fn(local),
+    localDiffFile: vi.fn(local),
     localWrite: vi.fn(local),
     diffBases: vi.fn(local),
     localText: vi.fn(local),

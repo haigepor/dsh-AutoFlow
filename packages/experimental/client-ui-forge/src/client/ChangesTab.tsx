@@ -29,7 +29,8 @@ import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { fileAddressFor, pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
 import type {
   ForgeBaseBranch, ForgeBaseBranches, ForgeChangeRequestDiff, ForgeCommitRange, ForgeDiffFile, ForgeExtensionState, ForgeLensFrame,
-  ForgeLensKeep, ForgeLensRequest, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalScope, ForgeLocalWrite, ForgeLocalWriteResult,
+  ForgeLensKeep, ForgeLensRequest, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalDiffEntryId, ForgeLocalDiffFileResult,
+  ForgeLocalDiffSnapshotId, ForgeLocalDiffSummary, ForgeLocalScope, ForgeLocalWrite, ForgeLocalWriteResult,
 } from '../types.ts'
 import { restorable } from '../restore.ts'
 import { lensVersion } from '../lens-version.ts'
@@ -115,6 +116,14 @@ export interface ChangesTabInjected {
   readonly reconnect: () => void
   /** Read the local changes of one scope; `signal` aborts the read. */
   readonly localDiff: (scope: ForgeLocalScope, signal: AbortSignal) => Promise<RemoteResult<ForgeLocalDiff>>
+  /** Read a bounded file summary of one local scope when the full patch exceeds `maxDiffBytes`; `signal` aborts the read. */
+  readonly localDiffSummary: (scope: ForgeLocalScope, signal: AbortSignal) => Promise<RemoteResult<ForgeLocalDiffSummary>>
+  /** Read one file's patch from a Host-kept local diff summary snapshot; `signal` aborts the read. */
+  readonly localDiffFile: (
+    snapshotId: ForgeLocalDiffSnapshotId,
+    entryId: ForgeLocalDiffEntryId,
+    signal: AbortSignal,
+  ) => Promise<RemoteResult<ForgeLocalDiffFileResult>>
   /** Stage, unstage, or restore files of the local changes, or return index entries to an earlier tree; never retried. */
   readonly localWrite: (write: ForgeLocalWrite) => Promise<RemoteResult<ForgeLocalWriteResult>>
   /**

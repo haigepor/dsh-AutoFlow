@@ -403,6 +403,8 @@ function registerUi(ctx: Context): void {
       changesLens: (request, signal) => ctx.remote.forgePanel.changesLens(sessionId, request, signal),
       reconnect: store.panel.reconnect,
       localDiff: (scope, signal) => ctx.remote.forgePanel.localDiff(sessionId, scope, signal),
+      localDiffSummary: (scope, signal) => ctx.remote.forgePanel.localDiffSummary(sessionId, scope, signal),
+      localDiffFile: (snapshotId, entryId, signal) => ctx.remote.forgePanel.localDiffFile(sessionId, snapshotId, entryId, signal),
       localWrite: write => ctx.remote.forgePanel.localWrite(sessionId, write),
       diffBases: (head, query, signal) => ctx.remote.forgePanel.diffBases(sessionId, head, query, signal),
       localText: (scope, path) => ctx.remote.forgePanel.localText(sessionId, scope, path),

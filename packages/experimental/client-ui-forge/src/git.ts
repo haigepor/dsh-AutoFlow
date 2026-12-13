@@ -195,11 +195,21 @@ export async function hasBranch(
  * @param options - optional checkout root for reads outside a removed worktree, and read/write hook policy.
  * @returns the runner.
  */
-export function gitIn(ctx: Context, config: GitConfig, session: Session, directory: string, signal: AbortSignal, options: { root?: string; purpose?: 'read' | 'write' } = {}): Git {
+export function gitIn(
+  ctx: Context,
+  config: GitConfig,
+  session: Session,
+  directory: string,
+  signal: AbortSignal,
+  options: { root?: string; purpose?: 'read' | 'write'; literalPathspecs?: boolean } = {},
+): Git {
   const resolved = ctx.sandboxPolicy.resolve({ session })
   const policy = options.root === undefined ? resolved : { ...resolved, workspaceRoot: options.root }
   return (name, args, allowedExitCodes = [0], configOverrides = {}) =>
-    runGit(ctx, config, policy, directory, name, args, signal, allowedExitCodes, configOverrides, options.purpose ?? 'read')
+    runGit(
+      ctx, config, policy, directory, name, args, signal, allowedExitCodes, configOverrides,
+      options.purpose ?? 'read', options.literalPathspecs === true,
+    )
 }
 
 /**
@@ -215,7 +225,7 @@ export function gitIn(ctx: Context, config: GitConfig, session: Session, directo
 export function gitUnconfined(ctx: Context, config: GitConfig, directory: string, signal: AbortSignal): Git {
   const policy: SandboxExecutionPolicy = { mode: 'danger-full-access', workspaceRoot: directory }
   return (name, args, allowedExitCodes = [0], configOverrides = {}) =>
-    runGit(ctx, config, policy, directory, name, args, signal, allowedExitCodes, configOverrides, 'write')
+    runGit(ctx, config, policy, directory, name, args, signal, allowedExitCodes, configOverrides, 'write', true)
 }
 
 /**
@@ -245,6 +255,7 @@ async function runGit(
   allowedExitCodes: readonly number[],
   configOverrides: Readonly<Record<string, string>>,
   purpose: 'read' | 'write',
+  literalPathspecs: boolean,
 ): Promise<GitOutput> {
   using timeout = deadline(signal, config.gitTimeoutMs, 'FORGE_PANEL_GIT_TIMEOUT')
   const program = await ctx.subprocess.resolveExecutable(config.gitCommand, undefined, timeout.signal)
@@ -264,6 +275,7 @@ async function runGit(
     cwd,
     env: {
       ...GIT_ENV,
+      ...(literalPathspecs ? { GIT_LITERAL_PATHSPECS: '1' } : {}),
       ...(purpose === 'write' ? {
         GIT_LITERAL_PATHSPECS: '1', GCM_INTERACTIVE: 'never', GIT_ASKPASS: '', SSH_ASKPASS: '', SSH_ASKPASS_REQUIRE: 'never',
       } : {}),

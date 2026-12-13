@@ -57,7 +57,8 @@ import type { WorktreeCleanup } from '@deepseek-ai/dsh-experimental-worktree/typ
 import type {
   ForgeBaseBranches, ForgeChangeRequestDiff, ForgeChangeRequestStatesFrame, ForgeExtensionState, ForgeLensFrame,
   ForgeLensRequest,
-  ForgeCommitRange, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalScope, ForgeLocalWrite, ForgeLocalWriteResult,
+  ForgeCommitRange, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalDiffEntryId, ForgeLocalDiffFileResult,
+  ForgeLocalDiffSnapshotId, ForgeLocalDiffSummary, ForgeLocalScope, ForgeLocalWrite, ForgeLocalWriteResult,
   ForgePanelState, ForgeReviewChangeRequest, ForgeReviewCountFrame,
   ForgeReviewFrame, ForgeWorktreeBases,
 } from '../src/types.ts'
@@ -253,6 +254,24 @@ async function base() {
       ({ ok: true, value: BASES })),
     localDiff: vi.fn(async (_sessionId: SessionId, _scope: ForgeLocalScope, _signal?: AbortSignal): Read<ForgeLocalDiff> =>
       ({ ok: true, value: LOCAL })),
+    localDiffSummary: vi.fn(async (_sessionId: SessionId, _scope: ForgeLocalScope, _signal?: AbortSignal): Read<ForgeLocalDiffSummary> =>
+      ({
+        ok: true,
+        value: {
+          snapshotId: brandString<ForgeLocalDiffSnapshotId>('snap-1'),
+          base: 'origin/main',
+          limitBytes: 8_388_608,
+          files: [],
+          completeness: 'complete',
+          omittedUntracked: 0,
+        },
+      })),
+    localDiffFile: vi.fn(async (
+      _sessionId: SessionId,
+      _snapshotId: ForgeLocalDiffSnapshotId,
+      _entryId: ForgeLocalDiffEntryId,
+      _signal?: AbortSignal,
+    ): Read<ForgeLocalDiffFileResult> => ({ ok: true, value: { kind: 'stale' } })),
     localText: vi.fn(async (_sessionId: SessionId, _scope: ForgeLocalScope, _path: string): Read<string> => ({ ok: true, value: 'a\n' })),
     localWrite: vi.fn(async (_sessionId: SessionId, _write: ForgeLocalWrite): Read<ForgeLocalWriteResult> =>
       ({ ok: true, value: { undo: null } })),

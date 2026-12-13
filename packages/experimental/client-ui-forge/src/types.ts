@@ -514,6 +514,64 @@ export interface ForgeLocalDiff {
   readonly worktree?: string
 }
 
+/** Opaque Host-assigned identifier of a bounded local diff summary snapshot. */
+export type ForgeLocalDiffSnapshotId = Branded<'ForgeLocalDiffSnapshotId'>
+
+/** Opaque Host-assigned identifier of one file entry within a local diff summary snapshot. */
+export type ForgeLocalDiffEntryId = Branded<'ForgeLocalDiffEntryId'>
+
+/** Whether a local diff summary lists every file, omitted untracked files beyond the cap, or truncated the listing. */
+export type ForgeLocalDiffSummaryCompleteness = 'complete' | 'omitted' | 'truncated'
+
+/** Read-only summary of one changed file in a large local diff, without hunks or a patch digest. */
+export interface ForgeLocalDiffSummaryFile {
+  /** Opaque entry identifier accepted by `localDiffFile` for this snapshot. */
+  readonly entryId: ForgeLocalDiffEntryId
+  /** Path relative to the repository root after the change, or before it for a deleted file. */
+  readonly path: string
+  /** Path before a rename, else null. */
+  readonly previousPath: string | null
+  /** How the file changed. */
+  readonly status: ForgeDiffStatus
+  /** Whether Git considers the file binary. */
+  readonly binary: boolean
+  /** Whether Git does not track the file yet. */
+  readonly untracked: boolean
+  /** Whether the path is a submodule entry. */
+  readonly submodule: boolean
+  /** Lines added when known, or null for binary or unread untracked files. */
+  readonly additions: number | null
+  /** Lines deleted when known, or null for binary or unread untracked files. */
+  readonly deletions: number | null
+}
+
+/** Bounded file summary of a local scope whose full patch exceeded `maxDiffBytes`. */
+export interface ForgeLocalDiffSummary {
+  /** Opaque snapshot identifier bound to the Host's resolved target and consistency checks. */
+  readonly snapshotId: ForgeLocalDiffSnapshotId
+  /** Ref or abbreviated commit the `branch` scope compares with, such as `origin/master`; null for other scopes. */
+  readonly base: string | null
+  /**
+   * Top-level directory of the worktree the scope read for its `head`; absent for the Session's own checkout and for
+   * a head read from its commits.
+   */
+  readonly worktree?: string
+  /** Configured byte budget for a single patch or diff read. */
+  readonly limitBytes: number
+  /** Listed files in Git's path order, untracked files last. */
+  readonly files: readonly ForgeLocalDiffSummaryFile[]
+  /** Completeness of `files`: complete, untracked files omitted beyond the cap, or truncated at the summary cap. */
+  readonly completeness: ForgeLocalDiffSummaryCompleteness
+  /** Untracked files left out beyond `maxUntrackedFiles`. */
+  readonly omittedUntracked: number
+}
+
+/** Result of reading one file's patch from a Host-kept local diff summary snapshot. */
+export type ForgeLocalDiffFileResult =
+  | { readonly kind: 'file'; readonly file: ForgeDiffFile }
+  | { readonly kind: 'oversized'; readonly limitBytes: number }
+  | { readonly kind: 'stale' }
+
 /** One file of a local write, as the `unstaged` scope listed it for the reader. */
 export interface ForgeLocalWriteFile {
   /** Path relative to the repository root, as the diff names it. */
@@ -721,6 +779,10 @@ export interface Config {
   maxDiffBytes?: number
   /** Most untracked files a local diff or the local changes row includes. */
   maxUntrackedFiles?: number
+  /** Most files kept in one bounded summary listing when a local diff exceeds `maxDiffBytes`. */
+  maxSummaryFiles?: number
+  /** Most local diff summary snapshots retained in memory across Sessions. */
+  maxSummarySnapshots?: number
   /** Most UTF-8 bytes of change request diffs kept in memory for later reads at the same head commit and base branch. */
   maxCachedDiffBytes?: number
   /** Most commits of the `branch` scope listed; a longer branch lists its newest ones. */
@@ -838,7 +900,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
      * The patch, the untracked file list, or the file exceeds `maxDiffBytes`, or the code host
      * or its provider refuses a change request's diff or file over a size limit.
      */
-    'forgePanel/diff-too-large': Record<string, never>
+    'forgePanel/diff-too-large': {
+      readonly stage?: 'patch' | 'listing' | 'attributes' | 'file'
+      readonly limitBytes?: number
+    }
     /** Complete checks could not be loaded; the polling preview remains available. */
     'forgePanel/checks-failed': Record<string, never>
     /** The code host did not provide the change request's diff or file, or its status has not been read yet; the message says why. */

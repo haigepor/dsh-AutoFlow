@@ -31,9 +31,10 @@ import { branchNameProblem, LOCAL_REF_PREFIX } from './branch-name.ts'
 import { parseDiff } from './diff.ts'
 import {
   aheadOf, baseBranches, BaseMissing, branchTip, branchWorktrees, chosenForkPoint, CommitsMissing, CommitsNotLinear, DiffTooLarge,
-  FilterConfigError, forkPoint, HeadMissing, localCommits, localDiff, localOldText, localText, NoForkPoint, sessionHead,
+  FilterConfigError, forkPoint, HeadMissing, localCommits, localDiff, localDiffFile, localDiffSummary, localOldText, localText,
+  NoForkPoint, sessionHead,
 } from './local-diff.ts'
-import type { ForkPoint, SessionHead } from './local-diff.ts'
+import type { ForkPoint, LocalDiffSummarySnapshot, SessionHead } from './local-diff.ts'
 import { LocalChangesStale, LocalPathReplaced, localWrite } from './local-write.ts'
 import { LensCache, LensFailed, lensFrames, LensRegistry, LensWithdrawn, runLens } from './lenses.ts'
 import type { LensSubject } from './lenses.ts'
@@ -50,7 +51,8 @@ import type { KeptPanel, PanelConfig } from './panel.ts'
 import type {
   Config, ForgeBranches, ForgeBaseBranches, ForgeChangeRequestDiff, ForgeChangeRequestStatesFrame, ForgeCommitRange, ForgeDiffFile,
   ForgeReviewChangeRequest, ForgeReviewCountFrame, ForgeReviewFrame, ForgeReviewRepository, ForgeExtensionState, ForgeLens,
-  ForgeLensFrame, ForgeLensRequest, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalScope, ForgeLocalWrite,
+  ForgeLensFrame, ForgeLensRequest, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalDiffEntryId, ForgeLocalDiffFileResult,
+  ForgeLocalDiffSnapshotId, ForgeLocalDiffSummary, ForgeLocalScope, ForgeLocalWrite,
   ForgeLocalWriteResult, ForgeMissingWorktree, ForgePanelState, ForgeSessionWorktree, ForgeWorktreeBases, ForgeWorktreeState,
   ForgeGitStatus, ForgeGitTarget,
 } from './types.ts'
@@ -93,6 +95,8 @@ interface ChangeRequestTarget {
 type ControllerConfig = PanelConfig & CommitMessageConfig & {
   readonly maxBranches: number
   readonly maxCommits: number
+  readonly maxSummaryFiles: number
+  readonly maxSummarySnapshots: number
   readonly lensTimeoutMs: number
   readonly maxLensReadBytes: number
   readonly maxCachedLensBytes: number
@@ -135,6 +139,8 @@ export class ForgePanelController extends TypertRemoteService {
     worktreePrefix: z.string().default('dsh-'),
     maxDiffBytes: z.number().default(8_388_608),
     maxUntrackedFiles: z.number().default(100),
+    maxSummaryFiles: z.number().default(5_000),
+    maxSummarySnapshots: z.number().default(16),
     maxCachedDiffBytes: z.number().default(16_777_216),
     maxCommits: z.number().default(250),
     testPaths: z.array(z.string()).default([]),
@@ -156,6 +162,8 @@ export class ForgePanelController extends TypertRemoteService {
   private readonly config: ControllerConfig
   private readonly panels = new Map<Session, SessionPanel>()
   private readonly gitWrites = new Set<string>()
+  /** Bounded local diff summary snapshots keyed by opaque id, evicted oldest-first and on Session disposal. */
+  private readonly diffSummaries = new Map<ForgeLocalDiffSnapshotId, LocalDiffSummarySnapshot>()
   /** What the last panel of a Session kept when its last follower left. */
   private readonly keptPanels = new WeakMap<Session, KeptPanel>()
   private worktreeStates!: ProjectionHandle<ForgeWorktreeState>
@@ -191,7 +199,7 @@ export class ForgePanelController extends TypertRemoteService {
       }
     }
     for (const key of [
-      'maxBranches', 'maxDiffBytes', 'maxUntrackedFiles', 'maxCachedDiffBytes', 'maxCommits', 'maxCachedReviewBytes', 'maxLensReadBytes', 'maxCachedLensBytes', 'maxAnnotationsPerFile', 'reviewPageSize', 'commitMessageMaxInputBytes', 'commitMessageMaxTokens',
+      'maxBranches', 'maxDiffBytes', 'maxUntrackedFiles', 'maxSummaryFiles', 'maxSummarySnapshots', 'maxCachedDiffBytes', 'maxCommits', 'maxCachedReviewBytes', 'maxLensReadBytes', 'maxCachedLensBytes', 'maxAnnotationsPerFile', 'reviewPageSize', 'commitMessageMaxInputBytes', 'commitMessageMaxTokens',
     ] as const) {
       if (!Number.isSafeInteger(resolved[key]) || resolved[key] <= 0) throw new Error(`forge-panel: ${key} must be a positive integer`)
     }
@@ -210,7 +218,10 @@ export class ForgePanelController extends TypertRemoteService {
     this.reviews = new ReviewCache(resolved.maxCachedReviewBytes, resolved.reviewRefreshMs)
     this.viewed = new ReviewCache(resolved.maxCachedReviewBytes, resolved.reviewRefreshMs)
     this.lensResults = new LensCache(resolved.maxCachedLensBytes)
-    ctx.effect(() => () => { this.lenses.close() }, 'forge-panel: lens streams')
+    ctx.effect(() => () => {
+      this.lenses.close()
+      this.diffSummaries.clear()
+    }, 'forge-panel: lens streams')
     this.stopPanels = ctx.effect(() => async () => {
       const panels = [...this.panels.values()]
       this.panels.clear()
@@ -258,7 +269,12 @@ export class ForgePanelController extends TypertRemoteService {
       this.panels.get(session)?.observe(event)
     })
     // A change request staged for a Session that is disposed before its next message is never bound.
-    const disposed = ctx.on('session/disposed', (session: Session) => { this.staged.delete(session.id) })
+    const disposed = ctx.on('session/disposed', (session: Session) => {
+      this.staged.delete(session.id)
+      for (const [id, snapshot] of this.diffSummaries) {
+        if (snapshot.sessionId === session.id) this.diffSummaries.delete(id)
+      }
+    })
     const reviewChanges = ctx.on('forge/review-changed', (ref: ChangeRequestRef, change: ForgeReviewChange) => {
       this.reviewChanged(ref, change)
     })
@@ -986,9 +1002,96 @@ export class ForgePanelController extends TypertRemoteService {
     const root = inspection.checkout.root
     const git = gitIn(this.home, this.config, session, root, signal)
     const fork = scope.kind !== 'branch' ? null
-      : await diffing(scope.base === null ? forkPoint(git, inspection, created, tip, against) : chosenForkPoint(git, scope.base, tip))
-    const diff = await diffing(localDiff(this.home, this.config, session, root, fork, scope, this.layers, signal, tip))
+      : await diffing(
+        scope.base === null ? forkPoint(git, inspection, created, tip, against) : chosenForkPoint(git, scope.base, tip),
+        this.config.maxDiffBytes,
+      )
+    const diff = await diffing(
+      localDiff(this.home, this.config, session, root, fork, scope, this.layers, signal, tip),
+      this.config.maxDiffBytes,
+    )
     return worktree === null ? diff : { ...diff, worktree }
+  }
+
+  /**
+   * Read a bounded file summary for one local scope without generating full hunks, for large scopes whose full patch
+   * exceeded `maxDiffBytes`. The Host keeps the resolved comparison and entry mapping under `snapshotId` so
+   * {@link ForgePanelController.localDiffFile} reads one verified file at a time.
+   * @param session - Session whose checkout is read.
+   * @param scope - which changes to summarize.
+   * @param signal - request cancellation.
+   * @returns the bounded file list, completeness marker, and opaque `snapshotId`.
+   * @throws the same scope and filter errors as {@link ForgePanelController.localDiff}, plus `forgePanel/diff-too-large`
+   * with `stage: 'listing'` when the file listing itself exceeds `maxDiffBytes`.
+   */
+  @Remote
+  async localDiffSummary(session: Session, scope: ForgeLocalScope, signal: AbortSignal): Promise<ForgeLocalDiffSummary> {
+    signal.throwIfAborted()
+    const target = await this.localTarget(session, scope.head ?? null, scope.kind !== 'branch', signal)
+    const { inspection, created, tip, worktree, against } = target
+    const root = inspection.checkout.root
+    const git = gitIn(this.home, this.config, session, root, signal)
+    const fork = scope.kind !== 'branch' ? null
+      : await diffing(
+        scope.base === null ? forkPoint(git, inspection, created, tip, against) : chosenForkPoint(git, scope.base, tip),
+        this.config.maxDiffBytes,
+      )
+    const { summary, snapshot } = await diffing(
+      localDiffSummary(this.home, this.config, session, root, fork, scope, worktree, signal, tip),
+      this.config.maxDiffBytes,
+    )
+    this.keepSummarySnapshot(snapshot)
+    return summary
+  }
+
+  /**
+   * Read one file's full diff from a Host-kept local diff summary snapshot.
+   * @param session - Session that owns the snapshot.
+   * @param snapshotId - opaque snapshot identifier returned by {@link ForgePanelController.localDiffSummary}.
+   * @param entryId - opaque entry identifier from that snapshot's file list.
+   * @param signal - request cancellation.
+   * @returns the classified diff file, an oversized marker when this single file exceeds `maxDiffBytes`, or `stale`
+   * when the snapshot is evicted, belongs to another Session/checkout, or no longer matches Git state.
+   */
+  @Remote
+  async localDiffFile(
+    session: Session,
+    snapshotId: ForgeLocalDiffSnapshotId,
+    entryId: ForgeLocalDiffEntryId,
+    signal: AbortSignal,
+  ): Promise<ForgeLocalDiffFileResult> {
+    signal.throwIfAborted()
+    const snapshot = this.diffSummaries.get(snapshotId)
+    if (snapshot === undefined || snapshot.sessionId !== session.id) return { kind: 'stale' }
+    let currentRoot: string
+    try {
+      const target = await this.localTarget(session, snapshot.scope.head ?? null, snapshot.scope.kind !== 'branch', signal)
+      currentRoot = target.inspection.checkout.root
+    } catch (error) {
+      if (signal.aborted) throw error
+      return { kind: 'stale' }
+    }
+    if (currentRoot !== snapshot.root) {
+      this.diffSummaries.delete(snapshotId)
+      return { kind: 'stale' }
+    }
+    const result = await diffing(
+      localDiffFile(this.home, this.config, session, snapshot, entryId, this.layers, signal),
+      this.config.maxDiffBytes,
+    )
+    if (result.kind === 'stale') this.diffSummaries.delete(snapshotId)
+    return result
+  }
+
+  /** Retain a local diff summary snapshot within `maxSummarySnapshots`, evicting the oldest entries first. */
+  private keepSummarySnapshot(snapshot: LocalDiffSummarySnapshot): void {
+    this.diffSummaries.delete(snapshot.id)
+    this.diffSummaries.set(snapshot.id, snapshot)
+    while (this.diffSummaries.size > this.config.maxSummarySnapshots) {
+      const oldest = this.diffSummaries.keys().next().value
+      if (oldest === undefined) break
+      this.diffSummaries.delete(oldest)
+    }
   }
 
   /**
@@ -2234,12 +2337,17 @@ function reviewError(failure: ForgeFailure): RemoteError {
  * @param reading - the read.
  * @returns what the read returned.
  */
-async function diffing<T>(reading: Promise<T>): Promise<T> {
+async function diffing<T>(reading: Promise<T>, limitBytes?: number): Promise<T> {
   try {
     return await reading
   } catch (error) {
     if (error instanceof FilterConfigError) throw new RemoteError('forgePanel/filter-config-failed', error.message, {}, { cause: error })
-    if (error instanceof DiffTooLarge) throw new RemoteError('forgePanel/diff-too-large', error.message, {}, { cause: error })
+    if (error instanceof DiffTooLarge) {
+      throw new RemoteError('forgePanel/diff-too-large', error.message, {
+        stage: error.stage,
+        ...(limitBytes === undefined ? {} : { limitBytes }),
+      }, { cause: error })
+    }
     if (error instanceof NoForkPoint) throw new RemoteError('forgePanel/no-fork-point', error.message, {}, { cause: error })
     if (error instanceof BaseMissing) throw new RemoteError('forgePanel/base-missing', error.message, {}, { cause: error })
     if (error instanceof HeadMissing) throw new RemoteError('forgePanel/head-missing', error.message, {}, { cause: error })

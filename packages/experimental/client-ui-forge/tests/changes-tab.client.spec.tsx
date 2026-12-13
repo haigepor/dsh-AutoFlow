@@ -29,7 +29,7 @@ import treeCss from '../src/client/ChangedFiles.module.css'
 import threadCss from '../src/client/ReviewThreads.module.css'
 import type {
   ForgeBaseBranch, ForgeBaseBranches, ForgeChangeRequestDiff, ForgeDiffFile, ForgeExtensionState, ForgeLensId, ForgeLocalDiff,
-  ForgePanelChangeRequest, ForgePanelState,
+  ForgeLocalDiffSnapshotId, ForgePanelChangeRequest, ForgePanelState,
 } from '../src/types.ts'
 import type {
   ChangeRequestKey, ForgeCommitList, ForgeReviewData, ForgeReviewId, ForgeReviewThread, ForgeReviewWriteResult, ForgeThreadId,
@@ -314,6 +314,15 @@ function mount(options: MountOptions = {}) {
   const faces: Faces = {
     reconnect: vi.fn<ChangesTabInjected['reconnect']>(),
     localDiff: vi.fn<ChangesTabInjected['localDiff']>(async () => ok(LOCAL)),
+    localDiffSummary: vi.fn<ChangesTabInjected['localDiffSummary']>(async () => ok({
+      snapshotId: brandString<ForgeLocalDiffSnapshotId>('snap-default'),
+      base: BASE,
+      limitBytes: 8_388_608,
+      files: [],
+      completeness: 'complete',
+      omittedUntracked: 0,
+    })),
+    localDiffFile: vi.fn<ChangesTabInjected['localDiffFile']>(async () => ok({ kind: 'stale' })),
     localWrite: vi.fn<ChangesTabInjected['localWrite']>(async () => ok({ undo: 'tree-1' })),
     diffBases: vi.fn<ChangesTabInjected['diffBases']>(async () => ok(BASES)),
     localText: vi.fn<ChangesTabInjected['localText']>(async () => ok(APP_TEXT)),
