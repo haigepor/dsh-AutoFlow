@@ -23,6 +23,17 @@ function taskOf(tool: ToolCallBlock, kind: RunningProcessActivity): Task {
   return kind
 }
 
+/** Read terminal evidence only for a foreground shell command.
+ * @param tool - projected tool call or result.
+ * @returns the parsed shell status when a single text result is available.
+ */
+export function commandStatus(tool: ToolCallBlock) {
+  if (!isSettledTool(tool) || (tool.name !== 'bash' && tool.name !== 'pwsh')
+    || tool.args.value('run_in_background') === true) return undefined
+  const output = tool.content.length === 1 ? tool.content[0] : undefined
+  return output?.type === 'text' ? parseShellExitStatus(output.text) : undefined
+}
+
 /** Derive group titles from completed tool results in event order.
  * @param nodes - ordered group members.
  * @param classify - tool category lookup.
@@ -47,8 +58,7 @@ export function processRecap(nodes: readonly ChatNode[], classify: (name: string
     tasks.add(task)
     const asyncCall = tool.args.value('run_in_background') === true
     const shell = tool.name === 'bash' || tool.name === 'pwsh'
-    const output = tool.content.length === 1 ? tool.content[0] : undefined
-    const result = shell && !asyncCall && output?.type === 'text' ? parseShellExitStatus(output.text) : undefined
+    const result = commandStatus(tool)
     const error = tool.isError || (result !== undefined && result.exitCode !== 0)
     if (shell) {
       count++

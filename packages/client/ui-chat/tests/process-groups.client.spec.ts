@@ -587,25 +587,55 @@ describe('Definition-owned Chat process groups', () => {
     expect(source.getSnapshot()?.data.summary.runningDetail).toBe('pwd')
   })
 
-  it('keeps rapid updates with the work and breaks for a phase, a long wait, steering or a final reply', () => {
-    function note(step: number, time = step * 1000): ChatNode<'assistant-step'> {
-      const base = assistant('thinking', 'working')
-      const key = 'note-' + step
-      return { ...base, key, id: key, anchorSeq: step * 2, data: {
-        ...base.data, step, time, status: 'settled',
-        blocks: [...base.data.blocks, { kind: 'tool-call', callId: key, name: 'bash', argsRaw: '{}' }],
-      } }
-    }
+  function note(step: number, time = step * 1000, name = 'bash', text = 'working ' + step): ChatNode<'assistant-step'> {
+    const base = assistant('thinking', text)
+    const key = 'note-' + step
+    return { ...base, key, id: key, anchorSeq: step * 2, data: {
+      ...base.data, step, time, status: 'settled',
+      blocks: [...base.data.blocks, { kind: 'tool-call', callId: key, name, argsRaw: '{}' }],
+    } }
+  }
+
+  it('keeps rapid updates with the work and breaks for a long wait, steering or a final reply', () => {
     const finish = assistant('', 'done')
     const { store } = harness([
       note(1), tool('a', 3), note(2), tool('b', 5), tool('c', 6), tool('d', 7), tool('e', 8),
-      note(5), tool('f', 11), note(6, 65_000), tool('g', 13), separator(14, true), note(8, 70_000),
-      tool('h', 17), { ...finish, anchorSeq: 18, data: { ...finish.data, status: 'settled', step: 9, time: 72_000 } },
+      note(5), tool('f', 11), note(6, 181_000), tool('g', 13), separator(14, true), note(8, 182_000),
+      tool('h', 17), { ...finish, anchorSeq: 18, data: { ...finish.data, status: 'settled', step: 9, time: 183_000 } },
     ])
     expect(store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
-      .toEqual(['note-1', 'note-5', 'note-6', 'note-8', 'assistant'])
+      .toEqual(['note-1', 'note-6', 'note-8', 'assistant'])
     const members = store.entries.flatMap(e => e.kind === 'group' ? store.groupSource(e.key).getSnapshot()!.members : [])
     expect(members.map(member => member.key)).toEqual(['note-1', 'a', 'note-2', 'b', 'c', 'd', 'e', 'note-5', 'f', 'note-6', 'g', 'note-8', 'h'])
+  })
+
+  it('requires both time and work before promoting routine progress and keeps repeated text in the group', () => {
+    const { store } = harness([
+      note(1), tool('a', 3), note(2, 91_000),
+      ...Array.from({ length: 7 }, (_, i) => tool('b' + i, 5 + i)),
+      note(6, 92_000, 'bash', 'working 1'), tool('c', 13), note(7, 93_000),
+      ...Array.from({ length: 8 }, (_, i) => tool('d' + i, 15 + i)), note(12, 95_000),
+    ])
+    expect(store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
+      .toEqual(['note-1', 'note-7'])
+  })
+
+  it('shows a change of plan after a failed command and never groups a question as routine progress', () => {
+    const failed = { ...result('failed', 'check', 'error\n[exit code: 1]'), anchorSeq: 3 }
+    const { store } = harness([note(1), failed, note(2), tool('a', 5), note(3, 3000, 'request_user_input')])
+    expect(store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
+      .toEqual(['note-1', 'note-2', 'note-3'])
+  })
+
+  it('splits long runs at a tool change or sixteen calls without losing the next phase or any member', () => {
+    const tools = Array.from({ length: 47 }, (_, i) => tool('t' + i, i + 3 + (i >= 12 ? 2 : 0), i < 12 ? 'bash' : 'edit'))
+    const { store } = harness([note(1), ...tools.slice(0, 12), note(8, 5000, 'edit'), ...tools.slice(12), note(26, 95_000)])
+    const groups = store.entries.flatMap(e => e.kind === 'group' ? [store.groupSource(e.key).getSnapshot()!.members] : [])
+    const rows = groups.map(group => group.filter(m => String(m.key).startsWith('t')))
+    expect(rows.map(group => group.length).filter(Boolean)).toEqual([12, 16, 16, 3])
+    expect(rows.flat().map(m => m.key)).toEqual(tools.map(t => t.key))
+    expect(store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
+      .toEqual(['note-1', 'note-26'])
   })
 
   it('splits reasoning from replies and starts later groups after tools and steering in one Step', () => {

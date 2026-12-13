@@ -11,6 +11,7 @@ import { hasAssistantReplyContent } from '../contract/assistant-content.ts'
 import { isVisibleChatNode } from '../contract/chat-visibility.ts'
 import { isAtOrOutside } from '../contract/group-tree.ts'
 import { processActivity } from './process-activity.ts'
+import { commandStatus } from './process-recap.ts'
 
 type ProcessInput = ConversationGroupInput<ChatConversationViewNode>
 
@@ -37,8 +38,23 @@ function progressNote(node: ChatNode): boolean {
       || (block.kind === 'tool-call' && block.name !== 'ask_user_question' && block.name !== 'request_user_input'))
 }
 
-const PHASE_CALLS = 5
-const PHASE_MS = 60_000
+// A visual group may fill up before a new progress update is warranted.
+const PHASE_CALLS = 8
+const PHASE_MS = 90_000
+const LONG_WAIT_MS = 180_000
+const SPLIT_AT_TOOL_CHANGE = 12
+const GROUP_CALL_LIMIT = 16
+
+function failedOperation(node: ChatNode | undefined): boolean {
+  if (node?.kind !== 'tool-call') return false
+  const status = commandStatus(node.data.root)
+  return toolFailed(node) || (status !== undefined && status.exitCode !== 0)
+}
+
+function toolName(node: ChatNode<'tool-call'>): string {
+  const root = node.data.root
+  return 'kind' in root ? root.call?.name ?? root.name : root.name
+}
 
 function sameSummary(left: ProcessActivitySummary, right: ProcessActivitySummary): boolean {
   return left.running === right.running && left.runningDetail === right.runningDetail
@@ -80,6 +96,7 @@ function structureChanged(previous: ChatNode | undefined, current: ChatNode): bo
     || previous.turnProcessGroup?.key !== current.turnProcessGroup?.key
     || previous.turnProcessGroup?.sectionKey !== current.turnProcessGroup?.sectionKey
     || previous.turnProcessGroup?.sectionMember !== current.turnProcessGroup?.sectionMember
+    || failedOperation(previous) !== failedOperation(current)
     || progressNote(previous) !== progressNote(current)
     || reasoning(previous) !== reasoning(current) || reply(previous) !== reply(current)
 }
@@ -165,7 +182,11 @@ class TurnGroups {
     const membership = new Map<NodeKey, GroupKey>()
     let pending: NodeReference[] = []
     let lastNoteTime: number | undefined
+    let lastNoteText = ''
+    let phaseCalls = 0
+    let lastFailed = false
     let calls = 0
+    let lastTool: string | undefined
     const emit = (key: NodeKey, entry: RenderEntry): void => {
       roots.set(key, [...roots.get(key) ?? [], entry])
     }
@@ -183,6 +204,7 @@ class TurnGroups {
       for (const member of pending) membership.set(member.key, group.key)
       pending = []
       calls = 0
+      lastTool = undefined
     }
     let previous: NodeKey | undefined
     let followed = false
@@ -190,7 +212,10 @@ class TurnGroups {
     let conflictingMarkers = false
     for (const key of input.readTurn(this.turn)) {
       const position = readPosition(input, key)
-      if (previous !== undefined && position.previous !== previous) flush(true)
+      if (previous !== undefined && position.previous !== previous) {
+        lastNoteTime = undefined
+        flush(true)
+      }
       previous = key
       followed = position.next !== undefined
       const node = readNode(input, key)
@@ -208,21 +233,37 @@ class TurnGroups {
         flush(node.groupTree !== 'turn')
         emit(key, { kind: 'node', key })
       } else if (node.kind === 'assistant-step') {
-        // Keep brief updates with their commands. A standalone answer, steering
-        // boundary or a fresh phase always gets its own row.
-        if (lastNoteTime !== undefined && calls > 0 && calls < PHASE_CALLS
-          && node.data.time - lastNoteTime < PHASE_MS && progressNote(node)) {
-          pending.push({ kind: 'node', key })
-          continue
+        const nextTool = node.data.blocks.find(block => block.kind === 'tool-call')
+        if (nextTool && (calls >= GROUP_CALL_LIMIT || (calls >= SPLIT_AT_TOOL_CHANGE && nextTool.name !== lastTool))) {
+          flush(true)
+        }
+        const note = progressNote(node)
+        const text = note ? node.data.blocks.flatMap(block => block.kind === 'text' ? [block.text] : []).join('').trim() : ''
+        if (note && lastNoteTime !== undefined && phaseCalls > 0 && !lastFailed) {
+          const elapsed = node.data.time - lastNoteTime
+          const milestone = elapsed >= PHASE_MS && phaseCalls >= PHASE_CALLS
+          if (text === lastNoteText || (!milestone && elapsed < LONG_WAIT_MS)) {
+            pending.push({ kind: 'node', key })
+            continue
+          }
         }
         if (reasoning(node)) pending.push({ kind: 'node', key, groupPart: 'reasoning' })
         if (reply(node)) {
-          lastNoteTime = node.data.time
+          lastNoteTime = note ? node.data.time : undefined
+          lastNoteText = text
+          phaseCalls = 0
+          lastFailed = false
           flush(true)
           emit(key, { kind: 'node', key, groupPart: 'response' })
         }
       } else {
-        if (node.kind === 'tool-call') calls++
+        if (node.kind === 'tool-call') {
+          if (calls >= GROUP_CALL_LIMIT) flush(true)
+          lastTool = toolName(node)
+          lastFailed = failedOperation(node)
+          phaseCalls++
+          calls++
+        }
         pending.push({ kind: 'node', key })
       }
     }
