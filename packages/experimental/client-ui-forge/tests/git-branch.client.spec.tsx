@@ -238,7 +238,7 @@ it('separates upstream tracking from push remote and allows independent push wit
 
 it('never presents a status read failure as a clean working tree', async () => {
   const f = await fixture({ ...STATUS, files: [] })
-  f.read.mockResolvedValueOnce({ ok: false, error: new RemoteError('forgePanel/git-failed', 'git died', {}) })
+  f.read.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/bad-request', 'git died', {}) })
   fireEvent.click(screen.getByRole('button', { name: en['diff.refresh'] }))
   await screen.findByRole('alert')
   expect(screen.queryByText(en['git.clean'])).toBeNull()
