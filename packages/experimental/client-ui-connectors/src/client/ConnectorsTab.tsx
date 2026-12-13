@@ -132,7 +132,7 @@ function ConnectorRow({ connector, status, busy, version, t, install, openPackag
       <div className={css.end}>
         {installed
           ? (
-            <Switch checked={status === 'enabled'} label={title} disabled={busy}
+            <Switch checked={status === 'enabled'} label={title} loading={busy}
               onChange={(enabled) => { setEnabled(packageName, enabled) }} />
           )
           : null}
