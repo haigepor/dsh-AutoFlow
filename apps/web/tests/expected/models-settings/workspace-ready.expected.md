@@ -19,7 +19,7 @@
         - columnheader "上下文窗口"
         - columnheader "操作"
     - rowgroup:
-      - row "DeepSeek-V4.1-Flash deepseek-flash DeepSeek API DeepSeek Messages 图片 文本 推理 1M 1,048,576 tokens 编辑 deepseek-flash":
+      - row "DeepSeek-V4.1-Flash deepseek-flash DeepSeek API DeepSeek Messages 图片 文本 推理 1M 1,048,576 tokens 编辑 deepseek-flash 删除模型 deepseek-flash":
         - cell "DeepSeek-V4.1-Flash deepseek-flash":
           - text: DeepSeek-V4.1-Flash
           - code: deepseek-flash
@@ -27,9 +27,10 @@
         - cell "DeepSeek Messages"
         - cell "图片 文本 推理"
         - cell "1M 1,048,576 tokens"
-        - cell "编辑 deepseek-flash":
+        - cell "编辑 deepseek-flash 删除模型 deepseek-flash":
           - button "编辑 deepseek-flash": 编辑
-      - row "DeepSeek-V4-Pro deepseek-v4-pro DeepSeek API DeepSeek Messages 文本 推理 1M 1,048,576 tokens 编辑 deepseek-v4-pro":
+          - button "删除模型 deepseek-flash"
+      - row "DeepSeek-V4-Pro deepseek-v4-pro DeepSeek API DeepSeek Messages 文本 推理 1M 1,048,576 tokens 编辑 deepseek-v4-pro 删除模型 deepseek-v4-pro":
         - cell "DeepSeek-V4-Pro deepseek-v4-pro":
           - text: DeepSeek-V4-Pro
           - code: deepseek-v4-pro
@@ -37,9 +38,10 @@
         - cell "DeepSeek Messages"
         - cell "文本 推理"
         - cell "1M 1,048,576 tokens"
-        - cell "编辑 deepseek-v4-pro":
+        - cell "编辑 deepseek-v4-pro 删除模型 deepseek-v4-pro":
           - button "编辑 deepseek-v4-pro": 编辑
-      - row "Alpha model-alpha Fixture Gateway Anthropic Messages 继承 1M 1,000,000 tokens 编辑 model-alpha":
+          - button "删除模型 deepseek-v4-pro"
+      - row "Alpha model-alpha Fixture Gateway Anthropic Messages 继承 1M 1,000,000 tokens 编辑 model-alpha 删除模型 model-alpha":
         - cell "Alpha model-alpha":
           - text: Alpha
           - code: model-alpha
@@ -47,9 +49,10 @@
         - cell "Anthropic Messages"
         - cell "继承"
         - cell "1M 1,000,000 tokens"
-        - cell "编辑 model-alpha":
+        - cell "编辑 model-alpha 删除模型 model-alpha":
           - button "编辑 model-alpha": 编辑
-      - row "Beta model-beta Fixture Gateway Anthropic Messages 继承 1M 1,000,000 tokens 编辑 model-beta":
+          - button "删除模型 model-alpha"
+      - row "Beta model-beta Fixture Gateway Anthropic Messages 继承 1M 1,000,000 tokens 编辑 model-beta 删除模型 model-beta":
         - cell "Beta model-beta":
           - text: Beta
           - code: model-beta
@@ -57,6 +60,7 @@
         - cell "Anthropic Messages"
         - cell "继承"
         - cell "1M 1,000,000 tokens"
-        - cell "编辑 model-beta":
+        - cell "编辑 model-beta 删除模型 model-beta":
           - button "编辑 model-beta": 编辑
+          - button "删除模型 model-beta"
   - status: 显示 4 / 4 个模型

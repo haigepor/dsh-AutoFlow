@@ -19,6 +19,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 // Type-only: pulls the ctx.remote merge and the forwarded-event key face
 // (settings/credentials invalidations ride the allowlist) into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
+import { CatalogIcon } from './CatalogIcon.tsx'
 import { DeferredModelsSection, DeferredSubscriptionPage } from './deferred-views.tsx'
 import type { ModelsSectionInjected } from './ModelsSection.tsx'
 import { DeepSeekOnboardingDialog } from './DeepSeekOnboardingDialog.tsx'
@@ -168,6 +170,10 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
       for (const dispose of disposers) dispose()
     }
   }, 'ui-settings-models: pushed invalidations')
+
+  ctx.slots.inject('conversation.input.model.icon', () => ctx.slots.register({
+    name: 'conversation.input.model.icon',
+  }, CatalogIcon))
 
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',

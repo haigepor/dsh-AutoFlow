@@ -1,7 +1,7 @@
 /** Per-model effort subsets and advanced wire mappings. */
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { Menu, IconChevronDownOutlineRegular, IconThinkOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Menu, IconCheckOutlineRegular, IconPlusOutlineRegular, IconChevronDownOutlineRegular, IconThinkOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { FieldHelp } from './FieldHelp.tsx'
 import type { LlmModelReasoningInfo } from '@deepseek-ai/dsh-api-remotes/client'
 import type { DeepSeekModelDraft } from './DeepSeekModelsEditor.tsx'
@@ -101,22 +101,24 @@ export function ModelReasoningCapabilities(props: ModelReasoningProps): ReactNod
     aria-label={`${t('reasoningSupported')} ${String(position)}`}>
     <div className={styles['modelFieldLabel']}>{t('reasoningSupported')}
       {props.showHelp === true && <FieldHelp title={t('reasoningSupported')} text={t('modelSupportedReasoningHelp')} t={t} />}
-    </div>
-    <div className={styles['reasoningChips']}>
-      {visibleLevels.map(id =>
-        <button key={id} type="button" className={styles['reasoningChip']}
-          disabled={disabled || (!options.levels.includes(id) && !levels.includes(id))}
-          aria-pressed={levels.includes(id)} onClick={() => {
-            writeLevels(levels.includes(id) ? levels.filter(level => level !== id) : [...levels, id])
-          }}>
-          {reasoningLabel(id, t, inherited)}
-        </button>)}
       {additions.length > 0 ? <Menu open={addOpen} portal autoFocus listClassName={styles['reasoningMenu']}
         items={additions.map(id => ({ id, label: reasoningLabel(id, t, inherited) }))}
         onClose={() => { setAddOpen(false) }} onSelect={(id) => { setAddOpen(false); writeLevels([...levels, id]) }}
         anchor={<button type="button" className={styles['reasoningAddLevel']} disabled={disabled}
           aria-label={`${t('reasoningAddLevel')} ${String(position)}`} aria-haspopup="menu" aria-expanded={addOpen}
-          onClick={() => { setAddOpen(current => !current) }}>{t('reasoningAddLevel')}<IconChevronDownOutlineRegular size={14} /></button>} /> : null}
+          onClick={() => { setAddOpen(current => !current) }}><IconPlusOutlineRegular size={13} />{t('reasoningAddLevel')}</button>} /> : null}
+    </div>
+    <div className={styles['reasoningChips']}>
+      {visibleLevels.map(id =>
+        <button key={id} type="button" className={styles['reasoningChip']}
+          disabled={disabled || (!options.levels.includes(id) && !levels.includes(id))}
+          aria-label={reasoningLabel(id, t, inherited)} title={reasoningLabel(id, t, inherited)}
+          aria-pressed={levels.includes(id)} onClick={() => {
+            writeLevels(levels.includes(id) ? levels.filter(level => level !== id) : [...levels, id])
+          }}>
+          {levels.includes(id) && <IconCheckOutlineRegular size={13} aria-hidden="true" />}
+          {reasoningLabel(id, t, inherited, true)}
+        </button>)}
     </div>
     {issue === undefined ? null : <p className={styles['error']} role="alert">{t(issue)}</p>}
     {!direct && manual && levels.length > 0 ? <>

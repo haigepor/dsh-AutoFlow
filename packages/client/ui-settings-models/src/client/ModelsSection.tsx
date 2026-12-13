@@ -13,7 +13,7 @@ import { modelReasoningOptions } from './model-reasoning.ts'
 import type { ModelsSettingsStore, ProviderRow } from './store.ts'
 import type { ModelsOperations } from './operations.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
-import { ProviderEditor, type ProviderEditorProps } from './ProviderEditor.tsx'
+import { pathOps, ProviderEditor, type ProviderEditorProps } from './ProviderEditor.tsx'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
 import { ModelsDirectory, type ModelEditTarget, type ModelsDirectoryTab } from './ModelsDirectory.tsx'
@@ -67,6 +67,11 @@ type ModelsRenderSlot = PropsRenderSlots<ModelsChildSlots>['renderSlot']
 export type ModelsSectionProps = Partial<InjectFace<ModelsSectionInjected>> & PropsRenderSlots<ModelsChildSlots>
 
 type ModelsSectionFace = InjectFace<ModelsSectionInjected>
+
+type DeleteTarget = EditorTarget & (
+  | { reset?: ProviderReset; model?: never }
+  | { reset?: never; model: { id: string; revision: number; remaining: ModelEditTarget['models'] } }
+)
 
 /** Provider identity shared by row actions and confirmation copy. */
 export interface ProviderIdentity {
@@ -234,6 +239,26 @@ export function providerCopy(template: string, target: ProviderIdentity): string
   return template.replace('{provider}', () => providerTargetLabel(target))
 }
 
+function deletionCopy(target: DeleteTarget, deleting: boolean, t: ModelsSectionInjected['t']) {
+  const { model } = target
+  if (model !== undefined) {
+    return {
+      title: t('removeModel'),
+      description: t('deleteModelDescription').replace(/\{provider\}|\{model\}/g,
+        key => key === '{model}' ? model.id : providerTargetLabel(target)),
+      confirm: t(deleting ? 'applying' : 'remove'),
+    }
+  }
+  const reset = target.reset !== undefined
+  return {
+    title: providerCopy(t(reset ? 'resetTitle' : 'deleteTitle'), target),
+    description: providerCopy(t(reset ? 'resetDescription'
+      : target.credentialRef === undefined ? 'deleteDescription' : 'deleteDescriptionWithCredential'), target),
+    confirm: providerCopy(t(reset ? (deleting ? 'resetting' : 'resetConfirm')
+      : (deleting ? 'deleting' : 'deleteConfirm')), target),
+  }
+}
+
 /**
  * Render the Models section content column.
  * @param props - slot-delivered injected dependencies.
@@ -281,7 +306,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   const [customBusy, setCustomBusy] = useState(false)
   /** Base of the add card's tab and panel ids. */
   const addId = useId()
-  const [deleteTarget, setDeleteTarget] = useState<(EditorTarget & { reset?: ProviderReset }) | undefined>(undefined)
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>()
   const [resetEpoch, setResetEpoch] = useState(0)
   const [editorBusy, setEditorBusy] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -340,6 +365,18 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     await controller.load()
   }
 
+  const deleteSelection = async (target: DeleteTarget): Promise<string | undefined> => {
+    if (target.model !== undefined) {
+      const ops = pathOps(target.settingsPath, undefined, { models: target.model.remaining })
+      const written = await operations.writeSettings(target.settingsNs, ops, target.model.revision)
+      if (written.kind !== 'written') return written.kind === 'conflict' ? t('conflict') : written.message
+      await controller.load()
+      return undefined
+    }
+    return target.reset === undefined ? removeProviderProfile(operations, controller, target)
+      : resetProviderConfiguration(operations, controller, target.reset, t('resetUnavailable'))
+  }
+
   const confirmDelete = (): void => {
     /* v8 ignore next -- the action only renders with a target and is disabled while a deletion is pending */
     if (deleteTarget === undefined || deleting) return
@@ -347,8 +384,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     setDeleting(true)
     setDeleteFailure(undefined)
     const reset = deleteTarget.reset
-    void (reset === undefined ? removeProviderProfile(operations, controller, deleteTarget)
-      : resetProviderConfiguration(operations, controller, reset, t('resetUnavailable')))
+    void deleteSelection(deleteTarget)
       .then((failure) => {
         if (failure !== undefined) {
           setDeleteFailure(failure)
@@ -464,10 +500,19 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     const namespace = state.namespaces.get(row.entry.settingsNs)
     return row.entry.provider === 'deepseek-official' && namespace !== undefined ? providerResetTarget(row, namespace, state.rows) : undefined
   }
-  const openDelete = (row: ProviderRow): void => {
+  const openDelete = (row: ProviderRow, model?: ModelEditTarget): void => {
     if (controller.store.getSnapshot().status !== 'ready') return
-    const reset = resetFor(row)
     setDeleteFailure(undefined)
+    if (model !== undefined) {
+      const namespace = state.namespaces.get(row.entry.settingsNs)
+      const id = model.models[model.index]?.['id']
+      if (namespace === undefined || typeof id !== 'string') return
+      setDeleteTarget({ ...targetOf(row), model: {
+        id, revision: namespace.revision, remaining: model.models.filter((_, index) => index !== model.index),
+      } })
+      return
+    }
+    const reset = resetFor(row)
     setDeleteTarget({ ...targetOf(row), ...(reset === undefined ? {} : { reset }) })
   }
 
@@ -624,8 +669,9 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     </section>
   </>)
 
+  const deleteCopy = deleteTarget === undefined ? undefined : deletionCopy(deleteTarget, deleting, t)
   return (
-    <div className={`${styles['section']} ${addOpen ? connectStyles['setup'] : ''}`} aria-busy={state.status === 'loading'} aria-hidden={!addOpen && editing !== undefined || deleteTarget !== undefined ? true : undefined}>
+    <div className={styles['section']} aria-busy={state.status === 'loading'} aria-hidden={!addOpen && editing !== undefined || deleteTarget !== undefined ? true : undefined}>
       <div className={connectStyles['overview']} hidden={addOpen} data-models-subpage>
         {pageHeader}
         {state.status === 'error' && <div><p role="alert" className={styles['error']}>{state.error}</p>
@@ -657,29 +703,15 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
       </div>
       {addOpen ? <section ref={addPageRef} className={connectStyles['page']} data-provider-page data-models-subpage aria-label={t('add')}>
         {editorSurface}
-      </section> : modelEdit !== undefined ? <ModelEditorDialog open={editing !== undefined}
-        onClose={() => { if (!switchLocked) closeAdd() }} t={t}>{editorSurface}</ModelEditorDialog>
-        : <Modal open={editing !== undefined} onClose={() => { if (!switchLocked) closeAdd() }}
-          title={t('providerDetails')}
-          closeLabel={t('close')} closeOnBackdropClick={false}
-          className={`${directoryStyles['editorDialog']} ${directoryStyles['providerDialog']}`}
-          contentClassName={directoryStyles['editorContent'] as string}>
-          {editorSurface}
-        </Modal>}
+      </section> : <ModelEditorDialog open={editing !== undefined} provider={modelEdit === undefined}
+        onClose={() => { if (!switchLocked) closeAdd() }} t={t}>{editorSurface}</ModelEditorDialog>}
       {!addOpen && renderSlot('settings.models.footer', {})}
       <Modal
         open={deleteTarget !== undefined}
         onClose={closeDelete}
-        title={deleteTarget === undefined ? '' : providerCopy(t(deleteTarget.reset === undefined ? 'deleteTitle' : 'resetTitle'), deleteTarget)}
+        title={deleteCopy?.title ?? ''}
         closeLabel={t('close')}
-        description={deleteTarget === undefined
-          ? ''
-          : providerCopy(
-            deleteTarget.reset !== undefined ? t('resetDescription') : deleteTarget.credentialRef === undefined
-              ? t('deleteDescription')
-              : t('deleteDescriptionWithCredential'),
-            deleteTarget,
-          )}
+        description={deleteCopy?.description ?? ''}
         className={styles['deleteDialog'] as string}
         footer={(
           <>
@@ -692,10 +724,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
               disabled={deleting}
               onClick={confirmDelete}
             >
-              {deleteTarget === undefined
-                ? ''
-                : providerCopy(t(deleteTarget.reset !== undefined ? (deleting ? 'resetting' : 'resetConfirm')
-                  : (deleting ? 'deleting' : 'deleteConfirm')), deleteTarget)}
+              {deleteCopy?.confirm}
             </Button>
           </>
         )}

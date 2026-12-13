@@ -70,13 +70,13 @@ export function ModelCapabilities({ model, api, reported, allowServiceTiers = tr
   }
 
   return <section className={styles['singleFormSection']} aria-label={t('modelCapabilities')}>
-    <h3>{t('modelCapabilities')}</h3>
+    <div className={styles['modelLabelContent']}>
+      <h3>{t('modelCapabilities')}</h3>
+      <FieldHelp title={t('nativeWebSearch')} text={t(supported ? 'nativeWebSearchHelp' : 'nativeWebSearchUnsupported')} t={t} />
+    </div>
     <div className={styles['modelCapabilityRow']}>
-      <div className={styles['modelLabelContent']}>
-        <Checkbox className={styles['modelChoice']} label={t('nativeWebSearch')} checked={checked}
-          disabled={disabled || !supported} onChange={(value) => { onChange({ ...model, nativeWebSearch: value }) }} />
-        <FieldHelp title={t('nativeWebSearch')} text={t(supported ? 'nativeWebSearchHelp' : 'nativeWebSearchUnsupported')} t={t} />
-      </div>
+      <Checkbox className={styles['modelChoice']} label={t('nativeWebSearch')} checked={checked}
+        disabled={disabled || !supported} onChange={(value) => { onChange({ ...model, nativeWebSearch: value }) }} />
       {configured !== undefined && <Button size="sm" variant="ghost" disabled={disabled} onClick={() => {
         const next = { ...model }; Reflect.deleteProperty(next, 'nativeWebSearch'); onChange(next)
       }}>{t('modelCapabilityAuto')}</Button>}

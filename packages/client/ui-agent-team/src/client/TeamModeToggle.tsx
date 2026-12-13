@@ -1,7 +1,7 @@
 /** Session-owned Agent Teams summary and settings inside the model menu. */
 
 import { useId, useState } from 'react'
-import { IconChevronRightOutlineRegular, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-agent-team/client'
@@ -18,7 +18,7 @@ export interface TeamModePaneInjected {
 }
 
 /** Full props of the model-menu Team summary. */
-export type TeamModeToggleProps = PropsRuntime<'conversation.input.model.options'> & PropsLocale<typeof NS>
+export type TeamModeToggleProps = PropsRuntime<'conversation.input.model.options'> & PropsLocale<typeof NS> & TeamModePaneInjected
 
 /** Full props of the model-menu Team settings pane. */
 export type TeamModePaneProps = PropsRuntime<'conversation.input.model.pane'>
@@ -33,26 +33,7 @@ export function TeamModeToggle(props: TeamModeToggleProps) {
   const addressedChild = props.useSession(snapshot => snapshot.subagent !== null)
   const listedChild = props.useSessions(state => state.byId[props.sessionId]?.origin === 'subagent')
   if (addressedChild || listedChild) return null
-  return <RootTeamModeSummary {...props} />
-}
-
-function RootTeamModeSummary({ useProjection, locked, openPane, t }: TeamModeToggleProps) {
-  const mode = useProjection('agentTeam')
-  if (mode === undefined) return null
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      className={css.summary}
-      data-model-menu-pane="agent-team"
-      disabled={locked}
-      onClick={() => { openPane({ key: 'agent-team', title: t('command.title') }) }}
-    >
-      <span className={css.summaryLabel}>{t('command.title')}</span>
-      <span className={css.state}>{t(mode.enabled ? 'mode.on' : 'mode.off')}</span>
-      <IconChevronRightOutlineRegular className={css.chevron} aria-hidden="true" />
-    </button>
-  )
+  return <RootTeamModePane {...props} summary={props.openPane} />
 }
 
 /**
@@ -69,8 +50,8 @@ export function TeamModePane(props: TeamModePaneProps) {
 
 /** Read and change the selection only for root Sessions. */
 function RootTeamModePane({
-  useProjection, locked, dismiss, reportFailure, selectTeamMode, requestDisableConfirmation, t,
-}: TeamModePaneProps) {
+  useProjection, locked, dismiss, reportFailure, selectTeamMode, requestDisableConfirmation, t, summary,
+}: TeamModePaneProps & { summary?: TeamModeToggleProps['openPane'] }) {
   const mode = useProjection('agentTeam')
   const modelSelection = useProjection('modelSelection')
   const [pending, setPending] = useState(false)
@@ -89,11 +70,22 @@ function RootTeamModePane({
       reportFailure(t('mode.failed', { message: error instanceof Error ? error.message : String(error) }))
     }).finally(() => { setPending(false) })
   }
+  if (summary !== undefined) return (
+    <div className={css.summary}>
+      <button type="button" role="menuitem" className={css.summaryLabel} data-model-menu-pane="agent-team"
+        disabled={locked} title={t('mode.description')}
+        onClick={() => { summary({ key: 'agent-team', title: t('command.title') }) }}>
+        {t('command.title')}
+      </button>
+      <Switch checked={mode.enabled} loading={pending} disabled={locked || modelSelection === undefined}
+        label={t('mode.label')} onChange={select} />
+    </div>
+  )
   return (
     <div className={css.pane}>
       <div className={css.row}>
         <span className={css.label}>{t('mode.label')}</span>
-        <Switch className={css.toggle} checked={mode.enabled} disabled={locked || pending || modelSelection === undefined} label={t('mode.label')} onChange={select} autoFocus describedBy={descriptionId} />
+        <Switch className={css.toggle} checked={mode.enabled} loading={pending} disabled={locked || modelSelection === undefined} label={t('mode.label')} onChange={select} autoFocus describedBy={descriptionId} />
       </div>
       <p id={descriptionId} className={css.description}>{t('mode.description')}</p>
     </div>

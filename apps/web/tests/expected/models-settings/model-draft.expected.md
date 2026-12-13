@@ -45,18 +45,18 @@
     - region "支持的思考强度 1":
       - text: 支持的思考强度
       - button "支持的思考强度说明"
-      - button "关闭 · off"
-      - button "低 · low" [pressed]
-      - button "中 · medium" [pressed]
-      - button "高 · high" [pressed]
-      - button "最高 · max" [pressed]
       - button "新增档位 1": 新增档位
+      - button "关闭 · off": 关闭
+      - button "低 · low" [pressed]: 低
+      - button "中 · medium" [pressed]: 中
+      - button "高 · high" [pressed]: 高
+      - button "最高 · max" [pressed]: 最高
       - button "高级协议映射"
   - region "模型能力":
     - heading "模型能力" [level=3]
+    - button "原生联网搜索说明"
     - checkbox "原生联网搜索"
     - text: 原生联网搜索
-    - button "原生联网搜索说明"
     - heading "速度档位 速度档位说明" [level=4]:
       - text: 速度档位
       - button "速度档位说明"

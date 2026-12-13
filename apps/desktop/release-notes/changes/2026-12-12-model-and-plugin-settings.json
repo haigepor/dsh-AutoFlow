@@ -1,0 +1,8 @@
+{
+  "id": "model-and-plugin-settings",
+  "category": "improvements",
+  "text": {
+    "en": "Choose a model and reasoning level from the conversation menu, delete models from the catalog, and manage archived conversations and plugins in updated settings views.",
+    "zh-CN": "可在会话菜单中选择模型和思考强度，在模型目录直接删除模型。归档会话和插件详情页也采用了统一的设置布局。"
+  }
+}

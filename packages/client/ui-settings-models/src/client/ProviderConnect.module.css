@@ -1,10 +1,9 @@
 /* Provider setup uses the settings page, shared controls and semantic theme. */
 .overview { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .overview[hidden] { display: none; }
-/* 窄屏设置正文为 block，显式继承其高度才能让添加页独立滚动。 */
-.setup { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
-.page { box-sizing: border-box; flex: 1; min-height: 0; min-width: 0; width: 100%; overflow-y: auto; overscroll-behavior: contain; padding-inline: 0; padding-bottom: 24px; }
-.page > section { overflow: visible; padding: 0; background: transparent; box-shadow: none; border: 0; border-radius: 0; }
+/* The settings pane owns vertical scrolling on both wide and narrow screens. */
+.page { min-width: 0; width: 100%; }
+.page > section { overflow: visible; overscroll-behavior: auto; padding: 0; background: transparent; box-shadow: none; border: 0; border-radius: 0; }
 .layout { display: flex; flex-direction: column; gap: 18px; width: 100%; min-width: 0; padding: 0; }
 .layout .back { align-self: flex-start; padding-inline: 0 8px; color: var(--dsw-alias-label-secondary); }
 .header { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 16px; min-width: 0; }
@@ -59,8 +58,28 @@
 .providerOption { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; }
 .providerOptionLabel { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .providerOption > svg { flex: none; color: var(--dsw-alias-state-business-primary); }
-.providerSearch { position: sticky; top: 0; z-index: 1; box-sizing: border-box; margin-bottom: 6px; padding-bottom: 8px; background: var(--dsw-specific-menu); border-bottom: 0.5px solid var(--dsh-settings-hairline, var(--dsw-alias-border-l3)); }
-.providerSearch > span { box-sizing: border-box; width: 100%; height: 36px; }
+.providerSearch {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  padding: 4px 8px 8px 4px;
+  background: var(--dsw-alias-bg-layer-2);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  margin-bottom: 4px;
+}
+.providerSearch > span {
+  box-sizing: border-box;
+  width: 100%;
+  height: 34px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+}
+.providerSearch > span:focus-within {
+  outline: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-business-primary) 65%, transparent);
+}
 .providerSearch input { height: 100%; }
 .providerNoResults { margin: 0; padding: 20px 12px; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 20px; text-align: center; }
 .brandImage { flex: none; object-fit: contain; }
@@ -124,8 +143,8 @@
 .defaultCatalog p { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; }
 .previewIdentity { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .previewName { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.previewName > :first-child { flex: none; }
-.previewName > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.previewName > :first-child { display: block; flex: none; }
+.previewName > span:last-child { min-width: 0; text-box: trim-both cap alphabetic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .previewIdentity > span { color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 20px; font-weight: 500; }
 .previewIdentity code { min-width: 0; overflow-wrap: anywhere; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 18px; }
 .advancedToggle:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }

@@ -247,18 +247,24 @@ export function ModelRow(props: ModelRowProps): ReactNode {
   const modelForm = <div ref={formRef} className={styles['singleModelForm']}>
     <section className={styles['singleFormSection']} aria-label={t('modelBasicSection')}>
       <h3>{t('modelBasicSection')}</h3>
-      <ModelIconPicker model={model} disabled={disabled} t={t} onChange={props.onChange} />
-      <div className={styles['singleFormGrid']}>{identityFields}</div>
+      <div className={styles['singleFormGrid']}>
+        <ModelIconPicker model={model} disabled={disabled} t={t} onChange={props.onChange} />
+        {identityFields}
+      </div>
     </section>
     <section className={styles['singleFormSection']} aria-label={t('modelCapacitySection')}>
       <h3>{t('modelCapacitySection')}</h3>
-      <div className={styles['singleFormGrid']}>{capacityFields}</div>
-      {inputTypes}
+      <div className={styles['singleFormGrid']}>
+        {capacityFields}
+        {inputTypes}
+      </div>
     </section>
     <section className={styles['singleFormSection']} aria-label={t('modelReasoningSection')}>
       <h3>{t('modelReasoningSection')}</h3>
-      {defaultReasoning}
-      {capabilityFields}
+      <div className={styles['singleFormGrid']}>
+        {defaultReasoning}
+        {capabilityFields}
+      </div>
     </section>
     <ModelCapabilities model={model} api={props.nativeSearchApi ?? (props.inputField === 'inputModalities' ? 'deepseek-messages' : undefined)}
       reported={props.nativeSearchReported} disabled={disabled} t={t} onChange={props.onChange} />
@@ -301,7 +307,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
         </div>}>
         <section className={`${styles['detail']} ${directoryStyles['editorSurface']}`} data-model-editor="true">
           <div className={styles['providerDetail']}>
-            <EditorIntroduction kind="model" title={id.length === 0 ? t('addModel') : name}
+            <EditorIntroduction kind="model" icon={<ModelBrandIcon model={model} size={22} />} title={id.length === 0 ? t('addModel') : name}
               description={t('modelEditorDraftDescription')} t={t} />
             <div className={directoryStyles['modelDraftBody']}>{modelForm}</div>
           </div>

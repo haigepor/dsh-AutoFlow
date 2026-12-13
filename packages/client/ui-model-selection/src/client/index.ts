@@ -25,6 +25,7 @@ import { IconDataOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/cl
 import { modelSelectable, type ModelDirectoryState } from './directory.ts'
 import { ModelDirectoryResolver } from './service.ts'
 import type { ModelSelectInjected } from './slots.ts'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { ModelSelect } from './ModelSelect.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type ModelKey } from './locales.ts'
 import { orderModelProviders } from './provider-order.ts'
@@ -171,11 +172,15 @@ export function apply(ctx: ClientContext): void {
   ctx.inject(['slots', 'modelDirectories'], (scope: ClientContext) => {
     const models = scope.modelDirectories
     const sessions = scope.sessions
+    const modelFavorites = createSnapshotStore<unknown>([], { persist: { name: 'dsh.model-favorites' } })
     scope.slots.inject('conversation.input.model', () => scope.slots.register({
       name: 'conversation.input.model',
       locale: NS,
       children: {
         'conversation.input.model.label': { kind: 'single', scope: 'session', inline: true },
+        'conversation.input.model.icon': { kind: 'single', scope: 'session', inline: true },
+        'conversation.input.model.manage': { kind: 'single', scope: 'session' },
+        'conversation.input.model.permission': { kind: 'single', scope: 'session' },
         'conversation.input.model.options': { kind: 'list', scope: 'session' },
         'conversation.input.model.pane': { kind: 'keyed', scope: 'session' },
       },
@@ -184,6 +189,8 @@ export function apply(ctx: ClientContext): void {
         const available = modelSelectable(sessions.subagentAddress(sessionId))
         return {
           available,
+          hooks: { modelFavorites },
+          saveFavorites: (ids) => { modelFavorites.set(ids) },
           directory: directory.store,
           load: () => {
             if (available) directory.load().catch(() => { /* surfaced on the store */ })

@@ -102,9 +102,10 @@ const LABELS: Readonly<Record<string, ModelsKey>> = {
  * @param id - effort identifier.
  * @param t - section copy.
  * @param inherited - optional provider-owned display metadata.
- * @returns localized label with its stable identifier.
+ * @param compact - Omit the protocol id on narrow choice buttons.
+ * @returns localized effort label.
  */
-export function reasoningLabel(id: string, t: (key: ModelsKey) => string, inherited?: LlmModelReasoningInfo): string {
+export function reasoningLabel(id: string, t: (key: ModelsKey) => string, inherited?: LlmModelReasoningInfo, compact = false): string {
   const key = LABELS[id]
-  return key === undefined ? inherited?.efforts.find(level => level.id === id)?.name ?? id : `${t(key)} · ${id}`
+  return key === undefined ? inherited?.efforts.find(level => level.id === id)?.name ?? id : compact ? t(key) : `${t(key)} · ${id}`
 }

@@ -46,6 +46,12 @@ it.each([
   expect(within(row).getAllByRole('cell')[2]?.textContent).toBe(expected)
 })
 
+it('prevents deleting the last pi-ai model, which would invalidate a route or restore its installed catalog', () => {
+  mount('llm-pi-ai')
+  expect(screen.getByRole('button', { name: 'Delete model gpt-fixture' }).hasAttribute('disabled')).toBe(true)
+  expect(screen.getByRole('button', { name: 'Edit gpt-fixture' }).hasAttribute('disabled')).toBe(false)
+})
+
 it('localizes the new header and unknown protocol without exposing an internal fallback', () => {
   mount('llm-pi-ai', undefined, true)
   const table = screen.getByRole('table', { name: zh.modelDirectory })

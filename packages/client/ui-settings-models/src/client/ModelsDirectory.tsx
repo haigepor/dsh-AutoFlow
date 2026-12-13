@@ -1,7 +1,7 @@
 /** Model-first catalog and provider navigation built from the shared settings snapshot. */
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { focusWithoutRing } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { Button, Input, Menu, SegmentedTabs, Tag, Tooltip, IconChevronDownOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular, IconSearchOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, Input, Menu, SegmentedTabs, Switch, Tag, Tooltip, IconChevronDownOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular, IconSearchOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DeepSeekModelDraft } from './DeepSeekModelsEditor.tsx'
 import { directoryProtocol, modelDirectory, type ModelDirectoryGroup } from './model-directory.ts'
 import { protocolLabel } from './protocol-label.ts'
@@ -52,7 +52,7 @@ interface ModelsDirectoryProps extends Partial<PropsRenderSlots<'settings.models
   schema: SettingsSchemaOperations
   t: (key: ModelsKey) => string
   onEdit: (row: ProviderRow, model?: ModelEditTarget) => void
-  onRemove: (row: ProviderRow) => void
+  onRemove: (row: ProviderRow, model?: ModelEditTarget) => void
   removable: (row: ProviderRow) => boolean
   onRetry: () => void
   /** Toggle whether the built-in DeepSeek API route serves models. */
@@ -161,6 +161,8 @@ export function ModelsDirectory({
             <thead><tr><th scope="col">{t('directoryModel')}</th><th scope="col">{t('provider')}</th><th scope="col">{t('directoryProtocol')}</th><th scope="col">{t('directoryCapabilities')}</th><th scope="col">{t('contextWindow')}</th><th scope="col">{t('modelActions')}</th></tr></thead>
             <tbody>{visible.map(({ group, model, index }) => {
               const modelId = typeof model['id'] === 'string' ? model['id'] : ''
+              const keepLast = group.row.entry.settingsNs === 'llm-pi-ai' && group.models.length === 1
+              const disabled = !state.writable || state.status !== 'ready'
               const metadata = group.metadata.get(modelId)
               const protocol = directoryProtocol(group, schema)
               const protocolText = protocol === undefined ? undefined : protocolLabel(t, protocol)
@@ -187,10 +189,15 @@ export function ModelsDirectory({
                 <td>{typeof context === 'number' ? <div className={styles['capacity']}>
                   <span>{compactCapacity.format(context)}</span><small>{exactCapacity.format(context)} {t('directoryTokens')}</small>
                 </div> : <span className={styles['hint']}>{t('directoryInherited')}</span>}</td>
-                <td>{group.editable ? <Button className={styles['editAction']} variant="ghost" size="sm" icon={<IconEditOutlineRegular size={14} />}
-                  disabled={!state.writable || state.status !== 'ready'}
-                  aria-label={`${t('edit')} ${modelId}`} onClick={() => { onEdit(group.row, { models: group.models, index }) }}>{t('edit')}</Button>
-                  : <span className={styles['hint']}>{t('directoryManaged')}</span>}</td>
+                <td>{group.editable ? <div className={styles['modelActions']}>
+                  <Button variant="ghost" size="sm" icon={<IconEditOutlineRegular size={14} />} disabled={disabled}
+                    aria-label={`${t('edit')} ${modelId}`} onClick={() => { onEdit(group.row, { models: group.models, index }) }}>{t('edit')}</Button>
+                  <Tooltip label={t(keepLast ? 'keepLastModel' : 'removeModel')} side="top" portal>
+                    <Button className={styles['removeAction']} variant="ghost" size="sm" icon={<IconTrashOutlineRegular size={16} />}
+                      disabled={disabled || keepLast} aria-label={`${t('removeModel')} ${modelId}`}
+                      onClick={() => { onRemove(group.row, { models: group.models, index }) }} />
+                  </Tooltip>
+                </div> : <span className={styles['hint']}>{t('directoryManaged')}</span>}</td>
               </tr>
             })}</tbody>
           </table>
@@ -230,15 +237,15 @@ export function ModelsDirectory({
           {toggleFailure !== undefined && toggleBusy === null && row.entry.provider === 'deepseek-official'
             && <p role="alert">{toggleFailure}</p>}
           <div className={styles['providerActions']}>
-            {row.entry.provider === 'deepseek-official' && onToggleProvider !== undefined && <Button
-              variant="outline" size="sm" role="switch" aria-checked={enabled}
-              aria-label={`${t(enabled ? 'providerDisable' : 'providerEnable')} ${row.entry.displayName}`}
+            {row.entry.provider === 'deepseek-official' && onToggleProvider !== undefined && <Switch
+              checked={enabled} loading={toggleBusy === row.entry.provider}
+              label={`${t(enabled ? 'providerDisable' : 'providerEnable')} ${row.entry.displayName}`}
               disabled={state.status !== 'ready' || toggleBusy !== null}
-              onClick={() => { void toggleProvider(group) }}
-            >{enabled ? t('providerDisable') : t('providerEnable')}</Button>}
+              onChange={() => { void toggleProvider(group) }}
+            />}
             <Button variant="outline" size="sm" icon={<IconEditOutlineRegular size={14} />} data-provider-row disabled={state.status !== 'ready'} aria-label={providerCopy(t('editProvider'), row.entry)} onClick={() => { onEdit(row) }}>{t('providerDetails')}</Button>
             {removable(row) && <Tooltip label={providerCopy(t(row.entry.provider === 'deepseek-official' ? 'resetProvider' : 'removeProvider'), row.entry)} portal>
-              <Button className={styles['providerRemove']} variant="ghost" size="sm" disabled={!state.writable || state.status !== 'ready'} icon={<IconTrashOutlineRegular size={16} />}
+              <Button className={styles['removeAction']} variant="ghost" size="sm" disabled={!state.writable || state.status !== 'ready'} icon={<IconTrashOutlineRegular size={16} />}
                 aria-label={providerCopy(t(row.entry.provider === 'deepseek-official' ? 'resetProvider' : 'removeProvider'), row.entry)} onClick={() => { onRemove(row) }} />
             </Tooltip>}
           </div>

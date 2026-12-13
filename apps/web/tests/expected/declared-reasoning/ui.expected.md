@@ -1,5 +1,22 @@
-- menu "模型与推理等级":
-  - menuitemradio "Default" [checked]
-  - menuitemradio "Off"
-  - menuitemradio "High"
-  - menuitemradio "Max"
+- dialog "模型与思考强度":
+  - button "收藏"
+  - separator
+  - button "DeepSeek"
+  - button "Acme Gateway" [pressed]
+  - button "管理模型和提供商"
+  - searchbox "搜索模型…"
+  - radiogroup "模型":
+    - radio "Acme Think" [checked]
+    - button "收藏 Acme Think"
+    - radio "Acme Swift"
+    - button "收藏 Acme Swift"
+    - radio "Acme Lite"
+    - button "收藏 Acme Lite"
+  - text: 思考强度 Acme Think
+  - radiogroup "思考强度":
+    - radio "关闭"
+    - radio "高"
+    - radio "最高"
+  - menuitem "智能体团队协作"
+  - switch "开启智能体团队协作"
+  - button "访问模式，当前：工作区内修改": 工作区内修改

@@ -8,6 +8,8 @@
  * Feature-owned rows and sections stay with their features.
  * Export discipline: packages/client/AGENTS.md.
  */
+import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
+import { ModelSettingsLink } from './ModelSettingsLink.tsx'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls the remoteAccess service merge (ctx.remoteAccess).
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
@@ -357,6 +359,11 @@ export function apply(ctx: ClientContext): void {
       },
     },
   })
+  ctx.remoteAccess.whenAccess('settings/describe', () => ctx.slots.inject('conversation.input.model.manage', () =>
+    ctx.slots.register({
+      name: 'conversation.input.model.manage',
+      inject: () => ({ openModels: () => { openSettings('models') } }),
+    }, ModelSettingsLink)))
   ctx.remoteAccess.whenAccess('settings/describe', () => ctx.slots.inject('sidebar.settings', () => {
     const disposeCommand = ctx.shortcuts.register({
       id: 'settings.open' as ShortcutCommandId, label: () => t('shortcut.open'), aliases: ['settings', 'preferences'],

@@ -117,3 +117,15 @@
 .chevronOpen {
   transform: rotate(180deg);
 }
+
+.trigger.footer {
+  max-width: min(200px, 48vw);
+  padding: 0 8px;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.footer .chevron { transform: rotate(180deg); }
+.footer .triggerLabel { display: block; }
+.footer .triggerIcon svg { width: 14px; height: 14px; }

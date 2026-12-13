@@ -92,7 +92,7 @@ describe('task-board browser plugin', () => {
     new TestRemote(b.ctx, { agentTeams: { setEnabled } })
     await vi.waitFor(() => { expect(entry()).toBeDefined(); expect(page()).toBeDefined() })
     expect(entry()).toMatchObject({ options: { id: 'agent-team' }, locale: 'agent-team' })
-    expect(entry()!.inject).toBeUndefined()
+    expect(entry()!.inject).toBe(page()!.inject)
     expect(page()).toMatchObject({ options: { key: 'agent-team' }, locale: 'agent-team' })
     const injected = page()!.inject as (sessionId: SessionId) => Record<string, unknown>
     const value: object = injected(brandString<SessionId>('chosen-session'))

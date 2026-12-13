@@ -536,6 +536,36 @@ describe('ModelsSection', () => {
     ] }], 0])
   })
 
+  it('confirms a filtered model deletion and preserves hidden siblings and credentials', async () => {
+    const { mutate, unset } = await mountSection({ deepseekKey: true })
+    fireEvent.click(screen.getByRole('tab', { name: en.modelDirectory }))
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pro' } })
+    const remove = screen.getByRole('button', { name: 'Delete model deepseek-v4-pro' })
+    fireEvent.click(remove)
+    const dialog = screen.getByRole('dialog', { name: en.removeModel })
+    expect(dialog.textContent).toContain('deepseek-v4-pro')
+    expect(dialog.textContent).toContain('DeepSeek (deepseek-official)')
+    fireEvent.click(within(dialog).getByRole('button', { name: en.cancel }))
+    expect(mutate).not.toHaveBeenCalled()
+    fireEvent.click(remove)
+    fireEvent.click(within(screen.getByRole('dialog', { name: en.removeModel })).getByRole('button', { name: en.remove }))
+    await waitFor(() => { expect(screen.queryByRole('dialog', { name: en.removeModel })).toBeNull() })
+    expect(mutate.mock.calls).toEqual([['llm-deepseek', [{ op: 'set', path: ['models'], value: [DEFAULT_DEEPSEEK_MODELS[0]] }], 0]])
+    expect(unset).not.toHaveBeenCalled()
+  })
+
+  it('keeps the model confirmation open when another edit changed the catalog', async () => {
+    const { mutate } = await mountSection({
+      deepseekKey: true, mutate: vi.fn().mockResolvedValue(remoteFail('stale settings', 'settings/conflict')),
+    })
+    fireEvent.click(screen.getByRole('tab', { name: en.modelDirectory }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete model deepseek-v4-flash' }))
+    const dialog = within(screen.getByRole('dialog', { name: en.removeModel }))
+    fireEvent.click(dialog.getByRole('button', { name: en.remove }))
+    expect(await dialog.findByText(en.conflict)).toBeTruthy()
+    expect(mutate).toHaveBeenCalledOnce()
+  })
+
   it('adds a model from the directory after choosing its provider', async () => {
     const { mutate } = await mountSection()
     fireEvent.click(screen.getByRole('tab', { name: en.modelDirectory }))

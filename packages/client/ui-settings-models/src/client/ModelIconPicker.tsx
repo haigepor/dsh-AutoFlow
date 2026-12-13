@@ -34,11 +34,9 @@ export function ModelIconPicker({ model, disabled, t, onChange }: ModelIconPicke
     else next['icon'] = value
     onChange(next)
   }
-  return <div className={styles['modelIconField']}>
-    <span className={styles['modelIconPreview']} aria-hidden="true"><ModelBrandIcon model={model} size={26} /></span>
-    <span className={styles['modelIconCopy']}>
-      <span className={styles['modelIconLabel']}>{t('modelIcon')}</span>
-    </span>
+  const label = currentChoice?.label ?? t('modelIconAuto')
+  return <div className={styles['modelField']}>
+    <span className={styles['modelFieldLabel']}>{t('modelIcon')}</span>
     <Menu open={open} portal autoFocus selectedId={current} onClose={() => { setOpen(false) }}
       items={[
         { id: '', label: t('modelIconAuto'), icon: <IconRefreshOutlineRegular size={16} /> },
@@ -49,10 +47,13 @@ export function ModelIconPicker({ model, disabled, t, onChange }: ModelIconPicke
         })),
       ]}
       onSelect={(value) => { setOpen(false); setIcon(value) }}
-      anchor={<Button id={`${id}-model-icon`} variant="outline" size="sm" disabled={disabled}
-        icon={<IconChevronDownOutlineRegular size={14} />}
+      anchor={<Button id={`${id}-model-icon`} className={styles['modelIconTrigger']} variant="outline" disabled={disabled}
+        icon={<ModelBrandIcon model={model} size={18} />}
         aria-haspopup="menu" aria-expanded={open}
-        aria-label={`${t('modelIcon')}: ${currentChoice?.label ?? t('modelIconAuto')}`}
-        onClick={() => { setOpen(value => !value) }}>{currentChoice?.label ?? t('modelIconAuto')}</Button>} />
+        aria-label={`${t('modelIcon')}: ${label}`}
+        onClick={() => { setOpen(value => !value) }}>
+        <span>{label}</span>
+        <IconChevronDownOutlineRegular size={14} />
+      </Button>} />
   </div>
 }

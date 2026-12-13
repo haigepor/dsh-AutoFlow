@@ -46,6 +46,25 @@ export type ModelMenuOptions = ModelMenuControls & {
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
+    /** Provider and model artwork supplied by the settings catalog. */
+    'conversation.input.model.icon': {
+      kind: 'single'
+      scope: 'session'
+      inline: true
+      owner: { provider: string; model?: Pick<ModelCatalogModel, 'id' | 'name'>; size: number }
+    }
+    /** Open the settings shell from the provider rail. */
+    'conversation.input.model.manage': {
+      kind: 'single'
+      scope: 'session'
+      owner: { label: string; dismiss: () => void }
+    }
+    /** The permission plugin owns selection and confirmation in the footer. */
+    'conversation.input.model.permission': {
+      kind: 'single'
+      scope: 'session'
+      owner: { locked: boolean; inModelPicker: true }
+    }
     /**
      * Session options appended after model and reasoning controls in the root menu.
      * Render each interactive entry as a `button` with role `menuitem`, `menuitemradio`, or `switch`:
@@ -96,6 +115,10 @@ export interface ModelSelectInjected {
   available: boolean
   /** The session's shared directory store (same instance the /model popup reads). */
   directory: SnapshotStore<ModelDirectoryState>
+  /** Pinned provider/model pairs shared across this browser's sessions. */
+  hooks: { modelFavorites: SnapshotStore<unknown> }
+  /** Save the user's local favorites. */
+  saveFavorites: (ids: string[]) => void
   /** Ensure the shared advisory catalog is loaded (errors land on the store). */
   load: () => void
   /**

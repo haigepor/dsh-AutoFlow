@@ -73,11 +73,12 @@ export interface PermissionSelectInjected {
 /** Complete props derived from the conversation slot, injected hooks, and locale. */
 export type PermissionSelectProps =
   PropsRuntime<'conversation.input.permission'>
+  & { inModelPicker?: boolean }
   & InjectFace<PermissionSelectInjected>
   & PropsLocale<typeof PERMISSION_ACCESS_NS>
 
 export function PermissionSelect({
-  locked, select, usePermissionCatalog, useProjection, t,
+  locked, inModelPicker, select, usePermissionCatalog, useProjection, t,
 }: PermissionSelectProps) {
   const selection = useProjection('permissions')
   const catalog = usePermissionCatalog(state => state.value)
@@ -174,11 +175,12 @@ export function PermissionSelect({
         onSelect={choose}
         onClose={() => { setOpen(false) }}
         side="top"
+        align={inModelPicker ? 'end' : 'start'}
         portal
         anchor={
           <button
             type="button"
-            className={clsx(css.trigger, isFullAccess && css.triggerWarning)}
+            className={clsx(css.trigger, inModelPicker && css.footer, isFullAccess && css.triggerWarning)}
             data-tone={isFullAccess ? 'warning' : undefined}
             aria-label={t('mode', { name: currentLabel })}
             title={current === undefined ? undefined : optionDescription(current, t)}

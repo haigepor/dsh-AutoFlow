@@ -15,6 +15,7 @@
  * The General-settings row separately writes the default preset for sessions
  * created later through the host Settings API.
  */
+import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SessionFace } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
@@ -175,13 +176,15 @@ export function apply(ctx: ClientContext): void {
     inject: injected,
   }, PermissionRow))
 
+  const permissionControl = (sessionId: SessionId): PermissionSelectInjected => ({
+    hooks: { permissionCatalog: catalog.store },
+    select: preset => submit(sessionId, preset),
+  })
   ctx.slots.inject('conversation.input.permission', () => ctx.slots.register({
-    name: 'conversation.input.permission',
-    locale: PERMISSION_ACCESS_NS,
-    inject: (sessionId: SessionId): PermissionSelectInjected => ({
-      hooks: { permissionCatalog: catalog.store },
-      select: preset => submit(sessionId, preset),
-    }),
+    name: 'conversation.input.permission', locale: PERMISSION_ACCESS_NS, inject: permissionControl,
+  }, PermissionSelect))
+  ctx.slots.inject('conversation.input.model.permission', () => ctx.slots.register({
+    name: 'conversation.input.model.permission', locale: PERMISSION_ACCESS_NS, inject: permissionControl,
   }, PermissionSelect))
 
   ctx.effect(() => command.decorate({
