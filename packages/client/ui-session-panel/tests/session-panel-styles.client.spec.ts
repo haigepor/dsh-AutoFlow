@@ -41,6 +41,20 @@ function rulesWith(selector: string): { at: number; declarations: Record<string,
   return rules
 }
 
+/**
+ * Declarations of the first rule whose selector opens with this text, for a
+ * selector whose own brackets and commas defeat the exact-list matchers.
+ * @param opening - the rule's opening selector text.
+ * @returns the rule's declarations, with whitespace collapsed.
+ */
+function ruleOpeningWith(opening: string): Record<string, string> {
+  const at = css.indexOf(opening)
+  if (at < 0) throw new Error(`SessionPanel.module.css has no rule opening with \`${opening}\``)
+  const open = css.indexOf('{', at)
+  if (open < 0) throw new Error(`SessionPanel.module.css opens no block after \`${opening}\``)
+  return parseBlock(css.slice(open + 1, css.indexOf('}', open)))
+}
+
 describe('SessionPanel.module.css overview geometry', () => {
   it('lets the Conversation container decide docking at 920px', () => {
     expect(declarationsOf('.dockProbe')).toMatchObject({
