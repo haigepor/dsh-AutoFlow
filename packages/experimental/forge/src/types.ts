@@ -194,6 +194,8 @@ export type ChangeRequestBrief = Pick<
 
 /** Why a provider could not read a change request. */
 export interface ForgeFailure {
+  /** The configured provider executable could not be found on the Host. */
+  readonly missingCli?: true
   /**
    * `not-found`: the host does not expose it; `unauthenticated`: credentials are missing or rejected;
    * `too-large`: the host or the provider refuses an answer over its size limit, so reading again fails

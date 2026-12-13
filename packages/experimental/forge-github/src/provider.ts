@@ -526,7 +526,7 @@ export class GitHubProvider implements ForgeProvider {
       if (error instanceof GhTimeoutError) return { code: 'unavailable', message: error.message }
       throw error
     }
-    if (output instanceof GhUnavailableError) return { code: 'unavailable', message: output.message }
+    if (output instanceof GhUnavailableError) return processFailure(output)
     if (output.exitCode === 0) return output.stdout
     const { message, status } = refusal(output)
     if (AUTHENTICATION.test(output.stderr)) return { code: 'unauthenticated', message }
@@ -694,6 +694,7 @@ function failAll(query: StatusQuery, failure: ForgeFailure): Map<ChangeRequestKe
  */
 function processFailure(error: unknown): ForgeFailure {
   if (error instanceof GhOutputLimitError) return { code: 'too-large', message: error.message }
+  if (error instanceof GhUnavailableError && error.missing) return { code: 'unavailable', missingCli: true, message: error.message }
   if (error instanceof GhUnavailableError || error instanceof GhTimeoutError) return { code: 'unavailable', message: error.message }
   throw error
 }

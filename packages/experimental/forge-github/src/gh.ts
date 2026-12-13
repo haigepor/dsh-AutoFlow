@@ -1,5 +1,6 @@
 /** Runs the GitHub CLI on the host with a scrubbed, non-interactive environment. */
 
+import { forgeCliDiagnostic } from '@deepseek-ai/dsh-experimental-forge'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
 import { execa } from 'execa'
 
@@ -29,6 +30,7 @@ export interface GhConfig {
 /** Thrown when the `gh` executable cannot start, for example because it is not installed. */
 export class GhUnavailableError extends Error {
   override name = 'GhUnavailableError'
+  constructor(message: string, readonly missing = false) { super(message) }
 }
 
 /** Thrown when one invocation outlives `timeoutMs`; the process is killed. */
@@ -63,6 +65,7 @@ export function ghRunner(config: GhConfig): GhRunner {
       extendEnv: false,
       ...commandInput === undefined ? { stdin: 'ignore' as const } : { input: commandInput },
       reject: false,
+      encoding: 'buffer',
       timeout: config.timeoutMs,
       cancelSignal: signal,
       maxBuffer: config.maxOutputBytes,
@@ -71,8 +74,10 @@ export function ghRunner(config: GhConfig): GhRunner {
     if (result.isCanceled) throw signal.reason
     if (result.timedOut) throw new GhTimeoutError(`${command} timed out after ${config.timeoutMs}ms`)
     if (result.isMaxBuffer) throw new GhOutputLimitError(`${command} output exceeds maxOutputBytes`)
+    const stderr = forgeCliDiagnostic(config.ghCommand, result)
+    if (stderr === null) throw new GhUnavailableError('gh could not start: executable not found', true)
     // A result without an exit code failed before the process ran; execa then always sets shortMessage.
     if (result.exitCode === undefined) throw new GhUnavailableError(`gh could not start: ${String(result.shortMessage)}`)
-    return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr }
+    return { exitCode: result.exitCode, stdout: Buffer.from(result.stdout).toString('utf8'), stderr }
   }
 }

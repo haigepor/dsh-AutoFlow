@@ -1,5 +1,7 @@
 /** Registry of code-host providers with provider-neutral change requests and shared status polling. */
 
+import { existsSync } from 'node:fs'
+import { isAbsolute } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { deadline, MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
@@ -20,6 +22,26 @@ import type {
 
 export { changeRequestKey } from './keys.ts'
 export type * from './types.ts'
+
+/**
+ * Decode diagnostics separately from repository content. On Windows a missing program
+ * may be reported by cmd.exe with exit code 1 instead of a spawn error.
+ * @param executable - configured CLI name or absolute path.
+ * @param result - raw stderr and process status.
+ * @returns the diagnostic, or null when the executable was not found.
+ */
+export function forgeCliDiagnostic(executable: string, result: {
+  readonly code?: string | undefined
+  readonly exitCode?: number | undefined
+  readonly stderr: Uint8Array
+}): string | null {
+  if (result.code === 'ENOENT') return null
+  const text = Buffer.from(result.stderr).toString('utf8')
+  if (process.platform !== 'win32') return text
+  if (result.exitCode === 1 && (text.startsWith("'" + executable + "' ") || (isAbsolute(executable) && !existsSync(executable)))) return null
+  if (!text.includes('\uFFFD') || !Intl.DateTimeFormat().resolvedOptions().locale.startsWith('zh')) return text
+  return new TextDecoder('gb18030').decode(result.stderr)
+}
 
 declare module '@deepseek-ai/cordis' {
   interface Context {

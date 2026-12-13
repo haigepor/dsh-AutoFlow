@@ -320,8 +320,38 @@ describe('ChangeRequestsSection', () => {
 
   it('shows the section for a sign-in alone, without the card list', () => {
     const b = section(ready({ readiness: { state: 'unauthenticated', message: null, signIn: null } }))
-    expect(b.view.getByRole('status').textContent).toContain('Sign in to github.com')
+    const status = b.view.getByRole('status')
+    expect(within(status).getAllByText('Sign in to github.com')).toHaveLength(1)
+    expect(status.querySelector('details')?.open).toBe(false)
+    fireEvent.click(within(status).getByText(en['tab.title']))
+    expect(status.querySelector('details')?.open).toBe(true)
+    fireEvent.click(within(status).getByRole('button', { name: en['signin.manage'] }))
+    expect(b.openGithubCli).toHaveBeenCalledOnce()
     expect(b.view.queryByRole('list')).toBeNull()
+  })
+
+  it('lets the reader retry an unavailable host once while the check is pending', async () => {
+    const b = section(ready({ readiness: { state: 'unavailable', message: 'offline', signIn: null } }))
+    const pending = Promise.withResolvers<undefined>()
+    b.refresh.mockReturnValueOnce(pending.promise)
+    fireEvent.click(b.view.getByText(en['signin.readFailed']))
+    const retry = b.view.getByRole('button', { name: en.retry })
+    fireEvent.click(retry)
+    expect(retry.getAttribute('aria-busy')).toBe('true')
+    fireEvent.click(retry)
+    expect(b.refresh).toHaveBeenCalledOnce()
+    await act(async () => { pending.resolve(); await pending.promise })
+    expect(retry.getAttribute('aria-busy')).toBe('false')
+  })
+
+  it('shows a standalone host command once and copies it from the expanded notice', () => {
+    const command = 'gh auth login --hostname github.com'
+    const b = section(ready({ readiness: { state: 'unauthenticated', message: 'not logged in', signIn: { command } } }))
+    const status = b.view.getByRole('status')
+    fireEvent.click(within(status).getByText(en['tab.title']))
+    expect(within(status).getByText(command).tagName).toBe('CODE')
+    fireEvent.click(within(status).getByRole('button', { name: en['signin.copy'] }))
+    expect(b.copyText).toHaveBeenCalledWith(command)
   })
 
   it.each([
@@ -333,10 +363,20 @@ describe('ChangeRequestsSection', () => {
       readiness: { state, message: 'token expired', signIn: null },
     }))
     const row = b.view.getByRole('status')
-    expect([row.textContent, row.querySelector('code')]).toEqual([`${title}${en['signin.manage']}`, null])
-    expect(rowParts(row)).toBe('body(icon content) trailing')
+    fireEvent.click(within(row).getByText(en['tab.title']))
+    expect(within(row).getByText('token expired')).toBeTruthy()
+    expect(within(row).getAllByText(title)).toHaveLength(1)
     expect(within(row).getByRole('button', { name: en['signin.manage'] })).toBeTruthy()
-    const reason = within(row).getByRole('button', { name: en['reason.show'] })
+    const cards = section(ready({
+      repository: { forge, host: 'gitlab.example.test', owner: 'octo', name: 'demo' },
+      readiness: { state, message: 'token expired', signIn: null },
+      changeRequests: [entry(1, snapshot(1))],
+    }))
+    const inline = within(cards.view.container).getByRole('status')
+    expect([inline.textContent, inline.querySelector('code')]).toEqual([`${title}${en['signin.manage']}`, null])
+    expect(rowParts(inline)).toBe('body(icon content) trailing')
+    expect(within(inline).getByRole('button', { name: en['signin.manage'] })).toBeTruthy()
+    const reason = within(inline).getByRole('button', { name: en['reason.show'] })
     fireEvent.click(reason)
     expect(screen.getByRole('tooltip').textContent).toBe('token expired')
     expect(reason.getAttribute('aria-describedby')).toBe(screen.getByRole('tooltip').id)
@@ -350,9 +390,10 @@ describe('ChangeRequestsSection', () => {
       repository: { forge, host: 'github.com', owner: 'octo', name: 'demo' },
       readiness: { state, message: null, signIn: null },
     }))
+    fireEvent.click(b.view.container.querySelector('summary')!)
     expect(within(b.view.getByRole('status')).queryByRole('button', { name: en['reason.show'] })).toBeNull()
     expect(within(b.view.getByRole('status')).getByRole('button', { name: en['signin.manage'] })).toBeTruthy()
-    expect(rowParts(b.view.getByRole('status'))).toBe('body(icon content) trailing')
+    expect(b.view.container.querySelector('details')?.open).toBe(true)
   })
 
   it.each([

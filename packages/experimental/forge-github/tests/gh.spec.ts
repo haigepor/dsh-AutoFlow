@@ -52,6 +52,13 @@ it('sends multiline GraphQL through stdin and keeps its variables as literal arg
   })
 })
 
+it('distinguishes a missing CLI from a rejected request, including Windows shell diagnostics', async () => {
+  const run = ghRunner({ ghCommand: 'dsh-missing-gh-fixture', timeoutMs: 5_000, maxOutputBytes: 1_000 })
+  await expect(run(['--version'], new AbortController().signal)).rejects.toMatchObject({
+    name: 'GhUnavailableError', missing: true, message: 'gh could not start: executable not found',
+  })
+})
+
 describe.skipIf(process.platform === 'win32')('gh runner', () => {
   it('delivers review JSON through stdin without interpreting shell syntax', async () => {
     const run = ghRunner({ ghCommand: await fakeGh(), timeoutMs: 5_000, maxOutputBytes: 10_000 })

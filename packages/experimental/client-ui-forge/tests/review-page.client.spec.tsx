@@ -171,6 +171,7 @@ function renderPage(threads: readonly ForgeReviewThread[] = []) {
     readDescription: vi.fn(async () => ok(description('Body'))),
     readActivity: vi.fn(async () => ok(null)),
     addComment: vi.fn(async () => ok(undefined)),
+    openLink: vi.fn(),
     openHostSettings: vi.fn(),
     actionsFor: vi.fn((_url: string, showChanges: () => void): ChangeRequestActions => {
       shown.push(showChanges)

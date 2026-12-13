@@ -1,0 +1,8 @@
+{
+  "id": "forge-setup-and-provider-dialog",
+  "category": "improvements",
+  "text": {
+    "en": "Code review shows how to install or sign in to the missing provider CLI. Provider settings fit narrower windows, and refreshing models keeps the current choices in place.",
+    "zh-CN": "代码评审会提示如何安装命令行工具或登录。提供商配置适配窄窗口，刷新模型列表时已有选项保持原位。"
+  }
+}

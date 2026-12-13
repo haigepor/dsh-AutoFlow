@@ -514,3 +514,70 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.signInDetails {
+  min-width: 0;
+  border-radius: var(--dsw-radius-sm);
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.signInDetails > summary {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto 14px;
+  align-items: center;
+  min-height: 32px;
+  gap: 8px;
+  padding: 0 6px;
+  border-radius: inherit;
+  cursor: pointer;
+  list-style: none;
+}
+
+.signInDetails > summary::-webkit-details-marker { display: none; }
+.requestTitle {
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
+  font-weight: 500;
+}
+
+.requestStatus {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  max-width: 10em;
+}
+
+.requestStatus svg { flex: none; color: var(--dsw-alias-state-warn-primary); }
+.signInHost { color: var(--dsw-alias-label-primary); }
+.signInDetails[open] > summary > svg:last-child { transform: rotate(180deg); }
+.signInDetails > summary:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .signInDetails > summary:hover {
+    color: var(--dsw-alias-label-primary);
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.signInBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 4px;
+  padding: 10px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  user-select: text;
+}
+
+.signInActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}

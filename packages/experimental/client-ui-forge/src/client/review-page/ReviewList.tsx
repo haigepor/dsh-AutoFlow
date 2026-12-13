@@ -15,7 +15,7 @@ import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { ChecksRollup, ForgeViewerFilter } from '@deepseek-ai/dsh-experimental-forge/types'
 import type { ForgeReviewFrame } from '../../types.ts'
 import { formatAgo, formatShortAgo } from '../format.ts'
-import { ChangeRequestGlyph } from '../glyphs.tsx'
+import { ChangeRequestGlyph, ForgeGlyph } from '../glyphs.tsx'
 import type { ForgePanelKey, NS } from '../locales.ts'
 import { RefreshGlyph } from '../RefreshGlyph.tsx'
 import {
@@ -74,6 +74,8 @@ export interface ReviewListProps {
   readonly onRefresh: () => void
   /** Open the list stream again after it stopped. */
   readonly onRetry: () => void
+  /** Open the official CLI installation instructions. */
+  readonly openLink: (url: string) => void
   /** Copy text and report the outcome. */
   readonly copyText: (text: string) => void
   /** Open the page where the providers' hosts and sign-in states are, or undefined while it cannot be opened. */
@@ -289,7 +291,9 @@ function Item({ item, filter, selected, qualified, now, onSelect, t }: ItemProps
  * One notice per host whose lists could not be read: what failed, the sign-in command for a host that needs sign-in
  * when its provider names one, and the way to the providers' settings while that page can be opened.
  */
-function HostFailures({ failures, copyText, onOpenSettings, t }: {
+function HostFailures({ failures, foldSetup, openLink, copyText, onOpenSettings, t }: {
+  readonly foldSetup: boolean
+  readonly openLink: (url: string) => void
   readonly failures: readonly ReviewHostFailure[]
   readonly copyText: (text: string) => void
   readonly onOpenSettings: (() => void) | undefined
@@ -300,20 +304,36 @@ function HostFailures({ failures, copyText, onOpenSettings, t }: {
     <div className={css.notices}>
       {failures.map(({ forge, host, failure, signIn }) => {
         const command = failure.code === 'unauthenticated' ? signIn : null
-        return (
-          <div key={`${forge} ${host}`} className={css.notice} role="status" data-forge-review-failure={host}>
-            <span>
-              {failure.code === 'unauthenticated' ? t('reviewPage.signIn', { host })
-                : t('reviewPage.listFailed', { host, message: failure.code === 'rate-limited' ? t('change.failure.rateLimited') : failure.message })}
+        const installer = !failure.missingCli ? null
+          : forge === 'github' ? { cli: 'GitHub CLI', url: 'https://cli.github.com/' }
+            : forge === 'gitlab' ? { cli: 'GitLab CLI', url: 'https://gitlab.com/gitlab-org/cli#installation' } : null
+        const setup = installer !== null || failure.code === 'unauthenticated'
+        const key = `${forge} ${host}`
+        const notice = (
+          <div key={key} className={css.notice} role="status" data-forge-review-failure={host}>
+            <span className={css.noticeTitle}>
+              {setup && <ForgeGlyph forge={forge} size={16} />}
+              <span>{installer !== null ? t('reviewPage.cliMissing', { cli: installer.cli })
+                : failure.code === 'unauthenticated' ? t('reviewPage.signIn', { host })
+                  : t('reviewPage.listFailed', { host, message: failure.code === 'rate-limited' ? t('change.failure.rateLimited') : failure.message })}</span>
             </span>
+            {command !== null && <span>{t('reviewPage.runLogin')}</span>}
             {command !== null && <span className={css.noticeCommand}><code>{command}</code></span>}
-            {(command !== null || onOpenSettings !== undefined) && (
+            {(installer !== null || command !== null || onOpenSettings !== undefined) && (
               <span className={css.noticeActions}>
-                {command !== null && <Button size="sm" variant="outline" onClick={() => { copyText(command) }}>{t('signin.copy')}</Button>}
+                {installer !== null && <Button size="sm" onClick={() => { openLink(installer.url) }}>{t('reviewPage.installCli', { cli: installer.cli })}</Button>}
+                {command !== null && <Button size="sm" onClick={() => { copyText(command) }}>{t('signin.copy')}</Button>}
                 {onOpenSettings !== undefined && <Button size="sm" variant="outline" onClick={onOpenSettings}>{t('reviewPage.hostSettings')}</Button>}
               </span>
             )}
           </div>
+        )
+        if (!setup || !foldSetup || (host !== 'github.com' && host !== 'gitlab.com')) return notice
+        return (
+          <details key={key} className={css.optionalHost}>
+            <summary>{t('reviewPage.connectHost', { host })}</summary>
+            {notice}
+          </details>
         )
       })}
     </div>
@@ -444,7 +464,9 @@ export function ReviewList(props: ReviewListProps): ReactNode {
             </section>
           )
         })}
-        <HostFailures failures={failures} copyText={copyText} onOpenSettings={onOpenSettings} t={t} />
+        <HostFailures failures={failures} openLink={props.openLink} copyText={copyText} onOpenSettings={onOpenSettings} t={t}
+          foldSetup={host === null && frame.hosts.some(entry =>
+            Object.values(entry.lists).some(list => list.items !== null && list.failure === null))} />
       </>
     )
   }

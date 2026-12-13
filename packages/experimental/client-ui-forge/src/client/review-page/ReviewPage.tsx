@@ -62,6 +62,8 @@ export interface ReviewPageInjected extends ReviewSummaryFace {
   readonly actionsFor: (url: string, showChanges: () => void) => ChangeRequestActions
   /** Reads and writes of the changes view. */
   readonly changes: ReviewChangesFace
+  /** Open the provider’s CLI installation page in the browser. */
+  readonly openLink: (url: string) => void
   /** Copy text and report the outcome. */
   readonly copyText: (text: string) => void
   /** What the chat tab asks of the forge panel. */
@@ -274,6 +276,7 @@ export function ReviewPage(props: ReviewPageProps): ReactNode {
           onFold={(filter) => { actions.folded(filter) }}
           onRefresh={startRefresh}
           onRetry={lists.retry}
+          openLink={props.openLink}
           copyText={copyText}
           onOpenSettings={hostSettings ? props.openHostSettings : undefined}
           t={t}

@@ -1,6 +1,7 @@
 /** Runs the GitLab CLI on the host with a scrubbed, non-interactive environment that cannot redirect it to another host. */
 
 import { tmpdir } from 'node:os'
+import { forgeCliDiagnostic } from '@deepseek-ai/dsh-experimental-forge'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
 import { execa } from 'execa'
 
@@ -30,6 +31,7 @@ export interface GlabConfig {
 /** Thrown when the `glab` executable cannot start, for example because it is not installed. */
 export class GlabUnavailableError extends Error {
   override name = 'GlabUnavailableError'
+  constructor(message: string, readonly missing = false) { super(message) }
 }
 
 /** Thrown when one invocation outlives `timeoutMs`; the process is killed. */
@@ -74,6 +76,7 @@ export function glabRunner(config: GlabConfig): GlabRunner {
       cwd: tmpdir(),
       ...input === undefined ? { stdin: 'ignore' as const } : { input },
       reject: false,
+      encoding: 'buffer',
       timeout: config.timeoutMs,
       cancelSignal: signal,
       maxBuffer: config.maxOutputBytes,
@@ -84,8 +87,10 @@ export function glabRunner(config: GlabConfig): GlabRunner {
     if (result.isCanceled) throw signal.reason
     if (result.timedOut) throw new GlabTimeoutError(`${command} timed out after ${config.timeoutMs}ms`)
     if (result.isMaxBuffer) throw new GlabOutputLimitError(`${command} output exceeds maxOutputBytes`)
+    const stderr = forgeCliDiagnostic(config.glabCommand, result)
+    if (stderr === null) throw new GlabUnavailableError('glab could not start: executable not found', true)
     // A result without an exit code failed before the process ran; execa then always sets shortMessage.
     if (result.exitCode === undefined) throw new GlabUnavailableError(`glab could not start: ${String(result.shortMessage)}`)
-    return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr }
+    return { exitCode: result.exitCode, stdout: Buffer.from(result.stdout).toString('utf8'), stderr }
   }
 }

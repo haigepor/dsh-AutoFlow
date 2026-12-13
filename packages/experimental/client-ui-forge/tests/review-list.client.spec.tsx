@@ -35,7 +35,7 @@ function renderList(overrides: Partial<ReviewListProps> = {}) {
     frame: undefined, stopped: null, selected: null, query: '', scope: null, repositories: [], directOnly: false, folded: {}, refreshing: false,
     now: NOW, view: 'detailed',
     onSelect: vi.fn(), onSearch: vi.fn(), onScope: vi.fn(), onToggleDirect: vi.fn(), onView: vi.fn(), onFold: vi.fn(), onRefresh: vi.fn(),
-    onRetry: vi.fn(), copyText: vi.fn(), onOpenSettings: undefined, t, ...overrides,
+    onRetry: vi.fn(), openLink: vi.fn(), copyText: vi.fn(), onOpenSettings: undefined, t, ...overrides,
   }
   const view = render(<ReviewList {...props} />)
   /** The section of one list. */
@@ -187,6 +187,21 @@ describe('ReviewList sections', () => {
 })
 
 describe('ReviewList hosts that could not be read', () => {
+  it('offers installation only for a missing CLI and folds setup beside a working host', () => {
+    const failure = { code: 'unavailable', missingCli: true, message: 'executable not found' } as const
+    const b = renderList({ frame: frame(
+      host({ authored: list([]) }),
+      host({ authored: list(null, { failure }) }, { forge: 'gitlab', host: 'gitlab.com', viewer: null }),
+    ) })
+    const summary = b.view.getByText('Connect gitlab.com')
+    expect(summary.closest('details')?.open).toBe(false)
+    fireEvent.click(summary)
+    expect(summary.closest('details')?.open).toBe(true)
+    expect(b.view.queryByText(/executable not found/)).toBeNull()
+    fireEvent.click(b.view.getByRole('button', { name: 'Install GitLab CLI' }))
+    expect(b.props.openLink).toHaveBeenCalledWith('https://gitlab.com/gitlab-org/cli#installation')
+  })
+
   it('reports each host once after the sections, with its sign-in command and the way to the settings', () => {
     const onOpenSettings = vi.fn()
     const b = renderList({ onOpenSettings, frame: frame(

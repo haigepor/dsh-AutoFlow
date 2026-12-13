@@ -221,6 +221,7 @@ export function registerReviewPage(ctx: Context, deps: ReviewPageDeps): void {
         readDescription: (url, signal) => remote.reviewDescription(url, signal),
         readActivity: (url, signal) => remote.reviewActivity(url, signal),
         addComment: (url, body) => remote.reviewComment(url, body),
+        openLink,
         openHostSettings: () => { ctx.get('pluginNavigation')?.openBundle(deps.hostSettings) },
         actionsFor,
         changes,

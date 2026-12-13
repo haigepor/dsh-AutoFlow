@@ -35,6 +35,13 @@ async function fakeGlab(): Promise<string> {
   return path
 }
 
+it('distinguishes a missing CLI from a rejected request, including Windows shell diagnostics', async () => {
+  const run = glabRunner({ glabCommand: 'dsh-missing-glab-fixture', timeoutMs: 5_000, maxOutputBytes: 1_000 })
+  await expect(run(['--version'], new AbortController().signal)).rejects.toMatchObject({
+    name: 'GlabUnavailableError', missing: true, message: 'glab could not start: executable not found',
+  })
+})
+
 describe.skipIf(process.platform === 'win32')('glab runner', () => {
   it('delivers request JSON through stdin without interpreting shell syntax', async () => {
     const run = glabRunner({ glabCommand: await fakeGlab(), timeoutMs: 5_000, maxOutputBytes: 10_000 })

@@ -1,8 +1,9 @@
 /** Session panel section listing the Session's change requests, and its title control. */
 
-import { useCallback, useRef, type ReactNode } from 'react'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
 import {
-  Button, HoverCardGroup, IconWarningTriangleOutlineRegular, MarqueeText, useHoverMarquee,
+  Button, HoverCardGroup, IconBranchOutlineRegular, IconChevronDownOutlineRegular, IconRefreshOutlineRegular,
+  IconWarningTriangleOutlineRegular, MarqueeText, StateDot, useHoverMarquee,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore,
@@ -102,15 +103,27 @@ function signInNeedOf(state: ForgePanelState): SignInNeed | null {
 /**
  * The status row above the cards while the host cannot serve the change
  * requests yet: sign-in, with the command to copy when the provider names
- * one, or a failed sign-in check. A reason the host gave shows from the info button; a clipped
- * title or command crawls into view while the pointer rests on the row.
+ * one, or a failed sign-in check. Without cards, one disclosure holds the
+ * reason and actions. Above cards, an info button shows the reason, and a
+ * clipped title or command crawls into view while the pointer rests on the row.
  */
-function SignInRow({ need, copyText, openGithubCli, t }: {
+function SignInRow({ need, standalone, refresh, copyText, openGithubCli, t }: {
+  readonly refresh: ChangeRequestsSectionInjected['refresh']
+  readonly standalone: boolean
   readonly need: SignInNeed
   readonly copyText: (text: string) => void
   readonly openGithubCli: () => void
   readonly t: Translate
 }): ReactNode {
+  const [checking, setChecking] = useState(false)
+  const retry = async (): Promise<void> => {
+    setChecking(true)
+    try {
+      await refresh()
+    } finally {
+      setChecking(false)
+    }
+  }
   const titleRef = useRef<HTMLSpanElement>(null)
   const commandRef = useRef<HTMLSpanElement>(null)
   const titleMarquee = useHoverMarquee(titleRef)
@@ -120,24 +133,50 @@ function SignInRow({ need, copyText, openGithubCli, t }: {
   const command = unavailable ? undefined : readiness.signIn?.command
   const marquee = command === undefined ? titleMarquee : commandMarquee
   const manage = <Button size="sm" variant="outline" onClick={openGithubCli}>{t('signin.manage')}</Button>
-  let trailing: ReactNode
-  if (command !== undefined) {
-    trailing = (
-      <>
-        {manage}
+  const label = t(unavailable ? 'signin.unavailable' : 'signin.title', { host })
+  const reason = command === undefined && readiness.message
+  const controls = (
+    <>
+      {manage}
+      {command !== undefined && (
         <Button size="sm" variant="outline" aria-label={t('signin.copy')} onClick={() => { copyText(command) }}>
           {t('signin.copyShort')}
         </Button>
-      </>
+      )}
+    </>
+  )
+  if (standalone) {
+    return (
+      <div role="status" data-forge-signin={readiness.state}>
+        <details className={css.signInDetails}>
+          <summary data-session-panel-disclosure="" aria-label={label}>
+            <IconBranchOutlineRegular size={16} />
+            <span className={css.requestTitle}>{t('tab.title')}</span>
+            <span className={css.requestStatus}>
+              <IconWarningTriangleOutlineRegular size={14} />
+              {t(unavailable ? 'signin.readFailed' : 'hosts.state.unauthenticated')}
+            </span>
+            <IconChevronDownOutlineRegular size={14} />
+          </summary>
+          <div className={css.signInBody}>
+            <span className={css.signInHost}>{label}</span>
+            {command !== undefined && <code className={css.signinCommand}>{command}</code>}
+            {reason && <span>{reason}</span>}
+            <div className={css.signInActions}>
+              {controls}
+              <Button size="sm" aria-busy={checking} disabled={checking} onClick={() => { void retry() }}>
+                {checking ? <StateDot state="ongoing" size={14} /> : <IconRefreshOutlineRegular size={14} />}
+                {t('retry')}
+              </Button>
+            </div>
+          </div>
+        </details>
+      </div>
     )
   }
-  else if (readiness.message !== null && readiness.message !== '') {
-    trailing = <>{manage}<ReasonButton reason={readiness.message} label={t('reason.show')} /></>
-  }
-  else trailing = manage
   const title = (
     <span data-row-part="content">
-      <MarqueeText ref={titleRef} className={css.statusTitle}>{t(unavailable ? 'signin.unavailable' : 'signin.title', { host })}</MarqueeText>
+      <MarqueeText ref={titleRef} className={css.statusTitle}>{label}</MarqueeText>
     </span>
   )
   return (
@@ -151,7 +190,10 @@ function SignInRow({ need, copyText, openGithubCli, t }: {
           </span>
         )}
       </span>
-      <span data-row-part="trailing">{trailing}</span>
+      <span data-row-part="trailing">
+        {controls}
+        {reason && <ReasonButton reason={reason} label={t('reason.show')} />}
+      </span>
     </div>
   )
 }
@@ -205,7 +247,10 @@ export function ChangeRequestsSection({
   const label = unfolded ? t('fold.less') : t('fold.more', { count: state.changeRequests.length - FOLD_LIMIT })
   return (
     <div className={css.cards} data-forge-panel="">
-      {signIn !== null && <SignInRow need={signIn} copyText={copyText} openGithubCli={openGithubCli} t={t} />}
+      {signIn !== null && (
+        <SignInRow need={signIn} standalone={shown.length === 0} refresh={refresh}
+          copyText={copyText} openGithubCli={openGithubCli} t={t} />
+      )}
       {shown.length > 0 && (
         // Moving between cards swaps their hover cards without another dwell.
         <HoverCardGroup>
