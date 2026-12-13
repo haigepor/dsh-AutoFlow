@@ -987,7 +987,7 @@ describe('SessionPanel rightbar transition coordination', () => {
     expect(observers.every(obs => obs.disconnected)).toBe(true)
   })
 
-  it('retreats early on discrete cross-920px open, reverses cleanly on rapid toggle, and staggers back in on close', async () => {
+  it('dismisses cleanly on discrete cross-920px open, pre-reserves incoming width on close, and staggers back in', async () => {
     const { animations } = installMotionStubs(false)
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({
       width: 288, height: 120, top: 0, left: 0, right: 288, bottom: 120, x: 0, y: 0, toJSON: () => ({}),
@@ -1015,48 +1015,53 @@ describe('SessionPanel rightbar transition coordination', () => {
     expect(document.activeElement).toBe(titleButton)
     expect(animations).toHaveLength(0)
 
-    // 1. Discrete rightbar open with target center < 920px triggers early exit, inert, focus return, and clearance release.
+    // 1. Discrete rightbar open with target center < 920px dismisses the panel immediately, returns focus, and releases clearance.
     await act(async () => {
       frame.setAttribute('data-animating', 'true')
       frame.setAttribute('data-center-target', '640')
       await Promise.resolve()
     })
-    expect(panel.hasAttribute('inert')).toBe(true)
+    expect(view.container.querySelector('[data-session-panel]')).toBeNull()
     expect(document.activeElement?.id).toBe(`dsh-session-panel-toggle-${SID}`)
     expect(document.documentElement.style.getPropertyValue('--dsh-conversation-rail-clearance-global')).toBe('0px')
-    expect(animations.length).toBeGreaterThan(0)
-    expect(animations[0]?.options.duration).toBe(160)
 
-    // 2. Rapid reverse toggle before fits drops cancels exit animations and reverses smoothly.
-    const exitCount = animations.length
+    // 2. Rapid reverse toggle before fits drops remounts cleanly with staggered entrance and restores clearance.
     await act(async () => {
       frame.setAttribute('data-center-target', '1040')
       await Promise.resolve()
     })
-    expect(animations[0]?.cancel).toHaveBeenCalled()
-    expect(animations.length).toBeGreaterThan(exitCount)
-    expect(panel.hasAttribute('inert')).toBe(false)
+    const restored = view.container.querySelector<HTMLElement>('[data-session-panel]')
+    expect(restored).not.toBeNull()
+    expect(restored?.hasAttribute('inert')).toBe(false)
+    expect(animations.length).toBeGreaterThan(0)
+    expect(animations[0]?.options.duration).toBe(160)
     expect(document.documentElement.style.getPropertyValue('--dsh-conversation-rail-clearance-global'))
       .toBe('calc(288px + var(--dsh-conversation-rail-gap))')
 
-    // 3. Complete hide below 920px, then discrete close back above 920px plays staggered entrance.
+    // 3. While hidden below 920px, discrete close toward >= 920px publishes incoming target width on the probe at t=0.
     view.rerender(
-      <div data-app-frame="" data-animating="true" data-center-target="640">
+      <div data-app-frame="" data-animating="true" data-center-target="1000">
         <button type="button" id={`dsh-session-panel-toggle-${SID}`}>Toggle</button>
         <SessionPanel {...makeProps(false, DOCKED, probeIds)} />
       </div>,
     )
     expect(view.container.querySelector('[data-session-panel]')).toBeNull()
+    const probe = view.container.querySelector<HTMLElement>('[data-session-panel-probe]')
+    expect(probe?.getAttribute('data-conversation-rail-incoming')).toBe('264')
+    expect(document.documentElement.style.getPropertyValue('--dsh-conversation-rail-clearance-global'))
+      .toBe('calc(264px + var(--dsh-conversation-rail-gap))')
 
+    // 4. Crossing 920px mounts and staggers in smoothly without clearing the reservation.
     const beforeEnter = animations.length
     view.rerender(
-      <div data-app-frame="" data-animating="true" data-center-target="1040">
+      <div data-app-frame="" data-animating="true" data-center-target="1000">
         <button type="button" id={`dsh-session-panel-toggle-${SID}`}>Toggle</button>
         <SessionPanel {...makeProps(true, DOCKED, probeIds)} />
       </div>,
     )
     expect(animations.length).toBeGreaterThan(beforeEnter)
     expect(animations[beforeEnter]?.options.duration).toBe(160)
+    expect(probe?.hasAttribute('data-conversation-rail-incoming')).toBe(false)
   })
 
   it('never auto-expands a manually collapsed capsule and skips cross-breakpoint animation under reduced motion or drag', async () => {

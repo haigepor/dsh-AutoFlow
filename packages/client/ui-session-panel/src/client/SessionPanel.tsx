@@ -226,7 +226,9 @@ function RootSessionPanel({
   const activeTask = todos?.find(item => item.status === 'in_progress') ?? todos?.find(item => item.status === 'pending')
   const completed = todos?.filter(item => item.status === 'completed').length ?? 0
   const panel = useRef<HTMLElement>(null)
-  const { mounted, narrowingOut } = useSessionPanelMotion(panel, anchor, fits, presentation === 'docked', sections)
+  const { mounted, narrowingOut, incomingWidth } = useSessionPanelMotion(
+    panel, anchor, fits, presentation === 'docked', expanded, sections,
+  )
   // Split the saved order in place, including plugins dragged past Change requests.
   const project = sections.findIndex(section => section.id === 'change-requests' || section.id === ENVIRONMENT_SECTION_ID)
   const split = project < 0 ? sections.length : project
@@ -251,6 +253,10 @@ function RootSessionPanel({
       )
     }
     if (expanded && !fitKnown) return
+    if (incomingWidth !== null) {
+      publish(incomingWidth)
+      return
+    }
     const node = panel.current
     if (!mounted || narrowingOut || node === null) {
       publish(0)
@@ -263,7 +269,7 @@ function RootSessionPanel({
     const observer = new ResizeObserver(syncWidth)
     observer.observe(node)
     return () => { observer.disconnect() }
-  }, [expanded, fitKnown, mounted, narrowingOut, sessionId])
+  }, [expanded, fitKnown, mounted, narrowingOut, incomingWidth, sessionId])
   const focus = useFocusReturn(presentation === 'hidden' || presentation === 'capsule' || narrowingOut, toggleElementId(sessionId))
   const reorder = useSectionReorder(moveSection)
   const collapsePanel = (): void => {
@@ -297,7 +303,8 @@ function RootSessionPanel({
   }
   return (
     <>
-      <span ref={attachProbe} className={css.dockProbe} data-session-panel-probe="" />
+      <span ref={attachProbe} className={css.dockProbe} data-session-panel-probe=""
+        data-conversation-rail-incoming={incomingWidth ?? undefined} />
       {!mounted && presentation === 'capsule' && (
         <Tooltip label={t('panel.expand')} side="bottom">
           <button type="button" id={panelElementId(sessionId)} className={css.capsule}

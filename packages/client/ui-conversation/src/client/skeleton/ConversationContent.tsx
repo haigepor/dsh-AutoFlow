@@ -48,20 +48,55 @@ function EditableConversationContent(props: ConversationContentProps) {
   useLayoutEffect(() => {
     const rail = bodyRail.current
     if (body === null || rail === null) return
+    const frame = body.closest('[data-app-frame]')
+    let frameMode: 'sync' | 'instant' | null = null
     const syncLayout = (): void => {
+      const frameAnimating = frame !== null
+        && frame.hasAttribute('data-animating')
+        && !frame.hasAttribute('data-dragging')
+        && !frame.hasAttribute('data-rightbar-instant')
+      if (!frameAnimating) frameMode = null
       const expanded = rail.querySelector<HTMLElement>('[data-conversation-rail-state="expanded"]')
+      const incomingNode = rail.querySelector<HTMLElement>('[data-conversation-rail-incoming]')
+      const incomingRaw = incomingNode?.getAttribute('data-conversation-rail-incoming') ?? null
+      const incomingWidth = incomingRaw === null ? 0 : Number(incomingRaw)
       const width = expanded !== null && body.getBoundingClientRect().width >= 920
         ? Math.round(expanded.getBoundingClientRect().width)
         : 0
-      const clearance = width > 0 ? `calc(${width}px + var(--dsh-conversation-rail-gap))` : '0px'
       if (width > 0) {
-        body.style.setProperty('--dsh-conversation-rail-clearance', clearance)
+        if (frameAnimating) {
+          // If this frame transition started by crossing 920px (`sync`), keep the synced 500ms curve uninterrupted
+          // until the frame settles; otherwise follow CSS clamp(264px, 24cqi, 304px) instantaneously.
+          frameMode ??= 'instant'
+          if (frameMode === 'sync') {
+            body.style.setProperty('--dsh-conversation-rail-clearance', `calc(${width}px + var(--dsh-conversation-rail-gap))`)
+            body.setAttribute('data-rail-transition', 'sync')
+          } else {
+            body.style.setProperty('--dsh-conversation-rail-clearance', 'calc(var(--dsh-conversation-rail-width) + var(--dsh-conversation-rail-gap))')
+            body.setAttribute('data-rail-transition', 'instant')
+          }
+        } else {
+          body.style.setProperty('--dsh-conversation-rail-clearance', `calc(${width}px + var(--dsh-conversation-rail-gap))`)
+          body.removeAttribute('data-rail-transition')
+        }
         body.setAttribute('data-rail-docked', '')
+      } else if (frameAnimating && Number.isFinite(incomingWidth) && incomingWidth > 0) {
+        // Widening past 920px into a docked overview: reserve target width at t=0 on the frame's exact transition curve.
+        frameMode = 'sync'
+        body.style.setProperty('--dsh-conversation-rail-clearance', `calc(${incomingWidth}px + var(--dsh-conversation-rail-gap))`)
+        body.setAttribute('data-rail-docked', '')
+        body.setAttribute('data-rail-transition', 'sync')
       } else {
         // Leave the inherited reservation in place until the next panel reports
         // its own presentation; this keeps a Session switch from flashing wider.
         body.style.removeProperty('--dsh-conversation-rail-clearance')
         body.removeAttribute('data-rail-docked')
+        if (frameAnimating) {
+          frameMode = 'sync'
+          body.setAttribute('data-rail-transition', 'sync')
+        } else {
+          body.removeAttribute('data-rail-transition')
+        }
       }
     }
     syncLayout()
@@ -73,11 +108,19 @@ function EditableConversationContent(props: ConversationContentProps) {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['data-conversation-rail-state'],
+      attributeFilter: ['data-conversation-rail-state', 'data-conversation-rail-incoming'],
     })
+    const frameObserver = frame === null ? null : new MutationObserver(syncLayout)
+    if (frame !== null && frameObserver !== null) {
+      frameObserver.observe(frame, {
+        attributes: true,
+        attributeFilter: ['data-animating', 'data-dragging', 'data-center-target', 'data-rightbar-instant'],
+      })
+    }
     return () => {
       resizeObserver.disconnect()
       mutationObserver.disconnect()
+      frameObserver?.disconnect()
     }
   }, [body, sessionId])
   const pendingInteraction = useSessionStatus(snapshot =>

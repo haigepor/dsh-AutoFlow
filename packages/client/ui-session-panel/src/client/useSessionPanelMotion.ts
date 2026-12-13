@@ -6,6 +6,10 @@ const DURATION = 300
 const MAX_DELAY = 420 - DURATION
 /** Container width at which the overview docks (`SessionPanel.module.css`). */
 const DOCK_MIN_WIDTH = 920
+/** Clamped docked overview width range matching `clamp(264px, 24cqi, 304px)`. */
+const RAIL_MIN_WIDTH = 264
+const RAIL_MAX_WIDTH = 304
+const RAIL_WIDTH_RATIO = 0.24
 const CROSS_DURATION = 160
 const CROSS_STEP = 30
 const CROSS_OUTSIDE = { transform: 'translateX(8px)', opacity: 0 }
@@ -56,10 +60,12 @@ function observeSurfaces(panel: HTMLElement): () => void {
 
 /** Motion state returned by {@link useSessionPanelMotion}. */
 export interface SessionPanelMotionState {
-  /** Whether to render the dock, including during its exit. */
+  /** Whether to render the dock, including during its user-initiated exit. */
   readonly mounted: boolean
-  /** Whether the dock is retreating early because a discrete frame transition will cross below 920px. */
+  /** Whether the dock dismissed early because a discrete frame transition will cross below 920px. */
   readonly narrowingOut: boolean
+  /** Predicted docked rail width (px) when a discrete frame transition is widening past 920px and the overview will dock. */
+  readonly incomingWidth: number | null
 }
 
 /** Visible surface elements of `panel` in display order, or empty when none are laid out. */
@@ -73,29 +79,37 @@ function visibleSurfaces(node: HTMLElement): HTMLElement[] {
 }
 
 /**
- * Retain the mounted sections during a user-initiated exit, and smoothly fade/retract or stagger-enter
- * when a discrete frame sidebar transition crosses the 920px dock breakpoint. Dragging, continuous
- * window resizing, initial mount, session switch, and reduced motion remain immediate.
+ * Retain the mounted sections during a user-initiated exit, dismiss the overview cleanly when a
+ * discrete frame sidebar open will cross below 920px, and pre-reserve + stagger-enter when closing
+ * the sidebar restores docking space. Dragging, continuous window resizing, initial mount, session
+ * switch, and reduced motion remain immediate.
  * @param panel - mounted overview.
  * @param anchor - always-mounted probe element used to locate the enclosing AppFrame.
  * @param fits - whether the current container accepts a dock.
- * @param open - requested dock visibility.
+ * @param open - requested dock visibility at the current container width.
+ * @param expanded - whether the user's overview preference is expanded (not hidden or collapsed to capsule).
  * @param sections - ordered registrations whose boxes determine grouping.
- * @returns mount flag and early-narrowing exit flag.
+ * @returns mount flag, early-dismiss flag, and incoming width prediction.
  */
 export function useSessionPanelMotion(
   panel: RefObject<HTMLElement | null>,
   anchor: RefObject<HTMLElement | null>,
   fits: boolean,
   open: boolean,
+  expanded: boolean,
   sections: readonly SessionPanelSectionEntry[],
 ): SessionPanelMotionState {
   const [retained, setRetained] = useState(open)
   const [frameState, setFrameState] = useState<FrameTransition>(IDLE_FRAME)
-  const mounted = fits && (open || retained)
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-  const narrowingOut = fits && open && !reduced && frameState.animating
+  const narrowingOut = fits && open && frameState.animating
     && frameState.centerTarget !== null && frameState.centerTarget < DOCK_MIN_WIDTH
+  const incomingWidth = !fits && expanded && frameState.animating
+    && frameState.centerTarget !== null && frameState.centerTarget >= DOCK_MIN_WIDTH
+    ? Math.round(Math.min(RAIL_MAX_WIDTH, Math.max(RAIL_MIN_WIDTH, frameState.centerTarget * RAIL_WIDTH_RATIO)))
+    : null
+  // Dismiss immediately when an incoming right sidebar will cross below 920px so the panel never fights for width.
+  const mounted = fits && !narrowingOut && (open || retained)
   const previous = useRef({ fits, open, narrowingOut })
   const running = useRef<Animation[]>([])
 
@@ -136,16 +150,15 @@ export function useSessionPanelMotion(
       running.current = []
       for (const animation of interrupted) animation.cancel()
     }
-    if (!node || !fits || reduced) {
+    if (!node || !fits || narrowingOut || reduced) {
       cancel()
       setRetained(open)
       return
     }
-    const userToggle = before.fits && before.open !== open
-    const crossEnter = !before.fits && open && frameState.animating
-    const crossToggle = before.fits && open && before.narrowingOut !== narrowingOut
+    const userToggle = before.fits && !before.narrowingOut && before.open !== open
+    const crossEnter = open && frameState.animating && (!before.fits || before.narrowingOut)
 
-    if (!userToggle && !crossEnter && !crossToggle) {
+    if (!userToggle && !crossEnter) {
       setRetained(open)
       return
     }
@@ -186,31 +199,22 @@ export function useSessionPanelMotion(
       return
     }
 
-    // Cross-breakpoint enter (after rightbar closes past 920px) or early retreat/reversal (during rightbar open/reverse).
-    const entering = crossEnter || !narrowingOut
-    if (!entering) surfaces.reverse()
-    const starts = surfaces.map((surface) => {
-      if (!interrupted.length) return { surface, from: entering ? CROSS_OUTSIDE : CROSS_INSIDE }
-      const { transform, opacity } = getComputedStyle(surface)
-      return { surface, from: { transform, opacity } }
-    })
+    // Staggered entrance once space returns (or after rapid reverse toggle restores docking).
     cancel()
-    if (entering) setRetained(true)
-    const animations = starts.map(({ surface, from }, index) => surface.animate([from, entering ? CROSS_INSIDE : CROSS_OUTSIDE], {
+    setRetained(true)
+    const animations = surfaces.map((surface, index) => surface.animate([CROSS_OUTSIDE, CROSS_INSIDE], {
       duration: CROSS_DURATION,
       delay: index * CROSS_STEP,
       fill: 'both',
-      easing: entering ? 'cubic-bezier(0.22, 1, 0.36, 1)' : 'cubic-bezier(0.32, 0, 0.24, 1)',
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
     }))
     running.current = animations
     void Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
       if (running.current !== animations) return
-      if (entering) {
-        running.current = []
-        for (const animation of animations) animation.cancel()
-      }
+      running.current = []
+      for (const animation of animations) animation.cancel()
     })
   }, [fits, open, narrowingOut, frameState.animating, reduced, panel])
 
-  return { mounted, narrowingOut }
+  return { mounted, narrowingOut, incomingWidth }
 }
