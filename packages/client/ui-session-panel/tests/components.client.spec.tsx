@@ -894,3 +894,189 @@ describe('dictionaries', () => {
     expect(Object.keys(en).sort()).toEqual(Object.keys(zh).sort())
   })
 })
+
+describe('SessionPanel rightbar transition coordination', () => {
+  interface StubAnimation {
+    readonly keyframes: unknown
+    readonly options: KeyframeAnimationOptions
+    readonly cancel: ReturnType<typeof vi.fn>
+    readonly finish: () => void
+    readonly finished: Promise<void>
+  }
+
+  function installMotionStubs(reducedMotion: boolean) {
+    const observers: { target: Element | null; cb: ResizeObserverCallback; disconnected: boolean }[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      private entry: { target: Element | null; cb: ResizeObserverCallback; disconnected: boolean }
+      constructor(cb: ResizeObserverCallback) {
+        this.entry = { target: null, cb, disconnected: false }
+        observers.push(this.entry)
+      }
+      observe(target: Element): void { this.entry.target = target }
+      unobserve(): void {}
+      disconnect(): void { this.entry.disconnected = true }
+    })
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: reducedMotion, addEventListener() {}, removeEventListener() {} })))
+    const animations: StubAnimation[] = []
+    const animateSpy = vi.fn((keyframes: Keyframe[] | PropertyIndexedKeyframes | null, options?: number | KeyframeAnimationOptions) => {
+      let resolveFinish = () => {}
+      const finished = new Promise<void>((resolve) => { resolveFinish = resolve })
+      const cancel = vi.fn(() => { resolveFinish() })
+      const resolvedOptions: KeyframeAnimationOptions = typeof options === 'number' ? { duration: options } : (options ?? {})
+      const stub: StubAnimation = { keyframes, options: resolvedOptions, cancel, finish: resolveFinish, finished }
+      animations.push(stub)
+      return stub
+    })
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, writable: true, value: animateSpy })
+    onTestFinished(() => { Reflect.deleteProperty(HTMLElement.prototype, 'animate') })
+    return { observers, animations, animateSpy }
+  }
+
+  function makeProps(fits: boolean, visibility: SessionPanelVisibility, probeIds: Set<string>): SessionPanelProps {
+    const renderSlot = ((_key: string, _owner: object, opts?: { only?: string }): ReactNode =>
+      <p>{opts?.only ?? 'body'}</p>) as SessionPanelProps['renderSlot']
+    return {
+      sessionId: SID,
+      useAccess: () => true,
+      useChat: vi.fn(),
+      useConversation: vi.fn(),
+      useInput: vi.fn(),
+      useSessionRetainInfo: vi.fn(),
+      useWorkspaces: vi.fn(),
+      inputActions: {} as SessionPanelProps['inputActions'],
+      useSession: selectorOf({ subagent: null }),
+      useSessions: selectorOf({ byId: { [SID]: { id: SID, cwd: '/work/demo', displayTitle: 'Demo' } } }),
+      useVisibility: selectorOf(visibility),
+      useSections: selectorOf([{ id: 'subagents', label: '子代理' }, { id: 'environment', label: '环境' }]),
+      useProbes: <S,>(select: (probes: SessionPanelProbes) => S): S => select(new Map([...probeIds].map(id => [id, fits]))),
+      createProbeRef: (_sessionId: SessionId, probe: string) => {
+        probeIds.add(probe)
+        return () => {}
+      },
+      expand: vi.fn(),
+      collapse: vi.fn(),
+      moveSection: vi.fn(),
+      renderSlot,
+      renderFactorySlot: vi.fn(() => null),
+      useProjection: () => undefined,
+      t,
+    } as SessionPanelProps
+  }
+
+  it('tracks live 24cqi width changes in global clearance via ResizeObserver and disconnects on unmount', () => {
+    const { observers } = installMotionStubs(false)
+    let panelWidth = 304
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const w = this.hasAttribute('data-session-panel') ? panelWidth : 200
+      return { width: w, height: 200, top: 0, left: 0, right: w, bottom: 200, x: 0, y: 0, toJSON: () => ({}) }
+    })
+    const probeIds = new Set<string>()
+    const { rerender, unmount } = render(<SessionPanel {...makeProps(true, DOCKED, probeIds)} />)
+    rerender(<SessionPanel {...makeProps(true, DOCKED, probeIds)} />)
+    expect(document.documentElement.style.getPropertyValue('--dsh-conversation-rail-clearance-global'))
+      .toBe('calc(304px + var(--dsh-conversation-rail-gap))')
+
+    panelWidth = 264
+    act(() => {
+      for (const obs of observers) if (!obs.disconnected) obs.cb([], {} as ResizeObserver)
+    })
+    expect(document.documentElement.style.getPropertyValue('--dsh-conversation-rail-clearance-global'))
+      .toBe('calc(264px + var(--dsh-conversation-rail-gap))')
+
+    unmount()
+    expect(observers.every(obs => obs.disconnected)).toBe(true)
+  })
+
+  it('retreats early on discrete cross-920px open, reverses cleanly on rapid toggle, and staggers back in on close', async () => {
+    const { animations } = installMotionStubs(false)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({
+      width: 288, height: 120, top: 0, left: 0, right: 288, bottom: 120, x: 0, y: 0, toJSON: () => ({}),
+    }))
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 40 })
+    onTestFinished(() => { Reflect.deleteProperty(HTMLElement.prototype, 'offsetHeight') })
+
+    const probeIds = new Set<string>()
+    const view = render(
+      <div data-app-frame="">
+        <button type="button" id={`dsh-session-panel-toggle-${SID}`}>Toggle</button>
+        <SessionPanel {...makeProps(true, DOCKED, probeIds)} />
+      </div>,
+    )
+    view.rerender(
+      <div data-app-frame="">
+        <button type="button" id={`dsh-session-panel-toggle-${SID}`}>Toggle</button>
+        <SessionPanel {...makeProps(true, DOCKED, probeIds)} />
+      </div>,
+    )
+    const frame = view.container.firstElementChild as HTMLElement
+    const panel = view.container.querySelector<HTMLElement>('[data-session-panel]')!
+    const titleButton = panel.querySelector<HTMLButtonElement>('h2 button')!
+    titleButton.focus()
+    expect(document.activeElement).toBe(titleButton)
+    expect(animations).toHaveLength(0)
+
+    // 1. Discrete rightbar open with target center < 920px triggers early exit, inert, focus return, and clearance release.
+    await act(async () => {
+      frame.setAttribute('data-animating', 'true')
+      frame.setAttribute('data-center-target', '640')
+      await Promise.resolve()
+    })
+    expect(panel.hasAttribute('inert')).toBe(true)
+    expect(document.activeElement?.id).toBe(`dsh-session-panel-toggle-${SID}`)
+    expect(document.documentElement.style.getPropertyValue('--dsh-conversation-rail-clearance-global')).toBe('0px')
+    expect(animations.length).toBeGreaterThan(0)
+    expect(animations[0]?.options.duration).toBe(160)
+
+    // 2. Rapid reverse toggle before fits drops cancels exit animations and reverses smoothly.
+    const exitCount = animations.length
+    await act(async () => {
+      frame.setAttribute('data-center-target', '1040')
+      await Promise.resolve()
+    })
+    expect(animations[0]?.cancel).toHaveBeenCalled()
+    expect(animations.length).toBeGreaterThan(exitCount)
+    expect(panel.hasAttribute('inert')).toBe(false)
+    expect(document.documentElement.style.getPropertyValue('--dsh-conversation-rail-clearance-global'))
+      .toBe('calc(288px + var(--dsh-conversation-rail-gap))')
+
+    // 3. Complete hide below 920px, then discrete close back above 920px plays staggered entrance.
+    view.rerender(
+      <div data-app-frame="" data-animating="true" data-center-target="640">
+        <button type="button" id={`dsh-session-panel-toggle-${SID}`}>Toggle</button>
+        <SessionPanel {...makeProps(false, DOCKED, probeIds)} />
+      </div>,
+    )
+    expect(view.container.querySelector('[data-session-panel]')).toBeNull()
+
+    const beforeEnter = animations.length
+    view.rerender(
+      <div data-app-frame="" data-animating="true" data-center-target="1040">
+        <button type="button" id={`dsh-session-panel-toggle-${SID}`}>Toggle</button>
+        <SessionPanel {...makeProps(true, DOCKED, probeIds)} />
+      </div>,
+    )
+    expect(animations.length).toBeGreaterThan(beforeEnter)
+    expect(animations[beforeEnter]?.options.duration).toBe(160)
+  })
+
+  it('never auto-expands a manually collapsed capsule and skips cross-breakpoint animation under reduced motion or drag', async () => {
+    const { animations } = installMotionStubs(true)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({
+      width: 288, height: 120, top: 0, left: 0, right: 288, bottom: 120, x: 0, y: 0, toJSON: () => ({}),
+    }))
+    const probeIds = new Set<string>()
+    const view = render(
+      <div data-app-frame="" data-animating="true" data-center-target="1040">
+        <SessionPanel {...makeProps(false, CAPSULE, probeIds)} />
+      </div>,
+    )
+    view.rerender(
+      <div data-app-frame="" data-animating="true" data-center-target="1040">
+        <SessionPanel {...makeProps(true, CAPSULE, probeIds)} />
+      </div>,
+    )
+    expect(view.container.querySelector('[data-session-panel]')).toBeNull()
+    expect(view.container.querySelector('[data-session-panel-capsule]')).not.toBeNull()
+    expect(animations).toHaveLength(0)
+  })
+})

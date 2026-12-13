@@ -839,4 +839,31 @@ describe('sidebar drawer', () => {
     expect(sidebarOwner().collapsed).toBe(true)
     expect(tracks(frame)).toEqual([0, 0])
   })
+
+  it('publishes data-center-target only during discrete non-drag track animations', () => {
+    frameWidth = 1280
+    const { frame, instance } = mountFrame()
+    expect(frame.hasAttribute('data-app-frame')).toBe(true)
+    expect(frame.hasAttribute('data-center-target')).toBe(false)
+
+    // Discrete rightbar open publishes target center width (< 920px at 1280 viewport).
+    act(() => { instance.actions.openRightbar(true, false) })
+    expect(frame.hasAttribute('data-animating')).toBe(true)
+    const openTarget = Number(frame.getAttribute('data-center-target'))
+    expect(openTarget).toBeLessThan(920)
+
+    // Starting a splitter drag suppresses data-center-target immediately.
+    const handle = handleFor(frame, 'rightbar')
+    pointer(handle, 'pointerdown', 800)
+    expect(frame.hasAttribute('data-dragging')).toBe(true)
+    expect(frame.hasAttribute('data-center-target')).toBe(false)
+    pointer(handle, 'pointerup', 800)
+
+    // Continuous viewport resize clears discrete animation and target.
+    act(() => { instance.actions.closeRightbar() })
+    expect(Number(frame.getAttribute('data-center-target'))).toBeGreaterThanOrEqual(920)
+    resize(1200)
+    expect(frame.hasAttribute('data-animating')).toBe(false)
+    expect(frame.hasAttribute('data-center-target')).toBe(false)
+  })
 })

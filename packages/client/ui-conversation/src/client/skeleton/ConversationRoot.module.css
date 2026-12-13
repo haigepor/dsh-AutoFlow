@@ -840,6 +840,10 @@
   }
 }
 
+:global([data-app-frame][data-dragging]) .scrollBody {
+  transition: none;
+}
+
 .bodyOverlayStack {
   display: flex;
   flex: 1 1 auto;

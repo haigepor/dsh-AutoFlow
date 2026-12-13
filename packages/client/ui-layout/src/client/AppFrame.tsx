@@ -309,6 +309,7 @@ export function AppFrame({
           ? 'minmax(0, 1fr)'
           : `${cols.sidebar}px minmax(${cols.rightbar === 0 ? 0 : CENTER_MIN}px, 1fr) minmax(0px, ${rightbarMax}px)`,
       }}
+      data-app-frame=""
       data-full-window={fullWindow || undefined}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
       data-sidebar-drawer={drawer || undefined}
@@ -318,6 +319,7 @@ export function AppFrame({
       data-rightbar-instant={layoutInfo.rightbarInstant || undefined}
       data-dragging={dragging || undefined}
       data-animating={animateTracks || undefined}
+      data-center-target={animateTracks && !dragging && !layoutInfo.rightbarInstant && !fullWindow ? Math.round(cols.center) : undefined}
     >
       <DocumentTitle
         productTitle={productTitle}

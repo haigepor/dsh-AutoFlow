@@ -561,4 +561,73 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     await expect.poll(async () => (await rowLayout(other)).highlighted).toBe(false)
     expect(errors.pageErrors).toEqual([])
   })
+
+  it('coordinates rightbar toggles across 920px, updates clearance on 24cqi width changes, and preserves manual capsule', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-session-panel-rightbar'))
+    await openSession()
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    onTestFinished(() => page.emulateMedia({ reducedMotion: 'reduce' }))
+
+    // 1. Wide coexistence: opening the rightbar keeps center >= 920px and updates paddingInlineEnd to match new panel width.
+    await setFrame(1400)
+    await showSessionPanel(page)
+    await shows(page, 'docked')
+    const wideBefore = await layout(page)
+    expect(wideBefore.panel?.width).toBe(304)
+    expect(wideBefore.padding).toBeCloseTo(324, 0)
+
+    const toggleRight = async (): Promise<void> => {
+      const collapse = page.getByRole('button', { name: 'Collapse right sidebar', exact: true })
+      if (await collapse.isVisible().catch(() => false)) {
+        await collapse.click()
+        return
+      }
+      await page.getByRole('button', { name: 'Open right sidebar', exact: true }).click()
+    }
+    await toggleRight()
+    await expect.poll(async () => (await layout(page)).body, { timeout: 10_000 }).toBeLessThan(1200)
+    await shows(page, 'docked')
+    const wideAfter = await layout(page)
+    expect(wideAfter.panel?.width).toBeLessThan(304)
+    expect(wideAfter.padding).toBeCloseTo((wideAfter.panel?.width ?? 0) + 20, 0)
+    expect(wideAfter.sideways).toBe(0)
+
+    // Close rightbar and switch to a width where opening the rightbar crosses below 920px.
+    await toggleRight()
+    await expect.poll(async () => (await layout(page)).body, { timeout: 10_000 }).toBeGreaterThanOrEqual(1350)
+    await setFrame(1000)
+    await shows(page, 'docked')
+
+    // 2. Open rightbar across 920px -> hides completely with zero clearance and zero overflow.
+    await toggleRight()
+    await shows(page, null)
+    expect(await page.locator('[data-session-panel]').count()).toBe(0)
+    expect((await layout(page)).sideways).toBe(0)
+
+    // 3. Close rightbar across 920px -> docks again cleanly with settled animations.
+    await toggleRight()
+    await shows(page, 'docked')
+    const settled = () => page.locator('[data-session-panel] [data-panel-surface]').evaluateAll(
+      groups => groups.length > 0 && groups.every(group => group.getAnimations().length === 0),
+    )
+    await expect.poll(settled, { timeout: 10_000 }).toBe(true)
+
+    // 4. Rapid reverse toggle settles without leaving inert or stuck animations.
+    await toggleRight()
+    await page.waitForTimeout(80)
+    await toggleRight()
+    await shows(page, 'docked')
+    await expect.poll(settled, { timeout: 10_000 }).toBe(true)
+    expect(await page.locator('[data-session-panel]').getAttribute('inert')).toBeNull()
+
+    // 5. Manual capsule stays collapsed across rightbar hide -> reopen.
+    await page.getByRole('button', { name: 'Collapse session overview', exact: true }).click()
+    await shows(page, 'capsule')
+    await toggleRight()
+    await shows(page, null)
+    await toggleRight()
+    await shows(page, 'capsule')
+    expect(await page.locator('[data-session-panel]').count()).toBe(0)
+    expect(tripwire.pageErrors).toEqual([])
+  })
 })

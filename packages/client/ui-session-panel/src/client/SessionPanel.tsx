@@ -207,6 +207,11 @@ function RootSessionPanel({
 }: SessionPanelProps): ReactNode {
   const probe = useId()
   const [probeRef] = useState(() => createProbeRef(sessionId, probe))
+  const anchor = useRef<HTMLSpanElement | null>(null)
+  const attachProbe = useMemo(() => (element: HTMLSpanElement | null): void => {
+    anchor.current = element
+    probeRef(element)
+  }, [probeRef])
   const fits = useProbes(probes => probes.get(probe) === true)
   const fitKnown = useProbes(probes => probes.has(probe))
   const expanded = useVisibility(visibility => visibility.expanded && !visibility.hidden)
@@ -221,7 +226,7 @@ function RootSessionPanel({
   const activeTask = todos?.find(item => item.status === 'in_progress') ?? todos?.find(item => item.status === 'pending')
   const completed = todos?.filter(item => item.status === 'completed').length ?? 0
   const panel = useRef<HTMLElement>(null)
-  const mounted = useSessionPanelMotion(panel, fits, presentation === 'docked', sections)
+  const { mounted, narrowingOut } = useSessionPanelMotion(panel, anchor, fits, presentation === 'docked', sections)
   // Split the saved order in place, including plugins dragged past Change requests.
   const project = sections.findIndex(section => section.id === 'change-requests' || section.id === ENVIRONMENT_SECTION_ID)
   const split = project < 0 ? sections.length : project
@@ -239,16 +244,27 @@ function RootSessionPanel({
     mounted ? { presentation: 'docked', dismissOverlay: NOOP } : undefined,
   [mounted])
   useLayoutEffect(() => {
-    const width = mounted && panel.current !== null
-      ? Math.round(panel.current.getBoundingClientRect().width)
-      : 0
+    const publish = (width: number): void => {
+      document.documentElement.style.setProperty(
+        '--dsh-conversation-rail-clearance-global',
+        width > 0 ? `calc(${width}px + var(--dsh-conversation-rail-gap))` : '0px',
+      )
+    }
     if (expanded && !fitKnown) return
-    document.documentElement.style.setProperty(
-      '--dsh-conversation-rail-clearance-global',
-      width > 0 ? `calc(${width}px + var(--dsh-conversation-rail-gap))` : '0px',
-    )
-  }, [expanded, fitKnown, mounted, sessionId])
-  const focus = useFocusReturn(presentation === 'hidden' || presentation === 'capsule', toggleElementId(sessionId))
+    const node = panel.current
+    if (!mounted || narrowingOut || node === null) {
+      publish(0)
+      return
+    }
+    const syncWidth = (): void => {
+      publish(Math.round(node.getBoundingClientRect().width))
+    }
+    syncWidth()
+    const observer = new ResizeObserver(syncWidth)
+    observer.observe(node)
+    return () => { observer.disconnect() }
+  }, [expanded, fitKnown, mounted, narrowingOut, sessionId])
+  const focus = useFocusReturn(presentation === 'hidden' || presentation === 'capsule' || narrowingOut, toggleElementId(sessionId))
   const reorder = useSectionReorder(moveSection)
   const collapsePanel = (): void => {
     collapse(sessionId)
@@ -281,7 +297,7 @@ function RootSessionPanel({
   }
   return (
     <>
-      <span ref={probeRef} className={css.dockProbe} data-session-panel-probe="" />
+      <span ref={attachProbe} className={css.dockProbe} data-session-panel-probe="" />
       {!mounted && presentation === 'capsule' && (
         <Tooltip label={t('panel.expand')} side="bottom">
           <button type="button" id={panelElementId(sessionId)} className={css.capsule}
@@ -299,7 +315,7 @@ function RootSessionPanel({
       {owner !== undefined && (
         <aside id={panelElementId(sessionId)} className={css.panel} aria-label={t('panel.name')} ref={panel}
           onFocus={focus.onFocus} onBlur={focus.onBlur} data-session-panel={owner.presentation}
-          data-conversation-rail-state="expanded" inert={presentation !== 'docked'}
+          data-conversation-rail-state="expanded" inert={presentation !== 'docked' || narrowingOut}
           onKeyDown={(event) => {
             if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented
               || reorder.dragged !== undefined || !(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return

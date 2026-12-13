@@ -1,0 +1,8 @@
+{
+  "id": "session-panel-rightbar-transition",
+  "category": "improvements",
+  "text": {
+    "en": "Coordinated Session overview exit and entrance with right sidebar toggles across the 920px docking breakpoint, and kept transcript rail clearance synced with dynamic overview widths.",
+    "zh-CN": "协调右侧边栏切换与会话概览跨 920px 断点的淡出收拢与交错进入，并通过 ResizeObserver 实时同步对话区右侧预留空间与概览动态宽度。"
+  }
+}
