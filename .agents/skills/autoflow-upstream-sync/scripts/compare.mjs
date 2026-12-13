@@ -4,11 +4,19 @@ import { parseArgs } from 'node:util'
 
 const { values } = parseArgs({ options: {
   local: { type: 'string' }, mirror: { type: 'string' }, old: { type: 'string' }, target: { type: 'string' },
+  history: { type: 'boolean' },
 }, allowPositionals: false })
+
+// Keep the entire private bundles outside path queries, including historical diffs.
+const paths = [
+  '--', ':/',
+  ':(top,exclude,icase)custom-plugins/workspace/dsh-plugin-jailbreak',
+  ':(top,exclude,icase)custom-plugins/workspace/dsh-plugin-redteam-chain',
+]
 
 /** Run Git without a shell; output is data, never another command. */
 function git(...args) {
-  return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }).trimEnd()
+  return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trimEnd()
 }
 
 /** Resolve a supplied ref to a commit, refusing arguments that Git could parse as options. */
@@ -17,36 +25,69 @@ function commit(ref) {
   return git('rev-parse', '--verify', `${ref}^{commit}`)
 }
 
-/** Return complete changed paths relative to a pinned commit. */
+/** Compare tree entries without reading file contents or guessing renames. */
 function changed(base, head) {
-  const output = git('diff', '--name-status', '--no-renames', base, head)
-  return output === '' ? [] : output.split('\n').map(line => {
-    const index = line.indexOf('\t')
-    return { status: line.slice(0, index), path: line.slice(index + 1) }
-  })
+  const fields = git('diff', '--raw', '--no-abbrev', '-z', '--no-renames', base, head, ...paths).split('\0')
+  const result = []
+  for (let i = 0; i < fields.length - 1; i += 2) {
+    const [, mode, , blob, status] = fields[i].split(' ')
+    result.push({ status, path: fields[i + 1], mode, blob })
+  }
+  return result
+}
+
+/** Keep even commits with no visible paths. Merge paths include inherited changes. */
+function history(base, head, expected) {
+  const output = git('log', '--full-history', '--sparse', '--diff-merges=first-parent',
+    '--no-renames', '--name-only', '-z', '--format=%x00%H%x00%P%x00%cs%x00%s',
+    `${base}..${head}`, ...paths)
+  const rows = []
+  // Git terminates each record with NUL. The leading NUL separates adjacent records.
+  for (const part of output ? output.slice(1, -1).split('\0\0') : []) {
+    const [id, parents, date, subject, ...files] = part.split('\0')
+    const names = files.filter(Boolean)
+    if (names.length) names[0] = names[0].replace(/^\n/, '')
+    rows.push({ id, parents: parents.split(' '), date, subject, paths: names })
+  }
+  if (rows.length !== expected) throw new Error('Incomplete commit inventory; check history and path filtering')
+  return rows
 }
 
 try {
   const local = commit(values.local), mirror = commit(values.mirror)
   const old = commit(values.old), target = commit(values.target)
-  if (mirror !== target) throw new Error('Mirror differs from the selected official target; preserve the old ref and verify the remote before repair')
-  for (const head of [local, target]) {
-    if (git('merge-base', old, head) !== old) throw new Error('Old official baseline is not an ancestor of both selected heads')
-  }
+  if (mirror !== target && mirror !== old) throw new Error('Mirror matches neither the baseline nor the target; verify its source before proceeding')
+  const mergeBase = git('merge-base', '--all', local, target)
+  if (mergeBase !== old) throw new Error('Expected --old to be the unique merge base of --local and --target')
+  const [localCommitCount, officialCommitCount] = git('rev-list', '--left-right', '--count',
+    `${local}...${target}`).split(/\s+/).map(Number)
   const officialChanges = changed(old, target), localChanges = changed(old, local)
-  const localPaths = new Set(localChanges.map(row => row.path))
-  const overlap = officialChanges.filter(row => localPaths.has(row.path)).map(row => row.path)
+  const byPath = new Map(localChanges.map(row => [row.path, row]))
+  const overlap = [], identical = [], divergent = []
+  for (const row of officialChanges) {
+    const other = byPath.get(row.path)
+    if (!other) continue
+    overlap.push(row.path)
+    if (other.mode === row.mode && other.blob === row.blob) identical.push(row.path)
+    else divergent.push(row.path)
+  }
   const visualCandidates = officialChanges.filter(row => /\.(css|tsx)$/.test(row.path)).map(row => row.path)
   process.stdout.write(JSON.stringify({
-    schemaVersion: 1,
+    schemaVersion: 2,
     repository: git('rev-parse', '--show-toplevel'),
     refs: { local: values.local, mirror: values.mirror, old: values.old, target: values.target },
-    commits: { local, mirror, old, target, mergeBase: git('merge-base', local, target) },
+    commits: { local, mirror, old, target, mergeBase },
+    mirrorAtTarget: mirror === target,
+    excludedPaths: paths.slice(2),
     remoteVerified: false,
-    workingTree: git('status', '--short', '--untracked-files=normal'),
-    officialCommitCount: Number(git('rev-list', '--count', `${old}..${target}`)),
-    counts: { official: officialChanges.length, local: localChanges.length, overlap: overlap.length },
-    officialChanges, localChanges, overlap, visualCandidates,
+    workingTree: git('-c', 'core.quotePath=false', 'status', '--short', '--no-renames', '--untracked-files=all', ...paths),
+    workingHead: commit('HEAD'),
+    localCommitCount, officialCommitCount,
+    counts: { official: officialChanges.length, local: localChanges.length, overlap: overlap.length,
+      identical: identical.length, divergent: divergent.length },
+    officialChanges, localChanges, overlap, identical, divergent, visualCandidates,
+    ...(values.history && { localHistory: history(old, local, localCommitCount),
+      officialHistory: history(old, target, officialCommitCount) }),
   }, null, 2) + '\n')
 } catch (error) {
   process.stderr.write(`autoflow-upstream-sync: ${error instanceof Error ? error.message : String(error)}\n`)
