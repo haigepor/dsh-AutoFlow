@@ -3,8 +3,11 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/autoflow-upstream-integration.md
 /autoflow-upstream-integration-record:
-  en: 7f5c77041213fdad
-  zh: 150c2920e97c25e2
+  en: efba2e52ad6c9760
+  zh: 33fe401bd33a2c08
+/autoflow-upstream-integration-record/dsh-v0-3-0-rc-1-on-main-new-2026-12-14:
+  en: 5707aa12d09d5da9
+  zh: 66185fe4a5e7e014
 /autoflow-upstream-integration-record/dsh-v0-2-3-alpha-3-integration-2026-12-03:
   en: c6e373aee7e21547
   zh: d7540bd8e0ccd75a

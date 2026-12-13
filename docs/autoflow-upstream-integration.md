@@ -2,7 +2,15 @@
 
 English | [中文](autoflow-upstream-integration.zh.md)
 
-This record owns AutoFlow's upstream integration decisions. The current target is `dsh-v0.2.3-alpha.3`; earlier sections retain historical context. The [path manifest](autoflow-local-change-manifest.json) retains an earlier comparison snapshot and historical paths; the [maintenance map](cookbook/maintaining-autoflow-fork.md) locates custom implementations to protect.
+AutoFlow integrated `dsh-v0.3.0-rc.1` into `main-new`. The [manifest](autoflow-local-change-manifest.json) records the merge, recovery refs and earlier snapshots. See the [maintenance map](cookbook/maintaining-autoflow-fork.md) for the custom implementations to protect.
+
+## `dsh-v0.3.0-rc.1` on main-new (2026-12-14)
+
+Merge `8afbcb4394` joins the local AFP and sync workflow changes at `a8c0044cc3` with [upstream rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1) (`bb6cdc3826`), 1,502 commits after `841f76d3c5`. It retains the single-card layout and five-row job list from `e35dafe9bf`. The conversation reserves the layout width rather than the scaled width during animation.
+
+The Host separates startup chain selection from Session presets and keeps the existing preset order, with Chat sixth. The initial composer choice and later header switches are separate. Switches wait for the active turn to finish and preserve permissions. Session data, storage and projections are separate services; title source, workspace changes and sidebar inheritance remain available. Desktop retains the selected update channel and GitHub updates. Profiles include the Desktop Host; recovery omits the sidebar and its updater.
+
+Web and Windows Desktop checks used isolated profiles. Bundle queries need explicit arguments to keep the AFP entry visible. Settings search keeps one focusable result when a setting and its page have the same name. Before publishing, verify Desktop upgrades and have an authorized maintainer confirm restricted plugin compatibility.
 
 ## `dsh-v0.2.3-alpha.3` integration (2026-12-03)
 

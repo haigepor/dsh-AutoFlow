@@ -83,6 +83,10 @@ For rc.3 synchronization, profile MCP editing uses the separate `/settings` plug
 
 From rc.1, migrate consumers by service: use `dsh-session-store` for Host sessions and plugin records, `modelController.catalog()` for the model catalog and `workspace-root/change` for workspace transitions. Keep the Host store out of browser side chats. Check the Desktop Host and disabled plugins on profile creation and recovery. Test initial preset selection separately from switches between turns, and compare the Session panel and conversation clearance while opening and closing the sidebar.
 
+Keep the local Background jobs section in preference to the activity of the same name. Show five jobs, preserve the fold choice when the panel reopens and measure the rail before scaling. Run `background-job-list.e2e.ts` and `session-panel-layout.e2e.ts` together.
+
+Keep 8px between rows inside a chat group, 4px between ordinary process rows and 10px around responses. The registered `--dsh-chat-flow-gap` does not inherit, so group members use `--dsh-chat-group-gap`.
+
 Review source changes before generated output. API signatures and registration lifecycles come first; appearance adjustments follow the verified behavior.
 
 1. Update every consumer when upstream changes a slot, injected service, store state or public type. Check `settingsSearch`, hero contributions and brand contributions together with their generated slot declarations.

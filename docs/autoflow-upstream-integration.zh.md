@@ -2,7 +2,15 @@
 
 [English](autoflow-upstream-integration.md) | 中文
 
-本文记录 AutoFlow 的官方集成决定。当前目标为 `dsh-v0.2.3-alpha.3`；下方早期版本章节保留历史背景。[文件清单](autoflow-local-change-manifest.json)保留早期比较快照及历史路径清单；[维护对照地图](cookbook/maintaining-autoflow-fork.zh.md)定位需要保护的定制实现。
+AutoFlow 已将 `dsh-v0.3.0-rc.1` 合入 `main-new`。[文件清单](autoflow-local-change-manifest.json)记录合并提交、恢复引用和历史快照；[维护对照地图](cookbook/maintaining-autoflow-fork.zh.md)定位需要保护的定制实现。
+
+## `dsh-v0.3.0-rc.1` 已合入 main-new（2026-12-14）
+
+合并提交 `8afbcb4394` 将本地 AFP 工作台与集成流程更新（`a8c0044cc3`）和[官方 rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1)（`bb6cdc3826`）合并。官方从 `841f76d3c5` 起新增 1,502 个提交。保留 `e35dafe9bf` 的单卡片布局和默认显示五行的后台任务列表。正文按布局宽度预留空间，避免缩放动画结束后位置偏移。
+
+宿主保留启动链选择与会话预设的分工。保留原预设顺序，Chat 排在第 6 位。输入区首次选择与标题栏后续切换分别处理；运行中切换须等本轮结束，不更改权限。接入 Session 数据服务、存储与投影拆分，保留标题来源、工作区变更及侧聊继承。桌面端保留已选更新渠道和 GitHub 更新路径；新配置加入桌面 Host，恢复时排除侧栏及其更新器。
+
+在隔离配置下对照 Web 和 Windows 桌面的主界面、设置、AFP、代码评审及右栏。插件管理查询须显式传参，否则 AFP 入口可能消失。设置项与页面同名时只保留一条可定位的搜索结果。发布前仍需验证桌面升级，并由有权访问的维护者确认受限插件的实际兼容性。
 
 ## `dsh-v0.2.3-alpha.3` 集成（2026-12-03）
 
