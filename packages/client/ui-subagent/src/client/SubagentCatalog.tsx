@@ -598,7 +598,7 @@ export function CatalogTree({
     }
     visit(root)
     setExpanded(current => new Set([...current].filter(id => !closing.has(id))))
-  }, [catalogs])
+  }, [catalogs, expanded])
 
   const toggleBranch = useCallback((childSessionId: SessionId): void => {
     if (expanded.has(childSessionId)) {
