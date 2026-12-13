@@ -47,6 +47,7 @@ function mount(rows: readonly SettingsSectionRow[] = [
     useSearchEntries: (select: (value: readonly SettingsSearchRow[]) => readonly SettingsSearchRow[]) => select([
       { id: 'font', sectionId: 'models', label: 'Font', target: '#font-heading-models' },
       { id: 'language', sectionId: 'general', label: 'Language' },
+      { id: 'mcp.servers', sectionId: 'mcp', label: 'MCP servers', target: '#font-heading-mcp' },
     ]),
     closeSettings, renderSlot, renderFactorySlot, preloadSection, t: makeTranslate(en),
   } as SettingsPageComponentProps
@@ -157,6 +158,16 @@ describe('SettingsPage', () => {
     expect(await screen.findByTestId('section-models')).toBeTruthy()
     await vi.waitFor(() => { expect(document.activeElement?.id).toBe('font-heading-models') })
     expect(screen.getByRole('searchbox').getAttribute('value')).toBe('')
+  })
+
+  it.each(['click', 'Enter'])('focuses a single targeted page result via %s', async (action) => {
+    mount([{ id: 'general', order: 0, label: 'General' }, { id: 'mcp', order: 1, label: 'MCP servers' }])
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'MCP' } })
+    const results = screen.getAllByRole('button', { name: /MCP servers/ })
+    expect(results).toHaveLength(1)
+    if (action === 'Enter') fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Enter' })
+    else fireEvent.click(screen.getByRole('button', { name: 'MCP servers' }))
+    await vi.waitFor(() => { expect(document.activeElement?.id).toBe('font-heading-mcp') })
   })
 
   it('shows an empty result and clears search with Escape without closing the modal', () => {

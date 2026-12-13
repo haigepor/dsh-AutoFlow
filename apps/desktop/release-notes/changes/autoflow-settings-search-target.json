@@ -1,0 +1,8 @@
+{
+  "id": "autoflow-settings-search-target",
+  "category": "fixes",
+  "text": {
+    "en": "When a setting shares its name with a page, search shows one result. Click it or press Enter to focus the setting.",
+    "zh-CN": "设置项与页面同名时，搜索只显示一条结果。点击或按回车即可定位到该设置项。"
+  }
+}

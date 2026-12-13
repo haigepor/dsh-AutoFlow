@@ -1,5 +1,5 @@
 /** Modal Settings shell: grouped navigation rail and sticky-header section pane. */
-import { Activity, useEffect, useId, useRef, useState } from 'react'
+import { Activity, useCallback, useEffect, useId, useRef, useState } from 'react'
 import clsx from 'clsx'
 import {
   IconCloseOutlineRegular,
@@ -65,10 +65,17 @@ export function SettingsPage({
   const bodyRef = useRef<HTMLDivElement>(null)
   const [target, setTarget] = useState<SettingsSearchRow | null>(null)
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
-  const results = [
-    ...entries.filter(entry => rows.some(row => row.id === entry.sectionId)),
-    ...rows.map(row => ({ id: `page.${row.id}`, sectionId: row.id, label: row.label })),
-  ].filter(entry => terms.every(term => `${entry.label} ${rows.find(row => row.id === entry.sectionId)?.label ?? ''}`.toLocaleLowerCase().includes(term)))
+  const sectionLabels = new Map(rows.map(row => [row.id, row.label]))
+  const results = terms.length === 0 ? [] : [
+    ...entries.filter(entry => sectionLabels.has(entry.sectionId)),
+    ...rows.filter(row => !entries.some(entry => entry.sectionId === row.id && entry.label === row.label))
+      .map(row => ({ id: `page.${row.id}`, sectionId: row.id, label: row.label })),
+  ].map((entry) => {
+    const section = sectionLabels.get(entry.sectionId)
+    const subtitle = section === entry.label ? undefined : section
+    const name = subtitle === undefined ? entry.label : `${entry.label} ${subtitle}`
+    return { entry, name, subtitle }
+  }).filter(({ name }) => terms.every(term => name.toLocaleLowerCase().includes(term)))
   const [pointerInside, setPointerInside] = useState(false)
   const quietTimer = useRef<number | undefined>(undefined)
 
@@ -134,6 +141,7 @@ export function SettingsPage({
     }
   }, [open, target, active?.id])
 
+  const close = useCallback(() => { closeSettings(true) }, [closeSettings])
   const selectResult = (entry: SettingsSearchRow): void => {
     setTarget(entry)
     setQuery('')
@@ -143,7 +151,7 @@ export function SettingsPage({
   return (
     <Modal
       open={open}
-      onClose={() => { closeSettings(true) }}
+      onClose={close}
       title={t('title')}
       headless
       surface="opaque"
@@ -158,7 +166,7 @@ export function SettingsPage({
             onPointerEnter={() => { window.clearTimeout(quietTimer.current); setPointerInside(true) }}
             onPointerLeave={() => { quietTimer.current = window.setTimeout(() => { setPointerInside(false) }, 2000) }}
           >
-            <div className={css.navTop}>
+            <div className={css.navTop} data-window-drag>
               <span id={titleId} className={css.navTitle}>{renderSlot('settings.header', {})}</span>
               <button
                 type="button"
@@ -186,7 +194,7 @@ export function SettingsPage({
                   }
                   if (event.key === 'Enter' && terms.length > 0 && results[0] !== undefined) {
                     event.preventDefault()
-                    selectResult(results[0])
+                    selectResult(results[0].entry)
                   }
                 }}
               />
@@ -206,16 +214,16 @@ export function SettingsPage({
                   <p className={css.searchStatus} role="status">
                     {results.length === 0 ? t('search.empty') : t('search.count', { count: results.length })}
                   </p>
-                  {results.map(entry => (
+                  {results.map(({ entry, name, subtitle }) => (
                     <button
                       key={entry.id}
                       type="button"
                       className={css.result}
-                      aria-label={`${entry.label} ${rows.find(row => row.id === entry.sectionId)?.label ?? ''}`}
+                      aria-label={name}
                       onClick={() => { selectResult(entry) }}
                     >
                       <span>{entry.label}</span>
-                      <small>{rows.find(row => row.id === entry.sectionId)?.label}</small>
+                      {subtitle !== undefined && <small>{subtitle}</small>}
                     </button>
                   ))}
                 </div>
