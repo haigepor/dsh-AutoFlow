@@ -47,14 +47,14 @@ Web 的 profile 模板已经选中它，新装即有。其它 profile 里加上�
 
 ### Choosing a model
 
-设置 → **下一句提示** 会显示候选当前跑在什么上，并打开一个列出宿主全部模型的菜单。第一项「跟随会话模型」是默认值：每个会话用它自己正在用的模型。选其它项则把某条路线钉住、对整个部署生效——做法是把 `provider` 和 `model` 写进本 bundle 的行配置，宿主实时读取。
+在设置 → **通用设置** → **交互与快捷键** → **下一句提示** 中选择模型。默认跟随会话模型。选择其他模型后，插件会将 `provider` 和 `model` 写入配置，立即对所有会话生效。
 
 ## Understand the implementation
 
 ### Source map
 
 - `src/host/plugin.ts` —— 工具、空闲触发、请求构造，以及纯函数 `guessFromAnswer`、`tailOf`、`alreadySuggested`、`resolveRoute`、`assertGuess`。
-- `src/client/index.ts` —— 设置页章节的注册：读取已存的选项、读取模型目录、以及写入路径。
+- `src/client/index.ts` —— 通用设置行和插件配置入口的注册：读取已存的选项、读取模型目录、以及写入路径。
 - `src/client/section.tsx` —— 那一行与它的模型菜单。
 - `src/client/copy.ts` —— 可见文案，按浏览器语言取中文或英文。
 - `cordis.patch.yml` —— 唯一插入行 `next-prompt`。

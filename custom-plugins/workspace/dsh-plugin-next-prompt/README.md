@@ -47,14 +47,14 @@ Every field has a default, so the row above can be just `- id: next-prompt` and 
 
 ### Choosing a model
 
-Settings → **Next-message suggestion** shows what the guess runs on and opens a menu of every model in the Host catalog. The first entry, *Follow the Session model*, is the default: each Session guesses on the model it already uses. Any other entry pins one route for the whole deployment by writing `provider` and `model` into this bundle's row, which the Host reads live.
+Settings → **General** → **Interaction and shortcuts** → **Next-message suggestion** shows what the guess runs on and opens a menu of every model in the Host catalog. The first entry, *Follow the Session model*, is the default: each Session guesses on the model it already uses. Any other entry pins one route for the whole deployment by writing `provider` and `model` into this bundle's row, which the Host reads live.
 
 ## Understand the implementation
 
 ### Source map
 
 - `src/host/plugin.ts` — the tool, the idle trigger, the request, and the pure helpers `guessFromAnswer`, `tailOf`, `alreadySuggested`, `resolveRoute`, `assertGuess`.
-- `src/client/index.ts` — the Settings section registration: the stored choice, the catalog read, and the write path.
+- `src/client/index.ts` — the General settings row and plugin configuration registration: the stored choice, the catalog read, and the write path.
 - `src/client/section.tsx` — the row and its model menu.
 - `src/client/copy.ts` — the visible copy, Chinese or English by the browser's language.
 - `cordis.patch.yml` — the one inserted row, `next-prompt`.

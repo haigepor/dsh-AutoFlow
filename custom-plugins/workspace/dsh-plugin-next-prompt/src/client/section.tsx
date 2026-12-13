@@ -12,6 +12,7 @@ import type { Choice, ModelOption } from './index.ts'
 
 /** Injected face: the stored choice, the catalog, and the write path. */
 export interface NextPromptSectionInjected {
+  readonly view?: 'page' | 'summary'
   readonly readChoice: () => Choice
   readonly subscribeChoice: (listener: () => void) => () => void
   readonly listModels: () => Promise<readonly ModelOption[]>
@@ -56,16 +57,19 @@ export function NextPromptSection(props: NextPromptSectionInjected): ReactNode {
     ...(models ?? []).map(model => ({ id: model.id, label: model.label })),
   ]
 
+  if (props.view === 'summary') return copy.description
+  const current = selectedId === FOLLOW_ID ? copy.followSession : selectedId.replace('\u0000', ' · ')
   return (
-    <div className={undefined} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <div>{copy.title}</div>
-        <div style={{ color: 'var(--dsw-alias-label-tertiary)', fontSize: 12 }}>{copy.description}</div>
+    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '12px 24px', padding: '16px 0' }}>
+      <div style={{ flex: '1 1 280px', minWidth: 0, overflowWrap: 'anywhere' }}>
+        <div style={{ fontSize: 14, lineHeight: '22px' }}>{copy.title}</div>
+        <div style={{ marginTop: 4, color: 'var(--dsw-alias-label-tertiary)', fontSize: 12, lineHeight: '18px' }}>
+          {copy.description}
+        </div>
+        {open && models === null && error === null && <div role="status">{copy.loading}</div>}
+        {error !== null && <div role="alert">{error}</div>}
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={{ fontSize: 12, color: 'var(--dsw-alias-label-secondary)' }}>
-          {selectedId === FOLLOW_ID ? copy.followSessionHint : selectedId.replace('\u0000', ' · ')}
-        </span>
+      <div style={{ marginInlineStart: 'auto', maxWidth: '100%', minWidth: 0 }}>
         <ui.Menu
           open={open}
           onClose={() => { setOpen(false) }}
@@ -82,8 +86,11 @@ export function NextPromptSection(props: NextPromptSectionInjected): ReactNode {
           align='end'
           portal
           anchor={(
-            <button
-              type='button'
+            <ui.Button
+              variant="outline" size="sm"
+              aria-label={copy.choose + ' · ' + current}
+              title={current}
+              style={{ maxWidth: '100%' }}
               aria-haspopup='menu'
               aria-expanded={open}
               onClick={() => {
@@ -91,17 +98,14 @@ export function NextPromptSection(props: NextPromptSectionInjected): ReactNode {
                 setOpen(value => !value)
               }}
             >
-              {copy.choose}
-            </button>
+              <span style={{ maxWidth: 'min(260px, 45vw)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {current}
+              </span>
+              <ui.IconChevronDownOutlineRegular aria-hidden="true" />
+            </ui.Button>
           )}
         />
       </div>
-      {open && models === null && error === null && (
-        <div style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' }}>{copy.loading}</div>
-      )}
-      {error !== null && (
-        <div role='alert' style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' }}>{error}</div>
-      )}
     </div>
   )
 }

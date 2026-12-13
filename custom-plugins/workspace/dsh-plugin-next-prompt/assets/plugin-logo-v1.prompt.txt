@@ -1,0 +1,5 @@
+Use case: logo-brand
+Asset type: one finished miniature illustration for the Next-message suggestion plugin, recognizable at 36 px in a row of painted object icons.
+A single plump cobalt-blue speech bubble with a small tail on the lower left, two short ivory horizontal brushstrokes suggesting text inside. A warm golden-yellow pencil with a sharpened tip and a brass ferrule rests diagonally across its lower right edge, tip pointing down-left. Make the silhouette bold, simple and instantly legible.
+Hand-painted editorial gouache with delicate colored-pencil edge accents, soft pigment texture, subtle shading and warm top-left light. Muted cobalt and dusty teal, creamy ivory, warm ochre. Straight-on view. Center the compact cluster in 76% of a square canvas with equal transparent margins.
+Genuine transparent alpha. No text, letters, numbers, extra marks, decoration, tile, background shape, glow, floor, heavy shadow, watermark, border, checkerboard or surrounding UI.

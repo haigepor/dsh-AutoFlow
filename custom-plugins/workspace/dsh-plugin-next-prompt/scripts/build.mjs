@@ -24,6 +24,7 @@ await build({
 const client = await build({
   absWorkingDir: root,
   entryPoints: ['src/client/index.ts'],
+  tsconfig: 'tsconfig.client.json',
   bundle: true,
   write: false,
   format: 'cjs',
