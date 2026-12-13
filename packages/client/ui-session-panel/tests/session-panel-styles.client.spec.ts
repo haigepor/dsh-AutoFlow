@@ -236,13 +236,17 @@ describe('SessionPanel.module.css row rules', () => {
 })
 
 describe('SessionPanel.module.css surfaces', () => {
-  it('reserves the inset and rounded background for populated groups', () => {
-    expect(declarationsOf('.surface')).toMatchObject({ display: 'flex', gap: '8px' })
-    expect(declarationsOf('.surface')['padding']).toBeUndefined()
-    expect(rulesWith('.surface[data-panel-surface]')[0]!.declarations).toMatchObject({
-      padding: '8px', 'border-radius': 'var(--dsw-radius-lg)', background: 'var(--dsw-alias-bg-layer-1)',
+  it('houses populated bands inside one unified card separated by hairlines', () => {
+    expect(declarationsOf('.content')).toMatchObject({
+      'border-radius': 'var(--dsw-radius-lg)', background: 'var(--dsw-alias-bg-layer-1)',
     })
-    expect(declarationsOf('.surface[data-panel-surface] ~ .surface[data-panel-surface]')).toEqual({ 'margin-top': '8px' })
+    expect(declarationsOf('.surface')).toMatchObject({ display: 'flex', gap: '6px' })
+    expect(declarationsOf('.surface')['padding']).toBeUndefined()
+    expect(rulesWith('.surface[data-panel-surface]')[0]!.declarations).toMatchObject({ padding: '8px' })
+    expect(declarationsOf('.surface[data-panel-surface] ~ .surface[data-panel-surface]')).toEqual({
+      'border-top': '0.5px solid var(--dsw-alias-border-l1)',
+    })
+    expect(declarationsOf('.section[data-section-continued]')['border-top']).toContain('0.5px solid')
     expect(Object.keys(declarationsOf('.section')).filter(name => name.startsWith('border'))).toEqual([])
   })
 })
@@ -268,6 +272,6 @@ describe('SessionPanel.module.css identity header', () => {
   it('keeps the Session name and collapse action on a single line', () => {
     expect(declarationsOf('.headingTitle')).toMatchObject({ 'text-overflow': 'ellipsis', 'white-space': 'nowrap' })
     expect(declarationsOf('.panelTitle, .sectionToggle')).toMatchObject({ 'align-items': 'center', height: '28px' })
-    expect(declarationsOf('.panelTitle > svg:last-child')).toEqual({ 'margin-inline-start': 'auto' })
+    expect(declarationsOf('.panelTitle > svg:last-child')).toMatchObject({ 'margin-inline-start': 'auto' })
   })
 })

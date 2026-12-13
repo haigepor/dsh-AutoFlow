@@ -46,13 +46,26 @@
 }
 
 .panelTitle {
-  font: var(--dsw-font-s-14);
+  font: var(--dsw-font-xs-13);
   font-weight: 500;
   color: var(--dsw-alias-label-primary);
 }
 
+.headingIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
 .panelTitle > svg { flex: none; }
-.panelTitle > svg:last-child { margin-inline-start: auto; }
+.panelTitle > svg:last-child {
+  margin-inline-start: auto;
+  color: var(--dsw-alias-label-tertiary);
+}
 .headingTitle {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -68,42 +81,48 @@
 }
 
 .content {
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: auto;
-}
-
-.surface {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-/* An empty outlet has no padding, paint, or inter-group gap. */
-.surface[data-panel-surface], .panel[data-compact] .content {
-  padding: 8px;
   border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-bg-layer-1);
   box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l1);
 }
 
-.surface[data-panel-surface] ~ .surface[data-panel-surface] { margin-top: 8px; }
-.panel[data-compact] .surface { display: contents; }
-.panel[data-compact] .section { margin-top: 8px; }
+.surface {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Populated bands live inside one unified card, separated by hairlines. */
+.surface[data-panel-surface] {
+  padding: 8px;
+}
+
+.surface[data-panel-surface] ~ .surface[data-panel-surface] {
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.surface[data-panel-group='project'][data-panel-surface] {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 2%, transparent);
+}
 
 :is(.panel, .dragPreview) [data-panel-symbol] {
   flex: none;
   position: relative;
   width: 16px;
   height: 16px;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--dsw-alias-label-tertiary);
 }
 
 :is(.panel, .dragPreview) [data-panel-symbol] > svg {
   position: absolute;
-  inset: 0;
+  inset: 1px;
   opacity: var(--disclosure-arrow, 0);
 }
 
@@ -124,6 +143,13 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .panel [data-panel-symbol] > svg { transition: opacity 100ms ease; }
+  .panelTitle,
+  .panelTitle > svg,
+  .headingIcon,
+  .head,
+  .title {
+    transition: background-color 120ms ease, color 120ms ease;
+  }
 
   /* Only a focused disclosure animates. A fresh dock paints its rows at full height. */
   @supports (height: calc-size(auto, size)) {
@@ -150,6 +176,7 @@
 .tasks > [data-slot] {
   display: flex;
   flex-direction: column;
+  gap: 6px;
   margin-bottom: 0;
 }
 
@@ -282,10 +309,10 @@
 }
 
 .sectionToggle {
-  font: var(--dsw-font-xs-13);
+  font: var(--dsw-font-xxs-12);
   padding: 0;
   background: none;
-  color: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .actions button { position: relative; }
@@ -302,14 +329,20 @@
 }
 
 .sectionToggle:focus-visible { outline: none; }
-.head:active { background: var(--dsw-alias-interactive-bg-active); }
+.panelTitle:active, .head:active { background: var(--dsw-alias-interactive-bg-active); }
 
 @media (hover: hover) {
   .panelTitle:hover, .head:hover { background: var(--dsw-alias-interactive-bg-hover); }
+  .panelTitle:hover .headingIcon,
+  .panelTitle:hover > svg:last-child { color: var(--dsw-alias-label-secondary); }
+  .head:hover .title { color: var(--dsw-alias-label-primary); }
 }
 
 .section {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   padding: 0;
   --grip-display: none;
   --section-drag-target: none;
@@ -317,6 +350,12 @@
   --section-head-cursor: auto;
   --section-grip-opacity: 0;
   --grip-space: 0px;
+}
+
+.section[data-section-continued] {
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 0.5px solid color-mix(in srgb, var(--dsw-alias-border-l1) 70%, transparent);
 }
 
 /* Reordering. The dragged section dims, and the section the pointer is over
@@ -385,9 +424,10 @@
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  color: var(--dsw-alias-label-primary);
-  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
   font-weight: 500;
+  letter-spacing: 0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -398,14 +438,43 @@
   margin-inline-start: auto;
   margin-inline-end: var(--grip-space);
   flex: 0 1000 auto;
-  font: var(--dsw-font-xxs-12);
+  font-size: 11px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
   overflow: hidden;
+}
+
+.actions :where([data-slot], [data-slot-item]) {
+  display: contents;
+}
+
+/* Keep one-class specificity so section-owned open/closed display rules stay authoritative. */
+.actions > :where(span),
+.actions :where([data-slot] > span),
+.actions :where([data-slot-item] > span) {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  min-width: 0;
+  height: 18px;
+  padding: 0 6px;
+  overflow: hidden;
+  border-radius: var(--dsw-radius-xl);
+  corner-shape: round;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .actions:has(> [data-slot]:empty) {
@@ -534,6 +603,7 @@
   justify-content: center;
   width: 16px;
   height: 16px;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .panel :where([data-session-panel-row] [data-row-part='icon']) svg {
@@ -665,6 +735,13 @@
 .panel :where([data-session-panel-row]:has(> button[data-row-part='body']:active)),
 .fold:where(:has(> button[data-row-part='body']:active)) {
   background: var(--dsw-alias-interactive-bg-active);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .panel :where([data-session-panel-row]),
+  .fold {
+    transition: background-color 120ms ease, color 120ms ease;
+  }
 }
 
 /* A list's fold control (data-session-panel-row='fold'): the last row of a

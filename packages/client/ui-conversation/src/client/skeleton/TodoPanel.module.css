@@ -1,13 +1,33 @@
-.progress {
-  font: var(--dsw-font-xxs-12);
+[data-row-part='trailing'].progress {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--dsw-radius-xl);
+  corner-shape: round;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+  color: var(--dsw-alias-state-business-primary);
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: var(--dsw-alias-label-secondary);
 }
 
 .list {
-  margin: 0;
-  padding: 0;
+  margin: 2px 0 0 13px;
+  padding: 2px 0 2px 8px;
+  border-left: 1px solid var(--dsw-alias-border-l1);
   list-style: none;
+}
+
+.list [data-session-panel-row] {
+  padding-inline: 4px 6px;
+}
+
+@media (hover: hover) {
+  .list [data-session-panel-row]:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 
 .list [tabindex]:focus-visible {

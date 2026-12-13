@@ -347,7 +347,7 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     await expect.poll(() => surfaces.evaluateAll(groups => groups.map(group => group.getAttribute('data-panel-group'))))
       .toEqual(['session', 'activity', 'project'])
     expect(await surfaces.evaluateAll(groups => groups.slice(1).map((group, i) =>
-      group.getBoundingClientRect().top - groups[i]!.getBoundingClientRect().bottom))).toEqual([8, 8])
+      Math.round(group.getBoundingClientRect().top - groups[i]!.getBoundingClientRect().bottom)))).toEqual([0, 0])
     expect(await panel.locator('[data-session-panel-section]:visible h3').evaluateAll(headings =>
       headings.map(heading => heading.getBoundingClientRect().height))).toEqual([28, 28, 28])
 
@@ -363,17 +363,17 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     await page.mouse.move(5, 5)
     await expect.poll(icons).toEqual(['1', '0'])
 
-    const stagger = () => surfaces.evaluateAll(groups => groups.map(group =>
-      group.getAnimations()[0]?.effect?.getTiming().delay))
+    const panelMotion = () => panel.evaluate(node => node.getAnimations().map(anim => anim.effect?.getTiming().delay))
     await panel.locator('h2 button').press('Escape')
-    expect(await stagger()).toEqual([70, 35, 0])
+    expect(await panelMotion()).toEqual([0])
     expect(await panel.getAttribute('inert')).toBe('')
     expect(await page.locator('[data-session-panel-toggle]').evaluate(toggle => document.activeElement === toggle)).toBe(true)
     await shows(page, 'capsule')
     await page.locator('[data-session-panel-capsule]').click()
-    expect(await stagger()).toEqual([0, 35, 70])
+    expect(await panelMotion()).toEqual([0])
     await shows(page, 'docked')
-    const settled = () => surfaces.evaluateAll(groups => groups.length === 3 && groups.every(group => group.getAnimations().length === 0))
+    const settled = () => panel.evaluate(node => node.getAnimations().length === 0
+      && node.querySelectorAll('[data-panel-surface]').length === 3)
     await expect.poll(settled).toBe(true)
 
     const toggle = page.locator('[data-session-panel-toggle]')
@@ -607,8 +607,8 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     // 3. Close rightbar across 920px -> docks again cleanly with settled animations.
     await toggleRight()
     await shows(page, 'docked')
-    const settled = () => page.locator('[data-session-panel] [data-panel-surface]').evaluateAll(
-      groups => groups.length > 0 && groups.every(group => group.getAnimations().length === 0),
+    const settled = () => page.locator('[data-session-panel]').evaluate(
+      node => node.getAnimations().length === 0 && node.querySelectorAll('[data-panel-surface]').length > 0,
     )
     await expect.poll(settled, { timeout: 10_000 }).toBe(true)
 

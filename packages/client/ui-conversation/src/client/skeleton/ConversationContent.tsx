@@ -61,7 +61,7 @@ function EditableConversationContent(props: ConversationContentProps) {
       const incomingRaw = incomingNode?.getAttribute('data-conversation-rail-incoming') ?? null
       const incomingWidth = incomingRaw === null ? 0 : Number(incomingRaw)
       const width = expanded !== null && body.getBoundingClientRect().width >= 920
-        ? Math.round(expanded.getBoundingClientRect().width)
+        ? (expanded.offsetWidth || Math.round(expanded.getBoundingClientRect().width))
         : 0
       if (width > 0) {
         if (frameAnimating) {

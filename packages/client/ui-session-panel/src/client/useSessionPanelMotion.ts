@@ -47,8 +47,15 @@ function observeSurfaces(panel: HTMLElement): () => void {
     panel.toggleAttribute('data-reorderable', movable.length > 1)
     panel.toggleAttribute('data-compact', compact)
     for (const group of groups) {
-      group.toggleAttribute('data-panel-surface', group.dataset['panelGroup'] === 'session'
-        || (!compact && visible.some(section => group.contains(section))))
+      const populated = group.dataset['panelGroup'] === 'session' || visible.some(section => group.contains(section))
+      group.toggleAttribute('data-panel-surface', populated)
+      let seen = false
+      for (const section of sections) {
+        if (!group.contains(section)) continue
+        const shown = section.offsetHeight > 0
+        section.toggleAttribute('data-section-continued', shown && seen)
+        if (shown) seen = true
+      }
     }
   }
   update()
@@ -68,14 +75,10 @@ export interface SessionPanelMotionState {
   readonly incomingWidth: number | null
 }
 
-/** Visible surface elements of `panel` in display order, or empty when none are laid out. */
+/** Visible card surface of `panel` when laid out, or empty when hidden from view. */
 function visibleSurfaces(node: HTMLElement): HTMLElement[] {
-  const viewport = node.getBoundingClientRect()
-  const groups = node.hasAttribute('data-compact') ? [node] : [...node.querySelectorAll<HTMLElement>('[data-panel-surface]')]
-  return groups.filter((surface) => {
-    const box = surface.getBoundingClientRect()
-    return box.bottom > viewport.top && box.top < viewport.bottom
-  })
+  const box = node.getBoundingClientRect()
+  return box.width > 0 && box.height > 0 ? [node] : []
 }
 
 /**

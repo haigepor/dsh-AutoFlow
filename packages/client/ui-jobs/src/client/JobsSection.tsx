@@ -6,7 +6,7 @@ import {
   StateDot, type StateDotState, TerminalBlock, type TerminalBlockLabels, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime, PropsStore, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { createJobsSectionStore, JobGroup } from './jobs-store.ts'
+import type { createJobsSectionStore } from './jobs-store.ts'
 import type { commandHistory } from './command-history.ts'
 import { NS } from './locales.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
@@ -321,10 +321,10 @@ function JobItem({ job, title, view, expanded, now, onToggle, kill, renderFactor
 /**
  * Session panel section for this session's background jobs. Mounting it keeps
  * the session's roster stream open.
- * Live rows come first; settled rows fold under a count that
- * expands and clears client-side. Each of the two groups shows five rows and
- * then a fold control that shows the rest, once that holds back two rows or
- * more; the choice is kept per Session. Expanding an observable row (a live
+ * Live rows come first, followed directly by settled rows newest-first, so
+ * completed jobs remain visible by default instead of hiding behind a sub-fold.
+ * The list shows at most five rows and folds any overflow into the shared fold
+ * control; the choice is kept per Session. Expanding an observable row (a live
  * job, or a settled one with retained output) starts its observation stream,
  * and collapsing it or folding it out of the list stops it — output only flows
  * while someone is watching. A running row carries a two-press stop button
@@ -344,47 +344,32 @@ export function JobsSection({
   const list = useRef<HTMLUListElement>(null)
   const [expandedKey, setExpandedKey] = useState<string | undefined>(undefined)
   const [now, setNow] = useState(() => Date.now())
-  // Settled-section fold: the user's choice, kept per Session, wins; before one,
-  // the tail folds only while live work exists (a settled-only list opens expanded).
-  const settledOpen = useStore(state => state.settledOpen)
-  // Rows the user cleared from the settled tail (client-side hide only; the
-  // registry keeps its records and a later settlement reappears normally).
-  const cleared = useStore(state => state.cleared)
   const unfolded = useStore(state => state.unfolded)
   // One kill affordance advances at a time: arming a row disarms any other.
   const [killPhase, setKillPhase] = useState<{ key: string; state: Exclude<KillState, 'idle'> } | undefined>(undefined)
 
   const rows = useMemo(() => ordered(jobs), [jobs])
-  const liveRows = useMemo(() => rows.filter(isLive), [rows])
-  const settledRows = useMemo(
-    () => rows.filter(job => !isLive(job) && cleared[String(job.id)] !== true),
-    [rows, cleared],
-  )
-  const settledExpanded = settledOpen ?? liveRows.length === 0
-  // Folding holds back two rows or more, since the fold control takes a row itself.
-  const liveFoldable = liveRows.length > FOLD_LIMIT + 1
-  const shownLive = liveFoldable && !unfolded.live ? liveRows.slice(0, FOLD_LIMIT) : liveRows
-  const settledFoldable = settledRows.length > FOLD_LIMIT + 1
-  const openSettled = settledExpanded ? settledRows : NO_JOBS
-  const shownSettled = settledFoldable && !unfolded.settled ? openSettled.slice(0, FOLD_LIMIT) : openSettled
+  const hasLive = useMemo(() => rows.some(isLive), [rows])
+  const foldable = rows.length > FOLD_LIMIT
+  const shown = foldable && !unfolded ? rows.slice(0, FOLD_LIMIT) : rows
 
   // The roster follows the mounted section: one stream while it lives, released with it.
   useEffect(() => watchRows(sessionId), [sessionId, watchRows])
 
   // The clock only runs while the list shows something that moves.
   useEffect(() => {
-    if (liveRows.length === 0) return
+    if (!hasLive) return
     setNow(Date.now())
     const timer = setInterval(() => { setNow(Date.now()) }, 1_000)
     return () => { clearInterval(timer) }
-  }, [liveRows.length])
+  }, [hasLive])
 
   // Observation follows visibility: the stream opens when an observable panel
   // expands and closes when it collapses, its row folds out of the list, or
   // the section unmounts.
   const expandedRow = expandedKey === undefined
     ? undefined
-    : [...shownLive, ...shownSettled].find(job => String(job.id) === expandedKey)
+    : shown.find(job => String(job.id) === expandedKey)
   const activeJob = expandedRow !== undefined && isObservable(expandedRow) ? expandedRow.id : undefined
   useEffect(() => {
     if (activeJob === undefined) return
@@ -445,14 +430,7 @@ export function JobsSection({
     })
   }
 
-  if (liveRows.length + settledRows.length === 0) return null
-
-  const clearSettled = (): void => {
-    actions.cleared(settledRows.map(job => String(job.id)))
-    if (expandedKey !== undefined && settledRows.some(job => String(job.id) === expandedKey)) {
-      setExpandedKey(undefined)
-    }
-  }
+  if (rows.length === 0) return null
 
   const item = (job: JobView) => (
     <JobItem
@@ -478,62 +456,42 @@ export function JobsSection({
     />
   )
 
-  /** The fold control of one group, as the group's last row. */
-  const fold = (group: JobGroup, hidden: number) => {
-    const label = unfolded[group] ? t('fold.less') : t(`${group}.more`, { count: hidden })
-    return (
-      <li key={`fold-${group}`} className={css.item}>
-        {renderFactorySlot('conversation.session.panel.fold', {
-          expanded: unfolded[group],
-          label,
-          name: t(`${group}.foldName`, { label }),
-          onToggle: () => { actions.unfoldedSet(group, !unfolded[group]) },
-        })}
-      </li>
-    )
-  }
+  const foldLabel = unfolded ? t('fold.less') : t('list.more', { count: rows.length - FOLD_LIMIT })
 
   return (
     // Moving between rows swaps their hover cards without another dwell.
     <HoverCardGroup>
       {/* The section's heading names the region; a list name would repeat it. */}
       <ul ref={list} className={css.list} data-jobs-section="">
-        {shownLive.map(item)}
-        {liveFoldable ? fold('live', liveRows.length - FOLD_LIMIT) : null}
-        {settledRows.length > 0
+        {shown.map(item)}
+        {foldable
           ? (
-            <li className={css.sectionHeader}>
-              <button
-                type="button"
-                className={css.sectionToggle}
-                aria-expanded={settledExpanded}
-                onClick={() => { actions.settledOpened(!settledExpanded) }}
-              >
-                {t('section.settledCount', { count: settledRows.length })}
-                <IconChevronDownOutlineRegular size={14} className={settledExpanded ? `${css.sectionChevron} ${css.sectionChevronOpen}` : css.sectionChevron} />
-              </button>
-              <button type="button" className={css.sectionClear} onClick={clearSettled}>
-                {t('section.clear')}
-              </button>
+            <li key="fold" className={css.item}>
+              {renderFactorySlot('conversation.session.panel.fold', {
+                expanded: unfolded,
+                label: foldLabel,
+                name: t('list.foldName', { label: foldLabel }),
+                onToggle: () => { actions.unfoldedSet(!unfolded) },
+              })}
             </li>
           )
           : null}
-        {shownSettled.map(item)}
-        {settledExpanded && settledFoldable ? fold('settled', settledRows.length - FOLD_LIMIT) : null}
       </ul>
     </HoverCardGroup>
   )
 }
 
 /**
- * Count active jobs beside the section title. The section owns the roster subscription.
+ * Count active jobs beside the section title, or total jobs once settled. The section owns the roster subscription.
  * @param props - Session, jobs selector and localized copy.
- * @returns The active count while there is live work.
+ * @returns The active count while there is live work, otherwise the total count.
  */
 export function JobsProgress({ sessionId, useJobs, t }: PropsRuntime<'conversation.session.panel.section.actions'>
   & InjectFace<Pick<JobsSectionInjected, 'hooks'>> & PropsLocale<typeof NS>) {
-  const count = useJobs(state => (state.rows[sessionId] ?? NO_JOBS).filter(isLive).length)
-  return count > 0 ? <span className={css.runningSummary}>{t('section.running', { count })}</span> : null
+  const rows = useJobs(state => state.rows[sessionId] ?? NO_JOBS)
+  const live = rows.filter(isLive).length
+  if (live > 0) return <span className={css.runningSummary}>{t('section.running', { count: live })}</span>
+  return rows.length > 0 ? <span className={css.runningSummary}>{String(rows.length)}</span> : null
 }
 
 /**

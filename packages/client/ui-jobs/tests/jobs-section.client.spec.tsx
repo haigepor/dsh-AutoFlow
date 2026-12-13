@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { JobsSnapshot, JobView, ObservedJob } from '@deepseek-ai/dsh-api-job-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { JobsRunningIndicator, JobsSection, type JobsRunningIndicatorProps, type JobsSectionProps } from '../src/client/JobsSection.tsx'
+import { JobsProgress, JobsRunningIndicator, JobsSection, type JobsRunningIndicatorProps, type JobsSectionProps } from '../src/client/JobsSection.tsx'
 import { createJobsSectionStore } from '../src/client/jobs-store.ts'
 import { en, zh, ru } from '../src/client/locales.ts'
 import type { PanelDetailsProps, PanelFoldProps } from '@deepseek-ai/dsh-client-ui-session-panel/client'
@@ -208,64 +208,12 @@ describe('JobsSection rows', () => {
     expect(within(list).getByText('bash · winding down')).toBeDefined()
   })
 
-  it('folds the settled tail behind its count while live work exists, and clears on demand', () => {
+  it('keeps settled jobs visible beside live jobs without collapsing them behind a sub-header', () => {
     const settled = [job({ id: 'bash-2' as JobView['id'], label: 'settled work', status: 'completed', finishedAt: 1_700_000_012_000 })]
     render(<JobsSection {...props([job(), ...settled])} />)
-    const toggle = screen.getByRole('button', { name: zh['section.settledCount'].replace('{count}', '1') })
-    // Folded by default while something runs; the toggle expands it.
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    expect(screen.queryByText('settled work')).toBeNull()
-    fireEvent.click(toggle)
-    expect(screen.getByText('settled work')).toBeDefined()
-    // Clearing hides the tail client-side and drops the whole section line.
-    fireEvent.click(screen.getByRole('button', { name: zh['section.clear'] }))
-    expect(screen.queryByText('settled work')).toBeNull()
-    expect(screen.queryByRole('button', { name: zh['section.clear'] })).toBeNull()
-  })
-
-  it('keeps cleared rows hidden when the section mounts again for the same Session', () => {
-    const store = createJobsSectionStore().create()
-    const settled = job({ id: 'bash-2' as JobView['id'], label: 'settled work', status: 'completed', finishedAt: 1_700_000_012_000 })
-    const first = render(<JobsSection {...props([job(), settled], undefined, {}, undefined, undefined, store)} />)
-    fireEvent.click(screen.getByRole('button', { name: zh['section.settledCount'].replace('{count}', '1') }))
-    fireEvent.click(screen.getByRole('button', { name: zh['section.clear'] }))
-    first.unmount()
-    render(<JobsSection {...props([job(), settled], undefined, {}, undefined, undefined, store)} />)
-    expect(screen.queryByRole('button', { name: zh['section.settledCount'].replace('{count}', '1') })).toBeNull()
-    expect(screen.queryByText('settled work')).toBeNull()
-  })
-
-  it('keeps the settled fold the user opened when the section mounts again for the same Session', () => {
-    const store = createJobsSectionStore().create()
-    const settled = job({ id: 'bash-2' as JobView['id'], label: 'settled work', status: 'completed', finishedAt: 1_700_000_012_000 })
-    const toggle = (): HTMLElement => screen.getByRole('button', { name: zh['section.settledCount'].replace('{count}', '1') })
-    const first = render(<JobsSection {...props([job(), settled], undefined, {}, undefined, undefined, store)} />)
-    fireEvent.click(toggle())
-    first.unmount()
-    render(<JobsSection {...props([job(), settled], undefined, {}, undefined, undefined, store)} />)
-    expect([toggle().getAttribute('aria-expanded'), screen.queryByText('settled work') !== null]).toEqual(['true', true])
-  })
-
-  it('opens the settled tail by default when nothing is live', () => {
-    render(<JobsSection {...props([
-      job({ status: 'completed', finishedAt: 1_700_000_012_000 }),
-    ])} />)
     expect(screen.getByText('pnpm run build')).toBeDefined()
-    expect(screen.getByRole('button', { name: zh['section.settledCount'].replace('{count}', '1') }).getAttribute('aria-expanded')).toBe('true')
-  })
-
-  it('clearing drops an expanded settled panel with its rows', () => {
-    const observe = vi.fn(() => () => {})
-    render(<JobsSection {...props(
-      [outputJob({ id: 'bash-2' as JobView['id'], label: 'settled work', status: 'completed', finishedAt: 1_700_000_012_000 })],
-      observe,
-    )} />)
-    // Nothing live: the tail is open; expand the settled row's output panel.
-    fireEvent.click(screen.getByRole('button', { name: zh['row.expandAria'].replace('{label}', 'settled work') }))
-    expect(observe).toHaveBeenCalledWith(SESSION, 'bash-2')
-    fireEvent.click(screen.getByRole('button', { name: zh['section.clear'] }))
-    expect(screen.queryByText('settled work')).toBeNull()
-    expect(screen.queryByRole('button', { name: zh['row.collapseAria'].replace('{label}', 'settled work') })).toBeNull()
+    expect(screen.getByText('settled work')).toBeDefined()
+    expect(screen.getByRole('list').querySelectorAll('li')).toHaveLength(2)
   })
 
   it('shows a settled duration and ticks a live one', () => {
@@ -276,7 +224,6 @@ describe('JobsSection rows', () => {
       job({ id: 'bash-3' as JobView['id'], status: 'completed', startedAt: 1_699_996_200_000, finishedAt: 1_700_000_000_000 }),
       job({ id: 'bash-4' as JobView['id'], status: 'completed', startedAt: 1_699_999_900_000, finishedAt: 1_699_999_972_000 }),
     ])} />)
-    fireEvent.click(screen.getByRole('button', { name: zh['section.settledCount'].replace('{count}', '3') }))
     expect(screen.getByText('5秒')).toBeDefined()
     expect(screen.getByText('12秒')).toBeDefined()
     expect(screen.getByText('1小时3分')).toBeDefined()
@@ -290,16 +237,14 @@ describe('JobsSection rows', () => {
       outputJob(),
       outputJob({ id: 'bash-2' as JobView['id'], status: 'failed', detail: 'exit code: 3', finishedAt: 1_700_000_002_000 }),
     ])} />)
-    fireEvent.click(screen.getByRole('button', { name: zh['section.settledCount'].replace('{count}', '1') }))
     const list = screen.getByRole('list')
     const items = within(list).getAllByRole('listitem')
-    // The section line is a listitem too now: live row, section, settled row.
-    expect(items).toHaveLength(3)
+    expect(items).toHaveLength(2)
     expect(items[0]?.textContent).toContain('pnpm run build')
     // A live row's second line is kind · duration; the status word only
     // appears through a detail (none while running).
     expect(items[0]?.textContent).toMatch(/小时|分|秒/)
-    expect(items[2]?.textContent).toContain('exit code: 3')
+    expect(items[1]?.textContent).toContain('exit code: 3')
   })
 
   it('orders live rows first by latest start and settled rows newest-first with tie-breaks', () => {
@@ -320,7 +265,7 @@ describe('JobsSection rows', () => {
       job({ id: 'bash-l1' as JobView['id'], label: 'live-1', startedAt: 5 }),
       job({ id: 'bash-l2' as JobView['id'], label: 'live-2', startedAt: 3 }),
     ])} />)
-    fireEvent.click(screen.getByRole('button', { name: zh['section.settledCount'].replace('{count}', '5') }))
+    fireEvent.click(document.querySelector<HTMLElement>('[data-fold]')!)
     const labels = within(screen.getByRole('list'))
       .getAllByRole('listitem')
       .map(item => item.querySelector('[data-job-label]')?.textContent)
@@ -355,7 +300,6 @@ describe('JobsSection rows', () => {
       job({ id: 'bash-4' as JobView['id'], label: 'd', status: 'killed', finishedAt: 1_700_000_000_000 }),
       job({ id: 'bash-5' as JobView['id'], label: 'e', status: 'failed', finishedAt: 1_700_000_000_000 }),
     ])} />)
-    fireEvent.click(screen.getByRole('button', { name: zh['section.settledCount'].replace('{count}', '3') }))
     for (const word of ['已完成', '已取消', '已失败']) {
       expect(within(screen.getByRole('list')).getByText(`bash · ${word}`)).toBeDefined()
     }
@@ -382,87 +326,41 @@ describe('JobsSection rows', () => {
     expect(line.lastElementChild?.getAttribute('aria-hidden')).toBe('true')
     expect(line.lastElementChild?.childElementCount).toBe(0)
   })
-
-  it('places the fold chevron after the settled count', () => {
-    render(<JobsSection {...props([job({ status: 'completed', finishedAt: 1_700_000_000_001 })])} />)
-    const toggle = screen.getByRole('button', { name: zh['section.settledCount'].replace('{count}', '1') })
-    expect(toggle.lastElementChild?.tagName.toLowerCase()).toBe('svg')
-    expect(toggle.firstChild?.nodeType).toBe(Node.TEXT_NODE)
-  })
 })
 
-describe('JobsSection group folds', () => {
+describe('JobsSection fold', () => {
   /** Live jobs named `live-<n>`, a higher n started later. */
   const live = (count: number): JobView[] => Array.from({ length: count }, (_, index) =>
     outputJob({ id: `live-${index}` as JobView['id'], label: `live-${index}`, startedAt: 1_700_000_000_000 + index }))
   /** Settled jobs named `done-<n>`, a higher n finished later. */
   const done = (count: number): JobView[] => Array.from({ length: count }, (_, index) =>
     outputJob({ id: `done-${index}` as JobView['id'], label: `done-${index}`, status: 'completed', finishedAt: 1_700_000_100_000 + index }))
-  /** The list's items in order: a job's label, the settled header as `{…}`, a fold control as `[…]`. */
+  /** The list's items in order: a job's label, or a fold control as `[…]`. */
   const items = (): string[] => within(screen.getByRole('list')).getAllByRole('listitem').map((item) => {
     const control = item.querySelector('[data-fold]')
     if (control !== null) return `[${control.textContent}]`
-    return item.querySelector('[data-job-label]')?.textContent ?? `{${item.querySelector('button')?.textContent ?? ''}}`
+    return item.querySelector('[data-job-label]')?.textContent ?? ''
   })
   const folds = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[data-fold]')]
-  const settledToggle = (count: number): HTMLElement => screen.getByRole('button', { name: zh['section.settledCount'].replace('{count}', String(count)) })
 
-  it('shows six live rows in full and holds two back from seven, behind the group fold control before the settled header', () => {
-    const six = render(<JobsSection {...props([...live(6), ...done(1)])} />)
-    expect(items()).toEqual(['live-5', 'live-4', 'live-3', 'live-2', 'live-1', 'live-0', '{已结束 1}'])
-    six.unmount()
-    render(<JobsSection {...props([...live(7), ...done(1)])} />)
-    // The most recently started rows stay; the control is the group's last row, an item of the list.
-    expect(items()).toEqual(['live-6', 'live-5', 'live-4', 'live-3', 'live-2', '[显示其余 2 个运行中]', '{已结束 1}'])
-    const control = folds()[0] as HTMLElement
-    expect([control.getAttribute('aria-label'), control.getAttribute('aria-expanded')]).toEqual(['显示其余 2 个运行中（运行中的后台任务）', 'false'])
-    fireEvent.click(control)
-    expect(items()).toEqual(['live-6', 'live-5', 'live-4', 'live-3', 'live-2', 'live-1', 'live-0', '[收起]', '{已结束 1}'])
-    expect([folds()[0]?.getAttribute('aria-label'), folds()[0]?.getAttribute('aria-expanded')]).toEqual(['收起（运行中的后台任务）', 'true'])
-    fireEvent.click(folds()[0] as HTMLElement)
-    expect(items()).toHaveLength(7)
-  })
-
-  it('folds the open settled group on its own, and offers no settled control while the group is closed', () => {
-    render(<JobsSection {...props([...live(7), ...done(8)])} />)
-    // Live work keeps the settled group closed: only the live group has a control.
-    expect(folds().map(control => control.textContent)).toEqual(['显示其余 2 个运行中'])
-    fireEvent.click(settledToggle(8))
-    expect(items().slice(6)).toEqual(['{已结束 8}', 'done-7', 'done-6', 'done-5', 'done-4', 'done-3', '[显示其余 3 个已结束]'])
-    const settled = folds()[1] as HTMLElement
-    expect(settled.getAttribute('aria-label')).toBe('显示其余 3 个已结束（已结束的后台任务）')
-    fireEvent.click(settled)
-    // Each control folds only its own group.
-    expect(items()).toEqual([
-      'live-6', 'live-5', 'live-4', 'live-3', 'live-2', '[显示其余 2 个运行中]',
-      '{已结束 8}', 'done-7', 'done-6', 'done-5', 'done-4', 'done-3', 'done-2', 'done-1', 'done-0', '[收起]',
-    ])
-    expect(folds()[1]?.getAttribute('aria-label')).toBe('收起（已结束的后台任务）')
-    fireEvent.click(settledToggle(8))
-    expect(folds()).toHaveLength(1)
-  })
-
-  it('shows six settled rows in full, and folds the group to its limit again after a clear', () => {
-    const store = createJobsSectionStore().create()
-    const first = render(<JobsSection {...props(done(6), undefined, {}, undefined, undefined, store)} />)
-    expect(items()).toHaveLength(7)
+  it('shows up to five jobs directly and folds any overflow past five into the fold control', () => {
+    const five = render(<JobsSection {...props([...live(3), ...done(2)])} />)
+    expect(items()).toEqual(['live-2', 'live-1', 'live-0', 'done-1', 'done-0'])
     expect(folds()).toHaveLength(0)
-    first.unmount()
-    const second = render(<JobsSection {...props(done(9), undefined, {}, undefined, undefined, store)} />)
+    five.unmount()
+
+    render(<JobsSection {...props([...live(3), ...done(3)])} />)
+    expect(items()).toEqual(['live-2', 'live-1', 'live-0', 'done-2', 'done-1', '[显示其余 1 个]'])
+    const control = folds()[0] as HTMLElement
+    expect([control.getAttribute('aria-label'), control.getAttribute('aria-expanded')]).toEqual(['显示其余 1 个（后台任务）', 'false'])
+    fireEvent.click(control)
+    expect(items()).toEqual(['live-2', 'live-1', 'live-0', 'done-2', 'done-1', 'done-0', '[收起]'])
+    expect([folds()[0]?.getAttribute('aria-label'), folds()[0]?.getAttribute('aria-expanded')]).toEqual(['收起（后台任务）', 'true'])
     fireEvent.click(folds()[0] as HTMLElement)
-    expect(store.getSnapshot().unfolded).toEqual({ live: false, settled: true })
-    fireEvent.click(screen.getByRole('button', { name: zh['section.clear'] }))
-    expect(store.getSnapshot().unfolded).toEqual({ live: false, settled: false })
-    second.unmount()
-    // Rows that settle after the clear fold at the limit again.
-    const later = Array.from({ length: 7 }, (_, index) => outputJob({
-      id: `later-${index}` as JobView['id'], label: `later-${index}`, status: 'completed', finishedAt: 1_700_000_200_000 + index,
-    }))
-    render(<JobsSection {...props([...done(9), ...later], undefined, {}, undefined, undefined, store)} />)
-    expect(items()).toEqual(['{已结束 7}', 'later-6', 'later-5', 'later-4', 'later-3', 'later-2', '[显示其余 2 个已结束]'])
+    expect(items()).toHaveLength(6)
   })
 
-  it('keeps a group unfolded when the section mounts again for the same Session', () => {
+  it('keeps the unfolded choice when the section mounts again for the same Session', () => {
     const store = createJobsSectionStore().create()
     const first = render(<JobsSection {...props(live(8), undefined, {}, undefined, undefined, store)} />)
     fireEvent.click(folds()[0] as HTMLElement)
@@ -506,22 +404,35 @@ describe('JobsSection group folds', () => {
     expect(stop).toHaveBeenCalledTimes(2)
   })
 
-  it('stops observing an expanded settled row while its group is closed', () => {
-    const stop = vi.fn()
-    const observe = vi.fn(() => stop)
-    render(<JobsSection {...props(done(2), observe)} />)
-    fireEvent.click(screen.getByRole('button', { name: zh['row.expandAria'].replace('{label}', 'done-1') }))
-    expect(observe).toHaveBeenCalledExactlyOnceWith(SESSION, 'done-1')
-    fireEvent.click(settledToggle(2))
-    expect(stop).toHaveBeenCalledTimes(1)
-  })
-
-  it.each(Object.entries({ zh, en }))('names each fold control with its visible text first in %s', (_locale, copy) => {
-    for (const group of ['live', 'settled'] as const) {
-      for (const label of [copy[`${group}.more`].replace('{count}', '3'), copy['fold.less']]) {
-        expect(copy[`${group}.foldName`].replace('{label}', label).startsWith(label)).toBe(true)
-      }
+  it.each(Object.entries({ zh, en }))('names the fold control with its visible text first in %s', (_locale, copy) => {
+    for (const label of [copy['list.more'].replace('{count}', '3'), copy['fold.less']]) {
+      expect(copy['list.foldName'].replace('{label}', label).startsWith(label)).toBe(true)
     }
+  })
+})
+
+describe('JobsProgress', () => {
+  it('shows the running count while live work exists, the total count once settled, and nothing when empty', () => {
+    const renderProgress = (jobs: readonly JobView[]) => {
+      const section = props(jobs)
+      const progressProps = {
+        sessionId: section.sessionId, useJobs: section.useJobs, t: section.t,
+      } as Parameters<typeof JobsProgress>[0]
+      return render(<JobsProgress {...progressProps} />)
+    }
+    const empty = renderProgress([])
+    expect(empty.container.innerHTML).toBe('')
+    empty.unmount()
+
+    const running = renderProgress([job(), job({ id: 'bash-2' as JobView['id'], status: 'completed', finishedAt: 1_700_000_003_000 })])
+    expect(running.container.textContent).toBe(zh['section.running'].replace('{count}', '1'))
+    running.unmount()
+
+    const settled = renderProgress([
+      job({ id: 'bash-1' as JobView['id'], status: 'completed', finishedAt: 1_700_000_003_000 }),
+      job({ id: 'bash-2' as JobView['id'], status: 'completed', finishedAt: 1_700_000_004_000 }),
+    ])
+    expect(settled.container.textContent).toBe('2')
   })
 })
 
@@ -721,10 +632,12 @@ describe('JobsSection human kill', () => {
   })
 })
 
-it('renders the Russian settled-count copy', () => {
+it('renders the Russian fold copy', () => {
   const translate: JobsSectionProps['t'] = makeTranslate(ru)
-  render(<JobsSection {...props([job({ status: 'completed', finishedAt: 1_700_000_003_000 })])} t={translate} />)
-  expect(screen.getByRole('button', { name: ru['section.settledCount'].replace('{count}', '1') })).toBeDefined()
+  const six = Array.from({ length: 6 }, (_, index) =>
+    job({ id: `ru-${index}` as JobView['id'], label: `ru-${index}`, status: 'completed', finishedAt: 1_700_000_000_000 + index }))
+  render(<JobsSection {...props(six)} t={translate} />)
+  expect(screen.getByRole('button', { name: ru['list.foldName'].replace('{label}', ru['list.more'].replace('{count}', '1')) })).toBeDefined()
 })
 
 describe('JobsSection hover', () => {

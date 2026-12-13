@@ -263,7 +263,7 @@ function RootSessionPanel({
       return
     }
     const syncWidth = (): void => {
-      publish(Math.round(node.getBoundingClientRect().width))
+      publish(node.offsetWidth || Math.round(node.getBoundingClientRect().width))
     }
     syncWidth()
     const observer = new ResizeObserver(syncWidth)
@@ -336,6 +336,9 @@ function RootSessionPanel({
                 <Tooltip label={[heading, directory].filter(Boolean).join(' · ')} delayMs={500} portal>
                   <button type="button" ref={headingButton} className={css.panelTitle} aria-label={t('panel.collapse')} aria-expanded
                     aria-controls={panelElementId(sessionId) + '-content'} onClick={collapsePanel}>
+                    <span className={css.headingIcon} aria-hidden="true">
+                      <IconFlatListOutlineRegular size={14} />
+                    </span>
                     <span className={css.headingTitle} dir="auto">{heading}</span>
                     <IconChevronUpOutlineRegular size={14} />
                   </button>
@@ -374,8 +377,8 @@ function RootSessionPanel({
                             aria-controls={titleId + '-body'} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); toggle() }}
                             onKeyDown={(event) => { moveByKey(event, section.id, section.label) }}>
                             <span data-panel-symbol="" aria-hidden="true">
-                              <Icon size={16} />
-                              <Chevron size={16} />
+                              <Icon size={14} />
+                              <Chevron size={14} />
                             </span>
                             <span id={titleId} className={css.title}>{section.label}</span>
                           </button>

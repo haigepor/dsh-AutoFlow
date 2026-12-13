@@ -124,8 +124,9 @@
 .sectionProgress {
   min-width: 0;
   overflow: hidden;
-  color: var(--dsw-alias-label-tertiary);
-  font: var(--dsw-font-xxs-12);
+  color: inherit;
+  font-size: 11px;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -167,11 +168,30 @@
   gap: 8px;
   min-height: 28px;
   padding: 4px 6px;
+  border-radius: var(--panel-corner, var(--dsw-radius-sm));
 }
 
 .sectionBody .clickarea {
   gap: 8px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--panel-corner, var(--dsw-radius-sm));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sectionBody .clickarea,
+  .sectionBody .sidebarButton,
+  .refresh {
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+}
+
+.sectionBody .row:focus-visible > .clickarea {
+  background: transparent;
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+
+.sectionBody .clickarea:active {
+  background: var(--dsw-alias-interactive-bg-active);
 }
 
 .sectionBody .rowActivitySlot {
@@ -234,6 +254,7 @@
   width: 24px;
   height: 24px;
   margin: -2px -4px;
+  border-radius: var(--panel-corner, var(--dsw-radius-sm));
 }
 
 .node {
@@ -503,7 +524,7 @@
   gap: 3px;
   padding: 3px 5px;
   border: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--panel-corner, var(--dsw-radius-sm));
   background: transparent;
   color: inherit;
   cursor: pointer;

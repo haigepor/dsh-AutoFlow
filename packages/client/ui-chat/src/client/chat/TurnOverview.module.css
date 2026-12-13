@@ -1,22 +1,23 @@
 .overview {
   --phase-color: var(--dsw-alias-label-secondary);
-  padding-block: 0;
+  padding: 4px 8px;
+  border-radius: var(--panel-corner, var(--dsw-radius-sm));
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 3.5%, transparent);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--dsw-alias-border-l1) 75%, transparent);
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxs-12);
   font-variant-numeric: tabular-nums;
 }
 
-/* One flat line of facts, the way a session header names them: the phase and
-   its duration on the left, the tool count pushed to the end, hairlines
-   between them. No band fill: the overview card already groups them. */
+/* One compact telemetry strip inside the session summary band: phase and
+   duration on the left, tool count pushed to the end, hairlines between them. */
 .metrics {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  min-height: 28px;
+  min-height: 22px;
   gap: 8px;
-  padding-inline: 6px;
-  border-radius: var(--dsw-radius-sm);
+  padding-inline: 0;
   white-space: nowrap;
 }
 
@@ -63,4 +64,9 @@
 /* Keep the translated text available to assistive technology and ResizeObserver. */
 .callLabel[data-compact] { opacity: 0; }
 .count { user-select: none; }
-.agents { margin: 2px 6px 0; }
+.agents {
+  display: flex;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 0.5px solid color-mix(in srgb, var(--dsw-alias-border-l1) 70%, transparent);
+}

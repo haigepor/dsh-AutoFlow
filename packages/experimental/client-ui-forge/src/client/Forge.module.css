@@ -50,7 +50,7 @@
   margin: -4px;
   padding: 0;
   border: 0;
-  border-radius: var(--dsw-radius-xs);
+  border-radius: var(--panel-corner, var(--dsw-radius-sm));
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
@@ -177,11 +177,20 @@
   margin: 0;
   padding: 0 8px;
   border: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--panel-corner, var(--dsw-radius-sm));
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font: inherit;
   text-align: left;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rowButton,
+  .expand,
+  .reason,
+  .signinPrimary {
+    transition: background-color 120ms ease, color 120ms ease;
+  }
 }
 
 .rowWide {
@@ -200,9 +209,17 @@
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
+.rowButton:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
 @media (hover: hover) {
   .rowButton:hover {
     background: var(--dsw-alias-interactive-bg-hover);
+  }
+
+  .rowButton:hover .rowChevron {
+    color: var(--dsw-alias-label-secondary);
   }
 }
 
@@ -391,8 +408,9 @@
 
 /* Change request count beside the Session panel section title. */
 .count {
-  color: var(--dsw-alias-label-tertiary);
-  font: var(--dsw-font-xxs-12);
+  color: inherit;
+  font-size: 11px;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -450,7 +468,9 @@
   cursor: pointer;
 }
 
-.signinPrimary:hover { background: var(--dsw-alias-interactive-bg-hover); }
+@media (hover: hover) {
+  .signinPrimary:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
 .signinPrimary:active { background: var(--dsw-alias-interactive-bg-active); }
 .signinIcon { display: flex; }
 .signinText {
@@ -487,7 +507,7 @@
   margin: -4px;
   padding: 0;
   border: 0;
-  border-radius: var(--dsw-radius-xs);
+  border-radius: var(--panel-corner, var(--dsw-radius-sm));
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;

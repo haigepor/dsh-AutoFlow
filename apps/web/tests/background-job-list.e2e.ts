@@ -167,8 +167,8 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     const panel = await showSessionPanel(page)
     expect(await panel.getAttribute('data-session-panel')).toBe('docked')
     const section = panel.locator(SECTION)
-    const settledToggle = section.getByRole('button', { name: 'Finished 1', exact: true })
-    await settledToggle.waitFor({ timeout: 10_000 })
+    const sectionToggle = section.getByRole('button', { name: 'Background jobs', exact: true })
+    await section.locator('[data-job-row]').first().waitFor({ timeout: 10_000 })
     // The rail stays in the conversation body, clear of the sidebar column.
     const [panelBox, sidebarBox] = await Promise.all([panel.boundingBox(), sidebar.boundingBox()])
     if (panelBox === null || sidebarBox === null) throw new Error('Session panel geometry is unavailable')
@@ -186,7 +186,7 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     expect(covered).toEqual([])
 
     // Escape collapses the rail while keeping it visible as a capsule.
-    await settledToggle.focus()
+    await sectionToggle.focus()
     await page.keyboard.press('Escape')
     await panel.waitFor({ state: 'detached', timeout: 10_000 })
     await page.locator('[data-session-panel-capsule]').waitFor()
@@ -215,7 +215,7 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
       const panel = await showSessionPanel(page)
       expect(await panel.getAttribute('data-session-panel')).toBe('docked')
       const list = panel.locator(SECTION).getByRole('list')
-      await list.getByRole('button', { name: 'Finished 1', exact: true }).waitFor()
+      await list.locator('[data-job-row]').first().waitFor()
       // The long command truncates inside its row instead of widening the panel past the viewport.
       const fit = await panel.evaluate((element) => {
         const rect = element.getBoundingClientRect()
@@ -250,7 +250,7 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     expect(await row.locator('[data-state]').getAttribute('data-state')).toBe('warning')
   })
 
-  it('holds back the rows past five in each group behind its fold control and keeps the choice while the panel is hidden', async () => {
+  it('holds back the rows past five behind its fold control and keeps the choice while the panel is hidden', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-background-job-folds'))
     // Seven jobs on the suite's barrier file: they run until this case, or `afterAll`, releases it.
     for (let index = 0; index < 7; index++) {
@@ -267,39 +267,42 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     const liveRows = section.locator('[data-job-row]:has([data-state="ongoing"])')
     const folds = section.locator('[data-session-panel-row="fold"]')
     const names = async (): Promise<(string | undefined)[]> => (await liveRows.allTextContents()).map(text => /fold-\d/.exec(text)?.[0])
-    // The five jobs started last show, the most recent first, and the group's fold control follows them.
+    // The five jobs started last show, the most recent first, and the fold control holds the rest (including settled jobs).
     await expect.poll(names, { timeout: 20_000 }).toEqual(['fold-6', 'fold-5', 'fold-4', 'fold-3', 'fold-2'])
-    expect(await folds.allTextContents()).toEqual(['Show 2 more running'])
+    expect(await rows.count()).toBe(5)
+    expect(await folds.count()).toBe(1)
+    const foldText = await folds.first().textContent() ?? ''
+    const hiddenCount = Number(/Show (\d+) more/.exec(foldText)?.[1] ?? '0')
+    expect(hiddenCount).toBeGreaterThanOrEqual(4)
     expect(await section.locator('li:has([data-session-panel-row="fold"])').count()).toBe(1)
     // The control is one more row: the row height, its chevron under the state marks, its text under the commands.
     expect(await foldControlLayout(folds.first(), liveRows.first(), '[data-job-label]'))
       .toEqual({ heights: [28, 28], chevronOffset: 0, textOffset: 0, fontSize: '12px', expanded: 'false' })
-    const more = section.getByRole('button', { name: 'Show 2 more running (running background jobs)', exact: true })
+    const more = section.getByRole('button', { name: `${foldText} (background jobs)`, exact: true })
     await more.click()
     await expect.poll(names).toEqual(['fold-6', 'fold-5', 'fold-4', 'fold-3', 'fold-2', 'fold-1', 'fold-0'])
-    const less = section.getByRole('button', { name: 'Show less (running background jobs)', exact: true })
+    const totalCount = 5 + hiddenCount
+    await expect.poll(() => rows.count()).toBe(totalCount)
+    const less = section.getByRole('button', { name: 'Show less (background jobs)', exact: true })
     expect([await less.textContent(), await less.getAttribute('aria-expanded')]).toEqual(['Show less', 'true'])
     // The same button stays under the pointer's focus across the change.
     expect(await less.evaluate(element => element === document.activeElement)).toBe(true)
-    // The choice is the Session's: hiding the panel unmounts the section, and showing it again lists every live row.
+    // The choice is the Session's: hiding the panel unmounts the section, and showing it again lists every row.
     await sessionPanelToggle(page).click()
     await section.getByRole('list').waitFor({ state: 'detached' })
     await showSessionPanel(page)
     await expect.poll(() => liveRows.count(), { timeout: 10_000 }).toBe(7)
-
-    // Released, the jobs settle. With nothing live the settled group opens, with its five latest rows and its own control.
+    // Fold back to 5, then release so the jobs settle while keeping 5 visible + fold.
+    await section.getByRole('button', { name: 'Show less (background jobs)', exact: true }).click()
+    await expect.poll(() => rows.count()).toBe(5)
     await writeFile(join(scaffold.workspaceCwd, RELEASE), '')
     await expect.poll(() => liveRows.count(), { timeout: 30_000 }).toBe(0)
-    const header = section.getByRole('button', { name: /^Finished \d+$/ })
-    await expect.poll(async () => Number(/\d+/.exec(await header.textContent() ?? '')?.[0]), { timeout: 15_000 }).toBeGreaterThanOrEqual(7)
-    const settled = Number(/\d+/.exec(await header.textContent() ?? '')?.[0])
-    expect(await header.getAttribute('aria-expanded')).toBe('true')
     await expect.poll(() => rows.count()).toBe(5)
-    expect(await folds.allTextContents()).toEqual([`Show ${String(settled - 5)} more finished`])
+    expect(await folds.allTextContents()).toEqual([`Show ${String(totalCount - 5)} more`])
     expect(await foldControlLayout(folds.first(), rows.first(), '[data-job-label]'))
       .toEqual({ heights: [28, 28], chevronOffset: 0, textOffset: 0, fontSize: '12px', expanded: 'false' })
     await folds.first().getByRole('button').click()
-    await expect.poll(() => rows.count()).toBe(settled)
+    await expect.poll(() => rows.count()).toBe(totalCount)
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
   }, 120_000)

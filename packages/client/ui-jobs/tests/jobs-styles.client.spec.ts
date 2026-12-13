@@ -38,8 +38,8 @@ describe('JobsSection.module.css', () => {
   })
 
   it('gives the stop control the compact control corner its armed pill shares', () => {
-    expect(rule('.stop')).toMatch(/border-radius:\s*var\(--dsw-radius-sm\)/)
-    expect(rule('.stopArmed')).toMatch(/border-radius:\s*var\(--dsw-radius-sm\)/)
+    expect(rule('.stop')).toMatch(/border-radius:\s*var\(--panel-corner,\s*var\(--dsw-radius-sm\)\)/)
+    expect(rule('.stopArmed')).toMatch(/border-radius:\s*var\(--panel-corner,\s*var\(--dsw-radius-sm\)\)/)
   })
 
   it('clips a long label without displacing the duration', () => {

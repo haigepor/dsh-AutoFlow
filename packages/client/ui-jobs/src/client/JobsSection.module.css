@@ -32,58 +32,6 @@
   list-style: none;
 }
 
-/* Fold toggle and clear action over the settled tail. */
-.sectionHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 24px;
-  margin-top: 4px;
-  padding: 0 6px;
-  border-top: 0.5px solid var(--dsw-alias-border-l1);
-}
-
-/* The leading section needs no divider above it. */
-.sectionHeader:first-child {
-  margin-top: 0;
-  border-top: 0;
-}
-
-.sectionToggle,
-.sectionClear {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary);
-  font: var(--dsw-font-xxs-12);
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-
-.sectionToggle:focus-visible,
-.sectionClear:focus-visible {
-  color: var(--dsw-alias-label-secondary);
-}
-
-@media (hover: hover) {
-  .sectionToggle:hover,
-  .sectionClear:hover {
-    color: var(--dsw-alias-label-secondary);
-  }
-}
-
-.sectionChevron {
-  transform: rotate(-90deg);
-  transition: transform 120ms ease;
-}
-
-.sectionChevronOpen {
-  transform: none;
-}
-
 .item {
   display: flex;
   flex-direction: column;
@@ -101,13 +49,29 @@
   min-height: 28px;
   box-sizing: border-box;
   padding: 4px 6px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--panel-corner, var(--dsw-radius-sm));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rowLine,
+  .stop,
+  .chevron {
+    transition: background-color 120ms ease, color 120ms ease;
+  }
 }
 
 @media (hover: hover) {
   .rowInteractive:hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
+
+  .rowInteractive:hover .chevron {
+    color: var(--dsw-alias-label-secondary);
+  }
+}
+
+.rowInteractive:has(> button.row:active) {
+  background: var(--dsw-alias-interactive-bg-active);
 }
 
 .rowLine:has(> .row:focus-visible) {
@@ -203,7 +167,7 @@ button.row:focus-visible {
   margin: -2px -4px;
   padding: 0;
   border: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--panel-corner, var(--dsw-radius-sm));
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
@@ -216,6 +180,7 @@ button.row:focus-visible {
 
 @media (hover: hover) {
   .stop:hover {
+    background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
     color: var(--dsw-alias-state-error-primary);
   }
 }
@@ -228,7 +193,7 @@ button.row:focus-visible {
   height: 20px;
   margin: 0;
   padding: 0 6px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--panel-corner, var(--dsw-radius-sm));
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent);
   color: var(--dsw-alias-state-error-primary);
 }
@@ -264,6 +229,7 @@ button.row:focus-visible {
   --dsl-terminal-line-height: 18px;
   margin: 0;
   border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--panel-corner, var(--dsw-radius-sm));
 }
 
 .notice {
