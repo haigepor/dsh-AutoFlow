@@ -1,9 +1,9 @@
 /** Session panel section listing the Session's change requests, and its title control. */
 
-import { useCallback, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  Button, HoverCardGroup, IconBranchOutlineRegular, IconChevronDownOutlineRegular, IconRefreshOutlineRegular,
-  IconWarningTriangleOutlineRegular, MarqueeText, StateDot, useHoverMarquee,
+  Button, HoverCardGroup, IconCopyOutlineRegular, IconEllipsisOutlineRegular, IconSettingsOutlineRegular,
+  IconWarningTriangleOutlineRegular, Menu, Modal, StateDot, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore,
@@ -16,10 +16,10 @@ import type { ForgePanelState } from '../types.ts'
 import { ChangeRequestCard, type ChangeRequestActions } from './ChangeRequestCard.tsx'
 import type { createChangeRequestsSectionStore } from './change-requests-store.ts'
 import type { NS } from './locales.ts'
-import { ReasonButton } from './ReasonButton.tsx'
+import { checkoutLabel } from './checkout.ts'
 import type {} from './slots.ts'
 import type { PanelSnapshot } from './source.ts'
-import { defaultExpanded, type ChangeRequestEntry } from './status.ts'
+import { defaultExpanded, needsAttention, type ChangeRequestEntry } from './status.ts'
 import css from './Forge.module.css'
 
 /** Business face of the change requests section. */
@@ -100,16 +100,9 @@ function signInNeedOf(state: ForgePanelState): SignInNeed | null {
   return { host: repository.host, readiness }
 }
 
-/**
- * The status row above the cards while the host cannot serve the change
- * requests yet: sign-in, with the command to copy when the provider names
- * one, or a failed sign-in check. Without cards, one disclosure holds the
- * reason and actions. Above cards, an info button shows the reason, and a
- * clipped title or command crawls into view while the pointer rests on the row.
- */
-function SignInRow({ need, standalone, refresh, copyText, openGithubCli, t }: {
+/** Keep the full provider command selectable and out of the narrow status row. */
+function SignInRow({ need, refresh, copyText, openGithubCli, t }: {
   readonly refresh: ChangeRequestsSectionInjected['refresh']
-  readonly standalone: boolean
   readonly need: SignInNeed
   readonly copyText: (text: string) => void
   readonly openGithubCli: () => void
@@ -124,76 +117,74 @@ function SignInRow({ need, standalone, refresh, copyText, openGithubCli, t }: {
       setChecking(false)
     }
   }
-  const titleRef = useRef<HTMLSpanElement>(null)
-  const commandRef = useRef<HTMLSpanElement>(null)
-  const titleMarquee = useHoverMarquee(titleRef)
-  const commandMarquee = useHoverMarquee(commandRef)
+  const [open, setOpen] = useState(false)
+  const [details, setDetails] = useState(false)
   const { host, readiness } = need
   const unavailable = readiness.state === 'unavailable'
   const command = unavailable ? undefined : readiness.signIn?.command
-  const marquee = command === undefined ? titleMarquee : commandMarquee
-  const manage = <Button size="sm" variant="outline" onClick={openGithubCli}>{t('signin.manage')}</Button>
   const label = t(unavailable ? 'signin.unavailable' : 'signin.title', { host })
-  const reason = command === undefined && readiness.message
-  const controls = (
-    <>
-      {manage}
-      {command !== undefined && (
-        <Button size="sm" variant="outline" aria-label={t('signin.copy')} onClick={() => { copyText(command) }}>
-          {t('signin.copyShort')}
-        </Button>
-      )}
-    </>
-  )
-  if (standalone) {
-    return (
-      <div role="status" data-forge-signin={readiness.state}>
-        <details className={css.signInDetails}>
-          <summary data-session-panel-disclosure="" aria-label={label}>
-            <IconBranchOutlineRegular size={16} />
-            <span className={css.requestTitle}>{t('tab.title')}</span>
-            <span className={css.requestStatus}>
-              <IconWarningTriangleOutlineRegular size={14} />
-              {t(unavailable ? 'signin.readFailed' : 'hosts.state.unauthenticated')}
-            </span>
-            <IconChevronDownOutlineRegular size={14} />
-          </summary>
-          <div className={css.signInBody}>
-            <span className={css.signInHost}>{label}</span>
-            {command !== undefined && <code className={css.signinCommand}>{command}</code>}
-            {reason && <span>{reason}</span>}
-            <div className={css.signInActions}>
-              {controls}
-              <Button size="sm" aria-busy={checking} disabled={checking} onClick={() => { void retry() }}>
-                {checking ? <StateDot state="ongoing" size={14} /> : <IconRefreshOutlineRegular size={14} />}
-                {t('retry')}
-              </Button>
-            </div>
-          </div>
-        </details>
-      </div>
-    )
-  }
-  const title = (
-    <span data-row-part="content">
-      <MarqueeText ref={titleRef} className={css.statusTitle}>{label}</MarqueeText>
-    </span>
-  )
+  const detail = command ?? readiness.message
+  const view = t(command ? 'signin.view' : 'reason.show')
+  const primary = t(command ? 'signin.copy' : 'signin.manage')
+  const row = useRef<HTMLDivElement>(null)
+  const action = useRef<HTMLSpanElement>(null)
+  const [wide, setWide] = useState(false)
+  useEffect(() => {
+    const container = row.current
+    const text = action.current
+    if (!container || !text || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      // Leave the warning, hostname and menu their columns even with a long translation.
+      setWide(container.clientWidth >= 276 && text.scrollWidth <= container.clientWidth - 208)
+    })
+    observer.observe(container)
+    observer.observe(text)
+    return () => { observer.disconnect() }
+  }, [])
   return (
-    <div role="status" data-session-panel-row="" data-forge-signin={readiness.state} {...marquee}>
+    <div ref={row} role="status" className={css.signin} data-wide={wide} data-session-panel-row="" data-forge-signin={readiness.state} aria-busy={checking}>
       <span data-row-part="body">
-        <span data-row-part="icon" aria-hidden="true"><IconWarningTriangleOutlineRegular size={16} /></span>
-        {command === undefined ? title : (
-          <span data-row-part="lines">
-            {title}
-            <span data-row-part="detail"><MarqueeText ref={commandRef} className={css.signinCommand}>{command}</MarqueeText></span>
-          </span>
-        )}
+        <span data-row-part="icon" className={css.statusTitle} aria-hidden="true">
+          {checking ? <StateDot state="ongoing" /> : <IconWarningTriangleOutlineRegular size={16} />}
+        </span>
+        <Tooltip label={label} onlyWhenClipped delayMs={500} portal>
+          <span tabIndex={0} data-row-part="content">{label}</span>
+        </Tooltip>
       </span>
       <span data-row-part="trailing">
-        {controls}
-        {reason && <ReasonButton reason={reason} label={t('reason.show')} />}
+        <Tooltip label={primary} delayMs={500} portal>
+          <button type="button" className={css.signinPrimary} aria-label={primary}
+            onClick={() => { if (command) copyText(command); else openGithubCli() }}>
+            <span className={css.signinIcon}>
+              {command ? <IconCopyOutlineRegular size={16} /> : <IconSettingsOutlineRegular size={16} />}
+            </span>
+            <span ref={action} className={css.signinText}>{command ? t('signin.command') : primary}</span>
+          </button>
+        </Tooltip>
       </span>
+      <span data-row-part="menu">
+        <Menu open={open} onClose={() => { setOpen(false) }} portal align="end" autoFocus
+          anchor={<button type="button" aria-label={t('reviewPage.more')} aria-haspopup="menu" aria-expanded={open}
+            onClick={() => { setOpen(!open) }}><IconEllipsisOutlineRegular size={16} /></button>}
+          items={[
+            ...detail ? [{ id: 'view', label: view }] : [],
+            ...command ? [{ id: 'settings', label: t('signin.manage') }] : [],
+            { id: 'retry', label: t('retry'), disabled: checking },
+          ]}
+          onSelect={(id) => {
+            setOpen(false)
+            if (id === 'view') setDetails(true)
+            if (id === 'settings') openGithubCli()
+            if (id === 'retry' && !checking) void retry()
+          }}
+        />
+      </span>
+      {details && detail && (
+        <Modal open title={view} closeLabel={t('review.close')} onClose={() => { setDetails(false) }}>
+          <p className={css.signinCommand}>{detail}</p>
+          {command && <Button onClick={() => { copyText(command) }}>{primary}</Button>}
+        </Modal>
+      )}
     </div>
   )
 }
@@ -242,14 +233,13 @@ export function ChangeRequestsSection({
   const expanded = (url: string): boolean => chosen[url] ?? defaults.has(url)
   const toggle = (url: string): void => { store.toggled(url, !expanded(url)) }
   const now = Date.now()
-  const foldable = state.changeRequests.length > FOLD_LIMIT
+  const foldable = state.changeRequests.length > FOLD_LIMIT + 1
   const shown = foldable && !unfolded ? state.changeRequests.slice(0, FOLD_LIMIT) : state.changeRequests
   const label = unfolded ? t('fold.less') : t('fold.more', { count: state.changeRequests.length - FOLD_LIMIT })
   return (
     <div className={css.cards} data-forge-panel="">
       {signIn !== null && (
-        <SignInRow need={signIn} standalone={shown.length === 0} refresh={refresh}
-          copyText={copyText} openGithubCli={openGithubCli} t={t} />
+        <SignInRow need={signIn} refresh={refresh} copyText={copyText} openGithubCli={openGithubCli} t={t} />
       )}
       {shown.length > 0 && (
         // Moving between cards swaps their hover cards without another dwell.
@@ -286,8 +276,35 @@ export function ChangeRequestsSection({
  * @param props - panel snapshot hook.
  * @returns the count, or null without bound change requests.
  */
-export function ChangeRequestsActions({ usePanel }: ChangeRequestsActionsProps): ReactNode {
-  const count = usePanel(snapshot => snapshot.state?.changeRequests.length ?? 0)
-  if (count === 0) return null
-  return <span className={css.count}>{count}</span>
+export function ChangeRequestsActions({ usePanel, t }: ChangeRequestsActionsProps): ReactNode {
+  const state = usePanel(snapshot => snapshot.state)
+  if (!state) return null
+  const signIn = signInNeedOf(state)
+  const count = state.changeRequests.length
+  const issues = state.changeRequests.filter(needsAttention).length
+  const alert = signIn ? t(signIn.readiness.state === 'unavailable' ? 'signin.readFailed' : 'hosts.state.unauthenticated')
+    : issues ? t('header.alerts', { count: issues }) : null
+  if (!alert) return count > 0 ? <span className={css.count}>{count}</span> : null
+  return <>
+    {count > 0 && <span className={css.openCount}>{count}</span>}
+    <span className={css.collapsedSummary}><IconWarningTriangleOutlineRegular size={14} />{alert}</span>
+  </>
+}
+
+/**
+ * Show the checkout or its highest-priority warning while Environment is closed.
+ * @param props - Forge snapshot and localized labels.
+ * @returns A compact branch or warning, when available.
+ */
+export function EnvironmentActions({ usePanel, t }: ChangeRequestsActionsProps): ReactNode {
+  const { state, disconnected } = usePanel(snapshot => snapshot)
+  const label = state && checkoutLabel(state, undefined, t)
+  const warning = disconnected ? t('connection.title') : state?.checkout.state === 'failed' ? t('checkout.failed')
+    : label?.missing ? t('missing.title') : undefined
+  const name = warning ?? label?.name
+  if (!name) return null
+  return <span className={css.collapsedSummary}>
+    {warning && <IconWarningTriangleOutlineRegular size={14} />}
+    <span className={css.envName}>{name}</span>
+  </span>
 }

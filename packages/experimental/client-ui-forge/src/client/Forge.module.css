@@ -18,24 +18,10 @@
   list-style: none;
 }
 
-/* One change request: a filled block without a border, on the panel's row columns. The platform fill stands apart
-   from the panel's surface in both themes; the card fill is nearly that surface's own color in the dark theme. */
 .change {
   min-width: 0;
-  border-radius: var(--dsw-radius-sm);
-  /* Named for what the block draws on itself, such as the ring that sets overlapping avatars apart. */
-  --forge-card-surface: var(--dsw-alias-bg-module-platform);
-  background: var(--forge-card-surface);
-}
-
-/* The card's line is a panel row, 36px instead of 28px: the glyph in the icon column, the title, the number and the
-   checks outcome, the actions menu the panel reveals on hover, and the expansion toggle in the end column. */
-.change .changeHead {
-  min-height: 36px;
-}
-
-.change .changeHead > [data-row-part='body'] {
-  height: 36px;
+  border-radius: var(--panel-corner);
+  --forge-card-surface: var(--dsw-alias-bg-layer-1);
 }
 
 /* The number and the checks outcome after the title. */
@@ -442,10 +428,52 @@
   color: var(--dsw-alias-state-warn-primary);
 }
 
-/* The command a sign-in row asks the user to run, in code type on its detail line. */
+.signin { position: relative; }
+
 .signinCommand {
-  font-family: var(--ds-font-family-code);
+  overflow-wrap: anywhere;
+  user-select: text;
 }
+
+.signinPrimary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  min-width: 24px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--panel-corner);
+  font: var(--dsw-font-xxs-12);
+  background: none;
+  color: var(--dsw-alias-state-business-primary);
+  cursor: pointer;
+}
+
+.signinPrimary:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.signinPrimary:active { background: var(--dsw-alias-interactive-bg-active); }
+.signinIcon { display: flex; }
+.signinText {
+  white-space: nowrap;
+  position: absolute;
+  visibility: hidden;
+  inset-inline-end: 0;
+  pointer-events: none;
+}
+.signin [data-row-part='menu'] { opacity: 1; }
+.signin[data-wide='true'] .signinText { position: static; visibility: visible; }
+.signin[data-wide='true'] .signinIcon { display: none; }
+
+.collapsedSummary {
+  display: inline-flex;
+  gap: 4px;
+  min-width: 0;
+  align-items: center;
+}
+
+.collapsedSummary > svg { flex: none; color: var(--dsw-alias-state-warn-primary); }
+[data-section-open='true'] .collapsedSummary,
+[data-section-open='false'] .openCount { display: none; }
 
 /* A failure's info button: a 24px target in the trailing area whose 16px glyph darkens on hover, focus, or while its
    reason shows, without a fill; it stays visible so touch screens can press it. */
@@ -513,71 +541,4 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-.signInDetails {
-  min-width: 0;
-  border-radius: var(--dsw-radius-sm);
-  font: var(--dsw-font-xxs-12);
-  color: var(--dsw-alias-label-secondary);
-  overflow-wrap: anywhere;
-}
-
-.signInDetails > summary {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto 14px;
-  align-items: center;
-  min-height: 32px;
-  gap: 8px;
-  padding: 0 6px;
-  border-radius: inherit;
-  cursor: pointer;
-  list-style: none;
-}
-
-.signInDetails > summary::-webkit-details-marker { display: none; }
-.requestTitle {
-  color: var(--dsw-alias-label-primary);
-  font: var(--dsw-font-xs-13);
-  font-weight: 500;
-}
-
-.requestStatus {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  max-width: 10em;
-}
-
-.requestStatus svg { flex: none; color: var(--dsw-alias-state-warn-primary); }
-.signInHost { color: var(--dsw-alias-label-primary); }
-.signInDetails[open] > summary > svg:last-child { transform: rotate(180deg); }
-.signInDetails > summary:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: -2px;
-}
-
-@media (hover: hover) {
-  .signInDetails > summary:hover {
-    color: var(--dsw-alias-label-primary);
-    background: var(--dsw-alias-interactive-bg-hover);
-  }
-}
-
-.signInBody {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 2px 0 4px;
-  padding: 10px;
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-layer-2);
-  user-select: text;
-}
-
-.signInActions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
 }

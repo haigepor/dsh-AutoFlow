@@ -510,7 +510,7 @@ describe('mountForgePanel registration', () => {
     expect([en['tab.title'], zh['tab.title']]).toContain(typeof label === 'function' ? label() : label)
     expect(f.entry('conversation.session.panel.section.actions', ChangeRequestsActions))
       .toMatchObject({ options: { key: 'change-requests' }, locale: NS })
-    expect(f.ctx.slots.entries('conversation.session.panel.section.actions').map(registration => registration.options.key)).toEqual(['change-requests'])
+    expect(f.ctx.slots.entries('conversation.session.panel.section.actions').map(registration => registration.options.key)).toEqual(['change-requests', 'environment'])
     expect(f.entry('conversation.session.panel.environment.row', CheckoutRow)).toMatchObject({ options: { id: 'forge.checkout', order: 20 }, locale: NS })
     expect(f.entry('conversation.session.panel.environment.row', LocalChangesRow)).toMatchObject({ options: { id: 'forge.local', order: 30 }, locale: NS })
     expect(f.entry('conversation.session.panel.environment.row', ConnectionRow))

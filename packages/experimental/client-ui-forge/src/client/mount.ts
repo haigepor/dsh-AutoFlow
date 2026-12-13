@@ -34,7 +34,7 @@ import { ActionToast } from './ActionToast.tsx'
 import { AttentionIndicator, type AttentionIndicatorInjected } from './AttentionIndicator.tsx'
 import { CHANGES_ID, CHANGES_KIND, changesAddress, changesDefinition, parseChangesAddress, type ChangesSource } from './changes-address.ts'
 import {
-  ChangeRequestsActions, ChangeRequestsSection, type ChangeRequestsActionsInjected, type ChangeRequestsSectionInjected,
+  ChangeRequestsActions, ChangeRequestsSection, EnvironmentActions, type ChangeRequestsActionsInjected, type ChangeRequestsSectionInjected,
 } from './ChangeRequestsSection.tsx'
 import { createChangeRequestsSectionStore } from './change-requests-store.ts'
 import { createChangesStore } from './changes-store.ts'
@@ -497,6 +497,9 @@ function registerUi(ctx: Context): void {
     yield ctx.slots.register({
       name: 'conversation.session.panel.section.actions', key: 'change-requests', locale: NS, inject: sectionActionsFace,
     }, ChangeRequestsActions)
+    yield ctx.slots.register({
+      name: 'conversation.session.panel.section.actions', key: 'environment', locale: NS, inject: sectionActionsFace,
+    }, EnvironmentActions)
   })
   ctx.slots.inject('conversation.session.panel.environment.row', function* () {
     // After the project row (0).

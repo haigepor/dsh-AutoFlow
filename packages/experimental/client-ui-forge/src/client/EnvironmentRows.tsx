@@ -1,9 +1,9 @@
 /** Environment section rows: the Session's checkout, its branch changes, and a lost panel stream. */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   Button, IconBranchOutlineRegular, IconEllipsisOutlineRegular, IconFilesDiffOutlineRegular, IconWarningTriangleOutlineRegular,
-  MarqueeText, Menu, StateDot, Tooltip, useHoverMarquee,
+  Menu, StateDot, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
@@ -60,7 +60,7 @@ export type LocalChangesRowProps =
  * row and its More button open the shared directory menu on the checkout
  * root; a removed worktree offers Restore instead, and a failed inspection
  * shows a warning whose tooltip carries the failure. Tooltips show after
- * 500ms of hover, and a branch name the row clips crawls into view while the
+ * 500ms of hover, and the full branch and checkout path appear when the
  * pointer rests on the row. The row is mounted
  * whenever the panel shows, so it refreshes the Session's forge state when
  * the panel opens and when the window regains focus, which picks up changes
@@ -74,8 +74,6 @@ export function CheckoutRow({
   const state = usePanel(snapshot => snapshot.state)
   const home = useHost(facts => facts.home)
   const { getTriggerProps } = useContextMenu()
-  const nameRef = useRef<HTMLSpanElement>(null)
-  const marquee = useHoverMarquee(nameRef)
   useEffect(() => {
     refreshIfStale()
     const onVisibility = (): void => { if (document.visibilityState === 'visible') refreshIfStale() }
@@ -110,15 +108,14 @@ export function CheckoutRow({
       data-session-panel-row=""
       data-forge-checkout=""
       data-missing={label.missing ? '' : undefined}
-      {...marquee}
     >
       <span data-row-part="body">
         <span data-row-part="icon" aria-hidden="true">
           {label.missing ? <IconWarningTriangleOutlineRegular size={16} /> : <IconBranchOutlineRegular size={16} />}
         </span>
         <span data-row-part="content">
-          <Tooltip label={label.tooltip} side="left" delayMs={500}>
-            <MarqueeText ref={nameRef} className={css.envName} tabIndex={0}>{name}</MarqueeText>
+          <Tooltip label={[name, label.tooltip].filter(Boolean).join(' · ')} side="left" delayMs={500} portal>
+            <span className={css.envName} tabIndex={0}>{name}</span>
           </Tooltip>
         </span>
       </span>

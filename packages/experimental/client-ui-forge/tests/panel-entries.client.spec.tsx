@@ -183,23 +183,23 @@ describe('ChangeRequestsSection', () => {
   const several = (count: number): ForgePanelState =>
     ready({ changeRequests: Array.from({ length: count }, (_unused, index) => entry(index + 1, snapshot(index + 1))) })
 
-  it('shows up to three cards without a fold control', () => {
-    const b = section(several(3))
-    expect(numbers(b.view)).toEqual(['1', '2', '3'])
+  it('avoids a fold control that would hide just one request', () => {
+    const b = section(several(4))
+    expect(numbers(b.view)).toEqual(['1', '2', '3', '4'])
     expect(b.view.container.querySelector('[data-fold]')).toBeNull()
   })
 
-  it('shows three cards of four or more and then the fold control, which shows the rest and folds them again', () => {
-    const b = section(several(4))
+  it('shows three cards of five or more and then the fold control, which shows the rest and folds them again', () => {
+    const b = section(several(5))
     expect(numbers(b.view)).toEqual(['1', '2', '3'])
     const fold = (): HTMLElement => b.view.container.querySelector('[data-fold]') as HTMLElement
     expect([fold().textContent, fold().getAttribute('aria-label'), fold().getAttribute('aria-expanded')])
-      .toEqual(['Show 1 more', 'Show 1 more (change requests)', 'false'])
+      .toEqual(['Show 2 more', 'Show 2 more (change requests)', 'false'])
     // The control is the list's last row, after the cards.
     expect(fold().compareDocumentPosition(b.view.container.querySelector('ul') as HTMLElement) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
 
     fireEvent.click(fold())
-    expect(numbers(b.view)).toEqual(['1', '2', '3', '4'])
+    expect(numbers(b.view)).toEqual(['1', '2', '3', '4', '5'])
     expect([fold().textContent, fold().getAttribute('aria-label'), fold().getAttribute('aria-expanded')])
       .toEqual(['Show less', 'Show less (change requests)', 'true'])
     act(() => { b.panel.set({ state: several(6), disconnected: false }) })
@@ -304,16 +304,14 @@ describe('ChangeRequestsSection', () => {
     const row = b.view.getByRole('status')
     expect(root.firstElementChild).toBe(row)
     expect(row.getAttribute('data-forge-signin')).toBe('unauthenticated')
-    // The command is the row's detail line, and Copy its trailing control.
-    expect(rowParts(row)).toBe('body(icon lines(content detail)) trailing')
-    expect(row.querySelector('[data-row-part="detail"]')?.textContent).toBe(command)
+    expect(rowParts(row)).toBe('body(icon content) trailing menu')
     expect(within(row).getByText(`Sign in to ${host}`)).toBeTruthy()
-    expect(within(row).getByText(command)).toBeTruthy()
+    expect(within(row).queryByText(command)).toBeNull()
     const copy = within(row).getByRole('button', { name: en['signin.copy'] })
-    expect(copy.textContent).toBe(en['signin.copyShort'])
     fireEvent.click(copy)
     expect(b.copyText).toHaveBeenCalledWith(command)
-    fireEvent.click(within(row).getByRole('button', { name: en['signin.manage'] }))
+    fireEvent.click(within(row).getByRole('button', { name: en['reviewPage.more'] }))
+    fireEvent.click(screen.getByRole('menuitem', { name: en['signin.manage'] }))
     expect(b.openGithubCli).toHaveBeenCalledOnce()
     expect(within(row).queryByRole('button', { name: en['reason.show'] })).toBeNull()
   })
@@ -322,9 +320,8 @@ describe('ChangeRequestsSection', () => {
     const b = section(ready({ readiness: { state: 'unauthenticated', message: null, signIn: null } }))
     const status = b.view.getByRole('status')
     expect(within(status).getAllByText('Sign in to github.com')).toHaveLength(1)
-    expect(status.querySelector('details')?.open).toBe(false)
-    fireEvent.click(within(status).getByText(en['tab.title']))
-    expect(status.querySelector('details')?.open).toBe(true)
+    // One row states the reason and offers the fix in place; nothing hides behind a disclosure.
+    expect(rowParts(status)).toBe('body(icon content) trailing menu')
     fireEvent.click(within(status).getByRole('button', { name: en['signin.manage'] }))
     expect(b.openGithubCli).toHaveBeenCalledOnce()
     expect(b.view.queryByRole('list')).toBeNull()
@@ -334,52 +331,59 @@ describe('ChangeRequestsSection', () => {
     const b = section(ready({ readiness: { state: 'unavailable', message: 'offline', signIn: null } }))
     const pending = Promise.withResolvers<undefined>()
     b.refresh.mockReturnValueOnce(pending.promise)
-    fireEvent.click(b.view.getByText(en['signin.readFailed']))
-    const retry = b.view.getByRole('button', { name: en.retry })
-    fireEvent.click(retry)
-    expect(retry.getAttribute('aria-busy')).toBe('true')
-    fireEvent.click(retry)
+    const status = b.view.getByRole('status')
+    const menu = within(status).getByRole('button', { name: en['reviewPage.more'] })
+    fireEvent.click(menu)
+    fireEvent.click(screen.getByRole('menuitem', { name: en.retry }))
+    expect(status.getAttribute('aria-busy')).toBe('true')
+    fireEvent.click(menu)
+    fireEvent.click(screen.getByRole('menuitem', { name: en.retry }))
     expect(b.refresh).toHaveBeenCalledOnce()
     await act(async () => { pending.resolve(undefined); await pending.promise })
-    expect(retry.getAttribute('aria-busy')).toBe('false')
+    expect(status.getAttribute('aria-busy')).toBe('false')
   })
 
-  it('shows a standalone host command once and copies it from the expanded notice', () => {
+  it('reveals the complete command on demand and copies it from the row', () => {
     const command = 'gh auth login --hostname github.com'
     const b = section(ready({ readiness: { state: 'unauthenticated', message: 'not logged in', signIn: { command } } }))
     const status = b.view.getByRole('status')
-    fireEvent.click(within(status).getByText(en['tab.title']))
-    expect(within(status).getByText(command).tagName).toBe('CODE')
+    expect(within(status).queryByText(command)).toBeNull()
     fireEvent.click(within(status).getByRole('button', { name: en['signin.copy'] }))
     expect(b.copyText).toHaveBeenCalledWith(command)
+    fireEvent.click(within(status).getByRole('button', { name: en['reviewPage.more'] }))
+    fireEvent.click(screen.getByRole('menuitem', { name: en['signin.view'] }))
+    expect(screen.getByText(command)).toBeTruthy()
   })
 
   it.each([
     ['asks to sign in when the provider names no sign-in command', { forge: 'github', state: 'unauthenticated' }, 'Sign in to gitlab.example.test'],
     ['says the host could not be read', { forge: 'github', state: 'unavailable' }, "Can't read change requests on gitlab.example.test"],
-  ] as const)('%s and gives the reason from the info button', (_label, { forge, state }, title) => {
+  ] as const)('%s and gives the reason through the menu', (_label, { forge, state }, title) => {
     const b = section(ready({
       repository: { forge, host: 'gitlab.example.test', owner: 'octo', name: 'demo' },
       readiness: { state, message: 'token expired', signIn: null },
     }))
     const row = b.view.getByRole('status')
-    fireEvent.click(within(row).getByText(en['tab.title']))
-    expect(within(row).getByText('token expired')).toBeTruthy()
+    expect(rowParts(row)).toBe('body(icon content) trailing menu')
     expect(within(row).getAllByText(title)).toHaveLength(1)
     expect(within(row).getByRole('button', { name: en['signin.manage'] })).toBeTruthy()
+    fireEvent.click(within(row).getByRole('button', { name: en['reviewPage.more'] }))
+    fireEvent.click(screen.getByRole('menuitem', { name: en['reason.show'] }))
+    expect(screen.getByText('token expired')).toBeTruthy()
+    b.view.unmount()
     const cards = section(ready({
       repository: { forge, host: 'gitlab.example.test', owner: 'octo', name: 'demo' },
       readiness: { state, message: 'token expired', signIn: null },
       changeRequests: [entry(1, snapshot(1))],
     }))
     const inline = within(cards.view.container).getByRole('status')
-    expect([inline.textContent, inline.querySelector('code')]).toEqual([`${title}${en['signin.manage']}`, null])
-    expect(rowParts(inline)).toBe('body(icon content) trailing')
+    expect(within(inline).getByText(title)).toBeTruthy()
+    expect(inline.querySelector('code')).toBeNull()
+    expect(rowParts(inline)).toBe('body(icon content) trailing menu')
     expect(within(inline).getByRole('button', { name: en['signin.manage'] })).toBeTruthy()
-    const reason = within(inline).getByRole('button', { name: en['reason.show'] })
-    fireEvent.click(reason)
-    expect(screen.getByRole('tooltip').textContent).toBe('token expired')
-    expect(reason.getAttribute('aria-describedby')).toBe(screen.getByRole('tooltip').id)
+    fireEvent.click(within(inline).getByRole('button', { name: en['reviewPage.more'] }))
+    fireEvent.click(screen.getByRole('menuitem', { name: en['reason.show'] }))
+    expect(screen.getByText('token expired')).toBeTruthy()
   })
 
   it.each([
@@ -390,10 +394,8 @@ describe('ChangeRequestsSection', () => {
       repository: { forge, host: 'github.com', owner: 'octo', name: 'demo' },
       readiness: { state, message: null, signIn: null },
     }))
-    fireEvent.click(b.view.container.querySelector('summary')!)
     expect(within(b.view.getByRole('status')).queryByRole('button', { name: en['reason.show'] })).toBeNull()
     expect(within(b.view.getByRole('status')).getByRole('button', { name: en['signin.manage'] })).toBeTruthy()
-    expect(b.view.container.querySelector('details')?.open).toBe(true)
   })
 
   it.each([
@@ -409,7 +411,7 @@ describe('ChangeRequestsSection', () => {
 describe('ChangeRequestsActions', () => {
   function actions(state: ForgePanelState | null) {
     const panel = panelStore(state)
-    const props = { sessionId: SESSION, usePanel: bindSnapshotSelector(panel) } as
+    const props = { sessionId: SESSION, usePanel: bindSnapshotSelector(panel), t } as
       Pick<ChangeRequestsActionsProps, 'sessionId' | 'usePanel'> as ChangeRequestsActionsProps
     return { view: render(<ChangeRequestsActions {...props} />), panel }
   }
@@ -525,7 +527,7 @@ describe('CheckoutRow', () => {
     expect(b.view.queryByRole('tooltip')).toBeNull()
     act(() => { vi.advanceTimersByTime(1) })
     vi.useRealTimers()
-    expect(b.view.getByRole('tooltip').textContent).toBe('Project directory: ~/repo')
+    expect(b.view.getByRole('tooltip').textContent).toBe('main · Project directory: ~/repo')
     expect(b.renderFactorySlot).toHaveBeenCalledWith('contextMenu.button', expect.objectContaining({
       target: { kind: 'directory', value: { sessionId: SESSION, path: '/work/repo' } },
     }))
@@ -533,17 +535,12 @@ describe('CheckoutRow', () => {
     expect(b.opened).toEqual([{ kind: 'directory', value: { sessionId: SESSION, path: '/work/repo' } }])
   })
 
-  it('crawls a branch name the row clips while the pointer rests on the row', () => {
+  it('keeps the branch stationary and exposes the full checkout on keyboard focus', () => {
     const b = row(ready(), '/work')
-    const element = b.element() as HTMLElement
-    // The name's text sits in the span that travels; its parent clips it.
-    const name = within(element).getByText('main').parentElement as HTMLElement
-    Object.defineProperty(name, 'scrollWidth', { value: 240, configurable: true })
-    Object.defineProperty(name, 'clientWidth', { value: 120, configurable: true })
-    fireEvent.pointerEnter(element)
-    expect([name.hasAttribute('data-marquee'), name.style.getPropertyValue('--dsh-marquee-range')]).toEqual([true, '120px'])
-    fireEvent.pointerLeave(element)
-    expect([name.hasAttribute('data-marquee'), name.style.getPropertyValue('--dsh-marquee-range')]).toEqual([false, ''])
+    const name = within(b.element() as HTMLElement).getByText('main')
+    fireEvent.focus(name)
+    expect(name.hasAttribute('data-marquee')).toBe(false)
+    expect(screen.getByRole('tooltip').textContent).toBe('main · Project directory: ~/repo')
   })
 
   it('names a detached HEAD with its commit and a linked worktree', () => {
