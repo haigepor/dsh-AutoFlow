@@ -4840,6 +4840,48 @@ describe('ChatView', () => {
     expect(unmounted).not.toHaveBeenCalled()
   })
 
+  it('replaces a missed checkpoint status with its short response outside the tool group', withClock(100_000, () => {
+    const progress = (seq: number, step: number, text: string, callId: string): AssistantMessageNode => ({
+      ...assistant(seq, text, 1, step),
+      blocks: [{ kind: 'text', text }, { kind: 'tool-call', name: 'bash', argsRaw: '{}', callId }],
+    })
+    const nodes = [userInTurn(1, 'question', 1), progress(2, 1, 'Starting work', 'a'),
+      { ...toolResult(3, 'a', 'apply_patch'), turn: 1, step: 1 },
+      { kind: 'context', seq: 4, time: 4_000, content: [{ type: 'text', text: 'Reminder' }],
+        source: { kind: 'commentary-guidance', form: 'snapshot', sections: [{ name: 'progress-retry', text: 'Reminder' }] },
+        producer: { role: 'inject', label: 'commentary-guidance' }, form: 'snapshot', turn: 1, step: 2 } as const]
+    const builder = new ChatSnapshotBuilder(), state = new ProcessState(), groups = new ConversationGroupStore<ProcessGroupData>()
+    const project = (input: Parameters<typeof chatSnapshotFixture>[0]) =>
+      installGroupedSnapshot(builder, state, groups, chatSnapshotFixture({ turnTimings: new Map([[1, { startTime: 0 }]]), ...input }))
+    const h = makeHarness({ chat: project({ nodes }) }, { running: true })
+    h.setGrouped(groups)
+    h.setTranscriptView('compact')
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.container.querySelector('[data-progress-fallback]')?.textContent).toContain('已收到 1 条工具结果 · 编辑或写入成功 1 次')
+    act(() => { h.set({ chat: project({ nodes: [...nodes, progress(5, 2, 'Configuration verified', 'b'),
+      { ...toolResult(6, 'b'), turn: 1, step: 2 }] }) }) })
+    expect(view.getByText('Configuration verified').closest('[data-chat-group-key]')).toBeNull()
+    expect(view.container.querySelector('[data-progress-fallback]')).toBeNull()
+  }))
+
+  it('shows a single factual status during a slow call and withdraws it after visible prose', withClock(239_000, () => {
+    const nodes = [userInTurn(1, 'go', 1), { ...toolResult(2, 'read', 'read'), turn: 1, step: 1 }]
+    const h = makeHarness({
+      nodes,
+      runningCalls: [{ ...runningCall('slow'), turn: 1, step: 2 }],
+      turnTimings: new Map([[1, { startTime: 0 }]]),
+    }, { running: true })
+    const view = render(<h.ChatView {...h.props} />)
+    const status = () => view.container.querySelector('[data-progress-fallback]')
+    expect(status()).toBeNull()
+    act(() => { vi.advanceTimersByTime(1_000) })
+    expect(status()?.textContent).toBe('系统进度 · 已收到 1 条工具结果 · 已读取文件 · 正在运行命令')
+    act(() => { vi.advanceTimersByTime(5_000) })
+    expect(view.container.querySelectorAll('[data-progress-fallback]')).toHaveLength(1)
+    act(() => { h.setChat({ nodes: [...nodes, { ...assistant(4, 'A verified finding', 1, 3), time: 245_000 }], runningCalls: [] }) })
+    expect(status()).toBeNull()
+  }))
+
   it('the running clock uses turn/start, ignores steering, and stays out of the live region', withClock(126_000, () => {
     const startTime = 1_000
     const trigger = { ...userInTurn(1, 'go', 1), time: 120_000 }

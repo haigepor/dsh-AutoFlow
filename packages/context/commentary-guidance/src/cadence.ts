@@ -3,6 +3,7 @@
  * @module @deepseek-ai/dsh-commentary-guidance/cadence
  */
 
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 
@@ -12,6 +13,9 @@ export const CADENCE_PROJECTION = 'commentaryCadence'
 /** Section identity recorded when a long task needs a progress checkpoint. */
 export const PROGRESS_SECTION = 'progress-checkpoint'
 
+/** A single follow-up when the first request produced tools alone. */
+export const RETRY_SECTION = 'progress-retry'
+
 const cadenceSchema = z.object({
   /** Turn the recorded step belongs to. */
   turn: z.number(),
@@ -20,68 +24,124 @@ const cadenceSchema = z.object({
   narratedAt: z.number(),
   results: z.number(),
   elapsedMs: z.number(),
-  requestedAtMs: z.number(),
+  requestedAtMs: z.number().nullable(),
+  requestedChanges: z.number(),
+  requestedFailures: z.number(),
+  changes: z.number(),
+  beforeFirstChange: z.number().nullable(),
+  failures: z.number(),
+  pendingChanges: z.array(z.string()),
+  requestedStep: z.number().nullable(),
+  step: z.number(),
+  lastFailed: z.boolean(),
+  noteDigest: z.string(),
 })
 
 /** Folded cadence state. */
 export type CadenceState = z.infer<typeof cadenceSchema>
 
-/**
- * Whether one assistant message carries prose the user can read, as opposed to
- * tool calls alone.
- * @param message - committed assistant message.
- * @returns true when at least one text block has non-blank content.
- */
-function hasProse(message: { content: readonly { type: string; text?: string }[] }): boolean {
-  return message.content.some(block => block.type === 'text' && (block.text ?? '').trim().length > 0)
+function initial(turn: number, time: number, step: number): CadenceState {
+  return {
+    turn, step, narratedStep: null, narratedAt: time, noteDigest: '', lastFailed: false,
+    results: 0, elapsedMs: 0, requestedAtMs: null, requestedStep: null,
+    requestedChanges: 0, requestedFailures: 0, changes: 0, beforeFirstChange: null, failures: 0, pendingChanges: [],
+  }
 }
 
-/**
- * Fold the turn's narrated steps. A step that only called tools keeps the last
- * narrated step, so the quiet window counts from the last note rather than from
- * the previous request.
- */
+/** Track confirmed notes separately from reminder delivery. Only the digest of visible text survives a checkpoint. */
 export const cadenceProjection = {
   key: CADENCE_PROJECTION,
-  stateVersion: 2,
+  stateVersion: 3,
   stateSchema: cadenceSchema,
-  init: () => ({ turn: 0, narratedStep: null, narratedAt: 0, results: 0, elapsedMs: 0, requestedAtMs: 0 }),
+  init: () => initial(0, 0, 0),
   apply: (state, event) => {
-    if (event.type === 'step/start' && event.data.turn !== state.turn) {
-      return { turn: event.data.turn, narratedStep: null, narratedAt: event.time, results: 0, elapsedMs: 0, requestedAtMs: 0 }
+    if (event.type === 'step/start') {
+      return event.data.turn === state.turn ? { ...state, step: event.data.step }
+        : initial(event.data.turn, event.time, event.data.step)
     }
     if (event.type === 'user/message') {
       const source = event.data.source
       if (source.kind === 'commentary-guidance' && source.form === 'snapshot'
         && source.sections.some(section => section.name === PROGRESS_SECTION)) {
-        return { ...state, requestedAtMs: state.elapsedMs }
+        return {
+          ...state, requestedAtMs: state.elapsedMs, requestedStep: state.step,
+          requestedChanges: state.changes, requestedFailures: state.failures,
+        }
+      }
+      if (source.kind === 'commentary-guidance' && source.form === 'snapshot'
+        && source.sections.some(section => section.name === RETRY_SECTION)) {
+        return { ...state, requestedStep: null }
       }
       return state
     }
+    if (event.type === 'tool/call' && event.data.turn === state.turn) {
+      const { name, callId } = event.data
+      if (name !== 'edit' && name !== 'write' && name !== 'apply_patch') return state
+      return { ...state, pendingChanges: [...state.pendingChanges, callId] }
+    }
     if (event.type === 'tool/result' && event.data.turn === state.turn) {
+      const { toolCallId } = event.data.message
+      const isError = event.data.message.isError === true
+      const changed = state.pendingChanges.includes(toolCallId)
       return {
         ...state,
         results: state.results + 1,
+        pendingChanges: changed ? state.pendingChanges.filter(id => id !== toolCallId) : state.pendingChanges,
+        changes: state.changes + Number(changed && !isError),
+        beforeFirstChange: changed && !isError ? state.beforeFirstChange ?? state.results : state.beforeFirstChange,
+        failures: state.failures + Number(isError),
+        lastFailed: isError,
         elapsedMs: Math.max(state.elapsedMs, event.time - state.narratedAt),
       }
     }
     if (event.type !== 'assistant/message') return state
     const { turn, step, message } = event.data
-    if (hasProse(message)) return { turn, narratedStep: step, narratedAt: event.time, results: 0, elapsedMs: 0, requestedAtMs: 0 }
-    return turn === state.turn ? state : { turn, narratedStep: null, narratedAt: 0, results: 0, elapsedMs: 0, requestedAtMs: 0 }
+    const text = message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('').trim()
+    const current = turn === state.turn ? state : initial(turn, event.time, step)
+    if (!text || event.data.interrupted) return current
+    const digest = createHash('sha256').update(text).digest('hex')
+    const tools = message.content.filter(block => block.type === 'tool-call')
+    // Routine notes inside a collapsed run must not postpone the next checkpoint.
+    if (current.narratedStep !== null && current.results > 0 && !current.lastFailed
+      && tools.length > 0 && tools.every(tool => tool.name !== 'ask_user_question' && tool.name !== 'request_user_input')) {
+      const elapsed = event.time - current.narratedAt
+      if (digest === current.noteDigest || (current.requestedAtMs === null && text.length <= 160 && elapsed < 180_000
+        && (elapsed < 90_000 || current.results < 8))) return current
+    }
+    return { ...initial(turn, event.time, step), narratedStep: step, noteDigest: digest }
   },
 } satisfies ProjectionDefinition<typeof CADENCE_PROJECTION, CadenceState>
 
 /**
- * Only ask again after another full interval of recorded work, even if the
- * model ignored the previous request. A fresh note starts a new interval.
- * @param state - progress and reminder positions from recorded events.
+ * Ask after a substantial batch or a slow result. If two requests went unanswered,
+ * wait for new evidence of a change or repeated failures before requesting more.
+ * @param state - work and acknowledged progress in the active turn.
  * @param turn - upcoming turn number.
- * @param seconds - maximum interval of silent tool work.
- * @returns whether the next request should ask for a progress sentence.
+ * @param limits - minimum batch and slow operation settings.
+ * @returns whether to ask for a finding on this request.
  */
-export function progressDue(state: CadenceState, turn: number, seconds: number): boolean {
-  return state.turn === turn && state.results > 0 && state.elapsedMs - state.requestedAtMs >= seconds * 1000
+export function progressDue(state: CadenceState, turn: number, limits: CadenceLimits): boolean {
+  if (state.turn !== turn || state.results === 0 || state.requestedStep !== null) return false
+  if (state.requestedAtMs !== null) {
+    const changed = state.requestedChanges === 0 && state.changes > 0
+    const blocked = state.requestedFailures < 2 && state.failures >= 2
+    if ((!changed && !blocked) || state.elapsedMs - state.requestedAtMs < limits.minSeconds * 1000) return false
+  }
+  if (state.elapsedMs >= limits.longWaitSeconds * 1000) return true
+  const firstChange = state.beforeFirstChange !== null && state.beforeFirstChange >= limits.minResults
+  return (firstChange || state.elapsedMs >= limits.minSeconds * 1000) && state.results >= limits.minResults
+    && state.step - (state.narratedStep ?? 0) >= limits.quietSteps
+}
+
+/**
+ * Allow one follow-up after two steps without a visible response.
+ * @param state - recorded request and confirmation positions.
+ * @param turn - active turn.
+ * @param step - next model step.
+ * @returns whether the checkpoint went unanswered for two steps.
+ */
+export function retryDue(state: CadenceState, turn: number, step: number): boolean {
+  return state.turn === turn && state.requestedStep !== null && step >= state.requestedStep + 2
 }
 
 /** Minimum work before an optional routine update and the allowance for slow operations. */

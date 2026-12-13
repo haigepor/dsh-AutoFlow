@@ -1,0 +1,8 @@
+{
+  "id": "session-progress-feedback",
+  "category": "improvements",
+  "text": {
+    "en": "Long tasks request a short update after meaningful batches. When the model stays silent, a single live status shows recorded tool activity until the next visible update.",
+    "zh-CN": "长任务按阶段请求简短汇报。模型持续静默时，聊天区用一行系统进度显示真实工具结果，正文恢复后自动收起。"
+  }
+}

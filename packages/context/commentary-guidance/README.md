@@ -29,7 +29,7 @@ Agents open a tool-using turn with a brief plan. The opening detail setting chan
   name: '@deepseek-ai/dsh-commentary-guidance'
 ```
 
-Settings → General controls the opening note (enabled by default) and its detail (standard by default). The profile also accepts `quietSteps` (4), `minResults` (8), `minSeconds` (90) and `longWaitSeconds` (180). After a note, routine updates wait until the first four steps have passed and eight tool results span at least 90 seconds since the note. After three minutes of silent work, the next request following a tool result asks for one verified finding or remaining uncertainty. A final answer takes priority. The request repeats at most once per interval, even if the model ignores it.
+Settings → General controls the opening note (enabled by default) and its detail (standard by default). The profile also accepts `quietSteps` (4), `minResults` (8), `minSeconds` (90) and `longWaitSeconds` (180). After a note, routine updates wait for four steps, eight results and 90 seconds. A first successful edit after eight earlier results can trigger a checkpoint sooner. A slow result after three minutes also qualifies. If the model ignores a checkpoint for two steps, the next request asks once more. Further requests wait for new evidence of a first successful edit or a second tool error and respect the minimum interval. A final answer takes priority.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
@@ -38,7 +38,7 @@ The plugin registers a required runtime context named `commentary-guidance` at t
 
 `required: true` keeps it when a composition disables optional runtime context. The registration is a Cordis effect and disappears when its plugin unloads. Turning the switch off keeps the registration and returns empty text on the next request.
 
-The `commentaryCadence` projection tracks the last written step, its timestamp, completed tool results and elapsed time through the last result and the last progress request. It rebuilds those facts from recorded events on recovery. At `agent/pre-step`, a quiet request carries a logged `<system-reminder>` for that request only. A new user message takes priority.
+The `commentaryCadence` projection tracks requests separately from distinct assistant prose. It records a digest to detect repeats and counts successful edits only when matching tool results arrive. Recovery rebuilds these facts from recorded events. The pre-step hook logs reminders in the session and gives new user messages priority.
 
 <a id="model-experience"></a>
 ## Model Experience
@@ -57,7 +57,7 @@ The [guidance](src/index.ts) distinguishes user requests from tool results and r
 
 #### Token effect
 
-Runtime context is sent when its text changes. During quiet steps, a short reminder is added to each request. Token count depends on the model tokenizer.
+Runtime context is sent when its text changes. A quiet reminder applies only to the request immediately following a note. Token count depends on the model tokenizer.
 
 #### KV Cache effect
 

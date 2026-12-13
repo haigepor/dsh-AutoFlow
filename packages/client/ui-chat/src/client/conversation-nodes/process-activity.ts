@@ -7,7 +7,12 @@ import type { ChatNode } from '../contract/chat-nodes.ts'
 import { isRunningTool } from '../contract/chat-nodes.ts'
 import type { ToolCallBlock } from '../contract/snapshot.ts'
 
-function activity(name: string): RunningProcessActivity {
+/**
+ * Classify a tool for the running status and the process group heading.
+ * @param name - registered tool name without arguments.
+ * @returns a localized activity category for the current operation.
+ */
+export function activity(name: string): RunningProcessActivity {
   if (name === 'read' || name === 'session_event_read') return 'read'
   if (name === 'read_image') return 'readImage'
   if (name === 'grep' || name === 'glob' || name.endsWith('_inspect')) return 'search'

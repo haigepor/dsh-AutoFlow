@@ -2,19 +2,19 @@
 
 import { describe, expect, it } from 'vitest'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { cadenceProjection, progressDue, quietWindowOpen, type CadenceState } from '../src/cadence.ts'
+import { cadenceProjection, progressDue, quietWindowOpen, retryDue, type CadenceState } from '../src/cadence.ts'
 
 type CadenceEvent = Parameters<typeof cadenceProjection.apply>[1]
 
 /** One committed assistant message with the prose the model wrote. */
-function assistant(turn: number, step: number, text: string | null, time = 0): CadenceEvent {
+function assistant(turn: number, step: number, text: string | null, time = 0, withTool = false): CadenceEvent {
   return {
     type: 'assistant/message',
     time,
     data: {
       turn,
       step,
-      message: { content: text === null ? [] : [{ type: 'text', text }] },
+      message: { content: [...text === null ? [] : [{ type: 'text', text }], ...withTool ? [{ type: 'tool-call', name: 'read' }] : []] },
     },
   } as unknown as CadenceEvent
 }
@@ -27,7 +27,7 @@ function fold(events: readonly CadenceEvent[], from: CadenceState = cadenceProje
 const limits = { quietSteps: 4, minResults: 8, minSeconds: 90, longWaitSeconds: 180 }
 
 function results(count: number, time: number): CadenceEvent[] {
-  return Array.from({ length: count }, () => ({ type: 'tool/result', time, data: { turn: 1 } } as CadenceEvent))
+  return Array.from({ length: count }, () => ({ type: 'tool/result', time, data: { turn: 1, message: { isError: false, toolCallId: 'call' } } } as CadenceEvent))
 }
 
 describe('commentary cadence', () => {
@@ -88,7 +88,7 @@ describe('commentary cadence', () => {
     expect(cadenceProjection.stateSchema.safeParse({ turn: 1, narratedStep: 1 }).success).toBe(false)
   })
 
-  it('requests a checkpoint once per long interval, even when the model skips its opening', () => {
+  it('retries a missed checkpoint once and waits for changed evidence even across recovery', () => {
     const start = { type: 'step/start', data: { turn: 1, step: 1 }, time: 0 } as CadenceEvent
     const request: CadenceEvent = {
       type: 'user/message', time: 180_000, seq: 3 as CadenceEvent['seq'], surfaceOp: 'append',
@@ -98,14 +98,53 @@ describe('commentary cadence', () => {
       }),
     }
     const due = fold([start, ...results(1, 180_000)])
-    expect(progressDue(due, 1, 180)).toBe(true)
-    expect(progressDue(due, 2, 180)).toBe(false)
+    expect(progressDue(due, 1, limits)).toBe(true)
+    expect(progressDue(due, 2, limits)).toBe(false)
     const requested = fold([request], due)
     const resumed = cadenceProjection.stateSchema.parse(JSON.parse(JSON.stringify(requested)))
-    expect(progressDue(fold(results(3, 359_999), resumed), 1, 180)).toBe(false)
-    expect(progressDue(fold(results(1, 360_000), resumed), 1, 180)).toBe(true)
+    expect(progressDue(fold(results(3, 359_999), resumed), 1, limits)).toBe(false)
+    expect(retryDue(resumed, 1, 2)).toBe(false)
+    expect(retryDue(resumed, 1, 3)).toBe(true)
+    expect(retryDue(resumed, 2, 3)).toBe(false)
+    const retry: CadenceEvent = {
+      ...request, data: createUserMessage({
+        content: [{ type: 'text', text: 'Retry' }],
+        source: { kind: 'commentary-guidance', form: 'snapshot', sections: [{ name: 'progress-retry', text: 'Retry' }] },
+      }),
+    }
+    const ignored = fold([retry, ...results(15, 360_000)], resumed)
+    expect(progressDue(ignored, 1, limits)).toBe(false)
+    expect(retryDue(ignored, 1, 10)).toBe(false)
+    const edit = { type: 'tool/call', data: { turn: 1, name: 'apply_patch', callId: 'call' } } as CadenceEvent
+    const started = fold([edit], ignored)
+    expect(progressDue(started, 1, limits)).toBe(false)
+    expect(progressDue(fold(results(1, 361_000), started), 1, limits)).toBe(true)
     const fresh = fold([assistant(1, 4, 'One step left.', 350_000), ...results(1, 360_000)], resumed)
-    expect(progressDue(fresh, 1, 180)).toBe(false)
+    expect(progressDue(fresh, 1, limits)).toBe(false)
+    expect(retryDue(fresh, 1, 10)).toBe(false)
+  })
+
+  it('treats the first successful change after a substantial batch as a new phase', () => {
+    const step = { type: 'step/start', data: { turn: 1, step: 6 }, time: 40_000 } as CadenceEvent
+    const edit = { type: 'tool/call', data: { turn: 1, name: 'write', callId: 'call' } } as CadenceEvent
+    const failed = { type: 'tool/result', time: 42_000, data: {
+      turn: 1, message: { isError: true, toolCallId: 'call' },
+    } } as CadenceEvent
+    const batch = fold([assistant(1, 1, 'Starting'), ...results(8, 40_000), step, edit])
+    expect(progressDue(batch, 1, limits)).toBe(false)
+    expect(progressDue(fold([failed], batch), 1, limits)).toBe(false)
+    expect(progressDue(fold(results(1, 42_000), batch), 1, limits)).toBe(true)
+  })
+
+  it('only confirms a new visible note, keeping routine and duplicate notes out of the clock', () => {
+    const step = { type: 'step/start', data: { turn: 1, step: 6 }, time: 80_000 } as CadenceEvent
+    const state = fold([assistant(1, 1, 'Opening'), ...results(7, 60_000), step, assistant(1, 6, 'Routine', 80_000, true)])
+    expect(state.narratedStep).toBe(1)
+    expect(progressDue(state, 1, limits)).toBe(false)
+    const batch = fold(results(1, 90_000), state)
+    expect(progressDue(batch, 1, limits)).toBe(true)
+    expect(fold([assistant(1, 7, 'Opening', 91_000, true)], batch)).toEqual(batch)
+    expect(fold([assistant(1, 7, 'Verified', 91_000, true)], batch)).toMatchObject({ narratedStep: 7, results: 0 })
   })
 
   it('stays silent without a note, in a later turn, and on the narrated step itself', () => {

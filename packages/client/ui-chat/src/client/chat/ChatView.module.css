@@ -286,6 +286,14 @@
 }
 
 /* Same offset and height as the completed Turn's tail actions row. */
+.progressFallback {
+  color: var(--dsw-alias-label-secondary);
+  font-size: calc(var(--dsh-content-font-size, 14px) - 1px);
+  line-height: 1.65;
+  margin-block-end: 6px;
+  overflow-wrap: anywhere;
+}
+
 .runningContent {
   display: inline-flex;
   align-items: center;

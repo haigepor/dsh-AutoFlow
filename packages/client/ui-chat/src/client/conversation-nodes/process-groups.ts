@@ -10,6 +10,7 @@ import type { LogicalProcessSection, ProcessActivitySummary, ProcessGroupData } 
 import { hasAssistantReplyContent } from '../contract/assistant-content.ts'
 import { isVisibleChatNode } from '../contract/chat-visibility.ts'
 import { isAtOrOutside } from '../contract/group-tree.ts'
+import { progressRequest } from './progress-request.ts'
 import { processActivity } from './process-activity.ts'
 import { commandStatus } from './process-recap.ts'
 
@@ -202,6 +203,7 @@ class TurnGroups {
     const groups = new Map<GroupKey, ProcessGroup>()
     const membership = new Map<NodeKey, GroupKey>()
     let pending: NodeReference[] = []
+    let awaitingNote = false
     let lastNoteTime: number | undefined
     let lastNoteText = ''
     let phaseCalls = 0
@@ -247,7 +249,9 @@ class TurnGroups {
         }
         logicalProcess = { ...group, marker: key }
       }
+      if (node.kind === 'context' && progressRequest(node.data.source)) awaitingNote = true
       if (isAtOrOutside(node, 'process')) {
+        awaitingNote = false
         lastNoteTime = undefined
         // Turn-owned outputs can appear while their tools are still running.
         // Input and process separators close the preceding work; a Turn output does not.
@@ -263,7 +267,7 @@ class TurnGroups {
         const text = note || pendingReply ? node.data.blocks.flatMap(block => block.kind === 'text' ? [block.text] : []).join('').trim() : ''
         if ((pendingReply || (note && shortProse(node))) && lastNoteTime !== undefined && phaseCalls > 0 && !lastFailed) {
           const elapsed = node.data.time - lastNoteTime
-          const milestone = elapsed >= PHASE_MS && phaseCalls >= PHASE_CALLS
+          const milestone = awaitingNote || (elapsed >= PHASE_MS && phaseCalls >= PHASE_CALLS)
           const duplicate = pendingReply ? lastNoteText.startsWith(text) : text === lastNoteText
           if (duplicate || (!milestone && elapsed < LONG_WAIT_MS)) {
             if (pendingReply) {
@@ -275,6 +279,7 @@ class TurnGroups {
         }
         if (reasoning(node)) pending.push({ kind: 'node', key, groupPart: 'reasoning' })
         if (reply(node)) {
+          awaitingNote = false
           lastNoteTime = note ? node.data.time : undefined
           lastNoteText = text
           phaseCalls = 0

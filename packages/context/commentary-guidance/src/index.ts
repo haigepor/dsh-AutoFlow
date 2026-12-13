@@ -5,7 +5,7 @@
  * The paragraph rides a runtime context so every preset and every child Agent
  * keeps it; a `complete: true` persona would otherwise replace the whole section
  * list. On top of that, a step that just wrote prose opens a quiet window: the
- * next requests carry a reminder to call tools silently, so several results
+ * next request carries a reminder to call tools silently, so several results
  * accumulate before the model speaks again.
  *
  * @module @deepseek-ai/dsh-commentary-guidance
@@ -19,7 +19,7 @@ import type { PreStepDecision } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
-import { cadenceProjection, PROGRESS_SECTION, progressDue, quietWindowOpen } from './cadence.ts'
+import { cadenceProjection, PROGRESS_SECTION, progressDue, quietWindowOpen, RETRY_SECTION, retryDue } from './cadence.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -68,7 +68,7 @@ function responsiveness(): string {
     '',
     '# Sharing progress updates',
     '',
-    'Let a batch of related operations finish before reporting. Time alone never warrants a message. Follow the current request’s reminder only. At a progress checkpoint, give one concrete finding or remaining uncertainty before continuing. Otherwise speak only if a verified result changes what the user should expect. Combine findings into one short sentence in the user’s language.',
+    'Let a batch of related operations finish before reporting. Time alone never warrants a message. Keep the first minute after a note quiet during routine work. Follow only the reminder in the current request. A checkpoint overrides earlier silence instructions. At a progress checkpoint, give one concrete finding or remaining uncertainty before continuing. Otherwise speak only if a verified result changes what the user should expect. Combine findings into one short sentence in the user’s language.',
     'Skip routine transitions, upcoming commands, still-working messages and updates that would repeat the final answer. Never delay the final answer.',
   ].join('\n')
 }
@@ -104,7 +104,8 @@ const QUIET_REMINDER = '仅本次请求有效。继续执行时直接调用工�
 /** Stable section name carried by the reminder's source record. */
 const QUIET_SECTION = 'quiet-window'
 
-const PROGRESS_REMINDER = '仅本次请求有效。若还需继续调用工具，先用用户的语言写一句简短的阶段进展，说明已确认的结果和剩余问题。尚未确认时，说清已排除什么或仍在等待哪项验证。不要编造结果、重复上次说明或罗列命令。如果任务已结束，直接给出最终答复。'
+const PROGRESS_REMINDER = '本步需要向用户汇报。继续工作时，在工具调用前先输出一句用户可见的正文，概括一个已验证的结果和剩余问题。仅有工具调用或内部思考不算汇报。完成时直接给最终答复。'
+const RETRY_REMINDER = '上次提醒后仍未收到进度正文。若还要调用工具，请先在正文向用户说明目前确认了什么、还需验证什么。只写一句，不复述命令，不编造结论。任务完成则直接回答。'
 
 /** Settings-backed switches for the shipped paragraph and its quiet window. */
 export interface Config {
@@ -114,7 +115,7 @@ export interface Config {
    */
   enabled: Volatile<boolean>
   /**
-   * How many steps after a written note request quiet tool use. A model may still
+   * Minimum routine work steps before requesting a progress note. A model may still
    * ask for input or finish the turn.
    */
   quietSteps: Volatile<number>
@@ -168,15 +169,22 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     if (decision.messages.some(message => message.source.kind === 'user')) return decision
     const state = cadence.stateOf(agent.session)
     const longWaitSeconds = config.longWaitSeconds.get()
-    const due = progressDue(state, turn, longWaitSeconds)
-    if (!due && !quietWindowOpen(state, turn, step, {
+    const limits = {
       quietSteps: config.quietSteps.get(),
       minResults: config.minResults.get(),
       minSeconds: config.minSeconds.get(),
       longWaitSeconds,
-    })) return decision
-    const text = due ? PROGRESS_REMINDER : QUIET_REMINDER
-    const section = due ? PROGRESS_SECTION : QUIET_SECTION
+    }
+    const due = progressDue(state, turn, limits)
+    const retry = retryDue(state, turn, step)
+    const quiet = state.narratedStep === step - 1 && quietWindowOpen(state, turn, step, limits)
+    if (!due && !retry && !quiet) return decision
+    const evidence = '自上次汇报或本轮开始以来，已收到 ' + state.results
+      + ' 条工具结果，其中编辑或写入成功 ' + state.changes + ' 次，工具报告错误 ' + state.failures + ' 次。'
+    const text = due || retry
+      ? evidence + (retry ? RETRY_REMINDER : PROGRESS_REMINDER) + '说明对用户目标的影响，不要复述统计。'
+      : QUIET_REMINDER
+    const section = due ? PROGRESS_SECTION : retry ? RETRY_SECTION : QUIET_SECTION
     return {
       ...decision,
       messages: [

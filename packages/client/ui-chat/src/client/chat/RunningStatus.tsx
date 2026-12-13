@@ -1,13 +1,15 @@
 /** Running Turn clock isolated from the transcript's render cycle. */
 import { memo, useEffect, useState } from 'react'
 import { TextShimmer } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { ChatViewSlotProps } from '../contract/slots.ts'
+import { ProgressFallback } from './ProgressFallback.tsx'
+import type { ChatFlowSlotProps, ChatViewSlotProps } from '../contract/slots.ts'
 import { formatRunDuration, LIVE_RUN_CLOCK_INTERVAL_MS } from './message-chrome.ts'
 import { RunningWhaleTail } from './RunningWhaleTail.tsx'
 import a11yCss from './accessibility.module.css'
 import css from './ChatView.module.css'
 
-interface RunningStatusProps {
+interface RunningStatusProps extends Partial<Pick<ChatFlowSlotProps, 'entries' | 'useChat'>> {
+  readonly turn?: number | undefined
   readonly startTime: number | undefined
   /** Freeze the shown duration while the Client cannot observe the Session. */
   readonly paused: boolean
@@ -22,7 +24,9 @@ interface RunningStatusProps {
  * @returns the blue running indicator; mount while the Session is running, or holding its slot hidden until the
  * Turn's actions row replaces it.
  */
-export const RunningStatus = memo(function RunningStatus({ startTime, paused, holding = false, t }: RunningStatusProps) {
+export const RunningStatus = memo(function RunningStatus({
+  startTime, paused, holding = false, t, entries, turn, useChat,
+}: RunningStatusProps) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (startTime === undefined || paused || holding) return
@@ -39,6 +43,9 @@ export const RunningStatus = memo(function RunningStatus({ startTime, paused, ho
         <span className={a11yCss.visuallyHidden} role="status" aria-live="polite" aria-atomic="true">{t('chat.deepDiving')}</span>
       )}
       <span className={css.runningDivider} aria-hidden="true" />
+      {!holding && !paused && turn !== undefined && startTime !== undefined && entries && useChat
+        ? <ProgressFallback turn={turn} startTime={startTime} now={now} entries={entries} useChat={useChat} t={t} />
+        : null}
       <span className={css.runningContent}>
         <RunningWhaleTail />
         <TextShimmer active={!holding} className={css.runningText}>{label}</TextShimmer>
