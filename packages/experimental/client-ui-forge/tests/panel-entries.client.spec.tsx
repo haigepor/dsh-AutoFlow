@@ -340,7 +340,7 @@ describe('ChangeRequestsSection', () => {
     expect(retry.getAttribute('aria-busy')).toBe('true')
     fireEvent.click(retry)
     expect(b.refresh).toHaveBeenCalledOnce()
-    await act(async () => { pending.resolve(); await pending.promise })
+    await act(async () => { pending.resolve(undefined); await pending.promise })
     expect(retry.getAttribute('aria-busy')).toBe('false')
   })
 
