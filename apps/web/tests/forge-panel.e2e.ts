@@ -75,6 +75,9 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 const args = process.argv.slice(2)
 const here = dirname(fileURLToPath(import.meta.url))
+// gh resolves -F query=@- from stdin before dispatching GraphQL.
+const queryIndex = args.indexOf('query=@-')
+if (queryIndex > 0 && args[queryIndex - 1] === '-F') args[queryIndex] = 'query=' + readFileSync(0, 'utf8')
 appendFileSync(join(here, 'calls.jsonl'), JSON.stringify(args) + '\\n')
 const statePath = join(here, 'state.json')
 const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : { ready: false, mergedAt: null }
@@ -641,6 +644,27 @@ process.stderr.write('unexpected glab call\\n')
 process.exit(1)
 `
 
+/** The local overview starts with Environment collapsed. Expand it through its own toggle before reading Git rows. */
+async function showEnvironment(page: Page): Promise<Locator> {
+  const panel = await showSessionPanel(page)
+  const toggle = panel.locator('[data-session-panel-section="environment"] h3 button')
+  if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
+  return panel
+}
+
+/** Run the fixture as a Node script even on Windows, where an extensionless shebang is not executable. */
+async function installCli(path: string, source: string): Promise<string> {
+  if (process.platform === 'win32') {
+    const script = path + '.mjs'
+    await writeFile(script, source)
+    await writeFile(path + '.cmd', `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`)
+    return path + '.cmd'
+  }
+  await writeFile(path, source)
+  await chmod(path, 0o755)
+  return path
+}
+
 /**
  * Launch the bundle against a GitHub checkout of `main` and `release` and open the New Session screen of that workspace.
  * @param failureShot - name of the screenshot saved when the test fails.
@@ -684,15 +708,9 @@ async function launchPanel(failureShot: string, scenario: 'normal' | 'follow-up'
     await rm(root, { recursive: true, force: true }).catch((error: unknown) => failures.push(error))
     if (failures.length > 0) throw new AggregateError(failures, 'Forge panel teardown failed')
   })
-  const gh = join(root, 'gh')
-  await writeFile(gh, GH)
-  await chmod(gh, 0o755)
+  const gh = await installCli(join(root, 'gh'), GH)
   if (options.lists !== undefined) await writeFile(join(root, 'lists.json'), JSON.stringify(options.lists))
-  const glab = join(root, 'glab')
-  if (options.glab === true) {
-    await writeFile(glab, GLAB)
-    await chmod(glab, 0o755)
-  }
+  const glab = options.glab === true ? await installCli(join(root, 'glab'), GLAB) : join(root, 'glab')
   if (options.signedIn !== undefined) {
     await writeFile(join(root, 'sign-ins.json'), JSON.stringify({ hosts: [
       { host: 'gitlab.com', state: 'error', token_source: 'none' },
@@ -899,7 +917,7 @@ it.skipIf(MODE === 'record')('reads local Git with full access when the sandbox 
   const { settled } = await sendPrompt(page, scaffold)
   const sessionId = await settled
   await page.getByText('LIGHTHOUSE', { exact: true }).waitFor()
-  const panel = await showSessionPanel(page)
+  const panel = await showEnvironment(page)
   const failed = panel.locator('[data-forge-checkout][data-failed]')
   await failed.getByText('无法读取 Git 信息', { exact: true }).waitFor({ timeout: 20_000 })
   // The failure's reason shows from the info button, also on a press as touch screens need; another press hides it.
@@ -915,7 +933,7 @@ it.skipIf(MODE === 'record')('reads local Git with full access when the sandbox 
   const confirmation = page.getByRole('dialog', { name: '确认启用完全权限？' })
   await confirmation.getByRole('checkbox', { name: '我已了解风险，并愿意继续' }).check()
   await confirmation.getByRole('button', { name: '启用完全权限' }).click()
-  await showSessionPanel(page)
+  await showEnvironment(page)
   const local = page.locator('[data-forge-local]')
   await local.getByRole('button', { name: '本地变更 · 1 个文件，新增 1 行，删除 0 行', exact: true }).waitFor({ timeout: 20_000 })
   await compareOrRefreshGolden(join(EXPECTED, 'full-access.expected.md'), await captureStableAria(page, '[data-forge-local]', scaffold.workspaceCwd), MODE)
@@ -947,7 +965,7 @@ it.skipIf(MODE === 'record')('reports incomplete filter configuration and retrie
   const { settled } = await sendPrompt(page, scaffold)
   await settled
   await page.getByText('LIGHTHOUSE', { exact: true }).waitFor()
-  await showSessionPanel(page)
+  await showEnvironment(page)
   const openChanges = page.locator('[data-forge-local]').getByRole('button', { name: '本地变更 · 1 个文件，新增 1 行，删除 0 行', exact: true })
   await openChanges.waitFor({ timeout: 20_000 })
   const key = `filter.${'long'.repeat(200)}.clean`
@@ -1691,7 +1709,7 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
   // The Host's sign-in probe has answered once the panel state names a readiness, so a later probe would come from showing the panel.
   for await (const state of scaffold.ctx.forgePanel.follow(session, AbortSignal.timeout(20_000))) if (state.readiness !== null) break
   const probes = (await readFile(join(root, 'calls.jsonl'), 'utf8')).split('\n').filter(line => line.startsWith('["auth"')).length
-  const panel = await showSessionPanel(page)
+  const panel = await showEnvironment(page)
   const checkout = panel.locator('[data-forge-checkout]')
   const checkoutName = checkout.getByText(branch, { exact: true })
   await checkoutName.waitFor({ timeout: 20_000 })
@@ -1837,7 +1855,7 @@ it.skipIf(MODE === 'record')('keeps the first message waiting when the worktree 
   ])
   expect(events.filter(event => event.type === 'turn/start')).toHaveLength(1)
   expect(events.some(event => event.type === 'user/message' && event.data.source.kind === 'working-directory')).toBe(false)
-  const checkout = (await showSessionPanel(page)).locator('[data-forge-checkout]')
+  const checkout = (await showEnvironment(page)).locator('[data-forge-checkout]')
   const checkoutName = checkout.getByText('main', { exact: true })
   await checkoutName.waitFor({ timeout: 20_000 })
   await checkout.getByText('项目目录', { exact: true }).waitFor()
@@ -1921,7 +1939,7 @@ it.skipIf(MODE === 'record')('shows the local changes of the Session by scope an
   if (session === undefined) throw new Error('The Session must stay loaded')
   // The New Session screen inspected the checkout before these changes, which came from outside the Session;
   // opening the panel inspects it again.
-  await showSessionPanel(page)
+  await showEnvironment(page)
   const card = page.locator('[data-forge-local]')
   await card.getByRole('button', { name: '本地变更 · 4 个文件，新增 4 行，删除 1 行', exact: true }).click({ timeout: 20_000 })
 
@@ -2286,7 +2304,7 @@ it.skipIf(MODE === 'record')('stages, unstages, and restores files of the local 
   const { settled } = await sendPrompt(page, scaffold)
   await settled
   await page.getByText('LIGHTHOUSE', { exact: true }).waitFor()
-  await showSessionPanel(page)
+  await showEnvironment(page)
   await page.locator('[data-forge-local]').getByRole('button', { name: /^本地变更 · / }).click({ timeout: 20_000 })
   const local = page.locator('[data-forge-changes="local"]')
   const files = local.locator('[data-forge-diff-file]')
@@ -2377,6 +2395,14 @@ it.skipIf(MODE === 'record')('retains a wrapped code line and tree width across 
   await page.setViewportSize({ width: 2400, height: 700 })
   await showSessionPanel(page)
   await page.locator(`[data-forge-change="${PULL}"]`).getByRole('button', { name: /查看 #7 的变更/ }).click()
+  // The default sidebar stops at 460px; the file tree appears at 760px.
+  const handle = page.locator('[data-side="rightbar"]').first()
+  await handle.hover()
+  const grip = await handle.boundingBox()
+  if (grip === null) throw new Error('Missing sidebar resize handle')
+  await page.mouse.down()
+  await page.mouse.move(grip.x - 550, grip.y + grip.height / 2, { steps: 8 })
+  await page.mouse.up()
   // A start page beside the changes tab is the other tab the switches below show.
   await page.getByRole('button', { name: '新标签页', exact: true }).first().click()
   await page.getByRole('tab').filter({ hasText: '#7 的变更' }).click()
@@ -2446,7 +2472,7 @@ it.skipIf(MODE === 'record')('uses horizontal arrows to navigate files while pre
   }
   const { settled } = await sendPrompt(page, scaffold)
   await settled
-  await showSessionPanel(page)
+  await showEnvironment(page)
   await page.locator('[data-forge-local]').getByRole('button', { name: /本地变更 · 3 个文件/ }).click()
   const view = page.locator('[data-forge-changes="local"]')
   const scroll = view.getByRole('region', { name: '全部 3 个文件', exact: true })
@@ -2527,7 +2553,7 @@ it.skipIf(MODE === 'record')('opens a comment from the hover plus in one press w
   await writeFile(join(project, 'notes.txt'), ['keep 1', 'keep 2', 'keep 4', 'keep 5', 'added', 'keep 6'].map(line => `${line}\n`).join(''))
   const { settled } = await sendPrompt(page, scaffold)
   await settled
-  await showSessionPanel(page)
+  await showEnvironment(page)
   await page.locator('[data-forge-local]').getByRole('button', { name: /^本地变更 · / }).click()
   const view = page.locator('[data-forge-changes="local"]')
   const file = view.locator('[data-forge-diff-file="README.md"]')
@@ -2701,7 +2727,7 @@ it.skipIf(MODE === 'record')('aligns localized status rows by their glyphs in th
   const session = scaffold.ctx.sessions.get(await settled)
   if (session === undefined) throw new Error('The Session must stay loaded')
   scaffold.ctx.forgeSession.track(session, PULL)
-  const panel = await showSessionPanel(page)
+  const panel = await showEnvironment(page)
   await panel.locator('[data-forge-local]').getByRole('button', { name: /^本地变更 · 60 个文件/ }).waitFor({ timeout: 20_000 })
   const change = panel.locator(`[data-forge-change="${PULL}"]`)
   for (const [locale, labels] of [
@@ -2715,9 +2741,16 @@ it.skipIf(MODE === 'record')('aligns localized status rows by their glyphs in th
       await compareOrRefreshGolden(join(EXPECTED, 'local-card.expected.md'),
         await captureStableAria(page, '[data-forge-local]', scaffold.workspaceCwd), MODE)
     }
-    for (const width of [1280, 390]) {
+    const chrome = await page.locator('[data-conversation-content]').evaluate(body => window.innerWidth - body.clientWidth)
+    for (const width of [1280, 390, 920 + chrome]) {
       await page.setViewportSize({ width, height: 700 })
-      // A narrower window can hide the panel, which then opens over the conversation.
+      // Below the docking threshold the overview must not cover the transcript.
+      if (width < 920) {
+        await panel.waitFor({ state: 'hidden' })
+        expect(await page.locator('[data-session-panel-capsule]').count()).toBe(0)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+        continue
+      }
       await showSessionPanel(page)
       await expect.poll(() => change.evaluate(element => element.getBoundingClientRect().right)).toBeLessThanOrEqual(width)
       // Each row names its fact for assistive technology only; the row starts with its glyph.
@@ -2841,7 +2874,7 @@ it.skipIf(MODE === 'record').each(['darwin', 'win32'] as const)('closes diff men
   await writeFile(join(project, 'README.md'), 'review this change\n')
   const { settled } = await sendPrompt(page, scaffold)
   const sessionId = await settled
-  await showSessionPanel(page)
+  await showEnvironment(page)
   await page.locator('[data-forge-local]').getByRole('button', { name: /本地变更 · 1 个文件/ }).click()
   const view = page.locator('[data-forge-changes="local"]')
   await view.locator('[data-forge-diff-file="README.md"]').waitFor()
@@ -3142,7 +3175,7 @@ it.skipIf(MODE === 'record')('keeps local viewed marks across reloads, clears a 
   await writeFile(join(project, 'notes.md'), 'note\n')
   const { settled } = await sendPrompt(page, scaffold)
   await settled
-  await showSessionPanel(page)
+  await showEnvironment(page)
   const card = page.locator('[data-forge-local]')
   await card.getByRole('button', { name: /^本地变更 · 3 个文件/ }).click({ timeout: 20_000 })
   const local = page.locator('[data-forge-changes="local"]')
@@ -3443,7 +3476,7 @@ it.skipIf(MODE === 'record')('keeps a narrow file header\'s viewed mark and menu
   await git(project, 'commit', '--quiet', '-am', 'Rename the module')
   const { settled } = await sendPrompt(page, scaffold)
   await settled
-  await showSessionPanel(page)
+  await showEnvironment(page)
   await page.locator('[data-forge-local]').getByRole('button', { name: /^本地变更 · / }).click({ timeout: 20_000 })
   const local = page.locator('[data-forge-changes="local"]')
   const name = 'renamed-review-module-with-an-even-longer-name.ts'
@@ -3704,7 +3737,7 @@ async function openLocalChanges(failureShot: string): Promise<PanelLaunch & { re
   await writeFile(join(project, 'notes.md'), 'note\n')
   const { settled } = await sendPrompt(page, scaffold)
   await settled
-  await showSessionPanel(page)
+  await showEnvironment(page)
   await page.locator('[data-forge-local]').getByRole('button', { name: /^本地变更 · / }).click({ timeout: 20_000 })
   const view = page.locator('[data-forge-changes="local"]')
   await view.locator('[data-forge-diff-file="README.md"]').waitFor()
@@ -3926,7 +3959,7 @@ it.skipIf(MODE === 'record')('opens the local changes of a clean checkout and sh
   await writeFile(join(cache, 'draft.md'), 'draft\n')
   const { settled } = await sendPrompt(page, scaffold)
   await settled
-  await showSessionPanel(page)
+  await showEnvironment(page)
 
   // The Session's own checkout changes nothing, and its row still opens the view.
   const row = page.locator('[data-forge-local]')
