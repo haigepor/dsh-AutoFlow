@@ -280,7 +280,7 @@
 }
 
 .capsule:focus-visible, .panelTitle:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
 }
 
@@ -324,7 +324,7 @@
 }
 
 .head:has(.sectionToggle:focus-visible), .grip:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
 }
 
@@ -591,7 +591,7 @@
 
 .panel :where([data-session-panel-row]:has(> button[data-row-part='body']:focus-visible)),
 .fold:where(:has(> button[data-row-part='body']:focus-visible)) {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
 }
 

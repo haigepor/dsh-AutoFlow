@@ -7,7 +7,7 @@ import { createAfpSearchInput } from './afp-search-input.js'
 import { createSelectField } from './select-field.tsx'
 import { createInspectorPane, createInspectorWidthHook } from './inspector-pane.tsx'
 import type { AfpGalleryComponents } from './gallery.tsx'
-import type { AfpState, AfpStore, AfpText } from './contract.ts'
+import { hasAfpCredentials, type AfpState, type AfpStore, type AfpText } from './contract.ts'
 
 const LANGUAGES = ['en', 'fr', 'es', 'ar', 'de', 'pt'] as const
 
@@ -34,11 +34,7 @@ export function createSearchPage(
     const data = region.data
     const loadingMore = region.loading && region.loadMode === 'more'
     const searching = region.loading && !loadingMore
-    const credentials = state.account?.credentials
-    const accountMissing = Boolean(
-      credentials && !credentials.accessTokenRef?.configured
-      && !(credentials.usernameRef?.configured && credentials.passwordRef?.configured),
-    )
+    const accountMissing = state.account?.credentials !== undefined && !hasAfpCredentials(state.account)
     const selected = Object.values(state.selectedPhotos)
     const count = selected.length
     const readEnabled = Boolean(state.status?.features?.includes('read'))

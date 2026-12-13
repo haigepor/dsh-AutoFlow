@@ -141,7 +141,7 @@ export async function createWallpaperInspectionSessions(ctx: Context): Promise<W
 
   function spawnProvider() {
     const provider = native.subagents.getProvider('spawn')
-    if (!provider || provider.inheritsParentContext || !provider.prepareContinuable
+    if (!provider || provider.inheritsParentContext || !provider.continuable
       || !provider.capabilities.agentOptions || !provider.capabilities.agentPreset || !provider.capabilities.outputSchema) {
       throw new CuratorError('capability-unavailable', 'wallpaper-source-inspection', 'Native source inspections require an isolated spawn provider with structured output.')
     }

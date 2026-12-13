@@ -38,25 +38,25 @@ describe('desktop auto-update environment', () => {
   ('uses one test release directory for %s %s feeds and binaries', (platform, arch, target) => {
     expect(resolveDesktopAutoUpdateConfig({ DOWNLOAD_TEST_ORIGIN: 'https://updates.example.com',
       DOWNLOAD_TEST_RELEASE_ID: RELEASE_ID }, platform, arch)).toMatchObject({
-      channel: 'stable',
+      channel: 'nightly',
       publicUrl: `https://updates.example.com/dsh-desk/${RELEASE_ID}/feeds/${target}/`,
       keyPrefix: `dsh-desk/${RELEASE_ID}/feeds/${target}`,
-      binaryKeyPrefix: `dsh-desk/${RELEASE_ID}/bin/${target}/stable`,
+      binaryKeyPrefix: `dsh-desk/${RELEASE_ID}/bin/${target}`,
     })
   })
 
-  it('defaults packages and uploads to the test deployment and stable channel', () => {
+  it('defaults packages and uploads to the test deployment and nightly channel', () => {
     expect(resolveDesktopAutoUpdateEnvironment({})).toBe('test')
     expect(resolveDesktopAutoUpdateConfig({
       DOWNLOAD_TEST_ORIGIN: 'https://desktop-updates.example.com/',
       DOWNLOAD_TEST_RELEASE_ID: RELEASE_ID,
     }, 'darwin', 'arm64')).toEqual({
-      environment: 'test', channel: 'stable',
+      environment: 'test', channel: 'nightly',
       target: 'mac-arm64',
       origin: 'https://desktop-updates.example.com',
       publicUrl: `https://desktop-updates.example.com/dsh-desk/${RELEASE_ID}/feeds/mac-arm64/`,
       keyPrefix: `dsh-desk/${RELEASE_ID}/feeds/mac-arm64`,
-      binaryKeyPrefix: `dsh-desk/${RELEASE_ID}/bin/mac-arm64/stable`,
+      binaryKeyPrefix: `dsh-desk/${RELEASE_ID}/bin/mac-arm64`,
     })
     expect(resolveDesktopUploadConfig({
       DOWNLOAD_TEST_ORIGIN: 'https://desktop-updates.example.com/',
@@ -75,10 +75,10 @@ describe('desktop auto-update environment', () => {
       DOWNLOAD_TEST_RELEASE_ID: id,
     }, 'win32', 'x64')).toMatchObject({
       environment: 'production',
-      channel: 'stable',
+      channel: 'nightly',
       target: 'win-x64',
       publicUrl: 'https://download.deepseek.com/dsh-desk/feeds/win-x64/',
-      binaryKeyPrefix: 'dsh-desk/bin/win-x64/stable',
+      binaryKeyPrefix: 'dsh-desk/bin/win-x64',
     })
     expect(resolveDesktopUploadConfig({
       DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
@@ -119,14 +119,15 @@ describe('desktop auto-update environment', () => {
     expect(() => resolveDesktopAutoUpdateEnvironment({
       DSH_DESKTOP_AUTO_UPDATE_ENV: 'staging',
     })).toThrow(/test.*production/u)
-    expect(() => resolveDesktopAutoUpdateTarget('linux', 'x64')).toThrow(/unsupported target/u)
-    expect(() => desktopBuildRecordFilename('linux-x64' as 'mac-arm64')).toThrow(/unsupported target/u)
+    expect(resolveDesktopAutoUpdateTarget('linux', 'x64')).toBe('linux-x64')
+    expect(() => resolveDesktopUploadConfig({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production' }, 'linux', 'x64')).toThrow(/unsupported target/u)
+    expect(desktopBuildRecordFilename('linux-x64')).toBe('linux-x64-release.json')
   })
 
-  it('uses stable metadata by default and nightly metadata when explicitly selected', () => {
-    expect(desktopUpdateMetadataFilename('1.2.3', 'darwin')).toBe('stable-mac.yml')
-    expect(desktopUpdateMetadataFilename('1.2.3-alpha.4', 'darwin')).toBe('stable-mac.yml')
-    expect(desktopUpdateMetadataFilename('1.2.3-beta.2', 'win32')).toBe('stable.yml')
+  it('uses nightly metadata by default and respects explicit selections', () => {
+    expect(desktopUpdateMetadataFilename('1.2.3', 'darwin')).toBe('nightly-mac.yml')
+    expect(desktopUpdateMetadataFilename('1.2.3-alpha.4', 'darwin')).toBe('nightly-mac.yml')
+    expect(desktopUpdateMetadataFilename('1.2.3-beta.2', 'win32')).toBe('nightly.yml')
     expect(desktopUpdateMetadataFilename('1.2.3', 'darwin', 'nightly')).toBe('nightly-mac.yml')
     expect(desktopUpdateMetadataFilename('1.2.3-beta.2', 'win32', 'nightly')).toBe('nightly.yml')
     expect(resolveDesktopAutoUpdateConfig({
@@ -137,7 +138,9 @@ describe('desktop auto-update environment', () => {
       binaryKeyPrefix: 'dsh-desk/bin/win-x64',
     })
     expect(() => desktopUpdateMetadataFilename('not-semver', 'darwin')).toThrow(/invalid Desktop version/u)
-    expect(() => desktopUpdateMetadataFilename('1.2.3', 'linux')).toThrow(/unsupported metadata platform/u)
+    for (const channel of ['develop', 'nightly', 'stable'] as const) {
+      expect(desktopUpdateMetadataFilename('1.2.3', 'linux', channel)).toBe(`${channel}-linux.yml`)
+    }
   })
 })
 
@@ -157,4 +160,16 @@ it.each([['darwin', 'arm64', 'mac-arm64', 'stable-mac.yml'], ['darwin', 'x64', '
   expect(config.binaryKeyPrefix).toBe(`dsh-desk/bin/${target}/stable`)
   expect(desktopUpdateMetadataFilename('1.0.0', platform, config.channel)).toBe(filename)
   expect(() => resolveDesktopAutoUpdateConfig({ DSH_DESKTOP_UPDATE_CHANNEL: 'latest' }, platform, arch)).toThrow(/channel/u)
+})
+
+
+it.each(['stable', 'develop', 'nightly'] as const)('isolates %s binaries while preserving feed paths', (channel) => {
+  for (const [platform, arch, target] of [['darwin', 'arm64', 'mac-arm64'], ['win32', 'x64', 'win-x64']] as const) {
+    const config = resolveDesktopAutoUpdateConfig({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
+      DSH_DESKTOP_UPDATE_CHANNEL: channel }, platform, arch)
+    expect(config.keyPrefix).toBe(`dsh-desk/feeds/${target}`)
+    expect(config.binaryKeyPrefix).toBe(`dsh-desk/bin/${target}${channel === 'nightly' ? '' : `/${channel}`}`)
+    expect(desktopUpdateMetadataFilename('1.2.3-rc.5', platform, channel))
+      .toBe(`${channel}${platform === 'darwin' ? '-mac' : ''}.yml`)
+  }
 })

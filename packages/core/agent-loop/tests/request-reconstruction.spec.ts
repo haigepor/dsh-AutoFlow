@@ -12,7 +12,9 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import LlmRuntime, { createUserMessage, LlmError, type ReasoningEffortId, type ServiceTierId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmModelReasoningInfo, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, type SessionId, foldRequestHeader } from '@deepseek-ai/dsh-session'
+import type { EpochHeader, SessionId } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import SessionStore, { canonicalHeader } from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -20,6 +22,7 @@ import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { MockAdapter, textResponse, toolCallResponse } from './mock-adapter.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -41,12 +44,13 @@ async function harnessRoutes(
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { personaPrefix: persona })
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   for (const [provider, adapter] of adapters) ctx.llm.registerAdapter([provider], adapter)
   return ctx
 }
@@ -387,12 +391,13 @@ describe('request stability across the loop', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: 'stable base' })
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     const started = Promise.withResolvers<undefined>()
     const reasoning = Promise.withResolvers<LlmModelReasoningInfo>()
     const first = new class extends MockAdapter {
@@ -507,12 +512,13 @@ describe('request stability across the loop', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: 'stable base' })
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     let observed: GenerateOptions | undefined
     ctx.on('llm/stream', (options) => {
       observed = options
@@ -912,7 +918,7 @@ describe('request stability across the loop', () => {
     const stepStarts = events.filter(e => e.type === 'step/start')
     expect(stepStarts).toHaveLength(3)
 
-    adapter.requests.forEach((request, index) => {
+    for (const [index, request] of adapter.requests.entries()) {
       const stepStart = stepStarts[index]!
       const settlement = events.find(e =>
         (e.type === 'assistant/message' || e.type === 'assistant/attempt')
@@ -921,12 +927,16 @@ describe('request stability across the loop', () => {
       )!
       // Messages: the entered batch is logged after step/start, so rebuild the
       // complete dispatch prefix through a completely fresh Session.
-      const rebuilt = Session.create(brandString<SessionId>(`rebuild-${index}`), structuredClone(events.slice(0, settlement.seq)))
+      const rebuilt = await createDetachedSession(ctx, { id: brandString<SessionId>(`rebuild-${index}`), seed: structuredClone(events.slice(0, settlement.seq)) })
       expect(structuredClone(request.messages)).toEqual(rebuilt.deriveMessages())
 
       // Header: the latest request/header snapshot up to this step's dispatch
       // (its header event sits between step/start and the Assistant settlement).
-      const header = foldRequestHeader(events.slice(0, settlement.seq))!
+      const header = events.slice(0, settlement.seq)
+        .reduce<EpochHeader | undefined>(
+          (current, event) => event.type === 'request/header' ? canonicalHeader(event.data.header) : current,
+          undefined,
+        )!
       expect(request.model).toBe(header.config.model)
       expect(request.reasoningEffort).toBe(header.config.reasoningEffort)
       expect(request.system).toBeUndefined()
@@ -934,7 +944,7 @@ describe('request stability across the loop', () => {
       expect(request.temperature).toBe(header.config.temperature)
       expect(request.maxTokens).toBe(header.config.maxTokens)
       expect(request.stop).toEqual(header.config.stop)
-    })
+    }
   })
 })
 

@@ -6,7 +6,7 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { IconClockOutlineRegular, IconUsersOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconClockOutlineRegular, IconAgentsOutlineRegular, IconTerminalOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ChatNode } from '../src/client/contract/chat-nodes.ts'
 import { TurnTriggerNodeView } from '../src/client/chat/TurnTriggerNodeView.tsx'
 import { executionRequestKind, turnTriggerDetails } from '../src/client/chat/turn-trigger.ts'
@@ -124,6 +124,18 @@ describe('Turn trigger notices', () => {
   })
 
   it.each([
+    { locale: en, title: 'Background task updated' },
+    { locale: zh, title: '后台任务状态更新' },
+  ])('uses the background-job label $title and shared terminal glyph', ({ locale, title }) => {
+    const node = trigger({ kind: 'tool-jobs' })
+    const view = render(<TurnTriggerNodeView node={node} t={makeTranslate(locale)} useSessions={useSessions} />)
+    expect(view.getByRole('button').textContent).toContain(title)
+    const reference = render(<IconTerminalOutlineRegular size={14} />)
+    expect(view.getByRole('button').querySelector('svg')?.outerHTML)
+      .toBe(reference.container.querySelector('svg')?.outerHTML)
+  })
+
+  it.each([
     ['completed', 'Subagent run completed', '子智能体已完成任务'],
     ['aborted', 'Subagent run stopped', '子智能体任务已停止'],
     ['error', 'Subagent run failed', '子智能体执行失败'],
@@ -136,7 +148,7 @@ describe('Turn trigger notices', () => {
     const view = render(<TurnTriggerNodeView node={node} t={makeTranslate(en)} useSessions={useSessions} />)
     expect(view.getByRole('button').textContent).toContain(english)
     expect(view.getByRole('button').textContent).not.toContain(' · ')
-    const reference = render(<IconUsersOutlineRegular size={14} />)
+    const reference = render(<IconAgentsOutlineRegular size={14} />)
     expect(view.getByRole('button').querySelector('svg')?.outerHTML)
       .toBe(reference.container.querySelector('svg')?.outerHTML)
     view.rerender(<TurnTriggerNodeView node={node} t={makeTranslate(zh)} useSessions={useSessions} />)

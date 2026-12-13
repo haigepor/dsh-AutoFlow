@@ -46,6 +46,9 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../core/session-store"
+    },
+    {
       "path": "../../fs/fs"
     },
     {
@@ -59,9 +62,6 @@
     },
     {
       "path": "../../session/session-projection"
-    },
-    {
-      "path": "../../session/session-projection-cache"
     },
     {
       "path": "../../session/working-directory"

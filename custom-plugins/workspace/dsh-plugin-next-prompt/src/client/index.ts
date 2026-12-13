@@ -34,7 +34,7 @@ export function apply(ctx: Context): void {
     readChoice: (): Choice => form.getSnapshot().value ?? EMPTY_CHOICE,
     subscribeChoice: (listener: () => void): (() => void) => form.subscribe(listener),
     listModels: async (): Promise<readonly ModelOption[]> => {
-      const response = await ctx.remote.session.modelCatalog()
+      const response = await ctx.remote.models.catalog()
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`)
       return response.value.groups.flatMap(group => group.models.map(model => ({
         id: `${group.id}\u0000${model.id}`,

@@ -122,7 +122,7 @@ test('native inspection workers keep isolated Sessions and recover through the n
     await owner.plugin(Spawn)
     await owner.plugin(RemoteAccess)
     await owner.plugin(TypertGatewayService)
-    await owner.plugin(SessionController, { nativeOpen: false }).await()
+    await owner.plugin(SessionController).await()
     owner.effect(() => owner.llm.registerAdapter(['fixture'], new Adapter()))
     owner.effect(() => owner.tools.register(defineTool({ name: 'unrelated_tool', description: 'Unrelated tool.', parameters: {},
       output: { schema: { type: 'boolean' }, render: () => [] }, execute: async () => true,

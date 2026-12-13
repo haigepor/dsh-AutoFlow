@@ -1,3 +1,6 @@
+import { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 /** Keyless AFP diagnostics through the shipped Web composition, real jobs and authenticated browser reads. */
 import { fileURLToPath } from 'node:url'
 import { readFile, mkdir, readdir, writeFile } from 'node:fs/promises'
@@ -6,7 +9,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { ToolCallId, createAssistantMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SESSION_FORMAT_VERSION, Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { launchWebScaffold, seedSession, watchConsole, compareOrRefreshGolden, webSnapshotMode } from './scaffold.ts'
 import { expandTurnProcesses, ZH_BROWSER_LOCALE } from './support.ts'
@@ -447,8 +450,10 @@ const reviewedPhotos = Array.from({ length: 18 }, (_, index) => ({
 }))
 
 /** Create closed Session events without requesting a model or AFP account. */
-function screeningFixture(): string {
-  const session = Session.create(SessionId('afp-feedback-source'))
+async function screeningFixture(): Promise<string> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('afp-feedback-source') })
   for (const turn of [1, 2]) {
     const calls: { name: string; id: string; value: JsonValue }[] = turn === 1 ? [
       { name: 'afp_refresh', id: 'launch', value: { runId: RUN_ID, jobId: 'afp-1' } },
@@ -478,8 +483,10 @@ function screeningFixture(): string {
     session.append('step/end', { turn, step: 2 })
     session.append('turn/end', { turn, reason: { kind: 'completed' } })
   }
+  const events = session.snapshotEvents()
+  await ctx.fiber.dispose()
   return [JSON.stringify({ type: 'session', version: SESSION_FORMAT_VERSION, id: '{{sessionId}}', createdAt: 0,
-    cwd: '{{cwd}}', isSeeded: false, delegationDepth: 0 }), ...session.snapshotEvents().map(event => JSON.stringify(event)), ''].join('\n')
+    cwd: '{{cwd}}', isSeeded: false, delegationDepth: 0 }), ...events.map(event => JSON.stringify(event)), ''].join('\n')
 }
 
 it('replays closed launch cards with saved thumbnails across reload and explains missing reports', async () => {
@@ -487,7 +494,7 @@ it('replays closed launch cards with saved thumbnails across reload and explains
     extraOverlayPath: fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)) })
   let browser
   try {
-    await seedSession(scaffold, screeningFixture(), SESSION_ID)
+    await seedSession(scaffold, await screeningFixture(), SESSION_ID)
     browser = await chromium.launch()
     const page = await browser.newPage({ locale: ZH_BROWSER_LOCALE, viewport: { width: 1440, height: 960 } })
     const tripwire = watchConsole(page)

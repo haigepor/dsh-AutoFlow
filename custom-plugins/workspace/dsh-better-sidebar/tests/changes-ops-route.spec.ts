@@ -1,5 +1,7 @@
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import { Context as CordisContext } from '@deepseek-ai/cordis'
-import { SessionStore } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import { describe, expect, it } from 'vitest'
@@ -10,8 +12,9 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 describe('changes.ops waiting form', () => {
   it('parks an empty window and answers a real seq-0 event promptly', async () => {
     const runtime = new CordisContext()
-    const fiber = await runtime.plugin(SessionStore)
-    const session = runtime.sessions.create()
+    await runtime.plugin(SessionStore)
+    await runtime.plugin(MemorySessionDataService)
+    const session = await createLiveSession(runtime, { id: SessionId('changes-ops') })
     const changesOps = createChangesOpsApi(runtime as Context)
     try {
       const baseline = await changesOps({ sessionId: session.id })
@@ -39,14 +42,15 @@ describe('changes.ops waiting form', () => {
       expect(answer.lastSeq).toBe(0)
       expect(await changesOps({ sessionId: session.id, afterSeq: 0 })).toEqual({ events: [], lastSeq: 0 })
     } finally {
-      await fiber.dispose()
+      await runtime.fiber.dispose()
     }
   })
 
   it('ships the PTC sub-call pair, not just the plain tool pair', async () => {
     const runtime = new CordisContext()
-    const fiber = await runtime.plugin(SessionStore)
-    const session = runtime.sessions.create()
+    await runtime.plugin(SessionStore)
+    await runtime.plugin(MemorySessionDataService)
+    const session = await createLiveSession(runtime, { id: SessionId('changes-ops') })
     const changesOps = createChangesOpsApi(runtime as Context)
     try {
       const at = () => ({
@@ -68,14 +72,15 @@ describe('changes.ops waiting form', () => {
       expect(answer.events.map(event => event.type))
         .toEqual(['tool/ptc-dispatch-start', 'tool/ptc-dispatch'])
     } finally {
-      await fiber.dispose()
+      await runtime.fiber.dispose()
     }
   })
 
   it('ends the empty-window wait when the client disconnects', async () => {
     const runtime = new CordisContext()
-    const fiber = await runtime.plugin(SessionStore)
-    const session = runtime.sessions.create()
+    await runtime.plugin(SessionStore)
+    await runtime.plugin(MemorySessionDataService)
+    const session = await createLiveSession(runtime, { id: SessionId('changes-ops') })
     const changesOps = createChangesOpsApi(runtime as Context)
     const controller = new AbortController()
     try {
@@ -83,7 +88,7 @@ describe('changes.ops waiting form', () => {
       controller.abort()
       expect(await waiting).toEqual({ events: [], lastSeq: -1 })
     } finally {
-      await fiber.dispose()
+      await runtime.fiber.dispose()
     }
   })
 })

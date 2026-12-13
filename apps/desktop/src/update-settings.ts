@@ -42,13 +42,14 @@ export class DesktopUpdateSettings {
   }
 
   /**
-   * Persist an explicit UI selection and mark channel switching unlocked while preserving other fields.
+   * Persist the selected channel and effective nightly unlock state while preserving other fields.
    * @param channel - Validated UI selection.
+   * @param unlocked - Effective nightly eligibility, including an explicitly confirmed unlock.
    * @returns After a confirmed write, including logged lock-release failures.
    * Uncertain writes reject without retry; diagnostics are appended to settings.json.save.jsonl.
    */
-  async save(channel: DesktopUpdateChannel): Promise<void> {
-    try { await this.file.saveUpdates({ channel, channelUnlocked: true }) } catch (error) {
+  async save(channel: DesktopUpdateChannel, unlocked: boolean): Promise<void> {
+    try { await this.file.saveUpdates({ channel, channelUnlocked: unlocked }) } catch (error) {
       if (!(error instanceof DesktopSettingsFileError) || error.problem.kind !== 'write') throw error
       const entry = {
         time: new Date().toISOString(),

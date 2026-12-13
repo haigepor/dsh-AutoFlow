@@ -29,10 +29,10 @@ import { OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG, PROTECTED_PLUGINS } from 
 import type {} from '@deepseek-ai/dsh-hmr'
 import type {} from '@deepseek-ai/dsh-cmdline'
 import type {} from '@deepseek-ai/dsh-client-connection'
-import type { PluginIcon, ProfileContext, ProfileManifest } from '@deepseek-ai/dsh-app-boot'
+import type { PluginIcon, RuntimeResolution, ProfileContext, ProfileManifest } from '@deepseek-ai/dsh-app-boot'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-jobs'
-import type { DshBundleExample, DshBundleFeature, DshBundleFeatureKind, LocalizedText } from '@deepseek-ai/dsh-package-manifest'
+import type { DshBundleExample, DshBundleFeature, DshBundleFeatureKind, LocalizedText, PluginLocalizedMeta } from '@deepseek-ai/dsh-package-manifest'
 import { bundleManifest, readProfileRegistry, registryArguments, runProfilePnpm, saveManifest, viewProfilePackage } from './operations.ts'
 import { classifyInstallFailure } from './install-failure.ts'
 import { officialBundleInstallTarget } from './official-install-target.ts'
@@ -51,13 +51,11 @@ import { backupUpdateEntry, readAutomaticUpdates, writeAutomaticUpdate, type Upd
 import { chooseGitTransport, sshGitSpec } from './git-transport.ts'
 import { newerVersions, VERSION_FIELDS, VERSION_LIST_FIELDS, versionFacts } from './versions.ts'
 import type {
-  BundleFeatureInfo, BundleInfo, BundleRowInfo, BundleUpdateInfo,
-  ChangeResult, InspectOptions, InstallBundleOptions, ManagementError,
-  PackageResult, PluginChange, PluginRestartGeneration, PluginEntryId,
-  PluginInfo, PluginInstallCancellation, PluginInstallProgress,
-  PluginInstallRequestId, PluginRegistries, PluginSpecInspection, Registry,
-  BundleDetail, ListVersionsOptions, PluginUpdateResult, PluginUpdateStep,
-  PluginVersion, PluginVersionList, RegistryAttempt, UpdateBundleOptions,
+  BundleFeatureInfo, BundleInfo, BundleRowInfo, BundleUpdateInfo, ChangeResult, InspectOptions,
+  InstallBundleOptions, ManagementError, PackageResult, PluginChange, PluginRestartGeneration, PluginEntryId,
+  PluginInfo, PluginInstallCancellation, PluginInstallProgress, PluginInstallRequestId, PluginRegistries, PluginSpecInspection,
+  Registry, BundleDetail, ListVersionsOptions, PluginUpdateResult, PluginUpdateStep, PluginVersion,
+  PluginVersionList, RegistryAttempt, UpdateBundleOptions, ListBundlesOptions,
   PluginOperation, PluginOperationId,
 } from './types.ts'
 export type * from './types.ts'
@@ -508,6 +506,13 @@ export class PluginManager extends TypertRemoteService {
   private applicationReady = false
   private readonly restartTimeoutMs: number
   private readonly detail: BundleDetailOptions
+  /**
+   * Display metadata by module specifier and resolution base, for the runtime resolution in {@link metasResolution}.
+   * Every change and every newly published resolution clears it, so a reinstall that keeps the version is reread; a
+   * diagnostic is never kept.
+   */
+  private readonly metas = new Map<string, PluginLocalizedMeta | undefined>()
+  private metasResolution: RuntimeResolution | undefined
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'pluginManager')
@@ -605,8 +610,8 @@ export class PluginManager extends TypertRemoteService {
     ctx.effect(() => installPluginReference(
       ctx,
       {
-        listBundles: names => Promise.resolve().then(() => this.listing(new Set(names))),
-        readInventory: () => readPluginInventory(ctx),
+        listBundles: names => this.listBundles({ names }),
+        readInventory: () => readPluginInventory(ctx, (specifier, parentURL) => this.metaOf(specifier, parentURL)),
         bundleDir: name => resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir),
         profile: this.profile,
       },
@@ -906,7 +911,7 @@ export class PluginManager extends TypertRemoteService {
   }
 
   private async listedBundle(name: string): Promise<BundleInfo> {
-    const bundle = (await this.listBundles()).find(candidate => candidate.name === name)
+    const [bundle] = await this.listBundles({ names: [name] })
     if (bundle === undefined) throw new RemoteError('plugin-manager/unknown-bundle', `No such bundle: ${name}`, { name })
     return bundle
   }
@@ -979,7 +984,7 @@ export class PluginManager extends TypertRemoteService {
 
   private async readPlugins(): Promise<PluginInfo[]> {
     const rows = readProfileState(() => flatten(composeEntries([readProfilePatches('dsh', this.profile)])))
-    const snapshot = await readPluginInventory(this.ctx)
+    const snapshot = await readPluginInventory(this.ctx, (specifier, parentURL) => this.metaOf(specifier, parentURL))
     this.abort.signal.throwIfAborted()
     return snapshot.entries.map((entry) => {
       const actual = [...this.ctx.loader.entries()].find(row => row.id === entry.entryId)
@@ -1000,14 +1005,16 @@ export class PluginManager extends TypertRemoteService {
    * A dependency without a bundle patch is listed, as a `not-bundle` problem, only while it is selected.
    * New and unfinished inventory reads reject once the service is disposed.
    * Concurrent callers share an enumeration until it settles or inventory changes; each receives an owned snapshot.
+   * @param options - `names` limits the listing to those packages; absent, every bundle.
    * @returns Package versions, manifest descriptions, the installable spec of profile dependencies, rows, optional
    * display metadata, activation selections, whether the installation offers the bundle, and removal availability.
    * @throws {PluginManagerError} `PLUGIN_MANAGER_PROFILE_READ_FAILED` to in-process callers when a profile or
    *   installation manifest cannot be read; Remote callers receive `gateway/internal`.
    */
   @Remote
-  async listBundles(): Promise<BundleInfo[]> {
+  async listBundles(options?: ListBundlesOptions): Promise<BundleInfo[]> {
     this.abort.signal.throwIfAborted()
+    if (options?.names !== undefined) return this.listSelectedBundles(new Set(options.names))
     if (this.bundleListing === undefined) {
       const pending = this.readBundles(true)
         .then(bundles => bundles.map((bundle) => {
@@ -1024,12 +1031,42 @@ export class PluginManager extends TypertRemoteService {
     return structuredClone(snapshot)
   }
 
+  private async listSelectedBundles(only: ReadonlySet<string>): Promise<BundleInfo[]> {
+    const bundles = await this.readBundles(true, only)
+    this.abort.signal.throwIfAborted()
+    return bundles.map((bundle) => {
+      const target = updateRefusal(bundle, bundle.name)
+      return typeof target === 'string' ? bundle : { ...bundle, update: target.kind }
+    })
+  }
+
   /** Read update-eligible rows for named bundle references without loading unrelated bundles. */
   private async listing(only?: ReadonlySet<string>): Promise<BundleInfo[]> {
     return (await this.readBundles(true, only)).map((bundle) => {
       const target = updateRefusal(bundle, bundle.name)
       return typeof target === 'string' ? bundle : { ...bundle, update: target.kind }
     })
+  }
+
+  /**
+   * Read display metadata through {@link metas}.
+   * @param specifier - configured plugin module or bundle package name.
+   * @param parentURL - resolution base of the Loader tree or bundle that names it.
+   * @returns the display metadata or its diagnostic; undefined without `ctx.pluginPackages`, for a request that names
+   *   no package, or when the package declares none.
+   */
+  private metaOf(specifier: string, parentURL: string): PluginLocalizedMeta | undefined {
+    const packages = this.ctx.get('pluginPackages')
+    if (packages === undefined) return undefined
+    if (packages.resolution !== this.metasResolution) {
+      this.metas.clear()
+      this.metasResolution = packages.resolution
+    }
+    const key = JSON.stringify([specifier, parentURL])
+    if (this.metas.has(key)) return this.metas.get(key)
+    const meta = packages.metaOf(specifier, parentURL)
+    if (meta?.error === undefined) this.metas.set(key, meta)
+    return meta
   }
 
   /** Bundle inventory before update eligibility; release checks skip localized display metadata.
@@ -2117,6 +2154,7 @@ export class PluginManager extends TypertRemoteService {
         }
         if (result.application !== 'restart-required') delete result.restartReason
         result.changed ||= before !== this.diskState()
+        this.metas.clear()
         this.ownerContext.emit('plugin-manager/changed', { reason })
         return result
       }, { waitMs: this.lockWaitMs })

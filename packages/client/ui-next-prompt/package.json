@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-next-prompt",
   "description": "The suggest_next_prompt tool and the producer that offers its line to the empty composer",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.1",
   "publishConfig": {
     "access": "public"
   },

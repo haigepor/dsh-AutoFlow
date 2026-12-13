@@ -149,7 +149,7 @@ function directoryEpochOf(ctx: Context, sessionId: string): number | undefined {
   let epoch = previous?.epoch ?? -1
   for (let index = end - 1; index >= start; index -= 1) {
     const event = session.eventAt(index)
-    if (event?.type !== 'working-directory/change') continue
+    if (event?.type !== 'workspace-root/change' && event?.type !== 'working-directory/change') continue
     epoch = event.seq
     break
   }
@@ -403,7 +403,7 @@ async function activeRootFromEvents(events: readonly SidebarSessionEvent[], base
     const event = events[index]
     // An explicit directory transition is the authority boundary. Older tool
     // paths belong to the previous execution context and must not override it.
-    if (event?.type === 'working-directory/change') break
+    if (event?.type === 'workspace-root/change' || event?.type === 'working-directory/change') break
     if (event === undefined || event.type !== 'tool/call') continue
     const weights = new Map<string, ActivePathEntry>()
     collectActivePaths(event.data, weights, false)

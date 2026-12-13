@@ -1,11 +1,14 @@
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { Session, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import RemoteAccess from '@deepseek-ai/dsh-api-remote-access'
 import Typert from '@deepseek-ai/dsh-typert-registry'
 import { Peer } from '@deepseek-ai/dsh-client-connection'
 import { afterEach, expect, it, vi } from 'vitest'
 import { remoteMethods, type RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
+import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionStatusService from '../src/index.ts'
 import { SessionReadFollower } from '../src/feed.ts'
 import type { SessionReadState, SessionReadFrame } from '../src/types.ts'
@@ -22,23 +25,24 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(ctx => ctx.fiber.dispose()))
 })
 
-async function harness(before?: (ctx: Context) => void) {
+async function harness(before?: (ctx: Context) => void | Promise<void>) {
   const ctx = new Context()
   roots.push(ctx)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(Projections)
   await ctx.plugin(Typert)
   await ctx.plugin(RemoteAccess)
   const stat = vi.fn(async (_id: SessionId): Promise<object | undefined> => undefined)
   ctx.provide('sessionPersistence', { stat } as never)
   const allows = vi.spyOn(ctx.remoteAccess, 'allows').mockReturnValue(true)
-  before?.(ctx)
+  await before?.(ctx)
   const fiber = ctx.plugin(SessionStatusService)
   await fiber
   return { ctx, service: ctx.sessionStatus, allows, stat, fiber }
 }
 
-function end(session: Session, turn: number): readonly SessionEvent[] {
+function end(session: SessionInterface, turn: number): readonly SessionEvent[] {
   return [session.append('turn/start', { turn }),
     session.append('turn/end', { turn, reason: { kind: 'completed' } })]
 }
@@ -63,8 +67,8 @@ async function baseline(service: SessionStatusService): Promise<readonly Session
 }
 
 it('raises no reminder for history recorded before the service started', async () => {
-  const { ctx, service } = await harness((context) => {
-    end(context.sessions.create(brandString<SessionId>('history')), 7)
+  const { ctx, service } = await harness(async (context) => {
+    end(await createLiveSession(context, { id: SessionId('history') }), 7)
   })
   expect(await baseline(service)).toEqual([])
   end(ctx.sessions.get(brandString<SessionId>('history'))!, 8)
@@ -73,13 +77,14 @@ it('raises no reminder for history recorded before the service started', async (
 
 it('raises no reminder for a Session restored from stored history', async () => {
   const { ctx, service } = await harness()
-  ctx.sessions.create(brandString<SessionId>('restored'), { seed: end(Session.create(brandString<SessionId>('seed')), 7) })
+  const seed = await createUnpublishedSession(ctx, { id: SessionId('seed') })
+  await createLiveSession(ctx, { id: SessionId('restored'), seed: end(seed, 7) })
   expect(await baseline(service)).toEqual([])
 })
 
 it('records whether the completing turn failed', async () => {
   const { ctx, service } = await harness()
-  const session = ctx.sessions.create(brandString<SessionId>('failed'))
+  const session = await createLiveSession(ctx, { id: SessionId('failed') })
   session.append('turn/start', { turn: 1 })
   session.append('turn/end', { turn: 1, reason: { kind: 'error', error: { message: 'boom', code: 'UNKNOWN' } } })
   expect(await baseline(service)).toEqual([expect.objectContaining({ completedTurn: 1, failed: true })])
@@ -90,7 +95,7 @@ it('records whether the completing turn failed', async () => {
 
 it('broadcasts explicit marks to both frontends and keeps later completions unread', async () => {
   const { ctx, service } = await harness()
-  const session = ctx.sessions.create(brandString<SessionId>('shared'))
+  const session = await createLiveSession(ctx, { id: SessionId('shared') })
   end(session, 1)
   const abort = new AbortController()
   const left = service.follow(abort.signal)[Symbol.asyncIterator]()
@@ -120,8 +125,8 @@ it('broadcasts explicit marks to both frontends and keeps later completions unre
 
 it('filters the baseline and increments by Session access and rejects missing Sessions', async () => {
   const { ctx, service, allows } = await harness()
-  const visible = ctx.sessions.create(brandString<SessionId>('visible'))
-  const hidden = ctx.sessions.create(brandString<SessionId>('hidden'))
+  const visible = await createLiveSession(ctx, { id: SessionId('visible') })
+  const hidden = await createLiveSession(ctx, { id: SessionId('hidden') })
   end(visible, 1)
   end(hidden, 1)
   await baseline(service)
@@ -205,7 +210,7 @@ it('preserves the first follower failure even when cancellation follows immediat
 
 it('keeps the first completion unread after a live zero-turn Session is marked unread then read', async () => {
   const { ctx, service } = await harness()
-  const session = ctx.sessions.create(brandString<SessionId>('first-turn'))
+  const session = await createLiveSession(ctx, { id: SessionId('first-turn') })
   await service.mark(session.id, { type: 'unread' })
   await service.mark(session.id, { type: 'read', throughTurn: 0 })
   end(session, 1)
@@ -215,7 +220,7 @@ it('keeps the first completion unread after a live zero-turn Session is marked u
 it('restarts filtered followers on access changes so new grants receive a baseline', async () => {
   const { ctx, allows } = await harness()
   allows.mockRestore()
-  const session = ctx.sessions.create(brandString<SessionId>('new-grant'))
+  const session = await createLiveSession(ctx, { id: SessionId('new-grant') })
   end(session, 1)
   const principal = { kind: 'reading-test' } as const
   let granted = false
@@ -260,7 +265,7 @@ it('reports a failed access stream without leaving its reading follower open', a
 
 it('discards every record when the service reloads', async () => {
   const { ctx, service, fiber } = await harness()
-  const session = ctx.sessions.create(brandString<SessionId>('restart'))
+  const session = await createLiveSession(ctx, { id: SessionId('restart') })
   end(session, 1)
   await service.mark(session.id, { type: 'unread' })
   await fiber.dispose()
@@ -272,7 +277,7 @@ it('records completions without waiting for or triggering a Session flush', asyn
   const { ctx, service } = await harness()
   const flush = vi.fn(() => { throw new Error('unavailable disk') })
   ctx.on('session/flush', flush)
-  const session = ctx.sessions.create(brandString<SessionId>('memory-only'))
+  const session = await createLiveSession(ctx, { id: SessionId('memory-only') })
   end(session, 1)
   expect(await baseline(service)).toEqual([expect.objectContaining({ completedTurn: 1, readTurn: 0 })])
   expect(flush).not.toHaveBeenCalled()
@@ -284,7 +289,7 @@ it('rechecks a Session opened while its metadata lookup is pending', async () =>
   stat.mockReturnValueOnce(pending.promise)
   const id = brandString<SessionId>('opening')
   const mark = service.mark(id, { type: 'read', throughTurn: 0 })
-  const session = ctx.sessions.create(id)
+  const session = await createLiveSession(ctx, { id })
   pending.resolve({})
   await expect(mark).resolves.toBeUndefined()
   end(session, 1)
@@ -297,7 +302,7 @@ it('keeps a completion unread when an earlier read position arrives after metada
   stat.mockReturnValueOnce(pending.promise)
   const id = brandString<SessionId>('opening-completed')
   const mark = service.mark(id, { type: 'read', throughTurn: 0 })
-  end(ctx.sessions.create(id), 1)
+  end(await createLiveSession(ctx, { id }), 1)
   pending.resolve({})
   await expect(mark).resolves.toBeUndefined()
   expect(await baseline(service)).toEqual([expect.objectContaining({ completedTurn: 1, readTurn: 0 })])
@@ -336,14 +341,14 @@ it('keeps other readers available after a metadata failure', async () => {
   stat.mockRejectedValueOnce(new Error('metadata unavailable'))
   await expect(service.mark(brandString<SessionId>('failed'), { type: 'unread' }))
     .rejects.toMatchObject({ code: 'session-status/unavailable' })
-  const session = ctx.sessions.create(brandString<SessionId>('healthy'))
+  const session = await createLiveSession(ctx, { id: SessionId('healthy') })
   end(session, 1)
   expect(await baseline(service)).toEqual([expect.objectContaining({ sessionId: session.id, completedTurn: 1 })])
 })
 
 it('keeps arbitrary Session ids distinct without filesystem restrictions', async () => {
   const { ctx, service } = await harness()
-  const ids = ['thread.42', 'user/1', '..', 'a'.repeat(200), '\ud800', '\ufffd'].map(id => brandString<SessionId>(id))
-  for (const id of ids) end(ctx.sessions.create(id), 1)
+  const ids = ['thread.42', 'user/1', '..', 'a'.repeat(200), '\ud800', '\ufffd'].map(SessionId)
+  for (const id of ids) end(await createLiveSession(ctx, { id }), 1)
   expect((await baseline(service)).map(record => record.sessionId).sort()).toEqual([...ids].sort())
 })

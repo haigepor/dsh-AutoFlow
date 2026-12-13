@@ -17,7 +17,7 @@ export interface DesktopStaticPolicyTarget {
 /** Public channel policy; absent targets never authorize an installed target. */
 export interface DesktopStaticUpdatePolicy {
   readonly schemaVersion: 1
-  readonly channel: 'nightly' | 'stable'
+  readonly channel: 'nightly' | 'stable' | 'develop'
   readonly targets: Partial<Record<DesktopPolicyTarget, DesktopStaticPolicyTarget>>
 }
 
@@ -40,7 +40,7 @@ function version(value: unknown): string {
  */
 export function parseDesktopStaticUpdatePolicy(input: unknown): DesktopStaticUpdatePolicy {
   const root = object(input)
-  if (root.schemaVersion !== 1 || (root.channel !== 'nightly' && root.channel !== 'stable')) throw new Error('desktop static policy: unsupported schema or channel')
+  if (root.schemaVersion !== 1 || (root.channel !== 'nightly' && root.channel !== 'stable' && root.channel !== 'develop')) throw new Error('desktop static policy: unsupported schema or channel')
   const entries = Object.entries(object(root.targets))
   if (entries.length === 0) throw new Error('desktop static policy: targets must not be empty')
   const targets: DesktopStaticUpdatePolicy['targets'] = {}
@@ -72,5 +72,5 @@ export function parseDesktopStaticUpdatePolicy(input: unknown): DesktopStaticUpd
  * @returns File in the configured Pages policy directory.
  */
 export function desktopStaticPolicyFilename(channel: DesktopStaticUpdatePolicy['channel']): string {
-  return channel === 'nightly' ? 'policy.json' : 'policy-stable.json'
+  return channel === 'nightly' ? 'policy.json' : `policy-${channel}.json`
 }

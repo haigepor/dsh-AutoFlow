@@ -88,7 +88,7 @@ export function apply(ctx: Context): void {
     () =>
       ctx.resources.register<'skill-models'>({
         protocol: 'skill-models',
-        open: (_address, { signal }) => frames(() => ctx.remote.session.modelCatalog(), signal),
+        open: (_address, { signal }) => frames(() => ctx.remote.models.catalog(), signal),
       }),
     'skill-settings: creation models',
   )

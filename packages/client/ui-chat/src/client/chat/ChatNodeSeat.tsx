@@ -46,7 +46,7 @@ function turnOf(node: ChatNode | undefined): number | undefined {
 }
 
 type LogicalGroupNodeProps = Pick<ChatNodeSeatProps, 'cwd' | 'openFile' | 'inspectCall' | 'forkAt' | 'readOnly'
-  | 'loadImage' | 'useChatNode' | 'useGroupAction' | 'renderSlot'> & {
+  | 'loadImage' | 'useChatNode' | 'useGroupAction' | 'usePresentation' | 'renderSlot'> & {
     readonly nodeKey: string
     readonly groupPart: 'logical-process-heading' | 'logical-process-summary' | 'logical-process-actions'
     | 'logical-section-heading' | 'logical-section-summary'
@@ -55,13 +55,14 @@ type LogicalGroupNodeProps = Pick<ChatNodeSeatProps, 'cwd' | 'openFile' | 'inspe
 
 /** Render owner-defined group copy without duplicating the marker's transcript row. */
 export const ChatLogicalGroupNode = memo(function ChatLogicalGroupNode({
-  nodeKey, groupPart, fallback, cwd, openFile, inspectCall, forkAt, readOnly, loadImage, useChatNode, useGroupAction, renderSlot,
+  nodeKey, groupPart, fallback, cwd, openFile, inspectCall, forkAt, readOnly, loadImage,
+  useChatNode, useGroupAction, usePresentation, renderSlot,
 }: LogicalGroupNodeProps) {
   const node = useChatNode(nodeKey) as ChatNode | undefined
   const [disclosureReset] = useState(() => createSnapshotStore(0))
   const turnData = turnDataOf(node)
   const hookContext = useMemo<ChatNodeHookContext>(
-    () => ({ turnData, disclosureReset, useGroupAction }), [turnData, disclosureReset, useGroupAction],
+    () => ({ turnData, disclosureReset, useGroupAction, usePresentation }), [turnData, disclosureReset, useGroupAction, usePresentation],
   )
   if (node === undefined) return fallback
   const owner = { node, groupPart, cwd, openFile, inspectCall, forkAt, readOnly, loadImage } as RoutedChatNodeOwner
@@ -146,11 +147,13 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
   const revealProcess = useCallback(() => {
     if (processMember) setOpen(true)
   }, [processMember, setOpen])
+  const truncatedLabel = useCallback((total: number) => t('json.truncated', { total }), [t])
   const wrapperRef = useGroupAction(processHidden, revealProcess)
   const [disclosureReset] = useState(() => createSnapshotStore(0))
   const turnData = turnDataOf(routedNode)
   const hookContext = useMemo<ChatNodeHookContext>(
-    () => ({ turnData, disclosureReset, useGroupAction }), [turnData, disclosureReset, useGroupAction],
+    () => ({ turnData, disclosureReset, useGroupAction, usePresentation }),
+    [turnData, disclosureReset, useGroupAction, usePresentation],
   )
   useEffect(() => {
     if (processMember && processHidden && wrapperRef.current !== null && hiddenOrCollapsing(wrapperRef.current)) {
@@ -198,7 +201,7 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       <JsonBlock
         label={t('message.unknownSurface', { type: routedNode.kind })}
         payload={routedNode.data}
-        truncatedLabel={total => t('json.truncated', { total })}
+        truncatedLabel={truncatedLabel}
       />
     ),
   })

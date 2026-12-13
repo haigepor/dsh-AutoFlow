@@ -34,11 +34,16 @@ describe('Conversation body end reserve', () => {
       + ' calc(2 * max(0px, var(--dsh-chat-end-reserve, 0px)'
       + ' - (var(--dsh-conversation-viewport-width) - var(--dsh-chat-content-width-resolved)) / 2)))',
     )
+    // An alias of the resolved length, not the expression itself (see the registration's comment).
     expect(body['--dsh-chat-end-inset']).toBe('var(--dsh-chat-end-inset-resolved)')
+    // The one derivation: the scrollport and the width handles read the inset the body publishes.
+    expect(css.match(/--dsh-chat-end-inset-resolved:/g)).toHaveLength(1)
+    for (const selector of ['.scrollBody', '.widthHandle']) expect(declarationsOf(selector)['--dsh-chat-end-inset'], selector).toBeUndefined()
   })
 
   it('keeps the continuously varying lengths on the body and publishes resolved lengths to its descendants', () => {
-    // Registered without inheritance: a resize that changes them every frame does not restyle the transcript.
+    // Registered without inheritance: a resize that changes them every frame restyles the body alone. The end
+    // inset inherits; it changes only when a surface asks for room or the room it gets changes.
     const registered = Object.fromEntries([...css.matchAll(/@property\s+(--[\w-]+)\s*\{([^{}]*)\}/g)]
       .map((match): [string, string] => [match[1] ?? '', (match[2] ?? '').replace(/\s+/g, ' ').trim()]))
     expect(registered).toEqual({
@@ -47,7 +52,13 @@ describe('Conversation body end reserve', () => {
       '--dsh-chat-user-width': "syntax: '*'; inherits: false;",
       '--dsh-chat-content-width-resolved': "syntax: '<length>'; inherits: false; initial-value: 0px;",
       '--dsh-chat-end-reserve-max': "syntax: '<length>'; inherits: false; initial-value: 0px;",
+      '--dsh-chat-end-reserve': "syntax: '<length>'; inherits: false; initial-value: 0px;",
       '--dsh-chat-end-inset-resolved': "syntax: '<length>'; inherits: false; initial-value: 0px;",
+      '--dsh-chat-end-inset': "syntax: '<length>'; inherits: true; initial-value: 0px;",
+      // The composer axis inherits and stops at the subtrees that reset it (see composer-seat-styles).
+      '--dsh-composer-height': "syntax: '<length>'; inherits: true; initial-value: 152px;",
+      // No initial value: a viewport-relative one would become every element's inherited value.
+      '--dsh-conversation-viewport-height': "syntax: '*'; inherits: true;",
     })
     // The inherited public names repeat a computed length, whose text changes only with the resolved width.
     expect(body['--dsh-chat-content-width-resolved']).toBe(

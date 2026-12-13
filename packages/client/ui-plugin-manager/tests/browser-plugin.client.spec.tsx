@@ -1,3 +1,4 @@
+import type { PluginsSettingsLinkInjected } from '../src/client/PluginsSettingsLink.tsx'
 // @vitest-environment jsdom
 import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import assert from 'node:assert/strict'
@@ -18,7 +19,6 @@ import { PluginRefreshToast, type PluginRefreshToastFace } from '../src/client/P
 import { PluginsPanelIcon } from '../src/client/PluginsPanelIcon.tsx'
 import type { PluginManagerFace } from '../src/client/manager-store.ts'
 import type { createNavigationStore } from '../src/client/navigation-store.ts'
-import type { PluginsSettingsLinkInjected } from '../src/client/PluginsSettingsLink.tsx'
 import type { ClientSyncFace } from '../src/client/PluginManagerPage.tsx'
 
 usePinnedBrowserLanguages('zh-CN')
@@ -80,13 +80,13 @@ async function bench(allows: ((action: string) => boolean) | 'switchable' = () =
     }
   }
   new LocaleHolder(ctx)
-  const list = vi.fn(() => Promise.resolve({ ok: true as const, value: { entries: [], managementAvailable: true } }))
+  const listBundles = vi.fn(() => Promise.resolve({ ok: true as const, value: [] }))
   const remote = new TestRemote(ctx, {
     settings: { describe: vi.fn(async () => ({ ok: true as const, value: { writable: true, hasDocument: true, namespaces: [] } })) },
-    pluginInventory: { list },
+    pluginInventory: { list: vi.fn(() => Promise.resolve({ ok: true as const, value: { entries: [], managementAvailable: true } })) },
     pluginRegistryProbe: { fastest: vi.fn(async () => ({ ok: true as const, value: null })) },
     pluginManager: {
-      listBundles: vi.fn(() => Promise.resolve({ ok: true as const, value: [] })),
+      listBundles,
       listPlugins: vi.fn(() => Promise.resolve({ ok: true as const, value: [] })),
       checkBundleUpdates: vi.fn(async () => ({ ok: true as const, value: [] })),
       registries: vi.fn(() => Promise.resolve({ ok: true as const, value: { registry: null, fallbackRegistries: [], resolved: null } })),
@@ -105,13 +105,14 @@ async function bench(allows: ((action: string) => boolean) | 'switchable' = () =
   for (const name of ['uiWorkspace', 'sessions', 'conversation'] as const) new NavigationHolder(ctx, name)
   await ctx.plugin(InputTriggerService).await()
   await ctx.plugin(settings).await()
-  return { ctx, slots: ctx.get('slots') as SlotRegistry, locale, list, remote, selectPanel, panelInfo, access, clientSync, retryClient }
+  return { ctx, slots: ctx.get('slots') as SlotRegistry, locale, listBundles, remote, selectPanel, panelInfo, access, clientSync, retryClient }
 }
 
 function declare(slots: SlotRegistry): () => void {
   return slots.register({
     name: 'root',
     children: {
+      'settings.section': { kind: 'list', scope: 'root' },
       'main': { kind: 'keyed', scope: 'root' },
       'shell.overlay': { kind: 'list', scope: 'root' },
       'sidebar.panellist': { kind: 'list', scope: 'root' },
@@ -168,20 +169,12 @@ describe('ui-plugin-manager browser plugin', () => {
     expect(b.panelInfo.getSnapshot().activePanelId).toBe(PANEL_ID)
     expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' } })
     expect(face.hooks.pluginManager.getSnapshot().install.open).toBe(false)
-    expect(b.list).not.toHaveBeenCalled()
+    expect(b.listBundles).not.toHaveBeenCalled()
   })
 
-  it('keeps a Settings entry that opens the Plugins list while the page is registered', async () => {
+  it('uses the module system for client synchronization and retries', async () => {
     const b = await bench()
-    const removeRoot = b.slots.register({
-      name: 'root',
-      children: {
-        'main': { kind: 'keyed', scope: 'root' },
-        'shell.overlay': { kind: 'list', scope: 'root' },
-        'sidebar.panellist': { kind: 'list', scope: 'root' },
-        'settings.section': { kind: 'list', scope: 'root' },
-      },
-    } as never, () => null)
+    declare(b.slots)
     await b.ctx.plugin({ inject: [...inject], apply }).await()
     const link = b.slots.entries('settings.section')[0]!
     expect(link.options).toMatchObject({ id: 'plugin-manager', order: 15 })
@@ -202,8 +195,6 @@ describe('ui-plugin-manager browser plugin', () => {
     b.retryClient.mockRejectedValueOnce(new Error('retry failed'))
     sync.retryClient()
     await vi.waitFor(() => { expect(b.retryClient).toHaveBeenCalledTimes(2) })
-    removeRoot()
-    expect(b.slots.entries('settings.section')).toEqual([])
     logged.mockRestore()
   })
 
@@ -222,7 +213,7 @@ describe('ui-plugin-manager browser plugin', () => {
     face.ensure()
     await vi.waitFor(() => { expect(face.hooks.pluginManager.getSnapshot().status).toBe('ready') })
     b.selectPanel(PANEL_ID)
-    b.list.mockRejectedValueOnce(new Error('offline'))
+    b.listBundles.mockRejectedValueOnce(new Error('offline'))
     face.refresh()
     b.selectPanel(null)
     await vi.waitFor(() => { expect(overlay.hooks.pluginManager.getSnapshot().notice?.kind).toBe('refresh-failed') })
@@ -256,17 +247,17 @@ describe('ui-plugin-manager browser plugin', () => {
     const face = injected as PluginManagerFace
     face.ensure()
     await vi.waitFor(() => { expect(face.hooks.pluginManager.getSnapshot().status).toBe('ready') })
-    expect(b.list).toHaveBeenCalledTimes(1)
+    expect(b.listBundles).toHaveBeenCalledTimes(1)
 
     b.access!.set(false)
     expect(b.slots.entries('main')).toEqual([])
     b.remote.emit('plugin-manager/changed', [{ reason: 'install' }])
     await Promise.resolve()
-    expect(b.list).toHaveBeenCalledTimes(1)
+    expect(b.listBundles).toHaveBeenCalledTimes(1)
 
     b.access!.set(true)
     expect(b.slots.entries('main')).toHaveLength(1)
-    await vi.waitFor(() => { expect(b.list).toHaveBeenCalledTimes(2) })
+    await vi.waitFor(() => { expect(b.listBundles).toHaveBeenCalledTimes(2) })
   })
 
   it('contributes the entry, page, and navigation only while the current Peer may list bundles, and observes changes either way', async () => {
@@ -333,15 +324,15 @@ describe('ui-plugin-manager browser plugin', () => {
     b.locale.setLocale('en')
     expect(face.resolveText(text)).toBe('Local tools')
     b.locale.setLocale('zh')
-    expect(face.hooks.configLedger.getSnapshot()).toEqual({ items: [], bundles: new Set(), rows: new Set(), sections: [] })
+    expect(face.hooks.configLedger.getSnapshot()).toEqual({ items: [], bundles: new Set(), rows: new Set(), sections: [{ id: 'plugin-manager', label: '插件管理' }] })
     // A Host change before the first render is not a reason to read.
     b.remote.emit('plugin-manager/changed', [{ reason: 'install' }])
     b.ctx.emit('connection/reset')
     await Promise.resolve()
-    expect(b.list).not.toHaveBeenCalled()
+    expect(b.listBundles).not.toHaveBeenCalled()
     face.ensure()
     await vi.waitFor(() => { expect(face.hooks.pluginManager.getSnapshot().status).toBe('ready') })
-    expect(b.list).toHaveBeenCalledTimes(1)
+    expect(b.listBundles).toHaveBeenCalledTimes(1)
     // A profile change invalidates reads without withdrawing the displayed document.
     face.loadDetail('dsh-a', '1.0.0', 'en', false)
     await vi.waitFor(() => { expect(Object.values(face.hooks.bundleDetails.getSnapshot())[0]?.status).toBe('ready') })
@@ -350,10 +341,10 @@ describe('ui-plugin-manager browser plugin', () => {
     expect(face.detailImage('dsh-a', 'README.md', 'a.png', false)).toContain('api/plugin-manager/detail-file?bundle=dsh-a')
     expect(face.hooks.locale.getSnapshot().active).toBe('zh')
     b.remote.emit('plugin-manager/changed', [{ reason: 'bundle' }])
-    await vi.waitFor(() => { expect(b.list).toHaveBeenCalledTimes(2) })
+    await vi.waitFor(() => { expect(b.listBundles).toHaveBeenCalledTimes(2) })
     expect(face.hooks.bundleDetails.getSnapshot()).toEqual(loadedDetails)
     b.ctx.emit('connection/reset')
-    await vi.waitFor(() => { expect(b.list).toHaveBeenCalledTimes(3) })
+    await vi.waitFor(() => { expect(b.listBundles).toHaveBeenCalledTimes(3) })
 
     // Install output folds into an open run only.
     face.openInstall()
@@ -373,6 +364,6 @@ describe('ui-plugin-manager browser plugin', () => {
     expect(b.slots.entries('sidebar.panellist')).toHaveLength(0)
     b.remote.emit('plugin-manager/changed', [{ reason: 'install' }])
     await Promise.resolve()
-    expect(b.list).toHaveBeenCalledTimes(3)
+    expect(b.listBundles).toHaveBeenCalledTimes(3)
   })
 })

@@ -1,6 +1,8 @@
 /** The shipped paragraph reaches every Agent, and the switch withdraws it. */
 
 import { Context } from '@deepseek-ai/cordis'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -21,6 +23,8 @@ async function mount(
   config: { enabled?: boolean; detail?: 'standard' | 'detailed' | 'concise'; quietSteps?: number } = {},
 ): Promise<Context> {
   const root = new Context()
+  await root.plugin(SessionStore)
+  await root.plugin(MemorySessionDataService)
   await root.plugin(SessionProjectionRegistry)
   await root.plugin(SystemPrompt, { personaPrefix: '' })
   await root.plugin({ apply, inject, Config }, config).await()

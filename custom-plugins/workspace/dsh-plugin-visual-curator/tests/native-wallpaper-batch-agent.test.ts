@@ -22,7 +22,8 @@ import Credentials from '@deepseek-ai/dsh-credentials-local'
 import { createUserMessage, LlmAdapter, LlmError, type ReasoningEffortId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { type ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
-import { deriveEventMessage, foldSurface, type SessionId } from '@deepseek-ai/dsh-session'
+import { foldSurface } from '@deepseek-ai/dsh-session-store'
+import { deriveEventMessage, type SessionId } from '@deepseek-ai/dsh-session'
 import * as Persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionQuery from '@deepseek-ai/dsh-session-query-sqlite'
 import SessionTitles, { foldSessionTitle } from '@deepseek-ai/dsh-session-title'
@@ -319,7 +320,7 @@ test('a conversational native main delegates across images, corrects tool errors
     await context.plugin(Spawn)
     await context.plugin(RemoteAccess)
     await context.plugin(TypertGatewayService)
-    await context.plugin(SessionController, { nativeOpen: false }).await()
+    await context.plugin(SessionController).await()
     context.effect(() => context.llm.registerAdapter(['fixture'], new Adapter()))
     context.on('session/event', (session, event) => { if (event.type === 'turn/start') mainLast.delete(session.id) })
   }

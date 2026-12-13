@@ -7,7 +7,7 @@ import { createSelectField } from './select-field.tsx'
 import { createInspectorPane, createInspectorWidthHook } from './inspector-pane.tsx'
 import type { AfpGalleryComponents } from './gallery.tsx'
 import type { AfpCategory, AfpState, AfpStore, AfpText } from './contract.ts'
-import { AFP_CATEGORIES } from './contract.ts'
+import { AFP_CATEGORIES, hasAfpCredentials } from './contract.ts'
 
 const RUN_DOT_STATES: Record<string, 'ongoing' | 'done' | 'idle' | 'error'> = {
   running: 'ongoing',
@@ -246,8 +246,7 @@ export function createTasksFeature(
     React.useEffect(() => { setDiagnosticsOpen(false); setRunStripExpanded(false) }, [state.runId])
 
     const activeRefresh = Boolean(state.status?.features?.includes('refresh'))
-    const credentials = state.account?.credentials ?? {}
-    const credentialsReady = Boolean(credentials.accessTokenRef?.configured || (credentials.usernameRef?.configured && credentials.passwordRef?.configured))
+    const credentialsReady = hasAfpCredentials(state.account)
     const visionReady = Boolean(state.account?.visionConfigured)
     const ready = activeRefresh && credentialsReady && visionReady
     const targetVal = state.targetPerCategory

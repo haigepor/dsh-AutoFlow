@@ -27,10 +27,16 @@ export interface GhConfig {
   readonly maxOutputBytes: number
 }
 
-/** Thrown when the `gh` executable cannot start, for example because it is not installed. */
+/** Thrown when the `gh` executable cannot start. */
 export class GhUnavailableError extends Error {
   override name = 'GhUnavailableError'
   constructor(message: string, readonly missing = false) { super(message) }
+}
+
+/** Thrown when no `gh` executable is found at the configured command. */
+export class GhMissingError extends GhUnavailableError {
+  override name = 'GhMissingError'
+  constructor(message: string) { super(message, true) }
 }
 
 /** Thrown when one invocation outlives `timeoutMs`; the process is killed. */
@@ -75,9 +81,12 @@ export function ghRunner(config: GhConfig): GhRunner {
     if (result.timedOut) throw new GhTimeoutError(`${command} timed out after ${config.timeoutMs}ms`)
     if (result.isMaxBuffer) throw new GhOutputLimitError(`${command} output exceeds maxOutputBytes`)
     const stderr = forgeCliDiagnostic(config.ghCommand, result)
-    if (stderr === null) throw new GhUnavailableError('gh could not start: executable not found', true)
-    // A result without an exit code failed before the process ran; execa then always sets shortMessage.
-    if (result.exitCode === undefined) throw new GhUnavailableError(`gh could not start: ${String(result.shortMessage)}`)
+    // A result without an exit code failed before the process ran; execa then names the cause in originalMessage,
+    // without the command line that shortMessage repeats.
+    if (result.exitCode === undefined || stderr === null) {
+      if (stderr === null || result.code === 'ENOENT') throw new GhMissingError(`gh was not found: ${config.ghCommand}`)
+      throw new GhUnavailableError(`gh could not start: ${String(result.originalMessage)}`)
+    }
     return { exitCode: result.exitCode, stdout: Buffer.from(result.stdout).toString('utf8'), stderr }
   }
 }

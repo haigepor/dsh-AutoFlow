@@ -75,7 +75,6 @@ function unpairedFullRound(css: string): string[] {
 
 const retainedFullRound = [
   'client/ui-chat/src/client/chat/AssistantMarkdown.module.css .root .body blockquote::before: 999px',
-  'client/ui-chat/src/client/chat/TurnNavigator.module.css .mark::before: 999px',
   'client/ui-plugin-manager/src/client/PluginManagerPage.module.css .bundleExampleArrow: 50%',
   'client/ui-schedule/src/client/TaskManagerPage.module.css .rowState: 999px',
 ]
@@ -98,11 +97,11 @@ describe('full-round radii keep circular corners', () => {
   })
 
   it('does not extend retained decorations to new selectors or changed radii', () => {
-    const file = 'client/ui-chat/src/client/chat/TurnNavigator.module.css'
+    const file = 'client/ui-schedule/src/client/TaskManagerPage.module.css'
     const retained = (source: string) => unpairedFullRound(source)
       .every(value => retainedFullRound.includes(`${file} ${value}`))
-    expect(retained('.mark::before { border-radius: 999px; }')).toBe(true)
+    expect(retained('.rowState { border-radius: 999px; }')).toBe(true)
     expect(retained('.other::before { border-radius: 999px; }')).toBe(false)
-    expect(retained('.mark::before { border-radius: 1000px; }')).toBe(false)
+    expect(retained('.rowState { border-radius: 1000px; }')).toBe(false)
   })
 })

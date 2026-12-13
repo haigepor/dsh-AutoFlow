@@ -16,6 +16,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { LlmAdapter, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { type ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import RemoteAccess from '@deepseek-ai/dsh-api-remote-access'
+import { ModelController } from '@deepseek-ai/dsh-api-settings-controller'
 import SessionController from '@deepseek-ai/dsh-api-session-controller'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -116,7 +117,8 @@ test('native workflow reuses crop tool receipts and exact expansion replies acro
     await owner.plugin(SessionQuery, { path: ':memory:', openAt: 'never' })
     await owner.plugin(RemoteAccess)
     await owner.plugin(TypertGatewayService)
-    const controller = owner.plugin(SessionController, { nativeOpen: false })
+    await owner.plugin(ModelController)
+    const controller = owner.plugin(SessionController)
     await controller.await()
     assert.ok(owner.get('sessionController'), `Session Controller dependencies: ${JSON.stringify(Object.keys(controller.inject).filter(name => owner.get(name) === undefined))}`)
     owner.effect(() => owner.llm.registerAdapter(['fixture'], new Adapter()))
@@ -168,7 +170,7 @@ test('native workflow reuses crop tool receipts and exact expansion replies acro
       [binding.sessionId, 'vc-crop:one', 1], [binding.sessionId, 'vc-crop:two', 3],
     ])
     assert.deepEqual(calls, Array.from({ length: 4 }, () => ({ model: 'vision', tools: [CROP_TEST_TOOL], images: 1 })))
-    assert.equal((await restored.owner.sessionController.modelCatalog()).default.model, 'text')
+    assert.equal((await restored.owner.modelController.catalog()).default.model, 'text')
     assert.ok(restored.owner.tools.get('unrelated_tool'))
     assert.equal(restored.owner.tools.get(CROP_TEST_TOOL), undefined)
 

@@ -1,3 +1,4 @@
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 /** Persistent manager behavior through a real profile Include and Loader. */
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
@@ -8,7 +9,7 @@ import { join, relative, resolve } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { execa } from 'execa'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import { afterAll, beforeAll, expect, it, onTestFinished, vi } from 'vitest'
 import * as appBoot from '@deepseek-ai/dsh-app-boot'
 import * as pluginInventory from '@deepseek-ai/dsh-host-plugin-inventory'
@@ -31,12 +32,20 @@ import * as gitTransport from '../src/git-transport.ts'
 import { parse, parseDocument } from 'yaml'
 import { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
 import { formatPluginMention } from '../src/grammar.ts'
 import { isolateGitCommandLineConfig } from './git-environment.ts'
 import { archive, githubFixture, source as updateSource } from './update-fixture.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { PeerScope } from '@deepseek-ai/dsh-typert-protocol'
+
+/** A fresh Memory-backed provider owned by the calling test. */
+async function memoryFixtureContext(): Promise<Context> {
+  const fixtureCtx = new Context()
+  onTestFinished(() => fixtureCtx.fiber.dispose())
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
+}
 
 // These cases install through real Git and pnpm, so the host's command-line configuration group must not reach their children.
 let restoreGitCommandLineConfig: () => void
@@ -1300,8 +1309,9 @@ it('projects each bundle\'s default GUI listing without changing its selection, 
     rows: [{ rowId: 'managed', entryId: 'include:managed' }] })
   expect(invalid?.error).toBeUndefined()
   expect(invalid?.listedByDefault).toBeUndefined()
-  // An unreadable icon keeps its own diagnostic beside the listing one.
+  // An unreadable icon keeps its own diagnostic beside the listing one; metadata is reread after a change.
   writeFileSync(path, JSON.stringify({ ...manifest, icon: 'missing.svg' }))
+  await manager.setBundleEnabled('extra', true)
   expect((await manager.listBundles()).find(row => row.name === 'extra')?.meta?.error)
     .toMatch(/^Plugin metadata for extra: .+; dsh\.bundle\.listedByDefault must be a boolean$/)
 })
@@ -1399,6 +1409,35 @@ it.each(['native', 'runtime'] as const)('reads a disabled bundle and its indepen
     expect(readChildren()).toEqual([undefined, undefined])
     expectUnlinked()
   }
+})
+
+it('keeps listed display metadata until a change or a new runtime resolution, and rereads diagnostics', async () => {
+  const { ctx, manager, dir, profile } = await fixture('startup')
+  const root = join(dir, 'node_modules', 'extra')
+  mkdirSync(join(root, 'locale'))
+  const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as Record<string, unknown>
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ ...manifest, exports: { './locale/*.json': './locale/*.json' } }))
+  const write = (text: string) => { writeFileSync(join(root, 'locale', 'en.json'), text) }
+  const listed = async () => (await manager.listBundles()).find(row => row.name === 'extra')?.meta
+  const resolution: RuntimeResolution = {
+    profilesDir: join(profile.home, 'profiles'), profileDir: dir,
+    localPackageNames: Object.keys(readProfileManifest('test', dir).dependencies ?? {}), linkedRoots: [], entries: [],
+  }
+  await ctx.plugin(PluginPackages, { resolution })
+  write('{"meta":{"title":"First"}}')
+  expect(await listed()).toEqual({ title: { en: 'First' } })
+  write('{"meta":{"title":"Second"}}')
+  expect(await listed()).toEqual({ title: { en: 'First' } })
+  ctx.pluginPackages.replace({ ...resolution })
+  expect(await listed()).toEqual({ title: { en: 'Second' } })
+  write('{"meta":{"title":"Third"}}')
+  await manager.setBundleEnabled('extra', true)
+  expect(await listed()).toEqual({ title: { en: 'Third' } })
+  write('{')
+  await manager.setBundleEnabled('extra', true)
+  expect((await listed())?.error).toContain('Plugin metadata for extra')
+  write('{"meta":{"title":"Repaired"}}')
+  expect(await listed()).toEqual({ title: { en: 'Repaired' } })
 })
 
 it.each([
@@ -3456,6 +3495,7 @@ it('reports profile read, lock, and disposal failures with error codes', async (
   const unreadable = Promise.resolve().then(() => manager.listBundles())
   await expect(unreadable).rejects.toMatchObject({ name: 'PluginManagerError', code: 'PLUGIN_MANAGER_PROFILE_READ_FAILED' })
   await expect(unreadable).rejects.toHaveProperty('cause', expect.any(SyntaxError))
+  await expect(manager.listBundles({ names: ['extra'] })).rejects.toMatchObject({ name: 'PluginManagerError', code: 'PLUGIN_MANAGER_PROFILE_READ_FAILED' })
   writeFileSync(manifest, saved)
 
   writeFileSync(`${manifest}.lock`, `${process.pid}\n`)
@@ -3472,6 +3512,34 @@ it('reports profile read, lock, and disposal failures with error codes', async (
   expect(readFileSync(manifest, 'utf8')).toBe(saved)
 })
 
+it('lists only the named bundles without reading other bundles', async () => {
+  const { manager } = await fixture('startup')
+  const all = await manager.listBundles()
+  const manifests = vi.spyOn(operations, 'bundleManifest')
+  onTestFinished(() => { manifests.mockRestore() })
+  expect(await manager.listBundles({ names: ['extra', 'not-listed'] })).toEqual(all.filter(bundle => bundle.name === 'extra'))
+  expect(new Set(manifests.mock.calls.map(([name]) => name))).toEqual(new Set(['extra']))
+  expect(await manager.listBundles({ names: [] })).toEqual([])
+})
+
+it('lists each named bundle exactly as the full listing records it', async () => {
+  const { manager, dir } = await fixture()
+  installedFromGit(dir)
+  // A selected dependency without a bundle patch is listed as a not-bundle problem.
+  mkdirSync(join(dir, 'node_modules', 'plain'), { recursive: true })
+  writeFileSync(join(dir, 'node_modules', 'plain', 'package.json'), JSON.stringify({ name: 'plain', version: '1.0.0' }))
+  const manifest = readProfileManifest('test', dir)
+  manifest.dependencies = { ...manifest.dependencies, plain: '1.0.0' }
+  manifest.dsh = { ...manifest.dsh, profile: { ...manifest.dsh?.profile, bundles: [...manifest.dsh?.profile?.bundles ?? [], 'plain'] } }
+  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+  const all = await manager.listBundles()
+  expect(all.find(bundle => bundle.name === 'core')).toMatchObject({ readOnlyReason: 'management-required' })
+  expect(all.find(bundle => bundle.name === 'extra')).toMatchObject({ source: GIT_A, update: 'git' })
+  expect(all.find(bundle => bundle.name === 'plain')).toMatchObject({ enabled: true, error: { code: 'not-bundle' } })
+  expect(all.find(bundle => bundle.availability === 'missing' && bundle.installTarget !== undefined)).toBeDefined()
+  for (const bundle of all) expect(await manager.listBundles({ names: [bundle.name] })).toEqual([bundle])
+})
+
 it('describes each cited bundle from its full-listing record', async () => {
   const { ctx, profile, manager } = await fixture('startup')
   const all = await manager.listBundles()
@@ -3480,7 +3548,7 @@ it('describes each cited bundle from its full-listing record', async () => {
   expect(all.some(bundle => bundle.readOnlyReason !== undefined)).toBe(true)
   expect(all.some(bundle => bundle.availability === 'missing')).toBe(true)
   const id = brandString<SessionId>('cited-plugin-records')
-  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd })
+  const session: Agent['session'] = await createUnpublishedSession(await memoryFixtureContext(), { id, meta: { createdAt: 0, cwd: profile.cwd } })
   const agent = { id, ctx, session } as Agent
   for (const bundle of [...all, { name: 'not-listed' }]) {
     const cited = createUserMessage({
@@ -3524,7 +3592,7 @@ it('still enters a cited step when the profile cannot be read, describing the re
   const { ctx, dir, profile } = await fixture('startup')
   writeFileSync(join(dir, 'package.json'), '{')
   const id = brandString<SessionId>('cited-plugin-unreadable')
-  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd })
+  const session: Agent['session'] = await createUnpublishedSession(await memoryFixtureContext(), { id, meta: { createdAt: 0, cwd: profile.cwd } })
   const agent = { id, ctx, session } as Agent
   const cited = createUserMessage({
     source: { kind: 'user' },
@@ -3543,7 +3611,7 @@ it('still enters a cited step when the profile cannot be read, describing the re
 it('expands a cited installed bundle into model context before the step', async () => {
   const { ctx, dir, profile } = await fixture('startup')
   const id = brandString<SessionId>('cited-plugin')
-  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd })
+  const session: Agent['session'] = await createUnpublishedSession(await memoryFixtureContext(), { id, meta: { createdAt: 0, cwd: profile.cwd } })
   const agent = { id, ctx, session } as Agent
   const cited = createUserMessage({
     source: { kind: 'user' },

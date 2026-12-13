@@ -284,6 +284,7 @@
   "visionAndCredentials": "Account and model settings",
   "accountLoading": "Loading account settings…",
   "operationFailed": "The operation failed. Check your settings and retry",
+  "collectionsAccountRequired": "Configure your AFP account to view collections",
   "accountRequired": "Configure your AFP account to search photos",
   "accountUnavailable": "Account unavailable",
   "accountSections": "Account settings sections",

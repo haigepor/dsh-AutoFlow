@@ -19,19 +19,22 @@ for (const dedupReadMode of ['full', 'candidate']) test(`recorded keyless Sessio
     t.mock.method(Date, 'now', () => Date.UTC(2026, 9, 31, 12))
     const { Context } = await built('vendor/cordis')
     const { default: LlmRuntime, LlmAdapter, createUserMessage } = await built('packages/llm/llm')
-    const { default: SessionStore, SessionId, foldRequestHeader } = await built('packages/core/session')
+    const { SessionId } = await built('packages/core/session')
+    const { default: SessionStore } = await built('packages/core/session-store')
+    const { default: PersistedSessionData } = await built('packages/session/session-data-persisted')
+    const latestHeader = events => events.findLast(event => event.type === 'request/header').data.header
     const { default: Projection } = await built('packages/session/session-projection')
     const { default: SystemPrompt } = await built('packages/core/system-prompt')
     const { default: ToolRuntime } = await built('packages/core/tools')
-    const NativeToolExecutor = await built('packages/core/tool-executor-native')
+    const NativeToolRegistry = await built('packages/core/tool-registry-native')
     const { default: Agents } = await built('packages/core/agent')
     const { default: Loop } = await built('packages/core/agent-loop')
     const ToolTodo = await built('packages/todo/tool-todo')
     const home = await mkdtemp(join(tmpdir(), 'afp-session-')), ctx = new Context()
     t.after(async () => { await ctx.fiber.dispose(); await rm(home, { recursive: true, force: true }) })
-    for (const plugin of [LlmRuntime, SessionStore, Projection, ToolRuntime, Agents]) await ctx.plugin(plugin)
-    await ctx.plugin(NativeToolExecutor)
-    await ctx.plugin(SystemPrompt, { personaPrefix: 'AFP fixture' }); await ctx.plugin(Loop, { agents: [] })
+    for (const plugin of [LlmRuntime, SessionStore, PersistedSessionData, Projection, ToolRuntime, Agents]) await ctx.plugin(plugin)
+    await ctx.plugin(NativeToolRegistry)
+    await ctx.plugin(SystemPrompt, { personaPrefix: 'AFP fixture' }); await ctx.plugin(Loop, {})
     const todoPlugin = await ctx.plugin(ToolTodo, { allowParallelInProgress: false })
     const tasks = ['制定检索计划', '读取图片与收藏夹元数据', '保存最终选图'], jobs = []
     const latestRun = async () => ({ kind: 'run', id: JSON.parse((await jobs.at(-1).done).result).runId })
@@ -146,7 +149,7 @@ for (const dedupReadMode of ['full', 'candidate']) test(`recorded keyless Sessio
     assert.equal(visualCalls, 1)
     await tools.dispose(); await todoPlugin.dispose(); await disable(); await disableRefresh()
     const disabled = await turn('afp-disabled')
-    const offered = foldRequestHeader(enabled).tools
+    const offered = latestHeader(enabled).tools
     const search = offered.find(tool => tool.name === 'afp_photo_search')
     assert.ok(search)
     const start = offered.find(tool => tool.name === 'afp_photo_search_start')
@@ -158,7 +161,7 @@ for (const dedupReadMode of ['full', 'candidate']) test(`recorded keyless Sessio
       calls: enabled.filter(event => event.type === 'tool/call').map(event => ({ name: event.data.name, arguments: event.data.arguments })),
       results: enabled.filter(event => event.type === 'tool/result').map(event => structuredClone(event.data)),
       todoWrites: enabled.filter(event => event.type === 'todo/write').map(event => structuredClone(event.data.todos)),
-      disabledTools: (foldRequestHeader(disabled).tools ?? []).map(tool => tool.name) }
+      disabledTools: (latestHeader(disabled).tools ?? []).map(tool => tool.name) }
     assert.equal(projection.calls.length, scriptedCalls.length); assert.equal(projection.results.length, scriptedCalls.length)
     assert.equal(projection.calls[0].name, 'todo_write')
     assert.equal(projection.calls.some(call => call.name === 'create_goal'), false)

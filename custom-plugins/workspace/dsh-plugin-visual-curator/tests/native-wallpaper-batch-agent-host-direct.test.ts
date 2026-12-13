@@ -62,7 +62,7 @@ async function mountTestRuntime(directory: string, adapter: LlmAdapter) {
   await owner.plugin(Spawn)
   await owner.plugin(RemoteAccess)
   await owner.plugin(TypertGatewayService)
-  await owner.plugin(SessionController, { nativeOpen: false }).await()
+  await owner.plugin(SessionController).await()
   owner.effect(() => owner.llm.registerAdapter(['fixture'], adapter))
   const workspace = await owner.workspaceRegistry.create(directory)
   await owner.workspaceRegistry.setDefault(workspace.id)

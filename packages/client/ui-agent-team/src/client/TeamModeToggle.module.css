@@ -23,7 +23,7 @@
 }
 
 .summaryLabel:disabled { opacity: .5; cursor: default; }
-.summaryLabel:focus-visible { outline: 1px solid var(--dsw-alias-state-business-primary); }
+.summaryLabel:focus-visible { outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); }
 
 .pane {
   display: flex;

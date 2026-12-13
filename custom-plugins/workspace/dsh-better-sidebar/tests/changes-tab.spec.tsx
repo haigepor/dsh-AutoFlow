@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { act, Simulate } from 'react-dom/test-utils'
+import { act } from 'react'
 import { ChangesTab, opCountOf } from '../src/client/changes/ChangesTab.tsx'
 import { createSidebarStore } from '../src/client/state.ts'
 import { api, type GitGraphEntry, type GitStatusEntry, type GitStatusResult, type GitWorktree } from '../src/client/api.ts'
@@ -1210,7 +1210,7 @@ describe('ChangesTab bottom pane tabs', () => {
       const selected = (): (string | null)[] =>
         paneTabs(container).map(tab => tab.getAttribute('aria-selected'))
       const press = async (index: number, key: string): Promise<void> => {
-        await act(async () => { Simulate.keyDown(paneTabs(container)[index]!, { key }) })
+        await act(async () => { paneTabs(container)[index]!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) })
       }
       expect(selected()).toEqual(['true', 'false', 'false'])
       await press(0, 'ArrowRight')

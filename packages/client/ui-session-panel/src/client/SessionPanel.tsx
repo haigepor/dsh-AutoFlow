@@ -1,6 +1,9 @@
 /** Unified overview rail: task contributions, runtime sections, and environment details. */
+import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
+import { ActivitySection } from './ActivitySection.tsx'
 import {
-  useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode,
+  useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
+  type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode,
 } from 'react'
 import {
   IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconChevronRightOutlineRegular, Tooltip,
@@ -202,7 +205,8 @@ export function SessionPanel(props: SessionPanelProps): ReactNode {
  * Plugin sections remain mounted until exit finishes; lightweight indicators remain in the header and capsule.
  */
 function RootSessionPanel({
-  sessionId, useSessions, useVisibility, useSections, useProbes, createProbeRef, expand, collapse,
+  sessionId, useSessions, useVisibility, useActivityItems, watchActivityItems, useMediaQuery,
+  useContextMenu, useSections, useProbes, createProbeRef, expand, collapse,
   moveSection, renderSlot, renderFactorySlot, useProjection, t,
 }: SessionPanelProps): ReactNode {
   const probe = useId()
@@ -217,6 +221,13 @@ function RootSessionPanel({
   const expanded = useVisibility(visibility => visibility.expanded && !visibility.hidden)
   const presentation = useVisibility(visibility => presentationOf(fits, visibility))
   const sections = useSections(entries => entries)
+  const itemsByActivity = useActivityItems(bySession => bySession.get(sessionId))
+  const canHover = useMediaQuery('(hover: hover)')
+  useEffect(() => watchActivityItems(sessionId), [sessionId, watchActivityItems])
+  const [expandedSections, setExpandedSections] = useState<Readonly<Record<string, boolean>>>({})
+  const setSectionExpanded = useCallback((id: string, next: boolean): void => {
+    setExpandedSections(current => ({ ...current, [id]: next }))
+  }, [])
   const cwd = useProjection('workingDirectory')
   const initialPath = useSessions(snapshot => snapshot.byId[sessionId]?.cwd)
   const sessionTitle = useSessions(snapshot => snapshot.byId[sessionId]?.displayTitle)
@@ -349,6 +360,8 @@ function RootSessionPanel({
             {groups.map(({ name, entries }) => (
               <div className={css.surface} data-panel-group={name} key={name}>
                 {entries.map((section) => {
+                  const items = itemsByActivity?.get(section.id)
+                  if (section.kind === 'activity' && !items?.length) return null
                   const titleId = `${panelElementId(sessionId)}-${section.id}`
                   const environment = section.id === ENVIRONMENT_SECTION_ID
                   const storageKey = `dsh.sessionPanel.open:${sessionId}:${section.id}`
@@ -391,7 +404,12 @@ function RootSessionPanel({
                         </span>}
                       </div>
                       <div id={titleId + '-body'} className={css.body} hidden={!open}>
-                        {renderSlot('conversation.session.panel.section', owner, { only: section.id })}
+                        {section.kind === 'activity' && items !== undefined
+                          ? <ActivitySection activityId={section.id} sectionTitle={section.label} items={items}
+                            dismissOverlay={owner.dismissOverlay} canHover={canHover} fold={items.length > 5}
+                            expanded={expandedSections[section.id] ?? false} onExpandedChange={setSectionExpanded}
+                            renderSlot={renderSlot} useContextMenu={useContextMenu} t={t} />
+                          : renderSlot('conversation.session.panel.section', owner, { only: section.id })}
                       </div>
                     </section>
                   )

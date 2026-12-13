@@ -10,7 +10,8 @@ import { backoffDelay, nextPollDelay } from './schedule.ts'
 import type {
   AutoMergeRequest, BranchUpdateRequest, ChangeRequestActivity, ChangeRequestBrief, ChangeRequestBriefListener, ChangeRequestBriefUpdate,
   ChangeRequestDescription, ChangeRequestKey,
-  ChangeRequestKnownState, ChangeRequestListener, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestUpdate, ChangeRequestWatchOptions,
+  ChangeRequestKnownState, ChangeRequestListener, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestStateChange, ChangeRequestUpdate,
+  ChangeRequestWatchOptions,
   Config,
   ForgeCommitList, ForgeActionFailure, ForgeDescription, ForgeFailure, ForgeProvider, ForgeReadiness, ForgeRegistrationHandle,
   ForgeRepository, ForgeRerunRequest,
@@ -310,15 +311,23 @@ export class ForgeService extends Service {
   }
 
   /**
-   * Report whether a provider can reach one host with current credentials.
+   * Report whether a provider can reach one host with current credentials. A provider replaced while it is probed gives
+   * no answer; its successor is probed instead.
    * @param repository - forge family of a registered provider and the host to probe; a repository names both.
    * @param signal - cancellation for the probe.
    * @returns the provider's readiness for the host.
    * @throws when no provider serves the forge.
    */
   async readiness(repository: Pick<ForgeRepository, 'forge' | 'host'>, signal: AbortSignal): Promise<ForgeReadiness> {
-    return await this.invoke(this.registration(repository.forge), signal,
-      (provider, operation) => provider.readiness(repository.host, operation))
+    for (;;) {
+      const registration = this.registration(repository.forge)
+      try {
+        return await this.invoke(registration, signal, (provider, operation) => provider.readiness(repository.host, operation))
+      } catch (error) {
+        const successor = this.providers.get(repository.forge)
+        if (successor === undefined || successor === registration || signal.aborted) throw error
+      }
+    }
   }
 
   /**
@@ -333,6 +342,19 @@ export class ForgeService extends Service {
       (provider, operation) => provider.markReady(ref, operation))
     this.refresh(ref)
     return failure
+  }
+
+  /**
+   * Change the state of a change request, then poll it at once when it is watched.
+   * @param ref - change request served by a registered provider.
+   * @param change - the change of state to ask the host for.
+   * @param signal - cancellation of the request.
+   * @returns undefined once the host accepted the change, or why it did not; a provider that changes no state fails.
+   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   */
+  async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
+    return await this.act(ref, signal, provider => provider.changeState?.bind(provider), 'changes no state',
+      (action, operation) => action(ref, change, operation))
   }
 
   /**
@@ -393,7 +415,7 @@ export class ForgeService extends Service {
   async reviewerCandidates(
     ref: ChangeRequestRef, query: string, signal: AbortSignal,
   ): Promise<readonly ForgeReviewerCandidate[] | ForgeFailure> {
-    return await this.invoke(this.registration(ref.repository.forge), signal,
+    return await this.invoke<readonly ForgeReviewerCandidate[] | ForgeFailure>(this.registration(ref.repository.forge), signal,
       (provider, operation) => provider.reviewerCandidates === undefined || provider.requestReviews === undefined
         ? Promise.resolve({ code: 'unsupported', message: 'This provider requests no reviews' } as const)
         : provider.reviewerCandidates(ref, query, operation))
@@ -438,7 +460,7 @@ export class ForgeService extends Service {
    */
   async fetchChecks(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestSnapshot | ForgeFailure> {
     using timeout = deadline(signal, this.config.fetchTimeoutMs, 'FORGE_FETCH_TIMEOUT')
-    return await this.invoke(this.registration(ref.repository.forge), timeout.signal,
+    return await this.invoke<ChangeRequestSnapshot | ForgeFailure>(this.registration(ref.repository.forge), timeout.signal,
       (provider, operation) => provider.fetchChecks?.(ref, operation)
         ?? Promise.resolve({ code: 'unavailable', message: 'This provider does not support complete check reads' } as const))
   }
@@ -475,7 +497,7 @@ export class ForgeService extends Service {
    * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
    */
   async readReview(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure> {
-    const result = await this.invoke(this.registration(ref.repository.forge), signal,
+    const result = await this.invoke<ForgeReviewData | ForgeFailure>(this.registration(ref.repository.forge), signal,
       (provider, operation) => provider.readReview?.(ref, headSha, operation)
         ?? Promise.resolve({ code: 'unsupported', message: 'This provider does not support review reads' } as const))
     if ('code' in result) this.staleRead(ref, headSha, result.code)
@@ -565,7 +587,7 @@ export class ForgeService extends Service {
    * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
    */
   async compare(ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal): Promise<string | ForgeFailure> {
-    return await this.invoke(this.registration(ref.repository.forge), signal,
+    return await this.invoke<string | ForgeFailure>(this.registration(ref.repository.forge), signal,
       (provider, operation) => provider.commits === undefined || provider.compare === undefined
         ? Promise.resolve({ code: 'unavailable', message: 'This provider does not read commits' } as const)
         : provider.compare(ref, base, head, operation))
@@ -583,7 +605,7 @@ export class ForgeService extends Service {
    * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
    */
   async mergeBase(ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal): Promise<string | ForgeFailure> {
-    return await this.invoke(this.registration(ref.repository.forge), signal,
+    return await this.invoke<string | ForgeFailure>(this.registration(ref.repository.forge), signal,
       (provider, operation) => provider.mergeBase?.(ref, base, head, operation)
         ?? Promise.resolve({ code: 'unsupported', message: 'This provider does not name merge bases' } as const))
   }
@@ -604,9 +626,9 @@ export class ForgeService extends Service {
   }
 
   /**
-   * Read one list of open change requests that involve the signed-in user.
+   * Read the change requests of one list, in one state, that involve the signed-in user.
    * @param forge - forge family of a registered provider.
-   * @param query - host, list, repository, and limit of the read.
+   * @param query - host, list, state, order, repository, author, and limit of the read.
    * @param signal - cancellation of the read.
    * @returns the list, or why the host did not provide it; `unsupported` when the provider does not offer the host or list.
    * @throws when no provider serves `forge`, or with `signal.reason` when it aborts.
@@ -641,7 +663,7 @@ export class ForgeService extends Service {
    * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
    */
   async readDescription(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestDescription | ForgeFailure> {
-    return await this.invoke(this.registration(ref.repository.forge), signal,
+    return await this.invoke<ChangeRequestDescription | ForgeFailure>(this.registration(ref.repository.forge), signal,
       (provider, operation) => provider.readDescription?.(ref, operation)
         ?? Promise.resolve({ code: 'unsupported', message: 'This provider does not read descriptions' } as const))
   }
@@ -654,7 +676,7 @@ export class ForgeService extends Service {
    * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
    */
   async readActivity(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestActivity | ForgeFailure> {
-    return await this.invoke(this.registration(ref.repository.forge), signal,
+    return await this.invoke<ChangeRequestActivity | ForgeFailure>(this.registration(ref.repository.forge), signal,
       (provider, operation) => provider.readActivity?.(ref, operation)
         ?? Promise.resolve({ code: 'unsupported', message: 'This provider does not read activity' } as const))
   }

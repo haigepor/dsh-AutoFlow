@@ -81,6 +81,8 @@ For rc.3 synchronization, profile MCP editing uses the separate `/settings` plug
 
 ## 3. Resolve changes by behavior
 
+From rc.1, migrate consumers by service: use `dsh-session-store` for Host sessions and plugin records, `modelController.catalog()` for the model catalog and `workspace-root/change` for workspace transitions. Keep the Host store out of browser side chats. Check the Desktop Host and disabled plugins on profile creation and recovery. Test initial preset selection separately from switches between turns, and compare the Session panel and conversation clearance while opening and closing the sidebar.
+
 Review source changes before generated output. API signatures and registration lifecycles come first; appearance adjustments follow the verified behavior.
 
 1. Update every consumer when upstream changes a slot, injected service, store state or public type. Check `settingsSearch`, hero contributions and brand contributions together with their generated slot declarations.

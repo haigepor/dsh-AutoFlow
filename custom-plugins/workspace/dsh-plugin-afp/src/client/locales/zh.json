@@ -284,6 +284,7 @@
   "visionAndCredentials": "账户与模型配置",
   "accountLoading": "正在加载账户设置…",
   "operationFailed": "操作失败，请检查设置后重试",
+  "collectionsAccountRequired": "配置 AFP 账户后即可查看收藏夹",
   "accountRequired": "配置 AFP 账户后即可搜索图片",
   "accountUnavailable": "账户读取失败",
   "accountSections": "账户设置分区",

@@ -14,7 +14,8 @@ import type {
 } from '@deepseek-ai/dsh-skill-manager/types'
 import type { createSkillSettingsStore } from './store.ts'
 import type { SkillsLocaleKey } from './locales.ts'
-import type { ModelCatalog, ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {

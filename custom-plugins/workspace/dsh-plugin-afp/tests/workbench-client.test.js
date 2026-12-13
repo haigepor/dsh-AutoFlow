@@ -34,7 +34,10 @@ function harness(options = {}) {
       remoteCalls.push({ operation: input.operation, args, wait })
       return wait.promise
     },
-    listBundles: async () => ({ ok: true, value: [] }),
+    listBundles: async query => {
+      assert.deepEqual(query, { names: ['dsh-plugin-afp'] })
+      return { ok: true, value: [] }
+    },
     listPlugins: async () => ({ ok: true, value: [] }),
   }
   const fetchImpl = async (url, init) => {

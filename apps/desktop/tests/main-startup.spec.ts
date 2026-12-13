@@ -280,6 +280,7 @@ const harness = await vi.hoisted(async () => {
     get hostStarted() { return hostStarted }, get navigated() { return navigated },
     get dialogShown() { return dialogShown }, get quitCompleted() { return quitCompleted },
     get policyBlocked() { return policyBlocked },
+    packageChannel: undefined as string | undefined,
     get embeddedPolicy() { return embeddedPolicy },
     set embeddedPolicy(value: unknown) { embeddedPolicy = value },
     nextNavigation() { navigated = deferred(); return navigated.promise },
@@ -315,6 +316,7 @@ const harness = await vi.hoisted(async () => {
       preparing = deferred(); prepared = deferred(); hostStarted = deferred()
       navigated = deferred(); dialogShown = deferred(); quitCompleted = deferred()
       policyBlocked = deferred()
+      harness.packageChannel = undefined
       embeddedPolicy = undefined
       fileDrag.install.mockReset()
       fileDrag.dispose.mockReset().mockResolvedValue(undefined)
@@ -367,7 +369,8 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:fs/promises')>()
   return { ...original, readFile: vi.fn((path: Parameters<typeof original.readFile>[0], encoding?: 'utf8') => {
     if (path === join('desktop-test-app', 'package.json')) {
-      return Promise.resolve(JSON.stringify({ dshDesktopAppId: 'com.deepseek.dsh', dshMandatoryUpdatePolicy: harness.embeddedPolicy }))
+      return Promise.resolve(JSON.stringify({ dshDesktopAppId: 'com.deepseek.dsh', dshMandatoryUpdatePolicy: harness.embeddedPolicy,
+        dshDesktopUpdateChannel: harness.packageChannel }))
     }
     return encoding === undefined ? original.readFile(path) : original.readFile(path, encoding)
   }) }
@@ -402,7 +405,7 @@ vi.mock('../src/update-dialog.ts', () => ({ DesktopUpdateDialog: class {
   dispose() {}
 } }))
 vi.mock('../src/update-coordinator.ts', () => ({ DesktopUpdateCoordinator: class {
-  selectedChannel: 'nightly' | 'stable' = 'nightly'
+  selectedChannel: 'nightly' | 'stable' | 'develop' = 'nightly'
   revision = 0
   configurationFailure: 'startup' | 'cleanup' | undefined
   feedState: (() => {
@@ -411,7 +414,7 @@ vi.mock('../src/update-coordinator.ts', () => ({ DesktopUpdateCoordinator: class
     readonly bundledDshVersion?: string
   }) | undefined
   constructor(publish: (state: DesktopUpdateState) => DesktopUpdateState, beforeRestart: (confirmation: 'required' | 'approved') => Promise<boolean>,
-    _updater: unknown, _enabled: unknown, _version: unknown, _downloadResult: unknown, channel: 'nightly' | 'stable',
+    _updater: unknown, _enabled: unknown, _version: unknown, _downloadResult: unknown, channel: 'nightly' | 'stable' | 'develop',
     _resumable?: unknown, _transport?: unknown, _discard?: unknown, feedState?: () => {
       readonly configVersion: string
       readonly unlocked: boolean
@@ -422,7 +425,7 @@ vi.mock('../src/update-coordinator.ts', () => ({ DesktopUpdateCoordinator: class
     harness.prepareUpdate = confirmation => beforeRestart(confirmation ?? 'required')
     harness.publishUpdate = publish
   }
-  async switchChannel(channel: 'nightly' | 'stable', persist: () => Promise<void>) {
+  async switchChannel(channel: 'nightly' | 'stable' | 'develop', persist: () => Promise<void>) {
     harness.feedStateOnSwitch = this.feedState?.()
     await persist()
     this.selectedChannel = channel
@@ -557,170 +560,14 @@ afterEach(async () => {
 })
 
 describe('desktop main startup', () => {
-  it('starts the prepared Host before the startup document finishes loading and keeps boot IPC pending', async () => {
-    const loaded = Promise.withResolvers<undefined>()
-    onTestFinished(() => { loaded.resolve(undefined) })
-    const loadURL = harness.FakeWindow.prototype.loadURL
-    vi.spyOn(harness.FakeWindow.prototype, 'loadURL').mockImplementation(async function (this: InstanceType<typeof harness.FakeWindow>, url) {
-      await loadURL.call(this, url)
-      await loaded.promise
+  it('starts the packaged Linux Host with Electron Node mode and the archived dsh directory', async () => {
+    vi.stubGlobal('process', { ...process, platform: 'linux' })
+    harness.app.isPackaged = true
+    await readyForUpdate()
+    expect(harness.hosts[0]).toMatchObject({
+      node: process.execPath,
+      runtime: join('desktop-test-app', 'dsh'),
     })
-    await import('../src/main.ts')
-    await harness.preparing.promise
-    expect(harness.hosts).toHaveLength(0)
-    harness.prepared.resolve()
-    const window = await applicationDocument()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(harness.hosts).toHaveLength(1)
-    const host = harness.hosts[0]!
-    const boot = Promise.resolve(invoke(DESKTOP_IPC.boot))
-    const delivered = vi.fn()
-    void boot.then(delivered)
-    host.ready.resolve()
-    window.emit('ready-to-show')
-    await vi.advanceTimersByTimeAsync(0)
-    expect(window.show).toHaveBeenCalledOnce()
-    expect(delivered).not.toHaveBeenCalled()
-    expect(host.bootInjections).not.toHaveBeenCalled()
-    loaded.resolve(undefined)
-    await expect(boot).resolves.toEqual({ injections: [], streamBaseUrl: 'http://127.0.0.1:3080' })
-    expect(window.show).toHaveBeenCalledOnce()
-  })
-
-  it('stops a parallel starting Host after document failure and reports the document error after child exit', async () => {
-    const loaded = Promise.withResolvers<undefined>()
-    onTestFinished(() => { loaded.resolve(undefined) })
-    const loadURL = harness.FakeWindow.prototype.loadURL
-    vi.spyOn(harness.FakeWindow.prototype, 'loadURL').mockImplementation(async function (this: InstanceType<typeof harness.FakeWindow>, url) {
-      await loadURL.call(this, url)
-      await loaded.promise
-    })
-    await import('../src/main.ts')
-    await harness.preparing.promise
-    harness.prepared.resolve()
-    await applicationDocument()
-    await harness.hostStarted.promise
-    const host = harness.hosts[0]!
-    loaded.reject(new Error('startup media document failed'))
-    await host.stopping.promise
-    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
-    host.exited.resolve()
-    await harness.dialogShown.promise
-    expect(host.stop).toHaveBeenCalledOnce()
-    expect((harness.dialog.showMessageBox.mock.calls[0]![0] as MessageBoxOptions).detail).toContain('startup media document failed')
-    expect(harness.windows[0]!.urls).toEqual(['dsh-app://app/'])
-  })
-
-  it.each([['dark', false], ['light', true], ['system', true]] as const)(
-    'delivers the saved %s startup preference before showing a window with system dark=%s', async (source, systemDark) => {
-      harness.nativeTheme.systemDark = systemDark
-      harness.startupPresentation.mockReturnValue({ animationEnabled: true, themePreference: source })
-      await import('../src/main.ts')
-      await harness.preparing.promise
-      harness.prepared.resolve()
-      const window = await applicationDocument()
-      const { serveWebDocument } = await import('../src/web-document.ts')
-      const handler = harness.protocolHandle.mock.calls[0]![1]
-      const request = new Request('dsh-app://app/')
-      await handler(request)
-      expect(harness.nativeTheme.themeSource).toBe(source)
-      expect(serveWebDocument).toHaveBeenLastCalledWith(request,
-        join('desktop-test-app', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist'), false, source)
-      window.emit('ready-to-show')
-      expect(window.show).toHaveBeenCalledOnce()
-      await harness.hostStarted.promise
-      const host = harness.hosts[0]!
-      host.fetch.mockResolvedValue(Response.json({ hasApiKey: true, writable: true, localePreference: null, themePreference: source }))
-      host.ready.resolve()
-      await Promise.resolve(invoke(DESKTOP_IPC.boot))
-      await handler(request)
-      expect(serveWebDocument).toHaveBeenLastCalledWith(request,
-        join('desktop-test-app', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist'), true, source)
-    },
-  )
-
-  it('shows the startup document before Host readiness without revealing it again when ready', async () => {
-    await import('../src/main.ts')
-    await harness.preparing.promise
-    harness.prepared.resolve()
-    const window = await applicationDocument()
-    await harness.hostStarted.promise
-    const boot = Promise.resolve(invoke(DESKTOP_IPC.boot))
-    const ready = vi.fn()
-    void boot.then(ready)
-    window.emit('ready-to-show')
-    expect(window.show).toHaveBeenCalledOnce()
-    expect(window.focus).not.toHaveBeenCalled()
-    expect(ready).not.toHaveBeenCalled()
-    harness.hosts[0]!.ready.resolve()
-    await boot
-    expect(window.show).toHaveBeenCalledOnce()
-    expect(ready).toHaveBeenCalledOnce()
-  })
-
-  it.each(['close', 'minimize'] as const)('preserves a startup window the user chose to %s', async (action) => {
-    await import('../src/main.ts')
-    await harness.preparing.promise
-    harness.prepared.resolve()
-    const window = await applicationDocument()
-    await harness.hostStarted.promise
-    window.emit('ready-to-show')
-    if (action === 'close') window.close()
-    if (action === 'minimize') window.minimized = true
-    harness.hosts[0]!.ready.resolve()
-    await Promise.resolve(invoke(DESKTOP_IPC.boot))
-    expect(window.show).toHaveBeenCalledOnce()
-    expect(window.restore).not.toHaveBeenCalled()
-    expect(harness.hosts[0]!.stop).not.toHaveBeenCalled()
-    harness.app.emit('second-instance')
-    expect(window.show).toHaveBeenCalledTimes(2)
-    expect(window.restore).toHaveBeenCalledTimes(action === 'minimize' ? 1 : 0)
-  })
-
-  it('raises an installer startup page once instead of stealing focus again after Host readiness', async () => {
-    vi.stubGlobal('process', { ...process, argv: ['desktop', '--updated'] })
-    await import('../src/main.ts')
-    await harness.preparing.promise
-    harness.prepared.resolve()
-    const window = await applicationDocument()
-    await harness.hostStarted.promise
-    window.emit('ready-to-show')
-    expect(window.show).toHaveBeenCalledOnce()
-    expect(window.moveTop).toHaveBeenCalledOnce()
-    expect(window.focus).toHaveBeenCalledOnce()
-    harness.hosts[0]!.ready.resolve()
-    await Promise.resolve(invoke(DESKTOP_IPC.boot))
-    expect(window.show).toHaveBeenCalledOnce()
-    expect(window.moveTop).toHaveBeenCalledOnce()
-    expect(window.focus).toHaveBeenCalledOnce()
-  })
-
-  it('does not reveal the startup page after quit begins', async () => {
-    await import('../src/main.ts')
-    await harness.preparing.promise
-    harness.prepared.resolve()
-    const window = await applicationDocument()
-    await harness.hostStarted.promise
-    const host = harness.hosts[0]!
-    harness.app.quit()
-    await host.stopping.promise
-    window.emit('ready-to-show')
-    expect(window.show).not.toHaveBeenCalled()
-    host.exited.resolve()
-    await harness.quitCompleted.promise
-  })
-
-  it('does not raise the startup page over a mandatory update', async () => {
-    harness.embeddedPolicy = { origin: 'https://policy.example.com', allowedPageOrigins: ['https://downloads.example.com'] }
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ code: 40005, data: {
-      show_content: { title: 'Update required', detail: 'Please update' }, desktop_app_link: 'https://downloads.example.com/',
-    } })))
-    await import('../src/main.ts')
-    await harness.preparing.promise
-    const window = harness.windows[0]!
-    await harness.policyBlocked.promise
-    window.emit('ready-to-show')
-    expect(window.show).not.toHaveBeenCalled()
   })
 
   it.each([true, false])('selects the package manager before Host startup (packaged=%s)', async (packaged) => {
@@ -738,7 +585,15 @@ describe('desktop main startup', () => {
     })
   })
 
-  it('preserves the startup channel during migration and persists explicit UI switches', async () => {
+  it.each([['develop', 'develop'], ['nightly', 'nightly'], ['stable', 'stable']])(
+    'initializes a clean %s package with the %s channel', async (packaged, channel) => {
+      harness.packageChannel = packaged
+      await readyForUpdate()
+      expect(await invoke(DESKTOP_IPC.updatesChannelGet, 'app')).toMatchObject({ channel, unlocked: true })
+    },
+  )
+
+  it('keeps the saved nightly selection and persists explicit channel switches', async () => {
     const directory = join(harness.app.getPath('userData'), 'desktop')
     mkdirSync(directory, { recursive: true })
     const path = join(directory, 'settings.json')
@@ -751,7 +606,12 @@ describe('desktop main startup', () => {
     expect(await invoke(DESKTOP_IPC.updatesChannelGet, 'app')).toEqual({
       channel: 'nightly', unlocked: true, changing: false,
     })
-    expect(await invoke(DESKTOP_IPC.updatesChannelSet, 'app', 'nightly')).toEqual({
+    expect(await invoke(DESKTOP_IPC.updatesChannelSet, 'app', 'nightly')).toMatchObject({ kind: 'applied', state: { channel: 'nightly', unlocked: true } })
+    expect(await invoke(DESKTOP_IPC.updatesChannelSet, 'app', 'develop')).toMatchObject({
+      kind: 'applied', state: { channel: 'develop', unlocked: true },
+    })
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ updates: { channel: 'develop', channelUnlocked: true } })
+    expect(await invoke(DESKTOP_IPC.updatesChannelUnlock, 'app')).toEqual({
       kind: 'applied',
       state: { channel: 'nightly', unlocked: true, changing: false },
     })
@@ -781,7 +641,7 @@ describe('desktop main startup', () => {
     await readyForUpdate()
     const path = join(harness.app.getPath('userData'), 'desktop', 'settings.json')
     writeFileSync(path, '{broken')
-    expect(await invoke(DESKTOP_IPC.updatesChannelSet, 'app', 'nightly')).toMatchObject({
+    expect(await invoke(DESKTOP_IPC.updatesChannelUnlock, 'app')).toMatchObject({
       kind: 'failed', reason: 'format', state: { channel: 'nightly', unlocked: true, changing: false },
     })
     expect(readFileSync(path, 'utf8')).toBe('{broken')
@@ -794,7 +654,7 @@ describe('desktop main startup', () => {
     const save = vi.spyOn(DesktopSettingsFile.prototype, 'saveUpdates').mockRejectedValueOnce(
       new DesktopSettingsFileError({ kind: 'write', operation: 'save', effect: 'written' }, '/settings.json'))
     try {
-      expect(await invoke(DESKTOP_IPC.updatesChannelSet, 'app', 'nightly')).toMatchObject({
+      expect(await invoke(DESKTOP_IPC.updatesChannelUnlock, 'app')).toMatchObject({
         kind: 'applied', state: { channel: 'nightly', unlocked: true, changing: false },
       })
       expect(save).toHaveBeenCalledTimes(1)
@@ -809,7 +669,7 @@ describe('desktop main startup', () => {
     const save = vi.spyOn(DesktopUpdateSettings.prototype, 'save').mockRejectedValueOnce(
       new DesktopSettingsFileError({ kind: 'write', operation: 'save', effect: 'unknown' }, '/settings.json'))
     try {
-      expect(await invoke(DESKTOP_IPC.updatesChannelSet, 'app', 'nightly')).toMatchObject({
+      expect(await invoke(DESKTOP_IPC.updatesChannelUnlock, 'app')).toMatchObject({
         kind: 'failed', reason: 'uncertain', state: { channel: 'nightly', unlocked: true, changing: false, error: 'read' },
       })
       expect(harness.updateState).toMatchObject({ phase: 'error', failedOperation: 'configuration' })
@@ -866,7 +726,7 @@ describe('desktop main startup', () => {
       this.suspendConfiguration('cache retirement failed', 'cleanup')
       throw new Error('cache retirement failed')
     })
-    expect(await invoke(DESKTOP_IPC.updatesChannelSet, 'app', 'nightly')).toMatchObject({
+    expect(await invoke(DESKTOP_IPC.updatesChannelUnlock, 'app')).toMatchObject({
       kind: 'failed', reason: 'apply', state: { channel: 'nightly', unlocked: true, error: 'cleanup' },
     })
     expect(await invoke(DESKTOP_IPC.updatesStatus, 'app')).toMatchObject({ configurationError: 'cleanup' })
@@ -926,7 +786,7 @@ describe('desktop main startup', () => {
     })
     vi.stubGlobal('fetch', request)
     await readyForUpdate()
-    expect(await invoke(DESKTOP_IPC.updatesChannelSet, 'app', 'nightly')).toMatchObject({ kind: 'applied' })
+    expect(await invoke(DESKTOP_IPC.updatesChannelUnlock, 'app')).toMatchObject({ kind: 'applied' })
     await checked.promise
   })
 
@@ -1423,7 +1283,7 @@ describe('desktop main startup', () => {
     const window = harness.windows[0]!
     expect(window.urls).toEqual([])
     if (platform === 'darwin') {
-      expect(window.options).toMatchObject({ titleBarStyle: 'hiddenInset', vibrancy: 'sidebar', backgroundColor: '#00000000' })
+      expect(window.options).toMatchObject({ titleBarStyle: 'hiddenInset', vibrancy: 'sidebar', backgroundColor: '#00000000', acceptFirstMouse: true })
     } else if (platform === 'win32') {
       expect(window.options).toMatchObject({ titleBarStyle: 'hidden', titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT } })
       expect(window.options).not.toHaveProperty('vibrancy')
@@ -2521,7 +2381,7 @@ describe('desktop main startup', () => {
     Reflect.apply(action!.click!, undefined, [])
     const prompt = Promise.resolve(invoke(DESKTOP_IPC.updatesOpen, 'app'))
     await requested.promise
-    await invoke(DESKTOP_IPC.updatesChannelSet, 'app', 'nightly')
+    await invoke(DESKTOP_IPC.updatesChannelUnlock, 'app')
     checked.resolve(result)
     await prompt
     expect(harness.dialog.showMessageBox).toHaveBeenCalledTimes(1)

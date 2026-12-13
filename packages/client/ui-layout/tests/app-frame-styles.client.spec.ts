@@ -1,4 +1,4 @@
-/** macOS sidebar column material in windowed and fullscreen states. */
+/** macOS sidebar column material in windowed and fullscreen states, and the open drawer's transform. */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -35,7 +35,7 @@ describe('AppFrame.module.css', () => {
     const material = rule(column, 'background:')
     expect(material).toContain('--dsh-sidebar-fullscreen-fill: transparent;')
     expect(material).toContain(`background: ${fillLayer}, linear-gradient(`)
-    expect(material).toContain('var(--dsw-specific-sidebar-tint);')
+    expect(material).toContain('color-mix(in srgb, color-mix(in srgb, var(--dsw-specific-sidebar-fill) 97%, var(--dsw-alias-sidebar-wash-accent)) 40%, transparent);')
     expect(rule(fullscreen)).toBe('--dsh-sidebar-fullscreen-fill: var(--dsw-specific-sidebar-fill);')
     expect(rule('.sidebarCol')).toContain('background: var(--dsw-specific-sidebar-fill);')
   })
@@ -56,5 +56,9 @@ describe('AppFrame.module.css', () => {
 
   it('switches the fill immediately when reduced motion is requested', () => {
     expect(atRule('@media (prefers-reduced-motion: reduce)').replace(/\s+/g, ' ')).toContain(`${column} { transition: none; }`)
+  })
+
+  it('leaves the open drawer untransformed so fixed descendants escape its clip', () => {
+    expect(rule('.frame[data-sidebar-drawer] .sidebarCol', 'transform:')).toContain('transform: none;')
   })
 })

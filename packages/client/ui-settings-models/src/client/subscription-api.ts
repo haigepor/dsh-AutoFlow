@@ -226,7 +226,7 @@ export function createSubscriptionOperations(ctx: Context): SubscriptionOperatio
   return {
     availability: async (signal) => {
       signal.throwIfAborted()
-      const result = await ctx.remote.pluginManager.listBundles(); signal.throwIfAborted()
+      const result = await ctx.remote.pluginManager.listBundles({ names: [name] }); signal.throwIfAborted()
       if (!result.ok) throw new SubscriptionFailure('UNAVAILABLE')
       const bundle = result.value.find(bundle => bundle.name === name)
       return bundle === undefined || bundle.availability === 'missing' ? 'missing' : bundle.enabled ? 'active' : 'disabled'

@@ -17,7 +17,8 @@ import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { type GenerateOptions, type Message } from '@deepseek-ai/dsh-llm'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
-import { appendPluginRecord, type SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools'
 
 /** Model-facing tool carrying one turn's guess at the user's next message. */

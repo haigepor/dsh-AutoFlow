@@ -49,6 +49,28 @@ test('gallery placeholders append inside the same responsive grid and retain pho
   assert.equal(placeholder.props['aria-hidden'], 'true')
 })
 
+test('collections guide an unconfigured account to settings and keep retry for configured accounts', () => {
+  const store = createAfpClientStore({})
+  const gallery = createWorkbenchGallery(baseReact, UI, key => key, store)
+  const CollectionsPage = createCollectionsPage(baseReact, UI, key => key, store, gallery)
+  const snapshot = store.getSnapshot()
+  const regions = { ...snapshot.regions, collections: { data: null, error: 'failure', loading: false } }
+  let opened = false
+  const render = credentials => CollectionsPage({
+    state: { ...snapshot, regions, account: { credentials } },
+    onAccount() { opened = true }, onTasks() {},
+  })
+  const panel = render({})
+  assert.match(textOf(panel), /collectionsAccountRequired/)
+  nodes(panel, node => node.type === UI.Button && textOf(node) === 'openAccountSettings')[0].props.onClick()
+  assert.equal(opened, true)
+  const configured = { configured: true }
+  for (const credentials of [undefined, { accessTokenRef: configured }, { usernameRef: configured, passwordRef: configured }]) {
+    assert.match(textOf(render(credentials)), /regionReadFailed/)
+  }
+  store.dispose()
+})
+
 test('collection pagination retry keeps its scroll content and calls load-more', () => {
   const store = createAfpClientStore({}), calls = []
   store.openCollection = id => calls.push(['first', id])

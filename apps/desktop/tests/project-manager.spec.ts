@@ -4,8 +4,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveDesktopPaths } from '../src/paths.ts'
-import { DesktopProjectManager } from '../src/project-manager.ts'
-import { loadProfileDirectory, readProfileManifest, readProfilePlugins } from '@deepseek-ai/dsh-app-boot'
+import { createPluginProfile, DesktopProjectManager } from '../src/project-manager.ts'
+import { loadProfileDirectory, readProfileManifest, writeProfileManifest, readProfilePlugins } from '@deepseek-ai/dsh-app-boot'
 import { runtimeFixture, writePackage } from './runtime-fixture.ts'
 
 const roots: string[] = []
@@ -155,9 +155,9 @@ describe('desktop external plugin profile', () => {
     }
     expect(manifest.dsh.profile.bundles).toEqual([
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp',
-      'dsh-plugin-visual-curator',
+      'dsh-plugin-visual-curator', 'dsh-plugin-next-prompt',
       'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater',
-      'dsh-boot-animation',
+      'dsh-boot-animation', '@deepseek-ai/dsh-desktop-host',
     ])
     expect(manifest.dependencies).toEqual({})
   })
@@ -178,16 +178,18 @@ describe('desktop external plugin profile', () => {
     await manager.applyRelease()
     expect(readFileSync(join(manager.paths.profile, 'package.git-default.backup.json'), 'utf8')).toBe(before)
     expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).toEqual([
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp',
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp', '@deepseek-ai/dsh-desktop-host',
     ])
     expect(readFileSync(patchPath, 'utf8')).toBe(patch)
     await manager.applyRelease()
     expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).toEqual([
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp',
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp', '@deepseek-ai/dsh-desktop-host',
     ])
     writeFileSync(path, before, 'utf8')
     await manager.applyRelease()
-    expect(readFileSync(path, 'utf8')).toBe(before)
+    expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).toEqual([
+      ...manifest.dsh.profile.bundles, '@deepseek-ai/dsh-desktop-host',
+    ])
     expect(readFileSync(join(manager.paths.profile, 'package.git-default.backup.json'), 'utf8')).toBe(before)
   })
 
@@ -210,6 +212,7 @@ describe('desktop external plugin profile', () => {
     const patch = '- id: dsh-boot-animation\n  disabled: true\n'
     writeFileSync(patchPath, patch, 'utf8')
     await manager.applyRelease()
+    manifest.dsh.profile.bundles.push('@deepseek-ai/dsh-desktop-host')
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(manifest)
     expect(readFileSync(patchPath, 'utf8')).toBe(patch)
   })
@@ -224,7 +227,7 @@ describe('desktop external plugin profile', () => {
     await manager.applyRelease()
     const path = join(manager.paths.profile, 'package.json')
     const manifest = JSON.parse(readFileSync(path, 'utf8')) as { dsh: { profile: { bundles: string[] } } }
-    manifest.dsh.profile.bundles = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-plugin-afp', ...selected]
+    manifest.dsh.profile.bundles = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-plugin-afp', ...selected, '@deepseek-ai/dsh-desktop-host']
     const before = JSON.stringify(manifest)
     writeFileSync(path, before, 'utf8')
     const patchPath = join(manager.paths.profile, 'cordis.patch.yml')
@@ -261,8 +264,8 @@ describe('desktop external plugin profile', () => {
     await manager.applyRelease()
     const restored = JSON.parse(readFileSync(path, 'utf8')) as typeof manifest
     expect(restored.dsh.profile.bundles).toEqual([
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp', 'dsh-plugin-visual-curator',
-      'dsh-boot-animation',
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp', 'dsh-plugin-visual-curator', 'dsh-plugin-next-prompt',
+      'dsh-boot-animation', '@deepseek-ai/dsh-desktop-host',
     ])
     for (const name of sidebars) {
       expect(restored.dependencies[name]).toBe('1.0.0')
@@ -576,4 +579,17 @@ describe('desktop link-backend projections', () => {
     expect(lstatSync(join(profile, 'node_modules', 'bridge'), { throwIfNoEntry: false })).toBeUndefined()
     expect(existsSync(join(target, 'package.json'))).toBe(true)
   })
+})
+
+
+it('adds the Desktop bundle to an existing profile before third-party overrides only once', () => {
+  const root = temporaryRoot()
+  createPluginProfile(root)
+  const manifest = readProfileManifest('test', root)
+  writeProfileManifest(root, { ...manifest, dsh: { profile: { bundles: ['@deepseek-ai/dsh-web-app', 'third-party'] } } })
+  createPluginProfile(root)
+  createPluginProfile(root)
+  expect(readProfileManifest('test', root).dsh?.profile?.bundles).toEqual([
+    '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-host', 'third-party',
+  ])
 })

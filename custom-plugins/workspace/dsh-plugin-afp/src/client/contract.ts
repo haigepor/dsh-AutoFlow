@@ -214,6 +214,17 @@ export interface AfpAccount {
   references?: Record<string, string>
 }
 
+/**
+ * Whether the account has a token or a complete sign-in pair.
+ * @param account - account configuration returned by the host.
+ * @returns True when either credential method is configured.
+ */
+export function hasAfpCredentials(account: AfpAccount | null): boolean {
+  const credentials = account?.credentials
+  return Boolean(credentials?.accessTokenRef?.configured
+    || (credentials?.usernameRef?.configured && credentials.passwordRef?.configured))
+}
+
 export interface AfpUserProfile {
   firstName?: string
   lastName?: string

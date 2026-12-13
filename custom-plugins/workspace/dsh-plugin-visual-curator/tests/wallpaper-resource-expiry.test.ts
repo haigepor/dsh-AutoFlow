@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import { type SessionId, SessionStore } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { z } from 'zod'
 import { serviceFixture } from './helpers/service-fixture.ts'
 import { assetSchema, imageVersionSchema, runSchema, type CuratorRecord } from '../src/shared/model.ts'
@@ -72,8 +74,11 @@ test('single-item wallpaper reads retain full counts and history while paging on
 })
 
 test('a fresh wallpaper HTTP read replaces expired Session URLs without extending their original grant', async context => {
-  const f = await serviceFixture(undefined, { sessionGrantTtlMs: 100 }), sessions = new SessionStore(new Context()), sessionId = brandString<SessionId>('wallpaper-expiry-session')
-  sessions.create(sessionId, { meta: { cwd: f.root } }); f.host.sessions.get = id => sessions.get(id)
+  const f = await serviceFixture(undefined, { sessionGrantTtlMs: 100 }), runtime = new Context(), sessionId = brandString<SessionId>('wallpaper-expiry-session')
+  context.after(() => runtime.fiber.dispose())
+  await runtime.plugin(SessionStore)
+  await runtime.plugin(MemorySessionDataService)
+  await createLiveSession(runtime, { id: sessionId, meta: { cwd: f.root } }); f.host.sessions.get = id => runtime.sessions.get(id)
   try {
     await f.service.initialize()
     const imported = importedRecords(f.profileId, f.actor, await f.files.importBytes(f.http.image, 'image/png'), { kind: 'local-import', description: 'source.png' })
@@ -113,7 +118,7 @@ test('a fresh wallpaper HTTP read replaces expired Session URLs without extendin
     assert.equal(bare.status, 403)
     assert.equal(z.object({ code: z.string() }).parse(await bare.json()).code, 'owner-denied')
     const otherSession = brandString<SessionId>('other-wallpaper-session')
-    sessions.create(otherSession, { meta: { cwd: f.root } })
+    await createLiveSession(runtime, { id: otherSession, meta: { cwd: f.root } })
     const otherGrant = z.object({ sessionToken: z.string() }).parse(await f.action('session-open', { sessionId: otherSession }))
     deniedUrl.searchParams.set('sessionToken', otherGrant.sessionToken)
     const foreign = await f.service.resource(new Request(deniedUrl))

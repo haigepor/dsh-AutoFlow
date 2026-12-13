@@ -170,10 +170,10 @@ const pendingSnapshots = new Map<string, string>()
  *  fence, so the plugin installs the same seam itself. */
 
 /** The host model catalog service's structural face (dsh-api-session-controller
- *  is not a plugin peer; only `modelCatalog()` is read, and its shape is
+ *  is not a plugin peer; only `catalog()` is read, and its shape is
  *  mirrored by {@link SidechatModelCatalog}). */
 interface SidebarModelCatalogService {
-  modelCatalog(): Promise<unknown>
+  catalog(): Promise<unknown>
 }
 
 /** The host LLM service's structural face: the same call-config resolution the
@@ -551,12 +551,12 @@ async function normalizeSelection(
  *  deployment without it (headless, older host) degrades to
  *  `available: false`. */
 async function modelCatalogOf(ctx: Context): Promise<SidechatModelCatalog> {
-  const service = ctx.get('sessionController') as SidebarModelCatalogService | undefined
-  if (service?.modelCatalog === undefined) {
+  const service = ctx.get('modelController') as SidebarModelCatalogService | undefined
+  if (service?.catalog === undefined) {
     return { available: false, groups: [], failures: [] }
   }
   try {
-    const catalog = await service.modelCatalog() as {
+    const catalog = await service.catalog() as {
       default?: SidechatModelSelection
       groups?: SidechatModelCatalog['groups']
       failures?: SidechatModelCatalog['failures']
@@ -623,23 +623,23 @@ export function buildSidechatApi(ctx: Context, live?: AssistantLiveBuffer): Side
       // one is deterministically rendered as a 'corrupt' diagnostic. The
       // SubagentView filters the 'Side: ' label out, so the topology UI
       // stays noise-free; the row only serves enumeration correctness.
-      const descriptor = snapshotSubagentDescriptor({
-        mode: 'continuable',
-        provider: 'sidechat',
-        label,
+      // The sidebar keeps the route for cold resume when truncation cuts the parent's selection.
+      const descriptor = {
+        ...snapshotSubagentDescriptor({ mode: 'continuable', provider: 'sidechat', label }),
         ...(routeProvider === undefined ? {} : { agentProvider: routeProvider }),
         ...(routeModel === undefined ? {} : { agentModel: routeModel }),
-      })
+      }
       // A truncated inheritance can end before the parent's last directory
       // change. Header cwd alone cannot win: the host projection replays seed
-      // working-directory/change events over it. Stamp the committed directory
+      // workspace-root/change events over it. Stamp the committed directory
       // at the seed boundary, using the host-owned event rather than refolding
       // its history or asking set() to enqueue a synthetic user notice.
+      const executionHost = workingDirectory?.host(parentSession)
       const directorySeed: SeedEvent[] = workingDirectory === undefined ? [] : [{
-        type: 'working-directory/change',
+        type: 'workspace-root/change',
         seq: inheritance.seed.length,
         time: Date.now(),
-        data: { cwd: parentCwd },
+        data: { cwd: parentCwd, ...(executionHost === undefined ? {} : { host: executionHost }) },
       }]
       const descriptorEvent: SeedEvent = {
         type: 'subagent/descriptor',

@@ -849,6 +849,7 @@ export interface SidebarContextShape {
   workingDirectory: {
     readonly defaultDirectory?: string
     get(session: { header: SidebarSessionHeader }): string
+    host(session: { header: SidebarSessionHeader }): { readonly id: string; readonly cwd: string } | undefined
   }
   /** Native host request admission and client transport recovery. */
   connection: SidebarConnectionService

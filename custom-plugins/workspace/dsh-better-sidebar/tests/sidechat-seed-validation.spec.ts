@@ -1,7 +1,8 @@
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { fromAny } from '@total-typescript/shoehorn'
 /**
  * Seed-validator integration test: the seed built by {@link buildSidechatInheritance}
- * must be accepted by the REAL dsh-session validator (`Session.create`).
+ * must be accepted by the REAL dsh-session validator (`createUnpublishedSession`).
  *
  * Regression: the seed copy originally stripped the event envelope's
  * `surfaceOp` marker, and the real validator rejects surface-eligible events
@@ -11,7 +12,8 @@ import { fromAny } from '@total-typescript/shoehorn'
  * not a mock, so the class of bug cannot silently return.
  */
 import { describe, expect, it } from 'vitest'
-import { Session, SessionLogOffset, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { seededSession } from './session-fixture.ts'
+import { type Session, SessionLogOffset, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { Context } from '@deepseek-ai/cordis'
@@ -79,12 +81,12 @@ const pendingMessage = (id: string, kind: string, text: string) => ({
 })
 
 /** The shape the routes pass since the marker fix: isSeeded + inheritedEventCount. */
-const forkMarkedSession = (id: string, seed: readonly SidebarSessionEvent[]): Session =>
-  Session.create(
+const forkMarkedSession = (id: string, seed: readonly SidebarSessionEvent[], ctx?: Context): Promise<Session> =>
+  seededSession(
     id as SessionId,
     seed as never,
     { version: SESSION_FORMAT_VERSION, id: id as SessionId, createdAt: Date.now(), isSeeded: true },
-    SessionLogOffset(seed.length),
+    SessionLogOffset(seed.length), ctx,
   )
 
 /** Real loop order: inbox insert → turn/start → claim deletion → step/start
@@ -136,12 +138,12 @@ function parentLog(): SidebarSessionEvent[] {
 }
 
 describe('sidechat seed against the real dsh-session validator', () => {
-  it('accepts a seed with a completed turn + pending user message + synthetically closed open turn', () => {
+  it('accepts a seed with a completed turn + pending user message + synthetically closed open turn', async () => {
     const { seed, snapshot } = buildSidechatInheritance(parentLog())
     expect(snapshot).toBeNull()
     // The REAL validator: this throws when an envelope field was stripped
     // (the reported regression) or the turn balance is off.
-    const child = Session.create('session-validator-test' as SessionId, seed as never)
+    const child = await seededSession('session-validator-test' as SessionId, seed as never)
     const types = child.snapshotEvents().map(event => event.type)
     expect(types).toEqual([
       'user/message', 'turn/start', 'step/start', 'assistant/message', 'step/end', 'turn/end',
@@ -153,7 +155,7 @@ describe('sidechat seed against the real dsh-session validator', () => {
     expect(turnEnd?.data).toEqual({ turn: 2, reason: { kind: 'interrupted' } })
   })
 
-  it('accepts a dangling-tool-call fallback seed (cut before the open turn)', () => {
+  it('accepts a dangling-tool-call fallback seed (cut before the open turn)', async () => {
     const log = [
       ...parentLog().slice(0, 7),
       ev('turn/start', 7, { turn: 2 }),
@@ -162,11 +164,11 @@ describe('sidechat seed against the real dsh-session validator', () => {
     ]
     const { seed, snapshot } = buildSidechatInheritance(log)
     expect(snapshot).not.toBeNull()
-    const child = Session.create('session-validator-fallback' as SessionId, seed as never)
+    const child = await seededSession('session-validator-fallback' as SessionId, seed as never)
     expect(child.snapshotEvents().map(event => event.type).at(-1)).toBe('session/end-seed')
   })
 
-  it('refuses the retired 0.1.6 tool-result wrapper (why every fixture uses the tool-role message)', () => {
+  it('refuses the retired 0.1.6 tool-result wrapper (why every fixture uses the tool-role message)', async () => {
     const legacy = [
       ev('user/message', 0, userMessage('q')),
       ev('turn/start', 1, { turn: 1 }),
@@ -177,7 +179,7 @@ describe('sidechat seed against the real dsh-session validator', () => {
     ]
     // Session format v4 made tool results first-class role-'tool' messages;
     // a seed still carrying the wrapper cannot be adopted at all.
-    expect(() => Session.create('session-validator-legacy' as SessionId, legacy as never))
+    await expect(seededSession('session-validator-legacy' as SessionId, legacy as never)).rejects
       .toThrow(/message must have role "tool"/)
   })
 
@@ -200,24 +202,22 @@ describe('sidechat seed against the real dsh-session validator', () => {
     expect(snapshot).toContain('Result: legacy ok')
   })
 
-  it('accepts the durable subagent descriptor the routes append to the seed', () => {
+  it('accepts the durable subagent descriptor the routes append to the seed', async () => {
     // Regression guard for the catalog-corrupt fix: a cold thread WITHOUT a
     // descriptor renders as a 'corrupt' diagnostic in the host subagents.list.
     // The descriptor is a log-only event appended INSIDE the seed (before the
     // end-seed marker); the real validator must accept the combined seed.
     const { seed } = buildSidechatInheritance(parentLog())
-    const descriptor = snapshotSubagentDescriptor({
-      mode: 'continuable',
-      provider: 'sidechat',
-      label: 'Side: test',
+    const descriptor = {
+      ...snapshotSubagentDescriptor({ mode: 'continuable', provider: 'sidechat', label: 'Side: test' }),
       agentProvider: 'test',
       agentModel: 'model-x',
-    })
+    }
     const withDescriptor = [
       ...seed,
       { type: 'subagent/descriptor', seq: seed.length, time: Date.now(), data: descriptor },
     ]
-    const child = Session.create('session-validator-descriptor' as SessionId, withDescriptor as never)
+    const child = await seededSession('session-validator-descriptor' as SessionId, withDescriptor as never)
     const types = child.snapshotEvents().map(event => event.type)
     expect(types.at(-2)).toBe('subagent/descriptor')
     expect(types.at(-1)).toBe('session/end-seed')
@@ -257,30 +257,30 @@ describe('sidechat seed fork markers vs the reconstructed inbox', () => {
     return { nextTurn: state['next-turn'].length, nextStep: state['next-step'].length }
   }
 
-  it('inherits the parent\'s UNCLAIMED next-step tool context without the fork markers (root cause)', () => {
+  it('inherits the parent\'s UNCLAIMED next-step tool context without the fork markers (root cause)', async () => {
     // Parent mid-turn (user queue empty): the bash tool returned and spliced
     // its follow-up context into next-step; the next step boundary has not
     // claimed it yet. The reported long-context scenario.
     const { seed } = buildSidechatInheritance(midTurnLog())
     // OLD call shape (seed only): the whole seed counts as own events and the
     // phantom context is inherited as pending input.
-    const unmarked = Session.create('session-inbox-unmarked' as SessionId, seed as never)
+    const unmarked = await seededSession('session-inbox-unmarked' as SessionId, seed as never)
     expect(unmarked.ownEvents().length).toBe(seed.length + 1)
     expect(inboxOver(unmarked)).toEqual({ nextTurn: 0, nextStep: 1 })
   })
 
-  it('inherits the parent\'s QUEUED follow-up (next-turn) without the fork markers', () => {
+  it('inherits the parent\'s QUEUED follow-up (next-turn) without the fork markers', async () => {
     const queued = pendingMessage('m-queued', 'user', 'queued second message')
     const log: SidebarSessionEvent[] = [
       ...completedTurnLog(),
       ev('agent/inbox/spliced', 8, { target: 'next-turn', start: 0, inserted: [queued] }),
     ]
     const { seed } = buildSidechatInheritance(log)
-    const unmarked = Session.create('session-inbox-unmarked-turn' as SessionId, seed as never)
+    const unmarked = await seededSession('session-inbox-unmarked-turn' as SessionId, seed as never)
     expect(inboxOver(unmarked)).toEqual({ nextTurn: 1, nextStep: 0 })
   })
 
-  it('the fork-marker pair (isSeeded + inheritedEventCount) empties the ownEvents()-based fold', () => {
+  it('the fork-marker pair (isSeeded + inheritedEventCount) empties the ownEvents()-based fold', async () => {
     // Same mid-turn log as the root-cause case, plus the descriptor the
     // routes append — exactly what sidechat.start passes to agents.create.
     // NOTE: this pins the marker pair's ownEvents() cut only — necessary but
@@ -296,7 +296,7 @@ describe('sidechat seed fork markers vs the reconstructed inbox', () => {
         data: snapshotSubagentDescriptor({ mode: 'continuable', provider: 'sidechat', label: 'Side: test' }),
       }),
     ]
-    const marked = forkMarkedSession('session-inbox-marked', withDescriptor)
+    const marked = await forkMarkedSession('session-inbox-marked', withDescriptor)
     // Only the end-seed marker is own; the transcript cut is unchanged.
     expect(marked.ownEvents().map(event => event.type)).toEqual(['session/end-seed'])
     expect(marked.snapshotEvents().map(event => event.type).at(-1)).toBe('session/end-seed')
@@ -344,13 +344,11 @@ describe('sidechat seed vs the REAL projection registry (the runtime inbox path)
   }
 
   /** One registry wired the way the live host wires it (root context). */
-  const registry = (): SessionProjectionRegistry => {
-    const reg = new SessionProjectionRegistry(new Context())
-    reg.register(inboxDefinition as never)
-    return reg
-  }
-
-  const buildMarkedChild = (): Session => {
+  const buildMarkedChild = async () => {
+    const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    const reg = await ctx.sessionProjections.register(inboxDefinition as never)
     // Mid-turn parent log with BOTH unclaimed shapes: the tool-result
     // context in next-step (seq 15) and a follow-up queued while running in
     // next-turn (seq 16) — the reported long-conversation scenario.
@@ -368,11 +366,13 @@ describe('sidechat seed vs the REAL projection registry (the runtime inbox path)
         data: snapshotSubagentDescriptor({ mode: 'continuable', provider: 'sidechat', label: 'Side: test' }),
       }),
     ]
-    return forkMarkedSession('session-inbox-registry', withDescriptor)
+    const child = await forkMarkedSession('session-inbox-registry', withDescriptor, ctx)
+    return { reg, child }
   }
 
-  it('the fork-marker pair ALONE leaves the phantom input live in the runtime inbox (the rc.2 projection hole)', () => {
-    const state = registry().stateOf(buildMarkedChild(), 'inbox') as { 'next-turn': unknown[]; 'next-step': unknown[] }
+  it('the fork-marker pair ALONE leaves the phantom input live in the runtime inbox (the rc.2 projection hole)', async () => {
+    const { reg, child } = await buildMarkedChild()
+    const state = reg.stateOf(child) as { 'next-turn': unknown[]; 'next-step': unknown[] }
     // The markers cut ownEvents() but the registry folds the FULL log, so
     // the parent's unclaimed next-step context AND queued follow-up are the
     // child's live pending input — exactly what the route's post-create
@@ -383,15 +383,14 @@ describe('sidechat seed vs the REAL projection registry (the runtime inbox path)
     expect(state['next-turn']).toHaveLength(1)
   })
 
-  it('the route\'s post-create clear() empties the runtime inbox durably', () => {
-    const reg = registry()
-    const child = buildMarkedChild()
+  it('the route\'s post-create clear() empties the runtime inbox durably', async () => {
+    const { reg, child } = await buildMarkedChild()
     // ReactLoopInbox.clear() logs one compensating splice per non-empty
     // list, next-step first, removedCount = the current length.
-    const before = reg.stateOf(child, 'inbox') as { 'next-turn': unknown[]; 'next-step': unknown[] }
+    const before = reg.stateOf(child) as { 'next-turn': unknown[]; 'next-step': unknown[] }
     child.append('agent/inbox/spliced', { target: 'next-step', start: 0, removedCount: before['next-step'].length, inserted: [] })
     child.append('agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: before['next-turn'].length, inserted: [] })
-    const after = reg.stateOf(child, 'inbox') as { 'next-turn': unknown[]; 'next-step': unknown[] }
+    const after = reg.stateOf(child) as { 'next-turn': unknown[]; 'next-step': unknown[] }
     expect(after['next-step']).toHaveLength(0)
     expect(after['next-turn']).toHaveLength(0)
     // The compensations are the child's OWN events (after the end-seed

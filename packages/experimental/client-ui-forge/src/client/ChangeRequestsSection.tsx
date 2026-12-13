@@ -1,3 +1,4 @@
+import { toolMissingText } from './forge-tools.ts'
 /** Session panel section listing the Session's change requests, and its title control. */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -12,7 +13,7 @@ import type { ForgeReadiness, MergeRequest } from '@deepseek-ai/dsh-experimental
 import type { PanelDetailsProps } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 // Type-only: the `useMediaQuery` standard prop merge.
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
-import type { ForgePanelState } from '../types.ts'
+import type { ForgePanelChangeRequest, ForgePanelState } from '../types.ts'
 import { ChangeRequestCard, type ChangeRequestActions } from './ChangeRequestCard.tsx'
 import type { createChangeRequestsSectionStore } from './change-requests-store.ts'
 import type { NS } from './locales.ts'
@@ -91,13 +92,15 @@ const FOLD_LIMIT = 3
 /** Sign-in the repository's host still needs before its change requests show. */
 interface SignInNeed {
   readonly host: string
+  /** Forge family of the host's provider, whose tool a failed check may ask to install. */
+  readonly forge: string
   readonly readiness: ForgeReadiness
 }
 
 function signInNeedOf(state: ForgePanelState): SignInNeed | null {
   const { repository, readiness } = state
   if (repository === null || readiness === null || readiness.state === 'ready') return null
-  return { host: repository.host, readiness }
+  return { host: repository.host, forge: repository.forge, readiness }
 }
 
 /** Keep the full provider command selectable and out of the narrow status row. */
@@ -109,22 +112,32 @@ function SignInRow({ need, refresh, copyText, openGithubCli, t }: {
   readonly t: Translate
 }): ReactNode {
   const [checking, setChecking] = useState(false)
-  const retry = async (): Promise<void> => {
+  const retry = useCallback(async (): Promise<void> => {
     setChecking(true)
     try {
       await refresh()
     } finally {
       setChecking(false)
     }
-  }
+  }, [refresh])
   const [open, setOpen] = useState(false)
   const [details, setDetails] = useState(false)
   const { host, readiness } = need
-  const unavailable = readiness.state === 'unavailable'
+  const unavailable = readiness.state === 'unavailable' || readiness.state === 'tool-missing'
   const command = unavailable ? undefined : readiness.signIn?.command
   const label = t(unavailable ? 'signin.unavailable' : 'signin.title', { host })
-  const detail = command ?? readiness.message
+  const detail = readiness.state === 'tool-missing'
+    ? toolMissingText(t, need.forge, readiness.message ?? '') : command ?? readiness.message
   const view = t(command ? 'signin.view' : 'reason.show')
+  const closeMenu = useCallback(() => { setOpen(false) }, [])
+  const closeDetails = useCallback(() => { setDetails(false) }, [])
+  const copyCommand = useCallback(() => { if (command) copyText(command) }, [command, copyText])
+  const selectAction = useCallback((id: string) => {
+    setOpen(false)
+    if (id === 'view') setDetails(true)
+    if (id === 'settings') openGithubCli()
+    if (id === 'retry' && !checking) void retry()
+  }, [openGithubCli, checking, retry])
   const primary = t(command ? 'signin.copy' : 'signin.manage')
   const row = useRef<HTMLDivElement>(null)
   const action = useRef<HTMLSpanElement>(null)
@@ -163,7 +176,7 @@ function SignInRow({ need, refresh, copyText, openGithubCli, t }: {
         </Tooltip>
       </span>
       <span data-row-part="menu">
-        <Menu open={open} onClose={() => { setOpen(false) }} portal align="end" autoFocus
+        <Menu open={open} onClose={closeMenu} portal align="end" autoFocus
           anchor={<button type="button" aria-label={t('reviewPage.more')} aria-haspopup="menu" aria-expanded={open}
             onClick={() => { setOpen(!open) }}><IconEllipsisOutlineRegular size={16} /></button>}
           items={[
@@ -171,21 +184,43 @@ function SignInRow({ need, refresh, copyText, openGithubCli, t }: {
             ...command ? [{ id: 'settings', label: t('signin.manage') }] : [],
             { id: 'retry', label: t('retry'), disabled: checking },
           ]}
-          onSelect={(id) => {
-            setOpen(false)
-            if (id === 'view') setDetails(true)
-            if (id === 'settings') openGithubCli()
-            if (id === 'retry' && !checking) void retry()
-          }}
+          onSelect={selectAction}
         />
       </span>
       {details && detail && (
-        <Modal open title={view} closeLabel={t('review.close')} onClose={() => { setDetails(false) }}>
+        <Modal open title={view} closeLabel={t('review.close')} onClose={closeDetails}>
           <p className={css.signinCommand}>{detail}</p>
-          {command && <Button onClick={() => { copyText(command) }}>{primary}</Button>}
+          {command && <Button onClick={copyCommand}>{primary}</Button>}
         </Modal>
       )}
     </div>
+  )
+}
+
+/** One change request card, whose toggle records the reader's choice in the section's store. */
+function CardRow({ entry, expanded, now, actions, locale, coarsePointer, store, t }: {
+  readonly entry: ForgePanelChangeRequest
+  readonly expanded: boolean
+  readonly now: number
+  readonly actions: ChangeRequestActions
+  readonly locale: string
+  readonly coarsePointer: boolean
+  readonly store: ChangeRequestsSectionProps['actions']
+  readonly t: Translate
+}) {
+  const url = entry.url
+  const onToggle = useCallback((): void => { store.toggled(url, !expanded) }, [expanded, store, url])
+  return (
+    <ChangeRequestCard
+      entry={entry}
+      expanded={expanded}
+      onToggle={onToggle}
+      now={now}
+      actions={actions}
+      locale={locale}
+      coarsePointer={coarsePointer}
+      t={t}
+    />
   )
 }
 
@@ -231,7 +266,6 @@ export function ChangeRequestsSection({
   }
   const defaults = defaultExpanded(state.changeRequests)
   const expanded = (url: string): boolean => chosen[url] ?? defaults.has(url)
-  const toggle = (url: string): void => { store.toggled(url, !expanded(url)) }
   const now = Date.now()
   const foldable = state.changeRequests.length > FOLD_LIMIT + 1
   const shown = foldable && !unfolded ? state.changeRequests.slice(0, FOLD_LIMIT) : state.changeRequests
@@ -246,15 +280,15 @@ export function ChangeRequestsSection({
         <HoverCardGroup>
           <ul className={css.list}>
             {shown.map(entry => (
-              <ChangeRequestCard
+              <CardRow
                 key={entry.url}
                 entry={entry}
                 expanded={expanded(entry.url)}
-                onToggle={() => { toggle(entry.url) }}
                 now={now}
                 actions={actions}
                 locale={locale}
                 coarsePointer={coarsePointer}
+                store={store}
                 t={t}
               />
             ))}
@@ -282,7 +316,7 @@ export function ChangeRequestsActions({ usePanel, t }: ChangeRequestsActionsProp
   const signIn = signInNeedOf(state)
   const count = state.changeRequests.length
   const issues = state.changeRequests.filter(needsAttention).length
-  const alert = signIn ? t(signIn.readiness.state === 'unavailable' ? 'signin.readFailed' : 'hosts.state.unauthenticated')
+  const alert = signIn ? t(signIn.readiness.state !== 'unauthenticated' ? 'signin.readFailed' : 'hosts.state.unauthenticated')
     : issues ? t('header.alerts', { count: issues }) : null
   if (!alert) return count > 0 ? <span className={css.count}>{count}</span> : null
   return <>

@@ -11,7 +11,9 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { resolveRetryPolicy, type ReasoningEffortId, type GenerateOptions, type LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
 import type { AttachmentId, ImageAttachmentRef, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { NativeVisionProvider } from '../src/host/native-vision.ts'
-import { type SessionId, SessionStore } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import { CuratorAgentOperations, type AgentOperationKind, type HumanApprovalReceipt } from '../src/host/agent-operations.ts'
@@ -1068,9 +1070,12 @@ test('built-in previews redirect to remote links through owner access and reject
       assert.equal((await response.arrayBuffer()).byteLength, 0)
     }
   }
-  const sessions = new SessionStore(new Context()), sessionId = brandString<SessionId>('builtin-sample-session')
-  sessions.create(sessionId, { meta: { cwd: f.root } })
-  f.host.sessions.get = id => sessions.get(id)
+  const runtime = new Context(), sessionId = brandString<SessionId>('builtin-sample-session')
+  t.after(() => runtime.fiber.dispose())
+  await runtime.plugin(SessionStore)
+  await runtime.plugin(MemorySessionDataService)
+  await createLiveSession(runtime, { id: sessionId, meta: { cwd: f.root } })
+  f.host.sessions.get = id => runtime.sessions.get(id)
   const { sessionToken } = z.object({ sessionToken: z.string() }).parse(await f.action('session-open', { sessionId }))
   for (const extra of ['', '&preview=thumbnail']) {
     const denied = await f.service.resource(new Request(`${url}&sessionToken=${encodeURIComponent(sessionToken)}${extra}`))

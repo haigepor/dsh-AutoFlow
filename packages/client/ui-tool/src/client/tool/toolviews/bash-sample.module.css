@@ -220,8 +220,8 @@
 .root:hover .summary:not(.errorSummary):not(.stoppedSummary) {
   color: var(--dsw-alias-label-primary);
 }
-}
 
 .root:hover .title,
 .root:hover .summary { color: var(--dsw-alias-label-secondary); }
+}
 .root[data-state="error"] .title { color: var(--dsw-alias-state-error-primary); }

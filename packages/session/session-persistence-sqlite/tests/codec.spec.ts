@@ -14,7 +14,7 @@ describe('SQLite header decoding', () => {
     expect(decodeHeader(parent)).toEqual(parent)
     const side = { ...header, isSeeded: true, origin: 'side' as const, delegationDepth: 0 }
     expect(decodeHeader(side)).toEqual(side)
-    const rewind = { ...header, isSeeded: true, origin: 'rewind' as const, delegationDepth: 0 }
+    const rewind = { ...header, isSeeded: true, parentSession: brandString<SessionId>('source'), origin: 'rewind' as const, delegationDepth: 0 }
     expect(decodeHeader(rewind)).toEqual(rewind)
   })
 

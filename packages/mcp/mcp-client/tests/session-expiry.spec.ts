@@ -1,3 +1,4 @@
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 /** Real SDK recovery after a Streamable HTTP server stops accepting the session it issued. */
 
 import { expect, it, onTestFinished } from 'vitest'
@@ -16,6 +17,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 it('sends the call that meets an expired session again after reconnecting', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

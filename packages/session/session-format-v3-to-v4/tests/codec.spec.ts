@@ -35,13 +35,13 @@ describe('V4 framing and restoration', () => {
     expect(restoreReleasedV4Artifact(artifact, types)).toBe(artifact)
   })
 
-  it('round trips the V4 side origin without admitting it to the released V2 codec', () => {
-    const side = { ...header, origin: 'side' as const }
-    const physical = releasedV4SessionFormatCodec.encodeHeader(side, 0)
-    expect(physical).toEqual({ type: 'session', ...side })
-    expect(releasedV4SessionFormatCodec.decodeHeader(physical)).toEqual(side)
-    expect(releasedV4SessionFormatCodec.createDecoder(physical, 'strict').header).toEqual(side)
-    expect(sessionFormatCatalog.readHeader(physical)).toMatchObject({ status: 'current', header: side })
+  it.each(['side', 'rewind'] as const)('round trips the V4 %s origin without admitting it to the released V2 codec', (origin) => {
+    const header4 = { ...header, origin }
+    const physical = releasedV4SessionFormatCodec.encodeHeader(header4, 0)
+    expect(physical).toEqual({ type: 'session', ...header4 })
+    expect(releasedV4SessionFormatCodec.decodeHeader(physical)).toEqual(header4)
+    expect(releasedV4SessionFormatCodec.createDecoder(physical, 'strict').header).toEqual(header4)
+    expect(sessionFormatCatalog.readHeader(physical)).toMatchObject({ status: 'current', header: header4 })
     expect(() => releasedV2SessionFormatCodec.decodeHeader({ ...physical, version: 2 })).toThrow('origin must be "subagent"')
   })
 

@@ -1,7 +1,8 @@
 /** One-shot commit-message generation through the Session's selected model, with exact request logging. */
 import type { Context } from '@deepseek-ai/cordis'
 import { BlockAssembler, type LlmCallConfig } from '@deepseek-ai/dsh-llm'
-import { appendPluginRecord, type Session } from '@deepseek-ai/dsh-session'
+import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
+import type { Session } from '@deepseek-ai/dsh-session'
 import { deadline } from '@deepseek-ai/dsh-timeout'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { ForgeDiffFile } from './types.ts'

@@ -1,7 +1,7 @@
 /** Stable process container; display policy changes visibility, never member parents. */
 import { memo, useCallback, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import {
-  IconCheckCircleOutlineRegular, IconWarningOutlineRegular, IconClockOutlineRegular, IconAgentPresetOutlineRegular,
+  IconCheckCircleOutlineRegular, IconWarningOutlineRegular, IconClockOutlineRegular, IconAgentsOutlineRegular,
   IconApiOutlineRegular, IconBrowseOutlineRegular, IconChevronDownOutlineRegular,
   IconChevronRightOutlineRegular, IconCodeOutlineRegular, IconContextInjectionOutlineRegular, IconEditOutlineRegular,
   IconGlobeOutlineRegular, IconPlanOutlineRegular, IconQuestionOutlineRegular, IconSearchOutlineRegular, IconSparkleRegular,
@@ -51,7 +51,7 @@ const PROCESS_ICONS: Record<ProcessTitleActivity, ReactNode> = {
   code: <IconCodeOutlineRegular size={14} />,
   webSearch: <IconGlobeOutlineRegular />,
   webFetch: <IconBrowseOutlineRegular size={14} />,
-  subagents: <IconAgentPresetOutlineRegular size={14} />,
+  subagents: <IconAgentsOutlineRegular size={14} />,
   plan: <IconPlanOutlineRegular />,
   questions: <IconQuestionOutlineRegular />,
   tools: <IconSparkleRegular size={14} />,

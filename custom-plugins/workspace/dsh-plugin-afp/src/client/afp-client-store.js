@@ -79,7 +79,7 @@ export function createAfpClientStore(ctx, options = {}) {
   async function reload() {
     if (poll) return poll
     const sequence = ++reloadSequence
-    const request = Promise.all([call('status'), ctx.remote.pluginManager.listBundles(), ctx.remote.pluginManager.listPlugins()]).then(([status, bundles, plugins]) => {
+    const request = Promise.all([call('status'), ctx.remote.pluginManager.listBundles({ names: [NAME] }), ctx.remote.pluginManager.listPlugins()]).then(([status, bundles, plugins]) => {
       if (!bundles.ok) throw new Error(bundles.error.message)
       if (!plugins.ok) throw new Error(plugins.error.message)
       const bundle = bundles.value.find(bundle => bundle.name === NAME)
@@ -697,7 +697,7 @@ export function createAfpClientStore(ctx, options = {}) {
       if (state.saving.includes(id)) return featureQueue
       publish({ saving: [...state.saving, id], pendingTargets: { ...state.pendingTargets, [id]: enabled }, error: '' })
       featureQueue = featureQueue.then(async () => {
-        const bundles = await ctx.remote.pluginManager.listBundles()
+        const bundles = await ctx.remote.pluginManager.listBundles({ names: [NAME] })
         if (!bundles.ok) throw new Error(bundles.error.message)
         const features = bundles.value.find(bundle => bundle.name === NAME)?.features ?? []
         const ids = features.filter(feature => feature.id === id ? enabled : feature.enabled).map(feature => feature.id)

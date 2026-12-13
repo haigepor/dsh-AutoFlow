@@ -64,7 +64,7 @@ afterEach(() => {
 /** Render one window (plus an optional anchor) and return its controls. */
 function renderWindow(props: {
   anchor?: HTMLElement | null
-  bodyRef?: RefObject<HTMLDivElement>
+  bodyRef?: RefObject<HTMLDivElement | null>
   footer?: boolean
   actions?: boolean
 } = {}) {

@@ -123,7 +123,7 @@ describe('localDiffSummary and localDiffFile', () => {
     await git(repo, 'add', 'pkg-a/index.ts', 'pkg-b/index.ts')
 
     const ctx = await context(repo)
-    const session = plainSession(repo)
+    const session = await plainSession(repo)
     const scope: ForgeLocalScope = { kind: 'branch', base: null, commits: null }
     const highBudget = await localDiff(ctx, BASE_CONFIG, session, repo, fork, scope, LAYERS, signal)
 
@@ -166,7 +166,7 @@ describe('localDiffSummary and localDiffFile', () => {
     await git(repo, 'add', 'huge.txt', 'small.txt')
 
     const ctx = await context(repo)
-    const session = plainSession(repo)
+    const session = await plainSession(repo)
     const scope: ForgeLocalScope = { kind: 'uncommitted' }
     const smallConfig: DiffConfig = { ...BASE_CONFIG, maxDiffBytes: 2_500 }
 
@@ -196,7 +196,7 @@ describe('localDiffSummary and localDiffFile', () => {
     for (let i = 0; i < 4; i++) await writeFile(join(repo, `u${i}.txt`), `u${i}\n`)
 
     const ctx = await context(repo)
-    const session = plainSession(repo)
+    const session = await plainSession(repo)
     const scope: ForgeLocalScope = { kind: 'uncommitted' }
 
     const omitted = await localDiffSummary(ctx, { ...BASE_CONFIG, maxUntrackedFiles: 2 }, session, repo, null, scope, null, signal)
@@ -242,7 +242,7 @@ describe('localDiffSummary and localDiffFile', () => {
     expect(fileA.kind).toBe('file')
 
     // Cross-session read returns stale.
-    const otherSession = plainSession(repo)
+    const otherSession = await plainSession(repo)
     expect(await opened.ctx.forgePanel.localDiffFile(otherSession, first.snapshotId, entryA.entryId, signal))
       .toEqual({ kind: 'stale' })
 

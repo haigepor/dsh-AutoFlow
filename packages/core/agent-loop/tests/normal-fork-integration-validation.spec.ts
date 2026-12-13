@@ -1,3 +1,4 @@
+import { brandString } from '@deepseek-ai/dsh-brand'
 /** Fork creation stores the supplied seed without reading the parent through persistence. */
 import { Context } from '@deepseek-ai/cordis'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -5,28 +6,29 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { Session, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
-import { buildForkSeed } from '@deepseek-ai/dsh-session/fork'
+import { SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { buildForkSeed } from '@deepseek-ai/dsh-session'
 import * as persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { brandString } from '@deepseek-ai/dsh-brand'
+import { createDetachedSession, createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 async function fixture(cold: boolean) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-fork-load-cancel-'))
   const ctx = new Context()
   onTestFinished(async () => { try { await ctx.fiber.dispose() } finally { await rm(root, { recursive: true, force: true }) } })
   await mountAgentLoopTestDependencies(ctx)
+  // A cold parent is a log the mounted provider builds in memory before the backend mounts; it is then stored as a closed record.
+  const detached = cold ? await createDetachedSession(ctx, { id: brandString<SessionId>('parent') }) : undefined
   await ctx.plugin(persistence, { root, compression: 'none' })
-  await ctx.plugin(AgentLoop, { agents: [] })
-  const parent = cold ? Session.create(brandString<SessionId>('parent')) : ctx.sessions.create(brandString<SessionId>('parent'))
-  const writer = await ctx.sessionPersistence.create(parent.header)
+  await ctx.plugin(AgentLoop, {})
+  const parent = detached ?? await createLiveSession(ctx, { id: brandString<SessionId>('parent') })
   parent.append('turn/start', { turn: 1 })
   parent.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
   if (cold) {
+    const writer = await ctx.sessionPersistence.create(parent.header)
     await writer.append(parent.snapshotEvents())
     await writer.close()
   } else {
-    await writer.flush()
+    await ctx.sessions.flush(parent)
   }
   const seed = buildForkSeed(parent.snapshotEvents(), SessionSeq(1))
   const options = {
@@ -72,8 +74,8 @@ it('creates a fork from the supplied history when no persistence backend is moun
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
-  const parent = Session.create(brandString<SessionId>('parent'))
+  await ctx.plugin(AgentLoop, {})
+  const parent = await createDetachedSession(ctx, { id: brandString<SessionId>('parent') })
   const detach = ctx.sessions.enter(parent)
   ctx.sessions.announce(parent)
   parent.append('turn/start', { turn: 1 })

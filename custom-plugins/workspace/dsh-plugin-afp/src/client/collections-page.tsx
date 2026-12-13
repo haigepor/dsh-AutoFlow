@@ -6,7 +6,7 @@ import { createAfpDownloadDialog } from './afp-download-dialog.js'
 import { createSelectField } from './select-field.tsx'
 import { createInspectorPane, createInspectorWidthHook } from './inspector-pane.tsx'
 import type { AfpGalleryComponents } from './gallery.tsx'
-import type { AfpCollection, AfpState, AfpStore, AfpText } from './contract.ts'
+import { hasAfpCredentials, type AfpCollection, type AfpState, type AfpStore, type AfpText } from './contract.ts'
 
 /** @param React Shared React runtime. @param ui Shared primitives. @param t Locale lookup. @param store Shared AFP store. @param gallery Shared gallery surfaces. @returns Collections page component. */
 export function createCollectionsPage(
@@ -128,6 +128,7 @@ export function createCollectionsPage(
 
   return function CollectionsPage({ state, onAccount, onTasks }: { state: AfpState; onAccount: () => void; onTasks: () => void }) {
     const list = state.regions.collections
+    const accountMissing = state.account?.credentials !== undefined && !hasAfpCredentials(state.account)
     const page = state.regions.collection
     const collections = list.data?.items ?? []
     const namedCollections = collections.filter(item => item.name?.trim())
@@ -255,7 +256,10 @@ export function createCollectionsPage(
             </div>
           </header>
 
-          {list.error ? <div role="alert" className="afp-notice afp-row">
+          {list.error && accountMissing && !list.data ? <div className="afp-empty">
+            <p>{t('collectionsAccountRequired')}</p>
+            <Button variant="outline" size="sm" onClick={onAccount}>{t('openAccountSettings')}</Button>
+          </div> : list.error ? <div role="alert" className="afp-notice afp-row">
             <span>{t('regionReadFailed')}</span>
             <Button variant="ghost" size="sm" onClick={() => { void store.loadCollections() }}>{t('retry')}</Button>
           </div> : null}

@@ -35,7 +35,8 @@ const DSH_PACKAGE = '@deepseek-ai/dsh'
 const CORE_BUILD_PACKAGE = '@deepseek-ai/dsh-subprocess-local'
 const WEB_PROFILE = PROFILE_TEMPLATES.web as ProfileTemplate
 // 恢复后保留核心应用，但不能重新装载可能导致启动失败的侧栏及其更新器。
-const RECOVERY_BUNDLES = WEB_PROFILE.bundles.filter(name =>
+const DESKTOP_BUNDLES = [...WEB_PROFILE.bundles, DESKTOP_HOST_PACKAGE]
+const RECOVERY_BUNDLES = DESKTOP_BUNDLES.filter(name =>
   name !== 'dsh-better-sidebar' && name !== 'dsh-plugin-better-sidebar-updater')
 const WORKSPACE_SETTINGS = 'nodeLinker: hoisted\nautoInstallPeers: false\n'
 function writeJson(path: string, value: unknown): void {
@@ -170,7 +171,7 @@ export function createRuntimeProjectMetadata(projectDir: string, release: Deskto
     private: true,
     version: '0.0.0',
     dependencies: desktopCorePackageOverrides(packageSet),
-    dsh: { profile: { bundles: [...WEB_PROFILE.bundles] } },
+    dsh: { profile: { bundles: [...DESKTOP_BUNDLES] } },
   }
   writeJson(join(projectDir, 'package.json'), manifest)
   writeFileSync(
@@ -195,7 +196,7 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
       [DSH_PACKAGE]: release.version,
       [DESKTOP_HOST_PACKAGE]: release.version,
     },
-    dsh: { profile: { bundles: [...WEB_PROFILE.bundles] } },
+    dsh: { profile: { bundles: [...DESKTOP_BUNDLES] } },
   }
   writeJson(join(projectDir, 'package.json'), manifest)
   writeFileSync(join(projectDir, 'pnpm-workspace.yaml'), workspaceFile(), { mode: 0o600 })
@@ -206,7 +207,7 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
  * @param projectDir - external Desktop profile directory.
  */
 export function createPluginProfile(projectDir: string): void {
-  initProfile(projectDir, WEB_PROFILE.bundles)
+  initProfile(projectDir, DESKTOP_BUNDLES)
   const manifest = readProfileManifest('dsh', projectDir)
   const bundles = manifest.dsh?.profile?.bundles ?? []
   const gitBackup = join(projectDir, 'package.git-default.backup.json')
@@ -217,16 +218,22 @@ export function createPluginProfile(projectDir: string): void {
   const addGit = initializeGit && bundles.includes('@deepseek-ai/dsh-web-app')
     && !bundles.includes('@deepseek-ai/dsh-experimental-forge-bundle')
   const retireDesktop = bundles.includes('@deepseek-ai/dsh-desktop-app')
-  if (!addGit && !retireDesktop) return
+  const addHost = !bundles.includes(DESKTOP_HOST_PACKAGE)
+  if (!addGit && !retireDesktop && !addHost) return
   // 桌面载体由独立 Host 提供；只移除已退役条目，保留用户插件、禁用状态和原始备份。
   const backup = join(projectDir, 'package.desktop-app.backup.json')
   if (retireDesktop && !existsSync(backup)) {
     writeFileSync(backup, readFileSync(join(projectDir, 'package.json')), { flag: 'wx', mode: 0o600 })
   }
-  writeProfileBundles(projectDir, manifest, bundles.flatMap((name) => {
+  const next = bundles.flatMap((name) => {
     // Forge supplies the standalone bundle's worktree rows; selecting both duplicates their services.
     if (name === '@deepseek-ai/dsh-desktop-app' || addGit && name === '@deepseek-ai/dsh-experimental-tool-worktree') return []
     return addGit && name === '@deepseek-ai/dsh-web-app'
       ? [name, '@deepseek-ai/dsh-experimental-forge-bundle'] : [name]
-  }))
+  })
+  if (addHost) {
+    const index = next.findLastIndex(name => WEB_PROFILE.bundles.includes(name)) + 1
+    next.splice(index, 0, DESKTOP_HOST_PACKAGE)
+  }
+  writeProfileBundles(projectDir, manifest, next)
 }

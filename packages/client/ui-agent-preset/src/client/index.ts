@@ -34,6 +34,9 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { AgentPresetLabel } from './AgentPresetLabel.tsx'
 import { CreatePluginMenuItem } from './CreatePluginMenuItem.tsx'
 import type { AgentPresetLabelInjected } from './AgentPresetLabel.tsx'
+import { AgentPresetComposerSeat } from './AgentPresetComposerSeat.tsx'
+import type { AgentPresetComposerSeatInjected } from './AgentPresetComposerSeat.tsx'
+import { createComposerNoticeStore, createComposerNoticeYieldStore } from './composer-notice-store.ts'
 import { AgentPresetSeat } from './AgentPresetSeat.tsx'
 import type { AgentPresetSeatInjected } from './AgentPresetSeat.tsx'
 import { AgentPresetSection } from './AgentPresetSection.tsx'
@@ -61,6 +64,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
+export type { AgentPresetComposerSeatInjected, AgentPresetComposerSeatProps } from './AgentPresetComposerSeat.tsx'
 export type { AgentPresetLabelInjected, AgentPresetLabelProps } from './AgentPresetLabel.tsx'
 export type { AgentPresetSeatInjected, AgentPresetSeatProps } from './AgentPresetSeat.tsx'
 export type { AgentPresetSectionInjected, AgentPresetSectionProps } from './AgentPresetSection.tsx'
@@ -75,7 +79,7 @@ export const inject = [
 ]
 
 /**
- * Mount the roster surfaces: hero chip, session-header label, settings section.
+ * Mount the roster surfaces: hero chip, composer chip, session-header label, settings section.
  * @param ctx - the browser plugin context.
  */
 export function apply(ctx: ClientContext): void {
@@ -129,7 +133,7 @@ export function apply(ctx: ClientContext): void {
         if (!isCurrent()) throw unavailable()
         // Another waiter may have claimed the seat after whenSettled resolved.
         if (seat.store.getSnapshot().busy) continue
-        const result = await seat.select(preset)
+        const result = await seat.select(preset, true)
         if (result.kind === 'refused') throw new Error(result.reason)
         if (result.kind === 'staged') throw unavailable()
         return
@@ -137,6 +141,8 @@ export function apply(ctx: ClientContext): void {
     },
   })
   const section = new AgentPresetSectionController(ctx)
+  const composerNoticeDismissed = createComposerNoticeStore()
+  const composerNoticeYielded = createComposerNoticeYieldStore()
   // Turning Developer tools off clears the shared stage before any apply can compose it.
   const developerTools = ctx.configForms.developerTools.enabled
   ctx.effect(() => developerTools.subscribe(() => {
@@ -222,7 +228,7 @@ export function apply(ctx: ClientContext): void {
           const from = analyticsMode(state.current)
           const to = analyticsMode(id)
           const enabled = toolsSettings.getSnapshot().value?.enabled
-          const outcome = await seat.select(id)
+          const outcome = await seat.select(id, true)
           // A bound pick counts once the Host applies it; an unbound pick counts when staged for the next Session.
           const accepted = outcome.kind === 'applied' || (outcome.kind === 'staged' && sessionId === undefined)
           if (accepted && from !== undefined && to !== undefined && to !== 'other' && from !== to && enabled !== undefined) {
@@ -234,6 +240,19 @@ export function apply(ctx: ClientContext): void {
         },
         dismissRefusal: (error) => { seat.dismissRefusal(error) },
         introduced: () => { seat.introduced() },
+      }
+    }
+
+    const composerSeatInjected = (sessionId: SessionId): AgentPresetComposerSeatInjected => {
+      const seat = seatInjected(sessionId)
+      return {
+        ...seat,
+        hooks: { ...seat.hooks, composerNoticeDismissed, composerNoticeYielded },
+        dismissComposerNotice: () => { composerNoticeDismissed.set(true) },
+        yieldComposerNotice: () => {
+          const yielded = composerNoticeYielded.getSnapshot()
+          if (!yielded.includes(sessionId)) composerNoticeYielded.set([...yielded, sessionId])
+        },
       }
     }
 
@@ -254,6 +273,12 @@ export function apply(ctx: ClientContext): void {
         locale: 'settings.agentPreset',
         inject: seatInjected,
       }, AgentPresetSeat)
+      const composerChip = scope.slots.register({
+        name: 'conversation.input.left',
+        id: 'agent-preset',
+        locale: 'settings.agentPreset',
+        inject: composerSeatInjected,
+      }, AgentPresetComposerSeat)
       const label = scope.slots.register({
         name: 'conversation.session.header.actions',
         id: 'agent-preset',
@@ -265,9 +290,10 @@ export function apply(ctx: ClientContext): void {
       return () => {
         creatorDraft = undefined
         chip()
+        composerChip()
         label()
       }
-    }, 'ui-agent-preset: new-session chip and header label')
+    }, 'ui-agent-preset: preset chips and header label')
 
     scope.slots.inject('plugins.add.actions', () => scope.slots.register({
       name: 'plugins.add.actions',

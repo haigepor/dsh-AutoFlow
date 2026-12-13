@@ -1,8 +1,9 @@
 /** The composer shares the per-session catalog and selection writer with /model. */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type CSSProperties, type KeyboardEvent } from 'react'
 import clsx from 'clsx'
-import type { ModelReasoningEffort, ModelSelection, ModelServiceTier } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ModelReasoningEffort, ModelServiceTier } from '@deepseek-ai/dsh-api-settings-controller/types'
 import {
   IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular, IconCloseFillRegular,
   IconDataOutlineRegular, IconSearchOutlineRegular, IconWarningOutlineRegular, MenuSurface, StateDot, Tag, Toast, Tooltip,
@@ -57,6 +58,7 @@ export function ModelSelect({ locked, optionsLocked, available, directory, load,
     ? stored.filter((value): value is string => typeof value === 'string') : []), [stored])
   const lastActionRef = useRef<'load' | 'select'>('load')
   const [toast, setToast] = useState<{ seq: number; text: string } | null>(null)
+  const dismissToast = useCallback(() => { setToast(null) }, [])
   const toastSeq = useRef(0)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
@@ -111,6 +113,8 @@ export function ModelSelect({ locked, optionsLocked, available, directory, load,
       default: return effort.name
     }
   }
+  const ownRoute = currentChoice?.group.id === 'deepseek-official' || currentChoice?.group.id === 'deepseek-account'
+  const efforts = reasoning?.efforts.filter(level => level.id !== 'off' || !ownRoute || reasoning.defaultEffort === 'off')
   const currentLevel = reasoning?.efforts.find(level => level.id === effectiveEffort)
   const effortLabel = currentChoice === undefined ? undefined : reasoning === undefined
     ? state.retainedEffort
@@ -481,7 +485,7 @@ export function ModelSelect({ locked, optionsLocked, available, directory, load,
                 </div>
                 <div className={clsx(css.levels, 'scrollable')} data-options="effort">
                   <div role="radiogroup" aria-label={t('menu.effort')}>
-                    {reasoning?.efforts.map((level) => {
+                    {efforts?.map((level) => {
                       const checked = effectiveEffort === level.id
                       return <button type="button" role="radio" key={level.id} aria-checked={checked}
                         disabled={disabled} className={css.level} title={level.description}
@@ -491,10 +495,10 @@ export function ModelSelect({ locked, optionsLocked, available, directory, load,
                         <span>{levelName(level)}</span>
                         {!checked && pending?.reasoningEffort === level.id ? <StateDot state="ongoing" />
                           : checked ? <IconCheckOutlineRegular size={14} />
-                            : level.id === reasoning.defaultEffort && <small>{t('menu.default')}</small>}
+                            : level.id === reasoning?.defaultEffort && <small>{t('menu.default')}</small>}
                       </button>
                     })}
-                    {!reasoning?.efforts.length && <div className={css.empty}>{t('empty.efforts')}</div>}
+                    {!efforts?.length && <div className={css.empty}>{t('empty.efforts')}</div>}
                   </div>
                   <div className={css.extra}>
                     {renderSlot('conversation.input.model.options', { ...controls, openPane: setDetail })}
@@ -524,7 +528,7 @@ export function ModelSelect({ locked, optionsLocked, available, directory, load,
           text={toast.text}
           icon={<IconWarningOutlineRegular />}
           anchor={rootRef.current?.closest<HTMLElement>('[data-composer-card]') ?? null}
-          onDone={() => { setToast(null) }}
+          onDone={dismissToast}
         />
       )}
     </div>

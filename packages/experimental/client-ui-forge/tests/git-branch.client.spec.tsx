@@ -32,6 +32,7 @@ async function fixture(status = STATUS, running = false) {
     generate: vi.fn(async (): Promise<RemoteResult<string>> => ({ ok: true, value: 'Update tracked content' })),
     viewChanges: vi.fn(), viewCheckout: vi.fn(), report: vi.fn(), t: makeTranslate(en),
     worktree: {
+      prefixChoice: { get: () => false, set: vi.fn() },
       request: vi.fn(async (): Promise<'accepted'> => 'accepted'), cancel: vi.fn(async () => true),
       bases: vi.fn(async () => ({ ok: true as const, value: { current: { ref: 'refs/heads/main', name: 'main' }, defaults: [], local: [{ ref: 'refs/heads/release', name: 'release' }], remotes: [] } })),
     },

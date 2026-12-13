@@ -12,7 +12,9 @@ import type { Config as AgentInstructionsConfig } from '@deepseek-ai/dsh-agent-i
 import * as AgentInstructions from '@deepseek-ai/dsh-agent-instructions'
 import LlmRuntime, { createUserMessage, type ToolCallId, type Message, type MessageSource, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import SessionStore, { type SessionId, SessionSeq, type SessionEvent, type SurfaceIntent, type UserMessage } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionSeq, type SessionEvent, type SurfaceIntent, type UserMessage } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import AgentRegistry, { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
@@ -30,7 +32,7 @@ import type {
 } from '@deepseek-ai/dsh-fs'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { type ToolHostId, type ToolHostTarget } from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type {
   ToolExecution,
@@ -290,6 +292,7 @@ class BlockingReadFileSystem extends RecordingFileSystem {
 
 async function mountAgentInstructionsPlugin(ctx: Context, config: AgentInstructionsConfig): Promise<Awaited<ReturnType<Context['plugin']>>> {
   if (ctx.get('workingDirectory') === undefined) provideWorkingDirectoryFixture(ctx)
+  if (ctx.get('sessionData') === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections') === undefined) if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
   if (ctx.get('agents') === undefined) await ctx.plugin(AgentRegistry)
   return ctx.plugin(AgentInstructions, config)
@@ -301,6 +304,7 @@ async function mountAgentInstructions(ctx: Context, config: AgentInstructionsCon
 }
 
 async function mountFileToolsAndAgentInstructions(ctx: Context, config: AgentInstructionsConfig): Promise<Awaited<ReturnType<Context['plugin']>>> {
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -1023,7 +1027,7 @@ describe('workspace context rendering', () => {
     const changed = renderInstructionChanges([{
       change: { action: 'set', scope: 'pkg\0AGENTS.md', path: 'pkg/AGENTS.md' },
       file: { absolutePath: '/repo/pkg/AGENTS.md', displayPath: 'pkg/AGENTS.md', content: 'nested rules' },
-    }], 65536, intro)
+    }], 65536, undefined, intro)
     expect(changed.text).toContain('They are MANDATORY for this scope.')
     expect(changed.text).not.toContain('Use them as guidance when relevant')
   })
@@ -4346,6 +4350,7 @@ describe('dynamic nested workspace context injection', () => {
       ])
       await ctx.plugin(LlmRuntime)
       await ctx.plugin(SessionStore)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -4355,7 +4360,7 @@ describe('dynamic nested workspace context injection', () => {
       await ctx.plugin(ToolFs)
       pinHarnessHome(home)
       await mountAgentInstructionsPlugin(ctx, { maxBytes: 65536 })
-      await ctx.plugin(AgentLoop, { agents: [] })
+      await ctx.plugin(AgentLoop, {})
       ctx.llm.registerAdapter(['mock'], adapter)
       const agent = await ctx.agentLoop.create(brandString<SessionId>('workspace-context-abort'), { provider: 'mock', model: 'mock' }, { cwd: root })
       ctx.tools.register(defineContentToolFixture({
@@ -4454,6 +4459,44 @@ describe('dynamic nested workspace context injection', () => {
       await Promise.resolve()
       expect(fs.signals).toEqual([])
       expect(exec.agent?.inbox.nextStep).toEqual([])
+    } finally {
+      vi.unstubAllEnvs()
+      await ctx.fiber.dispose()
+      await rm(dirname(root), { recursive: true, force: true })
+      await rm(dirname(home), { recursive: true, force: true })
+    }
+  })
+
+  it('projects no nested instructions for a file tool call in an execution host the Session has not selected', async () => {
+    const root = join(await tempRepo(), 'virtual-repo')
+    const home = join(await tempRepo(), 'virtual-home')
+    const ctx = new Context()
+    provideWorkingDirectoryFixture(ctx)
+    try {
+      await ctx.plugin(RecordingFileSystem)
+      const fs = ctx.fs as RecordingFileSystem
+      fs.entries.set(join(root, '.git'), { type: 'directory' })
+      fs.entries.set(join(root, 'pkg/AGENTS.md'), { type: 'file', content: 'nested' })
+      fs.entries.set(join(root, 'other/AGENTS.md'), { type: 'file', content: 'other nested' })
+      pinHarnessHome(home)
+      await mountAgentInstructionsPlugin(ctx, { maxBytes: 65536 })
+      const agent = await stubAgent(root)
+      const touch = (callId: string, directory: string, host?: ToolHostTarget): void => {
+        ctx.emit('tools/result', stubToolExecution({
+          callId: brandString<ToolCallId>(callId),
+          name: 'write',
+          arguments: { file_path: join(directory, 'file.txt') },
+          agent,
+          signal: new AbortController().signal,
+          ...host === undefined ? {} : { host },
+        }), { content: [{ type: 'text', text: 'ok' }], isError: false, value: null })
+      }
+
+      // Projections of one Agent run in order, so the local touch's context follows the remote touch's.
+      touch('remote-write', 'other', { id: brandString<ToolHostId>('build-host'), cwd: root })
+      touch('local-write', 'pkg')
+      const context = await agentInstructionsOf(agent)
+      expect(context.source.kind === 'agent-instructions' && context.source.changes.map(change => change.path)).toEqual([join('pkg', 'AGENTS.md')])
     } finally {
       vi.unstubAllEnvs()
       await ctx.fiber.dispose()
@@ -4704,6 +4747,7 @@ describe('dynamic nested workspace context injection', () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -4747,6 +4791,7 @@ describe('dynamic nested workspace context injection', () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -4797,6 +4842,7 @@ describe('dynamic nested workspace context injection', () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -5376,6 +5422,7 @@ describe('dynamic nested workspace context injection', () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -5783,6 +5830,7 @@ describe('dynamic nested workspace context injection', () => {
     provideWorkingDirectoryFixture(ctx)
     try {
       const nested = join(root, 'pkg/AGENTS.md')
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -5933,6 +5981,7 @@ describe('dynamic nested workspace context injection', () => {
       await mkdir(join(root, '.git'), { recursive: true })
       await write(join(root, 'pkg/AGENTS.md'), 'nested package rule')
       await write(join(root, 'pkg/deep/file.txt'), 'hello')
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -5990,6 +6039,7 @@ describe('dynamic nested workspace context injection', () => {
       await mkdir(join(root, '.git'), { recursive: true })
       await write(join(root, 'pkg/AGENTS.md'), 'nested package rule')
       await write(join(root, 'pkg/deep/file.txt'), 'hello')
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -6007,7 +6057,7 @@ describe('dynamic nested workspace context injection', () => {
             name: 'read',
             arguments: { file_path: join('pkg', 'deep', 'file.txt') },
             ...exec.agent === undefined ? {} : { agent: exec.agent },
-            parent: exec.token,
+            parent: { token: exec.token, host: exec.host },
             ...exec.signal === undefined ? {} : { signal: exec.signal },
           })
           for (const context of nested.additionalContexts ?? []) exec.deferContext(context)
@@ -6061,7 +6111,7 @@ describe('dynamic nested workspace context injection', () => {
 
       ctx.emit('tools/result', stubToolExecution({
         token: Symbol('nested-read') as ToolExecutionToken,
-        parent: outerToken,
+        parent: { token: outerToken, host: undefined },
         signal: testToolSignal,
         callId: brandString<ToolCallId>('nested-read'),
         name: 'read',
@@ -6070,7 +6120,7 @@ describe('dynamic nested workspace context injection', () => {
       }), { content: [], isError: false, value: null })
       ctx.emit('tools/result', stubToolExecution({
         token: Symbol('nested-non-file') as ToolExecutionToken,
-        parent: outerToken,
+        parent: { token: outerToken, host: undefined },
         signal: testToolSignal,
         callId: brandString<ToolCallId>('nested-non-file'),
         name: 'search',
@@ -6079,7 +6129,7 @@ describe('dynamic nested workspace context injection', () => {
       }), { content: [], isError: false, value: null })
       ctx.emit('tools/result', stubToolExecution({
         token: Symbol('second-nested-read') as ToolExecutionToken,
-        parent: outerToken,
+        parent: { token: outerToken, host: undefined },
         signal: testToolSignal,
         callId: brandString<ToolCallId>('second-nested-read'),
         name: 'read',
@@ -6262,6 +6312,7 @@ describe('dynamic nested workspace context injection', () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)

@@ -79,7 +79,7 @@ Component Factory `conversation.session.panel.indicators` 为标题栏按钮和�
 
 列表可能很长的分栏会把它收起：只显示列表（或列表里每个分组）的前五行，然后以收起控件作为最后一行，用来显示其余的行或再次收起。只有这样做能收起两行及以上时才收起，因为控件自己也占一行；列表按顺序排列，使被收起的是最不需要看的行。插件把这个控件作为 Component Factory `conversation.session.panel.fold` 提供：`renderFactorySlot('conversation.session.panel.fold', { expanded, label, name, onToggle })` 渲染一个标记为 `data-session-panel-row="fold"` 的行，body 就是按钮，使用分栏计数的 12px 三级文字，图标列里是 14px 的箭头，还有行被收起时朝下，全部显示后朝上。`label` 是当前状态的可见文字，例如「显示其余 14 个」或「收起」；`name` 是无障碍名称，以 `label` 开头并说明列表里是什么。收起状态由分栏保存，显示哪些行也由分栏决定；在注册上声明 store 可以让这个选择在面板隐藏期间保留。
 
-单行显示会截断名称，或放不下负责人、状态、度量的行，把这些内容放进悬停卡片。插件把卡片内容作为 Component Factory `conversation.session.panel.details` 提供：用 `HoverCard` 包住行，并把 `renderFactorySlot('conversation.session.panel.details', { title, lines, status, facts })` 作为它的 `content`。所有属性都是可选的数据。`title` 是行的完整名称，可以换行；名称可能很长（例如命令）而行自己的视图会完整显示它时，不要传。`lines` 是负责人等次要文字行，每行最多显示六行。`status` 是 `StateDot` 的状态及其文字。`facts` 是排在一行里的度量，每种 `kind` 最多一个：`tokens` 前面是数据库图标，`duration` 前面是时钟图标，各带自己的 `label`。卡片内容在两种主题下都使用卡片的深色底面。
+单行显示会截断名称，或放不下负责人、状态、度量的行，把这些内容放进悬停卡片。插件把卡片内容作为 Component Factory `conversation.session.panel.details` 提供：用 `HoverCard`（传入 `side="start" gap={16} surface="theme"`，使其以应用的浅色或深色主题底面打开在面板左侧 8px 处）包住行，并把 `renderFactorySlot('conversation.session.panel.details', { title, status, lines, facts })` 作为它的 `content`。所有属性都是可选的数据，按该顺序渲染。`title` 是行的完整名称，可以换行；名称可能很长（例如命令）而行自己的视图会完整显示它时，不要传。`status` 包含可选的 `StateDot` `state`、状态文字 `label` 与可选时间 `time`。`lines` 是负责人等次要描述行，每行最多显示六行。`facts` 是排在一行里的用量度量，每种 `kind` 最多一个：`tokens` 前面是数据库图标，`duration`（仅在已结束活动中显示）前面是时钟图标，各带自己的 `label`。卡片内容使用应用的主题文字 token，随浅色和深色主题切换。
 
 -----
 
@@ -95,11 +95,13 @@ Component Factory `conversation.session.panel.indicators` 为标题栏按钮和�
 
 只有主动激活胶囊才会展开概览，并作用于所有会话。各探针的宽度决定展开的概览是停靠还是隐藏；挂载、卸载与宽度变化都不改变展开选择，因此切换会话后共享状态与任务栏预留都保持不变。收起控件与概览内的 Esc 会收起概览。Conversation 主体统一负责正文与输入框的任务栏预留。
 
-面板把分栏列表的实时注册（`entriesOfSlot`，因此同 `id` 且优先级更高的注册会替换已发布的分栏）投影为 `{ id, label }` 行，并按用户保存的顺序排列，只在台账版本、语言版本或该顺序变化时重新计算。面板用 `renderSlot(..., { only: id })` 在各分栏标题下方渲染正文。正文未渲染任何内容时，即使还留有空的 [list 行根](../../../docs/subsystems/slots.zh.md#list-item-roots)，CSS 也会隐藏整个分栏。「环境」分栏的所有行都未渲染内容时，该分栏也会隐藏。
+面板将自定义分栏插槽的实时注册（`entriesOfSlot`，因此同 `id` 且优先级更高的注册会替换已发布的分栏）与已注册的 `sessionPanelActivities` 活动合并投影为 `{ id, label, kind }` 条目，并按用户保存的顺序排列，只在台账版本、已注册活动、语言版本或该顺序变化时重新计算。自定义分栏用 `renderSlot(..., { only: id })` 渲染，正文为空时由 CSS 隐藏（即使还留有空的 [list 行根](../../../docs/subsystems/slots.zh.md#list-item-roots)；「环境」分栏的所有行都未渲染内容时同样隐藏）。活动分栏为空时直接省略，非空时由 `ActivitySection` 统一渲染。
+
+`sessionPanelActivities` 服务保存已注册的活动，并为每个由已挂载开关或面板保持的 Session 保存从各活动快照最近一次读出的列表，并在首次观察时补齐回退时间戳。保持按 Session 计数，因此同一 Session 的多个已挂载视图对每项活动只共用一次 `observe` 调用与订阅；某项活动在 Session 被保持期间注册或离开时，只订阅或取消订阅它自己。会话岛的快照在读取时由这些列表推导，在某个部分的标题或数量变化之前保持同一引用，因此不改变数量的状态变化不会引起重绘。
 
 | 文件 | 作用 |
 |---|---|
-| [`src/client/index.ts`](src/client/index.ts) | 字典、开关、面板、「环境」分栏与项目行 |
+| [`src/client/index.ts`](src/client/index.ts) | 字典、`sessionPanelActivities` 服务、开关、面板、「环境」分栏与项目行 |
 | [`src/client/slots.ts`](src/client/slots.ts) | Slot 声明与组件 props |
 | [`src/client/visibility.ts`](src/client/visibility.ts) | 呈现方式、共享隐藏与展开状态、停靠探针与每个会话的停靠空间 |
 | [`src/client/sections.ts`](src/client/sections.ts) | 分栏名单与持久化的用户顺序，「环境」固定末尾 |
@@ -107,7 +109,7 @@ Component Factory `conversation.session.panel.indicators` 为标题栏按钮和�
 | [`src/client/SessionPanelToggle.tsx`](src/client/SessionPanelToggle.tsx) | 标题栏显示控件与角标 |
 | [`src/client/SessionPanel.module.css`](src/client/SessionPanel.module.css) | 胶囊与面板几何、停靠探针及带标记的行规则 |
 | [`src/client/ProjectRow.tsx`](src/client/ProjectRow.tsx) | 工作目录行 |
-| [`src/client/PanelFold.tsx`](src/client/PanelFold.tsx) | 被收起列表的收起控件，以 Component Factory 提供 |
+| [`src/client/PanelFold.tsx`](src/client/PanelFold.tsx) | 被收起自定义列表的收起控件，以 Component Factory 提供 |
 | [`src/client/PanelDetails.tsx`](src/client/PanelDetails.tsx) | 行的悬停卡片里的详情，以 Component Factory 提供 |
 
 </details>

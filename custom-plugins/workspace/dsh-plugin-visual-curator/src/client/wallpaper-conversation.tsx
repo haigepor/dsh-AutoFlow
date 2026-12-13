@@ -6,7 +6,7 @@ import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
 import type { ChatNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { ConversationNodeDefinition } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/surface'
+import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/types'
 import * as z from 'zod'
 import {
   WALLPAPER_PREPARATION_PRESET, wallpaperDispatchTool, wallpaperNativeReceiptSchema, wallpaperPreparationRequestPrefix,

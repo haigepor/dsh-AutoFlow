@@ -57,7 +57,7 @@ interface EntryContext {
   }
   remote: {
     $on(event: 'plugin-manager/changed' | 'llm/adapters-updated' | 'settings/document-updated' | 'credentials/record-updated' | 'credentials/reference-updated', callback: () => void): () => void
-    pluginManager: { listBundles(): Promise<Result<Bundle[]>>; listPlugins(): Promise<Result<Row[]>> }
+    pluginManager: { listBundles(options: { names: string[] }): Promise<Result<Bundle[]>>; listPlugins(): Promise<Result<Row[]>> }
     credentials: { set(ref: string, value: string): Promise<Result<object>> }
   }
   layout: { panelInfo: { getSnapshot(): { activePanelId: string | null } }; selectPanel(id: string | null, options?: { fullWindow?: boolean }): void }
@@ -211,7 +211,7 @@ function createEntry() {
         async function sync() {
           const current = ++sequence
           try {
-            const [bundles, plugins] = await Promise.all([ctx.remote.pluginManager.listBundles(), ctx.remote.pluginManager.listPlugins()])
+            const [bundles, plugins] = await Promise.all([ctx.remote.pluginManager.listBundles({ names: ['dsh-plugin-visual-curator'] }), ctx.remote.pluginManager.listPlugins()])
             if (stopped || current !== sequence) return
             if (!bundles.ok || !plugins.ok) { for (const page of [...registrations.keys()]) remove(page); return }
             const bundle = bundles.value.find(item => item.name === 'dsh-plugin-visual-curator')

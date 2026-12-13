@@ -65,7 +65,8 @@ describe('SessionPanelToggle', () => {
     const renderFactorySlot = vi.fn(() => <span>需要处理</span>)
     const entries: SessionPanelDockable = new Map(dockable === undefined ? [] : [[SID, dockable]])
     const props = {
-      sessionId: SID, useDockable: selectorOf(entries), useVisibility: selectorOf(visibility), toggle, renderFactorySlot, t,
+      sessionId: SID, watchIsland: () => () => {}, useDockable: selectorOf(entries),
+      useVisibility: selectorOf(visibility), toggle, renderFactorySlot, t,
       useSession: selectorOf({ subagent: null }), useSessions: selectorOf({ byId: {} }),
     } as SessionPanelToggleProps
     return { props, toggle, renderFactorySlot }
@@ -165,8 +166,8 @@ describe('SessionPanelIndicators', () => {
 
 describe('SessionPanel', () => {
   const SECTIONS: readonly SessionPanelSectionEntry[] = [
-    { id: 'environment', label: '环境' },
-    { id: 'change-requests', label: '变更请求' },
+    { id: 'environment', kind: 'slot', label: '环境' },
+    { id: 'change-requests', kind: 'slot', label: '变更请求' },
   ]
 
   /** Ids of the probes the rendered panels created, so a later props object answers for the mounted panel. */
@@ -208,6 +209,9 @@ describe('SessionPanel', () => {
       sessionId: SID,
       useVisibility: selectorOf(visibility),
       useSections: selectorOf(SECTIONS),
+      useActivityItems: selectorOf(new Map()),
+      watchActivityItems: () => () => {},
+      useMediaQuery: () => false,
       useProbes: <S,>(select: (probes: SessionPanelProbes) => S): S => select(new Map([...probeIds].map(id => [id, dockable]))),
       createProbeRef,
       expand: vi.fn(),
@@ -492,7 +496,7 @@ describe('SessionPanel', () => {
   })
 
   describe('section order', () => {
-    const THREE: readonly SessionPanelSectionEntry[] = [...SECTIONS, { id: 'jobs', label: '后台任务' }]
+    const THREE: readonly SessionPanelSectionEntry[] = [...SECTIONS, { id: 'jobs', kind: 'slot', label: '后台任务' }]
     const sectionOf = (id: string): HTMLElement => document.querySelector<HTMLElement>(`[data-session-panel-section="${id}"]`)!
     const headOf = (id: string): HTMLElement => sectionOf(id).firstElementChild as HTMLElement
     const gripOf = (id: string): Element | null => headOf(id).querySelector('[data-session-panel-grip]')
@@ -570,7 +574,7 @@ describe('SessionPanel', () => {
       const body = 'conversation.session.panel.section'
       const actions = 'conversation.session.panel.section.actions'
       const rows = 'conversation.session.panel.environment.row'
-      const sections = ['environment', 'missing', 'jobs', 'text', 'zero', 'element'].map(id => ({ id, label: id }))
+      const sections = ['environment', 'missing', 'jobs', 'text', 'zero', 'element'].map(id => ({ id, label: id, kind: 'slot' as const }))
       const { props } = panelProps(true, DOCKED)
       runtime.slots.register({ name: 'conversation.body.rail', children: {
         'conversation.body.overlay': { kind: 'list', scope: 'session' },
@@ -947,6 +951,9 @@ describe('SessionPanel rightbar transition coordination', () => {
       useSession: selectorOf({ subagent: null }),
       useSessions: selectorOf({ byId: { [SID]: { id: SID, cwd: '/work/demo', displayTitle: 'Demo' } } }),
       useVisibility: selectorOf(visibility),
+      useActivityItems: selectorOf(new Map()),
+      watchActivityItems: () => () => {},
+      useMediaQuery: () => false,
       useSections: selectorOf([{ id: 'subagents', label: '子代理' }, { id: 'environment', label: '环境' }]),
       useProbes: <S,>(select: (probes: SessionPanelProbes) => S): S => select(new Map([...probeIds].map(id => [id, fits]))),
       createProbeRef: (_sessionId: SessionId, probe: string) => {

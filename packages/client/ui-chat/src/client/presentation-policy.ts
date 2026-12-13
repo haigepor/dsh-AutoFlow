@@ -20,6 +20,8 @@ export interface ChatPresentationPolicy {
   readonly liveProcessDetail: boolean
   /** Whether reasoning rows and live group headers preview reasoning text. */
   readonly settledReasoningPreview: boolean
+  /** Whether program call rows show their source row and sub-calls open, without a collapse action. */
+  readonly programCallsOpen: boolean
 }
 
 const POLICIES: Readonly<Record<TranscriptViewMode, Omit<ChatPresentationPolicy, 'collapseTiming' | 'foldedReplies'>>> = {
@@ -29,9 +31,11 @@ const POLICIES: Readonly<Record<TranscriptViewMode, Omit<ChatPresentationPolicy,
     stepGrouping: 'collapsed',
     liveProcessDetail: false,
     settledReasoningPreview: false,
+    programCallsOpen: false,
   },
   standard: {
     mode: 'standard',
+    programCallsOpen: false,
     foldCompletedTurns: true,
     stepGrouping: 'collapsed',
     liveProcessDetail: true,
@@ -43,6 +47,7 @@ const POLICIES: Readonly<Record<TranscriptViewMode, Omit<ChatPresentationPolicy,
     stepGrouping: 'history',
     liveProcessDetail: true,
     settledReasoningPreview: true,
+    programCallsOpen: false,
   },
   verbose: {
     mode: 'verbose',
@@ -50,6 +55,7 @@ const POLICIES: Readonly<Record<TranscriptViewMode, Omit<ChatPresentationPolicy,
     stepGrouping: 'none',
     liveProcessDetail: false,
     settledReasoningPreview: true,
+    programCallsOpen: true,
   },
 }
 

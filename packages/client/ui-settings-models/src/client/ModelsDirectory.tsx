@@ -1,5 +1,6 @@
 /** Model-first catalog and provider navigation built from the shared settings snapshot. */
-import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ModelsGuideLink } from './ModelsGuideLink.tsx'
+import { useCallback, useId, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { focusWithoutRing } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Button, Input, Menu, SegmentedTabs, Switch, Tag, Tooltip, IconChevronDownOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular, IconSearchOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DeepSeekModelDraft } from './DeepSeekModelsEditor.tsx'
@@ -88,7 +89,11 @@ export function ModelsDirectory({
   const selectedId = selected?.row.entry.provider ?? ''
   const needle = query.trim().toLocaleLowerCase()
   const entries = useMemo(() => catalogGroups.flatMap(group =>
-    group.models.map((model, index) => ({ group, model, index }))), [catalogGroups])
+    group.models.map((model, index) => ({
+      group, model, index,
+      edit: () => { onEdit(group.row, { models: group.models, index }) },
+      remove: () => { onRemove(group.row, { models: group.models, index }) },
+    }))), [catalogGroups, onEdit, onRemove])
   const visible = entries.filter(({ group, model }) => (selectedId === '' || group.row.entry.provider === selectedId)
     && [model['id'], model['name']].some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(needle)))
   const onlyDefaultOff = entries.length === 0 && allGroups.some(group => group.row.entry.provider === 'deepseek-official'
@@ -98,8 +103,8 @@ export function ModelsDirectory({
   if (selected?.row.entry.provider === 'deepseek-official' && !providerEnabled(selected, schema)) {
     emptyHint = 'directoryDefaultOffHint'
   }
-  const editable = allGroups.filter(group => group.editable)
-  const toggleProvider = async (group: ModelDirectoryGroup): Promise<void> => {
+  const editable = useMemo(() => allGroups.filter(group => group.editable), [allGroups])
+  const toggleProvider = useCallback(async (group: ModelDirectoryGroup): Promise<void> => {
     if (onToggleProvider === undefined) return
     const enabled = providerEnabled(group, schema)
     setToggleBusy(group.row.entry.provider)
@@ -111,13 +116,33 @@ export function ModelsDirectory({
     } finally {
       setToggleBusy(null)
     }
-  }
-  const addModel = (group: ModelDirectoryGroup): void => {
+  }, [onToggleProvider, schema])
+  const addModel = useCallback((group: ModelDirectoryGroup): void => {
     setAddOpen(false)
     // 菜单项会卸载，先将焦点还给持久入口，供弹窗记录并在取消后恢复。
     if (addTrigger.current !== null) focusWithoutRing(addTrigger.current)
     onEdit(group.row, { models: [...group.models, { id: '' }], index: group.models.length })
-  }
+  }, [onEdit])
+  const providers = useMemo(() => allGroups.map(group => ({
+    group,
+    toggle: () => { void toggleProvider(group) },
+    edit: () => { onEdit(group.row) },
+    remove: () => { onRemove(group.row) },
+  })), [allGroups, toggleProvider, onEdit, onRemove])
+  const search = useCallback((event: ChangeEvent<HTMLInputElement>) => { setQuery(event.target.value) }, [])
+  const clearFilters = useCallback(() => { setQuery(''); setProvider('') }, [])
+  const closeFilter = useCallback(() => { setFilterOpen(false) }, [])
+  const toggleFilter = useCallback(() => { setFilterOpen(value => !value) }, [])
+  const filterBy = useCallback((value: string) => { setProvider(value); setFilterOpen(false) }, [])
+  const closeAdd = useCallback(() => { setAddOpen(false) }, [])
+  const chooseProvider = useCallback((value: string) => {
+    const group = editable.find(item => item.row.entry.provider === value)
+    if (group !== undefined) addModel(group)
+  }, [editable, addModel])
+  const startAdding = useCallback(() => {
+    if (selected?.editable === true) addModel(selected)
+    else setAddOpen(value => !value)
+  }, [selected, addModel])
   return <div className={styles['directory']} data-settings-content>
     <div className={styles['tabs']}>
       <SegmentedTabs value={tab} onChange={onTabChange ?? setTab} label={t('directoryNavigation')} variant="segmented" size="sm"
@@ -132,24 +157,21 @@ export function ModelsDirectory({
         <div className={styles['filters']}>
           <Input className={styles['search'] as string} icon={<IconSearchOutlineRegular size={16} />}
             type="search" value={query} aria-label={t('searchModels')} placeholder={t('searchModels')}
-            onChange={(event) => { setQuery(event.target.value) }} />
+            onChange={search} />
           <div className={styles['toolbarActions']}>
             <div className={styles['filter']}><span>{t('provider')}</span>
-              <Menu open={filterOpen} portal autoFocus selectedId={selectedId} onClose={() => { setFilterOpen(false) }}
+              <Menu open={filterOpen} portal autoFocus selectedId={selectedId} onClose={closeFilter}
                 items={[{ id: '', label: t('allProviders') }, ...allGroups.map(group => ({ id: group.row.entry.provider, label: group.row.entry.displayName }))]}
-                onSelect={(value) => { setProvider(value); setFilterOpen(false) }}
+                onSelect={filterBy}
                 anchor={<Button variant="outline" size="sm" aria-label={t('filterProvider')} aria-haspopup="menu" aria-expanded={filterOpen}
-                  onClick={() => { setFilterOpen(value => !value) }}>{selected?.row.entry.displayName ?? t('allProviders')} <IconChevronDownOutlineRegular size={14} /></Button>} />
+                  onClick={toggleFilter}>{selected?.row.entry.displayName ?? t('allProviders')} <IconChevronDownOutlineRegular size={14} /></Button>} />
             </div>
-            <Menu open={addOpen} portal autoFocus onClose={() => { setAddOpen(false) }}
+            <Menu open={addOpen} portal autoFocus onClose={closeAdd}
               items={editable.map(group => ({ id: group.row.entry.provider, label: group.row.entry.displayName }))}
-              onSelect={(value) => {
-                const group = editable.find(item => item.row.entry.provider === value)
-                if (group !== undefined) addModel(group)
-              }}
+              onSelect={chooseProvider}
               anchor={<Button ref={addTrigger} variant="outline" size="sm" icon={<IconPlusOutlineRegular size={14} />}
                 disabled={!state.writable || editable.length === 0 || state.status !== 'ready'}
-                aria-haspopup="menu" aria-expanded={addOpen} onClick={() => { if (selected?.editable === true) addModel(selected); else setAddOpen(value => !value) }}>
+                aria-haspopup="menu" aria-expanded={addOpen} onClick={startAdding}>
                 {t('addModel')}</Button>} />
           </div>
         </div>
@@ -159,7 +181,7 @@ export function ModelsDirectory({
         <div className={styles['tableScroll']}>
           <table className={styles['table']} aria-label={t('modelDirectory')}>
             <thead><tr><th scope="col">{t('directoryModel')}</th><th scope="col">{t('provider')}</th><th scope="col">{t('directoryProtocol')}</th><th scope="col">{t('directoryCapabilities')}</th><th scope="col">{t('contextWindow')}</th><th scope="col">{t('modelActions')}</th></tr></thead>
-            <tbody>{visible.map(({ group, model, index }) => {
+            <tbody>{visible.map(({ group, model, index, edit, remove }) => {
               const modelId = typeof model['id'] === 'string' ? model['id'] : ''
               const keepLast = group.row.entry.settingsNs === 'llm-pi-ai' && group.models.length === 1
               const disabled = !state.writable || state.status !== 'ready'
@@ -191,11 +213,11 @@ export function ModelsDirectory({
                 </div> : <span className={styles['hint']}>{t('directoryInherited')}</span>}</td>
                 <td>{group.editable ? <div className={styles['modelActions']}>
                   <Button variant="ghost" size="sm" icon={<IconEditOutlineRegular size={14} />} disabled={disabled}
-                    aria-label={`${t('edit')} ${modelId}`} onClick={() => { onEdit(group.row, { models: group.models, index }) }}>{t('edit')}</Button>
+                    aria-label={`${t('edit')} ${modelId}`} onClick={edit}>{t('edit')}</Button>
                   <Tooltip label={t(keepLast ? 'keepLastModel' : 'removeModel')} side="top" portal>
                     <Button className={styles['removeAction']} variant="ghost" size="sm" icon={<IconTrashOutlineRegular size={16} />}
                       disabled={disabled || keepLast} aria-label={`${t('removeModel')} ${modelId}`}
-                      onClick={() => { onRemove(group.row, { models: group.models, index }) }} />
+                      onClick={remove} />
                   </Tooltip>
                 </div> : <span className={styles['hint']}>{t('directoryManaged')}</span>}</td>
               </tr>
@@ -204,7 +226,7 @@ export function ModelsDirectory({
         </div>
         {visible.length === 0 && <div className={styles['empty']}><h3>{t(entries.length === 0 ? 'directoryEmpty' : 'directoryNoResults')}</h3>
           <p>{t(emptyHint)}</p>
-          {entries.length > 0 && <Button variant="outline" onClick={() => { setQuery(''); setProvider('') }}>{t('clearFilters')}</Button>}</div>}
+          {entries.length > 0 && <Button variant="outline" onClick={clearFilters}>{t('clearFilters')}</Button>}</div>}
         <p className={styles['summary']} role="status">{t('directoryCount').replace('{shown}', String(visible.length)).replace('{total}', String(entries.length))}</p>
       </div>
     </section>
@@ -215,7 +237,7 @@ export function ModelsDirectory({
             <p>{t('providerDirectoryHint')}</p></div>
         </div>
       </div>
-      <div className={styles['providerGrid']}>{allGroups.map((group) => {
+      <div className={styles['providerGrid']}>{providers.map(({ group, toggle, edit, remove }) => {
         const { row } = group
         const enabled = providerEnabled(group, schema)
         const status = providerStatus(row, enabled)
@@ -233,7 +255,7 @@ export function ModelsDirectory({
             <p className={styles['providerStatus']} data-state={status === 'credentialConfigured' || status === 'accountSignedIn' ? 'configured' : status === 'credentialMissing' ? 'missing' : 'managed'}>
               <span aria-hidden="true" />{t(status)}</p>
           </div>
-          {row.entry.error !== undefined && <p role="alert">{row.entry.error}</p>}
+          {row.entry.error !== undefined && <><p role="alert">{row.entry.error}</p><ModelsGuideLink t={t} /></>}
           {toggleFailure !== undefined && toggleBusy === null && row.entry.provider === 'deepseek-official'
             && <p role="alert">{toggleFailure}</p>}
           <div className={styles['providerActions']}>
@@ -241,12 +263,12 @@ export function ModelsDirectory({
               checked={enabled} loading={toggleBusy === row.entry.provider}
               label={`${t(enabled ? 'providerDisable' : 'providerEnable')} ${row.entry.displayName}`}
               disabled={state.status !== 'ready' || toggleBusy !== null}
-              onChange={() => { void toggleProvider(group) }}
+              onChange={toggle}
             />}
-            <Button variant="outline" size="sm" icon={<IconEditOutlineRegular size={14} />} data-provider-row disabled={state.status !== 'ready'} aria-label={providerCopy(t('editProvider'), row.entry)} onClick={() => { onEdit(row) }}>{t('providerDetails')}</Button>
+            <Button variant="outline" size="sm" icon={<IconEditOutlineRegular size={14} />} data-provider-row disabled={state.status !== 'ready'} aria-label={providerCopy(t('editProvider'), row.entry)} onClick={edit}>{t('providerDetails')}</Button>
             {removable(row) && <Tooltip label={providerCopy(t(row.entry.provider === 'deepseek-official' ? 'resetProvider' : 'removeProvider'), row.entry)} portal>
               <Button className={styles['removeAction']} variant="ghost" size="sm" disabled={!state.writable || state.status !== 'ready'} icon={<IconTrashOutlineRegular size={16} />}
-                aria-label={providerCopy(t(row.entry.provider === 'deepseek-official' ? 'resetProvider' : 'removeProvider'), row.entry)} onClick={() => { onRemove(row) }} />
+                aria-label={providerCopy(t(row.entry.provider === 'deepseek-official' ? 'resetProvider' : 'removeProvider'), row.entry)} onClick={remove} />
             </Tooltip>}
           </div>
         </article>

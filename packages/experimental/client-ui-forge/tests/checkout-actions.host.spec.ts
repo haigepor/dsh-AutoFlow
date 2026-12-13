@@ -1,9 +1,12 @@
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { brandString } from '@deepseek-ai/dsh-brand'
 /** Local Git writes against isolated repositories, their real indexes, hooks, branches, and a bare remote. */
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import LlmRuntime, { LlmAdapter, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { pluginRecordOf, SessionId } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import { bench, git, repository, scratch, testAgent } from './harness.ts'
 
@@ -114,7 +117,7 @@ it('keeps HEAD and staged files when a hook refuses the commit', async () => {
 
 it('refuses a checkout used by another running Session and releases its reservation before a later commit', async () => {
   const { ctx, panel, session, repo } = await project()
-  const otherSession = ctx.sessions.create(SessionId('git-other-session'), { meta: { cwd: repo } })
+  const otherSession = await createLiveSession(ctx, { id: brandString<SessionId>('git-other-session'), meta: { cwd: repo } })
   const other = testAgent(ctx, otherSession)
   await ctx.agents.register(other)
   const release = Promise.withResolvers<undefined>()

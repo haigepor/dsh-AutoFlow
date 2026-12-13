@@ -7,7 +7,9 @@ import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import { SessionPanelActivityHub, type SessionPanelActivities } from './activities.ts'
 import { EnvironmentSection } from './EnvironmentSection.tsx'
+import { islandSource } from './island.ts'
 import { PanelDetails } from './PanelDetails.tsx'
 import { PanelFold } from './PanelFold.tsx'
 import { ProjectRow } from './ProjectRow.tsx'
@@ -15,7 +17,9 @@ import { SessionPanel } from './SessionPanel.tsx'
 import { SessionPanelIndicators } from './SessionPanelIndicators.tsx'
 import { SessionPanelToggle } from './SessionPanelToggle.tsx'
 import { ENVIRONMENT_SECTION_ID, sectionSource } from './sections.ts'
-import type { ProjectRowInjected, SessionPanelInjected, SessionPanelToggleInjected } from './slots.ts'
+import type {
+  ProjectRowInjected, SessionPanelInjected, SessionPanelToggleInjected,
+} from './slots.ts'
 import { SessionPanelState } from './visibility.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type SessionPanelKey } from './locales.ts'
 
@@ -32,6 +36,17 @@ export type {
   SessionPanelProps, SessionPanelSectionEntry, SessionPanelSectionOwnerProps, SessionPanelToggleInjected, SessionPanelToggleProps,
   SessionPanelVisibility,
 } from './slots.ts'
+export type {
+  SessionPanelActivities, SessionPanelActivity, SessionPanelActivityItem, SessionPanelActivityItemAction,
+  SessionPanelActivityItemDetails, SessionPanelActivityItemStatus, SessionPanelActivityItemUsage,
+} from './activities.ts'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Where plugins report the work of Sessions; the Session panel and Session island read from it. */
+    sessionPanelActivities: SessionPanelActivities
+  }
+}
 
 /**
  * Required services: the slot registry, dictionaries, the Host facts of the Remote carrier, and the `uiResponsive`
@@ -40,9 +55,9 @@ export type {
 export const inject = ['slots', 'locale', 'remote', 'uiResponsive']
 
 /**
- * Client plugin body: register the dictionaries, the fold control and row
- * details Factories, the header toggle, the panel, and the Environment section
- * with its project row.
+ * Client plugin body: register the dictionaries, provide `sessionPanelActivities`,
+ * and register the fold control and row details Factories, the header toggle,
+ * the panel, and the Environment section with its project row.
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
@@ -50,7 +65,14 @@ export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(NS)
   const state = new SessionPanelState()
   ctx.effect(() => () => { state.dispose() }, 'ui-session-panel: overlay follower and dock probes')
-  const sections = sectionSource(ctx)
+  const activities = new SessionPanelActivityHub()
+  const sections = sectionSource(ctx, activities.registeredActivities)
+  const island = islandSource(activities, sections)
+  const disposeActivities = ctx.reflect.provide('sessionPanelActivities', activities)
+  ctx.effect(() => () => {
+    void disposeActivities()
+    activities.dispose()
+  }, 'ui-session-panel: session activities')
   const host: ObservableSnapshot<RemoteHostFacts> = {
     getSnapshot: () => ctx.remote.$host,
     subscribe: listener => ctx.on('connection/reset', listener),
@@ -68,10 +90,12 @@ export function apply(ctx: ClientContext): void {
     id: 'session-panel',
     // The first utility: left of change requests, sharing, and the schedule catalog.
     order: -10,
+    children: { 'conversation.session.panel.activity.icon': { kind: 'keyed', scope: 'session', inline: true } },
     locale: NS,
     inject: (): SessionPanelToggleInjected => ({
-      hooks: { visibility: state.visibility, dockable: state.dockable },
+      hooks: { visibility: state.visibility, dockable: state.dockable, island },
       toggle: (sessionId) => { state.toggle(sessionId) },
+      watchIsland: sessionId => activities.hold(sessionId),
     }),
   }, SessionPanelToggle))
 
@@ -82,9 +106,14 @@ export function apply(ctx: ClientContext): void {
       'conversation.body.overlay': { kind: 'list', scope: 'session' },
       'conversation.session.panel.section': { kind: 'list', scope: 'session' },
       'conversation.session.panel.section.actions': { kind: 'keyed', scope: 'session' },
+      'conversation.session.panel.activity.item.status': { kind: 'keyed', scope: 'session', inline: true },
+      'conversation.session.panel.activity.item.details': { kind: 'keyed', scope: 'session' },
+      'conversation.session.panel.activity.item.content': { kind: 'keyed', scope: 'session' },
+      'conversation.session.panel.activity.item.actions': { kind: 'keyed', scope: 'session', inline: true },
     },
     inject: (): SessionPanelInjected => ({
-      hooks: { visibility: state.visibility, sections, probes: state.probes },
+      hooks: { visibility: state.visibility, sections, probes: state.probes, activityItems: activities.items },
+      watchActivityItems: sessionId => activities.hold(sessionId),
       createProbeRef: (sessionId, probe) => state.createProbeRef(sessionId, probe),
       expand: (sessionId, probe) => { state.expand(sessionId, probe) },
       collapse: (sessionId) => { state.collapse(sessionId) },

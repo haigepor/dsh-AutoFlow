@@ -1,14 +1,19 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
+
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context, FiberState } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { Session, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
-import { createSystemMessage, createUserMessage, createToolResultMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
+import { buildSessionHeader, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
+import { createSystemMessage, createUserMessage, createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { AssembleContext, PromptAssembly } from '@deepseek-ai/dsh-system-prompt'
 import type { SystemMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { CompactionId } from '@deepseek-ai/dsh-compaction'
+import { checkpointRowsOf, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { assembleSystemAdmission } from '../src/admission.ts'
 import { sectionAdmissionsDefinition } from '../src/projection.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -21,9 +26,10 @@ afterEach(async () => {
 async function harness() {
   const ctx = new Context()
   contexts.push(ctx)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false })
-  const session = createSession(brandString<SessionId>('sections'))
+  const session = await createSession(ctx, SessionId('sections'))
   session.append('turn/start', { turn: 1 })
   session.append('step/start', { turn: 1, step: 1 })
   const commit = async (target = session, context: AssembleContext = {}, accepted?: PromptAssembly) => {
@@ -45,8 +51,15 @@ function canonical(message: SystemMessage) {
   })) ?? []
 }
 
-function createSession(id: SessionId, seed?: readonly SessionEvent[]) {
-  return Session.create(id, seed)
+async function memoryContext(): Promise<Context> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  onTestFinished(() => ctx.fiber.dispose())
+  return ctx
+}
+
+async function createSession(ctx: Context, id: SessionId, seed?: readonly SessionEvent[]): Promise<Session> {
+  return createUnpublishedSession(ctx, { id, ...seed === undefined ? {} : { seed } })
 }
 
 function admit(session: Session, assembly: PromptAssembly) {
@@ -63,7 +76,9 @@ function needsRebuild(session: Session) {
 }
 
 async function rebuildCandidate(ctx: Context, session: Session): Promise<SystemMessage> {
-  const compacted = Session.create(session.id, session.snapshotEvents(), session.header, session.inheritedEventCount)
+  const compacted = await createUnpublishedSession(ctx, {
+    id: session.id, seed: session.snapshotEvents(), header: session.header, inheritedEventCount: session.inheritedEventCount,
+  })
   markCompaction(compacted)
   return admittedMessages((await ctx.systemPrompt.assemble({ session: compacted })))[0]!
 }
@@ -110,7 +125,7 @@ describe('section admission', () => {
     expect(h.session.eventAt(head)).toMatchObject({ type: 'system/message', data: { message: { content: [] } } })
     expect(h.session.deriveMessages()).toEqual([])
     expect(await h.commit()).toEqual([])
-    const restored = createSession(brandString<SessionId>('empty-head-replay'), h.session.snapshotEvents())
+    const restored = await createSession(h.ctx, SessionId('empty-head-replay'), h.session.snapshotEvents())
     expect(await h.commit(restored)).toEqual([])
 
     const start = user(h.session, 'Earlier conversation.')
@@ -207,7 +222,7 @@ describe('section admission', () => {
     expect(await h.commit()).toEqual(['Keep  internal\n\nspacing.'])
     text = 'Keep  internal\n\nspacing.'
     expect(await h.commit()).toEqual([])
-    const replay = createSession(brandString<SessionId>('trimmed-replay'), h.session.snapshotEvents())
+    const replay = await createSession(h.ctx, SessionId('trimmed-replay'), h.session.snapshotEvents())
     text = '\tKeep  internal\n\nspacing.\n'
     expect(await h.commit(replay)).toEqual([])
   })
@@ -256,7 +271,7 @@ describe('section admission', () => {
     expect(await h.commit()).toEqual(['Plugin instructions no longer apply.'])
     expect(render).toHaveBeenCalledTimes(1)
     expect(await h.commit()).toEqual([])
-    const fresh = createSession(brandString<SessionId>('fresh'))
+    const fresh = await createSession(h.ctx, SessionId('fresh'))
     fresh.append('turn/start', { turn: 1 })
     fresh.append('step/start', { turn: 1, step: 1 })
     expect(await h.commit(fresh)).toEqual([''])
@@ -319,7 +334,7 @@ describe('section admission', () => {
     let text = 'Before.'
     h.ctx.systemPrompt.section({ name: 'policy', order: 1, text: () => text, complete })
     await h.commit()
-    const inherited = createSession(brandString<SessionId>('child'), h.session.snapshotEvents())
+    const inherited = await createSession(h.ctx, SessionId('child'), h.session.snapshotEvents())
     expect(await h.commit(inherited)).toEqual([])
     text = 'After.'
     const notice = complete
@@ -333,7 +348,7 @@ describe('section admission', () => {
     const h = await harness()
     const release = h.ctx.systemPrompt.section({ name: 'shared', order: 1, text: 'Shared.' })
     await h.commit()
-    const second = createSession(brandString<SessionId>('second'), h.session.snapshotEvents())
+    const second = await createSession(h.ctx, SessionId('second'), h.session.snapshotEvents())
     await h.commit(second)
     release()
     expect(await h.commit()).toEqual(['The earlier instructions from shared no longer apply.'])
@@ -414,7 +429,7 @@ describe('section admission', () => {
     const key = {}
     let scope!: ReturnType<typeof createScope>
     await h.ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['systemPrompt'] }))
-    const other = createSession(brandString<SessionId>('other-scope'))
+    const other = await createSession(h.ctx, SessionId('other-scope'))
     other.append('turn/start', { turn: 1 })
     other.append('step/start', { turn: 1, step: 1 })
     const parent = h.ctx.systemPrompt.section({ name: 'shared', order: 1, text: ({ session }) => session === h.session ? 'Parent A.' : 'Parent B.' })
@@ -447,7 +462,7 @@ describe('section admission', () => {
     await h.ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['systemPrompt'] }))
     scope.ctx.systemPrompt.section({ name: 'persona', order: 1, text: 'Child persona.', retirement: 'Child persona retired.' })
     expect(await h.commit(h.session, { scope: key })).toEqual(['Child persona.'])
-    const other = createSession(brandString<SessionId>('other-scope'))
+    const other = await createSession(h.ctx, SessionId('other-scope'))
     other.append('turn/start', { turn: 1 })
     other.append('step/start', { turn: 1, step: 1 })
     await h.commit(other)
@@ -490,7 +505,7 @@ describe('section admission', () => {
       { ...snapshot, id: h.session.deriveMessages()[0]!.id },
     ])
     expect(await h.commit()).toEqual([])
-    const replay = createSession(brandString<SessionId>('rebuild-replay'), h.session.snapshotEvents())
+    const replay = await createSession(h.ctx, SessionId('rebuild-replay'), h.session.snapshotEvents())
     expect(replay.deriveMessages()).toEqual(h.session.deriveMessages())
     expect(await h.commit(replay)).toEqual([])
   })
@@ -506,7 +521,7 @@ describe('section admission', () => {
     const end = user(h.session, 'Continue.')
     const snapshot = await rebuildCandidate(h.ctx, h.session)
     compact(h.session, start, end, snapshot)
-    const replay = createSession(brandString<SessionId>('repeat'), h.session.snapshotEvents())
+    const replay = await createSession(h.ctx, SessionId('repeat'), h.session.snapshotEvents())
     const restored = await rebuildCandidate(h.ctx, replay)
     expect(canonical(restored)).toEqual([{ name: 'policy', order: 1, text: 'After.' }])
     expect(restored.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')).not.toContain('Custom update.')
@@ -682,6 +697,7 @@ describe('section admission', () => {
     contexts.push(ctx)
     await ctx.plugin(SystemPrompt)
     expect(ctx.systemPrompt).toBeUndefined()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const assembly = await ctx.systemPrompt.assemble()
     expect(admittedMessages(assembly)).toEqual([])
@@ -690,6 +706,7 @@ describe('section admission', () => {
   it('waits for projection registration and fails activation if registration fails', async () => {
     const ctx = new Context()
     contexts.push(ctx)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const entered = Promise.withResolvers<undefined>()
     const resume = Promise.withResolvers<undefined>()
@@ -725,7 +742,9 @@ describe('section admission', () => {
         throw new Error('notification failed')
       }
     })
-    expect(() => h.ctx.systemPrompt.section({ name: 'policy', order: 1, text: 'Rejected instructions.' })).toThrow('notification failed')
+    expect(() => h.ctx.systemPrompt.section({ name: 'policy', order: 1, text: 'Rejected instructions.' })).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('notification failed') })]),
+    }))
     off()
     expect(await h.commit()).toEqual(previous ? ['Retired.'] : [''])
   })
@@ -773,23 +792,31 @@ describe('section admission', () => {
     let text = 'Before.'
     h.ctx.systemPrompt.section({ name: 'policy', order: 1, text: () => text })
     await h.commit()
-    const prefixLength = h.session.snapshotEvents().length
-    const checkpoint = h.ctx.sessionProjections.checkpoint(h.session)
+    const checkpoint = checkpointRowsOf(h.ctx, h.session)
     text = 'After.'
     await h.commit()
     markCompaction(h.session)
     const all = h.session.snapshotEvents()
     if (kind === 'missing') delete checkpoint['systemSections']
     if (kind === 'incompatible') checkpoint['systemSections']!.ver = 1
-    const floor = kind === 'usable' ? prefixLength : 0
-    const restored = createSession(brandString<SessionId>('checkpoint-replay'), all)
-    h.ctx.sessionProjections.hydrate(restored, checkpoint, all.slice(floor), SessionLogOffset(floor))
+    // The rows seed the unit cells before the Session exists, as a read open
+    // seeds them from the cache; a missing or incompatible row leaves its key
+    // to fold from init over the whole log. The unpublished Session is then
+    // constructed over that data exactly as createUnpublishedSession does.
+    const provider = h.ctx.get('sessionData')
+    if (!(provider instanceof MemorySessionDataService)) throw new Error('harness() mounts the Memory provider')
+    const restored = Session.fromData(provider.replayDecodedLog({
+      header: buildSessionHeader(SessionId('checkpoint-replay')),
+      events: all,
+      inheritedEventCount: SessionLogOffset(0),
+      eventState: 'shared-frozen',
+    }, { checkpoint }), { mode: 'create' })
     expect(needsRebuild(restored)).toBe(true)
     expect(restored.surface.systemNodes).toEqual(h.session.surface.systemNodes)
     expect(await h.commit(restored)).toEqual(['After.'])
     expect(needsRebuild(restored)).toBe(false)
     expect(await h.commit(restored)).toEqual([])
-    const replay = createSession(brandString<SessionId>('checkpoint-rebuilt'), restored.snapshotEvents())
+    const replay = await createSession(h.ctx, SessionId('checkpoint-rebuilt'), restored.snapshotEvents())
     expect(needsRebuild(replay)).toBe(false)
     expect(replay.surface.systemNodes).toEqual(restored.surface.systemNodes)
   })
@@ -818,7 +845,7 @@ describe('section admission', () => {
         surfaceOp: { op: 'replace', startSeq: start, endSeq: end }, sourceEventSeqs: [start, tail, end, head, outside],
       })
     }
-    const restored = createSession(brandString<SessionId>('citation-replay'), h.session.snapshotEvents())
+    const restored = await createSession(h.ctx, SessionId('citation-replay'), h.session.snapshotEvents())
     expect(restored.surface.systemNodes[0]?.seq).toBe(head)
     expect(restored.surface.systemNodes.at(-1)?.seq).toBe(outside)
     expect(needsRebuild(restored)).toBe(true)
@@ -845,7 +872,7 @@ describe('section admission', () => {
     const discarded = await h.ctx.systemPrompt.assemble({ session: h.session })
     expect(admittedMessages(discarded)[0]?.content).toEqual([{ type: 'text', text: 'Pending.' }])
     expect(needsRebuild(h.session)).toBe(true)
-    const replay = createSession(brandString<SessionId>('pending-replay'), h.session.snapshotEvents())
+    const replay = await createSession(h.ctx, SessionId('pending-replay'), h.session.snapshotEvents())
     expect(needsRebuild(replay)).toBe(true)
     markCompaction(h.session)
     expect(needsRebuild(h.session)).toBe(true)
@@ -853,7 +880,7 @@ describe('section admission', () => {
     expect(await h.commit()).toEqual(['Current.'])
     expect(needsRebuild(h.session)).toBe(false)
     expect(await h.commit()).toEqual([])
-    const committed = createSession(brandString<SessionId>('committed-replay'), h.session.snapshotEvents())
+    const committed = await createSession(h.ctx, SessionId('committed-replay'), h.session.snapshotEvents())
     expect(needsRebuild(committed)).toBe(false)
     expect(await h.commit(committed)).toEqual([])
   })
@@ -875,7 +902,7 @@ describe('section admission', () => {
       turn: 1, step: 1,
       message: { ...createSystemMessage(''), content: [], source: { kind: 'system-prompt', sections: [] } },
     }, { surfaceOp: { op: 'replace', startSeq: cleared, endSeq: cleared }, sourceEventSeqs: [cleared] })
-    const restored = createSession(brandString<SessionId>('partial-cleanup'), h.session.snapshotEvents())
+    const restored = await createSession(h.ctx, SessionId('partial-cleanup'), h.session.snapshotEvents())
     const before = restored.snapshotEvents().length
     const assembly = await h.ctx.systemPrompt.assemble({ session: restored })
     const history = vi.spyOn(restored, 'eventAt').mockImplementation(() => { throw new Error('Unexpected history read.') })
@@ -977,7 +1004,7 @@ describe('section admission', () => {
     h.ctx.systemPrompt.section({ name: 'old', order: 1, text: 'Previous process.' })
     await h.commit()
     const restarted = await harness()
-    const restored = createSession(brandString<SessionId>('restart-rebuild'), h.session.snapshotEvents())
+    const restored = await createSession(h.ctx, SessionId('restart-rebuild'), h.session.snapshotEvents())
     expect((await rebuildCandidate(restarted.ctx, restored)).content).toEqual([])
   })
 
@@ -1007,7 +1034,7 @@ describe('section admission', () => {
       : { op: 'replace', startSeq: target, endSeq: target })
     expect(needsRebuild(h.session)).toBe(false)
     expect(await h.commit()).toEqual([])
-    const restored = createSession(brandString<SessionId>('removed-head-replay'), h.session.snapshotEvents())
+    const restored = await createSession(h.ctx, SessionId('removed-head-replay'), h.session.snapshotEvents())
     expect(needsRebuild(restored)).toBe(false)
     expect(await h.commit(restored)).toEqual([])
   })
@@ -1045,8 +1072,8 @@ describe('section admission', () => {
     expect(await h.commit()).toEqual(['After.'])
   })
 
-  it('omits retirement of a source absent from committed state', () => {
-    const session = createSession(brandString<SessionId>('no-admission'))
+  it('omits retirement of a source absent from committed state', async () => {
+    const session = await createSession(await memoryContext(), SessionId('no-admission'))
     const state = sectionAdmissionsDefinition.init(session.header, session.inheritedEventCount)
     expect(assembleSystemAdmission(state, [
       { kind: 'retired', name: 'uncommitted', order: 1, notice: 'Retired.', complete: false },

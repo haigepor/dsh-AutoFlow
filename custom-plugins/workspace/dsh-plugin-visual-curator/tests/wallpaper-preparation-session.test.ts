@@ -136,7 +136,7 @@ for (const mode of ['legacy', 'unified'] as const) test(`native preparation runs
     await owner.plugin(Spawn)
     await owner.plugin(RemoteAccess)
     await owner.plugin(TypertGatewayService)
-    await owner.plugin(SessionController, { nativeOpen: false }).await()
+    await owner.plugin(SessionController).await()
     owner.effect(() => owner.llm.registerAdapter(['fixture'], new Adapter()))
     const sessions = await createWallpaperPreparationSessions(owner)
     assert.ok(sessions)

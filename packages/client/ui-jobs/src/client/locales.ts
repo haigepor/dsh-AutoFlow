@@ -44,6 +44,9 @@ export const zh = {
   'terminal.collapseAria': '收起输出',
   'terminal.expand': '展开其余 {n} 行',
   'terminal.expandAria': '展开被折叠的 {n} 行输出',
+  'hover.title.bash': 'Bash 任务',
+  'hover.title.pwsh': 'PowerShell 任务',
+  'hover.title.other': '{kind} 任务',
 } as const
 
 /** English dictionary, key-identical to the Chinese source of truth. */
@@ -87,6 +90,9 @@ export const en: Record<JobKey, string> = {
   'terminal.collapseAria': 'Collapse output',
   'terminal.expand': 'Show {n} more lines',
   'terminal.expandAria': 'Expand {n} collapsed output lines',
+  'hover.title.bash': 'Bash job',
+  'hover.title.pwsh': 'PowerShell job',
+  'hover.title.other': '{kind} job',
 }
 
 /** Key domain of the `job` namespace (zh is the source of truth). */
@@ -133,6 +139,9 @@ export const ja = {
   'terminal.collapseAria': '出力を折りたたむ',
   'terminal.expand': '残り {n} 行を表示',
   'terminal.expandAria': '折りたたまれた出力 {n} 行を展開',
+  'hover.title.bash': 'Bash ジョブ',
+  'hover.title.pwsh': 'PowerShell ジョブ',
+  'hover.title.other': '{kind} ジョブ',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -176,6 +185,9 @@ export const es = {
   'terminal.collapseAria': 'Contraer salida',
   'terminal.expand': 'Mostrar {n} más líneas',
   'terminal.expandAria': 'Expandir líneas de salida colapsadas {n}',
+  'hover.title.bash': 'Trabajo Bash',
+  'hover.title.pwsh': 'Trabajo PowerShell',
+  'hover.title.other': 'Trabajo {kind}',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -219,6 +231,9 @@ export const fr = {
   'terminal.collapseAria': 'Réduire la sortie',
   'terminal.expand': 'Afficher {n} plus de lignes',
   'terminal.expandAria': 'Développer les lignes de sortie réduites {n}',
+  'hover.title.bash': 'Travail Bash',
+  'hover.title.pwsh': 'Travail PowerShell',
+  'hover.title.other': 'Travail {kind}',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -262,6 +277,9 @@ export const de = {
   'terminal.collapseAria': 'Ausgabe reduzieren',
   'terminal.expand': 'Zeige {n} weitere Zeilen',
   'terminal.expandAria': 'Erweitern Sie die minimierten Ausgabezeilen {n}',
+  'hover.title.bash': 'Bash-Job',
+  'hover.title.pwsh': 'PowerShell-Job',
+  'hover.title.other': '{kind}-Job',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -305,6 +323,9 @@ export const ru = {
   'terminal.collapseAria': 'Свернуть вывод',
   'terminal.expand': 'Показать {n} больше строк',
   'terminal.expandAria': 'Развернуть свернутые выходные строки {n}',
+  'hover.title.bash': 'Задание Bash',
+  'hover.title.pwsh': 'Задание PowerShell',
+  'hover.title.other': 'Задание {kind}',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -348,4 +369,7 @@ export const pt = {
   'terminal.collapseAria': 'Recolher saída',
   'terminal.expand': 'Mostrar mais {n} linhas',
   'terminal.expandAria': 'Expanda {n} linhas de saída recolhidas',
+  'hover.title.bash': 'Trabalho Bash',
+  'hover.title.pwsh': 'Trabalho PowerShell',
+  'hover.title.other': 'Trabalho {kind}',
 } satisfies Record<keyof typeof en, string>

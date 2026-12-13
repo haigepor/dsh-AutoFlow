@@ -23,8 +23,8 @@
  * Their edits preserve the route's existing protocol compatibility fields.
  */
 
-import { useEffect, useId, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
+import type { ChangeEvent, ReactNode } from 'react'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { Button, IconChevronRightOutlineRegular, IconSettingsOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ProviderFieldIcon } from './ProviderFieldIcon.tsx'
@@ -245,8 +245,21 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
     }
   }
 
+  const { onClose } = props
+  const cancel = useCallback(() => { onClose(committed) }, [onClose, committed])
+  const toggleAdvanced = useCallback(() => { setAdvancedOpen(value => !value) }, [])
+  const changeKey = useCallback((event: ChangeEvent<HTMLInputElement>) => { setKeyDraft(event.target.value) }, [])
+  const submit = useCallback(() => {
+    if (ready) {
+      void create()
+      return
+    }
+    if (route.length === 0) setAdvancedOpen(true)
+    setRefused({ attempt: refused.attempt + 1, unmet })
+  }, [ready, create, route.length, refused.attempt, unmet])
+
   return (
-    <div ref={card} className={`${styles['editor']} ${connectStyles['form']}`}>
+    <div ref={card} data-footer-note={failure !== undefined || undefined} className={`${styles['editor']} ${connectStyles['form']}`}>
       <div className={connectStyles['connectionFields']}>
         <section className={connectStyles['group']} aria-label={t('providerIdentitySection')}>
           <div className={connectStyles['topGrid']}>
@@ -279,7 +292,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
           <div className={styles['field']}>
             <span className={styles['fieldLabel']}>{t('keyInput')} <span className={connectStyles['optional']}>{t('providerOptional')}</span></span>
             <ApiKeyInput t={t} icon={<ProviderFieldIcon kind="key" />} value={keyDraft} invalid={keyFailure !== undefined && (!keyMissing || reported('key'))} aria-invalid={keyFailure !== undefined && (!keyMissing || reported('key'))} placeholder={t('keyPlaceholder')} aria-label={t('keyInput')} required={protocolNeedsKey(protocol)} disabled={disabled}
-              onChange={(event) => { setKeyDraft(event.target.value) }} />
+              onChange={changeKey} />
             {keyFailure === undefined ? null : <p className={styles[keyMissing && !reported('key') ? 'advancedHint' : 'error']}>{t(keyFailure === 'keyBlank' ? 'keyBlankNew' : keyFailure)}</p>}
           </div>
         </section>
@@ -312,7 +325,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
       />
       <section>
         <Button variant="ghost" size="sm" className={connectStyles['advancedToggle']}
-          aria-label={t('providerAdvanced')} aria-expanded={advancedVisible} aria-controls={advancedId} onClick={() => { setAdvancedOpen(value => !value) }}>
+          aria-label={t('providerAdvanced')} aria-expanded={advancedVisible} aria-controls={advancedId} onClick={toggleAdvanced}>
           <IconSettingsOutlineRegular size={16} />{t('providerAdvanced')}<IconChevronRightOutlineRegular size={14} />
         </Button>
         <AnimatedDisclosure open={advancedVisible} id={advancedId}>
@@ -337,11 +350,8 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         submitDisabled={disabled}
         submitLabelKey="create"
         submitBusyLabelKey="creating"
-        onCancel={() => { props.onClose(committed) }}
-        onSubmit={() => {
-          if (ready) void create()
-          else { if (route.length === 0) setAdvancedOpen(true); setRefused({ attempt: refused.attempt + 1, unmet }) }
-        }}
+        onCancel={cancel}
+        onSubmit={submit}
       >
         {failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}
       </EditorFooter>

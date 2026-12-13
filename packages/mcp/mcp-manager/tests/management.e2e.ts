@@ -1,3 +1,5 @@
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { brandString } from '@deepseek-ai/dsh-brand'
 /** Real profile composition, MCP HTTP exchange, and an existing Agent across configuration changes. */
 import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -15,7 +17,8 @@ import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import LlmRuntime, { createUserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import McpConnections from '../../../mcp/mcp-client/src/connections.ts'
 import { startHttpMcpFixture } from '../../../mcp/mcp-client/tests/http-fixture.ts'
@@ -36,7 +39,7 @@ async function fixture() {
   const plugins = {
     editor: ConfigEditor, manager: PluginManager, connections: McpConnections, mcpSettings: McpSettings,
     systemPrompt: SystemPrompt, tools: ToolRuntime, nativeTools: NativeToolExecutor, agents: AgentRegistry, agentLoop: AgentLoop,
-    llm: LlmRuntime, sessions: SessionStore, projections: SessionProjectionRegistry,
+    llm: LlmRuntime, sessions: SessionStore, sessionData: PersistedSessionDataService, projections: SessionProjectionRegistry,
   }
   writeFileSync(join(bundle, 'cordis.patch.yml'), JSON.stringify([{ insert: Object.keys(plugins).map(name => ({ id: name, name: `cordis:${name}`, ...name === 'agentLoop' ? { config: { agents: [] } } : {} })) }]), 'utf8')
   writeFileSync(join(dir, 'cordis.yml'), '[]\n', 'utf8')
@@ -60,7 +63,7 @@ it('adds, edits while disabled, enables, restarts and disables MCP without repla
   const { ctx, server, dir } = await fixture()
   const adapter = new MockAdapter([textResponse('before'), toolCallResponse('mcp-call', 'mcp__demo__ping', {}), textResponse('after'), textResponse('disabled')])
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId('existing-mcp-session'), { provider: 'mock', model: 'model' })
+  const agent = await ctx.agentLoop.create(brandString<SessionId>('existing-mcp-session'), { provider: 'mock', model: 'model' })
   const send = async (): Promise<void> => {
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'continue' }], source: { kind: 'user' } }))
     await agent.whenIdle()

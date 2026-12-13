@@ -9,7 +9,8 @@ import { type AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import sharp from 'sharp'
 import { createUserMessage, LlmError, type ReasoningEffortId, type ContentBlock, type LlmFailure } from '@deepseek-ai/dsh-llm'
-import { appendPluginRecord, pluginRecordOf, type SessionId, type UserMessage } from '@deepseek-ai/dsh-session'
+import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
+import type { SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import { nativeExecutionTaskSchema, type NativeExecutionTask } from '../shared/native-execution.ts'
 import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
@@ -1902,7 +1903,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
     async preflight(vision, maxActiveSubagents, signal, existingSessionId, controls, workspaceId, dispatchMode) {
       if (vision.backend === 'compatible' || !vision.provider || !vision.model) throw new CuratorError('configuration-required', 'wallpaper-batch-agent', 'Select a registered native model for the conversational wallpaper batch.')
       const provider = native.subagents.getProvider('spawn')
-      if (!provider?.prepareContinuable || provider.inheritsParentContext || !provider.capabilities.agentPreset) throw new CuratorError('capability-unavailable', 'wallpaper-batch-agent', 'The native isolated spawn provider is unavailable.')
+      if (!provider?.continuable || provider.inheritsParentContext || !provider.capabilities.agentPreset) throw new CuratorError('capability-unavailable', 'wallpaper-batch-agent', 'The native isolated spawn provider is unavailable.')
       const existingId = existingSessionId === undefined ? undefined : brandString<SessionId>(existingSessionId)
       const existingHeader = existingId === undefined ? undefined : sessions.get(existingId)?.header ?? (await persistence.stat(existingId, { signal }))?.header
       if (existingId && !existingHeader) throw new CuratorError('reference-unavailable', 'wallpaper-batch-agent', 'The search conversation no longer exists.')

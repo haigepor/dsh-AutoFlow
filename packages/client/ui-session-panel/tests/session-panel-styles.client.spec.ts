@@ -275,3 +275,57 @@ describe('SessionPanel.module.css identity header', () => {
     expect(declarationsOf('.panelTitle > svg:last-child')).toMatchObject({ 'margin-inline-start': 'auto' })
   })
 })
+
+describe('ActivitySection.module.css row geometry', () => {
+  const activityCss = readFileSync(fileURLToPath(new URL('../src/client/ActivitySection.module.css', import.meta.url)), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+
+  function activityRule(selector: string): string {
+    const match = new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(activityCss)
+    if (match === null) throw new Error(`ActivitySection.module.css has no ${selector} rule`)
+    return match[1] ?? ''
+  }
+
+  it('lets presses on the decorative chevron and goto arrow reach the row button beneath them', () => {
+    expect(activityRule('.chevron,\n.gotoIcon')).toMatch(/pointer-events:\s*none/)
+    expect(activityRule('.chevronOpen')).toMatch(/transform:\s*rotate\(180deg\)/)
+  })
+
+  it('lifts row-end controls above the row body, drops an empty column, and passes presses through the fallback arrow', () => {
+    expect(activityRule('.actions')).toMatch(/position:\s*relative;[\s\S]*z-index:\s*1;/)
+    expect(activityRule('.actions:has(> [data-slot]:empty)')).toMatch(/display:\s*none/)
+    expect(activityRule(".actions:has(> [data-slot] > [data-activity-action='goto'])")).toMatch(/pointer-events:\s*none/)
+    const button = activityRule('.actions :where(button)')
+    expect(button).toMatch(/width:\s*24px;[\s\S]*height:\s*24px;[\s\S]*margin:\s*-4px;/)
+    expect(button).toMatch(/color:\s*var\(--dsw-alias-label-tertiary\)/)
+  })
+
+  it('keeps an activity row on one 28px line, with the stop target overhanging it', () => {
+    expect(activityRule('.rowLine')).toMatch(/min-height:\s*28px/)
+    expect(activityRule('.rowLine')).toMatch(/padding:\s*4px 6px/)
+    expect(activityRule('.text')).toMatch(/line-height:\s*20px/)
+    expect(activityRule('.stop')).toMatch(/height:\s*24px/)
+    expect(activityRule('.stop')).toMatch(/margin:\s*-2px -4px/)
+  })
+
+  it('keeps the 28px line while the stop control is armed or failed, its pill filling the row padding', () => {
+    const pill = activityRule('.stopArmed,\n.stopFailed')
+    expect(pill).toMatch(/height:\s*20px/)
+    expect(pill).toMatch(/margin:\s*0;/)
+    expect(pill).toMatch(/padding:\s*0 6px/)
+    expect(activityRule('.stopLabel')).toMatch(/line-height:\s*18px/)
+  })
+
+  it('ellipsizes long item names, aligns the fold toggle icon and label with rows above, and separates expanded content', () => {
+    const text = activityRule('.text')
+    expect(text).toMatch(/overflow:\s*hidden/)
+    expect(text).toMatch(/text-overflow:\s*ellipsis/)
+    expect(text).toMatch(/white-space:\s*nowrap/)
+    expect(activityRule('.foldRow')).toMatch(/padding:\s*2px 6px 0/)
+    expect(activityRule('.foldButton')).toMatch(/gap:\s*8px/)
+    expect(activityRule('.foldButton')).toMatch(/background:\s*transparent/)
+    expect(activityRule('.foldIcon')).toMatch(/width:\s*16px/)
+    expect(activityRule('.foldIcon')).toMatch(/height:\s*16px/)
+    expect(activityRule('.content')).toMatch(/margin-top:\s*2px/)
+  })
+})

@@ -1,8 +1,11 @@
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 /** Durable task display cannot submit a conversation turn or repeat an accepted source revision. */
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { SessionTaskJournal } from '../src/task-journal.ts'
 import type { SessionTaskId, SessionTaskSnapshot, SessionTaskSourceId } from '../src/task-types.ts'
@@ -12,10 +15,11 @@ afterEach(async () => { await Promise.all([...contexts].map(ctx => ctx.fiber.dis
 async function harness() {
   const ctx = new Context(); contexts.add(ctx)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   let rejectFlush = false
   ctx.on('session/flush', async () => { if (rejectFlush) throw new Error('lost persistence acknowledgement') })
-  const session = ctx.sessions.create()
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-session') })
   const journal = new SessionTaskJournal(ctx, async (id: SessionId) => {
     const found = ctx.sessions.get(id)
     if (!found) throw new Error('Session missing')
@@ -74,7 +78,7 @@ describe('Session task presentation', () => {
   })
   it('preserves original task ownership in copied records', async () => {
     const { ctx, session, journal, snapshot } = await harness()
-    const child = ctx.sessions.create()
+    const child = await createLiveSession(ctx, { id: brandString<SessionId>('journal-child') })
     child.append('session/task', { ...snapshot, owner: session.id })
     await expect(journal.publish(child.id, snapshot)).rejects.toThrow('do not transfer execution ownership')
     expect(ctx.sessionProjections.snapshot(child).values.sessionTasks?.[0]?.owner).toBe(session.id)

@@ -1,5 +1,5 @@
 /** Session header entry that shows or hides the Session panel. */
-import { useId, type ReactNode } from 'react'
+import { useCallback, useId, useEffect, type ReactNode } from 'react'
 import { Button, IconFlatListOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { panelElementId, toggleElementId } from './element-ids.ts'
 import type { SessionPanelToggleProps } from './slots.ts'
@@ -24,8 +24,9 @@ export function SessionPanelToggle(props: SessionPanelToggleProps): ReactNode {
  * While no Conversation body shows the Session, the toggle is unavailable.
  */
 function RootSessionPanelToggle({
-  sessionId, useDockable, useVisibility, toggle, renderFactorySlot, t,
+  sessionId, watchIsland, useDockable, useVisibility, toggle, renderFactorySlot, t,
 }: SessionPanelToggleProps): ReactNode {
+  useEffect(() => watchIsland(sessionId), [watchIsland, sessionId])
   const dockable = useDockable(entries => entries.get(sessionId))
   const shown = useVisibility(visibility => !visibility.hidden)
   const panelShown = useVisibility((visibility) => {
@@ -39,6 +40,9 @@ function RootSessionPanelToggle({
     ? t('toggle.unavailable')
     : fits ? t(open ? 'toggle.hide' : 'toggle.show') : t('toggle.noRoom')
   const nameId = useId()
+  const togglePanel = useCallback(() => {
+    if (available && fits) toggle(sessionId)
+  }, [available, fits, toggle, sessionId])
   const indicatorsId = useId()
   return (
     <Tooltip label={label} side="bottom" delayMs={500}>
@@ -52,7 +56,7 @@ function RootSessionPanelToggle({
         // The name and the indicators' text join with a space, as the referenced elements of a label do.
         aria-labelledby={`${nameId} ${indicatorsId}`}
         data-session-panel-toggle=""
-        onClick={() => { if (available && fits) toggle(sessionId) }}
+        onClick={togglePanel}
       >
         <IconFlatListOutlineRegular size={16} />
         <span id={nameId} className={css.name}>{t('panel.name')}</span>

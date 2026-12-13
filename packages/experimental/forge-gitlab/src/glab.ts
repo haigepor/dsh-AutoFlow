@@ -28,10 +28,16 @@ export interface GlabConfig {
   readonly maxOutputBytes: number
 }
 
-/** Thrown when the `glab` executable cannot start, for example because it is not installed. */
+/** Thrown when the `glab` executable cannot start. */
 export class GlabUnavailableError extends Error {
   override name = 'GlabUnavailableError'
   constructor(message: string, readonly missing = false) { super(message) }
+}
+
+/** Thrown when no `glab` executable is found at the configured command. */
+export class GlabMissingError extends GlabUnavailableError {
+  override name = 'GlabMissingError'
+  constructor(message: string) { super(message, true) }
 }
 
 /** Thrown when one invocation outlives `timeoutMs`; the process is killed. */
@@ -88,9 +94,12 @@ export function glabRunner(config: GlabConfig): GlabRunner {
     if (result.timedOut) throw new GlabTimeoutError(`${command} timed out after ${config.timeoutMs}ms`)
     if (result.isMaxBuffer) throw new GlabOutputLimitError(`${command} output exceeds maxOutputBytes`)
     const stderr = forgeCliDiagnostic(config.glabCommand, result)
-    if (stderr === null) throw new GlabUnavailableError('glab could not start: executable not found', true)
-    // A result without an exit code failed before the process ran; execa then always sets shortMessage.
-    if (result.exitCode === undefined) throw new GlabUnavailableError(`glab could not start: ${String(result.shortMessage)}`)
+    // A result without an exit code failed before the process ran; execa then names the cause in originalMessage,
+    // without the command line that shortMessage repeats.
+    if (result.exitCode === undefined || stderr === null) {
+      if (stderr === null || result.code === 'ENOENT') throw new GlabMissingError(`glab was not found: ${config.glabCommand}`)
+      throw new GlabUnavailableError(`glab could not start: ${String(result.originalMessage)}`)
+    }
     return { exitCode: result.exitCode, stdout: Buffer.from(result.stdout).toString('utf8'), stderr }
   }
 }

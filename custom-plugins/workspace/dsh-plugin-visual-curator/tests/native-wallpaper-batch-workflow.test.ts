@@ -217,7 +217,7 @@ test('formal native direct crop preserves receipts through preview, full review 
   await owner.plugin(Spawn)
   await owner.plugin(RemoteAccess)
   await owner.plugin(TypertGatewayService)
-  await owner.plugin(SessionController, { nativeOpen: false }).await()
+  await owner.plugin(SessionController).await()
   owner.effect(() => owner.llm.registerAdapter(['fixture'], new Adapter()))
   owner.on('tools/execute', async (exec, next) => {
     if (exec.name === 'execute_wallpaper_operation' && exec.agent?.session.header.parentSession) {

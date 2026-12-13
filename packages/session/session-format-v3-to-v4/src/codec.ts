@@ -15,8 +15,8 @@ import { assertReleasedV4Header } from './validation.ts'
 type V4Origin = 'side' | 'rewind'
 
 /**
- * Split the V4-only `side` and `rewind` origins from a header, because the
- * frozen V2 header codec admits only `subagent`.
+ * Split the V4-only `side` and `rewind` origins from a header, because the frozen V2 header codec admits only
+ * `subagent`.
  * @param header - V4 header object.
  * @returns the header for the V2 codec and the origin fields to restore on its result.
  */

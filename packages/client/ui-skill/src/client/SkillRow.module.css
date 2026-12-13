@@ -1,4 +1,4 @@
-/* Skill toolview: ToolRow-matched summary line plus a bounded instructions disclosure. */
+/* Skill toolview: a DisclosureRow header plus a bounded instructions disclosure. */
 
 .card {
   display: flex;

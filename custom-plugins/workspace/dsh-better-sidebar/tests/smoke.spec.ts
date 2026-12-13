@@ -793,7 +793,7 @@ describe('session cwd resolution over the API route', () => {
       sameBaseEvents.push({ type: 'turn/start', seq: 1, time: 1, data: { cwd: main } })
       expect(await invoke(sameBaseRoute, 'session.cwd', payload)).toMatchObject({ ok: true, value: { cwd: linked } })
       expect(snapshotEvents).toHaveBeenCalledTimes(1)
-      sameBaseEvents.push({ type: 'working-directory/change', seq: 2, time: 2, data: { cwd: main } })
+      sameBaseEvents.push({ type: 'workspace-root/change', seq: 2, time: 2, data: { cwd: main } })
       expect(await invoke(sameBaseRoute, 'session.cwd', payload)).toMatchObject({ ok: true, value: { cwd: main } })
       expect(await invoke(sameBaseRoute, 'session.cwd', payload)).toMatchObject({ ok: true, value: { cwd: main } })
       expect(snapshotEvents).toHaveBeenCalledTimes(2)

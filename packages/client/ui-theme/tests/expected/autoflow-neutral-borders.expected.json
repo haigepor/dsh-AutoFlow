@@ -7,8 +7,6 @@
     ".detail + .detail border-top: 1px solid var(--dsw-alias-border-l3)"
   ],
   "client/ui-settings-models/src/client/ModelsSection.module.css": [
-    ".providerDialogForm .providerTextInput border: 1px solid var(--dsw-alias-border-l3)",
-    ".providerDialogForm .modelCatalog border-top: 1px solid var(--dsw-alias-border-l3)",
     ".providerFormSection + .providerFormSection border-top: 1px solid var(--dsw-alias-border-l3)",
     ".modelCatalog[data-connection='true'] .addModelButton border: 1px solid var(--dsw-alias-border-l3)"
   ],

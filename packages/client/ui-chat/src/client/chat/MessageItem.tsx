@@ -276,6 +276,9 @@ export function PendingSteeringBubble({ content, loadImage, renderFactorySlot, t
   renderFactorySlot: PropsRenderFactories['renderFactorySlot']
   t: ChatViewSlotProps['t']
 } & Pick<ChatNodeOwnerProps, 'loadImage'>): ReactNode {
+  const actions = useCallback((text: string) => (
+    <MessageIconActions text={text} clock="start" t={t} />
+  ), [t])
   return (
     <UserStyleBubble
       node={UNDECORATED_ROW}
@@ -284,13 +287,7 @@ export function PendingSteeringBubble({ content, loadImage, renderFactorySlot, t
       renderFactorySlot={renderFactorySlot}
       loadImage={loadImage}
       pending
-      actions={text => (
-        <MessageIconActions
-          text={text}
-          clock="start"
-          t={t}
-        />
-      )}
+      actions={actions}
     />
   )
 }
@@ -328,6 +325,9 @@ export function PendingSubmissionBubble({ submission, loadImage, renderFactorySl
       : { type: 'file', file: attachment.value }),
     [submission.attachments],
   )
+  const actions = useCallback((text: string) => (
+    <MessageIconActions text={text} time={submission.time} clock="start" t={t} />
+  ), [submission.time, t])
   return (
     <UserStyleBubble
       node={UNDECORATED_ROW}
@@ -338,14 +338,7 @@ export function PendingSubmissionBubble({ submission, loadImage, renderFactorySl
       loadImage={loadImage}
       pending={submission.placement === 'steering'}
       echo
-      actions={text => (
-        <MessageIconActions
-          text={text}
-          time={submission.time}
-          clock="start"
-          t={t}
-        />
-      )}
+      actions={actions}
     />
   )
 }
@@ -366,6 +359,12 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
   renderSlot?: PropsRenderSlots<'conversation.chat.user-actions'>['renderSlot'] | undefined
 }) {
   const data = node.data
+  const actions = useCallback((text: string) => {
+    const userActions = node.kind === 'user' && data.messageId !== undefined && readOnly !== true
+      ? renderSlot?.('conversation.chat.user-actions', { messageId: data.messageId, text, readOnly }) ?? null
+      : null
+    return <MessageIconActions text={text} time={data.time} clock="start" extraActions={userActions} t={t} />
+  }, [node.kind, data.messageId, data.time, readOnly, renderSlot, t])
   return (
     <UserStyleBubble
       node={node}
@@ -377,14 +376,7 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
       batchStart={node.kind === 'steering' && node.data.batchStart === true}
       {...data.referenceLabels === undefined ? {} : { referenceLabels: data.referenceLabels }}
       {...data.skillNames === undefined ? {} : { skillNames: data.skillNames }}
-      actions={(text) => {
-        const userActions = node.kind === 'user' && data.messageId !== undefined && readOnly !== true
-          ? renderSlot?.('conversation.chat.user-actions', { messageId: data.messageId, text, readOnly }) ?? null
-          : null
-        return (
-          <MessageIconActions text={text} time={data.time} clock="start" extraActions={userActions} t={t} />
-        )
-      }}
+      actions={actions}
     />
   )
 })
@@ -420,9 +412,12 @@ export const CompactionNodeView = memo(function CompactionNodeView({
   return <CompactionItem node={data} openCompaction={available ? openCompaction : undefined} t={t} />
 })
 
-/** Divider between a forked Session's inherited history and its own messages. */
+/**
+ * Divider between a forked Session's inherited history and its own messages. A rewind child draws none: it
+ * takes its source's place, so the inherited history is this conversation's own.
+ */
 export const InheritedHistoryNodeView = memo(function InheritedHistoryNodeView({ sessionId, useSessions, t }: ChatNodeViewProps<'inherited-history'>) {
-  const origin = useSessions(snapshot => snapshot.byId[sessionId]?.origin)
+  const origin = useSessions(s => s.byId[sessionId]?.origin)
   if (origin === 'rewind') return null
   return (
     <div className={css.inheritedHistoryRow} role="separator" aria-label={t('message.inheritedHistory')}>
@@ -458,12 +453,13 @@ export const TurnMaxTokensNodeView = memo(function TurnMaxTokensNodeView({ t }: 
 /** Explicit unknown-surface keyed Chat renderer. */
 export const UnknownNodeView = memo(function UnknownNodeView({ node, t }: ChatNodeViewProps<'unknown'>) {
   const data = node.data
+  const truncatedLabel = useCallback((total: number) => t('json.truncated', { total }), [t])
   return (
     <div className={css.contextRow}>
       <JsonBlock
         label={t('message.unknownSurface', { type: data.type })}
         payload={data.data}
-        truncatedLabel={total => t('json.truncated', { total })}
+        truncatedLabel={truncatedLabel}
       />
     </div>
   )

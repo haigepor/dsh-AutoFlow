@@ -135,7 +135,7 @@ test('failed reads keep a compact status and inspection action beside the disclo
 
 test('AFP status and inspection text use the same font tier as the shared disclosure title', () => {
   const css = readFileSync(new URL('../src/client/entry.css', import.meta.url), 'utf8')
-  const shared = readFileSync(new URL('../../../../packages/client/ui-primitives/src/DisclosureRow.module.css', import.meta.url), 'utf8')
+  const shared = readFileSync(new URL('../../../../packages/client/ui-primitives/src/client/DisclosureRow.module.css', import.meta.url), 'utf8')
   const sharedFont = shared.match(/\.title\s*\{[^}]*font-size:\s*([^;]+);/)[1]
   for (const selector of ['.afp-chat-flow-content', '.afp-chat-summary', '.afp-chat-photos .afp-chat-inspect']) {
     const rule = css.slice(css.indexOf(`${selector} {`)).split('}')[0]

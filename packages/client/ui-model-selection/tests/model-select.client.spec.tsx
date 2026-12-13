@@ -34,7 +34,7 @@ const resolveText: ComponentProps<typeof ModelSelect>['resolveText'] = text => t
 
 const reasoning = {
   efforts: [
-    { id: 'off', name: 'Off' },
+    { id: 'low', name: 'Low' },
     { id: 'high', name: 'High' },
     { id: 'max', name: 'Max', description: 'Largest budget' },
   ],
@@ -253,7 +253,7 @@ describe('ModelSelect reasoning effort', () => {
     })
     fireEvent.click(trigger)
     expect(within(screen.getByRole('radiogroup', { name: zh['menu.effort'] })).getAllByRole('radio').map(item => item.textContent))
-      .toEqual(['关闭', '高', '最高'])
+      .toEqual(['低', '高', '最高'])
     expect(screen.queryByText('Largest budget')).toBeNull()
 
     fireEvent.click(screen.getByRole('radio', { name: /最高/ }))
@@ -296,6 +296,62 @@ describe('ModelSelect reasoning effort', () => {
     expect(within(screen.getByRole('radiogroup', { name: zh['menu.effort'] })).getAllByRole('radio').map(item => item.textContent))
       .toEqual(['Standard'])
     expect(screen.getByRole('radio', { name: 'Standard' }).getAttribute('aria-checked')).toBe('false')
+  })
+
+  const withOff = (provider: string, defaultEffort: string): ModelDirectoryState['groups'] => [{
+    id: provider,
+    name: 'Provider',
+    models: [{
+      id: 'model',
+      name: 'Model',
+      reasoning: {
+        efforts: [{ id: 'off', name: 'Off' }, { id: 'low', name: 'Low' }, { id: 'high', name: 'High' }],
+        defaultEffort,
+      },
+    }],
+  }]
+
+  it.each([
+    { provider: 'deepseek-official', defaultEffort: 'high', rows: ['低', '高'] },
+    { provider: 'deepseek-account', defaultEffort: 'high', rows: ['低', '高'] },
+    { provider: 'deepseek-official', defaultEffort: 'off', rows: ['关闭', '低', '高'] },
+    { provider: 'gateway', defaultEffort: 'high', rows: ['关闭', '低', '高'] },
+  ])('lists $rows for $provider with the model default $defaultEffort', ({ provider, defaultEffort, rows }) => {
+    const directory = createSnapshotStore(state({
+      groups: withOff(provider, defaultEffort),
+      current: { provider, model: 'model' },
+    }))
+    render(<ModelSelect {...favoriteProps()} {...responsiveHooks()} renderSlot={renderLabel}
+      locked={false}
+      available
+      directory={directory}
+      load={vi.fn()} resolveText={resolveText}
+      select={vi.fn().mockResolvedValue({ ok: true, value: undefined })}
+      t={t}
+    />)
+
+    fireEvent.click(screen.getByRole('button', { name: /^选择模型/ }))
+    expect(within(screen.getByRole('radiogroup', { name: zh['menu.effort'] })).getAllByRole('radio').map(item => item.querySelector('span')?.textContent)).toEqual(rows)
+  })
+
+  it('names a saved off selection on a DeepSeek route without listing it', () => {
+    const directory = createSnapshotStore(state({
+      groups: withOff('deepseek-official', 'high'),
+      current: { provider: 'deepseek-official', model: 'model', reasoningEffort: 'off' },
+    }))
+    render(<ModelSelect {...favoriteProps()} {...responsiveHooks()} renderSlot={renderLabel}
+      locked={false}
+      available
+      directory={directory}
+      load={vi.fn()} resolveText={resolveText}
+      select={vi.fn().mockResolvedValue({ ok: true, value: undefined })}
+      t={t}
+    />)
+
+    fireEvent.click(screen.getByRole('button', { name: '选择模型，当前 Model，思考强度 关闭' }))
+    const rows = within(screen.getByRole('radiogroup', { name: zh['menu.effort'] })).getAllByRole('radio')
+    expect(rows.map(item => item.querySelector('span')?.textContent)).toEqual(['低', '高'])
+    expect(rows.map(item => item.getAttribute('aria-checked'))).toEqual(['false', 'false'])
   })
 
   it('opens model choices without exposing a saved route absent from the catalog', () => {

@@ -1,9 +1,12 @@
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 /** A rewind restores the target Turn's starting worktree without touching earlier turns. */
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import * as WorkspaceChanges from '../src/index.ts'
@@ -20,6 +23,7 @@ async function boot() {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(LocalSubprocessRuntime)
   await ctx.plugin(LocalFileSystem)
   await ctx.plugin(WorkspaceChanges, {} as WorkspaceChanges.Config)
@@ -36,7 +40,7 @@ describe('workspace revert', () => {
     git(cwd, 'commit', '-q', '-m', 'init')
     const ctx = await boot()
     const signal = new AbortController().signal
-    const session = ctx.sessions.create(brandString<SessionId>('revert'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('revert'), meta: { cwd } })
 
     startTurn(session, 1)
     await settle(ctx, session)

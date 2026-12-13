@@ -71,19 +71,21 @@ import { openSidebarFile } from './sidebar-file.ts'
 import { useMarkdownSurface } from './use-markdown-surface.ts'
 import { IconHistoryOutline16, IconSaveOutline16 } from './icons.tsx'
 import type { Context, SidebarHistoryEntry, SidebarSessionEvent } from '../context-types.ts'
+import type {
+  SidechatLiveEvent,
+  SidechatModelCatalog,
+  SidechatModelInfo,
+  SidechatPendingInput,
+  SidechatThreadInfo,
+} from '../sidechat-core.ts'
 import {
   SIDE_LABEL_PREFIX,
   SIDE_NEW_THREAD_TITLE,
   sideThreadRows,
   threadHasCompletedTurn,
   threadTrailingPending,
-  type SidechatLiveEvent,
-  type SidechatModelCatalog,
-  type SidechatModelInfo,
-  type SidechatPendingInput,
-  type SidechatThreadInfo,
   type SideThreadRow,
-} from '../sidechat-core.ts'
+} from '../sidechat-display.ts'
 import {
   formatDurationMs,
   formatTokens,

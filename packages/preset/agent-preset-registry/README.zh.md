@@ -43,7 +43,7 @@ kind: "package-reference"
 |---|---|---|
 | `default` | 无 | 未显式指定时使用的 preset ID。未配置默认值时仍可读取已记录的选择。此时省略 preset 会返回 `agent-preset/no-default` 及可用的 ID |
 
-Web 内置定义来自 `dsh-web-app` bundle。定义使用普通插件行；注册表不扫描目录，也不接受 preset 路径。`agent-preset-registry` 条目的 volatile 字段 `selectedDefault` 保留用户默认值，新会话优先使用它而不是部署 `default`。profile patch 仍可能带有已废弃的 `modeSelectionEnabled` 字段；注册表未声明该字段，既不读取也不重写它。
+Web 内置定义来自 `dsh-web-app` bundle，[`sdk-preset` profile](../../bundle/sdk-preset/README.zh.md) 挂载它们的生成拷贝。定义使用普通插件行；注册表不扫描目录，也不接受 preset 路径。`agent-preset-registry` 条目的 volatile 字段 `selectedDefault` 保留用户默认值，新会话优先使用它而不是部署 `default`。profile patch 仍可能带有已废弃的 `modeSelectionEnabled` 字段；注册表未声明该字段，既不读取也不重写它。
 
 注册表不写入任何声明。`read` Remote 把一条声明的子插件列表按 entry-list YAML 方言（含 `!!js` 条件）渲染回来，供客户端展示 preset 的组成；没有任何接口接受 YAML 写回。新建 preset 或覆盖内置 preset 都是 bundle 补丁：插入一行 `@deepseek-ai/dsh-agent-preset`，或按该行 id 写覆盖补丁，再用 `plugin_manager` 安装到 profile；创造模式在对话中编写这类 bundle。
 
@@ -57,7 +57,9 @@ Web 内置定义来自 `dsh-web-app` bundle。定义使用普通插件行；注�
 
 preset 的服务提供方及其消费方必须共享同一个 `cordis:group` 隔离 realm。条目局部隔离不会沿 Agent 注册 scope 传播：组外的普通 Context 查找（包括 `agent.ctx`）仍选择 Host realm。`agentPresets.serviceFor()` 显式检查保留的组合，不改变普通服务查找。
 
-激活审计检查导入失败、缺失服务和向全局泄漏的服务。导入失败、激活失败和泄漏会拒绝挂载。等待 Host 服务的行保持挂载，每次读取和绑定都在 Host Loader 树结算后重新审计，因此启动顺序不决定结果。失败只禁用该定义的新绑定。`presetForSession(session)` 同步读取最新记录的预设 ID，未记录时返回 null。会话日志保存 preset ID 和后续切换记录；重启恢复使用该 ID 的当前定义，缺失时拒绝恢复。`select` 按 Agent 串行处理实时选择，等待空闲，并拒绝日志中尚未结算的轮次。串行 `agent/created` 监听器在工厂已持有的维护阶段内选择，不等待自身创建结束。成功时重新绑定组合，并在下一轮开始前追加 `agent-preset/selected`；已记录的预设正运行其当前版本时不做改动，也不追加事件。历史和新任务默认值保持原样。
+激活审计检查导入失败、缺失服务和向全局泄漏的服务。导入失败、激活失败和泄漏会拒绝挂载。等待 Host 服务的行保持挂载，每次读取和绑定都在 Host Loader 树结算后重新审计，因此启动顺序不决定结果。失败只禁用该定义的新绑定。`presetForSession(session)` 同步读取最新记录的预设 ID，未记录时返回 null。会话日志保存 preset ID 和之后的切换记录；重启恢复使用该 ID 的当前定义，缺失时拒绝恢复。若会话已记录所请求的 preset 且正运行其当前版本，`select` 不做任何改动，也不追加切换记录或触发 `tools/change`。
+
+AutoFlow 按请求顺序处理会话的显式预设切换。`select` 等待当前轮结束，取得空闲期的维护权后重新装配 Agent，并追加 `agent-preset/selected`，从下一轮起生效，不改写已执行轮次使用的工具。导入会话还没有预设记录时，`composed` 返回当前绑定；首次在该预设下运行时，注册表会在 `turn/start` 之前记录选择。`agentPresetSelectable` 投影控制输入区的首次选择，不限制之后通过会话标题栏切换。
 
 `inspectCompositions()` 读取本注册表仍保留的全部代际；传入 Agent 上下文时只选择它绑定的精确代际，在此没有绑定时返回空列表。每个 `AgentPresetInspection` 包含 preset ID、纯数据形式的活动模块引用及解析基址，以及泄漏的服务名。检查器查询运行中的服务，而不是模块级挂载表；结果不包含 Loader 树或 fiber。这些记录定义在 [composition-inventory.ts](src/composition-inventory.ts) 中。
 
@@ -90,7 +92,7 @@ preset 的服务提供方及其消费方必须共享同一个 `cordis:group` 隔
 
 #### KV Cache effect
 
-已有 Agent 保留插件和提示词。新 Agent 从当前定义构建前缀。
+已有 Agent 保留插件和提示词。新 Agent 从当前定义构建前缀。为已有轮次的会话选择另一个 preset 会替换它的系统提示词和工具 schema，因此下一次请求与此前的请求没有共用的缓存前缀。
 
 ## 已知限制与待办
 

@@ -1,5 +1,5 @@
 ---
-description: "会话面板的「后台任务」分栏：可展开的流式输出面板、位于已折叠的已结束列表上方的进行中行，以及无保留输出的已结束任务的静态行。"
+description: "会话面板的后台任务：默认显示五行，支持展开输出和二次确认停止。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-client-ui-jobs` 在会话面板的「后台任务」分栏中展示本会话的后台任务，包括生命周期、耗时、进度与终态详情。进行中的任务和保留了输出的已结束任务提供可展开的输出面板；收起即停流。进行中的行在标签下方展示类型、当前进度与持续更新的时长。已结束的行折叠在计数之下；没有保留输出的任务保持静态，包括回答已交给模型的 subagent。
+会话面板的「后台任务」默认显示当前会话的前五条任务，展开列表可查看其余任务。进行中的任务以及保留了输出的已结束任务支持展开查看输出，收起输出面板即停止订阅。
 
 ## 目录
 
@@ -27,15 +27,15 @@ kind: "package-reference"
 
 通过 web-app 清单加载本插件。它在 order 300 注册[会话面板](../ui-session-panel/README.zh.md#contribute-a-section)分栏 `background-jobs`，位于「子智能体」之后，标题为「后台任务」。任务运行中且面板未显示时，面板开关上的蓝点（`conversation.session.panel.indicator`）会提示这一状态，并向辅助技术说明数量；开关挂载期间它保持该会话的任务列表订阅。在摘要模式（`summary: true`）下，同一个指示器以可见数量代替圆点，统计运行中与正在停止的任务。分区标题显示进行中的任务数。没有可见任务时，整个分区隐藏。
 
-进行中的行排在最前，最近开始的在前；已结束的行按结束时间从新到旧排在「已结束 {count}」切换按钮之下，箭头紧跟文字，旁边有「清空」操作。有进行中的任务时默认折叠，否则默认展开；用户的选择在 Session 内保持，隐藏后再次显示面板也不变。两个分组各自只显示五行，然后以会话面板的收起控件作为最后一行：「显示其余 {count} 个运行中」或「显示其余 {count} 个已结束」，点击后显示其余的行并变为「收起」；只有能收起两行及以上时分组才收起。这个选择同样在 Session 内保持，「清空」会让已结束分组回到只显示五行。已展开的行被分组收起期间停止观察输出。每行只占 28px 一行：命令，行尾依次是时长、运行时的停止按钮和箭头，遵循会话面板的列；点整行（包括箭头）都能展开或收起。悬停可查看完整命令、类型、状态和时长。停止按钮有独立提示。折叠分区会暂停输出订阅，任务名册继续更新。以非 0 退出码结束的任务显示警告色圆点，与被停止的任务相同；`failed` 的任务显示错误色圆点。有任务进行中时已结束列表折叠，只剩已结束任务时展开；按下切换按钮会覆盖该默认状态。「清空」在本客户端中隐藏当前已结束的行，Session 保持打开期间一直有效，隐藏后再次显示面板也不变；注册表保留其记录，之后结束的 job 照常出现，最后一行离开列表后分区隐藏。
+运行中和正在停止的任务按开始时间从新到旧排列，随后是按结束时间从新到旧排列的已结束任务。超过五条时，列表末尾的按钮显示其余任务数。隐藏再打开面板时，当前会话保留展开或收起的选择。折叠后不再显示的行会停止订阅输出。非零退出或被停止的任务显示警告色圆点，失败的任务显示错误色圆点。
 
-按下可观察的行会展开其输出面板，再次按下则收起；同一时间只展开一行。每个时长都带工具提示：进行中的行为「已运行 {duration}」，已结束的行为「耗时 {duration}」；有任务进行中时，进行中的时长每秒更新一次。
+按下可观察的行会展开其输出面板，再次按下则收起；同一时间只展开一行。有任务进行中时，已运行时间每秒更新一次；已结束行的相对时间定期刷新。
 
 ### 一 job 一行
 
 `ctx.jobs` 镜像的 `job.list` 流是唯一名册：每个 `JobView` 行携带生命周期、时长、实时 `progress` 行或终态 `detail`，以及其保留字节数——进行中的 job，或留有保留输出的已结束 job，就是行可展开的依据。不存在需要 join 的第二份名册。
 
-运行中的 job 行还带一个两击式停止控件，其提示只写「停止任务」，不带命令：首击武装并将其展宽为「确认停止」按钮，三秒内的确认击调用 `ctx.jobs.kill`，行状态经名册流收敛（先 `stopping`，再入已结束列表，其 detail 携带 `cancelled by the user`）。kill 被拒绝时显示「停止失败」四秒。该 kill 不在模型的播报台账里认领任何东西，任务的 owner agent 因此照常收到标准完成通知——模型被明确告知用户停止了它的任务，而不是留给它去猜（[参考](../../jobs/tool-jobs/README.zh.md)）。
+运行中的 job 行还带一个两击式停止控件，在支持悬停的指针设备上默认隐藏、悬停该行时显示，提示只写「停止」而不带命令：首击武装为纯文字「停止」按钮（桌面端移出该行或失焦时自动复位，触屏 4 秒后自动复位），确认击调用 `ctx.jobs.kill`，行状态经名册流收敛（先保持 `running`，再以 `killed` 进入已结束列表，其 detail 携带 `cancelled by the user`）。kill 被拒绝时显示「无法停止」四秒。该 kill 不在模型的播报台账里认领任何东西，任务的 owner agent 因此照常收到标准完成通知——模型被明确告知用户停止了它的任务，而不是留给它去猜（[参考](../../jobs/tool-jobs/README.zh.md)）。
 
 ### 展开的面板
 
@@ -49,13 +49,13 @@ kind: "package-reference"
 <details>
 <summary>实现内幕——点击展开</summary>
 
-一条 `conversation.session.panel.section` 注册渲染分栏正文；会话面板绘制其标题、提供内边距并负责滚动。所有数据经 `ctx.jobs` 到达——组件不持有任何传输状态。名册跟随挂载：一个 `useEffect` 在分栏挂载期间（即会话面板显示期间）保持会话的 `job.list` 流打开。观测跟随可见性：另一个 `useEffect` 为展开行的 job 打开流，并在收起或卸载时关闭它，包括面板隐藏时。
+自定义分区优先于同名活动。分区负责五行显示上限，并在会话内保存展开状态。一项 [`sessionPanelActivities`](../ui-session-panel/README.zh.md#session-island) 活动（`id: 'background-jobs'`，`order: 300`）向会话面板提供每条任务的状态、标签、`time`、已结束项 `weight: 0`、停止回调、展开操作与悬停元数据，同时以 keyed 插槽提供会话岛图标（`conversation.session.panel.activity.icon`）、等宽悬停命令预览（`conversation.session.panel.activity.item.details`）以及按需挂载的输出面板（`conversation.session.panel.activity.item.content`）。所有数据经 `ctx.jobs` 到达——组件不持有任何传输状态。名册流跟随 `sessionPanelActivities` 的活跃持有，而 `JobOutputPanel` 仅在对应行展开期间打开该任务的输出观测流。
 
 | 文件 | 角色 |
 |---|---|
-| [`src/client/JobsSection.tsx`](src/client/JobsSection.tsx) | 分栏：进行中与已结束的行、时长、停止控件、输出面板 |
-| [`src/client/jobs-store.ts`](src/client/jobs-store.ts) | 按 Session 保存已清空行的 store |
-| [`src/client/index.ts`](src/client/index.ts) | 会话面板分栏注册与词典 |
+| [`src/client/JobsSection.tsx`](src/client/JobsSection.tsx) | 任务行、排序、输出与停止操作 |
+| [`src/client/JobActivityViews.tsx`](src/client/JobActivityViews.tsx) | 活动投影（`jobActivities`）、等宽悬停命令预览（`JobHoverCommand`）与按需挂载终端输出面板（`JobOutputPanel`） |
+| [`src/client/index.ts`](src/client/index.ts) | `sessionPanelActivities` 注册、keyed 活动插槽注册与词典 |
 | [`src/client/locales.ts`](src/client/locales.ts) | `job` 命名空间文案（zh 为事实源） |
 
 任务行、停止按钮与其确认胶囊共用会话概览的同一个内部圆角（[嵌套几何规则](../../../docs/ui-radius.zh.md#nested-hover)），面板内部的所有表面因此圆角一致。

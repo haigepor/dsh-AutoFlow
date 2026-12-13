@@ -31,7 +31,7 @@ kind: "package-reference"
 
 设置页以无边框双列紧凑列表显示内置与自定义预设分组（左侧为 48×48 固定配方 `AgentAvatar`，右侧显示名称、等宽 `id`、轻量「默认」/状态标签与两行描述；宽度在 620px 及以下时收起为单列）；没有 preset 的分组不显示，但自定义分组保留创造入口。描述最多显示两行，溢出时悬停显示全文。点击任意预设进入页内详情视图（`PresetDetailView`），统一收纳 64×64 头像、完整描述、切换默认（「设为新任务默认」）、`cordis` 的「进入创造模式对话」、失败预设诊断、模式帮助标签页（「模式说明」、「如何使用」）以及使用共享 `CodeBlock` 的只读高亮 YAML 查看器（带行号、换行切换与一键复制），不再使用独立模态框。按 Escape 或点击面包屑返回列表并恢复焦点；离开设置页会清空查看器，迟到的读取结果不会重新打开它。本页不编辑任何内容：创造入口启动创造模式任务，以 bundle 形式创建或覆盖 preset，仅当 `cordis` preset 在列表中且存在会话流程时提供。
 
-关闭通用设置中的代码工作工具后，新会话选择器和设置页列表提供标准、创造和自定义预设；开启后还提供 PTC 和极简模式。两种状态下均保留默认值选择和创造入口。选择健康定义作为默认值也会同步当前新任务页面的空白会话。创造入口先关闭设置页，再打开使用 `cordis` preset 的对话；从其他面板进入设置页时也能进入该对话。
+关闭通用设置中的代码工作工具后，新会话选择器和设置页列表提供标准、创造、聊天模式和自定义预设；开启后还提供 PTC 和极简模式。两种状态下均保留默认值选择和创造入口。选择健康定义作为默认值也会同步当前新任务页面的空白会话。创造入口先关闭设置页，再打开使用 `cordis` preset 的对话；从其他面板进入设置页时也能进入该对话。
 
 在详情页点击「设为新任务默认」后，列表和详情视图同步显示「切换中…」。设置写入成功后即更新默认状态，无需等待列表刷新。随后核对列表，再同步操作开始时捕获的空白会话；较早的读取不能覆盖已确认的写入。选择操作在这些步骤结束前保持忙碌，失败时显示错误，不把未确认的写入标记为已保存。
 
@@ -59,7 +59,7 @@ kind: "package-reference"
 
 `CreatePluginMenuItem` 使用共享的预设列表 store，向 `plugins.add.actions` 贡献菜单项。选择时先调用页面传入的 `onDismiss()`，再调用与设置页 `creatorDraft` 相同的 `startCreatorDraft` 回调。该回调通过 `AgentPresetSeatController` 暂存 `cordis`（主区空白 Session 列出其他 preset 时不暂存，因为导航会打开另一个空白 Session，原空白 Session 保持不变），再通过显式保留草稿并传入 `agentPreset: 'cordis'` 的 `uiWorkspace.startSession` 调用打开任务，由 Host 以创造模式组合被复用的空白 Session 或新 Session；没有目标工作区时，暂存选择在 Session 绑定可用时应用。暂存选择应用后即清除。代码工作工具开启或关闭时均使用同一个选择器和选择 store，`AgentPresetSeat` 通过共享的 `Toast` 组件显示拒绝原因。
 
-`AgentPresetSeatController.select()` 与 `apply()` 返回本次尝试的结果：Host 提交暂存 preset 时为 `applied`；没有当前 Session 时为 `staged`；忙碌、没有暂存选择、Session 已开始或已使用该 preset，或 Host 最终落在其他 preset 时为 `unchanged`；Host 拒绝时为携带原始原因的 `refused`。选择器注入的 `select` 根据该结果报告 `agent_preset_switch`，并且只返回拒绝原因。
+`AgentPresetSeatController.select()` 与 `apply()` 返回本次尝试的结果：Host 提交暂存 preset 时为 `applied`；没有当前 Session 时为 `staged`；忙碌、没有暂存选择、Session 的 preset 已固定或已使用该 preset，或 Host 最终落在其他 preset 时为 `unchanged`；Host 拒绝时为携带原始原因的 `refused`。已开始的 Session 不接收暂存选择，因为它指的是下一个新 Session 的 preset；在 preset 仍可更换的已开始 Session 上做的选择直接交给 Host。选择器注入的 `select` 根据该结果报告 `agent_preset_switch`，并且只返回拒绝原因。
 
 </details>
 
