@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium, type Page } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { launchWebScaffold, seedSession, selectedSessionFixture, watchConsole } from './scaffold.ts'
-import { newEnglishPage } from './support.ts'
+import { expandProgramCalls, newEnglishPage } from './support.ts'
 
 it.each(['turn-tail-actions', 'goal-multi-turn-actions', 'present'] as const)(
   'preserves process and answer spacing in cold %s history', async (scenario) => {
@@ -55,14 +55,14 @@ it.each(['turn-tail-actions', 'goal-multi-turn-actions', 'present'] as const)(
         return { top, bottom }
       })
       const processBottom = await process.evaluate(element => element.getBoundingClientRect().bottom)
-      // Hidden process rows separate the folded control from the first visible reply, so it keeps the 12px reply gap.
+      // Hidden process rows separate the folded control from the first visible reply, so it keeps the 10px reply gap.
       const lead = scenario === 'present' ? answer : page.getByText('Reading the workspace now.', { exact: true })
       const leadTop = await lead.evaluate((element) => {
         const seat = element.closest('[data-chat-flow-kind="assistant-step"]')
         if (seat === null) throw new Error('first visible reply has no Chat seat')
         return seat.getBoundingClientRect().top
       })
-      expect(leadTop).toBe(processBottom + 12)
+      expect(leadTop).toBe(processBottom + 10)
       if (scenario === 'present') {
         const geometry = await page.locator('[data-presented-files-row]').evaluate((grid) => {
           const root = grid.parentElement
@@ -72,7 +72,7 @@ it.each(['turn-tail-actions', 'goal-multi-turn-actions', 'present'] as const)(
           return { top: root.getBoundingClientRect().top, bottom: root.getBoundingClientRect().bottom,
             actionsTop: actions.getBoundingClientRect().top }
         })
-        expect(geometry.top - answerBounds.bottom).toBeCloseTo(16, 1)
+        expect(geometry.top - answerBounds.bottom).toBeCloseTo(14, 1)
         expect(geometry.actionsTop - geometry.bottom).toBeCloseTo(20, 1)
       }
     }
@@ -152,9 +152,9 @@ it.each(['question-composer', 'question-composer-twice', 'minimal-compact'] as c
 })
 
 it.each([
-  { scenario: 'ptc-round', finalReply: 'DONE', title: 'Ran code, ran commands, read files Tool call failed', elapsedSeconds: 4 },
-  { scenario: 'present', finalReply: 'PRESENT_DONE', title: 'Called tools, ran code, ran commands Tool call failed', elapsedSeconds: 1 },
-])('keeps elapsed time and tool errors visible in folded $scenario history', async ({ scenario, finalReply, title, elapsedSeconds }) => {
+  { scenario: 'ptc-round', finalReply: 'DONE', title: 'Ran code and read files Tool call failed' },
+  { scenario: 'present', finalReply: 'PRESENT_DONE', title: 'Called tools and ran code Tool call failed' },
+])('keeps elapsed time and tool errors visible in folded $scenario history', async ({ scenario, finalReply, title }) => {
   const scaffold = await launchWebScaffold({})
   onTestFinished(() => scaffold.close())
   const fixture = await selectedSessionFixture(fileURLToPath(
@@ -172,7 +172,8 @@ it.each([
   const answer = page.getByText(finalReply, { exact: true })
   const error = process.getByText('Tool call failed', { exact: true })
   await error.waitFor()
-  await process.getByText(`Completed in ${elapsedSeconds}s`, { exact: true }).waitFor()
+  // Both recordings have a single tool call and less than a second of replayed stream time.
+  await process.getByText('Completed in 1s · 1 tool call', { exact: true }).waitFor()
   expect(await process.getAttribute('aria-expanded')).toBe('false')
   await answer.waitFor()
 
@@ -191,7 +192,16 @@ it.each([
   expect(await group.locator('[data-step-process-chevron]').isVisible()).toBe(true)
   await group.click()
   expect(await group.getAttribute('aria-expanded')).toBe('true')
-  await group.locator('xpath=ancestor::*[@data-step-process][1]').locator('[data-state="error"]').first().waitFor()
+  const body = group.locator('xpath=ancestor::*[@data-step-process][1]')
+  if (scenario === 'ptc-round') {
+    await expandProgramCalls(page)
+    await body.locator('[data-subcalls] [data-state="error"]').first().waitFor()
+  } else {
+    await body.locator('[data-program-call="run_code"][data-state="error"]').waitFor()
+  }
+  const members = body.locator('[data-step-process-content] > [data-chat-flow-key]:visible')
+  await expect.poll(() => members.evaluateAll(rows => rows.slice(1).map(row => getComputedStyle(row).marginTop)))
+    .toEqual(['8px', '8px', '8px'])
   await answer.waitFor()
   expect(console.pageErrors).toEqual([])
 })

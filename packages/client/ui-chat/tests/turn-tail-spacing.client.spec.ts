@@ -26,18 +26,18 @@ describe('Turn tail slot spacing', () => {
     expect(view.match(/--dsh-chat-flow-gap:/g)).toHaveLength(8)
   })
 
-  it('keeps process rows inside and outside a group on the same gap', () => {
+  it('keeps the expanded group gap independent of the registered flow gap', () => {
     const group = read('ChatGroupSeat.module.css')
-    // Group members never reached the row's registered property: they take the same 4px directly.
+    expect(group).toMatch(/\.body \{[^}]*--dsh-chat-group-gap: 8px;/)
     expect(group).not.toContain('--dsh-chat-flow-gap')
-    expect(group).toMatch(/\[data-chat-flow-key\]:not\(\[hidden\]\):not\(:empty\) \{\s*margin-top: 4px;/)
+    expect(group).toMatch(/\[data-chat-flow-key\]:not\(\[hidden\]\):not\(:empty\) \{\s*margin-top: var\(--dsh-chat-group-gap, 4px\);/)
   })
 
   it('keeps the tail slot above a marked steering batch start and out of neighbour gaps', () => {
     const view = read('ChatView.module.css')
     const marked = String.raw`:has\(> \[data-slot="conversation\.chat\.node"\] > \[data-chat-steering-batch`
     expect(view).toMatch(new RegExp(String.raw`\.flowItem${marked}="start"\]\)\s*\{\s*--dsh-chat-flow-gap:\s*calc\(44px \+ var\(--dsh-content-font-delta, 0px\)\);`))
-    expect(view).toMatch(new RegExp(String.raw`:not\(\.running\):not\(${marked}\]\)\)\s*\{\s*--dsh-chat-flow-gap:\s*12px;`))
+    expect(view).toMatch(new RegExp(String.raw`:not\(\.running\):not\(${marked}\]\)\)\s*\{\s*--dsh-chat-flow-gap:\s*10px;`))
     expect(view).toMatch(new RegExp(String.raw`:not\(\.running\):not\(\[data-submission-echo\], \[data-pending-steering\]\):not\(${marked}\]\)\)\s*\{\s*--dsh-chat-flow-gap:\s*16px;`))
   })
 
@@ -78,10 +78,10 @@ describe('Running status entrance after admitted steering', () => {
     expect(switches).toEqual(['.column[data-input-fold] .running'])
   })
 
-  it('sizes the first output rows to one font-scaled row', () => {
+  it('scales process titles with secondary text and replies with body text', () => {
     // The local collapse keeps its natural height until the exit transition completes.
     expect(read('ReasoningRow.module.css')).toMatch(/\.root:not\(\[data-expanded\]\) \{[^}]*contain: layout;/)
-    expect(read('ChatGroupSeat.module.css')).toMatch(new RegExp(String.raw`\.title \{[^}]*line-height: ${row};`))
+    expect(read('ChatGroupSeat.module.css')).toMatch(/\.title \{[^}]*line-height: calc\(22px \+ var\(--dsh-content-font-delta-secondary, 0px\)\);/)
     expect(read('AssistantMarkdown.module.css')).toMatch(new RegExp(String.raw`\.root \{[^}]*line-height: ${row};`))
   })
 })
