@@ -8,7 +8,7 @@ import { photoDisplayTitle } from './afp-photo-labels.js'
  * @param {object} icons Optional exported DSH icon components.
  * @param {Function} t Locale lookup function.
  * @param {object} store Shared photo state and actions.
- * @returns {object} Gallery, detail, preview and selection components.
+ * @returns {{ ImagePreview: Function, PreviewModal: Function, ReviewModal: Function, ReportGallery: Function, PhotoGrid: Function, PhotoSkeleton: Function, DetailPane: Function, SelectionPane: Function }} Gallery, detail, preview and selection components.
  */
 export function createAfpGallery(React, UI, icons, t, store) {
   const h = React.createElement

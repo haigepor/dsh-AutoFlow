@@ -24,7 +24,7 @@ export function createAfpAddFavoritesDialog(React, UI, icons, t, store, ImagePre
     const completed = (result?.items ?? []).filter(row => row.status === 'completed')
     const detailed = completed.every(row => ['added', 'already-present'].includes(row.membershipChange))
     return h(Modal, { open: true, title: t('addFavorites'), closeLabel: t('close'), onClose: close,
-      className: 'afp-wb-action-modal afp-wb-add-favorites-modal', contentClassName: 'afp-wb-action-modal-content',
+      className: 'afp-dialog afp-wb-action-modal afp-wb-add-favorites-modal', contentClassName: 'afp-wb-action-modal-content',
       footer: h('div', { className: 'afp-wb-dialog-footer' },
         h(Button, { variant: 'ghost', disabled: state.favoritesBusy, onClick: close }, t(result ? 'close' : 'cancelConfirmation')),
         !result ? h(Button, { variant: 'primary', disabled, 'aria-busy': state.favoritesBusy,

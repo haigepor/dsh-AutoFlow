@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createAfpClientStore } from '../src/client/afp-client-store.js'
 import { createAfpAddFavoritesDialog } from '../src/client/afp-add-favorites-dialog.js'
-import { createWorkbench } from '../src/client/afp-workbench.js'
+import { createSearchPage } from '../src/client/search-page.tsx'
+import { createCollectionsPage } from '../src/client/collections-page.tsx'
+import { createWorkbenchGallery } from '../src/client/gallery.tsx'
 import zh from '../src/client/locales/zh.json' with { type: 'json' }
 
 const collections = [{ id: 'target', name: '旅游', readOnly: false, count: 4 }, { id: 'shared', name: '共享', readOnly: true }, { id: 'unnamed', name: '', readOnly: false }]
@@ -126,14 +128,14 @@ test('confirmation uses writable named targets and displays new, existing, faile
 
 test('search toolbar action states follow the selected batch and feature permissions', async () => {
   const store = createAfpClientStore({})
-  const React = { createElement: element, useId: () => 'search', useSyncExternalStore: (_subscribe, snapshot) => snapshot() }
-  const Workbench = createWorkbench(React, UI, {}, t, store, () => null)
-  const panel = nodes(Workbench(), node => node.type?.name === 'SearchPanel')[0].type
+  const React = { createElement: element, Fragment: Symbol('Fragment'), useId: () => 'search', useState: value => [typeof value === 'function' ? value() : value, () => {}], useEffect() {}, useLayoutEffect() {}, useRef: () => ({ current: null }), useSyncExternalStore: (_subscribe, snapshot) => snapshot() }
+  const gallery = createWorkbenchGallery(React, UI, t, store)
+  const SearchPage = createSearchPage(React, UI, t, store, gallery)
   const describe = (count, features, busy = false) => {
     const state = { ...store.getSnapshot(), status: { features }, busy,
       selectedPhotos: Object.fromEntries(Array.from({ length: count }, (_, index) => [index, { id: String(index) }])),
       regions: { ...store.getSnapshot().regions, search: region({ items: [], hasMore: false }) } }
-    const button = nodes(panel({ state }), node => node.type === UI.Button && node.props['aria-label'] === zh.addFavorites)[0]
+    const button = nodes(SearchPage({ state, onOpenAccount() {} }), node => node.type === UI.Button && node.props['aria-label'] === zh.addFavorites)[0]
     return { count, features, busy, disabled: button.props.disabled }
   }
   const output = [describe(0, ['read', 'write']), describe(1, ['read']), describe(1, ['read', 'write']), describe(121, ['read', 'write']), describe(1, ['read', 'write'], true)]
@@ -144,13 +146,13 @@ test('search toolbar action states follow the selected batch and feature permiss
 
 test('collection select-all still renders its loading icon alongside the new addition flow', () => {
   const store = createAfpClientStore({})
-  const React = { createElement: element, useId: () => 'select', useSyncExternalStore: (_subscribe, snapshot) => snapshot(),
-    useEffect() {}, useRef: () => ({ current: null }), useState: initial => [initial, () => {}] }
-  const Workbench = createWorkbench(React, UI, {}, t, store, () => null)
-  const state = { ...store.getSnapshot(), collectionSelecting: true, status: { features: ['read', 'write'] } }
-  const panel = nodes(Workbench(), node => node.type?.name === 'CollectionsPanel')[0].type({ state })
-  const component = nodes(panel, node => node.type?.name === 'CollectionSelectionActions')[0]
-  const action = nodes(component.type({ state }), node => node.props?.['aria-busy'])[0]
-  assert.equal(action.props.icon.type, UI.StateDot)
+  const React = { createElement: element, Fragment: Symbol('Fragment'), useId: () => 'select', useSyncExternalStore: (_subscribe, snapshot) => snapshot(),
+    useEffect() {}, useLayoutEffect() {}, useRef: () => ({ current: null }), useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}] }
+  const gallery = createWorkbenchGallery(React, UI, t, store)
+  const CollectionsPage = createCollectionsPage(React, UI, t, store, gallery)
+  const state = { ...store.getSnapshot(), collectionId: 'col-1', collectionSelecting: true, status: { features: ['read', 'write'] } }
+  const tree = CollectionsPage({ state, onAccount() {}, onTasks() {} })
+  const action = nodes(tree, node => node.type === UI.Button && node.props?.['aria-busy'])[0]
+  assert.equal(nodes(action, node => node.type === UI.StateDot).length, 1)
   store.dispose()
 })

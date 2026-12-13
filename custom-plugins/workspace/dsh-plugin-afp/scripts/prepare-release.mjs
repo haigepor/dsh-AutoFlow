@@ -49,7 +49,7 @@ export function verifyPackedEntries(manifest, entries) {
     assert.ok(entry.startsWith('package/') && !entry.split('/').includes('..') && !entry.includes('\\'), `Unsafe archive path: ${entry}`)
     assert.ok(!/(?:^|\/)(?:node_modules|tests|\.env(?:\.[^/]*)?|pnpm-lock\.yaml)(?:\/|$)/.test(entry), `Unwanted archive file: ${entry}`)
   }
-  const required = ['package.json', 'client.js', 'UPSTREAM.md', 'release/README.md', 'release/README.zh.md', 'release.config.json', manifest.dsh.bundle.featureConfig,
+  const required = ['package.json', 'client.js', 'client.workbench.js', 'UPSTREAM.md', 'release/README.md', 'release/README.zh.md', 'release.config.json', manifest.dsh.bundle.featureConfig,
     ...[manifest.dsh.bundle.patch].flat(), ...Object.values(manifest.exports),
     ...manifest.dsh.bundle.features.map(feature => feature.icon)]
   for (const path of required) {

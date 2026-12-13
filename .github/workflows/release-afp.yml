@@ -59,7 +59,7 @@ jobs:
       - run: pnpm run build
       - run: pnpm --filter dsh-plugin-afp run build:client
       - name: Verify generated client matches the tag
-        run: git diff --exit-code -- custom-plugins/workspace/dsh-plugin-afp/client.js
+        run: git diff --exit-code -- custom-plugins/workspace/dsh-plugin-afp/client.js custom-plugins/workspace/dsh-plugin-afp/client.workbench.js
       - name: Validate AFP package
         run: pnpm --filter dsh-plugin-afp run check
       - name: Verify integration test dependencies

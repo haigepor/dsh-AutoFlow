@@ -9,7 +9,7 @@ const emptyRegion = () => ({ data: null, loading: false, error: '' })
 /** Shared profile client state for all AFP entry positions; pending page reads never own task lifetime.
  * @param {object} ctx DSH client context for profile actions.
  * @param {object} [options] Optional same-origin data transport for tests.
- * @returns {object} Store exposing snapshots, reads, actions and disposal.
+ * @returns {import('./contract.ts').AfpStore} Store exposing snapshots, reads, actions and disposal.
  */
 export function createAfpClientStore(ctx, options = {}) {
   const previews = createPreviewCache(options.previewCacheOptions)
