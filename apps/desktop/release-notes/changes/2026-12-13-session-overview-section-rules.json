@@ -1,0 +1,8 @@
+{
+  "id": "session-overview-section-rules",
+  "category": "improvements",
+  "text": {
+    "en": "The Session overview separates its sections with a hairline. Background jobs keep their place when nothing runs, showing one quiet empty line instead of disappearing with the title, and every surface inside the overview rounds with one corner.",
+    "zh-CN": "会话概览用细线分隔各分栏。后台任务在没有任务时不再随标题一起消失，而是显示一行空状态；概览内部的圆角统一。"
+  }
+}
