@@ -160,9 +160,17 @@ describe('JobsRunningIndicator', () => {
 })
 
 describe('JobsSection visibility', () => {
-  it('renders nothing while the session sees no jobs', () => {
-    const { container } = render(<JobsSection {...props([])} />)
-    expect(container.innerHTML).toBe('')
+  it('keeps the section with one quiet empty line while the session sees no jobs', () => {
+    render(<JobsSection {...props([])} />)
+    expect(document.querySelector('[data-jobs-empty]')?.textContent).toBe(zh['list.empty'])
+    expect(screen.queryByRole('list')).toBeNull()
+  })
+
+  it('replaces the empty line with the list as soon as a job appears', () => {
+    const { rerender } = render(<JobsSection {...props([])} />)
+    rerender(<JobsSection {...props([job()])} />)
+    expect(document.querySelector('[data-jobs-empty]')).toBeNull()
+    expect(screen.getByRole('list')).toBeDefined()
   })
 
   it('watches the session roster while mounted and releases it on unmount', () => {

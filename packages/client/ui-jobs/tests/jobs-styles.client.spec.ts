@@ -36,4 +36,14 @@ describe('JobsSection.module.css', () => {
     expect(rule('.stopArmed')).toMatch(/padding:\s*0 6px/)
     expect(rule('.stopLabel')).toMatch(/line-height:\s*18px/)
   })
+
+  it('gives the stop control the compact control corner its armed pill shares', () => {
+    expect(rule('.stop')).toMatch(/border-radius:\s*var\(--dsw-radius-sm\)/)
+    expect(rule('.stopArmed')).toMatch(/border-radius:\s*var\(--dsw-radius-sm\)/)
+  })
+
+  it('holds the 28px line for a session without jobs, its text in the command column', () => {
+    expect(rule('.empty')).toMatch(/min-height:\s*28px/)
+    expect(rule('.empty')).toMatch(/padding:\s*0 6px 0 30px/)
+  })
 })
