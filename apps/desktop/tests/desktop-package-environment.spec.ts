@@ -425,3 +425,23 @@ it.each(['', '0', '9', 'invalid'])('rejects unsupported workflow ZIP choice %j',
       .toThrow('workflow ZIP compression must be 3 or 7')
   })
 })
+
+it('accepts GitHub unsigned Windows update settings and custom CRT directory in .env.windows', async () => {
+  await withDirectory(async (directory) => {
+    await writeFile(join(directory, '.env.windows'), [
+      'DSH_DESKTOP_APP_ID=com.autoflow.desktop.unsigned',
+      'DSH_DESKTOP_AUTO_UPDATE_ENV=test',
+      'DSH_DESKTOP_UPDATE_PROVIDER=github',
+      'DSH_DESKTOP_GITHUB_REPOSITORY=owner/repository',
+      'DSH_DESKTOP_GITHUB_PAGES_URL=https://owner.github.io/repository/desktop/unsigned/',
+      'DSH_DESKTOP_UNSIGNED_UPDATES=1',
+      'DSH_DESKTOP_MANDATORY_UPDATE_SOURCE=static-json',
+      'DSH_DESKTOP_MANDATORY_UPDATE_URL=https://owner.github.io/repository/desktop/unsigned/policy.json',
+      'DSH_DESKTOP_WINDOWS_CRT_DIR=C:/crt',
+    ].join('\n'))
+    const loaded = loadDesktopPackageEnvironment('win32', {}, directory)
+    expect(loaded.DSH_DESKTOP_GITHUB_PAGES_URL).toBe('https://owner.github.io/repository/desktop/unsigned/')
+    expect(loaded.DSH_DESKTOP_WINDOWS_CRT_DIR).toBe('C:/crt')
+    expect(() => { validateDesktopPackageEnvironment(loaded, WINDOWS, { unsigned: true }) }).not.toThrow()
+  })
+})
