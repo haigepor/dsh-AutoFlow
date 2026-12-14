@@ -19,6 +19,19 @@ using winrt::check_hresult;
 using winrt::com_ptr;
 using winrt::Windows::Graphics::SizeInt32;
 
+#if !defined(NTDDI_WIN11_GE)
+// Windows SDK 10.0.22621.0 predates Win11 24H2 WinRT projections for IGraphicsCaptureSession5/6;
+// bind their published COM ABI directly so builds on 22621 retain 24H2 runtime behavior.
+struct __declspec(uuid("67c0ea62-1f85-5061-925a-239be0ac09cb")) IGraphicsCaptureSession5Abi : IInspectable {
+    virtual HRESULT __stdcall get_MinUpdateInterval(int64_t* value) = 0;
+    virtual HRESULT __stdcall put_MinUpdateInterval(int64_t value) = 0;
+};
+struct __declspec(uuid("d7419236-be20-5e9f-bcd6-c4e98fd6afdc")) IGraphicsCaptureSession6Abi : IInspectable {
+    virtual HRESULT __stdcall get_IncludeSecondaryWindows(bool* value) = 0;
+    virtual HRESULT __stdcall put_IncludeSecondaryWindows(bool value) = 0;
+};
+#endif
+
 inline capture::GraphicsCaptureItem captureItem(HWND hwnd) {
     auto factory = winrt::get_activation_factory<capture::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
     capture::GraphicsCaptureItem item{nullptr};
@@ -121,11 +134,23 @@ public:
         session = pool.CreateCaptureSession(item);
         if (auto cursor = session.try_as<capture::IGraphicsCaptureSession2>())
             cursor.IsCursorCaptureEnabled(false);
+#if defined(NTDDI_WIN11_GE)
         if (auto secondary = session.try_as<capture::IGraphicsCaptureSession6>())
             secondary.IncludeSecondaryWindows(true);
         if (winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
                 L"Windows.Graphics.Capture.GraphicsCaptureSession", L"MinUpdateInterval"))
             session.MinUpdateInterval(std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(interval));
+#else
+        if (auto secondary = session.try_as<IGraphicsCaptureSession6Abi>())
+            check_hresult(secondary->put_IncludeSecondaryWindows(true));
+        if (winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
+                L"Windows.Graphics.Capture.GraphicsCaptureSession", L"MinUpdateInterval")) {
+            if (auto rate = session.try_as<IGraphicsCaptureSession5Abi>()) {
+                auto span = std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(interval);
+                check_hresult(rate->put_MinUpdateInterval(span.count()));
+            }
+        }
+#endif
         session.StartCapture();
     }
 
