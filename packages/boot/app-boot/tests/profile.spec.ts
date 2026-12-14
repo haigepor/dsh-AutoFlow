@@ -283,6 +283,44 @@ describe('resolveBundleDir', () => {
     expect((await importFromResolution(resolution, 'custom', join(dir, 'entry.mjs'))).version).toBe('profile-successor')
   })
 
+  it('falls back to the compatible installation bundle when a profile update copy is incompatible with the runtime', async () => {
+    const anchor = stageInstallation({ custom: { patch: '[]\n' } })
+    const installedDir = join(dirname(anchor), 'node_modules/custom')
+    const source = { provider: 'github', repository: 'example/plugins', tagPrefix: 'custom-v', metadataAsset: 'update.json' }
+    const installed = JSON.parse(readFileSync(join(installedDir, 'package.json'), 'utf8')) as {
+      type?: string
+      main?: string
+      engines?: Record<string, string>
+      dsh: { bundle: Record<string, unknown> }
+    }
+    installed.type = 'module'
+    installed.main = './index.js'
+    installed.engines = { dsh: '0.3.0-rc.1' }
+    installed.dsh.bundle.update = source
+    writeFileSync(join(installedDir, 'package.json'), JSON.stringify(installed))
+    writeFileSync(join(installedDir, 'index.js'), 'export const version = "shipped-compatible"\n')
+    const home = tmp(), dir = join(home, 'profiles/test'), stale = join(dir, 'node_modules/custom')
+    initProfile(dir, ['custom'])
+    mkdirSync(stale, { recursive: true })
+    writeFileSync(join(stale, 'package.json'), JSON.stringify({
+      name: 'custom', version: '1.0.0-local', type: 'module', main: './index.js',
+      engines: { dsh: '0.2.3-alpha.3' }, dsh: { bundle: { patch: './patch.yml' } },
+    }))
+    writeFileSync(join(stale, 'patch.yml'), '[]\n')
+    writeFileSync(join(stale, 'index.js'), 'export const version = "stale-incompatible"\n')
+    const manifest = readProfileManifest('test', dir)
+    manifest.dependencies = { custom: 'file:stale.tgz' }
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+    const profile = loadProfileDirectory('test', dir, anchor, { runtimeVersion: '0.3.0-rc.1' })
+    expect(profile.skippedBundles).toEqual([])
+    expect(profile.layers[0]?.packageDir).toBe(installedDir)
+    expect(resolveBundleDir('test', 'custom', anchor, dir, '0.3.0-rc.1')).toBe(installedDir)
+    const resolution = await createRuntimeResolution({ installAnchor: anchor, profile, home })
+    expect(resolution.localPackageNames).not.toContain('custom')
+    expect(resolution.bundlePlugins).toContainEqual({ name: 'custom', bundleDir: installedDir })
+    expect((await importFromResolution(resolution, 'custom', `${dir}/`)).version).toBe('shipped-compatible')
+  })
+
   it('prefers the installation anchor, falls back to the profile, and fails loud', () => {
     const anchor = stageInstallation({ 'in-box': { patch: '[]\n' } })
     const profileDir = tmp()

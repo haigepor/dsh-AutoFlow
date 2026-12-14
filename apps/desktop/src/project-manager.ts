@@ -203,7 +203,7 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
 }
 
 /**
- * Initialize Git controls once per profile, preserving manifest backups and subsequent bundle choices.
+ * Initialize default Desktop bundles once per profile, preserving manifest backups and subsequent bundle choices.
  * @param projectDir - external Desktop profile directory.
  */
 export function createPluginProfile(projectDir: string): void {
@@ -217,9 +217,16 @@ export function createPluginProfile(projectDir: string): void {
   }
   const addGit = initializeGit && bundles.includes('@deepseek-ai/dsh-web-app')
     && !bundles.includes('@deepseek-ai/dsh-experimental-forge-bundle')
+  const nextPromptBackup = join(projectDir, 'package.next-prompt-default.backup.json')
+  const initializeNextPrompt = !existsSync(nextPromptBackup)
+  if (initializeNextPrompt) {
+    writeFileSync(nextPromptBackup, readFileSync(join(projectDir, 'package.json')), { flag: 'wx', mode: 0o600 })
+  }
+  const addNextPrompt = initializeNextPrompt && bundles.includes('@deepseek-ai/dsh-web-app')
+    && !bundles.includes('dsh-plugin-next-prompt')
   const retireDesktop = bundles.includes('@deepseek-ai/dsh-desktop-app')
   const addHost = !bundles.includes(DESKTOP_HOST_PACKAGE)
-  if (!addGit && !retireDesktop && !addHost) return
+  if (!addGit && !addNextPrompt && !retireDesktop && !addHost) return
   // 桌面载体由独立 Host 提供；只移除已退役条目，保留用户插件、禁用状态和原始备份。
   const backup = join(projectDir, 'package.desktop-app.backup.json')
   if (retireDesktop && !existsSync(backup)) {
@@ -231,6 +238,12 @@ export function createPluginProfile(projectDir: string): void {
     return addGit && name === '@deepseek-ai/dsh-web-app'
       ? [name, '@deepseek-ai/dsh-experimental-forge-bundle'] : [name]
   })
+  if (addNextPrompt) {
+    const anchor = ['dsh-plugin-visual-curator', 'dsh-plugin-afp', '@deepseek-ai/dsh-experimental-forge-bundle', '@deepseek-ai/dsh-web-app']
+      .map(name => next.indexOf(name))
+      .find(index => index >= 0)
+    next.splice((anchor ?? next.length - 1) + 1, 0, 'dsh-plugin-next-prompt')
+  }
   if (addHost) {
     const index = next.findLastIndex(name => WEB_PROFILE.bundles.includes(name)) + 1
     next.splice(index, 0, DESKTOP_HOST_PACKAGE)

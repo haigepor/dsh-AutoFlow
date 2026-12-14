@@ -50,8 +50,8 @@ describe('desktop external plugin profile', () => {
     // The product version is what the shipped bundles declare in `engines.dsh`;
     // the shell reports the same release plus its build stamp, which no exact
     // range matches. Keeping them one release apart is what the case exercises.
-    const productVersion = '0.2.3-alpha.3'
-    const shellVersion = '0.2.3-alpha.3.20261126.2'
+    const productVersion = '0.3.0-rc.1'
+    const shellVersion = '0.3.0-rc.1.20261214.1'
     writePackage(join(manager.runtime.dsh, 'node_modules'), '@deepseek-ai/dsh-app-boot', { version: productVersion })
     for (const source of [new URL('../../../packages/bundle/web-app/', import.meta.url), new URL('../../../custom-plugins/workspace/dsh-boot-animation/', import.meta.url)]) {
       const manifest = JSON.parse(readFileSync(new URL('package.json', source), 'utf8')) as {
@@ -177,13 +177,16 @@ describe('desktop external plugin profile', () => {
     writeFileSync(patchPath, patch, 'utf8')
     await manager.applyRelease()
     expect(readFileSync(join(manager.paths.profile, 'package.git-default.backup.json'), 'utf8')).toBe(before)
+    expect(readFileSync(join(manager.paths.profile, 'package.next-prompt-default.backup.json'), 'utf8')).toBe(before)
     expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).toEqual([
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp', '@deepseek-ai/dsh-desktop-host',
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp',
+      'dsh-plugin-next-prompt', '@deepseek-ai/dsh-desktop-host',
     ])
     expect(readFileSync(patchPath, 'utf8')).toBe(patch)
     await manager.applyRelease()
     expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).toEqual([
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp', '@deepseek-ai/dsh-desktop-host',
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp',
+      'dsh-plugin-next-prompt', '@deepseek-ai/dsh-desktop-host',
     ])
     writeFileSync(path, before, 'utf8')
     await manager.applyRelease()
@@ -191,6 +194,32 @@ describe('desktop external plugin profile', () => {
       ...manifest.dsh.profile.bundles, '@deepseek-ai/dsh-desktop-host',
     ])
     expect(readFileSync(join(manager.paths.profile, 'package.git-default.backup.json'), 'utf8')).toBe(before)
+    expect(readFileSync(join(manager.paths.profile, 'package.next-prompt-default.backup.json'), 'utf8')).toBe(before)
+  })
+
+  it('enables next-prompt once for an existing Desktop profile that already completed Git initialization', async () => {
+    const { manager } = setup()
+    mkdirSync(manager.paths.profile, { recursive: true })
+    const path = join(manager.paths.profile, 'package.json')
+    const manifest = {
+      name: 'dsh-profile-desktop', private: true, dependencies: {},
+      dsh: { profile: { bundles: [
+        '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle',
+        'dsh-plugin-afp', 'dsh-plugin-visual-curator', 'dsh-better-sidebar', '@deepseek-ai/dsh-desktop-host',
+      ] } },
+    }
+    const before = JSON.stringify(manifest)
+    writeFileSync(path, before, 'utf8')
+    writeFileSync(join(manager.paths.profile, 'package.git-default.backup.json'), before, 'utf8')
+    await manager.applyRelease()
+    expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).toEqual([
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle',
+      'dsh-plugin-afp', 'dsh-plugin-visual-curator', 'dsh-plugin-next-prompt', 'dsh-better-sidebar', '@deepseek-ai/dsh-desktop-host',
+    ])
+    // Respect a user turning next-prompt back off on subsequent launches.
+    writeFileSync(path, before, 'utf8')
+    await manager.applyRelease()
+    expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).toEqual(manifest.dsh.profile.bundles)
   })
 
   it('preserves the former installation defaults without re-enabling startup animation', async () => {

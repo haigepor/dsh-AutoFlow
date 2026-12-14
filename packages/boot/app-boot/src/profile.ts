@@ -426,7 +426,7 @@ export async function createRuntimeResolution(
   const updatedBundles = profile?.layers.filter((layer) => {
     const installedDirectory = packageDirs.get(layer.packageName)
     return installedDirectory !== undefined
-      && realModuleDirectory(resolveBundleDir('dsh', layer.packageName, installAnchor, profile.dir)) !== realModuleDirectory(installedDirectory)
+      && realModuleDirectory(layer.packageDir) !== realModuleDirectory(installedDirectory)
   }) ?? []
   const installationNames = new Set(packageNames)
   const installationPackages = new Map(packageDirs)
@@ -436,7 +436,18 @@ export async function createRuntimeResolution(
   }
   const profileDeclarers = new Map<string, string>()
   const profileVersions = new Map<string, string | undefined>()
-  const localPackageNames = profile === undefined ? [] : installedProfilePackageNames(profile, manifest)
+  const installationLayerNames = new Set(
+    (profile?.layers ?? [])
+      .filter((layer) => {
+        const installedDirectory = packageDirs.get(layer.packageName)
+        return installedDirectory !== undefined
+          && realModuleDirectory(layer.packageDir) === realModuleDirectory(installedDirectory)
+      })
+      .map(layer => layer.packageName),
+  )
+  const localPackageNames = profile === undefined
+    ? []
+    : installedProfilePackageNames(profile, manifest).filter(name => !installationLayerNames.has(name))
   const profilePackages: ReadonlyMap<string, string> = profile === undefined
     ? new Map<string, string>()
     : collectProfileScopePackages(profile, installationNames, profileDeclarers, profileVersions)
@@ -449,6 +460,16 @@ export async function createRuntimeResolution(
   }
   const linkedRoots = profile === undefined ? [] : linkedProfileRoots(profile, profilesDir)
   const bundlePlugins = profile === undefined ? { plugins: [], warnings: [] } : mergeBundlePlugins(profile)
+  const boundBundlePlugins = new Set(bundlePlugins.plugins.map(plugin => plugin.name))
+  if (profile !== undefined) {
+    for (const layer of profile.layers) {
+      if (!installationLayerNames.has(layer.packageName) || boundBundlePlugins.has(layer.packageName)) continue
+      if (existsSync(join(profile.dir, 'node_modules', layer.packageName, 'package.json'))) {
+        bundlePlugins.plugins.push(Object.freeze({ name: layer.packageName, bundleDir: layer.packageDir }))
+        boundBundlePlugins.add(layer.packageName)
+      }
+    }
+  }
   // The Promise return type is the pre-stable API; construction has no asynchronous step.
   return await Promise.resolve(new ProfileRuntimeResolution({ installAnchor, profileDir: profile?.dir, home }, {
     profilesDir,
@@ -800,14 +821,16 @@ export function resolveBundleUpdateManager(name: string, installAnchor: string, 
  * @param packageName - the bundle's package name from `dsh.profile.bundles`.
  * @param installAnchor - absolute path of a file inside the dsh app package (its package.json).
  * @param profileDir - the profile directory (second anchor).
+ * @param runtimeVersion - running dsh version used to reject incompatible profile overrides when the installation copy is compatible.
  * @returns the bundle package's absolute directory.
  */
 export function resolveBundleDir(
-  binName: string, packageName: string, installAnchor: string, profileDir: string,
+  binName: string, packageName: string, installAnchor: string, profileDir: string, runtimeVersion?: string,
 ): string {
   const installation = packageDirFromAnchor(installAnchor, packageName)
   if (installation !== undefined) {
-    const bundle = readProfileManifest(binName, installation).dsh?.bundle
+    const installManifest = readProfileManifest(binName, installation)
+    const bundle = installManifest.dsh?.bundle
     const source = parseBundleUpdateSource(packageName, bundle?.update)
     const managed = resolveBundleUpdateManager(packageName, installAnchor, profileDir) !== undefined
     if ((source !== undefined || managed) && resolve(profileDir) !== dirname(resolve(installAnchor))) {
@@ -815,6 +838,13 @@ export function resolveBundleDir(
       if (Object.hasOwn(profile.dependencies ?? {}, packageName)) {
         const local = join(profileDir, 'node_modules', packageName)
         if (!existsSync(join(local, 'package.json'))) throw new Error(`${binName}: updated bundle ${packageName} is not installed in ${profileDir}`)
+        const localManifest = readProfileManifest(binName, local)
+        const exemptions = readProfileVersionExemptions(profileDir)
+        const localIssue = evaluatePluginCompatibility(localManifest, exemptions, runtimeVersion)
+        if (localIssue !== undefined && !localIssue.exempted
+          && evaluatePluginCompatibility(installManifest, {}, runtimeVersion) === undefined) {
+          return installation
+        }
         return local
       }
     }
@@ -858,7 +888,7 @@ export function loadProfileDirectory(
   const exemptions = bundles.length === 0 ? {} : readProfileVersionExemptions(dir)
   for (const packageName of bundles) {
     try {
-      const packageDir = resolveBundleDir(binName, packageName, installAnchor, dir)
+      const packageDir = resolveBundleDir(binName, packageName, installAnchor, dir, options.runtimeVersion)
       const bundleManifest = readProfileManifest(binName, packageDir)
       const bundle = bundleManifest.dsh?.bundle
       if (bundle === undefined) {
