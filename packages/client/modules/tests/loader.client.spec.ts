@@ -637,7 +637,7 @@ describe('require resolution', () => {
 
   // Compatibility commitment: a bundle built outside this repository may require a dynamic Client package by its root.
   it('returns one exports object for require(<package>) and require(<package>/client) of a dynamic row', async () => {
-    const id = '@deepseek-ai/dsh-client-ui-slots/client'
+    const id = '@deepseek-ai/dsh-client-ui-slots'
     const packageExports = { resolveSlotLabel: () => undefined }
     let built = 0
     const b = bench([row(id), row('consumer')], {
@@ -1014,7 +1014,30 @@ describe('boot manifest wire', () => {
       .toThrow('client-modules: boot manifest batch is not an object')
     expect(() => parseBootManifest({
       rev: 'graph', entries: [entry], batches: [{ phase: 'idle', url: '/b.js', rev: 'b', entries: ['a'] }],
-    })).toThrow('boot manifest batch phase must be "bootstrap" or "application"')
+    })).toThrow('boot manifest batch phase must be "bootstrap", "application", or "deferred"')
+  })
+
+  it('marks deferred-batch rows and rejects stage-one entries inside deferred batches', () => {
+    const manifest = parseBootManifest({
+      rev: 'graph',
+      entries: [
+        { id: 'core', url: '/core.js', rev: '1' },
+        { id: 'later', url: '/later.js', rev: '2' },
+      ],
+      batches: [
+        { phase: 'application', url: '/app.js', rev: '1', entries: ['core'] },
+        { phase: 'deferred', url: '/def.js', rev: '2', entries: ['later'] },
+      ],
+    })
+    expect(manifest.plugins.map(row => ({ id: row.id, deferred: row.deferred }))).toEqual([
+      { id: 'core', deferred: false },
+      { id: 'later', deferred: true },
+    ])
+    expect(() => parseBootManifest({
+      rev: 'graph',
+      entries: [{ id: 'stage1', url: '/s1.js', rev: '1', immediately: true }],
+      batches: [{ phase: 'deferred', url: '/def.js', rev: '1', entries: ['stage1'] }],
+    })).toThrow('boot manifest deferred batch cannot contain stage-one entry "stage1"')
   })
 
   it('rejects duplicate batch URLs', () => {

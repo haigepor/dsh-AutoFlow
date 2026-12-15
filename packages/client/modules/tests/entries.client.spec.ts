@@ -1005,3 +1005,53 @@ describe('Host release changes', () => {
     expect(error).toHaveBeenCalledWith('client-modules: release change subscriber failed', failure)
   })
 })
+
+describe('two-phase deferred activation', () => {
+  it('starts only application rows first, then activates deferred batches in wave order', async () => {
+    const order: string[] = []
+    const twoPhaseGraph: WebBootGraph = {
+      rev: 'two-phase',
+      entries: [row('core'), row('slot'), row('heavy')],
+      batches: [
+        { phase: 'application', url: '/plugins/??core/client.js&rev=r0', rev: 'b0', entries: ['core'] },
+        { phase: 'deferred', url: '/plugins/??slot/client.js&rev=r0', rev: 'b1', entries: ['slot'] },
+        { phase: 'deferred', url: '/plugins/??heavy/client.js&rev=r0', rev: 'b2', entries: ['heavy'] },
+      ],
+    }
+    const b = await bench(twoPhaseGraph, {
+      core: () => ({ apply() { order.push('core') } }),
+      slot: () => ({ apply() { order.push('slot') } }),
+      heavy: () => ({ apply() { order.push('heavy') } }),
+    }, false)
+    await b.modules.entries.start(b.ctx.loader, b.modules.manifest, { deferDeferredPhase: true })
+    expect(order).toEqual(['core'])
+    expect(b.fetched).toEqual(['/plugins/??core/client.js&rev=r0'])
+    await b.modules.entries.startDeferred()
+    expect(order).toEqual(['core', 'slot', 'heavy'])
+    // Second call is an idempotent no-op.
+    await b.modules.entries.startDeferred()
+    expect(order).toEqual(['core', 'slot', 'heavy'])
+  })
+
+  it('reconciles cleanly when sync arrives before startDeferred runs', async () => {
+    const order: string[] = []
+    const twoPhaseGraph: WebBootGraph = {
+      rev: 'two-phase-sync',
+      entries: [row('core'), row('later')],
+      batches: [
+        { phase: 'application', url: '/plugins/??core/client.js&rev=r0', rev: 'b0', entries: ['core'] },
+        { phase: 'deferred', url: '/plugins/??later/client.js&rev=r0', rev: 'b1', entries: ['later'] },
+      ],
+    }
+    const b = await bench(twoPhaseGraph, {
+      core: () => ({ apply() { order.push('core') } }),
+      later: () => ({ apply() { order.push('later') } }),
+    }, false)
+    await b.modules.entries.start(b.ctx.loader, b.modules.manifest, { deferDeferredPhase: true })
+    expect(order).toEqual(['core'])
+    await b.modules.entries.sync(twoPhaseGraph)
+    expect(order).toEqual(['core', 'later'])
+    await b.modules.entries.startDeferred()
+    expect(order).toEqual(['core', 'later'])
+  })
+})

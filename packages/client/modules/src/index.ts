@@ -319,14 +319,18 @@ function projectedComboUrlBytes(records: readonly WebPluginRecord[]): number {
   ))
 }
 
-/** Partition one phase in graph order without allowing a generated URL above the protocol limit. */
-function partitionComboRecords(records: readonly WebPluginRecord[]): WebPluginRecord[][] {
+/** Partition one phase in graph order without allowing a generated URL above the protocol limit or byte cap. */
+function partitionComboRecords(records: readonly WebPluginRecord[], maxBytes?: number): WebPluginRecord[][] {
   const chunks: WebPluginRecord[][] = []
   let current: WebPluginRecord[] = []
+  let currentBytes = 0
   for (const record of records) {
     const candidate = [...current, record]
-    if (projectedComboUrlBytes(candidate) <= MAX_COMBO_URL_BYTES) {
+    const nextBytes = currentBytes + record.bundle.length
+    const fitsBytes = maxBytes === undefined || current.length === 0 || nextBytes <= maxBytes
+    if (fitsBytes && projectedComboUrlBytes(candidate) <= MAX_COMBO_URL_BYTES) {
       current = candidate
+      currentBytes = nextBytes
       continue
     }
     if (current.length === 0) {
@@ -336,6 +340,7 @@ function partitionComboRecords(records: readonly WebPluginRecord[]): WebPluginRe
     }
     chunks.push(current)
     current = [record]
+    currentBytes = record.bundle.length
     if (projectedComboUrlBytes(current) > MAX_COMBO_URL_BYTES) {
       throw new Error(
         `client-modules: ${record.entry.id} exceeds the ${String(MAX_COMBO_URL_BYTES)}-byte combo URL limit`,
@@ -596,6 +601,124 @@ const CLIENT_MODULES_ID = '@deepseek-ai/dsh-client-modules'
 /** Dynamic bundles grouped into the parser bootstrap batch before the Vite shell. */
 const PARSER_PRELOAD_IDS = [CLIENT_MODULES_ID] as const
 
+/** Renderer package whose presence marks a full Web UI graph eligible for two-stage first-paint partitioning. */
+const UI_RENDERER_ID = '@deepseek-ai/dsh-client-ui-renderer'
+
+/**
+ * First-paint UI seeds whose transitive `inject` / `external` closure stays in preloaded `application` batches;
+ * remaining non-immediate plugins load in post-mount `deferred` batches.
+ */
+const FIRST_PAINT_CORE_SEEDS: readonly string[] = [
+  CLIENT_MODULES_ID,
+  '@deepseek-ai/dsh-api-session-controller',
+  UI_RENDERER_ID,
+  '@deepseek-ai/dsh-client-ui-layout',
+  '@deepseek-ai/dsh-client-ui-session',
+  '@deepseek-ai/dsh-client-ui-session-status',
+  '@deepseek-ai/dsh-client-ui-chat',
+  '@deepseek-ai/dsh-client-ui-sidebar',
+  '@deepseek-ai/dsh-client-ui-theme',
+  '@deepseek-ai/dsh-client-ui-conversation',
+  '@deepseek-ai/dsh-client-ui-workspace',
+  '@deepseek-ai/dsh-client-ui-sidebar-right',
+]
+
+/** Per-batch raw byte ceiling for post-mount deferred combo scripts so heavy plugins stream in bounded chunks. */
+const MAX_DEFERRED_BATCH_BYTES = 2 * 1024 * 1024
+
+/** Raw bundle threshold above which pure deferred leaf plugins trail behind lighter interactive UI slots. */
+const HEAVY_DEFERRED_LEAF_BYTES = 512 * 1024
+
+/** High-frequency UI surfaces prioritized into the first post-mount deferred wave. */
+const HIGH_PRIORITY_DEFERRED_SEEDS: readonly string[] = [
+  '@deepseek-ai/dsh-client-ui-plugin-manager',
+  '@deepseek-ai/dsh-client-ui-plugin-market',
+  '@deepseek-ai/dsh-client-ui-settings-general',
+  '@deepseek-ai/dsh-client-ui-settings-models',
+  '@deepseek-ai/dsh-client-ui-settings-account',
+  '@deepseek-ai/dsh-client-ui-settings-skills',
+  '@deepseek-ai/dsh-client-ui-settings-mcp',
+  '@deepseek-ai/dsh-client-ui-model-selection',
+  '@deepseek-ai/dsh-client-ui-agent-preset',
+  '@deepseek-ai/dsh-client-ui-tool',
+  'dsh-plugin-prompt-optimizer',
+]
+
+/** Partition Main-Realm entries into preloaded first-paint core vs post-mount deferred waves. */
+function partitionInitialPhases(
+  entries: readonly WebBootEntry[],
+  table: ReadonlyMap<string, WebPluginRecord>,
+  bootstrapIds: ReadonlySet<string>,
+): {
+  readonly application: WebPluginRecord[]
+  readonly deferredPriority: WebPluginRecord[]
+  readonly deferredPrimary: WebPluginRecord[]
+  readonly deferredHeavy: WebPluginRecord[]
+} {
+  const mainRealm = entries
+    .map(entry => table.get(entry.id))
+    .filter((record): record is WebPluginRecord => record !== undefined && !bootstrapIds.has(record.entry.id) && !record.isolation.script)
+  if (!table.has(UI_RENDERER_ID)) {
+    return { application: mainRealm, deferredPriority: [], deferredPrimary: [], deferredHeavy: [] }
+  }
+  const coreIds = new Set<string>()
+  const visitCore = (specifier: string): void => {
+    const id = stripClientSuffix(specifier)
+    if (coreIds.has(id)) return
+    const record = table.get(id)
+    if (record === undefined) return
+    coreIds.add(id)
+    for (const dep of record.entry.inject ?? []) visitCore(dep)
+    for (const dep of record.entry.external ?? []) visitCore(dep)
+  }
+  for (const seed of FIRST_PAINT_CORE_SEEDS) visitCore(seed)
+  for (const record of table.values()) {
+    if (record.entry.immediately === true) visitCore(record.entry.id)
+  }
+  const application: WebPluginRecord[] = []
+  const deferred: WebPluginRecord[] = []
+  for (const record of mainRealm) {
+    if (coreIds.has(record.entry.id)) application.push(record)
+    else deferred.push(record)
+  }
+  const deferredIds = new Set(deferred.map(record => record.entry.id))
+  const priorityIds = new Set<string>()
+  const visitPriority = (specifier: string): void => {
+    const id = stripClientSuffix(specifier)
+    if (!deferredIds.has(id) || priorityIds.has(id)) return
+    const record = table.get(id)
+    if (record === undefined) return
+    priorityIds.add(id)
+    for (const dep of record.entry.inject ?? []) visitPriority(dep)
+    for (const dep of record.entry.external ?? []) visitPriority(dep)
+  }
+  for (const seed of HIGH_PRIORITY_DEFERRED_SEEDS) visitPriority(seed)
+  const dependedByDeferred = new Set<string>()
+  for (const record of deferred) {
+    for (const dep of record.entry.inject ?? []) {
+      const id = stripClientSuffix(dep)
+      if (deferredIds.has(id)) dependedByDeferred.add(id)
+    }
+    for (const dep of record.entry.external ?? []) {
+      const id = stripClientSuffix(dep)
+      if (deferredIds.has(id)) dependedByDeferred.add(id)
+    }
+  }
+  const deferredPriority: WebPluginRecord[] = []
+  const deferredPrimary: WebPluginRecord[] = []
+  const deferredHeavy: WebPluginRecord[] = []
+  for (const record of deferred) {
+    if (priorityIds.has(record.entry.id)) {
+      deferredPriority.push(record)
+    } else if (record.bundle.length >= HEAVY_DEFERRED_LEAF_BYTES && !dependedByDeferred.has(record.entry.id)) {
+      deferredHeavy.push(record)
+    } else {
+      deferredPrimary.push(record)
+    }
+  }
+  return { application, deferredPriority, deferredPrimary, deferredHeavy }
+}
+
 /**
  * The boot protocol as index injection rows. The inline registration queue
  * precedes the application-batch preload and the blocking bootstrap batch. Its
@@ -668,7 +791,9 @@ export class ClientModuleRegistry extends Service {
   private batchResponses = new Map<string, LazyResponse>()
   /** One prior graph generation covers a request racing the HMR recomposition that replaced its URL. */
   private previousBatchResponses = new Map<string, LazyResponse>()
+  private readonly singleArtifacts = new Map<string, { readonly rev: string; readonly artifact: ComboArtifact }>()
   private flushQueued = false
+  private graphDirty = false
   private composed: WebBootGraph
   private readonly syncedConfig: SyncedConfigPublisher
 
@@ -705,15 +830,20 @@ export class ClientModuleRegistry extends Service {
     for (const entry of entries) this.dirty.add(entry.options.name)
     this.syncedConfig = new SyncedConfigPublisher(ctx, entries, () => {
       // Only rows and rev change: the batch artifacts and the prior batch generation stay.
-      const rows = this.syncedConfig.apply(this.composed.entries, this.table)
-      this.composed = { ...this.composed, entries: rows, rev: shortHash(JSON.stringify({ entries: rows, batches: this.composed.batches })) }
+      const base = this.ensureComposed()
+      const rows = this.syncedConfig.apply(base.entries, this.table)
+      this.composed = { ...base, entries: rows, rev: shortHash(JSON.stringify({ entries: rows, batches: base.batches })) }
       this.notifyGraphChanged()
     })
-    this.composed = this.compose()
     const failures: Error[] = []
-    this.flush(err => failures.push(err))
+    this.composed = { rev: '', release: this.release, entries: [], batches: [] }
+    this.flush(err => failures.push(err), true)
     if (failures.length > 0) {
       throw new ClientPackageCompositionError(failures)
+    }
+    if (this.composed.rev === '' || this.graphDirty) {
+      this.composed = this.compose()
+      this.graphDirty = false
     }
 
     const registerWebCarrier = (webCtx: Context): void => {
@@ -733,7 +863,7 @@ export class ClientModuleRegistry extends Service {
    * @returns the graph served as the owner's `window.__DSH_BOOT__`.
    */
   graph(): WebBootGraph {
-    return this.composed
+    return this.ensureComposed()
   }
 
   /**
@@ -743,7 +873,7 @@ export class ClientModuleRegistry extends Service {
    * @returns the graph served to that Peer at first render and in plugin-events frames.
    */
   graphFor(principal: Principal | undefined): WebBootGraph {
-    return this.syncedConfig.graphFor(this.composed, principal)
+    return this.syncedConfig.graphFor(this.ensureComposed(), principal)
   }
 
   /**
@@ -769,6 +899,7 @@ export class ClientModuleRegistry extends Service {
    * @returns the exact response also exposed by the optional Web route.
    */
   async fetchBundle(request: Request): Promise<Response> {
+    this.ensureComposed()
     const resource = await this.bundleResource(request.method, request.url, request.headers.get('if-none-match') ?? undefined)
     const body = resource.body === undefined ? null
       : resource.body instanceof Readable ? transforStreamBody(resource.body) : heldBody(resource.body)
@@ -810,6 +941,7 @@ export class ClientModuleRegistry extends Service {
     record.entry = { ...record.entry, rev, url: comboReference([id], rev) }
     record.bundle = bundle
     this.composed = this.compose()
+    this.graphDirty = false
     for (const notify of this.rebuildListeners) {
       // Containment: rebuilt() runs inside the HMR watch callback — a
       // throwing subscriber must not kill the poll or skip later subscribers.
@@ -843,8 +975,17 @@ export class ClientModuleRegistry extends Service {
    * @returns the unsubscriber.
    */
   onGraphChanged(listener: () => void): () => void {
+    this.ensureComposed()
     this.graphListeners.add(listener)
     return () => { this.graphListeners.delete(listener) }
+  }
+
+  private ensureComposed(): WebBootGraph {
+    if (this.graphDirty) {
+      this.composed = this.compose()
+      this.graphDirty = false
+    }
+    return this.composed
   }
 
   private compose(): WebBootGraph {
@@ -854,15 +995,22 @@ export class ClientModuleRegistry extends Service {
       .filter((record): record is WebPluginRecord => record !== undefined)
     const bootstrapIds = new Set(bootstrap.map(record => record.entry.id))
     // A script-isolated row executes in its own Realm, never inside a Main Realm batch.
-    const application = entries
-      .map(entry => this.table.get(entry.id))
-      .filter((record): record is WebPluginRecord => record !== undefined && !bootstrapIds.has(record.entry.id) && !record.isolation.script)
+    const { application, deferredPriority, deferredPrimary, deferredHeavy } = partitionInitialPhases(entries, this.table, bootstrapIds)
     const artifacts: BatchArtifact[] = []
     for (const records of partitionComboRecords(bootstrap)) {
       artifacts.push(buildBatch('bootstrap', records, this.readSourceMap))
     }
     for (const records of partitionComboRecords(application)) {
       artifacts.push(buildBatch('application', records, this.readSourceMap))
+    }
+    for (const records of partitionComboRecords(deferredPriority, MAX_DEFERRED_BATCH_BYTES)) {
+      artifacts.push(buildBatch('deferred', records, this.readSourceMap))
+    }
+    for (const records of partitionComboRecords(deferredPrimary, MAX_DEFERRED_BATCH_BYTES)) {
+      artifacts.push(buildBatch('deferred', records, this.readSourceMap))
+    }
+    for (const records of partitionComboRecords(deferredHeavy, MAX_DEFERRED_BATCH_BYTES)) {
+      artifacts.push(buildBatch('deferred', records, this.readSourceMap))
     }
 
     const batchResponses = new Map<string, LazyResponse>()
@@ -879,8 +1027,16 @@ export class ClientModuleRegistry extends Service {
       })
     }
     const responses = new Map(batchResponses)
+    const activeIds = new Set<string>()
     for (const record of this.table.values()) {
-      const artifact = buildCombo([record], this.readSourceMap, record.entry.rev)
+      activeIds.add(record.entry.id)
+      const cached = this.singleArtifacts.get(record.entry.id)
+      const artifact = cached?.rev === record.entry.rev
+        ? cached.artifact
+        : buildCombo([record], this.readSourceMap, record.entry.rev)
+      if (cached?.rev !== record.entry.rev) {
+        this.singleArtifacts.set(record.entry.id, { rev: record.entry.rev, artifact })
+      }
       responses.set(artifact.url, responses.get(artifact.url) ?? this.responses.get(artifact.url) ?? {
         body: artifact.scriptBody,
         contentType: 'text/javascript; charset=utf-8',
@@ -889,6 +1045,9 @@ export class ClientModuleRegistry extends Service {
         body: artifact.sourceMapBody,
         contentType: 'application/json; charset=utf-8',
       })
+    }
+    for (const id of this.singleArtifacts.keys()) {
+      if (!activeIds.has(id)) this.singleArtifacts.delete(id)
     }
     for (const [resourceUrl, response] of this.responses) {
       if (this.chunkRequest(new URL(resourceUrl, 'http://x')) !== undefined) responses.set(resourceUrl, response)
@@ -926,7 +1085,7 @@ export class ClientModuleRegistry extends Service {
       return null
     }
     const { packageName, path: pkgPath } = located
-    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as Record<string, unknown>
+    const pkg = located.pkg ?? JSON.parse(readFileSync(pkgPath, 'utf8')) as Record<string, unknown>
     const dsh = pkg.dsh
     const decl = parseDshClient(
       packageName,
@@ -958,7 +1117,11 @@ export class ClientModuleRegistry extends Service {
    * @param baseUrl - resolution base of the tree that owns the row.
    * @returns the manifest path, or `undefined` when the name resolves to no package root.
    */
-  private locatePkgJson(loaderName: string, baseUrl: string): { path: string; packageName: string } | undefined {
+  private locatePkgJson(loaderName: string, baseUrl: string): {
+    path: string
+    packageName: string
+    pkg?: Record<string, unknown>
+  } | undefined {
     if (loaderName.startsWith('cordis:')) return undefined
     const pathLike = loaderName.startsWith('.') || loaderName.startsWith('file:') || isAbsolute(loaderName)
     const expectedPackageName = pathLike ? undefined : exactPackageSpecifier(loaderName)
@@ -998,21 +1161,25 @@ export class ClientModuleRegistry extends Service {
   private nearestPackage(
     moduleUrl: string,
     expectedPackageName?: string,
-  ): { path: string; packageName: string } | undefined {
+  ): { path: string; packageName: string; pkg: Record<string, unknown> } | undefined {
     if (!moduleUrl.startsWith('file:')) return undefined
     let dir = dirname(fileURLToPath(moduleUrl))
     while (true) {
       const candidate = join(dir, 'package.json')
       if (existsSync(candidate)) {
-        let name: unknown
+        let parsed: Record<string, unknown> | undefined
         try {
-          name = (JSON.parse(readFileSync(candidate, 'utf8')) as { name?: unknown }).name
+          const raw = JSON.parse(readFileSync(candidate, 'utf8')) as unknown
+          if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+            parsed = raw as Record<string, unknown>
+          }
         } catch (_unreadableManifest) {
           // An unreadable or malformed intermediate manifest cannot own the
           // module; keep walking toward the declaring package root.
         }
-        if (typeof name === 'string' && (expectedPackageName === undefined || name === expectedPackageName)) {
-          return { path: candidate, packageName: name }
+        const name = parsed?.name
+        if (parsed !== undefined && typeof name === 'string' && (expectedPackageName === undefined || name === expectedPackageName)) {
+          return { path: candidate, packageName: name, pkg: parsed }
         }
       }
       const parent = dirname(dir)
@@ -1162,7 +1329,7 @@ export class ClientModuleRegistry extends Service {
     return true
   }
 
-  private flush(onError: (err: Error) => void): void {
+  private flush(onError: (err: Error) => void, forceCompose = false): void {
     if (this.dirty.size === 0) return
     const entriesByName = new Map<string, Entry[]>()
     try {
@@ -1190,6 +1357,17 @@ export class ClientModuleRegistry extends Service {
       }
     }
     if (!changed) return
+    if (!forceCompose && this.graphListeners.size === 0) {
+      // Validate cycle-freeness immediately while deferring full batch composition until a consumer reads the graph.
+      try {
+        orderByModuleGraph([...this.table.values()].map(record => record.entry))
+      } catch (error) {
+        onError(error as Error)
+        return
+      }
+      this.graphDirty = true
+      return
+    }
     let composed: WebBootGraph
     try {
       composed = this.compose()
@@ -1202,6 +1380,7 @@ export class ClientModuleRegistry extends Service {
       return
     }
     this.composed = composed
+    this.graphDirty = false
     this.notifyGraphChanged()
   }
 

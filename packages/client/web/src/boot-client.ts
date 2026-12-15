@@ -44,6 +44,8 @@ export interface ClientBootOptions {
   readonly manifest: BootManifest
   /** Per-entry state reporting (the boot page); omitted when no one renders progress. */
   readonly onEntryState?: (name: string, state: EntryStateLabel) => void
+  /** When true, start only non-deferred rows so callers can mount UI before `modules.entries.startDeferred()`. */
+  readonly deferDeferredPhase?: boolean
 }
 
 /**
@@ -68,9 +70,10 @@ export async function bootClient(options: ClientBootOptions): Promise<void> {
     onEntryState?.(entry.options.name, STATE_LABELS[entry.fiber.state])
   })
 
-  const rows = manifest.plugins.map(row => row.id)
+  const deferDeferred = options.deferDeferredPhase === true && manifest.plugins.some(row => row.deferred)
+  const rows = (deferDeferred ? manifest.plugins.filter(row => !row.deferred) : manifest.plugins).map(row => row.id)
   for (const name of rows) onEntryState?.(name, 'loading')
-  await options.modules.entries.start(loader, manifest)
+  await options.modules.entries.start(loader, manifest, deferDeferred ? { deferDeferredPhase: true } : undefined)
   for (const entry of loader.entries()) {
     if (entry.fiber === undefined) onEntryState?.(entry.options.name, 'failed')
   }

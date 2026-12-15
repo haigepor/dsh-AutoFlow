@@ -290,12 +290,20 @@ describe('HTML bootstrap facade', () => {
       .toThrow('create called after module-system boot')
   })
 
-  it('preloads every application combo', () => {
+  it('preloads every application combo and excludes deferred combos from HTML preload', () => {
     const graph = bootGraph()
     const secondId = '@fixture/second-application-combo'
     const secondUrl = comboReference([secondId], 'app-2')
-    graph.entries.push({ id: secondId, url: comboReference([secondId], 'row-2'), rev: 'row-2' })
-    graph.batches.push({ phase: 'application', url: secondUrl, rev: 'app-2', entries: [secondId] })
+    const deferredId = '@fixture/deferred-combo'
+    const deferredUrl = comboReference([deferredId], 'def-1')
+    graph.entries.push(
+      { id: secondId, url: comboReference([secondId], 'row-2'), rev: 'row-2' },
+      { id: deferredId, url: comboReference([deferredId], 'row-3'), rev: 'row-3' },
+    )
+    graph.batches.push(
+      { phase: 'application', url: secondUrl, rev: 'app-2', entries: [secondId] },
+      { phase: 'deferred', url: deferredUrl, rev: 'def-1', entries: [deferredId] },
+    )
     expect(bootInjections(graph).flatMap(row => row.kind === 'script-preload' ? [row.src] : []))
       .toEqual([APPLICATION_URL, secondUrl])
   })

@@ -10,6 +10,12 @@ import { notifySubscribers } from './notify.ts'
 import { tearDownEntryFiber } from './entry-lifecycle.ts'
 import { SyncedConfigEntry } from './synced-config.ts'
 
+/** Options controlling how {@link ClientEntries.start} activates initial manifest rows. */
+export interface ClientEntriesStartOptions {
+  /** When true, activate only non-deferred rows during `start()` and defer `deferred` rows until `startDeferred()`. */
+  readonly deferDeferredPhase?: boolean
+}
+
 /** Page-local failures do not change the Host's bundle enablement. */
 export interface ClientEntryState {
   /** True while a snapshot, retry or code replacement is being applied. */
@@ -69,6 +75,7 @@ export class ClientEntries {
   private queue: Promise<void> = Promise.resolve()
   private desired: BootManifest
   private generation = 0
+  private deferredPending = false
   private stopped = false
 
   /**
@@ -97,12 +104,15 @@ export class ClientEntries {
    * plugin) is logged and stays an inactive entry, so one row cannot abort startup before the boot audit.
    * @param loader - Page Loader, already configured with the module system.
    * @param manifest - Initial roster audited by the boot caller.
+   * @param options - Optional two-phase scheduling controls; omitting activates all rows in one pass.
    * @returns after initial entries and their activation settle; boot owns its activation audit.
    */
-  start(loader: Loader, manifest: BootManifest): Promise<void> {
+  start(loader: Loader, manifest: BootManifest, options?: ClientEntriesStartOptions): Promise<void> {
     if (this.loader !== undefined) throw new Error('client-modules: entries already started')
     this.loader = loader
     this.desired = manifest
+    const deferDeferred = options?.deferDeferredPhase === true && manifest.plugins.some(row => row.deferred)
+    this.deferredPending = deferDeferred
     this.applyConfig(manifest)
     // Prepended so the Loader's interpolation runs inside this listener and cannot copy the returned object.
     loader.ctx.on('internal/config', (fiber, next) => {
@@ -128,6 +138,7 @@ export class ClientEntries {
     }, { prepend: true })
     loader.ctx.effect(() => () => {
       this.stopped = true
+      this.deferredPending = false
       this.generation++
       return this.queue
     }, 'client-modules: entry reconciliation')
@@ -135,14 +146,65 @@ export class ClientEntries {
       const create = async ({ id }: { readonly id: string }): Promise<void> => {
         await this.create(loader, id).catch((error: unknown) => { loader.ctx.logger.error(error) })
       }
+      const stageOnePlugins = deferDeferred ? manifest.plugins.filter(row => !row.deferred) : manifest.plugins
+      const stageOneIds = new Set(stageOnePlugins.map(row => row.id))
       // The registry must be installed and its iframe factory registered before an isolated bundle executes.
-      if (manifest.modules.some(row => row.isolation.script)) {
-        await Promise.all(manifest.plugins.filter(row => ISOLATED_REALM_PROVIDER_ROWS.includes(row.id)).map(create))
+      if (manifest.modules.some(row => row.isolation.script && stageOneIds.has(row.id))) {
+        await Promise.all(stageOnePlugins.filter(row => ISOLATED_REALM_PROVIDER_ROWS.includes(row.id)).map(create))
         await loader.await()
       }
-      await Promise.all(manifest.plugins.filter(row => !this.managed.has(row.id)).map(create))
+      await Promise.all(stageOnePlugins.filter(row => !this.managed.has(row.id)).map(create))
       await loader.await()
-      for (const row of this.modules.manifest.modules) this.revisions.set(row.id, row.rev)
+      for (const row of this.modules.manifest.modules) {
+        if (stageOneIds.has(row.id)) this.revisions.set(row.id, row.rev)
+      }
+    })
+  }
+
+  /**
+   * Activate entries deferred during {@link start} in batch order after first paint.
+   * No-op when no deferred entries remain, after disposal, or once a full {@link sync} has already reconciled them.
+   * @returns after deferred entries settle.
+   */
+  startDeferred(): Promise<void> {
+    return this.enqueue(async () => {
+      if (this.stopped || !this.deferredPending) return
+      const loader = this.loader
+      if (loader === undefined) return
+      this.deferredPending = false
+      const manifest = this.desired
+      const create = async ({ id }: { readonly id: string }): Promise<void> => {
+        await this.create(loader, id).catch((error: unknown) => { loader.ctx.logger.error(error) })
+      }
+      const remaining = manifest.plugins.filter(row => !this.managed.has(row.id))
+      if (remaining.length === 0) return
+      const initialUrlById = new Map(manifest.modules.map(row => [row.id, row.initialUrl]))
+      const waves = new Map<string, typeof remaining>()
+      for (const row of remaining) {
+        const key = initialUrlById.get(row.id) ?? row.id
+        const wave = waves.get(key)
+        if (wave === undefined) waves.set(key, [row])
+        else wave.push(row)
+      }
+      const waveList = [...waves.values()]
+      // Start downloading every deferred batch in parallel so later waves are already cached by the time earlier waves finish activating.
+      for (const wave of waveList) {
+        const representative = wave[0]
+        if (representative !== undefined) {
+          void this.modules.prefetch(representative.id).catch(() => undefined)
+        }
+      }
+      for (const [index, wave] of waveList.entries()) {
+        if (this.stopped) return
+        await Promise.all(wave.map(create))
+        await loader.await()
+        if (index + 1 < waveList.length && !this.stopped) {
+          await new Promise<void>((resolve) => { setTimeout(resolve, 0) })
+        }
+      }
+      for (const row of manifest.modules) {
+        if (this.managed.has(row.id)) this.revisions.set(row.id, row.rev)
+      }
     })
   }
 
@@ -283,6 +345,7 @@ export class ClientEntries {
     if (!this.current(generation)) return
     const loader = this.loader
     if (loader === undefined) throw new Error('client-modules: entries have not started')
+    this.deferredPending = false
     const manifest = this.desired
     this.publish({ syncing: true, failures: [] })
     const failures: { id: string; message: string }[] = []

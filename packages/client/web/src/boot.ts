@@ -9,7 +9,7 @@ import { Context } from '@deepseek-ai/cordis'
 import type {
   BootManifest, ClientModuleCreateOptions, ClientModuleSystem, DshWindow,
 } from '@deepseek-ai/dsh-client-modules/client'
-import { bootClient } from './boot-client.ts'
+import { assertEntriesActive, bootClient } from './boot-client.ts'
 import { BootPage } from './boot-page.ts'
 import { mountClient } from './mount.ts'
 import { getStaticModules } from './seed.ts'
@@ -34,6 +34,7 @@ export class AppWebEntry {
   private readonly page: BootPage
   private ctx: Context | undefined
   private stopDragRecall: (() => void) | undefined
+  private cancelDeferred: (() => void) | undefined
   private modules: ClientModuleSystem | undefined
   private manifest!: BootManifest
 
@@ -92,12 +93,16 @@ export class AppWebEntry {
       const prefetching = this.prefetchImmediateTier(modules)
       const ctx = new Context()
       this.ctx = ctx
-      this.page.setTotal(this.manifest.plugins.length)
+      const hasDeferred = this.manifest.plugins.some(row => row.deferred)
+      this.page.setTotal(hasDeferred
+        ? this.manifest.plugins.filter(row => !row.deferred).length
+        : this.manifest.plugins.length)
       await prefetching
       await bootClient({
         ctx,
         modules,
         manifest: this.manifest,
+        deferDeferredPhase: hasDeferred,
         // A failed entry may be optional; only the audit decides whether the boot page reports a failure.
         onEntryState: (name, state) => {
           if (state !== 'failed') this.page.setState(name, state)
@@ -110,6 +115,9 @@ export class AppWebEntry {
       this.stopDragRecall = installWindowDragRecall({ document: this.container.ownerDocument })
       await mountClient(ctx, this.container)
       presentation?.mounted()
+      if (hasDeferred && this.ctx === ctx) {
+        this.scheduleDeferredActivation(ctx, modules)
+      }
     } catch (reason) {
       presentation?.failed()
       console.error(reason)
@@ -120,6 +128,8 @@ export class AppWebEntry {
 
   /** Dispose the client plugin tree and whichever page owns the mount point. */
   async dispose(): Promise<void> {
+    this.cancelDeferred?.()
+    this.cancelDeferred = undefined
     this.stopDragRecall?.()
     this.stopDragRecall = undefined
     const ctx = this.ctx
@@ -142,5 +152,44 @@ export class AppWebEntry {
       .map(row => modules.prefetch(row.id).catch((_prefetchError: unknown) => {
         // Prefetch only starts transport early; the Loader import retries and reports this bundle failure.
       })))
+  }
+
+  /** Activate post-first-paint deferred plugins after the initial frame renders and audit optional warnings. */
+  private scheduleDeferredActivation(ctx: Context, modules: ClientModuleSystem): void {
+    let cancelled = false
+    let rafId: number | undefined
+    let timerId: ReturnType<typeof setTimeout> | undefined
+    const runDeferred = (): void => {
+      timerId = undefined
+      if (cancelled || this.ctx !== ctx) return
+      void modules.entries.startDeferred()
+        .then(async () => {
+          if (cancelled || this.ctx !== ctx) return
+          await ctx.loader.await()
+          if (cancelled || this.ctx !== ctx) return
+          await assertEntriesActive(ctx, modules)
+        })
+        .catch((error: unknown) => {
+          if (!cancelled && this.ctx === ctx) console.error(error)
+        })
+    }
+    const win = this.container.ownerDocument.defaultView
+    const scheduleAfterPaint = (): void => {
+      rafId = undefined
+      if (cancelled || this.ctx !== ctx) return
+      timerId = setTimeout(runDeferred, 0)
+    }
+    if (win !== null && typeof win.requestAnimationFrame === 'function') {
+      rafId = win.requestAnimationFrame(scheduleAfterPaint)
+    } else {
+      timerId = setTimeout(runDeferred, 0)
+    }
+    this.cancelDeferred = () => {
+      cancelled = true
+      if (rafId !== undefined && win !== null && typeof win.cancelAnimationFrame === 'function') {
+        win.cancelAnimationFrame(rafId)
+      }
+      if (timerId !== undefined) clearTimeout(timerId)
+    }
   }
 }

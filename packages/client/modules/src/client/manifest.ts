@@ -126,11 +126,11 @@ export interface WebBootEntry {
 }
 
 /** Initial scheduling phase for one revisioned combo script. */
-export type WebBootBatchPhase = 'bootstrap' | 'application'
+export type WebBootBatchPhase = 'bootstrap' | 'application' | 'deferred'
 
 /** One initial combo script; a scheduling phase may span several descriptors. */
 export interface WebBootBatch {
-  /** Parser-blocking bootstrap or preloaded application scheduling. */
+  /** Parser-blocking bootstrap, preloaded first-paint application, or post-mount deferred scheduling. */
   phase: WebBootBatchPhase
   /** Content-addressed combo script reference, document-relative like {@link WebBootEntry.url}. */
   url: string
@@ -193,6 +193,8 @@ export interface BootPluginRow {
   inject: string[]
   /** Stage-one prefetch tier (false when the wire omits it). */
   immediately: boolean
+  /** Post-first-paint deferred tier (true when the entry belongs to a `deferred` batch). */
+  deferred: boolean
   /** Synced Config values; undefined when the row has none. */
   config?: SyncedConfigValues
 }
@@ -367,13 +369,16 @@ export function parseBootManifest(wire: unknown): BootManifest {
       id: row.id,
       inject: inject === undefined ? [] : [...inject],
       immediately: row.immediately === true,
+      deferred: false,
       ...(row.config === undefined ? {} : { config: row.config as SyncedConfigValues }),
     })
   }
 
   const entryIds = new Set(moduleFields.map(row => row.id))
+  const immediateIds = new Set(plugins.filter(row => row.immediately).map(row => row.id))
   const scriptIsolated = new Set(moduleFields.filter(row => row.isolation.script).map(row => row.id))
   const initialUrls = new Map<string, string>()
+  const deferredIds = new Set<string>()
   const batchUrls = new Set<string>()
   for (const value of graph.batches as unknown[]) {
     if (typeof value !== 'object' || value === null) {
@@ -381,8 +386,8 @@ export function parseBootManifest(wire: unknown): BootManifest {
     }
     const batch = value as Record<string, unknown>
     const phase = batch.phase
-    if (phase !== 'bootstrap' && phase !== 'application') {
-      throw new Error(`client-modules: boot manifest batch phase must be "bootstrap" or "application", received ${JSON.stringify(phase)}`)
+    if (phase !== 'bootstrap' && phase !== 'application' && phase !== 'deferred') {
+      throw new Error(`client-modules: boot manifest batch phase must be "bootstrap", "application", or "deferred", received ${JSON.stringify(phase)}`)
     }
     if (typeof batch.url !== 'string' || typeof batch.rev !== 'string') {
       throw new Error(`client-modules: boot manifest ${phase} batch must carry string url/rev`)
@@ -402,12 +407,19 @@ export function parseBootManifest(wire: unknown): BootManifest {
       if (scriptIsolated.has(id)) {
         throw new Error(`client-modules: boot manifest ${phase} batch names script-isolated entry "${id}"`)
       }
+      if (phase === 'deferred' && immediateIds.has(id)) {
+        throw new Error(`client-modules: boot manifest deferred batch cannot contain stage-one entry "${id}"`)
+      }
       if (initialUrls.has(id)) {
         throw new Error(`client-modules: boot manifest entry "${id}" belongs to more than one batch`)
       }
       initialUrls.set(id, batch.url)
+      if (phase === 'deferred') deferredIds.add(id)
     }
   }
+  const finalizedPlugins = plugins.map((row): BootPluginRow => (
+    deferredIds.has(row.id) ? { ...row, deferred: true } : row
+  ))
   const modules = moduleFields.map((row): BootModuleRow => {
     if (row.isolation.script) return { ...row, initialUrl: row.url }
     const initialUrl = initialUrls.get(row.id)
@@ -416,7 +428,7 @@ export function parseBootManifest(wire: unknown): BootManifest {
     }
     return { ...row, initialUrl }
   })
-  return { rev: graph.rev, ...(release === undefined ? {} : { release }), modules, plugins }
+  return { rev: graph.rev, ...(release === undefined ? {} : { release }), modules, plugins: finalizedPlugins }
 }
 
 /**

@@ -313,6 +313,75 @@ describe('plugin activation', () => {
     expect(container.textContent).toBe('mounted')
     await entry.dispose()
   })
+
+  it('mounts the UI before loading deferred-phase plugins, then activates deferred plugins after paint', async () => {
+    const container = document.createElement('div')
+    document.body.append(container)
+    const target = installFacade()
+    const events: string[] = []
+    const deferredActivated = Promise.withResolvers<undefined>()
+    win.__DSH_BOOT__ = {
+      rev: 'graph',
+      entries: [
+        { id: MODULES_ID, url: '/modules.js', rev: 'm' },
+        { id: 'renderer', url: '/renderer.js', rev: '1' },
+        { id: 'heavy-sidebar', url: '/heavy-sidebar.js', rev: '2' },
+      ],
+      batches: [
+        { phase: 'application', url: '/application.js', rev: 'app', entries: [MODULES_ID, 'renderer'] },
+        { phase: 'deferred', url: '/deferred.js', rev: 'def', entries: ['heavy-sidebar'] },
+      ],
+    }
+    const entry = new AppWebEntry(container, {
+      loadBundle: async (url) => {
+        events.push(`load:${url}`)
+        if (url === '/application.js') {
+          target.load({
+            id: 'renderer',
+            factory: () => ({
+              apply: (ctx: Context) => {
+                ctx.reflect.provide('uiRenderer', {
+                  mount: (element: HTMLElement) => {
+                    events.push('mount')
+                    element.textContent = 'mounted'
+                    return () => {}
+                  },
+                })
+              },
+            }),
+          })
+          return
+        }
+        if (url === '/deferred.js') {
+          target.load({
+            id: 'heavy-sidebar',
+            factory: () => ({
+              apply: () => {
+                events.push('deferred-active')
+                deferredActivated.resolve(undefined)
+              },
+            }),
+          })
+          return
+        }
+        throw new Error(`unexpected bundle ${url}`)
+      },
+    })
+    const presentation = { mounted: vi.fn(() => { events.push('presentation:mounted') }), failed: vi.fn() }
+    await entry.run(undefined, presentation)
+    // Stage-1 mounted and notified presentation before the deferred bundle was even requested.
+    expect(events).toEqual(['load:/application.js', 'mount', 'presentation:mounted'])
+    expect(presentation.mounted).toHaveBeenCalledOnce()
+    await deferredActivated.promise
+    expect(events).toEqual([
+      'load:/application.js',
+      'mount',
+      'presentation:mounted',
+      'load:/deferred.js',
+      'deferred-active',
+    ])
+    await entry.dispose()
+  })
 })
 
 it('draws the shared boot page before Host injections and resumes without replacing the document', async () => {
