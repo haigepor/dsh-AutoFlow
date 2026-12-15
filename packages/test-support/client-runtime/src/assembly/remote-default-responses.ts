@@ -50,6 +50,9 @@ export const remoteDefaultResponses: RemoteTable = {
     'dynamicCordisRunner/inventory': ok([]),
     // Full-page Settings search reads the inventory at startup and reconnect.
     'pluginInventory/list': ok({ entries: [] }),
+    // The restart overlay reads pending plugin updates when the shell mounts.
+    'pluginManager/listBundles': ok([]),
+    'pluginManager/listPlugins': ok([]),
     // The web-search page reads the credential when the settings mirror publishes.
     'credentials/describe': ok({}),
     // ui-settings-web-search page provider options at apply and on `connection/reset`.

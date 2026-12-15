@@ -822,10 +822,12 @@ export function resolveBundleUpdateManager(name: string, installAnchor: string, 
  * @param installAnchor - absolute path of a file inside the dsh app package (its package.json).
  * @param profileDir - the profile directory (second anchor).
  * @param runtimeVersion - running dsh version used to reject incompatible profile overrides when the installation copy is compatible.
+ * @param purpose - management reads the installed override for diagnostics and repair, even when activation falls back to the shipped copy.
  * @returns the bundle package's absolute directory.
  */
 export function resolveBundleDir(
   binName: string, packageName: string, installAnchor: string, profileDir: string, runtimeVersion?: string,
+  purpose: 'activation' | 'management' = 'activation',
 ): string {
   const installation = packageDirFromAnchor(installAnchor, packageName)
   if (installation !== undefined) {
@@ -838,6 +840,7 @@ export function resolveBundleDir(
       if (Object.hasOwn(profile.dependencies ?? {}, packageName)) {
         const local = join(profileDir, 'node_modules', packageName)
         if (!existsSync(join(local, 'package.json'))) throw new Error(`${binName}: updated bundle ${packageName} is not installed in ${profileDir}`)
+        if (purpose === 'management') return local
         const localManifest = readProfileManifest(binName, local)
         const exemptions = readProfileVersionExemptions(profileDir)
         const localIssue = evaluatePluginCompatibility(localManifest, exemptions, runtimeVersion)

@@ -79,7 +79,7 @@ export function anchorPathSpec(argument: string, cwd: string): string {
  * @returns Resolved metadata, or undefined for packages without bundle metadata.
  */
 export function bundleManifest(name: string, dir: string, anchor: string): ProfileManifest | undefined {
-  const packageDir = resolveBundleDir('dsh', name, anchor, dir)
+  const packageDir = resolveBundleDir('dsh', name, anchor, dir, undefined, 'management')
   const manifest = readProfileManifest('dsh', packageDir)
   return manifest.dsh?.bundle?.patch === undefined ? undefined : manifest
 }

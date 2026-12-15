@@ -485,6 +485,10 @@ export class PluginManager extends TypertRemoteService {
   private readonly abort = new AbortController()
   private pluginListing: Promise<PluginInfo[]> | undefined
   private bundleListing: Promise<BundleInfo[]> | undefined
+  private readonly bundleMetas = new Map<string, {
+    readonly meta: PluginLocalizedMeta | undefined
+    readonly icons: readonly (readonly [string, PluginIcon])[]
+  }>()
   private inventoryRevision = 0
   /** Installations by request id, from their call until it settles. */
   private readonly installs = new Map<PluginInstallRequestId, InstallControl>()
@@ -524,6 +528,8 @@ export class PluginManager extends TypertRemoteService {
       this.inventoryRevision++
       this.pluginListing = undefined
       this.bundleListing = undefined
+      this.metas.clear()
+      this.bundleMetas.clear()
     })
     ctx.on('internal/status', (fiber) => {
       const entry = fiber.entry
@@ -546,6 +552,7 @@ export class PluginManager extends TypertRemoteService {
     ctx.inject(['webServer'], (webCtx) => {
       webCtx.effect(() => {
         this.webIcons = true
+        this.bundleMetas.clear()
         const remove = webCtx.webServer.register({ kind: 'prefix', path: '/plugin-icons', handler: (req, res) => {
           if (req.method !== 'GET' && req.method !== 'HEAD') {
             res.writeHead(405, { allow: 'GET, HEAD' }); res.end(); return
@@ -556,7 +563,7 @@ export class PluginManager extends TypertRemoteService {
             'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" })
           res.end(req.method === 'HEAD' ? undefined : image.bytes)
         } })
-        return () => { this.webIcons = false; this.iconAssets.clear(); remove() }
+        return () => { this.webIcons = false; this.bundleMetas.clear(); this.iconAssets.clear(); remove() }
       }, 'plugin-manager: declared icon files')
     })
     for (const name of this.profile.startedBundles) this.protectsManager(name)
@@ -984,11 +991,20 @@ export class PluginManager extends TypertRemoteService {
 
   private async readPlugins(): Promise<PluginInfo[]> {
     const rows = readProfileState(() => flatten(composeEntries([readProfilePatches('dsh', this.profile)])))
-    const snapshot = await readPluginInventory(this.ctx, (specifier, parentURL) => this.metaOf(specifier, parentURL))
+    const snapshot = await readPluginInventory(this.ctx, (specifier, parentURL) => this.metaOfAsync(specifier, parentURL))
     this.abort.signal.throwIfAborted()
+    const entriesById = new Map([...this.ctx.loader.entries()].map(row => [row.id, row]))
+    const rowsById = new Map<string, typeof rows>()
+    for (const row of rows) {
+      if (typeof row.id !== 'string') continue
+      const list = rowsById.get(row.id)
+      if (list === undefined) rowsById.set(row.id, [row])
+      else list.push(row)
+    }
     return snapshot.entries.map((entry) => {
-      const actual = [...this.ctx.loader.entries()].find(row => row.id === entry.entryId)
-      const candidates = rows.filter(row => row.id === actual?.options.id)
+      const actual = entriesById.get(entry.entryId)
+      const actualId = typeof actual?.options.id === 'string' ? actual.options.id : undefined
+      const candidates = actualId === undefined ? [] : (rowsById.get(actualId) ?? [])
       const candidate = candidates[0]
       if (PROTECTED_PLUGINS.has(entry.moduleName) || entry.entryId === this.ownerEntryId) {
         return { ...entry, readOnlyReason: 'management-required' as const }
@@ -1060,6 +1076,7 @@ export class PluginManager extends TypertRemoteService {
     if (packages === undefined) return undefined
     if (packages.resolution !== this.metasResolution) {
       this.metas.clear()
+      this.bundleMetas.clear()
       this.metasResolution = packages.resolution
     }
     const key = JSON.stringify([specifier, parentURL])
@@ -1069,10 +1086,68 @@ export class PluginManager extends TypertRemoteService {
     return meta
   }
 
+  private async metaOfAsync(specifier: string, parentURL: string): Promise<PluginLocalizedMeta | undefined> {
+    const packages = this.ctx.get('pluginPackages')
+    if (packages === undefined) return undefined
+    if (packages.resolution !== this.metasResolution) {
+      this.metas.clear()
+      this.bundleMetas.clear()
+      this.metasResolution = packages.resolution
+    }
+    const key = JSON.stringify([specifier, parentURL])
+    if (this.metas.has(key)) return this.metas.get(key)
+    const resolution = packages.resolution
+    const meta = await packages.metaOfAsync(specifier, parentURL)
+    if (meta?.error === undefined && this.ctx.get('pluginPackages')?.resolution === resolution) {
+      this.metas.set(key, meta)
+    }
+    return meta
+  }
+
+  /** Read and cache bundle/row display metadata and its icon bytes until inventory or resolution changes. */
+  private async bundleMetaOfAsync(
+    specifier: string,
+    parentURL: string,
+    icons: Map<string, PluginIcon>,
+    iconURL: (image: PluginIcon) => string,
+  ): Promise<PluginLocalizedMeta | undefined> {
+    const packages = this.ctx.get('pluginPackages')
+    if (packages === undefined) return readPluginMetaAsync(specifier, parentURL, iconURL)
+    if (packages.resolution !== this.metasResolution) {
+      this.metas.clear()
+      this.bundleMetas.clear()
+      this.metasResolution = packages.resolution
+    }
+    const key = JSON.stringify([specifier, parentURL, this.webIcons])
+    const cached = this.bundleMetas.get(key)
+    if (cached !== undefined) {
+      for (const [url, image] of cached.icons) icons.set(url, image)
+      return cached.meta
+    }
+    const revision = this.inventoryRevision
+    const webIcons = this.webIcons
+    const resolution = packages.resolution
+    const recorded: (readonly [string, PluginIcon])[] = []
+    const captureIconURL = (image: PluginIcon): string => {
+      const url = iconURL(image)
+      if (webIcons) recorded.push([url, image])
+      return url
+    }
+    const meta = await readPluginMetaAsync(specifier, parentURL, captureIconURL)
+    if (meta?.error === undefined && revision === this.inventoryRevision && webIcons === this.webIcons
+      && this.ctx.get('pluginPackages')?.resolution === resolution) {
+      this.bundleMetas.set(key, { meta, icons: recorded })
+    }
+    return meta
+  }
+
   /** Bundle inventory before update eligibility; release checks skip localized display metadata.
    * Disposal prevents subsequent feature-config initialization and icon publication.
    */
-  private async readBundles(displayMetadata: boolean, only?: ReadonlySet<string>): Promise<Omit<BundleInfo, 'update'>[]> {
+  private async readBundles(
+    displayMetadata: boolean,
+    only?: ReadonlySet<string>,
+  ): Promise<Omit<BundleInfo, 'update'>[]> {
     this.abort.signal.throwIfAborted()
     const revision = this.inventoryRevision
     const icons = new Map<string, PluginIcon>()
@@ -1094,9 +1169,16 @@ export class PluginManager extends TypertRemoteService {
     const catalog = new Map(OFFICIAL_ON_DEMAND_CATALOG.map(entry => [entry.packageName, entry]))
     const names = [...new Set([...selected, ...dependencies, ...Object.keys(installation.dependencies ?? {}), ...catalog.keys()])]
       .filter(name => only?.has(name) ?? true)
-    const bundles: Omit<BundleInfo, 'update'>[] = []
     const runtimeVersion = getDshRuntimeVersion()
-    for (const name of names) {
+    // Build the live Loader entry table once for all bundles instead of rescanning per bundle.
+    const live = new Map<string, { entryId: PluginEntryId; baseUrl: string | undefined }>()
+    for (const entry of this.ctx.loader.entries()) {
+      /* v8 ignore next -- the Loader gives every entry an id before it is listed */
+      if (typeof entry.options.id === 'string') live.set(entry.options.id, {
+        entryId: pluginEntryId(entry.id), baseUrl: entry.parent.tree.ctx.baseUrl,
+      })
+    }
+    const readOne = async (name: string): Promise<Omit<BundleInfo, 'update'> | undefined> => {
       this.abort.signal.throwIfAborted()
       const installed = dependencies.includes(name)
       const optional = OPTIONAL_BUNDLES.includes(name)
@@ -1116,11 +1198,10 @@ export class PluginManager extends TypertRemoteService {
         try { assertBundlePlatform(offered.platforms, process.platform) }
         catch (error) { platformError = managementError(error) }
         const error = platformError ?? targetError ?? (enabled ? { code: 'not-bundle' as const } : undefined)
-        bundles.push({ name, official, availability: 'missing', ...catalogMeta, ...target, enabled, installed, optional,
+        return { name, official, availability: 'missing', ...catalogMeta, ...target, enabled, installed, optional,
           ...platformError?.code === 'unsupported-platform' ? { listedByDefault: false } : {},
           removable: enabled, rows: [], overrides: [],
-          ...error === undefined ? {} : { error } })
-        continue
+          ...error === undefined ? {} : { error } }
       }
       // Installation-owned copies remain protected even if a profile also declares their names.
       const owned = installed && !shipped
@@ -1137,10 +1218,12 @@ export class PluginManager extends TypertRemoteService {
         const info = bundleManifest(name, this.profile.dir, this.profile.installAnchor)
         availability = shipped ? 'installation' : 'profile'
         if (info === undefined) {
-          if (enabled || offered !== undefined) bundles.push({ name, official, availability, ...catalogMeta, ...target,
-            ...sourceOf(), enabled, installed, optional, removable: removable && readOnlyReason === undefined,
-            ...(readOnlyReason === undefined ? {} : { readOnlyReason }), error: targetError ?? { code: 'not-bundle' }, rows: [], overrides: [] })
-          continue
+          if (enabled || offered !== undefined) {
+            return { name, official, availability, ...catalogMeta, ...target,
+              ...sourceOf(), enabled, installed, optional, removable: removable && readOnlyReason === undefined,
+              ...(readOnlyReason === undefined ? {} : { readOnlyReason }), error: targetError ?? { code: 'not-bundle' }, rows: [], overrides: [] }
+          }
+          return undefined
         }
         version = info.version
         const listedByDefault = info.dsh?.bundle?.listedByDefault
@@ -1148,10 +1231,12 @@ export class PluginManager extends TypertRemoteService {
           ? undefined : 'dsh.bundle.listedByDefault must be a boolean'
         if (typeof listedByDefault === 'boolean') listing = { listedByDefault }
         releaseUpdate = this.updateInfo(name)
-        const dir = resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir)
+        const dir = resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir, undefined, 'management')
         const manifestPath = join(dir, 'package.json')
         const updateManager = resolveBundleUpdateManager(name, this.profile.installAnchor, this.profile.dir)
-        meta = displayMetadata ? offered?.meta ?? await readPluginMetaAsync(name, pathToFileURL(manifestPath).href, iconURL) : undefined
+        if (displayMetadata) {
+          meta = offered?.meta ?? await this.bundleMetaOfAsync(name, pathToFileURL(manifestPath).href, icons, iconURL)
+        }
         if (displayMetadata && listingDiagnostic !== undefined) {
           meta = { ...meta, error: meta?.error === undefined ? listingDiagnostic : `${meta.error}; ${listingDiagnostic}` }
         }
@@ -1159,7 +1244,7 @@ export class PluginManager extends TypertRemoteService {
         // 独立更新只替换实现；随应用提供的自定义图标继续由安装目录持有。
         if (displayMetadata && updateManager !== undefined && Object.hasOwn(installation.dependencies ?? {}, name)) {
           const shippedDir = resolveBundleDir('dsh', name, this.profile.installAnchor, dirname(this.profile.installAnchor))
-          const shippedMeta = await readPluginMetaAsync(name, pathToFileURL(join(shippedDir, 'package.json')).href, iconURL)
+          const shippedMeta = await this.bundleMetaOfAsync(name, pathToFileURL(join(shippedDir, 'package.json')).href, icons, iconURL)
           this.abort.signal.throwIfAborted()
           if (shippedMeta?.icon !== undefined) meta = { ...meta, icon: shippedMeta.icon }
         }
@@ -1180,29 +1265,32 @@ export class PluginManager extends TypertRemoteService {
         catch (error) { platformError = managementError(error) }
         if (platformError?.code === 'unsupported-platform') listing = { listedByDefault: false }
         const error = platformError ?? targetError
-        bundles.push({ name, official, availability, ...listing, ...target, ...(version === undefined ? {} : { version }),
+        return { name, official, availability, ...listing, ...target, ...(version === undefined ? {} : { version }),
           ...updateManager === undefined ? {} : { updateManager },
           ...releaseUpdate === undefined ? {} : { releaseUpdate },
           ...(info.description === undefined || info.description === '' ? {} : { description: info.description }),
           ...meta === undefined ? {} : { meta },
           ...sourceOf(info.name), enabled, installed, optional, removable: removable && readOnlyReason === undefined,
           ...(readOnlyReason === undefined ? {} : { readOnlyReason }),
-          ...await this.declaredRows(name, info, iconURL, displayMetadata),
+          ...await this.declaredRows(name, info, icons, iconURL, displayMetadata, live),
           ...(features.length === 0 ? {} : { features }),
           ...(examples.length === 0 ? {} : { examples }),
-          ...error === undefined ? {} : { error } })
+          ...error === undefined ? {} : { error } }
       } catch (error) {
         this.abort.signal.throwIfAborted()
         if (enabled || installed || optional || offered !== undefined) {
-          bundles.push({ name, official, availability, ...listing, ...catalogMeta, ...target, ...(version === undefined ? {} : { version }),
+          return { name, official, availability, ...listing, ...catalogMeta, ...target, ...(version === undefined ? {} : { version }),
             ...meta === undefined ? {} : { meta },
             ...releaseUpdate === undefined ? {} : { releaseUpdate },
             ...sourceOf(), enabled, installed, optional, removable: removable && readOnlyReason === undefined,
             ...(readOnlyReason === undefined ? {} : { readOnlyReason }),
-            error: targetError ?? managementError(error), rows: [], overrides: [] })
+            error: targetError ?? managementError(error), rows: [], overrides: [] }
         }
+        return undefined
       }
     }
+    const bundles = (await Promise.all(names.map(readOne)))
+      .filter((bundle): bundle is Omit<BundleInfo, 'update'> => bundle !== undefined)
     this.abort.signal.throwIfAborted()
     // 一次完整列表替换资源表，避免反复刷新累积旧图标；未启用的组合包也拥有图标。
     if (displayMetadata) {
@@ -1936,32 +2024,34 @@ export class PluginManager extends TypertRemoteService {
   }
 
   /** The rows a bundle's patch inserts and the existing rows it changes; an unreadable patch throws. */
-  private async declaredRows(name: string, info: ProfileManifest, iconURL: (image: PluginIcon) => string, displayMetadata: boolean): Promise<Pick<BundleInfo, 'rows' | 'overrides'>> {
+  private async declaredRows(
+    name: string,
+    info: ProfileManifest,
+    icons: Map<string, PluginIcon>,
+    iconURL: (image: PluginIcon) => string,
+    displayMetadata: boolean,
+    live: ReadonlyMap<string, { entryId: PluginEntryId; baseUrl: string | undefined }>,
+  ): Promise<Pick<BundleInfo, 'rows' | 'overrides'>> {
     const bundle = info.dsh?.bundle
     /* v8 ignore next -- bundleManifest answers only manifests that declare a patch */
     if (bundle === undefined) return { rows: [], overrides: [] }
     const dir = resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir)
-    const patches: PatchOptions[] = bundlePatchPaths(dir, bundle).flatMap(file => loadOverlayPatches('dsh', file))
-    // One entry per row id: the Loader keeps a single entry for an id, whichever layer declared it last.
-    const live = new Map<string, { entryId: PluginEntryId; baseUrl: string | undefined }>()
-    for (const entry of this.ctx.loader.entries()) {
-      /* v8 ignore next -- the Loader gives every entry an id before it is listed */
-      if (typeof entry.options.id === 'string') live.set(entry.options.id, {
-        entryId: pluginEntryId(entry.id), baseUrl: entry.parent.tree.ctx.baseUrl,
-      })
-    }
-    const rows: BundleRowInfo[] = []
-    for (const row of flatten(composeEntries([patches.filter(item => item.insert !== undefined)]))) {
-      // Group rows are containers without a plugin inventory entry; their children carry the switches.
-      if (typeof row.id !== 'string' || typeof row.name !== 'string' || row.group === true) continue
+    const patchFiles = bundlePatchPaths(dir, bundle)
+    const patches: PatchOptions[] = patchFiles.flatMap(file => loadOverlayPatches('dsh', file))
+    const hasPackages = this.ctx.get('pluginPackages') !== undefined
+    const manifestHref = pathToFileURL(join(dir, 'package.json')).href
+    const rowSpecs = flatten(composeEntries([patches.filter(item => item.insert !== undefined)]))
+      .filter((row): row is typeof row & { id: string; name: string } =>
+        typeof row.id === 'string' && typeof row.name === 'string' && row.group !== true)
+    const rows: BundleRowInfo[] = await Promise.all(rowSpecs.map(async (row) => {
       const active = live.get(row.id)
       const entryId = active?.entryId
-      const base = active?.baseUrl ?? pathToFileURL(join(dir, 'package.json')).href
-      const meta = !displayMetadata || this.ctx.get('pluginPackages') === undefined ? undefined : await readPluginMetaAsync(row.name, base, iconURL)
+      const base = active?.baseUrl ?? manifestHref
+      const meta = !displayMetadata || !hasPackages ? undefined : await this.bundleMetaOfAsync(row.name, base, icons, iconURL)
       this.abort.signal.throwIfAborted()
-      rows.push({ rowId: row.id, moduleName: row.name,
-        ...entryId === undefined ? {} : { entryId }, ...meta === undefined ? {} : { meta } })
-    }
+      return { rowId: row.id, moduleName: row.name,
+        ...entryId === undefined ? {} : { entryId }, ...meta === undefined ? {} : { meta } }
+    }))
     const declared = new Set(rows.map(row => row.rowId))
     const overrides = [...new Set(patches.flatMap(item =>
       item.insert === undefined && typeof item.id === 'string' && !declared.has(item.id) ? [item.id] : []))]

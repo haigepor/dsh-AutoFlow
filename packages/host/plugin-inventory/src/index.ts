@@ -85,9 +85,8 @@ export async function readPluginInventory(
   ctx: Context,
   metaOf: (specifier: string, parentURL: string) => PluginLocalizedMeta | undefined | Promise<PluginLocalizedMeta | undefined>,
 ): Promise<PluginInventorySnapshot> {
-  const entries: PluginInventoryEntry[] = []
-  for (const entry of ctx.loader.entries()) {
-    if (entry.options.group) continue
+  const rawEntries = [...ctx.loader.entries()].filter(entry => !entry.options.group)
+  const entries = await Promise.all(rawEntries.map(async (entry): Promise<PluginInventoryEntry> => {
     const base = entry.parent.tree.ctx.baseUrl
     const meta = base === undefined ? undefined : await metaOf(entry.options.name, base)
     const fiber = entry.fiber
@@ -96,33 +95,32 @@ export async function readPluginInventory(
     if (fiber !== undefined && fiberPhase === 'failed') {
       try { await fiber.await() } catch (error) { diagnostic = error instanceof Error ? error.message : String(error) }
     }
-    entries.push({
+    return {
       entryId: pluginEntryId(entry.id),
       moduleName: entry.options.name,
       enabled: !entry.disabled,
       fiberPhase,
       ...diagnostic === undefined ? {} : { diagnostic },
       ...meta === undefined ? {} : { meta },
-    })
-  }
+    }
+  }))
   const presets = ctx.get('agentPresets')
   const management = ctx.get('pluginManager') === undefined ? {} : { managementAvailable: true }
   if (presets === undefined) return { entries, ...management }
-  const agentPresets: AgentPresetPluginGroup[] = []
-  for (const composition of await presets.compositionInventory()) {
-    const rows: AgentPresetPluginGroup['rows'][number][] = []
-    for (const { fiberState, ...row } of composition.rows) {
+  const compositions = await presets.compositionInventory()
+  const agentPresets = await Promise.all(compositions.map(async (composition): Promise<AgentPresetPluginGroup> => {
+    const rows = await Promise.all(composition.rows.map(async ({ fiberState, ...row }) => {
       const meta = ctx.baseUrl === undefined ? undefined : await metaOf(row.moduleName, ctx.baseUrl)
-      rows.push({
+      return {
         ...row,
         fiberPhase: fiberState === undefined ? null : FIBER_PHASE[fiberState],
         ...meta === undefined ? {} : { meta },
-      })
-    }
-    agentPresets.push({
+      }
+    }))
+    return {
       ...composition,
       rows,
-    })
-  }
+    }
+  }))
   return { entries, agentPresets, ...management }
 }

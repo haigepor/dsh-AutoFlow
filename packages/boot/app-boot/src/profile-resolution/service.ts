@@ -59,6 +59,8 @@ function readPackage(dir: string, fallbackName: string): PluginPackage | undefin
 /** Package lookup shared by metadata consumers in one profile process. */
 export class PluginPackages extends Service {
   private packages = new Map<string, PluginPackage | undefined>()
+  private metaCache = new Map<string, PluginLocalizedMeta | undefined>()
+  private metaInFlight = new Map<string, Promise<PluginLocalizedMeta | undefined>>()
   private readonly interception: RuntimeInterception | undefined
   private disposeWorkerResolution: (() => void) | undefined
   private current: RuntimeResolution | undefined
@@ -93,6 +95,8 @@ export class PluginPackages extends Service {
     this.interception.replace(successor)
     this.current = successor
     this.packages = new Map()
+    this.metaCache = new Map()
+    this.metaInFlight = new Map()
     this.disposeWorkerResolution?.()
     this.disposeWorkerResolution = registerWorkerResolution(successor)
   }
@@ -135,16 +139,34 @@ export class PluginPackages extends Service {
    * @returns local display metadata or its diagnostic; undefined for non-package requests or absent metadata.
    */
   metaOf(specifier: string, parentURL: string): PluginLocalizedMeta | undefined {
-    return readPluginMeta(specifier, parentURL)
+    const key = `${parentURL}\0${specifier}`
+    if (this.metaCache.has(key)) return this.metaCache.get(key)
+    const value = readPluginMeta(specifier, parentURL)
+    if (value === undefined || value.error === undefined) this.metaCache.set(key, value)
+    return value
   }
 
-  /** Read display metadata with asynchronous locale and manifest JSON I/O.
+  /** Read display metadata with asynchronous locale and manifest JSON I/O, cached per package generation.
    * @param specifier Configured package module, including package subpaths.
    * @param parentURL Owning Loader tree's resolution base.
    * @returns Local display metadata or its diagnostic, without activating the plugin.
    */
   metaOfAsync(specifier: string, parentURL: string): Promise<PluginLocalizedMeta | undefined> {
-    return readPluginMetaAsync(specifier, parentURL)
+    const key = `${parentURL}\0${specifier}`
+    if (this.metaCache.has(key)) return Promise.resolve(this.metaCache.get(key))
+    const pending = this.metaInFlight.get(key)
+    if (pending !== undefined) return pending
+    const generation = this.metaCache
+    const request = readPluginMetaAsync(specifier, parentURL).then((value) => {
+      if (this.metaCache === generation && (value === undefined || value.error === undefined)) {
+        generation.set(key, value)
+      }
+      return value
+    }).finally(() => {
+      if (this.metaInFlight.get(key) === request) this.metaInFlight.delete(key)
+    })
+    this.metaInFlight.set(key, request)
+    return request
   }
 }
 

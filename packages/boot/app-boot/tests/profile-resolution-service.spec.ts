@@ -168,6 +168,16 @@ describe('profile package metadata service', () => {
     const require = createRequire(join(profileDir, 'entry.cjs'))
     expect(require.resolve('metadata-lib')).toBe(realpathSync(join(first, 'index.cjs')))
     expect(ctx.pluginPackages.metaOf('metadata-lib/feature', parentURL)).toEqual({ title: { en: 'Profile feature' } })
+    const [a, b] = await Promise.all([
+      ctx.pluginPackages.metaOfAsync('metadata-lib/feature', parentURL),
+      ctx.pluginPackages.metaOfAsync('metadata-lib/feature', parentURL),
+    ])
+    expect(a).toEqual({ title: { en: 'Profile feature' } })
+    expect(b).toBe(a)
+    file(join(first, 'feature-locale', 'en.json'), '{"meta":{"title":"Profile feature v2"}}')
+    expect(await ctx.pluginPackages.metaOfAsync('metadata-lib/feature', parentURL)).toEqual({ title: { en: 'Profile feature' } })
+    ctx.pluginPackages.replace(resolution(profilesDir, profileDir, first, firstAnchor, '1.0.0'))
+    expect(await ctx.pluginPackages.metaOfAsync('metadata-lib/feature', parentURL)).toEqual({ title: { en: 'Profile feature v2' } })
     expect(ctx.pluginPackages.packageOf('node:fs', parentURL)).toBeUndefined()
     expect(ctx.pluginPackages.packageOf('./local.js', parentURL)).toBeUndefined()
 

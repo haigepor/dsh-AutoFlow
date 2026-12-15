@@ -206,12 +206,12 @@ function dictionariesOf(englishPath: string, specifier: string, parentURL: strin
 }
 
 async function dictionariesOfAsync(englishPath: string, specifier: string, parentURL: string): Promise<Map<string, DisplayFields>> {
-  const dictionaries = new Map<string, DisplayFields>()
   const names = (await readdir(dirname(englishPath), { withFileTypes: true })).map(entry => entry.name)
-  for (const [id, file] of dictionaryFiles(names, englishPath, specifier, parentURL)) {
-    dictionaries.set(id, displayFields(await readObjectAsync(file), file))
-  }
-  return dictionaries
+  const files = [...dictionaryFiles(names, englishPath, specifier, parentURL)]
+  const loaded = await Promise.all(
+    files.map(async ([id, file]) => [id, displayFields(await readObjectAsync(file), file)] as const),
+  )
+  return new Map(loaded)
 }
 
 function localizedText(
@@ -293,10 +293,11 @@ export async function readPluginMetaAsync(
   if (packageName === undefined) return undefined
   try {
     const englishPath = optionalResourcePath(`${specifier}/locale/en.json`, parentURL)
-    const dictionaries = englishPath === undefined
-      ? new Map<string, DisplayFields>() : await dictionariesOfAsync(englishPath, specifier, parentURL)
     const manifestPath = packageName === specifier ? optionalResourcePath(`${specifier}/package.json`, parentURL) : undefined
-    const manifest = manifestPath === undefined ? undefined : await readObjectAsync(manifestPath)
+    const [dictionaries, manifest] = await Promise.all([
+      englishPath === undefined ? new Map<string, DisplayFields>() : dictionariesOfAsync(englishPath, specifier, parentURL),
+      manifestPath === undefined ? Promise.resolve(undefined) : readObjectAsync(manifestPath),
+    ])
     return metadataOf(specifier, packageName, parentURL, manifestPath, manifest, dictionaries, iconURL)
   } catch (error) {
     return { error: `Plugin metadata for ${specifier}: ${String(error)}` }
