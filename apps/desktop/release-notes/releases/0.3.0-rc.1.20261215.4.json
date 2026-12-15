@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "version": "0.3.0-rc.1.20261215.4",
+  "items": [
+    {
+      "id": "windows-x64-update-20261215",
+      "category": "fixes",
+      "text": {
+        "en": "This Windows x64 release uses a higher build number so that users on 0.3.0-rc.1.20261215.2 or 0.3.0-rc.1.20261215.3 can get the December 15 update without downgrading.",
+        "zh-CN": "Windows x64 重新发布了 12 月 15 日的更新。使用 0.3.0-rc.1.20261215.2 或 0.3.0-rc.1.20261215.3 的用户可直接检查更新，无需降级。"
+      }
+    }
+  ]
+}
