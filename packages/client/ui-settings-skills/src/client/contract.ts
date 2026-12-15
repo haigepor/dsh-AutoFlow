@@ -1,4 +1,5 @@
 /** Slot-derived inputs for the native skill settings page. */
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   ManagedSkillDetail,
@@ -66,11 +67,18 @@ export interface SkillSettingsInjected {
   setCategoryEnabled: (category: string, enabled: boolean, workspace: string) => Promise<boolean>
   copy: (document: string) => Promise<void>
 }
-/** Native page inputs provided by the settings registration. */
-export type SkillSettingsProps = PropsRuntime<'settings.section'> &
+/** Shared surface inputs independent of whether the view is hosted in Settings or Marketplace. */
+export type SkillSurfaceProps = Pick<PropsRuntime<'settings.section'>, 'useResource' | 'useWorkspaces'> & {
+  /** Optional host close callback when hosted inside Settings; absent in Marketplace tabs. */
+  close?: () => void
+} &
   PropsStore<ReturnType<typeof createSkillSettingsStore>> &
   PropsLocale<'settings.skills'> &
   InjectFace<SkillSettingsInjected>
+/** Native page inputs provided by the settings registration. */
+export type SkillSettingsProps = PropsRuntime<'settings.section'> & SkillSurfaceProps
+/** Marketplace tab inputs sharing the same stores, resources, and callbacks without Settings chrome. */
+export type SkillMarketTabProps = PropsRuntime<'plugins.tab'> & SkillSurfaceProps
 /** Overlay shares operation state and locale without a settings owner. */
 export type SkillFeedbackProps = PropsStore<ReturnType<typeof createSkillSettingsStore>> &
   PropsLocale<'settings.skills'>

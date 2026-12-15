@@ -10,7 +10,7 @@ import {
   Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ManagedDirectory } from '@deepseek-ai/dsh-skill-manager/types'
-import type { SkillSettingsProps } from './contract.ts'
+import type { SkillSurfaceProps } from './contract.ts'
 import css from './SkillSettings.module.css'
 
 /** Show source ownership and access alongside the exact registered paths.
@@ -18,7 +18,7 @@ import css from './SkillSettings.module.css'
  * @returns a bounded native dialog with grouped, scrollable source rows.
  */
 export function SkillSourcesDialog(
-  props: SkillSettingsProps & { directories: ManagedDirectory[]; onClose: () => void },
+  props: SkillSurfaceProps & { directories: ManagedDirectory[]; onClose: () => void },
 ) {
   const { t } = props
   const [path, setPath] = useState('')

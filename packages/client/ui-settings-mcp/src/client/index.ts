@@ -4,6 +4,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
@@ -11,7 +12,7 @@ import type { BoundActions } from '@deepseek-ai/dsh-client-store'
 import type { McpWriteResult } from '../types.ts'
 import type { McpSettingsInjected } from './contract.ts'
 import { createMcpSettingsStore } from './store.ts'
-import { McpSettings } from './McpSettings.tsx'
+import { McpMarketTab, McpSettings } from './McpSettings.tsx'
 import { McpFeedback } from './McpFeedback.tsx'
 import { waitForConfigurationRestart } from './restart.ts'
 import { en, zh, ja, es, fr, de, ru, pt, type McpLocaleKey } from './locales.ts'
@@ -168,6 +169,9 @@ export function apply(ctx: Context): void {
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section', id: 'mcp', order: 30, locale: NS, label: () => ctx.locale.bind(NS)('nav'), store, inject: injected,
   }, McpSettings))
+  ctx.slots.inject('plugins.tab', () => ctx.slots.register({
+    name: 'plugins.tab', id: 'mcp', order: 30, locale: NS, label: () => ctx.locale.bind(NS)('marketTab'), store, inject: injected,
+  }, McpMarketTab))
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: 'mcp-settings.feedback', locale: NS, store, inject: injected,
   }, McpFeedback))

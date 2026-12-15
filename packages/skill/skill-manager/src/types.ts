@@ -86,6 +86,8 @@ export interface MarketplaceSkill {
   name: string
   description: string
   repository: string
+  /** Optional public install or download count reported by the marketplace. */
+  installs?: number
 }
 /** A version-pinned update preview, including local-change detection. */
 export interface SkillUpdatePreview {

@@ -28,6 +28,7 @@ const skillsSh = z.object({
   source: z.string().regex(/^[\w.-]+\/[\w.-]+$/u),
   skillId: identifier,
   name: z.string().max(256),
+  installs: z.number().nonnegative().optional(),
 })
 const claw = z.object({
   slug: identifier,
@@ -35,6 +36,7 @@ const claw = z.object({
   summary: z.string().max(8192).optional(),
   ownerHandle: identifier.optional(),
   owner: z.object({ handle: identifier }).optional(),
+  downloads: z.number().nonnegative().optional(),
 })
 
 /** Search skills.sh or search/browse ClawHub without loading any instructions.
@@ -81,6 +83,7 @@ export async function marketplaceSearch(
           name: parsed.data.name,
           description: parsed.data.source,
           repository: parsed.data.source,
+          ...parsed.data.installs === undefined ? {} : { installs: parsed.data.installs },
         })
     } else {
       const parsed = claw.safeParse(entry)
@@ -94,6 +97,7 @@ export async function marketplaceSearch(
             name: parsed.data.displayName ?? parsed.data.slug,
             description: parsed.data.summary ?? '',
             repository: '',
+            ...parsed.data.downloads === undefined ? {} : { installs: parsed.data.downloads },
           })
       }
     }

@@ -1,7 +1,7 @@
 /** Prepare a new skill-authoring conversation without sending a model request. */
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Button, IconInfoOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { SkillSettingsProps } from './contract.ts'
+import type { SkillSurfaceProps } from './contract.ts'
 import { SkillChoice } from './SkillChoice.tsx'
 import css from './SkillSettings.module.css'
 
@@ -9,7 +9,7 @@ import css from './SkillSettings.module.css'
  * @param props - framework sources and the conversation preparation callback.
  * @returns a native creation dialog with loading and failure states.
  */
-export function SkillCreateDialog(props: SkillSettingsProps & { onClose: () => void }) {
+export function SkillCreateDialog(props: SkillSurfaceProps & { onClose: () => void }) {
   const { t } = props
   const workspaces = props.useWorkspaces(state => state.items)
   const [workspaceId, setWorkspaceId] = useState<string>(workspaces[0]?.workspaceId ?? '')
@@ -28,6 +28,18 @@ export function SkillCreateDialog(props: SkillSettingsProps & { onClose: () => v
   const selectedKey = modelKey ?? (choices.some(item => item.id === defaultKey) ? defaultKey : (choices[0]?.id ?? ''))
   const workspace = workspaces.find(item => item.workspaceId === workspaceId)
   const model = choices.find(item => item.id === selectedKey)
+  const openConversation = useCallback(() => {
+    if (!workspace || !model) return
+    setOpening(true)
+    void props.createConversation(workspace.workspaceId, model.selection)
+      .then((ok) => {
+        if (ok) {
+          props.onClose()
+          props.close?.()
+        }
+      })
+      .finally(() => { setOpening(false) })
+  }, [workspace, model, props])
   const close = (): void => {
     if (!opening) props.onClose()
   }
@@ -48,18 +60,7 @@ export function SkillCreateDialog(props: SkillSettingsProps & { onClose: () => v
           <Button
             variant="primary"
             disabled={opening || !workspace || !model}
-            onClick={() => {
-              if (!workspace || !model) return
-              setOpening(true)
-              void props
-                .createConversation(workspace.workspaceId, model.selection)
-                .then((ok) => {
-                  if (ok) props.close()
-                })
-                .finally(() => {
-                  setOpening(false)
-                })
-            }}
+            onClick={openConversation}
           >
             {t(opening ? 'openingConversation' : 'openConversation')}
           </Button>

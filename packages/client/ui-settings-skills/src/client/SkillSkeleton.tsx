@@ -1,30 +1,25 @@
-/** Card placeholders shared by local inventory and discovery results. */
+/** Row placeholders shared by local inventory and discovery results, matching the plugin list layout. */
 import css from './SkillSettings.module.css'
 
-/** Reserve the same card grid while a list loads.
+/** Reserve the same flat list geometry while skills load.
  * @param props - localized loading announcement.
- * @returns six non-interactive card placeholders.
+ * @returns five non-interactive row placeholders.
  */
 export function SkillSkeleton({ label }: { label: string }) {
   return (
-    <div role="status" aria-label={label} aria-busy="true" className={css.cardGrid}>
-      {[0, 1, 2, 3, 4, 5].map(value => (
-        <div key={value} className={`${css.card} ${css.skeleton}`} aria-hidden="true">
-          <div className={css.skeletonMain}>
-            <div className={css.cardHeading}>
-              <span className={css.skeletonIcon} />
+    <ul role="status" aria-label={label} aria-busy="true" className={css.skillList}>
+      {[0, 1, 2, 3, 4].map(value => (
+        <li key={value} className={`${css.skillRow} ${css.skeleton}`} aria-hidden="true">
+          <div className={css.skillRowHead}>
+            <span className={css.skeletonIcon} />
+            <div className={css.skillRowMain}>
               <span className={css.skeletonTitle} />
+              <span className={css.skeletonLine} />
             </div>
-            <span className={css.skeletonLine} />
-            <span className={css.skeletonShort} />
-            <span className={css.skeletonCategory} />
-          </div>
-          <div className={css.cardFooter}>
-            <span className={css.skeletonBadge} />
             <span className={css.skeletonSwitch} />
           </div>
-        </div>
+        </li>
       ))}
-    </div>
+    </ul>
   )
 }

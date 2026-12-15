@@ -1,4 +1,5 @@
 /** Slot-derived MCP settings inputs and the feature's resource protocols. */
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { McpServerDetail, McpServerDraft, McpServerList, McpServerRow } from '../types.ts'
 import type { createMcpSettingsStore } from './store.ts'
@@ -25,9 +26,15 @@ export interface McpSettingsInjected {
   saveJson: (source: string, snapshot: McpJsonSnapshot) => Promise<McpJsonSaveResult>
 }
 
-/** Settings section props supplied by its registered stores and locale. */
-export type McpSettingsProps = PropsRuntime<'settings.section'> & PropsStore<ReturnType<typeof createMcpSettingsStore>>
+/** Shared MCP surface inputs usable from Settings or the Marketplace tab. */
+export type McpSurfaceProps = Pick<PropsRuntime<'settings.section'>, 'useResource'> & PropsStore<ReturnType<typeof createMcpSettingsStore>>
   & PropsLocale<'settings.mcp'> & InjectFace<McpSettingsInjected>
+
+/** Settings section props supplied by its registered stores and locale. */
+export type McpSettingsProps = PropsRuntime<'settings.section'> & McpSurfaceProps
+
+/** Marketplace tab props sharing the same MCP store, resources, and callbacks. */
+export type McpMarketTabProps = PropsRuntime<'plugins.tab'> & McpSurfaceProps
 
 /** Application-wide feedback uses the same store without a Settings owner share. */
 export type McpFeedbackProps = PropsStore<ReturnType<typeof createMcpSettingsStore>> & PropsLocale<'settings.mcp'> & InjectFace<McpSettingsInjected>

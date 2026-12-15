@@ -4,8 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SkillManagementSnapshot, SkillDirectoryId, ManagedSkillId } from '@deepseek-ai/dsh-skill-manager/types'
-import { SkillSettings } from '../src/client/SkillSettings.tsx'
-import type { SkillSettingsProps } from '../src/client/contract.ts'
+import { SkillMarketTab, SkillSettings } from '../src/client/SkillSettings.tsx'
+import type { SkillMarketTabProps, SkillSettingsProps } from '../src/client/contract.ts'
 import { createSkillSettingsStore } from '../src/client/store.ts'
 import { zh } from '../src/client/locales.ts'
 
@@ -207,4 +207,45 @@ it('searches one selected catalog and installs into the visible target before sw
   fireEvent.click(screen.getByRole('tab', { name: 'GitHub 仓库' }))
   expect(screen.getByRole('textbox', { name: 'GitHub 仓库地址' })).toBeTruthy()
   expect(screen.getByRole('button', { name: '查看仓库' }).hasAttribute('disabled')).toBe(true)
+})
+it('caches discovery results across tab unmounts, deduplicates identical descriptions, and refetches on refresh', async () => {
+  const { props, operations } = fixture()
+  const item = {
+    catalog: 'skills.sh' as const,
+    owner: 'vercel-labs',
+    slug: 'find-skills',
+    name: 'find-skills',
+    description: 'vercel-labs/skills',
+    repository: 'vercel-labs/skills',
+    installs: 4_800_000,
+  }
+  operations.marketplace.mockResolvedValue([item])
+  const marketProps = {
+    ...props,
+    openPackage: vi.fn(),
+    page: undefined,
+    openPage: vi.fn(),
+    closePage: vi.fn(),
+  } as SkillMarketTabProps
+  const view = render(<SkillMarketTab {...marketProps} />)
+  await screen.findByRole('heading', { name: 'find-skills' })
+  expect(operations.marketplace).toHaveBeenCalledTimes(1)
+  expect(screen.getAllByText('vercel-labs/skills')).toHaveLength(1)
+
+  fireEvent.click(screen.getByRole('tab', { name: '全局技能' }))
+  expect(screen.queryByRole('heading', { name: 'find-skills' })).toBeNull()
+  fireEvent.click(screen.getByRole('tab', { name: '发现' }))
+  expect(screen.getByRole('heading', { name: 'find-skills' })).toBeTruthy()
+  expect(operations.marketplace).toHaveBeenCalledTimes(1)
+
+  view.unmount()
+  render(<SkillMarketTab {...marketProps} />)
+  expect(screen.getByRole('heading', { name: 'find-skills' })).toBeTruthy()
+  expect(operations.marketplace).toHaveBeenCalledTimes(1)
+
+  fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+  await waitFor(() => {
+    expect(operations.marketplace).toHaveBeenCalledTimes(2)
+  })
+  expect(operations.refresh).toHaveBeenCalledOnce()
 })

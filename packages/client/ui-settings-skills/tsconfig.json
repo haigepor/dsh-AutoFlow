@@ -30,6 +30,9 @@
       "path": "../../test-support/client-runtime"
     },
     {
+      "path": "../ui-plugin-manager/tsconfig.client.json"
+    },
+    {
       "path": "../ui-primitives"
     },
     {

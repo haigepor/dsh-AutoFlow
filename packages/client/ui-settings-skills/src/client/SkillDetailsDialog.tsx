@@ -15,7 +15,7 @@ import {
   Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ManagedSkill, ManagedSkillDetail, SkillUpdatePreview } from '@deepseek-ai/dsh-skill-manager/types'
-import type { SkillSettingsProps } from './contract.ts'
+import type { SkillSurfaceProps } from './contract.ts'
 import { SkillStructure, SkillMetadata } from './SkillPreview.tsx'
 import css from './SkillSettings.module.css'
 
@@ -24,7 +24,7 @@ import css from './SkillSettings.module.css'
  * @returns the inline detail page or standalone dialog.
  */
 export function SkillDetailsDialog(
-  props: SkillSettingsProps & {
+  props: SkillSurfaceProps & {
     inline?: boolean
     skill: ManagedSkill
     detail: ManagedSkillDetail | undefined

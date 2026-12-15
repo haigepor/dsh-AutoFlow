@@ -1,5 +1,5 @@
 /** Skill management stays in the same settings content column as MCP services. */
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useMemo, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import {
   Button,
@@ -23,7 +23,8 @@ import type {
   SkillBackup,
   SkillDirectoryId,
 } from '@deepseek-ai/dsh-skill-manager/types'
-import type { SkillSettingsProps } from './contract.ts'
+import type { SkillMarketTabProps, SkillSettingsProps, SkillSurfaceProps } from './contract.ts'
+import type { SkillFilter, SkillTab } from './store.ts'
 import css from './SkillSettings.module.css'
 import { SkillDetailsDialog } from './SkillDetailsDialog.tsx'
 import { SkillCreateDialog } from './SkillCreateDialog.tsx'
@@ -32,8 +33,6 @@ import { SkillSkeleton } from './SkillSkeleton.tsx'
 import { SkillDiscover } from './SkillDiscover.tsx'
 import { SkillSourcesDialog } from './SkillSourcesDialog.tsx'
 
-type Tab = 'global' | 'project' | 'discover' | 'trash'
-type Filter = 'all' | 'enabled' | 'disabled' | 'shadowed' | 'invalid'
 type Confirm = { kind: 'trash'; row: ManagedSkill } | { kind: 'restore' | 'permanent'; backup: SkillBackup }
 
 /** Compose inventory, exact-copy details, imports, public discovery and recoverable history.
@@ -44,10 +43,26 @@ type Confirm = { kind: 'trash'; row: ManagedSkill } | { kind: 'restore' | 'perma
 
  */
 export function SkillSettings(props: SkillSettingsProps) {
-  const { t, useResource, useStore } = props
+  return <SkillSettingsView {...props} embedded={false} />
+}
+
+/** Embedded marketplace tab variant that omits duplicate settings page header chrome.
+ *
+ * @param props - registered resources, locale, state and management callbacks.
+ * @returns the skills view adapted for the Marketplace tab.
+ */
+export function SkillMarketTab(props: SkillMarketTabProps) {
+  return <SkillSettingsView {...props} embedded />
+}
+
+function SkillSettingsView(props: SkillSurfaceProps & { readonly embedded: boolean }) {
+  const { t, useResource, useStore, actions, embedded } = props
   const busy = useStore(state => state.busy)
-  const [tab, setTab] = useState<Tab>('global')
-  const [workspace, setWorkspace] = useState('')
+  const tab = useStore(state => (embedded ? state.embeddedTab : state.settingsTab))
+  const workspace = useStore(state => state.workspace)
+  const query = useStore(state => state.listQuery)
+  const filter = useStore(state => state.listFilter)
+  const categoryFilter = useStore(state => state.categoryFilter)
   const scope = tab === 'global' ? '' : workspace
   const [createOpen, setCreateOpen] = useState(false)
   const [previewSkill, setPreviewSkill] = useState<ManagedSkill | null>(null)
@@ -59,9 +74,6 @@ export function SkillSettings(props: SkillSettingsProps) {
     returnFocusId.current = null
     button?.focus({ preventScroll: true })
   }, [previewSkill])
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<Filter>('all')
-  const [categoryFilter, setCategoryFilter] = useState('')
   const [sources, setSources] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [confirm, setConfirm] = useState<Confirm | null>(null)
@@ -95,15 +107,25 @@ export function SkillSettings(props: SkillSettingsProps) {
               : !row.enabled)
       )
     }) ?? []
-  const back = (): void => {
+  const back = useCallback(() => {
     setCreateOpen(false)
     setPreviewSkill(null)
-  }
-  const selectTab = (next: Tab): void => {
-    setTab(next)
+  }, [])
+  const openSources = useCallback(() => { setSources(true) }, [])
+  const openImport = useCallback(() => { setImportOpen(true) }, [])
+  const openCreate = useCallback(() => { setCreateOpen(true) }, [])
+  const changeQuery = useCallback((event: ChangeEvent<HTMLInputElement>) => { actions.setListQuery(event.target.value) }, [actions])
+  const changeFilter = useCallback((value: string) => { actions.setListFilter(value as SkillFilter) }, [actions])
+  const selectTab = useCallback((next: SkillTab): void => {
+    actions.setTab(embedded, next)
     back()
-    if (next === 'project' && !workspace) setWorkspace(snapshot?.workspaces[0] ?? '')
-  }
+    if (next === 'project' && !workspace) actions.setWorkspace(snapshot?.workspaces[0] ?? '')
+  }, [actions, embedded, back, workspace, snapshot])
+  const { refresh } = props
+  const handleRefresh = useCallback(() => {
+    actions.invalidateDiscoverCache()
+    refresh()
+  }, [actions, refresh])
   async function confirmAction(): Promise<void> {
     if (confirm === null) return
     const success =
@@ -117,7 +139,7 @@ export function SkillSettings(props: SkillSettingsProps) {
   }
   if (previewSkill !== null) {
     return (
-      <section className={css.section} data-skill-settings data-settings-subpage="true">
+      <section className={css.section} data-skill-settings data-settings-subpage="true" data-embedded={embedded ? 'true' : undefined}>
         <SkillDetailsDialog
           {...props}
           inline
@@ -189,26 +211,41 @@ export function SkillSettings(props: SkillSettingsProps) {
     )
   }
   return (
-    <section className={css.section} data-skill-settings>
-      <header className={css.header} data-settings-page-header>
-        <h1>{t('title')}</h1>
-        <div className={css.headerActions}>
-          <>
+    <section className={css.section} data-skill-settings data-embedded={embedded ? 'true' : undefined}>
+      {embedded ? (
+        <div className={css.marketBar} data-skill-market-bar>
+          <div className={css.marketBarLead}>
+            <div className={css.tabsWrap}>
+              <SegmentedTabs<SkillTab>
+                value={tab}
+                onChange={selectTab}
+                label={t('tabs')}
+                variant="segmented"
+                size="sm"
+                items={[
+                  { value: 'global', label: t('global'), id: `${id}-global`, panelId: `${id}-panel` },
+                  { value: 'project', label: t('project'), id: `${id}-project`, panelId: `${id}-panel` },
+                  { value: 'discover', label: t('discover'), id: `${id}-discover`, panelId: `${id}-panel` },
+                  { value: 'trash', label: t('trash'), id: `${id}-trash`, panelId: `${id}-panel` },
+                ]}
+              />
+            </div>
+            <FieldHelp title={t('introTitle')} text={t('introHelp')} label={t('help')} closeLabel={t('close')} />
+          </div>
+          <div className={css.headerActions}>
             <Button
               variant="outline"
               size="sm"
               disabled={busy}
               icon={<IconRefreshOutlineRegular />}
               aria-label={t('refresh')}
-              onClick={props.refresh}
+              onClick={handleRefresh}
             />
             <Button
               variant="outline"
               size="sm"
               disabled={busy || snapshot === undefined}
-              onClick={() => {
-                setSources(true)
-              }}
+              onClick={openSources}
             >
               {t('sources')}
             </Button>
@@ -216,9 +253,7 @@ export function SkillSettings(props: SkillSettingsProps) {
               variant="outline"
               size="sm"
               disabled={busy || writable.length === 0}
-              onClick={() => {
-                setImportOpen(true)
-              }}
+              onClick={openImport}
             >
               {t('import')}
             </Button>
@@ -227,28 +262,69 @@ export function SkillSettings(props: SkillSettingsProps) {
               size="sm"
               disabled={busy}
               icon={<IconPlusOutlineRegular />}
-              onClick={() => {
-                setCreateOpen(true)
-              }}
+              onClick={openCreate}
             >
               {t('create')}
             </Button>
-          </>
-        </div>
-      </header>
-      <div className={css.introduction}>
-        <div>
-          <div className={css.introTitle}>
-            <h2>{t('introTitle')}</h2>
-            <FieldHelp title={t('introTitle')} text={t('introHelp')} label={t('help')} closeLabel={t('close')} />
           </div>
-          <p className={css.intro}>{t('intro')}</p>
         </div>
-      </div>
+      ) : (
+        <>
+          <header className={css.header} data-settings-page-header>
+            <h1>{t('title')}</h1>
+            <div className={css.headerActions}>
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  icon={<IconRefreshOutlineRegular />}
+                  aria-label={t('refresh')}
+                  onClick={handleRefresh}
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy || snapshot === undefined}
+                  onClick={openSources}
+                >
+                  {t('sources')}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy || writable.length === 0}
+                  onClick={openImport}
+                >
+                  {t('import')}
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={busy}
+                  icon={<IconPlusOutlineRegular />}
+                  onClick={openCreate}
+                >
+                  {t('create')}
+                </Button>
+              </>
+            </div>
+          </header>
+          <div className={css.introduction}>
+            <div>
+              <div className={css.introTitle}>
+                <h2>{t('introTitle')}</h2>
+                <FieldHelp title={t('introTitle')} text={t('introHelp')} label={t('help')} closeLabel={t('close')} />
+              </div>
+              <p className={css.intro}>{t('intro')}</p>
+            </div>
+          </div>
+        </>
+      )}
       {inventory.status === 'failed' || detail.status === 'failed' ? (
         <div className={css.notice} role="alert">
           {t('loadFailed')}
-          <Button size="sm" onClick={props.refresh}>
+          <Button size="sm" onClick={handleRefresh}>
             {t('retry')}
           </Button>
         </div>
@@ -259,21 +335,23 @@ export function SkillSettings(props: SkillSettingsProps) {
         </p>
       ) : null}
       <>
-        <div className={css.tabsWrap}>
-          <SegmentedTabs<Tab>
-            value={tab}
-            onChange={selectTab}
-            label={t('tabs')}
-            variant="segmented"
-            size="sm"
-            items={[
-              { value: 'global', label: t('global'), id: `${id}-global`, panelId: `${id}-panel` },
-              { value: 'project', label: t('project'), id: `${id}-project`, panelId: `${id}-panel` },
-              { value: 'discover', label: t('discover'), id: `${id}-discover`, panelId: `${id}-panel` },
-              { value: 'trash', label: t('trash'), id: `${id}-trash`, panelId: `${id}-panel` },
-            ]}
-          />
-        </div>
+        {!embedded ? (
+          <div className={css.tabsWrap}>
+            <SegmentedTabs<SkillTab>
+              value={tab}
+              onChange={selectTab}
+              label={t('tabs')}
+              variant="segmented"
+              size="sm"
+              items={[
+                { value: 'global', label: t('global'), id: `${id}-global`, panelId: `${id}-panel` },
+                { value: 'project', label: t('project'), id: `${id}-project`, panelId: `${id}-panel` },
+                { value: 'discover', label: t('discover'), id: `${id}-discover`, panelId: `${id}-panel` },
+                { value: 'trash', label: t('trash'), id: `${id}-trash`, panelId: `${id}-panel` },
+              ]}
+            />
+          </div>
+        ) : null}
         {tab === 'trash' ? (
           <Choice
             label={t('workspace')}
@@ -282,7 +360,7 @@ export function SkillSettings(props: SkillSettingsProps) {
               { id: '', label: t('global') },
               ...(snapshot?.workspaces ?? []).map(path => ({ id: path, label: path })),
             ]}
-            onChange={setWorkspace}
+            onChange={actions.setWorkspace}
           />
         ) : null}
         <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${tab}`} className={css.section}>
@@ -291,9 +369,7 @@ export function SkillSettings(props: SkillSettingsProps) {
               <div className={css.toolbar}>
                 <Input
                   value={query}
-                  onChange={(event) => {
-                    setQuery(event.target.value)
-                  }}
+                  onChange={changeQuery}
                   placeholder={t('search')}
                   aria-label={t('search')}
                 />
@@ -305,9 +381,7 @@ export function SkillSettings(props: SkillSettingsProps) {
                     id: value,
                     label: t(value),
                   }))}
-                  onChange={(value) => {
-                    setFilter(value as Filter)
-                  }}
+                  onChange={changeFilter}
                 />
                 <Choice
                   label={t('category')}
@@ -317,7 +391,7 @@ export function SkillSettings(props: SkillSettingsProps) {
                     { id: '', label: t('all') },
                     ...(snapshot?.categories ?? []).map(category => ({ id: category, label: category })),
                   ]}
-                  onChange={setCategoryFilter}
+                  onChange={actions.setCategoryFilter}
                 />
                 {categoryFilter ? (
                   <>
@@ -344,7 +418,7 @@ export function SkillSettings(props: SkillSettingsProps) {
                     label={t('workspace')}
                     value={workspace}
                     items={(snapshot?.workspaces ?? []).map(path => ({ id: path, label: path }))}
-                    onChange={setWorkspace}
+                    onChange={actions.setWorkspace}
                   />
                 ) : null}
               </div>
@@ -419,11 +493,12 @@ export function SkillSettings(props: SkillSettingsProps) {
                         />
                       </div>
                     </div>
-                    <div className={css.cardGrid}>
+                    <ul className={css.skillList}>
                       {group.items.map(row => (
-                        <div
-                          className={css.card}
+                        <li
+                          className={`${css.skillRow} ${css.skillRowLink}`}
                           data-skill-card
+                          data-skill-disabled={!row.enabled ? 'true' : undefined}
                           key={row.id}
                           draggable={!busy}
                           onDragStart={() => {
@@ -442,48 +517,42 @@ export function SkillSettings(props: SkillSettingsProps) {
                             setDragged(null)
                           }}
                         >
-                          <button
-                            ref={(button) => {
-                              if (button === null) previewButtons.current.delete(row.id)
-                              else previewButtons.current.set(row.id, button)
-                            }}
-                            className={css.cardMain}
-                            type="button"
-                            disabled={busy}
-                            aria-label={t('open', { name: row.name })}
-                            onClick={() => {
-                              setPreviewSkill(row)
-                            }}
-                          >
-                            <span className={css.cardHeading}>
-                              <span className={css.cardIcon}>
-                                <IconSkillOutlineRegular size={18} />
-                              </span>
-                              <span className={css.skillName}>{row.name}</span>
+                          <div className={css.skillRowHead}>
+                            <span className={css.skillRowIcon} aria-hidden="true">
+                              <IconSkillOutlineRegular size={20} />
                             </span>
-                            <span className={css.cardDescription}>{row.description || row.path}</span>
-                            <span className={css.cardCategory}>{row.category}</span>
-                          </button>
-                          <div className={css.cardFooter}>
-                            <div className={css.cardStatus}>
-                              <Tag className={css.cardTag} tone={!row.valid ? 'danger' : row.effective ? 'success' : 'neutral'}>
-                                {t(
-                                  !row.valid
-                                    ? 'invalid'
-                                    : !row.enabled
-                                      ? 'disabled'
-                                      : row.effective
-                                        ? 'effective'
-                                        : 'shadowed',
-                                )}
-                              </Tag>
-                              {!row.writable ? <Tag className={css.cardTag} tone="neutral">{t('readOnly')}</Tag> : null}
+                            <div className={css.skillRowMain}>
+                              <div className={css.skillTitleRow}>
+                                <button
+                                  ref={(button) => {
+                                    if (button === null) previewButtons.current.delete(row.id)
+                                    else previewButtons.current.set(row.id, button)
+                                  }}
+                                  className={`${css.skillName} ${css.skillOpen}`}
+                                  type="button"
+                                  disabled={busy}
+                                  aria-label={t('open', { name: row.name })}
+                                  onClick={() => {
+                                    setPreviewSkill(row)
+                                  }}
+                                >
+                                  {row.name}
+                                </button>
+                                {row.category ? <Tag className={css.skillTag} tone="neutral">{row.category}</Tag> : null}
+                                {!row.writable ? <Tag className={css.skillTag} tone="neutral">{t('readOnly')}</Tag> : null}
+                                {!row.valid || (row.enabled && !row.effective) ? (
+                                  <Tag className={css.skillTag} tone={!row.valid ? 'danger' : 'neutral'}>
+                                    {t(!row.valid ? 'invalid' : 'shadowed')}
+                                  </Tag>
+                                ) : null}
+                              </div>
+                              <span className={css.skillRowDesc}>{row.description || row.path}</span>
                             </div>
-                            <div className={css.cardControl}>
-                              <span>{t('skillToggle')}</span>
+                            <div className={css.skillRowEnd}>
                               <Switch
                                 checked={row.enabled}
-                                saving={busy} disabled={!row.valid}
+                                saving={busy}
+                                disabled={!row.valid}
                                 label={t('toggle', { name: row.name })}
                                 onChange={(enabled) => {
                                   void props.setEnabled(row.id, enabled, scope)
@@ -491,9 +560,9 @@ export function SkillSettings(props: SkillSettingsProps) {
                               />
                             </div>
                           </div>
-                        </div>
+                        </li>
                       ))}
-                    </div>
+                    </ul>
                   </div>
                 ))
               })()}
@@ -509,7 +578,7 @@ export function SkillSettings(props: SkillSettingsProps) {
                 directories={writable}
                 workspace={scope}
                 workspaces={snapshot.workspaces}
-                onWorkspaceChange={setWorkspace}
+                onWorkspaceChange={actions.setWorkspace}
               />
             )
           ) : (
@@ -655,7 +724,7 @@ function Destination({
   )
 }
 function SkillImport(
-  props: SkillSettingsProps & {
+  props: SkillSurfaceProps & {
     directories: ManagedDirectory[]
     limits: { maxBytes: number; maxFiles: number } | undefined
     workspace: string
@@ -668,6 +737,12 @@ function SkillImport(
   const [overwrite, setOverwrite] = useState(false)
   const folder = useRef<HTMLInputElement>(null)
   const filePicker = useRef<HTMLInputElement>(null)
+  const chooseFiles = useCallback(() => { filePicker.current?.click() }, [])
+  const chooseFolder = useCallback(() => { folder.current?.click() }, [])
+  const fileRows = useMemo(() => files.map((file, index) => ({
+    file,
+    remove: () => { setFiles(files.filter((_, position) => position !== index)) },
+  })), [files])
   const formId = useId()
   const busy = props.useStore(state => state.busy)
   const close = (): void => {
@@ -758,18 +833,14 @@ function SkillImport(
             <Button
               variant="outline"
               disabled={busy}
-              onClick={() => {
-                filePicker.current?.click()
-              }}
+              onClick={chooseFiles}
             >
               {t('chooseFiles')}
             </Button>
             <Button
               variant="outline"
               disabled={busy}
-              onClick={() => {
-                folder.current?.click()
-              }}
+              onClick={chooseFolder}
             >
               {t('folder')}
             </Button>
@@ -784,16 +855,14 @@ function SkillImport(
               })}
             </p>
             <ul className={css.fileList}>
-              {files.map((file, index) => (
+              {fileRows.map(({ file, remove }) => (
                 <li key={file.webkitRelativePath || file.name}>
                   <span>{file.webkitRelativePath || file.name}</span>
                   <Button
                     size="sm"
                     disabled={busy}
                     aria-label={t('removeFile', { name: file.name })}
-                    onClick={() => {
-                      setFiles(files.filter((_, position) => position !== index))
-                    }}
+                    onClick={remove}
                     icon={<IconCloseOutlineRegular size={14} />}
                   />
                 </li>
