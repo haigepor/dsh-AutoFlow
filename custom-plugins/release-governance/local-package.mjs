@@ -4,6 +4,7 @@ import { constants } from 'node:fs'
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { verifyPackedEntries } from './prepare-plugin-release.mjs'
 import { verifyPackedEntries as verifyAfpEntries } from '../workspace/dsh-plugin-afp/scripts/prepare-release.mjs'
@@ -34,6 +35,31 @@ export async function progress(label, work) {
   const timer = setInterval(() => console.log(`  ${label} · ${Math.round((Date.now() - started) / 1000)} 秒`), 10_000)
   timer.unref()
   try { return await work() } finally { clearInterval(timer) }
+}
+
+/** A retained AFP Agent can keep old workflow modules alive after a desktop reinstall.
+ * Give all Host entries and their shared dependencies a single build-specific URL space.
+ * @param {string} packageRoot Workspace owning the build dependency.
+ * @param {string} staged Local archive contents.
+ * @param {object} packed Manifest with the local version.
+ * @returns {Promise<void>} All export targets and their shared chunks are ready to archive.
+ */
+async function stageAfpHost(packageRoot, staged, packed) {
+  const { build } = createRequire(join(packageRoot, 'package.json'))('esbuild')
+  // Keep the same depth as src/host for the Skill directory resolved from import.meta.url.
+  const outdir = `src/host-${packed.version}`
+  const entryPoints = []
+  for (const key of ['.', './execute', './skill', './agent', './config-schema']) {
+    const source = packed.exports[key]
+    entryPoints.push(source)
+    packed.exports[key] = `./${outdir}/${source.slice(2)}`
+  }
+  // The status endpoint reads the package version from a static JSON import.
+  await writeFile(join(staged, 'package.json'), JSON.stringify(packed, null, 2) + '\n', 'utf8')
+  await build({
+    absWorkingDir: staged, entryPoints, outdir, bundle: true, splitting: true,
+    platform: 'node', format: 'esm', target: 'node24',
+  })
 }
 
 /** Build one unique local archive without changing the source manifest or generated workspace files.
@@ -79,7 +105,8 @@ export async function packLocalPlugin({ packageRoot, repositoryRoot, manifest, s
         assert.ok(Object.values(packed[section] ?? {}).every(value => !value.startsWith('workspace:')), `Unresolved workspace dependency in ${section}`)
       }
       packed.version = version
-      await writeFile(join(staged, 'package.json'), JSON.stringify(packed, null, 2) + '\n', 'utf8')
+      if (manifest.name === 'dsh-plugin-afp') await stageAfpHost(packageRoot, staged, packed)
+      else await writeFile(join(staged, 'package.json'), JSON.stringify(packed, null, 2) + '\n', 'utf8')
       const name = `${manifest.name}-${version}.tgz`, temporary = join(stage, name), archive = join(output, name)
       await runCommand('tar', ['-czf', temporary, '-C', stage, 'package'], packageRoot)
       const verify = manifest.name === 'dsh-plugin-afp' ? verifyAfpEntries : verifyPackedEntries
