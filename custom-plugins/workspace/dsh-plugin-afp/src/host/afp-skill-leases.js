@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Store } from './afp-state-store.js'
 
-export const skillNames = ['afp-core-news-search', 'afp-core-search-collections', 'afp-core-visual-triage', 'afp-curation-animals', 'afp-curation-landscape', 'afp-curation-celestial-wallpaper']
+export const skillNames = ['afp-core-news-search', 'afp-core-search-collections', 'afp-core-visual-triage', 'afp-curation-animals', 'afp-curation-landscape', 'afp-curation-celestial-wallpaper', 'afp-curation-movie-poster']
 const source = fileURLToPath(new URL('../../skills/', import.meta.url))
 async function stat(path) { try { return await lstat(path) } catch (error) { if (error.code === 'ENOENT') return null; throw error } }
 async function directory(path) {

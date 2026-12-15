@@ -11,5 +11,6 @@ export async function apply(ctx, config) {
   try {
     ctx.effect(() => dispose, `AFP feature ${config.feature}`)
     if (!config.feature.startsWith('ui-')) registerAgentTools(ctx, ctx.afp, config.feature)
+    if (config.feature === 'refresh') ctx.afp.startDailyCheck()
   } catch (error) { await dispose(); throw error }
 }

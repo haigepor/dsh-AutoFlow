@@ -100,7 +100,7 @@ export class Changes {
     await this.check(planId, owner)
     const { client, account } = await this.connect(signal, true)
     const sourcePlan = await this.store.readPlan(planId)
-    const execute = () => this.store.lock(`account:${account}`, async () => {
+    const execute = () => this.store.mutateCollections(account, async () => {
       await this.check(planId, owner)
       const plan = await this.store.readPlan(planId)
       if (plan.account !== account) throw new Error('AFP account changed')

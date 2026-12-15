@@ -1,7 +1,7 @@
 /** @jsxRuntime classic */
 /** @jsx React.createElement */
 /** @jsxFrag React.Fragment */
-/** Account, vision model and feature settings page aligned 1:1 with Visual Curator's crop-settings page. */
+/** Account, vision model and feature settings page aligned with Settings HeroUI cards and capsule tabs. */
 import { createSelectField } from './select-field.tsx'
 import type { AfpAccountSection, AfpFeature, AfpState, AfpStore, AfpText, AfpWorkbenchContext } from './contract.ts'
 
@@ -26,7 +26,7 @@ interface ConfigReadPayload {
   }
 }
 
-const BUDGET_FIELDS = ['targetPerCategory', 'batchSize', 'maxBatches', 'concurrency', 'threshold'] as const
+const BUDGET_FIELDS = ['targetPerCategory', 'batchSize', 'maxBatches', 'concurrency', 'maxConcurrentRefreshRuns', 'threshold'] as const
 const CREDENTIAL_KEYS = ['usernameRef', 'passwordRef', 'accessTokenRef'] as const
 
 /** @param React Shared React runtime. @param ui Shared primitives. @param ctx Client context. @param t Locale lookup. @param store Shared AFP store. @param _ConfigurationForm Retained for entry signature parity. @returns Account settings page component. */
@@ -92,7 +92,10 @@ export function createAccountPage(
           {t(user.subjectToCredit ? 'creditBilling' : 'subscriptionBilling')}
         </small> : null}
       </> : null}
-      {!user && !region.loading && !region.error ? <p className="afp-muted">{t(configured ? 'enableReadForAccount' : 'loginToViewAccount')}</p> : null}
+      {!user && !region.loading && !region.error ? <div className="afp-profile-empty">
+        <span className="afp-empty-icon" aria-hidden="true">{ui.IconShieldOutlineRegular ? <ui.IconShieldOutlineRegular size={18} /> : null}</span>
+        <p>{t(configured ? 'enableReadForAccount' : 'loginToViewAccount')}</p>
+      </div> : null}
     </aside>
   }
 
@@ -350,26 +353,24 @@ export function createAccountPage(
 
     return <div className="afp-settings-view">
       <div className="afp-settings-page">
-        <header className="afp-settings-page-header">
-          <div className="afp-heading">
+        <header className="afp-topbar">
+          <div className="afp-topbar-title">
             <h2>{t('tab_account')}</h2>
-            <p>{t('accountSettingsIntro')}</p>
+            {account?.profile ? <Tag tone="quiet">{t('profile')} · {account.profile}</Tag> : null}
           </div>
-          {account?.profile ? <Tag tone="quiet">{t('profile')} · {account.profile}</Tag> : null}
+          <SegmentedTabs
+            className="afp-settings-tabs"
+            size="sm"
+            label={t('accountSections')}
+            value={section}
+            onChange={setSection}
+            items={[
+              tabItem('credentials', ui.IconShieldOutlineRegular ?? ui.IconSettingsOutlineRegular, credentialsDot),
+              tabItem('vision', ui.IconEyeOutlineRegular, visionDot),
+              tabItem('features', ui.IconSkillOutlineRegular, 'done'),
+            ]}
+          />
         </header>
-
-        <SegmentedTabs
-          className="afp-settings-tabs"
-          variant="underline"
-          label={t('accountSections')}
-          value={section}
-          onChange={setSection}
-          items={[
-            tabItem('credentials', ui.IconShieldOutlineRegular ?? ui.IconSettingsOutlineRegular, credentialsDot),
-            tabItem('vision', ui.IconEyeOutlineRegular, visionDot),
-            tabItem('features', ui.IconSkillOutlineRegular, 'done'),
-          ]}
-        />
 
         {state.regions.account.error ? <div className="afp-notice afp-row" role="alert">
           <span>{t('regionReadFailed')}</span>
@@ -426,7 +427,7 @@ export function createAccountPage(
                   return <div key={key} className="afp-field">
                     <div className="afp-form-label">
                       <label htmlFor={inputId}>{t(key)}</label>
-                      <Tag tone={info(key)?.configured ? 'success' : 'quiet'}>{t(info(key)?.configured ? 'configured' : 'missing')}</Tag>
+                      {info(key)?.configured ? <Tag tone="success">{t('configured')}</Tag> : null}
                     </div>
                     <div className={isUsername ? undefined : 'afp-secret-control'}>
                       <Input
@@ -453,7 +454,7 @@ export function createAccountPage(
                     </div>
                   </div>
                 })}
-                <div className="afp-model-connection">
+                <div className="afp-model-connection afp-token-action-bar">
                   <small role="status">
                     {token?.configured
                       ? (token.expiresAt == null ? t('tokenExpiryUnknown') : `${t('tokenExpiry')}: ${new Date(token.expiresAt).toLocaleString()}`)
@@ -495,13 +496,31 @@ export function createAccountPage(
                 <h3>{t('vision')}</h3>
                 <p>{t('visionSettingsIntro')}</p>
               </div>
-              <Tag tone={visionReady ? 'success' : 'neutral'}>{t(visionReady ? 'configured' : 'missing')}</Tag>
+              <div className="afp-settings-heading-actions">
+                <Tag tone={visionReady ? 'success' : 'neutral'}>{t(visionReady ? 'configured' : 'missing')}</Tag>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="afp-pill-btn"
+                  disabled={busy || refreshingModels}
+                  aria-busy={refreshingModels}
+                  onClick={async () => {
+                    setRefreshingModels(true)
+                    setMessage('')
+                    try { await readConfig(true, () => credentialReads.current.active) }
+                    catch (_error) { if (credentialReads.current.active) setMessage(t('configUnavailable')) }
+                    finally { if (credentialReads.current.active) setRefreshingModels(false) }
+                  }}>
+                  {refreshingModels ? <StateDot state="ongoing" size={14} /> : ui.IconRefreshOutlineRegular ? <ui.IconRefreshOutlineRegular size={14} /> : null}
+                  {t('reload')}
+                </Button>
+              </div>
             </div>
             {configLoading ? <div className="afp-profile-skeleton" role="status" aria-label={t('loading')}>
               {Array.from({ length: 3 }, (_, index) => <span className="afp-skeleton" key={index} />)}
             </div> : <>
               <div className="afp-settings-select-field">
-                <span>{t('visionModel')}</span>
                 <SelectField
                   label={t('visionModel')}
                   value={modelAvailable ? modelValue : ''}
@@ -515,8 +534,6 @@ export function createAccountPage(
                     updateDraft({ visionProvider, visionModel })
                   }}
                 />
-              </div>
-              <div className="afp-model-connection">
                 <small role="status">
                   {!modelAvailable
                     ? t(modelOptions.length ? 'visionSelectionRequired' : 'visionNoModels')
@@ -524,22 +541,6 @@ export function createAccountPage(
                       ? t('visionCatalogPartial')
                       : t('visionManagedHelp')}
                 </small>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy || refreshingModels}
-                  aria-busy={refreshingModels}
-                  onClick={async () => {
-                    setRefreshingModels(true)
-                    setMessage('')
-                    try { await readConfig(true, () => credentialReads.current.active) }
-                    catch (_error) { if (credentialReads.current.active) setMessage(t('configUnavailable')) }
-                    finally { if (credentialReads.current.active) setRefreshingModels(false) }
-                  }}>
-                  {refreshingModels ? <StateDot state="ongoing" size={14} /> : ui.IconRefreshOutlineRegular ? <ui.IconRefreshOutlineRegular size={14} /> : null}
-                  {t('reload')}
-                </Button>
               </div>
 
               {DisclosureRow ? <DisclosureRow
@@ -557,6 +558,8 @@ export function createAccountPage(
                       className="afp-wb-input"
                       type="number"
                       step={key === 'threshold' ? 0.01 : 1}
+                      min={key === 'maxConcurrentRefreshRuns' ? 1 : undefined}
+                      max={key === 'maxConcurrentRefreshRuns' ? 8 : undefined}
                       disabled={busy}
                       value={typeof draft[key] === 'number' || typeof draft[key] === 'string' ? String(draft[key]) : ''}
                       aria-label={t(key)}
@@ -575,6 +578,15 @@ export function createAccountPage(
                 expandOnRowClick
                 onToggle={() => setAdvancedOpen(current => !current)}>
                 <div className="afp-stack afp-advanced-body">
+                  <div className="afp-debug-row">
+                    <span>{t('dailyCollectionCache')}</span>
+                    <Switch
+                      checked={draft.dailyCollectionCache === true}
+                      disabled={busy}
+                      label={t('dailyCollectionCache')}
+                      onChange={checked => updateDraft({ dailyCollectionCache: checked })}
+                    />
+                  </div>
                   <div className="afp-debug-row">
                     <span>{t('debugLabel')}</span>
                     <Switch

@@ -1,20 +1,27 @@
 /** @jsxRuntime classic */
 /** @jsx React.createElement */
 /** @jsxFrag React.Fragment */
-/** Gallery cards, review modal, detail inspector and selection inspector aligned 1:1 with Visual Curator. */
+/** HeroUI gallery cards, Hero review modal, detail inspector and selection inspector. */
 import { createAfpGallery } from './afp-workbench-gallery.js'
+import { createAfpCardMotion, type AfpCardMotion } from './afp-card-motion.ts'
 import { photoDisplayTitle } from './afp-photo-labels.js'
+import { createHeroModal } from './hero-modal.tsx'
 import type { AfpPhoto, AfpStore, AfpText } from './contract.ts'
 
 export interface AfpGalleryComponents {
   ImagePreview: import('react').ComponentType<{ photo: AfpPhoto; large?: boolean; retry?: boolean; open?: () => void; openLabel?: string }>
   PreviewModal: import('react').ComponentType<{ photo: AfpPhoto | null; items?: AfpPhoto[]; onChange?: (photo: AfpPhoto) => void; onClose: () => void }>
-  PhotoSkeleton: import('react').ComponentType<{ imageOnly?: boolean }>
+  PhotoSkeleton: import('react').ComponentType<{ imageOnly?: boolean; deck?: boolean; active?: boolean }>
   PhotoGrid: import('react').ComponentType<{
     items?: AfpPhoto[]
     selectedPhotos?: Record<string, AfpPhoto>
     inspectedId?: string
     report?: boolean
+    portrait?: boolean
+    dealing?: boolean
+    motionRunId?: string
+    motionContext?: string
+    motionActive?: boolean
     onReview?: (photo: AfpPhoto) => void
     onInspect?: (photo: AfpPhoto) => void
     sourceCollectionId?: string
@@ -24,6 +31,11 @@ export interface AfpGalleryComponents {
     items: AfpPhoto[]
     selectedPhotos: Record<string, AfpPhoto>
     inspectedId?: string
+    portrait?: boolean
+    dealing?: boolean
+    motionRunId?: string
+    motionContext?: string
+    motionActive?: boolean
     onInspect?: (photo: AfpPhoto) => void
   }>
   ReviewModal: import('react').ComponentType<{
@@ -55,22 +67,33 @@ export function createWorkbenchGallery(
   t: AfpText,
   store: AfpStore,
 ): AfpGalleryComponents {
-  const { Button, DisclosureRow, Menu, Modal, Tag, Tooltip } = ui
+  const { Button, DisclosureRow, Menu, Tag, Tooltip } = ui
+  const HeroModal = createHeroModal(React, ui)
   const base = createAfpGallery(React, ui, ui, t, store)
   const ImagePreview = base.ImagePreview as AfpGalleryComponents['ImagePreview']
   const PreviewModal = base.PreviewModal as AfpGalleryComponents['PreviewModal']
 
   const decisionLabel = (decision: string) => t(decision === 'kept' || decision === 'rejected' ? `filter_${decision}` : decision)
 
-  function PhotoSkeleton({ imageOnly = false }: { imageOnly?: boolean }) {
-    return <li className={`afp-card-placeholder${imageOnly ? ' is-image-only' : ''}`} aria-hidden="true">
-      <div className="afp-placeholder-media" />
+  function PhotoSkeleton({ imageOnly = false, deck = false, active = true }: { imageOnly?: boolean; deck?: boolean; active?: boolean }) {
+    const DeckSkeleton = ui.ImageGenerationSkeleton
+    return <li
+      className={`afp-card-placeholder${imageOnly ? ' is-image-only' : ''}`}
+      data-afp-deck={deck ? 'true' : undefined}
+      data-searching={deck ? 'true' : undefined}
+      data-active={active || undefined}
+      aria-hidden={deck ? undefined : 'true'}
+      role={deck ? 'status' : undefined}
+      aria-label={deck ? t('pendingReview') : undefined}>
+      <div className={`afp-placeholder-media${deck ? ' afp-deck-media' : ''}`}>
+        {DeckSkeleton ? <DeckSkeleton active={active} /> : null}
+      </div>
       {!imageOnly ? <>
-        <div className="afp-placeholder-body">
+        <div className="afp-placeholder-body" aria-hidden="true">
           <span className="afp-placeholder-line afp-placeholder-title" />
           <div className="afp-placeholder-meta"><span className="afp-placeholder-pill" /><span className="afp-placeholder-note" /></div>
         </div>
-        <div className="afp-placeholder-footer">
+        <div className="afp-placeholder-footer" aria-hidden="true">
           <span className="afp-placeholder-action" />
           <span className="afp-placeholder-dot" />
         </div>
@@ -141,6 +164,11 @@ export function createWorkbenchGallery(
     selectedPhotos = {},
     inspectedId,
     report = false,
+    portrait = false,
+    dealing = false,
+    motionRunId,
+    motionContext = 'grid',
+    motionActive = true,
     onReview,
     onInspect,
     sourceCollectionId,
@@ -150,14 +178,37 @@ export function createWorkbenchGallery(
     selectedPhotos?: Record<string, AfpPhoto>
     inspectedId?: string
     report?: boolean
+    portrait?: boolean
+    dealing?: boolean
+    motionRunId?: string
+    motionContext?: string
+    motionActive?: boolean
     onReview?: (photo: AfpPhoto) => void
     onInspect?: (photo: AfpPhoto) => void
     sourceCollectionId?: string
     loading?: boolean
   }) {
     const [previewPhoto, setPreviewPhoto] = React.useState<AfpPhoto | null>(null)
+    const gridRef = React.useRef<HTMLUListElement | null>(null)
+    const cardMotion = React.useRef<AfpCardMotion | null>(null)
 
-    if (!items.length && !loading) {
+    React.useLayoutEffect(() => {
+      const grid = gridRef.current
+      if (!grid) {
+        cardMotion.current?.dispose()
+        cardMotion.current = null
+        return
+      }
+      if (!cardMotion.current) cardMotion.current = createAfpCardMotion(grid)
+      cardMotion.current.update({ runId: motionRunId, context: motionContext, active: motionActive })
+    }, [items, dealing, motionRunId, motionContext, motionActive])
+
+    React.useEffect(() => () => {
+      cardMotion.current?.dispose()
+      cardMotion.current = null
+    }, [])
+
+    if (!items.length && !loading && !dealing) {
       return <div className="afp-empty" role="status">
         <span className="afp-empty-icon" aria-hidden="true">{ui.IconSearchOutlineRegular ? <ui.IconSearchOutlineRegular size={20} /> : null}</span>
         <p>{t(report ? 'noReportItems' : 'noPhotos')}</p>
@@ -169,12 +220,18 @@ export function createWorkbenchGallery(
       else void store.openPhoto(photo)
     }
 
+    const deckPlaceholders = dealing
+      ? (items.length ? ['live'] : ['initial-a', 'initial-b', 'initial-c', 'initial-d', 'initial-e', 'initial-f'])
+      : []
+
     return <>
-      <ul className="afp-results-grid">
+      <ul ref={gridRef} className={`afp-results-grid${portrait ? ' is-portrait' : ''}`}>
+        {deckPlaceholders.map((slot, index) => <PhotoSkeleton key={`deck-${slot}`} deck={index === 0} active={motionActive} />)}
         {items.map(item => {
           const selected = Boolean(selectedPhotos[item.id])
           const inspected = inspectedId === item.id
-          const decision = report ? (item.requestFailed ? 'requestFailed' : item.keep === true ? 'kept' : item.keep === false ? 'rejected' : 'notReviewed') : ''
+          const decision = report ? (item.requestFailed ? 'requestFailed' : item.keep === true ? 'kept' : item.keep === false ? 'rejected' : 'pendingReview') : ''
+          const decisionTone = decision === 'kept' ? 'success' : decision === 'requestFailed' ? 'danger' : decision === 'pendingReview' ? 'info' : 'neutral'
           const title = photoDisplayTitle(item, t('photoDetails'))
           const canSelect = selected || !report || (item.keep === true && item.requestFailed !== true)
           const selectLabel = `${t(selected ? 'removeFromSelection' : 'selectPhoto')} ${title}`
@@ -194,6 +251,7 @@ export function createWorkbenchGallery(
           return <li
             key={report ? `${item.category ?? ''}:${item.id}` : item.id}
             className="afp-candidate"
+            data-candidate-id={item.id}
             data-inspected={inspected || undefined}
             data-selected={selected || undefined}
             onContextMenu={event => {
@@ -201,75 +259,87 @@ export function createWorkbenchGallery(
               if (report) inspect(item)
               else toggleSelect()
             }}>
-            <div className="afp-card-front">
-              {canSelect ? <button
-                type="button"
-                className="afp-card-select-btn"
-                aria-pressed={selected}
-                aria-label={selectLabel}
-                title={selectLabel}
-                data-selected={selected || undefined}
-                onClick={event => { event.stopPropagation(); toggleSelect() }}>
-                {ui.IconCheckOutlineRegular ? <ui.IconCheckOutlineRegular size={16} aria-hidden="true" /> : null}
-              </button> : null}
-              <div
-                className="afp-card-media"
-                onClick={() => (report ? onReview?.(item) : inspect(item))}
-                role="button"
-                tabIndex={0}
-                aria-label={`${t(report ? 'reviewPhoto' : 'openPhoto')} ${title}`}
-                onKeyDown={event => {
-                  if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) {
-                    event.preventDefault()
-                    if (report) onReview?.(item)
-                    else inspect(item)
-                  }
-                }}>
-                <ImagePreview
-                  photo={item}
-                  retry
-                  {...(report ? { open: () => onReview?.(item), openLabel: t('reviewPhoto') } : { openLabel: t('openPhoto') })}
-                />
-                {confidence && Tooltip ? <Tooltip label={`${t('modelConfidence')}: ${item.confidence}`} side="top" portal>{confidence}</Tooltip> : confidence}
+            <div className="afp-card-flight">
+              <div className="afp-card-front">
+                {canSelect ? <button
+                  type="button"
+                  className="afp-card-select-btn"
+                  aria-pressed={selected}
+                  aria-label={selectLabel}
+                  title={selectLabel}
+                  data-selected={selected || undefined}
+                  onClick={event => { event.stopPropagation(); toggleSelect() }}>
+                  {ui.IconCheckOutlineRegular ? <ui.IconCheckOutlineRegular size={15} aria-hidden="true" /> : null}
+                </button> : null}
+                <div
+                  className="afp-card-media"
+                  onClick={() => (report ? onReview?.(item) : inspect(item))}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${t(report ? 'reviewPhoto' : 'openPhoto')} ${title}`}
+                  onKeyDown={event => {
+                    if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) {
+                      event.preventDefault()
+                      if (report) onReview?.(item)
+                      else inspect(item)
+                    }
+                  }}>
+                  <ImagePreview
+                    photo={item}
+                    retry
+                    {...(report ? { open: () => onReview?.(item), openLabel: t('reviewPhoto') } : { openLabel: t('openPhoto') })}
+                  />
+                  {confidence && Tooltip ? <Tooltip label={`${t('modelConfidence')}: ${item.confidence}`} side="top" portal>{confidence}</Tooltip> : confidence}
+                </div>
+                <button
+                  type="button"
+                  className="afp-card-open"
+                  aria-pressed={inspected}
+                  aria-label={`${t(report ? 'reviewPhoto' : 'openPhoto')} ${title}`}
+                  onClick={() => (report ? onReview?.(item) : inspect(item))}>
+                  <span className="afp-card-name" title={title}>{title}</span>
+                </button>
+                <div className="afp-card-meta">
+                  {report && decision ? <Tag tone={decisionTone}>{decisionLabel(decision)}</Tag> : null}
+                  {item.moviePosterMetadata?.posterLanguage && item.moviePosterMetadata.posterLanguage !== 'unknown'
+                    ? <Tag tone="neutral">{t(`posterLang_${item.moviePosterMetadata.posterLanguage}`)}</Tag> : null}
+                  {selected ? <Tag tone="info">{t('selected')}</Tag> : null}
+                  <span className="afp-card-source">
+                    {[
+                      item.moviePosterMetadata?.releaseYear ? String(item.moviePosterMetadata.releaseYear) : '',
+                      (item.provider ?? 'AFP').replace(/^afpprovider:/i, ''),
+                      report && item.category ? t(item.category) : '',
+                    ].filter(Boolean).join(' · ')}
+                  </span>
+                </div>
+                {report && item.reason ? <p className="afp-card-reason">{item.reason}</p> : null}
+                <footer className="afp-card-footer">
+                  {report ? <Button size="sm" variant="ghost" onClick={() => inspect(item)}>{t('photoDetails')}</Button>
+                    : <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-pressed={selected}
+                      onClick={toggleSelect}>
+                      {t(selected ? 'removeFromSelection' : 'selectPhoto')}
+                    </Button>}
+                  <CardActionsMenu
+                    title={title}
+                    selected={selected}
+                    canSelect={canSelect}
+                    report={report}
+                    onInspect={() => inspect(item)}
+                    onToggleSelect={toggleSelect}
+                    {...(onReview ? { onReview: () => onReview(item) } : {})}
+                    onPreview={() => setPreviewPhoto(item)}
+                  />
+                </footer>
               </div>
-              <button
-                type="button"
-                className="afp-card-open"
-                aria-pressed={inspected}
-                aria-label={`${t(report ? 'reviewPhoto' : 'openPhoto')} ${title}`}
-                onClick={() => (report ? onReview?.(item) : inspect(item))}>
-                <span className="afp-card-name" title={title}>{title}</span>
-              </button>
-              <div className="afp-card-meta">
-                {report && decision ? <Tag tone={decision === 'kept' ? 'success' : decision === 'requestFailed' ? 'warning' : 'neutral'}>{decisionLabel(decision)}</Tag> : null}
-                {selected ? <Tag tone="info">{t('selected')}</Tag> : null}
-                <span className="afp-card-source">{(item.provider ?? 'AFP').replace(/^afpprovider:/i, '')}{report && item.category ? ` · ${t(item.category)}` : ''}</span>
-              </div>
-              {report && item.reason ? <p className="afp-card-reason">{item.reason}</p> : null}
-              <footer className="afp-card-footer">
-                {report ? <Button size="sm" variant="ghost" onClick={() => inspect(item)}>{t('photoDetails')}</Button>
-                  : <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-pressed={selected}
-                    onClick={toggleSelect}>
-                    {t(selected ? 'removeFromSelection' : 'selectPhoto')}
-                  </Button>}
-                <CardActionsMenu
-                  title={title}
-                  selected={selected}
-                  canSelect={canSelect}
-                  report={report}
-                  onInspect={() => inspect(item)}
-                  onToggleSelect={toggleSelect}
-                  {...(onReview ? { onReview: () => onReview(item) } : {})}
-                  onPreview={() => setPreviewPhoto(item)}
-                />
-              </footer>
+              <div className="afp-card-back" aria-hidden="true" />
+              <div className="afp-card-sheen" aria-hidden="true" />
             </div>
           </li>
         })}
-        {loading ? Array.from({ length: 6 }, (_, index) => <PhotoSkeleton key={`loading-${index}`} />) : null}
+        {loading && !dealing ? Array.from({ length: 6 }, (_, index) => <PhotoSkeleton key={`loading-${index}`} />) : null}
       </ul>
       {!report && previewPhoto ? <PreviewModal photo={previewPhoto} items={items} onChange={setPreviewPhoto} onClose={() => setPreviewPhoto(null)} /> : null}
     </>
@@ -303,14 +373,20 @@ export function createWorkbenchGallery(
     const decision = photo?.requestFailed ? 'requestFailed' : photo?.keep === true ? 'kept' : photo?.keep === false ? 'rejected' : 'notReviewed'
     const selected = Boolean(photo && state.selectedPhotos[photo.id])
     const canSelect = selected || Boolean(photo?.keep === true && !photo.requestFailed)
-    if (!Modal) return null
-    return <Modal
+    const photoTitle = photo ? photoDisplayTitle(photo, t('reviewPhoto')) : t('reviewPhoto')
+    const subtitle = photo
+      ? [(photo.provider ?? 'AFP').replace(/^afpprovider:/i, ''), photo.category ? t(photo.category) : '', photo.guid ?? photo.id].filter(Boolean).join(' · ')
+      : undefined
+
+    return <HeroModal
       open={Boolean(photo)}
       onClose={onClose}
-      title={t('reviewPhoto')}
+      title={photoTitle}
+      {...(subtitle ? { description: subtitle } : {})}
       closeLabel={t('close')}
-      className="afp-dialog afp-review-modal"
-      contentClassName="afp-review-modal-content"
+      icon={ui.IconEyeOutlineRegular ? <ui.IconEyeOutlineRegular size={20} /> : undefined}
+      badge={photo && Tag ? <Tag tone={decision === 'kept' ? 'success' : decision === 'requestFailed' ? 'warning' : 'neutral'}>{decisionLabel(decision)}</Tag> : undefined}
+      className="afp-review-modal"
       onKeyDownCapture={event => {
         if (!photo) return
         const target = event.target as HTMLElement | null
@@ -344,7 +420,7 @@ export function createWorkbenchGallery(
           <ImagePreview key={photo.id} photo={photo} large retry />
           {index > 0 ? <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
             className="afp-review-nav afp-review-prev"
             aria-label={t('reviewPrevious')}
@@ -353,7 +429,7 @@ export function createWorkbenchGallery(
           </Button> : null}
           {index < items.length - 1 ? <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
             className="afp-review-nav afp-review-next"
             aria-label={t('reviewNext')}
@@ -375,18 +451,28 @@ export function createWorkbenchGallery(
           </dl>
         </aside>
       </div> : null}
-    </Modal>
+    </HeroModal>
   }
 
   function ReportGallery({
     items,
     selectedPhotos,
     inspectedId,
+    portrait = false,
+    dealing = false,
+    motionRunId,
+    motionContext,
+    motionActive,
     onInspect,
   }: {
     items: AfpPhoto[]
     selectedPhotos: Record<string, AfpPhoto>
     inspectedId?: string
+    portrait?: boolean
+    dealing?: boolean
+    motionRunId?: string
+    motionContext?: string
+    motionActive?: boolean
     onInspect?: (photo: AfpPhoto) => void
   }) {
     const [reviewId, setReviewId] = React.useState<string | null>(null)
@@ -399,6 +485,11 @@ export function createWorkbenchGallery(
         selectedPhotos={selectedPhotos}
         {...(inspectedId !== undefined ? { inspectedId } : {})}
         report
+        portrait={portrait}
+        dealing={dealing}
+        {...(motionRunId !== undefined ? { motionRunId } : {})}
+        {...(motionContext !== undefined ? { motionContext } : {})}
+        {...(motionActive !== undefined ? { motionActive } : {})}
         onReview={item => setReviewId(keyOf(item))}
         {...(onInspect ? { onInspect } : {})}
       />
@@ -448,12 +539,39 @@ export function createWorkbenchGallery(
         <Button
           variant={isSelected ? 'outline' : 'primary'}
           size="sm"
+          className="afp-pill-btn"
           disabled={!canSelect}
           onClick={() => (isSelected ? store.removePhoto(photo.id) : store.selectPhoto(photo, sourceCollectionId))}>
           {t(isSelected ? 'removeFromSelection' : 'selectPhoto')}
         </Button>
-        <Button variant="ghost" size="sm" onClick={() => setPreviewOpen(true)}>{t('openPhoto')}</Button>
+        <Button variant="ghost" size="sm" className="afp-pill-btn" onClick={() => setPreviewOpen(true)}>{t('openPhoto')}</Button>
       </div>
+      {(photo.evidence || photo.moviePosterMetadata) ? <dl className="afp-evidence-sheet">
+        {photo.evidence?.posterRole ? <div className="afp-evidence-row"><div className="afp-evidence-head">
+          <dt className="afp-evidence-key">{t('evidencePosterRole')}</dt>
+          <dd className={`afp-evidence-val${photo.evidence.posterRole === 'standalone-poster' ? ' is-ok' : ' is-err'}`}>{String(photo.evidence.posterRole)}</dd>
+        </div></div> : null}
+        {photo.evidence?.frameOrientation ? <div className="afp-evidence-row"><div className="afp-evidence-head">
+          <dt className="afp-evidence-key">{t('evidenceOrientation')}</dt>
+          <dd className={`afp-evidence-val${photo.evidence.frameOrientation === 'portrait' ? ' is-ok' : ' is-warn'}`}>{String(photo.evidence.frameOrientation)}</dd>
+        </div></div> : null}
+        {(photo.evidence?.posterLanguage || photo.moviePosterMetadata?.posterLanguage) ? <div className="afp-evidence-row"><div className="afp-evidence-head">
+          <dt className="afp-evidence-key">{t('evidencePosterLanguage')}</dt>
+          <dd className="afp-evidence-val">{t(`posterLang_${String(photo.evidence?.posterLanguage ?? photo.moviePosterMetadata?.posterLanguage)}`)}</dd>
+        </div></div> : null}
+        {(photo.evidence?.contentType || photo.moviePosterMetadata?.contentType) ? <div className="afp-evidence-row"><div className="afp-evidence-head">
+          <dt className="afp-evidence-key">{t('evidenceContentType')}</dt>
+          <dd className="afp-evidence-val">{t(`posterGenre_${String(photo.evidence?.contentType ?? photo.moviePosterMetadata?.contentType)}`)}</dd>
+        </div></div> : null}
+        {photo.evidence?.titleVisibility ? <div className="afp-evidence-row"><div className="afp-evidence-head">
+          <dt className="afp-evidence-key">{t('evidenceTitleVisibility')}</dt>
+          <dd className="afp-evidence-val">{String(photo.evidence.titleVisibility)}</dd>
+        </div></div> : null}
+        {photo.moviePosterMetadata?.releaseYear ? <div className="afp-evidence-row"><div className="afp-evidence-head">
+          <dt className="afp-evidence-key">{t('evidenceReleaseYear')}</dt>
+          <dd className="afp-evidence-val">{photo.moviePosterMetadata.releaseYear}{photo.moviePosterMetadata.uploadDate ? ` (${t('evidenceUploaded')} ${photo.moviePosterMetadata.uploadDate})` : ''}</dd>
+        </div></div> : null}
+      </dl> : null}
       <dl className="afp-evidence">
         {photo.provider ? <div><dt>{t('provider')}</dt><dd>{photo.provider.replace(/^afpprovider:/i, '')}</dd></div> : null}
         {photo.category ? <div><dt>{t('categoryFilter')}</dt><dd>{t(photo.category)}</dd></div> : null}

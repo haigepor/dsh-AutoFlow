@@ -1,12 +1,12 @@
 /** @jsxRuntime classic */
 /** @jsx React.createElement */
-/** Resizable right inspector sidebar matching Visual Curator's split-pane inspector. */
+/** Resizable right HeroUI inspector sidebar with sticky header and pill close control. */
 import type { ReactNode } from 'react'
 import type { AfpText } from './contract.ts'
 
-export const INSPECTOR_MIN = 240
+export const INSPECTOR_MIN = 256
 export const INSPECTOR_MAX = 560
-export const INSPECTOR_DEFAULT = 312
+export const INSPECTOR_DEFAULT = 320
 const INSPECTOR_STORAGE_KEY = 'afp.workbench.inspectorWidth'
 
 /** Read persisted inspector width with bounds fallback when storage is unavailable. */
@@ -151,7 +151,7 @@ export function createInspectorPane(React: typeof import('react'), ui: typeof im
       />
       <div className="afp-inspector-inner">
         <div className="afp-inspector-head">
-          {onBack && backLabel ? <Button size="sm" variant="ghost" onClick={onBack}>
+          {onBack && backLabel ? <Button size="sm" variant="ghost" className="afp-inspector-back" onClick={onBack}>
             {ui.IconChevronLeftOutlineRegular ? <ui.IconChevronLeftOutlineRegular size={14} /> : null}
             {backLabel}
           </Button> : <h3 id={`${id}-heading`} tabIndex={-1}>{title}</h3>}
@@ -163,7 +163,7 @@ export function createInspectorPane(React: typeof import('react'), ui: typeof im
             aria-label={t('hideSidebar')}
             title={t('hideSidebar')}
             onClick={onClose}>
-            {ui.IconCloseOutlineRegular ? <ui.IconCloseOutlineRegular size={16} /> : t('close')}
+            {ui.IconCloseOutlineRegular ? <ui.IconCloseOutlineRegular size={14} /> : t('close')}
           </Button>
         </div>
         <div className="afp-inspector-body">{children}</div>

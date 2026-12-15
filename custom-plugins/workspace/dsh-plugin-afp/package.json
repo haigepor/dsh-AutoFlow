@@ -200,7 +200,7 @@
             "en": "Plan photo searches by news topic and time range.",
             "zh": "按新闻主题与时间范围规划图片检索。"
           },
-          "defaultEnabled": true,
+          "defaultEnabled": false,
           "kind": "skill",
           "details": {
             "en": "Plan searches around news topics and time ranges, helping the Agent find relevant photos and inspect collections.\n\nSearching and screening require the corresponding tools to be enabled. Collection changes ask for confirmation.",
@@ -238,7 +238,7 @@
             "en": "Decide which photos to keep by inspecting their visible content.",
             "zh": "根据实际画面判断图片是否保留。"
           },
-          "defaultEnabled": true,
+          "defaultEnabled": false,
           "kind": "skill",
           "details": {
             "en": "Guide the Agent in scoring, categorizing, and deduplicating photos from their visible content, with reasons for keeping or rejecting each image.\n\nRequires visual screening tools and a configured model. Titles and captions alone do not establish acceptance.",
@@ -257,7 +257,7 @@
             "en": "Select animal photos with clear subjects and natural composition.",
             "zh": "筛选主体清晰、构图自然的动物图片。"
           },
-          "defaultEnabled": true,
+          "defaultEnabled": false,
           "kind": "skill",
           "details": {
             "en": "Screen mammal and bird photos for subject completeness, clarity, surroundings, and composition. Reject graphic scenes, distressed animals, and obstructed subjects.\n\nRequires visual screening tools. Review the screening report before confirming collection changes.",
@@ -276,7 +276,7 @@
             "en": "Screen landscape photos for quality and duplicate content.",
             "zh": "筛选风景图片，检查质量与重复内容。"
           },
-          "defaultEnabled": true,
+          "defaultEnabled": false,
           "kind": "skill",
           "details": {
             "en": "Help the Agent plan landscape searches, inspect image quality and composition, remove duplicates, and organize candidates.\n\nRequires visual screening tools. Screening produces a report; collection changes ask for confirmation.",
@@ -295,19 +295,37 @@
             "en": "Select celestial and cosmic images suitable for wallpapers.",
             "zh": "筛选适合作为壁纸的天体与宇宙图片。"
           },
-          "defaultEnabled": true,
+          "defaultEnabled": false,
           "kind": "skill",
           "details": {
             "en": "Screen planets, nebulae, galaxies, and other cosmic images for subject coverage, visual density, and wallpaper composition. Reject excessive empty black backgrounds and terrestrial night scenes.\n\nRequires visual screening tools and a configured model. Review the report before confirming collection operations.",
             "zh": "筛选行星、星云、星系等宇宙题材图片，检查主体占比、画面密度和壁纸构图，排除大面积空黑背景或地面夜景。\n\n需开启视觉筛选工具并配置模型；先查看筛选报告，再确认收藏夹操作。"
           },
           "icon": "./assets/icons/celestial.svg"
+        },
+        {
+          "id": "afp-curation-movie-poster",
+          "rowId": "afp-curation-movie-poster",
+          "title": {
+            "en": "Movie poster curation",
+            "zh": "电影海报策展"
+          },
+          "description": {
+            "en": "Find recent vertical movie posters separated by language with selectable genre filters.",
+            "zh": "按最新上映年份检索竖版电影海报，区分海报语种并支持题材筛选。"
+          },
+          "defaultEnabled": true,
+          "kind": "skill",
+          "details": {
+            "en": "Search and curate standalone vertical movie posters starting from the newest release years. Accepts English original, French, and multilingual official posters while keeping languages clearly separated, and tags cinema types for optional genre filtering.\n\nRequires read tools for metadata search and visual screening tools for pixel acceptance. Collection writes ask for confirmation.",
+            "zh": "从最新上映年份倒序检索与筛选独立竖版电影海报，同时支持英文原版、法语及多语种官方海报并按语种区分，按题材打标供按需筛选。\n\n元数据检索需开启只读工具，像素级筛选需开启视觉刷新工具；写入收藏夹前会请求确认。"
+          },
+          "icon": "./assets/icons/movie-poster.svg"
         }
       ]
     },
     "client": {
       "platform": "web",
-      "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-ui-plugin-manager",
         "@deepseek-ai/dsh-client-ui-settings",

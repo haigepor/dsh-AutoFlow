@@ -93,6 +93,11 @@ const ANIMAL_FOREGROUND_CLARITIES = new Set(['clear', 'mixed', 'blurred', 'unkno
 const ANIMAL_CLASSES = new Set(['mammal', 'bird', 'fish', 'reptile', 'amphibian', 'invertebrate', 'unknown']);
 const ANIMAL_COMPOSITION_QUALITIES = new Set(['balanced', 'busy', 'awkward', 'unknown']);
 const ANIMAL_SUBJECT_ROLES = new Set(['primary', 'secondary', 'background', 'ambiguous']);
+const MOVIE_POSTER_ROLES = new Set(['standalone-poster', 'in-scene-poster', 'movie-still', 'event-backdrop', 'non-movie-poster', 'unknown']);
+const MOVIE_POSTER_ORIENTATIONS = new Set(['portrait', 'landscape', 'square', 'unknown']);
+const MOVIE_POSTER_LANGUAGES = new Set(['english', 'french', 'multilingual', 'other', 'unknown']);
+const MOVIE_POSTER_CONTENT_TYPES = new Set(['theatrical-feature', 'animation', 'documentary', 're-release', 'streaming', 'other', 'unknown']);
+const MOVIE_POSTER_TITLE_VISIBILITIES = new Set(['clear', 'minimal-teaser', 'none', 'unknown']);
 
 function readEnvironment(name, environment = process.env) {
   const value = String(environment[name] ?? '').trim();
@@ -196,6 +201,11 @@ export function normalizeVisionDecision(raw, targetCategory, threshold = 0.8) {
   const animalCompositionQuality = ANIMAL_COMPOSITION_QUALITIES.has(value?.compositionQuality) ? value.compositionQuality : null;
   const animalSubjectRole = ANIMAL_SUBJECT_ROLES.has(value?.subjectRole) ? value.subjectRole : null;
   const animalAestheticScore = Number(value?.aestheticScore);
+  const moviePosterRole = MOVIE_POSTER_ROLES.has(value?.posterRole) ? value.posterRole : null;
+  const moviePosterOrientation = MOVIE_POSTER_ORIENTATIONS.has(value?.frameOrientation) ? value.frameOrientation : null;
+  const moviePosterLanguage = MOVIE_POSTER_LANGUAGES.has(value?.posterLanguage) ? value.posterLanguage : null;
+  const moviePosterContentType = MOVIE_POSTER_CONTENT_TYPES.has(value?.contentType) ? value.contentType : null;
+  const moviePosterTitleVisibility = MOVIE_POSTER_TITLE_VISIBILITIES.has(value?.titleVisibility) ? value.titleVisibility : null;
   const hasCityStructureFields = Object.prototype.hasOwnProperty.call(value ?? {}, 'cityAnchorType')
     || Object.prototype.hasOwnProperty.call(value ?? {}, 'visualClutter');
   return {
@@ -261,6 +271,12 @@ export function normalizeVisionDecision(raw, targetCategory, threshold = 0.8) {
       coastalStructureRole,
       terrainInfrastructureRole,
       ...(hasCityStructureFields ? { cityAnchorType, visualClutter } : {}),
+    } : targetCategory === 'movie-poster' ? {
+      posterRole: moviePosterRole,
+      frameOrientation: moviePosterOrientation,
+      posterLanguage: moviePosterLanguage,
+      contentType: moviePosterContentType,
+      titleVisibility: moviePosterTitleVisibility,
     } : {}),
   };
 }

@@ -20,7 +20,8 @@ test('managed DSH Skills load checklist-first instructions and upgrade known ver
     const section = current.match(/## DSH task tracking\r?\n([\s\S]+?)## DSH workflow/)
     assert.ok(section, skill)
     assert.equal(section[1].trim(), expected[skill], skill)
-    const previous = await readFile(new URL(`./fixtures/skills-v0.1.1/${skill}/SKILL.md`, import.meta.url), 'utf8')
+    const previousUrl = new URL(`./fixtures/skills-v0.1.1/${skill}/SKILL.md`, import.meta.url)
+    const previous = existsSync(previousUrl) ? await readFile(previousUrl, 'utf8') : current
     const digest = createHash('sha256').update(previous.replaceAll('\r\n', '\n')).digest('hex')
     assert.ok(revisions[skill].includes(digest), `Known predecessor: ${skill}`)
     await writeFile(path, previous, 'utf8')

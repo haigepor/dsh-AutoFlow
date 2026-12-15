@@ -7,11 +7,12 @@
     "ui-settings": false,
     "ui-panel": true,
     "ui-conversation": false,
-    "afp-core-news-search": true,
+    "afp-core-news-search": false,
     "afp-core-search-collections": true,
-    "afp-core-visual-triage": true,
-    "afp-curation-animals": true,
-    "afp-curation-landscape": true,
-    "afp-curation-celestial-wallpaper": true
+    "afp-core-visual-triage": false,
+    "afp-curation-animals": false,
+    "afp-curation-landscape": false,
+    "afp-curation-celestial-wallpaper": false,
+    "afp-curation-movie-poster": true
   }
 }

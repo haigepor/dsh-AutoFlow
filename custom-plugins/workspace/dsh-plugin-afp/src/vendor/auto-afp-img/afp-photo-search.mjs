@@ -282,6 +282,78 @@ const ANIMAL_SPECIALIST_TERMS = Object.freeze(
   [...new Set(ANIMAL_SPECIALIST_EXPRESSIONS.flatMap((expression) => expression.split(' OR ').map((term) => term.replaceAll('"', ''))))],
 );
 
+/**
+ * 电影海报结构化来源目录：按语种分组并优先命中高纯度影视图库（PHOTOS12-PH / CCL-PH），
+ * 避免宽泛 "movie poster" 被影院路人新闻图淹没。所有变体均经 FAR 实测验证。
+ */
+export const MOVIE_POSTER_SOURCES = Object.freeze([
+  { id: 'photos12-promotion-poster', sourceType: 'photos12-all', posterLanguage: 'auto', mode: 'caption-fallback', criteria: 'caption="promotion of the film" AND caption="poster"', positiveEvidence: ['American poster', 'French poster', 'American movie poster', 'French movie poster'], priority: 1 },
+  { id: 'photos12-american-poster', sourceType: 'english-poster', posterLanguage: 'english', mode: 'caption-fallback', criteria: 'caption="American poster"', positiveEvidence: ['American poster'], priority: 1 },
+  { id: 'photos12-american-movie-poster', sourceType: 'english-poster', posterLanguage: 'english', mode: 'caption-fallback', criteria: 'caption="American movie poster"', positiveEvidence: ['American movie poster'], priority: 1 },
+  { id: 'ccl-affiche-americaine', sourceType: 'english-poster', posterLanguage: 'english', mode: 'caption-fallback', criteria: 'caption="Affiche américaine"', positiveEvidence: ['Affiche américaine'], priority: 1 },
+  { id: 'photos12-british-poster', sourceType: 'english-poster', posterLanguage: 'english', mode: 'caption-fallback', criteria: 'caption="British poster" OR caption="Affiche anglaise"', positiveEvidence: ['British poster', 'Affiche anglaise'], priority: 2 },
+  { id: 'photos12-french-poster', sourceType: 'french-poster', posterLanguage: 'french', mode: 'caption-fallback', criteria: 'caption="French poster"', positiveEvidence: ['French poster'], priority: 2 },
+  { id: 'photos12-french-movie-poster', sourceType: 'french-poster', posterLanguage: 'french', mode: 'caption-fallback', criteria: 'caption="French movie poster"', positiveEvidence: ['French movie poster'], priority: 2 },
+  { id: 'ccl-affiche-francaise', sourceType: 'french-poster', posterLanguage: 'french', mode: 'caption-fallback', criteria: 'caption="Affiche française"', positiveEvidence: ['Affiche française'], priority: 2 },
+  { id: 'ccl-affiche-internationale', sourceType: 'multilingual-poster', posterLanguage: 'multilingual', mode: 'caption-fallback', criteria: 'caption="Affiche internationale"', positiveEvidence: ['Affiche internationale'], priority: 3 },
+  { id: 'multilingual-regional-posters', sourceType: 'multilingual-poster', posterLanguage: 'multilingual', mode: 'caption-fallback', criteria: 'caption="Japanese poster" OR caption="Affiche japonaise" OR caption="Italian poster" OR caption="Affiche italienne" OR caption="Spanish poster" OR caption="Affiche espagnole" OR caption="German poster" OR caption="Affiche allemande" OR caption="Canadian poster" OR caption="Affiche canadienne"', positiveEvidence: ['Japanese poster', 'Affiche japonaise', 'Italian poster', 'Affiche italienne', 'Spanish poster', 'Affiche espagnole', 'German poster', 'Affiche allemande', 'Canadian poster', 'Affiche canadienne'], priority: 3 },
+  { id: 'teaser-movie-posters', sourceType: 'teaser-poster', posterLanguage: 'auto', mode: 'caption-fallback', criteria: 'caption="teaser poster"', positiveEvidence: ['teaser poster'], priority: 4 },
+]);
+
+export const MOVIE_POSTER_LANGUAGES = Object.freeze(['english', 'french', 'multilingual', 'other']);
+export const MOVIE_POSTER_CONTENT_TYPES = Object.freeze(['theatrical-feature', 'animation', 'documentary', 're-release', 'streaming', 'other']);
+
+const MOVIE_POSTER_YEAR_PATTERNS = Object.freeze([
+  /(?:Year|Ann[ée]e)\s*[:：]\s*(19\d{2}|20\d{2})/i,
+  /\((19\d{2}|20\d{2})\)/,
+]);
+
+/**
+ * 提取电影真实上映年份；禁止把 CCL-PH 等图库的上传日期（contentCreated）误当作上映年。
+ * PHOTOS12-PH 的 YYYY0101 UNO 前缀代表上映年份，仅在说明文字缺少年份时作兜底。
+ */
+export function extractMovieReleaseYear(candidate) {
+  const combined = [text(candidate?.title), text(candidate?.caption), text(candidate?.slug)].filter(Boolean).join('\n');
+  for (const pattern of MOVIE_POSTER_YEAR_PATTERNS) {
+    const match = combined.match(pattern);
+    if (match) return Number(match[1]);
+  }
+  const provider = String(candidate?.provider ?? candidate?.partner?.gcp?.provider_code ?? '');
+  if (provider === 'afpprovider:PHOTOS12-PH' || /\.partners-010-/.test(String(candidate?.id ?? ''))) {
+    const idMatch = String(candidate?.id ?? '').match(/newsml\.afp\.com\.(19\d{2}|20\d{2})0101T000000Z/);
+    if (idMatch) return Number(idMatch[1]);
+  }
+  return null;
+}
+
+/** 根据海报说明和来源区分英文原版、法语版、多语种/国际版与其他语种。 */
+export function classifyMoviePosterLanguage(candidate) {
+  const source = normalizeForComparison([candidate?.title, candidate?.caption]);
+  if (/(?:american movie poster|american poster|affiche americaine|affiche américaine|movie poster usa|film poster usa|british poster|affiche anglaise|english poster)/.test(source)) {
+    return 'english';
+  }
+  if (/(?:french movie poster|french poster|affiche francaise|affiche française|movie poster fr|film poster fr|affiche du film|affiche de film)/.test(source)) {
+    return 'french';
+  }
+  if (/(?:affiche internationale|international poster|japanese poster|affiche japonaise|korean poster|italian poster|affiche italienne|spanish poster|affiche espagnole|german poster|affiche allemande|canadian poster|affiche canadienne)/.test(source)) {
+    return 'multilingual';
+  }
+  const sourceLang = candidate?.sourceMetadata?.posterLanguage;
+  if (MOVIE_POSTER_LANGUAGES.includes(sourceLang)) return sourceLang;
+  return 'other';
+}
+
+/** 按元数据标注影片题材类型，便于多题材默认放行并支持用户按需筛选。 */
+export function classifyMoviePosterContentType(candidate) {
+  const source = normalizeForComparison([candidate?.title, candidate?.caption, candidate?.entityKeywords]);
+  if (/(?:anniversary|re release|rerelease|encore|extended|restored|4k restoration)/.test(source)) return 're-release';
+  if (/(?:documentary|documentaire)/.test(source)) return 'documentary';
+  if (/(?:animation|animated|anime|cartoon|pixar)/.test(source)) return 'animation';
+  if (/(?:now streaming|netflix|disney plus|prime video|apple tv|hulu|paramount plus|max original)/.test(source)) return 'streaming';
+  if (/(?:poster|affiche|directed by|director|film|movie)/.test(source)) return 'theatrical-feature';
+  return 'other';
+}
+
 export const CATEGORY_PROFILES = Object.freeze([
   {
     key: 'animals',
@@ -575,16 +647,50 @@ export const CATEGORY_PROFILES = Object.freeze([
   {
     key: 'movie-poster',
     selectionName: 'AutoFlow_电影海报',
-    criteria: 'caption="movie poster" NOT political NOT election NOT campaign NOT memorial NOT concert NOT stage NOT interview',
-    queryVariants: [
-      'caption="movie poster" NOT political NOT election NOT campaign NOT memorial NOT concert NOT stage NOT interview',
-      'caption="film poster" NOT political NOT election NOT campaign NOT memorial NOT concert NOT stage NOT interview',
-      'caption=(movie AND poster) NOT political NOT election NOT campaign NOT memorial NOT concert NOT stage NOT interview',
-      'caption=(film AND poster) NOT political NOT election NOT campaign NOT memorial NOT concert NOT stage NOT interview',
-      'caption=poster NOT political NOT election NOT campaign NOT memorial NOT concert NOT stage NOT interview',
+    maxPerTitle: 1,
+    maxReleaseAgeYears: 2,
+    sources: MOVIE_POSTER_SOURCES,
+    criteria: 'caption="promotion of the film" AND caption="poster"',
+    queryVariants: MOVIE_POSTER_SOURCES.map((source) => source.criteria),
+    metadataRequiredAny: [
+      'american poster',
+      'american movie poster',
+      'affiche américaine',
+      'british poster',
+      'affiche anglaise',
+      'french poster',
+      'french movie poster',
+      'affiche française',
+      'affiche internationale',
+      'japanese poster',
+      'affiche japonaise',
+      'italian poster',
+      'affiche italienne',
+      'spanish poster',
+      'affiche espagnole',
+      'german poster',
+      'affiche allemande',
+      'canadian poster',
+      'affiche canadienne',
+      'teaser poster',
+      'affiche du film',
+      'affiche de film',
+      'movie poster',
+      'film poster',
+      'promotional poster',
+      'theatrical poster',
+      'poster',
+      'affiche',
     ],
-    metadataRequiredAny: ['movie poster', 'film poster', 'poster', 'promotional poster', 'theatrical poster'],
-    metadataExclusions: ['political', 'election', 'campaign', 'memorial', 'tribute', 'concert', 'stage', 'red carpet', 'interview', 'actor', 'guests', 'attends', 'audience', 'passes by', 'screening', 'forum', 'awards', 'festival', 'cinema', 'director holds'],
+    metadataExclusions: [
+      'political', 'election', 'campaign', 'memorial', 'tribute', 'concert', 'stage',
+      'red carpet', 'interview', 'actor', 'guests', 'attends', 'audience',
+      'passes by', 'pass by', 'walks past', 'walk past', 'watching a movie poster',
+      'displayed in the cinema', 'in a cinema', 'at a cinema', 'in front of a cinema',
+      'ticket kiosks', 'lobby', 'premiere', 'press conference',
+      'screening', 'forum', 'awards', 'festival', 'cinema', 'director holds',
+      'football', 'soccer', 'bundesliga', 'supporters', 'protest', 'demonstration', 'spray-paints',
+    ],
   },
   {
     key: 'celestial-body-wallpaper',
@@ -700,6 +806,7 @@ function sourceMetadata(sourcePlan) {
     sourceId: sourcePlan.sourceId,
     sourceType: sourcePlan.sourceType,
     fieldMode: sourcePlan.fieldMode,
+    ...(sourcePlan.posterLanguage ? { posterLanguage: sourcePlan.posterLanguage } : {}),
     countryCode: sourcePlan.countryCode,
     city: sourcePlan.city,
     creator: sourcePlan.creator,
@@ -751,7 +858,7 @@ export function mapPhotoCandidate(photo, profile, originalIndex, sourcePlan = nu
   const guid = String(photo?.guid ?? '').trim();
   if (!id || !guid) throw new Error('photo id and guid are required');
   const metadata = sourceMetadata(sourcePlan);
-  return {
+  const candidate = {
     id,
     guid,
     title: text(photo?.title),
@@ -763,6 +870,14 @@ export function mapPhotoCandidate(photo, profile, originalIndex, sourcePlan = nu
     metadataCandidate: true,
     ...(metadata ? { sourceMetadata: metadata } : {}),
   };
+  if (profile.key === 'movie-poster') {
+    candidate.moviePosterMetadata = {
+      releaseYear: extractMovieReleaseYear(candidate),
+      posterLanguage: classifyMoviePosterLanguage(candidate),
+      contentType: classifyMoviePosterContentType(candidate),
+    };
+  }
+  return candidate;
 }
 
 function normalizeForComparison(value) {
@@ -796,13 +911,39 @@ function containsTerm(source, term) {
  * 只按已知文字语境预筛候选，降低视觉模型面对明显误召回的比例。
  * 此函数不根据元数据宣称图片属于目标类别；通过的项目仍然只是 metadataCandidate。
  */
-export function assessMetadataCandidate(candidate, profile) {
+export function assessMetadataCandidate(candidate, profile, {
+  nowYear = new Date().getUTCFullYear(),
+  minReleaseYear,
+  posterLanguages,
+  contentTypes,
+} = {}) {
   const source = candidateText(candidate);
   const matches = (profile?.metadataExclusions ?? []).filter((term) => containsTerm(source, term));
   const hasRequiredEvidence = !(profile?.metadataRequiredAny?.length)
     || profile.metadataRequiredAny.some((term) => containsTerm(source, term));
   const reasons = matches.map((term) => `metadata exclusion: ${term}`);
   if (!hasRequiredEvidence) reasons.push('metadata evidence: no category-specific positive term');
+  if (profile?.key === 'movie-poster') {
+    const cutoffYear = Number.isInteger(minReleaseYear)
+      ? minReleaseYear
+      : (Number.isInteger(profile.maxReleaseAgeYears) ? nowYear - profile.maxReleaseAgeYears : null);
+    const releaseYear = candidate?.moviePosterMetadata?.releaseYear ?? extractMovieReleaseYear(candidate);
+    if (cutoffYear !== null && releaseYear !== null && releaseYear < cutoffYear) {
+      reasons.push(`metadata release year: ${releaseYear} is older than ${cutoffYear}`);
+    }
+    if (Array.isArray(posterLanguages) && posterLanguages.length) {
+      const language = candidate?.moviePosterMetadata?.posterLanguage ?? classifyMoviePosterLanguage(candidate);
+      if (!posterLanguages.includes(language)) {
+        reasons.push(`metadata poster language: ${language} not in allowed languages`);
+      }
+    }
+    if (Array.isArray(contentTypes) && contentTypes.length) {
+      const contentType = candidate?.moviePosterMetadata?.contentType ?? classifyMoviePosterContentType(candidate);
+      if (!contentTypes.includes(contentType)) {
+        reasons.push(`metadata content type: ${contentType} not in allowed content types`);
+      }
+    }
+  }
   return {
     keep: reasons.length === 0,
     reasons,

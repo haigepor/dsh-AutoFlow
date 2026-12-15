@@ -17,7 +17,8 @@
       "023786dabcbca8838e26b19014e0b830c7693a76fa6aa01a9aed5422c641ef96"
     ],
     "references/category-search-profiles.md": [
-      "86cc02db132111e6a8e6780cf2fff11286ef7c11ff6a8cc96fb31fcfd3ffd7ca"
+      "86cc02db132111e6a8e6780cf2fff11286ef7c11ff6a8cc96fb31fcfd3ffd7ca",
+      "366c0371b27b31c166523256244c2b4ce097fa579b4d5b7fd54f1f1343ad082e"
     ],
     "references/collection-contract.md": [
       "58443ae152a7e9f1d183a2d3e9890dbb9986443011f075b7dce39f2701e6b9de",
@@ -34,11 +35,13 @@
     ],
     "references/category-rubric.md": [
       "81e147e5647815d8e39c1557e9a1b2a57edd487178e45b89cbfc885643c6d97a",
-      "d6bb1905ab1ef8b7a9c82267efac59b744ee86c9cd8f9dbd609fc5eed573273e"
+      "d6bb1905ab1ef8b7a9c82267efac59b744ee86c9cd8f9dbd609fc5eed573273e",
+      "d9e2a78971164ca7cf124803857144137b2982d9729da3ea7387a852c32a5a38"
     ],
     "references/vision-contract.md": [
       "7b0550b34817d0ed429026852a7cc4fe4a200fffb5efca77003e2f3ebca2a277",
-      "043fdc050798cbc814cb5967e2c2a92e2abe1feb6a53857af5753f5ee6ce2c79"
+      "043fdc050798cbc814cb5967e2c2a92e2abe1feb6a53857af5753f5ee6ce2c79",
+      "d1b893c6e4fa7a82cb0e69640221f512a66408beaab7dc831c5279bdafb6cac6"
     ]
   },
   "afp-curation-animals": {
@@ -70,6 +73,14 @@
     "references/iteration-protocol.md": [
       "400aec2cc9f2f488a26cd8e343be866324fd28b1e6553e2a17ec56dc9da5a7bb",
       "89ece19a0aa40bf03327e2ae475bcbd28359fed27ab435271e53cae1aba49ea2"
+    ]
+  },
+  "afp-curation-movie-poster": {
+    "SKILL.md": [
+      "05390eacedee171605a65de45399cad5b7ace4ab8c141d7300e8cfe573c53bfc"
+    ],
+    "references/movie-poster-rubric.md": [
+      "0b63da71e0e59f819a3afab456844f7645bd2a6914cddfadafc91f7687e9f722"
     ]
   }
 }

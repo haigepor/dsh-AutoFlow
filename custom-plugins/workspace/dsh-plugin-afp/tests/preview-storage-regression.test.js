@@ -72,7 +72,8 @@ test('Windows checkpoint replacement waits for a short-lived reader without dele
     const noRetry = new Store(home, join(home, 'profile'), config.maxStateBytes, resolveConfig({ stateWriteRetryCount: 0 }))
     await assert.rejects(noRetry.saveRun(run), error => error.code === 'EPERM' || error.code === 'EACCES')
     assert.equal((await store.readRun(run.id)).stage, undefined)
-    release = setTimeout(() => child.stdin.end('\n'), 100)
+    // Hold the handle past eight fixed 50 ms waits; Windows backoff must still recover.
+    release = setTimeout(() => child.stdin.end('\n'), 750)
     await store.saveRun(run)
     assert.equal((await store.readRun(run.id)).stage, 'preview')
     assert.equal(JSON.parse(await readFile(file, 'utf8')).id, run.id)

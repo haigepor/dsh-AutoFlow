@@ -15,3 +15,5 @@
     batchSize: 30
     maxBatches: 10
     concurrency: 3
+    maxConcurrentRefreshRuns: 3
+    dailyCollectionCache: true

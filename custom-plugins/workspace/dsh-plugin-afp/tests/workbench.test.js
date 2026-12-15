@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createAfpClientStore } from '../src/client/afp-client-store.js'
 import { AfpService } from '../src/host/afp-service.js'
 import { Store } from '../src/host/afp-state-store.js'
 import { resolveConfig } from '../config-schema.js'
@@ -344,6 +345,29 @@ test('preview proxy recognizes raster octet streams and emits only a safe blocke
   const denied = await service.previewResponse(request())
   assert.equal(denied.status, 502)
   assert.deepEqual(await denied.json(), { code: 'preview-host-blocked', host: 'cdn.example.test', retryable: false })
+})
+
+test('changes reads approved photos from running reports within the configured Host page size', async t => {
+  const { service, store, config } = await fixture(t)
+  const run = await store.createRun(['food'], config)
+  run.status = 'running'
+  const candidates = ['one', 'two', 'three', 'pending'].map(id => ({ ...image, id }))
+  run.pending = { category: 'food', candidates }
+  run.decisions = candidates.slice(0, 3).map(({ id }) => ({ id, category: 'food', keep: true, confidence: .95 }))
+  await store.saveRun(run)
+  const client = createAfpClientStore({}, {
+    baseURI: 'https://local/',
+    fetchImpl: (url, init) => service.workbenchDataResponse(new Request(url, init)),
+  })
+  t.after(() => client.dispose())
+  const signal = new AbortController().signal
+  const first = await client.readKeptPage(run.id, 0, signal)
+  assert.equal(first.total, 3)
+  assert.equal(first.hasMore, true)
+  assert.deepEqual(first.items.map(row => row.id), ['one', 'two'])
+  const next = await client.readKeptPage(run.id, first.items.length, signal)
+  assert.equal(next.hasMore, false)
+  assert.deepEqual(next.items.map(row => row.id), ['three'])
 })
 
 test('run item report distinguishes rejected, request-failed and pending candidates', async t => {

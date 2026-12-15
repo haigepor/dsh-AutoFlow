@@ -14,7 +14,7 @@ const defaults = Object.freeze({
   mediaEndpoint: 'https://afp-apicore-prod.afp.com/objects/api/medias', previewCdnHosts: [], previewAutoCdnHosts: true,
   targetPerCategory: 100, batchSize: 30, pageSize: 60, maxSelectionPhotos: 1000, maxPages: 3, maxBatches: 10,
   concurrency: 3, threshold: 0.8, requestTimeoutMs: 180000, readRetries: 2,
-  collectionConcurrency: 8, searchConcurrency: 3, maxSearchRequests: 30,
+  maxConcurrentRefreshRuns: 3, dailyCollectionCache: true, collectionConcurrency: 8, searchConcurrency: 3, maxSearchRequests: 30,
   preparationTimeoutMs: 600000, dedupSnapshotTtlMs: 600000, dedupReadMode: 'full', maxPhotoAttempts: 3, minimumReviewedPerCategory: 0,
   tokenRefreshMarginSeconds: 300, tokenValidationTtlMs: 60000, planTtlMs: 600000, outputLimitBytes: 16000,
   maxStateBytes: 67108864, maxPreviewBytes: 12582912, maxResponseBytes: 4194304, maxRedirects: 3,
@@ -29,7 +29,7 @@ const ranges = {
   debugMaxBytes: [65536, 4194304], debugMaxEvents: [10, 10000], debugMaxRuns: [1, 200], debugRetentionDays: [1, 30], debugFlushIntervalMs: [250, 10000],
   targetPerCategory: [1, 1000], batchSize: [1, 500], pageSize: [1, 120], maxSelectionPhotos: [1, 1000], maxPages: [1, 10],
   maxBatches: [1, 100], concurrency: [1, 16], requestTimeoutMs: [1000, 600000], readRetries: [0, 5],
-  collectionConcurrency: [1, 16], searchConcurrency: [1, 16], maxSearchRequests: [1, 1000],
+  maxConcurrentRefreshRuns: [1, 8], collectionConcurrency: [1, 16], searchConcurrency: [1, 16], maxSearchRequests: [1, 1000],
   preparationTimeoutMs: [1000, 3600000], dedupSnapshotTtlMs: [0, 3600000], maxPhotoAttempts: [1, 5], minimumReviewedPerCategory: [0, 1000],
   tokenRefreshMarginSeconds: [0, 3600], tokenValidationTtlMs: [0, 3600000], planTtlMs: [1000, 3600000], outputLimitBytes: [1024, 1000000],
   maxStateBytes: [1048576, 268435456], maxPreviewBytes: [1024, 52428800],
@@ -46,6 +46,7 @@ export function resolveConfig(input = {}) {
   for (const key of Object.keys(input)) if (!Object.hasOwn(defaults, key)) throw new Error(`Unknown AFP config field: ${key}`)
   const config = { ...defaults, ...input }
   if (typeof config.allowWrites !== 'boolean') throw new Error('allowWrites must be boolean')
+  if (typeof config.dailyCollectionCache !== 'boolean') throw new Error('dailyCollectionCache must be boolean')
   if (typeof config.debugEnabled !== 'boolean') throw new Error('debugEnabled must be boolean')
   if (typeof config.autoRefreshToken !== 'boolean') throw new Error('autoRefreshToken must be boolean')
   if (typeof config.previewAutoCdnHosts !== 'boolean') throw new Error('previewAutoCdnHosts must be boolean')

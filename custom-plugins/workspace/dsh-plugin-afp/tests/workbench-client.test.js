@@ -190,6 +190,36 @@ test('report filters retain the summary and cached pages while stale requests an
   h.reply(4, all); await previous
 })
 
+test('a running report keeps loaded pages after refresh and stops a stalled next page', async t => {
+  const h = harness()
+  t.after(() => h.store.dispose())
+  const run = { runId: 'active', status: 'running', categories: [{ category: 'food', reviewed: 3, kept: 3 }] }
+  const first = { run, offset: 0, items: [{ id: 'one' }, { id: 'two' }], hasMore: true }
+  const next = { run, offset: 2, items: [{ id: 'three' }], hasMore: true }
+  const initial = h.store.openRun(run.runId)
+  h.reply(0, first)
+  await initial
+  const more = h.store.openRun(run.runId, { more: true })
+  assert.equal(await h.store.openRun(run.runId, { more: true }), false)
+  assert.equal(h.calls[1].args.offset, 2)
+  h.reply(1, next)
+  await more
+  const refresh = h.store.openRun(run.runId)
+  h.reply(2, first)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(h.calls[3].args.offset, 2)
+  h.reply(3, next)
+  await refresh
+  const stalled = h.store.openRun(run.runId, { more: true })
+  assert.equal(h.calls[4].args.offset, 3)
+  h.reply(4, { ...next, offset: 3, items: [] })
+  assert.equal(await stalled, false)
+  const region = h.store.getSnapshot().regions.run
+  assert.deepEqual(region.data.items.map(item => item.id), ['one', 'two', 'three'])
+  assert.equal(region.loadMode, 'more')
+  assert.ok(region.error)
+})
+
 test('browse download selection keeps the prior destination until the Host adopts a directory', async () => {
   const fixture = harness()
   fixture.store.set({ downloadDirectory: { directoryId: 'prior', label: 'Prior' } })

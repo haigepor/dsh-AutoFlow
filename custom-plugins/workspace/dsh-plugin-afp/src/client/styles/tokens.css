@@ -1,0 +1,192 @@
+/* AFP HeroUI scoped tokens aligned with SettingsPage.module.css and ui-theme.
+ * Inherits --dsh-settings-* when mounted inside Settings, and resolves to --dsw-* otherwise.
+ */
+
+/* Host frame integration */
+.afp-page-frame {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  container: afp-frame / inline-size;
+}
+
+[data-slot='main'] > .afp-page-frame {
+  padding-top: var(--dsh-frame-content-top-gap, 8px);
+  background: var(--dsw-specific-sidebar-fill);
+}
+
+[data-slot='main'] > .afp-page-frame > .afp-workbench {
+  border-radius: var(--dsw-radius-lg) 0 0 0;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  border-left: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+[data-settings-section='afp-workbench'] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+[data-settings-section='afp-workbench'] > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  max-width: none;
+}
+
+[data-settings-section='afp-workbench'] > div > footer {
+  display: none;
+}
+
+/* Shared HeroUI token scope for workbench root and body-portaled modals/menus */
+.afp-workbench,
+.afp-hero-modal,
+.afp-dialog,
+.afp-wb-download-modal,
+.afp-wb-search-suggestions,
+.afp-menu {
+  --afp-canvas: var(--dsh-settings-canvas, var(--dsw-specific-conversation-fill));
+  --afp-rail: var(--dsh-settings-rail, var(--dsw-specific-sidebar-fill));
+  --afp-nav-selected: var(--dsh-settings-nav-selected, var(--dsw-specific-sidebar-nav-item-active-accent));
+  --afp-surface: var(--dsh-settings-surface, var(--dsw-alias-bg-layer-1));
+  --afp-surface-hover: var(--dsh-settings-surface-hover, var(--dsw-alias-interactive-bg-hover-solid));
+  --afp-tray: var(--dsh-settings-tray, var(--dsw-alias-bg-layer-2));
+  --afp-control: var(--dsh-settings-control, var(--dsw-alias-bg-module-platform));
+  --afp-control-hover: var(--dsh-settings-control-hover, var(--dsw-alias-button-ghost-active-hover));
+  --afp-segment: var(--dsh-settings-segment, var(--dsw-alias-button-elevated-fill));
+  --afp-inset: var(--dsh-settings-inset, var(--dsw-specific-input-major));
+  --afp-card-border: var(--dsh-settings-card-border, var(--dsw-alias-border-l2));
+  --afp-hairline: var(--dsh-settings-hairline, var(--dsw-alias-border-l2));
+  --afp-accent: var(--dsh-settings-accent, var(--dsw-alias-state-business-primary));
+  --afp-accent-soft: var(--dsh-settings-accent-soft, color-mix(in oklab, var(--dsw-alias-state-business-primary) 14%, transparent));
+  --afp-accent-soft-fg: var(--dsh-settings-accent-soft-fg, var(--dsw-alias-link));
+  --afp-r-tray: var(--dsh-settings-r-tray, var(--dsw-radius-xl));
+  --afp-r-card: var(--dsh-settings-r-card, var(--dsw-radius-lg));
+  --afp-r-control: var(--dsh-settings-r-control, var(--dsw-radius-md));
+  --afp-r-pill: var(--dsh-settings-r-pill, var(--dsh-radius-pill, 9999px));
+  --afp-focus-ring: 0 0 0 2px color-mix(in oklab, var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)) 45%, transparent);
+
+  /* Drive ui-primitives Button & Input into borderless filled HeroUI settings style */
+  --dsh-button-fill: var(--afp-control);
+  --dsh-button-hover-fill: var(--afp-control-hover);
+  --dsh-button-outline-shadow: none;
+  --dsh-input-radius: var(--afp-r-control);
+  --dsh-input-border-width: 0;
+  --dsh-input-fill: var(--afp-control);
+  --dsh-input-focus-shadow: var(--afp-focus-ring);
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+.afp-workbench {
+  --afp-sidebar: 216px;
+  --afp-gutter: clamp(24px, 3vw, 40px);
+  --afp-doc-max-width: var(--dsh-settings-content-max-width, 980px);
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--afp-canvas);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+  font-size: 13px;
+  line-height: 20px;
+  container-type: inline-size;
+}
+
+.afp-workbench *,
+.afp-workbench *::before,
+.afp-workbench *::after {
+  box-sizing: border-box;
+}
+
+.afp-workbench [hidden] {
+  display: none !important;
+}
+
+:where(.afp-workbench) h1,
+:where(.afp-workbench) h2,
+:where(.afp-workbench) h3,
+:where(.afp-workbench) h4,
+:where(.afp-workbench) p,
+:where(.afp-workbench) dl,
+:where(.afp-workbench) dd {
+  margin: 0;
+}
+
+:where(.afp-workbench) h2 {
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 26px;
+  letter-spacing: -0.02em;
+}
+
+:where(.afp-workbench) h3 {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+:where(.afp-workbench) h4 {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+:where(.afp-workbench) p,
+:where(.afp-workbench) small,
+.afp-muted {
+  color: var(--dsw-alias-label-secondary);
+}
+
+:where(.afp-workbench) small {
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.afp-workbench button,
+.afp-workbench input,
+.afp-workbench select,
+.afp-workbench textarea {
+  font-family: inherit;
+}
+
+/* Harmonize ui-primitives Input (14px default) with the 13px workbench scale */
+.afp-workbench input {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.afp-workbench button {
+  max-width: 100%;
+}
+
+.afp-workbench button > svg {
+  flex-shrink: 0;
+}
+
+.afp-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

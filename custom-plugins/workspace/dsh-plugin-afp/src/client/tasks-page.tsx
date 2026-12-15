@@ -1,8 +1,10 @@
 /** @jsxRuntime classic */
 /** @jsx React.createElement */
 /** @jsxFrag React.Fragment */
-/** Visual screening tasks, collapsible run strip, report review and resizable history inspector aligned with Visual Curator. */
+/** Visual screening tasks, HeroUI tray launcher, capsule decision tabs, history inspector and Hero modals. */
+import { formatTaskProgress } from './afp-task-progress.js'
 import { createDiagnosticsPanel } from './afp-diagnostics-panel.js'
+import { createHeroModal } from './hero-modal.tsx'
 import { createSelectField } from './select-field.tsx'
 import { createInspectorPane, createInspectorWidthHook } from './inspector-pane.tsx'
 import type { AfpGalleryComponents } from './gallery.tsx'
@@ -24,10 +26,10 @@ export function createCategoryChoices(
   store: AfpStore,
 ) {
   const { Checkbox, Button, Tooltip } = ui
-  return function CategoryChoices({ state, disabled }: { state: AfpState; disabled?: boolean }) {
+  return function CategoryChoices({ state, disabled, available }: { state: AfpState; disabled?: boolean; available?: string[] | undefined }) {
     const bindings = state.regions.collections.data?.bindings ?? []
     return <div className="afp-category-pills">
-      {AFP_CATEGORIES.map((category: AfpCategory) => {
+      {AFP_CATEGORIES.filter(category => !available || available.includes(category)).map((category: AfpCategory) => {
         const checked = state.selected.includes(category)
         const binding = bindings.find(item => item.category === category)
         const label = binding?.name ? `${t(category)} · ${binding.name}` : t(category)
@@ -41,7 +43,7 @@ export function createCategoryChoices(
           onClick={event => { event.stopPropagation(); void store.openBinding(category) }}>
           {ui.IconEditOutlineRegular ? <ui.IconEditOutlineRegular size={12} /> : t('editBinding')}
         </Button>
-        return <div key={category} className="afp-category-chip" data-checked={checked || undefined}>
+        return <div key={category} className="afp-category-chip" data-checked={checked || undefined} data-disabled={Boolean(disabled) || undefined}>
           <Checkbox
             checked={checked}
             disabled={Boolean(disabled)}
@@ -68,7 +70,8 @@ export function createTasksFeature(
   store: AfpStore,
   gallery: AfpGalleryComponents,
 ) {
-  const { Button, Checkbox, Input, Menu, Modal, SegmentedTabs, StateDot, Tag } = ui
+  const { Button, Checkbox, Input, Menu, SegmentedTabs, StateDot, Tag } = ui
+  const HeroModal = createHeroModal(React, ui)
   const SelectField = createSelectField(React, ui)
   const InspectorPane = createInspectorPane(React, ui)
   const useInspectorWidth = createInspectorWidthHook(React)
@@ -84,7 +87,7 @@ export function createTasksFeature(
     const existing = (state.regions.collections.data?.bindings ?? []).find(item => item.category === category)
     const [collectionId, setCollectionId] = React.useState('')
     React.useEffect(() => { setCollectionId(existing?.id ?? '') }, [category, existing?.id])
-    if (!category || !Modal) return null
+    if (!category) return null
 
     const region = state.regions.collections
     const collections = (region.data?.items ?? []).filter(item => item.name?.trim() && !item.readOnly)
@@ -92,12 +95,15 @@ export function createTasksFeature(
     const saveDisabled = state.bindingBusy || region.loading || !selected || Boolean(region.error)
     const close = () => { if (!state.bindingBusy) store.set({ bindingCategory: '', bindingError: '' }) }
 
-    return <Modal
+    return <HeroModal
       open
       title={`${t('categoryBinding')} · ${t(category)}`}
+      description={t('bindingHint')}
       closeLabel={t('close')}
+      closeDisabled={state.bindingBusy}
+      icon={ui.IconFolderCloseRegular ? <ui.IconFolderCloseRegular size={20} /> : undefined}
       onClose={close}
-      className="afp-dialog afp-binding-modal"
+      className="afp-binding-modal"
       footer={<div className="afp-dialog-footer">
         {existing ? <Button
           variant="outline"
@@ -116,11 +122,10 @@ export function createTasksFeature(
         </Button>
       </div>}>
       <div className="afp-stack">
-        <p className="afp-muted">{t('bindingHint')}</p>
         {region.loading ? <div className="afp-empty afp-empty-compact" role="status" aria-label={t('loading')}><StateDot state="ongoing" /></div> : null}
         {region.error ? <div className="afp-notice afp-row" role="alert">
           <span>{t('regionReadFailed')}</span>
-          <Button variant="ghost" size="sm" onClick={() => { void store.loadCollections() }}>{t('retry')}</Button>
+          <Button variant="ghost" size="sm" className="afp-pill-btn" onClick={() => { void store.loadCollections() }}>{t('retry')}</Button>
         </div> : null}
         {!region.loading && !region.error ? <div className="afp-field">
           <span>{t('chooseCollection')}</span>
@@ -137,7 +142,7 @@ export function createTasksFeature(
         </div> : null}
         {state.bindingError ? <p className="afp-notice" role="alert">{t('bindingSaveFailed')}</p> : null}
       </div>
-    </Modal>
+    </HeroModal>
   }
 
   function LiveTasks({ state }: { state: AfpState }) {
@@ -146,13 +151,11 @@ export function createTasksFeature(
     const downloads = state.status?.downloads ?? []
     const activeTaskIds = new Set(tasks.map(task => task.taskId))
     const tabsId = React.useId()
-
     const panelId = `${tabsId}-panel`
 
     return <section className="afp-activity-panel" aria-label={t('taskActivity')}>
       <SegmentedTabs
         className="afp-activity-tabs"
-        variant="underline"
         size="sm"
         label={t('taskActivity')}
         value={section}
@@ -169,9 +172,9 @@ export function createTasksFeature(
             <div className="afp-live-copy">
               <strong>{task.feature ? t(`feature_${task.feature}`) || task.feature : t('liveTasks')}</strong>
               {task.runId ? <p>{t('runId')}: <code>{task.runId}</code></p> : null}
-              {task.progress ? <p>{task.progress}</p> : null}
+              {task.progress ? <p>{formatTaskProgress(task.progress, t) || t('liveTasks')}</p> : null}
             </div>
-            <Button variant="outline" size="sm" disabled={state.busy} onClick={() => { void store.invoke('cancel', { taskId: task.taskId }) }}>{t('cancel')}</Button>
+            <Button variant="outline" size="sm" className="afp-pill-btn" disabled={state.busy} onClick={() => { void store.invoke('cancel', { taskId: task.taskId }) }}>{t('cancel')}</Button>
           </article>)}
         </div> : null}
 
@@ -204,7 +207,7 @@ export function createTasksFeature(
                     : item.errorCode === 'host-stopped' ? <span className="afp-muted">{t('hostStopped')}</span> : null}
                 </p>)}
               </div>
-              {record.taskId && activeTaskIds.has(record.taskId) ? <Button variant="ghost" size="sm" disabled={state.busy} onClick={() => { void store.cancelDownload(record.taskId!) }}>{t('cancel')}</Button> : null}
+              {record.taskId && activeTaskIds.has(record.taskId) ? <Button variant="ghost" size="sm" className="afp-pill-btn" disabled={state.busy} onClick={() => { void store.cancelDownload(record.taskId!) }}>{t('cancel')}</Button> : null}
             </details>
           })}
         </div> : null}
@@ -221,7 +224,7 @@ export function createTasksFeature(
     state,
     onOpenAccount,
     onOpenChanges,
-    onOpenActivity,
+    onOpenActivity: _onOpenActivity,
   }: {
     state: AfpState
     onOpenAccount: () => void
@@ -326,6 +329,7 @@ export function createTasksFeature(
       {runs.length > 0 ? <Button
         size="sm"
         variant="ghost"
+        className="afp-pill-btn"
         disabled={state.busy || manualReload}
         onClick={() => {
           setBatchManageMode(current => {
@@ -368,14 +372,12 @@ export function createTasksFeature(
           tabIndex={-1}
           onScroll={event => setShowTop(event.currentTarget.scrollTop > event.currentTarget.clientHeight / 2)}>
           <header className="afp-topbar">
-            <div className="afp-heading"><h2>{t('tab_tasks')}</h2></div>
+            <div className="afp-topbar-title">
+              <h2>{t('tab_tasks')}</h2>
+              {runningTasksCount > 0 ? <Tag tone="info">{runningTasksCount} {t('running')}</Tag> : null}
+            </div>
             <div className="afp-topbar-actions">
-              <Button size="sm" variant="ghost" onClick={onOpenActivity}>
-                {ui.IconDownloadOutlineRegular ? <ui.IconDownloadOutlineRegular size={14} /> : null}
-                {t('taskActivity')}
-                {runningTasksCount > 0 ? <span className="afp-count">{runningTasksCount}</span> : null}
-              </Button>
-              {state.status?.features?.includes('write') ? <Button size="sm" variant="ghost" onClick={onOpenChanges}>
+              {state.status?.features?.includes('write') ? <Button size="sm" variant="ghost" className="afp-pill-btn" onClick={onOpenChanges}>
                 {ui.IconFolderOpenOutlineRegular ? <ui.IconFolderOpenOutlineRegular size={14} /> : null}
                 {t('previewWrite')}
               </Button> : null}
@@ -398,7 +400,7 @@ export function createTasksFeature(
           {!ready ? <div className="afp-callout">
             {ui.IconSettingsOutlineRegular ? <ui.IconSettingsOutlineRegular size={16} aria-hidden="true" /> : null}
             <p>{t('refreshPrerequisite')}</p>
-            <Button variant="outline" size="sm" onClick={onOpenAccount}>{t('openAccountSettings')}</Button>
+            <Button variant="outline" size="sm" className="afp-pill-btn" onClick={onOpenAccount}>{t('openAccountSettings')}</Button>
           </div> : null}
 
           <form className="afp-command" onSubmit={submitRefresh}>
@@ -407,12 +409,12 @@ export function createTasksFeature(
                 <CategoryChoices state={state} disabled={!ready || state.busy} />
               </div>
               <Button
-                className="afp-command-submit"
+                className="afp-command-submit afp-pill-btn"
                 variant="primary"
                 type="submit"
                 aria-busy={state.busy}
                 disabled={!ready || state.busy || !state.selected.length || !validNumbers}>
-                {state.busy ? <StateDot state="ongoing" size={14} /> : ui.IconSearchOutlineRegular ? <ui.IconSearchOutlineRegular size={16} /> : null}
+                {state.busy ? <StateDot state="ongoing" size={14} /> : ui.IconSearchOutlineRegular ? <ui.IconSearchOutlineRegular size={15} /> : null}
                 {t('startRefresh')}
               </Button>
             </div>
@@ -480,7 +482,7 @@ export function createTasksFeature(
                 size="sm"
                 disabled={!activeRefresh || !resumeDraft.trim() || state.busy}
                 onClick={() => { void store.invoke('refresh', { runId: resumeDraft.trim() }) }}>
-                {t('resumeRun')}
+                {t('resume')}
               </Button>
             </div> : null}
           </form>
@@ -490,7 +492,7 @@ export function createTasksFeature(
               <div className="afp-run-meta">
                 <StateDot state={RUN_DOT_STATES[runSummary.status] ?? 'idle'} />
                 <span className="afp-run-status">{t(`runStatus_${runSummary.status}`)}</span>
-                {summaryTotals ? <span className="afp-target-progress" role="status">{t('filter_kept')} {summaryTotals.kept}/{summaryTotals.target}</span> : null}
+                {summaryTotals ? <Tag tone="success">{t('filter_kept')} {summaryTotals.kept}/{summaryTotals.target}</Tag> : null}
                 <span className="afp-run-sep" aria-hidden="true">·</span>
                 <span className="afp-run-skill" title={runSummary.categories.map(row => t(row.category)).join('、')}>
                   {runSummary.categories.map(row => t(row.category)).join('、')}
@@ -503,7 +505,7 @@ export function createTasksFeature(
                   <Button size="sm" variant="ghost" disabled={state.busy} onClick={() => store.clearSelection()}>{t('clearSelection')}</Button>
                   <Button size="sm" variant="primary" disabled={!canAddFavorites} onClick={() => store.openAddFavorites()}>{t('addFavorites')}</Button>
                 </div> : null}
-                <Button size="sm" variant="ghost" onClick={() => setDiagnosticsOpen(true)}>{t('diagnosticsTitle')}</Button>
+                <Button size="sm" variant="ghost" className="afp-pill-btn" onClick={() => setDiagnosticsOpen(true)}>{t('diagnosticsTitle')}</Button>
                 {Menu ? <Menu
                   portal
                   align="end"
@@ -581,13 +583,9 @@ export function createTasksFeature(
           </section> : null}
 
           {state.runId && reportRegion.data ? <section className="afp-stack afp-results" aria-label={t('resultsHeading')}>
-            <div className="afp-gallery-bar">
-              <h3>{t('resultsHeading')}</h3>
-            </div>
             <div className="afp-filter-bar">
               <SegmentedTabs
                 className="afp-status-tabs"
-                variant="underline"
                 size="sm"
                 label={t('decisionFilter')}
                 value={state.reportFilter}
@@ -615,7 +613,7 @@ export function createTasksFeature(
 
             {reportRegion.error ? <div role="alert" className="afp-notice afp-row">
               <span>{t('regionReadFailed')}</span>
-              <Button variant="ghost" size="sm" onClick={() => { void store.openRun(state.runId, { category: state.reportCategory, decision: state.reportFilter }) }}>{t('retry')}</Button>
+              <Button variant="ghost" size="sm" className="afp-pill-btn" onClick={() => { void store.openRun(state.runId, { category: state.reportCategory, decision: state.reportFilter }) }}>{t('retry')}</Button>
             </div> : null}
 
             <div id={resultsPanelId} role="tabpanel" aria-labelledby={`${statusTabsId}-${state.reportFilter}`} aria-busy={reportRegion.loading}>
@@ -643,7 +641,7 @@ export function createTasksFeature(
             {reportRegion.loading ? <div className="afp-empty" role="status" aria-label={t('loading')}><StateDot state="ongoing" /></div>
               : <div className="afp-notice afp-row" role="alert">
                 <span>{t('regionReadFailed')}</span>
-                <Button variant="ghost" size="sm" onClick={() => { void store.openRun(state.runId, { category: state.reportCategory, decision: state.reportFilter }) }}>{t('retry')}</Button>
+                <Button variant="ghost" size="sm" className="afp-pill-btn" onClick={() => { void store.openRun(state.runId, { category: state.reportCategory, decision: state.reportFilter }) }}>{t('retry')}</Button>
               </div>}
           </section> : <div className="afp-empty">
             <span className="afp-empty-icon" aria-hidden="true">{ui.IconFlatListOutlineRegular ? <ui.IconFlatListOutlineRegular size={20} /> : null}</span>
@@ -688,16 +686,16 @@ export function createTasksFeature(
         /> : <div className="afp-stack">
           {runsRegion.error ? <div className="afp-notice afp-row" role="alert">
             <span>{t('regionReadFailed')}</span>
-            <Button variant="ghost" size="sm" onClick={() => { void store.loadHistory('runs') }}>{t('retry')}</Button>
+            <Button variant="ghost" size="sm" className="afp-pill-btn" onClick={() => { void store.loadHistory('runs') }}>{t('retry')}</Button>
           </div> : null}
           {batchManageMode ? <div className="afp-session-batch-bar" role="status">
-            <Button size="sm" variant="ghost" disabled={state.busy || !runs.length} onClick={() => {
+            <Button size="sm" variant="ghost" className="afp-pill-btn" disabled={state.busy || !runs.length} onClick={() => {
               if (selectedRuns.length === runs.length) store.set({ selectedRuns: [] })
               else store.selectLoadedRuns()
             }}>{t(selectedRuns.length === runs.length ? 'clearReportSelection' : 'selectLoadedReports')}</Button>
             <div className="afp-row">
-              {selectedRuns.some(canPauseRun) ? <Button size="sm" variant="outline" disabled={state.busy} onClick={() => requestRunAction('pause-run', selectedRuns)}>{t('pauseReport')}</Button> : null}
-              <Button size="sm" variant="outline" disabled={state.busy || !selectedRuns.some(canDeleteRun)} onClick={() => requestRunAction('delete-run', selectedRuns)}>{t('deleteReport')}</Button>
+              {selectedRuns.some(canPauseRun) ? <Button size="sm" variant="outline" className="afp-pill-btn" disabled={state.busy} onClick={() => requestRunAction('pause-run', selectedRuns)}>{t('pauseReport')}</Button> : null}
+              <Button size="sm" variant="outline" className="afp-pill-btn" disabled={state.busy || !selectedRuns.some(canDeleteRun)} onClick={() => requestRunAction('delete-run', selectedRuns)}>{t('deleteReport')}</Button>
             </div>
           </div> : null}
           {state.runActionResult ? <p className="afp-muted" role="status">
@@ -706,7 +704,10 @@ export function createTasksFeature(
               .replace('{failed}', String(state.runActionResult.outcomes.filter(row => !row.ok).length))}
           </p> : null}
           {!runs.length && runsRegion.loading ? <div className="afp-empty afp-empty-compact" role="status" aria-label={t('loading')}><StateDot state="ongoing" /></div> : null}
-          {!runs.length && !runsRegion.loading && !runsRegion.error ? <div className="afp-session-empty"><p>{t('noRunHistory')}</p></div> : null}
+          {!runs.length && !runsRegion.loading && !runsRegion.error ? <div className="afp-session-empty">
+            <span className="afp-empty-icon" aria-hidden="true">{ui.IconFlatListOutlineRegular ? <ui.IconFlatListOutlineRegular size={18} /> : null}</span>
+            <p>{t('noRunHistory')}</p>
+          </div> : null}
           {runs.length > 0 ? <ul className="afp-session-list" aria-label={t('runHistory')} aria-busy={manualReload}>
             {runs.map(item => {
               const isSelected = selectedRuns.includes(item.id)
@@ -768,34 +769,38 @@ export function createTasksFeature(
               </li>
             })}
           </ul> : null}
-          {runsRegion.data?.hasMore ? <Button variant="outline" size="sm" disabled={runsRegion.loading} onClick={() => { void store.loadHistory('runs', { more: true }) }}>{t('loadMore')}</Button> : null}
+          {runsRegion.data?.hasMore ? <Button variant="outline" size="sm" className="afp-pill-btn" disabled={runsRegion.loading} onClick={() => { void store.loadHistory('runs', { more: true }) }}>{t('loadMore')}</Button> : null}
         </div>}
       </InspectorPane>
 
-      {state.runAction && Modal ? <Modal
-        open
-        title={t(state.runAction.operation === 'pause-run' ? 'pauseReport' : 'deleteReport')}
+      <HeroModal
+        open={Boolean(state.runAction)}
+        title={state.runAction ? t(state.runAction.operation === 'pause-run' ? 'pauseReport' : 'deleteReport') : ''}
         closeLabel={t('close')}
+        closeDisabled={state.busy}
+        icon={ui.IconFlatListOutlineRegular ? <ui.IconFlatListOutlineRegular size={20} /> : undefined}
         onClose={() => { if (!state.busy) store.set({ runAction: null }) }}
-        className="afp-dialog"
-        footer={<div className="afp-dialog-footer">
+        className="afp-run-action-modal"
+        footer={state.runAction ? <div className="afp-dialog-footer">
           <Button variant="outline" disabled={state.busy} onClick={() => store.set({ runAction: null })}>{t('cancel')}</Button>
           <Button variant="primary" disabled={state.busy} onClick={() => { void store.manageRuns(state.runAction!.operation, state.runAction!.ids) }}>{t('confirmLocalAction')}</Button>
-        </div>}>
-        <div className="afp-stack">
+        </div> : undefined}>
+        {state.runAction ? <div className="afp-stack">
           <p>{t(state.runAction.operation === 'pause-run' ? 'pauseReportsHint' : 'deleteReportsHint').replace('{count}', String(state.runAction.ids.length))}</p>
           {state.runAction.skipped ? <p className="afp-muted">{t('reportsSkipped').replace('{count}', String(state.runAction.skipped))}</p> : null}
-        </div>
-      </Modal> : null}
+        </div> : null}
+      </HeroModal>
 
-      {diagnosticsOpen && state.runId && Modal ? <Modal
-        open
+      <HeroModal
+        open={Boolean(diagnosticsOpen && state.runId)}
         title={t('diagnosticsTitle')}
+        description={state.runId ? `${t('diagnosticsRun')}: ${state.runId}` : undefined}
         closeLabel={t('close')}
+        icon={ui.IconCodeOutlineRegular ? <ui.IconCodeOutlineRegular size={20} /> : undefined}
         onClose={() => setDiagnosticsOpen(false)}
-        className="afp-dialog afp-diagnostics-modal">
-        <DiagnosticsPanel runId={state.runId} initiallyOpen standalone />
-      </Modal> : null}
+        className="afp-diagnostics-modal">
+        {state.runId ? <DiagnosticsPanel runId={state.runId} initiallyOpen standalone /> : null}
+      </HeroModal>
     </div>
   }
 

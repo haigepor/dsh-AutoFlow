@@ -15,6 +15,15 @@ export function chooseCategories(input = categories) {
   return [...new Set(input)]
 }
 
+/** Metadata governing reuse of a single named collection.
+ * @param {object} selection AFP directory row.
+ * @returns {string} Stable member revision and visibility fields.
+ */
+export function collectionFingerprint(selection) {
+  return JSON.stringify([selection.id, selection.name, selection.docsCount ?? selection.count ?? null, selection.lastContentUpdate ?? null,
+    selection.updatedAt ?? selection.modifiedAt ?? null, selection.isPrivate ?? null, selection.type ?? null])
+}
+
 /** Read every named collection before visual work, revalidating the directory on every call.
  * @param {object} client Authenticated collection reader.
  * @param {AbortSignal} signal Preparation lifetime.
@@ -25,11 +34,12 @@ export function chooseCategories(input = categories) {
  * @returns {Promise<Set<string>>} Global membership; failures retain checkpoints and stop visual work.
  */
 export async function reservedIds(client, signal, { concurrency = resolveConfig().collectionConcurrency, checkpoint = {}, ttlMs = 0,
-  cachedCollections, invalidatedAt = null, onCheckpoint = async () => {}, onProgress = () => {}, measure = (_stage, operation) => operation() } = {}) {
+  cachedCollections, invalidatedAt = null, onStats = () => {}, onCheckpoint = async () => {}, onProgress = () => {}, measure = (_stage, operation) => operation() } = {}) {
   const selections = await measure('collection-list', () => client.listSelections())
   if (!Array.isArray(selections)) throw new Error('Invalid AFP collection list')
   const named = selections.filter(selection => String(selection.name ?? '').trim())
   if (named.some(selection => typeof selection.id !== 'string' || !selection.id)) throw new Error('AFP collection has no id')
+  if (new Set(named.map(row => row.id)).size !== named.length) throw new Error('Duplicate AFP collection id')
   const previous = checkpoint.collections ?? {}
   checkpoint.collections = Object.create(null)
   const ids = new Set()
@@ -38,8 +48,7 @@ export async function reservedIds(client, signal, { concurrency = resolveConfig(
   await boundedWork(named, concurrency, async selection => {
     signal.throwIfAborted()
     const count = selection.docsCount ?? selection.count ?? null
-    const fingerprint = JSON.stringify([selection.id, selection.name, count, selection.lastContentUpdate ?? null,
-      selection.updatedAt ?? selection.modifiedAt ?? null, selection.isPrivate ?? null, selection.type ?? null])
+    const fingerprint = collectionFingerprint(selection)
     const fresh = saved => ttlMs > 0 && saved?.fingerprint === fingerprint && Number.isSafeInteger(saved.readAt)
       && (invalidatedAt === null || saved.readAt > invalidatedAt)
       && Date.now() >= saved.readAt && Date.now() - saved.readAt < ttlMs && Array.isArray(saved.ids)
@@ -53,8 +62,10 @@ export async function reservedIds(client, signal, { concurrency = resolveConfig(
       saved = versioned && Number.isSafeInteger(count) && count >= 0 && fresh(cached) && cached.ids.length === count ? cached : undefined
     }
     const reusable = fresh(saved)
+    const started = performance.now()
     const contents = reusable ? null : await measure('collection-read', () => client.getSelection(selection.id))
     const values = reusable ? saved.ids : await measure('collection-parse', () => [...selectionDocIds(contents)])
+    onStats({ reusable, durationMs: Math.round(performance.now() - started), countMatches: count === null || count === values.length })
     for (const value of values) ids.add(value)
     checkpoint.collections[selection.id] = { fingerprint, ids: [...values], readAt: reusable ? saved.readAt : Date.now() }
     completed++
@@ -97,7 +108,7 @@ export function summary(run) {
       budgetReached: run.groups[category].budgetReached === true,
     } } : {}),
   })), pendingBatch: run.pending !== null, ...(run.failure ? { failure: savedReadFailure(run.failure) } : {}),
-    ...(run.dedup ? { preparation: { completed: Object.keys(run.dedup.collections ?? {}).length } } : {}) }
+    ...(run.dedup ? { preparation: { completed: run.dedup.completed ?? Object.keys(run.dedup.collections ?? {}).length } } : {}) }
 }
 
 /** Provider failures are unfinished work, including records saved before structured errors existed. */
@@ -143,7 +154,7 @@ export function reviewedPhotoResults(run) {
  */
 export async function refreshRun({ run, store, config, client, previewClient, visionClient, signal,
   onProgress = () => {}, primitives = {}, reserved = new Set(), readReserved,
-  approvedHistory = { ids: new Set(), guids: new Set() }, diagnostic }) {
+  approvedHistory = { ids: new Set(), guids: new Set() }, diagnostic, claims, checkMembership }) {
   const measure = (stage, operation) => diagnostic ? diagnostic.measure(stage, operation) : operation()
   const profiles = CATEGORY_PROFILES.filter(profile => run.categories.includes(profile.key))
   run.reviews ??= []
@@ -151,6 +162,9 @@ export async function refreshRun({ run, store, config, client, previewClient, vi
     run.reviews.push({ id: item.id, category: item.category, attempts: 1, phase: 'failed' })
   }
   const historicalIds = new Set(approvedHistory.ids)
+  let activeCategory = run.pending?.category
+  const unavailable = (photo, category) => claims?.conflicts(photo, category)
+    || category === 'movie-poster' && approvedHistory.titles?.has(candidateTitleKey(photo))
   const historyCandidates = values => {
     for (const photo of values) if (approvedHistory.guids.has(photo.guid)) historicalIds.add(photo.id)
     return values.filter(photo => !historicalIds.has(photo.id))
@@ -183,6 +197,7 @@ export async function refreshRun({ run, store, config, client, previewClient, vi
       const fresh = historyCandidates(values)
       if (readReserved && fresh.length) await readReserved(fresh)
       updateBlocked()
+      for (const photo of values) if (unavailable(photo, activeCategory)) blocked.add(photo.id)
     },
     onStateChange: async (state, pending) => {
       await save(() => {
@@ -206,6 +221,7 @@ export async function refreshRun({ run, store, config, client, previewClient, vi
     const ordered = run.pending ? [...profiles.filter(profile => profile.key === run.pending.category), ...profiles.filter(profile => profile.key !== run.pending.category)] : profiles
     for (const profile of ordered) {
       const group = run.groups[profile.key] ??= { candidates: [], batches: 0, exhausted: false }
+      activeCategory = profile.key
       let reviewedThisStart = 0
       const attemptedThisStart = new Set()
       while ((!reached(profile.key) || run.pending?.category === profile.key) && reviewedThisStart < config.maxBatches) {
@@ -216,7 +232,7 @@ export async function refreshRun({ run, store, config, client, previewClient, vi
             && item.failure?.retryable !== false
             && (run.reviews.find(review => review.id === item.id)?.attempts ?? 1) < config.maxPhotoAttempts)
           const retryIds = new Set(failed.slice(0, config.batchSize).map(item => item.id))
-          const retryCandidates = group.candidates.filter(photo => retryIds.has(photo.id))
+          const retryCandidates = group.candidates.filter(photo => retryIds.has(photo.id) && !unavailable(photo, profile.key))
           if (retryCandidates.length) run.pending = { category: profile.key, candidates: retryCandidates, exhausted: group.exhausted, retry: true }
           else {
             const batchSize = Math.min(config.batchSize, Math.max(1, config.targetPerCategory - accepted(profile.key),
@@ -240,10 +256,12 @@ export async function refreshRun({ run, store, config, client, previewClient, vi
         if (run.pending.category !== profile.key) throw new Error('AFP pending batch does not match its category')
         const pending = run.pending
         // 单张已完成结果不重放；失败图片只在新的 start/resume 中重试一次。
+        if (pending.candidates.length) await checkMembership?.()
         const candidates = pending.candidates.filter(photo => {
           const review = run.reviews.find(item => item.id === photo.id)
           return !blocked.has(photo.id) && !(review?.phase === 'failed'
             && (review.attempts >= config.maxPhotoAttempts || review.failure?.retryable === false))
+            && !unavailable(photo, profile.key) && (!claims || claims.claim(photo, profile.key))
         })
         for (const photo of pending.candidates) if (!group.candidates.some(item => item.id === photo.id)) group.candidates.push(photo)
         await save()
@@ -268,7 +286,12 @@ export async function refreshRun({ run, store, config, client, previewClient, vi
             reviewed: counts.pixelReviewed, pixelReviewed: counts.pixelReviewed, requestFailures: run.decisions.length - counts.pixelReviewed,
             kept: accepted(profile.key), target: config.targetPerCategory, reviewedPhotos: reviewedPhotoResults(run) })
         }
-        const commit = decision => save(() => {
+        const commit = async decision => {
+          await checkMembership?.()
+          await save(() => applyDecision(decision))
+          claims?.committed(run)
+        }
+        const applyDecision = decision => {
           const existing = run.decisions.findIndex(item => item.id === decision.id)
           decision.visualKeep ??= decision.keep
           decision.visualReason ??= decision.reason
@@ -279,12 +302,14 @@ export async function refreshRun({ run, store, config, client, previewClient, vi
           let kept = 0
           for (const item of run.decisions.filter(item => item.category === profile.key).sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))) {
             const visualKeep = item.visualKeep ?? item.keep
-            item.keep = visualKeep && !reserved.has(item.id) && !historicalIds.has(item.id) && kept < config.targetPerCategory
+            const photo = group.candidates[order.get(item.id)]
+            item.keep = visualKeep && !reserved.has(item.id) && !historicalIds.has(item.id)
+              && !(photo && unavailable(photo, profile.key)) && kept < config.targetPerCategory
             if (item.keep) kept++
             item.reason = visualKeep && !item.keep ? 'duplicate or category target reached' : item.visualReason ?? item.reason
           }
           if (!requestFailed(decision)) { blocked.add(decision.id); titles.add(candidateTitleKey(group.candidates.find(photo => photo.id === decision.id))) }
-        })
+        }
         const decisions = await (primitives.triage ?? triageCandidates)({ candidateManifest, previewClient, visionClient,
           threshold: config.threshold, concurrency: config.concurrency, signal, reviewStates: run.reviews,
           onVisionRequest: async ({ request, ...review }) => {

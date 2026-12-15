@@ -23,9 +23,9 @@ export const CATEGORY_VISUAL_RULES = Object.freeze({
     exclude: 'Reject flower or foliage close-ups, portraits, crowds, events, products, isolated objects, animals, traffic-only images, a road or vehicle as the main focus, a single building, flood or disaster reportage, wildfire scenes, and source-image text, logos, borders, posters, collage layouts, multiple-exposure sequences, or stitched time-series images. Reject a marina, harbor, dock, shipyard, ferry, prominent boat, yacht, cruise ship, or other working-waterfront image when vessels or infrastructure are visually prominent. Reject campsites, vehicles, tents, or artificial light bands when they form a significant foreground subject. Reject daily-life, migration, rescue, ritual, tourism-activity, or other editorial scenes when people, activity, or documentary context forms the story. Reject a city image that is a compressed dense roofscape, industrial or infrastructure record, or weak skyline silhouette rather than an open skyline wallpaper. Reject a visually empty sky/water/fog field with no strong anchor even when the colors are attractive. Reject any frame that needs a caption, title, or famous-location knowledge to establish that it is a landscape. Reject an image when China, Hong Kong, Macau, or Taiwan is visually evident or likely under the strict regional-evidence rule.',
   },
   'movie-poster': {
-    positive: 'A genuine movie or film promotional poster is the primary visible subject, with a poster layout, film artwork or characters, and recognizable theatrical title or credit design.',
-    required: 'The poster itself must occupy a substantial, unobstructed part of the frame (roughly half or more when it is the only candidate); a person standing near a poster, a distant wall poster, or a poster edge is not enough.',
-    exclude: 'Reject political, election, commercial, memorial, tribute, mountaineering, or generic advertisement posters; actor portraits, red-carpet photos, interviews, live stages, film-score events, cinema buildings, ordinary movie stills, event backdrops, and posters whose movie identity cannot be visually distinguished.',
+    positive: 'A genuine standalone official vertical movie or film promotional poster fills the frame cleanly, with theatrical poster artwork, characters, or official teaser graphic design. English original posters as well as French and multilingual international posters are all accepted and must be accurately tagged by visible language. Diverse cinema types (theatrical feature, animation, documentary, re-release/anniversary, streaming film) are accepted and tagged by contentType.',
+    required: 'Require posterRole=standalone-poster and frameOrientation=portrait (height clearly greater than width). The standalone poster must occupy the full frame unobstructed; a person standing near a poster, a cinema hallway shot, a distant wall poster, or a cropped poster edge is not enough. Classify posterLanguage strictly from visible poster text as english, french, multilingual, other, or unknown. Classify contentType as theatrical-feature, animation, documentary, re-release, streaming, other, or unknown. Classify titleVisibility as clear (readable film title/credits) or minimal-teaser (official minimalist teaser poster with recognizable release/studio design); return none or unknown if poster design cannot be confirmed.',
+    exclude: 'Reject horizontal banners (landscape) and square crops (square); reject cinema lobby or street audience photos (in-scene-poster), red-carpet or premiere backdrops (event-backdrop), ordinary movie stills without poster layout (movie-still), and political, election, commercial, memorial, tribute, concert, or non-film posters (non-movie-poster). Ignore AFP preview watermarks, credit strips, IDs, and viewer UI.',
   },
   'celestial-body-wallpaper': {
     positive: 'A clean finished cosmic wallpaper fills the frame. Accept a large spherical celestial body, a frame-filling nebula/galaxy/comet/black-hole formation, or a dense star field with continuous cosmic texture. A space station or satellite is allowed only as a secondary object inside a clearly space-based composition.',
@@ -381,6 +381,32 @@ export function validateLandscapeWallpaperComposition({
   return { keep: true, reason: 'wallpaper-ready landscape composition' };
 }
 
+/** 电影海报专项本地硬门槛：要求独立竖版电影海报，并区分语种与题材供筛选。 */
+export function validateMoviePosterDecision({
+  posterRole,
+  frameOrientation,
+  posterLanguage,
+  contentType,
+  titleVisibility,
+} = {}) {
+  if (posterRole !== 'standalone-poster') {
+    return { keep: false, reason: 'image is not a standalone official movie poster' };
+  }
+  if (frameOrientation !== 'portrait') {
+    return { keep: false, reason: 'movie poster requires a vertical portrait frame' };
+  }
+  if (!['english', 'french', 'multilingual', 'other'].includes(posterLanguage)) {
+    return { keep: false, reason: 'movie poster language is unknown or missing' };
+  }
+  if (!['theatrical-feature', 'animation', 'documentary', 're-release', 'streaming', 'other'].includes(contentType)) {
+    return { keep: false, reason: 'movie poster content type is unknown or missing' };
+  }
+  if (!['clear', 'minimal-teaser'].includes(titleVisibility)) {
+    return { keep: false, reason: 'movie poster lacks identifiable title or official teaser poster layout' };
+  }
+  return { keep: true, reason: 'portrait standalone movie poster confirmed' };
+}
+
 /** 为视觉模型构造严格的像素判定指令，防止“出现相关词/场景”被误当作目标图片。 */
 export function buildVisionPrompt(targetCategory, { confirmation = false } = {}) {
   const rules = CATEGORY_VISUAL_RULES[targetCategory];
@@ -397,6 +423,12 @@ export function buildVisionPrompt(targetCategory, { confirmation = false } = {})
   const landscapeOutput = targetCategory === 'landscape'
     ? ',"presentation":"wallpaper|reportage|close-up|other","primaryFocus":"natural-landscape|city-panorama|portrait|crowd|vehicle|road|single-building|plant-closeup|object|event|disaster|other","environmentCoverage":0.0,"spatialDepth":"strong|weak|not-applicable","foregroundDistraction":"none|minor|dominant","sourceImageText":false,"frameOrientation":"landscape|portrait|square|panoramic|other","compositionSignals":["wide-environment|layered-depth|clear-anchor|balanced-off-center|foreground-frame|leading-lines|minimalist|symmetry|aerial|close-up|news-reportage|other"],"subjectClarity":"clear|ambiguous","horizonPlacement":"centered|off-center-balanced|off-center-unbalanced|not-visible","visualCalmness":"high|medium|low","visualBalance":"balanced|unbalanced","humanPresence":"none|secondary|dominant","builtEnvironmentRole":"none|secondary|dominant","aestheticScore":1,"excludedRegionSignal":"evident|likely|not-evident|uncertain","sceneType":"natural-scenery|open-city-panorama|dense-cityscape|maritime-infrastructure|transport-waterfront|daily-life-reportage|crowd-event|other","vesselRole":"none|incidental|prominent|dominant","crowdScale":"none|sparse|clustered|crowd","editorialContext":"none|daily-life|event|incident|infrastructure-documentary","urbanOpenness":"not-applicable|open|insufficient","compositeImage":false,"anchorStrength":"strong|medium|weak|none","negativeSpaceDominance":"balanced|dominant-empty|not-applicable","artificialLightRole":"none|incidental|prominent|dominant","skylineProminence":"not-applicable|strong|medium|weak","industrialDocumentary":false,"cityInfrastructureRole":"not-applicable|none|incidental|prominent|dominant","coastalStructureRole":"none|incidental|prominent|dominant","terrainInfrastructureRole":"none|incidental|prominent|dominant","cityAnchorType":"skyline|landmark-cluster|bridge|waterfront-skyline|mountain-city|none","visualClutter":"low|medium|high"'
     : '';
+  const moviePosterOutput = targetCategory === 'movie-poster'
+    ? ',"posterRole":"standalone-poster|in-scene-poster|movie-still|event-backdrop|non-movie-poster|unknown","frameOrientation":"portrait|landscape|square|unknown","posterLanguage":"english|french|multilingual|other|unknown","contentType":"theatrical-feature|animation|documentary|re-release|streaming|other|unknown","titleVisibility":"clear|minimal-teaser|none|unknown"'
+    : '';
+  const moviePosterChecklist = targetCategory === 'movie-poster'
+    ? 'Movie poster field checklist: always output all five movie-poster fields (posterRole, frameOrientation, posterLanguage, contentType, titleVisibility). Keep only standalone-poster with portrait orientation (height > width). Tag posterLanguage from visible text: english for English-only/US/UK posters, french for French posters or French release text, multilingual for bilingual/international/Asian/European-mixed posters, other for other single languages. Tag contentType accurately (theatrical-feature, animation, documentary, re-release, streaming, other) so callers can filter genres. Allow both clear full-title posters and official minimal-teaser posters.'
+    : '';
   return [
     'You are a strict AFP image curator. Inspect only the image pixels.',
     ...(confirmation ? ['Confirmation pass: challenge the previous keep decision. Actively search for any hard exclusion, weak anchor, empty negative space, composite sequence, artificial lighting, coastal structure, transport infrastructure, industrial foreground, activity, or reportage evidence. Keep only if the image still clearly passes every rule.'] : []),
@@ -406,13 +438,14 @@ export function buildVisionPrompt(targetCategory, { confirmation = false } = {})
     `Mandatory evidence: ${rules.required}`,
     `Hard exclusions: ${rules.exclude}`,
     animalFieldChecklist,
+    moviePosterChecklist,
     'Keep the image only when every positive and mandatory condition is satisfied and no hard exclusion applies. Popularity is a ranking signal after hard comfort filtering, not a substitute for visual acceptance.',
     'Confidence means confidence that the target category is the primary visual subject, not confidence that any related object or word exists.',
     `The local retention floor for ${targetCategory} is ${effectiveThreshold(targetCategory).toFixed(2)}; do not return keep=true below it.`,
     'When uncertain, partially occluded, metadata-dependent, or context-dependent, return category="none", keep=false, and confidence below 0.80.',
     'For celestial wallpaper, ignore AFP watermarks, agency credit bars, embedded AFP IDs, viewer controls, and metadata-page UI as preview artifacts; judge the underlying image behind those overlays. Reject source-image text, logos, labels, borders, or collage panels that are part of the image itself.',
     'Never use caption, title, keywords, OCR, filename, or external knowledge as evidence.',
-    `Return JSON only with exactly this shape: {"category":"animals|food|landscape|movie-poster|celestial-body-wallpaper|none","confidence":0.0,"keep":true${animalOutput}${celestialOutput}${landscapeOutput},"reason":"short pixel-based reason"}.`,
+    `Return JSON only with exactly this shape: {"category":"animals|food|landscape|movie-poster|celestial-body-wallpaper|none","confidence":0.0,"keep":true${animalOutput}${celestialOutput}${landscapeOutput}${moviePosterOutput},"reason":"short pixel-based reason"}.`,
     'The reason must name the visible subject or the decisive exclusion in one short sentence; do not reveal hidden reasoning.',
   ].join('\n');
 }
@@ -543,6 +576,8 @@ export async function triageCandidates({
           ? validateAnimalDecision(normalized)
         : category === 'landscape'
           ? validateLandscapeWallpaperComposition(normalized)
+        : category === 'movie-poster'
+          ? validateMoviePosterDecision(normalized)
           : { keep: true, reason: null };
       if (category === 'landscape' && normalized.keep && composition.keep) {
         firstPass = { ...normalized, reason: 'first pass accepted' };
@@ -639,6 +674,12 @@ export async function triageCandidates({
             cityAnchorType: normalized.cityAnchorType,
             visualClutter: normalized.visualClutter,
           } : {}),
+        } : category === 'movie-poster' ? {
+          posterRole: normalized.posterRole,
+          frameOrientation: normalized.frameOrientation,
+          posterLanguage: normalized.posterLanguage,
+          contentType: normalized.contentType,
+          titleVisibility: normalized.titleVisibility,
         } : {}),
         ...sourceFields,
         originalIndex: candidate.originalIndex,

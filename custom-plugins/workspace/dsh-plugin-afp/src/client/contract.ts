@@ -2,7 +2,19 @@
 import type en from './locales/en.json'
 
 /** Supported workbench navigation views. */
-export type AfpTab = 'search' | 'collections' | 'tasks' | 'changes' | 'account'
+export type AfpTab = 'search' | 'skills' | 'collections' | 'changes' | 'policy' | 'account' | 'tasks'
+
+/** Supported curation skill identifiers. */
+export type AfpSkillId = 'movie-poster' | 'animals' | 'landscape' | 'celestial-body-wallpaper' | 'food' | 'news-search'
+
+/** Find Images execution mode. */
+export type AfpSearchMode = 'metadata' | 'visual'
+
+/** Movie poster language filter. */
+export type AfpPosterLanguageFilter = 'all' | 'english' | 'french' | 'multilingual'
+
+/** Movie poster content type filter. */
+export type AfpPosterContentTypeFilter = 'all' | 'theatrical-feature' | 'animation' | 'documentary' | 're-release' | 'streaming' | 'other'
 
 /** Supported account settings sub-panels. */
 export type AfpAccountSection = 'credentials' | 'vision' | 'features'
@@ -24,6 +36,13 @@ export interface AfpRegion<T = unknown> {
   loadMode?: string
 }
 
+export interface AfpMoviePosterMetadata {
+  releaseYear?: number | null
+  posterLanguage?: string
+  contentType?: string
+  uploadDate?: string | null
+}
+
 export interface AfpPhoto {
   id: string
   guid?: string
@@ -37,6 +56,8 @@ export interface AfpPhoto {
   requestFailed?: boolean
   reason?: string
   confidence?: number
+  moviePosterMetadata?: AfpMoviePosterMetadata
+  evidence?: Record<string, string | number | boolean>
 }
 
 export interface AfpCollection {
@@ -188,6 +209,7 @@ export interface AfpDownloadRecord {
 
 export interface AfpStatus {
   features?: string[]
+  refreshAtLimit?: boolean
   tasks?: AfpLiveTask[]
   downloads?: AfpDownloadRecord[]
   pollIntervalMs?: number
@@ -325,6 +347,18 @@ export interface AfpState {
   toast: string
   previewGeneration: number
   tasksSidebarCollapsed?: boolean
+  activeSkillId: AfpSkillId
+  searchMode: AfpSearchMode
+  posterLanguage: AfpPosterLanguageFilter
+  releaseWindowYears: number
+  contentTypeFilter: AfpPosterContentTypeFilter
+  activeSkillDetailId: string
+  policyScope: 'movie-poster' | 'global'
+  submittedSkillId: string
+  submittedPosterLanguage: AfpPosterLanguageFilter
+  submittedReleaseWindowYears: number
+  submittedContentTypeFilter: AfpPosterContentTypeFilter
+  skillDrafts: Record<string, { defaultQuery?: string; threshold?: number; notes?: string }>
 }
 
 export interface AfpPreviewLease {
@@ -341,6 +375,8 @@ export interface AfpStore {
   resetAndReload(): Promise<void>
   dispose(): void
   selectTab(tab: AfpTab): void
+  selectSkill(skillId: AfpSkillId, options?: { syncQuery?: boolean; switchToSearch?: boolean }): void
+  updateSkillDraft(skillId: AfpSkillId, draft: { defaultQuery?: string; threshold?: number; notes?: string }): void
   selectPhoto(photo: AfpPhoto, sourceCollectionId?: string): void
   togglePhoto(photo: AfpPhoto, sourceCollectionId?: string): void
   removePhoto(id: string): void
@@ -354,7 +390,7 @@ export interface AfpStore {
   loadCollections(): Promise<boolean>
   openCollection(id: string): Promise<boolean>
   loadMoreCollection(): Promise<boolean>
-  searchPhotos(options?: { more?: boolean }): Promise<boolean>
+  searchPhotos(options?: { more?: boolean; useSkill?: boolean }): Promise<boolean>
   loadHistory(kind: 'runs' | 'plans', options?: { more?: boolean; mode?: 'auto' | 'manual' | 'initial' }): Promise<boolean>
   openRun(id: string, options?: { category?: string; decision?: string; more?: boolean }): Promise<boolean>
   readDiagnostics(runId: string): Promise<unknown>
@@ -382,6 +418,7 @@ export interface AfpStore {
   toggle(featureId: string, enabled: boolean): Promise<boolean>
   refreshCompletedTaskData(): void
   credentialReferenceUpdated(ref?: string): Promise<void>
+  readKeptPage(runId: string, offset: number, signal: AbortSignal): Promise<{ items: AfpPhoto[]; total: number; hasMore: boolean }>
   conversationData(operation: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
   acquirePreview(src: string, signal?: AbortSignal, options?: { refresh?: boolean }): Promise<AfpPreviewLease>
   acquireCachedPreview?(src: string, signal?: AbortSignal): AfpPreviewLease | null

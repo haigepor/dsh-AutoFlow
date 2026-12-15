@@ -22,7 +22,8 @@ export function diagnosticFailure(error, stage) {
     .map(line => line.match(/(?:[/\\]|\s|\()([a-z0-9-]+\.(?:js|mjs|ts):\d+:\d+)(?:\)|\s|$)/i)?.[1])
     .filter(frame => frame && frame.length <= 120).slice(0, 5)
   return { ...readFailure(error, phase(stage)), errorName: names.has(error?.name) ? error.name : 'Error',
-    ...(systemCodes.has(error?.code) ? { systemCode: error.code } : {}), frames }
+    ...(systemCodes.has(error?.code) ? { systemCode: error.code } : {}),
+    ...(error?.renameRetries ? { renameRetries: count(error.renameRetries) } : {}), frames }
 }
 
 function cleanFailure(value) {
@@ -31,6 +32,7 @@ function cleanFailure(value) {
     'rate-limited', 'upstream-unavailable', 'read-timeout', 'network-failed', 'cancelled', 'preview-host-blocked', 'checkpoint-save-failed'])
   return { code: allowedCodes.has(value.code) ? value.code : 'read-failed', stage: phase(value.stage),
     errorName: names.has(value.errorName) ? value.errorName : 'Error', retryable: value.retryable === true,
+    ...(value.renameRetries ? { renameRetries: count(value.renameRetries) } : {}),
     ...(systemCodes.has(value.systemCode) ? { systemCode: value.systemCode } : {}),
     ...(value.code === 'preview-host-blocked' && typeof value.host === 'string' && value.host.length <= 253
       && /^[a-z0-9.-]+$/.test(value.host) ? { host: value.host } : {}),
@@ -79,6 +81,8 @@ export class AfpDiagnostics {
       debug: value.debug === true, startedAt: count(value.startedAt), endedAt: count(value.endedAt), durationMs: count(value.durationMs),
       outcome: ['running', 'ready', 'paused', 'failed', 'cancelled'].includes(value.outcome) ? value.outcome : 'failed',
       storageIssue: value.storageIssue === true, droppedEvents: count(value.droppedEvents), failure: cleanFailure(value.failure),
+      ...(value.collectionCache ? { collectionCache: { hits: count(value.collectionCache.hits), reads: count(value.collectionCache.reads),
+        longestReadMs: count(value.collectionCache.longestReadMs) } } : {}),
       errors: (Array.isArray(value.errors) ? value.errors : []).slice(0, 20).map(cleanFailure).filter(Boolean),
       timings: (Array.isArray(value.timings) ? value.timings : []).filter(row => steps.has(row?.stage)).slice(0, steps.size)
         .map(row => ({ stage: row.stage, count: count(row.count), failed: count(row.failed), durationMs: count(row.durationMs) })),

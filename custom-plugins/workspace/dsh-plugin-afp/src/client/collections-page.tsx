@@ -1,8 +1,8 @@
 /** @jsxRuntime classic */
 /** @jsx React.createElement */
 /** @jsxFrag React.Fragment */
-/** AFP collections view aligned with Visual Curator's roster-to-detail flow (zero nested left sidebars). */
-import { createAfpDownloadDialog } from './afp-download-dialog.js'
+/** AFP collections view with HeroUI 2-col card grid, detail breadcrumb, and Hero action modals. */
+import { createHeroModal } from './hero-modal.tsx'
 import { createSelectField } from './select-field.tsx'
 import { createInspectorPane, createInspectorWidthHook } from './inspector-pane.tsx'
 import type { AfpGalleryComponents } from './gallery.tsx'
@@ -16,17 +16,13 @@ export function createCollectionsPage(
   store: AfpStore,
   gallery: AfpGalleryComponents,
 ) {
-  const { Button, Input, Modal, StateDot, Tag, Tooltip } = ui
+  const { Button, Input, StateDot, Tag, Tooltip } = ui
+  const HeroModal = createHeroModal(React, ui)
   const SelectField = createSelectField(React, ui)
   const InspectorPane = createInspectorPane(React, ui)
   const useInspectorWidth = createInspectorWidthHook(React)
-  const DownloadDialog = createAfpDownloadDialog(React, ui, ui, t, store, gallery.ImagePreview) as import('react').ComponentType<{
-    state: AfpState
-    onAccount: () => void
-    onTasks: () => void
-  }>
 
-  function CollectionActionDialogs({ state, onAccount, onTasks }: { state: AfpState; onAccount: () => void; onTasks: () => void }) {
+  function CollectionActionDialogs({ state }: { state: AfpState }) {
     const [transferMode, setTransferMode] = React.useState<'copy' | 'move'>('copy')
     const [targetCollectionId, setTargetCollectionId] = React.useState('')
     const action = state.collectionAction
@@ -56,15 +52,18 @@ export function createCollectionsPage(
     })
 
     const transferDisabled = state.busy || !targetCollectionId || (transferMode === 'move' && !canMove)
+    const countLabel = t('selectedPhotoCount').replace('{count}', String(photos.length))
 
     return <>
-      <DownloadDialog state={state} onAccount={onAccount} onTasks={onTasks} />
-      {Modal ? <Modal
+      <HeroModal
         open={action === 'remove'}
         onClose={close}
+        closeDisabled={state.busy}
         title={t('removeFavoritesTitle')}
+        description={countLabel}
         closeLabel={t('close')}
-        className="afp-dialog afp-operation-modal"
+        icon={ui.IconTrashOutlineRegular ? <ui.IconTrashOutlineRegular size={20} /> : undefined}
+        className="afp-operation-modal"
         footer={<div className="afp-dialog-footer">
           <Button variant="outline" onClick={close} disabled={state.busy}>{t('cancel')}</Button>
           {state.collectionActionResult
@@ -72,7 +71,6 @@ export function createCollectionsPage(
             : <Button variant="primary" disabled={state.busy} onClick={() => { void store.submitCollectionOperation('remove') }}>{state.busy ? t('working') : t('removeFromFavorites')}</Button>}
         </div>}>
         <div className="afp-stack">
-          <p className="afp-dialog-summary"><strong>{t('selectedPhotoCount').replace('{count}', String(photos.length))}</strong></p>
           <p>{t('removeFavoritesWarning')}</p>
           {state.collectionActionResult ? <div className="afp-callout" role="status">
             <strong>{t('operationResult').replace('{count}', String(state.collectionActionResult.completed ?? 0))}</strong>
@@ -80,13 +78,16 @@ export function createCollectionsPage(
           </div> : null}
           {state.downloadError ? <p className="afp-notice" role="alert">{t('collectionActionFailed')}</p> : null}
         </div>
-      </Modal> : null}
-      {Modal ? <Modal
+      </HeroModal>
+      <HeroModal
         open={action === 'transfer'}
         onClose={close}
+        closeDisabled={state.busy}
         title={t('transferSelectionTitle')}
+        description={countLabel}
         closeLabel={t('close')}
-        className="afp-dialog afp-operation-modal"
+        icon={ui.IconFolderOpenOutlineRegular ? <ui.IconFolderOpenOutlineRegular size={20} /> : undefined}
+        className="afp-operation-modal"
         footer={<div className="afp-dialog-footer">
           <Button variant="outline" onClick={close} disabled={state.busy}>{t('cancel')}</Button>
           {state.collectionActionResult
@@ -94,12 +95,12 @@ export function createCollectionsPage(
             : <Button variant="primary" disabled={transferDisabled} onClick={() => { void store.submitCollectionOperation(transferMode, targetCollectionId) }}>{state.busy ? t('working') : t('confirmTransfer')}</Button>}
         </div>}>
         <div className="afp-stack">
-          <p className="afp-dialog-summary"><strong>{t('selectedPhotoCount').replace('{count}', String(photos.length))}</strong></p>
           <div className="afp-row">
             {(['copy', 'move'] as const).map(mode => <Button
               key={mode}
               variant={transferMode === mode ? 'primary' : 'outline'}
               size="sm"
+              className="afp-pill-btn"
               disabled={(mode === 'move' && !canMove) || state.busy}
               onClick={() => { setTransferMode(mode); setTargetCollectionId('') }}>
               {t(mode)}
@@ -122,11 +123,11 @@ export function createCollectionsPage(
           </div> : null}
           {state.downloadError ? <p className="afp-notice" role="alert">{t('collectionActionFailed')}</p> : null}
         </div>
-      </Modal> : null}
+      </HeroModal>
     </>
   }
 
-  return function CollectionsPage({ state, onAccount, onTasks }: { state: AfpState; onAccount: () => void; onTasks: () => void }) {
+  return function CollectionsPage({ state, onAccount }: { state: AfpState; onAccount: () => void; onTasks?: () => void }) {
     const list = state.regions.collections
     const accountMissing = state.account?.credentials !== undefined && !hasAfpCredentials(state.account)
     const page = state.regions.collection
@@ -230,10 +231,10 @@ export function createCollectionsPage(
     if (!state.collectionId) {
       return <div className="afp-doc-view">
         <div className="afp-doc-page afp-roster-list">
-          <header className="afp-roster-header">
-            <div className="afp-heading">
+          <header className="afp-topbar">
+            <div className="afp-topbar-title">
               <h2>{t('tab_collections')}</h2>
-              <p>{t('collectionsIntro')}</p>
+              {namedCollections.length > 0 ? <span className="afp-count">{namedCollections.length}</span> : null}
             </div>
             <div className="afp-roster-controls">
               <Input
@@ -247,6 +248,7 @@ export function createCollectionsPage(
               <Button
                 variant="ghost"
                 size="sm"
+                className="afp-pill-btn"
                 disabled={list.loading}
                 aria-label={t('reload')}
                 onClick={() => { void store.loadCollections() }}>
@@ -257,11 +259,12 @@ export function createCollectionsPage(
           </header>
 
           {list.error && accountMissing && !list.data ? <div className="afp-empty">
+            <span className="afp-empty-icon" aria-hidden="true">{ui.IconFolderCloseRegular ? <ui.IconFolderCloseRegular size={20} /> : null}</span>
             <p>{t('collectionsAccountRequired')}</p>
-            <Button variant="outline" size="sm" onClick={onAccount}>{t('openAccountSettings')}</Button>
+            <Button variant="outline" size="sm" className="afp-pill-btn" onClick={onAccount}>{t('openAccountSettings')}</Button>
           </div> : list.error ? <div role="alert" className="afp-notice afp-row">
             <span>{t('regionReadFailed')}</span>
-            <Button variant="ghost" size="sm" onClick={() => { void store.loadCollections() }}>{t('retry')}</Button>
+            <Button variant="ghost" size="sm" className="afp-pill-btn" onClick={() => { void store.loadCollections() }}>{t('retry')}</Button>
           </div> : null}
 
           {list.loading && !list.data ? <div className="afp-empty" role="status" aria-label={t('loading')}>
@@ -276,7 +279,7 @@ export function createCollectionsPage(
           <RosterGroup title={t('writableCollections')} items={writableFiltered} />
           <RosterGroup title={t('readOnlyCollections')} items={readOnlyFiltered} />
         </div>
-        <CollectionActionDialogs state={state} onAccount={onAccount} onTasks={onTasks} />
+        <CollectionActionDialogs state={state} />
       </div>
     }
 
@@ -304,7 +307,7 @@ export function createCollectionsPage(
                 {t('backToCollections')}
               </Button>
               <h2 className="afp-detail-title">{selectedCollection ? displayName(selectedCollection) : t('selectCollection')}</h2>
-              {selectedCollection ? <Tag tone="neutral">{t(selectedCollection.readOnly ? (selectedCollection.isPrivate ? 'readOnly' : 'sharedReadOnly') : 'private')}</Tag> : null}
+              {selectedCollection ? <Tag tone={selectedCollection.readOnly ? 'neutral' : 'info'}>{t(selectedCollection.readOnly ? (selectedCollection.isPrivate ? 'readOnly' : 'sharedReadOnly') : 'private')}</Tag> : null}
             </div>
             <div className="afp-topbar-actions" role="group" aria-label={t('selectionList')}>
               {namedCollections.length > 1 ? <div className="afp-collection-switcher">
@@ -318,6 +321,7 @@ export function createCollectionsPage(
               <Button
                 variant={allSelected ? 'outline' : 'ghost'}
                 size="sm"
+                className="afp-pill-btn"
                 disabled={!readEnabled || !state.collectionId || page.loading || !page.data?.total || state.busy || Boolean(state.collectionAction)}
                 aria-pressed={allSelected}
                 aria-busy={state.collectionSelecting}
@@ -372,12 +376,12 @@ export function createCollectionsPage(
 
           {state.collectionSelectionError ? <div className="afp-notice afp-row" role="alert">
             <span>{t('selectAllFailed')}</span>
-            <Button variant="ghost" size="sm" onClick={() => { void store.toggleCollectionSelection() }}>{t('retry')}</Button>
+            <Button variant="ghost" size="sm" className="afp-pill-btn" onClick={() => { void store.toggleCollectionSelection() }}>{t('retry')}</Button>
           </div> : null}
 
           {page.error ? <div className="afp-notice afp-row" role="alert">
             <span>{t(page.loadMode === 'more' ? 'loadMoreFailed' : 'regionReadFailed')}</span>
-            <Button variant="ghost" size="sm" onClick={() => {
+            <Button variant="ghost" size="sm" className="afp-pill-btn" onClick={() => {
               if (state.collectionId) void (page.loadMode === 'more' ? store.loadMoreCollection() : store.openCollection(state.collectionId))
             }}>{t('retry')}</Button>
           </div> : null}
@@ -436,7 +440,7 @@ export function createCollectionsPage(
           />}
       </InspectorPane>
 
-      <CollectionActionDialogs state={state} onAccount={onAccount} onTasks={onTasks} />
+      <CollectionActionDialogs state={state} />
     </div>
   }
 }

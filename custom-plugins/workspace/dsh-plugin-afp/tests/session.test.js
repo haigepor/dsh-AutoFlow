@@ -60,6 +60,7 @@ for (const dedupReadMode of ['full', 'candidate']) test(`recorded keyless Sessio
       ['afp_run_items', { runId: '4a8b7032-fc24-4a8c-85fb-6c3a3c108b8f', category: 'all', decision: 'all', offset: 0, limit: 1 }],
       ['afp_run_items', { runId: '4a8b7032-fc24-4a8c-85fb-6c3a3c108b8f', category: 'all', decision: 'all', offset: 1, limit: 2 }],
       ['afp_refresh', { mode: 'resume', categories: [], runId: '4a8b7032-fc24-4a8c-85fb-6c3a3c108b8f' }],
+      ['afp_refresh', { mode: 'start', categories: ['animals'], runId: null }],
       ['afp_search_plan', { query: ' ' }],
       ...['schema', 'authentication', 'unknown'].map(category => ['afp_photo_search_start', { query: `fixture-${category}`, language: 'en', limit: 2 }]),
       ['afp_photo_search_start', { query: 'fixture-malformed', language: 'en', limit: 2 }],
@@ -76,6 +77,7 @@ for (const dedupReadMode of ['full', 'candidate']) test(`recorded keyless Sessio
       async *stream() {
         if (jobs.length) await jobs.at(-1).done
         const call = scriptedCalls[this.calls++]
+        if (call?.[0] === 'afp_search_plan' && call[1].query === ' ') service.live.delete('fixture-active')
         if (call) {
           const args = typeof call[1] === 'function' ? await call[1]() : call[1]
           const block = { type: 'tool-call', id: `afp-fixture-call-${this.calls}`, name: call[0], arguments: JSON.stringify(args) }
@@ -115,7 +117,7 @@ for (const dedupReadMode of ['full', 'candidate']) test(`recorded keyless Sessio
     const service = new AfpService({ profileContext: { home, dir: join(home, 'profile') },
       directoryPicker: { capability: () => ({ kind: 'native', pick: async () => { throw new Error('Unexpected picker invocation') } }) },
       jobs: { start(spec) { jobs.push(spec.run({ append() {}, updateProgress() {} })); return `afp-fixture-job-${jobs.length}` } } },
-      resolveConfig({ pageSize: 2, dedupReadMode, targetPerCategory: 1, searchConcurrency: 1, maxSearchRequests: 2, maxPages: 1 }),
+      resolveConfig({ pageSize: 2, maxConcurrentRefreshRuns: 1, dedupReadMode, targetPerCategory: 1, searchConcurrency: 1, maxSearchRequests: 2, maxPages: 1 }),
       { connection: { async open() { return { client, account: 'fixture-account',
         previewClient: { getPreviewBytes: async () => ({ bytes: new Uint8Array([255, 216, 255]), contentType: 'image/jpeg' }) },
         visionClient: { classify: async () => { visualCalls++; return { category: 'food', confidence: .99, keep: true, reason: 'Visible food' } } },
@@ -187,6 +189,7 @@ for (const dedupReadMode of ['full', 'candidate']) test(`recorded keyless Sessio
     const firstReport = scriptedCalls.findIndex(([name]) => name === 'afp_report')
     assert.equal(JSON.parse(projection.results[missingPhoto].message.content[0].text.slice('Error: '.length)).code, 'selection-missing-photos')
     assert.equal(JSON.parse(projection.results[busyRefresh].message.content[0].text.slice('Error: '.length)).code, 'refresh-busy')
+    assert.equal(JSON.parse(projection.results[busyRefresh + 1].message.content[0].text.slice('Error: '.length)).code, 'refresh-run-limit')
     const reportResult = JSON.parse(projection.results[firstReport].message.content[0].text)
     const savedReport = await service.store.read(join(service.store.profile, 'conversation-results', reportResult.resultRef + '.json'))
     assert.deepEqual(savedReport.result.reviewedPhotoIds, ['one', 'three'])

@@ -3,12 +3,24 @@ import { basename, join } from 'node:path'
 import { summary } from './afp-refresh-workflow.js'
 import { agentError } from './afp-agent-errors.js'
 import { isPrivateSelection } from '../vendor/auto-afp-img/afp-collection-run.mjs'
-import { buildPhotoSearchRequest, CATEGORY_PROFILES } from '../vendor/auto-afp-img/afp-photo-search.mjs'
+import {
+  buildPhotoSearchRequest,
+  CATEGORY_PROFILES,
+  classifyMoviePosterContentType,
+  classifyMoviePosterLanguage,
+  extractMovieReleaseYear,
+  MOVIE_POSTER_CONTENT_TYPES,
+  MOVIE_POSTER_LANGUAGES,
+} from '../vendor/auto-afp-img/afp-photo-search.mjs'
+import { AFP_CURATION_SKILLS, resolveSkillSearchQuery } from '../shared/afp-curation-skills.js'
 import { categoryTargets } from './afp-category-bindings.js'
 
 const languages = new Set(['en', 'fr', 'es', 'ar', 'de', 'pt'])
 const decisions = new Set(['all', 'kept', 'rejected', 'failed'])
 const categories = new Set(CATEGORY_PROFILES.map(profile => profile.key))
+const skillIds = new Set(AFP_CURATION_SKILLS.map(skill => skill.id))
+const posterLanguageFilters = new Set(['all', ...MOVIE_POSTER_LANGUAGES])
+const posterContentTypeFilters = new Set(['all', ...MOVIE_POSTER_CONTENT_TYPES])
 const imageTypes = new Map([
   ['jpeg', 'image/jpeg'], ['png', 'image/png'], ['webp', 'image/webp'], ['gif', 'image/gif'],
 ])
@@ -31,7 +43,37 @@ function photoId(value) {
   return value
 }
 
-function photoDto(photo) {
+function moviePosterMetadata(photo, candidateMetadata) {
+  const releaseYear = Number.isSafeInteger(candidateMetadata?.releaseYear)
+    ? candidateMetadata.releaseYear
+    : extractMovieReleaseYear(photo)
+  const posterLanguage = typeof candidateMetadata?.posterLanguage === 'string' && candidateMetadata.posterLanguage
+    ? candidateMetadata.posterLanguage
+    : classifyMoviePosterLanguage(photo)
+  const contentType = typeof candidateMetadata?.contentType === 'string' && candidateMetadata.contentType
+    ? candidateMetadata.contentType
+    : classifyMoviePosterContentType(photo)
+  const rawCreated = typeof photo?.contentCreated === 'string' ? photo.contentCreated.slice(0, 10) : null
+  return {
+    releaseYear: Number.isSafeInteger(releaseYear) ? releaseYear : null,
+    posterLanguage: typeof posterLanguage === 'string' ? posterLanguage : 'unknown',
+    contentType: typeof contentType === 'string' ? contentType : 'unknown',
+    uploadDate: rawCreated && /^\d{4}-\d{2}-\d{2}$/.test(rawCreated) ? rawCreated : null,
+  }
+}
+
+function decisionEvidence(decision) {
+  if (!decision || typeof decision !== 'object') return undefined
+  const fields = ['posterRole', 'frameOrientation', 'posterLanguage', 'contentType', 'titleVisibility', 'aestheticScore', 'subjectCoverage']
+  const evidence = {}
+  for (const field of fields) {
+    const value = decision[field]
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') evidence[field] = value
+  }
+  return Object.keys(evidence).length ? evidence : undefined
+}
+
+function photoDto(photo, { includeMovieMetadata = false } = {}) {
   const rawId = photo?.id ?? photo?.uno
   if (typeof rawId !== 'string') throw new Error('Invalid AFP photo ID')
   const id = photoId(rawId.trim())
@@ -39,17 +81,20 @@ function photoDto(photo) {
   const keywords = Array.isArray(rawKeywords) ? rawKeywords
     .map(item => String(item?.keyword ?? item ?? '').trim()).filter(Boolean) : []
   const provider = photo?.partner?.gcp?.provider_code ?? photo?.provider
-  return {
+  const caption = Array.isArray(photo.caption) ? photo.caption.filter(value => typeof value === 'string').join(' ')
+    : typeof photo.caption === 'string' ? photo.caption : ''
+  const base = {
     id,
     guid: typeof photo.guid === 'string' ? photo.guid : null,
     title: typeof photo.title === 'string' ? photo.title : id,
     // FAR 官网当前返回字符串数组；保留旧字符串兼容，避免真实说明文字被丢弃。
-    caption: Array.isArray(photo.caption) ? photo.caption.filter(value => typeof value === 'string').join(' ')
-      : typeof photo.caption === 'string' ? photo.caption : '',
+    caption,
     keywords,
     provider: typeof provider === 'string' && provider ? provider : null,
     previewPath: `api/afp/preview?photoId=${encodeURIComponent(id)}`,
   }
+  if (!includeMovieMetadata) return base
+  return { ...base, moviePosterMetadata: moviePosterMetadata({ ...photo, caption, title: base.title }, photo?.moviePosterMetadata) }
 }
 
 function placeholder(id) {
@@ -171,7 +216,18 @@ export class WorkbenchData {
 
   async photoSearch(args, callerSignal, progress = () => {}) {
     object(args, 'photo search arguments')
-    if (typeof args.query !== 'string' || !args.query.trim() || args.query.length > 2000) throw new Error('Invalid AFP query')
+    const skillId = args.skillId
+    if (skillId !== undefined && (typeof skillId !== 'string' || !skillIds.has(skillId))) throw new Error('Invalid AFP skill')
+    const posterLanguage = args.posterLanguage
+    if (posterLanguage !== undefined && (typeof posterLanguage !== 'string' || !posterLanguageFilters.has(posterLanguage))) throw new Error('Invalid AFP poster language')
+    const maxReleaseAgeYears = args.maxReleaseAgeYears
+    if (maxReleaseAgeYears !== undefined && (!Number.isSafeInteger(maxReleaseAgeYears) || maxReleaseAgeYears < 0 || maxReleaseAgeYears > 50)) throw new Error('Invalid AFP release window')
+    const contentType = args.contentType
+    if (contentType !== undefined && (typeof contentType !== 'string' || !posterContentTypeFilters.has(contentType))) throw new Error('Invalid AFP content type')
+    const resolvedQuery = skillId
+      ? resolveSkillSearchQuery(skillId, typeof args.query === 'string' ? args.query : '', { posterLanguage })
+      : args.query
+    if (typeof resolvedQuery !== 'string' || !resolvedQuery.trim() || resolvedQuery.length > 2000) throw new Error('Invalid AFP query')
     if (args.cursor !== undefined && (typeof args.cursor !== 'string' || args.cursor.length > 8192)) throw new Error('Invalid AFP cursor')
     const limit = pageNumber(args.limit, this.config.pageSize, 1, this.config.pageSize, 'page size')
     const language = args.language ?? this.config.language
@@ -179,7 +235,7 @@ export class WorkbenchData {
     return this.track(callerSignal, true, async signal => {
       const { client } = await this.connection.open(signal, false, false, false, event => progress({ retryCount: event.retryCount }))
       progress({ stage: 'search' })
-      const query = `caption=${JSON.stringify(args.query.trim())}`
+      const query = `caption=${JSON.stringify(resolvedQuery.trim())}`
       const request = buildPhotoSearchRequest({ criteria: query }, limit, query, args.cursor ?? null)
       request.variables.input.lang = language
       const response = await client.searchPhotos(request)
@@ -187,7 +243,20 @@ export class WorkbenchData {
       const nextCursor = response?.cursor
       const hasMore = rows.length > 0 && response?.hasMore === true && typeof nextCursor === 'string' && nextCursor.trim().length > 0
         && nextCursor.length <= 8192 && nextCursor !== (args.cursor ?? null)
-      return { items: rows.map(photoDto), cursor: hasMore ? nextCursor : null, hasMore,
+      const includeMovieMetadata = skillId === 'movie-poster'
+      let items = rows.map(row => photoDto(row, { includeMovieMetadata }))
+      if (includeMovieMetadata) {
+        const minYear = maxReleaseAgeYears && maxReleaseAgeYears > 0 ? new Date().getUTCFullYear() - maxReleaseAgeYears : null
+        items = items.filter(item => {
+          const meta = item.moviePosterMetadata
+          if (!meta) return true
+          if (minYear !== null && meta.releaseYear !== null && meta.releaseYear < minYear) return false
+          if (posterLanguage && posterLanguage !== 'all' && meta.posterLanguage !== 'unknown' && meta.posterLanguage !== posterLanguage) return false
+          if (contentType && contentType !== 'all' && meta.contentType !== 'unknown' && meta.contentType !== contentType) return false
+          return true
+        })
+      }
+      return { items, cursor: hasMore ? nextCursor : null, hasMore,
         ...(response?.hasMore === true && rows.length > 0 && !hasMore ? { paginationStopped: true } : {}) }
     })
   }
@@ -271,16 +340,18 @@ export class WorkbenchData {
       }
       const seen = new Set()
       const items = candidates.map(({ category, candidate }) => {
-        const photo = photoDto(candidate)
+        const photo = photoDto(candidate, { includeMovieMetadata: category === 'movie-poster' })
         if (!photo) return null
         const key = `${category}\n${photo.id}`
         if (seen.has(key)) return null
         seen.add(key)
         const decision = decisionsByKey.get(key)
         const requestFailed = decision?.reason === 'preview or vision request failed'
+        const evidence = decisionEvidence(decision)
         return { ...photo, category, keep: typeof decision?.keep === 'boolean' ? decision.keep : null,
           confidence: Number.isFinite(decision?.confidence) ? decision.confidence : null,
-          reason: typeof decision?.reason === 'string' ? decision.reason : '', requestFailed }
+          reason: typeof decision?.reason === 'string' ? decision.reason : '', requestFailed,
+          ...(evidence ? { evidence } : {}) }
       }).filter(Boolean).filter(item => decisionFilter === 'all'
         || (decisionFilter === 'kept' && item.keep === true)
         || (decisionFilter === 'rejected' && item.keep === false && !item.requestFailed)

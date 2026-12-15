@@ -49,8 +49,8 @@ export function createAfpDownloadDialog(React, UI, icons, t, store, ImagePreview
     if (state.downloadBrowsing) {
       const listing = state.downloadDirectoryListing
       const cancel = () => { if (!state.downloadBusy) store.set({ downloadBrowsing: false, downloadDirectoryListing: null, downloadError: '', downloadErrorStage: '' }) }
-      return h(Modal, { open: true, title: t('downloadBrowseTitle'), closeLabel: t('close'), onClose: cancel,
-        className: 'afp-wb-action-modal', footer: h('div', { className: 'afp-wb-download-footer-actions' },
+      return h(Modal, { open: true, surface: 'opaque', title: t('downloadBrowseTitle'), closeLabel: t('close'), onClose: cancel,
+        className: 'afp-dialog afp-wb-action-modal', footer: h('div', { className: 'afp-wb-download-footer-actions' },
           h(Button, { variant: 'ghost', disabled: state.downloadBusy, onClick: cancel }, t('cancelDownloadSetup')),
           h(Button, { variant: 'primary', disabled: state.downloadBusy || !listing, onClick: () => { void store.pickDownloadDirectory(listing.path) } }, t('downloadUseDirectory'))) },
         h('p', { className: 'afp-wb-download-hint' }, t('downloadHostDirectory')),
@@ -133,7 +133,7 @@ export function createAfpDownloadDialog(React, UI, icons, t, store, ImagePreview
     const notice = (message, tone, children, role = 'status') => h('div', { className: `afp-wb-download-notice is-${tone}`, role },
       h('span', null, message), children)
     const previews = chosen.slice(0, 3).map(({ photo }) => h('code', { key: photo.id }, downloadFilenameBase({ guid: photo.guid, photoId: photo.id }, prefix, suffix)))
-    return h(Modal, { open, headless: true, title: t('downloadSelectionTitle'), onClose: close, className: 'afp-wb-action-modal afp-wb-download-modal' },
+    return h(Modal, { open, headless: true, surface: 'opaque', title: t('downloadSelectionTitle'), onClose: close, className: 'afp-hero-modal afp-wb-action-modal afp-wb-download-modal' },
       h('header', { className: 'afp-wb-download-header' },
         h('span', { className: 'afp-wb-download-heading-icon', 'aria-hidden': true }, icon('IconDownloadOutlineRegular', 20)),
         h('div', null, h('h2', null, t('downloadSelectionTitle')), h('p', null, t('downloadDefaultQuality'))),

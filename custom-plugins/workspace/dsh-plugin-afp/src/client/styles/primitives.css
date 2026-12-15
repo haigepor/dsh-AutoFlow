@@ -1,0 +1,545 @@
+/* Shared HeroUI primitives: trays, surface cards, primary tables, capsule tabs, pill buttons, controls. */
+
+.afp-stack {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-inline-size: 0;
+}
+
+.afp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-inline-size: 0;
+}
+
+.afp-field {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-inline-size: 0;
+}
+
+.afp-field .afp-wb-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.afp-field > span,
+.afp-field > label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  line-height: 20px;
+}
+
+.afp-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+.afp-heading {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.afp-heading p {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  max-inline-size: 66ch;
+}
+
+.afp-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding-inline: 7px;
+  border-radius: var(--afp-r-pill);
+  corner-shape: round;
+  background: var(--afp-control);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.afp-num {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.afp-icon-btn {
+  inline-size: 28px;
+  block-size: 28px;
+  min-block-size: 28px;
+  padding: 0;
+  border-radius: var(--afp-r-pill);
+  corner-shape: round;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.afp-icon-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.afp-load-row {
+  display: flex;
+  justify-content: center;
+  padding-block: 8px;
+}
+
+.afp-load-row > button {
+  border-radius: var(--afp-r-pill);
+  corner-shape: round;
+}
+
+.afp-pagination-note {
+  text-align: center;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.afp-field-error {
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+}
+
+/* Pill-styled action buttons inside HeroUI workbench & modals */
+.afp-workbench .afp-pill-btn,
+.afp-hero-modal .afp-pill-btn,
+.afp-settings-footer > button,
+.afp-settings-card-footer > button,
+.afp-dialog-footer > button,
+.afp-wb-dialog-footer > button,
+.afp-review-footer button,
+.afp-wb-download-footer-actions > button,
+.afp-command-submit,
+.afp-selection-bar > button,
+.afp-selection-footer > button,
+.afp-session-footer > button,
+.afp-model-connection > button {
+  border-radius: var(--afp-r-pill);
+  corner-shape: round;
+}
+
+.afp-command-submit:disabled,
+.afp-settings-footer > button:disabled {
+  background: var(--afp-control);
+  color: var(--dsw-alias-label-tertiary);
+  opacity: 0.72;
+}
+
+/* Capsule SegmentedTabs matching HeroUI solid variant light/dark tokens */
+.afp-workbench [role='tablist'],
+.afp-hero-modal [role='tablist'] {
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px;
+  border: 0.5px solid light-dark(var(--dsw-alias-border-l2), color-mix(in oklab, var(--dsw-alias-label-primary) 10%, transparent));
+  border-radius: var(--afp-r-pill);
+  corner-shape: round;
+  background: light-dark(
+    color-mix(in oklab, var(--dsw-alias-label-primary) 5.5%, var(--dsw-alias-bg-base)),
+    color-mix(in oklab, var(--dsw-alias-bg-base) 62%, var(--afp-surface))
+  );
+  gap: 0;
+  --segmented-tabs-inset: 4px;
+}
+
+.afp-workbench [role='tablist'] > span[aria-hidden='true'],
+.afp-hero-modal [role='tablist'] > span[aria-hidden='true'] {
+  border: 0.5px solid light-dark(
+    color-mix(in oklab, var(--dsw-alias-label-primary) 8%, transparent),
+    color-mix(in oklab, var(--dsw-alias-label-primary) 14%, transparent)
+  );
+  border-radius: var(--afp-r-pill);
+  corner-shape: round;
+  background: light-dark(
+    var(--dsw-alias-bg-base),
+    color-mix(in oklab, var(--dsw-alias-label-primary) 14%, var(--afp-surface))
+  );
+  box-shadow: light-dark(
+    0 1px 3px rgba(0, 0, 0, 0.08),
+    0 1px 3px rgba(0, 0, 0, 0.36), inset 0 0.5px 0 rgba(255, 255, 255, 0.08)
+  );
+}
+
+.afp-workbench [role='tablist'] [role='tab'],
+.afp-hero-modal [role='tablist'] [role='tab'] {
+  height: 30px;
+  border-radius: var(--afp-r-pill);
+  corner-shape: round;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding-inline: 14px;
+  white-space: nowrap;
+  transition: color 140ms var(--ds-ease-in-out);
+}
+
+.afp-workbench [role='tablist'] [role='tab'][aria-selected='true'],
+.afp-hero-modal [role='tablist'] [role='tab'][aria-selected='true'] {
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .afp-workbench [role='tablist'] [role='tab']:hover:not([aria-selected='true']),
+  .afp-hero-modal [role='tablist'] [role='tab']:hover:not([aria-selected='true']) {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+/* HeroUI Tray + Surface Card hierarchy */
+.afp-tray {
+  padding: 6px;
+  border: 0.5px solid var(--afp-card-border);
+  border-radius: var(--afp-r-tray);
+  background: var(--afp-tray);
+  min-inline-size: 0;
+}
+
+.afp-settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-inline-size: 0;
+  padding: 20px 22px;
+  border: 0.5px solid var(--afp-card-border);
+  border-radius: var(--afp-r-card);
+  background: var(--afp-surface);
+}
+
+/* Notice & Callout */
+.afp-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 28%, var(--dsw-alias-border-l2));
+  border-radius: var(--afp-r-control);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 6%, var(--afp-surface));
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12.5px;
+}
+
+.afp-callout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 11px 14px;
+  border: 0.5px solid var(--afp-card-border);
+  border-radius: var(--afp-r-card);
+  background: var(--afp-surface);
+}
+
+.afp-callout > svg {
+  flex: none;
+  color: var(--dsw-alias-link);
+}
+
+.afp-callout > p {
+  flex: 1 1 220px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* HeroUI Primary Table (Exact mirror of ModelsDirectory.module.css) */
+.afp-table-tray {
+  padding: 6px;
+  overflow: hidden;
+  border: 0.5px solid var(--afp-card-border);
+  border-radius: var(--afp-r-tray);
+  background: var(--afp-tray);
+}
+
+.afp-table-scroll {
+  min-height: 0;
+  overflow-x: auto;
+  border-radius: var(--afp-r-card);
+  background: var(--afp-surface);
+}
+
+.afp-data-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--afp-surface);
+  font-size: 12.5px;
+  line-height: 20px;
+  text-align: start;
+}
+
+.afp-data-table th {
+  position: relative;
+  padding: 10px 14px;
+  background: var(--afp-tray);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  border-bottom: 0.5px solid var(--afp-hairline);
+}
+
+.afp-data-table th:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 0.5px;
+  height: 14px;
+  border-radius: 1px;
+  background: var(--afp-hairline);
+  pointer-events: none;
+}
+
+.afp-data-table td {
+  height: 50px;
+  padding: 10px 14px;
+  border-bottom: 0.5px solid var(--afp-hairline);
+  vertical-align: middle;
+}
+
+.afp-data-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+@media (hover: hover) {
+  .afp-data-table tbody tr:hover {
+    background: var(--afp-surface-hover);
+  }
+}
+
+.afp-data-table strong {
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+/* SelectField (HeroUI borderless filled control) */
+.afp-select {
+  min-inline-size: 0;
+}
+
+.afp-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 36px;
+  padding-inline: 12px;
+  border: 0;
+  border-radius: var(--afp-r-control);
+  background: var(--afp-control);
+  box-shadow: none;
+  font-weight: 400;
+}
+
+.afp-select-trigger > span {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+
+.afp-select-trigger > svg {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.afp-menu[role='menu'] {
+  max-height: min(320px, calc(100dvh - 24px));
+  color: var(--dsw-alias-label-primary);
+  font: 13px/1.5 var(--dsw-font-family);
+}
+
+/* Empty State */
+.afp-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  min-block-size: 200px;
+  padding: 36px 24px;
+  border: 0.5px solid var(--afp-card-border);
+  border-radius: var(--afp-r-card);
+  background: var(--afp-surface);
+  text-align: center;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.afp-empty > p {
+  font-size: 13px;
+  line-height: 20px;
+  max-inline-size: 46ch;
+}
+
+.afp-empty-compact {
+  min-block-size: 128px;
+  padding: 24px 16px;
+}
+
+.afp-empty-icon {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 38px;
+  block-size: 38px;
+  border: 0;
+  border-radius: var(--afp-r-control);
+  background: var(--afp-control);
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* Status / Run Strip (HeroUI surface card) */
+.afp-run-strip {
+  display: grid;
+  gap: 0;
+  border: 0.5px solid var(--afp-card-border);
+  border-radius: var(--afp-r-card);
+  background: var(--afp-surface);
+}
+
+.afp-run-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-block-size: 46px;
+  padding: 8px 12px 8px 14px;
+}
+
+.afp-run-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-inline-size: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12.5px;
+}
+
+.afp-run-status {
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.afp-run-sep {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.afp-run-skill {
+  min-inline-size: 0;
+  max-inline-size: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.afp-target-progress {
+  font-variant-numeric: tabular-nums;
+}
+
+.afp-run-bar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.afp-selection-bar {
+  gap: 6px 8px;
+}
+
+.afp-selection-bar > button {
+  white-space: nowrap;
+}
+
+.afp-run-menu-btn,
+.afp-run-expand-btn {
+  inline-size: 28px;
+  block-size: 28px;
+  min-block-size: 28px;
+  padding: 0;
+  border-radius: var(--afp-r-pill);
+  corner-shape: round;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.afp-run-details {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  border-block-start: 0.5px solid var(--afp-hairline);
+}
+
+.afp-run-category-line {
+  display: grid;
+  gap: 6px;
+}
+
+.afp-run-category-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.afp-run-category-head strong {
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.afp-run-category-stats {
+  margin-inline-start: auto;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.afp-report-distribution {
+  display: flex;
+  gap: 2px;
+  inline-size: 100%;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--afp-r-pill);
+  corner-shape: round;
+  background: var(--afp-control);
+}
+
+.afp-report-distribution > span {
+  min-width: 3px;
+}
+
+.afp-report-distribution > [data-tone='success'] {
+  background: var(--dsw-alias-state-success-primary);
+}
+
+.afp-report-distribution > [data-tone='warning'] {
+  background: var(--dsw-alias-state-warn-primary);
+}
+
+.afp-report-distribution > [data-tone='neutral'] {
+  background: var(--dsw-alias-label-tertiary);
+  opacity: 0.5;
+}

@@ -7,7 +7,7 @@ AFP FAR 是文本召回，不是图像分类器。当前配置不再使用一条
 | `animals` | `AutoFlow_动物` | 先召回猫狗兔马熊猫、海豚海豹企鹅、大型哺乳动物和舒适鸟类，再召回中性野生动物；蜘蛛、幼虫、蠕虫、蜈蚣、蝎子、蜱虫、螨虫、蟑螂和不适构图在元数据预筛与视觉硬门槛双重排除 | 60 |
 | `food` | `AutoFlow_食物` | dish/cuisine/dessert/seafood 等食物本体词；排除配送、工厂、餐厅、政治活动、体育语境 | 60 |
 | `landscape` | `AutoFlow_风景` | 结构化来源目录：自然地貌约 70%、城市全景约 20%、摄影师/Topshots 约 10%；每个来源按字段优先 + caption 回退，并记录 source metrics；排除新闻污染及中国、香港、澳门、台湾 | 60 |
-| `movie-poster` | `AutoFlow_电影海报` | 只使用 `movie poster`、`film poster` 及其 AND 组合；排除红毯、论坛、影院路人和活动语境 | 60 |
+| `movie-poster` | `AutoFlow_电影海报` | 按语种分组的结构化来源目录：`promotion of the film` + `poster`、英文原版（`American poster` / `American movie poster` / `Affiche américaine` / `British poster`）、法语版（`French poster` / `French movie poster` / `Affiche française`）与多语种国际版（`Affiche internationale` 及日/意/西/德/加版）；按影片真实上映年份倒序筛选（防 `CCL-PH` 老片新传），同片上限 1 张，排除影院路人、红毯与足球抗议横幅 | 60 |
 | `celestial-body-wallpaper` | `AutoFlow_宇宙恒星球体` | 行星/月球、太阳日冕/耀斑/日珥、具体行星、星云/星系/彗星/黑洞/密集星场、命名深空对象，以及 Hubble/JWST、超新星、类星体和无标签艺术家宇宙视觉分组召回；最终由视觉规则判断大球体、扩展天体或密集星场 | 60 |
 
 ## 关键词设计原则

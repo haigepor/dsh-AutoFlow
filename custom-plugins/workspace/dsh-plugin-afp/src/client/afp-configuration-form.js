@@ -167,6 +167,7 @@ export function createConfigurationForm(React, { Input, Button, Menu, Switch, St
     }
     const field = key => h('label', { key, className: 'afp-form-field' }, t(key),
       h(Input, { className: 'afp-wb-input', value: ['string', 'number'].includes(typeof draft[key]) ? draft[key] : '',
+        ...(key === 'maxConcurrentRefreshRuns' ? { min: 1, max: 8 } : {}),
         type: typeof loaded.config[key] === 'number' ? 'number' : 'text', step: key === 'threshold' ? 0.01 : 1, disabled: busy, 'aria-label': t(key),
         onChange: event => {
           const next = { ...draft, [key]: typeof loaded.config[key] === 'number' ? Number(event.target.value) : event.target.value }
@@ -200,7 +201,7 @@ export function createConfigurationForm(React, { Input, Button, Menu, Switch, St
       h('p', { className: 'afp-muted afp-model-help' }, t('visionManagedHelp')),
       !modelAvailable ? h('p', { className: 'afp-muted', role: 'status' }, t(modelOptions.length ? 'visionSelectionRequired' : 'visionNoModels')) : null,
       loaded?.vision?.unavailableProviders?.length ? h('p', { className: 'afp-muted', role: 'status' }, t('visionCatalogPartial')) : null)
-    const budgetFields = ['targetPerCategory', 'batchSize', 'maxBatches', 'concurrency', 'threshold']
+    const budgetFields = ['targetPerCategory', 'batchSize', 'maxBatches', 'concurrency', 'maxConcurrentRefreshRuns', 'threshold']
     const panelProps = value => sectionId ? { role: 'tabpanel', id: `${sectionId}-${value}-panel`, 'aria-labelledby': `${sectionId}-${value}`, hidden: section !== value } : {}
     // 加载和完成状态共用尺寸与列结构，避免请求完成时弹窗跳动。
     const columns = loaded || loading ? h('div', { className: 'afp-config-columns', ...(loading ? { role: 'status', 'aria-label': t('loading') } : {}) },
@@ -236,13 +237,15 @@ export function createConfigurationForm(React, { Input, Button, Menu, Switch, St
         ? h('span', { className: 'afp-skeleton afp-skeleton-button', 'aria-hidden': true })
         : h(Button, { variant: 'primary', size: 'sm', type: 'submit', disabled: busy || refreshingModels || !loaded, 'aria-busy': busy,
           icon: busy ? h(StateDot, { state: 'ongoing', size: 14 }) : null }, t('saveConfig')))
-    const debug = loaded ? h('div', { className: 'afp-debug-setting' },
-      h('div', { className: 'afp-debug-setting-heading' }, h('span', null, t('debugLabel')),
-        h(Switch, { checked: draft.debugEnabled === true, disabled: busy, label: t('debugEnabled'),
-        onChange: checked => {
-          const next = { ...draft, debugEnabled: checked }
-          setDraft(next); setText(JSON.stringify(next, null, 2))
-        } }))) : null
+    const toggle = (key, caption, label) => loaded ? h('div', { className: 'afp-debug-setting' },
+      h('div', { className: 'afp-debug-setting-heading' }, h('span', null, t(caption)),
+        h(Switch, { checked: draft[key] === true, disabled: busy, label: t(label),
+          onChange: checked => {
+            const next = { ...draft, [key]: checked }
+            setDraft(next); setText(JSON.stringify(next, null, 2))
+          } }))) : null
+    const debug = toggle('debugEnabled', 'debugLabel', 'debugEnabled')
+    const cache = showVision ? toggle('dailyCollectionCache', 'dailyCollectionCache', 'dailyCollectionCache') : null
     const advanced = sectionId
       ? h('aside', { className: 'afp-config-advanced-card', hidden: section !== 'vision', 'aria-labelledby': `${formId}-advanced-heading` },
         h(Button, { type: 'button', variant: 'ghost', size: 'sm', className: 'afp-advanced-toggle', id: `${formId}-advanced-heading`,
@@ -250,9 +253,9 @@ export function createConfigurationForm(React, { Input, Button, Menu, Switch, St
           h('span', null, t('advanced')), Chevron ? h(Chevron, { size: 14 }) : null),
         // 编辑区保持挂载；折叠和分区切换都保留尚未提交的 JSON。
         h('div', { className: 'afp-advanced-content', id: `${formId}-advanced-content`, hidden: !advancedOpen },
-          debug, editor))
+          cache, debug, editor))
       : loaded ? h('details', { className: 'afp-advanced' }, h('summary', null, t('advanced')),
-        debug, editor) : null
+        cache, debug, editor) : null
     return h('form', { className: `afp-configuration${className ? ` ${className}` : ''}`, 'data-vision': showVision,
       'data-sectioned': Boolean(sectionId), 'data-section': sectionId ? section : undefined, hidden: section === 'features', 'aria-busy': loading,
       onSubmit: event => { event.preventDefault(); if (!busy && !refreshingModels && loaded) void save() } },

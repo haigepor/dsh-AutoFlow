@@ -68,7 +68,7 @@ test('screening controls reject out-of-range values before submitting a task', (
 })
 
 test('search distinguishes empty results from an initial prompt and exposes busy controls', () => {
-  const store = createAfpClientStore({}), state = readyState(store)
+  const store = createAfpClientStore({}), state = { ...readyState(store), searchMode: 'metadata' }
   const describe = tree => {
     const submit = nodes(tree, node => node.type === UI.Button && node.props.type === 'submit')[0]
     return {
@@ -88,7 +88,7 @@ test('search distinguishes empty results from an initial prompt and exposes busy
 })
 
 test('load-more uses gallery-sized skeletons and keeps its loading state off the search button', () => {
-  const store = createAfpClientStore({}), state = readyState(store)
+  const store = createAfpClientStore({}), state = { ...readyState(store), searchMode: 'metadata' }
   const more = { ...state, regions: { ...state.regions, search: { data: { items: [{ id: '1' }], hasMore: true }, loading: true, loadMode: 'more', error: '' } } }
   const tree = search(more, store)
   const searchButton = nodes(tree, node => node.type === UI.Button && node.props.type === 'submit')[0]
@@ -99,7 +99,7 @@ test('load-more uses gallery-sized skeletons and keeps its loading state off the
 })
 
 test('pagination failure retries the retained page rather than restarting search', () => {
-  const store = createAfpClientStore({}), state = readyState(store), calls = []
+  const store = createAfpClientStore({}), state = { ...readyState(store), searchMode: 'metadata' }, calls = []
   store.searchPhotos = args => calls.push(args)
   const failed = { ...state, regions: { ...state.regions, search: { data: { items: [{ id: '1' }], hasMore: true }, loading: false, loadMode: 'more', error: 'failure' } } }
   const tree = search(failed, store)
@@ -146,12 +146,12 @@ test('change setup previews first and requires explicit confirmation before writ
   store.dispose()
 })
 
-test('workbench renders left-rail navigation with aria-current and keeps all five views available', () => {
+test('workbench renders left-rail navigation with aria-current and keeps all six views available', () => {
   const store = createAfpClientStore({})
   const Workbench = createAfpWorkbench(React, UI)
   const tree = Workbench({ ctx: { locale: { resolveText: value => String(value) } }, t, store, ConfigurationForm: () => null, logoImage: 'logo.webp' })
   const navItems = nodes(tree, node => node.type === 'button' && node.props?.className === 'afp-nav-item' && node.props['aria-haspopup'] !== 'menu')
-  assert.equal(navItems.length, 5)
+  assert.equal(navItems.length, 6)
   assert.equal(navItems[0].props['aria-current'], 'page')
   assert.equal(navItems[1].props['aria-current'], undefined)
   store.dispose()

@@ -4337,6 +4337,245 @@
     "related": []
   },
   {
+    "id": "american poster",
+    "term": "american poster",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [
+      "美版电影海报",
+      "英文电影海报",
+      "美国海报"
+    ],
+    "related": []
+  },
+  {
+    "id": "american movie poster",
+    "term": "american movie poster",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [
+      "美版电影海报",
+      "英文原版电影海报"
+    ],
+    "related": []
+  },
+  {
+    "id": "affiche américaine",
+    "term": "affiche américaine",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [
+      "美版海报",
+      "英文电影海报"
+    ],
+    "related": []
+  },
+  {
+    "id": "british poster",
+    "term": "british poster",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [
+      "英版电影海报"
+    ],
+    "related": []
+  },
+  {
+    "id": "affiche anglaise",
+    "term": "affiche anglaise",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [
+      "英版海报"
+    ],
+    "related": []
+  },
+  {
+    "id": "french poster",
+    "term": "french poster",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [
+      "法版电影海报",
+      "法语电影海报"
+    ],
+    "related": []
+  },
+  {
+    "id": "french movie poster",
+    "term": "french movie poster",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [
+      "法版电影海报",
+      "法语电影海报"
+    ],
+    "related": []
+  },
+  {
+    "id": "affiche française",
+    "term": "affiche française",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [
+      "法版海报",
+      "法语电影海报"
+    ],
+    "related": []
+  },
+  {
+    "id": "affiche internationale",
+    "term": "affiche internationale",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [
+      "国际版电影海报",
+      "多语种电影海报"
+    ],
+    "related": []
+  },
+  {
+    "id": "japanese poster",
+    "term": "japanese poster",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [
+      "日版电影海报"
+    ],
+    "related": []
+  },
+  {
+    "id": "affiche japonaise",
+    "term": "affiche japonaise",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [
+      "日版海报"
+    ],
+    "related": []
+  },
+  {
+    "id": "italian poster",
+    "term": "italian poster",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [
+      "意版电影海报"
+    ],
+    "related": []
+  },
+  {
+    "id": "affiche italienne",
+    "term": "affiche italienne",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [],
+    "related": []
+  },
+  {
+    "id": "spanish poster",
+    "term": "spanish poster",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [
+      "西版电影海报"
+    ],
+    "related": []
+  },
+  {
+    "id": "affiche espagnole",
+    "term": "affiche espagnole",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [],
+    "related": []
+  },
+  {
+    "id": "german poster",
+    "term": "german poster",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [
+      "德版电影海报"
+    ],
+    "related": []
+  },
+  {
+    "id": "affiche allemande",
+    "term": "affiche allemande",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [],
+    "related": []
+  },
+  {
+    "id": "canadian poster",
+    "term": "canadian poster",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [
+      "加版电影海报"
+    ],
+    "related": []
+  },
+  {
+    "id": "affiche canadienne",
+    "term": "affiche canadienne",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [],
+    "related": []
+  },
+  {
+    "id": "teaser poster",
+    "term": "teaser poster",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [
+      "预告电影海报",
+      "先导海报"
+    ],
+    "related": []
+  },
+  {
+    "id": "affiche du film",
+    "term": "affiche du film",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [],
+    "related": []
+  },
+  {
+    "id": "affiche de film",
+    "term": "affiche de film",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [],
+    "related": []
+  },
+  {
     "id": "movie poster",
     "term": "movie poster",
     "categories": [
@@ -4359,17 +4598,6 @@
     "related": []
   },
   {
-    "id": "poster",
-    "term": "poster",
-    "categories": [
-      "movie-poster"
-    ],
-    "aliases": [
-      "海报"
-    ],
-    "related": []
-  },
-  {
     "id": "promotional poster",
     "term": "promotional poster",
     "categories": [
@@ -4381,6 +4609,26 @@
   {
     "id": "theatrical poster",
     "term": "theatrical poster",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [],
+    "related": []
+  },
+  {
+    "id": "poster",
+    "term": "poster",
+    "categories": [
+      "movie-poster"
+    ],
+    "aliases": [
+      "海报"
+    ],
+    "related": []
+  },
+  {
+    "id": "affiche",
+    "term": "affiche",
     "categories": [
       "movie-poster"
     ],

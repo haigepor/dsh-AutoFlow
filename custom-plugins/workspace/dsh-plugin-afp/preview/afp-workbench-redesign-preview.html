@@ -1,0 +1,3005 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AFP 视觉策展 · 精修版工作台预览</title>
+  <style>
+    /* ============================================================================
+     * 1. Visual Curator HeroUI Design Tokens (Monochrome-first, weight <= 500)
+     * ============================================================================ */
+    :root {
+      --font-sans: 'MiSans', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+      --font-mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+      --vc-r-pill: 9999px;
+      --vc-r-control: 12px;
+      --vc-r-card: 16px;
+      --vc-r-tray: 20px;
+      --vc-r-modal: 28px;
+      --vc-sidebar-w: 216px;
+      --vc-inspector-w: 320px;
+      --vc-doc-max-w: 960px;
+      --vc-gutter: clamp(24px, 3vw, 36px);
+    }
+
+    [data-theme="dark"] {
+      --vc-canvas: #181818;
+      --vc-rail: #232323;
+      --vc-surface: #232323;
+      --vc-surface-hover: #2E2E2E;
+      --vc-tray: #262626;
+      --vc-control: #2C2C2C;
+      --vc-control-hover: #383838;
+      --vc-segment: #333333;
+      --vc-segment-track: rgba(255, 255, 255, 0.045);
+      --vc-segment-border: rgba(255, 255, 255, 0.09);
+      --vc-nav-selected: #333333;
+      --vc-nav-hover: rgba(255, 255, 255, 0.045);
+      --vc-hairline: rgba(255, 255, 255, 0.08);
+      --vc-border-strong: rgba(255, 255, 255, 0.14);
+
+      --vc-fg-primary: #ECECEC;
+      --vc-fg-secondary: #B8B8B8;
+      --vc-fg-tertiary: #848484;
+
+      --vc-primary-bg: #ECECEC;
+      --vc-primary-hover: #FFFFFF;
+      --vc-primary-fg: #181818;
+
+      --vc-accent: #60A5FA;
+      --vc-accent-soft: rgba(96, 165, 250, 0.13);
+      --vc-focus-ring: 0 0 0 2px rgba(96, 165, 250, 0.42);
+
+      --vc-success: #34D399;
+      --vc-success-soft: rgba(52, 211, 153, 0.11);
+      --vc-warn: #FBBF24;
+      --vc-warn-soft: rgba(251, 191, 36, 0.11);
+      --vc-error: #F87171;
+      --vc-error-soft: rgba(248, 113, 113, 0.11);
+
+      --vc-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.36), inset 0 0.5px 0 rgba(255, 255, 255, 0.07);
+      --vc-shadow-float: 0 12px 36px rgba(0, 0, 0, 0.52);
+      --vc-backdrop: rgba(0, 0, 0, 0.62);
+    }
+
+    [data-theme="light"] {
+      --vc-canvas: #FFFFFF;
+      --vc-rail: #F9F9F9;
+      --vc-surface: #FFFFFF;
+      --vc-surface-hover: #F2F2F2;
+      --vc-tray: #F6F6F6;
+      --vc-control: #F3F3F3;
+      --vc-control-hover: #E6E6E6;
+      --vc-segment: #FFFFFF;
+      --vc-segment-track: rgba(0, 0, 0, 0.045);
+      --vc-segment-border: rgba(0, 0, 0, 0.08);
+      --vc-nav-selected: #EFEFEF;
+      --vc-nav-hover: rgba(0, 0, 0, 0.035);
+      --vc-hairline: rgba(0, 0, 0, 0.08);
+      --vc-border-strong: rgba(0, 0, 0, 0.13);
+
+      --vc-fg-primary: #0D0D0D;
+      --vc-fg-secondary: #525252;
+      --vc-fg-tertiary: #7A7A7A;
+
+      --vc-primary-bg: #0D0D0D;
+      --vc-primary-hover: #262626;
+      --vc-primary-fg: #FFFFFF;
+
+      --vc-accent: #2B7FFF;
+      --vc-accent-soft: rgba(43, 127, 255, 0.11);
+      --vc-focus-ring: 0 0 0 2px rgba(43, 127, 255, 0.38);
+
+      --vc-success: #16A34A;
+      --vc-success-soft: rgba(22, 163, 74, 0.1);
+      --vc-warn: #D97706;
+      --vc-warn-soft: rgba(217, 119, 6, 0.1);
+      --vc-error: #DC2626;
+      --vc-error-soft: rgba(220, 38, 38, 0.09);
+
+      --vc-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
+      --vc-shadow-float: 0 12px 36px rgba(0, 0, 0, 0.14);
+      --vc-backdrop: rgba(0, 0, 0, 0.36);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
+    body {
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 20px;
+      font-weight: 400;
+      background: var(--vc-rail);
+      color: var(--vc-fg-primary);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    h1, h2, h3, h4, strong, th { font-weight: 500; }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .mono { font-family: var(--font-mono); }
+    .muted { color: var(--vc-fg-tertiary); }
+    .sec { color: var(--vc-fg-secondary); }
+    .small { font-size: 12px; line-height: 18px; }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.24); border-radius: 99px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(128, 128, 128, 0.42); }
+
+    /* ============================================================================
+     * 2. Shell Layout — Calm 216px Left Rail (Zero Badge Noise)
+     * ============================================================================ */
+    .app-shell {
+      display: grid;
+      grid-template-columns: var(--vc-sidebar-w) minmax(0, 1fr);
+      height: 100vh;
+      width: 100vw;
+      background: var(--vc-rail);
+    }
+
+    .left-rail {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      padding: 16px 12px 12px;
+      background: var(--vc-rail);
+      border-right: 0.5px solid var(--vc-hairline);
+      user-select: none;
+    }
+
+    .brand-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 2px 8px 14px;
+      margin-bottom: 6px;
+    }
+
+    .brand-mark {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      background: var(--vc-control);
+      border: 0.5px solid var(--vc-border-strong);
+      display: grid;
+      place-items: center;
+      color: var(--vc-fg-primary);
+      flex: none;
+    }
+
+    .brand-copy { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    .brand-title {
+      font-size: 14.5px;
+      font-weight: 500;
+      line-height: 20px;
+      letter-spacing: -0.015em;
+    }
+    .brand-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      line-height: 16px;
+      color: var(--vc-fg-tertiary);
+    }
+
+    .state-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      display: inline-block;
+      flex: none;
+    }
+    .state-dot.ok { background: var(--vc-success); }
+    .state-dot.warn { background: var(--vc-warn); }
+    .state-dot.err { background: var(--vc-error); }
+    .state-dot.accent { background: var(--vc-accent); }
+    .state-dot.pulse { animation: pulseDot 1.5s ease-in-out infinite; }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.84); }
+    }
+
+    .rail-nav {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .nav-group { display: flex; flex-direction: column; gap: 2px; }
+    .nav-group-label {
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 18px;
+      color: var(--vc-fg-tertiary);
+      padding: 0 10px 4px;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      height: 34px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: var(--vc-r-pill);
+      background: transparent;
+      color: var(--vc-fg-secondary);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 140ms ease, color 140ms ease;
+      width: 100%;
+      text-align: left;
+    }
+    .nav-item:hover { background: var(--vc-nav-hover); color: var(--vc-fg-primary); }
+    .nav-item.active {
+      background: var(--vc-nav-selected);
+      color: var(--vc-accent);
+    }
+    .nav-item svg { width: 16px; height: 16px; flex: none; opacity: 0.82; }
+    .nav-item.active svg { opacity: 1; }
+    .nav-dot-indicator {
+      margin-left: auto;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--vc-warn);
+    }
+
+    .rail-footer {
+      border-top: 0.5px solid var(--vc-hairline);
+      margin-top: 8px;
+      padding-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      flex: none;
+    }
+
+    .rail-action {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      height: 34px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: var(--vc-r-pill);
+      background: transparent;
+      color: var(--vc-fg-secondary);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 140ms ease, color 140ms ease;
+      width: 100%;
+      text-align: left;
+    }
+    .rail-action:hover { background: var(--vc-control); color: var(--vc-fg-primary); }
+    .rail-action svg { width: 15px; height: 15px; flex: none; opacity: 0.85; }
+    .rail-count {
+      margin-left: auto;
+      font-size: 11.5px;
+      color: var(--vc-fg-tertiary);
+    }
+
+    /* ============================================================================
+     * 3. Shared Canvas, Topbar & HeroUI Primitives (Monochrome Controls)
+     * ============================================================================ */
+    .main-stage {
+      min-width: 0;
+      height: 100%;
+      background: var(--vc-canvas);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .page-view { display: none; flex: 1; min-height: 0; overflow: hidden; }
+    .page-view.active { display: flex; flex-direction: column; }
+
+    .sticky-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 15;
+      min-height: 58px;
+      padding: 16px var(--vc-gutter) 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: linear-gradient(to bottom, var(--vc-canvas) 78%, transparent);
+      flex: none;
+    }
+    .doc-container .sticky-topbar {
+      padding: 16px 0 12px;
+      margin-bottom: 4px;
+    }
+
+    .page-title {
+      font-size: 18px;
+      font-weight: 500;
+      line-height: 26px;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 13px;
+      border: 0;
+      border-radius: var(--vc-r-pill);
+      background: var(--vc-control);
+      color: var(--vc-fg-primary);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 140ms ease, color 140ms ease, opacity 140ms ease;
+    }
+    .btn:hover:not(:disabled) { background: var(--vc-control-hover); }
+    .btn:disabled { opacity: 0.52; cursor: default; }
+    .btn:focus-visible { outline: none; box-shadow: var(--vc-focus-ring); }
+    .btn svg { width: 14px; height: 14px; flex: none; }
+
+    .btn-primary { background: var(--vc-primary-bg); color: var(--vc-primary-fg); }
+    .btn-primary:hover:not(:disabled) { background: var(--vc-primary-hover); }
+
+    .btn-ghost { background: transparent; color: var(--vc-fg-secondary); }
+    .btn-ghost:hover:not(:disabled) { background: var(--vc-control); color: var(--vc-fg-primary); }
+
+    .btn-active-soft { background: var(--vc-accent-soft); color: var(--vc-accent); }
+    .btn-active-soft:hover:not(:disabled) { background: rgba(96, 165, 250, 0.2); }
+
+    .btn-danger { background: var(--vc-error-soft); color: var(--vc-error); }
+    .btn-danger:hover:not(:disabled) { background: rgba(248, 113, 113, 0.2); }
+
+    .btn-sm { height: 28px; padding: 0 11px; font-size: 12px; }
+    .btn-icon { width: 28px; height: 28px; padding: 0; }
+
+    /* Borderless Filled Inputs & Selects */
+    .input, .select, .textarea {
+      border: 0;
+      border-radius: var(--vc-r-control);
+      background: var(--vc-control);
+      color: var(--vc-fg-primary);
+      font-family: inherit;
+      font-size: 13px;
+      line-height: 20px;
+      transition: background 140ms ease, box-shadow 140ms ease;
+    }
+    .input, .select { height: 36px; padding: 0 12px; }
+    .select {
+      cursor: pointer;
+      appearance: none;
+      padding-right: 28px;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23848484' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 10px center;
+    }
+    .select-pill {
+      height: 30px;
+      border-radius: var(--vc-r-pill);
+      padding: 0 26px 0 11px;
+      font-size: 12.5px;
+    }
+    .input:hover:not(:disabled), .select:hover:not(:disabled), .textarea:hover:not(:disabled) { background: var(--vc-control-hover); }
+    .input:focus, .select:focus, .textarea:focus { outline: none; box-shadow: var(--vc-focus-ring); }
+    .input:disabled, .textarea:disabled { opacity: 0.78; cursor: default; }
+    .textarea { padding: 10px 12px; width: 100%; resize: vertical; line-height: 1.55; }
+
+    /* Monochrome Checkbox Pill (Visual Curator hero-theme.css L743) */
+    .mono-check-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 30px;
+      padding: 0 10px;
+      border: 0.5px solid var(--vc-hairline);
+      border-radius: var(--vc-r-pill);
+      background: transparent;
+      color: var(--vc-fg-secondary);
+      font-family: inherit;
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: all 140ms ease;
+    }
+    .mono-check-pill:hover { background: var(--vc-surface-hover); color: var(--vc-fg-primary); }
+    .mono-check-pill.checked {
+      border-color: var(--vc-border-strong);
+      background: var(--vc-control);
+      color: var(--vc-fg-primary);
+    }
+    .mono-box {
+      width: 13px;
+      height: 13px;
+      border-radius: 3.5px;
+      border: 1px solid var(--vc-fg-tertiary);
+      display: grid;
+      place-items: center;
+      font-size: 9px;
+      line-height: 1;
+    }
+    .mono-check-pill.checked .mono-box {
+      background: var(--vc-fg-primary);
+      border-color: var(--vc-fg-primary);
+      color: var(--vc-canvas);
+    }
+
+    /* Segmented Capsule Tabs (Exact hero-theme.css L488) */
+    .seg-tabs {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px;
+      border: 0.5px solid var(--vc-segment-border);
+      border-radius: var(--vc-r-pill);
+      background: var(--vc-segment-track);
+      max-width: 100%;
+      overflow-x: auto;
+    }
+    .seg-tab {
+      height: 30px;
+      padding: 0 13px;
+      border: 0.5px solid transparent;
+      border-radius: var(--vc-r-pill);
+      background: transparent;
+      color: var(--vc-fg-secondary);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: color 140ms ease, background 140ms ease;
+    }
+    .seg-tab:hover { color: var(--vc-fg-primary); }
+    .seg-tab.active {
+      background: var(--vc-segment);
+      border-color: var(--vc-segment-border);
+      color: var(--vc-fg-primary);
+      box-shadow: var(--vc-shadow-sm);
+    }
+    .seg-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: var(--vc-r-pill);
+      background: var(--vc-control);
+      color: var(--vc-fg-secondary);
+      font-size: 11px;
+      line-height: 16px;
+    }
+
+    /* Calm Semantic Tags (Low Saturation) */
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 8px;
+      border-radius: var(--vc-r-pill);
+      font-size: 11px;
+      line-height: 17px;
+      font-weight: 500;
+      background: var(--vc-control);
+      color: var(--vc-fg-secondary);
+      white-space: nowrap;
+    }
+    .tag.success { background: var(--vc-success-soft); color: var(--vc-success); }
+    .tag.warn { background: var(--vc-warn-soft); color: var(--vc-warn); }
+    .tag.error { background: var(--vc-error-soft); color: var(--vc-error); }
+    .tag.accent { background: var(--vc-accent-soft); color: var(--vc-accent); }
+
+    /* ============================================================================
+     * 4. VIEW 1: Find Images (Compact 2-Row Command Card + Clean 3:4 Gallery)
+     * ============================================================================ */
+    .search-split {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 8px var(--vc-inspector-w);
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .search-split.inspector-hidden { grid-template-columns: minmax(0, 1fr) 0px 0px; }
+    .search-split.inspector-hidden .inspector-resizer,
+    .search-split.inspector-hidden .inspector-pane { display: none; }
+
+    .search-scroll {
+      overflow-y: auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .search-body {
+      padding: 0 var(--vc-gutter) 84px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Compact 2-Layer Single-Surface Command Card (~100px total height!) */
+    .command-card {
+      background: var(--vc-surface);
+      border: 0.5px solid var(--vc-hairline);
+      border-radius: var(--vc-r-card);
+      overflow: hidden;
+    }
+    .command-input-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+    }
+    .command-input-wrap {
+      flex: 1;
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .command-input-wrap svg {
+      position: absolute;
+      left: 12px;
+      width: 15px;
+      height: 15px;
+      color: var(--vc-fg-tertiary);
+      pointer-events: none;
+    }
+    .command-input {
+      width: 100%;
+      height: 36px;
+      padding: 0 12px 0 35px;
+    }
+
+    .command-controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+      flex-wrap: wrap;
+      padding: 9px 14px;
+      border-top: 0.5px solid var(--vc-hairline);
+    }
+    .command-controls-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .param-divider {
+      width: 0.5px;
+      height: 16px;
+      background: var(--vc-hairline);
+      margin: 0 2px;
+    }
+
+    /* Calm Single-Line Run Strip */
+    .run-strip {
+      background: var(--vc-surface);
+      border: 0.5px solid var(--vc-hairline);
+      border-radius: var(--vc-r-card);
+      overflow: hidden;
+    }
+    .run-strip-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 10px 14px;
+    }
+    .run-strip-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: var(--vc-fg-secondary);
+    }
+    .run-strip-sep { color: var(--vc-fg-tertiary); }
+    .run-strip-progress {
+      height: 2px;
+      background: transparent;
+      overflow: hidden;
+    }
+    .run-strip-progress.active { background: var(--vc-control); }
+    .run-strip-progress-bar {
+      height: 100%;
+      width: 0%;
+      background: var(--vc-accent);
+      transition: width 320ms ease;
+    }
+
+    /* Unified Single-Row Filter Bar (Status Left + Skill Dimension Right) */
+    .filter-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 12px;
+      flex-wrap: wrap;
+    }
+    .filter-bar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Clean 3:4 Candidate Gallery (Visual Curator Card Geometry) */
+    .results-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 198px), 1fr));
+      gap: 12px;
+    }
+
+    .photo-card {
+      background: var(--vc-surface);
+      border: 0.5px solid var(--vc-hairline);
+      border-radius: var(--vc-r-card);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      cursor: pointer;
+      position: relative;
+      transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+    .photo-card:hover { border-color: var(--vc-border-strong); }
+    .photo-card.inspected, .photo-card.selected {
+      border-color: var(--vc-accent);
+      box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.28);
+    }
+
+    .photo-thumb {
+      position: relative;
+      aspect-ratio: 3 / 4;
+      background: var(--vc-control);
+      overflow: hidden;
+    }
+    .photo-thumb svg { width: 100%; height: 100%; display: block; object-fit: cover; }
+
+    /* Single unobtrusive check circle — visible on hover or when selected */
+    .card-check {
+      position: absolute;
+      top: 9px;
+      right: 9px;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.34);
+      background: rgba(18, 18, 18, 0.5);
+      backdrop-filter: blur(8px);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity 140ms ease, background 140ms ease, transform 120ms ease;
+    }
+    .photo-card:hover .card-check,
+    .photo-card.selected .card-check,
+    .card-check:focus-visible { opacity: 1; }
+    .card-check:hover { background: rgba(18, 18, 18, 0.78); transform: scale(1.05); }
+    .card-check.checked {
+      background: var(--vc-accent);
+      border-color: var(--vc-accent);
+      opacity: 1;
+    }
+
+    .photo-name {
+      padding: 10px 12px 4px;
+      font-size: 12.5px;
+      font-weight: 500;
+      line-height: 18px;
+      color: var(--vc-fg-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .photo-meta {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-height: 30px;
+      padding: 2px 12px 10px;
+    }
+    .photo-source {
+      margin-left: auto;
+      font-size: 11px;
+      color: var(--vc-fg-tertiary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .photo-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-height: 44px;
+      padding: 8px 10px 8px 12px;
+      border-top: 0.5px solid var(--vc-hairline);
+      margin-top: auto;
+    }
+
+    /* Floating Bottom Selection Pill (Keeps Inspector Uncluttered) */
+    .selection-dock {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(90px);
+      z-index: 30;
+      background: var(--vc-surface);
+      border: 0.5px solid var(--vc-border-strong);
+      border-radius: var(--vc-r-pill);
+      padding: 6px 8px 6px 16px;
+      box-shadow: var(--vc-shadow-float);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .selection-dock.visible {
+      transform: translateX(-50%) translateY(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* ============================================================================
+     * 5. Right Inspector (Natural Context: Task List <-> Candidate Detail)
+     * ============================================================================ */
+    .inspector-resizer {
+      width: 8px;
+      cursor: col-resize;
+      position: relative;
+      z-index: 10;
+    }
+    .inspector-resizer::after {
+      content: '';
+      position: absolute;
+      top: 0; bottom: 0; left: 3.5px;
+      width: 0.5px;
+      background: var(--vc-hairline);
+      transition: background 140ms ease, width 140ms ease;
+    }
+    .inspector-resizer:hover::after, .inspector-resizer.dragging::after {
+      background: var(--vc-accent);
+      width: 2px;
+      left: 3px;
+    }
+
+    .inspector-pane {
+      background: var(--vc-rail);
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+    }
+    .inspector-head {
+      min-height: 54px;
+      padding: 12px 16px;
+      border-bottom: 0.5px solid var(--vc-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex: none;
+    }
+    .inspector-head h3 { font-size: 14px; font-weight: 500; }
+    .inspector-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .inspector-stage {
+      border: 0.5px solid var(--vc-hairline);
+      border-radius: var(--vc-r-card);
+      background: var(--vc-surface);
+      padding: 10px;
+      display: grid;
+      place-items: center;
+      cursor: zoom-in;
+    }
+    .inspector-stage-frame {
+      width: 168px;
+      aspect-ratio: 3 / 4;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    /* Visual Curator Evidence dl sheet */
+    .evidence-sheet {
+      border: 0.5px solid var(--vc-hairline);
+      border-radius: var(--vc-r-card);
+      background: var(--vc-surface);
+      overflow: hidden;
+    }
+    .evidence-item {
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .evidence-item + .evidence-item { border-top: 0.5px solid var(--vc-hairline); }
+    .evidence-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .evidence-note { font-size: 11.5px; color: var(--vc-fg-tertiary); line-height: 16px; }
+
+    .session-item {
+      border: 0.5px solid var(--vc-hairline);
+      border-radius: var(--vc-r-card);
+      background: var(--vc-surface);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      cursor: pointer;
+      transition: background 140ms ease, border-color 140ms ease;
+    }
+    .session-item:hover { background: var(--vc-surface-hover); }
+    .session-item.active { border-color: var(--vc-accent); }
+    .session-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 8px;
+      margin-top: 2px;
+      border-top: 0.5px solid var(--vc-hairline);
+    }
+
+    /* ============================================================================
+     * 6. Centered Document Pages (Skills, Collections, Changes, Policy, Settings)
+     * ============================================================================ */
+    .doc-scroll { flex: 1; overflow-y: auto; min-height: 0; }
+    .doc-container {
+      width: min(100%, var(--vc-doc-max-w));
+      margin: 0 auto;
+      padding: 0 var(--vc-gutter) 48px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .group-section + .group-section {
+      padding-top: 18px;
+      border-top: 0.5px solid var(--vc-hairline);
+    }
+    .group-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .group-title { font-size: 12px; font-weight: 500; color: var(--vc-fg-tertiary); }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 820px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--vc-surface);
+      border: 0.5px solid var(--vc-hairline);
+      border-radius: var(--vc-r-card);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .roster-btn {
+      background: var(--vc-surface);
+      border: 0.5px solid var(--vc-hairline);
+      border-radius: var(--vc-r-card);
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      text-align: left;
+      width: 100%;
+      color: inherit;
+      font-family: inherit;
+      cursor: pointer;
+      transition: background 140ms ease, border-color 140ms ease;
+    }
+    .roster-btn:hover { background: var(--vc-surface-hover); border-color: var(--vc-border-strong); }
+
+    .avatar-44 {
+      width: 44px;
+      height: 44px;
+      border-radius: var(--vc-r-control);
+      background: var(--vc-control);
+      display: grid;
+      place-items: center;
+      color: var(--vc-fg-secondary);
+      flex: none;
+      overflow: hidden;
+    }
+    .avatar-60 {
+      width: 60px;
+      height: 60px;
+      border-radius: 14px;
+      background: var(--vc-control);
+      display: grid;
+      place-items: center;
+      color: var(--vc-fg-primary);
+      flex: none;
+      overflow: hidden;
+    }
+
+    /* Sample Preview Strip in Skill Detail (Visual Curator Pattern) */
+    .sample-strip {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 8px;
+      padding: 12px;
+      border: 0.5px solid var(--vc-hairline);
+      border-radius: var(--vc-r-card);
+      background: var(--vc-surface);
+    }
+    .sample-thumb {
+      aspect-ratio: 3 / 4;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 0.5px solid var(--vc-hairline);
+      position: relative;
+      cursor: pointer;
+    }
+    .sample-grade {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      padding: 1px 6px;
+      border-radius: 99px;
+      font-size: 10px;
+      font-weight: 500;
+      background: rgba(16, 16, 16, 0.7);
+      color: #fff;
+      backdrop-filter: blur(6px);
+    }
+
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+    @media (max-width: 720px) { .form-grid { grid-template-columns: 1fr; } }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field.full { grid-column: 1 / -1; }
+    .field label { font-size: 12px; color: var(--vc-fg-secondary); }
+
+    /* ============================================================================
+     * 7. HeroUI Primary Table (R20 Tray + R16 Table + 0.5px Vertical Header Lines)
+     * ============================================================================ */
+    .table-tray {
+      padding: 6px;
+      border: 0.5px solid var(--vc-hairline);
+      border-radius: var(--vc-r-tray);
+      background: var(--vc-tray);
+    }
+    .table-scroll {
+      border-radius: var(--vc-r-card);
+      background: var(--vc-surface);
+      overflow-x: auto;
+    }
+    .vc-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .vc-table th {
+      position: relative;
+      text-align: left;
+      padding: 10px 14px;
+      background: var(--vc-tray);
+      color: var(--vc-fg-tertiary);
+      font-size: 11.5px;
+      font-weight: 500;
+      border-bottom: 0.5px solid var(--vc-hairline);
+      white-space: nowrap;
+    }
+    .vc-table th:not(:last-child)::after {
+      content: '';
+      position: absolute;
+      right: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 0.5px;
+      height: 14px;
+      background: var(--vc-hairline);
+    }
+    .vc-table td {
+      height: 50px;
+      padding: 10px 14px;
+      border-bottom: 0.5px solid var(--vc-hairline);
+      vertical-align: middle;
+    }
+    .vc-table tbody tr:last-child td { border-bottom: 0; }
+    .vc-table tbody tr:hover { background: var(--vc-surface-hover); }
+
+    /* ============================================================================
+     * 8. Policy Page (Exact Visual Curator sourcing-policy.tsx Anatomy)
+     * ============================================================================ */
+    .policy-scope-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: var(--vc-r-control);
+      background: var(--vc-tray);
+    }
+    .policy-scope-bar svg { color: var(--vc-accent); flex: none; }
+
+    .policy-sheet {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.5px;
+      background: var(--vc-hairline);
+      border: 0.5px solid var(--vc-hairline);
+      border-radius: var(--vc-r-card);
+      overflow: hidden;
+    }
+    @media (max-width: 720px) { .policy-sheet { grid-template-columns: 1fr; } }
+    .policy-cell {
+      background: var(--vc-surface);
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .policy-code {
+      font-size: 11.5px;
+      color: var(--vc-fg-tertiary);
+      font-family: var(--font-mono);
+    }
+
+    /* Pipeline with Real Connecting Line */
+    .pipeline-track {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      position: relative;
+    }
+    .pipeline-track::before {
+      content: '';
+      position: absolute;
+      top: 26px;
+      left: 16%;
+      right: 16%;
+      height: 0.5px;
+      background: var(--vc-border-strong);
+      z-index: 0;
+    }
+    @media (max-width: 760px) {
+      .pipeline-track { grid-template-columns: 1fr; }
+      .pipeline-track::before { display: none; }
+    }
+    .pipeline-node {
+      position: relative;
+      z-index: 1;
+      background: var(--vc-surface);
+      border: 0.5px solid var(--vc-hairline);
+      border-radius: var(--vc-r-card);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .step-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 20px;
+      border-radius: var(--vc-r-pill);
+      background: var(--vc-control);
+      color: var(--vc-fg-primary);
+      font-size: 11px;
+      font-weight: 500;
+    }
+
+    .outcome-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 760px) { .outcome-grid { grid-template-columns: 1fr; } }
+    .outcome-card {
+      background: var(--vc-surface);
+      border: 0.5px solid var(--vc-hairline);
+      border-radius: var(--vc-r-card);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    /* Disclosure Row for Settings Advanced Params */
+    .disclosure-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 10px 0 2px;
+      border: 0;
+      border-top: 0.5px solid var(--vc-hairline);
+      background: transparent;
+      color: var(--vc-fg-secondary);
+      font-family: inherit;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .disclosure-toggle:hover { color: var(--vc-fg-primary); }
+
+    .switch {
+      width: 36px;
+      height: 20px;
+      border-radius: 99px;
+      border: 0;
+      background: var(--vc-control-hover);
+      position: relative;
+      cursor: pointer;
+      transition: background 150ms ease;
+      flex: none;
+    }
+    .switch::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 150ms ease;
+    }
+    .switch.on { background: var(--vc-accent); }
+    .switch.on::after { transform: translateX(16px); }
+
+    /* ============================================================================
+     * 9. Opaque R28 Modals & Toast
+     * ============================================================================ */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: var(--vc-backdrop);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .vc-modal {
+      width: min(880px, 100%);
+      max-height: min(84vh, 700px);
+      background: var(--vc-canvas);
+      border: 0.5px solid var(--vc-border-strong);
+      border-radius: var(--vc-r-modal);
+      box-shadow: var(--vc-shadow-float);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .vc-modal.md { width: min(620px, 100%); }
+    .vc-modal.sm { width: min(480px, 100%); }
+
+    .modal-head {
+      padding: 18px 22px 14px;
+      border-bottom: 0.5px solid var(--vc-hairline);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .modal-body { flex: 1; overflow-y: auto; padding: 18px 22px; }
+    .modal-foot {
+      padding: 12px 22px;
+      background: var(--vc-rail);
+      border-top: 0.5px solid var(--vc-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .exec-grid { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 16px; min-height: 360px; }
+    .code-box {
+      background: var(--vc-tray);
+      border: 0.5px solid var(--vc-hairline);
+      border-radius: var(--vc-r-control);
+      padding: 12px 14px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      line-height: 1.65;
+      white-space: pre-wrap;
+      overflow-x: auto;
+      color: var(--vc-fg-secondary);
+    }
+
+    .toast-stack {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 160;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .toast {
+      background: var(--vc-surface);
+      border: 0.5px solid var(--vc-border-strong);
+      border-radius: var(--vc-r-pill);
+      padding: 8px 14px;
+      font-size: 12.5px;
+      box-shadow: var(--vc-shadow-float);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      animation: toastIn 200ms ease;
+    }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ==================== LEFT RAIL (216px, Calm & Uncluttered) ==================== -->
+    <aside class="left-rail">
+      <div class="brand-header">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-4.5-4.5a1.5 1.5 0 0 0-2.1 0L7 19"/></svg>
+        </div>
+        <div class="brand-copy">
+          <div class="brand-title">AFP 视觉策展</div>
+          <div class="brand-status"><span class="state-dot ok"></span><span>已连接 · 1,420 积分</span></div>
+        </div>
+      </div>
+
+      <nav class="rail-nav" aria-label="主导航">
+        <div class="nav-group">
+          <div class="nav-group-label">策展工作区</div>
+          <button class="nav-item active" data-nav="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span>找图台</span>
+          </button>
+          <button class="nav-item" data-nav="skills">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3 2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 15.3 7.2 17.9l.9-5.4-3.9-3.8 5.4-.8Z"/></svg>
+            <span>策展技能库</span>
+          </button>
+          <button class="nav-item" data-nav="collections">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+            <span>收藏夹</span>
+          </button>
+          <button class="nav-item" data-nav="changes">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 8v4l2.8 2.8"/><circle cx="12" cy="12" r="9"/></svg>
+            <span>变更计划</span>
+            <span class="nav-dot-indicator" id="pendingPlanDot" title="有 1 条待确认计划"></span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-label">规则与配置</div>
+          <button class="nav-item" data-nav="policy">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 4 7v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V7Z"/><path d="m9.5 12 1.8 1.8 3.6-3.6"/></svg>
+            <span>准入规则</span>
+          </button>
+          <button class="nav-item" data-nav="settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+            <span>设置</span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="rail-footer">
+        <button class="rail-action" id="btnOpenHistory">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="8.5" ry="3"/><path d="M3.5 5v14c0 1.66 3.8 3 8.5 3s8.5-1.34 8.5-3V5"/><path d="M3.5 12c0 1.66 3.8 3 8.5 3s8.5-1.34 8.5-3"/></svg>
+          <span>去重历史</span>
+          <span class="rail-count tabular">1,284</span>
+        </button>
+        <button class="rail-action" id="btnToggleTheme">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <span id="themeLabel">浅色模式</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ==================== MAIN STAGE ==================== -->
+    <main class="main-stage">
+
+      <!-- ================================================================
+           VIEW 1: 找图台 (Compact 2-Row Command Card + Clean 3:4 Gallery)
+           ================================================================ -->
+      <section class="page-view active" id="view-search">
+        <div class="search-split" id="searchSplit">
+          <div class="search-scroll">
+            <header class="sticky-topbar">
+              <h2 class="page-title">找图台</h2>
+              <div class="topbar-actions">
+                <button class="btn" id="btnManageSkills">管理 Skill</button>
+                <button class="btn" id="btnOpenExec">执行详情</button>
+                <button class="btn btn-active-soft" id="btnToggleInspector">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+                  找图任务
+                </button>
+              </div>
+            </header>
+
+            <div class="search-body">
+              <!-- Compact 2-Row Single-Surface Command Card (Visual Curator Exact Rhythm) -->
+              <div class="command-card">
+                <div class="command-input-row">
+                  <div class="command-input-wrap">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                    <input id="searchInput" class="input command-input" type="text"
+                      value="American poster / French poster / Affiche internationale（按语种词矩阵检索）"
+                      placeholder="输入检索主题，或留空使用当前 Skill 的推荐检索词矩阵" />
+                  </div>
+                  <button class="btn btn-primary" id="btnStartRun" style="height:36px; padding:0 16px;">开始找图</button>
+                </div>
+
+                <div class="command-controls-row">
+                  <div class="command-controls-left">
+                    <select id="skillSelect" class="select select-pill" aria-label="选择策展 Skill">
+                      <option value="movie-poster" selected>电影海报策展</option>
+                      <option value="animals">动物策展</option>
+                      <option value="landscape">风景壁纸策展</option>
+                      <option value="celestial">天体壁纸策展</option>
+                      <option value="news-search">通用新闻搜图</option>
+                    </select>
+
+                    <select id="modeSelect" class="select select-pill" aria-label="检索模式">
+                      <option value="visual" selected>视觉验收</option>
+                      <option value="metadata">元数据快搜</option>
+                    </select>
+
+                    <select id="targetSelect" class="select select-pill tabular" aria-label="目标通过数">
+                      <option value="10" selected>目标 10 张</option>
+                      <option value="20">目标 20 张</option>
+                      <option value="40">目标 40 张</option>
+                    </select>
+
+                    <!-- Movie-poster specific inline controls (disappear for other skills) -->
+                    <span class="param-divider" id="mpDivider"></span>
+                    <select id="mpLangSelect" class="select select-pill" aria-label="海报语种">
+                      <option value="all" selected>全语种分标</option>
+                      <option value="english">仅英文原版</option>
+                      <option value="french">仅法语版</option>
+                      <option value="multilingual">仅多语/国际版</option>
+                    </select>
+                    <select id="mpYearSelect" class="select select-pill tabular" aria-label="上映年份窗口">
+                      <option value="2" selected>近 2 年 (2026→2024)</option>
+                      <option value="1">仅 2026 新片</option>
+                      <option value="5">近 5 年</option>
+                    </select>
+                    <select id="mpGenreSelect" class="select select-pill" aria-label="题材范围">
+                      <option value="all" selected>全部题材</option>
+                      <option value="theatrical-feature">仅院线长片</option>
+                      <option value="animation">仅动画</option>
+                      <option value="streaming">仅流媒体</option>
+                    </select>
+                  </div>
+
+                  <div class="command-controls-left">
+                    <button type="button" class="mono-check-pill checked" id="chkDedup">
+                      <span class="mono-box">✓</span>
+                      <span>全账号去重</span>
+                    </button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="btnViewSkillRule" title="查看当前 Skill 的准入规则">规则</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Calm Single-Line Run Strip -->
+              <div class="run-strip">
+                <div class="run-strip-row">
+                  <div class="run-strip-meta tabular">
+                    <span class="state-dot ok" id="runDot"></span>
+                    <strong style="color:var(--vc-fg-primary);" id="runStateLabel">已完成</strong>
+                    <span class="run-strip-sep">·</span>
+                    <span id="runCountText">通过 6 / 10</span>
+                    <span class="run-strip-sep">·</span>
+                    <span id="runBreakdown">英 3 / 法 2 / 多语 1</span>
+                    <span class="run-strip-sep">·</span>
+                    <span class="muted">跳过重复 14</span>
+                    <span class="run-strip-sep">·</span>
+                    <span class="muted" id="runTargetCol">AutoFlow_电影海报</span>
+                  </div>
+                  <div class="topbar-actions">
+                    <button class="btn btn-sm" id="btnSelectAllPassed">全选通过</button>
+                    <button class="btn btn-sm btn-primary" id="btnToPlan">生成写入计划</button>
+                  </div>
+                </div>
+                <div class="run-strip-progress" id="runProgressWrap">
+                  <div class="run-strip-progress-bar" id="runProgressBar"></div>
+                </div>
+              </div>
+
+              <!-- Single-Row Dual Filter Bar (Visual Curator Alignment) -->
+              <div class="filter-bar">
+                <div class="seg-tabs" id="statusTabs" role="tablist">
+                  <button class="seg-tab active" data-status="all">全部 <span class="seg-count tabular" data-cnt="all">9</span></button>
+                  <button class="seg-tab" data-status="passed">通过 <span class="seg-count tabular" data-cnt="passed">6</span></button>
+                  <button class="seg-tab" data-status="rejected-role">非海报 <span class="seg-count tabular" data-cnt="rejected-role">1</span></button>
+                  <button class="seg-tab" data-status="rejected-orient">横幅 <span class="seg-count tabular" data-cnt="rejected-orient">1</span></button>
+                  <button class="seg-tab" data-status="rejected-year">年份超窗 <span class="seg-count tabular" data-cnt="rejected-year">1</span></button>
+                </div>
+
+                <div class="filter-bar-right" id="langFilterWrap">
+                  <div class="seg-tabs" id="langTabs" role="tablist">
+                    <button class="seg-tab active" data-lang="all">全部语种</button>
+                    <button class="seg-tab" data-lang="english">英文</button>
+                    <button class="seg-tab" data-lang="french">法语</button>
+                    <button class="seg-tab" data-lang="multilingual">多语</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Clean 3:4 Gallery Grid -->
+              <div class="results-grid" id="resultsGrid"></div>
+            </div>
+          </div>
+
+          <div class="inspector-resizer" id="inspectorResizer" title="拖拽调整面板宽度"></div>
+
+          <!-- Contextual Right Inspector (Task List <-> Candidate Detail) -->
+          <aside class="inspector-pane" id="inspectorPane">
+            <div class="inspector-head" id="inspectorHead"></div>
+            <div class="inspector-scroll" id="inspectorBody"></div>
+          </aside>
+        </div>
+
+        <!-- Floating Bottom Selection Bar (Appears only when items are checked) -->
+        <div class="selection-dock" id="selectionDock">
+          <span class="small tabular">已选 <strong id="dockCount">0</strong> 张</span>
+          <span class="param-divider"></span>
+          <button class="btn btn-sm btn-primary" id="dockToPlan">写入收藏夹</button>
+          <button class="btn btn-sm" id="dockDownload">报价下载</button>
+          <button class="btn btn-sm btn-ghost" id="dockClear">取消选择</button>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 2: 策展技能库 (Visual Curator sourcing-skills.tsx Exact Style)
+           ================================================================ -->
+      <section class="page-view" id="view-skills">
+        <div class="doc-scroll">
+          <div class="doc-container" id="skillsContainer"></div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 3: 收藏夹 (Grouped Cards + Mosaic Covers + Detail & Download)
+           ================================================================ -->
+      <section class="page-view" id="view-collections">
+        <div class="doc-scroll">
+          <div class="doc-container" id="collectionsContainer"></div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 4: 变更计划 (Visual Curator R20 Primary Table + Safe Modal)
+           ================================================================ -->
+      <section class="page-view" id="view-changes">
+        <div class="doc-scroll">
+          <div class="doc-container">
+            <header class="sticky-topbar">
+              <h2 class="page-title">变更计划</h2>
+              <div class="topbar-actions">
+                <select class="select select-pill" id="planRunSel">
+                  <option value="run_20261215_mp04">run_20261215_mp04 · 电影海报 (6 张)</option>
+                  <option value="run_20261214_an02">run_20261214_an02 · 动物策展 (12 张)</option>
+                </select>
+                <select class="select select-pill" id="planModeSel">
+                  <option value="append">追加 (append)</option>
+                  <option value="replace">替换 (replace)</option>
+                  <option value="clear">清空 (clear)</option>
+                </select>
+                <button class="btn btn-primary" id="btnGenPlan">生成预览</button>
+              </div>
+            </header>
+
+            <div class="group-section">
+              <div class="group-head">
+                <span class="group-title">待确认与历史写入计划</span>
+                <span class="small muted">写入前强制校验远端收藏夹版本指纹并经人工确认</span>
+              </div>
+              <div class="table-tray">
+                <div class="table-scroll">
+                  <table class="vc-table">
+                    <thead>
+                      <tr>
+                        <th>计划</th>
+                        <th>策展 Skill</th>
+                        <th>目标收藏夹</th>
+                        <th>变更差值</th>
+                        <th>状态</th>
+                        <th>创建时间</th>
+                        <th style="text-align:right;">操作</th>
+                      </tr>
+                    </thead>
+                    <tbody id="plansTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 5: 准入规则 (Visual Curator sourcing-policy.tsx Exact Layout)
+           ================================================================ -->
+      <section class="page-view" id="view-policy">
+        <div class="doc-scroll">
+          <div class="doc-container" id="policyContainer"></div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 6: 设置 (Visual Curator crop-settings.tsx 4-Tab Layout)
+           ================================================================ -->
+      <section class="page-view" id="view-settings">
+        <div class="doc-scroll">
+          <div class="doc-container" id="settingsContainer"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== MODAL 1: Execution Details ==================== -->
+  <div class="modal-backdrop" id="execModal">
+    <div class="vc-modal">
+      <div class="modal-head">
+        <div>
+          <h3 style="font-size:15px;">执行详情 · run_20261215_mp04</h3>
+          <div class="small muted" style="margin-top:2px;">电影海报策展 · claude-sonnet-4-vision · 耗时 18.4s</div>
+        </div>
+        <button class="btn btn-icon" data-close="execModal" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="exec-grid">
+          <div style="display:flex; flex-direction:column; gap:6px;" id="execList"></div>
+          <div style="display:flex; flex-direction:column; gap:10px; min-width:0;">
+            <div class="seg-tabs" id="execTabs" style="align-self:flex-start;">
+              <button class="seg-tab active" data-etab="reasoning">视觉判定 JSON</button>
+              <button class="seg-tab" data-etab="query">FAR 检索词矩阵</button>
+              <button class="seg-tab" data-etab="timings">阶段耗时</button>
+            </div>
+            <div class="code-box" id="execCode"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span class="small muted">凭据与签名 URL 已自动脱敏</span>
+        <div class="topbar-actions">
+          <button class="btn btn-sm" id="btnExportDiag">导出 JSONL</button>
+          <button class="btn btn-primary btn-sm" data-close="execModal">关闭</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 2: Plan Confirmation (Safe Write) ==================== -->
+  <div class="modal-backdrop" id="confirmPlanModal">
+    <div class="vc-modal sm">
+      <div class="modal-head">
+        <div>
+          <h3 style="font-size:15px;">确认执行收藏夹写入</h3>
+          <div class="small muted" style="margin-top:2px;">plan_20261215_89a1 · 校验指纹 <span class="mono">sha256:9f4c...b21e</span></div>
+        </div>
+        <button class="btn btn-icon" data-close="confirmPlanModal">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:14px;">
+        <div class="evidence-sheet">
+          <div class="evidence-item"><div class="evidence-top"><span class="muted">目标私有收藏夹</span><strong>AutoFlow_电影海报</strong></div></div>
+          <div class="evidence-item"><div class="evidence-top"><span class="muted">写入模式</span><span>append（追加，不删除现有图片）</span></div></div>
+          <div class="evidence-item"><div class="evidence-top"><span class="muted">数量变更</span><span class="tabular">42 → 48（<span style="color:var(--vc-success)">+6</span> / -0）</span></div></div>
+          <div class="evidence-item"><div class="evidence-top"><span class="muted">计划有效期</span><span class="tabular">剩余 26 分钟</span></div></div>
+        </div>
+        <button type="button" class="mono-check-pill" id="modalPlanCheck" style="width:fit-content;">
+          <span class="mono-box">✓</span>
+          <span>我已核对目标收藏夹与增删数量</span>
+        </button>
+      </div>
+      <div class="modal-foot">
+        <span class="small muted">执行中若遇网络中断不会自动回滚</span>
+        <div class="topbar-actions">
+          <button class="btn btn-sm" data-close="confirmPlanModal">取消</button>
+          <button class="btn btn-primary btn-sm" id="btnModalApplyPlan">确认写入</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 3: Download Quote (Itemized Table) ==================== -->
+  <div class="modal-backdrop" id="downloadModal">
+    <div class="vc-modal md">
+      <div class="modal-head">
+        <div>
+          <h3 style="font-size:15px;">下载报价与本地保存</h3>
+          <div class="small muted" style="margin-top:2px;">账户余额 1,420 积分 · 计费请求单次执行不重试</div>
+        </div>
+        <button class="btn btn-icon" data-close="downloadModal">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:14px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+          <div class="seg-tabs" id="dlQualityTabs">
+            <button class="seg-tab active" data-q="hires">最高可用原图</button>
+            <button class="seg-tab" data-q="free">仅免费预览图</button>
+          </div>
+          <span class="small muted tabular" id="dlCostSummary">共 3 张 · 预计消耗 3 积分</span>
+        </div>
+        <div class="table-tray">
+          <div class="table-scroll">
+            <table class="vc-table">
+              <thead><tr><th>海报标题</th><th>语种</th><th>画质</th><th style="text-align:right;">积分</th></tr></thead>
+              <tbody id="dlTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label>保存目录</label>
+            <input class="input" value="D:\Media\AFP-Curated\Movie-Posters\2026" />
+          </div>
+          <div class="field">
+            <label>文件名前缀模板</label>
+            <input class="input mono" value="afp_{year}_{lang}_{id}.jpg" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span class="small muted" id="dlFootHint">确认后将在后台下载并校验文件魔数</span>
+        <div class="topbar-actions">
+          <button class="btn btn-sm" data-close="downloadModal">取消</button>
+          <button class="btn btn-primary btn-sm" id="btnConfirmDl">开始下载</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 4: Lightbox Image Preview ==================== -->
+  <div class="modal-backdrop" id="lightboxModal">
+    <div class="vc-modal sm">
+      <div class="modal-head">
+        <div>
+          <h3 style="font-size:14.5px;" id="lbTitle">原图预览</h3>
+          <div class="small muted" id="lbSub"></div>
+        </div>
+        <button class="btn btn-icon" data-close="lightboxModal">✕</button>
+      </div>
+      <div class="modal-body" style="display:grid; place-items:center; padding:20px;">
+        <div id="lbStage" style="width:300px; aspect-ratio:3/4; border-radius:14px; overflow:hidden; border:0.5px solid var(--vc-hairline);"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 5: Dedup History ==================== -->
+  <div class="modal-backdrop" id="historyModal">
+    <div class="vc-modal sm">
+      <div class="modal-head">
+        <div>
+          <h3 style="font-size:15px;">去重历史库</h3>
+          <div class="small muted" style="margin-top:2px;">账户收藏夹快照与历史已通过 ID/GUID 索引（共 1,284 条）</div>
+        </div>
+        <button class="btn btn-icon" data-close="historyModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="evidence-sheet">
+          <div class="evidence-item"><div class="evidence-top"><span>电影海报策展</span><span class="tabular muted">318 已收录 · 89 同片折叠</span></div></div>
+          <div class="evidence-item"><div class="evidence-top"><span>动物策展</span><span class="tabular muted">412 已收录</span></div></div>
+          <div class="evidence-item"><div class="evidence-top"><span>风景壁纸策展</span><span class="tabular muted">364 已收录</span></div></div>
+          <div class="evidence-item"><div class="evidence-top"><span>天体壁纸策展</span><span class="tabular muted">190 已收录</span></div></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-danger btn-sm" id="btnResetHist">重置当前 Skill 去重</button>
+        <button class="btn btn-primary btn-sm" data-close="historyModal">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastStack"></div>
+
+  <script>
+    /* ============================================================================
+     * Refined Minimalist Film Poster Artwork (Calm Editorial Palette, No Clutter)
+     * ============================================================================ */
+    function makePosterArt({ title, sub, year, bg1, bg2, accent, variant = 'poster' }) {
+      const uid = 'p_' + Math.random().toString(36).slice(2, 8);
+      if (variant === 'scene') {
+        return `<svg viewBox="0 0 300 400" xmlns="http://www.w3.org/2000/svg">
+          <rect width="300" height="400" fill="#1D1D20"/>
+          <rect x="26" y="34" width="122" height="172" rx="3" fill="#2F3440"/>
+          <rect x="40" y="54" width="94" height="8" rx="2" fill="#5B6375"/>
+          <rect x="52" y="70" width="70" height="5" rx="2" fill="#444B5A"/>
+          <circle cx="206" cy="184" r="22" fill="#3B3B42"/><path d="M168 352 Q206 218 244 352 Z" fill="#2C2C32"/>
+          <circle cx="118" cy="224" r="20" fill="#4A4A52"/><path d="M82 374 Q118 250 154 374 Z" fill="#35353C"/>
+          <text x="20" y="378" fill="#8C8C96" font-size="10" letter-spacing="1.2" font-family="sans-serif">CINEMA LOBBY · NEWS PHOTO</text>
+        </svg>`;
+      }
+      if (variant === 'banner') {
+        return `<svg viewBox="0 0 300 400" xmlns="http://www.w3.org/2000/svg">
+          <rect width="300" height="400" fill="#161618"/>
+          <defs><linearGradient id="${uid}" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs>
+          <rect x="16" y="142" width="268" height="106" rx="4" fill="url(#${uid})"/>
+          <text x="150" y="196" fill="#F4F4F5" font-size="15" font-weight="500" letter-spacing="2.4" text-anchor="middle" font-family="sans-serif">${title}</text>
+          <text x="150" y="218" fill="rgba(255,255,255,0.6)" font-size="9.5" letter-spacing="1.8" text-anchor="middle" font-family="sans-serif">512 × 214 HORIZONTAL BANNER</text>
+        </svg>`;
+      }
+      return `<svg viewBox="0 0 300 400" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="${uid}" x1="0.15" y1="0" x2="0.85" y2="1">
+            <stop offset="0%" stop-color="${bg1}"/>
+            <stop offset="100%" stop-color="${bg2}"/>
+          </linearGradient>
+          <radialGradient id="${uid}_g" cx="50%" cy="38%" r="46%">
+            <stop offset="0%" stop-color="${accent}" stop-opacity="0.34"/>
+            <stop offset="100%" stop-color="${accent}" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <rect width="300" height="400" fill="url(#${uid})"/>
+        <rect width="300" height="400" fill="url(#${uid}_g)"/>
+        <rect x="18" y="18" width="264" height="364" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="0.75"/>
+        <circle cx="150" cy="158" r="54" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
+        <line x1="66" y1="264" x2="234" y2="264" stroke="rgba(255,255,255,0.18)" stroke-width="0.75"/>
+        <text x="150" y="50" fill="rgba(255,255,255,0.58)" font-size="8.5" letter-spacing="3.2" text-anchor="middle" font-family="sans-serif">${sub}</text>
+        <text x="150" y="302" fill="#F5F5F7" font-size="18.5" font-weight="500" letter-spacing="1.6" text-anchor="middle" font-family="sans-serif">${title}</text>
+        <text x="150" y="352" fill="rgba(255,255,255,0.48)" font-size="9" letter-spacing="2.6" text-anchor="middle" font-family="sans-serif">${year}</text>
+      </svg>`;
+    }
+
+    const SKILL_ICONS = {
+      'movie-poster': `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>`,
+      'animals': `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="11" cy="14" r="4"/><circle cx="7" cy="9" r="1.5"/><circle cx="11" cy="7.5" r="1.5"/><circle cx="15" cy="9" r="1.5"/><circle cx="17.5" cy="12.5" r="1.5"/></svg>`,
+      'landscape': `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="m3 18 6-9 4 5 3-4 5 8Z"/><circle cx="16.5" cy="7.5" r="1.5"/></svg>`,
+      'celestial': `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="5"/><path d="M3.5 16.5c3.5 1 13.5-3.5 17-9"/></svg>`,
+      'news-search': `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>`
+    };
+
+    const SKILLS = [
+      {
+        id: 'movie-poster',
+        name: '电影海报策展',
+        builtin: true,
+        targetCollection: 'AutoFlow_电影海报',
+        threshold: 0.90,
+        summary: '按真实上映年份倒序检索独立竖版官方电影海报，分语种标记并支持题材过滤，拦截新闻图与老片新传。',
+        defaultQuery: 'American poster / French poster / Affiche internationale（按语种词矩阵检索）',
+        queries: {
+          english: ['American poster', 'American movie poster', 'Affiche américaine', 'British poster'],
+          french: ['French poster', 'French movie poster', 'Affiche française'],
+          multilingual: ['Affiche internationale', 'Japanese poster', 'teaser poster']
+        },
+        criteria: {
+          subject: '独立官方电影宣传海报（含正式版与极简先导预告海报）',
+          composition: '严格竖版构图（height > width），海报本体铺满画面，拒绝横幅与方形裁切',
+          lighting: '忽略 AFP 预览水印与版权条，仅基于像素判断印刷版式与标题清晰度',
+          color: '接受全彩、双色或极简高对比电影级海报设计',
+          negatives: '影院路人走过海报(in-scene-poster)、红毯背板、无版式剧照、商业/政治海报、超窗老片新传',
+          markdown: '视觉 5 字段（posterRole / frameOrientation / posterLanguage / contentType / titleVisibility）全部非 unknown 且置信度 ≥ 0.90；同片 maxPerTitle=1。'
+        }
+      },
+      {
+        id: 'animals',
+        name: '动物策展',
+        builtin: true,
+        targetCollection: 'AutoFlow_动物',
+        threshold: 0.82,
+        summary: '16 维硬门禁精选野生与自然光动物摄影，排除黑猫、爬虫、昆虫、捕食画面与铁笼圈养场景。',
+        defaultQuery: 'wildlife portrait / mammal natural habitat（16 维动物门禁）',
+        queries: { english: ['wildlife portrait', 'fox snow', 'owl flight', 'red panda'] },
+        criteria: {
+          subject: '自然状态下的哺乳动物或鸟类清晰主体',
+          composition: '主体突出、视线清晰、背景干净',
+          lighting: '自然光为主，避免过曝闪光灯',
+          color: '自然生态色调',
+          negatives: '黑猫、爬虫、昆虫、捕食血腥、动物园铁网笼舍',
+          markdown: '置信度阈值 0.82，绑定收藏夹 AutoFlow_动物。'
+        }
+      },
+      {
+        id: 'landscape',
+        name: '风景壁纸策展',
+        builtin: true,
+        targetCollection: 'AutoFlow_风景',
+        threshold: 0.82,
+        summary: '两轮视觉确认（初筛 + 审美 5 分独立二审）精选自然地貌壁纸，内置地理边界与杂物控制。',
+        defaultQuery: 'alpine sunrise / dramatic fjord / volcanic peaks',
+        queries: { english: ['alpine mountain sunrise', 'patagonia peaks', 'iceland aurora'] },
+        criteria: {
+          subject: '自然地貌、雪山、峡湾、极光、海岸线',
+          composition: '层次分明、前景中景远景清晰',
+          lighting: '黄金时刻、蓝调时刻或戏剧性云层光线',
+          color: '高动态自然色域',
+          negatives: '人群杂乱、明显电线杆与广告牌、既定排除地理区域',
+          markdown: '需通过二轮审美确认（5 分），置信度 ≥ 0.82。'
+        }
+      },
+      {
+        id: 'celestial',
+        name: '天体壁纸策展',
+        builtin: true,
+        targetCollection: 'AutoFlow_宇宙恒星球体',
+        threshold: 0.92,
+        summary: '高阈值 0.92 精选高占空比球体、星云与密集星场（球体 ≥80% / 星云 ≥60% 且空黑 ≤40%）。',
+        defaultQuery: 'deep space nebula / lunar crater / solar eclipse',
+        queries: { english: ['deep space nebula', 'james webb telescope', 'lunar eclipse'] },
+        criteria: {
+          subject: '行星球体、星云、星系或高密度星场',
+          composition: '球体占幅 ≥80%，扩展天体 ≥60% 且纯黑留白 ≤40%',
+          lighting: '清晰光学层次，拒绝过曝白球',
+          color: '深空高对比天文色彩',
+          negatives: '大面积死黑空区、地景建筑遮挡',
+          markdown: '置信度要求 0.92，目标收藏夹 AutoFlow_宇宙恒星球体。'
+        }
+      },
+      {
+        id: 'news-search',
+        name: '通用新闻搜图',
+        builtin: true,
+        targetCollection: '手动选择收藏夹',
+        threshold: 0.80,
+        summary: '基于 AFP FAR GraphQL 的实时新闻检索与收藏夹浏览，不施加特定品类视觉拦截。',
+        defaultQuery: '输入任意 AFP 英文或法文新闻检索主题',
+        queries: { english: ['architecture exhibition', 'cannes festival', 'space launch'] },
+        criteria: {
+          subject: '由用户实时检索主题决定',
+          composition: '不限横竖幅',
+          lighting: '不限',
+          color: '不限',
+          negatives: '无强制品类拦截',
+          markdown: '支持元数据快搜与手工加入任意私有收藏夹。'
+        }
+      }
+    ];
+
+    const CANDIDATES = {
+      'movie-poster': [
+        {
+          id: 'newsml.afp.com.20260318T000000Z.doc-92k4l8', shortId: 'DOC-92K4L8',
+          title: 'The Odyssey', year: 2026, uploadDate: '2026-03-18', provider: 'PHOTOS12-PH',
+          caption: 'American movie poster for Christopher Nolan’s "The Odyssey". Year : 2026 USA.',
+          status: 'passed', statusLabel: '通过', tone: 'success', confidence: 0.98,
+          posterRole: 'standalone-poster', frameOrientation: 'portrait',
+          posterLanguage: 'english', langLabel: '英文原版', contentType: 'theatrical-feature', genreLabel: '院线长片',
+          titleVisibility: 'clear', sourceQuery: 'American movie poster', selected: false,
+          art: makePosterArt({ title: 'THE ODYSSEY', sub: 'AMERICAN POSTER', year: 2026, bg1: '#182232', bg2: '#0E131B', accent: '#60A5FA' })
+        },
+        {
+          id: 'newsml.afp.com.20260211T000000Z.doc-88m1p2', shortId: 'DOC-88M1P2',
+          title: 'Project Hail Mary', year: 2026, uploadDate: '2026-02-11', provider: 'PHOTOS12-PH',
+          caption: 'French poster for "Project Hail Mary" (Projet Dernière Chance). Année : 2026.',
+          status: 'passed', statusLabel: '通过', tone: 'success', confidence: 0.96,
+          posterRole: 'standalone-poster', frameOrientation: 'portrait',
+          posterLanguage: 'french', langLabel: '法语版', contentType: 'theatrical-feature', genreLabel: '院线长片',
+          titleVisibility: 'clear', sourceQuery: 'French poster', selected: false,
+          art: makePosterArt({ title: 'PROJET HAIL MARY', sub: 'AFFICHE FRANÇAISE', year: 2026, bg1: '#231F3A', bg2: '#13111E', accent: '#A78BFA' })
+        },
+        {
+          id: 'newsml.afp.com.20260402T000000Z.doc-74c9v1', shortId: 'DOC-74C9V1',
+          title: 'Toy Story 5', year: 2026, uploadDate: '2026-04-02', provider: 'PHOTOS12-PH',
+          caption: 'French movie poster for Disney Pixar animation "Toy Story 5". Année : 2026.',
+          status: 'passed', statusLabel: '通过', tone: 'success', confidence: 0.97,
+          posterRole: 'standalone-poster', frameOrientation: 'portrait',
+          posterLanguage: 'french', langLabel: '法语版', contentType: 'animation', genreLabel: '动画',
+          titleVisibility: 'clear', sourceQuery: 'French movie poster', selected: false,
+          art: makePosterArt({ title: 'TOY STORY 5', sub: 'FRENCH MOVIE POSTER', year: 2026, bg1: '#173144', bg2: '#0F1B26', accent: '#38BDF8' })
+        },
+        {
+          id: 'newsml.afp.com.20260125T000000Z.doc-65x3q7', shortId: 'DOC-65X3Q7',
+          title: '镖人 · Blades of the Guardians', year: 2026, uploadDate: '2026-01-25', provider: 'CCL-PH',
+          caption: 'Affiche internationale (Chinese/French bilingual edition) "Biao Ren" (2026).',
+          status: 'passed', statusLabel: '通过', tone: 'success', confidence: 0.94,
+          posterRole: 'standalone-poster', frameOrientation: 'portrait',
+          posterLanguage: 'multilingual', langLabel: '多语版', contentType: 'theatrical-feature', genreLabel: '院线长片',
+          titleVisibility: 'clear', sourceQuery: 'Affiche internationale', selected: false,
+          art: makePosterArt({ title: '镖人 · BIAO REN', sub: 'INTERNATIONAL EDITION', year: 2026, bg1: '#3A231A', bg2: '#1A1310', accent: '#FB923C' })
+        },
+        {
+          id: 'newsml.afp.com.20250615T000000Z.doc-51r8t0', shortId: 'DOC-51R8T0',
+          title: '28 Years Later', year: 2025, uploadDate: '2025-06-15', provider: 'PHOTOS12-PH',
+          caption: 'Official minimalist teaser poster for Danny Boyle’s "28 Years Later". Year : 2025.',
+          status: 'passed', statusLabel: '通过', tone: 'success', confidence: 0.93,
+          posterRole: 'standalone-poster', frameOrientation: 'portrait',
+          posterLanguage: 'english', langLabel: '英文原版', contentType: 'theatrical-feature', genreLabel: '院线长片',
+          titleVisibility: 'minimal-teaser', sourceQuery: 'teaser poster', selected: false,
+          art: makePosterArt({ title: '28 YEARS LATER', sub: 'TEASER POSTER', year: 2025, bg1: '#35181A', bg2: '#140D0E', accent: '#F87171' })
+        },
+        {
+          id: 'newsml.afp.com.20251109T000000Z.doc-44w2n6', shortId: 'DOC-44W2N6',
+          title: 'The Fantastic Four: First Steps', year: 2025, uploadDate: '2025-11-09', provider: 'PHOTOS12-PH',
+          caption: 'American poster for "The Fantastic Four: First Steps" (Streaming). Year : 2025.',
+          status: 'passed', statusLabel: '通过', tone: 'success', confidence: 0.95,
+          posterRole: 'standalone-poster', frameOrientation: 'portrait',
+          posterLanguage: 'english', langLabel: '英文原版', contentType: 'streaming', genreLabel: '流媒体',
+          titleVisibility: 'clear', sourceQuery: 'American poster', selected: false,
+          art: makePosterArt({ title: 'FANTASTIC FOUR', sub: 'AMERICAN POSTER', year: 2025, bg1: '#152B3B', bg2: '#0E1720', accent: '#38BDF8' })
+        },
+        {
+          id: 'newsml.afp.com.20260504T000000Z.doc-39n0z1', shortId: 'DOC-39N0Z1',
+          title: 'Cinema Lobby News Photo', year: 2026, uploadDate: '2026-05-04', provider: 'CFOTO-PH',
+          caption: 'Movie-goers walk past a promotional poster inside a cinema lobby.',
+          status: 'rejected-role', statusLabel: '非海报', tone: 'error', confidence: 0.97,
+          posterRole: 'in-scene-poster', frameOrientation: 'portrait',
+          posterLanguage: 'english', langLabel: '英文', contentType: 'other', genreLabel: '新闻现场',
+          titleVisibility: 'none', sourceQuery: 'teaser poster', selected: false,
+          art: makePosterArt({ title: 'CINEMA', sub: '', year: 2026, variant: 'scene' })
+        },
+        {
+          id: 'newsml.afp.com.20260322T000000Z.doc-27b6k9', shortId: 'DOC-27B6K9',
+          title: 'Wicked: For Good (Banner)', year: 2025, uploadDate: '2026-03-22', provider: 'CCL-PH',
+          caption: 'Affiche française wide horizontal theater banner (512x214).',
+          status: 'rejected-orient', statusLabel: '横幅', tone: 'warn', confidence: 0.96,
+          posterRole: 'standalone-poster', frameOrientation: 'landscape',
+          posterLanguage: 'french', langLabel: '法语版', contentType: 'theatrical-feature', genreLabel: '院线长片',
+          titleVisibility: 'clear', sourceQuery: 'Affiche française', selected: false,
+          art: makePosterArt({ title: 'WICKED: FOR GOOD', sub: '', year: 2025, bg1: '#1A362C', bg2: '#2D1D3B', variant: 'banner' })
+        },
+        {
+          id: 'newsml.afp.com.20260601T000000Z.doc-19a4c5', shortId: 'DOC-19A4C5',
+          title: 'Star Wars (1977 Vintage)', year: 1977, uploadDate: '2026-06-01', provider: 'CCL-PH',
+          caption: 'Affiche américaine originale "Star Wars" (1977), uploaded in 2026 by CCL-PH.',
+          status: 'rejected-year', statusLabel: '年份超窗', tone: 'error', confidence: 0.99,
+          posterRole: 'standalone-poster', frameOrientation: 'portrait',
+          posterLanguage: 'english', langLabel: '英文原版', contentType: 're-release', genreLabel: '经典老片',
+          titleVisibility: 'clear', sourceQuery: 'Affiche américaine', selected: false,
+          art: makePosterArt({ title: 'STAR WARS', sub: 'ACTUAL RELEASE 1977', year: 1977, bg1: '#27272A', bg2: '#141416', accent: '#A1A1AA' })
+        }
+      ],
+      'animals': [
+        {
+          id: 'doc-an1', shortId: 'DOC-AN001', title: 'Arctic Fox in Snowfall', year: 2026, uploadDate: '2026-04-10', provider: 'AFP-PH',
+          caption: 'Wild Arctic fox photographed in soft morning light, Svalbard.', status: 'passed', statusLabel: '通过', tone: 'success', confidence: 0.94,
+          posterRole: 'wild-mammal', frameOrientation: 'portrait', posterLanguage: 'english', langLabel: '16维通过', contentType: 'theatrical-feature', genreLabel: '哺乳动物',
+          titleVisibility: 'clear', sourceQuery: 'fox snow', selected: false,
+          art: makePosterArt({ title: 'ARCTIC FOX', sub: 'SVALBARD WILDLIFE', year: 2026, bg1: '#242B35', bg2: '#14181F', accent: '#94A3B8' })
+        }
+      ],
+      'landscape': [
+        {
+          id: 'doc-ls1', shortId: 'DOC-LS001', title: 'Patagonia Granite Sunrise', year: 2026, uploadDate: '2026-03-29', provider: 'AFP-PH',
+          caption: 'First light hitting Fitz Roy spires in Argentine Patagonia.', status: 'passed', statusLabel: '审美 5 分', tone: 'success', confidence: 0.95,
+          posterRole: 'landscape-r2', frameOrientation: 'portrait', posterLanguage: 'english', langLabel: '二审通过', contentType: 'theatrical-feature', genreLabel: '雪山',
+          titleVisibility: 'clear', sourceQuery: 'patagonia peaks', selected: false,
+          art: makePosterArt({ title: 'FITZ ROY DAWN', sub: 'AESTHETIC 5/5', year: 2026, bg1: '#3B2522', bg2: '#171929', accent: '#F59E0B' })
+        }
+      ],
+      'celestial': [
+        {
+          id: 'doc-cs1', shortId: 'DOC-CS001', title: 'Carina Nebula Deep Field', year: 2026, uploadDate: '2026-04-01', provider: 'NASA-AFP',
+          caption: 'Infrared deep space nebula clouds with 82% subject coverage.', status: 'passed', statusLabel: '占比 82%', tone: 'success', confidence: 0.96,
+          posterRole: 'nebula-dense', frameOrientation: 'portrait', posterLanguage: 'english', langLabel: '空黑 18%', contentType: 'theatrical-feature', genreLabel: '星云',
+          titleVisibility: 'clear', sourceQuery: 'deep space nebula', selected: false,
+          art: makePosterArt({ title: 'CARINA NEBULA', sub: 'DEEP FIELD · 0.96', year: 2026, bg1: '#2E1E3B', bg2: '#110D17', accent: '#E879F9' })
+        }
+      ],
+      'news-search': [
+        {
+          id: 'doc-nw1', shortId: 'DOC-NW001', title: 'Cannes Film Festival Opening', year: 2026, uploadDate: '2026-05-12', provider: 'AFP-PH',
+          caption: 'Opening night ceremony at the Palais des Festivals, Cannes.', status: 'passed', statusLabel: '元数据命中', tone: 'accent', confidence: 1.0,
+          posterRole: 'editorial', frameOrientation: 'portrait', posterLanguage: 'french', langLabel: '新闻纪实', contentType: 'theatrical-feature', genreLabel: '电影节',
+          titleVisibility: 'clear', sourceQuery: 'cannes festival', selected: false,
+          art: makePosterArt({ title: 'CANNES 2026', sub: 'EDITORIAL WIRE', year: 2026, bg1: '#272930', bg2: '#15161A', accent: '#9CA3AF' })
+        }
+      ]
+    };
+
+    const RUNS = [
+      { id: 'run_20261215_mp04', skill: '电影海报策展', status: '已完成', tone: 'ok', passed: 6, target: 10, reviewed: 9, time: '刚刚', active: true },
+      { id: 'run_20261214_an02', skill: '动物策展', status: '已写入', tone: 'ok', passed: 12, target: 12, reviewed: 21, time: '昨天 19:15', active: false },
+      { id: 'run_20261213_ls01', skill: '风景壁纸策展', status: '已写入', tone: 'ok', passed: 8, target: 10, reviewed: 19, time: '12-13 10:50', active: false }
+    ];
+
+    const COLLECTIONS = [
+      { id: 'col_mp', name: 'AutoFlow_电影海报', scope: 'private', count: 42, updated: '10 分钟前', boundSkill: '电影海报策展', desc: '近 2 年独立竖版官方电影海报（分语种收录）' },
+      { id: 'col_an', name: 'AutoFlow_动物', scope: 'private', count: 128, updated: '昨天 19:22', boundSkill: '动物策展', desc: '16 维硬门禁通过的野生自然光动物摄影' },
+      { id: 'col_ls', name: 'AutoFlow_风景', scope: 'private', count: 95, updated: '2 天前', boundSkill: '风景壁纸策展', desc: '两轮审美 5 分通过的自然地貌壁纸' },
+      { id: 'col_cs', name: 'AutoFlow_宇宙恒星球体', scope: 'private', count: 64, updated: '5 天前', boundSkill: '天体壁纸策展', desc: '高占空比球体、星云与深空星场集合' },
+      { id: 'col_sh1', name: 'AFP Cinema & Festivals 2026', scope: 'shared', count: 310, updated: '1 小时前', boundSkill: null, desc: 'AFP 编辑部共享电影节精选（只读）' },
+      { id: 'col_sh2', name: 'Global Editorial Highlights', scope: 'shared', count: 520, updated: '3 小时前', boundSkill: null, desc: '全球新闻图文共享选集（只读）' }
+    ];
+
+    const PLANS = [
+      { id: 'plan_20261215_89a1', runId: 'run_20261215_mp04', skill: '电影海报策展', col: 'AutoFlow_电影海报', mode: 'append', add: 6, remove: 0, status: 'pending', time: '今天 15:48' },
+      { id: 'plan_20261214_71c0', runId: 'run_20261214_an02', skill: '动物策展', col: 'AutoFlow_动物', mode: 'append', add: 12, remove: 0, status: 'applied', time: '昨天 19:22' },
+      { id: 'plan_20261213_38f9', runId: 'run_20261213_ls01', skill: '风景壁纸策展', col: 'AutoFlow_风景', mode: 'replace', add: 8, remove: 3, status: 'applied', time: '12-13 11:08' }
+    ];
+
+    /* ============================================================================
+     * State & Helpers
+     * ============================================================================ */
+    const state = {
+      nav: 'search',
+      skillId: 'movie-poster',
+      statusFilter: 'all',
+      langFilter: 'all',
+      genreFilter: 'all',
+      inspectorOpen: true,
+      inspectedPhotoId: CANDIDATES['movie-poster'][0].id, // null => Task List, string => Candidate Detail
+      activeSkillDetailId: null,
+      skillDetailTab: 'criteria',
+      skillEditing: false,
+      activeCollectionId: null,
+      colFilter: '',
+      policyScope: 'movie-poster',
+      settingsTab: 'account',
+      visionAdvancedOpen: false,
+      execIdx: 0,
+      execTab: 'reasoning',
+      dlQuality: 'hires',
+      modalPlanConfirmed: false
+    };
+
+    const $ = (s) => document.querySelector(s);
+    const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+    function toast(text, tone = 'accent') {
+      const el = document.createElement('div');
+      el.className = 'toast';
+      el.innerHTML = `<span class="state-dot ${tone}"></span><span>${text}</span>`;
+      $('#toastStack').appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 180ms'; setTimeout(() => el.remove(), 200); }, 2500);
+    }
+
+    function listForSkill() { return CANDIDATES[state.skillId] || []; }
+    function selectedList() {
+      const out = [];
+      Object.values(CANDIDATES).forEach(arr => arr.forEach(p => { if (p.selected) out.push(p); }));
+      return out;
+    }
+
+    function openModal(id) { $('#' + id).classList.add('open'); }
+    function closeModal(id) { $('#' + id).classList.remove('open'); }
+    $$('[data-close]').forEach(b => b.addEventListener('click', () => closeModal(b.dataset.close)));
+    $$('.modal-backdrop').forEach(b => b.addEventListener('click', e => { if (e.target === b) b.classList.remove('open'); }));
+
+    /* ============================================================================
+     * Navigation
+     * ============================================================================ */
+    function switchNav(target) {
+      state.nav = target;
+      $$('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.nav === target));
+      $$('.page-view').forEach(v => v.classList.toggle('active', v.id === `view-${target}`));
+      if (target === 'skills') renderSkills();
+      if (target === 'collections') renderCollections();
+      if (target === 'changes') renderPlans();
+      if (target === 'policy') renderPolicy();
+      if (target === 'settings') renderSettings();
+    }
+    $$('.nav-item').forEach(b => b.addEventListener('click', () => switchNav(b.dataset.nav)));
+
+    /* ============================================================================
+     * VIEW 1: Search Workbench
+     * ============================================================================ */
+    function syncSkillUI() {
+      const skill = SKILLS.find(s => s.id === state.skillId) || SKILLS[0];
+      const isMovie = state.skillId === 'movie-poster';
+      $('#searchInput').value = skill.defaultQuery;
+      $('#runTargetCol').textContent = skill.targetCollection;
+      ['mpDivider', 'mpLangSelect', 'mpYearSelect', 'mpGenreSelect', 'langFilterWrap'].forEach(id => {
+        $('#' + id).style.display = isMovie ? '' : 'none';
+      });
+      state.statusFilter = 'all';
+      state.langFilter = 'all';
+      state.genreFilter = 'all';
+      $('#mpGenreSelect').value = 'all';
+      const items = listForSkill();
+      state.inspectedPhotoId = items[0]?.id || null;
+      renderGallery();
+      renderInspector();
+    }
+
+    function updateSelectionDock() {
+      const sel = selectedList();
+      $('#dockCount').textContent = sel.length;
+      $('#selectionDock').classList.toggle('visible', sel.length > 0);
+    }
+
+    function renderGallery() {
+      const items = listForSkill();
+      const cnt = {
+        all: items.length,
+        passed: items.filter(i => i.status === 'passed').length,
+        'rejected-role': items.filter(i => i.status === 'rejected-role').length,
+        'rejected-orient': items.filter(i => i.status === 'rejected-orient').length,
+        'rejected-year': items.filter(i => i.status === 'rejected-year').length
+      };
+      $$('#statusTabs .seg-tab').forEach(t => {
+        t.classList.toggle('active', t.dataset.status === state.statusFilter);
+        const c = t.querySelector('[data-cnt]');
+        if (c) c.textContent = cnt[c.dataset.cnt] ?? 0;
+      });
+      $$('#langTabs .seg-tab').forEach(t => t.classList.toggle('active', t.dataset.lang === state.langFilter));
+
+      const en = items.filter(i => i.status === 'passed' && i.posterLanguage === 'english').length;
+      const fr = items.filter(i => i.status === 'passed' && i.posterLanguage === 'french').length;
+      const mu = items.filter(i => i.status === 'passed' && i.posterLanguage === 'multilingual').length;
+      $('#runCountText').textContent = `通过 ${cnt.passed} / ${$('#targetSelect').value}`;
+      $('#runBreakdown').textContent = state.skillId === 'movie-poster' ? `英 ${en} / 法 ${fr} / 多语 ${mu}` : `审阅 ${items.length} 张`;
+
+      const filtered = items.filter(i => {
+        if (state.statusFilter !== 'all' && i.status !== state.statusFilter) return false;
+        if (state.skillId === 'movie-poster' && state.langFilter !== 'all' && i.posterLanguage !== state.langFilter) return false;
+        if (state.skillId === 'movie-poster' && state.genreFilter !== 'all' && i.contentType !== state.genreFilter) return false;
+        return true;
+      });
+
+      const grid = $('#resultsGrid');
+      if (!filtered.length) {
+        grid.innerHTML = `<div class="card" style="grid-column:1/-1; align-items:center; padding:42px 20px; text-align:center;">
+          <div class="sec">当前筛选条件下无匹配候选图</div>
+          <button class="btn btn-sm" id="btnResetFilters">重置筛选条件</button>
+        </div>`;
+        $('#btnResetFilters')?.addEventListener('click', () => {
+          state.statusFilter = 'all'; state.langFilter = 'all'; state.genreFilter = 'all';
+          $('#mpGenreSelect').value = 'all';
+          renderGallery();
+        });
+        return;
+      }
+
+      grid.innerHTML = filtered.map(p => `
+        <article class="photo-card ${p.id === state.inspectedPhotoId ? 'inspected' : ''} ${p.selected ? 'selected' : ''}" data-pid="${p.id}">
+          <div class="photo-thumb">
+            ${p.art}
+            <button type="button" class="card-check ${p.selected ? 'checked' : ''}" data-chk="${p.id}" title="${p.selected ? '取消选择' : '勾选此图'}">
+              ${p.selected ? '✓' : '+'}
+            </button>
+          </div>
+          <div class="photo-name" title="${p.title} (${p.year})">${p.title} (${p.year})</div>
+          <div class="photo-meta">
+            <span class="tag ${p.tone}">${p.statusLabel}</span>
+            <span class="tag">${p.langLabel}</span>
+            <span class="photo-source tabular">${p.confidence.toFixed(2)}</span>
+          </div>
+          <div class="photo-footer">
+            <button type="button" class="btn btn-ghost btn-sm" data-quick-sel="${p.id}" style="padding:0 8px;">${p.selected ? '已加入清单' : '加入清单'}</button>
+            <button type="button" class="btn btn-ghost btn-icon" data-open-detail="${p.id}" title="查看视觉证据">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>
+            </button>
+          </div>
+        </article>
+      `).join('');
+
+      grid.querySelectorAll('.photo-card').forEach(card => {
+        card.addEventListener('click', e => {
+          const chk = e.target.closest('[data-chk]') || e.target.closest('[data-quick-sel]');
+          if (chk) {
+            e.stopPropagation();
+            const id = chk.dataset.chk || chk.dataset.quickSel;
+            const photo = items.find(x => x.id === id);
+            if (photo) {
+              photo.selected = !photo.selected;
+              updateSelectionDock();
+              renderGallery();
+              renderInspector();
+            }
+            return;
+          }
+          state.inspectedPhotoId = card.dataset.pid;
+          toggleInspector(true);
+          renderGallery();
+          renderInspector();
+        });
+      });
+    }
+
+    function renderInspector() {
+      const head = $('#inspectorHead');
+      const body = $('#inspectorBody');
+      const photo = state.inspectedPhotoId ? listForSkill().find(p => p.id === state.inspectedPhotoId) : null;
+
+      if (!photo) {
+        head.innerHTML = `
+          <h3>找图任务</h3>
+          <button class="btn btn-icon" id="btnCloseInsp" title="收起面板">✕</button>
+        `;
+        body.innerHTML = `
+          <div class="small muted">共 ${RUNS.length} 个筛选批次</div>
+          ${RUNS.map(r => `
+            <div class="session-item ${r.active ? 'active' : ''}">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <span style="display:inline-flex; align-items:center; gap:7px; font-weight:500;"><span class="state-dot ${r.tone}"></span>${r.skill}</span>
+                <span class="small muted">${r.time}</span>
+              </div>
+              <div class="small muted tabular">通过 ${r.passed} / ${r.target} · 共审阅 ${r.reviewed} 张</div>
+              <div class="session-foot">
+                <span class="small muted mono">${r.id.slice(-8)}</span>
+                <button class="btn btn-ghost btn-sm" data-open-exec-run>执行详情</button>
+              </div>
+            </div>
+          `).join('')}
+        `;
+        $('#btnCloseInsp').addEventListener('click', () => toggleInspector(false));
+        body.querySelectorAll('[data-open-exec-run]').forEach(b => b.addEventListener('click', openExecModal));
+        return;
+      }
+
+      const isPass = photo.status === 'passed';
+      const isYearMismatch = photo.provider === 'CCL-PH' && photo.year < 2024;
+      head.innerHTML = `
+        <button class="btn btn-ghost btn-sm" id="btnBackRuns" style="padding:0 8px;">← 找图任务</button>
+        <button class="btn btn-icon" id="btnCloseInsp" title="收起面板">✕</button>
+      `;
+      body.innerHTML = `
+        <div class="inspector-stage" id="btnZoomPreview" title="点击放大查看">
+          <div class="inspector-stage-frame">${photo.art}</div>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:4px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <strong style="font-size:14px;">${photo.title}</strong>
+            <span class="tag ${photo.tone}">${photo.statusLabel}</span>
+          </div>
+          <div class="small muted">${photo.caption}</div>
+        </div>
+
+        <div class="evidence-sheet">
+          <div class="evidence-item">
+            <div class="evidence-top"><span class="muted">海报角色 (posterRole)</span><span class="mono" style="color:${photo.posterRole==='standalone-poster'?'var(--vc-success)':'var(--vc-error)'}">${photo.posterRole}</span></div>
+            <div class="evidence-note">${photo.posterRole === 'standalone-poster' ? '独立官方电影海报，铺满画面' : '命中非独立海报拦截规则'}</div>
+          </div>
+          <div class="evidence-item">
+            <div class="evidence-top"><span class="muted">画幅方向 (orientation)</span><span class="mono" style="color:${photo.frameOrientation==='portrait'?'var(--vc-success)':'var(--vc-warn)'}">${photo.frameOrientation}</span></div>
+          </div>
+          <div class="evidence-item">
+            <div class="evidence-top"><span class="muted">海报语种 / 题材</span><span>${photo.langLabel} · ${photo.genreLabel}</span></div>
+          </div>
+          <div class="evidence-item">
+            <div class="evidence-top"><span class="muted">真实上映年份</span><span class="tabular" style="color:${isYearMismatch?'var(--vc-error)':'var(--vc-fg-primary)'}">${photo.year}（上传 ${photo.uploadDate}）</span></div>
+            ${isYearMismatch ? '<div class="evidence-note">CCL-PH 老片新传，已按标题年份校验拦截</div>' : ''}
+          </div>
+          <div class="evidence-item">
+            <div class="evidence-top"><span class="muted">来源与置信度</span><span class="tabular">${photo.provider} · ${photo.confidence.toFixed(2)}</span></div>
+          </div>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          ${isPass
+            ? `<button class="btn btn-primary" id="btnInspSelect">${photo.selected ? '移出选图清单' : '加入选图清单'}</button>`
+            : `<button class="btn btn-primary" id="btnInspOverride">人工复核：标记为通过</button>`}
+          <button class="btn" id="btnInspExec">查看视觉判定原文</button>
+        </div>
+      `;
+      $('#btnBackRuns').addEventListener('click', () => { state.inspectedPhotoId = null; renderGallery(); renderInspector(); });
+      $('#btnCloseInsp').addEventListener('click', () => toggleInspector(false));
+      $('#btnZoomPreview').addEventListener('click', () => {
+        $('#lbTitle').textContent = `${photo.title} (${photo.year})`;
+        $('#lbSub').textContent = `${photo.provider} · ${photo.langLabel} · ${photo.shortId}`;
+        $('#lbStage').innerHTML = photo.art;
+        openModal('lightboxModal');
+      });
+      $('#btnInspSelect')?.addEventListener('click', () => {
+        photo.selected = !photo.selected;
+        updateSelectionDock(); renderGallery(); renderInspector();
+      });
+      $('#btnInspOverride')?.addEventListener('click', () => {
+        photo.status = 'passed'; photo.statusLabel = '人工采纳'; photo.tone = 'success'; photo.selected = true;
+        updateSelectionDock(); renderGallery(); renderInspector();
+        toast(`已人工采纳「${photo.title}」`, 'ok');
+      });
+      $('#btnInspExec').addEventListener('click', openExecModal);
+    }
+
+    function toggleInspector(force) {
+      state.inspectorOpen = typeof force === 'boolean' ? force : !state.inspectorOpen;
+      $('#searchSplit').classList.toggle('inspector-hidden', !state.inspectorOpen);
+      $('#btnToggleInspector').classList.toggle('btn-active-soft', state.inspectorOpen);
+    }
+
+    /* ============================================================================
+     * VIEW 2: 策展技能库 (Visual Curator sourcing-skills.tsx Exact Style)
+     * ============================================================================ */
+    function renderSkills() {
+      const c = $('#skillsContainer');
+      if (!state.activeSkillDetailId) {
+        c.innerHTML = `
+          <header class="sticky-topbar">
+            <h2 class="page-title">策展技能库</h2>
+            <div class="topbar-actions">
+              <button class="btn btn-primary" id="btnNewSkill">新建 Skill</button>
+            </div>
+          </header>
+          <div class="group-section">
+            <div class="group-head"><span class="group-title">内置策展技能</span></div>
+            <div class="grid-2">
+              ${SKILLS.map(s => `
+                <button class="roster-btn" data-open-skill="${s.id}">
+                  <div class="avatar-44">${SKILL_ICONS[s.id]}</div>
+                  <div style="min-width:0; flex:1; display:flex; flex-direction:column; gap:3px;">
+                    <div style="display:flex; align-items:center; gap:7px;">
+                      <strong style="font-size:13.5px;">${s.name}</strong>
+                      ${s.id === 'movie-poster' ? '<span class="tag accent">已完善</span>' : ''}
+                    </div>
+                    <div class="small muted" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${s.summary}</div>
+                    <div class="small muted tabular" style="margin-top:2px;">阈值 ${s.threshold.toFixed(2)} · ${s.targetCollection}</div>
+                  </div>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--vc-fg-tertiary); flex:none;"><path d="m9 18 6-6-6-6"/></svg>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+          <div class="group-section">
+            <div class="group-head"><span class="group-title">自定义技能</span></div>
+            <div class="card" style="flex-direction:row; align-items:center; justify-content:space-between; padding:18px 20px;">
+              <div>
+                <div style="font-weight:500;">暂无自定义策展 Skill</div>
+                <div class="small muted" style="margin-top:2px;">可从内置技能复制或上传正反例样图提炼新规则</div>
+              </div>
+              <button class="btn" id="btnNewSkillEmpty">新建 Skill</button>
+            </div>
+          </div>
+        `;
+        c.querySelectorAll('[data-open-skill]').forEach(el => el.addEventListener('click', () => {
+          state.activeSkillDetailId = el.dataset.openSkill;
+          state.skillDetailTab = 'criteria';
+          state.skillEditing = false;
+          renderSkills();
+        }));
+        c.querySelectorAll('#btnNewSkill, #btnNewSkillEmpty').forEach(b => b.addEventListener('click', () => toast('自定义 Skill 创建流程将在正式版持久化至本地领域存储', 'accent')));
+        return;
+      }
+
+      const s = SKILLS.find(x => x.id === state.activeSkillDetailId) || SKILLS[0];
+      const dis = state.skillEditing ? '' : 'disabled';
+      const samples = CANDIDATES['movie-poster'].slice(0, 6);
+
+      c.innerHTML = `
+        <header class="sticky-topbar">
+          <div class="page-title">
+            <button class="btn btn-ghost btn-sm" id="btnSkillsBack" style="padding:0 8px;">← 策展技能库</button>
+          </div>
+          <div class="topbar-actions">
+            <button class="btn" id="btnSkillEdit">${state.skillEditing ? '保存修改' : '编辑'}</button>
+            <button class="btn btn-primary" id="btnSkillUse">使用此 Skill 找图</button>
+          </div>
+        </header>
+
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:14px;">
+            <div class="avatar-60">${SKILL_ICONS[s.id]}</div>
+            <div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <h2 style="font-size:18px; letter-spacing:-0.02em;">${s.name}</h2>
+                <span class="tag">内置</span>
+              </div>
+              <div class="small muted" style="margin-top:3px;">目标收藏夹 ${s.targetCollection} · 置信度阈值 ${s.threshold.toFixed(2)}</div>
+            </div>
+          </div>
+          <div class="seg-tabs" id="sdTabs">
+            <button class="seg-tab ${state.skillDetailTab === 'criteria' ? 'active' : ''}" data-sdt="criteria">风格与检索条件</button>
+            <button class="seg-tab ${state.skillDetailTab === 'samples' ? 'active' : ''}" data-sdt="samples">参考样图与绑定</button>
+          </div>
+        </div>
+
+        ${state.skillDetailTab === 'criteria' ? `
+          <div class="sample-strip">
+            ${samples.map((p, i) => `
+              <div class="sample-thumb" data-sample-zoom="${i}">
+                ${p.art}
+                <span class="sample-grade">${i < 3 ? 'S' : 'A'}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="card">
+            <h3 style="font-size:14px;">检索词矩阵</h3>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              ${Object.entries(s.queries).map(([grp, list]) => `
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <span class="small muted mono" style="width:88px;">${grp}</span>
+                  ${list.map(q => `<span class="tag mono">${q}</span>`).join('')}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="card">
+            <h3 style="font-size:14px;">视觉门禁条件</h3>
+            <div class="form-grid">
+              <div class="field"><label>主体 (Subject)</label><input class="input" ${dis} value="${s.criteria.subject}" /></div>
+              <div class="field"><label>构图 (Composition)</label><input class="input" ${dis} value="${s.criteria.composition}" /></div>
+              <div class="field"><label>光线与水印 (Lighting)</label><input class="input" ${dis} value="${s.criteria.lighting}" /></div>
+              <div class="field"><label>色彩 (Color)</label><input class="input" ${dis} value="${s.criteria.color}" /></div>
+              <div class="field full"><label>排除条件 (Negatives)</label><textarea class="textarea" rows="2" ${dis}>${s.criteria.negatives}</textarea></div>
+              <div class="field full"><label>补充契约 (Markdown)</label><textarea class="textarea" rows="2" ${dis}>${s.criteria.markdown}</textarea></div>
+            </div>
+          </div>
+        ` : `
+          <div class="card">
+            <h3 style="font-size:14px;">目标私有收藏夹绑定</h3>
+            <div class="form-grid">
+              <div class="field">
+                <label>默认写入收藏夹</label>
+                <select class="select"><option selected>${s.targetCollection}</option><option>AutoFlow_动物</option><option>AutoFlow_风景</option></select>
+              </div>
+              <div class="field">
+                <label>置信度阈值 (0.80 – 1.00)</label>
+                <input class="input tabular" value="${s.threshold.toFixed(2)}" />
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+              <h3 style="font-size:14px;">正反例视觉参考</h3>
+              <button class="btn btn-sm" id="btnDistillDemo">从样图提炼条件</button>
+            </div>
+            <div class="results-grid">
+              ${[CANDIDATES['movie-poster'][0], CANDIDATES['movie-poster'][1], CANDIDATES['movie-poster'][6], CANDIDATES['movie-poster'][7]].map(p => `
+                <div class="photo-card">
+                  <div class="photo-thumb">${p.art}</div>
+                  <div class="photo-name">${p.title}</div>
+                  <div class="photo-meta"><span class="tag ${p.tone}">${p.status === 'passed' ? '正例 · S 级' : '反例 · 拦截'}</span></div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `}
+      `;
+
+      $('#btnSkillsBack').addEventListener('click', () => { state.activeSkillDetailId = null; renderSkills(); });
+      $('#btnSkillEdit').addEventListener('click', () => {
+        if (state.skillEditing) toast(`已保存「${s.name}」的策展条件`, 'ok');
+        state.skillEditing = !state.skillEditing;
+        renderSkills();
+      });
+      $('#btnSkillUse').addEventListener('click', () => {
+        state.skillId = s.id;
+        $('#skillSelect').value = s.id;
+        switchNav('search');
+        syncSkillUI();
+        toast(`已切换至「${s.name}」`, 'ok');
+      });
+      c.querySelectorAll('[data-sdt]').forEach(t => t.addEventListener('click', () => {
+        state.skillDetailTab = t.dataset.sdt;
+        renderSkills();
+      }));
+      c.querySelectorAll('[data-sample-zoom]').forEach(el => el.addEventListener('click', () => {
+        const p = samples[Number(el.dataset.sampleZoom)];
+        $('#lbTitle').textContent = `${p.title} (${p.year})`;
+        $('#lbSub').textContent = `正例参考 · ${p.langLabel}`;
+        $('#lbStage').innerHTML = p.art;
+        openModal('lightboxModal');
+      }));
+      c.querySelector('#btnDistillDemo')?.addEventListener('click', () => toast('已调用视觉模型从正反例样图提炼筛选草稿', 'accent'));
+    }
+
+    /* ============================================================================
+     * VIEW 3: 收藏夹
+     * ============================================================================ */
+    function renderCollections() {
+      const c = $('#collectionsContainer');
+      if (!state.activeCollectionId) {
+        const kw = state.colFilter.trim().toLowerCase();
+        const priv = COLLECTIONS.filter(x => x.scope === 'private' && x.name.toLowerCase().includes(kw));
+        const shared = COLLECTIONS.filter(x => x.scope === 'shared' && x.name.toLowerCase().includes(kw));
+        c.innerHTML = `
+          <header class="sticky-topbar">
+            <h2 class="page-title">收藏夹</h2>
+            <div class="topbar-actions">
+              <input class="input" id="colFilterIn" value="${state.colFilter}" placeholder="筛选收藏夹" style="height:32px; width:190px;" />
+              <button class="btn" id="btnColSync">刷新</button>
+            </div>
+          </header>
+
+          <div class="group-section">
+            <div class="group-head"><span class="group-title">私有可写（${priv.length}）</span></div>
+            <div class="grid-2">
+              ${priv.map(col => `
+                <button class="roster-btn" data-open-col="${col.id}">
+                  <div class="avatar-44">${CANDIDATES['movie-poster'][0].art}</div>
+                  <div style="min-width:0; flex:1; display:flex; flex-direction:column; gap:3px;">
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                      <strong style="font-size:13.5px;">${col.name}</strong>
+                      <span class="small muted tabular">${col.count} 张</span>
+                    </div>
+                    <div class="small muted" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${col.desc}</div>
+                    <div class="small muted" style="margin-top:2px;">绑定 ${col.boundSkill} · ${col.updated}</div>
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="group-section">
+            <div class="group-head"><span class="group-title">共享只读（${shared.length}）</span></div>
+            <div class="grid-2">
+              ${shared.map(col => `
+                <button class="roster-btn" data-open-col="${col.id}">
+                  <div class="avatar-44">${SKILL_ICONS['news-search']}</div>
+                  <div style="min-width:0; flex:1; display:flex; flex-direction:column; gap:3px;">
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                      <strong style="font-size:13.5px;">${col.name}</strong>
+                      <span class="small muted tabular">${col.count} 张</span>
+                    </div>
+                    <div class="small muted">${col.desc}</div>
+                    <div class="small muted" style="margin-top:2px;">只读 · ${col.updated}</div>
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+        $('#colFilterIn').addEventListener('input', e => { state.colFilter = e.target.value; renderCollections(); });
+        $('#btnColSync').addEventListener('click', () => toast('已同步 AFP SLT 收藏夹目录', 'ok'));
+        c.querySelectorAll('[data-open-col]').forEach(el => el.addEventListener('click', () => {
+          state.activeCollectionId = el.dataset.openCol;
+          renderCollections();
+        }));
+        return;
+      }
+
+      const col = COLLECTIONS.find(x => x.id === state.activeCollectionId) || COLLECTIONS[0];
+      const photos = CANDIDATES['movie-poster'].filter(p => p.status === 'passed');
+      c.innerHTML = `
+        <header class="sticky-topbar">
+          <div class="page-title">
+            <button class="btn btn-ghost btn-sm" id="btnColBack" style="padding:0 8px;">← 收藏夹</button>
+            <span>${col.name}</span>
+            <span class="small muted tabular">${col.count} 张</span>
+          </div>
+          <div class="topbar-actions">
+            <button class="btn" id="btnColMove">转移 / 复制</button>
+            <button class="btn btn-primary" id="btnColDl">报价下载</button>
+          </div>
+        </header>
+        <div class="results-grid">
+          ${photos.map(p => `
+            <article class="photo-card">
+              <div class="photo-thumb">${p.art}</div>
+              <div class="photo-name">${p.title} (${p.year})</div>
+              <div class="photo-meta"><span class="tag">${p.langLabel}</span><span class="photo-source">${p.provider}</span></div>
+            </article>
+          `).join('')}
+        </div>
+      `;
+      $('#btnColBack').addEventListener('click', () => { state.activeCollectionId = null; renderCollections(); });
+      $('#btnColDl').addEventListener('click', openDownloadModal);
+      $('#btnColMove').addEventListener('click', () => toast('支持将选中图片复制或移动至其他私有收藏夹', 'accent'));
+    }
+
+    /* ============================================================================
+     * VIEW 4: 变更计划 (Primary Table inside R20 Tray)
+     * ============================================================================ */
+    function renderPlans() {
+      const hasPending = PLANS.some(p => p.status === 'pending');
+      $('#pendingPlanDot').style.display = hasPending ? '' : 'none';
+      $('#plansTableBody').innerHTML = PLANS.map(p => `
+        <tr>
+          <td class="mono small">${p.id}</td>
+          <td>${p.skill}</td>
+          <td>${p.col}</td>
+          <td class="tabular"><span style="color:var(--vc-success)">+${p.add}</span> / <span class="muted">-${p.remove}</span> <span class="muted small">(${p.mode})</span></td>
+          <td>
+            <span style="display:inline-flex; align-items:center; gap:6px;">
+              <span class="state-dot ${p.status === 'pending' ? 'warn' : 'ok'}"></span>
+              <span>${p.status === 'pending' ? '待确认' : '已写入'}</span>
+            </span>
+          </td>
+          <td class="tabular muted">${p.time}</td>
+          <td style="text-align:right;">
+            ${p.status === 'pending'
+              ? `<button class="btn btn-primary btn-sm" data-review-plan="${p.id}">审查并执行</button>`
+              : `<button class="btn btn-ghost btn-sm" data-view-hist="${p.id}">详情</button>`}
+          </td>
+        </tr>
+      `).join('');
+      $$('[data-review-plan]').forEach(b => b.addEventListener('click', () => {
+        state.modalPlanConfirmed = false;
+        $('#modalPlanCheck').classList.remove('checked');
+        openModal('confirmPlanModal');
+      }));
+      $$('[data-view-hist]').forEach(b => b.addEventListener('click', () => toast('该批次变更已写入远端并归档留痕', 'ok')));
+    }
+
+    /* ============================================================================
+     * VIEW 5: 准入规则 (Visual Curator sourcing-policy.tsx Exact Structure)
+     * ============================================================================ */
+    function renderPolicy() {
+      const c = $('#policyContainer');
+      const isMovie = state.policyScope === 'movie-poster';
+      c.innerHTML = `
+        <header class="sticky-topbar">
+          <h2 class="page-title">准入规则</h2>
+          <div class="topbar-actions">
+            <div class="seg-tabs" id="polTabs">
+              <button class="seg-tab ${isMovie ? 'active' : ''}" data-ps="movie-poster">电影海报策展</button>
+              <button class="seg-tab ${!isMovie ? 'active' : ''}" data-ps="global">全局五类门禁</button>
+            </div>
+          </div>
+        </header>
+
+        ${isMovie ? `
+          <div class="policy-scope-bar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3 4 7v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V7Z"/><path d="m9.5 12 1.8 1.8 3.6-3.6"/></svg>
+            <p class="small sec">适用于找图台与 <span class="mono">afp-curator</span> 的全部电影海报批次。所有判定仅基于原始像素，忽略 AFP 水印与界面控件，任何必选字段为 <span class="mono">unknown</span> 一律拒绝。</p>
+          </div>
+
+          <div class="group-section">
+            <div class="group-head"><span class="group-title">四大防污染硬规则</span></div>
+            <div class="policy-sheet">
+              <div class="policy-cell">
+                <div class="policy-code">P1 · 检索词防污染</div>
+                <strong>禁止裸搜 movie poster</strong>
+                <p class="small muted">新片主力源 PHOTOS12-PH 常标注为 American poster / French poster，直接裸搜易漏新片并混入影院观众新闻图。</p>
+              </div>
+              <div class="policy-cell">
+                <div class="policy-code">P2 · 真实上映年份校验</div>
+                <strong>以影片上映年为准，拒绝上传时间倒挂</strong>
+                <p class="small muted">CCL-PH 将上传时间写入 contentCreated，必须解析 Year : YYYY 或标题末尾 (YYYY)，过滤近 2 年窗口外老片。</p>
+              </div>
+              <div class="policy-cell">
+                <div class="policy-code">P3 · 独立竖版与同片去重</div>
+                <strong>standalone-poster + portrait + maxPerTitle=1</strong>
+                <p class="small muted">拒绝影院路人图、红毯背板、电影剧照及横幅条幅；同一部影片默认只保留 1 张，防止变体占满额度。</p>
+              </div>
+              <div class="policy-cell">
+                <div class="policy-code">P4 · 语种分离与题材打标</div>
+                <strong>显式区分英 / 法 / 多语种并标注题材</strong>
+                <p class="small muted">清晰标记 english / french / multilingual，同步记录院线长片、动画、纪录片、重映与流媒体题材标签。</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="group-section">
+            <div class="group-head"><span class="group-title">三阶段筛选与写入管线</span></div>
+            <div class="pipeline-track">
+              <div class="pipeline-node">
+                <span class="step-badge tabular">01</span>
+                <strong>语种词矩阵检索与年份预筛</strong>
+                <p class="small muted">按英/法/多语种独立源并发召回，解析真实上映年并完成同片去重。</p>
+              </div>
+              <div class="pipeline-node">
+                <span class="step-badge tabular">02</span>
+                <strong>全账号收藏夹与历史去重</strong>
+                <p class="small muted">扫描账户全部命名收藏夹与历史已通过 ID/GUID，跳过重复图并支持断点续跑。</p>
+              </div>
+              <div class="pipeline-node">
+                <span class="step-badge tabular">03</span>
+                <strong>5 维像素验收与两段式写入</strong>
+                <p class="small muted">视觉模型输出结构化 5 字段（置信度 ≥ 0.90），经预览与人工确认写入收藏夹。</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="group-section">
+            <div class="group-head"><span class="group-title">审核结果说明</span></div>
+            <div class="outcome-grid">
+              <div class="outcome-card">
+                <span class="tag success" style="align-self:flex-start;">通过</span>
+                <p class="small muted">5 维字段齐全且非 unknown，置信度 ≥ 0.90，符合独立竖版与年份窗口要求。</p>
+              </div>
+              <div class="outcome-card">
+                <span class="tag error" style="align-self:flex-start;">拦截</span>
+                <p class="small muted">命中非独立海报、横幅/方图或年份超窗规则，不降标凑数，支持必要时人工复核。</p>
+              </div>
+              <div class="outcome-card">
+                <span class="tag warn" style="align-self:flex-start;">请求失败</span>
+                <p class="small muted">网络或视觉接口瞬时异常计为未完成而非拒绝，保留断点支持原批次安全续跑。</p>
+              </div>
+            </div>
+          </div>
+        ` : `
+          <div class="table-tray">
+            <div class="table-scroll">
+              <table class="vc-table">
+                <thead><tr><th>策展 Skill</th><th>绑定收藏夹</th><th>置信度下限</th><th>核心门禁</th></tr></thead>
+                <tbody>
+                  <tr><td>电影海报策展</td><td class="mono">AutoFlow_电影海报</td><td class="tabular">0.90</td><td class="muted">5 维像素门禁 · 真实上映年 · 语种分离</td></tr>
+                  <tr><td>动物策展</td><td class="mono">AutoFlow_动物</td><td class="tabular">0.82</td><td class="muted">16 维硬门禁（排黑猫/爬虫/昆虫/笼舍）</td></tr>
+                  <tr><td>风景壁纸策展</td><td class="mono">AutoFlow_风景</td><td class="tabular">0.82</td><td class="muted">两轮视觉确认 · 审美 5 分 · 地理过滤</td></tr>
+                  <tr><td>天体壁纸策展</td><td class="mono">AutoFlow_宇宙恒星球体</td><td class="tabular">0.92</td><td class="muted">球体 ≥80% · 星云 ≥60% · 空黑 ≤40%</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `}
+      `;
+      c.querySelectorAll('[data-ps]').forEach(t => t.addEventListener('click', () => { state.policyScope = t.dataset.ps; renderPolicy(); }));
+    }
+
+    /* ============================================================================
+     * VIEW 6: 设置 (Visual Curator crop-settings.tsx 4-Tab Style)
+     * ============================================================================ */
+    function renderSettings() {
+      const c = $('#settingsContainer');
+      const tab = state.settingsTab;
+      c.innerHTML = `
+        <header class="sticky-topbar">
+          <h2 class="page-title">设置</h2>
+          <div class="seg-tabs" id="stTabs">
+            <button class="seg-tab ${tab === 'account' ? 'active' : ''}" data-st="account">AFP 账户</button>
+            <button class="seg-tab ${tab === 'vision' ? 'active' : ''}" data-st="vision">视觉模型</button>
+            <button class="seg-tab ${tab === 'storage' ? 'active' : ''}" data-st="storage">下载与缓存</button>
+            <button class="seg-tab ${tab === 'features' ? 'active' : ''}" data-st="features">功能与入口</button>
+          </div>
+        </header>
+
+        ${tab === 'account' ? `
+          <div class="grid-2">
+            <div class="card">
+              <div><h3 style="font-size:14px;">认证凭据</h3><div class="small muted" style="margin-top:2px;">凭据托管于 DSH 安全凭据库，从不落盘明文</div></div>
+              <div class="field"><label>用户名引用</label><input class="input mono" value="cred://afp/prod-username" /></div>
+              <div class="field"><label>密码引用</label><input class="input mono" type="password" value="••••••••••••••" /></div>
+              <div class="field"><label>访问令牌</label><input class="input mono" value="cred://afp/jwt-active (剩余 52 分钟)" /></div>
+              <div style="display:flex; gap:8px; margin-top:4px;">
+                <button class="btn btn-primary" id="btnToken">获取令牌</button>
+                <button class="btn" id="btnSaveAcc">保存</button>
+              </div>
+            </div>
+            <div class="card">
+              <div><h3 style="font-size:14px;">账户资料</h3><div class="small muted" style="margin-top:2px;">实时同步自 AFP Hub</div></div>
+              <div class="evidence-sheet">
+                <div class="evidence-item"><div class="evidence-top"><span class="muted">连接状态</span><span style="color:var(--vc-success)">已连接</span></div></div>
+                <div class="evidence-item"><div class="evidence-top"><span class="muted">账户名</span><span>autoflow-curator@studio</span></div></div>
+                <div class="evidence-item"><div class="evidence-top"><span class="muted">积分余额</span><strong class="tabular">1,420 Credits</strong></div></div>
+                <div class="evidence-item"><div class="evidence-top"><span class="muted">计费模式</span><span>High-Res 1 积分 / 张</span></div></div>
+                <div class="evidence-item"><div class="evidence-top"><span class="muted">Client ID</span><span class="mono">afp-news-web-client</span></div></div>
+              </div>
+            </div>
+          </div>
+        ` : tab === 'vision' ? `
+          <div class="card">
+            <div><h3 style="font-size:14px;">视觉评审模型</h3><div class="small muted" style="margin-top:2px;">选择 DSH 模型目录中支持图像输入的模型执行像素验收</div></div>
+            <div class="form-grid">
+              <div class="field full">
+                <label>默认视觉模型</label>
+                <select class="select">
+                  <option selected>claude-sonnet-4-vision（支持图像输入）</option>
+                  <option>gpt-5-vision</option>
+                  <option>gemini-2.5-pro-vision</option>
+                </select>
+              </div>
+            </div>
+            <button type="button" class="disclosure-toggle" id="btnAdvToggle">
+              <span>高级筛选参数</span>
+              <span>${state.visionAdvancedOpen ? '收起 ▴' : '展开 ▾'}</span>
+            </button>
+            ${state.visionAdvancedOpen ? `
+              <div class="form-grid">
+                <div class="field"><label>并发数 (concurrency)</label><input class="input tabular" value="4" /></div>
+                <div class="field"><label>单批拉取量 (batchSize)</label><input class="input tabular" value="40" /></div>
+                <div class="field"><label>默认目标数 (targetPerCategory)</label><input class="input tabular" value="10" /></div>
+                <div class="field"><label>最大批次数 (maxBatches)</label><input class="input tabular" value="12" /></div>
+              </div>
+            ` : ''}
+          </div>
+        ` : tab === 'storage' ? `
+          <div class="grid-2">
+            <div class="card">
+              <div><h3 style="font-size:14px;">预览缓存</h3><div class="small muted" style="margin-top:2px;">缓存同源图片流以加快浏览与复审</div></div>
+              <div>
+                <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:6px;">
+                  <span class="tabular">已用 342 MB / 2.0 GB</span>
+                  <span class="muted tabular">17.1%</span>
+                </div>
+                <div style="height:5px; border-radius:99px; background:var(--vc-control); overflow:hidden;">
+                  <div style="width:17.1%; height:100%; background:var(--vc-accent); border-radius:99px;"></div>
+                </div>
+              </div>
+              <div><button class="btn" id="btnClearCache">清理缓存</button></div>
+            </div>
+            <div class="card">
+              <div><h3 style="font-size:14px;">默认下载路径</h3><div class="small muted" style="margin-top:2px;">用于收藏夹与选图清单批量下载</div></div>
+              <div class="field"><label>保存目录</label><input class="input" value="D:\Media\AFP-Curated" /></div>
+              <div class="field"><label>子目录模板</label><input class="input mono" value="{skill}/{year}/{lang}" /></div>
+            </div>
+          </div>
+        ` : `
+          <div class="card">
+            <div><h3 style="font-size:14px;">策展 Skill 与工作台入口</h3><div class="small muted" style="margin-top:2px;">按需启停插件能力模块</div></div>
+            <div class="evidence-sheet">
+              ${[
+                ['afp-curation-movie-poster', '电影海报策展（语种词矩阵 + 年份校验 + 5 维门禁）', true],
+                ['afp-core-search-collections', '通用搜图、收藏夹浏览与变更预览', true],
+                ['afp-curation-animals', '动物策展（16 维硬门禁）', false],
+                ['afp-curation-landscape', '风景壁纸策展（两轮视觉确认）', false],
+                ['afp-curation-celestial-wallpaper', '天体壁纸策展（高占空比 0.92）', false],
+                ['write', '允许经人工审批后写入远端收藏夹与下载', true]
+              ].map(([id, desc, on]) => `
+                <div class="evidence-item" style="flex-direction:row; align-items:center; justify-content:space-between; gap:12px;">
+                  <div>
+                    <div class="mono small">${id}</div>
+                    <div class="evidence-note">${desc}</div>
+                  </div>
+                  <button class="switch ${on ? 'on' : ''}" data-sw></button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `}
+      `;
+
+      c.querySelectorAll('[data-st]').forEach(t => t.addEventListener('click', () => { state.settingsTab = t.dataset.st; renderSettings(); }));
+      c.querySelector('#btnToken')?.addEventListener('click', () => toast('已刷新 AFP JWT 令牌（有效期 60 分钟）', 'ok'));
+      c.querySelector('#btnSaveAcc')?.addEventListener('click', () => toast('账户配置已保存', 'ok'));
+      c.querySelector('#btnAdvToggle')?.addEventListener('click', () => { state.visionAdvancedOpen = !state.visionAdvancedOpen; renderSettings(); });
+      c.querySelector('#btnClearCache')?.addEventListener('click', () => toast('已清理 128 MB 过期预览缓存', 'ok'));
+      c.querySelectorAll('[data-sw]').forEach(sw => sw.addEventListener('click', () => { sw.classList.toggle('on'); toast('已更新模块开关', 'accent'); }));
+    }
+
+    /* ============================================================================
+     * Modals: Execution Details & Download Quote
+     * ============================================================================ */
+    function openExecModal() { renderExecModal(); openModal('execModal'); }
+    function renderExecModal() {
+      const items = CANDIDATES['movie-poster'].slice(0, 6);
+      $('#execList').innerHTML = items.map((p, i) => `
+        <div class="session-item ${i === state.execIdx ? 'active' : ''}" data-eidx="${i}" style="padding:10px 12px;">
+          <div style="display:flex; justify-content:space-between; gap:6px;">
+            <span style="font-size:12.5px; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${p.title}</span>
+            <span class="small tabular muted">${p.confidence.toFixed(2)}</span>
+          </div>
+          <div class="small muted">${p.provider} · ${p.langLabel}</div>
+        </div>
+      `).join('');
+      $$('[data-eidx]').forEach(el => el.addEventListener('click', () => { state.execIdx = Number(el.dataset.eidx); renderExecModal(); }));
+      $$('#execTabs .seg-tab').forEach(t => t.classList.toggle('active', t.dataset.etab === state.execTab));
+      const p = items[state.execIdx] || items[0];
+      if (state.execTab === 'reasoning') {
+        $('#execCode').textContent = JSON.stringify({
+          photoId: p.id, skill: 'afp-curation-movie-poster', basis: 'pixel-only',
+          decision: { keep: p.status === 'passed', confidence: p.confidence, posterRole: p.posterRole, frameOrientation: p.frameOrientation, posterLanguage: p.posterLanguage, contentType: p.contentType, titleVisibility: p.titleVisibility, releaseYear: p.year }
+        }, null, 2);
+      } else if (state.execTab === 'query') {
+        $('#execCode').textContent = `[FAR GraphQL Source Matrix · movie-poster]\n1. caption="promotion of the film" AND caption="poster" -> 40 hits\n2. [english] caption="American poster" -> 28 hits (11 deduped)\n3. [french]  caption="French poster" -> 22 hits\n4. [multi]   caption="Affiche internationale" -> 14 hits\n\n[Metadata Guards]\n- CCL-PH vintage release-year guard blocked: 3 items (<2024)\n- Same-title dedup (maxPerTitle=1): collapsed 9 variants`;
+      } else {
+        $('#execCode').textContent = `Stage               Duration   Result\n-----------------------------------------------\nconnection            0.42s    JWT valid (52m)\ncollections-dedup     1.85s    6 collections / 1,284 IDs\nfar-search-matrix     2.90s    120 raw -> 23 recent\npreview-fetch         3.12s    23 previews verified\nvision-triage        10.11s    concurrency=4, 6 kept / 3 rejected`;
+      }
+    }
+
+    function openDownloadModal() {
+      renderDownloadModal();
+      openModal('downloadModal');
+    }
+    function renderDownloadModal() {
+      const sel = selectedList().length ? selectedList() : CANDIDATES['movie-poster'].slice(0, 3);
+      const isFree = state.dlQuality === 'free';
+      $$('#dlQualityTabs .seg-tab').forEach(t => t.classList.toggle('active', t.dataset.q === state.dlQuality));
+      $('#dlCostSummary').textContent = `共 ${sel.length} 张 · 预计消耗 ${isFree ? 0 : sel.length} 积分`;
+      $('#dlTableBody').innerHTML = sel.map(p => `
+        <tr>
+          <td>${p.title} (${p.year})</td>
+          <td class="muted">${p.langLabel}</td>
+          <td>${isFree ? 'Preview (免费)' : 'High-Res 原图'}</td>
+          <td class="tabular" style="text-align:right;">${isFree ? '0' : '1'}</td>
+        </tr>
+      `).join('');
+    }
+
+    /* ============================================================================
+     * Event Wiring
+     * ============================================================================ */
+    $('#skillSelect').addEventListener('change', e => {
+      state.skillId = e.target.value;
+      syncSkillUI();
+      toast(`已切换至「${SKILLS.find(s => s.id === state.skillId)?.name}」`, 'accent');
+    });
+    $('#mpGenreSelect').addEventListener('change', e => { state.genreFilter = e.target.value; renderGallery(); });
+    $('#mpLangSelect').addEventListener('change', e => { state.langFilter = e.target.value; renderGallery(); });
+
+    $('#statusTabs').addEventListener('click', e => {
+      const t = e.target.closest('.seg-tab');
+      if (!t) return;
+      state.statusFilter = t.dataset.status;
+      renderGallery();
+    });
+    $('#langTabs').addEventListener('click', e => {
+      const t = e.target.closest('.seg-tab');
+      if (!t) return;
+      state.langFilter = t.dataset.lang;
+      $('#mpLangSelect').value = t.dataset.lang;
+      renderGallery();
+    });
+
+    $('#chkDedup').addEventListener('click', function () { this.classList.toggle('checked'); });
+    $('#btnViewSkillRule').addEventListener('click', () => { state.policyScope = state.skillId === 'movie-poster' ? 'movie-poster' : 'global'; switchNav('policy'); });
+    $('#btnManageSkills').addEventListener('click', () => { state.activeSkillDetailId = state.skillId; switchNav('skills'); });
+    $('#btnOpenExec').addEventListener('click', openExecModal);
+    $('#btnToggleInspector').addEventListener('click', () => toggleInspector());
+    $('#btnOpenHistory').addEventListener('click', () => openModal('historyModal'));
+
+    $('#btnStartRun').addEventListener('click', () => {
+      const btn = $('#btnStartRun');
+      btn.disabled = true; btn.textContent = '筛选中…';
+      $('#runDot').className = 'state-dot accent pulse';
+      $('#runStateLabel').textContent = '视觉验收中';
+      $('#runProgressWrap').classList.add('active');
+      $('#runProgressBar').style.width = '35%';
+      setTimeout(() => { $('#runProgressBar').style.width = '78%'; }, 380);
+      setTimeout(() => {
+        $('#runProgressBar').style.width = '100%';
+        setTimeout(() => { $('#runProgressWrap').classList.remove('active'); $('#runProgressBar').style.width = '0%'; }, 300);
+        $('#runDot').className = 'state-dot ok';
+        $('#runStateLabel').textContent = '已完成';
+        btn.disabled = false; btn.textContent = '开始找图';
+        toast('筛选完成，候选结果已更新', 'ok');
+      }, 900);
+    });
+
+    $('#btnSelectAllPassed').addEventListener('click', () => {
+      listForSkill().forEach(p => { if (p.status === 'passed') p.selected = true; });
+      updateSelectionDock(); renderGallery(); renderInspector();
+    });
+    $('#btnToPlan').addEventListener('click', () => { switchNav('changes'); toast('已载入当前批次至变更计划', 'accent'); });
+    $('#dockToPlan').addEventListener('click', () => { switchNav('changes'); toast('已将选中图片载入变更计划', 'accent'); });
+    $('#dockDownload').addEventListener('click', openDownloadModal);
+    $('#dockClear').addEventListener('click', () => {
+      selectedList().forEach(p => p.selected = false);
+      updateSelectionDock(); renderGallery(); renderInspector();
+    });
+
+    $('#btnGenPlan').addEventListener('click', () => toast('已重新计算远端收藏夹版本指纹并刷新预览', 'accent'));
+    $('#modalPlanCheck').addEventListener('click', function () {
+      state.modalPlanConfirmed = !state.modalPlanConfirmed;
+      this.classList.toggle('checked', state.modalPlanConfirmed);
+    });
+    $('#btnModalApplyPlan').addEventListener('click', () => {
+      if (!state.modalPlanConfirmed) { toast('请先勾选确认复选框', 'warn'); return; }
+      PLANS[0].status = 'applied';
+      closeModal('confirmPlanModal');
+      renderPlans();
+      toast('已成功向 AutoFlow_电影海报 追加写入 6 张海报', 'ok');
+    });
+
+    $('#execTabs').addEventListener('click', e => {
+      const t = e.target.closest('.seg-tab');
+      if (!t) return;
+      state.execTab = t.dataset.etab;
+      renderExecModal();
+    });
+    $('#dlQualityTabs').addEventListener('click', e => {
+      const t = e.target.closest('.seg-tab');
+      if (!t) return;
+      state.dlQuality = t.dataset.q;
+      renderDownloadModal();
+    });
+    $('#btnExportDiag').addEventListener('click', () => toast('已导出 run_20261215_mp04.diagnostics.jsonl', 'ok'));
+    $('#btnConfirmDl').addEventListener('click', () => { closeModal('downloadModal'); toast('已提交后台下载任务', 'ok'); });
+    $('#btnResetHist').addEventListener('click', () => { closeModal('historyModal'); toast('已重置当前 Skill 去重历史', 'warn'); });
+
+    $('#btnToggleTheme').addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      $('#themeLabel').textContent = next === 'dark' ? '浅色模式' : '深色模式';
+    });
+
+    // Inspector Width Dragging
+    (function () {
+      const h = $('#inspectorResizer');
+      let drag = false;
+      h.addEventListener('mousedown', e => { drag = true; h.classList.add('dragging'); e.preventDefault(); });
+      window.addEventListener('mousemove', e => {
+        if (!drag) return;
+        const w = Math.min(540, Math.max(240, window.innerWidth - e.clientX));
+        document.documentElement.style.setProperty('--vc-inspector-w', w + 'px');
+      });
+      window.addEventListener('mouseup', () => { if (drag) { drag = false; h.classList.remove('dragging'); } });
+    })();
+
+    syncSkillUI();
+    updateSelectionDock();
+    renderPlans();
+  </script>
+</body>
+</html>

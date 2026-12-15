@@ -6,6 +6,7 @@ const descriptions = {
   'selection-visual-rejected': ['validation', 'Some selected photos did not pass the visual report.', 'Select only IDs kept by that run; use metadata basis only when reporting unverified metadata results.'],
   'selection-basis-conflict': ['validation', 'Selection basis and runId conflict.', 'Use basis=metadata and runId=null, or basis=visual and a real runId. Never use a placeholder id.'],
   'refresh-mode-conflict': ['validation', 'Refresh mode and arguments conflict.', 'Start: mode=start, categories and runId=null. Resume: mode=resume, categories=[] and a real runId.'],
+  'refresh-run-limit': ['availability', 'The AFP screening limit has been reached.', 'Wait for a screening task to finish before starting another.'],
   'refresh-busy': ['availability', 'This AFP run already has an active task.', 'Wait for the original job to end, or stop it with job_kill and wait for termination, then resume the same runId. Never automatically retry or start another run.'],
   'selection-unverified': ['validation', 'AFP final selection lacks the required evidence.', 'Use IDs returned by successful AFP reads in this Turn. For visual acceptance, read afp_report in this Turn and select only IDs kept in that saved run.'],
   'invalid-arguments': ['validation', 'AFP arguments are invalid.', 'Check required fields, nonblank query, language, paging bounds and explicit report kind/id.'],
@@ -66,6 +67,7 @@ export function agentError(error, kind, durationMs) {
   else if (message === 'AFP selection is not visually accepted') code = 'selection-visual-rejected'
   else if (['AFP metadata selection requires null runId', 'AFP visual selection requires a runId'].includes(message)) code = 'selection-basis-conflict'
   else if (message === 'AFP refresh mode conflicts with arguments') code = 'refresh-mode-conflict'
+  else if (error?.code === 'AFP_REFRESH_RUN_LIMIT') code = 'refresh-run-limit'
   else if (message === 'AFP refresh run is busy') code = 'refresh-busy'
   else if (['AFP selection lacks current turn evidence', 'AFP selection is not visually accepted'].includes(message)) code = 'selection-unverified'
   else if (['AFP cursor must come from a previous photo search', 'Invalid AFP cursor'].includes(message)) code = 'invalid-cursor'
@@ -92,7 +94,7 @@ export function agentError(error, kind, durationMs) {
   }
   const [stage, text, advice] = descriptions[code]
   // 活跃任务结束后可用相同参数续跑，不能把临时忙碌永久缓存为本轮无效输入。
-  if (code === 'refresh-busy') return { code, stage, message: text, action: advice, retryable: true, durationMs }
+  if (code === 'refresh-busy' || code === 'refresh-run-limit') return { code, stage, message: text, action: advice, retryable: true, durationMs }
   if (read && code === 'operation-failed') return { code, stage: 'read', message: 'AFP read failed.',
     action: 'Check read parameters, credentials and AFP availability. Do not repeat unchanged input automatically.', retryable: false, durationMs }
   return { code, stage, message: text, action: read ? advice : 'Inspect afp_report and current AFP state before creating a new plan; never automatically retry the operation.',

@@ -1,5 +1,6 @@
 import { chooseDownloadRenditions } from './afp-download-qualities.js'
 import { createPreviewCache } from './afp-preview-cache.js'
+import { getAfpCurationSkill, resolveSkillSearchQuery } from '../shared/afp-curation-skills.js'
 
 const NAME = 'dsh-plugin-afp'
 const categories = ['animals', 'food', 'landscape', 'movie-poster', 'celestial-body-wallpaper']
@@ -25,9 +26,13 @@ export function createAfpClientStore(ctx, options = {}) {
     downloadPlan: null, downloadBusy: false, downloadBusyStage: '', downloadError: '', downloadErrorStage: '', downloadQuoteChanged: false, downloadResult: null,
     downloadBrowsing: false, downloadDirectoryListing: null,
     downloadDockOpen: false, downloadDockHidden: false, downloadNotice: null, downloadCancellingId: '',
-    runId: '', selectedRuns: [], runAction: null, runActionResult: null, bindingCategory: '', bindingBusy: false, bindingError: '', selected: ['food'], operation: 'append', reportCategory: '', reportFilter: 'all',
+    runId: '', selectedRuns: [], runAction: null, runActionResult: null, bindingCategory: '', bindingBusy: false, bindingError: '', selected: ['movie-poster'], operation: 'append', reportCategory: '', reportFilter: 'all',
     targetPerCategory: null, threshold: null, plan: null, planFingerprint: '', confirmChecked: false,
     result: null, busy: false, error: '', toast: '', previewGeneration: 0,
+    activeSkillId: 'movie-poster', searchMode: 'visual', posterLanguage: 'all', releaseWindowYears: 2, contentTypeFilter: 'all',
+    activeSkillDetailId: '', policyScope: 'movie-poster',
+    submittedSkillId: '', submittedPosterLanguage: 'all', submittedReleaseWindowYears: 2, submittedContentTypeFilter: 'all',
+    skillDrafts: {},
   }
   const listeners = new Set()
   const sequences = Object.fromEntries(regionNames.map(name => [name, 0]))
@@ -56,7 +61,7 @@ export function createAfpClientStore(ctx, options = {}) {
   }
   async function call(operation, args = {}) {
     const result = await ctx.remote.pluginManager.invokeAction(NAME, 'workbench', { operation, args: JSON.stringify(args) })
-    if (!result.ok) throw new Error(result.error.message)
+    if (!result.ok) throw new Error(result.error.code === 'AFP_REFRESH_RUN_LIMIT' ? result.error.code : result.error.message)
     return JSON.parse(result.value.output)
   }
   async function callData(operation, args = {}, signal) {
@@ -100,13 +105,17 @@ export function createAfpClientStore(ctx, options = {}) {
         ...(previewsChanged || readChanged ? { previewGeneration: state.previewGeneration + 1 } : {}),
         features: (bundle?.features ?? []).map(feature => ({ ...feature,
         running: plugins.value.some(row => row.patchId === feature.rowId && row.enabled && row.fiberPhase === 'active') })),
-        ...status.features.includes('write') ? {} : { plan: null, planFingerprint: '', confirmChecked: false }, error: '' })
+        ...status.features.includes('write') ? {} : { plan: null, planFingerprint: '', confirmChecked: false },
+        error: status.refreshAtLimit && state.error === 'AFP_REFRESH_RUN_LIMIT' ? state.error : '' })
       const report = state.regions.run.data?.run
       const latest = status.reports?.find(row => row.runId === state.runId)
       // 状态列表附带诊断，图片报告只含审核摘要；诊断变化不能清空报告并关闭预览弹窗。
       const latestRun = latest && Object.fromEntries(Object.entries(latest).filter(([key]) => key !== 'diagnostics'))
-      // 续跑、取消或失败后，打开的报告必须同步保存状态，不能继续沿用旧的可写预览。
-      if (report?.runId === state.runId && latestRun && !state.regions.run.loading && JSON.stringify(report) !== JSON.stringify(latestRun)) {
+      const activeRefresh = Boolean(state.runId && status.tasks?.some(task => task.runId === state.runId && task.feature === 'refresh'))
+      // 视觉任务运行中或报告状态推进时持续拉流，让新审核图片实时发牌入场，不清空已有卡片。
+      const reportChanged = latestRun && report?.runId === state.runId && JSON.stringify(report) !== JSON.stringify(latestRun)
+      const needsLivePage = activeRefresh && (!latestRun || report?.runId !== state.runId)
+      if (state.runId && !state.regions.run.loading && !state.regions.run.error && (needsLivePage || reportChanged)) {
         void store.openRun(state.runId, { category: state.reportCategory, decision: state.reportFilter })
       }
       for (const kind of ['runs', 'plans']) if (state.regions[kind].data) void store.loadHistory(kind, { mode: 'auto' })
@@ -178,7 +187,39 @@ export function createAfpClientStore(ctx, options = {}) {
       return cancelled
     },
     planFingerprint() { return JSON.stringify([state.runId, [...state.selected].sort(), state.operation]) },
-    selectTab(tab) { if (['search', 'collections', 'tasks', 'changes', 'account'].includes(tab)) set({ tab, ...(tab === 'account' ? { accountVisited: true } : {}) }) },
+    selectTab(tab) {
+      if (tab === 'tasks') {
+        set({ tab: 'search', searchMode: 'visual' })
+        return
+      }
+      if (['search', 'skills', 'collections', 'changes', 'policy', 'account'].includes(tab)) {
+        set({ tab, ...(tab === 'account' ? { accountVisited: true } : {}) })
+      }
+    },
+    selectSkill(skillId, { syncQuery = false, switchToSearch = false } = {}) {
+      const skill = getAfpCurationSkill(skillId)
+      const draft = state.skillDrafts?.[skill.id]
+      const nextSelected = skill.category ? [skill.category] : state.selected
+      const nextMode = skill.supportsVisualTriage ? (state.activeSkillId === 'news-search' ? 'visual' : state.searchMode) : 'metadata'
+      const nextQuery = syncQuery ? (draft?.defaultQuery ?? resolveSkillSearchQuery(skill.id, '', { posterLanguage: state.posterLanguage })) : state.queryDraft
+      const nextThreshold = draft?.threshold ?? skill.defaultThreshold
+      set({
+        activeSkillId: skill.id,
+        selected: nextSelected,
+        searchMode: nextMode,
+        threshold: nextThreshold,
+        ...(syncQuery ? { queryDraft: nextQuery } : {}),
+        ...(switchToSearch ? { tab: 'search' } : {}),
+      })
+    },
+    updateSkillDraft(skillId, draft) {
+      const skill = getAfpCurationSkill(skillId)
+      const next = { ...(state.skillDrafts ?? {}), [skill.id]: { ...(state.skillDrafts?.[skill.id] ?? {}), ...draft } }
+      set({
+        skillDrafts: next,
+        ...(state.activeSkillId === skill.id && Number.isFinite(draft.threshold) ? { threshold: draft.threshold } : {}),
+      })
+    },
     selectPhoto(photo, sourceCollectionId) {
       if (!photo?.id) return
       cancelCollectionSelection()
@@ -454,8 +495,15 @@ export function createAfpClientStore(ctx, options = {}) {
       } catch (error) { return failRegion('account', sequence, error) }
       finally { if (controllers.get('account') === controller) controllers.delete('account') }
     },
-    async searchPhotos({ more = false } = {}) {
-      const query = more ? state.submittedQuery : state.queryDraft.trim()
+    async searchPhotos({ more = false, useSkill = false } = {}) {
+      const skillActive = more ? Boolean(state.submittedSkillId) : Boolean(useSkill && state.activeSkillId && state.activeSkillId !== 'news-search')
+      const skillId = more ? state.submittedSkillId : (skillActive ? state.activeSkillId : '')
+      const posterLanguage = more ? state.submittedPosterLanguage : state.posterLanguage
+      const releaseWindowYears = more ? state.submittedReleaseWindowYears : state.releaseWindowYears
+      const contentTypeFilter = more ? state.submittedContentTypeFilter : state.contentTypeFilter
+      const query = more
+        ? state.submittedQuery
+        : (skillActive ? resolveSkillSearchQuery(skillId, state.queryDraft, { posterLanguage }) : state.queryDraft.trim())
       if (!query) return false
       const prior = state.regions.search.data
       if (more && (!prior?.hasMore || !prior.cursor || state.regions.search.loading)) return false
@@ -463,12 +511,29 @@ export function createAfpClientStore(ctx, options = {}) {
       const { sequence, controller } = startRegion('search', { clearData: !more, loadMode: more ? 'more' : 'initial' })
       if (!more) {
         searchCursors.clear()
-        publish({ submittedQuery: query, submittedLanguage: language })
+        publish({
+          submittedQuery: query,
+          submittedLanguage: language,
+          submittedSkillId: skillId,
+          submittedPosterLanguage: posterLanguage,
+          submittedReleaseWindowYears: releaseWindowYears,
+          submittedContentTypeFilter: contentTypeFilter,
+        })
       }
-      const args = { query, ...(language ? { language } : {}), ...(more ? { cursor: prior.cursor } : {}) }
+      const args = {
+        query,
+        ...(language ? { language } : {}),
+        ...(more ? { cursor: prior.cursor } : {}),
+        ...(skillId ? { skillId } : {}),
+        ...(skillId === 'movie-poster' ? {
+          posterLanguage,
+          maxReleaseAgeYears: releaseWindowYears,
+          contentType: contentTypeFilter,
+        } : {}),
+      }
       try {
         const page = await callData('photo-search', args, controller.signal)
-        if (disposed || sequences.search !== sequence || state.submittedQuery !== query || state.submittedLanguage !== language) return false
+        if (disposed || sequences.search !== sequence || state.submittedQuery !== query || state.submittedLanguage !== language || state.submittedSkillId !== skillId) return false
         if (!Array.isArray(page.items) || typeof page.hasMore !== 'boolean') throw new Error('Invalid AFP search page')
         const items = dedupeItems(more ? prior.items : [], page.items)
         const validCursor = typeof page.cursor === 'string' && page.cursor.trim().length > 0 && page.cursor.length <= 8192
@@ -575,8 +640,8 @@ export function createAfpClientStore(ctx, options = {}) {
       if (!id) return false
       const key = `${id}:${category}:${decision}`
       const prior = state.regions.run.data
-      if (more && (!prior?.hasMore || state.regions.run.loading)) return false
-      const sameRun = state.runId === id && Boolean(prior)
+      const sameRun = state.runId === id && prior?.run?.runId === id
+      if (more && (!sameRun || !prior.hasMore || state.regions.run.loading || state.reportCategory !== category || state.reportFilter !== decision)) return false
       const filtering = sameRun && (state.reportCategory !== category || state.reportFilter !== decision)
       if (!sameRun) reportPages.clear()
       const cached = filtering ? reportPages.get(key) : null
@@ -593,18 +658,28 @@ export function createAfpClientStore(ctx, options = {}) {
         loadMode: filtering && !complete ? 'filter' : more ? 'more' : 'refresh' })
       publish({ runId: id, reportCategory: category, reportFilter: decision,
         ...(filtering ? { regions: { ...state.regions, run: { ...state.regions.run, data: visible } } } : {}),
-        ...(more ? {} : { plan: null, planFingerprint: '', confirmChecked: false }) })
-      if (more) publish({ regions: { ...state.regions, run: { ...state.regions.run, loading: true, error: '' } } })
-      const args = { runId: id, decision, ...(category ? { category } : {}), ...(more ? { offset: prior?.items?.length ?? 0 } : {}) }
+        ...(sameRun || more ? {} : { plan: null, planFingerprint: '', confirmChecked: false }) })
+      const args = { runId: id, decision, ...(category ? { category } : {}) }
+      const wanted = filtering ? cached?.items.length ?? 0 : sameRun ? prior.items.length : 0
+      const items = more ? [...prior.items] : []
       try {
-        const page = await callData('run-items', args, controller.signal)
-        if (disposed || sequences.run !== sequence || state.runId !== id || state.reportCategory !== category || state.reportFilter !== decision) return false
+        let page
+        do {
+          const offset = items.length
+          page = await callData('run-items', offset ? { ...args, offset } : args, controller.signal)
+          if (disposed || sequences.run !== sequence || state.runId !== id || state.reportCategory !== category || state.reportFilter !== decision) return false
+          if ((offset && page.offset !== offset) || (page.hasMore && !page.items.length)) throw new Error('Invalid AFP report page')
+          items.push(...page.items)
+        } while (!more && page.hasMore && items.length < wanted)
         if (prior?.run && JSON.stringify(prior.run) !== JSON.stringify(page.run)) reportPages.clear()
-        const data = more ? { ...page, items: [...prior.items, ...page.items] } : page
+        const data = { ...page, items }
         reportPages.set(key, data)
         return finishRegion('run', sequence, data)
       } catch (error) { return failRegion('run', sequence, error) }
       finally { if (controllers.get('run') === controller) controllers.delete('run') }
+    },
+    readKeptPage(runId, offset, signal) {
+      return callData('run-items', { runId, decision: 'kept', offset }, signal)
     },
     async readDiagnostics(runId) {
       return callData('diagnostics', { runId })
@@ -687,7 +762,16 @@ export function createAfpClientStore(ctx, options = {}) {
         const result = operation === 'status' ? (await reload(), state.status) : await call(operation, args)
         if (disposed || sequence !== actionSequence) return false
         if (operation !== 'status') publish({ result, ...(operation === 'refresh' ? { toast: 'refreshSubmitted' } : {}) })
-        if (result.runId) set({ runId: result.runId })
+        if (result.runId) {
+          set({
+            runId: result.runId,
+            ...(operation === 'refresh' && Array.isArray(args.categories) && args.categories.length ? { selected: args.categories } : {}),
+          })
+          if (operation === 'refresh') {
+            void store.openRun(result.runId, { category: '', decision: 'all' })
+            void store.loadHistory('runs', { mode: 'auto' })
+          }
+        }
         if (operation !== 'status') await reload()
         return true
       } catch (error) { if (!disposed && sequence === actionSequence) publish({ error: error.message }); return false }
@@ -727,7 +811,11 @@ export function createAfpClientStore(ctx, options = {}) {
       publish({ previewGeneration: state.previewGeneration + 1, account: null, status: null, features: [], queryDraft: '', submittedQuery: '', language: '', submittedLanguage: '',
         regions: Object.fromEntries(regionNames.map(name => [name, emptyRegion()])), collectionId: '', collectionNextOffset: 0, collectionFilter: '',
         selectedPhotos: {}, photoSources: {}, selectionOpen: false, detail: null, runId: '', selectedRuns: [], runAction: null, runActionResult: null,
-        bindingCategory: '', bindingBusy: false, bindingError: '', selected: ['food'], operation: 'append', reportCategory: '',
+        bindingCategory: '', bindingBusy: false, bindingError: '', selected: ['movie-poster'], operation: 'append', reportCategory: '',
+        activeSkillId: 'movie-poster', searchMode: 'visual', posterLanguage: 'all', releaseWindowYears: 2, contentTypeFilter: 'all',
+        activeSkillDetailId: '', policyScope: 'movie-poster',
+        submittedSkillId: '', submittedPosterLanguage: 'all', submittedReleaseWindowYears: 2, submittedContentTypeFilter: 'all',
+        skillDrafts: {},
         collectionSelecting: false, collectionSelectionError: '', collectionSelectionIds: [],
         favoritesRequest: null, favoritesBusy: false, favoritesError: '', favoritesResult: null,
         collectionAction: null, collectionActionResult: null, downloadOptions: null, downloadSelected: {}, downloadOptionsLoading: false, downloadBulkResult: null,

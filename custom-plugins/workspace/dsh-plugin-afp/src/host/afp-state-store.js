@@ -3,7 +3,7 @@ import { lstat, mkdir, open, readFile, readdir, realpath, rename, unlink, writeF
 import { basename, dirname, join, resolve, parse } from 'node:path'
 import { resolveConfig } from '../../config-schema.js'
 import { setTimeout as delay } from 'node:timers/promises'
-import { CATEGORY_PROFILES } from '../vendor/auto-afp-img/afp-photo-search.mjs'
+import { CATEGORY_PROFILES, candidateTitleKey } from '../vendor/auto-afp-img/afp-photo-search.mjs'
 
 /** Stable filesystem segment; never exposes account names. @param {string} value Identity. @returns {string} Hash. */
 export function digest(value) { return createHash('sha256').update(value).digest('hex') }
@@ -20,8 +20,11 @@ export async function replaceRecordFile(source, destination, { retries, delayMs,
     catch (error) {
       // POSIX 权限拒绝是持续错误；仅 Windows 的共享占用把 EPERM/EACCES 当作暂时失败。
       const transient = ['EBUSY', 'EINTR'].includes(error.code) || platform === 'win32' && ['EPERM', 'EACCES'].includes(error.code)
-      if (!transient || attempt >= retries) throw error
-      await delay(delayMs)
+      if (!transient || attempt >= retries) {
+        if (attempt) error.renameRetries = attempt
+        throw error
+      }
+      await delay(platform === 'win32' ? delayMs * (attempt + 1) : delayMs)
     }
   }
 }
@@ -77,6 +80,7 @@ function validateHistory(record, account) {
     id(runId)
     if (!entry || typeof entry.fingerprint !== 'string' || entry.account !== null && typeof entry.account !== 'string'
       || !Array.isArray(entry.ids) || entry.ids.some(value => typeof value !== 'string' || !value)
+      || entry.titles !== undefined && (!Array.isArray(entry.titles) || entry.titles.some(title => typeof title !== 'string'))
       || !Array.isArray(entry.guids) || entry.guids.some(value => !historyGuid(value))) throw new Error('Invalid AFP approved history')
   }
 }
@@ -86,6 +90,8 @@ export class Store {
   constructor(home, profile, maxBytes, config = resolveConfig()) {
     this.root = join(resolve(home), '.plugins', 'dsh-plugin-afp')
     this.profile = join(this.root, 'profiles', digest(profile))
+    this.historyQueue = new Map()
+    this.activeRuns = new Set()
     this.maxBytes = maxBytes
     this.writeRetryCount = config.stateWriteRetryCount
     this.writeRetryDelayMs = config.stateWriteRetryDelayMs
@@ -139,20 +145,38 @@ export class Store {
     if (run.dedup !== undefined && (!run.dedup || typeof run.dedup.collections !== 'object'
       || !run.dedup.collections || Object.values(run.dedup.collections).some(item => typeof item?.fingerprint !== 'string'
         || !Number.isSafeInteger(item.readAt) || !Array.isArray(item.ids) || item.ids.some(id => typeof id !== 'string')))) throw new Error('Invalid AFP dedup checkpoint')
+    if (run.dedup?.completed !== undefined && (!Number.isSafeInteger(run.dedup.completed) || run.dedup.completed < 0)) throw new Error('Invalid AFP collection count')
     for (const group of Object.values(run.groups)) {
       if (!Array.isArray(group?.candidates) || !Number.isSafeInteger(group.batches) || group.batches < 0) throw new Error('Invalid AFP run group')
     }
     return run
   }
-  saveRun(run) { return this.write(join(this.profile, 'runs', `${id(run.id)}.json`), run) }
+  saveRun(run) {
+    // Visual checkpoints need the count only; a recovered run revalidates membership before reuse.
+    const compact = run.status === 'running' && run.dedup && !['connection', 'collections'].includes(run.stage)
+    const record = compact ? { ...run, dedup: { collections: {}, completed: Object.keys(run.dedup.collections).length } } : run
+    return this.write(join(this.profile, 'runs', `${id(run.id)}.json`), record)
+  }
+  /** Serialize derived index updates without holding the remote mutation lock. */
+  async readApprovedHistory(account, currentRunId, signal) {
+    const previous = this.historyQueue.get(account) ?? Promise.resolve()
+    const work = previous.then(() => {
+      signal.throwIfAborted()
+      return this.lock(`history:${this.profile}:${account}`, () => this.indexHistory(account, currentRunId, signal))
+    })
+    const tail = work.then(() => {}, () => { /* The caller receives the original failure. */ })
+    this.historyQueue.set(account, tail)
+    try { return await work }
+    finally { if (this.historyQueue.get(account) === tail) this.historyQueue.delete(account) }
+  }
   /** Read prior completed approvals, including archived and partially completed reports.
-   * @param {string} account Authenticated account; callers hold its existing account lock.
+   * @param {string} account Authenticated account, under the profile history lock.
    * @param {string} currentRunId Current report, whose decisions remain owned by its workflow.
    * @param {AbortSignal} signal Preparation cancellation and deadline.
    * @returns {Promise<object>} Independent canonical-ID and GUID sets; incomplete or untrusted history rejects.
    * The derived index reuses only unchanged source files, and never changes the original reports.
    */
-  async readApprovedHistory(account, currentRunId, signal) {
+  async indexHistory(account, currentRunId, signal) {
     if (typeof account !== 'string' || !account) throw new Error('Invalid AFP history account')
     id(currentRunId)
     signal.throwIfAborted()
@@ -167,10 +191,10 @@ export class Store {
       await directory(folder)
       for (const name of await readdir(folder)) if (/^[a-f0-9-]{36}\.json$/.test(name)) sources.set(id(name.slice(0, -5)), kind)
     }
-    const records = {}, ids = new Set(), guids = new Set()
+    const records = {}, ids = new Set(), guids = new Set(), titles = new Set()
     for (const [runId, preferred] of sources) {
       signal.throwIfAborted()
-      if (runId === currentRunId) {
+      if (runId === currentRunId || this.activeRuns.has(runId)) {
         if (cached.records[runId]) records[runId] = cached.records[runId]
         continue
       }
@@ -185,16 +209,17 @@ export class Store {
         if (!before && attempt === 0) continue
         if (!before?.isFile() || before.size > this.maxBytes) throw new Error('Unsafe or missing AFP history source')
         const fingerprint = historyFingerprint(before), previous = cached.records[runId]
-        if (previous?.fingerprint === fingerprint) { entry = previous; break }
+        if (previous?.fingerprint === fingerprint && previous.titles) { entry = previous; break }
         let run
         try { run = await this.readRun(runId, { archived: kind === 'archived-runs' }) }
         catch (error) { if (error.code === 'ENOENT' && attempt === 0) continue; throw error }
         const after = await stat(source)
         if (!after || historyFingerprint(after) !== fingerprint) {
+          if (this.activeRuns.has(runId)) break
           if (attempt === 0) continue
           throw new Error('AFP history changed while reading')
         }
-        entry = { fingerprint, account: run.account ?? null, ids: [], guids: [] }
+        entry = { fingerprint, account: run.account ?? null, ids: [], guids: [], titles: [] }
         if (run.account === account) {
           const photos = new Map(Object.values(run.groups).flatMap(group => group.candidates.map(photo => [photo.id, photo])))
           const keptIds = new Set(), keptGuids = new Set()
@@ -202,24 +227,28 @@ export class Store {
             if (!decision || typeof decision.id !== 'string' || !decision.id || typeof decision.keep !== 'boolean') throw new Error('Invalid AFP historical decision')
             if (!decision.keep || decision.reason === 'preview or vision request failed') continue
             keptIds.add(decision.id)
-            const guid = photos.get(decision.id)?.guid
+            const photo = photos.get(decision.id)
+            if (photo?.title && decision.category === 'movie-poster') entry.titles.push(candidateTitleKey(photo))
+            const guid = photo?.guid
             if (historyGuid(guid)) keptGuids.add(guid)
           }
           entry.ids = [...keptIds]; entry.guids = [...keptGuids]
         }
         break
       }
+      if (!entry && this.activeRuns.has(runId)) continue
       if (!entry) throw new Error('AFP history could not be verified')
       records[runId] = entry
       if (entry.account === account) {
         for (const value of entry.ids) ids.add(value)
         for (const value of entry.guids) guids.add(value)
+        for (const value of entry.titles) titles.add(value)
       }
     }
     signal.throwIfAborted()
     if (JSON.stringify(records) !== JSON.stringify(cached.records)) await this.write(file, { schema: 1, account, records })
     signal.throwIfAborted()
-    return { ids, guids }
+    return { ids, guids, titles }
   }
   /** Archive under the same run lock as refresh; records and their references remain recoverable. */
   async archiveRun(runId) {
@@ -294,6 +323,26 @@ export class Store {
     for (const stale of records.sort((left, right) => right.createdAt - left.createdAt).slice(30)) {
       await unlink(join(this.profile, 'downloads', `${stale.id}.json`))
     }
+  }
+  /** A home-wide generation invalidates persisted membership in every profile, including after a crash. */
+  async collectionGeneration(account) {
+    try {
+      const value = await this.read(join(this.root, 'membership', digest(account) + '.json'))
+      if (typeof value.writing !== 'boolean') throw new Error('Invalid AFP membership generation')
+      return { id: id(value.id), writing: value.writing && alive(value.pid) }
+    } catch (error) {
+      if (error.code === 'ENOENT') return { id: null, writing: false }
+      throw error
+    }
+  }
+  async mutateCollections(account, operation) {
+    return this.lock(`account:${account}`, async () => {
+      const mark = writing => this.write(join(this.root, 'membership', digest(account) + '.json'),
+        { schema: 1, id: randomUUID(), writing, pid: process.pid })
+      await mark(true)
+      try { return await operation() }
+      finally { await mark(false) }
+    })
   }
   /** Refuse live competitors; recover only a complete lock whose process is gone. */
   async lock(key, operation) {

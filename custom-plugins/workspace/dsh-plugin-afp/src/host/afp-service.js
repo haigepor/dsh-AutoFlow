@@ -6,7 +6,7 @@ import { Connection } from './afp-credentials.js'
 import { Changes } from './afp-change-plans.js'
 import { WorkbenchData } from './afp-workbench-data.js'
 import { AfpDownloads, downloadErrorCode } from './afp-downloads.js'
-import { categories, chooseCategories, refreshRun, reservedIds, summary } from './afp-refresh-workflow.js'
+import { categories, chooseCategories, refreshRun, summary } from './afp-refresh-workflow.js'
 import { planAfpSearch } from '../vendor/auto-afp-img/afp-search-planner.mjs'
 import { CATEGORY_PROFILES } from '../vendor/auto-afp-img/afp-photo-search.mjs'
 import { isPrivateSelection, selectionDocIds } from '../vendor/auto-afp-img/afp-collection-run.mjs'
@@ -15,6 +15,8 @@ import { readFailure } from '../vendor/auto-afp-img/read-failure.mjs'
 import { boundedWork } from '../vendor/auto-afp-img/bounded-work.mjs'
 import { AfpDiagnostics, diagnosticFailure } from './afp-diagnostics.js'
 import { categoryTargets, resolveCategoryBinding } from './afp-category-bindings.js'
+import { CollectionCache } from './afp-collection-cache.js'
+import { RefreshPool } from './afp-refresh-pool.js'
 import { createCandidateDedup } from './afp-candidate-dedup.js'
 import { AfpAgentOperations } from './afp-agent-operations.js'
 
@@ -34,9 +36,11 @@ export class AfpService {
     this.conversationRecords = new ConversationRecords(this.store, config)
     this.connection = dependencies.connection ?? new Connection(ctx.credentials, config, globalThis.fetch, { llm: ctx.llm, attachments: ctx.attachments })
     this.workbench = dependencies.workbench ?? new WorkbenchData({ ctx, config, store: this.store, connection: this.connection })
-    this.dedupSnapshot = null
-    this.dedupInvalidation = null; this.dedupWriters = 0
     this.connect = (...args) => this.connection.open(...args)
+    this.pool = new RefreshPool(config)
+    this.admissions = new Set()
+    this.collectionCache = new CollectionCache(this.store, config, this.connect, this.pool,
+      (message, error) => this.ctx.logger?.warn(message, diagnosticFailure(error, 'collections')))
     this.changes = dependencies.changes ?? new Changes({ store: this.store, config, connect: this.connect })
     this.flags = new Set(); this.live = new Map(); this.challenges = new Map(); this.stopping = false; this.writeEpoch = 0
     this.pageOwner = `profile:${digest(ctx.profileContext.dir)}`
@@ -44,6 +48,31 @@ export class AfpService {
     this.downloads = dependencies.downloads ?? new AfpDownloads({ ctx, config, connection: this.connection, store: this.store,
       schedule: (feature, label, operation, owner) => this.job(feature, owner, label, operation), requireFeature: feature => this.require(feature) })
     this.agentOperations = new AfpAgentOperations(this)
+  }
+  get dedupSnapshot() { return this.collectionCache.snapshot }
+
+  /** The refresh feature starts one read-only check, independent of jobs and views. */
+  startDailyCheck() {
+    if (this.warmup || !this.config.dailyCollectionCache || !this.config.dedupSnapshotTtlMs || this.config.dedupReadMode !== 'full') return
+    const controller = new AbortController()
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(this.config.preparationTimeoutMs)])
+    const done = this.warmIfConfigured(signal).catch(error => {
+      if (!controller.signal.aborted) this.collectionCache.warn('AFP background check failed; next refresh will revalidate', error)
+    }).finally(() => { this.warmup = null })
+    this.warmup = { controller, done }
+  }
+  async warmIfConfigured(signal) {
+    if (this.ctx.credentials) {
+      const configured = async key => (await this.ctx.credentials.describe(this.config[key])).configured
+      if (!await configured('accessTokenRef') && !(await configured('usernameRef') && await configured('passwordRef'))) return
+    }
+    signal.throwIfAborted()
+    await this.collectionCache.warm(signal)
+  }
+  async stopDailyCheck() {
+    this.warmup?.controller.abort()
+    await this.warmup?.done
+    this.collectionCache.invalidate()
   }
   require(feature) { if (this.stopping || !this.flags.has(feature)) throw new Error(`AFP feature unavailable: ${feature}`) }
   async enable(feature) {
@@ -59,7 +88,7 @@ export class AfpService {
       for (const task of tasks) task.controller.abort()
       await Promise.allSettled(tasks.map(task => task.done))
       if (feature === 'read') await this.workbench.disableReads()
-      if (feature === 'refresh') this.dedupSnapshot = null
+      if (feature === 'refresh') await this.stopDailyCheck()
     }
   }
   async dispose() {
@@ -70,7 +99,7 @@ export class AfpService {
     this.downloads.dispose()
     this.agentOperations.dispose()
     await Promise.allSettled(tasks.map(task => task.done))
-    this.dedupSnapshot = null
+    await this.stopDailyCheck()
     this.conversationRecords.dispose()
   }
   /** Admit a Session-owned Agent job or an unowned profile job; outcomes wait for resource release. */
@@ -99,12 +128,28 @@ export class AfpService {
    * @returns {Promise<unknown>} Mutation outcome after invalidating any overlapping scan.
    */
   async membershipWrite(operation) {
-    this.dedupWriters++; this.dedupInvalidation = { at: Date.now() }; this.dedupSnapshot = null
+    const cache = this.collectionCache
+    cache.writers++
+    cache.invalidate()
     try { return await operation() }
-    finally { this.dedupWriters--; this.dedupInvalidation = { at: Date.now() }; this.dedupSnapshot = null }
+    finally { cache.writers--; cache.invalidate() }
+  }
+  get refreshAtLimit() {
+    const active = [...this.live.values()].filter(task => task.feature === 'refresh')
+    return active.length + this.admissions.size >= this.config.maxConcurrentRefreshRuns
   }
   async startRefresh(args, owner, signal, progress = () => {}) {
     this.require('refresh'); signal.throwIfAborted()
+    if (args.runId && (this.admissions.has(args.runId) || [...this.live.values()].some(task => task.runId === args.runId))) throw new Error('AFP refresh run is busy')
+    if (this.refreshAtLimit) {
+      throw Object.assign(new Error('AFP refresh run limit reached'), { code: 'AFP_REFRESH_RUN_LIMIT' })
+    }
+    const slot = args.runId || Symbol()
+    this.admissions.add(slot)
+    try { return await this.admitRefresh(args, owner, signal, progress) }
+    finally { this.admissions.delete(slot) }
+  }
+  async admitRefresh(args, owner, signal, progress) {
     const targetOverride = Object.hasOwn(args, 'targetPerCategory')
     const thresholdOverride = Object.hasOwn(args, 'threshold')
     const minimumOverride = Object.hasOwn(args, 'minimumReviewedPerCategory')
@@ -120,6 +165,7 @@ export class AfpService {
     // 同 Host 重复续跑在准入前拒绝；跨进程竞争继续由文件锁负责。
     if ([...this.live.values()].some(task => task.runId === run.id)) throw new Error('AFP refresh run is busy')
     const scheduled = this.job('refresh', owner, 'AFP visual dry-run', (taskSignal, handle) => this.store.lock(`run:${run.id}`, async () => {
+      let claims
       let stage = 'connection'
       const diagnostic = this.diagnostics.begin(run.id, scheduled.jobId)
       const notify = event => diagnostic.sync('progress-update', () => progress(event))
@@ -130,55 +176,69 @@ export class AfpService {
       const operationSignal = AbortSignal.any([taskSignal, setupController.signal])
       let setupTimer
       try {
-      notify({ stage, state: 'running', runId: run.id })
-      const current = await this.store.readRun(run.id)
-      // 准备阶段也进入 running；旧 created 状态不能表示连接或去重进度。
-      const prepare = async nextStage => {
-        clearTimeout(setupTimer)
-        if (nextStage !== 'visual') setupTimer = setTimeout(() => setupController.abort(new DOMException('AFP preparation timed out', 'TimeoutError')),
-          nextStage === 'collections' ? current.settings.preparationTimeoutMs : current.settings.requestTimeoutMs)
-        stage = nextStage; current.status = 'running'; current.stage = nextStage
-        await save(current)
-        const event = { stage: nextStage, state: 'running', runId: run.id, completed: current.decisions.length }
-        notify(event); update(event); append(event)
-      }
-      await prepare('connection')
-      const services = await diagnostic.measure('connection', () => this.connect(operationSignal, false, true))
-      return await this.store.lock(`account:${services.account}`, async () => {
+        notify({ stage, state: 'running', runId: run.id })
+        const current = await this.store.readRun(run.id)
+        this.store.activeRuns.add(run.id)
+        if (current.account) claims = this.pool.enter(current, current.account)
+        // 准备阶段也进入 running；旧 created 状态不能表示连接或去重进度。
+        const prepare = async nextStage => {
+          clearTimeout(setupTimer)
+          if (nextStage !== 'visual') setupTimer = setTimeout(() => setupController.abort(new DOMException('AFP preparation timed out', 'TimeoutError')),
+            nextStage === 'collections' ? current.settings.preparationTimeoutMs : current.settings.requestTimeoutMs)
+          stage = nextStage; current.status = 'running'; current.stage = nextStage
+          await save(current)
+          const event = { stage: nextStage, state: 'running', runId: run.id, completed: current.decisions.length }
+          notify(event); update(event); append(event)
+        }
+        await prepare('connection')
+        const services = await diagnostic.measure('connection', () => this.connect(operationSignal, false, true))
+        const account = services.account
         if (current.account && current.account !== services.account) throw new Error('AFP account changed since refresh')
         // 旧账号报告没有快照时仍代表默认目标；续跑不能套用后来更改的账号绑定。
         const legacyBindings = Boolean(args.runId && current.account && current.bindings === undefined)
-        current.account = services.account
+        current.account = account
+        claims ??= this.pool.enter(current, account)
         // 每次运行固定目标绑定；后续改绑定不能把旧报告解释为新收藏夹的结果。
         current.bindings ??= legacyBindings ? {} : (await this.store.readBindings(services.account)).values
         await prepare('collections')
-        const approvedHistory = await diagnostic.measure('approved-history', () => this.store.readApprovedHistory(services.account, current.id, operationSignal))
+        const approvedHistory = await diagnostic.measure('approved-history', () =>
+          this.store.readApprovedHistory(account, current.id, operationSignal))
+        const cache = this.collectionCache
+        const generation = await this.store.collectionGeneration(account)
+        const version = cache.version
+        const checkMembership = async () => {
+          const latest = await this.store.collectionGeneration(account)
+          if (version !== cache.version || latest.id !== generation.id || latest.writing || cache.writers) {
+            throw new Error('AFP membership changed during screening')
+          }
+        }
+        const settings = current.settings
+        const cached = settings.dedupSnapshotTtlMs && settings.dedupReadMode === 'full' ? await cache.load(account, generation) : null
         current.dedup ??= { collections: {} }
         const readAll = async ({ fresh = false } = {}) => {
-          const dedupInvalidation = this.dedupInvalidation
-          const all = await diagnostic.measure('collections', () => reservedIds(services.client, operationSignal, {
-            concurrency: current.settings.collectionConcurrency, checkpoint: current.dedup,
-            ttlMs: fresh || this.dedupWriters ? 0 : current.settings.dedupSnapshotTtlMs, invalidatedAt: dedupInvalidation?.at,
-            cachedCollections: !fresh && !this.dedupWriters && this.dedupSnapshot?.account === services.account ? this.dedupSnapshot.collections : undefined,
-            onCheckpoint: () => save(current),
-            measure: (step, operation) => diagnostic.measure(step, operation),
-            onProgress: ({ completed, total, ...event }) => {
-              const update = { ...event, collectionCompleted: completed, collectionTotal: total }
-              notify(update); diagnostic.sync('progress-update', () => handle.updateProgress(JSON.stringify(update)))
-              append(update)
+          const previous = (current.dedup.generation ?? null) === generation.id ? current.dedup : null
+          const result = await diagnostic.measure('collections', () => cache.read({
+            account, settings, generation, fresh, previous, cached,
+          }, {
+            signal: operationSignal, trace: diagnostic,
+            save: checkpoint => {
+              current.dedup = { ...checkpoint, collections: { ...checkpoint.collections } }
+              return save(current)
+            },
+            progress: ({ completed, total, ...event }) => {
+              const counts = { ...event, collectionCompleted: completed, collectionTotal: total }
+              notify(counts); update(counts); append(counts)
             },
           }))
           operationSignal.throwIfAborted()
-          // 只发布完整扫描；候选归属结果不进入完整账号快照。
-          if (!this.dedupWriters && dedupInvalidation === this.dedupInvalidation) {
-            this.dedupSnapshot = { account: services.account, collections: structuredClone(current.dedup.collections) }
-          }
-          return all
+          current.dedup = result.checkpoint
+          return new Set(result.ids)
         }
         let reserved = new Set()
-        const candidateReader = current.settings.dedupReadMode === 'candidate' ? await createCandidateDedup({
-          client: services.client, signal: operationSignal, reserved, pageSize: current.settings.pageSize, readAll,
-          version: () => this.dedupInvalidation, writesPending: () => this.dedupWriters > 0,
+        const useCandidates = settings.dedupReadMode === 'candidate' || cache.needsCandidateCheck(cached, settings, services.client)
+        const candidateReader = useCandidates ? await createCandidateDedup({
+          client: this.pool.memberships(services.client, operationSignal), signal: operationSignal, reserved, pageSize: settings.pageSize, readAll,
+          version: () => cache.version, writesPending: () => cache.writers > 0,
         }) : null
         if (!candidateReader) reserved = await readAll()
         const readReserved = candidateReader?.mode === 'candidate' ? async values => {
@@ -189,7 +249,7 @@ export class AfpService {
         } : undefined
         await prepare('visual')
         const result = await diagnostic.measure('workflow', () => refreshRun({ run: current, store: { saveRun: save }, config: current.settings,
-          ...services, reserved, readReserved, approvedHistory, signal: taskSignal, diagnostic,
+          ...this.pool.clients(services, taskSignal), reserved, readReserved, approvedHistory, claims, checkMembership, signal: taskSignal, diagnostic,
           onProgress: event => {
             notify({ ...event, stage: event.stage ?? 'visual', state: 'running', completed: event.reviewed })
             // 已读取预览的 ID 只供认证页面展示，后台文本输出保留计数，避免重复传入模型。
@@ -201,7 +261,6 @@ export class AfpService {
         notify({ state: 'completed', stage: 'completed', completed: result.decisions.length, total: result.decisions.length })
         await diagnostic.finish(result.status)
         return summary(result)
-      })
       } catch (error) {
         // 历史验证与检查点写入失败使用具体步骤，其余错误保留连接、收藏夹等业务阶段。
         const failureStep = diagnostic.errorStage(error, stage)
@@ -225,7 +284,11 @@ export class AfpService {
         try { progress({ state: taskSignal.aborted ? 'stopped' : 'failed', stage, errorCode: failure.code }) }
         catch (progressError) { /* 原始失败和诊断已保存，进度回调不能替换失败结果。 */ }
         return summary(saved)
-      } finally { clearTimeout(setupTimer) }
+      } finally {
+        clearTimeout(setupTimer)
+        claims?.release()
+        this.store.activeRuns.delete(run.id)
+      }
     }), run.id)
     return { ...scheduled, runId: run.id }
   }
@@ -281,6 +344,7 @@ export class AfpService {
   }
   async status() {
     return { ...(await this.connection.status()), writesEnabled: this.flags.has('write'), features: [...this.flags], categories, scope: 'profile',
+      refreshAtLimit: this.refreshAtLimit,
       tasks: [...this.live.values()].filter(task => !task.owner).map(({ taskId, feature, progress, runId }) => ({ taskId, feature, runId: runId ?? null, progress: progress ?? null })),
       downloads: await this.downloads.status(), reports: await this.reports(), pollIntervalMs: this.config.pollIntervalMs }
   }
@@ -304,7 +368,7 @@ export class AfpService {
     const targetId = args.targetCollectionId
     if (action !== 'remove' && (typeof targetId !== 'string' || targetId.length > 256)) throw new Error('Choose an AFP target collection')
     const { client, account } = await this.connection.open(signal, true)
-    return this.membershipWrite(() => this.store.lock(`account:${account}`, async () => {
+    return this.membershipWrite(() => this.store.mutateCollections(account, async () => {
       const selections = await client.listSelections()
       const byId = new Map(selections.filter(item => typeof item?.id === 'string').map(item => [item.id, item]))
       // Agent approvals bind to membership and names checked inside the write lock.
@@ -571,7 +635,7 @@ export class AfpService {
     const args = JSON.parse(input.args ?? '{}')
     if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Invalid AFP operation arguments')
     const allowed = { status: [], collections: [], search: ['query'], refresh: ['categories', 'runId', 'targetPerCategory', 'minimumReviewedPerCategory', 'threshold'],
-      'account-summary': [], 'account-profile': [], 'photo-search': ['query', 'cursor', 'limit', 'language'], 'photo-details': ['photoId'],
+      'account-summary': [], 'account-profile': [], 'photo-search': ['query', 'cursor', 'limit', 'language', 'skillId', 'posterLanguage', 'maxReleaseAgeYears', 'contentType'], 'photo-details': ['photoId'],
       'collection-list': [], 'collection-items': ['collectionId', 'offset', 'limit'],
       'run-items': ['runId', 'category', 'decision', 'offset', 'limit'], 'history-list': ['kind', 'offset', 'limit'],
       'download-options': ['photoIds'], 'pick-download-directory': ['path'], 'browse-download-directory': ['path'],

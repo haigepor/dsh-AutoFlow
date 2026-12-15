@@ -22,6 +22,7 @@ export function apply(ctx, input = {}) {
     catch (error) {
       // 凭据与网络异常可能带 token 或 URL 参数，页面只接收脱敏错误。
       signal.throwIfAborted()
+      if (input.operation === 'refresh' && error?.code === 'AFP_REFRESH_RUN_LIMIT') throw new Error(error.code)
       const code = downloadErrorCode(error)
       if (code) throw new Error(code)
       throw new Error('AFP operation failed. Check setup and the saved report; remote writes may be partial.')
