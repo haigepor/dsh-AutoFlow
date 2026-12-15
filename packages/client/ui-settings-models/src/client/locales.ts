@@ -1,8 +1,17 @@
 /** Copy dictionaries for the Models settings section. */
 import { subscriptionEn, subscriptionZh, subscriptionJa, subscriptionEs, subscriptionFr, subscriptionDe, subscriptionRu, subscriptionPt } from './subscription-copy.ts'
 
+const catalogProtocolNames = {
+  shortOpenAiCompletions: 'OpenAI Chat',
+  shortOpenAiResponses: 'Responses',
+  shortAnthropicMessages: 'Anthropic',
+  shortDeepSeekMessages: 'DeepSeek',
+  shortGemini: 'Gemini',
+}
+
 /** English strings (the key-set source of truth for this pair). */
 export const en = {
+  ...catalogProtocolNames,
   ...subscriptionEn,
   directoryNavigation: 'Model settings navigation',
   modelDirectory: 'Model catalog',
@@ -321,6 +330,7 @@ export type ModelsKey = keyof typeof en
 
 /** Chinese strings (same keys as {@link en}). */
 export const zh: { [Key in keyof typeof en]: string } = {
+  ...catalogProtocolNames,
   ...subscriptionZh,
   directoryNavigation: '模型设置导航',
   modelDirectory: '模型目录',
@@ -636,6 +646,7 @@ export const zh: { [Key in keyof typeof en]: string } = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
+  ...catalogProtocolNames,
   ...subscriptionJa,
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
@@ -949,6 +960,7 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
+  ...catalogProtocolNames,
   ...subscriptionEs,
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
@@ -1262,6 +1274,7 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
+  ...catalogProtocolNames,
   ...subscriptionFr,
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
@@ -1575,6 +1588,7 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
+  ...catalogProtocolNames,
   ...subscriptionDe,
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
@@ -1888,6 +1902,7 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
+  ...catalogProtocolNames,
   ...subscriptionRu,
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
@@ -2201,6 +2216,7 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
+  ...catalogProtocolNames,
   ...subscriptionPt,
   // Local extension copy falls back to English until this locale supplies it.
   ...en,

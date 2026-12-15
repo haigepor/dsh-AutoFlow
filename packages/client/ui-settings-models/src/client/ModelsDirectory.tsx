@@ -187,7 +187,6 @@ export function ModelsDirectory({
               const disabled = !state.writable || state.status !== 'ready'
               const metadata = group.metadata.get(modelId)
               const protocol = directoryProtocol(group, schema)
-              const protocolText = protocol === undefined ? undefined : protocolLabel(t, protocol)
               const input = model['inputModalities'] ?? model['input'] ?? metadata?.inputModalities ?? schema.getPath(group.profile, ['defaultInput'])
               const modalities = Array.isArray(input) ? input : []
               const reasoning = modelReasoningLevels(model, group.reasoning, metadata?.reasoning,
@@ -200,8 +199,8 @@ export function ModelsDirectory({
                     <code>{modelId}</code></div>
                 </div></td>
                 <td><Tag tone="info" className={styles['providerTag']}>{group.row.entry.displayName}</Tag></td>
-                <td>{protocolText === undefined ? <span className={styles['hint']}>{t('directoryProtocolUnknown')}</span>
-                  : <span className={styles['protocolTag']} title={protocolText}>{protocolText}</span>}</td>
+                <td>{protocol === undefined ? <span className={styles['hint']}>{t('directoryProtocolUnknown')}</span>
+                  : <span className={styles['protocolTag']} title={protocolLabel(t, protocol)}>{protocolLabel(t, protocol, 'short')}</span>}</td>
                 <td><div className={styles['capabilities']}>
                   {modalities.includes('image') && <Tag tone="info">{t('modelInputImage')}</Tag>}
                   {modalities.includes('text') && <Tag tone="success">{t('modelInputText')}</Tag>}

@@ -224,6 +224,7 @@ describe('web e2e: Models workspace layout and reset', () => {
     }
     await models().getByRole('tab', { name: '模型目录', exact: true }).click()
     const catalogBox = await models().getByRole('tabpanel', { name: '模型目录', exact: true }).boundingBox()
+    await capture('catalog-with-navigation', '[data-settings-page]')
     await models().getByRole('tab', { name: '提供商', exact: true }).click()
     const providerBox = await models().getByRole('tabpanel', { name: '提供商', exact: true }).boundingBox()
     expect([providerBox!.x, providerBox!.width]).toEqual([catalogBox!.x, catalogBox!.width])

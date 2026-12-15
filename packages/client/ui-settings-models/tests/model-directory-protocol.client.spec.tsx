@@ -25,13 +25,13 @@ function mount(settingsNs: string, api?: string, chinese = false) {
 }
 
 it.each([
-  ['llm-deepseek', 'openai-responses', en.protocolDeepSeekMessages],
-  ['llm-deepseek-account', undefined, en.protocolDeepSeekMessages],
-  ['llm-deepseek-api-key', undefined, en.protocolDeepSeekMessages],
-  ['codex-subscription', 'openai-completions', en.protocolOpenAiResponses],
-  ['llm-pi-ai', 'openai-responses', en.protocolOpenAiResponses],
-  ['llm-pi-ai', 'openai-completions', en.protocolOpenAiCompletions],
-  ['llm-pi-ai', 'anthropic-messages', en.protocolAnthropicMessages],
+  ['llm-deepseek', 'openai-responses', en.shortDeepSeekMessages],
+  ['llm-deepseek-account', undefined, en.shortDeepSeekMessages],
+  ['llm-deepseek-api-key', undefined, en.shortDeepSeekMessages],
+  ['codex-subscription', 'openai-completions', en.shortOpenAiResponses],
+  ['llm-pi-ai', 'openai-responses', en.shortOpenAiResponses],
+  ['llm-pi-ai', 'openai-completions', en.shortOpenAiCompletions],
+  ['llm-pi-ai', 'anthropic-messages', en.shortAnthropicMessages],
   ['llm-pi-ai', 'future-api', 'future-api'],
   ['llm-pi-ai', undefined, en.directoryProtocolUnknown],
   ['llm-pi-ai', '', en.directoryProtocolUnknown],
@@ -84,7 +84,7 @@ it('refreshes models, provider metadata and localized copy when the settings sna
   expect(within(catalog).queryByText('Fixture')).toBeNull()
   const row = within(catalog).getByRole('row', { name: /Replacement\s*replacement-model/ })
   expect(within(row).getByText('Renamed gateway')).toBeTruthy()
-  expect(within(row).getByText(zh.protocolOpenAiResponses)).toBeTruthy()
+  expect(within(row).getByText(zh.shortOpenAiResponses)).toBeTruthy()
 })
 
 it('reserves the current catalog columns without decorative content during loading', () => {

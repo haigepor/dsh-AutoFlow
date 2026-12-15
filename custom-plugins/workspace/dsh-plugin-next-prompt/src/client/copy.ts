@@ -10,7 +10,6 @@ export interface SettingsCopy {
   readonly followSession: string
   readonly choose: string
   readonly loading: string
-  readonly loadFailed: string
   readonly saveFailed: string
 }
 
@@ -20,7 +19,6 @@ const zh: SettingsCopy = {
   followSession: '跟随会话模型',
   choose: '选择模型',
   loading: '正在读取模型列表…',
-  loadFailed: '读取模型列表失败',
   saveFailed: '保存失败',
 }
 
@@ -30,7 +28,6 @@ const en: SettingsCopy = {
   followSession: 'Follow the Session model',
   choose: 'Choose a model',
   loading: 'Reading the model list…',
-  loadFailed: 'Could not read the model list',
   saveFailed: 'Could not save',
 }
 

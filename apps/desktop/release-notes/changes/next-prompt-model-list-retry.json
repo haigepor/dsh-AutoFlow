@@ -1,0 +1,8 @@
+{
+  "id": "next-prompt-model-list-retry",
+  "category": "improvements",
+  "text": {
+    "en": "If the model list is unavailable, Next-message suggestion keeps the option to follow the session model and retries when you reopen the menu, without showing an error.",
+    "zh-CN": "“下一句提示”读取模型列表失败时不再显示错误文案，仍可选择“跟随会话模型”。重新打开菜单会再次加载列表。"
+  }
+}

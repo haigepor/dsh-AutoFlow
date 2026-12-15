@@ -33,21 +33,25 @@ export function NextPromptSection(props: NextPromptSectionInjected): ReactNode {
   const choice = useSyncExternalStore(subscribeChoice, readChoice, readChoice)
   const [open, setOpen] = useState(false)
   const [models, setModels] = useState<readonly ModelOption[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
 
   // The catalog is read when the menu first opens, so an unused section costs nothing.
   useEffect(() => {
     if (!open || models !== null) return
     let live = true
-    void listModels().then((list) => { if (live) setModels(list) }, () => { if (live) setError(copy.loadFailed) })
+    void listModels().then(
+      (list) => { if (live) setModels(list) },
+      () => { if (live) setLoadFailed(true) },
+    )
     return () => { live = false }
-  }, [open, models, listModels, copy.loadFailed])
+  }, [open, models, listModels])
 
   const save = useCallback((next: Choice) => {
     setOpen(false)
-    setError(null)
-    void saveChoice(next).catch(() => { setError(copy.saveFailed) })
-  }, [saveChoice, copy.saveFailed])
+    setSaveFailed(false)
+    void saveChoice(next).catch(() => { setSaveFailed(true) })
+  }, [saveChoice])
 
   const selectedId = choice.provider === '' && choice.model === ''
     ? FOLLOW_ID
@@ -66,8 +70,8 @@ export function NextPromptSection(props: NextPromptSectionInjected): ReactNode {
         <div style={{ marginTop: 4, color: 'var(--dsw-alias-label-tertiary)', fontSize: 12, lineHeight: '18px' }}>
           {copy.description}
         </div>
-        {open && models === null && error === null && <div role="status">{copy.loading}</div>}
-        {error !== null && <div role="alert">{error}</div>}
+        {open && models === null && !loadFailed && <div role="status">{copy.loading}</div>}
+        {saveFailed && <div role="alert">{copy.saveFailed}</div>}
       </div>
       <div style={{ marginInlineStart: 'auto', maxWidth: '100%', minWidth: 0 }}>
         <ui.Menu
@@ -94,7 +98,8 @@ export function NextPromptSection(props: NextPromptSectionInjected): ReactNode {
               aria-haspopup='menu'
               aria-expanded={open}
               onClick={() => {
-                setError(null)
+                setSaveFailed(false)
+                setLoadFailed(false)
                 setOpen(value => !value)
               }}
             >

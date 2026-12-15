@@ -1,0 +1,8 @@
+{
+  "id": "settings-model-catalog-labels",
+  "category": "improvements",
+  "text": {
+    "en": "The model catalog uses regular-weight names and shorter protocol labels. Hover over a label to see its full name. Settings icons line up with their labels, and the hover highlight glides between rows like it does in the session list.",
+    "zh-CN": "模型目录改用常规字重和协议简称，悬停可查看协议全称。设置侧栏的图标与文字已对齐，鼠标悬停时高亮会像会话列表一样在各项之间滑动。"
+  }
+}

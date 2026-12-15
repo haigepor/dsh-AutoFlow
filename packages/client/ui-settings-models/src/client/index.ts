@@ -93,6 +93,31 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
     if (sectionId !== 'models') return
     void import('./ModelsSection.tsx').catch((error: unknown) => { console.error(error) })
   })
+  // Warm the lazy ModelsSection JS chunks in the background during idle time (zero RPCs).
+  ctx.effect(() => {
+    let idleHandle: number | undefined
+    let timerHandle: ReturnType<typeof setTimeout> | undefined
+    const warm = (): void => {
+      void import('./ModelsSection.tsx').catch(() => undefined)
+    }
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      idleHandle = window.requestIdleCallback(() => {
+        idleHandle = undefined
+        warm()
+      })
+    } else if (typeof setTimeout === 'function') {
+      timerHandle = setTimeout(() => {
+        timerHandle = undefined
+        warm()
+      }, 1000)
+    }
+    return () => {
+      if (idleHandle !== undefined && typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleHandle)
+      }
+      if (timerHandle !== undefined) clearTimeout(timerHandle)
+    }
+  }, 'ui-settings-models: idle chunk preload')
   const nativeShell = 'dshDesktop' in globalThis
   // Whether the official-DeepSeek step opens on its own; the native shell owns its own onboarding.
   const automatic: ObservableSnapshot<boolean> = {
