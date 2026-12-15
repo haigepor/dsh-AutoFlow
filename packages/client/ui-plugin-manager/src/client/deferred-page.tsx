@@ -4,6 +4,13 @@ import type { PluginManagerPageProps } from './PluginManagerPage.tsx'
 
 const loadPage = async () => (await import('./PluginManagerPage.tsx')).PluginManagerPage
 
+let preloadingPage: Promise<unknown> | undefined
+
+/** Preload the management page's lazy JS chunk in the background without issuing Host RPCs. */
+export function preloadPluginManagerPage(): void {
+  preloadingPage ??= loadPage().catch(() => { preloadingPage = undefined })
+}
+
 /**
  * Load the management page when its panel is mounted.
  * @param props - Plugin store, navigation, slots, actions, and localized copy.

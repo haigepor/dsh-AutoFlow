@@ -30,7 +30,7 @@ import { installPluginReference } from './plugin-reference.ts'
 // Type-only: the forwarded events' own declaration (`$on`'s key face resolves
 // through the owning package's client-safe types subpath).
 import type {} from '@deepseek-ai/dsh-plugin-manager/types'
-import { DeferredPluginManagerPage } from './deferred-page.tsx'
+import { DeferredPluginManagerPage, preloadPluginManagerPage } from './deferred-page.tsx'
 import { createPluginHeaderRef } from './header-scroll.ts'
 import { PluginRefreshToast, type PluginRefreshToastFace } from './PluginRefreshToast.tsx'
 import { PluginsPanelIcon } from './PluginsPanelIcon.tsx'
@@ -147,6 +147,26 @@ export function apply(ctx: ClientContext): void {
     }
     // Host changes made while access was withdrawn reached no subscription below.
     refresh()
+    // Preload the lazy Plugins page JS chunk while idle (zero Host RPCs until the user opens or hovers).
+    let idleHandle: number | undefined
+    let timerHandle: ReturnType<typeof setTimeout> | undefined
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      idleHandle = window.requestIdleCallback(() => {
+        idleHandle = undefined
+        preloadPluginManagerPage()
+      })
+    } else if (typeof setTimeout === 'function') {
+      timerHandle = setTimeout(() => {
+        timerHandle = undefined
+        preloadPluginManagerPage()
+      }, 800)
+    }
+    yield () => {
+      if (idleHandle !== undefined && typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleHandle)
+      }
+      if (timerHandle !== undefined) clearTimeout(timerHandle)
+    }
     yield ctx.remote.$on('plugin-manager/changed', refresh)
     yield ctx.remote.$on('plugin-manager/bundle-update', (update) => { controller.bundleUpdateProgress(update) })
     yield ctx.remote.$on('plugin-manager/install-log', (chunk) => { controller.appendLog(chunk) })

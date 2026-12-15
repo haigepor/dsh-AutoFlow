@@ -1,9 +1,10 @@
 /** Discover: search one plugin market index, read an entry's page, and install or update a version. */
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type WheelEvent } from 'react'
 import {
-  Button, IconChevronDownOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular,
-  IconSlidersTwoOutlineRegular, IconTrashOutlineRegular, IconWarningOutlineRegular, Input, Menu, Modal, Pill,
-  PluginArtworkDefault, StateDot, Tag, Tooltip,
+  Button, IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular,
+  IconDownloadOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular,
+  IconSlidersTwoOutlineRegular, IconTrashOutlineRegular, IconWarningOutlineRegular, Input, Menu, Modal,
+  PluginArtworkDefault, StateDot, Tag, Tooltip, useDismissOnOutsidePointer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
@@ -28,8 +29,8 @@ type DiscoverActions = Omit<DiscoverFace, 'hooks'>
 
 /** Typing pause before the query text is sent. */
 const TEXT_DELAY_MS = 250
-/** Artwork size inside the 48px icon frame, as on the Installed tab. */
-const ICON = 36
+/** Artwork size inside the 38px tactile icon tile, matching the Installed tab. */
+const ICON = 24
 
 const FAILURE_KEYS = {
   fetch: 'readFailed',
@@ -112,7 +113,8 @@ function UpdateAction({ target, title, t, onUpdate }: {
 }) {
   const update = useCallback((): void => { onUpdate(target) }, [onUpdate, target])
   return (
-    <Button variant="outline" size="sm" aria-label={t('updateTitle', { name: title, version: target.version })} onClick={update}>
+    <Button variant="outline" size="sm" icon={<IconDownloadOutlineRegular size={13} />}
+      aria-label={t('updateTitle', { name: title, version: target.version })} onClick={update}>
       {t('update')}
     </Button>
   )
@@ -145,7 +147,12 @@ function EntryAction({ entry, title, t, onInstall, onUpdate, onOpenInstalled }: 
       </Tooltip>
     )
   }
-  return <Button variant="outline" size="sm" aria-label={t('installTitle', { name: title })} onClick={install}>{t('install')}</Button>
+  return (
+    <Button variant="outline" size="sm" icon={<IconDownloadOutlineRegular size={13} />}
+      aria-label={t('installTitle', { name: title })} onClick={install}>
+      {t('install')}
+    </Button>
+  )
 }
 
 function EntryCard({ entry, t, face, language, labels, onOpen, onInstall, onUpdate, onOpenInstalled }: {
@@ -161,21 +168,28 @@ function EntryCard({ entry, t, face, language, labels, onOpen, onInstall, onUpda
   const date = formatDate(version.publishTimestamp, language, 'medium')
   return (
     <li className={css.card} data-market-entry={entry.name}>
-      <span className={css.icon} aria-hidden="true"><MarketIcon src={entry.icon} size={ICON} /></span>
-      <div className={css.main}>
-        <div className={css.titleRow}>
-          <button type="button" className={css.cardOpen} aria-label={t('openEntry', { name: title })} onClick={onOpen}>{title}</button>
-          {labels.filter(label => entry.metadata.labels.includes(label.id)).map(label => <Tag key={label.id}>{label.title}</Tag>)}
+      <div className={css.cardTop}>
+        <span className={css.icon} aria-hidden="true"><MarketIcon src={entry.icon} size={ICON} /></span>
+        <div className={css.main}>
+          <div className={css.titleRow}>
+            <button type="button" className={css.cardOpen} aria-label={t('openEntry', { name: title })} onClick={onOpen}>{title}</button>
+            {labels.filter(label => entry.metadata.labels.includes(label.id)).map(label => <Tag key={label.id}>{label.title}</Tag>)}
+          </div>
         </div>
-        {entry.description === undefined ? null : <span className={css.description}>{face.resolveText(entry.description)}</span>}
+        <div className={css.cardEnd}>
+          <EntryAction entry={entry} title={title} t={t} onInstall={onInstall} onUpdate={onUpdate} onOpenInstalled={onOpenInstalled} />
+        </div>
+      </div>
+      {entry.description === undefined ? null : <span className={css.description}>{face.resolveText(entry.description)}</span>}
+      <div className={css.cardFoot}>
         <span className={css.meta}>
           {entry.author === undefined
             ? t('entryMeta', { version: version.version, date })
             : t('entryMetaAuthor', { version: version.version, author: entry.author, date })}
         </span>
-      </div>
-      <div className={css.cardEnd}>
-        <EntryAction entry={entry} title={title} t={t} onInstall={onInstall} onUpdate={onUpdate} onOpenInstalled={onOpenInstalled} />
+        <span className={css.cardFootCue} aria-hidden="true">
+          <IconChevronRightOutlineRegular size={12} />
+        </span>
       </div>
     </li>
   )
@@ -348,11 +362,24 @@ function SourceRow({ index, t, face, saving }: {
   )
 }
 
+const RECOMMENDED_INDEX_SOURCES = [
+  { labelKey: 'presetJsdelivr', url: 'https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json' },
+  { labelKey: 'presetDshMarket', url: 'https://dshmarket.com/index.json' },
+  { labelKey: 'presetAwesomeDsh', url: 'https://awesome-dsh-plugin.com/index.json' },
+] as const
+
 function SourcesDialog({ state, t, face }: {
   readonly state: DiscoverState
   readonly t: Translate
   readonly face: DiscoverActions
 }): ReactNode {
+  const presets = useMemo(() => RECOMMENDED_INDEX_SOURCES.map(preset => ({
+    ...preset,
+    add: () => {
+      face.editDraft(preset.url)
+      face.addSource()
+    },
+  })), [face])
   const git = isGitMarketIndexSourceAddress(state.draft)
   const editDraft = useCallback((event: ChangeEvent<HTMLInputElement>) => { face.editDraft(event.target.value) }, [face])
   const editPath = useCallback((event: ChangeEvent<HTMLInputElement>) => {
@@ -372,6 +399,35 @@ function SourcesDialog({ state, t, face }: {
             ))}
           </ul>
         )}
+        <div className={css.presetBlock}>
+          <div className={css.presetHead}>
+            <span className={css.strong}>{t('recommendedSources')}</span>
+            <span className={css.meta}>{t('recommendedSourceHint')}</span>
+          </div>
+          <div className={css.presetList}>
+            {presets.map((preset) => {
+              const added = state.indexes.some(index => index.url === preset.url)
+              return (
+                <div key={preset.url} className={css.presetRow}>
+                  <div className={css.presetMeta}>
+                    <span className={css.presetName}>{t(preset.labelKey)}</span>
+                    <code className={css.presetUrl}>{preset.url}</code>
+                  </div>
+                  <Button
+                    type="button"
+                    variant={added ? 'ghost' : 'outline'}
+                    size="sm"
+                    disabled={added || state.saving}
+                    aria-label={`${t(added ? 'sourceAdded' : 'addSource')} ${t(preset.labelKey)}`}
+                    onClick={preset.add}
+                  >
+                    {t(added ? 'sourceAdded' : 'addSource')}
+                  </Button>
+                </div>
+              )
+            })}
+          </div>
+        </div>
         <form className={css.sourceForm} onSubmit={(event) => { event.preventDefault(); face.addSource() }}>
           <label className={css.sourceField}>
             {t('sourceUrl')}
@@ -468,11 +524,13 @@ function ListSkeleton({ label }: { readonly label: string }): ReactNode {
     <ul className={css.cards} role="status" aria-label={label} aria-busy="true">
       {[0, 1, 2, 3].map(index => (
         <li key={index} className={css.card} aria-hidden="true">
-          <span className={`${css.icon} ${css.skeletonFill}`} />
-          <div className={css.main}>
-            <span className={`${css.skeletonBar} ${css.skeletonTitle} ${css.skeletonFill}`} />
-            <span className={`${css.skeletonBar} ${css.skeletonDescription} ${css.skeletonFill}`} />
+          <div className={css.cardTop}>
+            <span className={`${css.icon} ${css.skeletonFill}`} />
+            <div className={css.main}>
+              <span className={`${css.skeletonBar} ${css.skeletonTitle} ${css.skeletonFill}`} />
+            </div>
           </div>
+          <span className={`${css.skeletonBar} ${css.skeletonDescription} ${css.skeletonFill}`} />
         </li>
       ))}
     </ul>
@@ -587,15 +645,257 @@ function EntryCardRow({ entry, ...actions }: EntryActionProps & {
   )
 }
 
-/** One category filter pill; its own component keeps the click handler stable. */
-function CategoryPill({ id, title, active, onSelect }: {
+/** One category filter button inside the fixed-order scrollable rail. */
+function CategoryRailButton({ id, title, active, buttonRef, onSelect }: {
   readonly id: string
   readonly title: string
   readonly active: boolean
+  readonly buttonRef: (id: string, node: HTMLButtonElement | null) => void
   readonly onSelect: (id: string) => void
 }) {
+  const attach = useCallback((node: HTMLButtonElement | null) => { buttonRef(id, node) }, [buttonRef, id])
   const choose = useCallback((): void => { onSelect(id) }, [id, onSelect])
-  return <Pill active={active} aria-pressed={active} onClick={choose}>{title}</Pill>
+  return (
+    <button ref={attach} type="button" className={css.categoryTab} aria-pressed={active} onClick={choose}>
+      {title}
+    </button>
+  )
+}
+
+/** Pinned-left "All" + fixed-order auto-scrolling category rail + optional all-categories popover. */
+function CategoryBar({ categories, activeCategory, t, onSelectAll, onSelect }: {
+  readonly categories: readonly DisplayDeclaration<unknown>[]
+  readonly activeCategory: string | null
+  readonly t: Translate
+  readonly onSelectAll: () => void
+  readonly onSelect: (id: string) => void
+}): ReactNode {
+  const wrapRef = useRef<HTMLDivElement | null>(null)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const popoverRef = useRef<HTMLDivElement | null>(null)
+  const tabRefs = useRef(new Map<string, HTMLButtonElement>())
+  const registerTab = useCallback((id: string, node: HTMLButtonElement | null) => {
+    if (node === null) tabRefs.current.delete(id)
+    else tabRefs.current.set(id, node)
+  }, [])
+  const popoverId = useId()
+  const [popoverOpen, setPopoverOpen] = useState(false)
+  const [popoverFilter, setPopoverFilter] = useState('')
+  const filterTabs = useCallback((event: ChangeEvent<HTMLInputElement>) => { setPopoverFilter(event.target.value) }, [])
+  const [fade, setFade] = useState<'none' | 'left' | 'right' | 'both'>('none')
+  const [canPrev, setCanPrev] = useState(false)
+  const [canNext, setCanNext] = useState(false)
+  const [indicator, setIndicator] = useState<{ readonly left: number; readonly width: number } | null>(null)
+
+  const closePopover = useCallback((): void => {
+    setPopoverOpen(false)
+    setPopoverFilter('')
+  }, [])
+  useDismissOnOutsidePointer(triggerRef, popoverOpen, closePopover, popoverRef)
+
+  const syncScrollState = useCallback((): void => {
+    const wrap = wrapRef.current
+    if (wrap === null) return
+    const max = Math.max(0, wrap.scrollWidth - wrap.clientWidth)
+    const left = wrap.scrollLeft
+    const hasLeft = left > 4
+    const hasRight = left < max - 4
+    setCanPrev(hasLeft)
+    setCanNext(hasRight)
+    setFade(hasLeft && hasRight ? 'both' : hasLeft ? 'left' : hasRight ? 'right' : 'none')
+  }, [])
+
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current
+    if (activeCategory === null) {
+      setIndicator(null)
+      if (wrap !== null && typeof wrap.scrollTo === 'function') wrap.scrollTo({ left: 0, behavior: 'smooth' })
+      syncScrollState()
+      return
+    }
+    const node = tabRefs.current.get(activeCategory)
+    if (node === undefined) {
+      setIndicator(null)
+      syncScrollState()
+      return
+    }
+    setIndicator({ left: node.offsetLeft, width: node.offsetWidth })
+    if (wrap !== null && wrap.scrollWidth > wrap.clientWidth && typeof wrap.scrollTo === 'function') {
+      const target = Math.max(0, Math.min(
+        wrap.scrollWidth - wrap.clientWidth,
+        node.offsetLeft - (wrap.clientWidth - node.offsetWidth) / 2,
+      ))
+      wrap.scrollTo({ left: target, behavior: 'smooth' })
+    }
+    syncScrollState()
+  }, [activeCategory, categories, syncScrollState])
+
+  useEffect(() => {
+    const wrap = wrapRef.current
+    if (wrap === null) return undefined
+    syncScrollState()
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const observer = new ResizeObserver(syncScrollState)
+    observer.observe(wrap)
+    return () => { observer.disconnect() }
+  }, [categories, syncScrollState])
+
+  useEffect(() => {
+    if (!popoverOpen) return undefined
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.stopPropagation()
+      closePopover()
+      triggerRef.current?.focus()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => { document.removeEventListener('keydown', onKeyDown) }
+  }, [popoverOpen, closePopover])
+
+  const onWheel = useCallback((event: WheelEvent<HTMLDivElement>): void => {
+    const wrap = wrapRef.current
+    if (wrap === null || wrap.scrollWidth <= wrap.clientWidth) return
+    if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+      wrap.scrollLeft += event.deltaY
+      syncScrollState()
+    }
+  }, [syncScrollState])
+
+  const nudge = useCallback((direction: -1 | 1): void => {
+    const wrap = wrapRef.current
+    if (wrap === null || typeof wrap.scrollBy !== 'function') return
+    const step = Math.max(180, Math.round(wrap.clientWidth * 0.55))
+    wrap.scrollBy({ left: direction * step, behavior: 'smooth' })
+  }, [])
+
+  const pickFromPopover = useCallback((id: string | null): void => {
+    closePopover()
+    if (id === null) onSelectAll()
+    else onSelect(id)
+  }, [closePopover, onSelect, onSelectAll])
+
+  const showOverflowControls = canPrev || canNext || categories.length > 6
+  const filteredCategories = useMemo(() => {
+    const term = popoverFilter.trim().toLowerCase()
+    if (term === '') return categories
+    return categories.filter(item => item.title.toLowerCase().includes(term))
+  }, [categories, popoverFilter])
+
+  return (
+    <div className={css.categories} role="group" aria-label={t('categoriesLabel')}>
+      <div className={css.pinnedAllWrap}>
+        <button
+          type="button"
+          className={css.pinnedAllTab}
+          aria-pressed={activeCategory === null}
+          onClick={onSelectAll}
+        >
+          {t('allCategories')}
+        </button>
+        <span className={css.categoryDivider} aria-hidden="true" />
+      </div>
+      <div
+        ref={wrapRef}
+        className={css.categoryRailWrap}
+        data-fade={fade}
+        onScroll={syncScrollState}
+        onWheel={onWheel}
+      >
+        <div className={css.categoryRail}>
+          <span
+            className={css.categoryIndicator}
+            data-ready={indicator !== null ? 'true' : undefined}
+            style={indicator === null ? undefined : { width: `${indicator.width}px`, transform: `translateX(${indicator.left}px)` }}
+            aria-hidden="true"
+          />
+          {categories.map(item => (
+            <CategoryRailButton
+              key={item.id}
+              id={item.id}
+              title={item.title}
+              active={activeCategory === item.id}
+              buttonRef={registerTab}
+              onSelect={onSelect}
+            />
+          ))}
+        </div>
+      </div>
+      {showOverflowControls ? (
+        <div className={css.categoryEnd}>
+          <div className={css.nudgeGroup}>
+            <button
+              type="button"
+              className={css.nudgeButton}
+              disabled={!canPrev}
+              aria-label={t('categoriesLabel')}
+              onClick={() => { nudge(-1) }}
+            >
+              <IconChevronLeftOutlineRegular size={12} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={css.nudgeButton}
+              disabled={!canNext}
+              aria-label={t('categoriesLabel')}
+              onClick={() => { nudge(1) }}
+            >
+              <IconChevronRightOutlineRegular size={12} aria-hidden="true" />
+            </button>
+          </div>
+          <span className={css.categoryDivider} aria-hidden="true" />
+          <div className={css.categoryPopoverAnchor}>
+            <button
+              ref={triggerRef}
+              type="button"
+              className={css.categoryAllTrigger}
+              aria-expanded={popoverOpen}
+              aria-controls={popoverOpen ? popoverId : undefined}
+              aria-haspopup="dialog"
+              onClick={() => { setPopoverOpen(value => !value) }}
+            >
+              <span>{t('categoriesLabel')}</span>
+              <span className={css.categoryAllCount}>{categories.length}</span>
+              <IconChevronDownOutlineRegular size={11} className={css.categoryAllChevron} aria-hidden="true" />
+            </button>
+            {popoverOpen ? (
+              <div ref={popoverRef} id={popoverId} className={css.categoryPopover} role="dialog" aria-label={t('categoriesLabel')}>
+                <Input
+                  type="search"
+                  className={css.categoryPopoverSearch as string}
+                  icon={<IconSearchOutlineRegular size={13} />}
+                  value={popoverFilter}
+                  placeholder={t('categoriesLabel')}
+                  aria-label={t('categoriesLabel')}
+                  onChange={filterTabs}
+                />
+                <div className={css.categoryPopoverGrid}>
+                  <button
+                    type="button"
+                    className={css.categoryPopoverItem}
+                    data-selected={activeCategory === null ? 'true' : undefined}
+                    onClick={() => { pickFromPopover(null) }}
+                  >
+                    {t('allCategories')}
+                  </button>
+                  {filteredCategories.map(item => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={css.categoryPopoverItem}
+                      data-selected={activeCategory === item.id ? 'true' : undefined}
+                      onClick={() => { pickFromPopover(item.id) }}
+                    >
+                      {item.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
 }
 
 function Browser({ state, listing, t, face, hooks, language, onInstall, onUpdate, openPackage }: {
@@ -731,18 +1031,18 @@ function Browser({ state, listing, t, face, hooks, language, onInstall, onUpdate
           <Button variant="ghost" size="sm" aria-label={t('refresh')} disabled={listing.status === 'loading'} onClick={face.refresh}
             icon={busy ? <StateDot state="ongoing" /> : <IconRefreshOutlineRegular size={14} />} />
         </Tooltip>
+        <Button variant="outline" size="sm" icon={<IconSlidersTwoOutlineRegular size={13} />} onClick={face.toggleSources}>
+          {t('sourcesTitle')}
+        </Button>
       </div>
       {declarations.categories.length === 0 ? null : (
-        <div className={css.categories} role="group" aria-label={t('categoriesLabel')}>
-          <Pill active={query.category === null} aria-pressed={query.category === null}
-            onClick={searchAllCategories}>
-            {t('allCategories')}
-          </Pill>
-          {declarations.categories.map(item => (
-            <CategoryPill key={item.id} id={item.id} title={item.title} active={query.category === item.id}
-              onSelect={chooseCategory} />
-          ))}
-        </div>
+        <CategoryBar
+          categories={declarations.categories}
+          activeCategory={query.category}
+          t={t}
+          onSelectAll={searchAllCategories}
+          onSelect={chooseCategory}
+        />
       )}
       {listing.failure === null ? null : (
         <div className={css.failure}>
@@ -769,6 +1069,10 @@ export function DiscoverSection(props: DiscoverSectionProps): ReactNode {
   const state = props.useDiscover(snapshot => snapshot)
   const language = props.useLocale(snapshot => snapshot.active)
   const [confirming, setConfirming] = useState<InstallChoice | null>(null)
+  const addRecommended = useCallback(() => {
+    face.editDraft(RECOMMENDED_INDEX_SOURCES[0].url)
+    face.addSource()
+  }, [face])
   useEffect(() => { props.ensure() }, [props.ensure])
   const chooseInstall = useCallback((choice: InstallChoice) => { setConfirming(choice) }, [])
   /* The Plugins page confirms an update in its own dialog, which names both versions. */
@@ -796,9 +1100,20 @@ export function DiscoverSection(props: DiscoverSectionProps): ReactNode {
         <PluginArtworkDefault size={48} />
         <p className={css.emptyTitle}>{t('emptyTitle')}</p>
         <p className={css.muted}>{t('emptyDescription')}</p>
-        <Button variant="primary" size="sm" icon={<IconPlusOutlineRegular size={13} />} onClick={props.toggleSources}>
-          {t('addFirstSource')}
-        </Button>
+        <div className={css.emptyActions}>
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<IconDownloadOutlineRegular size={13} />}
+            disabled={state.saving}
+            onClick={addRecommended}
+          >
+            {t('presetJsdelivr')}
+          </Button>
+          <Button variant="outline" size="sm" icon={<IconPlusOutlineRegular size={13} />} onClick={props.toggleSources}>
+            {t('addFirstSource')}
+          </Button>
+        </div>
       </div>
     )
   } else {

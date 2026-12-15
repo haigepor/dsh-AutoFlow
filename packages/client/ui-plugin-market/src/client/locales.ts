@@ -97,6 +97,12 @@ export const zh = {
   detailInvalid: '插件声明的详细介绍文件无效',
   detailFailed: '无法读取详细介绍',
   footnotes: '脚注',
+  recommendedSources: '推荐公共索引源',
+  recommendedSourceHint: '一键添加公开的 DSH 社区插件目录，也可在下方填入自定义 JSON 或 Git 地址',
+  sourceAdded: '已添加',
+  presetJsdelivr: 'Awesome DSH Plugin（jsDelivr CDN）',
+  presetDshMarket: 'DSH Market 镜像',
+  presetAwesomeDsh: 'Awesome DSH Plugin 主站',
 } as const
 
 /** Dictionary keys owned by this plugin. */
@@ -199,6 +205,12 @@ export const en = {
   detailInvalid: 'The plugin declares an invalid details file.',
   detailFailed: 'Could not read the details.',
   footnotes: 'Footnotes',
+  recommendedSources: 'Recommended public indexes',
+  recommendedSourceHint: 'Add a public DSH community catalog in one click, or enter any custom JSON or Git source below.',
+  sourceAdded: 'Added',
+  presetJsdelivr: 'Awesome DSH Plugin (jsDelivr CDN)',
+  presetDshMarket: 'DSH Market mirror',
+  presetAwesomeDsh: 'Awesome DSH Plugin primary',
 } satisfies Record<PluginMarketLocaleKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -298,6 +310,12 @@ export const ja = {
   'detailInvalid': 'プラグインが無効な詳細ファイルを宣言しています。',
   'detailFailed': '詳細を読み取れませんでした。',
   'footnotes': '脚注',
+  'recommendedSources': 'おすすめの公開インデックス',
+  'recommendedSourceHint': '公開 DSH プラグインディレクトリをワンクリックで追加するか、下にカスタム JSON/Git URL を入力してください。',
+  'sourceAdded': '追加済み',
+  'presetJsdelivr': 'Awesome DSH Plugin（jsDelivr CDN）',
+  'presetDshMarket': 'DSH Market ミラー',
+  'presetAwesomeDsh': 'Awesome DSH Plugin メイン',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -397,6 +415,12 @@ export const es = {
   detailInvalid: 'El complemento declara un archivo de detalles no válido.',
   detailFailed: 'No se pudieron leer los detalles.',
   footnotes: 'Notas a pie de página',
+  recommendedSources: 'Índices públicos recomendados',
+  recommendedSourceHint: 'Añade un catálogo comunitario de DSH en un clic o introduce una fuente JSON o Git personalizada abajo.',
+  sourceAdded: 'Añadido',
+  presetJsdelivr: 'Awesome DSH Plugin (jsDelivr CDN)',
+  presetDshMarket: 'Espejo DSH Market',
+  presetAwesomeDsh: 'Sitio principal Awesome DSH Plugin',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -496,6 +520,12 @@ export const fr = {
   detailInvalid: 'Le plugin déclare un fichier de détails invalide.',
   detailFailed: 'Impossible de lire les détails.',
   footnotes: 'Notes de bas de page',
+  recommendedSources: 'Index publics recommandés',
+  recommendedSourceHint: 'Ajoutez un catalogue communautaire DSH en un clic ou saisissez une source JSON ou Git personnalisée ci-dessous.',
+  sourceAdded: 'Ajouté',
+  presetJsdelivr: 'Awesome DSH Plugin (jsDelivr CDN)',
+  presetDshMarket: 'Miroir DSH Market',
+  presetAwesomeDsh: 'Site principal Awesome DSH Plugin',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -595,6 +625,12 @@ export const de = {
   detailInvalid: 'Das Plugin deklariert eine ungültige Detaildatei.',
   detailFailed: 'Die Details konnten nicht gelesen werden.',
   footnotes: 'Fußnoten',
+  recommendedSources: 'Empfohlene öffentliche Indizes',
+  recommendedSourceHint: 'Fügen Sie mit einem Klick einen öffentlichen DSH-Katalog hinzu oder geben Sie unten eine eigene JSON- oder Git-Quelle ein.',
+  sourceAdded: 'Hinzugefügt',
+  presetJsdelivr: 'Awesome DSH Plugin (jsDelivr CDN)',
+  presetDshMarket: 'DSH Market Mirror',
+  presetAwesomeDsh: 'Awesome DSH Plugin Hauptseite',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -694,6 +730,12 @@ export const ru = {
   detailInvalid: 'Плагин объявляет неверный файл сведений.',
   detailFailed: 'Подробности прочитать не удалось.',
   footnotes: 'Сноски',
+  recommendedSources: 'Рекомендуемые публичные индексы',
+  recommendedSourceHint: 'Добавьте открытый каталог плагинов DSH в один клик или введите свой URL JSON/Git ниже.',
+  sourceAdded: 'Добавлено',
+  presetJsdelivr: 'Awesome DSH Plugin (jsDelivr CDN)',
+  presetDshMarket: 'Зеркало DSH Market',
+  presetAwesomeDsh: 'Основной сайт Awesome DSH Plugin',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -793,4 +835,10 @@ export const pt = {
   detailInvalid: 'O plugin declara um arquivo de detalhes inválido.',
   detailFailed: 'Não foi possível ler os detalhes.',
   footnotes: 'Notas de rodapé',
+  recommendedSources: 'Índices públicos recomendados',
+  recommendedSourceHint: 'Adicione um catálogo público da comunidade DSH em um clique ou informe uma fonte JSON ou Git abaixo.',
+  sourceAdded: 'Adicionado',
+  presetJsdelivr: 'Awesome DSH Plugin (jsDelivr CDN)',
+  presetDshMarket: 'Espelho DSH Market',
+  presetAwesomeDsh: 'Principal Awesome DSH Plugin',
 } satisfies Record<keyof typeof en, string>

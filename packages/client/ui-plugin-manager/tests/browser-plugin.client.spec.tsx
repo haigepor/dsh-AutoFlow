@@ -178,7 +178,7 @@ describe('ui-plugin-manager browser plugin', () => {
     await b.ctx.plugin({ inject: [...inject], apply }).await()
     const link = b.slots.entries('settings.section')[0]!
     expect(link.options).toMatchObject({ id: 'plugin-manager', order: 15 })
-    expect(resolveSlotLabel(link.options.label)).toBe('插件管理')
+    expect(resolveSlotLabel(link.options.label)).toBe('市场与插件')
     const navigation = (b.slots.entries('main')[0]!.store as ReturnType<typeof createNavigationStore>).create()
     navigation.actions.setView({ kind: 'more' })
     const linkInjected: object = link.inject!()
@@ -298,7 +298,7 @@ describe('ui-plugin-manager browser plugin', () => {
     expect(glyph.container.querySelector('svg')?.getAttribute('width')).toBe('18')
     expect(icon.options).toMatchObject({ id: PANEL_ID, order: 0 })
     expect(icon.locale).toBe(NS)
-    expect(resolveSlotLabel(icon.options.label)).toBe('插件')
+    expect(resolveSlotLabel(icon.options.label)).toBe('市场')
     // The page declares the slots a plugin's configuration arrives through, and binds their projection beside its state.
     expect(b.slots.spec('plugins.add.actions')).toMatchObject({ kind: 'list', scope: 'root' })
     expect(b.slots.spec('plugins.item')).toMatchObject({ kind: 'list', scope: 'root' })
@@ -324,7 +324,7 @@ describe('ui-plugin-manager browser plugin', () => {
     b.locale.setLocale('en')
     expect(face.resolveText(text)).toBe('Local tools')
     b.locale.setLocale('zh')
-    expect(face.hooks.configLedger.getSnapshot()).toEqual({ items: [], bundles: new Set(), rows: new Set(), sections: [{ id: 'plugin-manager', label: '插件管理' }] })
+    expect(face.hooks.configLedger.getSnapshot()).toEqual({ items: [], bundles: new Set(), rows: new Set(), sections: [{ id: 'plugin-manager', label: '市场与插件' }] })
     // A Host change before the first render is not a reason to read.
     b.remote.emit('plugin-manager/changed', [{ reason: 'install' }])
     b.ctx.emit('connection/reset')

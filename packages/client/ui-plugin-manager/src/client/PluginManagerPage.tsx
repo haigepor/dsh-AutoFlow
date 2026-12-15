@@ -8,14 +8,14 @@
  * the page declares.
  */
 
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { PackageArtwork } from './PackageArtwork.tsx'
 import type { PluginInstallFailureKind, Registry } from '@deepseek-ai/dsh-api-remotes/client'
 import type { DshBundleFeatureKind } from '@deepseek-ai/dsh-package-manifest'
 import {
   AnimatedCollapse, Button, Checkbox, IconCheckCircleFillRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineMedium,
-  IconChevronRightOutlineRegular, IconCloseOutlineMedium, IconCodeOutlineRegular,
-  IconInfoOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconTrashOutlineRegular,
+  IconChevronRightOutlineRegular, IconCloseOutlineMedium, IconCloseOutlineRegular, IconCodeOutlineRegular,
+  IconInfoOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular, IconTrashOutlineRegular,
   IconPanelLeftOutlineRegular, IconSkillOutlineRegular, IconSparkleRegular, IconDownloadOutlineRegular,
   IconWarningOutlineRegular, IconEditOutlineRegular, Input, Menu, MenuItemButton, Modal, pointerModality,
   PluginArtworkDefault, PluginArtworkLoop, PluginArtworkSearch, PluginArtworkSubagent, PluginArtworkTerminal,
@@ -47,6 +47,10 @@ import { ResultNotice } from './ResultNotice.tsx'
 import { BundleDetailSection } from './BundleDetailSection.tsx'
 import { ClientSyncNotice } from './ClientSyncNotice.tsx'
 import { FailureNotice } from './FailureNotice.tsx'
+import {
+  countActivePluginFilters, EMPTY_PLUGIN_FILTER, PluginFilterPopover,
+  type PluginGroupFilter, type PluginListFilter,
+} from './PluginFilterPopover.tsx'
 import css from './PluginManagerPage.module.css'
 import { PluginUpdateActivity } from './PluginUpdateActivity.tsx'
 import badgeSkillPreview from './assets/badge-skill-preview.svg'
@@ -128,14 +132,14 @@ function AddPluginMenu({ t, disabled, openInstall, renderSlot }: {
   return (
     <span className={css.addGroup} role="group" aria-label={t('addPlugin')}>
       <Tooltip label={t('addPlugin')} side="bottom" delayMs={500} focusDelayMs={500} portal disabled={disabled}>
-        <Button variant="primary" size="sm" className={css.addPrimary} icon={<IconPlusOutlineRegular size={13} />}
+        <Button variant="outline" size="sm" className={css.addPrimary} icon={<IconPlusOutlineRegular size={13} />}
           aria-label={t('addPlugin')} disabled={disabled} onClick={() => { onDismiss(); openInstall() }}>
           <span className={css.toolbarLabel}>{t('addPlugin')}</span>
         </Button>
       </Tooltip>
       <Menu open={open} onClose={onDismiss} align="end" portal autoFocus listClassName={css.addMenu}
         anchor={(
-          <Button variant="primary" size="sm" className={css.addMore}
+          <Button variant="outline" size="sm" className={css.addMore}
             disabled={disabled} aria-label={t('chooseAddMethod')} aria-haspopup="menu" aria-expanded={open}
             onClick={() => { setOpen(value => !value) }}
             onKeyDown={(event) => {
@@ -259,7 +263,7 @@ interface RowConfigure {
 /** Rows beyond this count get a filter box above the list. */
 const ROW_FILTER_THRESHOLD = 10
 
-/** The size the 36-viewBox plugin artwork renders at inside a card's 48px frame. */
+/** The intrinsic size passed to package artwork; CSS scales it visually inside the 40px card icon frame. */
 const CARD_ARTWORK_SIZE = 36
 
 /** The artwork of the official plugins that registered their configuration, by registration id. */
@@ -630,7 +634,7 @@ function PackageCard({ pkg, t, resolveText, busy, target, highlighted, newer, on
         title={title}
         t={t}
         onOpen={onOpen}
-        icon={<PackageArtwork key={pkg.meta?.icon} src={pkg.meta?.icon} />}
+        icon={<PackageArtwork key={pkg.meta?.icon} src={pkg.meta?.icon} size={CARD_ARTWORK_SIZE} />}
         tags={(
           <>
             {beta ? <Tag className={css.statusTag} tone="info">{t('statusBeta')}</Tag> : null}
@@ -2037,6 +2041,9 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   useEffect(() => { if (tab !== selectedTab) setTab(tab) }, [tab, selectedTab, setTab])
   const tabsId = useId()
   const [activation, setActivation] = useState<string | null>(null)
+  const [scope, setScope] = useState<'all' | 'installed' | 'official'>('all')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [listFilter, setListFilter] = useState<PluginListFilter>(EMPTY_PLUGIN_FILTER)
   const [headerRef] = useState(props.createHeaderRef)
   useEffect(() => { ensure() }, [ensure])
   // Installation highlights visible cards without changing the user's current page.
@@ -2129,6 +2136,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const updates = updatesNote(mine, state, t)
   const updatePkg = state.update === null ? undefined : state.packages.find(pkg => pkg.name === state.update?.packageName)
   const packageBusy = (pkg: PackageView): boolean => bundleBusy(state, pkg.name)
+  const packageHasUpdate = (pkg: PackageView): boolean =>
+    pkg.update?.status === 'available' || updateAvailable(pkg) || versionUpdate(state.versions[pkg.name]) !== undefined
   const packageCard = (pkg: PackageView): ReactNode => (
     <PackageCard
       key={pkg.name}
@@ -2145,16 +2154,85 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
       onRestart={() => { props.showUpdateRestart(pkg.name) }}
     />
   )
-  const basicCards = ledger.items.map(item => (
+  const activeScope = tabs.length > 0 ? 'all' : scope
+  const activeFilterCount = countActivePluginFilters(listFilter)
+  const trimmedSearch = searchQuery.trim()
+  const isFiltering = trimmedSearch !== '' || activeFilterCount > 0
+
+  const basicSearchIndex = useMemo(() => new TextSearchIndex(ledger.items, item => ({
+    fuzzy: [item.id, item.label],
+    substring: [],
+  })), [ledger.items])
+  const packageSearchIndex = useMemo(() => new TextSearchIndex(listed, pkg => ({
+    fuzzy: [
+      pkg.name,
+      ...localizedValues(pkg.meta?.title),
+      ...(pkg.features ?? []).flatMap(feature => localizedValues(feature.title)),
+    ],
+    substring: [
+      ...localizedValues(pkg.meta?.description),
+      ...pkg.rows.flatMap(row => [row.rowId, row.moduleName, ...localizedValues(row.meta?.title)]),
+    ],
+  })), [listed])
+
+  const matchedBasicIds = useMemo(() => new Set(basicSearchIndex.search(trimmedSearch).map(item => item.id)),
+    [basicSearchIndex, trimmedSearch])
+  const matchedPackageNames = useMemo(() => new Set(packageSearchIndex.search(trimmedSearch).map(pkg => pkg.name)),
+    [packageSearchIndex, trimmedSearch])
+
+  const matchesStatus = (pkg: PackageView): boolean => {
+    switch (listFilter.status) {
+      case 'all': return true
+      case 'running': return pkg.enabled && packageStatus(pkg) === 'running'
+      case 'disabled': return !pkg.enabled
+      case 'attention': return packageHasUpdate(pkg) || packageStatus(pkg) === 'problem' || packageStatus(pkg) === 'not-running'
+    }
+  }
+
+  const scopeGroups: readonly PluginGroupFilter[] = activeScope === 'installed'
+    ? ['bundles']
+    : activeScope === 'official'
+      ? ['basic', 'extensions']
+      : ['basic', 'extensions', 'bundles']
+
+  const searchBasic = ledger.items.filter(item => matchedBasicIds.has(item.id)
+    && (listFilter.status === 'all' || listFilter.status === 'running'))
+  const searchExtensions = extensions.filter(pkg => matchedPackageNames.has(pkg.name) && matchesStatus(pkg))
+  const searchMine = mine.filter(pkg => matchedPackageNames.has(pkg.name) && matchesStatus(pkg))
+
+  const groupCounts: Readonly<Record<PluginGroupFilter, number>> = {
+    basic: searchBasic.length,
+    extensions: searchExtensions.length,
+    bundles: searchMine.length,
+  }
+
+  const groupVisible = (id: PluginGroupFilter): boolean =>
+    scopeGroups.includes(id) && (listFilter.groups.length === 0 || listFilter.groups.includes(id))
+
+  const visibleBasic = groupVisible('basic') ? searchBasic : []
+  const visibleExtensions = groupVisible('extensions') ? searchExtensions : []
+  const visibleMine = groupVisible('bundles') ? searchMine : []
+
+  const basicCards = visibleBasic.map(item => (
     <ItemCard key={`item:${item.id}`} item={item} t={t} renderSlot={renderSlot} onOpen={() => { setView({ kind: 'item', id: item.id }) }} />
   ))
-  const renderGroup = (id: 'basic' | 'extensions' | 'bundles', heading: string, cards: readonly ReactNode[]): ReactNode => {
-    const offersMore = id === 'extensions' && more.length > 0
+
+  const changeSearch = useCallback((event: ChangeEvent<HTMLInputElement>) => { setSearchQuery(event.currentTarget.value) }, [])
+  const resetFilters = useCallback(() => {
+    setSearchQuery('')
+    setListFilter(EMPTY_PLUGIN_FILTER)
+  }, [])
+
+  const renderGroup = (id: PluginGroupFilter, heading: string, cards: readonly ReactNode[]): ReactNode => {
+    const offersMore = id === 'extensions' && more.length > 0 && !isFiltering && groupVisible('extensions')
     if (cards.length === 0 && !offersMore) return null
     return (
       <section className={css.group} data-plugin-scope="global" data-plugin-group={id}>
         <div className={css.groupHead}>
-          <h3 className={css.groupTitle}>{heading}</h3>
+          <div className={css.groupTitleWrap}>
+            <h3 className={css.groupTitle}>{heading}</h3>
+            {cards.length > 0 ? <span className={css.groupCount}>{cards.length}</span> : null}
+          </div>
           {offersMore ? (
             <Button size="sm" className={css.groupMore} onClick={() => { setView({ kind: 'more' }) }}>
               {t('moreAction')}<IconChevronRightOutlineRegular size={14} aria-hidden="true" />
@@ -2165,6 +2243,55 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
       </section>
     )
   }
+
+  const addControl = state.install.requestId === undefined
+    ? <AddPluginMenu t={t} disabled={!loaded} openInstall={props.openInstall} renderSlot={renderSlot} />
+    : (
+      <Tooltip label={t('installViewTask')} side="bottom" delayMs={500} focusDelayMs={500} portal disabled={!loaded}>
+        <Button variant="outline" size="sm" className={css.addButton} icon={<IconPlusOutlineRegular size={13} />}
+          aria-label={t('installViewTask')} disabled={!loaded} onClick={props.openInstall}>
+          <span className={css.toolbarLabel}>{t('installViewTask')}</span>
+        </Button>
+      </Tooltip>
+    )
+
+  const renderControlStrip = (): ReactNode => (
+    <div className={css.controlStrip} data-plugin-controls>
+      <div className={css.searchWrap}>
+        <IconSearchOutlineRegular className={css.searchIcon} size={14} aria-hidden="true" />
+        <Input
+          type="search"
+          className={css.searchInput as string}
+          placeholder={t('searchPlaceholder')}
+          aria-label={t('searchPlaceholder')}
+          disabled={!loaded}
+          value={searchQuery}
+          onChange={changeSearch}
+        />
+        {searchQuery !== '' ? (
+          <button
+            type="button"
+            className={css.searchClear}
+            aria-label={t('searchClear')}
+            onClick={() => { setSearchQuery('') }}
+          >
+            <IconCloseOutlineRegular size={12} aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
+      <div className={css.controlActions}>
+        <PluginFilterPopover
+          filter={listFilter}
+          availableGroups={scopeGroups}
+          groupCounts={groupCounts}
+          disabled={!loaded}
+          t={t}
+          onChange={setListFilter}
+        />
+        {addControl}
+      </div>
+    </div>
+  )
 
   return (
     <section className={css.page} data-plugin-panel aria-busy={state.status === 'loading' || refreshing}>
@@ -2186,12 +2313,11 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
             >
               <header className={css.pageHead} data-window-drag>
                 <div className={css.pageHeading}>
-                  <h1 className={css.pageTitle} data-plugin-header-part="title">{t('title')}</h1>
-                  <div className={css.pageIntro} data-plugin-header-part="intro">
-                    <span>{t('intro')}</span>
+                  <div className={css.pageTitleLine} data-plugin-header-part="title">
+                    <h1 className={css.pageTitle}>{t('title')}</h1>
                     <Tooltip label={t('infoDescription')} side="bottom" delayMs={300} maxWidth={300} portal openOnClick>
                       <Button variant="ghost" size="sm" className={css.infoButton} aria-label={t('infoLabel')}>
-                        <IconInfoOutlineRegular size={11} aria-hidden="true" />
+                        <IconInfoOutlineRegular size={12} aria-hidden="true" />
                       </Button>
                     </Tooltip>
                   </div>
@@ -2199,24 +2325,37 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                 <div className={css.toolbar} data-plugin-toolbar data-plugin-header-part="toolbar" hidden={!onInstalled}>
                   {updates === undefined ? null : <span role="status" className={updates.hidden ? css.progressAnnouncement : css.updatesNote} data-tone={updates.tone}>{updates.text}</span>}
                   <Tooltip label={t('refresh')} delayMs={500} focusDelayMs={500} side="bottom" portal disabled={!loaded || refreshing}>
-                    <Button variant="outline" size="sm" className={css.addButton} aria-label={t('refresh')} aria-busy={refreshing}
+                    <Button variant="ghost" size="sm" className={css.refreshButton} aria-label={t('refresh')} aria-busy={refreshing}
                       disabled={!loaded || refreshing} onClick={props.refresh}
-                      icon={refreshing ? <StateDot state="ongoing" size={13} /> : <IconRefreshOutlineRegular size={13} />}>
+                      icon={refreshing ? <StateDot state="ongoing" size={13} /> : <IconRefreshOutlineRegular size={15} />}>
                       {state.refreshProgress?.phase === 'checking'
-                        ? <span className={`${css.toolbarLabel} ${css.refreshCount}`}>{t('refreshCount', { current: String(state.refreshProgress.current), total: String(state.refreshProgress.total) })}</span>
-                        : <span className={css.toolbarLabel}>{t('refresh')}</span>}
+                        ? <span className={css.refreshCount}>{t('refreshCount', { current: String(state.refreshProgress.current), total: String(state.refreshProgress.total) })}</span>
+                        : <span className={css.progressAnnouncement}>{t('refresh')}</span>}
                     </Button>
                   </Tooltip>
-                  {state.install.requestId === undefined
-                    ? <AddPluginMenu t={t} disabled={!loaded} openInstall={props.openInstall} renderSlot={renderSlot} />
-                    : (
-                      <Tooltip label={t('installViewTask')} side="bottom" delayMs={500} focusDelayMs={500} portal disabled={!loaded}>
-                        <Button variant="primary" size="sm" className={css.addButton} icon={<IconPlusOutlineRegular size={13} />}
-                          aria-label={t('installViewTask')} disabled={!loaded} onClick={props.openInstall}>
-                          <span className={css.toolbarLabel}>{t('installViewTask')}</span>
-                        </Button>
-                      </Tooltip>
-                    )}
+                  {tabs.length === 0 ? (
+                    <div className={css.scopeSwitch} role="group" aria-label={t('scopeLabel')}>
+                      {([
+                        ['all', 'scopeAll'],
+                        ['installed', 'scopeInstalled'],
+                        ['official', 'scopeOfficial'],
+                      ] as const).map(([value, labelKey]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          aria-pressed={scope === value}
+                          className={css.scopeOption}
+                          data-active={scope === value ? 'true' : undefined}
+                          onClick={() => {
+                            setScope(value)
+                            setListFilter(current => ({ ...current, groups: [] }))
+                          }}
+                        >
+                          {t(labelKey)}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
                 {tabs.length > 0
                   ? (
@@ -2263,6 +2402,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
             </div>
           )
           : null}
+        {installedCards && !showsMoreList ? renderControlStrip() : null}
         {installedCards && !loaded ? (
           <div className={css.installedPanel} {...installedPanel}>
             {state.status === 'loading' ? <ListSkeleton label={t('loading')} /> : null}
@@ -2360,7 +2500,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
           ? <ItemDetail form={formFor(openItem.id)} item={openItem} t={t} renderSlot={renderSlot} onBack={() => { setView({ kind: 'list' }) }} />
           : null}
         {loaded && installedCards
-          ? basicCards.length === 0 && official.length === 0 && mine.length === 0 && state.status !== 'error'
+          ? ledger.items.length === 0 && official.length === 0 && mine.length === 0 && state.status !== 'error'
             ? <div className={css.installedPanel} {...installedPanel}><p className={css.empty}>{t('empty')}</p></div>
             : (
               <div className={css.installedPanel} {...installedPanel}>
@@ -2369,11 +2509,20 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                     <ul className={css.cards}>{more.map(packageCard)}</ul>
                   </section>
                 ) : (
-                  <>
-                    {renderGroup('basic', t('basicTitle'), basicCards)}
-                    {renderGroup('extensions', t('extensionsTitle'), extensions.map(packageCard))}
-                    {renderGroup('bundles', t('bundlesTitle'), mine.map(packageCard))}
-                  </>
+                  basicCards.length === 0 && visibleExtensions.length === 0 && visibleMine.length === 0 && isFiltering ? (
+                    <div className={css.filterEmpty} role="status" data-plugin-filter-empty>
+                      <IconSearchOutlineRegular className={css.filterEmptyIcon} size={24} aria-hidden="true" />
+                      <p className={css.filterEmptyTitle}>{t('filterEmptyTitle')}</p>
+                      <p className={css.filterEmptyHint}>{t('filterEmptyHint')}</p>
+                      <Button variant="outline" size="sm" onClick={resetFilters}>{t('filterReset')}</Button>
+                    </div>
+                  ) : (
+                    <>
+                      {renderGroup('basic', t('basicTitle'), basicCards)}
+                      {renderGroup('extensions', t('extensionsTitle'), visibleExtensions.map(packageCard))}
+                      {renderGroup('bundles', t('bundlesTitle'), visibleMine.map(packageCard))}
+                    </>
+                  )
                 )}
                 {/* A failed package read trails the groups it left incomplete: right under the groups on a
                     first-load failure, and after the kept cards when a refresh fails over stale data. */}
