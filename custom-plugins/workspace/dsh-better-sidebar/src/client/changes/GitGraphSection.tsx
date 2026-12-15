@@ -138,6 +138,7 @@ export function RefPill({ pill, slot }: { pill: RefPillModel; slot?: number }) {
 
 export function GitGraphSection({ scope, worktree, visible, refreshTick = 0, onPreview, selectedRef, onClearPreview, onDetailsChange, onContextMenu }: GitGraphSectionProps) {
   const [branch, setBranch] = useState('')
+  const [refScope, setRefScope] = useState<'all' | 'local' | 'remote'>('all')
   const [page, setPage] = useState<GraphPage | null>(null)
   const [branches, setBranches] = useState<GraphPage['branches']>([])
   const [linearFallback, setLinearFallback] = useState(false)
@@ -313,6 +314,11 @@ export function GitGraphSection({ scope, worktree, visible, refreshTick = 0, onP
     viewportHeight: view.height,
   })
   const remotes = useMemo(() => remoteRefNames(branches), [branches])
+  const filteredBranches = useMemo(() => {
+    if (refScope === 'local') return branches.filter(item => item.ref.startsWith('refs/heads/'))
+    if (refScope === 'remote') return branches.filter(item => item.ref.startsWith('refs/remotes/'))
+    return branches
+  }, [branches, refScope])
   const selectedIndex = selectedRef?.kind === 'commit'
     && selectedRef.worktree === worktree
     && (selectedRef.repoRoot ?? '') === (scope.repoRoot ?? page?.root ?? '')
@@ -351,12 +357,29 @@ export function GitGraphSection({ scope, worktree, visible, refreshTick = 0, onP
     data-graph-count={page?.entries.length ?? 0}>
     <div className={css.toolbar}>
       {linearFallback && <div role="status">{t('graphLinearFallback')}</div>}
-      {!linearFallback && <select className={css.select} aria-label={t('graphBranchFilter')}
-        value={branch} onChange={event => { chooseBranch(event.target.value) }}>
-        <option value="">{t('graphAllBranches')}</option>
-        {branches.map(item => <option key={item.ref} value={item.ref}>{item.name}</option>)}
-        {branch && !branches.some(item => item.ref === branch) && <option value={branch}>{branch}</option>}
-      </select>}
+      {!linearFallback && (
+        <>
+          <div className={css.scopePills} role="group" aria-label={t('graphBranchFilter')}>
+            {(['all', 'local', 'remote'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className={css.scopePill}
+                aria-pressed={refScope === mode}
+                onClick={() => { setRefScope(mode) }}
+              >
+                {mode === 'all' ? t('graphAllBranches') : mode === 'local' ? 'Local' : 'Remote'}
+              </button>
+            ))}
+          </div>
+          <select className={css.select} aria-label={t('graphBranchFilter')}
+            value={branch} onChange={event => { chooseBranch(event.target.value) }}>
+            <option value="">{t('graphAllBranches')}</option>
+            {filteredBranches.map(item => <option key={item.ref} value={item.ref}>{item.name}</option>)}
+            {branch && !filteredBranches.some(item => item.ref === branch) && <option value={branch}>{branch}</option>}
+          </select>
+        </>
+      )}
     </div>
     <div className={css.scroll} aria-busy={loading} ref={scrollRef} data-graph-scroll
       onScroll={() => {
@@ -388,7 +411,7 @@ export function GitGraphSection({ scope, worktree, visible, refreshTick = 0, onP
           {!linearFallback && <svg width={width} height={ROW_HEIGHT} viewBox={`0 0 ${width} ${ROW_HEIGHT}`} preserveAspectRatio="none" className={css.graph} aria-hidden="true">
             {row.segments.map((edge, i) => <path key={i} data-color={colorSlot(edge.colorIndex)}
               d={edgePath(edge, laneX, ROW_HEIGHT)} />)}
-            <circle cx={laneX(row.lane)} cy={ROW_HEIGHT / 2} r={3} data-color={slot} />
+            <circle cx={laneX(row.lane)} cy={ROW_HEIGHT / 2} r={selected?.hashFull === entry.hashFull ? 4.2 : 3.4} data-color={slot} />
           </svg>}
           {entry.refs.length > 0 && <span className={css.refs}>
             {refPills(entry.refs, remotes).map(pill => <RefPill key={pill.name} pill={pill} slot={slot} />)}

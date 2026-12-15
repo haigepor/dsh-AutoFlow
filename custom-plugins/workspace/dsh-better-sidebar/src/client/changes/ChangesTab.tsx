@@ -325,6 +325,9 @@ export function ChangesTab({ ctx, store, scope, tab, visible, onOpenFile, onOpen
               ? <div className={css.altBody}><Notice kind="empty" tone="page">{t('changesNoCommit')}</Notice></div>
               : <CommitDetails entry={graphDetails.entry} remotes={graphDetails.remotes} slot={graphDetails.slot} />,
           }}
+          renderDetails={(files, openDiff) => graphDetails === null
+            ? <div className={css.altBody}><Notice kind="empty" tone="page">{t('changesNoCommit')}</Notice></div>
+            : <CommitDetails entry={graphDetails.entry} remotes={graphDetails.remotes} slot={graphDetails.slot} files={files} onSelectFile={() => { openDiff() }} />}
         />
       )}
       {selection !== null && selection.kind === 'op' && previewTarget === null && (

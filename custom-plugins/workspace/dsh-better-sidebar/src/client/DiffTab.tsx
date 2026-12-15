@@ -10,10 +10,11 @@
  * untracked fallbacks and the per-file fold cache cannot drift apart);
  * rendering goes through the shared {@link DiffFiles} renderer.
  */
-import { IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconCopyOutlineRegular, IconRefreshOutlineRegular, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionScope } from './api.ts'
 import type { SidebarDiffRef } from './state.ts'
 import { DiffFiles } from './diff/DiffFiles.tsx'
+import { diffStats, parseUnifiedDiff, unifiedSegments } from './diff/rows.ts'
 import { useGitDiffTarget } from './diff/use-git-diff.ts'
 import { t } from './locales.ts'
 import css from './sidebar.module.css'
@@ -21,13 +22,37 @@ import css from './sidebar.module.css'
 export function DiffTab(props: { scope: SessionScope; diff: SidebarDiffRef }) {
   const { scope, diff } = props
   const { loading, error, diffText, untracked, refresh, resolveFold } = useGitDiffTarget(diff, scope)
+  const parsed = diffText !== null && diffText !== '' && untracked === undefined ? parseUnifiedDiff(diffText) : null
+  const summary = parsed === null ? null : parsed.files.reduce(
+    (acc, file) => {
+      const s = diffStats(unifiedSegments(file))
+      return { files: acc.files + 1, added: acc.added + s.added, deleted: acc.deleted + s.deleted }
+    },
+    { files: 0, added: 0, deleted: 0 },
+  )
 
   return (
     <div className={css.gitDiffTab}>
       <div className={css.gitDiffTabHeader}>
+        {diff.kind === 'commit' && (
+          <button
+            type="button"
+            className={css.iconButton}
+            aria-label={t('copyFullHash')}
+            title={diff.hashFull}
+            onClick={() => { void writeClipboard(diff.hashFull) }}
+          >
+            <IconCopyOutlineRegular size={13} />
+          </button>
+        )}
         <span className={css.gitDiffTabTitle} title={diff.kind === 'worktree' ? diff.path : `${diff.hash} ${diff.subject}`}>
-          {diff.kind === 'worktree' ? diff.path : `${diff.hash} ${diff.subject}`}
+          {diff.kind === 'worktree' ? diff.path : `${diff.hash} · ${diff.subject}`}
         </span>
+        {summary !== null && summary.files > 0 && (
+          <span className={css.gitDiffTabTitle}>
+            {`${summary.files} files · +${summary.added} −${summary.deleted}`}
+          </span>
+        )}
         <button
           type="button"
           className={css.iconButton}
@@ -44,7 +69,7 @@ export function DiffTab(props: { scope: SessionScope; diff: SidebarDiffRef }) {
         <>
           {untracked !== undefined
             ? <DiffFiles diff="" untrackedPath={diff.kind === 'worktree' ? diff.path : ''} untrackedContent={untracked} />
-            : <DiffFiles diff={diffText} resolveFold={resolveFold} />}
+            : <DiffFiles diff={diffText} parsed={parsed ?? undefined} resolveFold={resolveFold} />}
           {diffText === '' && untracked === undefined && (
             <div className={css.gitEmpty}>{t('diffEmpty')}</div>
           )}

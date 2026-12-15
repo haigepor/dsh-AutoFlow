@@ -181,8 +181,8 @@ describe('skin contract: the plugin owns no color of its own', () => {
       .replace(/\/\*[\s\S]*?\*\//g, '')
     const block = /\.ref\[data-tone="tag"\] \{([^}]*)\}/.exec(styles)?.[1]
     if (block === undefined) throw new Error('the tag ref pill rule must exist in graph.module.css')
-    expect(block).toContain('color: var(--dsw-alias-label-secondary)')
-    expect(block).toContain('border-style: dashed')
+    expect(block).toContain('color: var(--dsw-alias-state-warn-primary)')
+    expect(block).toContain('background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent)')
   })
 
   it('the graph viewport fills its container without a viewport-relative height cap', () => {

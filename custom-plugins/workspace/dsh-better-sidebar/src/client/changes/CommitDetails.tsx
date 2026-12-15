@@ -20,6 +20,11 @@ import { IconButton } from '../ui/index.ts'
 import { refPills, RefPill, type GraphEntry } from './GitGraphSection.tsx'
 import css from './graph.module.css'
 
+export interface CommitChangedFile {
+  readonly path: string
+  readonly kind: 'A' | 'M' | 'D' | 'R'
+}
+
 export interface CommitDetailsProps {
   /** The graph page's entry for the selected commit. */
   entry: GraphEntry
@@ -29,6 +34,10 @@ export interface CommitDetailsProps {
   /** The palette slot of the commit's lane, so the card's pills wear the same
    *  colour as the graph row the commit sits on. */
   slot?: number
+  /** Files modified by this commit, shown as a compact list below the commit message. */
+  files?: readonly CommitChangedFile[]
+  /** Jump to the diff view when one changed file row is clicked. */
+  onSelectFile?: (path: string) => void
 }
 
 /**
@@ -45,7 +54,7 @@ export function messageBodyOf(entry: GraphEntry): string {
   return rest.join('\n').trim()
 }
 
-export function CommitDetails({ entry, remotes = new Set<string>(), slot }: CommitDetailsProps) {
+export function CommitDetails({ entry, remotes = new Set<string>(), slot, files, onSelectFile }: CommitDetailsProps) {
   const body = messageBodyOf(entry)
   // The host renderer falls back to hardcoded Chinese when the nested chrome
   // labels are omitted, so the code-card labels ride the plugin dictionary.
@@ -88,5 +97,28 @@ export function CommitDetails({ entry, remotes = new Set<string>(), slot }: Comm
     {body !== '' && <div className={css.messageBody}>
       <MarkdownText {...markdownTextProps(body, labels)} />
     </div>}
+    {files !== undefined && files.length > 0 && (
+      <div className={css.changedFilesSection} data-commit-changed-files>
+        <div className={css.changedFilesHeader}>
+          <span>Changed files ({files.length})</span>
+        </div>
+        <ul className={css.changedFileList}>
+          {files.map((file) => {
+            const slash = file.path.lastIndexOf('/')
+            const name = slash >= 0 ? file.path.slice(slash + 1) : file.path
+            const dir = slash >= 0 ? file.path.slice(0, slash + 1) : ''
+            return (
+              <li key={file.path}>
+                <button type="button" className={css.changedFileRow} onClick={() => { onSelectFile?.(file.path) }}>
+                  <span className={css.changedFileName}>{name}</span>
+                  {dir !== '' && <span className={css.changedFileDir}>{dir}</span>}
+                  <span className={css.changedFileStat} data-kind={file.kind}>{file.kind}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      </div>
+    )}
   </section>
 }

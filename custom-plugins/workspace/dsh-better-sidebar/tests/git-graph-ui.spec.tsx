@@ -206,9 +206,10 @@ describe('graph toolbar', () => {
       expect(select).not.toBeNull()
       expect([...select.options].map(option => option.textContent)).toEqual([t('graphAllBranches'), 'topic'])
       const toolbar = select.parentElement!
-      // The select is the toolbar's ONLY interactive control — a re-added
-      // hint, legend trigger or action has to fail here.
-      expect([...toolbar.querySelectorAll('select, button, input, textarea, a[href], [role="button"]')]).toEqual([select])
+      // The toolbar holds the Local/Remote scope pills plus the branch select — no hints or legend triggers.
+      const controls = [...toolbar.querySelectorAll('select, button, input, textarea, a[href], [role="button"]')]
+      expect(controls.filter(el => el.tagName === 'SELECT')).toEqual([select])
+      expect(controls.filter(el => el.tagName === 'BUTTON').map(el => el.textContent)).toEqual([t('graphAllBranches'), 'Local', 'Remote'])
       for (const hint of REMOVED_READ_ONLY_HINTS) expect(mounted.container.textContent).not.toContain(hint)
       for (const wording of REMOVED_LEGEND) expect(mounted.container.textContent).not.toContain(wording)
       // The old select tooltip carried the removed read-only copy.
@@ -225,7 +226,7 @@ describe('graph toolbar', () => {
     try {
       await flush()
       expect(mounted.container.textContent).toContain(t('graphEmpty'))
-      expect(mounted.container.querySelector('button')).toBeNull()
+      expect(mounted.container.querySelector('[data-graph-scroll] button')).toBeNull()
     } finally { mounted.unmount() }
   })
 

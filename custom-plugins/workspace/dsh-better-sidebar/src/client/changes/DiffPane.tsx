@@ -32,7 +32,8 @@ import { PdfView } from '../PdfView.tsx'
 import { BinaryDownload } from '../binary-download.tsx'
 import { DiffFiles } from '../diff/DiffFiles.tsx'
 import { langOfPath } from '../diff/highlight.ts'
-import { buildDiffSegments, diffLines, diffStats, parseUnifiedDiff, unifiedSegments, type DiffRow } from '../diff/rows.ts'
+import { buildDiffSegments, diffLines, diffStats, displayPath, parseUnifiedDiff, unifiedSegments, type DiffRow } from '../diff/rows.ts'
+import type { CommitChangedFile } from './CommitDetails.tsx'
 import { useGitDiffTarget } from '../diff/use-git-diff.ts'
 import { parseReadContent, parseReadLines, type FileOp } from './ops.ts'
 import { redactText } from '../redact.ts'
@@ -239,6 +240,8 @@ export interface DiffPaneProps {
   tabs?: readonly PaneTab[]
   /** Bodies for ids the pane does not build itself (the caller's views). */
   bodies?: Readonly<Record<string, ReactNode>>
+  /** Commit details renderer receiving parsed changed files and a shortcut into the diff tab. */
+  renderDetails?: (files: readonly CommitChangedFile[], openDiff: () => void) => ReactNode
   /** The active tab id; an id not listed lands on the built-in home. */
   activeTab?: string
   onSelectTab?(id: string): void
@@ -249,7 +252,7 @@ function PaneEmpty({ text }: { text: string }) {
   return <div className={css.paneBody}><Notice kind="empty" tone="page">{text}</Notice></div>
 }
 
-export function DiffPane({ target, ctx, scope, height, onHeightCommit, onClose, onExpand, tabs, bodies, activeTab, onSelectTab }: DiffPaneProps) {
+export function DiffPane({ target, ctx, scope, height, onHeightCommit, onClose, onExpand, tabs, bodies, renderDetails, activeTab, onSelectTab }: DiffPaneProps) {
   // ── Git target loading (the shared loader: staged-side fallback, the
   //    untracked full-addition fallback, refresh by tick, fold cache). ─────
   const gitRef = target.kind === 'git' ? target.ref : null
@@ -444,6 +447,21 @@ export function DiffPane({ target, ctx, scope, height, onHeightCommit, onClose, 
     if (target.kind !== 'git' || diffText === null || diffText === '') return null
     return parseUnifiedDiff(diffText)
   }, [target.kind, diffText])
+  const gitChangedFiles = useMemo<readonly CommitChangedFile[]>(() => {
+    if (gitParsed === null) return []
+    return gitParsed.files.map((file) => {
+      const oldPath = displayPath(file.oldPath)
+      const newPath = displayPath(file.newPath)
+      const kind: CommitChangedFile['kind'] = file.oldPath === '/dev/null'
+        ? 'A'
+        : file.newPath === '/dev/null'
+          ? 'D'
+          : oldPath !== newPath
+            ? 'R'
+            : 'M'
+      return { path: file.newPath === '/dev/null' ? oldPath : newPath, kind }
+    })
+  }, [gitParsed])
   // Header stats for git targets come off that shared parse.
   const gitStats = useMemo(() => {
     if (gitParsed === null) return null
@@ -518,7 +536,11 @@ export function DiffPane({ target, ctx, scope, height, onHeightCommit, onClose, 
       <div className={css.diffPane} style={{ height: paneHeight }}>
         {handle}
         {strip}
-        <div className={css.altBody}>{bodies?.[active] ?? <PaneEmpty text={t('changesNoContent')} />}</div>
+        <div className={css.altBody}>
+          {active === 'details' && renderDetails !== undefined
+            ? renderDetails(gitChangedFiles, () => { onSelectTab?.('diff') })
+            : (bodies?.[active] ?? <PaneEmpty text={t('changesNoContent')} />)}
+        </div>
       </div>
     )
   }
@@ -692,7 +714,9 @@ export function DiffPane({ target, ctx, scope, height, onHeightCommit, onClose, 
                       )}
                     </div>
                   ))
-        : (bodies?.[active] ?? <PaneEmpty text={t('changesNoContent')} />)}
+        : (active === 'details' && renderDetails !== undefined
+          ? renderDetails(gitChangedFiles, () => { onSelectTab?.('diff') })
+          : (bodies?.[active] ?? <PaneEmpty text={t('changesNoContent')} />))}
     </div>
   )
 }
