@@ -1,0 +1,206 @@
+{
+  "schemaVersion": 1,
+  "version": "0.3.0-rc.1.20261215.1",
+  "items": [
+    {
+      "id": "forge-setup-and-provider-dialog",
+      "category": "improvements",
+      "text": {
+        "en": "Code review shows how to install or sign in to the missing provider CLI. Provider settings fit narrower windows, and refreshing models keeps the current choices in place.",
+        "zh-CN": "代码评审会提示如何安装命令行工具或登录。提供商配置适配窄窗口，刷新模型列表时已有选项保持原位。"
+      }
+    },
+    {
+      "id": "model-and-plugin-settings",
+      "category": "improvements",
+      "text": {
+        "en": "Choose a model and reasoning level from the conversation menu, delete models from the catalog, and manage archived conversations and plugins in updated settings views.",
+        "zh-CN": "可在会话菜单中选择模型和思考强度，在模型目录直接删除模型。归档会话和插件详情页也采用了统一的设置布局。"
+      }
+    },
+    {
+      "id": "plugin-details-and-feedback",
+      "category": "improvements",
+      "text": {
+        "en": "Plugin details use the full list width and a more compact introduction. Notifications stack at the top and switches show progress as changes apply.",
+        "zh-CN": "插件详情与列表同宽，详细介绍更紧凑。多条通知在顶部依次排列，切换开关时会显示进度。"
+      }
+    },
+    {
+      "id": "session-reading-and-progress",
+      "category": "improvements",
+      "text": {
+        "en": "Progress notes inside command groups use smaller text in the same color as reasoning summaries. Expand a group to revisit reasoning after tools finish. Turn navigation fits narrower chats. The Session overview keeps status, elapsed time and tool calls on one line above the task plan. Command failures stay in the conversation without a separate exit count in the overview. Click the header to collapse the overview and keep the current task in view. Expand a change request notice to retry or open settings.",
+        "zh-CN": "命令组内的进度说明使用较小字号，颜色与思考摘要一致，展开后仍可查看思考。较窄的会话也能使用轮次导航。会话概览顶部同一行显示本轮状态、耗时和工具调用次数，下方显示任务进度。命令失败详情保留在会话记录中，概览不再单独统计非零退出次数。点击标题行收起概览后仍可查看当前任务。展开变更请求提示可重试或打开设置。"
+      }
+    },
+    {
+      "id": "chat-progress-groups",
+      "category": "improvements",
+      "text": {
+        "en": "Routine progress notes appear directly in their command groups. After three minutes of silent work, the next model request asks for a brief update. Expand shorter groups to review all commands and updates. Notes after failures stay visible.",
+        "zh-CN": "常规进度直接显示在对应的命令组内。长任务连续 3 分钟没有进度说明时，会在工具返回后提醒模型简短汇报。展开分组可查看完整命令和进度，单组最多 16 次工具调用。"
+      }
+    },
+    {
+      "id": "git-branch-dialog-layout",
+      "category": "improvements",
+      "text": {
+        "en": "The Git branches and changes dialog uses a balanced two-column layout with per-path file filtering, clear spacing between selected rows, inline upstream counts, and character count feedback.",
+        "zh-CN": "重构「Git 分支与改动」弹窗为 3:2 双栏布局，支持按路径筛选变更、清晰的选中行间距、同行上游跟踪计数以及提交说明字数统计。"
+      }
+    },
+    {
+      "id": "large-local-diff-summary",
+      "category": "fixes",
+      "text": {
+        "en": "Oversized local diffs now fall back to a bounded file list with on-demand single-file patch viewing, and read failures no longer display a false \"0 files\" count.",
+        "zh-CN": "大型本地差异超过上限时自动切换为受限文件清单与按需单文件差异查看，读取失败不再误显示「0 个文件」。"
+      }
+    },
+    {
+      "id": "session-overview-identity",
+      "category": "improvements",
+      "text": {
+        "en": "The session overview shows the current step and hides empty sections. Collapse sections individually, check your branch beside Environment, and copy a code host sign-in command directly from its row.",
+        "zh-CN": "会话概览显示当前步骤，隐藏空分区。各分区可单独折叠，环境栏可直接查看分支，登录提示旁可复制命令。"
+      }
+    },
+    {
+      "id": "session-overview-section-rules",
+      "category": "improvements",
+      "text": {
+        "en": "The Session overview separates its sections with a hairline. Background jobs keep their place when nothing runs, showing one quiet empty line instead of disappearing with the title, and every surface inside the overview rounds with one corner.",
+        "zh-CN": "会话概览用细线分隔各分栏。后台任务在没有任务时不再随标题一起消失，而是显示一行空状态；概览内部的圆角统一。"
+      }
+    },
+    {
+      "id": "session-overview-surfaces",
+      "category": "improvements",
+      "text": {
+        "en": "The session overview groups the plan, activity, and project details in panels that slide in and out in sequence. Hover over a heading or focus it with the keyboard to reveal its disclosure arrow.",
+        "zh-CN": "会话概览按计划、运行活动和项目状态分组显示，展开和收起时各面板依次滑入或滑出。悬停或用键盘聚焦分区标题时，图标会切换为折叠箭头。"
+      }
+    },
+    {
+      "id": "session-panel-rightbar-transition",
+      "category": "improvements",
+      "text": {
+        "en": "Coordinated Session overview exit and entrance with right sidebar toggles across the 920px docking breakpoint, and kept transcript rail clearance synced with dynamic overview widths.",
+        "zh-CN": "协调右侧边栏切换与会话概览跨 920px 断点的淡出收拢与交错进入，并通过 ResizeObserver 实时同步对话区右侧预留空间与概览动态宽度。"
+      }
+    },
+    {
+      "id": "afp-report-curation",
+      "category": "features",
+      "text": {
+        "en": "AFP can run filters in parallel, deduplicate across runs and refresh its collection cache in the background. Reports load the next page as you scroll.",
+        "zh-CN": "AFP 支持多个筛选任务并行执行、跨任务去重和后台校验收藏夹缓存。报告滚动到底部会自动加载下一页。"
+      }
+    },
+    {
+      "id": "afp-review-and-plans",
+      "category": "fixes",
+      "text": {
+        "en": "Fix loading approved images in AFP change plans, blank areas caused by replaying card animations on filter changes, and cropped portrait poster previews.",
+        "zh-CN": "修复 AFP 变更计划读取已通过图片失败、结果切换时重复翻牌造成大面积空白，以及预览竖版海报时上下被截断的问题。"
+      }
+    },
+    {
+      "id": "autoflow-settings-search-target",
+      "category": "fixes",
+      "text": {
+        "en": "When a setting shares its name with a page, search shows one result. Click it or press Enter to focus the setting.",
+        "zh-CN": "设置项与页面同名时，搜索只显示一条结果。点击或按回车即可定位到该设置项。"
+      }
+    },
+    {
+      "id": "desktop-appearance-and-media",
+      "category": "improvements",
+      "text": {
+        "en": "The interface now uses MiSans by default. Preview media files in the right sidebar and expand work details to read intermediate replies that are folded by default.",
+        "zh-CN": "界面默认使用 MiSans 字体，右侧栏支持预览媒体文件。聊天中默认折叠中间回复，展开工作详情可查看。"
+      }
+    },
+    {
+      "id": "desktop-browser-controls",
+      "category": "features",
+      "text": {
+        "en": "Switch between desktop, tablet and phone views and annotate pages in the sidebar browser. The assistant can open, inspect and interact with pages in the built-in browser.",
+        "zh-CN": "在桌面侧栏浏览器中切换桌面、平板和手机视口并标注页面。助手可在内置浏览器中打开、查看和操作网页。"
+      }
+    },
+    {
+      "id": "desktop-plugin-override-recovery",
+      "category": "fixes",
+      "text": {
+        "en": "If a local plugin override is incompatible after a desktop update, startup can use the compatible bundled version while the plugin manager keeps the installed override available for repair.",
+        "zh-CN": "更新桌面应用后，如果本地插件版本不兼容，启动时可回退到兼容的内置版本，并在插件管理中保留旧版本的修复入口。"
+      }
+    },
+    {
+      "id": "large-turn-timeout-recovery",
+      "category": "fixes",
+      "text": {
+        "en": "After a timeout, long conversations and image-heavy requests can recover by compacting context and reducing the number of older images sent.",
+        "zh-CN": "长对话或多图请求超时后，可通过精简上下文和减少携带的历史图片恢复请求。"
+      }
+    },
+    {
+      "id": "next-prompt-model-list-retry",
+      "category": "improvements",
+      "text": {
+        "en": "If the model list is unavailable, Next-message suggestion keeps the option to follow the session model and retries when you reopen the menu, without showing an error.",
+        "zh-CN": "“下一句提示”读取模型列表失败时不再显示错误文案，仍可选择“跟随会话模型”。重新打开菜单会再次加载列表。"
+      }
+    },
+    {
+      "id": "plugin-market-and-skills",
+      "category": "features",
+      "text": {
+        "en": "Discover and filter plugins, add tools from the Skills and MCP catalogs, and refine prompts in the composer.",
+        "zh-CN": "在插件页发现和筛选插件，从技能库或 MCP 目录添加工具。输入框新增提示词优化功能。"
+      }
+    },
+    {
+      "id": "right-sidebar-start-layout",
+      "category": "improvements",
+      "text": {
+        "en": "Search workspace files or enter a URL on the right sidebar’s Start page. Press Enter to open the first match or the web page. More tools is next to Open.",
+        "zh-CN": "右侧栏的“开始”页可搜索工作区文件或输入网址，按 Enter 即可打开首个匹配文件或网页。“更多工具”移至“打开”右侧。"
+      }
+    },
+    {
+      "id": "session-progress-feedback",
+      "category": "improvements",
+      "text": {
+        "en": "Long tasks request a short update after meaningful batches. When the model stays silent, a single live status shows recorded tool activity until the next visible update.",
+        "zh-CN": "长任务按阶段请求简短汇报。模型持续静默时，聊天区用一行系统进度显示真实工具结果，正文恢复后自动收起。"
+      }
+    },
+    {
+      "id": "settings-model-catalog-labels",
+      "category": "improvements",
+      "text": {
+        "en": "The model catalog uses regular-weight names and shorter protocol labels. Hover over a label to see its full name. Settings icons line up with their labels, and the hover highlight glides between rows like it does in the session list.",
+        "zh-CN": "模型目录改用常规字重和协议简称，悬停可查看协议全称。设置侧栏的图标与文字已对齐，鼠标悬停时高亮会像会话列表一样在各项之间滑动。"
+      }
+    },
+    {
+      "id": "sidebar-more-hover-spacing",
+      "category": "improvements",
+      "text": {
+        "en": "In the expanded sidebar, the More button and its menu items now have separate, right-aligned hover highlights.",
+        "zh-CN": "侧栏展开“更多”后，按钮与子菜单的悬浮高亮之间留有间距，右侧边缘对齐。"
+      }
+    },
+    {
+      "id": "visual-curator-framing-storage",
+      "category": "improvements",
+      "text": {
+        "en": "Visual Curator improves wallpaper framing and crop previews and lets you manage image storage in settings.",
+        "zh-CN": "视觉策展改进壁纸构图和裁剪预览，可在设置中查看并管理图片存储。"
+      }
+    }
+  ]
+}

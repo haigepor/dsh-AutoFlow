@@ -1,0 +1,8 @@
+{
+  "id": "afp-review-and-plans",
+  "category": "fixes",
+  "text": {
+    "en": "Fix loading approved images in AFP change plans, blank areas caused by replaying card animations on filter changes, and cropped portrait poster previews.",
+    "zh-CN": "修复 AFP 变更计划读取已通过图片失败、结果切换时重复翻牌造成大面积空白，以及预览竖版海报时上下被截断的问题。"
+  }
+}

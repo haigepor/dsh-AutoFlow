@@ -1,0 +1,8 @@
+{
+  "id": "desktop-browser-controls",
+  "category": "features",
+  "text": {
+    "en": "Switch between desktop, tablet and phone views and annotate pages in the sidebar browser. The assistant can open, inspect and interact with pages in the built-in browser.",
+    "zh-CN": "在桌面侧栏浏览器中切换桌面、平板和手机视口并标注页面。助手可在内置浏览器中打开、查看和操作网页。"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "id": "large-turn-timeout-recovery",
+  "category": "fixes",
+  "text": {
+    "en": "After a timeout, long conversations and image-heavy requests can recover by compacting context and reducing the number of older images sent.",
+    "zh-CN": "长对话或多图请求超时后，可通过精简上下文和减少携带的历史图片恢复请求。"
+  }
+}

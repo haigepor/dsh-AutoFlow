@@ -1,0 +1,8 @@
+{
+  "id": "afp-report-curation",
+  "category": "features",
+  "text": {
+    "en": "AFP can run filters in parallel, deduplicate across runs and refresh its collection cache in the background. Reports load the next page as you scroll.",
+    "zh-CN": "AFP 支持多个筛选任务并行执行、跨任务去重和后台校验收藏夹缓存。报告滚动到底部会自动加载下一页。"
+  }
+}

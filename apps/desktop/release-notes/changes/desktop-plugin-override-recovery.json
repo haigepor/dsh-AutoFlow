@@ -1,0 +1,8 @@
+{
+  "id": "desktop-plugin-override-recovery",
+  "category": "fixes",
+  "text": {
+    "en": "If a local plugin override is incompatible after a desktop update, startup can use the compatible bundled version while the plugin manager keeps the installed override available for repair.",
+    "zh-CN": "更新桌面应用后，如果本地插件版本不兼容，启动时可回退到兼容的内置版本，并在插件管理中保留旧版本的修复入口。"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "id": "plugin-market-and-skills",
+  "category": "features",
+  "text": {
+    "en": "Discover and filter plugins, add tools from the Skills and MCP catalogs, and refine prompts in the composer.",
+    "zh-CN": "在插件页发现和筛选插件，从技能库或 MCP 目录添加工具。输入框新增提示词优化功能。"
+  }
+}

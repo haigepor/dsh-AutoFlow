@@ -1,0 +1,8 @@
+{
+  "id": "desktop-appearance-and-media",
+  "category": "improvements",
+  "text": {
+    "en": "The interface now uses MiSans by default. Preview media files in the right sidebar and expand work details to read intermediate replies that are folded by default.",
+    "zh-CN": "界面默认使用 MiSans 字体，右侧栏支持预览媒体文件。聊天中默认折叠中间回复，展开工作详情可查看。"
+  }
+}
