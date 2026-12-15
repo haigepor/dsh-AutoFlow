@@ -1,0 +1,346 @@
+{
+  "format": 1,
+  "title": {
+    "en": "AutoFlow Plugin Marketplace",
+    "zh": "AutoFlow 插件源"
+  },
+  "description": {
+    "en": "Curated connectors, Office toolkits, image generation, and workflow plugins for DeepSeek Harness.",
+    "zh": "精选飞书连接器、Office 文档工具箱、图像生成与效率增强插件索引。"
+  },
+  "metadata": {
+    "categories": {
+      "documents": {
+        "title": { "en": "Documents", "zh": "文档工具箱" }
+      },
+      "connectors": {
+        "title": { "en": "Connectors", "zh": "办公与连接器" }
+      },
+      "creative": {
+        "title": { "en": "Media & Creative", "zh": "视觉与生图" }
+      },
+      "workflow": {
+        "title": { "en": "Workflow", "zh": "效率增强" }
+      }
+    },
+    "labels": {
+      "official": {
+        "title": { "en": "Official", "zh": "官方" }
+      },
+      "skill-bundle": {
+        "title": { "en": "Skill bundle", "zh": "技能工具箱" }
+      },
+      "autoflow": {
+        "title": { "en": "AutoFlow", "zh": "AutoFlow" }
+      }
+    }
+  },
+  "plugins": [
+    {
+      "name": "@deepseek-ai/dsh-feishu",
+      "title": {
+        "en": "Feishu",
+        "zh": "飞书"
+      },
+      "description": {
+        "en": "Use the official lark-cli and its embedded skills for Feishu documents, messages, calendars, Base, and account sign-in.",
+        "zh": "使用官方 lark-cli 及其内置 Skills 处理飞书文档、消息、日历、多维表格与账号授权登录。"
+      },
+      "author": "DeepSeek Harness",
+      "repository": {
+        "url": "https://github.com/haigepor/dsh-AutoFlow",
+        "directory": "packages/connector/feishu"
+      },
+      "metadata": {
+        "category": "connectors",
+        "keywords": ["feishu", "lark", "lark-cli", "docs", "calendar", "base", "飞书"],
+        "labels": ["official"]
+      },
+      "versions": [
+        {
+          "version": "0.3.0-rc.1",
+          "publishTimestamp": 1797235200,
+          "engines": { "dsh": "0.3.0-rc.1" },
+          "source": {
+            "type": "git",
+            "url": "https://github.com/haigepor/dsh-AutoFlow",
+            "commit": "b2665c4c23f6334c82a327efdc4eb1dcdc842ecd",
+            "path": "packages/connector/feishu"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dsh-plugin-xlsx-toolkit",
+      "title": {
+        "en": "Spreadsheet toolkit",
+        "zh": "表格工具箱"
+      },
+      "description": {
+        "en": "Create, read, analyze, edit, and repair spreadsheets (.xlsx/.xlsm/.csv/.tsv) while preserving pivot tables, formulas, and formatting.",
+        "zh": "创建、读取、分析、编辑与修复表格文件，保留透视表、公式、图表与中文格式，并结合内置 Office 引擎重算与渲染验收。"
+      },
+      "author": "AutoFlow",
+      "repository": {
+        "url": "https://github.com/haigepor/dsh-AutoFlow",
+        "directory": "custom-plugins/workspace/dsh-plugin-xlsx-toolkit"
+      },
+      "metadata": {
+        "category": "documents",
+        "keywords": ["excel", "xlsx", "spreadsheet", "csv", "表格"],
+        "labels": ["skill-bundle", "autoflow"]
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797235200,
+          "engines": { "dsh": "0.3.0-rc.1" },
+          "source": {
+            "type": "git",
+            "url": "https://github.com/haigepor/dsh-AutoFlow",
+            "commit": "b2665c4c23f6334c82a327efdc4eb1dcdc842ecd",
+            "path": "custom-plugins/workspace/dsh-plugin-xlsx-toolkit"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dsh-plugin-pdf-toolkit",
+      "title": {
+        "en": "PDF toolkit",
+        "zh": "PDF 工具箱"
+      },
+      "description": {
+        "en": "Read, generate, merge, and review PDFs by visually rendering pages with DSH document_render instead of trusting raw text extraction.",
+        "zh": "读取、生成与审阅 PDF，通过内置页面渲染能力核验最终版式与排版，而不只依赖纯文本抽取。"
+      },
+      "author": "AutoFlow",
+      "repository": {
+        "url": "https://github.com/haigepor/dsh-AutoFlow",
+        "directory": "custom-plugins/workspace/dsh-plugin-pdf-toolkit"
+      },
+      "metadata": {
+        "category": "documents",
+        "keywords": ["pdf", "document", "render", "layout", "排版"],
+        "labels": ["skill-bundle", "autoflow"]
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797235200,
+          "engines": { "dsh": "0.3.0-rc.1" },
+          "source": {
+            "type": "git",
+            "url": "https://github.com/haigepor/dsh-AutoFlow",
+            "commit": "b2665c4c23f6334c82a327efdc4eb1dcdc842ecd",
+            "path": "custom-plugins/workspace/dsh-plugin-pdf-toolkit"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dsh-plugin-docx-toolkit",
+      "title": {
+        "en": "Word document toolkit",
+        "zh": "Word 文档工具箱"
+      },
+      "description": {
+        "en": "Edit Word documents in place at the OpenXML layer while preserving styles, headers, footers, numbering, and tracked changes.",
+        "zh": "在 OpenXML 层原地编辑 Word 文档，完整保留样式、页眉页脚、编号与修订，支持中文公文排版与渲染验收。"
+      },
+      "author": "AutoFlow",
+      "repository": {
+        "url": "https://github.com/haigepor/dsh-AutoFlow",
+        "directory": "custom-plugins/workspace/dsh-plugin-docx-toolkit"
+      },
+      "metadata": {
+        "category": "documents",
+        "keywords": ["word", "docx", "openxml", "document", "公文"],
+        "labels": ["skill-bundle", "autoflow"]
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797235200,
+          "engines": { "dsh": "0.3.0-rc.1" },
+          "source": {
+            "type": "git",
+            "url": "https://github.com/haigepor/dsh-AutoFlow",
+            "commit": "b2665c4c23f6334c82a327efdc4eb1dcdc842ecd",
+            "path": "custom-plugins/workspace/dsh-plugin-docx-toolkit"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dsh-plugin-image-gen",
+      "title": {
+        "en": "Image generation",
+        "zh": "图像生成"
+      },
+      "description": {
+        "en": "Generate and save workspace images through OpenAI-compatible image APIs or a local ComfyUI endpoint.",
+        "zh": "提供通用图像生成工具，支持 OpenAI 兼容生图接口与自定义端点，并自动将生成图保存到工作区。"
+      },
+      "author": "AutoFlow",
+      "repository": {
+        "url": "https://github.com/haigepor/dsh-AutoFlow",
+        "directory": "custom-plugins/workspace/dsh-plugin-image-gen"
+      },
+      "metadata": {
+        "category": "creative",
+        "keywords": ["image", "generation", "openai", "dalle", "生图", "图像生成"],
+        "labels": ["autoflow"]
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797235200,
+          "engines": { "dsh": "0.3.0-rc.1" },
+          "source": {
+            "type": "git",
+            "url": "https://github.com/haigepor/dsh-AutoFlow",
+            "commit": "b2665c4c23f6334c82a327efdc4eb1dcdc842ecd",
+            "path": "custom-plugins/workspace/dsh-plugin-image-gen"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dsh-plugin-prompt-optimizer",
+      "title": {
+        "en": "Prompt optimizer",
+        "zh": "优化提示词"
+      },
+      "description": {
+        "en": "Adds a one-click rewrite button beside the composer model selector to refine your draft prompt clearly and concisely.",
+        "zh": "在输入框模型选择器左侧添加一键优化按钮，调用模型将当前草稿改写得更清晰、具体、结构化，并支持一键撤销。"
+      },
+      "author": "AutoFlow",
+      "repository": {
+        "url": "https://github.com/haigepor/dsh-AutoFlow",
+        "directory": "custom-plugins/workspace/dsh-plugin-prompt-optimizer"
+      },
+      "metadata": {
+        "category": "workflow",
+        "keywords": ["prompt", "optimizer", "rewrite", "composer", "提示词"],
+        "labels": ["autoflow"]
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797235200,
+          "engines": { "dsh": "0.3.0-rc.1" },
+          "source": {
+            "type": "git",
+            "url": "https://github.com/haigepor/dsh-AutoFlow",
+            "commit": "b2665c4c23f6334c82a327efdc4eb1dcdc842ecd",
+            "path": "custom-plugins/workspace/dsh-plugin-prompt-optimizer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dsh-plugin-afp",
+      "title": {
+        "en": "AFP visual curation",
+        "zh": "AFP 图片策展"
+      },
+      "description": {
+        "en": "Search, visually curate, and precisely crop editorial imagery through dedicated Agent tools.",
+        "zh": "通过 Agent 工具执行高精度图片检索、可续跑的视觉筛选与智能裁切。"
+      },
+      "author": "AutoFlow",
+      "repository": {
+        "url": "https://github.com/haigepor/dsh-AutoFlow",
+        "directory": "custom-plugins/workspace/dsh-plugin-afp"
+      },
+      "metadata": {
+        "category": "creative",
+        "keywords": ["afp", "image", "curation", "crop", "策展"],
+        "labels": ["autoflow"]
+      },
+      "versions": [
+        {
+          "version": "0.1.14",
+          "publishTimestamp": 1797235200,
+          "engines": { "dsh": "0.3.0-rc.1" },
+          "source": {
+            "type": "git",
+            "url": "https://github.com/haigepor/dsh-AutoFlow",
+            "commit": "b2665c4c23f6334c82a327efdc4eb1dcdc842ecd",
+            "path": "custom-plugins/workspace/dsh-plugin-afp"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dsh-plugin-visual-curator",
+      "title": {
+        "en": "Visual curator",
+        "zh": "视觉策展"
+      },
+      "description": {
+        "en": "Build visual style guides from reference images and curate consistent assets with reproducible scoring.",
+        "zh": "基于参考图建立视觉风格，按固定标准找图、截图与视觉筛选。"
+      },
+      "author": "AutoFlow",
+      "repository": {
+        "url": "https://github.com/haigepor/dsh-AutoFlow",
+        "directory": "custom-plugins/workspace/dsh-plugin-visual-curator"
+      },
+      "metadata": {
+        "category": "creative",
+        "keywords": ["visual", "curator", "reference", "design", "视觉策展"],
+        "labels": ["autoflow"]
+      },
+      "versions": [
+        {
+          "version": "0.2.33",
+          "publishTimestamp": 1797235200,
+          "engines": { "dsh": "0.3.0-rc.1" },
+          "source": {
+            "type": "git",
+            "url": "https://github.com/haigepor/dsh-AutoFlow",
+            "commit": "b2665c4c23f6334c82a327efdc4eb1dcdc842ecd",
+            "path": "custom-plugins/workspace/dsh-plugin-visual-curator"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dsh-plugin-codex-subscription",
+      "title": {
+        "en": "Codex subscription",
+        "zh": "Codex 订阅"
+      },
+      "description": {
+        "en": "Sign in with ChatGPT, generate images, and connect OpenAI-compatible local or cloud endpoints.",
+        "zh": "使用 ChatGPT 登录、生成图片，并连接 OpenAI 兼容端点。"
+      },
+      "author": "AutoFlow",
+      "repository": {
+        "url": "https://github.com/haigepor/dsh-AutoFlow",
+        "directory": "custom-plugins/workspace/dsh-plugin-codex-subscription"
+      },
+      "metadata": {
+        "category": "connectors",
+        "keywords": ["codex", "chatgpt", "openai", "subscription"],
+        "labels": ["autoflow"]
+      },
+      "versions": [
+        {
+          "version": "0.2.11",
+          "publishTimestamp": 1797235200,
+          "engines": { "dsh": "0.3.0-rc.1" },
+          "source": {
+            "type": "git",
+            "url": "https://github.com/haigepor/dsh-AutoFlow",
+            "commit": "b2665c4c23f6334c82a327efdc4eb1dcdc842ecd",
+            "path": "custom-plugins/workspace/dsh-plugin-codex-subscription"
+          }
+        }
+      ]
+    }
+  ]
+}
