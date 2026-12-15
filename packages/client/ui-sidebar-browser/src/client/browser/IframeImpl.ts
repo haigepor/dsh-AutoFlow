@@ -1,6 +1,7 @@
 /** Iframe navigation provider with bounded application-known history. */
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { IframePresentation } from '../view/IframePresentation.ts'
+import { attachIframeAnnotator, type BrowserAnnotateHandlers, type BrowserAnnotator } from './annotate.ts'
 import { emptyBrowserFrame, type BrowserFrame, type BrowserFrameState, type BrowserLoadError, type BrowserSandboxControl } from './BrowserFrame.ts'
 import type { BrowserPageOptions } from './BrowserPage.ts'
 import { BrowserNavigation } from './BrowserNavigation.ts'
@@ -9,12 +10,17 @@ import type { BrowserTarget } from './url.ts'
 /** Owns iframe navigation; the view reports loads without reading cross-origin content. */
 export class IframeImpl implements BrowserFrame {
   readonly sandbox: BrowserSandboxControl = { setEnabled: (enabled) => { this.setSandbox(enabled) } }
+  readonly annotator: BrowserAnnotator = {
+    start: (handlers) => { this.startAnnotate(handlers) },
+    stop: () => { this.stopAnnotate() },
+  }
   private readonly navigation: BrowserNavigation
   private readonly store: SnapshotStore<BrowserFrameState>
   private sandboxed = true
   private error: BrowserLoadError | undefined
   private disposed = false
   private disposal: Promise<void> | undefined
+  private annotateCleanup: (() => void) | undefined
 
   /** @param options - initial checkpoint and persistence writer. @param presentation - iframe DOM adapter. */
   constructor(private readonly options: BrowserPageOptions, private readonly presentation: IframePresentation) {
@@ -66,9 +72,25 @@ export class IframeImpl implements BrowserFrame {
   dispose(): Promise<void> {
     if (this.disposal !== undefined) return this.disposal
     this.disposed = true
+    this.stopAnnotate()
     this.presentation.dispose()
     this.disposal = Promise.resolve()
     return this.disposal
+  }
+
+  private startAnnotate(handlers: BrowserAnnotateHandlers): void {
+    this.stopAnnotate()
+    const element = this.presentation.currentElement()
+    if (this.disposed || element === undefined) {
+      handlers.onUnavailable('unsupported')
+      return
+    }
+    this.annotateCleanup = attachIframeAnnotator(element, handlers)
+  }
+
+  private stopAnnotate(): void {
+    this.annotateCleanup?.()
+    this.annotateCleanup = undefined
   }
 
   private setSandbox(enabled: boolean): void {

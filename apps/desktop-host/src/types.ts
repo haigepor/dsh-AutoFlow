@@ -44,3 +44,31 @@ export interface SharedTextureMainReply {
   value?: unknown
   error?: string
 }
+
+/** Host → Main control request targeting the built-in Desktop Sidebar Browser webview. */
+export type DesktopBrowserHostRequest =
+  | { op: 'status'; sessionId?: string | undefined }
+  | { op: 'open'; sessionId?: string | undefined; url: string; newTab?: boolean | undefined; timeoutMs?: number | undefined }
+  | { op: 'snapshot'; sessionId?: string | undefined; interactiveOnly?: boolean | undefined; maxChars?: number | undefined }
+  | { op: 'click'; sessionId?: string | undefined; ref?: string | undefined; selector?: string | undefined; doubleClick?: boolean | undefined }
+  | { op: 'fill'; sessionId?: string | undefined; ref?: string | undefined; selector?: string | undefined; value: string; clear?: boolean | undefined; submit?: boolean | undefined }
+  | { op: 'press'; sessionId?: string | undefined; key: string }
+  | { op: 'scroll'; sessionId?: string | undefined; direction?: 'up' | 'down' | 'top' | 'bottom' | undefined; amount?: number | undefined; ref?: string | undefined }
+  | { op: 'navigate'; sessionId?: string | undefined; action: 'back' | 'forward' | 'reload' }
+  | { op: 'eval'; sessionId?: string | undefined; expression: string }
+  | { op: 'screenshot'; sessionId?: string | undefined; fullPage?: boolean | undefined }
+
+/** Host → Main envelope on the Desktop Host child-process channel for Sidebar Browser control. */
+export interface DesktopBrowserHostMessage {
+  type: 'desktop-browser'
+  requestId: number
+  request: DesktopBrowserHostRequest
+}
+
+/** Main → Host reply for Sidebar Browser control; exactly one of `value` and `error` is present. */
+export interface DesktopBrowserMainReply {
+  type: 'desktop-browser'
+  requestId: number
+  value?: unknown
+  error?: string
+}

@@ -1,7 +1,13 @@
 /** Carrier-independent tab commands and renderer-facing state. */
 import { createSnapshotStore, type BoundActions, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
+import {
+  formatElementAnnotation,
+  type BrowserAnnotationUnavailableReason,
+  type BrowserElementAnnotation,
+} from './annotate.ts'
 import type { BrowserFrameState } from './BrowserFrame.ts'
 import type { BrowserPage, BrowserPageFactory } from './BrowserPage.ts'
 import { currentBrowserTarget, type BrowserTabState } from './BrowserPersistence.ts'
@@ -15,6 +21,12 @@ export interface BrowserControllerState {
   readonly restoreTarget: BrowserTarget | undefined
   readonly addressFailure: BrowserAddressFailure | undefined
   readonly addressRevision: number
+  /** Whether interactive element picking is currently active on the page. */
+  readonly annotating: boolean
+  /** Most recently picked element awaiting user review or composer insertion. */
+  readonly annotation: BrowserElementAnnotation | undefined
+  /** Non-fatal reason why live DOM picking could not attach to the current page. */
+  readonly annotationError: BrowserAnnotationUnavailableReason | undefined
 }
 
 /** Construction inputs for one tab occurrence. */
@@ -58,16 +70,21 @@ export class BrowserController implements HostObservable<BrowserControllerState>
         options.openTab(result.target.url)
       },
     })
-    this.store = createSnapshotStore({ frame: this.page.frame.getSnapshot(),
-      restoreTarget: currentBrowserTarget(this.checkpoint), addressFailure: undefined, addressRevision: 0 })
+    this.store = createSnapshotStore<BrowserControllerState>({ frame: this.page.frame.getSnapshot(),
+      restoreTarget: currentBrowserTarget(this.checkpoint), addressFailure: undefined, addressRevision: 0,
+      annotating: false, annotation: undefined, annotationError: undefined })
     this.unsubscribe = this.page.frame.subscribe(() => {
       if (this.disposed) return
       const current = this.store.getSnapshot()
       const frame = this.page.frame.getSnapshot()
       const changed = frame.target?.url !== current.frame.target?.url
+      if (changed && current.annotating) this.page.frame.annotator?.stop()
       this.store.set({ frame, restoreTarget: frame.target === undefined ? currentBrowserTarget(this.checkpoint) : undefined,
         addressFailure: changed ? undefined : current.addressFailure,
-        addressRevision: current.addressRevision + Number(changed) })
+        addressRevision: current.addressRevision + Number(changed),
+        annotating: changed ? false : current.annotating,
+        annotation: changed ? undefined : current.annotation,
+        annotationError: changed ? undefined : current.annotationError })
     })
     options.signal.addEventListener('abort', this.abort, { once: true })
   }
@@ -134,6 +151,49 @@ export class BrowserController implements HostObservable<BrowserControllerState>
   }
 
   /**
+   * Toggle interactive page element annotation mode on the current document.
+   * @param enabled - whether element picking should be active.
+   */
+  setAnnotating(enabled: boolean): void {
+    if (this.disposed) return
+    const current = this.store.getSnapshot()
+    if (!enabled) {
+      this.page.frame.annotator?.stop()
+      this.store.set({ ...current, annotating: false, annotationError: undefined })
+      return
+    }
+    const annotator = this.page.frame.annotator
+    if (annotator === undefined || current.frame.target === undefined) {
+      this.store.set({ ...current, annotating: false, annotationError: 'unsupported' })
+      return
+    }
+    this.store.set({ ...current, annotating: true, annotationError: undefined })
+    annotator.start({
+      onPick: (annotation) => {
+        if (this.disposed) return
+        const now = this.store.getSnapshot()
+        this.store.set({ ...now, annotation, annotationError: undefined })
+      },
+      onExit: () => {
+        if (this.disposed) return
+        this.setAnnotating(false)
+      },
+      onUnavailable: (reason) => {
+        if (this.disposed) return
+        const now = this.store.getSnapshot()
+        this.store.set({ ...now, annotating: false, annotationError: reason })
+      },
+    })
+  }
+
+  /** Dismiss the active element annotation preview and error notice. */
+  clearAnnotation(): void {
+    if (this.disposed) return
+    const current = this.store.getSnapshot()
+    this.store.set({ ...current, annotation: undefined, annotationError: undefined })
+  }
+
+  /**
    * Redirect future checkpoint writes to a replacement Session binding.
    * @param actions - replacement persistence writer.
    */
@@ -147,6 +207,7 @@ export class BrowserController implements HostObservable<BrowserControllerState>
     if (this.disposal !== undefined) return this.disposal
     this.disposed = true
     this.options.signal.removeEventListener('abort', this.abort)
+    this.page.frame.annotator?.stop()
     this.unsubscribe()
     this.disposal = this.page.frame.dispose()
     return this.disposal
@@ -202,17 +263,32 @@ export interface BrowserInjected {
   reload(tabId: TabId): void
   /** @param tabId - owning tab. @param enabled - provider's optional sandbox control. */
   setSandbox(tabId: TabId, enabled: boolean): void
+  /** @param tabId - owning tab. @param enabled - whether element picking mode is active. */
+  setAnnotating(tabId: TabId, enabled: boolean): void
+  /** @param tabId - owning tab whose picked element card should close. */
+  clearAnnotation(tabId: TabId): void
+  /**
+   * Insert a formatted element annotation into the session composer when available.
+   * @param annotation - picked page element metadata.
+   * @param note - optional user comment.
+   * @returns true when inserted directly into the composer, false when caller should copy to clipboard.
+   */
+  insertAnnotation(annotation: BrowserElementAnnotation, note?: string): boolean
 }
+
+/** Optional callback injecting one formatted annotation quote directly into the session composer. */
+export type BrowserAnnotationInserter = (text: string, summary: QuoteSummary) => boolean
 
 /**
  * Own tab-occurrence controllers behind Session-scoped callbacks.
  * @param actions - persisted view-state writer.
  * @param createPage - composition-selected provider.
  * @param isTabOpen - authoritative layout membership, independent of mounted bodies and plugin lifetime.
+ * @param insertIntoComposer - optional composer quote inserter for annotated elements.
  * @returns tab callbacks.
  */
 export function createBrowserControllers(actions: BoundActions<BrowserStore>, createPage: BrowserPageFactory,
-  isTabOpen: (tabId: TabId) => boolean): BrowserInjected {
+  isTabOpen: (tabId: TabId) => boolean, insertIntoComposer?: BrowserAnnotationInserter): BrowserInjected {
   let currentActions = actions
   const controllers = new Map<TabId, {
     readonly signal: AbortSignal
@@ -263,5 +339,12 @@ export function createBrowserControllers(actions: BoundActions<BrowserStore>, cr
     goForward: (id) => { controller(id)?.goForward() },
     reload: (id) => { controller(id)?.reload() },
     setSandbox: (id, enabled) => { controller(id)?.setSandbox(enabled) },
+    setAnnotating: (id, enabled) => { controller(id)?.setAnnotating(enabled) },
+    clearAnnotation: (id) => { controller(id)?.clearAnnotation() },
+    insertAnnotation: (annotation, note) => {
+      if (insertIntoComposer === undefined) return false
+      const formatted = formatElementAnnotation(annotation, note)
+      return insertIntoComposer(formatted.text, formatted.summary)
+    },
   }
 }

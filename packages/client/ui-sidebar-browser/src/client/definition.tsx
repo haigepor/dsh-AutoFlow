@@ -22,6 +22,10 @@ export function browserDefinition(t: TranslateNS<'sidebarBrowser'>): SidebarRigh
     guide: [{
       id: 'new', commandId: 'browser.new' as ShortcutCommandId, order: 30, title: () => t('guide.title'),
       description: () => t('guide.description'), icon: GuideArtworkBrowser,
+      openUrl: (url, actions) => {
+        actions.openTab(BROWSER_KIND, { params: { url }, replaceTab: true, revealIfOpened: false })
+        actions.close()
+      },
     }],
   }
 }

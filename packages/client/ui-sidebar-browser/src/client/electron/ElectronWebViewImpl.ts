@@ -2,6 +2,13 @@
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { DesktopBrowserBridge, DesktopBrowserLeaseId } from '../../types.ts'
 import type { ElectronWebviewPresentation, WebviewElement } from './ElectronWebviewPresentation.ts'
+import {
+  buildAnnotateInstallScript,
+  buildAnnotateTeardownScript,
+  parseGuestAnnotationMessage,
+  type BrowserAnnotateHandlers,
+  type BrowserAnnotator,
+} from '../browser/annotate.ts'
 import { emptyBrowserFrame, type BrowserFrame, type BrowserFrameState, type BrowserLoadError } from '../browser/BrowserFrame.ts'
 import type { BrowserPageOptions } from '../browser/BrowserPage.ts'
 import { browserAddressCheckpoint, currentBrowserTarget } from '../browser/BrowserPersistence.ts'
@@ -13,8 +20,14 @@ interface LoadFailureEvent extends NavigationEvent {
   readonly errorDescription: string
 }
 
+interface ConsoleMessageEvent extends Event { readonly message?: string }
+
 /** Owns native history and translates Electron observations into common frame state. */
 export class ElectronWebViewImpl implements BrowserFrame {
+  readonly annotator: BrowserAnnotator = {
+    start: (handlers) => { this.startAnnotate(handlers) },
+    stop: () => { this.stopAnnotate() },
+  }
   private readonly store: SnapshotStore<BrowserFrameState>
   private readonly lifetime = new AbortController()
   private guestLifetime: AbortController | undefined
@@ -30,16 +43,20 @@ export class ElectronWebViewImpl implements BrowserFrame {
   private disposal: Promise<void> | undefined
   private attachment: AbortController | undefined
   private readonly releases = new Set<Promise<void>>()
+  private annotateAbort: AbortController | undefined
+  private annotateSeq = 0
 
   /**
    * @param options - saved address, persistence and source-tab opening callback.
    * @param bridge - main-process guest operations.
    * @param workspace - resolves the storage account once for this frame lifetime.
    * @param presentation - tag and Sidebar placement adapter.
+   * @param sessionId - optional owning conversation session identity for agent browser control.
    */
   constructor(private readonly options: BrowserPageOptions, private readonly bridge: DesktopBrowserBridge,
     private readonly workspace: (signal: AbortSignal) => Promise<string>,
-    private readonly presentation: ElectronWebviewPresentation) {
+    private readonly presentation: ElectronWebviewPresentation,
+    private readonly sessionId?: string) {
     this.checkpoint = currentBrowserTarget(options.initial)
     this.store = createSnapshotStore(emptyBrowserFrame())
   }
@@ -144,7 +161,9 @@ export class ElectronWebViewImpl implements BrowserFrame {
   private async createGuest(attachmentSignal: AbortSignal): Promise<void> {
     this.workspaceKey ??= await this.workspace(attachmentSignal)
     if (attachmentSignal.aborted) return
-    const reservation = await this.bridge.acquire(this.workspaceKey)
+    const reservation = this.sessionId === undefined
+      ? await this.bridge.acquire(this.workspaceKey)
+      : await this.bridge.acquire(this.workspaceKey, this.sessionId)
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- The signal can abort while acquire is pending.
     if (attachmentSignal.aborted) { await this.release(reservation.lease); return }
     this.lease = reservation.lease
@@ -250,6 +269,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
   }
 
   private dropGuest(): Promise<void> {
+    this.stopAnnotate()
     this.guestLifetime?.abort()
     this.guestLifetime = undefined
     this.presentation.clear()
@@ -259,6 +279,39 @@ export class ElectronWebViewImpl implements BrowserFrame {
     const lease = this.lease
     this.lease = undefined
     return lease === undefined ? Promise.resolve() : this.release(lease)
+  }
+
+  private startAnnotate(handlers: BrowserAnnotateHandlers): void {
+    this.stopAnnotate()
+    const element = this.element
+    if (this.lifetime.signal.aborted || !this.ready || element === undefined || typeof element.executeJavaScript !== 'function') {
+      handlers.onUnavailable('unsupported')
+      return
+    }
+    const prefix = `__dsh_annotate_${String(++this.annotateSeq)}:`
+    const abort = new AbortController()
+    this.annotateAbort = abort
+    element.addEventListener('console-message', (event) => {
+      if (abort.signal.aborted) return
+      const message = (event as ConsoleMessageEvent).message
+      if (typeof message !== 'string' || !message.startsWith(prefix)) return
+      const parsed = parseGuestAnnotationMessage(message.slice(prefix.length))
+      if (parsed === null) return
+      if (parsed.type === 'exit') handlers.onExit()
+      else handlers.onPick(parsed.annotation)
+    }, { signal: abort.signal })
+    void element.executeJavaScript(buildAnnotateInstallScript(prefix), false).catch(() => {
+      if (!abort.signal.aborted) handlers.onUnavailable('unsupported')
+    })
+  }
+
+  private stopAnnotate(): void {
+    if (this.annotateAbort === undefined) return
+    this.annotateAbort.abort()
+    this.annotateAbort = undefined
+    if (this.ready && this.element !== undefined && typeof this.element.executeJavaScript === 'function') {
+      void this.element.executeJavaScript(buildAnnotateTeardownScript(), false).catch(() => {})
+    }
   }
 
   private release(lease: DesktopBrowserLeaseId): Promise<void> {

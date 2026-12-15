@@ -1,11 +1,16 @@
 /** Lease-scoped browser operations and one main-process event subscription per window. */
 import { ipcRenderer } from 'electron'
-import type { DesktopBrowserBridge, DesktopBrowserLeaseId } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
+import type {
+  DesktopBrowserAgentOpenRequest,
+  DesktopBrowserBridge,
+  DesktopBrowserLeaseId,
+} from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import { DESKTOP_IPC } from './ipc.ts'
 
 /** @returns browser operations that expose neither IPC nor Electron objects. */
 export function createDesktopBrowserBridge(): DesktopBrowserBridge {
   const listeners = new Map<DesktopBrowserLeaseId, Set<(url: string) => void>>()
+  const agentOpenListeners = new Set<(request: DesktopBrowserAgentOpenRequest) => void>()
   ipcRenderer.on(DESKTOP_IPC.browserOpenRequested, (_event, request: unknown) => {
     if (typeof request !== 'object' || request === null || !('lease' in request) || !('url' in request)
       || typeof request.lease !== 'string' || typeof request.url !== 'string') return
@@ -16,8 +21,20 @@ export function createDesktopBrowserBridge(): DesktopBrowserBridge {
       catch (error) { console.error('Desktop browser link handler failed', error) }
     }
   })
+  ipcRenderer.on(DESKTOP_IPC.browserAgentOpen, (_event, request: unknown) => {
+    if (typeof request !== 'object' || request === null || !('url' in request) || typeof request.url !== 'string') return
+    const payload: DesktopBrowserAgentOpenRequest = {
+      url: request.url,
+      ...'sessionId' in request && typeof request.sessionId === 'string' ? { sessionId: request.sessionId } : {},
+      ...'newTab' in request && typeof request.newTab === 'boolean' ? { newTab: request.newTab } : {},
+    }
+    for (const callback of [...agentOpenListeners]) {
+      try { callback(payload) }
+      catch (error) { console.error('Desktop browser agent-open handler failed', error) }
+    }
+  })
   return {
-    acquire: workspace => ipcRenderer.invoke(DESKTOP_IPC.browserAcquire, workspace) as ReturnType<DesktopBrowserBridge['acquire']>,
+    acquire: (workspace, sessionId) => ipcRenderer.invoke(DESKTOP_IPC.browserAcquire, workspace, sessionId) as ReturnType<DesktopBrowserBridge['acquire']>,
     release: lease => ipcRenderer.invoke(DESKTOP_IPC.browserRelease, lease) as Promise<void>,
     onOpenRequested(lease, listener) {
       let callbacks = listeners.get(lease)
@@ -27,6 +44,10 @@ export function createDesktopBrowserBridge(): DesktopBrowserBridge {
         callbacks.delete(listener)
         if (callbacks.size === 0 && listeners.get(lease) === callbacks) listeners.delete(lease)
       }
+    },
+    onAgentOpen(listener) {
+      agentOpenListeners.add(listener)
+      return () => { agentOpenListeners.delete(listener) }
     },
   }
 }

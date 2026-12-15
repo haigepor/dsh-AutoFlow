@@ -55,6 +55,9 @@ export class IframePresentation implements BrowserPresentation {
     this.render()
   }
 
+  /** @returns the currently mounted iframe element, if any. */
+  currentElement(): HTMLIFrameElement | undefined { return this.element }
+
   /** Remove the owned DOM and retained presentation data. */
   dispose(): void {
     this.element?.remove()

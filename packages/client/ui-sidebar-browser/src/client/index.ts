@@ -8,8 +8,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { BrowserBody, type BrowserBodyProps } from './view/BrowserBody.tsx'
 import { BrowserTitle } from './view/BrowserTitle.tsx'
+import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createBrowserControllers } from './browser/BrowserController.ts'
-import type { BrowserInjected } from './browser/BrowserController.ts'
+import type { BrowserAnnotationInserter, BrowserInjected } from './browser/BrowserController.ts'
 import { createIframePage } from './pages.ts'
 import { createElectronPage } from './electron/pages.ts'
 import type { DesktopBrowserBridge } from '../types.ts'
@@ -20,7 +21,16 @@ import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { createBrowserStore } from './browser/store.ts'
 
 export type { BrowserBodyProps } from './view/BrowserBody.tsx'
-export type { BrowserControllerState, BrowserInjected, BrowserMountRequest } from './browser/BrowserController.ts'
+export type {
+  BrowserAnnotateHandlers,
+  BrowserAnnotationAttributes,
+  BrowserAnnotationRect,
+  BrowserAnnotationUnavailableReason,
+  BrowserAnnotator,
+  BrowserElementAnnotation,
+  FormattedElementAnnotation,
+} from './browser/annotate.ts'
+export type { BrowserAnnotationInserter, BrowserControllerState, BrowserInjected, BrowserMountRequest } from './browser/BrowserController.ts'
 export type { BrowserFrame, BrowserFrameState, BrowserLoadError, BrowserSandboxControl } from './browser/BrowserFrame.ts'
 export type { BrowserPage, BrowserPageFactory, BrowserPageOptions } from './browser/BrowserPage.ts'
 export type { BrowserPresentation } from './view/BrowserPresentation.ts'
@@ -72,6 +82,19 @@ export function apply(ctx: Context): void {
   const desktop = carrier?.protocolVersion === 1 ? carrier.browser : undefined
   ctx.effect(() => ctx.locale.register(namespace, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar-browser.copy')
   ctx.effect(() => ctx.sidebarRightTabs.register({ ...browserDefinition(t), keepMounted: desktop !== undefined }), 'ui-sidebar-browser.type')
+  const insertAnnotationFor = (sessionId: BrowserBodyProps['sessionId']): BrowserAnnotationInserter =>
+    (text: string, summary: QuoteSummary): boolean => {
+      const sessions = ctx.get('sessions') as { scope?(id: string): Context | undefined } | undefined
+      const conversation = ctx.get('conversation') as {
+        readonly input?: { for?(actx: Context): { insertQuote?(quote: string, meta?: QuoteSummary): boolean; focus?(): void } }
+      } | undefined
+      const actx = sessions?.scope?.(sessionId)
+      if (actx === undefined || conversation?.input?.for === undefined) return false
+      const input = conversation.input.for(actx)
+      const inserted = input.insertQuote?.(text, summary) ?? false
+      if (inserted) input.focus?.()
+      return inserted
+    }
   const installFrames = (scope: Context, factory: (sessionId: BrowserBodyProps['sessionId']) => BrowserPageFactory): void => {
     const controllers = new Map<BrowserBodyProps['sessionId'], BrowserInjected>()
     scope.effect(() => async () => {
@@ -88,7 +111,8 @@ export function apply(ctx: Context): void {
           return existing
         }
         const controller = createBrowserControllers(actions, factory(sessionId), tabId =>
-          openTabs.getSnapshot().some(tab => tab.sessionId === sessionId && tab.tabId === tabId))
+          openTabs.getSnapshot().some(tab => tab.sessionId === sessionId && tab.tabId === tabId),
+        insertAnnotationFor(sessionId))
         controllers.set(sessionId, controller)
         return controller
       },
@@ -97,7 +121,21 @@ export function apply(ctx: Context): void {
   if (desktop === undefined) installFrames(ctx, () => createIframePage)
   else ctx.inject(['workspaces'], (scope) => {
     installFrames(scope, sessionId => options => createElectronPage(options, desktop,
-      signal => browserWorkspace(scope.workspaces.list, sessionId, signal)))
+      signal => browserWorkspace(scope.workspaces.list, sessionId, signal), sessionId))
+    const onAgentOpen = desktop.onAgentOpen?.bind(desktop)
+    if (onAgentOpen !== undefined) {
+      scope.effect(() => onAgentOpen((request) => {
+        const mounted = scope.sidebarRight.mounted.getSnapshot()
+        const targetSession = (request.sessionId as BrowserBodyProps['sessionId'] | undefined) ?? mounted
+        if (targetSession === undefined) return
+        const hasBrowserFor = (id: BrowserBodyProps['sessionId']): boolean =>
+          scope.sidebarRight.openTabs.getSnapshot().some(tab => tab.sessionId === id && tab.kind === BROWSER_ID)
+        scope.sidebarRight.openTabIn(targetSession, 'browser', { params: { url: request.url } })
+        if (!hasBrowserFor(targetSession) && mounted !== undefined && mounted !== targetSession) {
+          scope.sidebarRight.openTabIn(mounted, 'browser', { params: { url: request.url } })
+        }
+      }), 'ui-sidebar-browser.agent-open')
+    }
   })
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab.title', key: BROWSER_ID, store,

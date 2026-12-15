@@ -7,15 +7,25 @@ import { DESKTOP_IPC } from './ipc.ts'
 interface GuestLease {
   readonly owner: WebContents
   readonly partition: string
+  readonly sessionId?: string
   attached: boolean
+  attachedAt: number
   guest?: WebContents
   releaseInput?: () => void
+}
+
+/** One active attached Sidebar Browser guest resolved by session or fallback recency. */
+export interface ActiveBrowserGuest {
+  readonly lease: DesktopBrowserLeaseId
+  readonly sessionId?: string
+  readonly guest: WebContents
 }
 
 /** Owns workspace storage partitions independently from individual tab guests. */
 export class DesktopBrowserGuests {
   private readonly partitions = new Map<string, string>()
   private readonly leases = new Map<DesktopBrowserLeaseId, GuestLease>()
+  private readonly attachWaiters = new Set<{ sessionId?: string; resolve: (active: ActiveBrowserGuest) => void }>()
 
   /** @param hostUrl - current authenticated DSH Host, which guests cannot request. */
   constructor(private readonly hostUrl: () => string | undefined) {}
@@ -24,12 +34,15 @@ export class DesktopBrowserGuests {
    * Reserve one guest in a workspace's process-lifetime partition.
    * @param owner - authenticated primary application WebContents.
    * @param workspace - workspace identity received over IPC.
+   * @param sessionId - optional owning conversation session identity.
    * @returns opaque lease and the partition approved for it.
    */
-  acquire(owner: WebContents, workspace: unknown): DesktopBrowserReservation {
+  acquire(owner: WebContents, workspace: unknown, sessionId?: unknown): DesktopBrowserReservation {
     if (typeof workspace !== 'string' || workspace.length === 0 || workspace.length > 4096) {
       throw new Error('desktop browser: a workspace storage identity is required')
     }
+    const resolvedSessionId = typeof sessionId === 'string' && sessionId.length > 0 && sessionId.length <= 256
+      ? sessionId : undefined
     let partition = this.partitions.get(workspace)
     if (partition === undefined) {
       partition = `dsh-sidebar-browser-${randomUUID()}`
@@ -37,8 +50,98 @@ export class DesktopBrowserGuests {
       this.partitions.set(workspace, partition)
     }
     const lease = randomUUID() as DesktopBrowserLeaseId
-    this.leases.set(lease, { owner, partition, attached: false })
+    this.leases.set(lease, {
+      owner,
+      partition,
+      ...resolvedSessionId === undefined ? {} : { sessionId: resolvedSessionId },
+      attached: false,
+      attachedAt: 0,
+    })
     return { lease, partition }
+  }
+
+  /**
+   * Look up the most recently attached live guest for a session, falling back to any live guest.
+   * @param sessionId - optional conversation session identity.
+   * @returns the active guest entry, or undefined when no Sidebar Browser tab is open.
+   */
+  activeGuest(sessionId?: string): ActiveBrowserGuest | undefined {
+    let sessionMatch: { lease: DesktopBrowserLeaseId; entry: GuestLease } | undefined
+    let anyMatch: { lease: DesktopBrowserLeaseId; entry: GuestLease } | undefined
+    for (const [lease, entry] of this.leases) {
+      if (entry.guest === undefined || entry.guest.isDestroyed()) continue
+      if (sessionId !== undefined && entry.sessionId === sessionId) {
+        if (sessionMatch === undefined || entry.attachedAt >= sessionMatch.entry.attachedAt) {
+          sessionMatch = { lease, entry }
+        }
+      }
+      if (anyMatch === undefined || entry.attachedAt >= anyMatch.entry.attachedAt) {
+        anyMatch = { lease, entry }
+      }
+    }
+    const picked = sessionMatch ?? anyMatch
+    if (picked === undefined || picked.entry.guest === undefined) return undefined
+    return {
+      lease: picked.lease,
+      ...picked.entry.sessionId === undefined ? {} : { sessionId: picked.entry.sessionId },
+      guest: picked.entry.guest,
+    }
+  }
+
+  /**
+   * List live attached guests, optionally narrowed to one session.
+   * @param sessionId - optional conversation session filter.
+   * @returns active guests sorted from newest to oldest.
+   */
+  listGuests(sessionId?: string): ActiveBrowserGuest[] {
+    const rows: { attachedAt: number; item: ActiveBrowserGuest }[] = []
+    for (const [lease, entry] of this.leases) {
+      if (entry.guest === undefined || entry.guest.isDestroyed()) continue
+      if (sessionId !== undefined && entry.sessionId !== undefined && entry.sessionId !== sessionId) continue
+      rows.push({
+        attachedAt: entry.attachedAt,
+        item: {
+          lease,
+          ...entry.sessionId === undefined ? {} : { sessionId: entry.sessionId },
+          guest: entry.guest,
+        },
+      })
+    }
+    return rows.sort((a, b) => b.attachedAt - a.attachedAt).map(row => row.item)
+  }
+
+  /**
+   * Wait for the next guest attachment matching `sessionId` (or any guest when omitted).
+   * @param sessionId - optional conversation session filter.
+   * @param timeoutMs - maximum wait duration in milliseconds.
+   * @returns the newly attached guest, or rejects on timeout.
+   */
+  waitForGuest(sessionId: string | undefined, timeoutMs: number): Promise<ActiveBrowserGuest> {
+    return new Promise((resolve, reject) => {
+      const waiter = {
+        ...sessionId === undefined ? {} : { sessionId },
+        resolve: (active: ActiveBrowserGuest) => {
+          clearTimeout(timer)
+          this.attachWaiters.delete(waiter)
+          resolve(active)
+        },
+      }
+      const timer = setTimeout(() => {
+        this.attachWaiters.delete(waiter)
+        reject(new Error('Timed out waiting for the built-in Sidebar Browser tab to open'))
+      }, timeoutMs)
+      timer.unref()
+      this.attachWaiters.add(waiter)
+    })
+  }
+
+  /**
+   * Verify whether a URL is permitted by the Sidebar Browser guest navigation policy.
+   * @param value - target URL string.
+   * @returns true for non-credential HTTP(S) URLs outside the authenticated DSH Host.
+   */
+  isAllowedUrl(value: string): boolean {
+    return this.allowedNavigation(value)
   }
 
   /**
@@ -56,6 +159,7 @@ export class DesktopBrowserGuests {
     this.leases.delete(key)
     const guest = lease.guest
     if (guest !== undefined && !guest.isDestroyed()) {
+      try { if (guest.debugger.isAttached()) guest.debugger.detach() } catch (_detachError) { /* Guest is closing. */ }
       const destroyed = new Promise<void>((resolve) => { guest.once('destroyed', resolve) })
       guest.close({ waitForBeforeUnload: false })
       await destroyed
@@ -104,9 +208,24 @@ export class DesktopBrowserGuests {
           return
         }
         lease.guest = guest
+        lease.attachedAt = Date.now()
         attachedLease = id
         lease.releaseInput = attachInput(guest, id)
-        guest.once('destroyed', () => { lease.releaseInput?.(); this.leases.delete(id) })
+        const active: ActiveBrowserGuest = {
+          lease: id,
+          ...lease.sessionId === undefined ? {} : { sessionId: lease.sessionId },
+          guest,
+        }
+        for (const waiter of [...this.attachWaiters]) {
+          if (waiter.sessionId === undefined || lease.sessionId === undefined || waiter.sessionId === lease.sessionId) {
+            waiter.resolve(active)
+          }
+        }
+        guest.once('destroyed', () => {
+          try { if (guest.debugger.isAttached()) guest.debugger.detach() } catch (_detachError) { /* Already torn down. */ }
+          lease.releaseInput?.()
+          this.leases.delete(id)
+        })
       })
       guest.setWindowOpenHandler(({ url, postBody }) => {
         const lease = attachedLease === undefined ? undefined : this.leases.get(attachedLease)

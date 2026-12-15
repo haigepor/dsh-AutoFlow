@@ -16,12 +16,24 @@ export interface DesktopBrowserOpenRequest {
   readonly url: string
 }
 
+/** Main-issued request asking the renderer to open or reveal a session's Sidebar Browser tab. */
+export interface DesktopBrowserAgentOpenRequest {
+  readonly sessionId?: string
+  readonly url: string
+  readonly newTab?: boolean
+}
+
 /** Origin-scoped operations; no Electron objects or arbitrary IPC cross this interface. */
 export interface DesktopBrowserBridge {
-  /** @param workspace - resolved storage account. @returns one approved guest reservation. */
-  acquire(workspace: string): Promise<DesktopBrowserReservation>
+  /** @param workspace - resolved storage account.
+   * @param sessionId - optional owning conversation session.
+   * @returns one approved guest reservation.
+   */
+  acquire(workspace: string, sessionId?: string): Promise<DesktopBrowserReservation>
   /** @param lease - the caller's reservation. @returns after its guest has been destroyed. */
   release(lease: DesktopBrowserLeaseId): Promise<void>
   /** @param lease - originating guest. @param listener - approved URL consumer. @returns unsubscribe callback. */
   onOpenRequested(lease: DesktopBrowserLeaseId, listener: (url: string) => void): () => void
+  /** Subscribe to agent-initiated requests to open a Sidebar Browser tab in the active session. */
+  onAgentOpen?(listener: (request: DesktopBrowserAgentOpenRequest) => void): () => void
 }
