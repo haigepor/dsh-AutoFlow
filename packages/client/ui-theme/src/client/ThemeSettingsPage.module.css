@@ -211,6 +211,14 @@
   background: var(--preview-accent);
 }
 
+.palettePreview[data-preview-palette='codex'],
+.paletteDot[data-preview-palette='codex'] {
+  --preview-canvas: var(--dsw-alias-theme-preview-codex-canvas);
+  --preview-sidebar: var(--dsw-alias-theme-preview-codex-sidebar);
+  --preview-panel: var(--dsw-alias-theme-preview-codex-panel);
+  --preview-accent: var(--dsw-alias-theme-preview-codex-accent);
+}
+
 .palettePreview[data-preview-palette='official'],
 .paletteDot[data-preview-palette='official'] {
   --preview-canvas: var(--dsw-alias-theme-preview-blue-canvas);
@@ -227,16 +235,13 @@
   --preview-accent: var(--dsw-alias-theme-preview-iris-accent);
 }
 
-/* 每项独立预览字体；系统默认不能继承当前选中的界面字体。 */
-.fontSample[data-font='system'] {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+/* 每项独立预览字体，不继承当前选中的界面字体。 */
+.fontSample[data-font='misans'] {
+  font-family: 'MiSans', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
-.fontSample[data-font='source-sans-3'] { font-family: 'Source Sans 3', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
-.fontSample[data-font='ibm-plex-serif'] { font-family: 'IBM Plex Serif', 'Songti SC', 'SimSun', serif; }
-.fontSample[data-font='jetbrains-mono'] { font-family: 'JetBrains Mono', 'PingFang SC', 'Microsoft YaHei', monospace; }
-.fontSample[data-font='ibm-plex-sans-condensed'] { font-family: 'IBM Plex Sans Condensed', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
-.fontSample[data-font='inter'] { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
-.fontSample[data-font='noto-sans-sc'] { font-family: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+.fontSample[data-font='microsoft-yahei'] {
+  font-family: 'Microsoft YaHei', 'Microsoft YaHei UI', 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
 
 /* A running-indicator choice shows its own live sample before the name. */
 .loaderOption {

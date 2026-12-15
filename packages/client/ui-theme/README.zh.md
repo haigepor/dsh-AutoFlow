@@ -96,7 +96,7 @@ Web 与 Desktop 默认使用蓝灰（`themeSet: official`），未明确选择�
 
 `brand-font.css` 导出本地 Montserrat Light、Regular 和 Medium 字体（正体、字重 300、400 和 500），`lib/styles/` 同时提供 `montserrat-light.woff2`、`montserrat-regular.woff2`、`montserrat-medium.woff2` 及其 SIL Open Font License。Desktop 将同一份样式表、字体和许可证打包，用于欢迎页品牌文字的离线显示；界面字体选项不改变品牌文字。
 
-`appearance-font.css` 按选择加载本地字体，并为中文回退到系统字体。Source Sans 3、IBM Plex Serif、JetBrains Mono 和 IBM Plex Sans Condensed 固定下载自 Google Fonts 提交 `23e54b51ddffbc7713c583748e3bd86f62b1fa4a`，其 OFL 许可证与资源一同打入 `lib/styles/`。Inter 与思源黑体仅用于读取旧的保存设置。系统默认选项无需下载 Web 字体。
+`appearance-font.css` 默认加载官方未修改的小米澎湃OS MiSans WOFF2 字体（字重 400、500、600–700）并随包附带 `MiSans-License.txt` 许可说明，同时保留 JetBrains Mono（`JetBrainsMono-OFL.txt`）供代码默认字体栈兜底。微软雅黑直接走系统字体栈，不打包受版权限制的字体文件；已下线的旧界面字体标识仍被配置 schema 兼容，并回退显示为 MiSans。
 
 `corner-shape.css` 平滑所有圆角：在 `@supports (corner-shape: superellipse(1.5))` 内定义 `--dsw-corner-shape`，并通过通配选择器应用到所有元素及其 `::before`/`::after`，因此不支持 `corner-shape` 的引擎保持普通圆弧。正圆形状——`border-radius: 50%` 的圆与胶囊半径——因超级椭圆会使其变形，须在所属组件样式表中把 `corner-shape: round` 与半径声明配对；corner-shape 样式表 spec 跨全部包样式表强制这一配对。
 

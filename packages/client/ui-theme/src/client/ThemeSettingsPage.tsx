@@ -38,9 +38,8 @@ export type ThemeSettingsPageProps = PropsRuntime<'settings.section'>
   & PropsLocale<'settings.theme'> & ThemeSettingsPageInjected
 
 const MODES: readonly ThemePreference[] = ['system', 'light', 'dark']
-const THEME_SETS: readonly ThemeSet[] = ['official', 'current']
-const FONTS: readonly FontFamily[] = ['system', 'source-sans-3', 'ibm-plex-serif', 'jetbrains-mono', 'ibm-plex-sans-condensed']
-const LEGACY_FONTS: readonly FontFamily[] = ['inter', 'noto-sans-sc']
+const THEME_SETS: readonly ThemeSet[] = ['codex', 'official']
+const FONTS: readonly FontFamily[] = ['misans', 'microsoft-yahei']
 const RADII = ['0', '0.25', '0.5', '0.75', '1'] as const satisfies readonly CornerPreset[]
 
 function AppearanceRow<Value extends string | number>({ id, title, description, label, selected, options, onSelect }: {
@@ -98,8 +97,8 @@ export function ThemeSettingsPage({
   setRoleFontSize, setRoleFontFamily, useDocumentPortal, useDocumentViewport, useTheme, setSessionLoader,
 }: ThemeSettingsPageProps) {
   const state = useStore(snapshot => snapshot)
-  // 旧字体只在仍被使用时展示；浏览页面不会改写已有偏好。
-  const fonts = FONTS.includes(state.fontFamily) ? FONTS : [...FONTS, ...LEGACY_FONTS.filter(font => font === state.fontFamily)]
+  const selectedThemeSet: ThemeSet = state.themeSet === 'official' ? 'official' : 'codex'
+  const selectedFont = FONTS.includes(state.fontFamily) ? state.fontFamily : 'misans'
   const radius = state.corners === 'compact' ? '0.25' : state.corners === 'standard' ? '0.75'
     : state.corners === 'soft' ? '1' : state.corners
 
@@ -134,7 +133,7 @@ export function ThemeSettingsPage({
         </div>
         <div className={`${css.modeCards} ${css.paletteCards}`} role="group" aria-labelledby="appearance-palette-heading">
           {THEME_SETS.map(themeSet => <button key={themeSet} type="button" className={`${css.modeCard} ${css.paletteCard}`}
-            aria-pressed={state.themeSet === themeSet && !state.legacyAccent} onClick={() => { setThemeSet(themeSet) }}>
+            aria-pressed={selectedThemeSet === themeSet && !state.legacyAccent} onClick={() => { setThemeSet(themeSet) }}>
             <span className={css.paletteFrame}><PalettePreview palette={themeSet} /></span>
             <span className={css.paletteMeta}>
               <span className={css.paletteDot} data-preview-palette={themeSet} aria-hidden="true" />
@@ -144,9 +143,9 @@ export function ThemeSettingsPage({
         </div>
       </section>
       <AppearanceRow id="appearance-font-heading" title={t('preset.fontHeading')} description={t('font.description')}
-        label={<span className={css.fontSample} data-font={state.fontFamily}>{t(`preset.font.${state.fontFamily}.label`)}</span>}
-        selected={state.fontFamily}
-        options={fonts.map(value => ({ value,
+        label={<span className={css.fontSample} data-font={selectedFont}>{t(`preset.font.${selectedFont}.label`)}</span>}
+        selected={selectedFont}
+        options={FONTS.map(value => ({ value,
           label: <span className={css.fontSample} data-font={value}>{t(`preset.font.${value}.label`)}</span>,
         }))} onSelect={setFontFamily} />
       <FontSettingsGroup useDocumentPortal={useDocumentPortal} useDocumentViewport={useDocumentViewport}

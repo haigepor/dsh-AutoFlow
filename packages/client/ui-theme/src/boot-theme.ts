@@ -17,8 +17,9 @@ import {
 } from './theme-settings.ts'
 
 const BACKGROUNDS = {
+  codex: { light: '#FFFFFF', dark: '#181818' },
   official: { light: '#FFFFFF', dark: '#151517' },
-  current: { light: '#FAF9F7', dark: '#1B1B1A' },
+  current: { light: '#FFFFFF', dark: '#181818' },
 } as const
 
 /** CSS that colors the document canvas before any script executes. */

@@ -11,7 +11,7 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-theme/client'
 import { ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
 
-const VISUAL = { codeFontSize: 11, terminalFontSize: 13, textFontFamily: '', codeFontFamily: '', terminalFontFamily: '', accent: 'iris', themeSet: 'official', glideDuration: 220, fontFamily: 'system', corners: 'standard', sessionLoader: 'orbit' } as const
+const VISUAL = { codeFontSize: 11, terminalFontSize: 13, textFontFamily: '', codeFontFamily: '', terminalFontFamily: '', accent: 'iris', themeSet: 'official', glideDuration: 220, fontFamily: 'misans', corners: 'standard', sessionLoader: 'orbit' } as const
 
 const make = (host = stubConfigForm<ThemeSettings>()): {
   ctx: Context
@@ -213,11 +213,11 @@ describe('ThemeRuntime', () => {
 
   it('keeps font and corners through a stale Host snapshot while their writes are pending', () => {
     const { theme, host } = make()
-    theme.setFontFamily('jetbrains-mono')
+    theme.setFontFamily('microsoft-yahei')
     theme.setCorners('1')
     theme.setSessionLoader('drive')
     host.publish({ status: 'ready', value: { ...VISUAL, preference: 'system', fontSize: 14 }, revision: 1, writable: true })
-    expect(theme.getTheme()).toMatchObject({ fontFamily: 'jetbrains-mono', corners: '1', sessionLoader: 'drive' })
+    expect(theme.getTheme()).toMatchObject({ fontFamily: 'microsoft-yahei', corners: '1', sessionLoader: 'drive' })
   })
 
   it('persists the selected menu glide duration', () => {
@@ -254,13 +254,13 @@ describe('ThemeRuntime', () => {
     const { theme, host } = make()
     theme.setTheme('dark')
     theme.setThemeSet('current')
-    theme.setFontFamily('jetbrains-mono')
+    theme.setFontFamily('microsoft-yahei')
     theme.setCorners('1')
     theme.setGlideDuration(400)
     theme.setSessionLoader('ring')
     theme.resetAppearance()
     expect(theme.getTheme()).toMatchObject({
-      preference: 'system', themeSet: 'official', fontFamily: 'system', corners: 'standard', glideDuration: 220, sessionLoader: 'orbit',
+      preference: 'system', themeSet: 'codex', fontFamily: 'misans', corners: 'standard', glideDuration: 220, sessionLoader: 'orbit',
     })
     expect(host.mutate).toHaveBeenCalledOnce()
   })

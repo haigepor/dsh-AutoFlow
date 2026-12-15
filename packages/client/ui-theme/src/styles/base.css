@@ -4,7 +4,7 @@
  * font stack deliberately omits a bare `monospace` tail (Windows CJK falls
  * back to SimSun otherwise). */
 :root {
-  --dsh-font-family-text-default: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+  --dsh-font-family-text-default: 'MiSans', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
   --dsw-font-family: var(--dsh-font-family-text-default);
   --dsw-font-family-brand: 'Montserrat', var(--dsh-font-family-text-default);
@@ -30,14 +30,18 @@
  * falls back to the built-in stack itself; the repeated families are inert. */
 body {
   /* 预览同时展示两套配色，不能随当前激活的调色板一起重绑定。 */
+  --dsw-alias-theme-preview-codex-canvas: #FFFFFF;
+  --dsw-alias-theme-preview-codex-sidebar: #F9F9F9;
+  --dsw-alias-theme-preview-codex-panel: #F4F4F4;
+  --dsw-alias-theme-preview-codex-accent: #2B7FFF;
   --dsw-alias-theme-preview-blue-canvas: #FFFFFF;
   --dsw-alias-theme-preview-blue-sidebar: #F5F6F7;
   --dsw-alias-theme-preview-blue-panel: #F5F6F7;
   --dsw-alias-theme-preview-blue-accent: #4176E6;
   --dsw-alias-theme-preview-iris-canvas: #FFFFFF;
-  --dsw-alias-theme-preview-iris-sidebar: #F1F0ED;
-  --dsw-alias-theme-preview-iris-panel: #F1F0ED;
-  --dsw-alias-theme-preview-iris-accent: #62619E;
+  --dsw-alias-theme-preview-iris-sidebar: #F9F9F9;
+  --dsw-alias-theme-preview-iris-panel: #F4F4F4;
+  --dsw-alias-theme-preview-iris-accent: #2B7FFF;
   --dsw-font-family: var(--dsh-font-family-text, var(--dsh-font-family-preset, var(--dsh-font-family-text-default))), var(--dsh-font-family-text-default);
   --ds-font-family-code: var(--dsh-font-family-code, var(--dsh-font-family-code-default)), var(--dsh-font-family-code-default);
   --dsw-alias-settings-card-fill: var(--dsw-alias-bg-layer-2);
@@ -58,12 +62,16 @@ body {
 }
 
 body[data-ds-dark-theme] {
+  --dsw-alias-theme-preview-codex-canvas: #181818;
+  --dsw-alias-theme-preview-codex-sidebar: #232323;
+  --dsw-alias-theme-preview-codex-panel: #2C2C2C;
+  --dsw-alias-theme-preview-codex-accent: #60A5FA;
   --dsw-alias-theme-preview-blue-canvas: #151517;
   --dsw-alias-theme-preview-blue-sidebar: #1B1B1C;
   --dsw-alias-theme-preview-blue-panel: #353638;
   --dsw-alias-theme-preview-blue-accent: #7AAAFF;
-  --dsw-alias-theme-preview-iris-canvas: #20201E;
-  --dsw-alias-theme-preview-iris-sidebar: #161615;
-  --dsw-alias-theme-preview-iris-panel: #272725;
-  --dsw-alias-theme-preview-iris-accent: #BCBCE8;
+  --dsw-alias-theme-preview-iris-canvas: #181818;
+  --dsw-alias-theme-preview-iris-sidebar: #232323;
+  --dsw-alias-theme-preview-iris-panel: #2C2C2C;
+  --dsw-alias-theme-preview-iris-accent: #60A5FA;
 }

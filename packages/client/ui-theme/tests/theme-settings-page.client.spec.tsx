@@ -14,7 +14,7 @@ function mountPage(overrides: Partial<ThemePageState> = {}) {
   const store = createThemePageStore().create()
   store.actions.sync({ ...store.getSnapshot(),
     preference: 'dark', accent: 'iris', themeSet: 'official', legacyAccent: false,
-    glideDuration: 220, fontFamily: 'system', corners: '0.75', sessionLoader: 'orbit', fontSize: 14, revision: 1, ...overrides,
+    glideDuration: 220, fontFamily: 'misans', corners: '0.75', sessionLoader: 'orbit', fontSize: 14, revision: 1, ...overrides,
   })
   const writes = {
     setRoleFontSize: vi.fn(), setRoleFontFamily: vi.fn(), setTheme: vi.fn(), setAccent: vi.fn(),
@@ -39,13 +39,13 @@ it('switches modes and palettes directly from cards and persists the remaining m
     expect(writes.setTheme).toHaveBeenLastCalledWith(value)
     expect(screen.queryByRole('menu')).toBeNull()
   }
-  for (const [label, value] of [['Blue Gray', 'official'], ['Iris', 'current']] as const) {
+  for (const [label, value] of [['Codex day & night', 'codex'], ['Blue Gray', 'official']] as const) {
     fireEvent.click(screen.getByRole('button', { name: label }))
     expect(writes.setThemeSet).toHaveBeenLastCalledWith(value)
     expect(screen.queryByRole('menu')).toBeNull()
   }
   const selections = [
-    ['Font', 'IBM Plex Serif', writes.setFontFamily, 'ibm-plex-serif'],
+    ['Font', 'Microsoft YaHei', writes.setFontFamily, 'microsoft-yahei'],
     ['Corner radius', '0.5 rem', writes.setCorners, '0.5'],
     ['Menu motion speed', 'Slow (400 ms)', writes.setGlideDuration, 400],
     ['Session loading indicator', 'Dots', writes.setSessionLoader, 'dots'],
@@ -62,17 +62,17 @@ it('switches modes and palettes directly from cards and persists the remaining m
   expect(writes.resetAppearance).toHaveBeenCalledOnce()
 })
 
-it.each(['inter', 'noto-sans-sc'] as const)('keeps a saved %s font available without writing preferences on mount', (fontFamily) => {
+it.each(['system', 'inter', 'noto-sans-sc'] as const)('maps a saved retired %s font to MiSans without writing preferences on mount', (fontFamily) => {
   const { writes } = mountPage({ fontFamily, legacyAccent: true, corners: 'compact' })
   expect(screen.getByText('Custom palette')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Codex day & night' }).getAttribute('aria-pressed')).toBe('false')
   expect(screen.getByRole('button', { name: 'Blue Gray' }).getAttribute('aria-pressed')).toBe('false')
-  expect(screen.getByRole('button', { name: 'Iris' }).getAttribute('aria-pressed')).toBe('false')
   expect(screen.getByRole('button', { name: 'Corner radius' }).textContent).toBe('0.25 rem')
   const fontButton = screen.getByRole('button', { name: 'Font' })
-  expect(fontButton.textContent).toBe(en[`preset.font.${fontFamily}.label`])
+  expect(fontButton.textContent).toBe('MiSans')
   for (const write of Object.values(writes)) expect(write).not.toHaveBeenCalled()
   fireEvent.click(fontButton)
-  expect(screen.getByRole('menuitem', { name: en[`preset.font.${fontFamily}.label`] })).toBeTruthy()
+  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['MiSans', 'Microsoft YaHei'])
   fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
   expect(fontButton.getAttribute('aria-expanded')).toBe('false')
   expect(writes.setFontFamily).not.toHaveBeenCalled()

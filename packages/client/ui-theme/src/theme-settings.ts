@@ -16,12 +16,12 @@ export const FONT_SIZE_FIELD = 'fontSize'
 
 /** Built-in accent palettes, font families, and corner scales. */
 export const ACCENT_PRESETS = ['iris', 'ocean', 'forest', 'coral'] as const
-/** Complete built-in color palettes. */
-export const THEME_SETS = ['official', 'current'] as const
+/** Complete built-in color palettes; `current` remains accepted and maps to `codex`. */
+export const THEME_SETS = ['codex', 'official', 'current'] as const
 /** Menu glide durations in milliseconds. */
 export const GLIDE_DURATIONS = [80, 140, 220, 300, 400] as const
-/** Interface font choices backed by the system stack and local font files. */
-export const FONT_FAMILIES = ['system', 'source-sans-3', 'ibm-plex-serif', 'jetbrains-mono', 'ibm-plex-sans-condensed', 'inter', 'noto-sans-sc'] as const
+/** Interface font choices; retired identifiers remain accepted by settings schema and map to the default. */
+export const FONT_FAMILIES = ['misans', 'microsoft-yahei', 'system', 'source-sans-3', 'ibm-plex-serif', 'jetbrains-mono', 'ibm-plex-sans-condensed', 'inter', 'noto-sans-sc'] as const
 /** Scales for the shared radius tokens. */
 export const CORNER_PRESETS = ['0', '0.25', '0.5', '0.75', '1', 'compact', 'standard', 'soft'] as const
 /** Running-indicator treatments available to the Session sidebar. */
@@ -43,11 +43,11 @@ export type SessionLoaderStyle = typeof SESSION_LOADER_STYLES[number]
 /** Default accent palette. */
 export const DEFAULT_ACCENT: AccentPreset = 'iris'
 /** Default palette for a new installation. */
-export const DEFAULT_THEME_SET: ThemeSet = 'official'
+export const DEFAULT_THEME_SET: ThemeSet = 'codex'
 /** Default menu glide duration. */
 export const DEFAULT_GLIDE_DURATION: GlideDuration = 220
 /** Default interface family. */
-export const DEFAULT_FONT_FAMILY: FontFamily = 'system'
+export const DEFAULT_FONT_FAMILY: FontFamily = 'misans'
 /** Default shared corner scale. */
 export const DEFAULT_CORNER_PRESET: CornerPreset = 'standard'
 /** Default running indicator: the pixel grid's perimeter comet. */

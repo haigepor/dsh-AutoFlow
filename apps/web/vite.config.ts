@@ -40,7 +40,7 @@ function brandFontLicense(): Plugin {
         fileName: 'assets/fonts/Montserrat-OFL.txt',
         source: await readFile(src('../../packages/client/ui-theme/src/styles/Montserrat-OFL.txt')),
       })
-      for (const name of ['Inter-OFL.txt', 'NotoSansSC-OFL.txt']) {
+      for (const name of ['MiSans-License.txt', 'JetBrainsMono-OFL.txt']) {
         this.emitFile({
           type: 'asset', fileName: `assets/fonts/${name}`,
           source: await readFile(src(`../../packages/client/ui-theme/src/styles/${name}`)),

@@ -6,7 +6,7 @@ describe('createThemePageStore', () => {
   it('starts with the schema defaults', () => {
     const store = createThemePageStore().create()
     expect(store.getSnapshot()).toEqual({
-      preference: 'system', accent: 'iris', themeSet: 'official', legacyAccent: false, glideDuration: 220, fontFamily: 'system',
+      preference: 'system', accent: 'iris', themeSet: 'codex', legacyAccent: false, glideDuration: 220, fontFamily: 'misans',
       corners: 'standard', sessionLoader: 'orbit', fontSize: 14, revision: -1, fontSizes: { text: 14, code: 11, terminal: 13 }, fontFamilies: { text: '', code: '', terminal: '' },
     })
   })
