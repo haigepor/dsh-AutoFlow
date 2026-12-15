@@ -22,9 +22,9 @@ import { MediaError } from '../media/index.ts'
 import { bindWallpaperDecisionEvidence, executeWallpaperDecision, wallpaperDecisionApproved, wallpaperDecisionReplan } from './wallpaper-decision.ts'
 import { wallpaperDecisionSettingsSchema } from '../shared/wallpaper-decision.ts'
 import { wallpaperCanvasReviewPromptV4 } from '../shared/wallpaper-edit-prompts.ts'
-import { wallpaperSourceRiskPrompt, resolveWallpaperProcessing, wallpaperExpansionReview, wallpaperPracticalAcceptance, wallpaperProcessingSchema, wallpaperRepairPolicySchema, wallpaperGenerativeRepair, wallpaperRepairInstructions, wallpaperReviewNeedsSubjectEdit, wallpaperUsesLocalSourceExtrema } from '../shared/wallpaper-policy.ts'
+import { wallpaperSourceRiskPrompt, resolveWallpaperProcessing, wallpaperDailyAcceptance, wallpaperExpansionReview, wallpaperPracticalAcceptance, wallpaperProcessingSchema, wallpaperRepairPolicySchema, wallpaperGenerativeRepair, wallpaperRepairInstructions, wallpaperReviewNeedsSubjectEdit, wallpaperUsesLocalSourceExtrema } from '../shared/wallpaper-policy.ts'
 import { wallpaperPromptPreparationPolicySchema, wallpaperGenerationBriefOutputSchema, wallpaperGenerationBriefPrompt } from '../shared/wallpaper-generation-brief.ts'
-import { wallpaperPlanDetailPrompt } from '../shared/wallpaper-prompts.ts'
+import { dailyWallpaperPrompts, wallpaperPlanDetailPrompt } from '../shared/wallpaper-prompts.ts'
 import { wallpaperPlanningSourceSchema } from '../shared/direct-crop.ts'
 import { requiresSourcingReview } from './direct-crop.ts'
 import { sourcingNotesSchema, type SourcingNotes } from '../shared/sourcing.ts'
@@ -83,7 +83,7 @@ import { applyWallpaperSourceEdges, applyWallpaperSourceOutline, wallpaperSource
 import { wallpaperCalibrationReusableEndpoints, wallpaperFramingConfirmedKeepContacts, wallpaperFramingReusableSourceEndpoints, wallpaperReusableSourceEdgeEvidence, wallpaperConfirmedSourceSides, wallpaperReusableSourceEndpoints, wallpaperReusableSourceSideEvidence, type WallpaperConfirmedSourceSide, type WallpaperSourceEdgeEvidenceSource } from './wallpaper-source-evidence-reuse.ts'
 import { wallpaperSupportingStructureHold } from './wallpaper-supporting-structure.ts'
 import { wallpaperPracticalReviewOutputSchema, wallpaperPracticalReviewSchema, wallpaperRequiresFoliage, type WallpaperPracticalReview } from '../shared/wallpaper-practical.ts'
-import { wallpaperProtectedBounds, fitWallpaperPlacement, wallpaperLayoutRegions, wallpaperObjectProtectionRegions, wallpaperModelPlan, wallpaperLayoutCoordinates, wallpaperPositionedLayout, wallpaperSourceContinuationContext, wallpaperSourceContinuationReviewRegions, wallpaperSourceFrameContacts, type WallpaperSourceLayout } from '../shared/wallpaper-geometry.ts'
+import { fitDailyWallpaperPlacement, wallpaperProtectedBounds, fitWallpaperPlacement, wallpaperLayoutRegions, wallpaperObjectProtectionRegions, wallpaperModelPlan, wallpaperLayoutCoordinates, wallpaperPositionedLayout, wallpaperSourceContinuationContext, wallpaperSourceContinuationReviewRegions, wallpaperSourceFrameContacts, type WallpaperSourceLayout } from '../shared/wallpaper-geometry.ts'
 
 /** Existing native capabilities and domain storage are the only dispatch and persistence owners. */
 export interface WallpaperDependencies {
@@ -797,10 +797,11 @@ export class WallpaperWorkflows {
       }
     }
     applyWallpaperConcurrency(settings); delete settings.clarity; delete settings.backgroundResolution
+    const dailyTask = !!wallpaperDailyAcceptance(settings)
     const reviewWithCurrentRules = input.review || input.recheckAll || input.recompose?.reviewPolicy === 'current'
     if (spec.input.workflow === 'wallpaper-direct-v1') {
-      if (reviewWithCurrentRules) settings.processing = resolveWallpaperProcessing(this.deps.config().wallpaper.processing, this.deps.config().vision.backend, spec.input.workflow === 'wallpaper-direct-v1' ? 'direct-crop-v1' : undefined)
-      if (settings.sourceIntentPolicy?.alignment === 'subject-fill-v1') {
+      if (reviewWithCurrentRules && !dailyTask) settings.processing = resolveWallpaperProcessing(this.deps.config().wallpaper.processing, this.deps.config().vision.backend, spec.input.workflow === 'wallpaper-direct-v1' ? 'direct-crop-v1' : undefined)
+      if (!dailyTask && settings.sourceIntentPolicy?.alignment === 'subject-fill-v1') {
         if (reviewWithCurrentRules && spec.fixed.completeCanvasPolicy === 'provider-canvas-v1' && settings.processing?.acceptance?.version === 'practical-v2') {
           settings.sourceIntentPolicy.wholeSubjectSafety = 'extrema-v3'
           settings.sourceIntentPolicy.boundaryInspection = 'projected-crop-v1'
@@ -1151,13 +1152,13 @@ export class WallpaperWorkflows {
         fixed.prompts = toJson({ ...wallpaperPromptBundleSchema.parse(fixed.prompts), detail: wallpaperPlanDetailPrompt })
       }
     }
-    if (genericContinue && wallpaperGenerativeRepair(settings)) { settings.processing = resolveWallpaperProcessing(this.deps.config().wallpaper.processing, this.deps.config().vision.backend, spec.input.workflow === 'wallpaper-direct-v1' ? 'direct-crop-v1' : undefined); fixed.wallpaper = toJson(settings); fixed.prompts = toJson({ ...(fixed.completeCanvasPolicy === 'provider-canvas-v1' ? currentCanvasPrompts(settings) : sourceFaithfulWallpaperPrompts(settings)), ...((spec.fixed.sourcePipeline === 'preserve-background-v1' || spec.fixed.sourcePipeline === 'preserve-background-v2') ? { plan: wallpaperPromptBundleSchema.parse(spec.fixed.prompts).plan } : {}) }); fixed.promptDigest = contentDigest(fixed.prompts) }
-    if (input.review) fixed.prompts = toJson({ ...wallpaperPromptBundleSchema.parse(spec.fixed.prompts), review: spec.input.workflow === 'wallpaper-direct-v1' ? (fixed.completeCanvasPolicy === 'provider-canvas-v1' ? currentCanvasPrompts(wallpaperSettingsSchema.parse(fixed.wallpaper)) : sourceFaithfulWallpaperPrompts(wallpaperSettingsSchema.parse(fixed.wallpaper))).review : wallpaperPromptBundle().review })
-    if (input.recheckAll) fixed.prompts = toJson({ ...wallpaperPromptBundleSchema.parse(fixed.prompts), review: currentCanvasPrompts(settings).review })
+    if (genericContinue && wallpaperGenerativeRepair(settings) && !dailyTask) { settings.processing = resolveWallpaperProcessing(this.deps.config().wallpaper.processing, this.deps.config().vision.backend, spec.input.workflow === 'wallpaper-direct-v1' ? 'direct-crop-v1' : undefined); fixed.wallpaper = toJson(settings); fixed.prompts = toJson({ ...(fixed.completeCanvasPolicy === 'provider-canvas-v1' ? currentCanvasPrompts(settings) : sourceFaithfulWallpaperPrompts(settings)), ...((spec.fixed.sourcePipeline === 'preserve-background-v1' || spec.fixed.sourcePipeline === 'preserve-background-v2') ? { plan: wallpaperPromptBundleSchema.parse(spec.fixed.prompts).plan } : {}) }); fixed.promptDigest = contentDigest(fixed.prompts) }
+    if (input.review) fixed.prompts = toJson({ ...wallpaperPromptBundleSchema.parse(spec.fixed.prompts), review: dailyTask ? dailyWallpaperPrompts(settings).review : spec.input.workflow === 'wallpaper-direct-v1' ? (fixed.completeCanvasPolicy === 'provider-canvas-v1' ? currentCanvasPrompts(wallpaperSettingsSchema.parse(fixed.wallpaper)) : sourceFaithfulWallpaperPrompts(wallpaperSettingsSchema.parse(fixed.wallpaper))).review : wallpaperPromptBundle().review })
+    if (input.recheckAll) fixed.prompts = toJson({ ...wallpaperPromptBundleSchema.parse(fixed.prompts), review: dailyTask ? dailyWallpaperPrompts(settings).review : currentCanvasPrompts(settings).review })
     if ((input.review || input.recheckAll || input.recompose?.reviewPolicy === 'current') && fixed.completeCanvasPolicy === 'provider-canvas-v1' && settings.processing?.acceptance?.version === 'practical-v2') { fixed.criticalBoundaryReview = 'localized-entity-context-v3'; fixed.actionPartMeasurement = 'paired-crops-v1' }
     if (input.recompose?.reviewPolicy === 'current' && fixed.completeCanvasPolicy === 'provider-canvas-v1') fixed.sourceAlignmentReview = 'native-pixels-v1'
     const canvasReview = state.items.some(item => (item.imageVersionId === reviewedImageId || item.imageVersionId === input.recompose?.imageVersionId) && ['generated-canvas-v1'].includes(item.attempts.at(-1)?.compositionMode ?? ''))
-    if (spec.input.workflow === 'wallpaper-direct-v1' && canvasReview && (input.review || input.recompose?.reviewPolicy === 'current')) {
+    if (!dailyTask && spec.input.workflow === 'wallpaper-direct-v1' && canvasReview && (input.review || input.recompose?.reviewPolicy === 'current')) {
       const currentReview = (fixed.completeCanvasPolicy === 'provider-canvas-v1' ? currentCanvasPrompts(wallpaperSettingsSchema.parse(fixed.wallpaper)) : sourceFaithfulWallpaperPrompts(wallpaperSettingsSchema.parse(fixed.wallpaper))).review
       fixed.prompts = toJson({ ...wallpaperPromptBundleSchema.parse(fixed.prompts), review: settings.sourceIntentPolicy || wallpaperGenerativeRepair(wallpaperSettingsSchema.parse(fixed.wallpaper)) ? currentReview : { version: 'wallpaper-review-source-v4', text: wallpaperCanvasReviewPromptV4 } })
     }
@@ -1165,7 +1166,17 @@ export class WallpaperWorkflows {
     if (settings.sourceIntentPolicy || input.decision || input.reinspect || input.review || input.recheckAll || input.recompose?.reviewPolicy === 'current') fixed.promptDigest = contentDigest(fixed.prompts)
     if (input.review || input.recompose?.reviewPolicy === 'current') fixed.finalReviewPolicy = 'final-output-v1'
     const current = resolveCurrentConfig(this.deps.config())
-    if (input.replanCurrent) {
+    if (input.replanCurrent && dailyTask) {
+      const currentPrompts = dailyWallpaperPrompts(settings)
+      fixed.prompts = toJson(currentPrompts)
+      fixed.promptDigest = contentDigest(currentPrompts)
+      fixed.wallpaper = toJson(settings)
+      fixed.directPolicy = toJson({ version: 'daily-safe-v1', promptDigest: fixed.promptDigest })
+      fixed.completeCanvasPolicy = 'provider-canvas-v1'
+      fixed.completeCanvasInputPolicy = 'positioned-master-v1'
+      fixed.reviewOrder = 'final-output-only-v1'
+      fixed.generationPromptPolicy = toJson({ ...wallpaperPromptPreparationPolicySchema.parse(current.vision.wallpaperPromptPreparation ?? {}), enabled: false })
+    } else if (input.replanCurrent) {
       applyWallpaperRecoveryLimits(settings)
       settings.processing = resolveWallpaperProcessing(current.wallpaper.processing, current.vision.backend, 'direct-crop-v1')
       settings.compositionPolicy = current.wallpaper.compositionPolicy ?? { version: 'category-aware-v2', generalFillRatio: 0.92 }
@@ -1302,6 +1313,7 @@ export class WallpaperWorkflows {
       const promptPreparation = ctx.spec.fixed.generationPromptPolicy === undefined ? undefined : wallpaperPromptPreparationPolicySchema.parse(ctx.spec.fixed.generationPromptPolicy)
       const completeCanvasPolicy = ctx.spec.fixed.completeCanvasPolicy === 'provider-canvas-v1'
       const practical = !!wallpaperPracticalAcceptance(settings)
+      const daily = !!wallpaperDailyAcceptance(settings)
       const expansionReview = wallpaperExpansionReview(settings)
       const extentPolicy = settings.sourceIntentPolicy?.alignment === 'subject-fill-v1' ? settings.sourceIntentPolicy.wholeSubjectSafety : undefined
       const verifySourceEdges = extentPolicy === 'extrema-v3'
@@ -2571,7 +2583,7 @@ export class WallpaperWorkflows {
               let plan: WallpaperPlan, unresolved: SourceEdgeTargets
               const adaptations = verifySourceEdges ? frozenSourcePlan?.placement.adaptedSourceEdges : undefined
               try {
-                const draft = wallpaperPlanSchema.parse({ ...confirmed, placement: !verifySourceEdges && 'placement' in confirmed ? confirmed.placement : fitWallpaperPlacement(source.geometry, confirmed, settings, placementPolicy, [], settings.sourceIntentPolicy, adaptations) })
+                const draft = wallpaperPlanSchema.parse({ ...confirmed, placement: daily ? fitDailyWallpaperPlacement(source.geometry, confirmed, settings) : !verifySourceEdges && 'placement' in confirmed ? confirmed.placement : fitWallpaperPlacement(source.geometry, confirmed, settings, placementPolicy, [], settings.sourceIntentPolicy, adaptations) })
                 const verified = audited.unresolved.length ? { plan: draft, unresolved: audited.unresolved } : await verifySourcePlacement(item, 'planning', source, original, draft, `${input.requestId}:source-extrema`)
                 plan = verified.plan; unresolved = verified.unresolved
               }
@@ -2591,7 +2603,7 @@ export class WallpaperWorkflows {
             }
             if (!attempt) throw new CuratorError('reference-unavailable', 'wallpaper-detail', 'The saved inspection has no matching source plan.')
             if (!inspecting && attempt.checks.includes('source-outside-canvas')) { if (settings.decision?.enabled && prompts.decision) { item.status = 'needs-review'; item.reason = 'source-outside-canvas'; await save(); if (!await decide(item, source, original)) return }; continue }
-            if (inspecting || !wallpaperGenerativeRepair(settings) && prompts.detail && !wallpaperDecisionApproved(item, attempt) && !attempt.detailAnalysis && wallpaperPlanConcerns(attempt.plan).length) {
+            if (inspecting || !daily && !wallpaperGenerativeRepair(settings) && prompts.detail && !wallpaperDecisionApproved(item, attempt) && !attempt.detailAnalysis && wallpaperPlanConcerns(attempt.plan).length) {
               const inspection: NonNullable<WallpaperItem['detailInspection']> = inspectionQueued() ? item.detailInspection! : {
                 origin: detailOnly ? 'manual' : 'planning', status: 'queued', planRevision: attempt.revision, requestId: `${ctx.runId}:${item.imageVersionId}:detail:${attempt.revision}`, decisionRoundAtStart: item.decisions?.length ?? 0,
               }
@@ -2684,7 +2696,7 @@ export class WallpaperWorkflows {
             const reviewRedrawNative = originalScene && (!soleOriginal || rebuildScene ||
               previousReview && 'layoutChecks' in previousReview && previousReview.layoutChecks.some(check => check.startsWith('subject-center-drift:')))
             const positionedCanvas = completeCanvasPolicy && !unmaskedRedraw && (!attempt.generationInput || ['wallpaper-edit-input-v5', 'wallpaper-edit-input-v6', 'wallpaper-edit-input-v8', 'wallpaper-edit-input-v9', 'wallpaper-edit-input-v10'].includes(attempt.generationInput.version))
-            const maskedCanvas = positionedCanvas && (attempt.generationInput ? ['wallpaper-edit-input-v6', 'wallpaper-edit-input-v8', 'wallpaper-edit-input-v9', 'wallpaper-edit-input-v10'].includes(attempt.generationInput.version) : expansionTest || settings.sourceIntentPolicy?.version === 'source-intent-v2')
+            const maskedCanvas = positionedCanvas && (attempt.generationInput ? ['wallpaper-edit-input-v6', 'wallpaper-edit-input-v8', 'wallpaper-edit-input-v9', 'wallpaper-edit-input-v10'].includes(attempt.generationInput.version) : expansionTest || daily || settings.sourceIntentPolicy?.version === 'source-intent-v2')
             const useCurrentReference = inspectCrop && (reviewOnly || recomposeOnly) && ctx.spec.input.reviewPolicy === 'current'
             if (useCurrentReference && attempt.reviewReferencePlan === undefined) {
               try {
@@ -3155,6 +3167,7 @@ export class WallpaperWorkflows {
                     ...(sourceLockedPreview && ctx.spec.fixed.completeCanvasInputPolicy === 'positioned-master-v1' && corrections?.length
                       ? [`上一版实际像素复审确认的问题：${corrections.join('；')}。本次只纠正这些已确认的问题。图1仍是唯一位置依据；严格保留图1主体的原貌、大小和位置，不另作构图。${corrections.some(reason => reason.startsWith('safe-top-overlap:') || reason.startsWith('fixed-safe-outside:')) ? `\n上一版主体侵入了安全区边界。完整输出顶部 ${settings.safe.top}px（画高的 ${(settings.safe.top / settings.height * 100).toFixed(2)}%）只能保留背景；主体最高点与四周轮廓必须严格回到图1预置位置，不得再次放大主体或向上移位。` : ''}`] : []),
                     ...(background ? [sourceLockedPreview ? '以下仅描述蒙版透明区的背景延续，不改变图1已有像素或主体外观：' : '背景延续依据', background.setting, background.light, background.palette, background.texture, background.perspective] : []),
+                    ...(daily && editingPlan.editPrompt ? [`背景延续参考（仅用于蒙版透明区，不改变图1已有主体与画面）：${editingPlan.editPrompt}`] : []),
                     ...(!sourceLockedPreview && expansionInstructions && ctx.spec.fixed.completeCanvasInputPolicy !== 'positioned-master-v1' ? [expansionInstructions] : []),
                   ].filter(part => part.length > 0).join('\n')
                   if (expansionReview && unmaskedRedraw && !attempt.generationInput && attempt.retryFrom === 'reviewing' && ctx.spec.input.continuationKind !== 'rework'
@@ -3618,6 +3631,42 @@ export class WallpaperWorkflows {
               : protectActionParts
               ? 'wallpaper-layout-only是已摆放的原图规划，与成品使用相同画布坐标。referenceFocus标明原图焦点所覆盖的部位。只为原图已记录焦点的主体在actual-wallpaper中测量对应layoutFocus。使用成品像素确定完整可见主体和每个关键物件的边缘与位置。'
               : 'wallpaper-layout-only是已摆放的原图规划，与成品使用相同画布坐标。referenceFocus标明原图焦点所覆盖的部位。跟随相同可见部位（例如头顶到手部），在actual-wallpaper中重新测量layoutFocus。使用成品像素确定所有边缘与位置。完整可见主体和关键物件另行测量。'
+            if (!attempt.review && daily && !reviewOnly && !attempt.needsOutpaint && !attempt.generation) {
+              const verified = wallpaperGeometry(source.geometry, attempt.plan, settings)
+              if (!verified.checks.length) {
+                const clampUnit = (value: number) => Math.max(0, Math.min(1, value))
+                const actualRegions = verified.regions.filter(region => region.role !== 'anchor').map(region => {
+                  const x0 = clampUnit(region.left / settings.width), y0 = clampUnit(region.top / settings.height)
+                  const x1 = clampUnit((region.left + region.width) / settings.width), y1 = clampUnit((region.top + region.height) / settings.height)
+                  return { name: region.name, ...(region.entityId ? { entityId: region.entityId } : {}), role: region.role === 'critical' ? 'critical' as const : 'subject' as const, scope: 'core' as const, rect: { x: x0, y: y0, width: Math.max(1e-6, x1 - x0), height: Math.max(1e-6, y1 - y0) } }
+                })
+                const extent = actualRegions.length ? 'complete' as const : 'not-applicable' as const
+                const directOk = { result: 'satisfied' as const, reason: '日常裁剪原图直接适配，未调用 AI 重绘。' }
+                const clockOk = { result: 'satisfied' as const, reason: '日常裁剪已避让顶部时钟区，不启用时间白字对比门槛。' }
+                const protectionOk = { result: 'satisfied' as const, reason: `日常裁剪确定性核验通过：成品尺寸 ${settings.width} × ${settings.height}，主体位于安全区及日常容差范围内。` }
+                attempt.review = wallpaperStoredSourceReviewV4Schema.parse({
+                  reviewVersion: 'wallpaper-review-source-v4',
+                  subject: attempt.plan.subject,
+                  checks: { subject: directOk, protection: protectionOk, clock: clockOk, readability: clockOk, composition: directOk, background: directOk, style: directOk, clarity: directOk },
+                  issues: [],
+                  styleResults: [],
+                  sourceRepair: directOk,
+                  sourceCorrespondence: directOk,
+                  subjectIntegrity: {
+                    mode: attempt.plan.mode,
+                    source: { extent, reason: directOk.reason, imageVersionId: source.id },
+                    output: { extent, reason: protectionOk.reason, imageVersionId: output.id },
+                    task: directOk,
+                  },
+                  actualLayout: { imageVersionId: output.id, regions: actualRegions },
+                  layoutChecks: [],
+                  layoutWarnings: verified.warnings,
+                  modelProtectionCheck: protectionOk,
+                  modelIssues: [],
+                })
+                await save()
+              }
+            }
             if (!attempt.review) {
               const imageDigest = (id: string | undefined) => id ? this.deps.domain.require('imageVersion', id).blob.digest : undefined
               const subjectRects = (plan: WallpaperPlan) => plan.regions.filter(region => region.role === 'subject').map(region => region.rect)
@@ -3652,7 +3701,15 @@ export class WallpaperWorkflows {
                 input.usage = { ...typeof input.usage === 'object' && input.usage !== null ? input.usage : {}, backgroundResolution: { ...attempt.backgroundResolution, policy: settings.backgroundResolution, nativeGeneration: false, protectedSourceRegions: !generatedCanvas, acceptance: wallpaperGenerativeRepair(settings) ? wallpaperRepairInstructions : generatedCanvas ? `This standalone canvas is the complete saved model image, reconstructed by ${attempt.backgroundResolution.model}. No original pixels were pasted over it. Compare every subject, identity, structure, relative arrangement, color, material, text and marking against the supplied original after accounting for whole-group translation and uniform scale. Verify actual full-frame subject safety bounds, completeness and clarity; apply clock readability only when explicitly configured. Reject changes, missing structures, duplicated objects, invented textures, blur or uncertainty. Saved native placement is a planning reference, not evidence that generated subjects stayed inside it.` : `The saved low-resolution background was reconstructed by ${attempt.backgroundResolution.model}, not generated at the target resolution. Compare editable background against its original and the actual final wallpaper. Reject visible tile seams, ringing, halos, changed color, invented structures or unnatural ground, sky and horizon transitions. Source subject and critical regions were pasted last from the original; judge their actual clarity and every existing check without relaxing any criterion.` } }
               }
               input.usage = toJson({ ...typeof input.usage === 'object' && input.usage !== null ? input.usage : {}, layoutCoordinates: wallpaperLayoutCoordinates(settings), objectPolicy: { mode: attempt.plan.mode, sourceMedium: attempt.plan.sourceMedium, coordinateSystem: 'source-image-normalized', sourceImageVersionId: attempt.plan.imageVersionId, regions: wallpaperModelPlan(attempt.plan).regions, objectRoles: attempt.plan.objectRoles }, sourceEdgeContinuation })
-              if (practical) {
+              if (daily) {
+                delete input.detailRegions
+                input.images = input.images.filter(image => ['actual-wallpaper', 'wallpaper-original'].includes(image.role ?? ''))
+                input.usage = toJson({
+                  settings: { width: settings.width, height: settings.height, safe: settings.safe, acceptance: settings.processing?.acceptance },
+                  layoutCoordinates: wallpaperLayoutCoordinates(settings),
+                  plannedSubjects: attempt.plan.regions.filter(region => region.role !== 'anchor').map(region => ({ name: region.name, role: region.role })),
+                })
+              } else if (practical) {
                 delete input.detailRegions
                 const nativeBeforeResolution = input.images.find(image => image.role === 'background-before-super-resolution-only')
                 input.images = input.images.filter(image => ['actual-wallpaper', 'wallpaper-original', 'lock-screen-simulation-only'].includes(image.role ?? ''))
@@ -3674,7 +3731,9 @@ export class WallpaperWorkflows {
                 }
                 input.usage = toJson({ settings: { width: settings.width, height: settings.height, safe: settings.safe, acceptance: settings.processing?.acceptance }, layoutCoordinates: wallpaperLayoutCoordinates(settings), objectPolicy: { mode: attempt.plan.mode, sourceMedium: attempt.plan.sourceMedium, objectRoles: coreSubjectMeasurements ? attempt.plan.objectRoles : attempt.plan.objectRoles?.filter(object => settings.sourceIntentPolicy ? object.role !== 'supporting' : object.role === 'primary') }, ...adaptedSourceReview, referenceFocus })
               }
-              const reviewSchema = (prepared: VisionInput) => wallpaperReviewOutputSchema(prompts.review.version, prepared.rules.map(rule => rule.ruleId), prepared.images.map(image => image.imageVersionId), output.id, source.id, wallpaperGenerativeRepair(settings), attempt.plan.objectRoles, completeCanvasPolicy && !practical, practical, attempt.plan.mode, !!settings.sourceIntentPolicy, protectActionParts, requireExtrema, measureReviewSource && !sourceMeasurementContext?.verifiedSourceMeasurements)
+              const reviewSchema = (prepared: VisionInput) => daily
+                ? wallpaperReviewOutputSchema(prompts.review.version, prepared.rules.map(rule => rule.ruleId), prepared.images.map(image => image.imageVersionId), output.id, source.id, false, undefined, false, true, attempt.plan.mode, false, false, false, false)
+                : wallpaperReviewOutputSchema(prompts.review.version, prepared.rules.map(rule => rule.ruleId), prepared.images.map(image => image.imageVersionId), output.id, source.id, wallpaperGenerativeRepair(settings), attempt.plan.objectRoles, completeCanvasPolicy && !practical, practical, attempt.plan.mode, !!settings.sourceIntentPolicy, protectActionParts, requireExtrema, measureReviewSource && !sourceMeasurementContext?.verifiedSourceMeasurements)
               if (textureCanvas) input.wallpaperPrompt = { ...prompts.review, text: `${input.wallpaperPrompt?.text ?? prompts.review.text}\n${textureReviewInstruction}` }
               const review = await committed(item, 'reviewing', input, 'wallpaper-review', reviewSchema)
               attempt.review = await applySourceReview(review)
@@ -3846,7 +3905,8 @@ export class WallpaperWorkflows {
             }
             attempt.reviewedAt = new Date().toISOString()
             if (attempt.review && 'reviewVersion' in attempt.review && (attempt.review.reviewVersion === 'wallpaper-review-source-v3' || attempt.review.reviewVersion === 'wallpaper-review-source-v4')) {
-              const actual = wallpaperGeometry(output.geometry, { ...attempt.plan, objectRoles: undefined, regions: attempt.review.actualLayout.regions, placement: { scale: 1, left: 0, top: 0 } }, settings)
+              const actualRegions = daily ? attempt.review.actualLayout.regions.filter(region => !('scope' in region) || region.scope === 'core') : attempt.review.actualLayout.regions
+              const actual = wallpaperGeometry(output.geometry, { ...attempt.plan, objectRoles: undefined, regions: actualRegions, placement: { scale: 1, left: 0, top: 0 } }, settings)
               const overlays = await wallpaperOverlays(finalBytes, actual, settings)
               const analysis = await this.artifact(source, overlays.analysis, ctx, 'analysis', item, attempt.revision)
               attempt.analysisId = analysis.image.id; await save(analysis.records)
@@ -3890,7 +3950,7 @@ export class WallpaperWorkflows {
               if (!retry && pureLayoutFailure(attempt.review)) { item.status = 'needs-review'; item.failedStep = 'reviewing'; item.reason = 'layout-retry-unavailable'; await save(); return }
               item.status = retry ? 'rendering' : 'planning'; await save(); continue
             }
-            if (practical) { item.status = 'needs-review'; await save(); return }
+            if (practical || daily) { item.status = 'needs-review'; await save(); return }
             if (verdict === 'needs-review') { item.status = 'needs-review'; await save(); if (await decide(item, source, original)) continue; return }
             if (attempt.needsOutpaint && wallpaperContentEditCount(item) >= settings.maxEditsPerImage || wallpaperReworkCount(item) >= settings.maxReworks) {
               item.status = 'needs-review'; item.reason = attempt.needsOutpaint && wallpaperContentEditCount(item) >= settings.maxEditsPerImage ? 'edit-limit' : 'rework-limit'; await save(); return

@@ -21,23 +21,56 @@ export async function checkedStorageDirectory(directory: string): Promise<string
   return await realpath(directory)
 }
 
+/** One regular file entry returned by {@link imageStorageInventory}. */
+export interface StorageInventoryEntry {
+  ref: string
+  bytes: number
+  mtime: number
+  inode: number
+  device: number
+}
+
+const INVENTORY_CONCURRENCY = 64
+
+async function mapConcurrent<T, R>(items: readonly T[], concurrency: number, worker: (item: T) => Promise<R>): Promise<R[]> {
+  if (!items.length) return []
+  const results = new Array<R>(items.length)
+  let nextIndex = 0
+  const run = async (): Promise<void> => {
+    while (nextIndex < items.length) {
+      const current = nextIndex++
+      results[current] = await worker(items[current]!)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, run))
+  return results
+}
+
 /** @param root Private media root. @returns Regular files with stable relative names; links cannot enter maintenance inventories. */
-export async function imageStorageInventory(root: string) {
-  const files: { ref: string; bytes: number; mtime: number; inode: number; device: number }[] = []
+export async function imageStorageInventory(root: string): Promise<StorageInventoryEntry[]> {
+  const files: StorageInventoryEntry[] = []
+  const filePaths: string[] = []
   const walk = async (directory: string): Promise<void> => {
     await checkedStorageDirectory(directory)
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const entries = await readdir(directory, { withFileTypes: true })
+    const subdirectories: string[] = []
+    for (const entry of entries) {
       const path = join(directory, entry.name)
       if (entry.isSymbolicLink()) throw new MediaError('reference-unavailable', 'storage-migration', false, 'A private storage entry is linked.', 'Remove the directory link before managing storage.')
-      if (entry.isDirectory()) await walk(path)
-      else if (entry.isFile()) {
-        const stat = await lstat(path)
-        if (!stat.isFile() || stat.isSymbolicLink()) throw new MediaError('reference-unavailable', 'storage-migration', false, 'A private storage file changed.', 'Refresh storage and retry.')
-        files.push({ ref: relative(root, path).split(sep).join('/'), bytes: stat.size, mtime: stat.mtimeMs, inode: stat.ino, device: stat.dev })
-      }
+      if (entry.isDirectory()) subdirectories.push(path)
+      else if (entry.isFile()) filePaths.push(path)
+    }
+    if (subdirectories.length) {
+      await mapConcurrent(subdirectories, 16, walk)
     }
   }
   await walk(root)
+  const inspected = await mapConcurrent(filePaths, INVENTORY_CONCURRENCY, async (path): Promise<StorageInventoryEntry> => {
+    const stat = await lstat(path)
+    if (!stat.isFile() || stat.isSymbolicLink()) throw new MediaError('reference-unavailable', 'storage-migration', false, 'A private storage file changed.', 'Refresh storage and retry.')
+    return { ref: relative(root, path).split(sep).join('/'), bytes: stat.size, mtime: stat.mtimeMs, inode: stat.ino, device: stat.dev }
+  })
+  files.push(...inspected)
   return files.sort((left, right) => left.ref.localeCompare(right.ref))
 }
 

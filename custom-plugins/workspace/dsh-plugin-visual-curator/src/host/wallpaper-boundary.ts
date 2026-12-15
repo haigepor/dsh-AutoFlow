@@ -1,13 +1,14 @@
 /** Measure small peripheral details against the frozen wallpaper safety policy. */
 import { wallpaperEnclosingRect, wallpaperGeometry, wallpaperProtectedBounds, wallpaperObjectProtectionRegions, wallpaperPracticalRegionBoundary } from '../shared/wallpaper-geometry.ts'
-import { wallpaperExpansionReview, wallpaperProcessingSchema, wallpaperGenerativeRepair, wallpaperPracticalAcceptance, wallpaperUsesLocalSourceExtrema } from '../shared/wallpaper-policy.ts'
+import { wallpaperDailyAcceptance, wallpaperExpansionReview, wallpaperProcessingSchema, wallpaperGenerativeRepair, wallpaperPracticalAcceptance, wallpaperUsesLocalSourceExtrema } from '../shared/wallpaper-policy.ts'
 import type { WallpaperPlan, WallpaperSettings } from '../shared/wallpaper.ts'
 import type { z } from 'zod'
 import type { WallpaperSourceLayout } from '../shared/wallpaper-geometry.ts'
 import { wallpaperSourceReviewV4Schema } from '../shared/wallpaper.ts'
 
 type ActualLayout = z.infer<typeof wallpaperSourceReviewV4Schema>['actualLayout']
-type Rect = ActualLayout['regions'][number]['rect']
+type ActualRegion = ActualLayout['regions'][number]
+type Rect = ActualRegion['rect']
 
 /** @param layout Measured candidate regions. @param settings Frozen canvas and practical safety policy. @param sourceLayout The expected candidate geometry. @returns Candidate crops crossing a disputed safety line, in the full output coordinate system. */
 export function wallpaperBorderlineReviewRegions(layout: ActualLayout, settings: WallpaperSettings, sourceLayout?: WallpaperSourceLayout) {
@@ -30,8 +31,107 @@ export function wallpaperBorderlineReviewRegions(layout: ActualLayout, settings:
   }).sort((first, second) => first.insideRatio - second.insideRatio)
 }
 
+type DailyAcceptance = NonNullable<ReturnType<typeof wallpaperDailyAcceptance>>
+
+/** Independent boundary verification for daily-crop outputs, fully separated from OPPO rules.
+ * @param layout Model-observed regions on the final output canvas.
+ * @param mode Observed subject mode.
+ * @param settings Frozen output canvas and daily-v1 policy.
+ * @param daily Resolved daily-v1 acceptance parameters.
+ * @param visualReviewClean Whether visual review confirmed no major content, seam, style or clarity defects.
+ * @returns Blocking failures and non-blocking warnings for daily cropping only.
+ */
+function wallpaperDailyActualBoundary(layout: ActualLayout, mode: WallpaperPlan['mode'], settings: WallpaperSettings, daily: DailyAcceptance, visualReviewClean: boolean): { hard: string[]; warnings: string[] } {
+  const bounds = wallpaperProtectedBounds(settings)
+  const precision = Number.EPSILON * Math.max(settings.width, settings.height) * 4
+  const coreRegions = layout.regions.filter(region => region.scope === 'core')
+  const peripheralRegions = layout.regions.filter(region => region.scope === 'peripheral')
+  const warnings: string[] = []
+  const isFullBleedBottomTerrain = (rect: Rect) => rect.width >= 0.85 && rect.y + rect.height >= 0.95 && rect.height <= 0.45
+  const nonTerrainCore = coreRegions.filter(region => !isFullBleedBottomTerrain(region.rect))
+  const effectiveCore = nonTerrainCore.length > 0 ? coreRegions.filter(region => {
+    if (!isFullBleedBottomTerrain(region.rect)) return true
+    warnings.push(`daily-terrain-ignored:${region.name}`)
+    return false
+  }) : coreRegions
+  const geometry = wallpaperGeometry(settings, {
+    version: 1, imageVersionId: layout.imageVersionId, mode, subject: 'Actual output', evidence: 'Actual output',
+    priorities: [], anchors: [], truncations: [], uncertainties: [],
+    regions: effectiveCore, placement: { scale: 1, left: 0, top: 0 }, reason: 'Actual daily output coordinates',
+  }, settings)
+  const hard = [...geometry.checks]
+  warnings.push(...geometry.warnings)
+  if (visualReviewClean && hard.length) {
+    const regionMetrics = (region: ActualRegion) => {
+      const left = region.rect.x * settings.width, top = region.rect.y * settings.height
+      const width = region.rect.width * settings.width, height = region.rect.height * settings.height
+      const right = left + width, bottom = top + height
+      const areaRatio = (width * height) / (settings.width * settings.height)
+      const insideWidth = Math.max(0, Math.min(right, bounds.critical.right) - Math.max(left, bounds.critical.left))
+      const insideHeight = Math.max(0, Math.min(bottom, bounds.critical.bottom) - Math.max(top, bounds.top))
+      const insideRatio = width * height > 0 ? (insideWidth * insideHeight) / (width * height) : 1
+      return {
+        left, top, right, bottom, areaRatio, insideRatio,
+        clipped: left < -precision || top < -precision || right > settings.width + precision || bottom > settings.height + precision,
+        topOverflow: Math.max(0, bounds.top - top),
+        leftOverflow: Math.max(0, bounds.critical.left - left),
+        rightOverflow: Math.max(0, right - bounds.critical.right),
+        bottomOverflow: Math.max(0, bottom - bounds.critical.bottom),
+      }
+    }
+    const reviewTopSlack = Math.min(96, Math.round(bounds.top * 0.1))
+    const coreMetrics = effectiveCore.map(region => ({ region, metrics: regionMetrics(region) }))
+    const hasCleanFocalSubject = coreMetrics.some(({ metrics }) =>
+      !metrics.clipped && metrics.areaRatio < 0.25 && metrics.topOverflow <= reviewTopSlack + precision && metrics.insideRatio + 1e-6 >= Math.max(0.8, daily.minimumCoreInsideRatio - 0.1))
+    const byName = new Map<string, ActualRegion[]>()
+    for (const region of effectiveCore) {
+      const list = byName.get(region.name) ?? []
+      list.push(region)
+      byName.set(region.name, list)
+    }
+    const withinDailyReviewTolerance = (region: ActualRegion) => {
+      const metrics = regionMetrics(region)
+      if (metrics.clipped) return false
+      if (hasCleanFocalSubject && metrics.areaRatio >= 0.25) {
+        return metrics.top >= Math.round(bounds.top * 0.65) && metrics.insideRatio >= 0.6
+      }
+      return metrics.topOverflow <= reviewTopSlack + precision
+        && metrics.leftOverflow <= daily.sideOverflowPixels * 2 + precision
+        && metrics.rightOverflow <= daily.sideOverflowPixels * 2 + precision
+        && metrics.bottomOverflow <= daily.bottomOverflowPixels * 2 + precision
+        && metrics.insideRatio + 1e-6 >= Math.max(0.78, daily.minimumCoreInsideRatio - 0.1)
+    }
+    const retained: string[] = []
+    for (const check of hard) {
+      const colon = check.indexOf(':')
+      const prefix = colon > 0 ? check.slice(0, colon) : ''
+      const name = colon > 0 ? check.slice(colon + 1) : ''
+      if ((prefix === 'safe-top-overlap' || prefix === 'subject-overflow') && name) {
+        const matching = byName.get(name) ?? []
+        if (matching.length > 0 && matching.every(withinDailyReviewTolerance)) {
+          warnings.push(`daily-review-margin:${name}`)
+          continue
+        }
+      }
+      retained.push(check)
+    }
+    hard.splice(0, hard.length, ...retained)
+  }
+  for (const region of peripheralRegions) {
+    const left = region.rect.x * settings.width, top = region.rect.y * settings.height
+    const right = (region.rect.x + region.rect.width) * settings.width, bottom = (region.rect.y + region.rect.height) * settings.height
+    if (left < bounds.critical.left || top < bounds.top || right > bounds.critical.right || bottom > bounds.critical.bottom) {
+      warnings.push(`peripheral-outside:${region.name}`)
+    }
+  }
+  if (hard.length) warnings.length = 0
+  return { hard: [...new Set(hard)], warnings: [...new Set(warnings)] }
+}
+
 /** @param layout Independently observed final-pixel regions. @param mode Observed subject mode. @param settings Frozen output and tolerance. @param sourceLayout New-task output focus and size targets; omission retains historical complete-region checks. @param preservedActionParts Parts with explicit successful framing, appearance and relationship checks. @param visualReviewClean Whether independent visual inspection already verified correspondence and found no major content defects; softens borderline VLM box-noise into warnings while keeping hard safety bounds strict. @param highFidelityAlignment Whether pixel-level alignment confirms the protected source region stayed intact (correlation >= 0.95), preventing VLM box jitter from hard-rejecting preserved action parts. @returns Hard geometry failures and measured nonblocking warnings. */
 export function wallpaperActualBoundary(layout: ActualLayout, mode: WallpaperPlan['mode'], settings: WallpaperSettings, sourceLayout?: WallpaperSourceLayout, preservedActionParts?: ReadonlySet<string>, visualReviewClean = false, highFidelityAlignment = false) {
+  const daily = wallpaperDailyAcceptance(settings)
+  if (daily) return wallpaperDailyActualBoundary(layout, mode, settings, daily, visualReviewClean)
   const visible = settings.processing?.subjectSafety?.version === 'fixed-safe-v1' ? layout.regions : layout.regions.filter(region => region.scope === 'core')
   const expansion = wallpaperExpansionReview(settings)
   const completeOutline = wallpaperUsesLocalSourceExtrema(sourceLayout)

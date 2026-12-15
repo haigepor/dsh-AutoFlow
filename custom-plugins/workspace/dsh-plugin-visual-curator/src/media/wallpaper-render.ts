@@ -3,7 +3,7 @@ import sharp from 'sharp'
 import { withSharpRenderSlot } from './sharp-limits.ts'
 import { wallpaperClockSvg } from './wallpaper-clock.ts'
 import type { WallpaperFramingObservation, WallpaperPlan, WallpaperSettings, WallpaperCompositionMode } from '../shared/wallpaper.ts'
-import { wallpaperProcessingSchema } from '../shared/wallpaper-policy.ts'
+import { wallpaperDailyAcceptance, wallpaperProcessingSchema } from '../shared/wallpaper-policy.ts'
 import { CuratorError } from '../shared/errors.ts'
 import type { PixelRect } from '../shared/model.ts'
 import { wallpaperGeometry, type WallpaperSourceLayout } from '../shared/wallpaper-geometry.ts'
@@ -84,7 +84,7 @@ async function renderWallpaperUncapped(bytes: Uint8Array, plan: WallpaperPlan, s
   if (!metadata.width || !metadata.height) throw new CuratorError('invalid-input', 'wallpaper-render', 'Source dimensions are unavailable.')
   const geometry = wallpaperGeometry({ width: metadata.width, height: metadata.height }, plan, settings, sourceLayout)
   // Native-size crops retain decoded pixels; scaled placements resample once from the original.
-  const placed = geometry.width === metadata.width && geometry.height === metadata.height ? sharp(bytes) : sharp(bytes).resize(geometry.width, geometry.height, { fit: 'fill', kernel: sharp.kernel.lanczos3, withoutEnlargement: sourceLayout?.version !== 'source-intent-v2' })
+  const placed = geometry.width === metadata.width && geometry.height === metadata.height ? sharp(bytes) : sharp(bytes).resize(geometry.width, geometry.height, { fit: 'fill', kernel: sharp.kernel.lanczos3, withoutEnlargement: sourceLayout?.version !== 'source-intent-v2' && !wallpaperDailyAcceptance(settings) })
   const patch = await placed.extract({ left: geometry.target.left - geometry.left, top: geometry.target.top - geometry.top, width: geometry.target.width, height: geometry.target.height }).png().toBuffer()
   const canvas = { width: settings.width, height: settings.height, channels: 4 as const, background: { r: 0, g: 0, b: 0, alpha: 0 } }
   const seed = await sharp({ create: canvas }).composite([{ input: patch, left: geometry.target.left, top: geometry.target.top }]).png().toBuffer()

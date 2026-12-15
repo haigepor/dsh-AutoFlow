@@ -1,5 +1,6 @@
 /node_modules/
 /index.js
+/curator-runtime.js
 /agent.js
 /tools.js
 /skill.js

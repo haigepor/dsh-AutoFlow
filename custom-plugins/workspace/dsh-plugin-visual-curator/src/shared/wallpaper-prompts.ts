@@ -320,6 +320,42 @@ export function completeCanvasWallpaperPrompts(settings: WallpaperSettings, sour
   }
 }
 
+/** Daily-crop tasks keep framing minimal: keep the clock zone clear and subjects in the safe area without OPPO auditing overhead. */
+export const wallpaperDailyInstructions = '日常裁剪模式：保留原图自然构图，确保主体位于 1845×3280 固定安全区内（顶部时钟区严格避让，左右与底部允许合理轻量容差），尺寸达到最终成图标准；仅在纯裁剪无法满足安全区时自然扩展外围背景。'
+
+/** Lightweight prompt bundle for daily cropping; omits OPPO role-hierarchy, outline-strip and clock-contrast overhead.
+ * @param settings Frozen daily wallpaper template.
+ * @returns Compact planning, outpainting and post-outpaint review instructions.
+ */
+export function dailyWallpaperPrompts(settings: WallpaperSettings) {
+  const base = sourceFaithfulWallpaperPrompts(settings)
+  return {
+    ...base,
+    plan: {
+      version: 'wallpaper-plan-v6' as const,
+      text: [
+        '你是日常锁屏壁纸裁剪规划员。只观察当前完整原图，快速返回严格 JSON，不输出 placement。',
+        '【1. 主体定位】判断 mode（single / group / scene / abstract / uncertain）。在 regions 中只标出真正需要保护的核心前景主体（如人物、动物、车辆、独立物品；role 固定填 "subject"，坐标 0..1 归一化，紧贴可见主体即可）。严禁将地面、岩脊、山坡、路面、水面、草地、桌面等铺底前景地形，以及天空、云雾、星云写入 regions。当画面已有明确前景人物或独立主角时，后方横跨大半画面的宏大背景建筑/巨型空间站/星球/山脉只写入 editPrompt 保持背景连续性，不要写入 regions；仅当画面没有明确前景主角时，才将核心建筑或景观主体写入 regions。纯风景或抽象纹理填 mode="scene" 或 "abstract" 且 regions=[]。',
+        '【2. 简洁字段】priorities、anchors、truncations、uncertainties 保持简洁或留 []；普通背景、正常半身取景或合理遮挡不要写入 uncertainties。',
+        '【3. 背景简述】editPrompt 用 1~2 句简述画面题材、画风、光线与外围背景纹理，仅当纯裁剪无法满足安全区时用于自然补齐外围空白背景。',
+      ].join('\n'),
+    },
+    outpaint: {
+      version: 'wallpaper-outpaint-v7' as const,
+      text: `在图1同一画布上自然延伸蒙版指定的空白背景，输出 ${settings.width}×${settings.height} 完整不透明竖幅壁纸。保持图1已有主体和画面的位置、大小、外观和画风不变，只补全外围空白背景并自然衔接光线、色彩与透视，不重画主体，不产生明显矩形拼接痕迹，不绘制文字、边框或安全线。`,
+    },
+    review: {
+      version: 'wallpaper-review-source-v4' as const,
+      text: [
+        `对照 actual-wallpaper（第 1 张，最终成品）与 wallpaper-original（第 2 张，原图），返回紧凑 JSON，protocol 固定 practical-v1。`,
+        `目标尺寸 ${settings.width}×${settings.height}，固定安全区 left=${settings.safe.left}, top=${settings.safe.top}, width=${settings.safe.width}, height=${settings.safe.height}。`,
+        '【1. 实际主体框】在 actualLayout.regions 用 actual-wallpaper 完整画布 0..1 坐标标出核心前景主体（role="subject", scope="core"，优先与 usage.plannedSubjects 对应，同一实体只输出一个框，不重复输出）。严禁把地面、岩脊、山坡、路面、水面、天空或满幅前景地形标成 core；若画面已有明确前景人物/独立主角，后方宏大背景建筑/空间站/山体无需塞入 core（如需标注请用 scope="peripheral" 或省略）。若核心主体丢失或严重残缺，在 defects 报告 major subject-damage。',
+        '【2. 日常轻量核验】只拦截真正影响日常锁屏使用的明显问题：核心主体严重变形/重复/消失（subject-damage）、明显矩形拼接线或贴片（collage-seam）、扩图区域明显崩坏或乱码（background-defect）、严重画风割裂或模糊（style-change / quality-loss）。核心主体应位于安全区内且未遮挡顶部时钟核心区；背景建筑边缘轻探、左右与底部自然贴边或背景延展不要否决。轻微纹理或细微构图差异记 minor 或不记，uncertainties 无明显无法辨认之处保持 []。',
+      ].join('\n'),
+    },
+  }
+}
+
 /** Original appearance is an independent requirement, never a synthetic dataset-match result. */
 const wallpaperSourceReviewPrompt = `你是独立壁纸质量复审员。必须重新查看实际像素：wallpaper-original是原图，actual-wallpaper是干净成品，lock-screen-simulation-only仅用于时间可读性。不能采用规划器、几何检查或上次通过作为本次通过依据。只返回本请求严格JSON结构，reviewVersion固定wallpaper-review-source-v1，styleResults必须为空数组，禁止增加字段。
 固定1845×3280与usage.settings安全区；保护范围在usage.protectedBounds或settings中冻结。分别检查subject、protection、clock、readability、composition、background、style、clarity，每项必须包含result(satisfied/violated/unknown)和具体像素reason。证据不足返回unknown，不能按置信度猜测通过。

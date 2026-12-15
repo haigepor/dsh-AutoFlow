@@ -11,12 +11,13 @@ export function createSelectField(React: typeof import('react'), ui: typeof impo
     const [open, setOpen] = React.useState(false), [attempted, setAttempted] = React.useState(false)
     const trigger = React.useRef<HTMLButtonElement>(null), errorId = React.useId()
     const valid = options.some(option => option.value === value && option.value !== ''), invalid = required && attempted && !valid && !disabled
+    const selected = options.find(option => option.value === value)
     return <React.Fragment><Menu className="vc-select" listClassName={menuClassName ? `vc-menu ${menuClassName}` : 'vc-menu'} open={open} onClose={() => setOpen(false)} portal autoFocus selectedId={value} minWidthFromAnchor={matchAnchorWidth}
       items={options.map(option => ({ id: option.value, label: option.label, disabled }))}
       onSelect={next => { setOpen(false); setAttempted(false); onChange(next) }}
       anchor={<Button ref={trigger} className="vc-select-trigger" variant="outline" disabled={disabled} aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-invalid={invalid || undefined} aria-describedby={invalid ? errorId : undefined}
         onClick={() => setOpen(current => !current)} onKeyDown={event => { if (!open && event.key === 'ArrowDown') { event.preventDefault(); setOpen(true) } }}>
-        <span>{options.find(option => option.value === value)?.label ?? label}</span><ui.IconChevronDownOutlineRegular size={12} />
+        <span title={selected?.label}>{selected?.label ?? label}</span><ui.IconChevronDownOutlineRegular size={12} />
       </Button>} />
       {required && <select hidden tabIndex={-1} aria-hidden="true" aria-label={label} required disabled={disabled} value={valid ? value : ''} onChange={() => {}} onInvalid={event => {
         event.preventDefault(); setAttempted(true)

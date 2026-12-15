@@ -78,6 +78,7 @@ export const wallpaperAcceptanceSchema = z.discriminatedUnion('version', [
   z.strictObject({ version: z.literal('strict-v1') }),
   z.strictObject({ version: z.literal('practical-v1'), minimumCoreInsideRatio: z.number().gt(0).max(1).default(0.9), minimumCoreSafeAreaRatio: z.number().min(0).max(1).default(0.08), maximumCoreEdgeOverflowRatio: z.number().min(0).max(1).default(0.15), coordinateTolerancePixels: z.number().int().min(0).max(256).default(24), maximumAutomaticCorrections: z.number().int().min(0).max(3).default(1) }),
   z.strictObject({ version: z.literal('practical-v2'), minimumCoreInsideRatio: z.number().min(0.97).max(1).default(0.97), minimumCoreSafeAreaRatio: z.number().min(0).max(1).default(0.08), maximumAutomaticCorrections: z.number().int().min(0).max(3).default(1), nearBoundaryRecheck: nearBoundaryRecheckSchema.optional(), expansionReview: expansionReviewSchema.optional() }),
+  z.strictObject({ version: z.literal('daily-v1'), minimumCoreInsideRatio: z.number().min(0.8).max(1).default(0.9), sideOverflowPixels: z.number().int().min(0).max(258).default(66), bottomOverflowPixels: z.number().int().min(0).max(562).default(84), maximumAutomaticCorrections: z.number().int().min(0).max(3).default(1) }),
 ])
 
 /** Balanced full-frame review escalates at most one unresolved native-detail request. */
@@ -127,6 +128,15 @@ export const wallpaperProcessingSchema = z.strictObject({
 export function wallpaperPracticalAcceptance(settings: { processing?: z.infer<typeof wallpaperProcessingSchema> | undefined }) {
   const acceptance = settings.processing?.acceptance
   return acceptance?.version === 'practical-v1' || acceptance?.version === 'practical-v2' ? acceptance : undefined
+}
+
+/** Read the frozen daily-crop acceptance policy without upgrading OPPO or historical settings.
+ * @param settings Parsed task settings, including an optional saved processing policy.
+ * @returns The saved daily-crop policy when this task uses the lightweight daily pipeline.
+ */
+export function wallpaperDailyAcceptance(settings: { processing?: z.infer<typeof wallpaperProcessingSchema> | undefined }) {
+  const acceptance = settings.processing?.acceptance
+  return acceptance?.version === 'daily-v1' ? acceptance : undefined
 }
 
 /** @param settings Frozen processing settings. @returns The expansion review options if this task opted in. */

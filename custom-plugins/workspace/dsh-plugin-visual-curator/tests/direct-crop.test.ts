@@ -6,8 +6,12 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
+import { Context } from '@deepseek-ai/cordis'
+import LlmRuntime, { type ImageGenerationTask } from '@deepseek-ai/dsh-llm'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import LocalAttachmentStore from '../../../../packages/attachment/attachment-local/src/index.ts'
 import { z } from 'zod'
-import { serviceFixture } from './helpers/service-fixture.ts'
+import { registerFixtureImageCatalog, serviceFixture } from './helpers/service-fixture.ts'
 import { CuratorService } from '../src/host/service.ts'
 import { importedRecords } from '../src/host/imports.ts'
 import { runSchema, selectionSchema } from '../src/shared/model.ts'
@@ -876,4 +880,150 @@ test('direct-crop-start freezes the selected reasoningEffort for full-frame stag
     assert.equal(lowFrozen.processing?.sourceInspectionReasoningEffort, 'low')
     assert.equal(lowFrozen.processing?.reviewBudget?.reasoningEffort, 'low')
   } finally { await f.cleanup() }
+})
+
+test('daily direct crop finishes pure-crop images with one lightweight plan call, zero review calls, and exports cleanly', async () => {
+  const f = await fixture()
+  try {
+    const astronautPath = join(f.root, 'astronaut-1845x3280.png')
+    await sharp({ create: { width: 1845, height: 3280, channels: 3, background: '#1e2740' } }).png().toFile(astronautPath)
+    f.interceptVision(async request => {
+      assert.equal(request.operation, 'wallpaper-plan', 'Pure-crop daily runs should skip heavy VLM quality review.')
+      return {
+        version: 1,
+        imageVersionId: request.images[0]!.imageVersionId,
+        mode: 'single',
+        subject: 'Astronaut standing on cliff',
+        evidence: 'Astronaut in lower-right foreground below the giant red ring.',
+        priorities: [],
+        anchors: [],
+        truncations: [],
+        uncertainties: [],
+        regions: [{ name: 'Astronaut', role: 'subject', rect: { x: 0.65, y: 0.52, width: 0.228, height: 0.253 } }],
+        reason: 'Astronaut fits the daily safe area without cropping.',
+        editPrompt: 'Sci-fi crimson space ring over nebula sky.',
+      }
+    })
+    const started = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', {
+      operationId: 'daily-pure-crop',
+      name: 'Daily astronaut batch',
+      cropProfile: 'daily',
+      source: { kind: 'local', files: [{ path: astronautPath, name: 'astronaut-1845x3280.png' }] },
+    }))
+    await f.jobs.drain()
+    const run = f.domain.require('run', started.runId)
+    const spec = specOf(run)
+    const frozen = wallpaperSettingsSchema.parse(spec.fixed.wallpaper)
+    const state = wallpaperStateSchema.parse(dataOf(run).checkpoint.wallpaper)
+    assert.equal(run.status, 'completed')
+    assert.equal(frozen.processing?.acceptance?.version, 'daily-v1')
+    assert.equal(frozen.processing?.reasoningEffort, 'low')
+    assert.equal(frozen.compositionPolicy, undefined)
+    assert.equal(frozen.sourceIntentPolicy, undefined)
+    assert.deepEqual(f.observations, ['wallpaper-plan'])
+    assert.equal(state.items[0]?.status, 'passed')
+    assert.deepEqual(state.items[0]?.attempts[0]?.plan.placement, { scale: 1, left: 0, top: 0 })
+    assert.equal(state.items[0]?.attempts[0]?.needsOutpaint, false)
+
+    const listed = z.object({ batches: z.array(directCropBatchSchema) }).parse(await f.action('direct-crop-list', {}))
+    assert.equal(listed.batches[0]?.cropProfile, 'daily')
+    const exported = z.object({ directory: z.string(), files: z.number(), excluded: z.number() }).parse(await f.action('direct-crop-export', { runId: started.runId, title: 'Export daily crops' }))
+    assert.equal(exported.files, 1)
+    assert.equal(exported.excluded, 0)
+  } finally { await f.cleanup() }
+})
+
+test('daily direct crop rejects server queue sources and auto-outpaints when a subject intrudes into the top clock zone', async () => {
+  const f = await serviceFixture(undefined, { maxVisionCalls: 20, maxRetryAttempts: 0 })
+  const context = new Context(), llm = new LlmRuntime(context), attachments = new LocalAttachmentStore(context, { dshHome: f.root })
+  registerFixtureImageCatalog(context, llm, 'autoflow-codex', ['gpt-image-1.5'])
+  f.host.llm = llm
+  f.host.attachments = attachments
+  f.service.config.wallpaper.imageProvider = 'autoflow-codex'
+  f.service.config.wallpaper.imageModel = 'gpt-image-1.5'
+  await f.service.initialize()
+  let generations = 0
+  let savedTask: ImageGenerationTask | undefined
+  const observations: string[] = []
+  try {
+    await assert.rejects(
+      () => f.action('direct-crop-start', {
+        operationId: 'daily-server-invalid',
+        name: 'Invalid server daily batch',
+        cropProfile: 'daily',
+        source: { kind: 'server', photos: [{ id: 'server-1', title: 'Server photo' }] },
+      }),
+      error => error instanceof CuratorError && error.code === 'invalid-input',
+    )
+
+    const outpaintPath = join(f.root, 'top-clock-subject.png')
+    await sharp({ create: { width: 1845, height: 3280, channels: 3, background: '#3a4a5a' } }).png().toFile(outpaintPath)
+    const generatedCanvas = await sharp({ create: { width: 1845, height: 3280, channels: 3, background: '#2c3d4f' } }).png().toBuffer()
+    llm.getImageGeneration = async handle => {
+      if (savedTask?.id !== handle.id) throw Object.assign(new Error('not found'), { code: 'IMAGE_GENERATION_NOT_FOUND' })
+      return savedTask
+    }
+    llm.startImageGeneration = async request => {
+      generations++
+      const original = await attachments.saveFile({ data: generatedCanvas, name: 'outpainted.png' })
+      const preview = await attachments.saveImages([{ data: generatedCanvas, mediaType: 'image/png' }])
+      savedTask = { id: request.id!, provider: request.provider, model: request.model, taskId: brandString<import('@deepseek-ai/dsh-llm').ImageGenerationTaskId>('daily-task-1'), state: 'succeeded', images: [{ original, preview: preview[0]! }] }
+      return savedTask
+    }
+    const send = f.http.request.bind(f.http)
+    f.http.request = async (url, request) => {
+      if (!url.startsWith('https://vision.example.test')) return send(url, request)
+      const envelope = z.object({ messages: z.array(z.object({ role: z.string(), content: z.union([z.string(), z.array(z.object({ text: z.string().optional() }).passthrough())]) })) }).parse(JSON.parse(Buffer.from(request.body!).toString('utf8')))
+      const content = envelope.messages.find(row => row.role === 'user')!.content
+      assert.ok(Array.isArray(content))
+      const descriptor = JSON.parse(content[0]!.text!)
+      const input = z.object({ input: z.object({ operation: z.string(), images: z.array(z.object({ imageVersionId: z.string(), role: z.string() })) }) }).parse(descriptor).input
+      observations.push(input.operation)
+      const result = input.operation === 'wallpaper-plan'
+        ? {
+            version: 1,
+            imageVersionId: input.images[0]!.imageVersionId,
+            mode: 'single',
+            subject: 'Portrait head near top edge',
+            evidence: 'Subject intrudes into top clock area.',
+            priorities: [],
+            anchors: [],
+            truncations: [],
+            uncertainties: [],
+            regions: [{ name: 'Portrait', role: 'subject', rect: { x: 0.28, y: 0.06, width: 0.44, height: 0.45 } }],
+            reason: 'Needs top background expansion to clear clock area.',
+            editPrompt: 'Soft blue studio backdrop.',
+          }
+        : (() => {
+            const original = input.images.find(image => image.role === 'wallpaper-original')!
+            const final = input.images.find(image => image.role === 'actual-wallpaper')!
+            return {
+              reviewVersion: 'wallpaper-review-source-v4',
+              protocol: 'practical-v1',
+              sourceImageVersionId: original.imageVersionId,
+              outputImageVersionId: final.imageVersionId,
+              mode: 'single',
+              subject: 'Portrait head near top edge',
+              actualLayout: { regions: [{ name: 'Portrait', role: 'subject', scope: 'core', rect: { x: 0.28, y: 0.36, width: 0.44, height: 0.45 } }] },
+              defects: [],
+              uncertainties: [],
+            }
+          })()
+      return { status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify(result) }, finish_reason: 'stop' }] })) }
+    }
+    const started = z.object({ runId: z.string() }).parse(await f.action('direct-crop-start', {
+      operationId: 'daily-outpaint',
+      name: 'Daily outpaint fallback batch',
+      cropProfile: 'daily',
+      source: { kind: 'local', files: [{ path: outpaintPath, name: 'top-clock-subject.png' }] },
+    }))
+    await f.jobs.drain()
+    const run = f.domain.require('run', started.runId)
+    const state = wallpaperStateSchema.parse(dataOf(run).checkpoint.wallpaper)
+    assert.equal(run.status, 'completed')
+    assert.equal(generations, 1)
+    assert.deepEqual(observations, ['wallpaper-plan', 'wallpaper-review'])
+    assert.equal(state.items[0]?.status, 'passed')
+    assert.equal(state.items[0]?.attempts[0]?.needsOutpaint, true)
+  } finally { await f.cleanup(); await context.fiber.dispose() }
 })

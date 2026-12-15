@@ -38,26 +38,66 @@ export function safeFailure(error: unknown) {
   return { code: 'operation-failed', stage: 'host', retryable: false, safeMessage: 'The operation could not be completed.', suggestedAction: 'Inspect saved state and retry with current records.' }
 }
 
+/** Activate the full CuratorService runtime, native sharp limits, jobs controller, wallpaper skill, and restore hooks.
+ * @param ctx Profile-launched Cordis context.
+ * @param readInput Live reader returning the current plugin configuration input.
+ * @param options Controls whether recovery runs in the background and whether `visualCurator` is provided on `ctx`.
+ * @returns The initialized service handle and its teardown callback.
+ */
+export async function activateCuratorRuntime(
+  ctx: Context,
+  readInput: () => unknown,
+  options: { readonly background?: boolean; readonly provideService?: boolean; readonly registerRoutes?: boolean } = {},
+): Promise<{ readonly service: CuratorService; readonly dispose: () => Promise<void> }> {
+  configureSharpLimits()
+  const raw = readInput()
+  const { compaction } = z.object({ compaction: z.record(z.string(), z.unknown()).optional() }).parse(raw)
+  const scope = await nativeContextScope(ctx, compaction)
+  const read = () => {
+    const { vision, compaction: _compaction, ...rest } = z.object({ vision: z.unknown().optional(), compaction: z.unknown().optional() }).passthrough().parse(readInput())
+    return { ...rest, vision: vision && typeof vision === 'object' && 'get' in vision && typeof vision.get === 'function' ? vision.get() : vision }
+  }
+  const service = new CuratorService(scope, read())
+  const stopVolatile = ctx.on('loader/volatile-update', () => service.updateConfiguration(read()))
+  if (options.registerRoutes !== false) {
+    await mountCurator(scope, service, options.background ?? true)
+  } else {
+    scope.effect(() => scope.jobs.attachController('visual-curator'), 'Visual Curator profile jobs')
+    scope.effect(() => () => service.dispose(), 'Visual Curator task drain')
+    try { await service.initialize() } catch (error) { stopVolatile(); await service.dispose(); throw error }
+    if (options.provideService !== false) scope.provide('visualCurator', service)
+    scope.inject(['skills'], owner => afterCuratorReady(owner, service, () => { owner.effect(() => {
+      let current = service.wallpaperSkill(), dispose = owner.skills.register({ name: 'visual-wallpaper-composition', source: 'bundled', provider: 'dsh-plugin-visual-curator', description: 'Identify arbitrary visual subjects, plan lock-screen wallpaper layouts, preserve originals and inspect actual final pixels.', content: current.content })
+      const stop = service.subscribeWallpaperSkill(() => {
+        const next = service.wallpaperSkill()
+        if (next.id === current.id) return
+        dispose(); current = next
+        dispose = owner.skills.register({ name: 'visual-wallpaper-composition', source: 'bundled', provider: 'dsh-plugin-visual-curator', description: 'Source-grounded wallpaper composition with profile-private evaluated case guidance.', content: current.content })
+      })
+      return () => { stop(); dispose() }
+    }, 'Visual Curator profile wallpaper Skill') }))
+    bindSessionCancellation(scope, service)
+  }
+  ctx.inject(['sessionController', 'sessionPersistence', 'workspaceRegistry', 'fileUploads', 'agents', 'agentPresets', 'sessionProjections', 'tools'], owner => afterCuratorReady(owner, service, signal => service.restoreCropTestSessions(scope, signal)))
+  ctx.inject(['sessionController', 'sessionPersistence', 'sessionQuery', 'sessionTitle', 'workspaceRegistry', 'agents', 'agentPresets', 'sessionProjections', 'tools', 'subagents', 'skills'], owner => afterCuratorReady(owner, service, signal => service.restoreWallpaperPreparationSessions(scope, signal)))
+  ctx.inject(['sessionController', 'sessionPersistence', 'workspaceRegistry', 'agents', 'agentPresets', 'sessions', 'llm', 'subagents', 'attachments'], owner => afterCuratorReady(owner, service, signal => service.restoreWallpaperInspectionSessions(scope, signal)))
+  ctx.inject(['sessionController', 'sessionPersistence', 'sessionQuery', 'sessionTitle', 'workspaceRegistry', 'agents', 'agentPresets', 'sessionProjections', 'sessions', 'llm', 'subagents', 'attachments'], owner => afterCuratorReady(owner, service, signal => service.restoreWallpaperBatchAgents(scope, signal)))
+  return {
+    service,
+    dispose: async () => {
+      stopVolatile()
+      await service.dispose()
+    },
+  }
+}
+
 /** Mount the provider and authenticated private resources; no built-in profile is changed.
  * @param ctx Profile-launched Cordis context.
  * @param input Deployment configuration, validated by the shared service.
  * @returns Settles after registrations; Curator operations wait for its owned recovery job.
  */
 export async function apply(ctx: Context, input: unknown = {}): Promise<void> {
-  configureSharpLimits()
-  const { compaction } = z.object({ compaction: z.record(z.string(), z.unknown()).optional() }).parse(input)
-  const scope = await nativeContextScope(ctx, compaction)
-  const read = () => {
-    const { vision, compaction: _compaction, ...rest } = z.object({ vision: z.unknown().optional(), compaction: z.unknown().optional() }).passthrough().parse(input)
-    return { ...rest, vision: vision && typeof vision === 'object' && 'get' in vision && typeof vision.get === 'function' ? vision.get() : vision }
-  }
-  const service = new CuratorService(scope, read())
-  ctx.on('loader/volatile-update', () => service.updateConfiguration(read()))
-  await mountCurator(scope, service, true)
-  ctx.inject(['sessionController', 'sessionPersistence', 'workspaceRegistry', 'fileUploads', 'agents', 'agentPresets', 'sessionProjections', 'tools'], owner => afterCuratorReady(owner, service, signal => service.restoreCropTestSessions(scope, signal)))
-  ctx.inject(['sessionController', 'sessionPersistence', 'sessionQuery', 'sessionTitle', 'workspaceRegistry', 'agents', 'agentPresets', 'sessionProjections', 'tools', 'subagents', 'skills'], owner => afterCuratorReady(owner, service, signal => service.restoreWallpaperPreparationSessions(scope, signal)))
-  ctx.inject(['sessionController', 'sessionPersistence', 'workspaceRegistry', 'agents', 'agentPresets', 'sessions', 'llm', 'subagents', 'attachments'], owner => afterCuratorReady(owner, service, signal => service.restoreWallpaperInspectionSessions(scope, signal)))
-  ctx.inject(['sessionController', 'sessionPersistence', 'sessionQuery', 'sessionTitle', 'workspaceRegistry', 'agents', 'agentPresets', 'sessionProjections', 'sessions', 'llm', 'subagents', 'attachments'], owner => afterCuratorReady(owner, service, signal => service.restoreWallpaperBatchAgents(scope, signal)))
+  await activateCuratorRuntime(ctx, () => input, { background: true, provideService: true, registerRoutes: true })
 }
 
 function afterCuratorReady(ctx: Context, service: CuratorService, mount: (signal: AbortSignal) => void | Promise<void>): void {

@@ -15,7 +15,7 @@ import { resolutionProgressSchema } from './clarity.ts'
 import { claritySettingsSchema, clarityStateSchema } from './clarity.ts'
 import { backgroundResolutionSettingsSchema, backgroundResolutionStateSchema } from './background-resolution.ts'
 import { wallpaperDecisionSettingsSchema, wallpaperDecisionRecordSchema } from './wallpaper-decision.ts'
-import { wallpaperBoundaryReviewNeeded, wallpaperClockContrastSchema, wallpaperProcessingSchema, wallpaperRepairPolicySchema, wallpaperGenerativeRepair, wallpaperPracticalAcceptance } from './wallpaper-policy.ts'
+import { wallpaperBoundaryReviewNeeded, wallpaperClockContrastSchema, wallpaperDailyAcceptance, wallpaperProcessingSchema, wallpaperRepairPolicySchema, wallpaperGenerativeRepair, wallpaperPracticalAcceptance } from './wallpaper-policy.ts'
 import { wallpaperEdgeRepairEvidenceSchema, wallpaperFindingSchema, wallpaperFindingBlocksEditing, wallpaperRetainedUncertaintySchema } from './wallpaper-evidence.ts'
 import { blobRefSchema, pixelRectSchema, runSchema, type Json, type RunRecord } from './model.ts'
 import { wallpaperCandidatePlacement, wallpaperObjectProtectionRegions, wallpaperProtectedBounds, wallpaperSourceRetryPlan } from './wallpaper-geometry.ts'
@@ -97,7 +97,7 @@ export function applyWallpaperConcurrency(settings: WallpaperSettings): void {
  * @param settings Parsed settings owned by the new operation; historical run settings stay frozen.
  */
 export function applyWallpaperRecoveryLimits(settings: WallpaperSettings): void {
-  if (wallpaperPracticalAcceptance(settings)) return
+  if (wallpaperPracticalAcceptance(settings) || wallpaperDailyAcceptance(settings)) return
   if (settings.recoveryLimitVersion) return
   if (settings.maxReworks === 2) settings.maxReworks = 5
   if (settings.maxEditsPerImage === 2) settings.maxEditsPerImage = 5
@@ -730,12 +730,12 @@ export function wallpaperReviewNeedsEvidence(attempt: WallpaperItem['attempts'][
 export function wallpaperReviewReworkAvailable(item: WallpaperItem, settings: WallpaperSettings): boolean {
   const attempt = item.attempts.at(-1), review = wallpaperAttemptReview(attempt)
   const repair = wallpaperGenerativeRepair(settings)
-  const practical = wallpaperPracticalAcceptance(settings)
+  const practical = wallpaperPracticalAcceptance(settings), daily = wallpaperDailyAcceptance(settings)
   if (attempt && wallpaperReviewNeedsEvidence(attempt)) return false
   if (review && 'practicalReview' in review && review.practicalReview?.uncertainties.length) return false
-  if (practical) {
+  if (practical || daily) {
     const reviewedGenerations = new Set(item.attempts.filter(attempt => attempt.review && 'practicalReview' in attempt.review && attempt.review.practicalReview).map(attempt => attempt.generation?.id ?? attempt.outputId))
-    if (reviewedGenerations.size > practical.maximumAutomaticCorrections) return false
+    if (reviewedGenerations.size > (practical ?? daily)!.maximumAutomaticCorrections) return false
   }
   if (!item.originalId || item.status === 'passed' || !attempt?.outputId || attempt.checks.length || !review || wallpaperVerdict(review) !== 'reject' || !('subjectIntegrity' in review)) return false
   if (attempt.postResolutionReview && (!('reviewVersion' in review) || review.reviewVersion !== 'wallpaper-review-source-v4')) return false

@@ -145,6 +145,7 @@ export class CuratorService {
   })
   private readonly previewReads = createPreviewReads((location, signal) => this.loadPreview(location, signal), () => this.config.source.unsplash.previewConcurrency)
   private readonly foreground = new Set<Promise<unknown>>()
+  private readonly resourceReads = new Set<Promise<unknown>>()
   private readonly sessionGrants = new Map<string, { sessionId: string; expiresAt: number }>()
   constructor(private readonly ctx: CuratorHost, input: unknown, private readonly dependencies: CuratorServiceDependencies = {}) {
     this.builtinSamples = dependencies.builtinSamples ?? new BuiltinSourcingSampleStore()
@@ -693,6 +694,11 @@ export class CuratorService {
     void work.then(() => this.foreground.delete(work), () => this.foreground.delete(work))
     return work
   }
+  private trackResource<T>(work: Promise<T>): Promise<T> {
+    this.resourceReads.add(work)
+    void work.then(() => this.resourceReads.delete(work), () => this.resourceReads.delete(work))
+    return work
+  }
   private async actionNow(input: ClientActionInput, actor: DomainActor, signal: AbortSignal): Promise<Json> {
     signal.throwIfAborted()
     if (this.stopping) throw new CuratorError('capability-unavailable', 'action', 'The plugin is stopping.')
@@ -718,16 +724,30 @@ export class CuratorService {
       }
       if (operation === 'image-storage-files') {
         this.human(actor)
-        const input = z.strictObject({ offset: z.number().int().nonnegative().default(0) }).parse(args)
-        return toJson(await imageStorageCatalog(this.domain, this.files, input.offset, this.config.limits.pageSize))
+        const input = z.strictObject({ offset: z.number().int().nonnegative().default(0), refresh: z.boolean().optional() }).parse(args)
+        return toJson(await imageStorageCatalog(this.domain, this.files, input.offset, this.config.limits.pageSize, { fresh: input.refresh === true }))
       }
       if (operation === 'image-storage-read' || operation === 'image-storage-clean' || operation === 'image-storage-delete') {
         this.human(actor)
-        const input = operation === 'image-storage-delete' ? imageStorageDeleteSchema.parse(args) : operation === 'image-storage-clean' ? z.strictObject({ revision: z.string().min(1), confirm: z.literal(true) }).parse(args) : z.strictObject({}).parse(args)
         const cleanupAllowed = this.imageStorageIdle() && !this.storageMigration.active
         if (operation !== 'image-storage-read' && !cleanupAllowed) throw new CuratorError('constraint-conflict', 'image-storage', 'Finish or stop active image work before cleaning storage.')
-        const cached = operation === 'image-storage-read' ? this.storageMigration.cachedUsage() : undefined
-        const view = cached ?? await this.files.maintainStorage(referencedImageStorageFiles(this.domain.repository), 'revision' in input ? input.revision : undefined, 'confirmation' in input ? input.all ? 'all' : input.ids : undefined, 'confirmation' in input && input.excludeIds ? new Set(input.excludeIds) : undefined)
+        let view
+        if (operation === 'image-storage-read') {
+          const readInput = z.strictObject({ refresh: z.boolean().optional() }).parse(args)
+          const cached = this.storageMigration.cachedUsage()
+          view = cached ?? await this.files.maintainStorage(referencedImageStorageFiles(this.domain.repository), undefined, undefined, undefined, { fresh: readInput.refresh === true })
+        } else if (operation === 'image-storage-clean') {
+          const cleanInput = z.strictObject({ revision: z.string().min(1), confirm: z.literal(true) }).parse(args)
+          view = await this.files.maintainStorage(referencedImageStorageFiles(this.domain.repository), cleanInput.revision)
+        } else {
+          const deleteInput = imageStorageDeleteSchema.parse(args)
+          view = await this.files.maintainStorage(
+            referencedImageStorageFiles(this.domain.repository),
+            deleteInput.revision,
+            deleteInput.all ? 'all' : deleteInput.ids,
+            deleteInput.excludeIds ? new Set(deleteInput.excludeIds) : undefined,
+          )
+        }
         return toJson({ ...view, cleanupAllowed, directory: this.files.root, migration: this.storageMigration.progress() })
       }
       if (operation.startsWith('server-queue-')) {
@@ -953,7 +973,7 @@ export class CuratorService {
   /** Deliver saved images, queued server previews, unsigned gallery previews after profile authentication.
    * @param request Authenticated same-origin request; server previews use the profile queue's image allowlist and gallery URLs use the public Unsplash policy. @returns Bounded raster bytes, or a deployment-selected CDN redirect.
    */
-  resource(request: Request): Promise<Response> { return this.track(this.resourceNow(request)) }
+  resource(request: Request): Promise<Response> { return this.trackResource(this.resourceNow(request)) }
   private async resourceNow(request: Request): Promise<Response> {
     try {
       if (this.stopping) throw new CuratorError('capability-unavailable', 'resource', 'The plugin is stopping.')
@@ -1103,7 +1123,7 @@ export class CuratorService {
     this.subagentScheduler.dispose()
     const jobs = Promise.allSettled([this.storageMigration.dispose(), this.previewReads.dispose(), this.sourcingValue?.dispose(), this.engineValue?.dispose(), this.serverQueueValue?.drain(), this.logins?.dispose(), this.providers.dispose?.(), this.galleryProviders?.dispose(), this.galleryValue?.dispose(), this.orphanPruneWork])
     try {
-      await Promise.allSettled([...this.foreground])
+      await Promise.allSettled([...this.foreground, ...this.resourceReads])
       const settled = await jobs
       const rejected = settled.find((item): item is PromiseRejectedResult => item.status === 'rejected')
       if (rejected) throw rejected.reason

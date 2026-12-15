@@ -10,7 +10,7 @@ import type { wallpaperClockContrastSchema } from '../shared/wallpaper-policy.ts
 import type { wallpaperSourceSeams } from '../media/wallpaper-render.ts'
 import { MediaError } from '../media/errors.ts'
 import type { VisionInput } from '../media/vision.ts'
-import { wallpaperBoundaryReviewNeeded, wallpaperExpansionReview, wallpaperPracticalAcceptance } from '../shared/wallpaper-policy.ts'
+import { wallpaperBoundaryReviewNeeded, wallpaperDailyAcceptance, wallpaperExpansionReview, wallpaperPracticalAcceptance } from '../shared/wallpaper-policy.ts'
 import { wallpaperPracticalReviewSchema, type WallpaperPracticalReview } from '../shared/wallpaper-practical.ts'
 import { wallpaperMeasuredSourceLayout, type WallpaperSourceMeasurementContext } from './wallpaper-source-measurement.ts'
 
@@ -202,7 +202,7 @@ export function applyWallpaperSourceReview(output: unknown, edgeRepairAuthorized
       && source.checks.style.result === 'satisfied'
       && !modelIssues.some(issue => issue.kind !== 'layout' && issue.kind !== 'readability')
     const highFidelityAlignment = (sourceMeasurementContext?.protectedSourceCorrelation ?? 0) >= 0.95
-    const boundary = wallpaperActualBoundary(actualLayout, wallpaperPracticalAcceptance(settings) ? source.subjectIntegrity.mode : hasSubject ? 'group' : source.subjectIntegrity.mode, settings, comparison.layout, preservedActionParts, visualReviewClean, highFidelityAlignment)
+    const boundary = wallpaperActualBoundary(actualLayout, wallpaperPracticalAcceptance(settings) || wallpaperDailyAcceptance(settings) ? source.subjectIntegrity.mode : hasSubject ? 'group' : source.subjectIntegrity.mode, settings, comparison.layout, preservedActionParts, visualReviewClean, highFidelityAlignment)
     const checks = { ...base.checks }, modelProtectionCheck = balanced.data.checks.protection
     if (hasSubject && source.subjectIntegrity.output.extent === 'not-applicable') checks.subject = { result: 'unknown', reason: '实际成品标有主体范围，须独立确认其完整性，不能记为不适用' }
     const issues = [...(base.issues.length > modelIssues.length ? [{ ...base.issues[0]!, check: 'subject' as const, code: 'other' as const }] : []), ...modelIssues]

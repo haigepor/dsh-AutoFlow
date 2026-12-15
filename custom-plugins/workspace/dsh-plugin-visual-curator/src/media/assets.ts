@@ -9,7 +9,7 @@ import { resolveCrop } from './geometry.ts'
 import type { CropUsage, ImageGeometry, NormalizedRect, PixelRect } from './geometry.ts'
 import type { RemoteImageSource } from '../shared/gallery.ts'
 import { remoteReferenceSource } from './remote-reference.ts'
-import { imageStorageInventory, isImageStorageBlob } from './storage-directory.ts'
+import { imageStorageInventory, isImageStorageBlob, type StorageInventoryEntry } from './storage-directory.ts'
 
 /** Content-addressed private file; business ownership must be checked before reading it. */
 export interface BlobRef { digest: string; byteLength: number; mime: string; storageRef: string; localSource?: LocalFileSource | undefined; remoteSource?: RemoteImageSource | undefined }
@@ -68,6 +68,23 @@ export class AssetFiles {
   private localReading: Promise<void> = Promise.resolve()
   private readonly localCache = new Map<string, Buffer>()
   private localCacheBytes = 0
+  private inventoryCache: { root: string; at: number; files: StorageInventoryEntry[] } | undefined
+  private static readonly INVENTORY_CACHE_TTL_MS = 15_000
+
+  /** Clear the short-lived storage inventory cache after writes, deletes, or directory cutovers. */
+  invalidateInventoryCache(): void {
+    this.inventoryCache = undefined
+  }
+
+  private async readInventory(fresh: boolean): Promise<StorageInventoryEntry[]> {
+    const now = Date.now()
+    if (!fresh && this.inventoryCache && this.inventoryCache.root === this.rootValue && now - this.inventoryCache.at < AssetFiles.INVENTORY_CACHE_TTL_MS) {
+      return this.inventoryCache.files
+    }
+    const files = await imageStorageInventory(this.rootValue)
+    this.inventoryCache = { root: this.rootValue, at: Date.now(), files }
+    return files
+  }
 
   constructor(root: string, readonly limits: MediaLimits) {
     if (!root.trim()) throw invalidInput('A private media directory is required.')
@@ -82,19 +99,21 @@ export class AssetFiles {
    * @param excluded Image ids deselected from a whole-library selection.
    * @returns Aggregate usage and the exact amount removed; paths and record contents remain private.
    */
-  maintainStorage(retained: ReadonlySet<string>, expectedRevision?: string, remove?: readonly string[] | 'all', excluded?: ReadonlySet<string>) {
+  maintainStorage(retained: ReadonlySet<string>, expectedRevision?: string, remove?: readonly string[] | 'all', excluded?: ReadonlySet<string>, options?: { fresh?: boolean }) {
     const work = this.writing.then(async () => {
-      const inventory = async () => {
-        const files = await imageStorageInventory(this.root)
+      const inventory = async (fresh: boolean) => {
+        const files = await this.readInventory(fresh)
         const unused = files.filter(file => isImageStorageBlob(file.ref) && !retained.has(file.ref))
         const usedBytes = files.reduce((total, file) => total + file.bytes, 0), reclaimableBytes = unused.reduce((total, file) => total + file.bytes, 0)
-        return { revision: digest(Buffer.from(JSON.stringify({ files, retained: [...retained].sort() }))), usedBytes, limitBytes: this.limits.maxStorageBytes, retainedBytes: usedBytes - reclaimableBytes, reclaimableBytes, reclaimableFiles: unused.length, unused }
+        return { revision: digest(Buffer.from(JSON.stringify({ files, retained: [...retained].sort() }))), usedBytes, limitBytes: this.limits.maxStorageBytes, retainedBytes: usedBytes - reclaimableBytes, reclaimableBytes, reclaimableFiles: unused.length, unused, files }
       }
-      const preview = await inventory()
+      const mutating = expectedRevision !== undefined
+      const preview = await inventory(mutating || options?.fresh === true)
       if (expectedRevision !== undefined && preview.revision !== expectedRevision) throw new MediaError('revision-conflict', 'image-storage', false, 'Image storage changed after the preview.', 'Refresh the storage preview before cleaning.')
-      if (expectedRevision === undefined) { const { unused, ...view } = preview; return view }
-      const selected = remove === undefined ? preview.unused : (await imageStorageInventory(this.root)).filter(file => isImageStorageBlob(file.ref) && (remove === 'all' ? !excluded?.has(file.ref.slice(9)) : remove.includes(file.ref.slice(9))))
+      if (expectedRevision === undefined) { const { unused, files, ...view } = preview; return view }
+      const selected = remove === undefined ? preview.unused : preview.files.filter(file => isImageStorageBlob(file.ref) && (remove === 'all' ? !excluded?.has(file.ref.slice(9)) : remove.includes(file.ref.slice(9))))
       if (remove !== undefined && remove !== 'all' && selected.length !== new Set(remove).size) throw new MediaError('revision-conflict', 'image-storage', false, 'The selected images are no longer in this storage inventory.', 'Refresh storage before deleting images.')
+      this.invalidateInventoryCache()
       for (const file of selected) {
         await this.privateDirectories(file.ref.slice(9), false)
         const path = join(this.root, file.ref)
@@ -102,15 +121,40 @@ export class AssetFiles {
         if (!stat.isFile() || stat.isSymbolicLink() || stat.size !== file.bytes || stat.mtimeMs !== file.mtime || stat.ino !== file.inode || stat.dev !== file.device) throw this.unavailable()
         await unlink(path)
       }
-      const { unused, ...view } = await inventory()
+      const { unused, files, ...view } = await inventory(true)
       return { ...view, freedBytes: selected.reduce((sum, file) => sum + file.bytes, 0), freedFiles: selected.length }
     })
     this.writing = work.then(() => {}, () => {})
     return work
   }
 
+  /** Inspect storage usage and image blob entries in a single pass for catalog browsing.
+   * @param retained Storage references from every committed record and receipt.
+   * @param options Pass `{ fresh: true }` to bypass the short-lived read cache.
+   * @returns Aggregate usage revision and blob file entries without scanning the directory twice.
+   */
+  inspectStorage(retained: ReadonlySet<string>, options?: { fresh?: boolean }) {
+    const work = this.writing.then(async () => {
+      const files = await this.readInventory(options?.fresh === true)
+      const blobs = files.filter(file => isImageStorageBlob(file.ref))
+      const unused = blobs.filter(file => !retained.has(file.ref))
+      const usedBytes = files.reduce((total, file) => total + file.bytes, 0), reclaimableBytes = unused.reduce((total, file) => total + file.bytes, 0)
+      return {
+        revision: digest(Buffer.from(JSON.stringify({ files, retained: [...retained].sort() }))),
+        usedBytes,
+        limitBytes: this.limits.maxStorageBytes,
+        retainedBytes: usedBytes - reclaimableBytes,
+        reclaimableBytes,
+        reclaimableFiles: unused.length,
+        blobs,
+      }
+    })
+    this.writing = work.then(() => {}, () => {})
+    return work
+  }
+
   /** @returns Regular image blobs in the configured image directory; no task or owner files. */
-  async storageFiles() { return (await imageStorageInventory(this.root)).filter(file => isImageStorageBlob(file.ref)) }
+  async storageFiles() { return (await this.readInventory(false)).filter(file => isImageStorageBlob(file.ref)) }
 
   /** Read a profile-owner-selected digest file, including saved images no longer referenced by a task.
    * @param id Validated image-storage digest, never a filesystem path.
@@ -137,6 +181,7 @@ export class AssetFiles {
         await Promise.allSettled([...this.readers])
         await commit()
         this.rootValue = directory
+        this.invalidateInventoryCache()
       } finally { this.switchingDirectory = undefined; gate.resolve() }
     })
     this.writing = work.then(() => {}, () => {})
@@ -490,6 +535,7 @@ export class AssetFiles {
           checkCancelled(signal)
           // 硬链接只在完整写入后发布，且不能覆盖同摘要的既有文件。
           await link(temporary, path)
+          this.invalidateInventoryCache()
           usedBytes += bytes.length
         } finally { await unlink(temporary) }
       }

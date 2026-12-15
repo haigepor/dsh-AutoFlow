@@ -15,6 +15,7 @@ const failureSchema = z.object({ code: z.string(), stage: z.string() })
 const directoryReply = z.union([z.strictObject({ directory: z.string() }), z.strictObject({ cancelled: z.literal(true) })])
 const gibibyte = 1024 ** 3
 const size = (bytes: number) => bytes >= gibibyte ? `${(bytes / gibibyte).toFixed(3)} GiB` : `${(bytes / 1024 ** 2).toFixed(2)} MiB`
+const cachedStorageViews = new Map<string, ImageStorageView>()
 
 interface ImageStorageSurfaceProps {
   invoke: DirectCropInvoke
@@ -29,7 +30,8 @@ function createImageStorageSurface(React: typeof import('react'), ui: typeof imp
   const ReferencePreview = createReferencePreview(React, ui, loadPreview)
   const imageUrl = (id: string, thumbnail = false) => new URL(`api/visual-curator/resource?${new URLSearchParams({ storageFileId: id, ...(thumbnail ? { preview: 'thumbnail' } : {}) })}`, document.baseURI).href
   return function ImageStorageSurface({ invoke, actions, configuration, t, onClose, onChanged }: ImageStorageSurfaceProps) {
-    const [view, setView] = React.useState<ImageStorageView | null>(null), [busy, setBusy] = React.useState<'read' | 'clean' | 'save' | 'pick' | 'move' | 'files' | 'delete' | null>('read')
+    const initialView = cachedStorageViews.get(configuration.ownerScopeId) ?? null
+    const [view, setView] = React.useState<ImageStorageView | null>(initialView), [busy, setBusy] = React.useState<'read' | 'clean' | 'save' | 'pick' | 'move' | 'files' | 'delete' | null>(initialView ? null : 'read')
     const [catalog, setCatalog] = React.useState<ImageStorageCatalog | null>(null)
     const [filesOpen, setFilesOpen] = React.useState(false), [allSelected, setAllSelected] = React.useState(false)
     const [selected, setSelected] = React.useState<Map<string, ImageStorageCatalog['items'][number]>>(new Map())
@@ -37,7 +39,8 @@ function createImageStorageSurface(React: typeof import('react'), ui: typeof imp
     const [deleteStep, setDeleteStep] = React.useState(1), [deleteText, setDeleteText] = React.useState('')
     const [destination, setDestination] = React.useState('')
     const migrationRequest = React.useRef<{ operationId: string; directory: string; sourceDirectory: string; confirm: true } | undefined>(undefined)
-    const [error, setError] = React.useState(''), [notice, setNotice] = React.useState(''), [limit, setLimit] = React.useState(''), [confirming, setConfirming] = React.useState(false)
+    const [error, setError] = React.useState(''), [notice, setNotice] = React.useState(''), [limit, setLimit] = React.useState(() => initialView ? String(initialView.limitBytes / gibibyte) : ''), [confirming, setConfirming] = React.useState(false)
+    const updateView = (next: ImageStorageView) => { cachedStorageViews.set(configuration.ownerScopeId, next); setView(next) }
     const lifetime = React.useRef(new AbortController()), id = React.useId()
     const failureText = (failure: unknown, fallback: 'imageStorageReadError' | 'imageStorageCleanError' | 'imageStorageSaveError' | 'imageStorageMoveError') => {
       const parsed = failureSchema.safeParse(failure)
@@ -51,17 +54,18 @@ function createImageStorageSurface(React: typeof import('react'), ui: typeof imp
       }
       return t(parsed.success && parsed.data.code === 'revision-conflict' ? 'imageStorageChanged' : parsed.success && parsed.data.stage === 'image-storage' && parsed.data.code === 'constraint-conflict' ? 'imageStorageBusy' : fallback)
     }
-    const refresh = async (signal: AbortSignal, preserveNotice = false) => {
-      setBusy('read'); setError(''); if (!preserveNotice) setNotice(''); setConfirming(false)
+    const refresh = async (signal: AbortSignal, preserveNotice = false, options?: { silent?: boolean; force?: boolean }) => {
+      if (!options?.silent) setBusy('read')
+      setError(''); if (!preserveNotice) setNotice(''); setConfirming(false)
       try {
-        const next = imageStorageViewSchema.parse(await invoke('image-storage-read', {}, signal))
-        if (!signal.aborted) { setView(next); setLimit(String(next.limitBytes / gibibyte)) }
+        const next = imageStorageViewSchema.parse(await invoke('image-storage-read', options?.force ? { refresh: true } : {}, signal))
+        if (!signal.aborted) { updateView(next); setLimit(String(next.limitBytes / gibibyte)) }
       } catch (failure) { if (!signal.aborted) setError(failureText(failure, 'imageStorageReadError')) }
-      finally { if (!signal.aborted) setBusy(null) }
+      finally { if (!signal.aborted && !options?.silent) setBusy(null) }
     }
     React.useEffect(() => {
       const controller = new AbortController(); lifetime.current = controller
-      void refresh(controller.signal)
+      void refresh(controller.signal, false, { silent: initialView !== null })
       return () => controller.abort()
     }, [])
     const migration = view?.migration, moving = migration?.status === 'running', unresolved = moving || migration?.status === 'blocked'
@@ -73,7 +77,7 @@ function createImageStorageSurface(React: typeof import('react'), ui: typeof imp
         try {
           const next = imageStorageViewSchema.parse(await invoke('image-storage-read', {}, controller.signal))
           if (controller.signal.aborted) return
-          setView(next); setError('')
+          updateView(next); setError('')
           if (next.migration?.status !== 'running') { onChanged(); return }
         } catch (failure) { if (!controller.signal.aborted) setError(failureText(failure, 'imageStorageReadError')) }
         if (!controller.signal.aborted) timer = setTimeout(() => { void poll() }, configuration.limits.pollIntervalMs)
@@ -111,7 +115,7 @@ function createImageStorageSurface(React: typeof import('react'), ui: typeof imp
       setBusy('clean'); setError(''); setNotice('')
       try {
         const next = imageStorageCleanedSchema.parse(await invoke('image-storage-clean', { revision: view.revision, confirm: true }, signal))
-        if (!signal.aborted) { setView(next); setConfirming(false); setNotice(t('imageStorageCleaned').replace('{count}', String(next.freedFiles)).replace('{size}', size(next.freedBytes))); onChanged() }
+        if (!signal.aborted) { updateView(next); setConfirming(false); setNotice(t('imageStorageCleaned').replace('{count}', String(next.freedFiles)).replace('{size}', size(next.freedBytes))); onChanged() }
       } catch (failure) { if (!signal.aborted) { setError(failureText(failure, 'imageStorageCleanError')); setConfirming(false) } }
       finally { if (!signal.aborted) setBusy(null) }
     }
@@ -132,13 +136,21 @@ function createImageStorageSurface(React: typeof import('react'), ui: typeof imp
       try {
         const next = imageStorageCleanedSchema.parse(await invoke('image-storage-delete', { revision: catalog.revision, confirm: true, confirmation: 'DELETE', ...(deleteMode === 'all' ? { all: true } : allSelected ? { all: true, excludeIds: [...selected.keys()] } : { ids: [...selected.keys()] }) }, lifetime.current.signal))
         if (lifetime.current.signal.aborted) return
-        setView(next); setSelected(new Map()); setAllSelected(false); setCatalog(null); setDeleteMode(null)
+        updateView(next); setSelected(new Map()); setAllSelected(false); setCatalog(null); setDeleteMode(null)
         await loadFiles()
         setNotice(t('imageStorageCleaned').replace('{count}', String(next.freedFiles)).replace('{size}', size(next.freedBytes))); onChanged()
       } catch (failure) { if (!lifetime.current.signal.aborted) { setError(failureText(failure, 'imageStorageCleanError')); setDeleteMode(null) } }
       finally { if (!lifetime.current.signal.aborted) setBusy(null) }
     }
     const askDelete = (mode: 'selected' | 'all') => { setDeleteMode(mode); setDeleteStep(1); setDeleteText('') }
+    const openFileManager = () => {
+      setFilesOpen(true)
+      void loadFiles()
+      if (view && !view.cleanupAllowed) {
+        void refresh(lifetime.current.signal, true, { silent: true })
+      }
+    }
+    const clearAllDisabledReason = !view?.cleanupAllowed ? t('imageStorageBusy') : undefined
     const selection = { count: selected.size, bytes: [...selected.values()].reduce((sum, file) => sum + file.bytes, 0), originals: [...selected.values()].filter(file => file.original).length, passed: [...selected.values()].filter(file => file.passed).length }
     const selectedImpact = allSelected && catalog ? { count: catalog.total - selection.count, bytes: catalog.totals.bytes - selection.bytes, originals: catalog.totals.originals - selection.originals, passed: catalog.totals.passed - selection.passed } : selection
     const deleting = deleteMode === 'all' && catalog ? { count: catalog.total, ...catalog.totals } : selectedImpact
@@ -188,7 +200,7 @@ function createImageStorageSurface(React: typeof import('react'), ui: typeof imp
     </section> : null
     const secondaryModals = <>
       {filesOpen && <ui.Modal open title={t('imageStorageManageFiles')} closeLabel={t('close')} onClose={() => { if (busy !== 'delete') setFilesOpen(false) }} className="vc-dialog vc-image-storage-manager" contentClassName="vc-image-storage-manager-content" footer={<div className="vc-image-storage-actions"><span className="vc-image-storage-footer-summary" role="status">{t('imageStorageSelectedCount').replace('{count}', String(selectedImpact.count))} · {size(selectedImpact.bytes)}</span><div><ui.Button variant="outline" onClick={() => setFilesOpen(false)}>{t('close')}</ui.Button><ui.Button variant="outline" className="vc-image-storage-delete" disabled={busy !== null || !view?.cleanupAllowed || !selectedImpact.count} onClick={() => askDelete('selected')}>{t('imageStorageDeleteSelected')}</ui.Button></div></div>}>
-        <div className="vc-image-storage-manager-toolbar"><div><ui.Button size="sm" variant="outline" disabled={busy !== null || !catalog?.total} onClick={() => { setAllSelected(true); setSelected(new Map()) }}>{t('imageStorageSelectAll')}</ui.Button><ui.Button size="sm" variant="ghost" disabled={busy !== null || !selectedImpact.count} onClick={() => { setAllSelected(false); setSelected(new Map()) }}>{t('imageStorageClearSelection')}</ui.Button></div><ui.Button size="sm" variant="outline" className="vc-image-storage-delete" disabled={busy !== null || !view?.cleanupAllowed || !catalog?.total} onClick={() => askDelete('all')}>{t('imageStorageClearAll')}</ui.Button></div>
+        <div className="vc-image-storage-manager-toolbar"><div><ui.Button size="sm" variant="outline" disabled={busy !== null || !catalog?.total} onClick={() => { setAllSelected(true); setSelected(new Map()) }}>{t('imageStorageSelectAll')}</ui.Button><ui.Button size="sm" variant="ghost" disabled={busy !== null || !selectedImpact.count} onClick={() => { setAllSelected(false); setSelected(new Map()) }}>{t('imageStorageClearSelection')}</ui.Button></div><ui.Button size="sm" variant="outline" className="vc-image-storage-delete" disabled={busy !== null || !view?.cleanupAllowed || !catalog?.total} title={clearAllDisabledReason} onClick={() => askDelete('all')}>{t('imageStorageClearAll')}</ui.Button></div>
         {catalog && <><div className="vc-image-storage-list-heading"><ui.Checkbox label={t('imageStorageSelectPage')} checked={catalog.items.length > 0 && catalog.items.every(isSelected)} disabled={busy !== null || !catalog.items.length} onChange={checked => selectFiles(catalog.items, checked)} /><span>{t('imageStorageFileCount').replace('{count}', String(catalog.total))} · {size(catalog.totals.bytes)}</span></div><div className="vc-image-storage-file-list" aria-busy={busy === 'files'}>{busy === 'files' ? <div className="vc-image-storage-skeleton" aria-label={t('imageStorageLoading')}>{[0, 1, 2].map(key => <div key={key} />)}</div> : catalog.items.map(file => <div key={file.id} className="vc-image-storage-file-row" data-selected={isSelected(file)}><ui.Checkbox label={`${t('gallerySelectPhoto')} · ${file.name}`} className="vc-image-storage-checkbox" checked={isSelected(file)} disabled={busy !== null} onChange={checked => selectFiles([file], checked)} /><div className="vc-image-storage-thumb"><ReferencePreview src={imageUrl(file.id, true)} href={imageUrl(file.id)} alt={file.name} width={96} height={72} refreshKey={0} t={t} /></div><div className="vc-image-storage-file-copy"><span className="vc-image-storage-file-name" title={file.name}>{file.name}</span><div className="vc-image-storage-file-meta"><ui.Tag tone={file.original ? 'info' : file.passed ? 'success' : 'neutral'}>{file.original ? t('imageStorageOriginalFile') : file.passed ? t('imageStoragePassedFile') : t('imageStorageDerivedFile')}</ui.Tag><code title={file.id}>{file.id.slice(0, 12)}</code></div></div><span className="vc-image-storage-file-size">{size(file.bytes)}</span></div>)}</div><div className="vc-image-storage-pager"><ui.Button size="sm" variant="ghost" disabled={busy !== null || catalog.offset === 0} onClick={() => { void loadFiles(Math.max(0, catalog.offset - configuration.limits.pageSize)) }}>{t('imageStoragePrevious')}</ui.Button><span>{catalog.total ? catalog.offset + 1 : 0}–{catalog.offset + catalog.items.length} / {catalog.total}</span><ui.Button size="sm" variant="ghost" disabled={busy !== null || catalog.offset + catalog.items.length >= catalog.total} onClick={() => { void loadFiles(catalog.offset + catalog.items.length) }}>{t('imageStorageNext')}</ui.Button></div></>}
         {!catalog && busy === 'files' && <div className="vc-image-storage-skeleton" role="status" aria-label={t('imageStorageLoading')}>{[0, 1, 2].map(key => <div key={key} />)}</div>}
         {error && <p className="vc-notice" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
@@ -221,8 +233,8 @@ function createImageStorageSurface(React: typeof import('react'), ui: typeof imp
             {error && <p className="vc-notice" role="alert">{error}</p>}
             <footer className="vc-settings-card-footer vc-image-storage-card-footer">
               <div className="vc-image-storage-card-footer-start">
-                <ui.Button type="button" variant="ghost" disabled={busy !== null} onClick={() => { void refresh(lifetime.current.signal) }}><ui.IconRefreshOutlineRegular size={14} />{t('refresh')}</ui.Button>
-                <ui.Button type="button" variant="outline" disabled={busy !== null || unresolved} onClick={() => { setFilesOpen(true); void loadFiles() }}>{t('imageStorageManageFiles')}<ui.IconChevronRightOutlineRegular size={14} /></ui.Button>
+                <ui.Button type="button" variant="ghost" disabled={busy !== null} onClick={() => { void refresh(lifetime.current.signal, false, { force: true }) }}><ui.IconRefreshOutlineRegular size={14} />{t('refresh')}</ui.Button>
+                <ui.Button type="button" variant="outline" disabled={busy !== null || unresolved} onClick={openFileManager}>{t('imageStorageManageFiles')}<ui.IconChevronRightOutlineRegular size={14} /></ui.Button>
               </div>
               <div className="vc-image-storage-card-footer-end">
                 {confirming && <ui.Button type="button" variant="outline" disabled={busy !== null} onClick={() => setConfirming(false)}>{t('cancel')}</ui.Button>}
@@ -261,7 +273,7 @@ function createImageStorageSurface(React: typeof import('react'), ui: typeof imp
 
     return <ui.Modal open title={t('imageStorageTitle')} closeLabel={t('close')} onClose={onClose ?? (() => {})} className="vc-dialog vc-image-storage-modal" contentClassName="vc-image-storage-content" footer={
       <div className="vc-image-storage-actions">
-        <ui.Button variant="ghost" disabled={busy !== null} onClick={() => { void refresh(lifetime.current.signal) }}><ui.IconRefreshOutlineRegular size={14} />{t('refresh')}</ui.Button>
+        <ui.Button variant="ghost" disabled={busy !== null} onClick={() => { void refresh(lifetime.current.signal, false, { force: true }) }}><ui.IconRefreshOutlineRegular size={14} />{t('refresh')}</ui.Button>
         <div>
           <ui.Button variant="outline" onClick={confirming ? () => setConfirming(false) : onClose}>{t(confirming ? 'cancel' : 'close')}</ui.Button>
           {destination ? <ui.Button variant="primary" disabled={busy !== null || unresolved || !view?.cleanupAllowed} onClick={() => { void move(false) }}>{t('imageStorageStartMove')}</ui.Button>
@@ -286,7 +298,7 @@ function createImageStorageSurface(React: typeof import('react'), ui: typeof imp
           {confirming && <div className="vc-image-storage-confirm" role="alert">{t('imageStorageConfirmHint').replace('{count}', String(view.reclaimableFiles)).replace('{size}', size(view.reclaimableBytes))}</div>}
           <details className="vc-image-storage-limit"><summary>{t('imageStorageLimit')}<span>{size(view.limitBytes)}</span></summary><div className="vc-image-storage-limit-body"><div className="vc-image-storage-limit-heading"><label htmlFor={id}>{t('imageStorageLimit')}</label><p>{t('imageStorageLimitHint')}</p></div><div className="vc-image-storage-limit-controls"><div className="vc-image-storage-input"><ui.Input id={id} type="number" min="0" step="any" value={limit} disabled={busy !== null || confirming || unresolved} onChange={event => setLimit(event.currentTarget.value)} /><span>GiB</span></div><ui.Button variant="outline" disabled={!canSaveLimit} onClick={() => { void saveLimit() }}>{t('imageStorageSaveLimit')}</ui.Button></div></div></details>
         </> : busy === 'read' && <div className="vc-image-storage-loading" role="status"><ui.StateDot state="ongoing" />{t('imageStorageLoading')}</div>}
-        {view && <div className="vc-image-storage-files"><ui.Button variant="outline" disabled={busy !== null || unresolved} onClick={() => { setFilesOpen(true); void loadFiles() }}>{t('imageStorageManageFiles')}<ui.IconChevronRightOutlineRegular size={14} /></ui.Button></div>}
+        {view && <div className="vc-image-storage-files"><ui.Button variant="outline" disabled={busy !== null || unresolved} onClick={openFileManager}>{t('imageStorageManageFiles')}<ui.IconChevronRightOutlineRegular size={14} /></ui.Button></div>}
         {secondaryModals}
         {notice && <p className="vc-image-storage-result" role="status">{notice}</p>}
         {error && <p className="vc-notice" role="alert">{error}</p>}

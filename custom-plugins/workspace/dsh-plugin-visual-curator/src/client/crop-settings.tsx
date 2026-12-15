@@ -109,7 +109,7 @@ export function createCropSettings(React: typeof import('react'), ui: typeof imp
       return { id: `${settingsId}-${value}`, role: 'tabpanel', 'aria-labelledby': `${settingsId}-${value}-tab`, hidden: panel !== value }
     }
     return <><div className="vc-settings" data-panel={panel}>
-      <SegmentedTabs className="vc-settings-tabs" variant="underline" label={t('settings')} value={panel} onChange={onPanelChange} items={[
+      <SegmentedTabs className="vc-settings-tabs" size="sm" label={t('settings')} value={panel} onChange={onPanelChange} items={[
         tab('vision', 'vision', ui.IconEyeOutlineRegular, savedVisionReady ? 'done' : 'idle'),
         tab('source', 'gallery', ui.IconFolderOpenOutlineRegular, config.sourceConfigured ? 'done' : 'idle'),
         tab('image', 'imageGenerationSource', ui.IconSparkleRegular, savedImageReady ? 'done' : 'idle'),

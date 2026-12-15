@@ -1,7 +1,7 @@
 /** Source transforms and protected-region checks run without image decoding. */
 import type { WallpaperFramingDiagnostics, WallpaperItem, WallpaperObjectRole, WallpaperPlan, WallpaperSettings } from './wallpaper.ts'
 import { wallpaperObjectFrameEdges } from './wallpaper.ts'
-import { wallpaperExpansionReview, wallpaperGenerativeRepair, wallpaperReviewNeedsSubjectEdit, wallpaperPracticalAcceptance, wallpaperUsesLocalSourceExtrema } from './wallpaper-policy.ts'
+import { wallpaperDailyAcceptance, wallpaperExpansionReview, wallpaperGenerativeRepair, wallpaperReviewNeedsSubjectEdit, wallpaperPracticalAcceptance, wallpaperUsesLocalSourceExtrema } from './wallpaper-policy.ts'
 import { CuratorError } from './errors.ts'
 
 /** Explicit new-task layout requirements; omission preserves frozen historical geometry rules. */
@@ -77,13 +77,17 @@ function subjectFillLimits(source: { width: number; height: number }, plan: Sour
  * @returns The scale ceiling and protected group center for proportional adjustment.
  */
 export function wallpaperPlacementScaleOptions(source: { width: number; height: number }, plan: SourceObservation, settings: WallpaperSettings) {
-  const fit = settings.sourceIntentPolicy?.version === 'source-intent-v2' ? Math.min(settings.width / source.width, settings.height / source.height) : 1
+  const fit = settings.sourceIntentPolicy?.version === 'source-intent-v2' || wallpaperDailyAcceptance(settings)
+    ? Math.max(settings.width / source.width, settings.height / source.height) * (wallpaperDailyAcceptance(settings) ? 1.4 : 1)
+    : 1
+  if (wallpaperDailyAcceptance(settings)) return { maximum: Math.max(1, fit) }
+  const sourceFit = settings.sourceIntentPolicy?.version === 'source-intent-v2' ? Math.min(settings.width / source.width, settings.height / source.height) : 1
   const fill = subjectFillLimits(source, plan, settings, settings.sourceIntentPolicy)
   const policy = settings.sourceIntentPolicy
-  return fill && (fill.maximum > fit || policy?.alignment === 'subject-fill-v1' && policy.fill.relativeLayout) ? {
+  return fill && (fill.maximum > sourceFit || policy?.alignment === 'subject-fill-v1' && policy.fill.relativeLayout) ? {
     maximum: fill.maximum,
     center: { x: fill.rect.x + fill.rect.width / 2, y: fill.rect.y + fill.rect.height / 2 },
-  } : { maximum: fit }
+  } : { maximum: sourceFit }
 }
 
 /** Derive layout focus without changing complete source entities used for preservation review.
@@ -283,7 +287,7 @@ export function wallpaperSourceContinuationReviewRegions(plan: WallpaperPlan, se
  * @returns Original rectangles under practical acceptance, otherwise complete-object core protection when needed.
  */
 export function wallpaperObjectProtectionRegions(plan: Pick<WallpaperPlan, 'mode' | 'regions'>, settings?: WallpaperSettings): WallpaperPlan['regions'] {
-  if (settings && wallpaperPracticalAcceptance(settings)) return plan.regions
+  if (settings && (wallpaperPracticalAcceptance(settings) || wallpaperDailyAcceptance(settings))) return plan.regions
   if (!['single', 'group'].includes(plan.mode) || plan.regions.some(region => region.role === 'critical')) return plan.regions
   return [...plan.regions, ...plan.regions.filter(region => region.role === 'subject').map(region => ({ ...region, name: `${region.name} · complete-object core protection`, role: 'critical' as const }))]
 }
@@ -412,6 +416,194 @@ export function wallpaperSubjectBounds(settings: WallpaperSettings, safetyClass?
   return settings.processing?.subjectSafety?.version !== 'fixed-safe-v1' && settings.compositionPolicy && safetyClass !== 'automobile'
     ? { left: 0, top: bounds.top, right: settings.width, bottom: settings.height }
     : { ...bounds.critical, top: bounds.top }
+}
+
+/** Measure daily-crop safe-area compliance: strict top clock boundary with flexible side and bottom tolerance.
+ * @param region Positioned subject rectangle in output pixels.
+ * @param settings Frozen daily acceptance and safe rectangle.
+ * @returns Blocking failures and non-blocking margin warnings, or absence for non-daily tasks.
+ */
+export function wallpaperDailyRegionBoundary(region: Pick<WallpaperPlan['regions'][number], 'name' | 'role'> & { left: number; top: number; width: number; height: number }, settings: WallpaperSettings): { hard: string[]; warnings: string[] } | undefined {
+  const daily = wallpaperDailyAcceptance(settings)
+  if (!daily) return undefined
+  const bounds = wallpaperProtectedBounds(settings)
+  const precision = Number.EPSILON * Math.max(settings.width, settings.height) * 4
+  const right = region.left + region.width, bottom = region.top + region.height
+  const hard: string[] = [], warnings: string[] = []
+  if (region.left < -precision || region.top < -precision || right > settings.width + precision || bottom > settings.height + precision) {
+    hard.push(`clipped:${region.name}`)
+  }
+  const topOverflow = Math.max(0, bounds.top - region.top)
+  if (topOverflow > precision) {
+    hard.push(`safe-top-overlap:${region.name}`)
+  }
+  const leftOverflow = Math.max(0, bounds.critical.left - region.left)
+  const rightOverflow = Math.max(0, right - bounds.critical.right)
+  const bottomOverflow = Math.max(0, bottom - bounds.critical.bottom)
+  const insideWidth = Math.max(0, Math.min(right, bounds.critical.right) - Math.max(region.left, bounds.critical.left))
+  const insideHeight = Math.max(0, Math.min(bottom, bounds.critical.bottom) - Math.max(region.top, bounds.top))
+  const area = region.width * region.height
+  const insideRatio = area > 0 ? insideWidth * insideHeight / area : 1
+  const withinMargin = leftOverflow <= daily.sideOverflowPixels + precision
+    && rightOverflow <= daily.sideOverflowPixels + precision
+    && bottomOverflow <= daily.bottomOverflowPixels + precision
+  if (!withinMargin || insideRatio + 1e-6 < daily.minimumCoreInsideRatio) {
+    hard.push(`subject-overflow:${region.name}`)
+  } else if (!hard.length && (leftOverflow > precision || rightOverflow > precision || bottomOverflow > precision)) {
+    warnings.push(`daily-safe-margin:${region.name}`)
+  }
+  return { hard, warnings }
+}
+
+/** Fit an original for daily cropping: preserve full composition first, then minimal pure crop, then minimal outpaint.
+ * @param source Oriented original dimensions.
+ * @param observed Subject observation without pixel placement.
+ * @param settings Frozen output size, safe area and daily tolerance.
+ * @returns Placement minimizing framing loss while keeping the top clock zone clear and subjects in the safe area.
+ */
+export function fitDailyWallpaperPlacement(source: { width: number; height: number }, observed: Omit<WallpaperPlan, 'placement'> & Partial<Pick<WallpaperPlan, 'placement'>>, settings: WallpaperSettings): WallpaperPlan['placement'] {
+  const daily = wallpaperDailyAcceptance(settings)
+  const bounds = wallpaperProtectedBounds(settings)
+  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, Math.round(value)))
+  const coverScale = Math.max(settings.width / source.width, settings.height / source.height)
+  const centeredAt = (scale: number): WallpaperPlan['placement'] => {
+    const width = Math.max(1, Math.round(source.width * scale)), height = Math.max(1, Math.round(source.height * scale))
+    return { scale, left: Math.round((settings.width - width) / 2), top: Math.round((settings.height - height) / 2) }
+  }
+  const subjectRegions = observed.regions.filter(region => region.role !== 'anchor')
+  if (!subjectRegions.length || observed.mode === 'scene' || observed.mode === 'abstract') return centeredAt(coverScale)
+  const checkPlacement = (placement: WallpaperPlan['placement']) => {
+    const { placement: _ignored, ...rest } = observed
+    return wallpaperGeometry(source, { ...rest, placement }, settings).checks.length === 0
+  }
+  // 1. Preserve the original framing whenever the centered cover-fit already satisfies daily safety.
+  const centeredCover = centeredAt(coverScale)
+  if (checkPlacement(centeredCover)) return centeredCover
+
+  const solveIntervals = (scale: number, limits: { left: number; top: number; right: number; bottom: number }, requireCover: boolean) => {
+    const width = Math.max(1, Math.round(source.width * scale)), height = Math.max(1, Math.round(source.height * scale))
+    let minLeft = requireCover ? settings.width - width : 1 - width
+    let maxLeft = requireCover ? 0 : settings.width - 1
+    let minTop = requireCover ? settings.height - height : 1 - height
+    let maxTop = requireCover ? 0 : settings.height - 1
+    for (const region of subjectRegions) {
+      minLeft = Math.max(minLeft, Math.ceil(limits.left - region.rect.x * width))
+      maxLeft = Math.min(maxLeft, Math.floor(limits.right - (region.rect.x + region.rect.width) * width))
+      minTop = Math.max(minTop, Math.ceil(limits.top - region.rect.y * height))
+      maxTop = Math.min(maxTop, Math.floor(limits.bottom - (region.rect.y + region.rect.height) * height))
+    }
+    return { width, height, minLeft, maxLeft, minTop, maxTop, feasible: minLeft <= maxLeft && minTop <= maxTop }
+  }
+
+  const strictLimits = { left: bounds.critical.left, top: bounds.top, right: bounds.critical.right, bottom: bounds.critical.bottom }
+  const relaxedLimits = {
+    left: Math.max(0, bounds.critical.left - (daily?.sideOverflowPixels ?? 0)),
+    top: bounds.top,
+    right: Math.min(settings.width, bounds.critical.right + (daily?.sideOverflowPixels ?? 0)),
+    bottom: Math.min(settings.height, bounds.critical.bottom + (daily?.bottomOverflowPixels ?? 0)),
+  }
+
+  // 2. Try pure cover-scale pan with zero zoom-in (strict safe box first, then daily relaxed margin).
+  for (const box of [strictLimits, relaxedLimits]) {
+    const pan = solveIntervals(coverScale, box, true)
+    if (!pan.feasible) continue
+    const candidate: WallpaperPlan['placement'] = {
+      scale: coverScale,
+      left: clamp(centeredCover.left, pan.minLeft, pan.maxLeft),
+      top: clamp(centeredCover.top, pan.minTop, pan.maxTop),
+    }
+    if (checkPlacement(candidate)) return candidate
+  }
+
+  // 3. Try minimal-zoom pure crop (up to 1.4x coverScale) to bring the subject into the safe area without outpainting.
+  const maxPureCropScale = coverScale * 1.4
+  const findMinimalPureCrop = (box: { left: number; top: number; right: number; bottom: number }) => {
+    const horizontalLower: { offset: number; frac: number }[] = [{ offset: settings.width, frac: -1 }]
+    const horizontalUpper: { offset: number; frac: number }[] = [{ offset: 0, frac: 0 }]
+    const verticalLower: { offset: number; frac: number }[] = [{ offset: settings.height, frac: -1 }]
+    const verticalUpper: { offset: number; frac: number }[] = [{ offset: 0, frac: 0 }]
+    for (const region of subjectRegions) {
+      horizontalLower.push({ offset: box.left, frac: -region.rect.x })
+      horizontalUpper.push({ offset: box.right, frac: -(region.rect.x + region.rect.width) })
+      verticalLower.push({ offset: box.top, frac: -region.rect.y })
+      verticalUpper.push({ offset: box.bottom, frac: -(region.rect.y + region.rect.height) })
+    }
+    let minScale = coverScale, maxScale = maxPureCropScale
+    for (const [lowerList, upperList, length] of [[horizontalLower, horizontalUpper, source.width], [verticalLower, verticalUpper, source.height]] as const) {
+      for (const lower of lowerList) for (const upper of upperList) {
+        const slope = (lower.frac - upper.frac) * length
+        const offset = upper.offset - lower.offset
+        if (slope > 0) maxScale = Math.min(maxScale, offset / slope)
+        else if (slope < 0) minScale = Math.max(minScale, offset / slope)
+        else if (offset < 0) return undefined
+      }
+    }
+    if (minScale > maxScale) return undefined
+    for (const step of [0, 0.002, 0.005, 0.01]) {
+      const scale = Math.min(maxScale, minScale * (1 + step))
+      const pan = solveIntervals(scale, box, true)
+      if (!pan.feasible) continue
+      const candidate: WallpaperPlan['placement'] = {
+        scale,
+        left: clamp((settings.width - pan.width) / 2, pan.minLeft, pan.maxLeft),
+        top: clamp((settings.height - pan.height) / 2, pan.minTop, pan.maxTop),
+      }
+      if (checkPlacement(candidate)) return candidate
+    }
+    return undefined
+  }
+  const pureCrop = findMinimalPureCrop(strictLimits) ?? findMinimalPureCrop(relaxedLimits)
+  if (pureCrop) return pureCrop
+
+  // 4. Outpaint fallback: fit every subject cleanly inside the safe area while minimizing uncovered canvas.
+  const enclosing = wallpaperEnclosingRect(subjectRegions.map(region => region.rect))!
+  const subjectCenterX = enclosing.x + enclosing.width / 2
+  const subjectCenterY = enclosing.y + enclosing.height / 2
+  const inset = settings.processing?.layoutInsetPixels ?? 16
+  for (const pad of [inset, 0]) {
+    const safeWidth = bounds.critical.right - bounds.critical.left - 2 * pad
+    const safeHeight = bounds.critical.bottom - bounds.top - 2 * pad
+    const maxSubjectScale = Math.min(safeWidth / (source.width * enclosing.width), safeHeight / (source.height * enclosing.height))
+    if (!Number.isFinite(maxSubjectScale) || maxSubjectScale <= 0) continue
+    // Prefer matching canvas width for landscape/square images so only vertical background needs outpainting when feasible.
+    const widthFit = settings.width / source.width
+    const preferredScale = source.width / source.height > settings.width / settings.height
+      ? Math.min(maxSubjectScale, widthFit)
+      : Math.min(maxSubjectScale, coverScale)
+    const box = { left: bounds.critical.left + pad, top: bounds.top + pad, right: bounds.critical.right - pad, bottom: bounds.critical.bottom - pad }
+    let scale = preferredScale
+    let pan = solveIntervals(scale, box, false)
+    while (!pan.feasible && scale > 0) {
+      const next = Math.max(pan.width > 1 ? (pan.width - 0.5) / source.width : 0, pan.height > 1 ? (pan.height - 0.5) / source.height : 0)
+      if (next <= 0 || next >= scale) break
+      scale = next * (1 - 2 * Number.EPSILON)
+      pan = solveIntervals(scale, box, false)
+    }
+    if (!pan.feasible) continue
+    const centerX = bounds.critical.left + (bounds.critical.right - bounds.critical.left) / 2
+    const centerY = bounds.top + (bounds.critical.bottom - bounds.top) / 2
+    const idealLeft = pan.width >= settings.width ? (settings.width - pan.width) / 2 : centerX - subjectCenterX * pan.width
+    const idealTop = centerY - subjectCenterY * pan.height
+    let left = clamp(idealLeft, pan.minLeft, pan.maxLeft)
+    if (pan.width >= settings.width) {
+      const coverMin = Math.max(pan.minLeft, settings.width - pan.width), coverMax = Math.min(pan.maxLeft, 0)
+      if (coverMin <= coverMax) left = clamp(idealLeft, coverMin, coverMax)
+    } else {
+      const insideMin = Math.max(pan.minLeft, 0), insideMax = Math.min(pan.maxLeft, settings.width - pan.width)
+      if (insideMin <= insideMax) left = clamp((settings.width - pan.width) / 2, insideMin, insideMax)
+    }
+    let top = clamp(idealTop, pan.minTop, pan.maxTop)
+    if (pan.height >= settings.height) {
+      const coverMin = Math.max(pan.minTop, settings.height - pan.height), coverMax = Math.min(pan.maxTop, 0)
+      if (coverMin <= coverMax) top = clamp(idealTop, coverMin, coverMax)
+    } else {
+      const insideMin = Math.max(pan.minTop, 0), insideMax = Math.min(pan.maxTop, settings.height - pan.height)
+      if (insideMin <= insideMax) top = clamp(idealTop, insideMin, insideMax)
+    }
+    const candidate: WallpaperPlan['placement'] = { scale, left, top }
+    if (checkPlacement(candidate)) return candidate
+  }
+  throw new CuratorError('constraint-conflict', 'wallpaper-layout', 'The protected regions cannot fit the frozen safe area.')
 }
 
 /** Measure approximate subject placement without treating inferred rectangles as segmentation masks.
@@ -839,7 +1031,7 @@ export function wallpaperGeometry(source: { width: number; height: number }, pla
     if (!settings.compositionPolicy && (left + rect.x * width < bounds.critical.left || left + (rect.x + rect.width) * width > bounds.critical.right ||
         top + rect.y * height < bounds.top || top + (rect.y + rect.height) * height > bounds.critical.bottom)) checks.push('source-crop-protected-outside')
   }
-  if (plan.placement.scale > 1 && sourceLayout?.version !== 'source-intent-v2') checks.push('source-upscale-not-enabled')
+  if (plan.placement.scale > 1 && sourceLayout?.version !== 'source-intent-v2' && !wallpaperDailyAcceptance(settings)) checks.push('source-upscale-not-enabled')
   for (const edge of sourceFrameContacts(plan, sourceLayout)) if (contacts[edge] !== 0) checks.push(`source-framing:${edge}`)
   if (sourceLayout) for (const object of plan.objectRoles?.filter(object => object.role !== 'supporting') ?? []) {
     const canvas = sourceCanvasBounds(object)
@@ -848,8 +1040,8 @@ export function wallpaperGeometry(source: { width: number; height: number }, pla
     if (left + canvas.left * width < 0 || top + canvas.top * height < 0 || left + canvas.right * width > settings.width || top + canvas.bottom * height > settings.height) checks.push(`source-clipped:${object.name}`)
   }
   if (plan.mode === 'uncertain' || plan.uncertainties.length && !wallpaperGenerativeRepair(settings) || !regions.length && (plan.mode === 'single' || plan.mode === 'group')) checks.push('uncertain-subject')
-  const acceptance = wallpaperPracticalAcceptance(settings)
-  if ((plan.mode === 'single' || plan.mode === 'group') && (!regions.some(region => region.role === 'subject') || !acceptance && !regions.some(region => region.role === 'critical'))) checks.push('missing-protected-regions')
+  const acceptance = wallpaperPracticalAcceptance(settings), dailyAcceptance = wallpaperDailyAcceptance(settings)
+  if ((plan.mode === 'single' || plan.mode === 'group') && (!regions.some(region => region.role === 'subject') || !acceptance && !dailyAcceptance && !regions.some(region => region.role === 'critical'))) checks.push('missing-protected-regions')
   if (sourceLayout?.expectedSubjects) {
     const expansion = wallpaperExpansionReview(settings)
     for (const expected of sourceLayout.expectedSubjects) {
@@ -882,6 +1074,8 @@ export function wallpaperGeometry(source: { width: number; height: number }, pla
       if (region.left + precision < bounds.critical.left + expansionInset || region.top + precision < bounds.top + expansionInset ||
           right - precision > bounds.critical.right - expansionInset || bottom - precision > bounds.critical.bottom - expansionInset) checks.push(`critical-expansion-clearance:${region.name}`)
     }
+    const daily = wallpaperDailyRegionBoundary(region, settings)
+    if (daily) { checks.push(...daily.hard); warnings.push(...daily.warnings); continue }
     const practical = wallpaperPracticalRegionBoundary(region, settings)
     if (practical) { checks.push(...practical.hard); warnings.push(...practical.warnings); continue }
     if (region.left < 0 || region.top < 0 || right > settings.width || bottom > settings.height) checks.push(`clipped:${region.name}`)

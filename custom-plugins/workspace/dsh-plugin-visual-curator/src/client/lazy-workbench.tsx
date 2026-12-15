@@ -6,6 +6,7 @@ import workflowCss from './workflow-canvas.css'
 import workbenchCss from './workbench.css'
 import sourcingCss from './sourcing.css'
 import wallpaperPlanEditorCss from './wallpaper-plan-editor.css'
+import heroThemeCss from './hero-theme.css'
 import { curatorArtworkUrl } from './artwork.ts'
 import { createWorkbench, type WorkbenchProps } from './workbench.tsx'
 import type { sharedPreviewLoader } from './preview-loader.ts'
@@ -20,7 +21,7 @@ export function createWorkbenchPage(loadPreview: typeof sharedPreviewLoader.load
   const Page = createWorkbench(React, ui, loadPreview)
   const style = document.createElement('style')
   style.setAttribute('data-vc-workbench-css', '')
-  style.textContent = [workbenchCss, sourcingCss, flowCss, workflowCss, wallpaperPlanEditorCss].join('\n')
+  style.textContent = [workbenchCss, sourcingCss, flowCss, workflowCss, wallpaperPlanEditorCss, heroThemeCss].join('\n')
   let mounted = 0
   function WorkbenchStyles(): null {
     if (!style.isConnected) document.head.append(style)

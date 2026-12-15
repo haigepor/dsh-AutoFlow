@@ -336,6 +336,28 @@
 .vc-sourcing-image img { display: block; inline-size: 100%; block-size: 100%; min-block-size: 0; object-fit: cover; }
 .vc-sourcing-inspector .vc-sourcing-image img { object-fit: contain; }
 .vc-sourcing-image-empty { display: grid; place-items: center; padding: 8px; text-align: center; }
+.vc-sourcing-image-skeleton {
+  position: relative;
+  overflow: hidden;
+  padding: 0;
+  background: var(--vc-soft);
+}
+.vc-sourcing-image-sheen {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, var(--vc-soft));
+}
+.vc-sourcing-image-sheen::after {
+  background: linear-gradient(100deg, transparent 22%, color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent) 50%, transparent 78%);
+}
+.vc-sourcing-image-skeleton > [data-state='ongoing'] {
+  position: relative;
+  z-index: 1;
+  opacity: 0.72;
+}
 .vc-sourcing-candidate-name { display: block; min-inline-size: 0; padding: 8px 10px 2px; font-size: 12px; font-weight: 500; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vc-sourcing-candidate-meta { display: flex; align-items: center; gap: 4px; min-block-size: 28px; min-inline-size: 0; padding: 2px 10px; font-size: 12px; white-space: nowrap; }
 .vc-sourcing-candidate-meta > :not(.vc-sourcing-source-note) { flex: none; }
@@ -440,6 +462,7 @@
 .vc-skills-list, .vc-skills-detail, .vc-sourcing-policy, .vc-sourcing-settings-page { inline-size: min(100%, var(--vc-doc-max-width)); margin-inline: auto; padding: 0; }
 .vc-sourcing-frame .vc-direct-page { background: var(--vc-canvas); }
 .vc-sourcing-frame .vc-direct-pagebar { padding: 14px var(--vc-sourcing-gutter); }
+.vc-sourcing-frame .vc-direct-pagebar[data-batch-open] { padding: 10px 16px; }
 .vc-sourcing-frame .vc-direct-batches { padding: 16px var(--vc-sourcing-gutter) 24px; }
 .vc-skills-list { display: grid; align-content: start; gap: 24px; }
 .vc-skills-list-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px; margin-block-end: 4px; }
@@ -627,6 +650,9 @@
   .vc-sourcing-recent-dock { flex: 1 1 100%; }
 }
 
+@media (max-width: 720px) {
+  .vc-sourcing-frame .vc-direct-pagebar[data-batch-open] { padding-inline: 12px; }
+}
 @media (pointer: coarse) {
   .vc-sourcing-command-input input, .vc-sourcing-field :is(input, textarea), .vc-skills-field :is(input, textarea) { font-size: 16px; }
 }
@@ -946,3 +972,120 @@ button.vc-sourcing-history-image:focus-visible { outline: 2px solid var(--dsw-al
 .vc-sourcing-candidate-placeholder[data-sourcing-deck]::before, .vc-sourcing-candidate-placeholder[data-sourcing-deck]::after { content: ''; position: absolute; inset: 0; z-index: -1; border: 1px solid var(--dsw-alias-border-l3); border-radius: inherit; background: var(--vc-surface); pointer-events: none; }
 .vc-sourcing-candidate-placeholder[data-sourcing-deck]::before { transform: translate(2px, 3px); }
 .vc-sourcing-candidate-placeholder[data-sourcing-deck]::after { z-index: -2; transform: translate(4px, 6px); }
+
+/* Workbench, skills, inspector, and direct-crop loading skeletons. */
+.vc-workbench-skeleton { flex: 1; min-block-size: 0; overflow: hidden; gap: 16px; }
+.vc-workbench-skeleton .vc-skeleton-fill::after {
+  background: linear-gradient(100deg, transparent 22%, color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent) 50%, transparent 78%);
+}
+.vc-workbench-skeleton-topbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; }
+.vc-workbench-sk-heading { inline-size: 136px; block-size: 24px; border-radius: var(--dsw-radius-sm); }
+.vc-workbench-skeleton-actions { display: flex; align-items: center; gap: 8px; }
+.vc-workbench-sk-btn { inline-size: 84px; block-size: 28px; border-radius: var(--dsw-radius-md); }
+.vc-workbench-skeleton-command {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--vc-surface);
+}
+.vc-workbench-skeleton-input-row { display: flex; align-items: center; gap: 8px; }
+.vc-workbench-sk-input { flex: 1; block-size: 36px; border-radius: var(--dsw-radius-md); }
+.vc-workbench-sk-submit { inline-size: 96px; block-size: 36px; border-radius: var(--dsw-radius-md); }
+.vc-workbench-skeleton-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.vc-workbench-sk-chip { inline-size: 112px; block-size: 28px; border-radius: var(--dsw-radius-md); }
+.vc-workbench-sk-chip-sm { inline-size: 76px; block-size: 28px; border-radius: var(--dsw-radius-md); }
+.vc-workbench-skeleton-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block-end: 8px; border-block-end: 1px solid var(--dsw-alias-border-l2); }
+.vc-workbench-sk-tab { inline-size: 72px; block-size: 26px; border-radius: var(--dsw-radius-sm); }
+.vc-workbench-skeleton-card {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  overflow: clip;
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--vc-surface);
+}
+.vc-workbench-sk-media { inline-size: 100%; aspect-ratio: 3 / 4; border-radius: 0; }
+.vc-workbench-skeleton-card-body { display: grid; gap: 8px; padding: 10px 10px 6px; }
+.vc-workbench-sk-card-title { inline-size: 76%; block-size: 12px; }
+.vc-workbench-skeleton-card-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.vc-workbench-sk-card-pill { inline-size: 54px; block-size: 18px; border-radius: 999px; }
+.vc-workbench-sk-card-note { inline-size: 36px; block-size: 12px; }
+.vc-workbench-skeleton-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-block-size: 36px;
+  margin-block-start: auto;
+  padding: 6px 10px;
+  border-block-start: 1px solid var(--dsw-alias-border-l2);
+}
+.vc-workbench-sk-card-action { inline-size: 56px; block-size: 18px; }
+.vc-workbench-sk-card-dot { inline-size: 22px; block-size: 18px; border-radius: 999px; }
+
+.vc-workbench-skeleton-split { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 16px; min-inline-size: 0; }
+.vc-workbench-skeleton-list { display: grid; align-content: start; gap: 10px; }
+.vc-workbench-skeleton-list-item {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--vc-surface);
+}
+.vc-workbench-skeleton-panel {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--vc-surface);
+}
+.vc-workbench-sk-field { inline-size: 100%; block-size: 36px; border-radius: var(--dsw-radius-md); }
+.vc-workbench-sk-textarea { inline-size: 100%; block-size: 112px; border-radius: var(--dsw-radius-md); }
+
+.vc-workbench-skeleton-table {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--vc-surface);
+}
+.vc-workbench-skeleton-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) 92px 84px 84px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px;
+  border-block-end: 1px solid var(--dsw-alias-border-l2);
+}
+.vc-workbench-skeleton-row:last-child { border-block-end: 0; }
+.vc-workbench-sk-cell-wide { inline-size: 72%; block-size: 14px; }
+.vc-workbench-sk-cell-pill { inline-size: 68px; block-size: 20px; border-radius: 999px; }
+.vc-workbench-sk-cell-sm { inline-size: 56px; block-size: 14px; }
+
+.vc-sourcing-session-skeleton-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.vc-sourcing-session-skeleton {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--vc-surface);
+}
+.vc-sourcing-session-skeleton-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.vc-sourcing-sk-title { inline-size: 58%; block-size: 13px; }
+.vc-sourcing-sk-badge { inline-size: 46px; block-size: 16px; border-radius: 999px; }
+.vc-sourcing-sk-line { inline-size: 86%; block-size: 12px; }
+.vc-sourcing-sk-line-short { inline-size: 54%; block-size: 11px; }
+
+@media (max-width: 760px) {
+  .vc-workbench-skeleton-split { grid-template-columns: minmax(0, 1fr); }
+  .vc-workbench-skeleton-row { grid-template-columns: minmax(0, 1fr) 72px; }
+  .vc-workbench-skeleton-row > :nth-child(n + 3) { display: none; }
+}

@@ -2,10 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import sharp from 'sharp'
 import { wallpaperGeometry, renderWallpaper } from '../src/media/wallpaper-render.ts'
+import { wallpaperActualBoundary } from '../src/host/wallpaper-boundary.ts'
 import { wallpaperPlanSchema, wallpaperSettingsSchema } from '../src/shared/wallpaper.ts'
-import { wallpaperProtectedBounds, fitWallpaperPlacement, WallpaperFramingConflictError } from '../src/shared/wallpaper-geometry.ts'
+import { fitDailyWallpaperPlacement, wallpaperProtectedBounds, fitWallpaperPlacement, WallpaperFramingConflictError } from '../src/shared/wallpaper-geometry.ts'
 import { wallpaperPromptBundle, wallpaperPrompts } from '../src/shared/wallpaper-prompts.ts'
-import { resolveWallpaperProcessing } from '../src/shared/wallpaper-policy.ts'
+import { resolveWallpaperProcessing, wallpaperProcessingSchema } from '../src/shared/wallpaper-policy.ts'
 
 const settings = wallpaperSettingsSchema.parse({})
 const plan = (top: number) => wallpaperPlanSchema.parse({ version: 1, imageVersionId: 'source', mode: 'single', subject: 'Visible source', evidence: 'Source pixels', priorities: [], anchors: [], truncations: [], uncertainties: [], regions: ['subject', 'critical'].map(role => ({ name: role, role, rect: { x: 0.1, y: top / 2000, width: 0.1, height: 0.1 } })), placement: { scale: 1, left: 400, top: 0 }, reason: 'Keep protected source content.' })
@@ -310,4 +311,101 @@ test('top foliage-tip continuation reserves extra top clearance below the clock 
   assert.ok(rosePlacement.scale >= 0.68, `Expected >= 0.68 scale so bouquet fills safe width instead of postage-stamp shrink, got ${rosePlacement.scale.toFixed(3)}`)
   assert.ok(roseGeometry.width >= 1440, `Expected >= 1440px source width, got ${roseGeometry.width}`)
   assert.ok(rosePlacement.top >= bounds.top + 256, `Expected >= 256px top foliage clearance, got ${rosePlacement.top - bounds.top}`)
+})
+
+test('daily crop preserves full 9:16 composition when subject sits within safe area and flexible side/bottom margin', () => {
+  const dailySettings = wallpaperSettingsSchema.parse({
+    processing: wallpaperProcessingSchema.parse({ acceptance: { version: 'daily-v1' }, layoutInsetPixels: 16 }),
+  })
+  const astronaut = wallpaperPlanSchema.parse({
+    ...plan(0),
+    regions: [{ name: 'Astronaut', role: 'subject', rect: { x: 0.65, y: 0.52, width: 0.228, height: 0.253 } }],
+  })
+  const source = { width: 1845, height: 3280 }
+  const placement = fitDailyWallpaperPlacement(source, astronaut, dailySettings)
+  assert.deepEqual(placement, { scale: 1, left: 0, top: 0 })
+  const geometry = wallpaperGeometry(source, { ...astronaut, placement }, dailySettings)
+  assert.deepEqual(geometry.checks, [])
+  assert.equal(geometry.needsOutpaint, false)
+  assert.deepEqual(geometry.warnings, ['daily-safe-margin:Astronaut'])
+})
+
+test('daily crop allows upscaling smaller 9:16 originals, pans landscape pure crops, and falls back to outpaint when subject enters the top clock zone', async () => {
+  const dailySettings = wallpaperSettingsSchema.parse({
+    processing: wallpaperProcessingSchema.parse({ acceptance: { version: 'daily-v1' }, layoutInsetPixels: 16 }),
+  })
+  const smallSource = { width: 1080, height: 1920 }
+  const smallSubject = wallpaperPlanSchema.parse({
+    ...plan(0),
+    regions: [{ name: 'Subject', role: 'subject', rect: { x: 0.25, y: 0.4, width: 0.5, height: 0.35 } }],
+  })
+  const smallPlacement = fitDailyWallpaperPlacement(smallSource, smallSubject, dailySettings)
+  const smallGeometry = wallpaperGeometry(smallSource, { ...smallSubject, placement: smallPlacement }, dailySettings)
+  assert.deepEqual(smallGeometry.checks, [])
+  assert.equal(smallGeometry.needsOutpaint, false)
+  const smallBytes = await sharp({ create: { width: 1080, height: 1920, channels: 3, background: '#224466' } }).png().toBuffer()
+  const renderedSmall = await renderWallpaper(smallBytes, { ...smallSubject, placement: smallPlacement }, dailySettings)
+  assert.equal(renderedSmall.geometry.needsOutpaint, false)
+  const renderedMeta = await sharp(renderedSmall.image).metadata()
+  assert.equal(renderedMeta.width, 1845)
+  assert.equal(renderedMeta.height, 3280)
+
+  const wideSource = { width: 3840, height: 2160 }
+  const offCenterSubject = wallpaperPlanSchema.parse({
+    ...plan(0),
+    regions: [{ name: 'Tower', role: 'subject', rect: { x: 0.68, y: 0.42, width: 0.14, height: 0.35 } }],
+  })
+  const widePlacement = fitDailyWallpaperPlacement(wideSource, offCenterSubject, dailySettings)
+  const wideGeometry = wallpaperGeometry(wideSource, { ...offCenterSubject, placement: widePlacement }, dailySettings)
+  assert.deepEqual(wideGeometry.checks, [])
+  assert.equal(wideGeometry.needsOutpaint, false)
+
+  const topClockSubject = wallpaperPlanSchema.parse({
+    ...plan(0),
+    regions: [{ name: 'Portrait', role: 'subject', rect: { x: 0.28, y: 0.06, width: 0.44, height: 0.45 } }],
+  })
+  const outpaintPlacement = fitDailyWallpaperPlacement({ width: 1845, height: 3280 }, topClockSubject, dailySettings)
+  const outpaintGeometry = wallpaperGeometry({ width: 1845, height: 3280 }, { ...topClockSubject, placement: outpaintPlacement }, dailySettings)
+  assert.deepEqual(outpaintGeometry.checks, [])
+  assert.equal(outpaintGeometry.needsOutpaint, true)
+  assert.ok(outpaintGeometry.regions[0]!.top >= dailySettings.safe.top)
+})
+
+test('daily review boundary accepts clean outpainted hero with oversized backdrop and bottom terrain while keeping OPPO review strict', () => {
+  const dailySettings = wallpaperSettingsSchema.parse({
+    processing: wallpaperProcessingSchema.parse({ acceptance: { version: 'daily-v1' }, layoutInsetPixels: 16 }),
+  })
+  const oppoSettings = wallpaperSettingsSchema.parse({
+    processing: resolveWallpaperProcessing(undefined, 'native', 'direct-crop-v1'),
+    compositionPolicy: { version: 'category-aware-v2', generalFillRatio: 0.92 },
+  })
+  const strictSettings = wallpaperSettingsSchema.parse({
+    processing: wallpaperProcessingSchema.parse({ acceptance: { version: 'strict-v1' } }),
+  })
+  const layout = {
+    imageVersionId: 'outpainted-astronaut',
+    regions: [
+      { name: '宇航员', role: 'subject' as const, scope: 'core' as const, rect: { x: 0.60, y: 0.65, width: 0.16, height: 0.15 } },
+      { name: '巨型环形空间站', role: 'subject' as const, scope: 'core' as const, rect: { x: 0.21, y: 787 / 3280, width: 0.71, height: 0.40 } },
+      { name: '巨型环形空间站', role: 'subject' as const, scope: 'peripheral' as const, rect: { x: 0.21, y: 787 / 3280, width: 0.674, height: 0.40 } },
+      { name: '前景红色岩脊', role: 'subject' as const, scope: 'core' as const, rect: { x: 0.036, y: 0.78, width: 0.928, height: 0.21 } },
+    ],
+  }
+
+  const dailyClean = wallpaperActualBoundary(layout, 'group', dailySettings, undefined, undefined, true)
+  assert.deepEqual(dailyClean.hard, [])
+  assert.ok(dailyClean.warnings.includes('daily-terrain-ignored:前景红色岩脊'))
+  assert.ok(dailyClean.warnings.includes('daily-review-margin:巨型环形空间站'))
+
+  const dailyClockBlocked = wallpaperActualBoundary({
+    imageVersionId: 'clock-blocked',
+    regions: [{ name: '宇航员', role: 'subject', scope: 'core', rect: { x: 0.35, y: 0.15, width: 0.25, height: 0.3 } }],
+  }, 'single', dailySettings, undefined, undefined, true)
+  assert.ok(dailyClockBlocked.hard.includes('safe-top-overlap:宇航员'))
+
+  const oppoResult = wallpaperActualBoundary(layout, 'group', oppoSettings, undefined, undefined, true)
+  assert.ok(oppoResult.hard.includes('safe-top-overlap:巨型环形空间站'), 'OPPO practical-v2 review must stay strictly separated from daily tolerance')
+
+  const strictResult = wallpaperActualBoundary(layout, 'group', strictSettings, undefined, undefined, true)
+  assert.ok(strictResult.hard.length > 0, 'OPPO/legacy strict-v1 review must stay strictly separated from daily tolerance')
 })

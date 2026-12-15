@@ -10,7 +10,7 @@ import { wallpaperPromptPreparationPolicySchema, wallpaperGenerationBriefPrompt 
 import type { CuratorDomain } from '../domain/curator.ts'
 import { contentDigest } from '../domain/repository.ts'
 import { importedRecords } from './imports.ts'
-import { directCropStartSchema, sourcingDirectCropStartSchema, directCropDeleteSchema, directCropStopDeleteSchema, directCropMetadataSchema, directCropBatchSchema, previewQualityReviewStartSchema, streamingIntakeSchema, type DirectCropBatch, type DirectCropStart, type DirectCropStopDeleteReceipt, type SourcingDirectCropStart } from '../shared/direct-crop.ts'
+import { directCropStartSchema, sourcingDirectCropStartSchema, directCropDeleteSchema, directCropStopDeleteSchema, directCropMetadataSchema, directCropBatchSchema, previewQualityReviewStartSchema, streamingIntakeSchema, type DirectCropBatch, type DirectCropProfile, type DirectCropStart, type DirectCropStopDeleteReceipt, type SourcingDirectCropStart } from '../shared/direct-crop.ts'
 import { sourcingPolicyVersion, type SourcingAdaptation } from '../shared/sourcing.ts'
 import { cropTestBindingSchema } from '../shared/crop-test.ts'
 import { cropTestPrompts } from '../shared/crop-test-prompts.ts'
@@ -19,9 +19,9 @@ import type { CropTestSessions } from './native-crop-test-session.ts'
 import type { WallpaperPreparationSessions } from './native-wallpaper-preparation-session.ts'
 import { wallpaperBatchAgentBindingSchema, type WallpaperBatchAgents } from './native-wallpaper-batch-agent.ts'
 import { wallpaperDecisionSettingsSchema } from '../shared/wallpaper-decision.ts'
-import { wallpaperSourceRiskPrompt, resolveWallpaperProcessing, wallpaperPracticalAcceptance, wallpaperRepairPolicySchema, wallpaperGenerativeRepair, wallpaperRepairInstructions } from '../shared/wallpaper-policy.ts'
+import { wallpaperSourceRiskPrompt, resolveWallpaperProcessing, wallpaperDailyAcceptance, wallpaperPracticalAcceptance, wallpaperProcessingSchema, wallpaperRepairPolicySchema, wallpaperGenerativeRepair, wallpaperRepairInstructions } from '../shared/wallpaper-policy.ts'
 import { applyWallpaperConcurrency, wallpaperWorkImage, wallpaperProgress, wallpaperCompositionEligible, wallpaperDisplayState, wallpaperSettingsSchema, wallpaperPlanSchema, wallpaperAttemptReview, wallpaperVerdict, type WallpaperItem, type WallpaperSettings } from '../shared/wallpaper.ts'
-import { wallpaperPracticalInstructions, completeCanvasWallpaperPrompts, wallpaperBaseSkill, wallpaperExpansionPreviewPrompt, wallpaperCategoryExpansionPreviewPrompt, wallpaperIdentityExpansionPreviewPrompt, wallpaperSupportingExpansionPreviewPrompt } from '../shared/wallpaper-prompts.ts'
+import { dailyWallpaperPrompts, wallpaperDailyInstructions, wallpaperPracticalInstructions, completeCanvasWallpaperPrompts, wallpaperBaseSkill, wallpaperExpansionPreviewPrompt, wallpaperCategoryExpansionPreviewPrompt, wallpaperIdentityExpansionPreviewPrompt, wallpaperSupportingExpansionPreviewPrompt } from '../shared/wallpaper-prompts.ts'
 import { wallpaperCategoryCompositionSkill, wallpaperBottomBalancedCompositionSkill, wallpaperFocalSubjectCompositionSkill, wallpaperFocalContextCompositionSkill, wallpaperUsableReviewSkill, wallpaperEntityEdgeScopeSkill } from '../shared/wallpaper-preparation-role-skills.ts'
 import { wallpaperGeometry, fitWallpaperPlacement } from '../shared/wallpaper-geometry.ts'
 import { assetSchema, imageVersionSchema, type Json, type DomainActor, type CuratorRecord, type ImageVersion, type RunRecord } from '../shared/model.ts'
@@ -147,7 +147,7 @@ export class DirectCropTasks {
     signal.throwIfAborted()
     const frozen = cropTest ? { ...config, vision: { ...config.vision, backend: 'native' as const, provider: cropTest.provider, model: cropTest.model } } : withWallpaperBatchVisionBudget(config, settings, files.length)
     return {
-      summary: toJson({ name: input.name, files: files.map(file => ({ name: file.name, path: file.path, bytes: file.original.byteLength, digest: file.original.digest, width: file.normalized.width, height: file.normalized.height })), vision: { backend: frozen.vision.backend, provider: frozen.vision.provider, model: frozen.vision.model, reasoningEffort: frozen.vision.reasoningEffort }, imageRoute: { provider: settings.imageProvider, sourceId: settings.imageSourceId, model: settings.imageModel }, wallpaper: { width: settings.width, height: settings.height, safe: settings.safe, maxEditsPerImage: settings.maxEditsPerImage, maxReworks: settings.maxReworks }, budget: frozen.limits, planningSource: input.planningSource }),
+      summary: toJson({ name: input.name, ...(input.cropProfile === 'daily' ? { cropProfile: input.cropProfile } : {}), files: files.map(file => ({ name: file.name, path: file.path, bytes: file.original.byteLength, digest: file.original.digest, width: file.normalized.width, height: file.normalized.height })), vision: { backend: frozen.vision.backend, provider: frozen.vision.provider, model: frozen.vision.model, reasoningEffort: frozen.vision.reasoningEffort }, imageRoute: { provider: settings.imageProvider, sourceId: settings.imageSourceId, model: settings.imageModel }, wallpaper: { width: settings.width, height: settings.height, safe: settings.safe, maxEditsPerImage: settings.maxEditsPerImage, maxReworks: settings.maxReworks }, budget: frozen.limits, planningSource: input.planningSource }),
       snapshotDigest: contentDigest({ input, config: frozen, settings, files, filePolicy: { root: this.deps.files.root, limits: this.deps.files.limits, processorVersion: this.deps.files.processorVersion }, routes: [cropTest, expansionSession, preparation, batchAgent].map(binding => this.routeSnapshot(binding)), planningSource }),
     }
   }
@@ -366,7 +366,31 @@ export class DirectCropTasks {
       const task = { kind: 'crop', config: { ...config, vision: { ...config.vision, backend: 'native', provider: cropTest.provider, model: cropTest.model } }, input: inputFields, fixed }
       return { runId: (await this.create(executionSchema.parse({ ...task, specDigest: contentDigest(task) }), owner, input.operationId, approval)).id }
     }
-    const { settings, practical } = await this.directSettings(input, config, !!preparation)
+    const { settings, practical, daily } = await this.directSettings(input, config, !!preparation)
+    if (daily) {
+      const prompts = dailyWallpaperPrompts(settings)
+      const normalized = { workflow: 'wallpaper-direct-v1', operationId: input.operationId, sourceRunId: runId, imageVersionIds: images, targetCount: images.length, taskBrief: wallpaperDailyInstructions }
+      const pipeline = {
+        resolutionPolicy: 'resize-only-v1',
+        finalReviewPolicy: 'final-output-v1',
+        completeCanvasPolicy: 'provider-canvas-v1',
+        completeCanvasInputPolicy: 'positioned-master-v1',
+        reviewOrder: 'final-output-only-v1',
+        generationPrompt: toJson(wallpaperGenerationBriefPrompt),
+        generationPromptPolicy: toJson({ ...wallpaperPromptPreparationPolicySchema.parse(config.vision.wallpaperPromptPreparation ?? {}), enabled: false }),
+        directCrop: toJson({ version: 'direct-crop-v1', name: input.name, origin: input.source.kind, inputDigest, cropProfile: 'daily' }),
+        directPolicy: toJson({ version: 'daily-safe-v1', promptDigest: contentDigest(prompts) }),
+        prompts: toJson(prompts),
+        promptDigest: contentDigest(prompts),
+        wallpaper: toJson(settings),
+        skill: { id: 'direct-daily-v1', content: wallpaperDailyInstructions },
+        expansionPreviewPrompt: toJson(wallpaperExpansionPreviewPrompt),
+        ...(batchAgent ? { wallpaperBatchAgent: toJson(batchAgent) } : {}),
+      }
+      const frozenConfig = withWallpaperBatchVisionBudget(config, settings, images.length)
+      const spec = executionSchema.parse({ kind: 'crop', config: frozenConfig, input: normalized, fixed: pipeline, specDigest: contentDigest({ kind: 'crop', config: frozenConfig, input: normalized, fixed: pipeline }) })
+      return { runId: (await this.create(spec, owner, input.operationId, approval)).id }
+    }
     const planningSource = input.planningSource
     const seed = planningSource && (() => {
       const previous = this.get(planningSource.runId, owner, approval)
@@ -445,6 +469,9 @@ export class DirectCropTasks {
     const selected = input.source.kind === 'local' ? input.source.files : input.source.photos
     const native = this.deps.cropTestSessions?.()
     const preparationNative = this.deps.preparationSessions?.()
+    if (input.cropProfile === 'daily' && (input.source.kind === 'server' || input.source.kind === 'sourcing' || input.cropTest || input.expansionTest || input.preparationPreview || input.planningSource)) {
+      throw new CuratorError('invalid-input', 'direct-crop-start', 'Daily cropping only applies to local or gallery direct imports and cannot be combined with server queues, sourcing or test previews.')
+    }
     if (input.expansionSession && !input.expansionTest) throw new CuratorError('invalid-input', 'direct-crop-start', 'Choose expansion testing to bind an expansion Session.')
     if (input.expansionTest && (input.cropTest || input.source.kind !== 'local' || (input.imageRoute ? input.imageRoute.imageProvider !== 'autoflow-codex' || !input.imageRoute.imageSourceId || !input.imageRoute.imageModel : !input.planningSource))) throw new CuratorError('invalid-input', 'direct-crop-start', 'Expansion testing requires local originals and a selected Codex subscription route; a saved plan may be inspected without a generation route.')
     if (input.planningSource && (!input.expansionTest || selected.length !== 1)) throw new CuratorError('invalid-input', 'direct-crop-start', 'A saved plan can only seed a single-original expansion preview.')
@@ -481,6 +508,43 @@ export class DirectCropTasks {
     return { config, selected, cropTest, expansionSession, preparation, batchAgent }
   }
   private async directSettings(input: AdmittedInput, config: CuratorConfig, preparation: boolean) {
+    const daily: boolean = input.cropProfile === 'daily' && input.source.kind !== 'sourcing' && input.source.kind !== 'server'
+    if (daily) {
+      const requested = wallpaperSettingsSchema.parse({ ...config.wallpaper, ...input.imageRoute, backgroundAlignment: config.wallpaper.backgroundAlignment ?? wallpaperSettingsSchema.shape.backgroundAlignment.unwrap().parse({}), sourceFrameRepair: { enabled: false, marginPixels: 0 }, decision: wallpaperDecisionSettingsSchema.parse({ enabled: false }), learningEnabled: false, autoPromote: false })
+      let imageModel = requested.imageModel
+      if (!imageModel && this.deps.imageModels) {
+        try { imageModel = (await this.deps.imageModels(requested.imageProvider, requested.imageSourceId))[0]?.id ?? '' }
+        catch (error) { /* An unavailable optional image route leaves pure cropping available. */ }
+      }
+      const effort = input.reasoningEffort ?? 'low'
+      const processing = wallpaperProcessingSchema.parse({
+        version: 'balanced-v1',
+        reasoningEffort: effort,
+        criticalReasoningEffort: 'high',
+        sourceSelectionReasoningEffort: effort,
+        reviewBudget: { version: 'bounded-review-v1', maxMs: 360_000, maxSilenceMs: 120_000, reasoningEffort: effort },
+        nativeAgentControls: { coordination: { maxTokens: 4096, temperature: 0, reasoningEffort: 'low' }, operation: { maxTokens: 1024, temperature: 0, reasoningEffort: 'low' } },
+        acceptance: { version: 'daily-v1' },
+        layoutInsetPixels: 16,
+        sourcePreservation: false,
+        reviewStages: 'final-only-v1',
+        detailReview: 'disabled-v1',
+      })
+      const settings = {
+        ...requested,
+        imageModel,
+        maxEditsPerImage: Math.min(requested.maxEditsPerImage, 2),
+        maxReworks: Math.min(requested.maxReworks, 1),
+        processing,
+        repairPolicy: wallpaperRepairPolicySchema.parse({ mode: 'preserve' }),
+      }
+      delete settings.compositionPolicy
+      delete settings.sourceIntentPolicy
+      delete settings.clarity
+      delete settings.backgroundResolution
+      applyWallpaperConcurrency(settings)
+      return { settings, practical: false, daily: true as const }
+    }
     const requested = wallpaperSettingsSchema.parse({ ...config.wallpaper, compositionPolicy: config.wallpaper.compositionPolicy ?? { version: 'category-aware-v2' }, ...input.imageRoute, ...(input.planningSource && !input.imageRoute ? { imageProvider: 'autoflow-codex', imageSourceId: '' } : {}), backgroundAlignment: config.wallpaper.backgroundAlignment ?? wallpaperSettingsSchema.shape.backgroundAlignment.unwrap().parse({}), sourceFrameRepair: config.wallpaper.sourceFrameRepair ?? wallpaperSettingsSchema.shape.sourceFrameRepair.unwrap().parse({}), decision: config.wallpaper.decision ?? wallpaperDecisionSettingsSchema.parse({}), learningEnabled: false, autoPromote: false })
     let imageModel = (preparation || input.planningSource) && !input.imageRoute ? '' : requested.imageModel
     if (!preparation && !input.planningSource && !imageModel && this.deps.imageModels) {
@@ -524,7 +588,7 @@ export class DirectCropTasks {
     }
     else if (settings.sourceIntentPolicy) throw new CuratorError('invalid-input', 'direct-crop', 'Source-intent preservation requires the practical review policy.')
     applyWallpaperConcurrency(settings); delete settings.clarity; delete settings.backgroundResolution
-    return { settings, practical }
+    return { settings, practical, daily: false as const }
   }
 
   /** @param raw Saved previews and explicit completion choice. @param actor Profile owner. @param signal Admission lifetime. @returns A new review or full-processing task, preserving its source previews. */
@@ -693,8 +757,9 @@ export class DirectCropTasks {
         const metadata = directCropMetadataSchema.parse(specOf(root).fixed.directCrop), state = wallpaperDisplayState(canvas.state), counts = wallpaperProgress(state, wallpaperWorkImage(specOf(current).input), canvas.status), data = dataOf(current)
         const fixed = specOf(root).fixed
         const cropTest = fixed.cropTest !== undefined, preparationPreview = fixed.wallpaperPreparation !== undefined, expansionTest = fixed.expansionTest === true, previewQualityReview = fixed.previewQualityReview === true
+        const cropProfile: DirectCropProfile | undefined = metadata.cropProfile ?? (wallpaperDailyAcceptance(wallpaperSettingsSchema.parse(fixed.wallpaper)) ? 'daily' : undefined)
         const streamingIntakeOpen = streamingIntakeSchema.optional().parse(dataOf(current).checkpoint.streamingIntake)?.open === true
-        return directCropBatchSchema.parse({ runId: root.id, directCrop: true, ...(streamingIntakeOpen ? { streamingIntakeOpen } : {}), ...(cropTest ? { cropTest: true } : {}), ...(preparationPreview ? { preparationPreview: true } : {}), ...(expansionTest ? { expansionTest: true } : {}), ...(previewQualityReview ? { previewQualityReview: true } : {}), ...(fixed.previewCompletion === true ? { previewCompletion: true } : {}), removable: stopped, name: metadata.name, origin: metadata.origin, kind: 'crop', status: canvas.status, createdAt: root.createdAt, taskBrief: metadata.name, matched: state.items.length, unavailable: false, images: [], wallpaper: { runId: current.id, status: canvas.status, total: state.items.length, planned: counts.planned, rendered: counts.rendered, reviewed: counts.reviewed, passed: counts.passed, ...(cropTest || preparationPreview ? { cropped: counts['crop-ready'] } : {}), ...(expansionTest || preparationPreview ? { expansionPreviews: counts['expansion-ready'] } : {}), attention: counts.attention, budgetStopped: state.budgetStopped, counts, ...(data.error ? { errorCode: data.error.code } : {}) } })
+        return directCropBatchSchema.parse({ runId: root.id, directCrop: true, ...(cropProfile ? { cropProfile } : {}), ...(streamingIntakeOpen ? { streamingIntakeOpen } : {}), ...(cropTest ? { cropTest: true } : {}), ...(preparationPreview ? { preparationPreview: true } : {}), ...(expansionTest ? { expansionTest: true } : {}), ...(previewQualityReview ? { previewQualityReview: true } : {}), ...(fixed.previewCompletion === true ? { previewCompletion: true } : {}), removable: stopped, name: metadata.name, origin: metadata.origin, kind: 'crop', status: canvas.status, createdAt: root.createdAt, taskBrief: metadata.name, matched: state.items.length, unavailable: false, images: [], wallpaper: { runId: current.id, status: canvas.status, total: state.items.length, planned: counts.planned, rendered: counts.rendered, reviewed: counts.reviewed, passed: counts.passed, ...(cropTest || preparationPreview ? { cropped: counts['crop-ready'] } : {}), ...(expansionTest || preparationPreview ? { expansionPreviews: counts['expansion-ready'] } : {}), attention: counts.attention, budgetStopped: state.budgetStopped, counts, ...(data.error ? { errorCode: data.error.code } : {}) } })
       })
       return { batches, total: roots.length, ...(offset + limit < roots.length ? { nextOffset: offset + limit } : {}) }
     })

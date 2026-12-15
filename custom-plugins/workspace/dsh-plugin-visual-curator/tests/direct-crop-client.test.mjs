@@ -1472,7 +1472,7 @@ test('online sourcing supports custom target counts and hides local image contro
   assert.equal(calls.filter(call => call.operation === 'sourcing-run-start')[2].args.targetPassedCount, 12)
 })
 
-test('crop settings expose vision, gallery and image generation tabs', async t => {
+test('crop settings expose vision, gallery, image generation and storage tabs', async t => {
   const { rendered, controls } = sourcingDom(t)
   const Settings = capsule.exports.createCropSettings(React, controls)
   const config = { ...imageConfig, revision: 'settings-three-tabs', vision: { backend: 'native', provider: 'fixture', model: 'vision' }, visionConfigured: true, sourceConfigured: false, source: { provider: 'unsplash', unsplash: { accounts: [] } }, limits: { requestTimeoutMs: 10000, maxRetryAttempts: 1, deadlineMs: 60000 } }
@@ -1483,7 +1483,7 @@ test('crop settings expose vision, gallery and image generation tabs', async t =
   }
   await act(async () => rendered.render(React.createElement(Page)))
   const tabs = () => [...document.querySelectorAll('.vc-settings-tabs [role="tab"]')]
-  assert.deepEqual(tabs().map(tab => tab.textContent), [zh.vision, zh.gallery, zh.imageGenerationSource])
+  assert.deepEqual(tabs().map(tab => tab.textContent), [zh.vision, zh.gallery, zh.imageGenerationSource, zh.imageStorageTitle])
   assert.equal(document.querySelector('.vc-settings').dataset.panel, 'vision')
   await act(async () => tabs()[1].click())
   assert.equal(document.querySelector('.vc-settings').dataset.panel, 'source')
@@ -1491,7 +1491,7 @@ test('crop settings expose vision, gallery and image generation tabs', async t =
   await act(async () => tabs()[2].click())
   assert.equal(document.querySelector('.vc-settings').dataset.panel, 'image')
   assert(document.querySelector('.vc-image-settings-grid'))
-  assert.equal(tabs().length, 3)
+  assert.equal(tabs().length, 4)
   assert.equal(document.querySelector('[data-panel="unsplash"]'), null)
   assert.equal(zh.sourcingSettingsIntro.includes('API'), false)
 })
@@ -2466,10 +2466,10 @@ test('sourcing image history pages deleted task records and refreshes current de
   await act(async () => [...document.querySelectorAll('button')].find(item => item.textContent === zh.sourcingHistory).click())
   const history = () => document.querySelector('.vc-sourcing-history-modal')
   assert(history().textContent.includes(zh.sourcingHistoryDeletedTask))
-  const rowNode = name => [...history().querySelectorAll('.vc-sourcing-history-entry')].find(item => item.querySelector('.vc-sourcing-history-name').textContent === name)
+  const rowNode = name => [...history().querySelectorAll('.vc-sourcing-history-row')].find(item => item.querySelector('.vc-sourcing-history-name').textContent === name)
   assert.equal(rowNode('sample').querySelector('input').disabled, true)
   await act(async () => [...history().querySelectorAll('button')].find(item => item.textContent === zh.sourcingExecutionLoadMore).click())
-  assert.equal(history().querySelectorAll('.vc-sourcing-history-entry').length, 3)
+  assert.equal(history().querySelectorAll('.vc-sourcing-history-row').length, 3)
   assert.deepEqual(calls.filter(call => call.operation === 'sourcing-history-list').map(call => call.args), [{}, { cursor: 'history-task:sample' }], 'Loading another page does not replay the first page')
   await act(async () => rowNode('deleted').querySelector('input').click())
   await act(async () => [...history().querySelectorAll('button')].find(item => item.textContent === zh.sourcingHistoryRemoveSelected).click())
@@ -2478,7 +2478,7 @@ test('sourcing image history pages deleted task records and refreshes current de
   await act(async () => [...confirmation.querySelectorAll('button')].find(item => item.textContent === zh.sourcingHistoryRemoveSelected).click())
   assert.equal(rowNode('deleted').querySelector('input').disabled, true)
   assert(rowNode('deleted').textContent.includes(zh.sourcingHistoryOutsideDedup))
-  assert.equal(history().querySelectorAll('.vc-sourcing-history-entry').length, 3, 'Removal refreshes every loaded page')
+  assert.equal(history().querySelectorAll('.vc-sourcing-history-row').length, 3, 'Removal refreshes every loaded page')
 })
 
 test('sourcing SSE streams native reasoning and assistant text, pauses scroll following and aborts on close', async t => {
@@ -2559,7 +2559,7 @@ test('sourcing history observes its nearest scroll container, requests only the 
   assert.equal(calls[1].args.cursor, 'history-task:first')
   assert(document.querySelector('[role="status"]').textContent.includes(zh.sourcingHistoryLoadingMore))
   await act(async () => pending.resolve({ removeLimit: 200, entries: [sourcingHistoryRow('first'), sourcingHistoryRow('second')], nextCursor: 'history-task:second', deletedCount: 4 }))
-  assert.equal(document.querySelectorAll('.vc-sourcing-history-entry').length, 2)
+  assert.equal(document.querySelectorAll('.vc-sourcing-history-row').length, 2)
   assert.equal(observers.at(-1).options.root, scrollRoot)
   const errorObserver = observers.at(-1)
   await act(async () => errorObserver.intersect())
@@ -2634,13 +2634,13 @@ test('sourcing history clears deleted records only after counted confirmation an
   await act(async () => confirm().click())
   assert.deepEqual(calls.at(-1).args, { skillId: documentarySkill.id, clearDedup: false })
   assert(confirmation().querySelector('[role="alert"]').textContent.includes(zh.sourcingHistoryClearError))
-  assert.equal(document.querySelectorAll('.vc-sourcing-history-entry').length, 1)
+  assert.equal(document.querySelectorAll('.vc-sourcing-history-row').length, 1)
   await act(async () => confirmation().querySelector('input').click())
   fail = false
   await act(async () => confirm().click())
   assert.deepEqual(calls.filter(call => call.operation === 'sourcing-history-clear').at(-1).args, { skillId: documentarySkill.id, clearDedup: true })
   assert.equal(confirmation(), null)
-  assert.equal(document.querySelectorAll('.vc-sourcing-history-entry').length, 0)
+  assert.equal(document.querySelectorAll('.vc-sourcing-history-row').length, 0)
   assert.equal(button(zh.sourcingHistoryClearDeleted).disabled, true)
   assert.equal(calls.at(-1).args.cursor, undefined, 'A successful clear restarts from the first page')
 })
@@ -2663,7 +2663,7 @@ test('sourcing history previews use reviewed-image leases, navigate loaded image
   await act(async () => rendered.render(React.createElement(History, { invoke, skills: [documentarySkill], t: key => zh[key], onClose() { closed += 1 } })))
   const thumbnails = [...document.querySelectorAll('button.vc-sourcing-history-image')]
   assert.equal(thumbnails.length, 2)
-  assert.equal([...document.querySelectorAll('.vc-sourcing-history-entry')].at(-1).querySelector('button'), null)
+  assert.equal([...document.querySelectorAll('.vc-sourcing-history-row')].at(-1).querySelector('button'), null)
   assert.equal(thumbnails[0].getAttribute('aria-label'), zh.sourcingHistoryPreview.replace('{name}', 'first'))
   await act(async () => thumbnails[0].click())
   assert(document.querySelector('.vc-sourcing-history-preview [role="status"]').textContent.includes(zh.galleryPreviewLoading))
@@ -2975,4 +2975,47 @@ test('sourcing previews recover from load and image errors after returning to a 
   await act(async () => rendered.unmount())
   assert.equal(reads[2].released, 1)
   assert.equal(reads[0].signal.aborted, true)
+})
+
+test('import dialog switches between OPPO and daily crop pipelines, defaults daily reasoning effort to low, and renders pipeline tags', async () => {
+  const keys = ['window', 'document', 'HTMLElement', 'HTMLButtonElement', 'MutationObserver', 'Element', 'getComputedStyle', 'IS_REACT_ACT_ENVIRONMENT']
+  const previous = new Map(keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
+  const dom = new JSDOM('<div id="root"></div>', { url: 'https://isolated.example/', pretendToBeVisual: true })
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, HTMLButtonElement: dom.window.HTMLButtonElement, MutationObserver: dom.window.MutationObserver, Element: dom.window.Element, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true })
+  const rendered = createRoot(document.getElementById('root')), Page = createDirectCropPage(React, ui), starts = [], batches = []
+  const configuration = { ...imageConfig, ownerScopeId: 'profile-switch', revision: 'profile-test', visionConfigured: true, limits: { pageSize: 20, maxImportFiles: 30, maxImportBytes: 20 * 1024 * 1024, maxClientRequestBytes: 65536, pollIntervalMs: 60000 }, source: { unsplash: { accounts: [] } } }
+  const actions = { directScope: () => 'profile-switch', pickLocalReferences: async () => ({ files: [{ path: 'D:/astronaut.png', name: 'astronaut.png', size: 1024, readable: true }] }), directCrop: async (operation, args) => {
+    if (operation === 'direct-crop-list') return { batches: [...batches], total: batches.length }
+    if (operation === 'wallpaper-options') return imageOptions
+    if (operation === 'crop-test-options') return { workspaces: [{ id: 'ws-1', title: 'Main', path: 'D:/ws' }], defaultWorkspaceId: 'ws-1', models: [] }
+    if (operation === 'direct-crop-start') {
+      starts.push(args)
+      const runId = `run-${starts.length}`
+      batches.push({ runId, name: args.name, directCrop: true, ...(args.cropProfile ? { cropProfile: args.cropProfile } : {}), removable: true, kind: 'crop', origin: 'local', status: 'completed', createdAt: '2026-12-15T08:00:00Z', taskBrief: args.name, matched: 1, unavailable: false, images: [], wallpaper: { runId, status: 'completed', total: 1, planned: 1, rendered: 1, reviewed: 1, passed: 1, attention: 0, budgetStopped: false, counts: {} } })
+      return { runId }
+    }
+    throw new Error('Unexpected operation: ' + operation)
+  } }
+  const button = label => [...document.querySelectorAll('button')].find(element => element.textContent === label || element.getAttribute('aria-label') === label)
+  const openImport = async () => {
+    await act(async () => button(zh.directCropAddImages).click())
+    await act(async () => [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === zh.directCropLocal).click())
+  }
+  try {
+    await act(async () => rendered.render(React.createElement(Page, { visible: true, refreshKey: 0, configuration, actions, t: key => zh[key], onManageAccounts() {} })))
+    await openImport()
+    assert.equal(document.querySelector('[role="tab"][aria-selected="true"]').textContent, zh.directCropProfileOppo)
+    assert.equal(document.querySelector('button[aria-label="' + zh.directCropReasoningEffort + '"]').textContent, zh.directCropReasoningEffortHigh)
+    await act(async () => [...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent === zh.directCropProfileDaily).click())
+    assert.equal(document.querySelector('[role="tab"][aria-selected="true"]').textContent, zh.directCropProfileDaily)
+    assert.equal(document.querySelector('button[aria-label="' + zh.directCropReasoningEffort + '"]').textContent, zh.directCropReasoningEffortLow)
+    await act(async () => button(zh.directCropStart).click())
+    assert.equal(starts[0]?.cropProfile, 'daily')
+    assert.equal(starts[0]?.reasoningEffort, 'low')
+    assert.equal(window.localStorage.getItem('visual-curator:direct-crop-profile:profile-switch'), 'daily')
+    assert.ok(document.querySelector('[data-run-id="run-1"]').textContent.includes(zh.directCropProfileDaily))
+  } finally {
+    await act(async () => rendered.unmount()); dom.window.close()
+    for (const key of keys) { const descriptor = previous.get(key); if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key] }
+  }
 })

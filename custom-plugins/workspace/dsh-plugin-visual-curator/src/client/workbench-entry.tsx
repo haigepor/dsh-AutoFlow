@@ -28,7 +28,37 @@ export function WorkbenchEntry(props: WorkbenchPageProps): React.ReactNode {
     return () => { mounted = false }
   }, [attempt])
   if (state.kind === 'ready') return React.createElement(state.Page, props)
-  if (state.kind === 'loading') return React.createElement('div', { className: 'vc-entry-loading', role: 'status', 'aria-label': props.t('workbenchLoading') }, React.createElement(ui.StateDot, { state: 'ongoing' }))
+  if (state.kind === 'loading') {
+    return React.createElement(
+      'div',
+      { className: 'vc-entry-loading vc-entry-skeleton', role: 'status', 'aria-label': props.t('workbenchLoading') },
+      React.createElement(
+        'div',
+        { className: 'vc-entry-skeleton-rail', 'aria-hidden': 'true' },
+        React.createElement('span', { className: 'vc-skeleton-fill vc-entry-sk-brand' }),
+        React.createElement('span', { className: 'vc-skeleton-fill vc-entry-sk-nav' }),
+        React.createElement('span', { className: 'vc-skeleton-fill vc-entry-sk-nav' }),
+        React.createElement('span', { className: 'vc-skeleton-fill vc-entry-sk-nav' }),
+      ),
+      React.createElement(
+        'div',
+        { className: 'vc-entry-skeleton-main', 'aria-hidden': 'true' },
+        React.createElement('span', { className: 'vc-skeleton-fill vc-entry-sk-title' }),
+        React.createElement('span', { className: 'vc-skeleton-fill vc-entry-sk-command' }),
+        React.createElement(
+          'div',
+          { className: 'vc-entry-skeleton-grid' },
+          ['e-1', 'e-2', 'e-3', 'e-4', 'e-5', 'e-6'].map(id => React.createElement(
+            'div',
+            { key: id, className: 'vc-entry-skeleton-card' },
+            React.createElement('span', { className: 'vc-skeleton-fill vc-entry-sk-media' }),
+            React.createElement('span', { className: 'vc-skeleton-fill vc-entry-sk-line' }),
+            React.createElement('span', { className: 'vc-skeleton-fill vc-entry-sk-line-short' }),
+          )),
+        ),
+      ),
+    )
+  }
   return React.createElement('div', { className: 'vc-entry-loading', role: 'alert' },
     React.createElement('p', null, props.t('workbenchLoadError')),
     React.createElement(ui.Button, { onClick() { setState({ kind: 'loading' }); setAttempt(value => value + 1) } }, props.t('retry')))

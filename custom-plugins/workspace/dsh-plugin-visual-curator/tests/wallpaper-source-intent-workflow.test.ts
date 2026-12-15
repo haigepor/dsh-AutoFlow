@@ -24,7 +24,7 @@ import { serviceFixture } from './helpers/service-fixture.ts'
 const receipt = z.object({ runId: z.string() })
 const subjectRect = { x: 0.2, y: 0.3, width: 0.6, height: 0.6 }
 const sourceFocus = { x: 0.35, y: 0.35, width: 0.3, height: 0.3 }
-const defaultSubjectFill = { version: 'source-intent-v2', minimumSubjectScaleRatio: 0.9, alignment: 'subject-fill-v1', wholeSubjectSafety: 'extrema-v3', outlineVerification: 'native-crops-v1', peripheralFrameAdaptation: 'verified-v4', boundaryInspection: 'projected-crop-v1', fill: { safeOccupancy: 0.86, minimumRetainedAxis: 0.4, maximumCenterDrift: 0.08, relativeLayout: { minimumRelativeScaleRatio: 0.8, minimumWholeAspectRatio: 0.65 } } }
+const defaultSubjectFill = { version: 'source-intent-v2', minimumSubjectScaleRatio: 0.9, alignment: 'subject-fill-v1', wholeSubjectSafety: 'extrema-v3', outlineVerification: 'native-crops-v1', peripheralFrameAdaptation: 'verified-v4', portraitShoulderOutpaint: { maxSingleSideWidthRatio: 0.1, maxTotalWidthRatio: 0.2 }, boundaryInspection: 'projected-crop-v1', fill: { safeOccupancy: 0.86, minimumRetainedAxis: 0.4, maximumCenterDrift: 0.08, relativeLayout: { minimumRelativeScaleRatio: 0.8, minimumWholeAspectRatio: 0.65 } } }
 type ReviewResult = 'pass' | 'unknown' | 'legacy-response' | 'layout-correction' | 'invalid-replan' | 'layout-retry' | 'historical-size' | 'paired-pass' | 'paired-unknown' | 'paired-small'
 
 async function sourceWorkflow(t: TestContext, result: ReviewResult = 'pass', uncertainSource = false, historical = false) {

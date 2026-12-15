@@ -7,9 +7,8 @@ import { dataOf } from './runtime.ts'
 import { wallpaperStateSchema } from '../shared/wallpaper.ts'
 
 /** @param domain Current profile records. @param files Current media owner. @param offset Requested page. @param pageSize Profile page size. @returns Image-file inventory with original, accepted-result and task impacts. */
-export async function imageStorageCatalog(domain: CuratorDomain, files: AssetFiles, offset: number, pageSize: number) {
-  const usage = await files.maintainStorage(referencedImageStorageFiles(domain.repository))
-  const inventory = await files.storageFiles()
+export async function imageStorageCatalog(domain: CuratorDomain, files: AssetFiles, offset: number, pageSize: number, options?: { fresh?: boolean }) {
+  const { revision, blobs: inventory } = await files.inspectStorage(referencedImageStorageFiles(domain.repository), options)
   const assetRows = domain.repository.list('asset')
   const assets = new Map<string, (typeof assetRows)[number]>(assetRows.map(asset => [asset.id, asset]))
   const versions = domain.repository.list('imageVersion')
@@ -42,7 +41,7 @@ export async function imageStorageCatalog(domain: CuratorDomain, files: AssetFil
     }
   }
   const sorted = inventory.toSorted((a, b) => b.bytes - a.bytes || a.ref.localeCompare(b.ref))
-  return imageStorageCatalogSchema.parse({ revision: usage.revision, total: sorted.length, offset,
+  return imageStorageCatalogSchema.parse({ revision, total: sorted.length, offset,
     totals: { bytes: sorted.reduce((sum, file) => sum + file.bytes, 0), originals: sorted.filter(file => originals.has(file.ref)).length, passed: sorted.filter(file => passed.has(file.ref)).length, tasks: new Set(sorted.flatMap(file => [...tasks.get(file.ref) ?? []])).size },
     items: sorted.slice(offset, offset + pageSize).map(file => {
       const image = byFile.get(file.ref), asset = originals.get(file.ref) ?? (image ? assets.get(image.assetId) : undefined)

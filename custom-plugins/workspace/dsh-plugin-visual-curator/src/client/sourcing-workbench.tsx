@@ -209,9 +209,14 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
       return () => { controller.abort(); lease?.release() }
     }, [src, active, visible])
     const preview = active && visible && loaded && loaded.src === src ? loaded.lease.url : undefined
+    const isLoading = Boolean(src ? failed !== src : pending)
     return <div ref={frame} className="vc-sourcing-image">
       {preview && failed !== src ? <img src={preview} alt={alt} decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(src)} />
-        : <div className="vc-sourcing-image-empty">{(src ? failed !== src : pending) ? <StateDot state="ongoing" aria-label={t('sourcingPending')} /> : <small>{t('sourcingImageUnavailable')}</small>}</div>}
+        : isLoading ? <div className="vc-sourcing-image-empty vc-sourcing-image-skeleton" role="status" aria-label={t('sourcingPending')}>
+            <span className="vc-skeleton-fill vc-sourcing-image-sheen" aria-hidden="true" />
+            <StateDot state="ongoing" size={16} />
+          </div>
+        : <div className="vc-sourcing-image-empty"><small>{t('sourcingImageUnavailable')}</small></div>}
     </div>
   }
 
@@ -458,8 +463,17 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
                   : <Button className="vc-sourcing-session-action" size="sm" variant="ghost" disabled={pending !== undefined} aria-label={`${t('sourcingDeleteRun')} · ${item.query}`} onClick={() => onDeleteRun(item)}>{t('sourcingDeleteRun')}</Button>}
               </footer>}
             </li>
-          })}</ul> : loading ? <div className="vc-empty" role="status" aria-label={t('workbenchLoading')}><StateDot state="ongoing" /></div>
-            : !runsError && <div className="vc-sourcing-session-empty"><p>{t('sourcingNoRuns')}</p><p className="vc-sourcing-muted">{t('sourcingSessionEmptyHint')}</p></div>}
+          })}</ul> : loading ? <ul className="vc-sourcing-session-skeleton-list" role="status" aria-label={t('workbenchLoading')}>
+            {['s-1', 's-2', 's-3', 's-4'].map(id => <li key={id} className="vc-sourcing-session-skeleton" aria-hidden="true">
+              <div className="vc-sourcing-session-skeleton-head">
+                <span className="vc-skeleton-fill vc-sourcing-sk-title" />
+                <span className="vc-skeleton-fill vc-sourcing-sk-badge" />
+              </div>
+              <span className="vc-skeleton-fill vc-sourcing-sk-line" />
+              <span className="vc-skeleton-fill vc-sourcing-sk-line-short" />
+            </li>)}
+          </ul>
+            : !runsError && <div className="vc-sourcing-session-empty"><span className="vc-sourcing-empty-icon" aria-hidden="true"><ui.IconFlatListOutlineRegular size={18} /></span><p>{t('sourcingNoRuns')}</p><p className="vc-sourcing-muted">{t('sourcingSessionEmptyHint')}</p></div>}
         </React.Fragment>}
       </div>
       </div>
@@ -1019,7 +1033,7 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
 
             </div>
             {run && <div className="vc-sourcing-stack vc-sourcing-filter-bar">
-              <SegmentedTabs className="vc-sourcing-status-tabs" variant="underline" size="sm" label={t('sourcingReviewStatus')} value={filter} onChange={setFilter} items={statusItems} />
+              <SegmentedTabs className="vc-sourcing-status-tabs" size="sm" label={t('sourcingReviewStatus')} value={filter} onChange={setFilter} items={statusItems} />
              <div className="vc-sourcing-filters vc-sourcing-potential-filters" role="group" aria-label={t('sourcingPotential')}>{potentialFilters.map(key =>
                <Button key={key} size="sm" variant="ghost" aria-pressed={potentialFilter === key} onClick={() => setPotentialFilter(key)}>{t(potentialLabels[key])} <span className="vc-sourcing-count">{key === 'all' ? forStatus.length : forStatus.filter(candidate => candidate.review?.adaptation?.potential === key).length}</span></Button>)}</div>
             </div>}
@@ -1054,7 +1068,28 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
         {skillsView ? <SourcingSkills skills={skillsView.skills} actions={actions} t={t} onChanged={updateSkill} onRefresh={() => setSkillsRefresh(value => value + 1)}
           onDeleted={id => setSkillsView(current => current && { ...current, skills: current.skills.filter(item => item.id !== id) })}
           onUseSkill={chosen => { setSkillId(chosen.id); setPhrase(undefined); setSeedImageId(''); setHistoryNotice(undefined); onSearch() }} />
-          : !skillsError && <div className="vc-empty" role="status" aria-label={t('workbenchLoading')}><StateDot state="ongoing" /></div>}
+          : !skillsError && <div className="vc-sourcing-page vc-workbench-skeleton" role="status" aria-label={t('workbenchLoading')}>
+            <div className="vc-workbench-skeleton-topbar" aria-hidden="true">
+              <span className="vc-skeleton-fill vc-workbench-sk-heading" />
+              <div className="vc-workbench-skeleton-actions">
+                <span className="vc-skeleton-fill vc-workbench-sk-btn" />
+                <span className="vc-skeleton-fill vc-workbench-sk-btn" />
+              </div>
+            </div>
+            <div className="vc-workbench-skeleton-split" aria-hidden="true">
+              <div className="vc-workbench-skeleton-list">
+                {['k-1', 'k-2', 'k-3', 'k-4'].map(id => <div key={id} className="vc-workbench-skeleton-list-item">
+                  <span className="vc-skeleton-fill vc-sourcing-sk-title" />
+                  <span className="vc-skeleton-fill vc-sourcing-sk-line-short" />
+                </div>)}
+              </div>
+              <div className="vc-workbench-skeleton-panel">
+                <span className="vc-skeleton-fill vc-workbench-sk-heading" />
+                <span className="vc-skeleton-fill vc-workbench-sk-field" />
+                <span className="vc-skeleton-fill vc-workbench-sk-textarea" />
+              </div>
+            </div>
+          </div>}
       </div>
       {historyOpen && view === 'search' && <SourcingHistoryModal invoke={invoke} skills={skillsView?.skills ?? []} t={t} onClose={() => setHistoryOpen(false)} />}
       {executionRun && view === 'search' && <SourcingExecutionModal key={executionRun.id} run={runsView?.runs.find(item => item.id === executionRun.id) ?? executionRun} invoke={invoke} follow={actions.followSourcingExecution} t={t} onClose={() => setExecutionRun(undefined)} {...(renderFactorySlot ? { renderFactorySlot } : {})} />}

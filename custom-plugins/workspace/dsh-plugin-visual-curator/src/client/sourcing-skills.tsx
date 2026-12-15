@@ -409,7 +409,7 @@ export function createSourcingSkills(React: typeof import('react'), ui: typeof i
             : <Button size="sm" variant="ghost" disabled={working} onClick={() => { setError(undefined); setConfirmation('delete') }}>{t('sourcingSkillDelete')}</Button>)}
         </div>
       </header>
-      <SegmentedTabs<'criteria' | 'samples'> variant="underline" className="vc-skills-detail-tabs" label={t('sourcingSkillDetailTabs')} value={tab} onChange={setTab} items={[
+      <SegmentedTabs<'criteria' | 'samples'> size="sm" className="vc-skills-detail-tabs" label={t('sourcingSkillDetailTabs')} value={tab} onChange={setTab} items={[
         { value: 'criteria', label: t('sourcingSkillTabCriteria'), id: `${editorKey}-tab-criteria`, panelId: criteriaPanelId },
         { value: 'samples', label: <React.Fragment>{t('sourcingSkillTabSamples')} <span className="vc-sourcing-count">{samples.length}</span></React.Fragment>, id: `${editorKey}-tab-samples`, panelId: samplesPanelId },
       ]} />

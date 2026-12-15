@@ -25,7 +25,8 @@ import { serviceFixture } from './helpers/service-fixture.ts'
 import { wallpaperFixtureResponse } from './helpers/wallpaper-response.ts'
 import { wallpaperRecovery } from '../src/client/wallpaper-recovery.ts'
 
-type Outcome = 'minor' | 'major' | 'seam' | 'unknown' | 'pass' | 'coarse-layout' | 'aspect-layout' | 'near-layout' | 'relative-layout' | 'near-right-layout' | 'missing-primary' | 'car-outside' | 'car-left-estimate' | 'car-left-measured' | 'high-layout-estimate' | 'high-redraw-with-room' | 'top-two-pixels' | 'top-measured'
+// A clean visual review allows up to 24 px of jitter; 1006 is 26 px above the 1032 px safe edge.
+type Outcome = 'minor' | 'major' | 'seam' | 'unknown' | 'pass' | 'coarse-layout' | 'aspect-layout' | 'near-layout' | 'relative-layout' | 'near-right-layout' | 'missing-primary' | 'car-outside' | 'car-left-estimate' | 'car-left-measured' | 'high-layout-estimate' | 'high-redraw-with-room' | 'top-beyond-jitter' | 'top-measured'
 const receipt = z.object({ runId: z.string() })
 const bodyRect = { x: 0.25, y: 0.4, width: 0.45, height: 0.32 }
 const historicalProcessing = resolveWallpaperProcessing({ detailReview: undefined, acceptance: { version: 'practical-v2', nearBoundaryRecheck: {} } })
@@ -219,7 +220,7 @@ async function workflow(t: TestContext, outcomes: Outcome[], lowOfficialResoluti
       const carLeft = outcome === 'car-left-estimate' ? 0.135 : 0.145
       const actualRect = outcome === 'car-outside' ? { x: 0.1, y: 0.44, width: 0.8, height: 0.2 }
         : outcome === 'car-left-estimate' || outcome === 'car-left-measured' ? { ...positionedBody, x: carLeft, width: positionedBody.x + positionedBody.width - carLeft }
-        : outcome === 'top-two-pixels' || outcome === 'top-measured' ? { ...positionedBody, y: (outcome === 'top-two-pixels' ? 1030 : 1046) / 3280 }
+        : outcome === 'top-beyond-jitter' || outcome === 'top-measured' ? { ...positionedBody, y: (outcome === 'top-beyond-jitter' ? 1006 : 1046) / 3280 }
         : outcome === 'high-layout-estimate' ? { ...positionedBody, y: 0.322, height: 0.34 }
         : outcome === 'high-redraw-with-room' ? { ...positionedBody, y: positionedBody.y + positionedBody.height / 2 - 0.066 - 0.22, height: 0.44 }
         : outcome === 'coarse-layout' ? { ...bodyRect, x: 0.465, width: 0.49 }
@@ -387,8 +388,8 @@ async function workflow(t: TestContext, outcomes: Outcome[], lowOfficialResoluti
   return { f, start, state, generated, tasks, requests, reviews, reviewRequests, outcomes, plans: () => plans, diagnostics, releaseReceipt: () => { holdSuccessfulReceipt = false }, holdNextConfirmation, source, submittedImages, attachmentLimit: attachments.imageLimits.maxImageBytes, verifyPositionedInput, verifyOriginalOnlyInput, verifyResizedOutput }
 }
 
-for (const local of ['top-measured', 'top-two-pixels', 'unknown'] as const) test(`disabled review measures only the violated top before an available rework: ${local}`, async t => {
-  const w = await workflow(t, ['top-two-pixels', local, ...(local === 'top-two-pixels' ? ['pass' as const] : [])])
+for (const local of ['top-measured', 'top-beyond-jitter', 'unknown'] as const) test(`disabled review measures only the violated top before an available rework: ${local}`, async t => {
+  const w = await workflow(t, ['top-beyond-jitter', local, ...(local === 'top-beyond-jitter' ? ['pass' as const] : [])])
   w.f.service.config.wallpaper.processing = resolveWallpaperProcessing()
   w.f.service.config.wallpaper.maxEditsPerImage = 2
   w.f.service.config.wallpaper.maxReworks = 1
@@ -400,14 +401,14 @@ for (const local of ['top-measured', 'top-two-pixels', 'unknown'] as const) test
   const input = z.object({ input: z.object({ usage: z.object({ borderlineRegions: z.array(z.object({ edge: z.string() })) }) }) }).parse(JSON.parse(bundle.inputText))
   assert.deepEqual([...new Set(input.input.usage.borderlineRegions.map(region => region.edge))], ['top'])
   assert.equal(w.plans(), 1)
-  assert.equal(w.generated.length, local === 'top-two-pixels' ? 2 : 1)
+  assert.equal(w.generated.length, local === 'top-beyond-jitter' ? 2 : 1)
   if (local === 'unknown') { assert.equal(item.status, 'needs-review'); assert.equal(item.reason, 'boundary-review-unavailable'); return }
   assert.equal(item.status, 'passed', w.diagnostics())
   assert.deepEqual(w.outcomes, [])
 })
 
 test('disabled review holds the saved output when the pre-rework safety budget is exhausted', async t => {
-  const w = await workflow(t, ['top-two-pixels'])
+  const w = await workflow(t, ['top-beyond-jitter'])
   w.f.service.config.wallpaper.processing = resolveWallpaperProcessing()
   w.f.service.config.wallpaper.maxEditsPerImage = 2
   w.f.service.config.wallpaper.maxReworks = 1
@@ -419,7 +420,7 @@ test('disabled review holds the saved output when the pre-rework safety budget i
   assert.equal(w.reviewRequests.filter(request => request.requestId.endsWith(':safety-crops')).length, 0)
 })
 
-for (const outcome of ['top-two-pixels', 'unknown'] as const) test(`disabled local review preserves the first full-frame failure without requesting more image evidence: ${outcome}`, async t => {
+for (const outcome of ['top-beyond-jitter', 'unknown'] as const) test(`disabled local review preserves the first full-frame failure without requesting more image evidence: ${outcome}`, async t => {
   const w = await workflow(t, [outcome])
   w.f.service.config.wallpaper.processing = resolveWallpaperProcessing()
   w.f.service.config.wallpaper.maxEditsPerImage = 1
@@ -434,10 +435,10 @@ for (const outcome of ['top-two-pixels', 'unknown'] as const) test(`disabled loc
   assert.equal(review.practicalReview?.sourceMeasurementStatus, 'calibrated')
   assert.equal(item.status, 'needs-review', JSON.stringify({ reason: item.reason, review, calls: w.reviewRequests }))
   assert.notEqual(wallpaperVerdict(review), 'pass')
-  if (outcome === 'top-two-pixels') {
+  if (outcome === 'top-beyond-jitter') {
     assert.equal(review.checks.protection.result, 'violated')
     assert.ok(review.layoutChecks.some(check => check.startsWith('safe-top-overlap:')))
-    assert.equal(review.actualLayout.regions[0]?.rect.y, 1030 / 3280)
+    assert.equal(review.actualLayout.regions[0]?.rect.y, 1006 / 3280)
   } else assert.deepEqual(review.practicalReview?.uncertainties, ['The eye detail cannot be confirmed from the available final pixels.'])
   assert.equal(w.generated.length, 1)
   assert.equal(item.attempts.length, 1)
@@ -478,8 +479,8 @@ test('a calibrated source-visible review holds a real aspect failure without the
   assert.ok(w.reviewRequests.every(request => !/:layout-confirm|:safety-crops|:placement-crops|:boundary-detail|:critical-detail/u.test(request.requestId)))
 })
 
-for (const outcome of ['top-measured', 'top-two-pixels', 'unknown'] as const) test(`a top estimate on the resized delivery uses localized pixels: ${outcome}`, async t => {
-  const w = await workflow(t, ['top-two-pixels', outcome], true, false, false, false, 'bird', false)
+for (const outcome of ['top-measured', 'top-beyond-jitter', 'unknown'] as const) test(`a top estimate on the resized delivery uses localized pixels: ${outcome}`, async t => {
+  const w = await workflow(t, ['top-beyond-jitter', outcome], true, false, false, false, 'bird', false)
   w.f.service.config.wallpaper.backgroundResolution = backgroundResolutionSettingsSchema.parse({ enabled: true })
   w.f.service.config.wallpaper.maxEditsPerImage = 1
   const runId = await w.start(), item = w.state(runId).items[0]!

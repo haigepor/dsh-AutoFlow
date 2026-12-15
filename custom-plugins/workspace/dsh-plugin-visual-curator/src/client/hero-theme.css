@@ -1,0 +1,1419 @@
+/* Visual Curator HeroUI design layer aligned with DSH Settings & AFP workbench.
+ * Consumes --dsh-settings-* when mounted inside Settings and resolves to --dsw-* otherwise.
+ * Preserves all existing vc-* class hooks and test contracts.
+ */
+
+/* Host frame integration */
+[data-slot='main'] > .vc-page-frame {
+  padding-top: var(--dsh-frame-content-top-gap, 8px);
+  background: var(--dsw-specific-sidebar-fill);
+}
+
+[data-slot='main'] > .vc-page-frame > .vc-workbench {
+  border-radius: var(--dsw-radius-lg) 0 0 0;
+  corner-shape: round;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  border-left: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+[data-settings-section='visual-curator'] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+/* Shared HeroUI token scope for workbench root and body-portaled modals/menus */
+.vc-workbench,
+.vc-dialog,
+.vc-sourcing-confirm-modal,
+.vc-sourcing-execution-modal,
+.vc-sample-preview-modal,
+.vc-reference-editor-modal,
+.vc-image-key-modal,
+.vc-direct-import-modal,
+.vc-direct-delete-modal,
+.vc-image-storage-modal,
+.vc-image-storage-manager,
+.vc-image-storage-confirm-dialog,
+.vc-menu,
+.vc-target-count-menu {
+  --vc-canvas: var(--dsh-settings-canvas, var(--dsw-specific-conversation-fill));
+  --vc-rail: var(--dsh-settings-rail, var(--dsw-specific-sidebar-fill));
+  --vc-nav-selected: var(--dsh-settings-nav-selected, var(--dsw-specific-sidebar-nav-item-active-accent));
+  --vc-surface: var(--dsh-settings-surface, var(--dsw-alias-bg-layer-1));
+  --vc-surface-hover: var(--dsh-settings-surface-hover, var(--dsw-alias-interactive-bg-hover-solid));
+  --vc-tray: var(--dsh-settings-tray, var(--dsw-alias-bg-layer-2));
+  --vc-control: var(--dsh-settings-control, var(--dsw-alias-bg-module-platform));
+  --vc-control-hover: var(--dsh-settings-control-hover, var(--dsw-alias-button-ghost-active-hover));
+  --vc-segment: var(--dsh-settings-segment, var(--dsw-alias-button-elevated-fill));
+  --vc-inset: var(--dsh-settings-inset, var(--dsw-specific-input-major));
+  --vc-card-border: var(--dsh-settings-card-border, var(--dsw-alias-border-l2));
+  --vc-hairline: var(--dsh-settings-hairline, var(--dsw-alias-border-l2));
+  --vc-accent: var(--dsh-settings-accent, var(--dsw-alias-state-business-primary));
+  --vc-accent-soft: var(--dsh-settings-accent-soft, color-mix(in oklab, var(--dsw-alias-state-business-primary) 14%, transparent));
+  --vc-accent-soft-fg: var(--dsh-settings-accent-soft-fg, var(--dsw-alias-link));
+  --vc-r-tray: var(--dsh-settings-r-tray, var(--dsw-radius-xl));
+  --vc-r-card: var(--dsh-settings-r-card, var(--dsw-radius-lg));
+  --vc-r-control: var(--dsh-settings-r-control, var(--dsw-radius-md));
+  --vc-r-pill: var(--dsh-settings-r-pill, var(--dsh-radius-pill, 9999px));
+  --vc-focus-ring: 0 0 0 2px color-mix(in oklab, var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)) 45%, transparent);
+
+  /* Drive ui-primitives Button & Input into borderless filled HeroUI settings style */
+  --dsh-button-fill: var(--vc-control);
+  --dsh-button-hover-fill: var(--vc-control-hover);
+  --dsh-button-outline-shadow: none;
+  --dsh-input-radius: var(--vc-r-control);
+  --dsh-input-border-width: 0;
+  --dsh-input-fill: var(--vc-control);
+  --dsh-input-focus-shadow: var(--vc-focus-ring);
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+/* 4-step typography scale (18px page, 14px card/section, 13px body/controls, 12px caption) */
+.vc-workbench {
+  background: var(--vc-canvas);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.vc-workbench input {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.vc-workbench textarea {
+  font-size: 13px;
+  line-height: 1.55;
+  border: 0;
+  border-radius: var(--vc-r-control);
+  background: var(--vc-control);
+  color: var(--dsw-alias-label-primary);
+  padding: 10px 12px;
+}
+
+.vc-workbench textarea:focus-visible {
+  outline: none;
+  box-shadow: var(--vc-focus-ring);
+}
+
+:where(.vc-workbench) h2 {
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 26px;
+  letter-spacing: -0.02em;
+}
+
+:where(.vc-workbench) h3 {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+:where(.vc-workbench) h4 {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+/* ============================================================================
+ * 1. HeroUI 216px Grouped Left-Rail Navigation Shell
+ * ============================================================================ */
+.vc-sourcing-frame {
+  --vc-sourcing-sidebar: 216px;
+  --vc-sourcing-gutter: clamp(24px, 3vw, 40px);
+  --vc-page-pad-top: 0px;
+  --vc-page-pad-bottom: 40px;
+  --vc-doc-max-width: var(--dsh-settings-content-max-width, 980px);
+  background: var(--vc-rail);
+}
+
+.vc-sourcing-sidebar-viewport {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-inline-end: 0.5px solid var(--vc-hairline);
+  background: var(--vc-rail);
+}
+
+.vc-sourcing-sidebar {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 12px 12px;
+  overflow: hidden;
+  border-inline-end: 0;
+  background: var(--vc-rail);
+  color: var(--dsw-alias-label-primary);
+}
+
+.vc-sourcing-sidebar.is-quiet-bars {
+  --dsh-scrollbar-thumb: transparent;
+  --dsh-scrollbar-thumb-hover: transparent;
+}
+
+[data-platform='darwin'] .vc-sourcing-sidebar {
+  padding-block-start: max(16px, var(--dsh-frame-top-clearance, 0px));
+}
+
+.vc-sourcing-brand {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 40px;
+  min-inline-size: 0;
+  margin-bottom: 6px;
+  padding: 2px 8px 14px;
+}
+
+.vc-sourcing-brand img {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--dsw-radius-sm);
+  object-fit: contain;
+}
+
+.vc-brand-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.vc-sourcing-brand h1 {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 21px;
+  letter-spacing: -0.015em;
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vc-brand-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vc-sourcing-nav {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 4px;
+}
+
+.vc-glide-highlight {
+  position: absolute;
+  pointer-events: none;
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+  background: var(--dsw-specific-sidebar-nav-item-hover);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vc-glide-highlight {
+    transition: opacity 150ms ease;
+  }
+  .vc-glide-highlight[data-glide-placed='true'] {
+    transition:
+      top var(--dsh-glide-duration, 220ms) cubic-bezier(0.23, 1, 0.32, 1),
+      height var(--dsh-glide-duration, 220ms) cubic-bezier(0.23, 1, 0.32, 1),
+      left var(--dsh-glide-duration, 220ms) cubic-bezier(0.23, 1, 0.32, 1),
+      width var(--dsh-glide-duration, 220ms) cubic-bezier(0.23, 1, 0.32, 1),
+      opacity 150ms ease;
+  }
+}
+
+.vc-nav-group {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 2px;
+  margin-bottom: 14px;
+}
+
+.vc-workbench .vc-nav-group-title {
+  display: flex;
+  align-items: center;
+  min-height: 20px;
+  margin: 0;
+  padding: 0 10px 4px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: 0;
+}
+
+.vc-sourcing-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 9px;
+  inline-size: 100%;
+  min-block-size: 34px;
+  margin-inline: 0;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 140ms var(--ds-ease-in-out), color 140ms var(--ds-ease-in-out);
+}
+
+.vc-sourcing-nav-item[aria-current='page'] {
+  background: var(--vc-nav-selected);
+  color: var(--dsw-alias-link);
+}
+
+.vc-sourcing-nav-item[aria-expanded='true'] {
+  background: var(--vc-control);
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .vc-sourcing-nav-item:not([aria-current='page']):hover {
+    background: transparent;
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.vc-sourcing-nav-icon {
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+.vc-sourcing-nav-label {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vc-rail-footer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--vc-hairline);
+}
+
+.vc-rail-action {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 140ms var(--ds-ease-in-out), color 140ms var(--ds-ease-in-out);
+}
+
+@media (hover: hover) {
+  .vc-rail-action:hover:not(:disabled) {
+    background: var(--vc-control);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.vc-rail-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.vc-rail-action:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--vc-accent));
+  outline-offset: -2px;
+}
+
+.vc-sourcing-more {
+  width: 100%;
+}
+
+/* ============================================================================
+ * 2. Shared Content Canvas, Sticky Fade Topbar & Left Axis Alignment
+ * ============================================================================ */
+.vc-sourcing-content {
+  background: var(--vc-canvas);
+}
+
+.vc-sourcing-page {
+  gap: 16px;
+  padding: 0 var(--vc-sourcing-gutter) 36px;
+  background: var(--vc-canvas);
+}
+
+/* Use a flex column on the scrollable search canvas so overflowed results never collapse auto-height header tracks. */
+.vc-sourcing-page.vc-sourcing-search {
+  display: flex;
+  flex-direction: column;
+}
+
+.vc-sourcing-page.vc-sourcing-search > .vc-sourcing-topbar,
+.vc-sourcing-page.vc-sourcing-search > .vc-sourcing-command,
+.vc-sourcing-page.vc-sourcing-search > .vc-sourcing-run-strip,
+.vc-sourcing-page.vc-sourcing-search > .vc-notice {
+  flex: none;
+}
+
+.vc-sourcing-skills,
+.vc-sourcing-view,
+.vc-crop-workbench-settings {
+  padding: 0 var(--vc-sourcing-gutter) 40px;
+  background: var(--vc-canvas);
+}
+
+.vc-sourcing-view > .vc-sourcing-skills {
+  padding: 0;
+}
+
+/* Center document-style views (Skills, Policy, Settings) with balanced horizontal margins. */
+.vc-skills-list,
+.vc-skills-detail,
+.vc-sourcing-policy,
+.vc-sourcing-settings-page {
+  inline-size: min(100%, var(--vc-doc-max-width));
+  margin-inline: auto;
+}
+
+/* Sticky fade headers matching SettingsPage */
+.vc-sourcing-topbar,
+.vc-skills-list-header,
+.vc-policy-header,
+.vc-settings-page-header,
+.vc-sourcing-frame .vc-direct-pagebar {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  min-height: 58px;
+  margin: 0 calc(-1 * var(--vc-sourcing-gutter)) 4px;
+  padding: 16px var(--vc-sourcing-gutter) 12px;
+  border-bottom: 0;
+  background: linear-gradient(to bottom, var(--vc-canvas) 78%, transparent);
+}
+
+.vc-skills-list > .vc-skills-list-header,
+.vc-sourcing-policy > .vc-policy-header,
+.vc-sourcing-settings-page > .vc-settings-page-header {
+  margin: 0 0 4px;
+  padding: 16px 0 12px;
+}
+
+.vc-sourcing-frame .vc-direct-pagebar {
+  margin: 0;
+  padding: 16px var(--vc-sourcing-gutter) 12px;
+}
+
+.vc-workbench .vc-sourcing-heading h2,
+.vc-workbench .vc-policy-header h2,
+.vc-workbench .vc-direct-page-title,
+.vc-workbench .vc-skills-detail-title-row h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 26px;
+  letter-spacing: -0.02em;
+  color: var(--dsw-alias-label-primary);
+}
+
+.vc-workbench .vc-sourcing-gallery-bar h3,
+.vc-workbench .vc-sourcing-inspector-head h3,
+.vc-workbench .vc-policy-section h3,
+.vc-workbench .vc-skills-card h3,
+.vc-workbench .vc-skills-detail-section h3,
+.vc-workbench .vc-settings-heading h3,
+.vc-workbench .vc-gallery-brand h3 {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.vc-sourcing-heading p,
+.vc-policy-header p {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* ============================================================================
+ * 3. Shared HeroUI Primitives: Capsule Tabs, Pill Buttons, Select Triggers, Notices
+ * ============================================================================ */
+.vc-workbench [role='tablist'],
+.vc-dialog [role='tablist'] {
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px;
+  border: 0.5px solid light-dark(var(--dsw-alias-border-l2), color-mix(in oklab, var(--dsw-alias-label-primary) 10%, transparent));
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+  background: light-dark(
+    color-mix(in oklab, var(--dsw-alias-label-primary) 5.5%, var(--dsw-alias-bg-base)),
+    color-mix(in oklab, var(--dsw-alias-bg-base) 62%, var(--vc-surface))
+  );
+  gap: 0;
+  --segmented-tabs-inset: 4px;
+}
+
+.vc-workbench [role='tablist'] > span[aria-hidden='true'],
+.vc-dialog [role='tablist'] > span[aria-hidden='true'] {
+  border: 0.5px solid light-dark(
+    color-mix(in oklab, var(--dsw-alias-label-primary) 8%, transparent),
+    color-mix(in oklab, var(--dsw-alias-label-primary) 14%, transparent)
+  );
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+  background: light-dark(
+    var(--dsw-alias-bg-base),
+    color-mix(in oklab, var(--dsw-alias-label-primary) 14%, var(--vc-surface))
+  );
+  box-shadow: light-dark(
+    0 1px 3px rgba(0, 0, 0, 0.08),
+    0 1px 3px rgba(0, 0, 0, 0.36), inset 0 0.5px 0 rgba(255, 255, 255, 0.08)
+  );
+}
+
+.vc-workbench [role='tablist'] [role='tab'],
+.vc-dialog [role='tablist'] [role='tab'] {
+  height: 30px;
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding-inline: 14px;
+  white-space: nowrap;
+  transition: color 140ms var(--ds-ease-in-out);
+}
+
+.vc-workbench [role='tablist'] [role='tab'][aria-selected='true'],
+.vc-dialog [role='tablist'] [role='tab'][aria-selected='true'] {
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .vc-workbench [role='tablist'] [role='tab']:hover:not([aria-selected='true']),
+  .vc-dialog [role='tablist'] [role='tab']:hover:not([aria-selected='true']) {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.vc-sourcing-settings-page .vc-settings-tabs,
+.vc-skills-detail-tabs,
+.vc-sourcing-status-tabs {
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  border-block-end: 0;
+  padding: 4px;
+  gap: 0;
+}
+
+.vc-sourcing-settings-page .vc-settings-tabs [role='tab'],
+.vc-skills-detail-tabs [role='tab'] {
+  height: 30px;
+  padding-block: 0;
+  padding-inline: 14px;
+}
+
+/* Pill buttons across headers, toolbars, cards, and modals */
+.vc-sourcing-topbar-actions > button,
+.vc-skills-list-header > button,
+.vc-skills-detail-actions > button,
+.vc-skills-samples-actions > button,
+.vc-skills-detail-crumb,
+.vc-sourcing-command-submit,
+.vc-sourcing-dedup-controls > button,
+.vc-sourcing-selection > button,
+.vc-sourcing-run-bar-controls > button,
+.vc-sourcing-run-detail-actions > button,
+.vc-sourcing-session-footer > button,
+.vc-sourcing-candidate-footer button,
+.vc-direct-pagebar button,
+.vc-direct-table-toolbar button,
+.vc-direct-local-actions > button,
+.vc-direct-row-actions > button,
+.vc-direct-row-actions > span > button,
+.vc-direct-table-more > button,
+.vc-settings-card-footer button,
+.vc-settings-footer button,
+.vc-model-connection button,
+.vc-image-storage-limit-controls > button,
+.vc-image-key-row > button,
+.vc-dialog-footer button,
+.vc-direct-dialog-actions > button,
+.vc-sourcing-confirm-modal footer button,
+.vc-sample-preview-footer button,
+.vc-image-storage-actions button,
+.vc-reference-editor-footer button {
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+}
+
+/* Calm disabled primary buttons (prevents bright silver glare in Dark & heavy gray in Light) */
+.vc-sourcing-command-submit:disabled,
+.vc-settings-footer button:disabled,
+.vc-settings-card-footer button:disabled,
+.vc-direct-local-actions > button:disabled,
+.vc-direct-dialog-actions > button:disabled {
+  background: var(--vc-control);
+  color: var(--dsw-alias-label-tertiary);
+  opacity: 0.72;
+}
+
+/* Borderless HeroUI SelectField triggers */
+.vc-workbench .vc-select-trigger,
+.vc-dialog .vc-select-trigger {
+  min-block-size: 36px;
+  block-size: 36px;
+  padding-inline: 12px;
+  border: 0;
+  border-radius: var(--vc-r-control);
+  background: var(--vc-control);
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .vc-workbench .vc-select-trigger:hover:not(:disabled),
+  .vc-dialog .vc-select-trigger:hover:not(:disabled) {
+    background: var(--vc-control-hover);
+  }
+}
+
+.vc-sourcing-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding-inline: 6px;
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+  background: var(--vc-control);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  opacity: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Semantic notice banner */
+.vc-workbench .vc-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 34%, var(--vc-hairline));
+  border-radius: var(--vc-r-control);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 7%, var(--vc-surface));
+  color: var(--dsw-alias-label-primary);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.vc-workbench .vc-notice[role='alert'] {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 32%, var(--vc-hairline));
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, var(--vc-surface));
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.vc-direct-page > .vc-notice {
+  margin: 0 var(--vc-sourcing-gutter) 12px;
+}
+
+/* ============================================================================
+ * 4. View 1: Find Images (Single-Surface HeroUI Command Card, Inspector & Cards)
+ * ============================================================================ */
+.vc-sourcing-inspector-toggle[aria-expanded='true'] {
+  background: var(--vc-accent-soft);
+  color: var(--vc-accent-soft-fg);
+}
+
+/* Single calm R16 surface card with uniform --vc-surface rows and --vc-control controls */
+.vc-sourcing-command {
+  overflow: clip;
+  border: 0.5px solid var(--vc-card-border);
+  border-radius: var(--vc-r-card);
+  background: var(--vc-surface);
+}
+
+.vc-sourcing-command > .vc-sourcing-command-input-row {
+  padding: 12px 14px;
+  gap: 10px;
+  background: var(--vc-surface);
+}
+
+.vc-sourcing-command-input {
+  height: 36px;
+  padding-inline: 12px;
+  --dsh-input-fill: var(--vc-control);
+  --dsh-input-border-width: 0;
+  border: 0;
+  background: var(--vc-control);
+}
+
+.vc-sourcing-command-submit {
+  min-block-size: 36px;
+  block-size: 36px;
+  padding-inline: 16px;
+}
+
+.vc-sourcing-command-head {
+  padding: 10px 14px;
+  border-block-start: 0.5px solid var(--vc-hairline);
+  border-radius: 0;
+  background: var(--vc-surface);
+}
+
+.vc-sourcing-command-options {
+  gap: 8px;
+}
+
+.vc-sourcing-command-head .vc-select-trigger {
+  min-block-size: 30px;
+  block-size: 30px;
+  padding-inline: 11px;
+  border: 0;
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+  background: var(--vc-control);
+  font-size: 12.5px;
+}
+
+.vc-sourcing-dedup-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+
+/* Monochrome HeroUI checkbox pills (eliminates blue-border vs white-checkbox clash) */
+.vc-workbench .vc-sourcing-dedup-controls label {
+  min-block-size: 30px;
+  block-size: 30px;
+  padding-inline: 10px;
+  border: 0.5px solid var(--vc-hairline);
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12.5px;
+  transition: background-color 140ms var(--ds-ease-in-out), border-color 140ms var(--ds-ease-in-out), color 140ms var(--ds-ease-in-out);
+}
+
+.vc-workbench .vc-sourcing-dedup-controls label:has(input:checked) {
+  border-color: var(--dsw-alias-border-l4);
+  background: var(--vc-control);
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .vc-workbench .vc-sourcing-dedup-controls label:hover {
+    background: var(--vc-surface-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.vc-sourcing-dedup-controls > button {
+  min-block-size: 30px;
+  block-size: 30px;
+  padding-inline: 11px;
+  font-size: 12.5px;
+}
+
+.vc-sourcing-command-body:has(> *) {
+  padding: 10px 14px;
+  border-block-start: 0.5px solid var(--vc-hairline);
+  background: var(--vc-surface);
+}
+
+/* Run summary strip & filter bar */
+.vc-sourcing-run-strip {
+  border: 0.5px solid var(--vc-card-border);
+  border-radius: var(--vc-r-card);
+  background: var(--vc-surface);
+}
+
+.vc-sourcing-run-details {
+  border-block-start: 0.5px solid var(--vc-hairline);
+}
+
+.vc-sourcing-run-menu-btn,
+.vc-sourcing-run-expand-btn {
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+}
+
+.vc-sourcing-filter-bar {
+  padding-block-end: 0;
+  border-block-end: 0;
+  gap: 8px 12px;
+}
+
+.vc-sourcing-potential-filters {
+  padding: 4px;
+  border: 0.5px solid light-dark(var(--dsw-alias-border-l2), color-mix(in oklab, var(--dsw-alias-label-primary) 10%, transparent));
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+  background: light-dark(
+    color-mix(in oklab, var(--dsw-alias-label-primary) 5.5%, var(--dsw-alias-bg-base)),
+    color-mix(in oklab, var(--dsw-alias-bg-base) 62%, var(--vc-surface))
+  );
+}
+
+.vc-sourcing-potential-filters > button {
+  min-block-size: 30px;
+  block-size: 30px;
+  padding-inline: 12px;
+  border: 0.5px solid transparent;
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.vc-sourcing-potential-filters > button[aria-pressed='true'] {
+  border-color: light-dark(
+    color-mix(in oklab, var(--dsw-alias-label-primary) 8%, transparent),
+    color-mix(in oklab, var(--dsw-alias-label-primary) 14%, transparent)
+  );
+  background: light-dark(
+    var(--dsw-alias-bg-base),
+    color-mix(in oklab, var(--dsw-alias-label-primary) 14%, var(--vc-surface))
+  );
+  color: var(--dsw-alias-label-primary);
+  box-shadow: light-dark(
+    0 1px 3px rgba(0, 0, 0, 0.08),
+    0 1px 3px rgba(0, 0, 0, 0.36), inset 0 0.5px 0 rgba(255, 255, 255, 0.08)
+  );
+}
+
+/* Framed HeroUI Empty State */
+.vc-sourcing-empty {
+  min-block-size: 210px;
+  padding: 36px 24px;
+  border: 0.5px solid var(--vc-card-border);
+  border-radius: var(--vc-r-card);
+  background: var(--vc-surface);
+}
+
+.vc-sourcing-empty-icon {
+  inline-size: 38px;
+  block-size: 38px;
+  border: 0;
+  border-radius: var(--vc-r-control);
+  background: var(--vc-control);
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* HeroUI R16 Candidate Photo Cards */
+.vc-sourcing-card-front {
+  block-size: 100%;
+  border: 0.5px solid var(--vc-card-border);
+  border-radius: var(--vc-r-card);
+  background: var(--vc-surface);
+}
+
+.vc-sourcing-candidate-open .vc-sourcing-image {
+  border-radius: var(--vc-r-card) var(--vc-r-card) 0 0;
+  background: var(--vc-control);
+}
+
+.vc-sourcing-candidate-name {
+  padding: 10px 12px 4px;
+}
+
+.vc-sourcing-candidate-meta {
+  min-block-size: 32px;
+  padding: 4px 12px 10px;
+}
+
+.vc-sourcing-candidate-footer {
+  align-items: center;
+  min-block-size: 46px;
+  padding: 10px 10px 11px 12px;
+  border-block-start: 0.5px solid var(--vc-hairline);
+}
+
+.vc-sourcing-candidate-menu {
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+}
+
+/* Right HeroUI Inspector */
+.vc-sourcing-inspector {
+  border-inline-start: 0.5px solid var(--vc-hairline);
+  background: var(--vc-rail);
+}
+
+.vc-sourcing-inspector-head {
+  min-height: 54px;
+  padding: 12px 16px;
+  border-block-end: 0.5px solid var(--vc-hairline);
+  background: var(--vc-rail);
+}
+
+.vc-sourcing-inspector-close {
+  inline-size: 28px;
+  block-size: 28px;
+  min-block-size: 28px;
+  padding: 0;
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+  background: var(--vc-control);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.vc-sourcing-inspector-stage,
+.vc-sourcing-evidence,
+.vc-sourcing-session-item,
+.vc-sourcing-session-batch-bar {
+  border: 0.5px solid var(--vc-card-border);
+  border-radius: var(--vc-r-card);
+  background: var(--vc-surface);
+}
+
+.vc-sourcing-evidence > div + div,
+.vc-sourcing-session-footer,
+.vc-sourcing-inspector-rules {
+  border-block-start: 0.5px solid var(--vc-hairline);
+}
+
+.vc-sourcing-session-empty {
+  gap: 8px;
+  padding: 28px 16px;
+  font-size: 12.5px;
+}
+
+.vc-sourcing-session-empty .vc-sourcing-muted {
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* Keep Inspector side-by-side down to 980px frame width */
+@container vc-frame (max-width: 1119px) and (min-width: 981px) {
+  .vc-sourcing-search-page {
+    display: grid;
+    overflow: hidden;
+  }
+  .vc-sourcing-search {
+    overflow: auto;
+  }
+  .vc-sourcing-inspector {
+    border-inline-start: 0.5px solid var(--vc-hairline);
+    border-block-start: 0;
+  }
+  .vc-sourcing-inspector-inner {
+    inline-size: var(--vc-sourcing-inspector);
+    overflow: auto;
+  }
+  .vc-sourcing-inspector-resizer {
+    display: block;
+  }
+  .vc-sourcing-inspector[data-open='false'] {
+    max-block-size: none;
+  }
+  .vc-sourcing-inspector-head {
+    position: sticky;
+  }
+}
+
+/* ============================================================================
+ * 5. View 2: Style Skills (HeroUI 2-Col R16 Cards & Capsule Detail Editor)
+ * ============================================================================ */
+.vc-skills-list {
+  gap: 20px;
+}
+
+.vc-skills-group + .vc-skills-group {
+  padding-block-start: 18px;
+  border-block-start: 0.5px solid var(--vc-hairline);
+}
+
+.vc-workbench .vc-skills-group-head h3 {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.vc-skills-roster-grid {
+  gap: 12px;
+  margin: 0;
+}
+
+.vc-skills-roster-button {
+  padding: 14px 16px;
+  border: 0.5px solid var(--vc-card-border);
+  border-radius: var(--vc-r-card);
+  background: var(--vc-surface);
+  transition: background-color 140ms var(--ds-ease-in-out), border-color 140ms var(--ds-ease-in-out);
+}
+
+@media (hover: hover) {
+  .vc-skills-roster-button:hover {
+    background: var(--vc-surface-hover);
+  }
+}
+
+.vc-skills-roster-avatar,
+.vc-skills-creator-avatar {
+  inline-size: 44px;
+  block-size: 44px;
+  border-radius: var(--vc-r-control);
+  background: var(--vc-control);
+}
+
+.vc-skills-roster-name {
+  font-size: 13.5px;
+  line-height: 20px;
+}
+
+.vc-skills-detail {
+  padding-top: 14px;
+}
+
+.vc-skills-detail-title-row h2 {
+  font-size: 18px;
+  line-height: 26px;
+  letter-spacing: -0.02em;
+}
+
+.vc-skills-card,
+.vc-skills-sample-strip,
+.vc-skills-samples-header {
+  border: 0.5px solid var(--vc-card-border);
+  border-radius: var(--vc-r-card);
+  background: var(--vc-surface);
+}
+
+.vc-skills-card h3,
+.vc-skills-detail-section h3 {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.vc-skills-grade-filters {
+  padding: 4px;
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+  background: var(--vc-control);
+}
+
+.vc-skills-grade-filters > button {
+  min-block-size: 26px;
+  block-size: 26px;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+  background: transparent;
+  font-size: 12px;
+}
+
+.vc-skills-grade-filters > button[aria-pressed='true'] {
+  background: light-dark(var(--vc-surface), var(--vc-segment));
+  color: var(--dsw-alias-label-primary);
+  box-shadow: 0 2px 6px color-mix(in oklab, var(--dsw-alias-label-primary) 10%, transparent);
+}
+
+.vc-skills-card-menu-btn {
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+}
+
+/* ============================================================================
+ * 6. View 3: Direct Crop (HeroUI Primary Table & R16 Empty Card)
+ * ============================================================================ */
+.vc-sourcing-frame .vc-direct-page {
+  background: var(--vc-canvas);
+}
+
+.vc-sourcing-frame .vc-direct-batches {
+  padding: 4px var(--vc-sourcing-gutter) 32px;
+  gap: 14px;
+}
+
+.vc-direct-table-toolbar > div > [role='status'] {
+  border-inline-start: 0.5px solid var(--vc-hairline);
+}
+
+/* HeroUI Primary Table (R20 tray wrapping R16 table with 0.5px vertical header hairlines) */
+.vc-direct-table-tray {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 6px;
+  overflow: hidden;
+  border: 0.5px solid var(--vc-card-border);
+  border-radius: var(--vc-r-tray);
+  background: var(--vc-tray);
+}
+
+.vc-direct-table-scroll {
+  border: 0;
+  border-radius: var(--vc-r-card);
+  background: var(--vc-surface);
+}
+
+.vc-direct-batch-table {
+  background: var(--vc-surface);
+  font-size: 12.5px;
+}
+
+.vc-direct-batch-table th {
+  position: relative;
+  padding: 10px 14px;
+  background: var(--vc-tray);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11.5px;
+  font-weight: 500;
+  border-bottom: 0.5px solid var(--vc-hairline);
+}
+
+.vc-direct-batch-table th:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 0.5px;
+  height: 14px;
+  border-radius: 1px;
+  background: var(--vc-hairline);
+  pointer-events: none;
+}
+
+.vc-direct-batch-table td {
+  height: 50px;
+  padding: 10px 14px;
+  border-bottom: 0.5px solid var(--vc-hairline);
+}
+
+@media (hover: hover) {
+  .vc-direct-batch-table tbody tr:hover {
+    background: var(--vc-surface-hover);
+  }
+}
+
+.vc-direct-empty {
+  height: auto;
+  min-height: 240px;
+  padding: 40px 24px;
+  border: 0.5px solid var(--vc-card-border);
+  border-radius: var(--vc-r-card);
+  background: var(--vc-surface);
+}
+
+.vc-workbench .vc-direct-empty h2 {
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.vc-direct-empty p {
+  font-size: 12.5px;
+  line-height: 19px;
+}
+
+.vc-direct-local-actions {
+  margin-top: 4px;
+}
+
+/* ============================================================================
+ * 7. View 4: Clothing Policy (HeroUI 0.5px Rules Sheet, Pipeline & Outcomes)
+ * ============================================================================ */
+.vc-sourcing-policy {
+  gap: 20px;
+}
+
+.vc-policy-scope-bar {
+  align-items: center;
+  padding: 11px 14px;
+  border: 0;
+  border-radius: var(--vc-r-control);
+  background: var(--vc-tray);
+}
+
+.vc-policy-scope-bar > svg {
+  margin-block-start: 0;
+  color: var(--dsw-alias-link);
+}
+
+.vc-policy-scope-bar p {
+  font-size: 12.5px;
+  line-height: 19px;
+}
+
+.vc-policy-rules-sheet {
+  border: 0.5px solid var(--vc-card-border);
+  border-radius: var(--vc-r-card);
+  background: var(--vc-surface);
+}
+
+.vc-policy-rules-sheet > li:nth-child(-n + 2) {
+  border-block-end: 0.5px solid var(--vc-hairline);
+}
+
+.vc-policy-rules-sheet > li:nth-child(even) {
+  border-inline-start: 0.5px solid var(--vc-hairline);
+}
+
+.vc-policy-rule-code {
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--vc-control);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.vc-policy-pipeline > li .vc-policy-step-track::after {
+  block-size: 0.5px;
+  background: var(--vc-hairline);
+}
+
+.vc-policy-step {
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--vc-accent-soft);
+  color: var(--vc-accent-soft-fg);
+}
+
+.vc-policy-stage-body,
+.vc-policy-outcome-card {
+  border: 0.5px solid var(--vc-card-border);
+  border-radius: var(--vc-r-card);
+  background: var(--vc-surface);
+}
+
+@container vc-policy (max-width: 720px) {
+  .vc-policy-rules-sheet > li + li {
+    border-block-start: 0.5px solid var(--vc-hairline);
+  }
+}
+
+/* ============================================================================
+ * 8. View 5: Settings (HeroUI Cards, Capsule Tabs, Gallery Split & Storage)
+ * ============================================================================ */
+.vc-sourcing-settings-page {
+  gap: 16px;
+}
+
+.vc-sourcing-settings-page .vc-settings-card,
+.vc-sourcing-settings-page .vc-settings-panel[data-panel='vision'] {
+  padding: 20px 22px;
+  gap: 16px;
+  border: 0.5px solid var(--vc-card-border);
+  border-radius: var(--vc-r-card);
+  background: var(--vc-surface);
+}
+
+.vc-settings-heading h3 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.vc-settings-heading p {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.vc-sourcing-settings-page .vc-settings-advanced,
+.vc-settings-card-footer,
+.vc-settings-footer,
+.vc-image-storage-limit-inline,
+.vc-image-key-row + .vc-image-key-row {
+  border-top: 0.5px solid var(--vc-hairline);
+}
+
+.vc-gallery-layout {
+  border: 0.5px solid var(--vc-card-border);
+  border-radius: var(--vc-r-card);
+  background: var(--vc-surface);
+}
+
+.vc-image-storage-usage,
+.vc-image-storage-directory,
+.vc-image-storage-transfer {
+  border-color: var(--vc-hairline);
+  border-radius: var(--vc-r-control);
+}
+
+/* ============================================================================
+ * 9. HeroUI R28 Opaque Modals
+ * ============================================================================ */
+.vc-dialog[role='dialog'],
+.vc-sourcing-confirm-modal[role='dialog'],
+.vc-sourcing-execution-modal[role='dialog'],
+.vc-sample-preview-modal[role='dialog'],
+.vc-reference-editor-modal[role='dialog'] {
+  border: 0.5px solid var(--vc-hairline);
+  border-radius: var(--dsw-radius-panel);
+  background: var(--vc-canvas);
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.vc-dialog[role='dialog']::before,
+.vc-sourcing-confirm-modal[role='dialog']::before,
+.vc-sourcing-execution-modal[role='dialog']::before,
+.vc-sample-preview-modal[role='dialog']::before,
+.vc-reference-editor-modal[role='dialog']::before {
+  background: var(--vc-canvas);
+  backdrop-filter: none;
+}
+
+.vc-dialog > div:first-child > div:first-child {
+  border-bottom: 0.5px solid var(--vc-hairline);
+}
+
+.vc-dialog > div:first-child > div:first-child > button {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+  background: var(--vc-control);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.vc-dialog > :last-child:not(:first-child) {
+  border-top: 0.5px solid var(--vc-hairline);
+  background: var(--vc-rail);
+}
+
+.vc-direct-delete-explanation,
+.vc-direct-delete-summary > div,
+.vc-direct-delete-records,
+.vc-reference-editor-file,
+.vc-reference-editor-dimensions > label,
+.vc-sample-preview-stage,
+.vc-sample-preview-aside {
+  border: 0.5px solid var(--vc-card-border);
+  border-radius: var(--vc-r-card);
+  background: var(--vc-surface);
+}
+
+.vc-direct-delete-summary strong {
+  font-weight: 500;
+}
+
+.vc-direct-delete-records h3,
+.vc-direct-delete-list li + li,
+.vc-reference-editor-history,
+.vc-sourcing-execution-modal > :last-child,
+.vc-sourcing-execution-list {
+  border-color: var(--vc-hairline);
+}
+
+.vc-sample-preview-nav {
+  border: 0;
+  border-radius: var(--vc-r-pill);
+  corner-shape: round;
+  background: var(--dsw-specific-menu);
+  box-shadow: var(--dsw-elevation-panel);
+}
+
+/* ============================================================================
+ * 10. Responsive Breakpoints (Matches Settings & AFP)
+ * ============================================================================ */
+@container vc-frame (max-width: 960px) {
+  .vc-sourcing-frame {
+    --vc-sourcing-sidebar: 188px;
+    --vc-sourcing-gutter: 20px;
+  }
+}
+
+@container vc-frame (max-width: 779px) {
+  .vc-sourcing-sidebar-viewport {
+    border-inline-end: 0;
+    border-block-end: 0.5px solid var(--vc-hairline);
+  }
+  .vc-sourcing-sidebar {
+    padding: 10px 12px 8px;
+  }
+  .vc-sourcing-brand {
+    margin-bottom: 0;
+    padding-bottom: 8px;
+  }
+  .vc-sourcing-nav {
+    flex: none;
+    flex-direction: row;
+    gap: 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+  .vc-sourcing-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .vc-nav-group {
+    display: contents;
+  }
+  .vc-nav-group-title,
+  .vc-rail-footer {
+    display: none;
+  }
+  .vc-sourcing-nav-item {
+    inline-size: auto;
+    min-block-size: 32px;
+    white-space: nowrap;
+  }
+}
