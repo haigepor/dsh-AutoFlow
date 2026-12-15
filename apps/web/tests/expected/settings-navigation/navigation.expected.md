@@ -1,7 +1,5 @@
 - navigation "设置":
   - text: 设置
-  - button "返回"
-  - button "折叠设置侧栏" [expanded]
   - searchbox "搜索设置项"
   - heading "偏好设置" [level=2]
   - button "账号与余额"
@@ -14,6 +12,7 @@
   - button "Skills技能"
   - heading "插件与应用" [level=2]
   - button "内置插件"
-  - button "插件管理"
+  - button "市场与插件"
   - button "远程连接"
   - button "归档会话"
+  - button "打开配置文件"

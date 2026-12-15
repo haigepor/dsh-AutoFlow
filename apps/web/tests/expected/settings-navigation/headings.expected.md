@@ -2,7 +2,7 @@
 - heading "通用设置" [level=1]
 
 ## 外观主题
-- heading "主题" [level=1]
+- heading "外观主题" [level=1]
 
 ## 模型
 - heading "模型与连接" [level=1]

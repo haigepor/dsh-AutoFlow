@@ -1,6 +1,7 @@
 - dialog "提供商配置":
-  - heading "提供商配置" [level=2]
-  - button "关闭"
+  - banner:
+    - heading "提供商配置" [level=2]
+    - button "关闭"
   - region "提供商配置":
     - heading "Fixture Gateway" [level=2]
     - button "Provider ID说明"
