@@ -84,7 +84,7 @@ export class OngoingLoaderClock {
 
   /** Cancel owned frames and remove both listeners. Safe to call more than once. */
   stop(): void {
-    if (this.anchorFrame !== 0) cancelAnimationFrame(this.anchorFrame)
+    if (this.anchorFrame !== 0) window.cancelAnimationFrame(this.anchorFrame)
     this.stopSampling()
     this.element.removeEventListener('animationstart', this.onStart)
     this.element.removeEventListener('animationcancel', this.onCancel, true)
@@ -96,7 +96,7 @@ export class OngoingLoaderClock {
 
   private stopSampling(): void {
     if (this.sampleFrame === 0) return
-    cancelAnimationFrame(this.sampleFrame)
+    window.cancelAnimationFrame(this.sampleFrame)
     this.sampleFrame = 0
   }
 
@@ -109,7 +109,7 @@ export class OngoingLoaderClock {
       // animationstart may be dispatched earlier in this same frame, before
       // rAF callbacks. Stay suspended through that frame's style update.
       if (afterFrame !== undefined && now <= afterFrame) {
-        this.anchorFrame = requestAnimationFrame(settle)
+        this.anchorFrame = window.requestAnimationFrame(settle)
         return
       }
       this.anchorFrame = 0
@@ -120,10 +120,10 @@ export class OngoingLoaderClock {
         this.phase = { kind: 'anchored', anchor: now, acceptedFrame: null }
       } else {
         this.phase = { kind: 'measuring', frames: [now], reportFrame: null }
-        this.sampleFrame = requestAnimationFrame(this.sample)
+        this.sampleFrame = window.requestAnimationFrame(this.sample)
       }
     }
-    this.anchorFrame = requestAnimationFrame(settle)
+    this.anchorFrame = window.requestAnimationFrame(settle)
   }
 
   /** Suspend the current run and anchor a fresh one on the next rendered frame. */
@@ -150,7 +150,7 @@ export class OngoingLoaderClock {
     }
     if (frames.length < CADENCE_SAMPLES) {
       this.phase = { kind: 'measuring', frames, reportFrame }
-      this.sampleFrame = requestAnimationFrame(this.sample)
+      this.sampleFrame = window.requestAnimationFrame(this.sample)
       return
     }
     if (reportFrame === null) {

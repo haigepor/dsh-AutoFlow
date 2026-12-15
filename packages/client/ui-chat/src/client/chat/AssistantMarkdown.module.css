@@ -143,16 +143,40 @@
   text-underline-offset: 3px;
 }
 
-/* Inline identifiers wrap as text. Fenced code keeps its own font preference. */
+/* Inline identifiers wrap as text. Soft tinted pills highlight key inline code
+   in final answers and interactive file/URL references, while dense table cells
+   and process commentary stay quiet as plain inline code text. */
 .root:is([data-commentary], [data-answer]) .body > div:not(.reasoning) :not(pre) > code {
   display: inline;
   font-size: max(11px, calc(var(--dsh-content-font-size, 14px) - 2px)) !important;
   line-height: calc(18px + var(--dsh-content-font-delta, 0px));
   font-weight: 400;
-  padding: 1px 4px;
+  color: inherit;
+  padding: 0;
   border: 0;
   border-radius: var(--dsw-radius-xs);
-  background-color: color-mix(in srgb, currentColor 6%, transparent);
+  background-color: transparent;
+  box-shadow: none;
   box-decoration-break: clone;
   overflow-wrap: anywhere;
+}
+
+.root[data-answer] .body > div:not(.reasoning) :not(pre) > code,
+.root[data-commentary] .body > div:not(.reasoning) :not(pre) > code:has(> a, > button),
+.root[data-commentary] .body > div:not(.reasoning) a > code {
+  color: var(--dsw-alias-markdown-inline-code-text);
+  padding: 0.5px 5px;
+  background-color: var(--dsw-alias-markdown-inline-code);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-markdown-inline-code-border);
+}
+
+.root[data-answer] .body > div:not(.reasoning) :where(td, th) :not(pre) > code:not(:has(> a, > button)) {
+  color: inherit;
+  padding: 0;
+  background-color: transparent;
+  box-shadow: none;
+}
+
+.root:is([data-commentary], [data-answer]) .body > div:not(.reasoning) a > code {
+  color: inherit;
 }

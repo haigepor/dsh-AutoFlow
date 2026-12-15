@@ -98,11 +98,11 @@ describe('StateDot.module.css', () => {
     expect(css).toMatch(/50% \{ transform: rotate\(-62\.5deg\); \}/su)
   })
 
-  it('animates nothing but transforms, so the compositor advances the loader', () => {
+  it('animates only compositor properties (transform and opacity)', () => {
     expect(css).not.toContain('stroke-dasharray')
     expect(css).not.toContain('stroke-dashoffset')
     const animated = keyframeBodies().flatMap(body => body.match(/[\w-]+(?=\s*:)/gu) ?? [])
-    expect([...new Set(animated)]).toEqual(['transform'])
+    expect([...new Set(animated)]).toEqual(['transform', 'opacity'])
     expect(ruleBody('.spinnerRotor')).toContain('will-change: transform')
     expect(css).toMatch(/\.spinnerArc \{\s*top: var\([^}]*will-change: transform/su)
   })

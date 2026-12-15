@@ -181,10 +181,22 @@
   font: var(--dsw-font-markdown-code);
   font-family: var(--ds-font-family-code);
   font-size: 0.875em !important;
+  color: var(--dsw-alias-markdown-inline-code-text);
   background-color: var(--dsw-alias-markdown-inline-code);
-  border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-sm);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-markdown-inline-code-border);
+  border-radius: var(--dsw-radius-xs);
   padding: 0 5px;
+}
+
+.markdown :where(td, th) :not(pre) > code:not(:has(> a, > button)) {
+  color: inherit;
+  background-color: transparent;
+  box-shadow: none;
+  padding: 0;
+}
+
+.markdown a > code {
+  color: inherit;
 }
 
 .markdown :where(h1, h2, h3, h4, h5, h6) code {
@@ -429,9 +441,24 @@
   font: inherit;
   font-family: var(--ds-font-family-code);
   font-size: 1em !important;
+  color: inherit;
+  background-color: transparent;
+  box-shadow: none;
   border-radius: var(--dsw-radius-xs);
-  padding: 0 3px;
+  padding: 0;
   box-decoration-break: clone;
+}
+
+.compact :not(pre) > code:has(> a, > button),
+.compact a > code {
+  color: var(--dsw-alias-markdown-inline-code-text);
+  background-color: var(--dsw-alias-markdown-inline-code);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-markdown-inline-code-border);
+  padding: 0 4px;
+}
+
+.compact a > code {
+  color: inherit;
 }
 
 .markdown.compact :global(.md-code-block) {

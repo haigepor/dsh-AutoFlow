@@ -87,7 +87,7 @@ export function QuotePreview({ text, summary, removal }: QuotePreviewProps): JSX
       <span className={css.source} data-quote-preview-text="">
         {summary === undefined ? text : (
           <>
-            <span aria-hidden="true">{summary.label}</span>
+            <span className={css.summaryLabel} aria-hidden="true">{summary.label}</span>
             <span className={css.visuallyHidden}>{summary.detail === undefined ? summary.title : `${summary.title} ${summary.detail}`}</span>
             {' '}<span className={css.inlineBody}>{summary.body}</span>
           </>

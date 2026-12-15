@@ -91,8 +91,22 @@
   font-size: max(11px, calc(var(--dsh-content-font-size-secondary, 13px) - 1px)) !important;
   font-weight: 400;
   line-height: calc(18px + var(--dsh-content-font-delta-secondary, 0px));
-  padding: 1px 3px;
+  color: inherit;
+  padding: 0;
   border: 0;
-  background-color: color-mix(in srgb, currentColor 6%, transparent);
+  background-color: transparent;
+  box-shadow: none;
   overflow-wrap: anywhere;
+}
+
+.thinkBody [data-markdown-variant="compact"] :not(pre) > code:has(> a, > button),
+.thinkBody [data-markdown-variant="compact"] a > code {
+  color: var(--dsw-alias-markdown-inline-code-text);
+  padding: 0.5px 4px;
+  background-color: var(--dsw-alias-markdown-inline-code);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-markdown-inline-code-border);
+}
+
+.thinkBody [data-markdown-variant="compact"] a > code {
+  color: inherit;
 }

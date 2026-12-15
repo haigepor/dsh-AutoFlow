@@ -27,7 +27,14 @@ describe('conversation width handle styles', () => {
     expect(indicator).toContain('var(--dsw-alias-scrollbar-bg-l1)')
     expect(indicator).not.toContain('var(--dsw-alias-scrollbar-hover-l1)')
     expect(indicator).toContain('var(--dsh-width-handle-pointer-y, 50%) - 36px')
-    expect(indicator).toContain('var(--dsh-width-handle-pointer-y, 50%) + 36px')
+  })
+
+  it('draws the indicator as a rounded capsule inside the strip', () => {
+    const indicator = rule(conversationCss, '.widthHandle::after')
+    expect(indicator).toMatch(/height:\s*72px/)
+    expect(indicator).toMatch(/border-radius:\s*999px/)
+    expect(indicator).toMatch(/top:\s*clamp\(\s*0px,/)
+    expect(indicator).not.toContain('linear-gradient')
   })
 
   it('keeps one stacking rank below the composer in every drag state', () => {

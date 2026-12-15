@@ -1,6 +1,8 @@
 import clsx from 'clsx'
+import { useRef } from 'react'
 import type { CSSProperties } from 'react'
 import css from './StateDot.module.css'
+import { useOngoingLoaderClock } from './useOngoingLoaderClock.ts'
 import { IconCheckOutlineRegular } from './icons/index.tsx'
 
 /**
@@ -139,6 +141,42 @@ function PixelGrid({ variant, size, className }: {
 }
 
 /**
+ * Render the ongoing ring loader: a static track behind one arc that turns once per
+ * 1.5 seconds while both of its ends breathe via compositor-only CSS transforms.
+ * @param props.edge - outer diameter in px.
+ * @param props.className - extra class for layout placement.
+ * @returns the loader element (`aria-hidden`).
+ */
+function OngoingLoader({ edge, className }: { edge: number; className?: string | undefined }) {
+  const root = useRef<HTMLSpanElement>(null)
+
+  useOngoingLoaderClock(root)
+
+  // Keep the spinner SVG's 24-unit proportions (stroke 2, outer radius 10.5).
+  const spinnerStyle = {
+    width: edge,
+    height: edge,
+    '--dsh-state-dot-stroke': `${edge / 12}px`,
+    '--dsh-state-dot-inset': `${edge / 16}px`,
+  } as CSSProperties
+  return (
+    <span
+      ref={root}
+      className={clsx(css.spinner, className)}
+      data-state="ongoing"
+      style={spinnerStyle}
+      aria-hidden="true"
+    >
+      <span className={css.spinnerTrack} />
+      <span className={css.spinnerRotor}>
+        <span className={css.spinnerClip} data-side="left"><span className={css.spinnerArc} /></span>
+        <span className={css.spinnerClip} data-side="right"><span className={css.spinnerArc} /></span>
+      </span>
+    </span>
+  )
+}
+
+/**
  * Render a state dot.
  * @param props.state - which of `done`, `warning`, `ongoing`, `error`, or `idle` to show.
  * @param props.size - outer diameter in px; defaults to 14 for ongoing and 10 for solid states.
@@ -157,22 +195,7 @@ export function StateDot({ state, size, className, appearance = 'dot', loader = 
   const edge = size ?? (state === 'ongoing' ? 14 : 10)
   if (state === 'ongoing') {
     if (loader !== 'ring') return <PixelGrid variant={loader} size={size} className={className} />
-    return (
-      <svg
-        ref={syncSpinner}
-        className={clsx(css.spinner, className)}
-        data-state="ongoing"
-        width={edge}
-        height={edge}
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-      >
-        <g className={css.spinnerMotion}>
-          <circle className={css.spinnerTrack} cx="12" cy="12" r="9.5" />
-          <circle className={css.spinnerArc} cx="12" cy="12" r="9.5" />
-        </g>
-      </svg>
-    )
+    return <OngoingLoader edge={edge} className={className} />
   }
   return (
     <span

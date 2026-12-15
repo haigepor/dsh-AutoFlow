@@ -349,28 +349,22 @@
   width: min(10px, calc((100% - var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px));
 }
 
-/* The glow: a short 2px bar following the captured pointer's Y, centered in the strip
-   (29px from the content column), not a full-height rule — a 16px solid core
-   centered on the pointer
-   (published during drag as --dsh-width-handle-pointer-y), fading to
-   transparent over 28px each side (72px total). A solid CORE, not a single
-   solid stop: a lone peak washes out over the fade. The resting scrollbar
-   tint keeps this secondary affordance quiet in both themes. Before the first
-   drag move the fallback centers the glow at 50% height; hover leaves its position unchanged. */
+/* The indicator: a solid 72px capsule following the captured pointer's Y,
+   centered in the strip (29px from the content column) and never a full-height
+   rule. A capsule, not a fading peak: the rounded ends keep the 2px rule
+   readable as a handle at any pointer position, where a gradient dissolved both
+   ends into the surface. The resting scrollbar tint keeps this secondary
+   affordance quiet in both themes. Before the first drag move the fallback
+   centers the capsule at 50% height; hover leaves its position unchanged, and
+   the clamp keeps the capsule inside the strip near either end. */
 .widthHandle::after {
   content: '';
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: clamp(0px, calc(var(--dsh-width-handle-pointer-y, 50%) - 36px), calc(100% - 72px));
+  height: 72px;
   width: 2px;
-  border-radius: 2px;
-  background: linear-gradient(
-    to bottom,
-    transparent calc(var(--dsh-width-handle-pointer-y, 50%) - 36px),
-    var(--dsw-alias-scrollbar-bg-l1) calc(var(--dsh-width-handle-pointer-y, 50%) - 8px),
-    var(--dsw-alias-scrollbar-bg-l1) calc(var(--dsh-width-handle-pointer-y, 50%) + 8px),
-    transparent calc(var(--dsh-width-handle-pointer-y, 50%) + 36px)
-  );
+  border-radius: 999px;
+  background: var(--dsw-alias-scrollbar-bg-l1);
   opacity: 0;
   pointer-events: none;
 }
