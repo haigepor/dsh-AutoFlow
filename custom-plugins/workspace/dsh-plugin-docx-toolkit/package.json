@@ -1,0 +1,51 @@
+{
+  "name": "dsh-plugin-docx-toolkit",
+  "version": "0.1.0",
+  "description": "Edit Word documents in place at the OpenXML layer while preserving styles, headers, footers, numbering, and tracked changes",
+  "icon": "./icon.svg",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "0.3.0-rc.1"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "icon.svg",
+    "locale/*.json",
+    "skills/**",
+    "index.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml",
+      "listedByDefault": true,
+      "features": [
+        {
+          "id": "docx-toolkit",
+          "rowId": "docx-toolkit",
+          "title": {
+            "en": "Word document toolkit",
+            "zh": "Word 文档工具箱"
+          },
+          "description": {
+            "en": "OpenXML-safe in-place Word editing, Chinese official document formatting, and rendered page audit.",
+            "zh": "在 OpenXML 层原地编辑 Word 文档，完整保留样式、页眉页脚、编号与修订，并支持渲染验收。"
+          },
+          "kind": "skill",
+          "defaultEnabled": true
+        }
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-skill": "workspace:*"
+  }
+}

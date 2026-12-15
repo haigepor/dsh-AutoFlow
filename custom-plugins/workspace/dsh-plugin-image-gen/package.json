@@ -1,0 +1,51 @@
+{
+  "name": "dsh-plugin-image-gen",
+  "version": "0.1.0",
+  "description": "Generate and save workspace images through OpenAI-compatible image APIs or custom endpoints",
+  "icon": "./icon.svg",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "0.3.0-rc.1"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "icon.svg",
+    "locale/*.json",
+    "index.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml",
+      "listedByDefault": true,
+      "features": [
+        {
+          "id": "image-gen",
+          "rowId": "image-gen",
+          "title": {
+            "en": "Image generation",
+            "zh": "图像生成"
+          },
+          "description": {
+            "en": "Expose a generate_image tool backed by OpenAI-compatible image APIs and save assets into the workspace.",
+            "zh": "提供 generate_image 图像生成工具，支持 OpenAI 兼容生图接口与自定义端点并自动保存到工作区。"
+          },
+          "kind": "tool",
+          "defaultEnabled": true
+        }
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-tools": "workspace:*",
+    "@deepseek-ai/schemastery": "workspace:~"
+  }
+}

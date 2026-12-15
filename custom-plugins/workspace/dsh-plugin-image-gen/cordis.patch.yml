@@ -1,0 +1,10 @@
+- insert:
+    - id: image-gen
+      name: dsh-plugin-image-gen
+      config:
+        baseUrl: https://api.openai.com/v1
+        apiKeyEnv: DSH_IMAGE_GEN_API_KEY
+        model: gpt-image-1
+        defaultSize: 1024x1024
+        outputDir: generated-images
+        timeoutMs: 90000

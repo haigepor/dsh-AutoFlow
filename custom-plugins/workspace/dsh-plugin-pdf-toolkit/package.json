@@ -1,0 +1,51 @@
+{
+  "name": "dsh-plugin-pdf-toolkit",
+  "version": "0.1.0",
+  "description": "Read, generate, merge, and review PDFs by visually rendering pages with DSH document_render instead of trusting raw text extraction",
+  "icon": "./icon.svg",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "0.3.0-rc.1"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "icon.svg",
+    "locale/*.json",
+    "skills/**",
+    "index.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml",
+      "listedByDefault": true,
+      "features": [
+        {
+          "id": "pdf-toolkit",
+          "rowId": "pdf-toolkit",
+          "title": {
+            "en": "PDF toolkit",
+            "zh": "PDF 工具箱"
+          },
+          "description": {
+            "en": "Visual-first PDF reading, authoring, merging, form filling, and page-render layout verification.",
+            "zh": "读取、生成、合并与审阅 PDF，通过页面渲染核验最终版式与排版。"
+          },
+          "kind": "skill",
+          "defaultEnabled": true
+        }
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-skill": "workspace:*"
+  }
+}
