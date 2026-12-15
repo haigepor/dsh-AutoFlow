@@ -13,7 +13,7 @@ import type {} from '@deepseek-ai/dsh-compaction'
 import type { RequestErrorAction } from '@deepseek-ai/dsh-agent'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { IMAGE_OFFLOAD_REQUIRED_CODE, LlmError } from '@deepseek-ai/dsh-llm'
-import { offloadOldestImages } from './image-offload.ts'
+import { countRetainedInputImages, offloadOldestImages } from './image-offload.ts'
 import { imageOffloadProjection } from './projection.ts'
 
 export const name = 'compaction-image-offload'
@@ -28,6 +28,28 @@ declare module '@deepseek-ai/cordis' {
 /** Model-facing image retention for workflows that supply fresh visual evidence with each prompt. */
 export class InputImageOffload extends Service {
   constructor(ctx: Context) { super(ctx, 'inputImageOffload') }
+
+  /**
+   * Count retained (not yet offloaded) input images on the current Session surface.
+   * @param session - Session whose retained input images are counted.
+   * @returns number of retained input-image occurrences.
+   */
+  countRetainedInputs(session: Session): number {
+    return countRetainedInputImages(session, session.surface.nodes)
+  }
+
+  /**
+   * Omit the oldest retained input images beyond the newest `retainCount` occurrences
+   * while retaining their original Session events.
+   * @param session - Session whose older input images should be omitted.
+   * @param retainCount - non-negative count of newest retained input images to keep.
+   * @returns whether the Session contained older input images to omit.
+   */
+  omitOlderInputs(session: Session, retainCount: number): boolean {
+    const excess = this.countRetainedInputs(session) - Math.max(0, Math.floor(retainCount))
+    if (excess <= 0) return false
+    return offloadOldestImages(session, session.surface.nodes, excess)
+  }
 
   /**
    * Omit previous input images from later model requests and retain their original Session events.

@@ -22,6 +22,21 @@ const DEFAULT_THRESHOLD_RATIO = 0.8
 /** Default verbatim-tail fraction for every routed model. */
 const DEFAULT_RETAIN_RATIO = 0.16
 
+/** Default consecutive timeout failures delegated before heavy-payload recovery intervenes. */
+const DEFAULT_TIMEOUT_RECOVERY_AFTER_FAILURES = 1
+
+/** Default minimum measured conversation tokens classifying a timed-out request as heavy. */
+const DEFAULT_TIMEOUT_RECOVERY_MIN_TOKENS = 120_000
+
+/** Default minimum retained input images classifying a timed-out request as heavy. */
+const DEFAULT_TIMEOUT_RECOVERY_MIN_IMAGES = 8
+
+/** Default newest retained input images preserved during model-free timeout image offload. */
+const DEFAULT_TIMEOUT_RECOVERY_RETAIN_IMAGES = 2
+
+/** Default maximum LLM summary compactions authorized for timeout recovery per attempt cycle. */
+const DEFAULT_MAX_TIMEOUT_COMPACTIONS = 1
+
 /** Fields shared by top-level defaults and exact-target overrides. */
 const POLICY_CONFIG_KEYS = [
   'thresholdRatio',
@@ -33,6 +48,11 @@ const POLICY_CONFIG_KEYS = [
   'maxTokens',
   'compactionRetries',
   'maxOverflowRetries',
+  'timeoutRecoveryAfterFailures',
+  'timeoutRecoveryMinTokens',
+  'timeoutRecoveryMinImages',
+  'timeoutRecoveryRetainImages',
+  'maxTimeoutCompactions',
 ] as const
 
 /** Complete public top-level configuration key set. */
@@ -104,6 +124,11 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
     maxTokens,
     compactionRetries: config.compactionRetries ?? 1,
     maxOverflowRetries: config.maxOverflowRetries ?? 1,
+    timeoutRecoveryAfterFailures: config.timeoutRecoveryAfterFailures ?? DEFAULT_TIMEOUT_RECOVERY_AFTER_FAILURES,
+    timeoutRecoveryMinTokens: config.timeoutRecoveryMinTokens ?? DEFAULT_TIMEOUT_RECOVERY_MIN_TOKENS,
+    timeoutRecoveryMinImages: config.timeoutRecoveryMinImages ?? DEFAULT_TIMEOUT_RECOVERY_MIN_IMAGES,
+    timeoutRecoveryRetainImages: config.timeoutRecoveryRetainImages ?? DEFAULT_TIMEOUT_RECOVERY_RETAIN_IMAGES,
+    maxTimeoutCompactions: config.maxTimeoutCompactions ?? DEFAULT_MAX_TIMEOUT_COMPACTIONS,
     modelPolicies,
     auto: config.auto ?? true,
   })
@@ -135,6 +160,11 @@ export function resolveTargetPolicy(
     maxTokens: override?.maxTokens ?? config.maxTokens,
     compactionRetries: override?.compactionRetries ?? config.compactionRetries,
     maxOverflowRetries: override?.maxOverflowRetries ?? config.maxOverflowRetries,
+    timeoutRecoveryAfterFailures: override?.timeoutRecoveryAfterFailures ?? config.timeoutRecoveryAfterFailures,
+    timeoutRecoveryMinTokens: override?.timeoutRecoveryMinTokens ?? config.timeoutRecoveryMinTokens,
+    timeoutRecoveryMinImages: override?.timeoutRecoveryMinImages ?? config.timeoutRecoveryMinImages,
+    timeoutRecoveryRetainImages: override?.timeoutRecoveryRetainImages ?? config.timeoutRecoveryRetainImages,
+    maxTimeoutCompactions: override?.maxTimeoutCompactions ?? config.maxTimeoutCompactions,
   })
 }
 
@@ -213,6 +243,11 @@ export function resolveCompactSpec(
     maxTokens: policy.maxTokens,
     compactionRetries: policy.compactionRetries,
     maxOverflowRetries: policy.maxOverflowRetries,
+    timeoutRecoveryAfterFailures: policy.timeoutRecoveryAfterFailures,
+    timeoutRecoveryMinTokens: policy.timeoutRecoveryMinTokens,
+    timeoutRecoveryMinImages: policy.timeoutRecoveryMinImages,
+    timeoutRecoveryRetainImages: policy.timeoutRecoveryRetainImages,
+    maxTimeoutCompactions: policy.maxTimeoutCompactions,
   })
 }
 
@@ -298,6 +333,26 @@ function validatePolicy(
   }
   if (maxOverflowRetries !== undefined) {
     assertNonNegativeInteger(`${name}.maxOverflowRetries`, maxOverflowRetries)
+  }
+  const timeoutRecoveryAfterFailures = config.timeoutRecoveryAfterFailures
+  const timeoutRecoveryMinTokens = config.timeoutRecoveryMinTokens
+  const timeoutRecoveryMinImages = config.timeoutRecoveryMinImages
+  const timeoutRecoveryRetainImages = config.timeoutRecoveryRetainImages
+  const maxTimeoutCompactions = config.maxTimeoutCompactions
+  if (timeoutRecoveryAfterFailures !== undefined) {
+    assertNonNegativeInteger(`${name}.timeoutRecoveryAfterFailures`, timeoutRecoveryAfterFailures)
+  }
+  if (timeoutRecoveryMinTokens !== undefined) {
+    assertPositiveInteger(`${name}.timeoutRecoveryMinTokens`, timeoutRecoveryMinTokens)
+  }
+  if (timeoutRecoveryMinImages !== undefined) {
+    assertPositiveInteger(`${name}.timeoutRecoveryMinImages`, timeoutRecoveryMinImages)
+  }
+  if (timeoutRecoveryRetainImages !== undefined) {
+    assertNonNegativeInteger(`${name}.timeoutRecoveryRetainImages`, timeoutRecoveryRetainImages)
+  }
+  if (maxTimeoutCompactions !== undefined) {
+    assertNonNegativeInteger(`${name}.maxTimeoutCompactions`, maxTimeoutCompactions)
   }
 
   validateSummarizationPair(config, name)

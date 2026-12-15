@@ -5,6 +5,29 @@ import type { Session, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { ImageOffloadTarget } from './projection.ts'
 
 /**
+ * Count retained (not yet offloaded) input-image occurrences across the given
+ * surface nodes. Assistant nodes carry model output and are excluded.
+ * @param session - session supplying the durable events and current projections.
+ * @param sourceEventSeqs - candidate message events in request order.
+ * @returns count of retained input-image occurrences.
+ */
+export function countRetainedInputImages(session: Session, sourceEventSeqs: readonly SessionSeq[]): number {
+  let retained = 0
+  for (const seq of sourceEventSeqs) {
+    // Existing Session history read; migration deferred. Current surface nodes index the durable log.
+    // oxlint-disable-next-line typescript/no-non-null-assertion, typescript/no-deprecated
+    const event = session.eventAt(seq)!
+    if (event.type !== 'user/message' && event.type !== 'tool/result') continue
+    // oxlint-disable-next-line typescript/no-non-null-assertion -- both input node types produce a message
+    const message = session.deriveEventMessage(event)!
+    for (const block of message.content) {
+      if (block.type === 'image' && block.offloaded !== true) retained += 1
+    }
+  }
+  return retained
+}
+
+/**
  * Record one decision omitting the oldest retained input-image occurrences.
  * Assistant nodes carry model output and are excluded. Image indexes count
  * every occurrence, including previously offloaded ones, within each message.

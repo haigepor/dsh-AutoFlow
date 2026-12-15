@@ -16,8 +16,8 @@ import {
   resolveTargetPolicy,
 } from '@deepseek-ai/dsh-compaction-basic/src/config.ts'
 import type { CompactionResult } from '@deepseek-ai/dsh-compaction'
-import LlmRuntime, { createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, createSystemMessage, createToolResultMessage, LlmAdapter , createMessage } from '@deepseek-ai/dsh-llm'
-import type { ContextFormed, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, createSystemMessage, createToolResultMessage, LlmAdapter, createMessage, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
+import type { ContextFormed, ReasoningEffortId, ResolvedRetryPolicy } from '@deepseek-ai/dsh-llm'
 import type {
   ContentBlock,
   GenerateOptions,
@@ -36,7 +36,10 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { agentEvents, type Agent, type RequestErrorAction } from '@deepseek-ai/dsh-agent'
 import ToolResultPruner from '@deepseek-ai/dsh-compaction-tool-result-pruner'
-import { checkpointRowsOf, createDetachedSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import * as imageOffloadPlugin from '@deepseek-ai/dsh-compaction-image-offload'
+import * as llmRetryPlugin from '@deepseek-ai/dsh-llm-retry'
+import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import { checkpointRowsOf, createDetachedSession, createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { CheckpointRows } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -339,6 +342,11 @@ describe('compact configuration and defaults', () => {
       maxTokens: 65_536,
       compactionRetries: 1,
       maxOverflowRetries: 1,
+      timeoutRecoveryAfterFailures: 1,
+      timeoutRecoveryMinTokens: 120_000,
+      timeoutRecoveryMinImages: 8,
+      timeoutRecoveryRetainImages: 2,
+      maxTimeoutCompactions: 1,
       modelPolicies: [],
       auto: true,
     })
@@ -2759,5 +2767,380 @@ describe('route-priced image pressure', () => {
       .filter(node => result?.shadowedSeqs.includes(node.seq))
       .reduce((total, node) => total + node.heuristicTokens, 0)
     expect(summaryEvent?.data.shadowedTokenCount).toBe(shadowedHeuristic)
+  })
+})
+
+describe('tiered timeout recovery', () => {
+  function timeoutFailure(message = 'pi-ai stream idle timeout after 300000ms'): LlmFailure {
+    return { message, code: 'TIMEOUT' }
+  }
+
+  function testImage(name: string): Extract<ContentBlock, { type: 'image' }> {
+    return {
+      type: 'image',
+      attachment: {
+        attachmentId: brandString<AttachmentId>(`sha256:${'b'.repeat(64)}`),
+        name,
+        mediaType: 'image/png',
+        bytes: 1024,
+        width: 100,
+        height: 100,
+      },
+    }
+  }
+
+  async function recoverTimeout(
+    ctx: Context,
+    owner: Agent,
+    failure: LlmFailure = timeoutFailure(),
+    signal: AbortSignal = SIGNAL,
+    downstream: () => Promise<RequestErrorAction> = () => Promise.resolve(undefined),
+  ): Promise<boolean> {
+    const decision = await ctx.waterfall(
+      'agent/request-error',
+      { agent: owner, turn: 1, step: 1, provider: MODEL, failure, retryPolicy: undefined, signal },
+      downstream,
+    )
+    return decision?.kind === 'retry'
+  }
+
+  it('validates timeout recovery config fields and merges per-model overrides', () => {
+    expect(() => resolveConfig({ timeoutRecoveryAfterFailures: -1 })).toThrow(/timeoutRecoveryAfterFailures/)
+    expect(() => resolveConfig({ timeoutRecoveryMinTokens: 0 })).toThrow(/timeoutRecoveryMinTokens.*positive integer/)
+    expect(() => resolveConfig({ timeoutRecoveryMinImages: 0 })).toThrow(/timeoutRecoveryMinImages.*positive integer/)
+    expect(() => resolveConfig({ timeoutRecoveryRetainImages: -1 })).toThrow(/timeoutRecoveryRetainImages/)
+    expect(() => resolveConfig({ maxTimeoutCompactions: -1 })).toThrow(/maxTimeoutCompactions/)
+
+    const target = { provider: MODEL, model: MODEL }
+    const resolved = resolveConfig({
+      timeoutRecoveryAfterFailures: 2,
+      timeoutRecoveryMinTokens: 50_000,
+      timeoutRecoveryMinImages: 6,
+      timeoutRecoveryRetainImages: 1,
+      maxTimeoutCompactions: 2,
+      modelPolicies: [{
+        ...target,
+        timeoutRecoveryAfterFailures: 0,
+        timeoutRecoveryMinTokens: 20_000,
+        timeoutRecoveryMinImages: 4,
+        timeoutRecoveryRetainImages: 0,
+        maxTimeoutCompactions: 3,
+      }],
+    })
+    expect(resolveTargetPolicy(resolved, target)).toMatchObject({
+      timeoutRecoveryAfterFailures: 0,
+      timeoutRecoveryMinTokens: 20_000,
+      timeoutRecoveryMinImages: 4,
+      timeoutRecoveryRetainImages: 0,
+      maxTimeoutCompactions: 3,
+    })
+    expect(resolveTargetPolicy(resolved, { provider: 'other', model: 'other' })).toMatchObject({
+      timeoutRecoveryAfterFailures: 2,
+      timeoutRecoveryMinTokens: 50_000,
+      timeoutRecoveryMinImages: 6,
+      timeoutRecoveryRetainImages: 1,
+      maxTimeoutCompactions: 2,
+    })
+  })
+
+  it('delegates non-timeout, aborted, unrouted, disabled, initial, and small-payload timeouts', async () => {
+    const ctx = createContext(100_000)
+    const compact = new TestCompactionEngine(ctx, {
+      timeoutRecoveryAfterFailures: 1,
+      timeoutRecoveryMinTokens: 50_000,
+      timeoutRecoveryMinImages: 8,
+    })
+    const session = await conversation(ctx, 2)
+    const owner = agent(session, MODEL)
+
+    // Non-TIMEOUT error delegates.
+    expect(await recoverTimeout(ctx, owner, { message: 'server error', code: 'SERVER' })).toBe(false)
+
+    // Aborted signal delegates.
+    const aborted = new AbortController()
+    aborted.abort('stop')
+    expect(await recoverTimeout(ctx, owner, timeoutFailure(), aborted.signal)).toBe(false)
+
+    // Session with no durable routed target delegates.
+    const unrouted = await createDetachedSession(ctx, { id: brandString<SessionId>('unrouted-timeout') })
+    unrouted.append('turn/start', { turn: 1 })
+    expect(await recoverTimeout(ctx, agent(unrouted, MODEL))).toBe(false)
+
+    // First timeout delegates (timeoutRecoveryAfterFailures = 1); second timeout on small payload still delegates.
+    expect(await recoverTimeout(ctx, owner)).toBe(false)
+    expect(await recoverTimeout(ctx, owner)).toBe(false)
+    expect(compact.calls).toHaveLength(0)
+
+    // maxTimeoutCompactions: 0 disables timeout recovery completely.
+    const ctxDisabled = createContext(100_000)
+    const compactDisabled = new TestCompactionEngine(ctxDisabled, {
+      timeoutRecoveryAfterFailures: 0,
+      timeoutRecoveryMinTokens: 1,
+      maxTimeoutCompactions: 0,
+    })
+    const disabledSession = await conversation(ctxDisabled, 3)
+    expect(await recoverTimeout(ctxDisabled, agent(disabledSession, MODEL))).toBe(false)
+    expect(compactDisabled.calls).toHaveLength(0)
+  })
+
+  it('runs model-free image offload first and escalates to LLM compaction only if timeout persists', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await mountAgentLoopTestDependencies(ctx)
+    ctx.llm.registerAdapter([MODEL], new ContextAdapter(100_000))
+    await ctx.plugin(TokenMeter)
+    await ctx.plugin(AgentLoop, {})
+    await ctx.plugin(imageOffloadPlugin)
+    const compact = new TestCompactionEngine(ctx, {
+      timeoutRecoveryAfterFailures: 1,
+      timeoutRecoveryMinTokens: 500_000,
+      timeoutRecoveryMinImages: 4,
+      timeoutRecoveryRetainImages: 2,
+      maxTimeoutCompactions: 1,
+    })
+    const owner = await ctx.agentLoop.create(brandString<SessionId>('timeout-images'), { provider: MODEL, model: MODEL })
+    const { session } = owner
+    for (let turn = 1; turn <= 2; turn += 1) {
+      session.append('turn/start', { turn })
+      session.append('user/message', createUserMessage({
+        content: [{ type: 'text', text: `batch ${turn} `.repeat(80) }, testImage(`img-${turn}-a`), testImage(`img-${turn}-b`)],
+        source: { kind: 'user' },
+      }), { surfaceOp: 'append' })
+      session.append('step/start', { turn, step: 1 })
+      if (turn === 1) {
+        session.append('request/header', { header: { config: { provider: MODEL, model: MODEL } }, reason: 'initial' })
+      }
+      session.append('assistant/message', {
+        stream: [],
+        turn,
+        step: 1,
+        message: createMessage({
+          role: 'assistant',
+          content: [{ type: 'text', text: `reply ${turn} `.repeat(80) }],
+          source: { kind: 'model', provider: MODEL, model: MODEL },
+        }),
+      }, { surfaceOp: 'append' })
+      session.append('step/end', { turn, step: 1 })
+      session.append('turn/end', { turn, reason: { kind: 'completed' } })
+    }
+    session.append('turn/start', { turn: 3 })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'follow up' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+
+    // Timeout #1 delegates to downstream retry policy.
+    expect(await recoverTimeout(ctx, owner)).toBe(false)
+    expect(ctx.inputImageOffload.countRetainedInputs(session)).toBe(4)
+
+    // Timeout #2 triggers Stage 1: offloads oldest 2 images, keeping newest 2; no LLM summary yet.
+    expect(await recoverTimeout(ctx, owner)).toBe(true)
+    expect(ctx.inputImageOffload.countRetainedInputs(session)).toBe(2)
+    expect(compact.calls).toHaveLength(0)
+
+    // Timeout #3 (still timing out after slimming) escalates to Stage 2: LLM summary compaction.
+    expect(await recoverTimeout(ctx, owner)).toBe(true)
+    expect(compact.calls).toHaveLength(1)
+    expect(session.snapshotEvents().some(event => event.type === 'compaction/summary')).toBe(true)
+
+    // Timeout #4 exhausts maxTimeoutCompactions: delegates downstream without another summary.
+    expect(await recoverTimeout(ctx, owner)).toBe(false)
+    expect(compact.calls).toHaveLength(1)
+  })
+
+  it('runs model-free tool result pruning first for token-heavy sessions without calling summarizer', async () => {
+    const ctx = createContext(100_000)
+    void new ToolResultPruner(ctx, { thresholdChars: 100, headChars: 20, tailChars: 10 })
+    const compact = new TestCompactionEngine(ctx, {
+      timeoutRecoveryAfterFailures: 0,
+      timeoutRecoveryMinTokens: 50,
+      maxTimeoutCompactions: 1,
+    })
+    const session = await oversizedToolResult(ctx, 3_000, true)
+    const owner = agent(session, MODEL)
+
+    // Stage 1 prunes oversized tool result and retries without summarizing.
+    expect(await recoverTimeout(ctx, owner)).toBe(true)
+    expect(session.surface.replaceGeneration).toBe(1)
+    expect(compact.calls).toHaveLength(0)
+
+    // Reset via assistant/message allows a fresh recovery sequence on a later step.
+    session.append('step/start', { turn: 2, step: 1 })
+    session.append('assistant/message', {
+      turn: 2,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'text', text: 'ok' }],
+        source: { kind: 'model', provider: MODEL, model: MODEL },
+      }),
+      stream: [],
+    }, { surfaceOp: 'append' })
+    session.append('step/end', { turn: 2, step: 1 })
+    // With pruner already applied, next timeout falls straight through to Stage 2 summarization.
+    expect(await recoverTimeout(ctx, owner)).toBe(true)
+    expect(compact.calls).toHaveLength(1)
+  })
+
+  it('handles Stage 2 no-range, summary failure, non-Error throw, abort, no-replacement, and idle reset', async () => {
+    const ctx = createContext(100_000)
+    const warnings: string[] = []
+    ctx.logger.warn = ((message: string) => void warnings.push(message)) as typeof ctx.logger.warn
+    const compact = new TestCompactionEngine(ctx, {
+      timeoutRecoveryAfterFailures: 0,
+      timeoutRecoveryMinTokens: 1,
+      maxTimeoutCompactions: 1,
+    })
+
+    // Indivisible single-node surface -> selectCompactableRange returns null -> delegates.
+    const single = await createDetachedSession(ctx, { id: brandString<SessionId>('timeout-single') })
+    single.append('turn/start', { turn: 1 })
+    single.append('request/header', { header: { config: { provider: MODEL, model: MODEL } }, reason: 'initial' })
+    single.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'alone' }],
+      source: { kind: 'test' },
+    }), { surfaceOp: 'append' })
+    expect(await recoverTimeout(ctx, agent(single, MODEL))).toBe(false)
+
+    // Summary throws Error -> warns and delegates; budget is spent so repeat does not re-summarize.
+    compact.error = new Error('summarizer timed out too')
+    const sErr = await conversation(ctx, 3)
+    const ownerErr = agent(sErr, MODEL)
+    expect(await recoverTimeout(ctx, ownerErr)).toBe(false)
+    expect(warnings.some(w => w.includes('summarizer timed out too'))).toBe(true)
+    expect(compact.calls).toHaveLength(1)
+    expect(await recoverTimeout(ctx, ownerErr)).toBe(false)
+    expect(compact.calls).toHaveLength(1)
+
+    // Idle status resets timeout recovery state so a new turn can attempt again.
+    ctx.emit('agent/status', { agent: ownerErr, status: 'idle' })
+    compact.error = 'non-error timeout summary throw'
+    expect(await recoverTimeout(ctx, ownerErr)).toBe(false)
+    expect(warnings.some(w => w.includes('non-error timeout summary throw'))).toBe(true)
+
+    // Cancellation during awaited compaction prevents retry.
+    const controller = new AbortController()
+    compact.error = undefined
+    compact.mutateDuringSummary = () => { controller.abort('cancelled during timeout summary') }
+    const sAbort = await conversation(ctx, 3)
+    expect(await recoverTimeout(ctx, agent(sAbort, MODEL), timeoutFailure(), controller.signal)).toBe(false)
+
+    // Cancellation thrown from summarizer logs cancellation message.
+    const controller2 = new AbortController()
+    compact.mutateDuringSummary = () => { controller2.abort('cancelled while summarizing') }
+    compact.error = new Error('aborted summary')
+    const sAbortErr = await conversation(ctx, 3)
+    expect(await recoverTimeout(ctx, agent(sAbortErr, MODEL), timeoutFailure(), controller2.signal)).toBe(false)
+    expect(warnings.some(w => w.includes('cancellation prevents retry'))).toBe(true)
+
+    // Mocked compactRegion returning without advancing replaceGeneration delegates.
+    compact.error = undefined
+    compact.mutateDuringSummary = undefined
+    const sNoReplace = await conversation(ctx, 3)
+    vi.spyOn(compact, 'compactRegion').mockResolvedValueOnce({
+      compactionId: brandString<CompactionId>('noop-timeout'),
+      startSeq: SessionSeq(1),
+      summarySeq: SessionSeq(2),
+      endSeq: SessionSeq(3),
+      summary: [{ type: 'text', text: 'noop' }],
+      shadowedRange: { start: SessionSeq(1), end: SessionSeq(2) },
+      shadowedSeqs: [SessionSeq(1), SessionSeq(2)],
+      shadowedTokenCount: 10,
+    })
+    expect(await recoverTimeout(ctx, agent(sNoReplace, MODEL))).toBe(false)
+  })
+
+  it('preempts llm-retry after timeoutRecoveryAfterFailures in shipped bundle order', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await mountAgentLoopTestDependencies(ctx)
+    // Mount in shipped bundle order: llm-retry BEFORE compaction-basic, then pruner & image-offload.
+    await ctx.plugin(llmRetryPlugin, {})
+    await ctx.plugin(TokenMeter)
+    await ctx.plugin(ToolResultPruner, { thresholdChars: 100, headChars: 20, tailChars: 10 })
+    await ctx.plugin(imageOffloadPlugin)
+    await ctx.plugin(BasicCompactionEngine, {
+      timeoutRecoveryAfterFailures: 1,
+      timeoutRecoveryMinTokens: 200,
+      timeoutRecoveryMinImages: 3,
+      timeoutRecoveryRetainImages: 1,
+      maxTimeoutCompactions: 1,
+    })
+    await ctx.plugin(AgentLoop, {})
+
+    const requests: GenerateOptions[] = []
+    let mainAttempt = 0
+    class TimeoutEscalationAdapter extends LlmAdapter {
+      private readonly retryPolicy = resolveRetryPolicy({
+        mode: 'normal',
+        maxRetries: 5,
+        retryableCodes: ['TIMEOUT'],
+        backoff: { initialDelayMs: 1, maxDelayMs: 5, jitterRatio: 0 },
+      }, 'timeout escalation test retryPolicy')
+
+      override providerRetryPolicy(_provider: string): ResolvedRetryPolicy {
+        return this.retryPolicy
+      }
+
+      override resolveModel(provider: string, id: string): Promise<LlmResolvedModelInfo> {
+        return Promise.resolve({ provider, id, name: id, context: { contextWindow: 1_000_000 }, inputModalities: ['text', 'image'] })
+      }
+
+      async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+        requests.push(options)
+        if (options.purpose === 'compaction') {
+          yield { type: 'text-delta', index: 0, text: 'Compacted checkpoint after timeout.' }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+          return
+        }
+        mainAttempt += 1
+        // Seed turn 1 succeeds; turn 2 fails 3 times with TIMEOUT then succeeds on attempt 4.
+        if (mainAttempt === 1) {
+          yield { type: 'text-delta', index: 0, text: 'seed reply '.repeat(40) }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+          return
+        }
+        if (mainAttempt <= 4) {
+          yield { type: 'finish', reason: { kind: 'error', failure: { message: 'idle timeout', code: 'TIMEOUT' } } }
+          return
+        }
+        yield { type: 'text-delta', index: 0, text: 'recovered after tiered reduction' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      }
+    }
+
+    ctx.llm.registerAdapter(['mock'], new TimeoutEscalationAdapter())
+    const liveAgent = await ctx.agentLoop.create(brandString<SessionId>('timeout-e2e'), { provider: 'mock', model: 'm' })
+
+    // Turn 1: seed history with 3 images + enough text to exceed minTokens/minImages.
+    liveAgent.followup(createUserMessage({
+      content: [{ type: 'text', text: 'history context '.repeat(60) }, testImage('old-1'), testImage('old-2'), testImage('recent-3')],
+      source: { kind: 'user' },
+    }))
+    await liveAgent.whenIdle()
+
+    // Turn 2: TIMEOUT x3 -> Retry #1 via llm-retry, #2 via Stage 1 image offload,
+    // #3 via Stage 2 LLM summary -> succeeds.
+    liveAgent.followup(createUserMessage({
+      content: [{ type: 'text', text: 'please analyze' }],
+      source: { kind: 'user' },
+    }))
+    await liveAgent.whenIdle()
+
+    const events = liveAgent.session.snapshotEvents()
+    // Only 1 llm/retry occurred (the initial transient retry); attempts 3 and 4 were owned by compaction-basic.
+    expect(events.filter(e => e.type === 'llm/retry')).toHaveLength(1)
+    expect(events.filter(e => e.type === 'image/offload')).toHaveLength(1)
+    expect(events.filter(e => e.type === 'compaction/summary')).toHaveLength(1)
+    expect(ctx.inputImageOffload.countRetainedInputs(liveAgent.session)).toBe(0)
+    const lastAssistant = events.findLast(e => e.type === 'assistant/message')
+    expect(lastAssistant?.data.message.content).toEqual([{ type: 'text', text: 'recovered after tiered reduction' }])
+    // Compaction summary ran AFTER image offload, so the summarizer never saw old-1 / old-2 as active images.
+    const summaryReq = requests.find(r => r.purpose === 'compaction')
+    expect(summaryReq).toBeDefined()
+    const summaryOffloaded = summaryReq!.messages.flatMap(m => m.content)
+      .filter((b): b is Extract<ContentBlock, { type: 'image' }> => b.type === 'image' && b.offloaded === true)
+      .map(b => b.attachment.name)
+    expect(summaryOffloaded).toEqual(['old-1', 'old-2'])
   })
 })

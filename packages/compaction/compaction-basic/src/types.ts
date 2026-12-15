@@ -32,6 +32,19 @@ export interface CompactionPolicyConfig {
   compactionRetries?: number
   /** Maximum retries after canonical context overflow; `0` disables recovery. Defaults to `1`. */
   maxOverflowRetries?: number
+  /**
+   * Consecutive `TIMEOUT` failures delegated to normal retry before heavy-payload recovery intervenes.
+   * Non-negative integer; defaults to `1`.
+   */
+  timeoutRecoveryAfterFailures?: number
+  /** Minimum measured conversation tokens that classify a timed-out request as heavy. Positive integer; defaults to `120000`. */
+  timeoutRecoveryMinTokens?: number
+  /** Minimum retained input images that classify a timed-out request as heavy. Positive integer; defaults to `8`. */
+  timeoutRecoveryMinImages?: number
+  /** Newest retained input images kept during model-free timeout image offload. Non-negative integer; defaults to `2`. */
+  timeoutRecoveryRetainImages?: number
+  /** Maximum LLM summary compactions authorized for timeout recovery per attempt cycle; `0` disables timeout recovery. Defaults to `1`. */
+  maxTimeoutCompactions?: number
 }
 
 /** Exact provider/model override merged over the default compaction policy. */
@@ -64,6 +77,11 @@ interface ResolvedPolicyFields {
   readonly maxTokens: number
   readonly compactionRetries: number
   readonly maxOverflowRetries: number
+  readonly timeoutRecoveryAfterFailures: number
+  readonly timeoutRecoveryMinTokens: number
+  readonly timeoutRecoveryMinImages: number
+  readonly timeoutRecoveryRetainImages: number
+  readonly maxTimeoutCompactions: number
 }
 
 /** Validated immutable config whose target-specific defaults remain unresolved. */

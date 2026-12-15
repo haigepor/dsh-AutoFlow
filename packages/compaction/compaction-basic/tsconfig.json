@@ -43,6 +43,9 @@
       "path": "../compaction"
     },
     {
+      "path": "../compaction-image-offload"
+    },
+    {
       "path": "../compaction-tool-result-pruner"
     }
   ]

@@ -470,4 +470,37 @@ describe('compaction-image-offload', () => {
     expect(replacements(agent.session)).toHaveLength(0)
     expect(agent.session.snapshotEvents().at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'error' } } })
   })
+
+  it('counts retained input images and omits only older images beyond retainCount', async () => {
+    const adapter = new ScriptedAdapter([textResponse('first'), textResponse('second'), textResponse('third')])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('offload-older-inputs'), { provider: 'mock', model: 'mock' })
+    expect(ctx.inputImageOffload.countRetainedInputs(agent.session)).toBe(0)
+    expect(ctx.inputImageOffload.omitOlderInputs(agent.session, 2)).toBe(false)
+
+    agent.followup(createUserMessage({ content: [image('img-1'), image('img-2')], source: { kind: 'user' } }))
+    await agent.whenIdle()
+    agent.followup(createUserMessage({ content: [image('img-3'), image('img-4')], source: { kind: 'user' } }))
+    await agent.whenIdle()
+
+    expect(ctx.inputImageOffload.countRetainedInputs(agent.session)).toBe(4)
+    // Keeping 4 or more makes no change.
+    expect(ctx.inputImageOffload.omitOlderInputs(agent.session, 4)).toBe(false)
+    expect(decisions(agent.session)).toHaveLength(0)
+
+    // Keep the newest 2 images: img-1 and img-2 are omitted while img-3 and img-4 remain retained.
+    expect(ctx.inputImageOffload.omitOlderInputs(agent.session, 2)).toBe(true)
+    expect(ctx.inputImageOffload.countRetainedInputs(agent.session)).toBe(2)
+    expect(ctx.inputImageOffload.omitOlderInputs(agent.session, 2)).toBe(false)
+
+    // Subsequent prompt sees the first two images offloaded and the newer two retained.
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'check' }], source: { kind: 'user' } }))
+    await agent.whenIdle()
+    expect(offloadedNames(adapter.requests.at(-1)!)).toEqual(['img-1', 'img-2'])
+
+    // Retaining 0 omits all remaining images, and negative retainCount clamps to 0.
+    expect(ctx.inputImageOffload.omitOlderInputs(agent.session, -1)).toBe(true)
+    expect(ctx.inputImageOffload.countRetainedInputs(agent.session)).toBe(0)
+    expect(ctx.inputImageOffload.omitPreviousInputs(agent.session)).toBe(false)
+  })
 })

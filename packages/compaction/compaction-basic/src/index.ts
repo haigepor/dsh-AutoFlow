@@ -15,7 +15,8 @@ import type { LlmCallConfig } from '@deepseek-ai/dsh-llm'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { Agent, ModelSelection, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
-// Type-only: makes the optional sibling service available to `ctx.get()`.
+// Type-only: makes the optional sibling services available to `ctx.get()`.
+import type {} from '@deepseek-ai/dsh-compaction-image-offload'
 import type {} from '@deepseek-ai/dsh-compaction-tool-result-pruner'
 import { answeredRouteProjectionDefinition } from './answered-route.ts'
 import type { AnsweredRoute } from './answered-route.ts'
@@ -112,6 +113,18 @@ const summarizationModelSchema = z.string()
 const maxTokensSchema = z.number().step(1).min(1)
 const compactionRetriesSchema = z.number().step(1).min(0)
 const maxOverflowRetriesSchema = z.number().step(1).min(0)
+const timeoutRecoveryAfterFailuresSchema = z.number().step(1).min(0)
+const timeoutRecoveryMinTokensSchema = z.number().step(1).min(1)
+const timeoutRecoveryMinImagesSchema = z.number().step(1).min(1)
+const timeoutRecoveryRetainImagesSchema = z.number().step(1).min(0)
+const maxTimeoutCompactionsSchema = z.number().step(1).min(0)
+
+/** Per-agent progress across consecutive `TIMEOUT` failures within one attempt cycle. */
+interface TimeoutRecoveryState {
+  timeouts: number
+  modelFreeReduced: boolean
+  compactions: number
+}
 
 const modelPolicy: z<ModelCompactPolicyConfig> = z.object({
   provider: z.string().required(),
@@ -125,6 +138,11 @@ const modelPolicy: z<ModelCompactPolicyConfig> = z.object({
   maxTokens: maxTokensSchema,
   compactionRetries: compactionRetriesSchema,
   maxOverflowRetries: maxOverflowRetriesSchema,
+  timeoutRecoveryAfterFailures: timeoutRecoveryAfterFailuresSchema,
+  timeoutRecoveryMinTokens: timeoutRecoveryMinTokensSchema,
+  timeoutRecoveryMinImages: timeoutRecoveryMinImagesSchema,
+  timeoutRecoveryRetainImages: timeoutRecoveryRetainImagesSchema,
+  maxTimeoutCompactions: maxTimeoutCompactionsSchema,
 })
 
 /**
@@ -148,6 +166,11 @@ export class BasicCompactionEngine extends CompactionEngine {
     maxTokens: maxTokensSchema,
     compactionRetries: compactionRetriesSchema,
     maxOverflowRetries: maxOverflowRetriesSchema,
+    timeoutRecoveryAfterFailures: timeoutRecoveryAfterFailuresSchema,
+    timeoutRecoveryMinTokens: timeoutRecoveryMinTokensSchema,
+    timeoutRecoveryMinImages: timeoutRecoveryMinImagesSchema,
+    timeoutRecoveryRetainImages: timeoutRecoveryRetainImagesSchema,
+    maxTimeoutCompactions: maxTimeoutCompactionsSchema,
     modelPolicies: z.array(modelPolicy),
     auto: z.boolean(),
   })
@@ -165,7 +188,8 @@ export class BasicCompactionEngine extends CompactionEngine {
 
   private readonly warnedPressureConfigTargets = new Set<string>()
   private readonly overflowRetries = new WeakMap<Agent, number>()
-  private readonly overflowAgents = new WeakMap<Session, Agent>()
+  private readonly timeoutRecovery = new WeakMap<Agent, TimeoutRecoveryState>()
+  private readonly recoveryAgents = new WeakMap<Session, Agent>()
   /** Registered at construction; `summarize()` awaits it, so no read precedes readiness. */
   private readonly answeredRoute: Promise<ProjectionHandle<AnsweredRoute>>
 
@@ -236,22 +260,96 @@ export class BasicCompactionEngine extends CompactionEngine {
       return next()
     })
     ctx.on('agent/status', ({ agent, status }) => {
-      if (status === 'idle') this.overflowRetries.delete(agent)
+      if (status === 'idle') {
+        this.overflowRetries.delete(agent)
+        this.timeoutRecovery.delete(agent)
+      }
     })
-    // A successful response starts a fresh overflow-recovery sequence even
+    // A successful response starts fresh recovery sequences even
     // when tool calls continue the same turn into another request.
     ctx.on('session/event', (session, event) => {
       if (event.type !== 'assistant/message') return
-      const agent = this.overflowAgents.get(session)
-      if (agent !== undefined) this.overflowRetries.delete(agent)
+      const agent = this.recoveryAgents.get(session)
+      if (agent !== undefined) {
+        this.overflowRetries.delete(agent)
+        this.timeoutRecovery.delete(agent)
+      }
     })
+
+    // Runs ahead of `llm-retry` so heavy timed-out requests shrink before burning
+    // repeated full-payload timeout waits; transient timeouts delegate via `next()`.
+    ctx.on('agent/request-error', async (
+      { agent, failure, signal },
+      next,
+    ) => {
+      if (failure.code !== 'TIMEOUT' || signal.aborted) return next()
+      const target = routedTarget(agent.session)
+      if (target === undefined) return next()
+      const policy = resolveTargetPolicy(this.config, target)
+      if (policy.maxTimeoutCompactions === 0) return next()
+
+      this.recoveryAgents.set(agent.session, agent)
+      let state = this.timeoutRecovery.get(agent)
+      if (state === undefined) {
+        state = { timeouts: 0, modelFreeReduced: false, compactions: 0 }
+        this.timeoutRecovery.set(agent, state)
+      }
+      state.timeouts += 1
+      if (state.timeouts <= policy.timeoutRecoveryAfterFailures) return next()
+
+      const measurement = this.ctx.tokenMeter.measure(agent.session)
+      const imageOffload = this.ctx.get('inputImageOffload')
+      const retainedImages = imageOffload?.countRetainedInputs(agent.session) ?? 0
+      const heavy = measurement.totalTokens >= policy.timeoutRecoveryMinTokens
+        || retainedImages >= policy.timeoutRecoveryMinImages
+      if (!state.modelFreeReduced && !heavy) return next()
+
+      if (!state.modelFreeReduced) {
+        state.modelFreeReduced = true
+        const generation = agent.session.surface.replaceGeneration
+        const offloaded = imageOffload?.omitOlderInputs(agent.session, policy.timeoutRecoveryRetainImages) ?? false
+        this.ctx.get('toolResultPruner')?.pruneSession(agent.session)
+        const pruned = agent.session.surface.replaceGeneration > generation
+        if (offloaded || pruned) {
+          ctx.logger.info(
+            'timeout recovery (model-free): reduced heavy request payload '
+            + `(offloadedImages=${String(offloaded)}, prunedToolResults=${String(pruned)}); retrying`,
+          )
+          return { kind: 'retry' }
+        }
+      }
+
+      if (state.compactions >= policy.maxTimeoutCompactions) return next()
+      const range = selectCompactableRange(agent.session, measurement, 0)
+      if (range === null) return next()
+
+      const generation = agent.session.surface.replaceGeneration
+      state.compactions += 1
+      let result: CompactionResult
+      try {
+        result = await this.compactRegion(range.start, range.end, agent, signal)
+      } catch (recoveryError: unknown) {
+        const message = recoveryError instanceof Error ? recoveryError.message : String(recoveryError)
+        ctx.logger.warn(
+          // oxlint-disable-next-line typescript/no-unnecessary-condition -- the signal can abort while compaction is awaited.
+          `timeout-recovery compaction failed: ${message}; ${signal.aborted
+            ? 'cancellation prevents retry'
+            : 'delegating original timeout error'}`,
+        )
+        return next()
+      }
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- the signal can abort while compaction is awaited.
+      if (signal.aborted || agent.session.surface.replaceGeneration <= generation) return next()
+      logResult(result, 'timeout recovery')
+      return { kind: 'retry' }
+    }, { prepend: true })
 
     ctx.on('agent/request-error', async (
       { agent, failure, signal },
       next,
     ) => {
       if (failure.code !== CONTEXT_WINDOW_EXCEEDED_CODE || signal.aborted) return next()
-      this.overflowAgents.set(agent.session, agent)
+      this.recoveryAgents.set(agent.session, agent)
       const target = routedTarget(agent.session)
       if (target === undefined) return next()
       const policy = resolveTargetPolicy(this.config, target)
