@@ -1,0 +1,10 @@
+# Prompt Optimizer: one-click composer draft rewrite right beside the model selector.
+- insert:
+    - id: prompt-optimizer
+      name: dsh-plugin-prompt-optimizer
+      config:
+        provider: ''
+        model: ''
+        maxOutputTokens: 1024
+        timeoutMs: 25000
+        maxInputChars: 8000

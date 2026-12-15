@@ -132,6 +132,7 @@
     "dsh-plugin-better-sidebar-updater": "workspace:*",
     "dsh-plugin-jailbreak": "workspace:*",
     "dsh-plugin-next-prompt": "workspace:*",
+    "dsh-plugin-prompt-optimizer": "workspace:*",
     "dsh-plugin-redteam-chain": "workspace:*",
     "@deepseek-ai/dsh-session-auto-resume": "workspace:*",
     "@deepseek-ai/dsh-client-ui-exec-host": "workspace:*"

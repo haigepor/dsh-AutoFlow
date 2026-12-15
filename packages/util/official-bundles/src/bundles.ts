@@ -13,9 +13,12 @@ export const PROFILE_TEMPLATES: Record<string, ProfileTemplate> = {
   },
   web: {
     bundles: [
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp',
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle',
+      '@deepseek-ai/dsh-experimental-plugin-market-bundle',
+      'dsh-plugin-afp',
       'dsh-plugin-visual-curator',
       'dsh-plugin-next-prompt',
+      'dsh-plugin-prompt-optimizer',
       'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater',
       'dsh-boot-animation',
     ],
@@ -92,7 +95,6 @@ export const OPTIONAL_BUNDLES: readonly string[] = [
   '@deepseek-ai/dsh-experimental-auto-review',
   '@deepseek-ai/dsh-experimental-inspector-profile',
   '@deepseek-ai/dsh-experimental-liveshare',
-  '@deepseek-ai/dsh-experimental-plugin-market-bundle',
   '@deepseek-ai/dsh-experimental-tool-worktree',
   '@deepseek-ai/dsh-session-auto-resume',
   '@deepseek-ai/dsh-client-ui-connectors',

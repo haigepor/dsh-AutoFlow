@@ -224,9 +224,23 @@ export function createPluginProfile(projectDir: string): void {
   }
   const addNextPrompt = initializeNextPrompt && bundles.includes('@deepseek-ai/dsh-web-app')
     && !bundles.includes('dsh-plugin-next-prompt')
+  const marketBackup = join(projectDir, 'package.plugin-market-default.backup.json')
+  const initializeMarket = !existsSync(marketBackup)
+  if (initializeMarket) {
+    writeFileSync(marketBackup, readFileSync(join(projectDir, 'package.json')), { flag: 'wx', mode: 0o600 })
+  }
+  const addMarket = initializeMarket && bundles.includes('@deepseek-ai/dsh-web-app')
+    && !bundles.includes('@deepseek-ai/dsh-experimental-plugin-market-bundle')
+  const promptOptBackup = join(projectDir, 'package.prompt-optimizer-default.backup.json')
+  const initializePromptOpt = !existsSync(promptOptBackup)
+  if (initializePromptOpt) {
+    writeFileSync(promptOptBackup, readFileSync(join(projectDir, 'package.json')), { flag: 'wx', mode: 0o600 })
+  }
+  const addPromptOpt = initializePromptOpt && bundles.includes('@deepseek-ai/dsh-web-app')
+    && !bundles.includes('dsh-plugin-prompt-optimizer')
   const retireDesktop = bundles.includes('@deepseek-ai/dsh-desktop-app')
   const addHost = !bundles.includes(DESKTOP_HOST_PACKAGE)
-  if (!addGit && !addNextPrompt && !retireDesktop && !addHost) return
+  if (!addGit && !addNextPrompt && !addMarket && !addPromptOpt && !retireDesktop && !addHost) return
   // 桌面载体由独立 Host 提供；只移除已退役条目，保留用户插件、禁用状态和原始备份。
   const backup = join(projectDir, 'package.desktop-app.backup.json')
   if (retireDesktop && !existsSync(backup)) {
@@ -238,11 +252,23 @@ export function createPluginProfile(projectDir: string): void {
     return addGit && name === '@deepseek-ai/dsh-web-app'
       ? [name, '@deepseek-ai/dsh-experimental-forge-bundle'] : [name]
   })
+  if (addMarket) {
+    const anchor = ['@deepseek-ai/dsh-experimental-forge-bundle', '@deepseek-ai/dsh-web-app']
+      .map(name => next.indexOf(name))
+      .find(index => index >= 0)
+    next.splice((anchor ?? next.length - 1) + 1, 0, '@deepseek-ai/dsh-experimental-plugin-market-bundle')
+  }
   if (addNextPrompt) {
     const anchor = ['dsh-plugin-visual-curator', 'dsh-plugin-afp', '@deepseek-ai/dsh-experimental-forge-bundle', '@deepseek-ai/dsh-web-app']
       .map(name => next.indexOf(name))
       .find(index => index >= 0)
     next.splice((anchor ?? next.length - 1) + 1, 0, 'dsh-plugin-next-prompt')
+  }
+  if (addPromptOpt) {
+    const anchor = ['dsh-plugin-next-prompt', 'dsh-plugin-visual-curator', '@deepseek-ai/dsh-web-app']
+      .map(name => next.indexOf(name))
+      .find(index => index >= 0)
+    next.splice((anchor ?? next.length - 1) + 1, 0, 'dsh-plugin-prompt-optimizer')
   }
   if (addHost) {
     const index = next.findLastIndex(name => WEB_PROFILE.bundles.includes(name)) + 1

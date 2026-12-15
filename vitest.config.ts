@@ -176,6 +176,8 @@ const testIncludes = [
   // stays outside every gate it was outside before this entry.
   'custom-plugins/workspace/dsh-plugin-jailbreak/tests/**/*.spec.ts',
   'custom-plugins/workspace/dsh-plugin-next-prompt/tests/**/*.spec.ts',
+  'custom-plugins/workspace/dsh-plugin-prompt-optimizer/tests/**/*.spec.ts',
+  'custom-plugins/marketplace/**/*.spec.ts',
   'scripts/**/*.spec.ts',
   'website/tests/**/*.spec.ts',
 ]

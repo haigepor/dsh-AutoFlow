@@ -546,6 +546,7 @@ export async function packageTarget(
       'custom-plugins/workspace/dsh-better-sidebar/updater',
       'custom-plugins/workspace/dsh-plugin-jailbreak',
       'custom-plugins/workspace/dsh-plugin-next-prompt',
+      'custom-plugins/workspace/dsh-plugin-prompt-optimizer',
     ]) {
       await executePreparation(['--dir', pluginDirectory, 'pack', '--pack-destination', buildPaths.packedDsh], buildEnv, REPOSITORY_ROOT)
     }

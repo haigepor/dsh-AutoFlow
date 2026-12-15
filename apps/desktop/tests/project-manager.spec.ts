@@ -154,8 +154,9 @@ describe('desktop external plugin profile', () => {
       dsh: { profile: { bundles: string[] } }
     }
     expect(manifest.dsh.profile.bundles).toEqual([
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp',
-      'dsh-plugin-visual-curator', 'dsh-plugin-next-prompt',
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle',
+      '@deepseek-ai/dsh-experimental-plugin-market-bundle', 'dsh-plugin-afp',
+      'dsh-plugin-visual-curator', 'dsh-plugin-next-prompt', 'dsh-plugin-prompt-optimizer',
       'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater',
       'dsh-boot-animation', '@deepseek-ai/dsh-desktop-host',
     ])
@@ -178,15 +179,19 @@ describe('desktop external plugin profile', () => {
     await manager.applyRelease()
     expect(readFileSync(join(manager.paths.profile, 'package.git-default.backup.json'), 'utf8')).toBe(before)
     expect(readFileSync(join(manager.paths.profile, 'package.next-prompt-default.backup.json'), 'utf8')).toBe(before)
+    expect(readFileSync(join(manager.paths.profile, 'package.plugin-market-default.backup.json'), 'utf8')).toBe(before)
+    expect(readFileSync(join(manager.paths.profile, 'package.prompt-optimizer-default.backup.json'), 'utf8')).toBe(before)
     expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).toEqual([
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp',
-      'dsh-plugin-next-prompt', '@deepseek-ai/dsh-desktop-host',
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle',
+      '@deepseek-ai/dsh-experimental-plugin-market-bundle', 'dsh-plugin-afp',
+      'dsh-plugin-next-prompt', 'dsh-plugin-prompt-optimizer', '@deepseek-ai/dsh-desktop-host',
     ])
     expect(readFileSync(patchPath, 'utf8')).toBe(patch)
     await manager.applyRelease()
     expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).toEqual([
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp',
-      'dsh-plugin-next-prompt', '@deepseek-ai/dsh-desktop-host',
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle',
+      '@deepseek-ai/dsh-experimental-plugin-market-bundle', 'dsh-plugin-afp',
+      'dsh-plugin-next-prompt', 'dsh-plugin-prompt-optimizer', '@deepseek-ai/dsh-desktop-host',
     ])
     writeFileSync(path, before, 'utf8')
     await manager.applyRelease()
@@ -195,6 +200,8 @@ describe('desktop external plugin profile', () => {
     ])
     expect(readFileSync(join(manager.paths.profile, 'package.git-default.backup.json'), 'utf8')).toBe(before)
     expect(readFileSync(join(manager.paths.profile, 'package.next-prompt-default.backup.json'), 'utf8')).toBe(before)
+    expect(readFileSync(join(manager.paths.profile, 'package.plugin-market-default.backup.json'), 'utf8')).toBe(before)
+    expect(readFileSync(join(manager.paths.profile, 'package.prompt-optimizer-default.backup.json'), 'utf8')).toBe(before)
   })
 
   it('enables next-prompt once for an existing Desktop profile that already completed Git initialization', async () => {
@@ -214,7 +221,8 @@ describe('desktop external plugin profile', () => {
     await manager.applyRelease()
     expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).toEqual([
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle',
-      'dsh-plugin-afp', 'dsh-plugin-visual-curator', 'dsh-plugin-next-prompt', 'dsh-better-sidebar', '@deepseek-ai/dsh-desktop-host',
+      '@deepseek-ai/dsh-experimental-plugin-market-bundle', 'dsh-plugin-afp', 'dsh-plugin-visual-curator',
+      'dsh-plugin-next-prompt', 'dsh-plugin-prompt-optimizer', 'dsh-better-sidebar', '@deepseek-ai/dsh-desktop-host',
     ])
     // Respect a user turning next-prompt back off on subsequent launches.
     writeFileSync(path, before, 'utf8')
@@ -293,7 +301,8 @@ describe('desktop external plugin profile', () => {
     await manager.applyRelease()
     const restored = JSON.parse(readFileSync(path, 'utf8')) as typeof manifest
     expect(restored.dsh.profile.bundles).toEqual([
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle', 'dsh-plugin-afp', 'dsh-plugin-visual-curator', 'dsh-plugin-next-prompt',
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle',
+      '@deepseek-ai/dsh-experimental-plugin-market-bundle', 'dsh-plugin-afp', 'dsh-plugin-visual-curator', 'dsh-plugin-next-prompt', 'dsh-plugin-prompt-optimizer',
       'dsh-boot-animation', '@deepseek-ai/dsh-desktop-host',
     ])
     for (const name of sidebars) {

@@ -188,10 +188,11 @@ export function buildGates(
     gates.push(pnpmGate('afp', 'AFP bundle', ['run', 'build:afp'], ['client-bundle'], env))
     gates.push(pnpmGate('visual-curator', 'Visual curator bundle', ['run', 'build:visual-curator'], ['client-bundle'], env))
     gates.push(pnpmGate('next-prompt', 'Next prompt bundle', ['run', 'build:next-prompt'], ['client-bundle'], env))
+    gates.push(pnpmGate('prompt-optimizer', 'Prompt optimizer bundle', ['run', 'build:prompt-optimizer'], ['client-bundle'], env))
     gates.push(pnpmGate('boot-animation', 'Boot animation bundle', ['run', 'build:boot-animation'], ['client-bundle'], env))
     gates.push(pnpmGate('codex-subscription', 'Codex subscription bundle', ['run', 'build:codex-subscription'], ['host-bundle'], env))
     gates.push(pnpmGate('sidebar', 'Better Sidebar bundles', ['run', 'build:sidebar'], ['client-bundle'], env))
-    gates.push(pnpmGate('web', 'Web build', ['run', 'build:web'], ['afp', 'sidebar', 'visual-curator', 'codex-subscription', 'boot-animation', 'next-prompt'], env))
+    gates.push(pnpmGate('web', 'Web build', ['run', 'build:web'], ['afp', 'sidebar', 'visual-curator', 'codex-subscription', 'boot-animation', 'next-prompt', 'prompt-optimizer'], env))
   }
   if (scope === 'typecheck') {
     for (const step of contractSteps(root, compiler, 'all')) gates.push(libraryGate(step, step.needs, env))

@@ -266,6 +266,7 @@
     "dsh-boot-animation": "node custom-plugins/release-governance/plugin-workflow.mjs dsh-boot-animation",
     "dsh-boot-animation:local": "node custom-plugins/release-governance/plugin-workflow.mjs dsh-boot-animation --local",
     "build:next-prompt": "pnpm --filter dsh-plugin-next-prompt run build",
+    "build:prompt-optimizer": "pnpm --filter dsh-plugin-prompt-optimizer run build",
     "build:boot-animation": "pnpm --filter dsh-boot-animation run build",
     "build:codex-subscription": "pnpm --filter dsh-plugin-codex-subscription run build",
     "web:rebuild": "pnpm run build && pnpm run start:web",
