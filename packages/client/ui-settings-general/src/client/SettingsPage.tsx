@@ -2,6 +2,7 @@
 import { Activity, useCallback, useEffect, useId, useRef, useState } from 'react'
 import clsx from 'clsx'
 import {
+  GlideHighlight,
   IconCloseOutlineRegular,
   IconRightUpOutlineRegular,
   IconSearchOutlineRegular,
@@ -209,6 +210,9 @@ export function SettingsPage({
               )}
             </div>
             <div id={navId} className={css.navList}>
+              {terms.length === 0 && (
+                <GlideHighlight className={css.glideHighlight} rowSelector="[data-settings-nav-row]" clearOnSelector="h2" />
+              )}
               {terms.length > 0 ? (
                 <div className={css.searchResults} aria-label={t('search.results')}>
                   <p className={css.searchStatus} role="status">

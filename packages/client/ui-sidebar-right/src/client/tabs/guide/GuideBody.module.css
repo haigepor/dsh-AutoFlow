@@ -1,202 +1,161 @@
-/* The guide body's own sheet: its domain owns these rules, so the shell's
-   stylesheet does not carry them. Tokens only. */
-
-/* Compact, top-weighted launcher layout: 2 cards per row, wrapping to 1 column
-   automatically when the right sidebar narrows below 340px. */
 .guide {
-  --dsl-guide-entry-radius: 12px;
   container-type: inline-size;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 14px;
   align-items: center;
-  justify-content: flex-start;
   box-sizing: border-box;
   width: 100%;
   min-height: 0;
   overflow-y: auto;
-  padding: clamp(20px, 6vh, 48px) 16px 24px;
+  padding: 24px 16px;
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.launcher {
+  width: 100%;
+  max-width: 640px;
+  margin-block: auto;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+}
+
+.search {
+  display: flex;
+  align-items: center;
   gap: 10px;
-  width: 100%;
-  max-width: 520px;
+  min-height: 48px;
+  padding-inline: 17px;
+  border-radius: var(--dsh-radius-pill);
+  corner-shape: round;
+  color: var(--dsw-alias-label-tertiary);
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 9%, transparent);
 }
 
-@container (max-width: 340px) {
-  .grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* Framed compass emblem above the launcher grid — subtle, compact, and quiet. */
-.hero {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  margin-bottom: 4px;
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l3) 72%, transparent);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 64%, transparent);
-  color: var(--dsw-specific-guide-hero);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
-}
-
-/* Sleek compact launcher card with subtle hairline border and recessed icon tile. */
-.entry {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  min-height: 46px;
-  padding: 9px 11px;
+.search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
   color: var(--dsw-alias-label-primary);
   font: inherit;
-  text-align: left;
+  line-height: 24px;
+  outline: none;
+}
+
+.search input::placeholder, .launcher p { color: var(--dsw-alias-label-tertiary); }
+
+.results {
+  margin: 8px 0;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.results button, .moreButton, .entry {
+  border: none;
+  font: inherit;
+  color: inherit;
   cursor: pointer;
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 66%, transparent);
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l3) 58%, transparent);
-  border-radius: var(--dsl-guide-entry-radius);
-  box-shadow: none;
-  transition:
-    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  background: transparent;
 }
 
-@media (hover: hover) {
-  .entry:hover {
-    background: var(--dsw-alias-interactive-bg-hover);
-    border-color: color-mix(in srgb, var(--dsw-alias-border-l4) 85%, transparent);
-    transform: translateY(-1px);
-  }
+.results button {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 9px;
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.entry:active {
-  transform: translateY(0);
-}
-
-/* Recessed 28px tile holding the entry glyph so titles align uniformly. */
-.entryIcon {
+.heading {
   display: flex;
-  flex: none;
   align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-3) 72%, transparent);
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l3) 42%, transparent);
+  justify-content: space-between;
+  margin: 26px 0 12px;
   color: var(--dsw-alias-label-secondary);
 }
 
-.entryIcon > svg {
-  max-width: 17px;
-  max-height: 17px;
-}
-
-/* The capsule's placeholder cube on ink one step quieter than a registered
-   glyph's, marking the unclaimed slot. */
-.placeholderInk {
-  color: var(--dsw-alias-label-tertiary);
-}
-
-/* The capsule's words in one column beside the glyph: the title, and the
-   description while the guide shows one. */
-.entryText {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.entryTitle {
-  overflow: hidden;
+.heading h2 {
+  margin: 0;
   font-size: 13px;
   font-weight: 500;
-  line-height: 18px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
-/* One line under the title on the quieter ink; it ellipsizes like the title. */
-.entryDescription {
-  overflow: hidden;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 11px;
-  line-height: 15px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* The chip title's compass, beside the label the strip lays out; the glyph
-   draws on currentColor, so this ink is the chip rendering's own. */
-.titleIcon {
-  flex: none;
-  color: var(--dsw-alias-label-tertiary);
-}
-
-.entryCell {
-  width: 100%;
-  min-width: 0;
-}
-
-/* The More card visually separates customization from primary tool entries. */
-.moreAnchor {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-}
-
-.moreAnchor .entry {
-  background: transparent;
-  border-style: dashed;
-  border-color: color-mix(in srgb, var(--dsw-alias-border-l3) 78%, transparent);
-  color: var(--dsw-alias-label-secondary);
-}
-
-.moreAnchor .entryIcon {
-  background: transparent;
-  border-color: transparent;
-}
-
-.moreAnchor .entry[aria-expanded='true'] {
-  background: var(--dsw-alias-interactive-bg-hover);
-  border-style: solid;
-  border-color: color-mix(in srgb, var(--dsw-alias-border-l4) 85%, transparent);
-  color: var(--dsw-alias-label-primary);
+.moreAnchor, .moreButton { display: flex; }
+.moreButton {
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
 }
 
 .moreMenu { width: max-content; max-width: min(480px, calc(100vw - 24px)); }
 
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 118px), 1fr));
+  gap: 9px;
+}
+
+@container (min-width: 499px) {
+  .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .grid:has(> :nth-child(6):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.entryCell {
+  position: relative;
+  min-width: 0;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
+}
+
+.entry {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 88px;
+  padding: 17px clamp(12px, 3.4cqi, 22px);
+  border-radius: inherit;
+  text-align: start;
+}
+
+.entryIcon { display: flex; }
+.entryText { display: grid; gap: 4px; max-width: 100%; }
+.entryTitle { font-weight: 500; line-height: 20px; overflow-wrap: anywhere; }
+.entryDescription { font-size: 12px; line-height: 17px; color: var(--dsw-alias-label-tertiary); }
+.placeholderInk, .titleIcon { color: var(--dsw-alias-label-tertiary); }
+.titleIcon { flex: none; }
+
+.shortcut {
+  position: absolute;
+  top: 18px;
+  right: 12px;
+  opacity: 0;
+}
+
+.entry:focus-visible .shortcut, .entry:hover .shortcut { opacity: 1; }
+
+.search:focus-within, .moreButton:focus-visible, .entry:focus-visible, .results button:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .entryCell, .moreButton, .results button { transition: background-color 150ms var(--ds-ease-in-out); }
+}
+
 @media (hover: hover) {
-  .moreAnchor .entry:hover {
-    background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 72%, transparent);
-    border-style: solid;
-    color: var(--dsw-alias-label-primary);
+  .entryCell:hover, .moreButton:hover, .results button:hover {
+    background: color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent);
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .entry {
-    transition: none;
-  }
-
-  .entry:active {
-    transform: none;
-  }
-
-  @media (hover: hover) {
-    .entry:hover { transform: none; }
-  }
-}
+.moreButton[aria-expanded='true'] { background: var(--dsw-alias-interactive-bg-hover); }

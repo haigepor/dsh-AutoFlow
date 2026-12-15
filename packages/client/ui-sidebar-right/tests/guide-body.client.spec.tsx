@@ -84,6 +84,7 @@ function mountGuide(entries: readonly SidebarRightGuideBox[], custom?: (key: str
     useEntryPins: bindSnapshotSelector(entryPins),
     useEntryActions: bindSnapshotSelector(entryActions),
     setPinned,
+    searchFiles: async () => [],
     t: makeTranslate(en),
     renderSlotChain: renderSlot,
     renderSlot: vi.fn((slot: string, owner: unknown, options?: RenderOpts) => {
@@ -116,19 +117,14 @@ describe('GuideBody', () => {
     expect(b.boxes()).toEqual(['files', 'terminal'])
   })
 
-  it('draws the More card after the cards and hands its menu the customizable cards', () => {
+  it('draws More in the header and hands its menu the customizable cards', () => {
     const files = box('files', 10), terminal = box('terminal', 20), notes = box('notes', 30)
     const b = mountGuide([files, terminal, notes], undefined, [], ['terminal:terminal-20'], true)
     const more = b.view.getByRole('button', { name: 'More tools' })
     const guide = b.view.container.querySelector('[data-sidebar-right-guide]')
     expect(guide?.lastElementChild?.contains(more)).toBe(true)
     expect(more.getAttribute('aria-haspopup')).toBe('menu')
-    const glyph = more.querySelector('svg')
-    expect(glyph?.getAttribute('width')).toBe('22')
-    expect(glyph?.getAttribute('height')).toBe('22')
-    expect(glyph?.getAttribute('stroke')).toBe('#A6B2C7')
-    expect(glyph?.getAttribute('aria-hidden')).toBe('true')
-    expect(glyph?.querySelectorAll('path')).toHaveLength(4)
+    expect(b.view.getByRole('heading', { name: 'Open' })).toBeTruthy()
     fireEvent.click(more)
     expect(more.getAttribute('aria-expanded')).toBe('true')
     expect(b.actionsOwner().entries).toEqual([
@@ -172,20 +168,19 @@ describe('GuideBody', () => {
     expect(renderSlot).toHaveBeenCalledWith('sidebar.right.tab.guide', {}, {
       hookContext: useTabInfo, fallback: expect.anything() as ReactNode,
     })
-    // The guide draws no words of its own; every word is a capsule's.
     const guide = view.container.querySelector('[data-sidebar-right-guide]')
-    expect(guide?.textContent).toBe('files titleterminal title')
+    expect(guide?.textContent).toBe('Openfiles titleterminal title')
+    expect(view.getByRole('searchbox', { name: 'Search files or enter a URL' })).toBeTruthy()
     // One capsule per entry, in the registry's order, each with its own title; only the first brought a glyph.
     expect(boxes()).toEqual(['files', 'terminal'])
     const [files, terminal] = [...view.container.querySelectorAll('[data-sidebar-right-guide-entry]')]
     expect(files?.textContent).toBe('files title')
-    expect(files?.querySelector('[data-guide-glyph]')?.getAttribute('data-guide-glyph')).toBe('22')
+    expect(files?.querySelector('svg')).toBeTruthy()
     expect(terminal?.querySelector('[data-guide-glyph]')).toBeNull()
     // The entry without a glyph falls back to the shipped cube, at the same size, on the quieter ink.
     const placeholder = terminal?.querySelector('svg')
     expect(placeholder?.getAttribute('width')).toBe('22')
     expect(placeholder?.getAttribute('class')).toBe(css.placeholderInk)
-    expect(files?.querySelector('svg')).toBeNull()
     cleanup()
   })
 
@@ -200,6 +195,23 @@ describe('GuideBody', () => {
     cleanup()
   })
 
+
+  it('submits a URL even when the browser card is unpinned', () => {
+    const openUrl = vi.fn()
+    const { view } = mountGuide([{ ...box('browser', 30), openUrl }], undefined, [], ['browser:browser-30'])
+    const input = view.getByRole('searchbox')
+    const form = input.closest('form')!
+    fireEvent.change(input, { target: { value: 'ftp://example.org' } })
+    fireEvent.submit(form)
+    expect(openUrl).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { value: 'https://example.org/a?q=1#part' } })
+    fireEvent.submit(form)
+    expect(openUrl).toHaveBeenCalledWith('https://example.org/a?q=1#part', expect.anything())
+    fireEvent.change(input, { target: { value: 'localhost:3000' } })
+    fireEvent.submit(form)
+    expect(openUrl).toHaveBeenLastCalledWith('http://localhost:3000/', expect.anything())
+    cleanup()
+  })
 
   it('draws an empty guide while no type contributed an entry, and follows the registry when one does', () => {
     const { view, guideEntries, boxes } = mountGuide([])

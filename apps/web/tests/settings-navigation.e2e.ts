@@ -33,12 +33,21 @@ it('groups settings, finds an unmounted page setting, and keeps the rail and con
   await page.getByRole('button', { name: '设置', exact: true }).click()
   const shell = page.locator('[data-settings-page]')
   await shell.getByRole('heading', { name: '偏好设置', exact: true }).waitFor()
-  await compareOrRefreshGolden(EXPECTED,
-    await captureStableAria(page, '[data-settings-page] nav', scaffold.workspaceCwd), webSnapshotMode())
-
   await shell.getByRole('button', { name: '外观主题', exact: true }).hover()
+  const highlight = shell.locator('nav [data-glide-placed="true"]')
+  await highlight.waitFor()
+  const modelRow = shell.getByRole('button', { name: '模型', exact: true })
+  await modelRow.hover()
+  await expect.poll(async () => {
+    const row = await modelRow.boundingBox()
+    const layer = await highlight.boundingBox()
+    return row && layer && Math.abs(row.y - layer.y) < 1 && Math.abs(row.height - layer.height) < 1
+  }).toBe(true)
   await shell.getByRole('heading', { name: '模型与智能体', exact: true }).hover()
   expect(await shell.locator('[data-glide-active], [data-glide-placed]').count()).toBe(0)
+
+  await compareOrRefreshGolden(EXPECTED,
+    await captureStableAria(page, '[data-settings-page] nav', scaffold.workspaceCwd), webSnapshotMode())
 
   const search = shell.getByRole('searchbox', { name: '搜索设置项' })
   await search.fill('字体')

@@ -24,6 +24,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
  * guide registers through those stages unmodified, exactly as a type shipped
  * from another package does — `ui-sidebar-documentpreview` is the live proof.
  */
+import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import { sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
+import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
 import type {} from '@deepseek-ai/dsh-client-shortcuts/client'
 import { observeSidebarFocus } from './focus.ts'
 import { registerSidebarShortcuts } from './shortcuts.ts'
@@ -89,7 +92,7 @@ const NS = 'sidebarRight'
  * Required browser services: the slot registry, the frame's panel actions, copy, the resource model, and the
  * `uiResponsive` owner of the expand button's `useMobile` prop.
  */
-export const inject = ['contextMenus', 'slots', 'layout', 'locale', 'resources', 'sessions', 'uiSession', 'shortcuts', 'uiResponsive']
+export const inject = ['remote', 'remote.fileReferences', 'contextMenus', 'slots', 'layout', 'locale', 'resources', 'sessions', 'uiSession', 'shortcuts', 'uiResponsive']
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -290,6 +293,14 @@ export function apply(ctx: ClientContext): void {
         },
       },
       setPinned: guidePins.setPinned,
+      searchFiles: async (sessionId, query, signal) => {
+        const result = await ctx.remote.fileReferences.list(sessionId, query, signal)
+        if (!result.ok) throw result.error
+        const cwd = sessionDirectory(ctx.sessions, sessionId)
+        return result.value.filter(item => item.kind === 'file').slice(0, 8).map(({ path }) => ({
+          path, address: fileAddressFor(sessionId, cwd, path),
+        }))
+      },
     }
     const disposeGuide = ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
       name: 'sidebar.right.pane.tab',

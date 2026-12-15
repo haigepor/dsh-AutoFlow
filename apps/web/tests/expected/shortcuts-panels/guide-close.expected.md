@@ -3,8 +3,10 @@
   - button "Split"
   - button "Exit fullscreen"
   - button "Collapse right sidebar"
+- searchbox "Search files or enter a URL"
+- heading "Open" [level=2]
+- button "More tools"
 - button "Workspace files Browse files in this session's workspace"
 - button "New terminal Run commands in the Session workspace"
 - button "Choose shell"
 - button "Browser Browse web pages"
-- button "More tools"

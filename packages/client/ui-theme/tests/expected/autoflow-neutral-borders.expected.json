@@ -10,15 +10,6 @@
     ".providerFormSection + .providerFormSection border-top: 1px solid var(--dsw-alias-border-l3)",
     ".modelCatalog[data-connection='true'] .addModelButton border: 1px solid var(--dsw-alias-border-l3)"
   ],
-  "client/ui-sidebar-right/src/client/tabs/guide/GuideBody.module.css": [
-    ".hero border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l3) 72%, transparent)",
-    ".entry border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l3) 58%, transparent)",
-    ".entryIcon border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l3) 42%, transparent)"
-  ],
-  "client/ui-sidebar-terminal/src/client/TerminalGuide.module.css": [
-    ".entry border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l3) 58%, transparent)",
-    ".icon border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l3) 42%, transparent)"
-  ],
   "client/ui-subagent/src/client/sidebar-chat/SidebarChat.module.css": [
     ".navigation border-bottom: 1px solid var(--dsw-alias-border-l3)"
   ]

@@ -1,0 +1,8 @@
+{
+  "id": "right-sidebar-start-layout",
+  "category": "improvements",
+  "text": {
+    "en": "Search workspace files or enter a URL on the right sidebar’s Start page. Press Enter to open the first match or the web page. More tools is next to Open.",
+    "zh-CN": "右侧栏的“开始”页可搜索工作区文件或输入网址，按 Enter 即可打开首个匹配文件或网页。“更多工具”移至“打开”右侧。"
+  }
+}

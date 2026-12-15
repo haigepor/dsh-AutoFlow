@@ -45,6 +45,11 @@ export const zh = {
   'dock.drop.bottom': '下分栏',
   'tab.guide.title': '开始',
   'tab.guide.more': '更多工具',
+  'tab.guide.open': '打开',
+  'tab.guide.search': '搜索文件或输入 URL',
+  'tab.guide.empty': '未找到文件',
+  'tab.guide.failed': '搜索失败，请重试',
+  'tab.guide.invalid': '请输入有效的 HTTP 或 HTTPS 链接',
   'tab.unavailable': '这类内容还没有可用的查看方式。',
 } satisfies Record<string, string>
 
@@ -90,6 +95,11 @@ export const en = {
   'dock.drop.bottom': 'Add bottom split',
   'tab.guide.title': 'Start',
   'tab.guide.more': 'More tools',
+  'tab.guide.open': 'Open',
+  'tab.guide.search': 'Search files or enter a URL',
+  'tab.guide.empty': 'No files found',
+  'tab.guide.failed': 'Search failed. Try again.',
+  'tab.guide.invalid': 'Enter a valid HTTP or HTTPS URL.',
   'tab.unavailable': 'Nothing here can view this kind of content yet.',
 } satisfies Record<SidebarRightKey, string>
 
@@ -132,6 +142,11 @@ export const ja = {
   'dock.drop.bottom': '下に分割を追加',
   'tab.guide.title': '開始',
   'tab.guide.more': 'その他のツール',
+  'tab.guide.open': '開く',
+  'tab.guide.search': 'ファイルを検索または URL を入力',
+  'tab.guide.empty': 'ファイルが見つかりません',
+  'tab.guide.failed': '検索に失敗しました。再試行してください。',
+  'tab.guide.invalid': '有効な HTTP または HTTPS URL を入力してください。',
   'tab.unavailable': 'この種類のコンテンツを表示できるものはまだありません。',
 } satisfies Record<keyof typeof en, string>
 
@@ -174,6 +189,11 @@ export const es = {
   'dock.drop.bottom': 'Agregar división inferior',
   'tab.guide.title': 'Empezar',
   'tab.guide.more': 'Más herramientas',
+  'tab.guide.open': 'Abrir',
+  'tab.guide.search': 'Buscar archivos o introducir una URL',
+  'tab.guide.empty': 'No se encontraron archivos',
+  'tab.guide.failed': 'Error de búsqueda. Inténtalo de nuevo.',
+  'tab.guide.invalid': 'Introduce una URL HTTP o HTTPS válida.',
   'tab.unavailable': 'Nada aquí puede ver este tipo de contenido todavía.',
 } satisfies Record<keyof typeof en, string>
 
@@ -216,6 +236,11 @@ export const fr = {
   'dock.drop.bottom': 'Ajouter une division inférieure',
   'tab.guide.title': 'Commencer',
   'tab.guide.more': "Plus d'outils",
+  'tab.guide.open': 'Ouvrir',
+  'tab.guide.search': 'Rechercher un fichier ou saisir une URL',
+  'tab.guide.empty': 'Aucun fichier trouvé',
+  'tab.guide.failed': 'Échec de la recherche. Réessayez.',
+  'tab.guide.invalid': 'Saisissez une URL HTTP ou HTTPS valide.',
   'tab.unavailable': 'Rien ici ne peut encore afficher ce type de contenu.',
 } satisfies Record<keyof typeof en, string>
 
@@ -258,6 +283,11 @@ export const de = {
   'dock.drop.bottom': 'Untere Teilung hinzufügen',
   'tab.guide.title': 'Starten',
   'tab.guide.more': 'Weitere Werkzeuge',
+  'tab.guide.open': 'Öffnen',
+  'tab.guide.search': 'Dateien suchen oder URL eingeben',
+  'tab.guide.empty': 'Keine Dateien gefunden',
+  'tab.guide.failed': 'Suche fehlgeschlagen. Erneut versuchen.',
+  'tab.guide.invalid': 'Gültige HTTP- oder HTTPS-URL eingeben.',
   'tab.unavailable': 'Diese Art von Inhalten kann hier noch nicht angezeigt werden.',
 } satisfies Record<keyof typeof en, string>
 
@@ -300,6 +330,11 @@ export const ru = {
   'dock.drop.bottom': 'Добавить нижний разрез',
   'tab.guide.title': 'Старт',
   'tab.guide.more': 'Дополнительные инструменты',
+  'tab.guide.open': 'Открыть',
+  'tab.guide.search': 'Найти файл или ввести URL',
+  'tab.guide.empty': 'Файлы не найдены',
+  'tab.guide.failed': 'Ошибка поиска. Повторите попытку.',
+  'tab.guide.invalid': 'Введите корректный HTTP- или HTTPS-адрес.',
   'tab.unavailable': 'Ничто здесь пока не может просматривать такой контент.',
 } satisfies Record<keyof typeof en, string>
 
@@ -342,5 +377,10 @@ export const pt = {
   'dock.drop.bottom': 'Adicionar divisão inferior',
   'tab.guide.title': 'Começar',
   'tab.guide.more': 'Mais ferramentas',
+  'tab.guide.open': 'Abrir',
+  'tab.guide.search': 'Pesquisar arquivos ou inserir URL',
+  'tab.guide.empty': 'Nenhum arquivo encontrado',
+  'tab.guide.failed': 'Falha na pesquisa. Tente novamente.',
+  'tab.guide.invalid': 'Insira um URL HTTP ou HTTPS válido.',
   'tab.unavailable': 'Nada aqui pode visualizar esse tipo de conteúdo ainda.',
 } satisfies Record<keyof typeof en, string>

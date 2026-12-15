@@ -88,6 +88,9 @@ async function boot(shortcuts: Partial<Shortcuts> = {}) {
   ctx.provide('sessions', { retain: vi.fn(() => ({ ready: Promise.resolve(), release: vi.fn() })) } as never)
   ctx.provide('uiSession', { adapter: { current } } as never)
   ctx.provide('uiResponsive', {} as never)
+  const fileReferences = { list: vi.fn() }
+  ctx.provide('remote', { fileReferences } as never)
+  ctx.provide('remote.fileReferences', fileReferences)
   const fiber = ctx.plugin({ inject: [...inject], apply })
   await fiber.await()
   const seat = (name: string): Recorded => {

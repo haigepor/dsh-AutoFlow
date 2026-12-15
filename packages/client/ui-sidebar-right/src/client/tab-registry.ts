@@ -24,6 +24,7 @@
  * Thunked copy (`title`, `guide[].title`, `guide[].description`) is read again
  * on every use, so a language change needs no re-registration.
  */
+import type { SidebarRightTabActions } from './contract/slots.ts'
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { ComponentType } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
@@ -60,6 +61,12 @@ const DEFAULT_BAND: SidebarRightTabPriority = 'extension'
 
 /** One entry capsule the guide page offers, contributed by the type it opens (picking it opens that type as a page). */
 export interface SidebarRightGuideEntry {
+  /**
+   * Open a submitted web address in the guide's pane.
+   * @param url - absolute HTTP(S) URL.
+   * @param actions - navigation scoped to the guide tab.
+   */
+  readonly openUrl?: (url: string, actions: SidebarRightTabActions) => void
   /** Effective shortcut shown on this entry, when the provider registers one. */
   readonly commandId?: ShortcutCommandId
   /** Stable entry identity within its provider. */
