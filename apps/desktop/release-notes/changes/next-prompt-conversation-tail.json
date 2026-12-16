@@ -1,0 +1,8 @@
+{
+  "id": "next-prompt-conversation-tail",
+  "category": "improvements",
+  "text": {
+    "en": "Next-message suggestions use recent conversation and tool activity and filter out internal reminders and generic replies.",
+    "zh-CN": "下一句建议会参考最近的对话和工具活动，过滤内部提醒和空泛的回复。"
+  }
+}

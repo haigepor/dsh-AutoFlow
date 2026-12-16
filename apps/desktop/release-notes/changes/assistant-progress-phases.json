@@ -1,0 +1,8 @@
+{
+  "id": "assistant-progress-phases",
+  "category": "improvements",
+  "text": {
+    "en": "When a model labels progress and final answers separately, the chat groups progress with the work and keeps the final answer visible.",
+    "zh-CN": "模型标明进度和最终答复时，聊天会将进度归入执行过程，折叠过程后仍能看到最终答复。"
+  }
+}

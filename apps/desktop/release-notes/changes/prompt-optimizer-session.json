@@ -1,0 +1,8 @@
+{
+  "id": "prompt-optimizer-session",
+  "category": "features",
+  "text": {
+    "en": "Press Alt+Shift+O to optimize a draft or cancel a pending rewrite. The optimizer sends recent conversation excerpts and the workspace path to the selected model along with the draft.",
+    "zh-CN": "按 Alt+Shift+O 可优化草稿，再按一次可取消。优化时会将最近的对话片段和工作区路径随草稿一起发送给所选模型。"
+  }
+}
