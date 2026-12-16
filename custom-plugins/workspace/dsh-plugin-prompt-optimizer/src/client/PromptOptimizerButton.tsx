@@ -17,16 +17,16 @@ export function resolveCopy(): PromptOptimizerCopy {
     || (typeof navigator !== 'undefined' ? navigator.language : '')
   if (lang.toLowerCase().startsWith('zh')) {
     return {
-      optimize: '优化提示词',
-      optimizing: '正在优化提示词…',
+      optimize: '优化提示词（Alt+Shift+O）',
+      optimizing: '正在优化提示词…（点击取消）',
       emptyHint: '先输入提示词内容，再点击一键优化',
       undo: '撤销优化',
       failed: '提示词优化失败',
     }
   }
   return {
-    optimize: 'Optimize prompt',
-    optimizing: 'Optimizing prompt…',
+    optimize: 'Optimize prompt (Alt+Shift+O)',
+    optimizing: 'Optimizing prompt… (click to cancel)',
     emptyHint: 'Type a draft first to optimize your prompt',
     undo: 'Undo',
     failed: 'Prompt optimization failed',
@@ -78,6 +78,16 @@ export function PromptOptimizerButton(props: PromptOptimizerButtonProps): ReactN
 
   useEffect(() => () => { abortRef.current?.abort() }, [])
 
+  // Reset undo/error state and cancel any in-flight request when switching sessions.
+  useEffect(() => {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setBusy(false)
+    setPreviousDraft(null)
+    setLastOptimized(null)
+    setErrorText(null)
+  }, [sessionId])
+
   useEffect(() => {
     if (lastOptimized !== null && draft !== lastOptimized) {
       setPreviousDraft(null)
@@ -87,10 +97,16 @@ export function PromptOptimizerButton(props: PromptOptimizerButtonProps): ReactN
 
   const trimmed = draft.trim()
   const locked = phase !== 'plain'
-  const disabled = busy || locked || trimmed === ''
+  const disabled = !busy && (locked || trimmed === '')
 
   const handleOptimize = async (): Promise<void> => {
-    if (disabled) return
+    if (busy) {
+      abortRef.current?.abort()
+      abortRef.current = null
+      setBusy(false)
+      return
+    }
+    if (locked || trimmed === '') return
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
@@ -117,9 +133,26 @@ export function PromptOptimizerButton(props: PromptOptimizerButtonProps): ReactN
       if ((error as { name?: string }).name === 'AbortError') return
       setErrorText(error instanceof Error ? error.message : copy.failed)
     } finally {
-      setBusy(false)
+      if (abortRef.current === controller) {
+        abortRef.current = null
+        setBusy(false)
+      }
     }
   }
+
+  const handleOptimizeRef = useRef(handleOptimize)
+  handleOptimizeRef.current = handleOptimize
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'o') {
+        event.preventDefault()
+        void handleOptimizeRef.current()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => { window.removeEventListener('keydown', onKeyDown) }
+  }, [])
 
   const handleUndo = (): void => {
     if (previousDraft === null) return

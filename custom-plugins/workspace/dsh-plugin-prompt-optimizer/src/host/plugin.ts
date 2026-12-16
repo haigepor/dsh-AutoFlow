@@ -39,7 +39,7 @@ export interface Config {
 export const Config: z<Config> = z.object({
   provider: z.string().default(''),
   model: z.string().default(''),
-  maxOutputTokens: z.number().step(1).min(64).default(1024),
+  maxOutputTokens: z.number().step(1).min(64).default(2048),
   timeoutMs: z.number().step(1).min(1000).default(25_000),
   maxInputChars: z.number().step(1).min(200).default(8_000),
 })
@@ -50,19 +50,21 @@ export interface ModelRoute {
   readonly model: string
 }
 
-/** System instruction that rewrites rough drafts into clear, actionable prompts without changing intent. */
+/** System instruction that rewrites rough drafts into crisp, context-aware, actionable prompts. */
 export const SYSTEM_PROMPT = [
-  'You are an expert prompt editor for a coding and productivity AI assistant.',
-  'Rewrite the user draft so it is clearer, better structured, specific, and immediately actionable.',
+  'You are an expert prompt editor for a coding and engineering AI agent.',
+  'Rewrite the draft inside <user_draft> so it is clear, specific, well-structured, and immediately actionable.',
   'Rules:',
-  '- Keep the exact same language as the user draft (e.g. Simplified Chinese stays Simplified Chinese; English stays English).',
-  '- Preserve every concrete requirement, file path, symbol name, URL, quote, and constraint.',
+  '- Keep the exact same language and tone as <user_draft> (Simplified Chinese stays Simplified Chinese; English stays English).',
+  '- Scale length to the task: keep short, focused requests concise (1–3 direct sentences); structure multi-part or ambiguous drafts into clear goals, constraints, and expected verification. Never bloat a simple prompt into generic boilerplate or persona roleplay ("你是一名资深专家…").',
+  '- When <conversation_context> is provided, use it ONLY to disambiguate references ("这个报错", "刚才那个文件", "图3这个插件") with exact file paths, symbols, or terms already present in context. Do not copy unrelated history into the rewritten prompt.',
+  '- Preserve every concrete requirement, file path, symbol name, error message, URL, @reference, /command, and attachment/image reference verbatim.',
   '- Do not invent unrequested features or answer the prompt yourself.',
-  '- Return ONLY the rewritten prompt text, with no markdown fence, no label, and no explanation.',
+  '- Output ONLY the rewritten prompt text, with no markdown fence, no XML tags, no label, and no explanation.',
 ].join('\n')
 
 /**
- * Strip accidental leading labels or outer code fences from a model rewrite response.
+ * Strip accidental leading labels, XML wrappers, or outer code fences from a model rewrite response.
  * @param raw - full text streamed from the LLM.
  * @returns cleaned rewritten prompt, or empty string when blank.
  */
@@ -70,8 +72,102 @@ export function cleanOptimizedPrompt(raw: string): string {
   let text = raw.trim()
   const fenced = /^```(?:markdown|md|text|prompt)?\r?\n([\s\S]*?)\r?\n```$/u.exec(text)
   if (fenced?.[1] !== undefined) text = fenced[1].trim()
+  const xmlWrapped = /^<(?:optimized_prompt|rewritten_prompt|user_draft|prompt)>\s*([\s\S]*?)\s*<\/(?:optimized_prompt|rewritten_prompt|user_draft|prompt)>$/iu.exec(text)
+  if (xmlWrapped?.[1] !== undefined) text = xmlWrapped[1].trim()
   text = text.replace(/^(?:优化后的提示词|改写后的提示词|优化结果|optimized prompt|rewritten prompt)\s*[:：]\s*/iu, '').trim()
   return text
+}
+
+interface SessionMessageLike {
+  readonly role?: unknown
+  readonly content?: unknown
+  readonly source?: { readonly kind?: unknown }
+}
+
+interface SessionLike {
+  readonly header?: { readonly cwd?: unknown }
+  deriveMessages?(): readonly SessionMessageLike[]
+  snapshotEvents?(): readonly unknown[]
+}
+
+function extractBlocksText(content: unknown): string {
+  if (typeof content === 'string') return content.trim()
+  if (!Array.isArray(content)) return ''
+  const parts: string[] = []
+  for (const block of content) {
+    if (typeof block !== 'object' || block === null) continue
+    const rec = block as { type?: unknown; text?: unknown }
+    if (rec.type === 'text' && typeof rec.text === 'string' && rec.text.trim() !== '') {
+      parts.push(rec.text.trim())
+    }
+  }
+  return parts.join('\n').trim()
+}
+
+function isSyntheticMessage(msg: SessionMessageLike): boolean {
+  if (msg.role !== 'user') return false
+  const kind = msg.source?.kind
+  if (typeof kind === 'string' && kind !== 'user') return true
+  const text = extractBlocksText(msg.content)
+  return text.startsWith('<system-reminder>') && text.endsWith('</system-reminder>')
+}
+
+/**
+ * Extract compact recent conversation context (cwd + recent real user/assistant turns)
+ * so the optimizer can resolve deictic references without bloating the rewrite.
+ * @param session - active session object, when available.
+ * @param maxChars - character cap for the background snippet.
+ * @returns compact context text, or empty string when no prior conversation exists.
+ */
+export function buildSessionContext(session: SessionLike | undefined, maxChars = 2_000): string {
+  if (session === undefined) return ''
+  const lines: string[] = []
+  let used = 0
+  const cwd = typeof session.header?.cwd === 'string' ? session.header.cwd.trim() : ''
+  if (cwd !== '') {
+    const cwdLine = `Workspace: ${cwd}`
+    lines.push(cwdLine)
+    used += cwdLine.length + 1
+  }
+  const messages = session.deriveMessages?.() ?? []
+  const recent: string[] = []
+  const dialogBudget = Math.max(0, maxChars - used)
+  let dialogUsed = 0
+  for (let i = messages.length - 1; i >= 0 && recent.length < 4; i -= 1) {
+    const msg = messages[i]
+    if (msg === undefined || (msg.role !== 'user' && msg.role !== 'assistant')) continue
+    if (isSyntheticMessage(msg)) continue
+    const text = extractBlocksText(msg.content)
+    if (text === '') continue
+    const slice = text.length > 520 ? `${text.slice(0, 260).trimEnd()}\n…\n${text.slice(-240).trimStart()}` : text
+    const entry = `${msg.role}: ${slice}`
+    if (dialogUsed + entry.length + 1 > dialogBudget && recent.length > 0) break
+    recent.unshift(entry.slice(0, dialogBudget - dialogUsed))
+    dialogUsed += entry.length + 1
+  }
+  if (recent.length > 0) lines.push(...recent)
+  return lines.join('\n')
+}
+
+/**
+ * Build the optimizer user message combining optional read-only conversation context with the draft.
+ * @param draft - raw user composer draft.
+ * @param sessionContext - optional recent conversation summary.
+ * @returns structured user prompt sent to the optimizer LLM.
+ */
+export function buildOptimizerUserMessage(draft: string, sessionContext: string): string {
+  if (sessionContext.trim() === '') {
+    return `<user_draft>\n${draft}\n</user_draft>`
+  }
+  return [
+    '<conversation_context>',
+    sessionContext.trim(),
+    '</conversation_context>',
+    '',
+    '<user_draft>',
+    draft,
+    '</user_draft>',
+  ].join('\n')
 }
 
 /**
@@ -108,7 +204,7 @@ interface HostConnection {
 }
 
 interface HostSessions {
-  get(id: string): { snapshotEvents?(): readonly unknown[] } | undefined
+  get(id: string): SessionLike | undefined
 }
 
 interface HostAgents {
@@ -244,24 +340,42 @@ export function apply(ctx: Context, config: Config): void {
         return
       }
 
+      const sessions = ctx.get('sessions') as HostSessions | undefined
+      const session = sessionId === '' ? undefined : sessions?.get(sessionId)
+      const sessionContext = buildSessionContext(session)
+      const userMessage = buildOptimizerUserMessage(prompt, sessionContext)
+
       const controller = new AbortController()
       const timer = setTimeout(() => { controller.abort() }, config.timeoutMs)
       try {
         let output = ''
+        let fallbackOutput = ''
+        let streamError: string | undefined
         for await (const chunk of llm.stream({
           provider: route.provider,
           model: route.model,
           purpose: 'prompt-optimizer',
           system: SYSTEM_PROMPT,
-          messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+          messages: [{ role: 'user', content: [{ type: 'text', text: userMessage }] }],
+          temperature: 0.25,
           maxTokens: config.maxOutputTokens,
           signal: controller.signal,
         })) {
           if (chunk.type === 'text-delta') output += chunk.text
+          else if (chunk.type === 'block-end' && chunk.block.type === 'text') fallbackOutput += chunk.block.text
+          else if (chunk.type === 'finish' && chunk.reason.kind === 'error') {
+            streamError = chunk.reason.failure.message
+          }
         }
-        const optimized = cleanOptimizedPrompt(output)
+        const optimized = cleanOptimizedPrompt(output.trim() !== '' ? output : fallbackOutput)
         if (optimized === '') {
-          writeJson(res, 502, { ok: false, error: { code: 'empty-response', message: 'Model returned an empty rewrite' } })
+          writeJson(res, 502, {
+            ok: false,
+            error: {
+              code: streamError !== undefined ? 'optimize-failed' : 'empty-response',
+              message: streamError ?? 'Model returned an empty rewrite',
+            },
+          })
           return
         }
         writeJson(res, 200, {

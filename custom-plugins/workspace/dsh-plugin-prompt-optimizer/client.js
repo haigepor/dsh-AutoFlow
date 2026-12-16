@@ -35,16 +35,16 @@ function resolveCopy() {
   const lang = (typeof document !== "undefined" ? document.documentElement.lang : "") || (typeof navigator !== "undefined" ? navigator.language : "");
   if (lang.toLowerCase().startsWith("zh")) {
     return {
-      optimize: "\u4F18\u5316\u63D0\u793A\u8BCD",
-      optimizing: "\u6B63\u5728\u4F18\u5316\u63D0\u793A\u8BCD\u2026",
+      optimize: "\u4F18\u5316\u63D0\u793A\u8BCD\uFF08Alt+Shift+O\uFF09",
+      optimizing: "\u6B63\u5728\u4F18\u5316\u63D0\u793A\u8BCD\u2026\uFF08\u70B9\u51FB\u53D6\u6D88\uFF09",
       emptyHint: "\u5148\u8F93\u5165\u63D0\u793A\u8BCD\u5185\u5BB9\uFF0C\u518D\u70B9\u51FB\u4E00\u952E\u4F18\u5316",
       undo: "\u64A4\u9500\u4F18\u5316",
       failed: "\u63D0\u793A\u8BCD\u4F18\u5316\u5931\u8D25"
     };
   }
   return {
-    optimize: "Optimize prompt",
-    optimizing: "Optimizing prompt\u2026",
+    optimize: "Optimize prompt (Alt+Shift+O)",
+    optimizing: "Optimizing prompt\u2026 (click to cancel)",
     emptyHint: "Type a draft first to optimize your prompt",
     undo: "Undo",
     failed: "Prompt optimization failed"
@@ -78,6 +78,14 @@ function PromptOptimizerButton(props) {
     abortRef.current?.abort();
   }, []);
   (0, import_react.useEffect)(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setBusy(false);
+    setPreviousDraft(null);
+    setLastOptimized(null);
+    setErrorText(null);
+  }, [sessionId]);
+  (0, import_react.useEffect)(() => {
     if (lastOptimized !== null && draft !== lastOptimized) {
       setPreviousDraft(null);
       setLastOptimized(null);
@@ -85,9 +93,15 @@ function PromptOptimizerButton(props) {
   }, [draft, lastOptimized]);
   const trimmed = draft.trim();
   const locked = phase !== "plain";
-  const disabled = busy || locked || trimmed === "";
+  const disabled = !busy && (locked || trimmed === "");
   const handleOptimize = async () => {
-    if (disabled) return;
+    if (busy) {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setBusy(false);
+      return;
+    }
+    if (locked || trimmed === "") return;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -114,9 +128,26 @@ function PromptOptimizerButton(props) {
       if (error.name === "AbortError") return;
       setErrorText(error instanceof Error ? error.message : copy.failed);
     } finally {
-      setBusy(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setBusy(false);
+      }
     }
   };
+  const handleOptimizeRef = (0, import_react.useRef)(handleOptimize);
+  handleOptimizeRef.current = handleOptimize;
+  (0, import_react.useEffect)(() => {
+    const onKeyDown = (event) => {
+      if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "o") {
+        event.preventDefault();
+        void handleOptimizeRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
   const handleUndo = () => {
     if (previousDraft === null) return;
     const restore = previousDraft;

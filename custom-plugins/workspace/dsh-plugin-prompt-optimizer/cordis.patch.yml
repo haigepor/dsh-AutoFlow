@@ -5,6 +5,6 @@
       config:
         provider: ''
         model: ''
-        maxOutputTokens: 1024
+        maxOutputTokens: 2048
         timeoutMs: 25000
         maxInputChars: 8000
