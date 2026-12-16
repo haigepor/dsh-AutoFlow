@@ -203,7 +203,7 @@ interface ReplayEnvelope {
  * `error` or `aborted` finish before exposing it to consumers.
  */
 type StreamChunk =
-  | { type: 'block-start'; index: number; blockType: ContentBlockType }
+  | { type: 'block-start'; index: number; blockType: ContentBlockType; phase?: TextBlockPhase }
   | { type: 'text-delta'; index: number; text: string }
   | { type: 'reasoning-delta'; index: number; text: string }
   | { type: 'tool-call-delta'; index: number; id: ToolCallId; name?: string; argumentsDelta: string }

@@ -10,10 +10,15 @@
 
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, isContextWindowExceededError, isQuotaExceededError, LlmError, QUOTA_EXCEEDED_CODE } from '@deepseek-ai/dsh-llm'
-import type { BuiltinLlmFailureCode, FinishReason, LlmFailure, ProviderRequestId, StreamChunk, TokenUsage, ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { BuiltinLlmFailureCode, FinishReason, LlmFailure, ProviderRequestId, StreamChunk, TextBlockPhase, TokenUsage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow'
 import type { AssistantMessage, AssistantMessageEvent, ProviderResponse, Usage as PiUsage } from '@earendil-works/pi-ai'
-import { toPiReplayState } from './replay.ts'
+import { parseOpenAiTextPhase, toPiReplayState } from './replay.ts'
+
+function textBlockPhase(partial: AssistantMessage, contentIndex: number): TextBlockPhase | undefined {
+  const block = partial.content[contentIndex]
+  return block?.type === 'text' ? parseOpenAiTextPhase(block.textSignature) : undefined
+}
 
 /**
  * Map pi-ai usage (reasoning folded into output by pi-ai).
@@ -263,15 +268,32 @@ export async function* toStreamChunks(
     switch (event.type) {
       case 'start':
         break
-      case 'text_start':
-        yield { type: 'block-start', index: event.contentIndex, blockType: 'text' }
+      case 'text_start': {
+        const phase = textBlockPhase(event.partial, event.contentIndex)
+        yield {
+          type: 'block-start',
+          index: event.contentIndex,
+          blockType: 'text',
+          ...phase === undefined ? {} : { phase },
+        }
         break
+      }
       case 'text_delta':
         yield { type: 'text-delta', index: event.contentIndex, text: event.delta }
         break
-      case 'text_end':
-        yield { type: 'block-end', index: event.contentIndex, block: { type: 'text', text: event.content } }
+      case 'text_end': {
+        const phase = textBlockPhase(event.partial, event.contentIndex)
+        yield {
+          type: 'block-end',
+          index: event.contentIndex,
+          block: {
+            type: 'text',
+            text: event.content,
+            ...phase === undefined ? {} : { phase },
+          },
+        }
         break
+      }
       case 'thinking_start':
         yield { type: 'block-start', index: event.contentIndex, blockType: 'reasoning' }
         break

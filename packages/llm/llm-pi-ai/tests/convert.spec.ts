@@ -2,12 +2,12 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AttachmentId, ImageVariantId } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentStore, ImageAttachmentRef, ImageRequestTarget, RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { createToolResultMessage, createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, createMessage, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
-import type { ContentBlock, StreamChunk } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, MessageId, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { AssistantMessage, AssistantMessageEvent, Usage } from '@earendil-works/pi-ai'
 import { transformMessages } from '@earendil-works/pi-ai/api/transform-messages'
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { toPiContext } from '../src/context.ts'
-import { toPiReplayState } from '../src/replay.ts'
+import { encodeOpenAiTextPhaseSignature, parseOpenAiTextPhase, toPiAssistant, toPiReplayState } from '../src/replay.ts'
 import { mapStopReason, mapUsage, toStreamChunks } from '../src/stream.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -1184,5 +1184,86 @@ describe('toStreamChunks defensive branches', () => {
       { type: 'done', reason: 'stop', message: assistant() },
     )))
     expect(chunks[0]).toEqual({ type: 'tool-call-delta', index: 0, id: '', argumentsDelta: '{}' })
+  })
+})
+
+describe('OpenAI Responses text phase threading', () => {
+  it('parses valid v1 OpenAI text signatures and rejects foreign or malformed values', () => {
+    expect(parseOpenAiTextPhase(undefined)).toBeUndefined()
+    expect(parseOpenAiTextPhase('opaque-gemini-sig')).toBeUndefined()
+    expect(parseOpenAiTextPhase('{not-json')).toBeUndefined()
+    expect(parseOpenAiTextPhase('[]')).toBeUndefined()
+    expect(parseOpenAiTextPhase(JSON.stringify({ v: 2, id: 'msg_1', phase: 'commentary' }))).toBeUndefined()
+    expect(parseOpenAiTextPhase(JSON.stringify({ v: 1, id: 'msg_1', phase: 'other' }))).toBeUndefined()
+    expect(parseOpenAiTextPhase(encodeOpenAiTextPhaseSignature('msg_1', 'commentary'))).toBe('commentary')
+    expect(parseOpenAiTextPhase(encodeOpenAiTextPhaseSignature('msg_2', 'final_answer'))).toBe('final_answer')
+  })
+
+  it('threads phase from pi-ai text_start and text_end partial signatures', async () => {
+    const commentaryPartial = assistant({
+      api: 'openai-codex-responses',
+      content: [{ type: 'text', text: 'Checking repo', textSignature: encodeOpenAiTextPhaseSignature('msg_1', 'commentary') }],
+    })
+    const finalPartial = assistant({
+      api: 'openai-codex-responses',
+      content: [
+        commentaryPartial.content[0]!,
+        { type: 'text', text: 'All done.', textSignature: encodeOpenAiTextPhaseSignature('msg_2', 'final_answer') },
+      ],
+    })
+    const chunks = await collect(toStreamChunks(feed(
+      { type: 'text_start', contentIndex: 0, partial: commentaryPartial },
+      { type: 'text_delta', contentIndex: 0, delta: 'Checking repo', partial: commentaryPartial },
+      { type: 'text_end', contentIndex: 0, content: 'Checking repo', partial: commentaryPartial },
+      { type: 'text_start', contentIndex: 1, partial: finalPartial },
+      { type: 'text_end', contentIndex: 1, content: 'All done.', partial: finalPartial },
+      { type: 'done', reason: 'stop', message: finalPartial },
+    )))
+    expect(chunks[0]).toEqual({ type: 'block-start', index: 0, blockType: 'text', phase: 'commentary' })
+    expect(chunks[2]).toEqual({ type: 'block-end', index: 0, block: { type: 'text', text: 'Checking repo', phase: 'commentary' } })
+    expect(chunks[3]).toEqual({ type: 'block-start', index: 1, blockType: 'text', phase: 'final_answer' })
+    expect(chunks[4]).toEqual({ type: 'block-end', index: 1, block: { type: 'text', text: 'All done.', phase: 'final_answer' } })
+  })
+
+  it('preserves text phase across foreign degradation and signatureless replay', () => {
+    const foreign = toPiAssistant({
+      role: 'assistant',
+      id: brandString<MessageId>('m-foreign'),
+      content: [
+        { type: 'text', text: 'Checking files', phase: 'commentary' },
+        { type: 'text', text: 'Fixed.', phase: 'final_answer' },
+      ],
+      source: { kind: 'model', provider: 'openai-codex', model: 'gpt-5.3-codex' },
+    })
+    expect(foreign.content[0]).toMatchObject({
+      type: 'text',
+      text: 'Checking files',
+      textSignature: encodeOpenAiTextPhaseSignature('msg_dsh_m-foreign_0', 'commentary'),
+    })
+    expect(foreign.content[1]).toMatchObject({
+      type: 'text',
+      text: 'Fixed.',
+      textSignature: encodeOpenAiTextPhaseSignature('msg_dsh_m-foreign_1', 'final_answer'),
+    })
+
+    const replayed = toPiAssistant({
+      role: 'assistant',
+      id: brandString<MessageId>('m-replay'),
+      content: [{ type: 'text', text: 'Fixed.', phase: 'final_answer' }],
+      source: {
+        kind: 'model',
+        provider: 'openai-codex',
+        model: 'gpt-5.3-codex',
+        replayState: {
+          response: { kind: 'pi-ai', version: 2, api: 'openai-codex-responses', provider: 'openai-codex', model: 'gpt-5.3-codex', stopReason: 'stop' },
+          blocks: [{ type: 'text' }],
+        },
+      },
+    })
+    expect(replayed.content[0]).toMatchObject({
+      type: 'text',
+      text: 'Fixed.',
+      textSignature: encodeOpenAiTextPhaseSignature('msg_dsh_m-replay_0', 'final_answer'),
+    })
   })
 })

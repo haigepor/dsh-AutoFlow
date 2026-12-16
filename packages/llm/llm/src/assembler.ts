@@ -11,11 +11,12 @@ import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { ToolCallId } from './types.ts'
 import { createAssistantMessage } from './message.ts'
 import type { AssistantMessage, ModelMessageSource } from './message.ts'
-import type { ContentBlock, FinishReason, ReplayEnvelope, StreamChunk, TokenUsage } from './types.ts'
+import type { ContentBlock, FinishReason, ReplayEnvelope, StreamChunk, TextBlockPhase, TokenUsage } from './types.ts'
 
 interface PartialBlock {
   blockType: string
   text: string
+  phase?: TextBlockPhase
   toolCallId?: ToolCallId
   toolCallName?: string
   toolCallArguments: string
@@ -54,6 +55,7 @@ export class BlockAssembler {
           this.partials.set(chunk.index, {
             blockType: chunk.blockType,
             text: '',
+            ...chunk.phase === undefined ? {} : { phase: chunk.phase },
             toolCallArguments: '',
           })
         }
@@ -108,7 +110,11 @@ export class BlockAssembler {
   private assemble(partial: PartialBlock, index: number): ContentBlock {
     if (partial.block) return partial.block
     switch (partial.blockType) {
-      case 'text': return { type: 'text', text: partial.text }
+      case 'text': return {
+        type: 'text',
+        text: partial.text,
+        ...partial.phase === undefined ? {} : { phase: partial.phase },
+      }
       case 'reasoning': return { type: 'reasoning', text: partial.text }
       case 'tool-call': return {
         type: 'tool-call',

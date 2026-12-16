@@ -9,9 +9,38 @@
  */
 
 import { LlmError } from '@deepseek-ai/dsh-llm'
-import type { AssistantMessage as HarnessAssistantMessage, ModelMessageSource, ReplayEnvelope } from '@deepseek-ai/dsh-llm'
+import type { AssistantMessage as HarnessAssistantMessage, ModelMessageSource, ReplayEnvelope, TextBlockPhase } from '@deepseek-ai/dsh-llm'
 import type { Api, AssistantMessage, ToolCall, Usage as PiUsage } from '@earendil-works/pi-ai'
 import type { PrefixDigests } from './prefix-binding.ts'
+
+/**
+ * Extract the OpenAI Responses message phase from a pi-ai v1 text signature.
+ * @param signature - optional `textSignature` produced by `@earendil-works/pi-ai`.
+ * @returns `'commentary'` or `'final_answer'` when encoded in v1 JSON format.
+ */
+export function parseOpenAiTextPhase(signature: string | undefined): TextBlockPhase | undefined {
+  if (signature === undefined || !signature.startsWith('{')) return undefined
+  try {
+    const parsed = JSON.parse(signature) as Record<string, unknown>
+    if (parsed['v'] !== 1 || typeof parsed['id'] !== 'string') return undefined
+    const phase = parsed['phase']
+    return phase === 'commentary' || phase === 'final_answer' ? phase : undefined
+  } catch (_malformedSignature) {
+    // Non-JSON or foreign provider signatures carry no OpenAI Responses phase.
+    return undefined
+  }
+}
+
+/**
+ * Encode a synthetic pi-ai v1 text signature carrying only a fallback item id and phase.
+ * The message id and block index distinguish text items across turns.
+ * @param id - deterministic fallback message item identifier (<= 64 chars).
+ * @param phase - durable message phase recorded on the Harness text block.
+ * @returns v1 JSON textSignature understood by `@earendil-works/pi-ai`.
+ */
+export function encodeOpenAiTextPhaseSignature(id: string, phase: TextBlockPhase): string {
+  return JSON.stringify({ v: 1, id, phase })
+}
 
 /** Per-block half of the pi-ai replay envelope, one entry per content block. */
 export type PiAiReplayBlock =
@@ -161,7 +190,11 @@ function foreignAssistant(message: HarnessAssistantMessage): AssistantMessage {
   const content: AssistantMessage['content'] = []
   for (const block of message.content) {
     switch (block.type) {
-      case 'text': content.push({ type: 'text', text: block.text }); break
+      case 'text': content.push({
+        type: 'text',
+        text: block.text,
+        ...block.phase === undefined ? {} : { textSignature: encodeOpenAiTextPhaseSignature(`msg_dsh_${message.id}_${content.length}`, block.phase) },
+      }); break
       case 'reasoning': content.push({ type: 'thinking', thinking: block.text }); break
       case 'tool-call': content.push({
         type: 'toolCall',
@@ -208,7 +241,11 @@ function replayedAssistant(
       case 'text': return {
         type: 'text',
         text: block.text,
-        ...replay.type === 'text' && replay.textSignature !== undefined ? { textSignature: replay.textSignature } : {},
+        ...replay.type === 'text' && replay.textSignature !== undefined
+          ? { textSignature: replay.textSignature }
+          : block.phase === undefined
+            ? {}
+            : { textSignature: encodeOpenAiTextPhaseSignature(`msg_dsh_${message.id}_${index}`, block.phase) },
       }
       case 'reasoning': return {
         type: 'thinking',

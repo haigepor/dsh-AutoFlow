@@ -66,10 +66,15 @@ export interface LlmFailure {
   readonly offloadImages?: number
 }
 
+/** Message phase reported by protocols that distinguish mid-turn commentary from final answers. */
+export type TextBlockPhase = 'commentary' | 'final_answer'
+
 /** Plain text visible to the end user. */
 export interface TextBlock {
   type: 'text'
   text: string
+  /** Optional delivery phase emitted by protocols such as OpenAI Responses (`commentary` vs `final_answer`). */
+  phase?: TextBlockPhase
 }
 
 /** Reasoning / thinking content, distinct from visible text. */
@@ -556,7 +561,7 @@ export interface ReplayEnvelope {
  * `error` or `aborted` finish before exposing it to consumers.
  */
 export type StreamChunk =
-  | { type: 'block-start'; index: number; blockType: ContentBlockType }
+  | { type: 'block-start'; index: number; blockType: ContentBlockType; phase?: TextBlockPhase }
   | { type: 'text-delta'; index: number; text: string }
   | { type: 'reasoning-delta'; index: number; text: string }
   | { type: 'tool-call-delta'; index: number; id: ToolCallId; name?: string; argumentsDelta: string }

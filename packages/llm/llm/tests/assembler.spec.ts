@@ -262,4 +262,18 @@ describe('BlockAssembler.interruptedBlocks', () => {
     assembler.push({ type: 'block-start', index: 2, blockType: 'reasoning' })
     expect(assembler.interruptedBlocks()).toEqual([])
   })
+
+  it('preserves optional text phase from block-start and block-end', () => {
+    const interrupted = new BlockAssembler()
+    interrupted.push({ type: 'block-start', index: 0, blockType: 'text', phase: 'commentary' })
+    interrupted.push({ type: 'text-delta', index: 0, text: 'Checking files' })
+    expect(interrupted.interruptedBlocks()).toEqual([{ type: 'text', text: 'Checking files', phase: 'commentary' }])
+
+    const settled = new BlockAssembler()
+    settled.push({ type: 'block-start', index: 0, blockType: 'text', phase: 'final_answer' })
+    settled.push({ type: 'text-delta', index: 0, text: 'Done.' })
+    settled.push({ type: 'block-end', index: 0, block: { type: 'text', text: 'Done.', phase: 'final_answer' } })
+    settled.push({ type: 'finish', reason: { kind: 'stop' } })
+    expect(settled.blocks()).toEqual([{ type: 'text', text: 'Done.', phase: 'final_answer' }])
+  })
 })
