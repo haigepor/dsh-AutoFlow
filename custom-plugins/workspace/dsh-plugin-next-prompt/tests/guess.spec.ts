@@ -7,7 +7,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Message } from '@deepseek-ai/dsh-llm'
 import {
-  alreadySuggested, assertGuess, GUESS_CHARS, guessFromAnswer, resolveRoute, SUGGEST_TOOL_NAME, tailOf,
+  alreadySuggested, assertGuess, GUESS_CHARS, guessFromAnswer, resolveRoute,
+  SUGGEST_TOOL_NAME, summarizeLatestTurnActivity, tailOf,
 } from '../src/host/plugin.ts'
 
 function message(role: 'system' | 'user' | 'assistant', text: string): Message {
@@ -33,6 +34,14 @@ describe('guessFromAnswer', () => {
     expect(guessFromAnswer('none.')).toBeUndefined()
   })
 
+  it('strips bullets, labels, and quotes while rejecting low-signal filler and assistant voice', () => {
+    expect(guessFromAnswer('- Next prompt: "跑一下测试并检查覆盖率"')).toBe('跑一下测试并检查覆盖率')
+    expect(guessFromAnswer('好的！')).toBeUndefined()
+    expect(guessFromAnswer('Thanks!')).toBeUndefined()
+    expect(guessFromAnswer('需要我帮你运行测试吗？')).toBeUndefined()
+    expect(guessFromAnswer('Would you like me to commit these changes?')).toBeUndefined()
+  })
+
   it('caps the line at the row limit', () => {
     expect(guessFromAnswer('x'.repeat(GUESS_CHARS + 20))).toHaveLength(GUESS_CHARS)
   })
@@ -42,9 +51,47 @@ describe('tailOf', () => {
   it('keeps the newest messages inside the character budget', () => {
     expect(tailOf([message('user', 'first'), message('assistant', 'second')], 500))
       .toBe('user: first\nassistant: second')
-    // A budget smaller than the newest message keeps its head instead of nothing.
+    // A budget smaller than the newest message keeps a head+tail slice or head when tiny.
     expect(tailOf([message('user', 'first request'), message('assistant', 'second reply')], 20))
       .toBe('assistant: second re')
+  })
+
+  it('filters synthetic context injections and raw tool outputs while summarizing latest turn activity', () => {
+    const msgs: Message[] = [
+      message('user', '修一下登录超时'),
+      {
+        role: 'user',
+        content: [{ type: 'text', text: '<system-reminder>\nquiet window\n</system-reminder>' }],
+        source: { kind: 'commentary-guidance' },
+      } as Message,
+      {
+        role: 'assistant',
+        content: [
+          { type: 'tool-call', id: 'c1' as never, name: 'edit', arguments: JSON.stringify({ path: 'src/auth.ts' }) },
+          { type: 'tool-call', id: 'c2' as never, name: 'bash', arguments: JSON.stringify({ command: 'pnpm test' }) },
+        ],
+      } as Message,
+      { role: 'tool', toolCallId: 'c2' as never, isError: true, content: [{ type: 'text', text: 'A'.repeat(5000) }] } as Message,
+      message('assistant', '已调整超时配置，但单测还报 1 个 mock 错误。要我顺手修掉单测吗？'),
+    ]
+    const summary = summarizeLatestTurnActivity(msgs)
+    expect(summary).toContain('Modified files: src/auth.ts')
+    expect(summary).toContain('Commands run: pnpm test')
+    expect(summary).toContain('Tool errors: 1')
+
+    const tail = tailOf(msgs, 1200)
+    expect(tail).toContain('[Latest turn activity]')
+    expect(tail).toContain('user: 修一下登录超时')
+    expect(tail).toContain('要我顺手修掉单测吗？')
+    expect(tail).not.toContain('quiet window')
+    expect(tail).not.toContain('AAAA')
+  })
+
+  it('preserves both head and tail of an oversized final assistant reply', () => {
+    const longReply = `结论：核心重构已完成。${'中间详情'.repeat(400)}结尾提问：是否现在执行 git commit？`
+    const tail = tailOf([message('assistant', longReply)], 300)
+    expect(tail).toContain('结论：核心重构已完成。')
+    expect(tail).toContain('是否现在执行 git commit？')
   })
 
   it('skips messages with no readable text', () => {
