@@ -13,6 +13,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { ModelLabelOwner, ModelMenuControls, ModelMenuPaneRef, ModelSelectInjected } from './slots.ts'
 import { orderModelProviders } from './provider-order.ts'
+import { preservedEffort, selectableEfforts } from './directory.ts'
 import css from './ModelSelect.module.css'
 
 type PickerSlots = 'conversation.input.model.label' | 'conversation.input.model.options' | 'conversation.input.model.pane'
@@ -26,6 +27,20 @@ function Star({ filled, size = 14 }: { filled: boolean; size?: number }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"
     fill={filled ? 'currentColor' : 'none'} strokeLinejoin="round">
     <path d="m12 2 3.1 6.5 7.1 1-5.1 5 .95 7L12 18.2l-6.1 3.3 1-7-5.1-5 7.1-1Z" />
+  </svg>
+}
+
+const EFFORT_BARS: Record<string, number> = {
+  off: 0, minimal: 1, low: 1, medium: 2, high: 3, xhigh: 4, max: 4,
+}
+
+function EffortMeter({ id, index, total }: { id: string; index: number; total: number }) {
+  const lit = EFFORT_BARS[id] ?? Math.min(4, Math.max(1, Math.round(((index + 1) / total) * 4)))
+  return <svg aria-hidden="true" className={css.effortMeter} width="14" height="12" viewBox="0 0 14 12" fill="currentColor">
+    <rect x="0" y="8" width="2.4" height="4" rx="1.2" data-lit={lit >= 1 ? '' : undefined} />
+    <rect x="3.8" y="5.5" width="2.4" height="6.5" rx="1.2" data-lit={lit >= 2 ? '' : undefined} />
+    <rect x="7.6" y="3" width="2.4" height="9" rx="1.2" data-lit={lit >= 3 ? '' : undefined} />
+    <rect x="11.4" y="0.5" width="2.4" height="11.5" rx="1.2" data-lit={lit >= 4 ? '' : undefined} />
   </svg>
 }
 
@@ -113,8 +128,7 @@ export function ModelSelect({ locked, optionsLocked, available, directory, load,
       default: return effort.name
     }
   }
-  const ownRoute = currentChoice?.group.id === 'deepseek-official' || currentChoice?.group.id === 'deepseek-account'
-  const efforts = reasoning?.efforts.filter(level => level.id !== 'off' || !ownRoute || reasoning.defaultEffort === 'off')
+  const efforts = selectableEfforts(currentChoice?.group.id, reasoning)
   const currentLevel = reasoning?.efforts.find(level => level.id === effectiveEffort)
   const effortLabel = currentChoice === undefined ? undefined : reasoning === undefined
     ? state.retainedEffort
@@ -233,7 +247,11 @@ export function ModelSelect({ locked, optionsLocked, available, directory, load,
       menuRef.current?.querySelector<HTMLElement>('[data-options="effort"] [aria-checked="true"]')?.focus()
       return
     }
-    submit({ provider: item.group.id, model: item.model.id }, 'model')
+    const reasoningEffort = preservedEffort(state.current, item.group.id, item.model)
+    submit({
+      provider: item.group.id, model: item.model.id,
+      ...reasoningEffort === undefined ? {} : { reasoningEffort },
+    }, 'model')
   }
   const changeQuery = (value: string): void => {
     setQuery(value)
@@ -346,6 +364,11 @@ export function ModelSelect({ locked, optionsLocked, available, directory, load,
       onMouseDownCapture={(event) => { insidePress.current = event.nativeEvent }}
       onMouseDown={(event) => {
         const target = event.target as HTMLElement
+        // WebKit can focus the composer before the trigger click, dismissing and reopening the menu.
+        if (open && event.button === 0 && triggerRef.current?.contains(target)) {
+          event.preventDefault()
+          return
+        }
         if (menuRef.current?.contains(target) && !detail && !target.closest('input, a, select, textarea, [contenteditable], [tabindex="0"]:not(button), [role="button"]')) {
           event.preventDefault()
         }
@@ -404,27 +427,29 @@ export function ModelSelect({ locked, optionsLocked, available, directory, load,
                   <div className={css.providers}>
                     <Tooltip label={t('menu.favorites')} side="left" portal>
                       <button type="button" aria-label={t('menu.favorites')} aria-pressed={selectedProvider === null}
-                        onClick={() => { switchProvider(null) }}><Star size={20} filled /></button>
+                        onClick={() => { switchProvider(null) }}><Star size={18} filled={selectedProvider === null} /></button>
                     </Tooltip>
                     <hr />
                     {routes.map(group => <Tooltip key={group.id} label={group.provider.name} side="left" portal>
                       <button type="button" aria-label={group.provider.name} aria-pressed={selectedProvider === group.id}
                         onClick={() => { switchProvider(group.id) }}>
-                        {mark(group.id, 24)}
+                        {mark(group.id, 18)}
                       </button>
                     </Tooltip>)}
                   </div>
                   {renderSlot('conversation.input.model.manage', { label: t('menu.manage'), dismiss: controls.dismiss })}
                 </div>}
                 <div className={css.models}>
-                  <div className={css.heading}>
-                    <IconSearchOutlineRegular size={16} />
-                    <input ref={searchRef} type="text" role="searchbox" aria-label={t('search.placeholder')}
-                      aria-controls={`${id}-models`} aria-activedescendant={active ? `${id}-model-${activeIndex}` : undefined}
-                      placeholder={t('search.placeholder')} value={query} autoComplete="off"
-                      onChange={(event) => { changeQuery(event.target.value) }} />
-                    {query !== '' && <button type="button" className={css.clear} aria-label={t('search.clear')}
-                      onClick={() => { changeQuery(''); searchRef.current?.focus() }}><IconCloseFillRegular size={14} /></button>}
+                  <div className={css.searchHeading}>
+                    <div className={css.searchBox}>
+                      <IconSearchOutlineRegular size={14} />
+                      <input ref={searchRef} type="text" role="searchbox" aria-label={t('search.placeholder')}
+                        aria-controls={`${id}-models`} aria-activedescendant={active ? `${id}-model-${activeIndex}` : undefined}
+                        placeholder={t('search.placeholder')} value={query} autoComplete="off"
+                        onChange={(event) => { changeQuery(event.target.value) }} />
+                      {query !== '' && <button type="button" className={css.clear} aria-label={t('search.clear')}
+                        onClick={() => { changeQuery(''); searchRef.current?.focus() }}><IconCloseFillRegular size={13} /></button>}
+                    </div>
                   </div>
                   <div id={`${id}-models`} data-options="models" className={clsx(css.list, 'scrollable')}
                     role="radiogroup" aria-label={t('menu.model')}>
@@ -449,7 +474,8 @@ export function ModelSelect({ locked, optionsLocked, available, directory, load,
                       const favorite = favorites.has(key)
                       const action = t(favorite ? 'menu.unpin' : 'menu.pin', { name: model.name })
                       const loading = !selected && pending?.provider === group.id && pending.model === model.id
-                      return <div className={css.row} key={key} data-highlighted={active === item ? '' : undefined}
+                      return <div className={css.row} key={key} data-selected={selected ? '' : undefined}
+                        data-highlighted={active === item ? '' : undefined}
                         onMouseMove={() => { if (item !== active) setHighlighted(key) }}>
                         <button type="button" role="radio" aria-checked={selected} id={`${id}-model-${position}`}
                           className={css.model} data-choice={position} tabIndex={active === item ? 0 : -1}
@@ -459,7 +485,7 @@ export function ModelSelect({ locked, optionsLocked, available, directory, load,
                           <span className={css.name}>{renderModelLabel(group.provider, model, 'option', selected)}</span>
                           {(searching || selectedProvider === null) && routes.length > 1 &&
                             <span className={css.routeHint}>{group.provider.name}</span>}
-                          {loading ? <StateDot state="ongoing" /> : selected && <IconCheckOutlineRegular size={14} />}
+                          {loading ? <StateDot state="ongoing" /> : selected && <IconCheckOutlineRegular size={14} className={css.checkIcon} />}
                         </button>
                         <Tooltip label={action} side="top" portal>
                           <button type="button" className={css.star} aria-pressed={favorite} aria-label={action}
@@ -477,28 +503,29 @@ export function ModelSelect({ locked, optionsLocked, available, directory, load,
                 </div>
               </div>
               <div className={css.options}>
-                <div className={css.heading}>
-                  <span>{t('menu.effort')}</span>
+                <div className={css.optionsHeading}>
+                  <span className={css.sectionTitle}>{t('menu.effort')}</span>
                   {currentChoice && <span className={css.current} title={currentChoice.model.name}>
                     {renderModelLabel(currentChoice.group.provider, currentChoice.model, 'menu', true)}
                   </span>}
                 </div>
                 <div className={clsx(css.levels, 'scrollable')} data-options="effort">
                   <div role="radiogroup" aria-label={t('menu.effort')}>
-                    {efforts?.map((level) => {
+                    {efforts.map((level, index) => {
                       const checked = effectiveEffort === level.id
                       return <button type="button" role="radio" key={level.id} aria-checked={checked}
                         disabled={disabled} className={css.level} title={level.description}
                         onClick={() => {
                           if (state.current && !checked) submit({ ...state.current, reasoningEffort: level.id }, 'effort')
                         }}>
-                        <span>{levelName(level)}</span>
+                        <EffortMeter id={level.id} index={index} total={efforts.length} />
+                        <span className={css.levelName}>{levelName(level)}</span>
                         {!checked && pending?.reasoningEffort === level.id ? <StateDot state="ongoing" />
-                          : checked ? <IconCheckOutlineRegular size={14} />
+                          : checked ? <IconCheckOutlineRegular size={14} className={css.checkIcon} />
                             : level.id === reasoning?.defaultEffort && <small>{t('menu.default')}</small>}
                       </button>
                     })}
-                    {!efforts?.length && <div className={css.empty}>{t('empty.efforts')}</div>}
+                    {!efforts.length && <div className={css.empty}>{t('empty.efforts')}</div>}
                   </div>
                   <div className={css.extra}>
                     {renderSlot('conversation.input.model.options', { ...controls, openPane: setDetail })}

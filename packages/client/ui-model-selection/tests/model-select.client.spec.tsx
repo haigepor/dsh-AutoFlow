@@ -233,6 +233,36 @@ describe('ModelSelect catalog badges', () => {
 })
 
 describe('ModelSelect reasoning effort', () => {
+  it.each([
+    { source: 'max', expected: '最高', saved: { reasoningEffort: 'max' } },
+    { source: 'xhigh', expected: '高', saved: {} },
+  ])('switches from $source to $expected across providers in search results', async ({ source, expected, saved }) => {
+    const directory = createSnapshotStore(state({
+      current: { provider: 'workbuddy', model: 'flash', reasoningEffort: source },
+      groups: [
+        { id: 'workbuddy', name: 'WorkBuddy', models: [{
+          id: 'flash', name: 'Flash', reasoning: { efforts: [...reasoning.efforts, { id: 'xhigh', name: 'Xhigh' }] },
+        }] },
+        { id: 'command', name: 'Command', models: [{ id: 'deepseek/flash', name: 'Flash (command)', reasoning }] },
+      ],
+    }))
+    const select = vi.fn(async (selection: ModelSelection) => {
+      directory.update((snapshot) => { snapshot.current = selection })
+      return { ok: true as const, value: undefined }
+    })
+    render(<ModelSelect {...favoriteProps()} {...responsiveHooks()} renderSlot={renderLabel}
+      locked={false} available directory={directory} load={vi.fn()} resolveText={resolveText} select={select} t={t} />)
+    const trigger = screen.getByRole('button', { name: /Flash，思考强度/ })
+    fireEvent.click(trigger)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'flash' } })
+    fireEvent.click(models().getByRole('radio', { name: /Flash \(command\)/ }))
+    expect(select).toHaveBeenCalledWith({ provider: 'command', model: 'deepseek/flash', ...saved })
+    await waitFor(() => {
+      expect(trigger.getAttribute('aria-label')).toContain(`Flash (command)，思考强度 ${expected}`)
+    })
+    expect(screen.getByRole('radio', { name: expected, checked: true })).toBeTruthy()
+  })
+
   it('renders effort names without descriptions and submits the effort as part of the session selection', async () => {
     const directory = createSnapshotStore<ModelDirectoryState>(state())
     const select = vi.fn(async (selection: ModelSelection) => {
@@ -542,6 +572,7 @@ describe('ModelSelect reasoning effort', () => {
       t={t}
     />)
     const trigger = screen.getByRole('button', { name: /选择模型/ })
+    expect(fireEvent.mouseDown(trigger)).toBe(true)
     fireEvent.click(trigger)
     const menu = screen.getByRole('dialog')
     // Outside the composer subtree — column overflow clips cannot crop it.
@@ -553,10 +584,13 @@ describe('ModelSelect reasoning effort', () => {
     expect(menu.style.left).toBe('')
     expect(menu.style.top).toBe('')
     expect(measure).not.toHaveBeenCalled()
-    // Interactions inside the trigger subtree or the portaled card stay open;
-    // presses on the card keep focus where it is.
+    // Keep focus inside until the primary click closes the menu and restores the trigger.
     expect(fireEvent.mouseDown(menu)).toBe(false)
-    expect(fireEvent.mouseDown(trigger)).toBe(true)
+    const focused = document.activeElement
+    expect(menu.contains(focused)).toBe(true)
+    expect(fireEvent.mouseDown(trigger)).toBe(false)
+    expect(document.activeElement).toBe(focused)
+    expect(fireEvent.mouseDown(trigger, { button: 2 })).toBe(true)
     fireEvent.blur(trigger, { relatedTarget: menu })
     expect(screen.getByRole('dialog')).toBeTruthy()
     fireEvent.mouseDown(document.body)

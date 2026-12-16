@@ -11,7 +11,7 @@ export function ModelSettingsLink({ label, dismiss, openModels }:
   OwnerOf<'conversation.input.model.manage'> & { openModels: () => void }) {
   return <Tooltip label={label} side="left" portal>
     <button type="button" aria-label={label} onClick={() => { dismiss(); openModels() }}>
-      <IconPlusOutlineRegular size={20} />
+      <IconPlusOutlineRegular size={17} />
     </button>
   </Tooltip>
 }

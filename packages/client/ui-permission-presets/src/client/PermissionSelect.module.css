@@ -120,10 +120,30 @@
 
 .trigger.footer {
   max-width: min(200px, 48vw);
-  padding: 0 8px;
-  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  gap: 5px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-interactive-bg-hover);
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 500;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.trigger.footer.triggerWarning {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 26%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 11%, transparent);
+}
+
+@media (hover: hover) {
+  .trigger.footer:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-active);
+  }
+
+  .trigger.footer.triggerWarning:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 17%, transparent);
+  }
 }
 
 .footer .chevron { transform: rotate(180deg); }

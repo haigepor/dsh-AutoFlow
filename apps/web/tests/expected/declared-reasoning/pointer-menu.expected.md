@@ -14,7 +14,7 @@
     - button "收藏 Acme Lite"
   - text: 思考强度 Acme Swift
   - radiogroup "思考强度":
-    - radio "关闭"
+    - radio "关闭 默认"
     - radio "高"
     - radio "最高" [checked]
   - menuitem "智能体团队协作"

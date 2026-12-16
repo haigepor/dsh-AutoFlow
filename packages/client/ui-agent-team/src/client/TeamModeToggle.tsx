@@ -1,7 +1,7 @@
 /** Session-owned Agent Teams summary and settings inside the model menu. */
 
-import { useId, useState } from 'react'
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useCallback, useId, useState } from 'react'
+import { IconChevronRightOutlineRegular, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-agent-team/client'
@@ -56,8 +56,7 @@ function RootTeamModePane({
   const modelSelection = useProjection('modelSelection')
   const [pending, setPending] = useState(false)
   const descriptionId = useId()
-  if (mode === undefined) return null
-  const select = (enabled: boolean): void => {
+  const select = useCallback((enabled: boolean): void => {
     if (!enabled && modelSelection !== undefined && modelSelection.lastUsed !== null) {
       dismiss()
       requestDisableConfirmation()
@@ -69,13 +68,15 @@ function RootTeamModePane({
     }, (error: unknown) => {
       reportFailure(t('mode.failed', { message: error instanceof Error ? error.message : String(error) }))
     }).finally(() => { setPending(false) })
-  }
+  }, [modelSelection, dismiss, requestDisableConfirmation, selectTeamMode, reportFailure, t])
+  if (mode === undefined) return null
   if (summary !== undefined) return (
     <div className={css.summary}>
       <button type="button" role="menuitem" className={css.summaryLabel} data-model-menu-pane="agent-team"
         disabled={locked} title={t('mode.description')}
         onClick={() => { summary({ key: 'agent-team', title: t('command.title') }) }}>
-        {t('command.title')}
+        <span>{t('command.title')}</span>
+        <IconChevronRightOutlineRegular size={12} aria-hidden="true" className={css.chevron} />
       </button>
       <Switch checked={mode.enabled} loading={pending} disabled={locked || modelSelection === undefined}
         label={t('mode.label')} onChange={select} />

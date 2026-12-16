@@ -92,6 +92,13 @@ describe.skipIf(MODE === 'record').each([
     await page.keyboard.press('Escape')
     await trigger.click()
     await expect.poll(() => levels.nth(1).getAttribute('aria-checked')).toBe('true')
+    await menu.getByRole('radio', { name: 'Acme Swift', exact: true }).click()
+    await expect.poll(() => scaffold.ctx.agentDefaultModel.currentSelection()).toMatchObject({
+      model: 'acme-swift', reasoningEffort: 'high',
+    })
+    await expect.poll(() => trigger.getAttribute('aria-label')).toBe('选择模型，当前 Acme Swift，思考强度 高')
+    await menu.getByRole('radio', { name: 'Acme Think', exact: true }).click()
+    await expect.poll(() => trigger.getAttribute('aria-label')).toBe('选择模型，当前 Acme Think，思考强度 高')
     await page.keyboard.press('Escape')
     await menu.waitFor({ state: 'detached' })
     expect(tripwire.pageErrors).toEqual([])

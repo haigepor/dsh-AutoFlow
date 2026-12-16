@@ -41,7 +41,7 @@ Search spans all providers and matches model names, IDs, descriptions and provid
 
 The current model determines the available reasoning efforts and speed tiers. The speed selector appears only when the catalog advertises tiers. Changing either option preserves the other.
 
-Both entries order DeepSeek Account and DeepSeek API ahead of other providers, which retain catalog order. `/model` groups the choices under provider headings and applies the selected model’s default effort.
+Both entries list DeepSeek Account and DeepSeek API first, then other providers in catalog order. `/model` groups choices by provider. When you switch models in either picker, the new model keeps your saved reasoning effort if it offers the same level ID. Otherwise it uses its own default.
 
 The composer replaces the model and effort text with the Models icon when the expanded controls cannot share one line, and restores the text when space permits. The full selection remains available in the trigger's accessible name, tooltip, and menu.
 

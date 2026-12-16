@@ -323,6 +323,12 @@ describe('ui-model-selection dual entry', () => {
     // The POPUP's next options pass reflects it without a seat-side reload.
     const options = await b.popup().options(projection('s1'), new AbortController().signal)
     expect(options.find((o: SelectOption) => o.label === 'DeepSeek-V4-Pro')).toMatchObject({ active: true })
+    const flash = options.find(option => option.label === 'DeepSeek-V4-Flash')!
+    await b.popup().onSelect(flash, projection('s1'))
+    expect(b.hostCurrent()).toEqual({ provider: 'deepseek-official', model: 'deepseek-v4-flash', reasoningEffort: 'max' })
+    const external = options.find(option => option.label === 'External Flash')!
+    await b.popup().onSelect(external, projection('s1'))
+    expect(b.hostCurrent()).toEqual({ provider: 'external', model: 'deepseek-v4-flash' })
   })
 
   it('a popup selection lands on the seat store — the reverse direction of the same state', async () => {

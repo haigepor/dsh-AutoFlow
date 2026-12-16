@@ -1,0 +1,8 @@
+{
+  "id": "model-switch-reasoning-effort",
+  "category": "fixes",
+  "text": {
+    "en": "Switching models in the composer or with /model keeps your selected reasoning effort when the new model offers it.",
+    "zh-CN": "通过输入框或 /model 切换模型时，如果新模型支持已选的思考强度，就会保留该档位。"
+  }
+}

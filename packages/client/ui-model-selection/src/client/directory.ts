@@ -9,7 +9,9 @@ import type { TrackProductEvent } from '@deepseek-ai/dsh-client-product-analytic
 import type {
   ModelSelection, SessionSelectModelValue,
 } from '@deepseek-ai/dsh-api-remotes/client'
-import type { ModelCatalogFailure, ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
+import type {
+  ModelCatalogFailure, ModelCatalogModel, ModelProviderGroup, ModelReasoning, ModelReasoningEffort,
+} from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
@@ -46,6 +48,32 @@ export interface ModelDirectoryState {
  */
 export function modelSelectable(address: SubagentAddress | undefined): boolean {
   return address === undefined || address.mode === 'continuable'
+}
+
+/**
+ * Hide the off level on first-party routes that require reasoning.
+ * @param provider - Catalog provider id.
+ * @param reasoning - Levels advertised by the model.
+ * @returns Levels the picker offers for a new selection.
+ */
+export function selectableEfforts(provider: string | undefined, reasoning: ModelReasoning | undefined): readonly ModelReasoningEffort[] {
+  if (!reasoning) return []
+  const ownRoute = provider === 'deepseek-official' || provider === 'deepseek-account'
+  if (ownRoute && reasoning.defaultEffort !== 'off') return reasoning.efforts.filter(level => level.id !== 'off')
+  return reasoning.efforts
+}
+
+/**
+ * Keep the explicit reasoning level when switching to a compatible model.
+ * @param current - Saved choice, without resolving an implicit provider default.
+ * @param provider - Destination provider id.
+ * @param model - Destination catalog entry.
+ * @returns The saved effort on the same route or when selectable on the destination.
+ */
+export function preservedEffort(current: ModelSelection | null, provider: string, model: ModelCatalogModel): string | undefined {
+  const effort = current?.reasoningEffort
+  if (current?.provider === provider && current.model === model.id) return effort
+  return selectableEfforts(provider, model.reasoning).find(level => level.id === effort)?.id
 }
 
 /** One session's shared directory controller; disposed with the session scope. */

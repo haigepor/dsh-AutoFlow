@@ -4,12 +4,16 @@
   padding: 0 8px;
   gap: 6px;
   min-height: 32px;
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-sm);
+  transition: background-color 120ms ease;
 }
 
 .summaryLabel {
   flex: 1;
   min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   padding: 6px 0;
   border: 0;
   background: transparent;
@@ -20,6 +24,13 @@
   text-align: start;
   overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+.chevron {
+  flex: none;
+  color: var(--dsw-alias-label-caption);
+  opacity: 0.72;
+  transition: transform 140ms ease, opacity 140ms ease;
 }
 
 .summaryLabel:disabled { opacity: .5; cursor: default; }
@@ -76,5 +87,10 @@
   .summary:has(.summaryLabel:not(:disabled)):hover,
   .row:has(.toggle:not(:disabled)):hover {
     background: var(--dsw-alias-interactive-bg-hover);
+  }
+
+  .summaryLabel:not(:disabled):hover .chevron {
+    opacity: 1;
+    transform: translateX(1.5px);
   }
 }
