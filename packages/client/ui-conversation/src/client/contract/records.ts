@@ -3,8 +3,7 @@
 // live readers rather than time-point views.
 
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
-import type { MessageId } from '@deepseek-ai/dsh-llm/types'
-import type { ContentBlock } from '@deepseek-ai/dsh-llm/types'
+import type { ContentBlock, MessageId, TextBlockPhase } from '@deepseek-ai/dsh-llm/types'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { LlmRetryEventData } from '@deepseek-ai/dsh-llm-retry/types'
 import type { TodoItem } from '@deepseek-ai/dsh-tool-todo/client'
@@ -32,7 +31,7 @@ export interface AssistantProviderMetadataView {
 
 /** Assistant content blocks sorted by what a UI target presents. */
 export type AssistantBlock =
-  | { kind: 'text'; text: string }
+  | { kind: 'text'; text: string; phase?: TextBlockPhase }
   | { kind: 'reasoning'; text: string }
   | { kind: 'image'; attachment: ImageAttachmentRef }
   | { kind: 'tool-call'; callId: string; name: string; argsRaw: string }

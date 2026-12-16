@@ -103,7 +103,8 @@
   overflow-wrap: anywhere;
 }
 
-.root[data-commentary] .body > div:not(.reasoning) {
+.root[data-commentary] .body > div:not(.reasoning),
+.root[data-answer] .inlineCommentary {
   color: var(--dsw-alias-label-secondary);
   line-height: calc(22px + var(--dsh-content-font-delta, 0px));
 }

@@ -42,7 +42,7 @@ export interface AssistantMarkdownProps extends
   textInteractionSource?: boolean
   /** Frozen partial of an aborted turn: rendered with a stopped marker. */
   interrupted?: boolean | undefined
-  /** Hide reasoning that belongs to the Turn-level process disclosure. */
+  /** Hide inline process blocks (reasoning and mid-step commentary) when the Turn is folded. */
   reasoningHidden?: boolean | undefined
   /** Process hiding bound by the node slot to its current viewport. */
   useGroupAction: UseGroupAction
@@ -82,19 +82,33 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
     if (groupPart === 'reasoning' && block.kind !== 'reasoning') continue
     if (groupPart === 'response' && block.kind === 'reasoning') continue
     switch (block.kind) {
-      case 'text':
-        rendered.push(
+      case 'text': {
+        const inlineCommentary = finalAnswer && block.phase === 'commentary'
+        const content = (
           <AssistantText
-            key={i}
+            key={inlineCommentary ? undefined : i}
             text={block.text}
             streaming={streaming}
             t={t}
-            mentions={mentions}
+            mentions={inlineCommentary ? undefined : mentions}
             pathImages={pathImages}
             textInteractionSource={textInteractionSource}
-          />,
+          />
         )
+        rendered.push(inlineCommentary
+          ? (
+            <ProcessReasoning
+              key={i}
+              hidden={reasoningHidden}
+              reveal={revealProcess}
+              useGroupAction={useGroupAction}
+            >
+              <div className={css.inlineCommentary}>{content}</div>
+            </ProcessReasoning>
+          )
+          : content)
         break
+      }
       case 'reasoning':
         if (block.text.trim() === '') break
         rendered.push(

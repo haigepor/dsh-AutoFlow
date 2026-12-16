@@ -5,7 +5,7 @@ import type {
 import type {} from '@deepseek-ai/dsh-llm-retry/types'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-tool-registry-ptc/client'
-import { hasAssistantReplyContent } from '../contract/assistant-content.ts'
+import { assistantReplyPhase, hasAssistantReplyContent } from '../contract/assistant-content.ts'
 import type { AssistantChatData, ChatNode, FinalAssistantChatData } from '../contract/chat-nodes.ts'
 import {
   isSubagentDelegationTool, sameTurnProcessSpec, type TurnProcessSpec,
@@ -158,6 +158,9 @@ function latestAnswer(turn: TurnLocation): Readonly<FinalAssistantChatData> | nu
   const latestStep = turn.steps.at(-1)
   const data: Readonly<AssistantChatData> | undefined = latestStep?.data.get('assistant-step')
   if (!isFinalAssistant(data) || !hasAssistantReplyContent(data.blocks)) return null
+  const phase = assistantReplyPhase(data.blocks)
+  if (phase === 'commentary') return null
+  if (phase === 'final_answer') return data
   return data.blocks.some(block => block.kind === 'tool-call') ? null : data
 }
 
@@ -185,7 +188,9 @@ function processSpec(state: TurnProcessState, turn: TurnLocation): TurnProcessSp
       ...counts,
     }
   }
-  const inlineReasoning = answer.blocks.some(block => block.kind === 'reasoning' && block.text.trim() !== '')
+  const inlineReasoning = answer.blocks.some(block =>
+    (block.kind === 'reasoning' || (block.kind === 'text' && block.phase === 'commentary'))
+    && block.text.trim() !== '')
   const earlierAssistantSeq = Math.min(
     ...[...state.assistantStartByStep]
       .filter(([step]) => step < answer.step)

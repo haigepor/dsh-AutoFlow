@@ -1,6 +1,7 @@
 import { memo, useCallback, useMemo } from 'react'
 import type { InjectFace, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ChatFileMentions, ChatNodeViewProps, TurnTailOwnerProps } from '../contract/slots.ts'
+import { assistantReplyPhase } from '../contract/assistant-content.ts'
 import { AssistantMarkdown } from './AssistantMarkdown.tsx'
 
 /** Business readers owned by the assistant renderer's existing Slot registration. */
@@ -49,11 +50,18 @@ export const AssistantNodeView = memo(function AssistantNodeView({
   const answerStep = turnProcess?.spec.answerStep
   const completed = turn?.end?.data.reason.kind === 'completed'
   const live = turn?.status === 'open' || data.status === 'running'
+  const phase = assistantReplyPhase(data.blocks)
+  const isFinalAnswer = groupPart !== 'reasoning' && (phase === 'final_answer'
+    ? (completed || answerStep === data.step || data.status === 'running')
+    : phase !== 'commentary' && completed && answerStep === data.step)
+  const isCommentary = groupPart !== 'reasoning' && (phase === 'commentary'
+    ? true
+    : phase !== 'final_answer' && (live || (completed && answerStep != null && data.step < answerStep)))
   return (
     <AssistantMarkdown
       blocks={data.blocks}
-      finalAnswer={completed && groupPart !== 'reasoning' && answerStep === data.step}
-      commentary={groupPart !== 'reasoning' && (live || (completed && answerStep != null && data.step < answerStep))}
+      finalAnswer={isFinalAnswer}
+      commentary={isCommentary}
       groupPart={groupPart}
       useDisclosure={useDisclosure}
       streaming={data.status === 'running'}

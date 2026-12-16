@@ -7,14 +7,26 @@ import { cadenceProjection, progressDue, quietWindowOpen, retryDue, type Cadence
 type CadenceEvent = Parameters<typeof cadenceProjection.apply>[1]
 
 /** One committed assistant message with the prose the model wrote. */
-function assistant(turn: number, step: number, text: string | null, time = 0, withTool = false): CadenceEvent {
+function assistant(
+  turn: number,
+  step: number,
+  text: string | null,
+  time = 0,
+  withTool = false,
+  phase?: 'commentary' | 'final_answer',
+): CadenceEvent {
   return {
     type: 'assistant/message',
     time,
     data: {
       turn,
       step,
-      message: { content: [...text === null ? [] : [{ type: 'text', text }], ...withTool ? [{ type: 'tool-call', name: 'read' }] : []] },
+      message: {
+        content: [
+          ...text === null ? [] : [{ type: 'text', text, ...phase === undefined ? {} : { phase } }],
+          ...withTool ? [{ type: 'tool-call', name: 'read' }] : [],
+        ],
+      },
     },
   } as unknown as CadenceEvent
 }
@@ -143,8 +155,71 @@ describe('commentary cadence', () => {
     expect(progressDue(state, 1, limits)).toBe(false)
     const batch = fold(results(1, 90_000), state)
     expect(progressDue(batch, 1, limits)).toBe(true)
-    expect(fold([assistant(1, 7, 'Opening', 91_000, true)], batch)).toEqual(batch)
-    expect(fold([assistant(1, 7, 'Verified', 91_000, true)], batch)).toMatchObject({ narratedStep: 7, results: 0 })
+    expect(fold([assistant(1, 7, 'Opening', 91_000, true)], batch)).toEqual({ ...batch, lastProseStep: 7 })
+    expect(fold([assistant(1, 7, 'Verified', 91_000, true)], batch)).toMatchObject({ narratedStep: 7, lastProseStep: 7, results: 0 })
+  })
+
+  it('tracks prose steps, quiet reminder budgets, consecutive failures, and explicit phases', () => {
+    const quietReminder: CadenceEvent = {
+      type: 'user/message', time: 1_000, seq: 2 as CadenceEvent['seq'], surfaceOp: 'append',
+      data: createUserMessage({
+        content: [{ type: 'text', text: 'Quiet' }],
+        source: { kind: 'commentary-guidance', form: 'snapshot', sections: [{ name: 'quiet-window', text: 'Quiet' }] },
+      }),
+    }
+    const otherSnapshot: CadenceEvent = {
+      type: 'user/message', time: 1_500, seq: 3 as CadenceEvent['seq'], surfaceOp: 'append',
+      data: createUserMessage({
+        content: [{ type: 'text', text: 'Other' }],
+        source: { kind: 'commentary-guidance', form: 'snapshot', sections: [{ name: 'other', text: 'Other' }] },
+      }),
+    }
+    const plainUser: CadenceEvent = {
+      type: 'user/message', time: 1_600, seq: 4 as CadenceEvent['seq'], surfaceOp: 'append',
+      data: createUserMessage({
+        content: [{ type: 'text', text: 'hello' }],
+        source: { kind: 'user' },
+      }),
+    }
+    const readCall = { type: 'tool/call', data: { turn: 1, name: 'read', callId: 'read-1' } } as CadenceEvent
+    const fail = (time: number): CadenceEvent => ({
+      type: 'tool/result', time, data: { turn: 1, message: { isError: true, toolCallId: 'c' } },
+    } as CadenceEvent)
+
+    // Non-edit tool calls and non-guidance user messages leave cadence state unchanged.
+    const stepStart = { type: 'step/start', data: { turn: 1, step: 5 }, time: 0 } as CadenceEvent
+    const noNarrationDue = fold([stepStart, plainUser, readCall, ...results(8, 90_000)])
+    expect(progressDue(noNarrationDue, 1, limits)).toBe(true)
+
+    // Long routine commentary inside a quiet window advances lastProseStep without resetting narratedStep.
+    const longNote = 'x'.repeat(200)
+    const afterLong = fold([
+      assistant(1, 1, 'Opening', 0, true),
+      quietReminder,
+      otherSnapshot,
+      plainUser,
+      readCall,
+      ...results(2, 10_000),
+      assistant(1, 2, longNote, 12_000, true),
+    ])
+    expect(afterLong).toMatchObject({ narratedStep: 1, lastProseStep: 2, quietRemindersSent: 1 })
+    expect(quietWindowOpen(afterLong, 1, 3, limits)).toBe(true)
+
+    // Explicit commentary phase without a tool call still stays inside the quiet window.
+    const afterPhaseCommentary = fold([assistant(1, 3, 'Brief update', 15_000, false, 'commentary')], afterLong)
+    expect(afterPhaseCommentary).toMatchObject({ narratedStep: 1, lastProseStep: 3 })
+
+    // A single failure keeps the quiet window open; two consecutive failures break it.
+    const oneFail = fold([fail(20_000)], afterPhaseCommentary)
+    expect(oneFail.consecutiveFailures).toBe(1)
+    expect(quietWindowOpen(oneFail, 1, 4, limits)).toBe(true)
+    const twoFails = fold([fail(25_000)], oneFail)
+    expect(twoFails.consecutiveFailures).toBe(2)
+    expect(quietWindowOpen(twoFails, 1, 4, limits)).toBe(false)
+
+    // Explicit final_answer resets the cadence state even during a quiet window.
+    const afterFinal = fold([assistant(1, 4, 'Done.', 21_000, false, 'final_answer')], oneFail)
+    expect(afterFinal).toMatchObject({ narratedStep: 4, lastProseStep: 4, results: 0, quietRemindersSent: 0 })
   })
 
   it('stays silent without a note, in a later turn, and on the narrated step itself', () => {

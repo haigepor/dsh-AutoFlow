@@ -10,17 +10,25 @@ import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 /** Projection key carrying the cadence state. */
 export const CADENCE_PROJECTION = 'commentaryCadence'
 
+/** Section identity recorded when a quiet window suppresses routine chatter. */
+export const QUIET_SECTION = 'quiet-window'
+
 /** Section identity recorded when a long task needs a progress checkpoint. */
 export const PROGRESS_SECTION = 'progress-checkpoint'
 
 /** A single follow-up when the first request produced tools alone. */
 export const RETRY_SECTION = 'progress-retry'
 
+/** Maximum quiet-window reminders sent per quiet phase before relying on UI grouping alone. */
+export const MAX_QUIET_REMINDERS = 2
+
 const cadenceSchema = z.object({
   /** Turn the recorded step belongs to. */
   turn: z.number(),
-  /** Last step of that turn whose assistant message contained prose, or null. */
+  /** Last step of that turn whose assistant message established a milestone note, or null. */
   narratedStep: z.number().nullable(),
+  /** Last step of that turn whose assistant message emitted any visible prose, including mid-window notes. */
+  lastProseStep: z.number().nullable(),
   narratedAt: z.number(),
   results: z.number(),
   elapsedMs: z.number(),
@@ -30,10 +38,11 @@ const cadenceSchema = z.object({
   changes: z.number(),
   beforeFirstChange: z.number().nullable(),
   failures: z.number(),
+  consecutiveFailures: z.number(),
+  quietRemindersSent: z.number(),
   pendingChanges: z.array(z.string()),
   requestedStep: z.number().nullable(),
   step: z.number(),
-  lastFailed: z.boolean(),
   noteDigest: z.string(),
 })
 
@@ -42,16 +51,17 @@ export type CadenceState = z.infer<typeof cadenceSchema>
 
 function initial(turn: number, time: number, step: number): CadenceState {
   return {
-    turn, step, narratedStep: null, narratedAt: time, noteDigest: '', lastFailed: false,
+    turn, step, narratedStep: null, lastProseStep: null, narratedAt: time, noteDigest: '',
     results: 0, elapsedMs: 0, requestedAtMs: null, requestedStep: null,
-    requestedChanges: 0, requestedFailures: 0, changes: 0, beforeFirstChange: null, failures: 0, pendingChanges: [],
+    requestedChanges: 0, requestedFailures: 0, changes: 0, beforeFirstChange: null,
+    failures: 0, consecutiveFailures: 0, quietRemindersSent: 0, pendingChanges: [],
   }
 }
 
 /** Track confirmed notes separately from reminder delivery. Only the digest of visible text survives a checkpoint. */
 export const cadenceProjection = {
   key: CADENCE_PROJECTION,
-  stateVersion: 3,
+  stateVersion: 4,
   stateSchema: cadenceSchema,
   init: () => initial(0, 0, 0),
   apply: (state, event) => {
@@ -61,15 +71,17 @@ export const cadenceProjection = {
     }
     if (event.type === 'user/message') {
       const source = event.data.source
-      if (source.kind === 'commentary-guidance' && source.form === 'snapshot'
-        && source.sections.some(section => section.name === PROGRESS_SECTION)) {
+      if (source.kind !== 'commentary-guidance' || source.form !== 'snapshot') return state
+      if (source.sections.some(section => section.name === QUIET_SECTION)) {
+        return { ...state, quietRemindersSent: state.quietRemindersSent + 1 }
+      }
+      if (source.sections.some(section => section.name === PROGRESS_SECTION)) {
         return {
           ...state, requestedAtMs: state.elapsedMs, requestedStep: state.step,
           requestedChanges: state.changes, requestedFailures: state.failures,
         }
       }
-      if (source.kind === 'commentary-guidance' && source.form === 'snapshot'
-        && source.sections.some(section => section.name === RETRY_SECTION)) {
+      if (source.sections.some(section => section.name === RETRY_SECTION)) {
         return { ...state, requestedStep: null }
       }
       return state
@@ -90,25 +102,33 @@ export const cadenceProjection = {
         changes: state.changes + Number(changed && !isError),
         beforeFirstChange: changed && !isError ? state.beforeFirstChange ?? state.results : state.beforeFirstChange,
         failures: state.failures + Number(isError),
-        lastFailed: isError,
+        consecutiveFailures: isError ? state.consecutiveFailures + 1 : 0,
         elapsedMs: Math.max(state.elapsedMs, event.time - state.narratedAt),
       }
     }
     if (event.type !== 'assistant/message') return state
     const { turn, step, message } = event.data
-    const text = message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('').trim()
+    const textBlocks = message.content.filter(block => block.type === 'text')
+    const text = textBlocks.map(block => block.text).join('').trim()
     const current = turn === state.turn ? state : initial(turn, event.time, step)
     if (!text || event.data.interrupted) return current
     const digest = createHash('sha256').update(text).digest('hex')
+    const hasFinalPhase = textBlocks.some(block => block.phase === 'final_answer')
+    const commentaryPhaseOnly = !hasFinalPhase && textBlocks.some(block => block.phase === 'commentary')
+      && textBlocks.every(block => block.text.trim() === '' || block.phase === 'commentary')
     const tools = message.content.filter(block => block.type === 'tool-call')
-    // Routine notes inside a collapsed run must not postpone the next checkpoint.
-    if (current.narratedStep !== null && current.results > 0 && !current.lastFailed
-      && tools.length > 0 && tools.every(tool => tool.name !== 'ask_user_question' && tool.name !== 'request_user_input')) {
+    const interactiveTool = tools.some(tool => tool.name === 'ask_user_question' || tool.name === 'request_user_input')
+    const routineMidTurn = !hasFinalPhase && !interactiveTool && (commentaryPhaseOnly || tools.length > 0)
+    // Routine commentary inside a quiet run must not postpone the next checkpoint,
+    // while lastProseStep still advances so one follow-up quiet reminder can fire.
+    if (current.narratedStep !== null && current.results > 0 && current.consecutiveFailures < 2 && routineMidTurn) {
       const elapsed = event.time - current.narratedAt
-      if (digest === current.noteDigest || (current.requestedAtMs === null && text.length <= 160 && elapsed < 180_000
-        && (elapsed < 90_000 || current.results < 8))) return current
+      if (digest === current.noteDigest || (current.requestedAtMs === null && elapsed < 180_000
+        && (elapsed < 90_000 || current.results < 8))) {
+        return { ...current, lastProseStep: step }
+      }
     }
-    return { ...initial(turn, event.time, step), narratedStep: step, noteDigest: digest }
+    return { ...initial(turn, event.time, step), narratedStep: step, lastProseStep: step, noteDigest: digest }
   },
 } satisfies ProjectionDefinition<typeof CADENCE_PROJECTION, CadenceState>
 
@@ -163,6 +183,7 @@ interface CadenceLimits {
 export function quietWindowOpen(state: CadenceState, turn: number, step: number, limits: CadenceLimits): boolean {
   if (state.narratedStep === null || state.turn !== turn || step <= state.narratedStep) return false
   if (state.elapsedMs >= limits.longWaitSeconds * 1000) return false
+  if (state.consecutiveFailures >= 2) return false
   return step - state.narratedStep <= limits.quietSteps
     || state.results < limits.minResults || state.elapsedMs < limits.minSeconds * 1000
 }

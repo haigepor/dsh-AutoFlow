@@ -7,7 +7,7 @@ import type {
 import type { ChatConversationViewNode, ChatNode } from '../contract/chat-nodes.ts'
 import { hasFailedToolResult } from '../contract/chat-nodes.ts'
 import type { LogicalProcessSection, ProcessActivitySummary, ProcessGroupData } from '../contract/process-groups.ts'
-import { hasAssistantReplyContent } from '../contract/assistant-content.ts'
+import { assistantReplyPhase, hasAssistantReplyContent } from '../contract/assistant-content.ts'
 import { isVisibleChatNode } from '../contract/chat-visibility.ts'
 import { isAtOrOutside } from '../contract/group-tree.ts'
 import { progressRequest } from './progress-request.ts'
@@ -46,24 +46,33 @@ function shortProse(node: ChatNode): boolean {
 }
 
 function pendingProse(node: ChatNode): boolean {
-  return node.kind === 'assistant-step' && node.data.status === 'running' && shortProse(node)
+  if (node.kind !== 'assistant-step' || node.data.status !== 'running' || !reply(node)) return false
+  const phase = assistantReplyPhase(node.data.blocks)
+  if (phase === 'final_answer') return false
+  if (phase === 'commentary') return true
+  return shortProse(node)
 }
 
-/** Only committed prose followed by routine work can share the surrounding run. */
+/** Only committed commentary or routine prose followed by work can share the surrounding run. */
 function progressNote(node: ChatNode): boolean {
   if (node.kind !== 'assistant-step' || node.data.status !== 'settled' || !reply(node)) return false
   const blocks = node.data.blocks
+  const phase = assistantReplyPhase(blocks)
+  if (phase === 'final_answer') return false
+  const hasInteractiveTool = blocks.some(block => block.kind === 'tool-call'
+    && (block.name === 'ask_user_question' || block.name === 'request_user_input'))
+  if (hasInteractiveTool) return false
+  if (phase === 'commentary') return true
   return blocks.some(block => block.kind === 'tool-call')
-    && blocks.every(block => block.kind === 'reasoning' || block.kind === 'text'
-      || (block.kind === 'tool-call' && block.name !== 'ask_user_question' && block.name !== 'request_user_input'))
+    && blocks.every(block => block.kind === 'reasoning' || block.kind === 'text' || block.kind === 'tool-call')
 }
 
 // A visual group may fill up before a new progress update is warranted.
 const PHASE_CALLS = 8
 const PHASE_MS = 90_000
 const LONG_WAIT_MS = 180_000
-const SPLIT_AT_TOOL_CHANGE = 12
-const GROUP_CALL_LIMIT = 16
+const SPLIT_AT_TOOL_CHANGE = 16
+const GROUP_CALL_LIMIT = 24
 
 function failedOperation(node: ChatNode | undefined): boolean {
   if (node?.kind !== 'tool-call') return false
@@ -207,7 +216,7 @@ class TurnGroups {
     let lastNoteTime: number | undefined
     let lastNoteText = ''
     let phaseCalls = 0
-    let lastFailed = false
+    let consecutiveFailures = 0
     let calls = 0
     let lastTool: string | undefined
     const emit = (key: NodeKey, entry: RenderEntry): void => {
@@ -265,7 +274,7 @@ class TurnGroups {
         const note = progressNote(node)
         const pendingReply = pendingProse(node)
         const text = note || pendingReply ? node.data.blocks.flatMap(block => block.kind === 'text' ? [block.text] : []).join('').trim() : ''
-        if ((pendingReply || (note && shortProse(node))) && lastNoteTime !== undefined && phaseCalls > 0 && !lastFailed) {
+        if ((pendingReply || note) && lastNoteTime !== undefined && phaseCalls > 0 && consecutiveFailures < 2) {
           const elapsed = node.data.time - lastNoteTime
           const milestone = awaitingNote || (elapsed >= PHASE_MS && phaseCalls >= PHASE_CALLS)
           const duplicate = pendingReply ? lastNoteText.startsWith(text) : text === lastNoteText
@@ -283,7 +292,7 @@ class TurnGroups {
           lastNoteTime = note ? node.data.time : undefined
           lastNoteText = text
           phaseCalls = 0
-          lastFailed = false
+          consecutiveFailures = 0
           flush(true)
           emit(key, { kind: 'node', key, groupPart: 'response' })
         }
@@ -291,7 +300,7 @@ class TurnGroups {
         if (node.kind === 'tool-call') {
           if (calls >= GROUP_CALL_LIMIT) flush(true)
           lastTool = toolName(node)
-          lastFailed = failedOperation(node)
+          consecutiveFailures = failedOperation(node) ? consecutiveFailures + 1 : 0
           phaseCalls++
           calls++
         }

@@ -5,14 +5,6 @@
 - id: headless-runner
   disabled: true
 
-- id: agent-loop
-  config:
-    agents:
-      - id: main
-        provider: commentary-mock
-        model: commentary-mock
-        cwd: !!js process.cwd()
-
 - id: session-persistence-jsonl
   config:
     root: './.sessions'
@@ -21,6 +13,13 @@
 - insert:
     - id: commentary-mock
       name: './mock-llm.ts'
+
+    - id: fixture-root-agent
+      name: '../../../../test-support/loader-smoke/tests/fixtures/fixture-root-agent.ts'
+      config:
+        provider: commentary-mock
+        model: commentary-mock
+        cwd: !!js process.cwd()
 
 - id: sandbox-policy
   inject: []

@@ -1,6 +1,6 @@
 /** Chat-owned conversion from durable Session events to Chat view data. */
 
-import type { ContentBlock, StreamChunk } from '@deepseek-ai/dsh-llm/types'
+import type { ContentBlock, StreamChunk, TextBlockPhase } from '@deepseek-ai/dsh-llm/types'
 import type {
   AssistantBlock, ContextProducerView, KnownContextForm,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -113,7 +113,11 @@ export function toAssistantBlocks(content: readonly ContentBlock[]): AssistantBl
  */
 export function toAssistantBlock(block: ContentBlock): AssistantBlock {
   switch (block.type) {
-    case 'text': return { kind: 'text', text: block.text }
+    case 'text': return {
+      kind: 'text',
+      text: block.text,
+      ...block.phase === undefined ? {} : { phase: block.phase },
+    }
     case 'reasoning': return { kind: 'reasoning', text: block.text }
     case 'image': return { kind: 'image', attachment: block.attachment }
     case 'tool-call': return { kind: 'tool-call', callId: String(block.id), name: block.name, argsRaw: block.arguments }
@@ -124,11 +128,12 @@ export function toAssistantBlock(block: ContentBlock): AssistantBlock {
 /**
  * Create the initial Chat block for one streamed Assistant block kind.
  * @param blockType - Wire block kind.
+ * @param phase - Optional protocol delivery phase reported on `block-start`.
  * @returns Empty block ready to receive deltas.
  */
-export function emptyAssistantBlock(blockType: string): AssistantBlock {
+export function emptyAssistantBlock(blockType: string, phase?: TextBlockPhase): AssistantBlock {
   switch (blockType) {
-    case 'text': return { kind: 'text', text: '' }
+    case 'text': return { kind: 'text', text: '', ...phase === undefined ? {} : { phase } }
     case 'reasoning': return { kind: 'reasoning', text: '' }
     case 'tool-call': return { kind: 'tool-call', callId: '', name: '', argsRaw: '' }
     default: return { kind: 'other', block: null }

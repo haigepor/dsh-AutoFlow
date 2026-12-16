@@ -638,19 +638,47 @@ describe('Definition-owned Chat process groups', () => {
     expect(responses()).toEqual([{ kind: 'node', key: next.key, groupPart: 'response' }])
   })
 
-  it('keeps substantial streaming text in the body when tools arrive later', () => {
+  it('streams substantial unannotated text in the body, then groups settled routine tool commentary', () => {
     const next = note(2, 2_000, 'bash', 'x'.repeat(161))
     const short = note(2)
     const h = harness([note(1), tool('a', 3), { ...short, data: {
       ...short.data, status: 'running', blocks: short.data.blocks.slice(0, -1),
     } }])
-    for (const data of [
-      { ...next.data, status: 'running' as const, blocks: next.data.blocks.slice(0, -1) }, next.data,
-    ]) {
-      h.builder.apply({ upserts: [{ ...next, data }], timeline })
-      h.commit()
-      expect(h.store.entries.at(-1)).toEqual({ kind: 'node', key: next.key, groupPart: 'response' })
+    h.builder.apply({ upserts: [{ ...next, data: { ...next.data, status: 'running', blocks: next.data.blocks.slice(0, -1) } }], timeline })
+    h.commit()
+    expect(h.store.entries.at(-1)).toEqual({ kind: 'node', key: next.key, groupPart: 'response' })
+    h.builder.apply({ upserts: [next], timeline })
+    h.commit()
+    expect(h.store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : [])).toEqual(['note-1'])
+  })
+
+  it('respects explicit commentary and final_answer text phases during streaming and settlement', () => {
+    const commentary: ChatNode<'assistant-step'> = {
+      ...note(2, 2_000, 'bash', 'x'.repeat(200)),
+      data: {
+        ...note(2, 2_000, 'bash', 'x'.repeat(200)).data,
+        status: 'running',
+        blocks: [{ kind: 'text', text: 'x'.repeat(200), phase: 'commentary' }],
+      },
     }
+    const finalAnswer: ChatNode<'assistant-step'> = {
+      ...note(3, 3_000, 'bash', 'Short final.'),
+      data: {
+        ...note(3, 3_000, 'bash', 'Short final.').data,
+        status: 'running',
+        blocks: [{ kind: 'text', text: 'Short final.', phase: 'final_answer' }],
+      },
+    }
+    const h = harness([note(1), tool('a', 3), commentary])
+    expect(h.store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : [])).toEqual(['note-1'])
+    h.builder.apply({ upserts: [{ ...commentary, data: { ...commentary.data, status: 'settled' } }, finalAnswer], timeline })
+    h.commit()
+    expect(h.store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
+      .toEqual(['note-1', 'note-3'])
+    h.builder.apply({ upserts: [{ ...finalAnswer, data: { ...finalAnswer.data, status: 'settled' } }], timeline })
+    h.commit()
+    expect(h.store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
+      .toEqual(['note-1', 'note-3'])
   })
 
   it('requires both time and work before promoting routine progress and keeps repeated text in the group', () => {
@@ -664,22 +692,26 @@ describe('Definition-owned Chat process groups', () => {
       .toEqual(['note-1', 'note-7'])
   })
 
-  it('shows a change of plan after a failed command and never groups a question as routine progress', () => {
-    const failed = { ...result('failed', 'check', 'error\n[exit code: 1]'), anchorSeq: 3 }
-    const { store } = harness([note(1), failed, note(2), tool('a', 5), note(3, 3000, 'request_user_input')])
+  it('absorbs a single failed command, shows a change of plan after consecutive failures, and never groups a question', () => {
+    const failed1 = { ...result('failed-1', 'check', 'error\n[exit code: 1]'), anchorSeq: 3 }
+    const failed2 = { ...result('failed-2', 'check', 'error\n[exit code: 1]'), anchorSeq: 6 }
+    const { store } = harness([
+      note(1), failed1, note(2), tool('ok', 5), failed2, { ...failed2, key: 'failed-3', id: 'failed-3', anchorSeq: 7 },
+      note(4, 3_000), tool('a', 9), note(5, 4_000, 'request_user_input'),
+    ])
     expect(store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
-      .toEqual(['note-1', 'note-2', 'note-3'])
+      .toEqual(['note-1', 'note-4', 'note-5'])
   })
 
-  it('splits long runs at a tool change or sixteen calls without losing the next phase or any member', () => {
-    const tools = Array.from({ length: 47 }, (_, i) => tool('t' + i, i + 3 + (i >= 12 ? 2 : 0), i < 12 ? 'bash' : 'edit'))
-    const { store } = harness([note(1), ...tools.slice(0, 12), note(8, 5000, 'edit'), ...tools.slice(12), note(26, 95_000)])
+  it('splits long runs at a tool change or twenty-four calls without losing the next phase or any member', () => {
+    const tools = Array.from({ length: 59 }, (_, i) => tool('t' + i, i + 3 + (i >= 16 ? 2 : 0), i < 16 ? 'bash' : 'edit'))
+    const { store } = harness([note(1), ...tools.slice(0, 16), note(10, 5_000, 'edit'), ...tools.slice(16), note(35, 95_000)])
     const groups = store.entries.flatMap(e => e.kind === 'group' ? [store.groupSource(e.key).getSnapshot()!.members] : [])
     const rows = groups.map(group => group.filter(m => String(m.key).startsWith('t')))
-    expect(rows.map(group => group.length).filter(Boolean)).toEqual([12, 16, 16, 3])
+    expect(rows.map(group => group.length).filter(Boolean)).toEqual([16, 24, 19])
     expect(rows.flat().map(m => m.key)).toEqual(tools.map(t => t.key))
     expect(store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
-      .toEqual(['note-1', 'note-26'])
+      .toEqual(['note-1', 'note-35'])
   })
 
   it('splits reasoning from replies and starts later groups after tools and steering in one Step', () => {

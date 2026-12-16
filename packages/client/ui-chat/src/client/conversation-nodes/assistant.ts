@@ -103,14 +103,18 @@ function updateChunk(
     case 'block-start':
       changedIndex = chunk.index
       previousVisible = state.visibleByIndex[chunk.index] === true
-      blocks[chunk.index] = emptyAssistantBlock(chunk.blockType)
+      blocks[chunk.index] = emptyAssistantBlock(chunk.blockType, chunk.phase)
       nextVisible = blockIsVisible(blocks[chunk.index])
       break
     case 'text-delta': {
       const previous = blocks[chunk.index]
       changedIndex = chunk.index
       previousVisible = state.visibleByIndex[chunk.index] === true
-      blocks[chunk.index] = { kind: 'text', text: (previous?.kind === 'text' ? previous.text : '') + chunk.text }
+      blocks[chunk.index] = {
+        kind: 'text',
+        text: (previous?.kind === 'text' ? previous.text : '') + chunk.text,
+        ...previous?.kind === 'text' && previous.phase !== undefined ? { phase: previous.phase } : {},
+      }
       nextVisible = (previous?.kind === 'text' && previousVisible) || chunk.text.trim() !== ''
       break
     }

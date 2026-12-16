@@ -19,7 +19,10 @@ import type { PreStepDecision } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
-import { cadenceProjection, PROGRESS_SECTION, progressDue, quietWindowOpen, RETRY_SECTION, retryDue } from './cadence.ts'
+import {
+  cadenceProjection, MAX_QUIET_REMINDERS, PROGRESS_SECTION, progressDue,
+  QUIET_SECTION, quietWindowOpen, RETRY_SECTION, retryDue,
+} from './cadence.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -45,12 +48,12 @@ export const COMMENTARY_DETAILS: readonly CommentaryDetail[] = ['concise', 'stan
  * the opening note carries before work starts.
  */
 const OPENING: Record<CommentaryDetail, string> = {
-  concise: '收到用户的新消息、提问或追问时，在发起第一次工具调用之前先输出一句简短可见的文字回应，说明要做什么。',
+  concise: '收到用户的新消息、提问或追问时，在发起第一次工具调用之前先输出一句简短可见的文字回应，直接说明目标和首个切入点。',
   standard: '收到用户的新消息、提问或追问时，先用一两句话开场，说明目标和准备怎么验证，再调用工具。',
   detailed: '收到用户的新消息、提问或追问时，先用一小段话交代这轮的做法，说明目标、关键步骤和验收方式，再调用工具。',
 }
 
-/** All detail levels use the same criteria for interrupting work with an update. */
+/** All detail levels use the same Codex-aligned criteria for sparse phase updates. */
 function responsiveness(): string {
   return [
     '# Responsiveness',
@@ -59,7 +62,7 @@ function responsiveness(): string {
     '',
     'Only a real user request starts an opening note. Tool results, background notifications and system reminders are not new requests. Answer a direct follow-up promptly, then resume unfinished work.',
     '',
-    '- **Do not narrate every command**. While working, default to tool calls alone. Batch independent actions. Keep routine reads, edits, retries, checks and intermediate findings silent.',
+    '- **Do not narrate every command**. While working, default to tool calls alone. Batch independent reads, searches, edits, retries and checks silently.',
     '- Interrupt immediately for a blocker that needs user action or a material change to the agreed plan. State the impact and the decision needed.',
     '',
     '# Work plan',
@@ -68,19 +71,19 @@ function responsiveness(): string {
     '',
     '# Sharing progress updates',
     '',
-    'Let a batch of related operations finish before reporting. Time alone never warrants a message. Keep the first minute after a note quiet during routine work. Follow only the reminder in the current request. A checkpoint overrides earlier silence instructions. At a progress checkpoint, give one concrete finding or remaining uncertainty before continuing. Otherwise speak only if a verified result changes what the user should expect. Combine findings into one short sentence in the user’s language.',
-    'Skip routine transitions, upcoming commands, still-working messages and updates that would repeat the final answer. Never delay the final answer.',
+    'Keep mid-turn commentary sparse and high-signal. Let a batch of related operations finish before reporting. Time alone never warrants a message. Keep the first minute after a note quiet during routine work. Follow only the reminder in the current request. A checkpoint overrides earlier silence instructions.',
+    'When a protocol exposes separate `commentary` and `final_answer` phases, send opening notes and mid-turn updates in `commentary` and reserve `final_answer` exclusively for the completed turn closeout. Never ask user-facing questions or preview the closing summary inside mid-turn commentary.',
+    'At a progress checkpoint or major phase boundary, share one concise factual finding (or remaining uncertainty) in the user’s language before continuing. Skip routine transitions, upcoming-command announcements ("next I will check..."), still-working filler and updates that repeat the final answer. Never delay the final answer.',
   ].join('\n')
 }
 
-/** Keep the decision and verification limits visible before any supporting detail. */
+/** Codex-aligned self-contained final answer: scale structure to the work and lead with the outcome. */
 const FINAL_ANSWER = [
   '# Final answer',
   '',
-  'Answer in the user’s language and follow any requested format. Start with the outcome in one direct sentence. Use **bold** sparingly for the decisive result or blocker. Avoid a chronological recap.',
-  'For routine work, stop after the outcome, decisive check and any remaining action. Omit empty sections and file inventories. Prefer plain language over inline code. Link only the files needed to act.',
-  'For a deep analysis, put the conclusion and up to three important findings first (aim for 120–220 Chinese characters or 60–100 English words). Include the highest-impact risk and recommended action here. Use short descriptive headings and brief bullets for supporting evidence. Keep each bullet to one finding and its impact. Link artifacts beside their result. Preserve requested depth without repeating the summary.',
-  'Keep progress updates out of the final answer. For comparisons or repeated metrics, prefer a small table to a paragraph of numbers. Use bold lead-ins for key findings and bullets for independent actions. Reserve inline code for literal identifiers and commands. Skip a heading that only says “Conclusion”.',
+  'Answer in the user’s language and follow any requested format. Completed work details and intermediate commentary collapse automatically, so make the final answer completely self-contained. Start with the outcome in one direct sentence. Use **bold** sparingly for the decisive result or blocker. Avoid a chronological recap.',
+  'Scale length and structure to the task: for small edits or simple answers, reply in 1–3 direct sentences with the outcome, decisive check and any needed file reference, without headings or inventories. For substantial changes or deep analysis, lead with the conclusion and highest-impact findings, then use 2–4 short descriptive headings with flat single-level bullets grouped by user-visible effect rather than a per-file changelog.',
+  'Prefer plain language over inline code and reference file paths or symbol names instead of pasting large code blocks. Keep progress updates out of the final answer. For comparisons or repeated metrics, prefer a small table to a paragraph of numbers. Reserve inline code for literal identifiers and commands. Skip a heading that only says “Conclusion”.',
   '- **Separate verified from unverified**: distinguish observed failures from likely causes. A test you only read or could not start is unverified, never a failed test.',
   '- **Match claims to evidence**: state exactly what ran, the decisive outcome and any material limitation. A completed command may exit nonzero. Retries are not separate defects. Avoid claiming success for untested work.',
 ].join('\n')
@@ -100,9 +103,6 @@ export function composeGuidance(detail: CommentaryDetail): string {
  * silent tool calls now, one note once several results are in.
  */
 const QUIET_REMINDER = '仅本次请求有效。继续执行时直接调用工具，省略进度文字、结果复述和下一步预告。遇到需要用户决定的阻塞、原方案必须改变或用户直接提问时，立即简短说明。任务已完成时直接给出最终答复。'
-
-/** Stable section name carried by the reminder's source record. */
-const QUIET_SECTION = 'quiet-window'
 
 const PROGRESS_REMINDER = '本步需要向用户汇报。继续工作时，在工具调用前先输出一句用户可见的正文，概括一个已验证的结果和剩余问题。仅有工具调用或内部思考不算汇报。完成时直接给最终答复。'
 const RETRY_REMINDER = '上次提醒后仍未收到进度正文。若还要调用工具，请先在正文向用户说明目前确认了什么、还需验证什么。只写一句，不复述命令，不编造结论。任务完成则直接回答。'
@@ -155,7 +155,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     order: ctx.systemPrompt.getContextOrder('COMMENTARY_GUIDANCE'),
     interpolate: false,
     required: true,
-    text: () => config.enabled.get() ? composeGuidance(config.detail.get() ?? 'standard') : '',
+    text: () => config.enabled.get() ? composeGuidance(config.detail.get()) : '',
   }))
 
   const cadence = await ctx.sessionProjections.register(cadenceProjection)
@@ -177,7 +177,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     }
     const due = progressDue(state, turn, limits)
     const retry = retryDue(state, turn, step)
-    const quiet = state.narratedStep === step - 1 && quietWindowOpen(state, turn, step, limits)
+    const quiet = state.lastProseStep === step - 1
+      && state.quietRemindersSent < MAX_QUIET_REMINDERS
+      && quietWindowOpen(state, turn, step, limits)
     if (!due && !retry && !quiet) return decision
     const evidence = '自上次汇报或本轮开始以来，已收到 ' + state.results
       + ' 条工具结果，其中编辑或写入成功 ' + state.changes + ' 次，工具报告错误 ' + state.failures + ' 次。'
