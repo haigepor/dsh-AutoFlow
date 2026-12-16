@@ -1,27 +1,60 @@
-version: 0.3.0-rc.1.20261215.4
+version: 0.3.0-rc.1.20261216.1
 files:
-  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261215.4-unsigned/deepseek-harness-0.3.0-rc.1.20261215.4-win-x64-unsigned.exe
-    sha512: uZqjpMzRpahMo7sBbfPXqiaDRh3bFgomVbgYuxuZ1uzZ3YzTpqC1gjbjUd7oGpJbUg7IEZOmNFIn+Yd6nfPbAw==
-    size: 505637696
-path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261215.4-unsigned/deepseek-harness-0.3.0-rc.1.20261215.4-win-x64-unsigned.exe
-sha512: uZqjpMzRpahMo7sBbfPXqiaDRh3bFgomVbgYuxuZ1uzZ3YzTpqC1gjbjUd7oGpJbUg7IEZOmNFIn+Yd6nfPbAw==
-releaseDate: '2026-12-15T13:08:20.929Z'
+  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261216.1-unsigned/deepseek-harness-0.3.0-rc.1.20261216.1-win-x64-unsigned.exe
+    sha512: L9HvInfEevj+rBEzo5Pm7BEozbsUpfgMMSJDFdCQjfJZzoHsoKQNIp5B12b/8pXBWlDLhBODSGFm7LvikE/BaQ==
+    size: 505687378
+path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261216.1-unsigned/deepseek-harness-0.3.0-rc.1.20261216.1-win-x64-unsigned.exe
+sha512: L9HvInfEevj+rBEzo5Pm7BEozbsUpfgMMSJDFdCQjfJZzoHsoKQNIp5B12b/8pXBWlDLhBODSGFm7LvikE/BaQ==
+releaseDate: '2026-12-16T03:48:27.359Z'
 dshReleaseNotes:
   schemaVersion: 1
-  version: 0.3.0-rc.1.20261215.4
+  version: 0.3.0-rc.1.20261216.1
   items:
-    - id: windows-x64-update-20261215
+    - id: assistant-progress-phases
+      category: improvements
+      text:
+        en: When a model labels progress and final answers separately, the chat groups progress with the work and keeps the final answer visible.
+        zh-CN: 模型标明进度和最终答复时，聊天会将进度归入执行过程，折叠过程后仍能看到最终答复。
+    - id: model-switch-reasoning-effort
       category: fixes
       text:
-        en: This Windows x64 release uses a higher build number so that users on 0.3.0-rc.1.20261215.2 or 0.3.0-rc.1.20261215.3 can get the December 15 update without downgrading.
-        zh-CN: Windows x64 重新发布了 12 月 15 日的更新。使用 0.3.0-rc.1.20261215.2 或 0.3.0-rc.1.20261215.3 的用户可直接检查更新，无需降级。
+        en: Switching models in the composer or with /model keeps your selected reasoning effort when the new model offers it.
+        zh-CN: 通过输入框或 /model 切换模型时，如果新模型支持已选的思考强度，就会保留该档位。
+    - id: next-prompt-conversation-tail
+      category: improvements
+      text:
+        en: Next-message suggestions use recent conversation and tool activity and filter out internal reminders and generic replies.
+        zh-CN: 下一句建议会参考最近的对话和工具活动，过滤内部提醒和空泛的回复。
+    - id: prompt-optimizer-session
+      category: features
+      text:
+        en: Press Alt+Shift+O to optimize a draft or cancel a pending rewrite. The optimizer sends recent conversation excerpts and the workspace path to the selected model along with the draft.
+        zh-CN: 按 Alt+Shift+O 可优化草稿，再按一次可取消。优化时会将最近的对话片段和工作区路径随草稿一起发送给所选模型。
 releaseNotes: |-
+  ## 新增功能
+
+  - 按 Alt+Shift+O 可优化草稿，再按一次可取消。优化时会将最近的对话片段和工作区路径随草稿一起发送给所选模型。
+
+  ## 体验优化
+
+  - 模型标明进度和最终答复时，聊天会将进度归入执行过程，折叠过程后仍能看到最终答复。
+  - 下一句建议会参考最近的对话和工具活动，过滤内部提醒和空泛的回复。
+
   ## 问题修复
 
-  - Windows x64 重新发布了 12 月 15 日的更新。使用 0.3.0-rc.1.20261215.2 或 0.3.0-rc.1.20261215.3 的用户可直接检查更新，无需降级。
+  - 通过输入框或 /model 切换模型时，如果新模型支持已选的思考强度，就会保留该档位。
 
   ---
 
+  ## New features
+
+  - Press Alt+Shift+O to optimize a draft or cancel a pending rewrite. The optimizer sends recent conversation excerpts and the workspace path to the selected model along with the draft.
+
+  ## Improvements
+
+  - When a model labels progress and final answers separately, the chat groups progress with the work and keeps the final answer visible.
+  - Next-message suggestions use recent conversation and tool activity and filter out internal reminders and generic replies.
+
   ## Bug fixes
 
-  - This Windows x64 release uses a higher build number so that users on 0.3.0-rc.1.20261215.2 or 0.3.0-rc.1.20261215.3 can get the December 15 update without downgrading.
+  - Switching models in the composer or with /model keeps your selected reasoning effort when the new model offers it.
