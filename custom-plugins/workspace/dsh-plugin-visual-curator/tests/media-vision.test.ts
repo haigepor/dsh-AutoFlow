@@ -196,9 +196,9 @@ test('sourcing review sends the exact original beyond the reference byte budgets
   assert.ok(bytes.byteLength > 200_000)
   const bounded: VisionConfig = { ...config, maxImageBytes: 1000, maxRequestBytes: 2000 }
   const observed = { decision: 'pass', evidence: 'The shoulder is visibly covered.' } as const
-  const review = { policy: { R1: observed, R2: observed, R3: observed, R4: observed }, style: observed }
+  const review = { policy: { R1: observed, R2: observed, R3: observed, R4: observed, R5: observed }, style: observed }
   const original: VisionImage = { imageVersionId: 'original-1', digest: createHash('sha256').update(bytes).digest('hex'), mime: 'image/png', bytes, role: 'original' }
-  const input: VisionInput = { requestId: 'oversized-original', taskBrief: 'Review the exact original image.', rules: [], usage: { stage: 'original', policyVersion: 'sourcing-attire-v1' }, images: [original] }
+  const input: VisionInput = { requestId: 'oversized-original', taskBrief: 'Review the exact original image.', rules: [], usage: { stage: 'original', policyVersion: 'sourcing-policy-v2' }, images: [original] }
   const fixture = new VisionFixture(review)
   assert.deepEqual(await new CompatibleVisionProvider(bounded, fixture).sourcing(input, 'sourcing-review', bounds), review)
   // The transmitted body carries the untouched original, so only the sourcing protocol may bypass the limits.

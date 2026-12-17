@@ -11,7 +11,7 @@ import type { CuratorDomain } from '../domain/curator.ts'
 import { contentDigest } from '../domain/repository.ts'
 import { importedRecords } from './imports.ts'
 import { directCropStartSchema, sourcingDirectCropStartSchema, directCropDeleteSchema, directCropStopDeleteSchema, directCropMetadataSchema, directCropBatchSchema, previewQualityReviewStartSchema, streamingIntakeSchema, type DirectCropBatch, type DirectCropProfile, type DirectCropStart, type DirectCropStopDeleteReceipt, type SourcingDirectCropStart } from '../shared/direct-crop.ts'
-import { sourcingPolicyVersion, type SourcingAdaptation } from '../shared/sourcing.ts'
+import { legacySourcingPolicyVersions, sourcingPolicyVersion, type SourcingAdaptation } from '../shared/sourcing.ts'
 import { cropTestBindingSchema } from '../shared/crop-test.ts'
 import { cropTestPrompts } from '../shared/crop-test-prompts.ts'
 import { wallpaperPreparationBindingSchema, wallpaperPreparationInstructions } from '../shared/wallpaper-preparation.ts'
@@ -54,6 +54,8 @@ type AdmittedInput = Omit<DirectCropStart, 'source'> & { source: DirectCropStart
 /** @param run Saved execution. @returns Whether it explicitly owns direct-original processing. */
 export function isDirectCropRun(run: RunRecord): boolean { return specOf(run).input.workflow === 'wallpaper-direct-v1' }
 
+const supportedSourcingPolicyVersions = new Set<string>([sourcingPolicyVersion, ...legacySourcingPolicyVersions])
+
 /** @param domain Profile records. @param run Direct-crop root or continuation. @param readRun Authorized nested reader; omission uses existing profile lookup. @returns Whether the current, root or predecessor spec requires sourcing review. */
 export function requiresSourcingReview(domain: CuratorDomain, run: RunRecord, readRun?: (runId: string) => RunRecord): boolean {
   if (!isDirectCropRun(run)) return false
@@ -69,7 +71,7 @@ export function requiresSourcingReview(domain: CuratorDomain, run: RunRecord, re
     const spec = specOf(current)
     const policy = spec.fixed.sourcingPolicy
     if (policy !== undefined) {
-      if (policy !== sourcingPolicyVersion) throw new CuratorError('capability-unavailable', 'sourcing-policy', 'This batch requires an unavailable sourcing policy.')
+      if (!supportedSourcingPolicyVersions.has(String(policy))) throw new CuratorError('capability-unavailable', 'sourcing-policy', 'This batch requires an unavailable sourcing policy.')
       return true
     }
     visited.add(current.id)
@@ -79,7 +81,7 @@ export function requiresSourcingReview(domain: CuratorDomain, run: RunRecord, re
   if (!root || visited.has(root.id)) return false
   const policy = specOf(root).fixed.sourcingPolicy
   if (policy === undefined) return false
-  if (policy !== sourcingPolicyVersion) throw new CuratorError('capability-unavailable', 'sourcing-policy', 'This batch requires an unavailable sourcing policy.')
+  if (!supportedSourcingPolicyVersions.has(String(policy))) throw new CuratorError('capability-unavailable', 'sourcing-policy', 'This batch requires an unavailable sourcing policy.')
   return true
 }
 

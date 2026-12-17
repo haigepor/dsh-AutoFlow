@@ -379,7 +379,7 @@ test('sourcing review prompt flags top-cropped and heavily side-severed close-up
   assert.match(sourcingPrompts['sourcing-review'], /both shoulders and upper torso heavily severed.*narrow outer shoulder or sleeve edges/i)
   const permitted = { decision: 'pass' as const, evidence: 'Visible clothing complies.' }
   assert.equal(sourcingStatus({
-    policy: { R1: permitted, R2: permitted, R3: permitted, R4: permitted },
+    policy: { R1: permitted, R2: permitted, R3: permitted, R4: permitted, R5: permitted },
     style: permitted,
     adaptation: { potential: 'unsuitable', hint: '右侧男子头顶直接被原图上边缘裁切，既无法补造头顶也无法避开时钟区。' },
   }), 'style-rejected')

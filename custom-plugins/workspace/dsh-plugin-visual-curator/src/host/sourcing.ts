@@ -19,7 +19,7 @@ import { galleryPreviewPath, galleryMediaUrlSchema, type GalleryPhoto, type Gall
 import type { SourcingDirectCropStart } from '../shared/direct-crop.ts'
 import { CuratorError } from '../shared/errors.ts'
 import type { CuratorRecord, DomainActor, ImageVersion, ImageVersionId, Json } from '../shared/model.ts'
-import { isBuiltinSourcingSkill, sourcingCandidateSchema, sourcingCriteriaSchema, sourcingHandoffSchema, sourcingModeSchema, sourcingOrientationSchema, sourcingSearchModeSchema, sourcingPolicyVersion, sourcingReviewOutputSchema, sourcingReviewSchema, sourcingRuleIds, sourcingRunSchema, sourcingSampleGradeSchema, sourcingSampleSchema, sourcingSkillSchema, sourcingStatus, type sourcingOperations, type SourcingAdaptation, type SourcingCriteria, type SourcingHandoff, type SourcingReview, type SourcingRun, type SourcingOrientation, type SourcingRetrievalSource, type SourcingSampleGrade, type SourcingStage, type SourcingVisionOperation } from '../shared/sourcing.ts'
+import { buildBlockedCoupleMetadataReview, isBuiltinSourcingSkill, matchBlockedCoupleMetadata, sourcingCandidateSchema, sourcingCriteriaSchema, sourcingHandoffSchema, sourcingModeSchema, sourcingOrientationSchema, sourcingSearchModeSchema, sourcingPolicyVersion, sourcingReviewOutputSchema, sourcingReviewSchema, sourcingRuleIds, sourcingRunSchema, sourcingSampleGradeSchema, sourcingSampleSchema, sourcingSkillSchema, sourcingStatus, type sourcingOperations, type SourcingAdaptation, type SourcingCriteria, type SourcingHandoff, type SourcingReview, type SourcingRun, type SourcingOrientation, type SourcingRetrievalSource, type SourcingSampleGrade, type SourcingStage, type SourcingVisionOperation } from '../shared/sourcing.ts'
 import { sourcingExecutionStreamInputSchema } from '../shared/sourcing-execution.ts'
 import { sourcingHistoryClearInputSchema, sourcingHistoryEntryIdSchema, sourcingHistoryListInputSchema, sourcingHistoryRemoveInputSchema, type SourcingHistoryEntry } from '../shared/sourcing.ts'
 import { settingsSchema, type CuratorConfig } from './config.ts'
@@ -225,6 +225,7 @@ function cropIntakeLost(run: Run): boolean { return run.candidates.some(candidat
 type SourcingOperation = typeof sourcingOperations[number]
 type Skill = z.infer<typeof sourcingSkillSchema>
 type SourcingDeps = {
+  settled?(id: string, outcome: 'completed' | 'error' | 'partial' | 'source-exhausted' | 'budget-exhausted', completed: number, failed: number): void
   domain: CuratorDomain; files: AssetFiles; config(): CuratorConfig
   builtinSamples?: BuiltinSourcingSampleStore
   vision(config: CuratorConfig): Promise<StructuredVisionProvider>
@@ -341,6 +342,14 @@ function isRetryableGalleryDownload(failure: unknown): boolean {
 /** @param failure Host/media rejection. @returns Whether the private media storage byte limit was reached. */
 function isStorageLimitError(failure: unknown): boolean {
   return failure instanceof MediaError && failure.code === 'budget-exhausted' && failure.stage === 'media'
+}
+
+function searchableCandidateMetadata(candidate: Pick<Candidate, 'name'>, photo?: Pick<GalleryPhoto, 'title' | 'pageUrl'>): string {
+  if (!photo) return candidate.name
+  let slug = ''
+  try { slug = decodeURIComponent(new URL(photo.pageUrl).pathname) }
+  catch (urlError) { void urlError /* Malformed URLs still fall back to title screening. */ }
+  return `${photo.title}\n${slug}`
 }
 
 /** @param ms Backoff delay in milliseconds. @param signal Caller cancellation. */
@@ -521,7 +530,10 @@ export class SourcingTasks {
       ...(candidate.reviewStage ? { reviewStage: candidate.reviewStage } : {}), ...(candidate.styleAccepted ? { styleAccepted: true } : {}),
       ...(candidate.cropStage ? { cropStage: candidate.cropStage } : {}), ...(candidate.cropIssue ? { cropIssue: candidate.cropIssue } : {}),
       ...(candidate.issue ? { issue: candidate.issue } : {}), ...(candidate.photographer ? { photographer: candidate.photographer } : {}),
-      ...(review ? { review: { policy: Object.fromEntries(sourcingRuleIds.map(rule => [rule, { decision: review.policy[rule].decision, evidence: review.policy[rule].evidence }])),
+      ...(review ? { review: { policy: Object.fromEntries(sourcingRuleIds.flatMap(rule => {
+        const observation = review.policy[rule]
+        return observation ? [[rule, { decision: observation.decision, evidence: observation.evidence }]] : []
+      })),
         style: { decision: review.style.decision, evidence: review.style.evidence },
         ...(review.adaptation ? { adaptation: { potential: review.adaptation.potential, hint: review.adaptation.hint } } : {}) } } : {}) }
   }
@@ -1754,8 +1766,22 @@ export class SourcingTasks {
               if (imported) run.reservedBytes -= imported.releaseBytes
               await this.save(runPrefix + run.id, run)
             })
-            const candidateRefs = await this.candidateReviewReferences(run.skill, config, actor, signal, references, candidate.seedSampleId, seedRefCache)
-            const review = await this.review(vision, config, saved.image, stage, run.skill.criteria, signal, candidateRefs, photo ? effort : undefined, claimVision, { run, candidate, actor })
+            const blockedMetadata = matchBlockedCoupleMetadata(searchableCandidateMetadata(candidate, photo))
+            const review = blockedMetadata
+              ? buildBlockedCoupleMetadataReview(blockedMetadata)
+              : await this.review(
+                  vision,
+                  config,
+                  saved.image,
+                  stage,
+                  run.skill.criteria,
+                  signal,
+                  await this.candidateReviewReferences(run.skill, config, actor, signal, references, candidate.seedSampleId, seedRefCache),
+                  photo ? effort : undefined,
+                  claimVision,
+                  { run, candidate, actor },
+                )
+            if (blockedMetadata && stage !== 'preview') await this.save(this.reviewKey(stage, saved.image), review)
             await serialize(async () => {
               signal.throwIfAborted()
               candidate.review = review
@@ -1821,6 +1847,16 @@ export class SourcingTasks {
     }
     await this.save(runPrefix + run.id, run)
     this.executions.releaseRun(run.id)
+    if (status !== 'stopped' && !this.lifetime.signal.aborted && (!run.autoCropRunId || status === 'error')) {
+      const completed = confirmedPassedCount(run)
+      const failed = run.candidates.filter(item => item.status === 'error').length
+      let outcome: 'completed' | 'error' | 'partial' | 'source-exhausted' | 'budget-exhausted' = 'completed'
+      if (status === 'error') outcome = 'error'
+      else if (run.issue === 'budget-exhausted') outcome = 'budget-exhausted'
+      else if (failed || run.autoCropIssue) outcome = 'partial'
+      else if (run.targetPassedCount && completed < run.targetPassedCount) outcome = run.hasMore ? 'partial' : 'source-exhausted'
+      this.deps.settled?.(run.id, outcome, completed, failed)
+    }
     if (run.autoCropRunId) await this.deps.cropStreamingClose?.(run.autoCropRunId).catch((error: unknown) => { void error /* The batch worker also closes intake when its sourcing run is unreachable. */ })
   }
 
@@ -2191,7 +2227,7 @@ export class SourcingTasks {
     if (stage !== 'preview') {
       const key = this.reviewKey(stage, image), prior = this.deps.domain.repository.manifest(key)
       const previous = prior ? sourcingReviewSchema.parse(prior.state) : undefined
-      if (previous && sourcingRuleIds.some(rule => previous.policy[rule].decision === 'fail')) return { ...review, policy: previous.policy }
+      if (previous && sourcingRuleIds.some(rule => previous.policy[rule]?.decision === 'fail')) return { ...review, policy: previous.policy }
       await this.save(key, review)
     }
     return review
@@ -2205,7 +2241,7 @@ export class SourcingTasks {
     this.deps.domain.authorizedImage(image.id, actor)
     const key = this.reviewKey(stage, image), prior = this.deps.domain.repository.manifest(key)
     if (stage === 'original' || prior) {
-      if (!prior || sourcingRuleIds.some(rule => sourcingReviewSchema.parse(prior.state).policy[rule].decision !== 'pass')) throw conflict('The exact image has not passed the sourcing admission rules.')
+      if (!prior || sourcingRuleIds.some(rule => sourcingReviewSchema.parse(prior.state).policy[rule]?.decision !== 'pass')) throw conflict('The exact image has not passed the sourcing admission rules.')
       return
     }
     const existing = this.reviews.get(key)
@@ -2214,7 +2250,7 @@ export class SourcingTasks {
       const config = this.deps.config()
       const vision = await this.deps.vision(config)
       const review = await this.review(vision, config, image, 'final', undefined, AbortSignal.any([signal, this.lifetime.signal]))
-      if (sourcingRuleIds.some(rule => review.policy[rule].decision !== 'pass')) throw conflict('The exact final file has not passed the sourcing admission rules.')
+      if (sourcingRuleIds.some(rule => review.policy[rule]?.decision !== 'pass')) throw conflict('The exact final file has not passed the sourcing admission rules.')
     })()
     this.reviews.set(key, work)
     try { await work } finally { this.reviews.delete(key) }

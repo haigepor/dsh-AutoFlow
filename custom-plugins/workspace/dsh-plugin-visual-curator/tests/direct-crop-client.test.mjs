@@ -1200,7 +1200,7 @@ test('sourcing status and potential filters intersect, update counts and preserv
     ['portrait', 'passed', 'ready'], ['horizontal', 'passed', 'crop-outpaint'], ['historical', 'passed'],
     ['attire', 'blocked', 'crop-outpaint'], ['truncated', 'style-rejected', 'unsuitable'],
   ].map(([id, status, potential]) => ({ id, name: id, status, reviewStage: 'original', review: {
-    policy: { R1: status === 'blocked' ? { ...pass, decision: 'fail' } : pass, R2: pass, R3: pass, R4: pass }, style: pass,
+    policy: { R1: status === 'blocked' ? { ...pass, decision: 'fail' } : pass, R2: pass, R3: pass, R4: pass, R5: pass }, style: pass,
     ...(potential && { adaptation: { potential, hint: `Guidance for ${id}.` } }),
   } }))
   const run = { id: 'fixture', skill: documentarySkill, query: 'portrait', mode: 'local', createdAt: '2026-01-01T00:00:00.000Z', status: 'complete', hasMore: false, candidates }
@@ -1811,7 +1811,7 @@ test('sourcing policy separates rules, review stages and outcomes', async t => {
   const Policy = capsule.exports.createSourcingPolicy(React, controls)
   await act(async () => rendered.render(React.createElement(Policy, { t: key => zh[key] })))
   assert(document.querySelector('.vc-policy-scope-bar'))
-  assert.equal(document.querySelectorAll('.vc-policy-rules-sheet > li').length, 4)
+  assert.equal(document.querySelectorAll('.vc-policy-rules-sheet > li').length, 5)
   assert.equal(document.querySelectorAll('.vc-policy-pipeline > li').length, 3)
   assert.equal(document.querySelectorAll('.vc-policy-outcome-card').length, 3)
 })

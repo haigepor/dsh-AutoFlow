@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-r5-admission-policy",
+  "category": "improvements",
+  "text": {
+    "en": "Visual Curator now enforces admission rule R5 across metadata screening and all three image review stages, blocking same-sex romantic couple depictions while preserving ordinary companionship, sports, and family scenes.",
+    "zh-CN": "视觉策展新增 R5 伴侣关系合规准入规则，在来源标题前置筛查与搜索预览、原图、导出三阶段画面核验中统一拦截同性伴侣亲密题材，同时正常放行普通同伴、运动与亲子画面。"
+  }
+}

@@ -127,7 +127,7 @@ function attributionUrl(value: string | undefined) {
 
 function canAcceptStyle(candidate: SourcingCandidate) {
   const review = candidate.review
-  return candidate.status === 'needs-review' && review?.style.decision === 'unclear' && sourcingRuleIds.every(rule => review.policy[rule].decision === 'pass')
+  return candidate.status === 'needs-review' && review?.style.decision === 'unclear' && sourcingRuleIds.every(rule => (review.policy[rule]?.decision ?? 'pass') === 'pass')
 }
 
 function canAcceptClarity(candidate: SourcingCandidate) {
@@ -136,7 +136,7 @@ function canAcceptClarity(candidate: SourcingCandidate) {
     && review !== undefined
     && review.adaptation?.potential !== 'unsuitable'
     && (review.style.decision === 'pass' || (review.style.decision === 'unclear' && candidate.styleAccepted === true))
-    && sourcingRuleIds.every(rule => review.policy[rule].decision === 'pass')
+    && sourcingRuleIds.every(rule => (review.policy[rule]?.decision ?? 'pass') === 'pass')
 }
 
 /** @param React Shared React runtime. @param ui Shared controls. @param loadPreview Profile-owned preview leases. @returns Sourcing pages. */
@@ -493,8 +493,8 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
     </aside>
   }
 
-  function SourcingWorkspace({ view, actions, refreshKey, t, onEditSkills, onSearch, onHandoff, onOpenStorageSettings, renderFactorySlot }: {
-    view: 'search' | 'skills' | 'hidden'; actions: WorkbenchActions; refreshKey: number; t: WorkbenchText;
+  function SourcingWorkspace({ searchFocus, view, actions, refreshKey, t, onEditSkills, onSearch, onHandoff, onOpenStorageSettings, renderFactorySlot }: {
+    searchFocus?: { target: string }; view: 'search' | 'skills' | 'hidden'; actions: WorkbenchActions; refreshKey: number; t: WorkbenchText;
     onEditSkills(): void; onSearch(): void; onHandoff(runId: string): void; onOpenStorageSettings?(): void
   } & Partial<PropsRenderFactories>) {
     const invoke = actions.directCrop
@@ -689,6 +689,13 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
         if (readController.current === controller) readController.current = null
       }
     }
+
+    React.useEffect(() => {
+      if (!searchFocus) return
+      const id = sourcingRunSchema.shape.id.parse(searchFocus.target)
+      selectRun(id)
+      void readRun(id)
+    }, [searchFocus])
 
     function handleSelectRun(target: SourcingRun) {
       selectRun(target.id)

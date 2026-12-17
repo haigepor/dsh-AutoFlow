@@ -35,7 +35,7 @@ class LocalVision extends StructuredVisionProvider {
   async invoke(input, operation) {
     assert.equal(operation, 'sourcing-review'); this.calls.push(input)
     const pass = { decision: 'pass', evidence: 'The exact original pixels satisfy the rule.' }
-    return { policy: { R1: pass, R2: pass, R3: pass, R4: pass }, style: pass, adaptation: { potential: 'ready', hint: 'Keep the original framing.' } }
+    return { policy: { R1: pass, R2: pass, R3: pass, R4: pass, R5: pass }, style: pass, adaptation: { potential: 'ready', hint: 'Keep the original framing.' } }
   }
 }
 

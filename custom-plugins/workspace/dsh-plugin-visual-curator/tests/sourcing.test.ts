@@ -40,7 +40,7 @@ import { sourcingExecutionListSchema, sourcingExecutionReadSchema, sourcingExecu
 import { sourcingHistoryClearInputSchema, sourcingHistoryClearSchema, sourcingHistoryListSchema } from '../src/shared/sourcing.ts'
 import type { DomainActor, Json } from '../src/shared/model.ts'
 import {
-  documentarySkill, sourcingHandoffSchema, sourcingPolicyVersion, sourcingReviewOutputSchema, sourcingReviewSchema,
+  documentarySkill, matchBlockedCoupleMetadata, sourcingHandoffSchema, sourcingPolicyVersion, sourcingReviewOutputSchema, sourcingReviewSchema,
   sourcingRuleIds, sourcingRunSchema, sourcingSkillSchema, sourcingStatus,
   type SourcingAdaptation, type SourcingReview, type SourcingRun, type SourcingSkill,
 } from '../src/shared/sourcing.ts'
@@ -59,7 +59,7 @@ const ready = { potential: 'ready', hint: 'Keep the vertical frame and open cloc
 const cropOutpaint = { potential: 'crop-outpaint', hint: 'Trim the empty left edge and extend the sky above the subject.' } as const
 const unsuitable = { potential: 'unsuitable', hint: 'The original cuts through the subject; extending the frame would invent details.' } as const
 const legacy = { policy: { R1: permitted, R2: permitted, R3: permitted, R4: permitted }, style: permitted }
-const pass = { ...legacy, adaptation: ready } satisfies SourcingReview
+const pass = { policy: { R1: permitted, R2: permitted, R3: permitted, R4: permitted, R5: permitted }, style: permitted, adaptation: ready } satisfies SourcingReview
 const blocked = { ...pass, policy: { ...pass.policy, R1: violation } } satisfies SourcingReview
 const conflict = { code: 'constraint-conflict' }
 
@@ -1133,7 +1133,7 @@ for (const budget of [1, 3]) test(`output repair stops at the ${budget === 1 ? '
 })
 
 test('sourcing review recovers unambiguous unclosed-policy JSON without burning an extra retry while preserving policy blocks', async t => {
-  const nestedJson = '{"policy":{"R1":{"decision":"pass","evidence":"幼童豁免。"},"R2":{"decision":"pass","evidence":"幼童豁免。"},"R3":{"decision":"pass","evidence":"幼童豁免。"},"R4":{"decision":"pass","evidence":"幼童豁免。"},"style":{"decision":"pass","evidence":"温暖自然人像。"},"adaptation":{"potential":"crop-outpaint","hint":"上方留白放时钟。"}}'
+  const nestedJson = '{"policy":{"R1":{"decision":"pass","evidence":"幼童豁免。"},"R2":{"decision":"pass","evidence":"幼童豁免。"},"R3":{"decision":"pass","evidence":"幼童豁免。"},"R4":{"decision":"pass","evidence":"幼童豁免。"},"R5":{"decision":"pass","evidence":"非同性伴侣题材。"},"style":{"decision":"pass","evidence":"温暖自然人像。"},"adaptation":{"potential":"crop-outpaint","hint":"上方留白放时钟。"}}'
   const recovered = sourcingReviewOutputSchema.parse(recoverSourcingReviewOutput(nestedJson))
   assert.equal(recovered.style.decision, 'pass')
   assert.equal(recovered.adaptation.potential, 'crop-outpaint')
@@ -4003,4 +4003,78 @@ test('tiny distant subjects are rejected as unsuitable at preview stage before o
   assert.match(candidate.review?.adaptation?.hint ?? '', /占比过小/)
   assert.equal(originalDownloads, 0)
   assert.equal(f.streamingStarts.length, 0)
+})
+
+test('R5 metadata matcher intercepts explicit same-sex couple labels while preserving ordinary companionship and sports titles', () => {
+  for (const blockedTitle of [
+    'A gay couple holding hands walking in a park',
+    'Lesbian couple portrait in autumn light',
+    'Two men holding hands on a city street',
+    'Two women kissing at sunset',
+    'same-sex couple wedding photography',
+    'https://unsplash.com/photos/a-gay-couple-holding-hands-1234',
+    '公园里的男同性恋伴侣牵手散步',
+    '女同性恋情侣合影',
+  ]) {
+    assert.ok(matchBlockedCoupleMetadata(blockedTitle), `Expected R5 metadata match for: ${blockedTitle}`)
+  }
+  for (const allowedTitle of [
+    'two people walking down a forest path',
+    'Two men playing basketball on outdoor court',
+    'Two women smiling drinking coffee at cafe',
+    'A mother and daughter holding hands in park',
+    'Gaylord Hotel lobby architecture',
+    'florist barista artisan working shop',
+  ]) {
+    assert.equal(matchBlockedCoupleMetadata(allowedTitle), undefined, `Did not expect R5 metadata match for: ${allowedTitle}`)
+  }
+})
+
+test('R5 hard-blocks matching online titles without vision calls and enforces pixel R5 rejections across handoff', async t => {
+  const bytes = await image(120, 180, '#2a4d3c')
+  const session = isolatedSession()
+  const items = [
+    { ...galleryPhoto('gay-couple-photo'), title: 'A gay couple holding hands walking down a path' },
+    { ...galleryPhoto('neutral-couple-photo'), title: 'two people walking down a path' },
+  ]
+  t.mock.method(session.api, 'photos', async () => ({ items, nextCursor: null }))
+  t.mock.method(session.media, 'request', async () => ({ status: 200, bytes, headers: { 'content-type': 'image/png' } }))
+  const f = await fixture(t, {
+    unsplash: session,
+    reply: () => ({
+      ...pass,
+      policy: {
+        ...pass.policy,
+        R5: { decision: 'fail', evidence: '画面呈现两名成年男性牵手亲密同行，不符合 R5 准入规则。' },
+      },
+    }),
+  })
+  const id = randomUUID()
+  await f.dispatch('sourcing-run-start', {
+    operationId: id,
+    skillId: documentarySkill.id,
+    query: 'park walk',
+    mode: 'unsplash-api',
+    searchMode: 'keyword',
+  })
+  const settledRun = await f.settled(id)
+  const metadataBlocked = settledRun.candidates.find(candidate => candidate.name.includes('gay couple'))
+  const pixelBlocked = settledRun.candidates.find(candidate => candidate.name === 'two people walking down a path')
+  assert.ok(metadataBlocked)
+  assert.ok(pixelBlocked)
+  assert.equal(metadataBlocked.status, 'blocked')
+  assert.equal(metadataBlocked.review?.policy.R5?.decision, 'fail')
+  assert.match(metadataBlocked.review?.policy.R5?.evidence ?? '', /gay/i)
+  assert.equal(pixelBlocked.status, 'blocked')
+  assert.equal(pixelBlocked.review?.policy.R5?.decision, 'fail')
+  // Only the neutrally titled image needed vision screening; the explicitly titled one was intercepted before calling vision.
+  assert.equal(f.vision.calls.length, 1)
+  await assert.rejects(
+    f.dispatch('sourcing-handoff-crop', { id, operationId: randomUUID(), name: 'Blocked batch', candidateIds: [metadataBlocked.id] }),
+    conflict,
+  )
+  await assert.rejects(
+    f.dispatch('sourcing-handoff-crop', { id, operationId: randomUUID(), name: 'Blocked pixel batch', candidateIds: [pixelBlocked.id] }),
+    conflict,
+  )
 })
