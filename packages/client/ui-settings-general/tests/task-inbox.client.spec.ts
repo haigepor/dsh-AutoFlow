@@ -9,20 +9,23 @@ import {
   synthesizeTaskSoundPcm,
 } from '../src/client/task-sound.ts'
 
-it('defaults to a numeric badge with background sound and restores legacy or explicit device choices', () => {
+it('defaults to desktop banners enabled with taskbar badge off and background sound, and restores saved choices', () => {
   const state = restore(null)
   expect(state.prefs).toMatchObject({
-    badge: 'number',
-    banners: false,
+    badge: 'off',
+    banners: true,
     sound: true,
     soundTiming: 'background',
     sounds: { attention: 'glass', completed: 'pop', error: 'basso', update: 'tink' },
   })
   const changed = {
     prefs: { ...state.prefs, badge: 'dot' as const, banners: true, soundTiming: 'always' as const, sounds: { ...state.prefs.sounds, completed: 'chime' as const } },
-    entries: [],
+    entries: [{ id: randomUUID(), source: 'curator' as const, target: 'stale-run', time: 1, unread: true, operation: 'search', outcome: 'completed' }],
   }
-  expect(restore(JSON.stringify(changed))).toEqual(changed)
+  const restored = restore(JSON.stringify(changed))
+  expect(restored.prefs).toEqual(changed.prefs)
+  // Desktop restart safeguard: restored historical entries never keep stale unread badges.
+  expect(restored.entries.map(item => item.unread)).toEqual([false])
   // Legacy saved state without sound fields restores cleanly with default sound settings.
   const legacy = { prefs: { banners: true, private: false, badge: 'number', enabled: state.prefs.enabled }, entries: [] }
   expect(restore(JSON.stringify(legacy)).prefs).toMatchObject({

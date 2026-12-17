@@ -1,256 +1,202 @@
-/** Anti-aliased Windows taskbar overlay and tray badge renderer using 4x4 supersampled vector primitives. */
+/**
+ * Multi-DPI Windows taskbar overlay badge renderer (PNG + BGRA tray dot).
+ * Renders a crisp macOS/Windows-style red disc (#FF3B30) with pure white
+ * anti-aliased SDF centerline numerals, matching Kettu's badge-image approach.
+ */
+import { deflateSync } from 'node:zlib'
 
-type SegmentPrimitive = readonly ['seg', number, number, number, number]
-type ArcPrimitive = readonly ['arc', number, number, number, number, number, number]
-type GlyphPrimitive = SegmentPrimitive | ArcPrimitive
+type Point = readonly [number, number]
+type Stroke = readonly Point[]
 
-const PI = Math.PI
-const TAU = PI * 2
+/** Standard notification red matching macOS Dock & Kettu's Windows badge. */
+const DISC_RGB = [0xff, 0x3b, 0x30] as const
+const INK_RGB = [0xff, 0xff, 0xff] as const
+const GLYPH_WIDTH = 0.6
 
-/** Normalized [0..1] x [0..1] geometric vector strokes for crisp anti-aliased numerals at any scale. */
-const VECTOR_GLYPHS: Record<string, readonly GlyphPrimitive[]> = {
-  '0': [
-    ['arc', 0.5, 0.32, 0.3, 0.24, PI, TAU],
-    ['arc', 0.5, 0.68, 0.3, 0.24, 0, PI],
-    ['seg', 0.2, 0.32, 0.2, 0.68],
-    ['seg', 0.8, 0.32, 0.8, 0.68],
-  ],
-  '1': [
-    ['seg', 0.52, 0.14, 0.52, 0.86],
-    ['seg', 0.27, 0.3, 0.52, 0.14],
-    ['seg', 0.27, 0.86, 0.77, 0.86],
-  ],
-  '2': [
-    ['arc', 0.5, 0.34, 0.29, 0.22, -PI * 0.92, PI * 0.18],
-    ['seg', 0.76, 0.44, 0.21, 0.86],
-    ['seg', 0.21, 0.86, 0.8, 0.86],
-  ],
-  '3': [
-    ['arc', 0.48, 0.31, 0.29, 0.19, -PI * 0.88, PI * 0.48],
-    ['arc', 0.48, 0.68, 0.31, 0.21, -PI * 0.48, PI * 0.88],
-  ],
-  '4': [
-    ['seg', 0.65, 0.14, 0.18, 0.64],
-    ['seg', 0.18, 0.64, 0.83, 0.64],
-    ['seg', 0.65, 0.14, 0.65, 0.86],
-  ],
-  '5': [
-    ['seg', 0.76, 0.15, 0.26, 0.15],
-    ['seg', 0.26, 0.15, 0.23, 0.48],
-    ['arc', 0.49, 0.66, 0.3, 0.22, -PI * 0.68, PI * 0.86],
-  ],
-  '6': [
-    ['arc', 0.54, 0.36, 0.3, 0.24, PI * 0.96, PI * 1.78],
-    ['seg', 0.24, 0.36, 0.24, 0.65],
-    ['arc', 0.51, 0.65, 0.27, 0.22, 0, TAU],
-  ],
-  '7': [
-    ['seg', 0.2, 0.15, 0.8, 0.15],
-    ['seg', 0.8, 0.15, 0.4, 0.86],
-  ],
-  '8': [
-    ['arc', 0.5, 0.31, 0.26, 0.19, 0, TAU],
-    ['arc', 0.5, 0.67, 0.29, 0.21, 0, TAU],
-  ],
-  '9': [
-    ['arc', 0.49, 0.35, 0.27, 0.22, 0, TAU],
-    ['seg', 0.76, 0.35, 0.76, 0.64],
-    ['arc', 0.46, 0.64, 0.3, 0.24, -PI * 0.04, PI * 0.78],
-  ],
-  '+': [
-    ['seg', 0.5, 0.26, 0.5, 0.74],
-    ['seg', 0.22, 0.5, 0.78, 0.5],
-  ],
+function arc(cx: number, cy: number, rx: number, ry: number, from: number, to: number): Point[] {
+  const steps = Math.max(4, Math.ceil(Math.abs(to - from) / 15))
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const angle = ((from + ((to - from) * i) / steps) * Math.PI) / 180
+    return [cx + rx * Math.cos(angle), cy + ry * Math.sin(angle)] as const
+  })
 }
 
-const SUPERSAMPLE = 4
-const SUBPIXEL_SAMPLES = SUPERSAMPLE * SUPERSAMPLE
+const GLYPHS: Readonly<Record<string, readonly Stroke[]>> = {
+  '0': [arc(0.3, 0.5, 0.22, 0.4, 0, 360)],
+  '1': [[[0.14, 0.22], [0.34, 0.1], [0.34, 0.9]]],
+  '2': [[...arc(0.3, 0.32, 0.22, 0.22, 200, 400), [0.08, 0.9], [0.52, 0.9]]],
+  '3': [arc(0.28, 0.29, 0.2, 0.19, 210, 450), arc(0.28, 0.69, 0.23, 0.21, 270, 510)],
+  '4': [[[0.42, 0.9], [0.42, 0.1], [0.06, 0.66], [0.56, 0.66]]],
+  '5': [[[0.5, 0.1], [0.14, 0.1], [0.12, 0.46], ...arc(0.3, 0.64, 0.22, 0.26, 235, 515)]],
+  '6': [arc(0.3, 0.66, 0.22, 0.24, 0, 360), arc(0.5, 0.62, 0.42, 0.52, 180, 260)],
+  '7': [[[0.06, 0.1], [0.54, 0.1], [0.22, 0.9]]],
+  '8': [arc(0.3, 0.29, 0.19, 0.19, 0, 360), arc(0.3, 0.69, 0.23, 0.21, 0, 360)],
+  '9': [arc(0.3, 0.34, 0.22, 0.24, 0, 360), arc(0.1, 0.38, 0.42, 0.52, 0, 80)],
+  '+': [
+    [[0.3, 0.27], [0.3, 0.73]],
+    [[0.07, 0.5], [0.53, 0.5]],
+  ],
+}
 
 function clamp01(value: number): number {
-  return value <= 0 ? 0 : value >= 1 ? 1 : value
+  return Math.max(0, Math.min(1, value))
 }
 
-function segmentDistance(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
-  const dx = x2 - x1
-  const dy = y2 - y1
-  const lenSq = dx * dx + dy * dy
-  if (lenSq <= 1e-8) return Math.hypot(px - x1, py - y1)
-  const t = clamp01(((px - x1) * dx + (py - y1) * dy) / lenSq)
-  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
-}
-
-function normalizeAngleDelta(angle: number, start: number): number {
-  let delta = (angle - start) % TAU
-  if (delta < 0) delta += TAU
-  return delta
-}
-
-function arcDistance(
-  px: number,
-  py: number,
-  cx: number,
-  cy: number,
-  rx: number,
-  ry: number,
-  start: number,
-  end: number,
-): number {
-  const span = end - start
-  const nx = (px - cx) / rx
-  const ny = (py - cy) / ry
-  const theta = Math.atan2(ny, nx)
-  const delta = span >= TAU - 1e-4 ? 0 : normalizeAngleDelta(theta, start)
-  let closestAngle = theta
-  if (span < TAU - 1e-4 && delta > span) {
-    const distToEnd = delta - span
-    const distToStart = TAU - delta
-    closestAngle = distToEnd < distToStart ? end : start
-  }
-  const qx = cx + Math.cos(closestAngle) * rx
-  const qy = cy + Math.sin(closestAngle) * ry
-  return Math.hypot(px - qx, py - qy)
-}
-
-interface PlacedGlyph {
-  readonly primitives: readonly GlyphPrimitive[]
-  readonly x: number
-  readonly y: number
-  readonly width: number
-  readonly height: number
-  readonly halfStroke: number
-}
-
-function layoutGlyphs(label: string, size: number): readonly PlacedGlyph[] {
-  if (!label) return []
-  const chars = Array.from(label)
-  const count = chars.length
-  const glyphHeight = count === 1 ? size * 0.56 : count === 2 ? size * 0.46 : size * 0.36
-  const glyphWidth = count === 1 ? size * 0.38 : count === 2 ? size * 0.3 : size * 0.22
-  const gap = count === 1 ? 0 : count === 2 ? size * 0.04 : size * 0.025
-  const strokeRatio = count === 1 ? 0.165 : count === 2 ? 0.175 : 0.185
-  const totalWidth = count * glyphWidth + (count - 1) * gap
-  const startX = (size - totalWidth) / 2
-  const startY = (size - glyphHeight) / 2
-  const placed: PlacedGlyph[] = []
-  for (let i = 0; i < count; i++) {
-    const ch = chars[i]
-    const primitives = ch === undefined ? undefined : VECTOR_GLYPHS[ch]
-    if (!primitives) continue
-    placed.push({
-      primitives,
-      x: startX + i * (glyphWidth + gap),
-      y: startY,
-      width: glyphWidth,
-      height: glyphHeight,
-      halfStroke: (glyphHeight * strokeRatio) / 2,
-    })
-  }
-  return placed
-}
-
-function insideGlyph(px: number, py: number, placed: readonly PlacedGlyph[]): boolean {
-  for (const glyph of placed) {
-    if (
-      px < glyph.x - glyph.halfStroke
-      || px > glyph.x + glyph.width + glyph.halfStroke
-      || py < glyph.y - glyph.halfStroke
-      || py > glyph.y + glyph.height + glyph.halfStroke
-    ) continue
-    const ux = (px - glyph.x) / glyph.width
-    const uy = (py - glyph.y) / glyph.height
-    const scaleX = glyph.width
-    const scaleY = glyph.height
-    for (const primitive of glyph.primitives) {
-      let dist: number
-      if (primitive[0] === 'seg') {
-        dist = segmentDistance(
-          ux * scaleX,
-          uy * scaleY,
-          primitive[1] * scaleX,
-          primitive[2] * scaleY,
-          primitive[3] * scaleX,
-          primitive[4] * scaleY,
-        )
-      } else {
-        dist = arcDistance(
-          ux * scaleX,
-          uy * scaleY,
-          primitive[1] * scaleX,
-          primitive[2] * scaleY,
-          primitive[3] * scaleX,
-          primitive[4] * scaleY,
-          primitive[5],
-          primitive[6],
-        )
-      }
-      if (dist <= glyph.halfStroke) return true
-    }
-  }
-  return false
+function distanceToSegment(px: number, py: number, a: Point, b: Point): number {
+  const dx = b[0] - a[0]
+  const dy = b[1] - a[1]
+  const lengthSquared = dx * dx + dy * dy
+  const t = lengthSquared === 0
+    ? 0
+    : clamp01(((px - a[0]) * dx + (py - a[1]) * dy) / lengthSquared)
+  return Math.hypot(px - (a[0] + t * dx), py - (a[1] + t * dy))
 }
 
 /**
- * Render an anti-aliased Windows taskbar overlay or tray dot badge.
- * @param label - empty for a dot, or the capped decimal count (`1`–`99`, `99+`).
- * @param tray - optional premultiplied BGRA copy of the existing Windows tray icon (`size * size * 4` bytes).
- * @param size - square bitmap dimension in pixels (`16` default for tray compatibility, `32` recommended for HiDPI taskbar overlays).
- * @returns a premultiplied BGRA bitmap of `size × size` pixels.
+ * Render straight (non-premultiplied) RGBA pixels of a `size` × `size` badge.
+ * Empty `label` renders a compact red dot; numeric labels render a red disc with crisp white digits.
+ * @param label - `""` for dot mode, `"1"`..`"99"`, or `"99+"`.
+ * @param size - square bitmap dimension in pixels.
+ * @returns straight RGBA pixel buffer (`size * size * 4` bytes).
  */
-export function taskBadge(label: string, tray?: Buffer, size = 16): Buffer {
-  const pixels = tray ?? Buffer.alloc(size * size * 4)
-  const center = tray ? size * 0.75 : size * 0.5
-  const outerRadius = label ? size * 0.48 : size * 0.26
-  const ringThickness = Math.max(0.85, size * 0.062)
-  const innerRadius = outerRadius - ringThickness
-  const placed = layoutGlyphs(label, size)
+export function renderBadgeRgba(label: string, size: number): Buffer {
+  const chars = Array.from(label)
+  const glyphHeightRatio = chars.length <= 1 ? 0.58 : chars.length === 2 ? 0.46 : 0.36
+  const glyphHeight = size * glyphHeightRatio
+  const glyphWidth = glyphHeight * GLYPH_WIDTH
+  const gap = glyphHeight * (chars.length >= 3 ? 0.02 : 0.04)
+  const textWidth = chars.length * glyphWidth + Math.max(0, chars.length - 1) * gap
+  const left = (size - textWidth) / 2
+  const top = (size - glyphHeight) / 2
+  const halfStroke = (glyphHeight * (chars.length >= 3 ? 0.16 : 0.18)) / 2
+  const segments: [Point, Point][] = []
+  chars.forEach((char, index) => {
+    const x0 = left + index * (glyphWidth + gap)
+    for (const stroke of GLYPHS[char] ?? []) {
+      const points = stroke.map(([x, y]) => [x0 + x * glyphHeight, top + y * glyphHeight] as const)
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1]
+        const b = points[i]
+        if (a && b) segments.push([a, b])
+      }
+    }
+  })
 
-  const bgChannel = 0x11
-  const fgChannel = 0xff
-
+  const pixels = Buffer.alloc(size * size * 4)
+  const center = size / 2
+  const radius = chars.length === 0 ? size * 0.36 : size / 2 - 0.25
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      // Fast reject pixels strictly outside the badge bounding radius.
-      const coarse = Math.hypot(x + 0.5 - center, y + 0.5 - center)
-      if (coarse > outerRadius + 1.2) continue
-
-      let outerHits = 0
-      let whiteHits = 0
-      for (let sy = 0; sy < SUPERSAMPLE; sy++) {
-        const py = y + (sy + 0.5) / SUPERSAMPLE
-        for (let sx = 0; sx < SUPERSAMPLE; sx++) {
-          const px = x + (sx + 0.5) / SUPERSAMPLE
-          const dist = Math.hypot(px - center, py - center)
-          if (dist > outerRadius) continue
-          outerHits++
-          if (dist > innerRadius || insideGlyph(px, py, placed)) whiteHits++
+      const px = x + 0.5
+      const py = y + 0.5
+      const disc = clamp01(radius - Math.hypot(px - center, py - center) + 0.5)
+      if (disc === 0) continue
+      let ink = 0
+      if (segments.length > 0) {
+        let nearest = Infinity
+        for (const [a, b] of segments) {
+          const d = distanceToSegment(px, py, a, b)
+          if (d < nearest) nearest = d
         }
+        ink = clamp01(halfStroke - nearest + 0.5)
       }
-      if (outerHits === 0) continue
-
-      const srcAlpha = outerHits / SUBPIXEL_SAMPLES
-      const whiteFrac = whiteHits / outerHits
-      const srcLum = bgChannel + (fgChannel - bgChannel) * whiteFrac
       const offset = (y * size + x) * 4
-
-      if (tray) {
-        const dstB = pixels[offset] ?? 0
-        const dstG = pixels[offset + 1] ?? 0
-        const dstR = pixels[offset + 2] ?? 0
-        const dstA = (pixels[offset + 3] ?? 0) / 255
-        const inv = 1 - srcAlpha
-        const outA = srcAlpha + dstA * inv
-        pixels[offset] = Math.round(srcLum * srcAlpha + dstB * inv)
-        pixels[offset + 1] = Math.round(srcLum * srcAlpha + dstG * inv)
-        pixels[offset + 2] = Math.round(srcLum * srcAlpha + dstR * inv)
-        pixels[offset + 3] = Math.round(outA * 255)
-      } else {
-        const premul = Math.round(srcLum * srcAlpha)
-        pixels[offset] = premul
-        pixels[offset + 1] = premul
-        pixels[offset + 2] = premul
-        pixels[offset + 3] = Math.round(srcAlpha * 255)
-      }
+      pixels[offset] = Math.round(DISC_RGB[0] + (INK_RGB[0] - DISC_RGB[0]) * ink)
+      pixels[offset + 1] = Math.round(DISC_RGB[1] + (INK_RGB[1] - DISC_RGB[1]) * ink)
+      pixels[offset + 2] = Math.round(DISC_RGB[2] + (INK_RGB[2] - DISC_RGB[2]) * ink)
+      pixels[offset + 3] = Math.round(disc * 255)
     }
   }
   return pixels
+}
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+  return c >>> 0
+})
+
+function crc32(data: Buffer): number {
+  let crc = 0xffffffff
+  for (const byte of data) crc = (CRC_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8)
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(data.length, 0)
+  const body = Buffer.concat([Buffer.from(type, 'ascii'), data])
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(crc32(body), 0)
+  return Buffer.concat([length, body, crc])
+}
+
+/**
+ * Encode a `size` × `size` badge as an 8-bit RGBA PNG buffer for `nativeImage.createFromBuffer`.
+ * @param label - `""` for dot mode, `"1"`..`"99"`, or `"99+"`.
+ * @param size - square icon dimension in pixels (e.g. 16, 24, 32, 48).
+ * @returns PNG bytes ready for Electron `nativeImage`.
+ */
+export function encodeBadgePng(label: string, size: number): Buffer {
+  const rgba = renderBadgeRgba(label, size)
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(size, 0)
+  header.writeUInt32BE(size, 4)
+  header[8] = 8
+  header[9] = 6
+  const stride = size * 4 + 1
+  const rows = Buffer.alloc(stride * size)
+  for (let y = 0; y < size; y++) {
+    rgba.copy(rows, y * stride + 1, y * size * 4, (y + 1) * size * 4)
+  }
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(rows)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
+/**
+ * Render a premultiplied BGRA bitmap for a standalone overlay or composite a crisp red
+ * attention dot onto an existing 16×16 BGRA tray icon buffer.
+ * @param label - `""` for dot mode, `"1"`..`"99"`, or `"99+"`.
+ * @param tray - optional 16×16 BGRA tray bitmap to decorate with a corner red dot.
+ * @param size - square pixel dimension for standalone rendering (defaults to 16).
+ * @returns premultiplied BGRA buffer suitable for `nativeImage.createFromBitmap`.
+ */
+export function taskBadge(label: string, tray?: Buffer, size = 16): Buffer {
+  if (tray) {
+    const out = Buffer.from(tray)
+    const cx = 12.2
+    const cy = 12.2
+    const r = 3.2
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const cov = clamp01(r - Math.hypot(x + 0.5 - cx, y + 0.5 - cy) + 0.5)
+        if (cov === 0) continue
+        const i = (y * 16 + x) * 4
+        const dstB = out[i] ?? 0
+        const dstG = out[i + 1] ?? 0
+        const dstR = out[i + 2] ?? 0
+        const dstA = (out[i + 3] ?? 0) / 255
+        const outA = cov + dstA * (1 - cov)
+        out[i] = Math.round(DISC_RGB[2] * cov + dstB * (1 - cov))
+        out[i + 1] = Math.round(DISC_RGB[1] * cov + dstG * (1 - cov))
+        out[i + 2] = Math.round(DISC_RGB[0] * cov + dstR * (1 - cov))
+        out[i + 3] = Math.round(outA * 255)
+      }
+    }
+    return out
+  }
+  const rgba = renderBadgeRgba(label, size)
+  const out = Buffer.alloc(size * size * 4)
+  for (let i = 0; i < rgba.length; i += 4) {
+    const a = (rgba[i + 3] ?? 0) / 255
+    out[i] = Math.round((rgba[i + 2] ?? 0) * a)
+    out[i + 1] = Math.round((rgba[i + 1] ?? 0) * a)
+    out[i + 2] = Math.round((rgba[i] ?? 0) * a)
+    out[i + 3] = rgba[i + 3] ?? 0
+  }
+  return out
 }

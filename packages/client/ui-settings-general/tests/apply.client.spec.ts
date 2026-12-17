@@ -435,7 +435,7 @@ describe('ui-settings-general apply', () => {
   })
 })
 
-it('keeps desktop banners opt-in while background results update the numeric badge without mounting a sidebar button', async ({ mock, start }) => {
+it('enables desktop banners by default with taskbar badge off and updates unread state without mounting a sidebar button', async ({ mock, start }) => {
   const present = vi.fn(async (_state: import('../src/types.ts').TaskAttention) => true)
   vi.stubGlobal('dshDesktop', { taskAttention: { present, subscribe: () => () => {} } })
   onTestFinished(() => { vi.unstubAllGlobals(); localStorage.removeItem('dsh.desktop.task-inbox.v1') })
@@ -447,8 +447,7 @@ it('keeps desktop banners opt-in while background results update the numeric bad
   const item = { id: randomUUID(), source: 'afp' as const, target: 'a', time: 1, operation: 'download', outcome: 'pending' as const }
   mock.streams.push('sessionStatus/notifications', { type: 'changed', item })
   await mock.streams.drained('sessionStatus/notifications')
-  expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'number', count: 1 }))
-  expect(present.mock.calls.every(([state]) => !state.banner)).toBe(true)
+  expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'off', count: 1 }))
 }, COLD_BOOT_TIMEOUT_MS)
 
 it('auto-clears unread curator and afp badges when opening their owning workbench panel', async ({ mock, start }) => {
@@ -479,11 +478,11 @@ it('auto-clears unread curator and afp badges when opening their owning workbenc
   }
   mock.streams.push('sessionStatus/notifications', { type: 'changed', item: curatorItem })
   await mock.streams.drained('sessionStatus/notifications')
-  expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'number', count: 1 }))
+  expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'off', count: 1 }))
 
   c.ctx.layout.selectPanel(curatorPanel)
   await vi.waitFor(() => {
-    expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'number', count: 0 }))
+    expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'off', count: 0 }))
   })
 
   c.ctx.layout.selectPanel(null)
@@ -497,10 +496,43 @@ it('auto-clears unread curator and afp badges when opening their owning workbenc
   }
   mock.streams.push('sessionStatus/notifications', { type: 'changed', item: afpItem })
   await mock.streams.drained('sessionStatus/notifications')
-  expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'number', count: 1 }))
+  expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'off', count: 1 }))
 
   c.ctx.layout.selectPanel(afpPanel)
   await vi.waitFor(() => {
-    expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'number', count: 0 }))
+    expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'off', count: 0 }))
   })
+}, COLD_BOOT_TIMEOUT_MS)
+
+it('resets persisted unread badges to zero on desktop restart', async ({ mock, start }) => {
+  localStorage.setItem('dsh.desktop.task-inbox.v1', JSON.stringify({
+    prefs: {
+      banners: false,
+      private: false,
+      badge: 'number',
+      sound: true,
+      soundTiming: 'background',
+      sounds: { attention: 'glass', completed: 'pop', error: 'basso', update: 'tink' },
+      enabled: { session: true, interaction: true, automation: true, afp: true, curator: true, job: false },
+    },
+    entries: [{
+      id: randomUUID(),
+      source: 'curator',
+      target: 'old-run-before-restart',
+      time: 100,
+      unread: true,
+      operation: 'search',
+      outcome: 'completed',
+    }],
+  }))
+  const present = vi.fn(async (_state: import('../src/types.ts').TaskAttention) => true)
+  vi.stubGlobal('dshDesktop', { taskAttention: { present, subscribe: () => () => {} } })
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+    localStorage.removeItem('dsh.desktop.task-inbox.v1')
+  })
+  await client(mock, start)
+  expect(present).toHaveBeenCalledWith(expect.objectContaining({ badge: 'number', count: 0 }))
+  const saved = JSON.parse(localStorage.getItem('dsh.desktop.task-inbox.v1') ?? '{}') as { entries?: { unread: boolean }[] }
+  expect(saved.entries?.every(entry => !entry.unread)).toBe(true)
 }, COLD_BOOT_TIMEOUT_MS)

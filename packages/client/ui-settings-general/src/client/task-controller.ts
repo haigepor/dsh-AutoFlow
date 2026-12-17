@@ -49,11 +49,22 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
   const bridge = (window as Window & { dshDesktop?: { taskAttention?: TaskAttentionBridge } }).dshDesktop?.taskAttention
   const status = ctx.uiSession.sessionStatus
   const initial: State = { prefs: defaults, entries: [], open: false, native: !!bridge }
+  let restoredFromStorage = false
   if (bridge) {
-    try { Object.assign(initial, restore(localStorage.getItem(storageKey))) }
-    catch (error) { initial.error = 'storage'; console.warn('Task notifications: unreadable preferences', error) }
+    try {
+      const raw = localStorage.getItem(storageKey)
+      if (raw !== null) {
+        Object.assign(initial, restore(raw))
+        restoredFromStorage = true
+      }
+    } catch (error) { initial.error = 'storage'; console.warn('Task notifications: unreadable preferences', error) }
   }
   const store = createSnapshotStore<State>(initial, { flush: 'sync' })
+  if (bridge && restoredFromStorage) {
+    // Persist the startup unread reset so stale badges never survive across desktop restarts.
+    try { localStorage.setItem(storageKey, JSON.stringify({ prefs: initial.prefs, entries: initial.entries })) }
+    catch (error) { console.warn('Task inbox storage reset unavailable', error) }
+  }
   const get = (): State => store.getSnapshot()
   const pending = new Set<string>()
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -115,9 +126,19 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
       void present({ title, body, test: false, id: batch.length === 1 ? first.id : 'center', silent: sound !== null || !prefs.sound }, sound ?? undefined)
     }
   }
+  const isPluginSubsession = (sessionId: Entry['sessionId']): boolean => {
+    if (!sessionId) return false
+    const preset = (ctx.sessions.list.getSnapshot().byId[sessionId]?.projectionValues as { agentPreset?: unknown } | undefined)?.agentPreset
+    return typeof preset === 'string' && (
+      preset.startsWith('visual-curator-')
+      || preset.startsWith('afp-batch')
+      || preset.startsWith('afp-worker')
+    )
+  }
   const receive = (item: Entry, live: boolean): void => {
     const { prefs, entries } = get()
     if (!prefs.enabled[item.source]) return
+    if ((item.source === 'session' || item.source === 'job' || item.source === 'interaction') && isPluginSubsession(item.sessionId)) return
     const next = put(entries, item)
     if (next === entries) return
     save(next)
@@ -141,11 +162,12 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
   }
   const viewingSession = (id: NonNullable<Entry['sessionId']>): boolean => {
     if (!focused() || ctx.layout.panelInfo.getSnapshot().activePanelId !== null) return false
-    const list = ctx.sessions.list.getSnapshot()
-    return !!list.byId[id]?.retainedBy.mainView && ctx.sessions.binding(id)?.session.getSnapshot().openState === 'open'
+    return !!ctx.sessions.list.getSnapshot().byId[id]?.retainedBy.mainView
   }
   const isNoticeViewed = (item: Pick<Entry, 'source' | 'sessionId' | 'turn'>): boolean => {
-    if (item.source === 'curator' || item.source === 'afp') return activePanelSource() === item.source
+    if (item.source === 'curator' || item.source === 'afp') {
+      return activePanelSource() === item.source || (!!item.sessionId && viewingSession(item.sessionId))
+    }
     if (!item.sessionId) return false
     if (item.source === 'interaction' || item.source === 'job') return viewingSession(item.sessionId)
     return seen(item) || viewingSession(item.sessionId)
@@ -158,14 +180,21 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
     if (remaining.length !== entries.length) save(remaining)
     for (const request of requests.values()) {
       if (!['approval', 'question', 'plan-review'].includes(request.kind)
+        || isPluginSubsession(request.sessionId)
         || get().entries.some(item => item.source === 'interaction' && item.target === request.key)) continue
       receive({ source: 'interaction', sessionId: request.sessionId, target: request.key, operation: request.kind,
         id: mintNoticeId(), outcome: 'pending', time: Date.now(), unread: !viewingSession(request.sessionId) }, true)
     }
+    const listSnapshot = ctx.sessions.list.getSnapshot()
+    const hasLoadedSessions = Object.keys(listSnapshot.byId).length > 0
     const ids = new Set<string>()
     for (const item of get().entries) {
       if (!item.unread) continue
-      if (isNoticeViewed(item)) ids.add(item.id)
+      const orphanedSession = hasLoadedSessions
+        && (item.source === 'session' || item.source === 'automation' || item.source === 'job')
+        && item.sessionId !== undefined
+        && !listSnapshot.byId[item.sessionId]
+      if (orphanedSession || isNoticeViewed(item)) ids.add(item.id)
     }
     read(ids)
   }
@@ -202,6 +231,7 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
     const releaseList = ctx.sessions.list.subscribe(reconcile)
     const releasePanel = ctx.layout.panelInfo.subscribe(reconcile)
     window.addEventListener('focus', reconcile)
+    window.addEventListener('pointerdown', reconcile, { capture: true, passive: true })
     document.addEventListener('visibilitychange', reconcile)
     window.addEventListener('dsh:task-result-viewed', onViewed)
     void present()
@@ -216,6 +246,7 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
       releaseList()
       releasePanel()
       window.removeEventListener('focus', reconcile)
+      window.removeEventListener('pointerdown', reconcile, { capture: true })
       document.removeEventListener('visibilitychange', reconcile)
       window.removeEventListener('dsh:task-result-viewed', onViewed)
     }

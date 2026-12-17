@@ -660,6 +660,10 @@ it('renders TaskPreferences scenario sound pickers with official Menu buttons in
     />,
   )
   expect(view.container.querySelector('select')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: taskZh.soundTiming }))
+  fireEvent.click(screen.getByRole('menuitem', { name: taskZh.soundAlways }))
+  expect(preferences).toHaveBeenCalledWith(expect.objectContaining({ soundTiming: 'always' }))
+  preferences.mockClear()
   fireEvent.click(screen.getByRole('button', { name: taskZh.scenarioAttention }))
   expect(screen.getByRole('menuitem', { name: taskZh.presetChime })).toBeDefined()
   fireEvent.click(screen.getByRole('menuitem', { name: taskZh.presetChime }))

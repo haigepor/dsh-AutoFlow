@@ -1,7 +1,7 @@
 /** Single native notification sender for the product window. */
 import { app, nativeImage, Notification, type BrowserWindow, type NativeImage } from 'electron'
 import type { TaskAttention } from '@deepseek-ai/dsh-client-ui-settings-general/types'
-import { taskBadge } from './task-badge.ts'
+import { encodeBadgePng } from './task-badge.ts'
 import { isTaskSoundPreset, TaskSoundPlayer } from './task-sound.ts'
 import { DESKTOP_IPC } from './ipc.ts'
 import type { DesktopTray } from './tray.ts'
@@ -73,7 +73,12 @@ export class TaskAttentionController {
 
   /** @param window - the application window for this renderer lifetime. */
   attach(window: BrowserWindow): void {
-    window.webContents.on('did-start-loading', () => { this.ready = undefined })
+    if (process.platform === 'win32' && !window.isDestroyed()) window.setOverlayIcon(null, '')
+    window.webContents.on('did-start-loading', () => {
+      this.ready = undefined
+      this.last = undefined
+      if (process.platform === 'win32' && !window.isDestroyed()) window.setOverlayIcon(null, '')
+    })
     window.on('show', () => { if (this.last) this.overlay(window, this.last) })
   }
 
@@ -87,8 +92,10 @@ export class TaskAttentionController {
     const label = state.badge === 'dot' ? '' : number
     let image = this.icons.get(label)
     if (!image) {
-      const overlaySize = 32
-      image = nativeImage.createFromBitmap(taskBadge(label, undefined, overlaySize), { width: overlaySize, height: overlaySize })
+      image = nativeImage.createFromBuffer(encodeBadgePng(label, 16), { scaleFactor: 1 })
+      image.addRepresentation({ scaleFactor: 1.5, buffer: encodeBadgePng(label, 24) })
+      image.addRepresentation({ scaleFactor: 2, buffer: encodeBadgePng(label, 32) })
+      image.addRepresentation({ scaleFactor: 3, buffer: encodeBadgePng(label, 48) })
       this.icons.set(label, image)
     }
     window.setOverlayIcon(image, state.description)

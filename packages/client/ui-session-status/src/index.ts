@@ -23,6 +23,17 @@ const emptyRecord: SessionReadRecord = {
   completedTurn: 0, failed: false, readTurn: 0, manualUnread: false,
 }
 
+/** Identify internal Visual Curator / AFP task sub-sessions whose notifications roll up into the parent plugin task. */
+function isPluginTaskSubsession(preset: string | undefined, trigger?: string): boolean {
+  if (preset !== undefined && (
+    preset.startsWith('visual-curator-')
+    || preset.startsWith('afp-batch')
+    || preset.startsWith('afp-worker')
+  )) return true
+  if (trigger !== undefined && (trigger.startsWith('visual-curator-') || trigger.startsWith('afp-'))) return true
+  return false
+}
+
 /** Shared owner reading records; no reading operation changes model history. */
 export class SessionStatusService extends TypertRemoteService {
   static inject = ['remoteAccess', 'sessions', 'sessionPersistence', 'typert']
@@ -31,6 +42,7 @@ export class SessionStatusService extends TypertRemoteService {
   private readonly results = new Map<string, TaskNotice>()
   private readonly listeners = new Set<SessionReadFollower<TaskFrame>>()
   private readonly triggers = new Map<SessionId, string>()
+  private readonly presets = new Map<SessionId, string>()
   private closing = false
   private readonly followers = new Set<SessionReadFollower>()
 
@@ -49,11 +61,17 @@ export class SessionStatusService extends TypertRemoteService {
       this.listeners.clear()
       this.results.clear()
       this.triggers.clear()
+      this.presets.clear()
     }, 'session-status: close followers and discard records')
     // History recorded before this service started is read: only a turn that
     // ends while it runs can raise a reminder. A `turn/end` replayed from a
     // restored or forked log reaches no listener, so it raises none either.
     this.ctx.on('session/event', (session, event) => {
+      if ((event as { type: string }).type === 'agent-preset/selected') {
+        const preset = (event as { data?: { agentPreset?: unknown } }).data?.agentPreset
+        if (typeof preset === 'string') this.presets.set(session.id, preset)
+        return
+      }
       if (event.type === 'user/message') {
         const source: string = event.data.source.kind
         if (source === 'user' || !this.triggers.has(session.id)) this.triggers.set(session.id, source)
@@ -61,8 +79,10 @@ export class SessionStatusService extends TypertRemoteService {
       if (event.type !== 'turn/end') return
       const trigger = this.triggers.get(session.id)
       this.triggers.delete(session.id)
+      const headerPreset = (session.header as { agentPreset?: unknown }).agentPreset
+      const preset = this.presets.get(session.id) ?? (typeof headerPreset === 'string' ? headerPreset : undefined)
       const reason = event.data.reason
-      if (session.header.origin !== 'subagent' && trigger !== 'tool-jobs') {
+      if (session.header.origin !== 'subagent' && trigger !== 'tool-jobs' && !isPluginTaskSubsession(preset, trigger)) {
         const outcome = reason.kind === 'aborted' && reason.reason.kind === 'hook' ? 'blocked' : reason.kind
         if (outcome === 'completed' || outcome === 'blocked' || outcome === 'error' || outcome === 'max-tokens') {
           this.recordTask({ source: trigger === 'schedule' ? 'automation' : 'session', operation: 'reply',
@@ -76,7 +96,11 @@ export class SessionStatusService extends TypertRemoteService {
         if (event.type !== 'settled' || event.awaited || event.cause !== 'producer') return
         const job = event.job
         if (!job.owner || !['bash', 'pwsh', 'workflow', 'pty-send'].includes(job.kind)) return
-        if (scope.sessions.get(job.owner)?.header.origin === 'subagent') return
+        const ownerSession = scope.sessions.get(job.owner)
+        if (ownerSession?.header.origin === 'subagent') return
+        const ownerHeaderPreset = (ownerSession?.header as { agentPreset?: unknown } | undefined)?.agentPreset
+        const ownerPreset = this.presets.get(job.owner) ?? (typeof ownerHeaderPreset === 'string' ? ownerHeaderPreset : undefined)
+        if (isPluginTaskSubsession(ownerPreset)) return
         if (job.status !== 'completed' && job.status !== 'failed') return
         this.recordTask({ source: 'job', operation: 'job', target: job.id, sessionId: job.owner,
           outcome: job.status === 'completed' ? 'completed' : 'error' })

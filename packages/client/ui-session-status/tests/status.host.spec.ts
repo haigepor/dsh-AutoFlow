@@ -376,3 +376,22 @@ it('reports real completions and settled batches but not user cancellations or o
     await reconnect.return?.()
   } finally { abort.abort(); await stream.return?.() }
 })
+
+it('suppresses session notifications for internal Visual Curator and AFP task sub-sessions while preserving parent plugin notices', async () => {
+  const { ctx, service } = await harness()
+  const curatorBatch = await createLiveSession(ctx, { id: SessionId('vc-batch-child') })
+  ;(curatorBatch.append as (type: string, data: { agentPreset: string }) => void)(
+    'agent-preset/selected',
+    { agentPreset: 'visual-curator-batch-main-v1' },
+  )
+  const abort = new AbortController()
+  const stream = service.notifications(abort.signal)[Symbol.asyncIterator]()
+  try {
+    expect((await stream.next()).value).toEqual({ type: 'baseline', items: [] })
+    end(curatorBatch, 1)
+    service.recordTask({ source: 'curator', operation: 'crop', target: 'run-parent', outcome: 'completed' })
+    expect((await stream.next()).value).toMatchObject({ type: 'changed', item: {
+      source: 'curator', operation: 'crop', target: 'run-parent', outcome: 'completed',
+    } })
+  } finally { abort.abort(); await stream.return?.() }
+})

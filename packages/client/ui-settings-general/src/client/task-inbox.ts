@@ -24,9 +24,9 @@ export interface Preferences {
 }
 
 export const defaults: Preferences = {
-  banners: false,
+  banners: true,
   private: false,
-  badge: 'number',
+  badge: 'off',
   sound: true,
   soundTiming: DEFAULT_TASK_SOUND_TIMING,
   sounds: { ...DEFAULT_TASK_SOUNDS },
@@ -64,31 +64,66 @@ export function acknowledge(entries: Entry[], ids: ReadonlySet<string>): Entry[]
 
 interface Saved { prefs: Preferences; entries: Entry[] }
 
+interface RawSavedPrefs {
+  banners?: unknown
+  private?: unknown
+  badge?: unknown
+  enabled?: unknown
+  sound?: unknown
+  soundTiming?: unknown
+  sounds?: unknown
+}
+
+interface RawSaved {
+  prefs?: RawSavedPrefs
+  entries?: unknown
+}
+
+function isSavedEntry(item: unknown): item is Entry {
+  if (!item || typeof item !== 'object') return false
+  const row = item as Record<string, unknown>
+  return typeof row.source === 'string' && sources.includes(row.source as Source)
+    && typeof row.id === 'string' && /^[0-9a-f-]{36}$/.test(row.id) && typeof row.target === 'string'
+    && typeof row.operation === 'string' && typeof row.outcome === 'string'
+    && typeof row.unread === 'boolean' && typeof row.time === 'number' && Number.isFinite(row.time)
+    && (row.sessionId === undefined || typeof row.sessionId === 'string')
+    && (row.turn === undefined || (typeof row.turn === 'number' && Number.isSafeInteger(row.turn)))
+    && [row.completed, row.failed, row.pending].every(n => n === undefined || (typeof n === 'number' && Number.isSafeInteger(n)))
+}
+
 /** @param value - serialized local desktop state. @returns validated notification preferences and results. */
 export function restore(value: string | null): Saved {
   if (!value) return { prefs: defaults, entries: [] }
-  const saved: Saved = JSON.parse(value)
-  const { prefs, entries } = saved
-  if (typeof prefs.banners !== 'boolean' || typeof prefs.private !== 'boolean'
-    || !['number', 'dot', 'off'].includes(prefs.badge) || !sources.every(key => typeof prefs.enabled[key] === 'boolean')
+  const parsed: unknown = JSON.parse(value)
+  if (!parsed || typeof parsed !== 'object') throw new Error('Invalid task inbox')
+  const { prefs, entries } = parsed as RawSaved
+  const enabledMap = prefs?.enabled && typeof prefs.enabled === 'object' ? prefs.enabled as Record<string, unknown> : undefined
+  const soundsMap = prefs?.sounds && typeof prefs.sounds === 'object' ? prefs.sounds as Record<string, unknown> : undefined
+  if (!prefs || typeof prefs !== 'object'
+    || typeof prefs.banners !== 'boolean' || typeof prefs.private !== 'boolean'
+    || (prefs.badge !== 'number' && prefs.badge !== 'dot' && prefs.badge !== 'off')
+    || !enabledMap || !sources.every(key => typeof enabledMap[key] === 'boolean')
     || (prefs.sound !== undefined && typeof prefs.sound !== 'boolean')
     || (prefs.soundTiming !== undefined && !isTaskSoundTiming(prefs.soundTiming))
-    || (prefs.sounds !== undefined && (!prefs.sounds || typeof prefs.sounds !== 'object'
-      || !TASK_SOUND_SCENARIOS.every(scenario => prefs.sounds[scenario] === undefined || isTaskSoundChoice(prefs.sounds[scenario]))))
-    || !Array.isArray(entries) || !entries.every(item => sources.includes(item.source)
-      && typeof item.id === 'string' && /^[0-9a-f-]{36}$/.test(item.id) && typeof item.target === 'string'
-      && typeof item.operation === 'string' && typeof item.outcome === 'string'
-      && typeof item.unread === 'boolean' && Number.isFinite(item.time)
-      && (item.sessionId === undefined || typeof item.sessionId === 'string')
-      && (item.turn === undefined || Number.isSafeInteger(item.turn))
-      && [item.completed, item.failed, item.pending].every(n => n === undefined || Number.isSafeInteger(n)))) {
+    || (prefs.sounds !== undefined && (!soundsMap
+      || !TASK_SOUND_SCENARIOS.every(scenario => soundsMap[scenario] === undefined || isTaskSoundChoice(soundsMap[scenario]))))
+    || !Array.isArray(entries) || !entries.every(isSavedEntry)) {
     throw new Error('Invalid task inbox')
   }
+  const enabled = Object.fromEntries(sources.map(key => [key, Boolean(enabledMap[key])])) as Record<Source, boolean>
   const normalizedPrefs: Preferences = {
-    ...prefs,
+    banners: prefs.banners,
+    private: prefs.private,
+    badge: prefs.badge,
+    enabled,
     sound: prefs.sound ?? defaults.sound,
     soundTiming: prefs.soundTiming ?? defaults.soundTiming,
-    sounds: normalizeTaskSounds(prefs.sounds),
+    sounds: normalizeTaskSounds(soundsMap),
   }
-  return { prefs: normalizedPrefs, entries: entries.filter(item => item.source !== 'interaction') }
+  return {
+    prefs: normalizedPrefs,
+    entries: entries
+      .filter(item => item.source !== 'interaction')
+      .map(item => (item.unread ? { ...item, unread: false } : item)),
+  }
 }
