@@ -1,0 +1,8 @@
+{
+  "id": "desktop-task-badge-and-notifications-ui",
+  "category": "fixes",
+  "text": {
+    "en": "Upgraded the Windows taskbar unread badge to crisp HiDPI anti-aliased rendering, fixed unread task badges not clearing when opening Visual Curator or AFP panels, and replaced raw notification sound selects with themed dropdown menus.",
+    "zh-CN": "升级 Windows 任务栏未读角标为高分抗锯齿渲染，修复进入视觉策展或 AFP 任务面板后未读角标未自动消除的问题，并将设置页场景音效下拉菜单统一为深浅色自适应官方组件。"
+  }
+}

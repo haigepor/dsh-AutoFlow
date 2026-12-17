@@ -1,0 +1,8 @@
+{
+  "id": "visual-curator-resilience-and-toasts",
+  "category": "improvements",
+  "text": {
+    "en": "Visual Curator now tolerates partial seed failures during multi-seed visual search, retries transient upload timeouts, explains specific fallback causes, and displays run notices as dismissible top-right notifications without pushing down the gallery.",
+    "zh-CN": "视觉策展多样图检索支持局部容错与瞬时超时自动重试，降级提示明确区分超时或网络原因，并将状态提示改为右上角常驻可手动关闭的通知卡片，不再挤压图片网格。"
+  }
+}
