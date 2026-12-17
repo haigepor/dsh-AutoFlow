@@ -1,82 +1,40 @@
-version: 0.3.0-rc.1.20261217.1
+version: 0.3.0-rc.1.20261217.2
 files:
-  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261217.1-unsigned/deepseek-harness-0.3.0-rc.1.20261217.1-win-x64-unsigned.exe
-    sha512: byUbxXqVMqRIDuTBsQdWqBwq7Sad+g8xvL8/J2eJF4Zo8ZGbY2wx1D1OER/Y+x4KgCt2CHgFVwNznmqtEea5xw==
-    size: 505795025
-path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261217.1-unsigned/deepseek-harness-0.3.0-rc.1.20261217.1-win-x64-unsigned.exe
-sha512: byUbxXqVMqRIDuTBsQdWqBwq7Sad+g8xvL8/J2eJF4Zo8ZGbY2wx1D1OER/Y+x4KgCt2CHgFVwNznmqtEea5xw==
-releaseDate: '2026-12-17T03:20:08.089Z'
+  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261217.2-unsigned/deepseek-harness-0.3.0-rc.1.20261217.2-win-x64-unsigned.exe
+    sha512: 6gXNcf5TcVk5RGDfcn6E7xz7LJGWi2+r3JLGJGVDsOmyaZ6DVPg6/pF2K1BYDqVHZimHv+NIqiJnD4/ZdSZwtw==
+    size: 505798553
+path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261217.2-unsigned/deepseek-harness-0.3.0-rc.1.20261217.2-win-x64-unsigned.exe
+sha512: 6gXNcf5TcVk5RGDfcn6E7xz7LJGWi2+r3JLGJGVDsOmyaZ6DVPg6/pF2K1BYDqVHZimHv+NIqiJnD4/ZdSZwtw==
+releaseDate: '2026-12-17T05:23:59.889Z'
 dshReleaseNotes:
   schemaVersion: 1
-  version: 0.3.0-rc.1.20261217.1
+  version: 0.3.0-rc.1.20261217.2
   items:
-    - id: chat-progress-cadence-and-resume
+    - id: desktop-task-badge-and-notifications-ui
+      category: fixes
+      text:
+        en: Upgraded the Windows taskbar unread badge to crisp HiDPI anti-aliased rendering, fixed unread task badges not clearing when opening Visual Curator or AFP panels, and replaced raw notification sound selects with themed dropdown menus.
+        zh-CN: 升级 Windows 任务栏未读角标为高分抗锯齿渲染，修复进入视觉策展或 AFP 任务面板后未读角标未自动消除的问题，并将设置页场景音效下拉菜单统一为深浅色自适应官方组件。
+    - id: visual-curator-resilience-and-toasts
       category: improvements
       text:
-        en: Long tasks now show fewer, visually quieter progress updates, automatically retry malformed tool-call endings, and let you resume paused or interrupted turns with one click on the composer play button.
-        zh-CN: 长任务过程旁白更加克制轻量，异常截断的工具调用输出会自动重试；暂停或中断后可直接点击输入框播放键一键续跑，并以居中细线标记续跑记录。
-    - id: curation-workbench-sidebar
-      category: improvements
-      text:
-        en: Opening AFP image curation or the training image workbench collapses the main sidebar. You can reopen it without leaving the workbench.
-        zh-CN: 打开「AFP 图片策展」或「训练图片工作台」时自动收起主侧边栏，仍可手动展开。
-    - id: next-prompt-prewarm
-      category: improvements
-      text:
-        en: Next-message suggestions can start while the reply streams, keep your request in view during long answers and discard late results from earlier turns.
-        zh-CN: 下一句提示会在回复期间提前准备，长回复也会保留本轮需求。上一轮迟到的建议不再出现在新一轮中。
-    - id: plugins-and-mcp-settings
-      category: improvements
-      text:
-        en: Manage plugins from the sidebar and find new ones in the Add plugin menu. In Settings, search for skills and choose where to install them. Manage MCP connections and discover servers in separate views, with two cards per row when space allows. Click a configured server’s card to view details, or review a preset before adding it.
-        zh-CN: 侧边栏的“插件”页集中管理插件，可从“添加插件”菜单发现新插件。在“技能”的“发现”页搜索技能时，可直接选择项目和安装目录。“MCP 服务”的“我的服务”和“发现”页都采用双列卡片，空间不足时自动切换为单列。在“我的服务”中可按连接状态筛选，点击卡片查看详情。在“发现”中可先确认配置再添加服务。
-    - id: prompt-optimizer-artwork
-      category: improvements
-      text:
-        en: Look for the paper and gold star wand icon to find Optimize prompt in the plugin list and on its detail page.
-        zh-CN: 插件列表和详情页中的“优化提示词”换用了纸页和金色星光魔杖图标。
-    - id: subscription-account-layout
-      category: improvements
-      text:
-        en: ChatGPT subscription settings now show up to two accounts per row. Compare quota windows across accounts and expand individual cards to review reset options and account details.
-        zh-CN: ChatGPT 订阅页每行最多显示两个账号，窄窗口下自动切换为单列，方便对比剩余额度。可单独展开账号，查看重置选项和账号信息。
-    - id: task-notification-inbox
-      category: features
-      text:
-        en: Review session and image task results in the notification center. Windows shows an unread count on the taskbar by default. Turn on desktop banners in General settings.
-        zh-CN: 在任务通知中查看会话和图片任务结果。Windows 任务栏默认显示未读数字，桌面横幅可在通用设置中开启。
-    - id: visual-curator-r5-admission-policy
-      category: improvements
-      text:
-        en: Visual Curator now enforces admission rule R5 across metadata screening and all three image review stages, blocking same-sex romantic couple depictions while preserving ordinary companionship, sports, and family scenes.
-        zh-CN: 视觉策展新增 R5 伴侣关系合规准入规则，在来源标题前置筛查与搜索预览、原图、导出三阶段画面核验中统一拦截同性伴侣亲密题材，同时正常放行普通同伴、运动与亲子画面。
+        en: Visual Curator now tolerates partial seed failures during multi-seed visual search, retries transient upload timeouts, explains specific fallback causes, and displays run notices as dismissible top-right notifications without pushing down the gallery.
+        zh-CN: 视觉策展多样图检索支持局部容错与瞬时超时自动重试，降级提示明确区分超时或网络原因，并将状态提示改为右上角常驻可手动关闭的通知卡片，不再挤压图片网格。
 releaseNotes: |-
-  ## 新增功能
-
-  - 在任务通知中查看会话和图片任务结果。Windows 任务栏默认显示未读数字，桌面横幅可在通用设置中开启。
-
   ## 体验优化
 
-  - 长任务过程旁白更加克制轻量，异常截断的工具调用输出会自动重试；暂停或中断后可直接点击输入框播放键一键续跑，并以居中细线标记续跑记录。
-  - 打开「AFP 图片策展」或「训练图片工作台」时自动收起主侧边栏，仍可手动展开。
-  - 下一句提示会在回复期间提前准备，长回复也会保留本轮需求。上一轮迟到的建议不再出现在新一轮中。
-  - 侧边栏的“插件”页集中管理插件，可从“添加插件”菜单发现新插件。在“技能”的“发现”页搜索技能时，可直接选择项目和安装目录。“MCP 服务”的“我的服务”和“发现”页都采用双列卡片，空间不足时自动切换为单列。在“我的服务”中可按连接状态筛选，点击卡片查看详情。在“发现”中可先确认配置再添加服务。
-  - 插件列表和详情页中的“优化提示词”换用了纸页和金色星光魔杖图标。
-  - ChatGPT 订阅页每行最多显示两个账号，窄窗口下自动切换为单列，方便对比剩余额度。可单独展开账号，查看重置选项和账号信息。
-  - 视觉策展新增 R5 伴侣关系合规准入规则，在来源标题前置筛查与搜索预览、原图、导出三阶段画面核验中统一拦截同性伴侣亲密题材，同时正常放行普通同伴、运动与亲子画面。
+  - 视觉策展多样图检索支持局部容错与瞬时超时自动重试，降级提示明确区分超时或网络原因，并将状态提示改为右上角常驻可手动关闭的通知卡片，不再挤压图片网格。
+
+  ## 问题修复
+
+  - 升级 Windows 任务栏未读角标为高分抗锯齿渲染，修复进入视觉策展或 AFP 任务面板后未读角标未自动消除的问题，并将设置页场景音效下拉菜单统一为深浅色自适应官方组件。
 
   ---
 
-  ## New features
-
-  - Review session and image task results in the notification center. Windows shows an unread count on the taskbar by default. Turn on desktop banners in General settings.
-
   ## Improvements
 
-  - Long tasks now show fewer, visually quieter progress updates, automatically retry malformed tool-call endings, and let you resume paused or interrupted turns with one click on the composer play button.
-  - Opening AFP image curation or the training image workbench collapses the main sidebar. You can reopen it without leaving the workbench.
-  - Next-message suggestions can start while the reply streams, keep your request in view during long answers and discard late results from earlier turns.
-  - Manage plugins from the sidebar and find new ones in the Add plugin menu. In Settings, search for skills and choose where to install them. Manage MCP connections and discover servers in separate views, with two cards per row when space allows. Click a configured server’s card to view details, or review a preset before adding it.
-  - Look for the paper and gold star wand icon to find Optimize prompt in the plugin list and on its detail page.
-  - ChatGPT subscription settings now show up to two accounts per row. Compare quota windows across accounts and expand individual cards to review reset options and account details.
-  - Visual Curator now enforces admission rule R5 across metadata screening and all three image review stages, blocking same-sex romantic couple depictions while preserving ordinary companionship, sports, and family scenes.
+  - Visual Curator now tolerates partial seed failures during multi-seed visual search, retries transient upload timeouts, explains specific fallback causes, and displays run notices as dismissible top-right notifications without pushing down the gallery.
+
+  ## Bug fixes
+
+  - Upgraded the Windows taskbar unread badge to crisp HiDPI anti-aliased rendering, fixed unread task badges not clearing when opening Visual Curator or AFP panels, and replaced raw notification sound selects with themed dropdown menus.
