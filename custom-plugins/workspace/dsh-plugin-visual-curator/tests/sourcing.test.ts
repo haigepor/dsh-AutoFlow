@@ -1819,10 +1819,79 @@ for (const code of ['source-protocol-error', 'source-access-check']) test(`hybri
   } else {
     assert.equal(run.status, 'complete')
     assert.equal(run.retrievalNotice, 'visual-fallback-keyword')
+    assert.equal(run.retrievalIssue, code)
     assert.equal(run.candidates.length, 4)
     assert.equal(keywordPages, 2)
     assert.equal(z.object({ visualIssue: z.string() }).parse(f.repository.manifest(`sourcing:retrieval:${id}`)?.state).visualIssue, code)
   }
+})
+
+test('multi-seed visual search tolerates partial seed failures and retries transient timeouts before falling back', async t => {
+  const f = await hybridFixture(t)
+  f.config.limits.pageSize = 4
+  f.config.limits.retryDelayMs = 0
+  let uploads = 0
+  t.mock.method(f.session.api, 'createVisualSearch', async () => {
+    uploads++
+    if (uploads === 1) return 'seed-ok-1'
+    throw new MediaError('source-request-timeout', 'gallery', true, 'Timed out.', 'Retry.')
+  })
+  t.mock.method(f.session.api, 'photos', async (scope: GalleryPhotoScope) => {
+    if (scope.kind === 'search') return { items: [galleryPhoto('keyword-1'), galleryPhoto('keyword-2')], nextCursor: null }
+    if (scope.kind === 'visual' && scope.visualSearchId === 'seed-ok-1') {
+      return { items: [galleryPhoto('visual-seed-1-a'), galleryPhoto('visual-seed-1-b')], nextCursor: null }
+    }
+    return { items: [], nextCursor: null }
+  })
+  const partialId = randomUUID()
+  await f.dispatch('sourcing-run-start', { operationId: partialId, skillId: 'warm-human-life', query: 'partial seed tolerance', mode: 'unsplash-api' })
+  const partial = await f.settled(partialId)
+  assert.equal(partial.status, 'complete')
+  assert.equal(partial.retrievalNotice, undefined)
+  assert.equal(partial.retrievalIssue, undefined)
+  assert.ok(candidatePhotoIds(partial).includes('visual-seed-1-a'))
+  assert.ok(candidatePhotoIds(partial).includes('visual-seed-1-b'))
+
+  const retryFixture = await hybridFixture(t)
+  retryFixture.config.limits.pageSize = 2
+  retryFixture.config.limits.retryDelayMs = 0
+  let retryAttempts = 0
+  t.mock.method(retryFixture.session.api, 'createVisualSearch', async () => {
+    retryAttempts++
+    if (retryAttempts === 1) throw new MediaError('source-request-timeout', 'gallery', true, 'Timed out.', 'Retry.')
+    return `seed-recovered-${retryAttempts}`
+  })
+  t.mock.method(retryFixture.session.api, 'photos', async (scope: GalleryPhotoScope) => {
+    if (scope.kind === 'search') return { items: [galleryPhoto('keyword-retry-1')], nextCursor: null }
+    if (scope.kind === 'visual') return { items: [galleryPhoto(`visual-recovered-${scope.visualSearchId}`)], nextCursor: null }
+    return { items: [], nextCursor: null }
+  })
+  const retryId = randomUUID()
+  const singleSeed = builtinSourcingSkills[0]!.samples[0]!.imageId
+  await retryFixture.dispatch('sourcing-run-start', { operationId: retryId, skillId: 'warm-human-life', query: 'retry seed', mode: 'unsplash-api', seedImageId: singleSeed })
+  const recovered = await retryFixture.settled(retryId)
+  assert.equal(recovered.status, 'complete')
+  assert.equal(recovered.retrievalNotice, undefined)
+  assert.equal(recovered.retrievalIssue, undefined)
+  assert.equal(retryAttempts, 2)
+  assert.ok(candidatePhotoIds(recovered).includes('visual-recovered-seed-recovered-2'))
+
+  const allFailFixture = await hybridFixture(t)
+  allFailFixture.config.limits.pageSize = 2
+  allFailFixture.config.limits.retryDelayMs = 0
+  t.mock.method(allFailFixture.session.api, 'createVisualSearch', async () => {
+    throw new MediaError('source-request-timeout', 'gallery', true, 'Timed out.', 'Retry.')
+  })
+  t.mock.method(allFailFixture.session.api, 'photos', async (scope: GalleryPhotoScope) => {
+    assert.equal(scope.kind, 'search')
+    return { items: [galleryPhoto('keyword-only-1'), galleryPhoto('keyword-only-2')], nextCursor: null }
+  })
+  const fallbackId = randomUUID()
+  await allFailFixture.dispatch('sourcing-run-start', { operationId: fallbackId, skillId: 'warm-human-life', query: 'all timeout', mode: 'unsplash-api' })
+  const fallback = await allFailFixture.settled(fallbackId)
+  assert.equal(fallback.status, 'complete')
+  assert.equal(fallback.retrievalNotice, 'visual-fallback-keyword')
+  assert.equal(fallback.retrievalIssue, 'source-request-timeout')
 })
 
 test('hybrid without positive samples uses one keyword page and pure visual mode rejects the same Skill', async t => {

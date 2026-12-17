@@ -58,6 +58,24 @@ const modeLabels = { 'unsplash-api': 'sourcingUnsplash', local: 'sourcingLocal' 
 const searchModeLabels = { hybrid: 'sourcingSearchHybrid', keyword: 'sourcingSearchKeyword', visual: 'sourcingSearchVisual' } as const
 const retrievalLabels = { keyword: 'sourcingRetrievalKeyword', visual: 'sourcingRetrievalVisual', both: 'sourcingRetrievalBoth', related: 'sourcingRetrievalRelated' } as const
 const retrievalNoticeLabels = { 'no-positive-samples': 'sourcingNoPositiveSamplesFallback', 'visual-fallback-keyword': 'sourcingVisualFallbackKeyword' } as const
+const visualFallbackIssueLabels = {
+  'source-request-timeout': 'sourcingVisualFallbackTimeout',
+  'source-rate-limited': 'sourcingVisualFallbackRateLimited',
+  'source-network-failed': 'sourcingVisualFallbackNetwork',
+  'source-dns-failed': 'sourcingVisualFallbackNetwork',
+  'source-tls-failed': 'sourcingVisualFallbackNetwork',
+  'source-response-incomplete': 'sourcingVisualFallbackNetwork',
+  'source-protocol-error': 'sourcingVisualFallbackProtocol',
+  'source-continuation-invalid': 'sourcingVisualFallbackProtocol',
+  'source-client-unavailable': 'sourcingVisualFallbackUnsupported',
+  'capability-unavailable': 'sourcingVisualFallbackUnsupported',
+} as const
+function retrievalNoticeText(t: WorkbenchText, notice: NonNullable<SourcingRun['retrievalNotice']>, issue?: string): string {
+  if (notice === 'visual-fallback-keyword' && issue && issue in visualFallbackIssueLabels) {
+    return t(visualFallbackIssueLabels[issue as keyof typeof visualFallbackIssueLabels])
+  }
+  return t(retrievalNoticeLabels[notice])
+}
 const sampleGradeOrder = { S: 0, A: 1, ungraded: 2 } as const
 const decisionLabels = { pass: 'sourcingPass', fail: 'sourcingFail', unclear: 'sourcingUnclear' } as const
 const decisionTones = { pass: 'success', fail: 'danger', unclear: 'warning' } as const
@@ -527,6 +545,15 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
     const [inspectorDragging, setInspectorDragging] = React.useState(false)
     const [selectionMode, setSelectionMode] = React.useState(false)
     const [dismissedStorageRuns, setDismissedStorageRuns] = React.useState<Set<string>>(() => new Set())
+    const [dismissedNotices, setDismissedNotices] = React.useState<Set<string>>(() => new Set())
+    const dismissNotice = (key: string) => {
+      setDismissedNotices(current => {
+        if (current.has(key)) return current
+        const next = new Set(current)
+        next.add(key)
+        return next
+      })
+    }
     const searchPageRef = React.useRef<HTMLDivElement>(null)
     const candidateGrid = React.useRef<HTMLUListElement>(null)
     const cardMotion = React.useRef<SourcingCardMotion | undefined>(undefined)
@@ -923,6 +950,108 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
     const statusItem = (key: Filter) => ({ value: key, id: `${statusTabsId}-${key}`, panelId: resultsPanelId, label: <React.Fragment>{t(candidateLabels[key])} <span className="vc-sourcing-count">{key === 'all' ? forPotential.length : forPotential.filter(candidate => candidate.status === key).length}</span></React.Fragment> })
     const statusItems: [ReturnType<typeof statusItem>, ...ReturnType<typeof statusItem>[]] = [statusItem('all'), ...filters.filter((key): key is Exclude<Filter, 'all'> => key !== 'all' && (key === 'pending' ? runStatus === 'running' || filter === key || candidates.some(candidate => candidate.status === key) : key === 'error' ? filter === key || candidates.some(candidate => candidate.status === key) : true)).map(statusItem)]
     const closeConfirmation = () => { if (!working) { setConfirmation(undefined); setError(undefined) } }
+    type FloatingNotice = {
+      key: string
+      tone: 'warn' | 'danger' | 'info'
+      role: 'status' | 'alert'
+      text: string
+      action?: import('react').ReactNode
+      onDismiss: () => void
+    }
+    const floatingNotices: FloatingNotice[] = []
+    if (run?.retrievalNotice) {
+      const key = `retrieval:${run.id}:${run.retrievalNotice}:${run.retrievalIssue ?? ''}`
+      if (!dismissedNotices.has(key)) {
+        floatingNotices.push({
+          key,
+          tone: 'warn',
+          role: 'status',
+          text: retrievalNoticeText(t, run.retrievalNotice, run.retrievalIssue),
+          onDismiss: () => dismissNotice(key),
+        })
+      }
+    }
+    if (run && (run.issue === 'storage-limit-exceeded' || run.autoCropIssue === 'storage-limit-exceeded')) {
+      const key = `storage:${run.id}`
+      if (!dismissedNotices.has(key)) {
+        floatingNotices.push({
+          key,
+          tone: 'danger',
+          role: 'alert',
+          text: t('sourcingStorageLimitBody'),
+          ...(onOpenStorageSettings ? { action: <Button size="sm" variant="primary" onClick={() => onOpenStorageSettings()}>{t('sourcingGoToStorageSettings')}</Button> } : {}),
+          onDismiss: () => dismissNotice(key),
+        })
+      }
+    } else if (run?.issue) {
+      const key = `issue:${run.id}:${run.issue}`
+      if (!dismissedNotices.has(key)) {
+        floatingNotices.push({
+          key,
+          tone: 'warn',
+          role: 'status',
+          text: t('sourcingRunIssue'),
+          onDismiss: () => dismissNotice(key),
+        })
+      }
+    }
+    if (run && pollError) {
+      const key = `poll:${run.id}`
+      if (!dismissedNotices.has(key)) {
+        floatingNotices.push({
+          key,
+          tone: 'danger',
+          role: 'alert',
+          text: t('sourcingRunReadError'),
+          action: <Button size="sm" disabled={working} onClick={() => { if (runningCount) setPollRefresh(value => value + 1); void readRun(run.id) }}>{t('retry')}</Button>,
+          onDismiss: () => dismissNotice(key),
+        })
+      }
+    }
+    if (skillsError) {
+      const key = 'skills-error'
+      if (!dismissedNotices.has(key)) {
+        floatingNotices.push({
+          key,
+          tone: 'danger',
+          role: 'alert',
+          text: t('sourcingSkillReadError'),
+          action: <Button size="sm" onClick={() => setSkillsRefresh(value => value + 1)}>{t('retry')}</Button>,
+          onDismiss: () => dismissNotice(key),
+        })
+      }
+    }
+    if (runsError) {
+      const key = 'runs-error'
+      if (!dismissedNotices.has(key)) {
+        floatingNotices.push({
+          key,
+          tone: 'danger',
+          role: 'alert',
+          text: t('sourcingRunLoadError'),
+          action: <Button size="sm" onClick={() => setRunsRefresh(value => value + 1)}>{t('retry')}</Button>,
+          onDismiss: () => dismissNotice(key),
+        })
+      }
+    }
+    if (historyNotice) {
+      floatingNotices.push({
+        key: `history:${historyNotice.name}:${historyNotice.cleared}`,
+        tone: 'info',
+        role: 'status',
+        text: t(historyNotice.cleared ? 'sourcingResetHistoryDone' : 'sourcingResetHistoryEmpty').replace('{count}', String(historyNotice.cleared)).replace('{name}', () => historyNotice.name),
+        onDismiss: () => setHistoryNotice(undefined),
+      })
+    }
+    if (error && !confirmation) {
+      floatingNotices.push({
+        key: `error:${error}`,
+        tone: 'danger',
+        role: 'alert',
+        text: t(error),
+        onDismiss: () => setError(undefined),
+      })
+    }
 
     return <React.Fragment>
       <div ref={searchPageRef} className="vc-sourcing-search-page" data-inspector-open={inspectorOpen} data-dragging={inspectorDragging || undefined} style={{ '--vc-sourcing-inspector': `${inspectorWidth}px` } as import('react').CSSProperties} hidden={view !== 'search'}>
@@ -1022,18 +1151,6 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
                </div>
              </div>}
            </section>}
-{run?.retrievalNotice && <p className="vc-notice" role="status">{t(retrievalNoticeLabels[run.retrievalNotice])}</p>}
-          {run && (run.issue === 'storage-limit-exceeded' || run.autoCropIssue === 'storage-limit-exceeded')
-            ? <div className="vc-notice vc-sourcing-row" role="alert">
-                <span>{t('sourcingStorageLimitBody')}</span>
-                {onOpenStorageSettings && <Button size="sm" variant="primary" onClick={() => onOpenStorageSettings()}>{t('sourcingGoToStorageSettings')}</Button>}
-              </div>
-            : run?.issue && <p className="vc-notice" role="status">{t('sourcingRunIssue')}</p>}
-          {run && pollError && <div className="vc-notice vc-sourcing-row" role="alert">{t('sourcingRunReadError')}<Button size="sm" disabled={working} onClick={() => { if (runningCount) setPollRefresh(value => value + 1); void readRun(run.id) }}>{t('retry')}</Button></div>}
-          {skillsError && <div className="vc-notice vc-sourcing-row" role="alert">{t('sourcingSkillReadError')}<Button size="sm" onClick={() => setSkillsRefresh(value => value + 1)}>{t('retry')}</Button></div>}
-          {runsError && <div className="vc-notice vc-sourcing-row" role="alert">{t('sourcingRunLoadError')}<Button size="sm" onClick={() => setRunsRefresh(value => value + 1)}>{t('retry')}</Button></div>}
-          {historyNotice && <p className="vc-notice" role="status">{t(historyNotice.cleared ? 'sourcingResetHistoryDone' : 'sourcingResetHistoryEmpty').replace('{count}', String(historyNotice.cleared)).replace('{name}', () => historyNotice.name)}</p>}
-           {error && !confirmation && <p className="vc-notice" role="alert">{t(error)}</p>}
           <section className="vc-sourcing-stack vc-sourcing-results" aria-label={t('sourcingResults')}>
             <div className="vc-sourcing-gallery-bar">
               <h3>{t('sourcingResults')}</h3>
@@ -1069,6 +1186,18 @@ export function createSourcingWorkbench(React: typeof import('react'), ui: typeo
           autoCrop={run?.autoCrop === true} t={t} pending={pending} running={runStatus === 'running'} related={relatedState(inspected)} id={inspectorId} heading={bindInspectorHeading} onSelectRun={handleSelectRun} onExecution={setExecutionRun}
           onStopRun={target => { void runAction('stop', undefined, target) }} onDeleteRun={target => { setError(undefined); setConfirmation({ kind: 'delete', run: target }) }} onBatchDeleteRuns={targets => { setError(undefined); setConfirmation({ kind: 'batch-delete', runs: targets }) }} onRetryRuns={() => setRunsRefresh(value => value + 1)}
           onClose={closeInspector} onBackToSessions={backToSessions} onRelated={candidate => { void startRelated(candidate) }} onAccept={candidate => { void runAction('accept', candidate) }} onAcceptClarity={candidate => { void runAction('accept-clarity', candidate) }} />
+        {floatingNotices.length > 0 && <div className="vc-sourcing-toast-stack" aria-live="polite">
+          {floatingNotices.map(notice => <div key={notice.key} className="vc-notice vc-sourcing-toast" data-tone={notice.tone} role={notice.role}>
+            <span className="vc-sourcing-toast-dot" aria-hidden="true" />
+            <div className="vc-sourcing-toast-body">
+              <span className="vc-sourcing-toast-text">{notice.text}</span>
+              {notice.action && <div className="vc-sourcing-toast-actions">{notice.action}</div>}
+            </div>
+            <Button type="button" size="sm" variant="ghost" className="vc-sourcing-toast-close" aria-label={t('close')} title={t('close')} onClick={notice.onDismiss}>
+              <ui.IconCloseOutlineRegular size={14} aria-hidden="true" />
+            </Button>
+          </div>)}
+        </div>}
       </div>
       <div className="vc-sourcing-view" hidden={view !== 'skills'}>
         {skillsError && <div className="vc-notice vc-sourcing-row" role="alert">{t('sourcingSkillReadError')}<Button size="sm" onClick={() => setSkillsRefresh(value => value + 1)}>{t('retry')}</Button></div>}

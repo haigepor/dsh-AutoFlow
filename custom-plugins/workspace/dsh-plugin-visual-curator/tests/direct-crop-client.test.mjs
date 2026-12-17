@@ -1613,7 +1613,7 @@ test('sourcing related searches overlap independently from blocked and pending c
   assert.equal(document.querySelector('.vc-sourcing-run-expand-btn').getAttribute('aria-expanded'), 'false')
   await act(async () => document.querySelector('.vc-sourcing-run-expand-btn').click())
   assert(document.querySelector('.vc-sourcing-run-strip').textContent.includes(zh.sourcingSearchHybrid))
-  assert.equal(document.querySelector('.vc-sourcing-run-strip + [role="status"]').textContent, zh.sourcingVisualFallbackKeyword)
+  assert.equal(document.querySelector('.vc-sourcing-toast-stack [role="status"]').textContent, zh.sourcingVisualFallbackKeyword)
   const cards = candidates.map(candidate => [...document.querySelectorAll('.vc-sourcing-candidate')].find(card => card.querySelector('.vc-sourcing-candidate-name').textContent === candidate.name))
   const similar = scope => [...scope.querySelectorAll('button')].find(button => button.textContent === zh.sourcingFindSimilar)
   for (const [index, key] of ['sourcingRetrievalBoth', 'sourcingRetrievalVisual', 'sourcingRetrievalKeyword', 'sourcingRetrievalRelated'].entries()) {
@@ -3018,4 +3018,39 @@ test('import dialog switches between OPPO and daily crop pipelines, defaults dai
     await act(async () => rendered.unmount()); dom.window.close()
     for (const key of keys) { const descriptor = previous.get(key); if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key] }
   }
+})
+
+test('visual fallback notice surfaces specific timeout cause as a dismissible top-right notification', async t => {
+  const { rendered, controls } = sourcingDom(t)
+  const { SourcingWorkspace } = capsule.exports.createSourcingWorkbench(React, controls, async src => ({ url: src, release() {} }))
+  const run = {
+    id: 'timeout-fallback-run',
+    skill: documentarySkill,
+    query: 'Park bicycle',
+    mode: 'unsplash-api',
+    searchMode: 'hybrid',
+    retrievalNotice: 'visual-fallback-keyword',
+    retrievalIssue: 'source-request-timeout',
+    issue: 'source-request-timeout',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    status: 'error',
+    hasMore: false,
+    candidates: [],
+  }
+  const actions = {
+    async directCrop(operation) {
+      if (operation === 'sourcing-skills-list') return { skills: [documentarySkill] }
+      if (operation === 'sourcing-runs-list') return { runs: [run], pollIntervalMs: 30000 }
+      assert.fail('Unexpected operation: ' + operation)
+    },
+  }
+  await act(async () => rendered.render(React.createElement(SourcingWorkspace, { view: 'search', refreshKey: 0, actions, t: key => zh[key] })))
+  const toasts = () => [...document.querySelectorAll('.vc-sourcing-toast-stack .vc-sourcing-toast')]
+  assert.equal(toasts().length, 2)
+  assert.deepEqual(toasts().map(node => node.textContent), [zh.sourcingVisualFallbackTimeout, zh.sourcingRunIssue])
+  await act(async () => toasts()[0].querySelector('.vc-sourcing-toast-close').click())
+  assert.equal(toasts().length, 1)
+  assert.equal(toasts()[0].textContent, zh.sourcingRunIssue)
+  await act(async () => toasts()[0].querySelector('.vc-sourcing-toast-close').click())
+  assert.equal(document.querySelector('.vc-sourcing-toast-stack'), null)
 })

@@ -1452,29 +1452,65 @@ export class SourcingTasks {
         // Eligibility is computed in session order before any I/O so skip counters and buffers stay deterministic.
         const plans = active.map(session => { const pool = eligible((session.buffer ?? []).map(photo => ({ ...photo, seedSampleId: photo.seedSampleId ?? session.seedImageId }))); session.buffer = []; return { session, pool } })
         const spawn = plans.filter(plan => plan.pool.length < share && !plan.session.exhausted && !plan.session.visualSearchId)
+        const retryVisual = async <T>(work: () => Promise<T>): Promise<T> => {
+          try { return await work() }
+          catch (error) {
+            if (signal.aborted || !(error instanceof MediaError) || !error.retryable || safeFailure(error).code === 'source-access-check') throw error
+            await sleepWithSignal(config.limits.retryDelayMs, signal)
+            return await work()
+          }
+        }
         const seedResults = await Promise.allSettled(spawn.map(plan => this.loadVisualSeed(plan.session.seedImageId, config, actor, signal)))
-        const loadedSeeds: { bytes: Uint8Array; mime: string }[] = []
-        for (const result of seedResults) { if (result.status === 'rejected') throw result.reason; loadedSeeds.push(result.value) }
-        // Searches leave in session order so each seed keeps its own saved session identity.
-        const searchResults = await Promise.allSettled(spawn.map((_plan, index) => api.api.createVisualSearch(loadedSeeds[index]!, this.bounds(config, signal))))
+        const loadedSeeds: ({ bytes: Uint8Array; mime: string } | undefined)[] = []
+        let firstVisualFailure: unknown
+        for (const [index, result] of seedResults.entries()) {
+          if (result.status === 'rejected') {
+            if (safeFailure(result.reason).code === 'source-access-check') throw result.reason
+            firstVisualFailure ??= result.reason
+            spawn[index]!.session.exhausted = true
+            loadedSeeds.push(undefined)
+          } else loadedSeeds.push(result.value)
+        }
+        // Stagger multi-seed uploads slightly and isolate per-seed failures so one slow seed never aborts healthy seeds.
+        const staggerMs = spawn.length > 1 ? Math.min(250, Math.round(config.limits.retryDelayMs * 0.2)) : 0
+        const searchResults = await Promise.allSettled(spawn.map(async (_plan, index) => {
+          const seed = loadedSeeds[index]
+          if (!seed) throw firstVisualFailure
+          if (staggerMs > 0 && index > 0) await sleepWithSignal(staggerMs * index, signal)
+          return await retryVisual(() => api.api.createVisualSearch(seed, this.bounds(config, signal)))
+        }))
+        let spawnedCount = 0
         for (const [index, plan] of spawn.entries()) {
           const result = searchResults[index]!
-          if (result.status === 'rejected') throw result.reason
+          if (result.status === 'rejected') {
+            if (safeFailure(result.reason).code === 'source-access-check') throw result.reason
+            firstVisualFailure ??= result.reason
+            plan.session.exhausted = true
+            continue
+          }
           plan.session.visualSearchId = result.value
+          spawnedCount++
         }
-        if (spawn.length) await this.save(runPrefix + run.id, run)
-        const fetching = plans.filter(plan => plan.pool.length < share && !plan.session.exhausted)
+        if (spawnedCount > 0) await this.save(runPrefix + run.id, run)
+        const fetching = plans.filter(plan => plan.pool.length < share && !plan.session.exhausted && plan.session.visualSearchId !== null)
+        if (!fetching.length && plans.every(plan => plan.pool.length === 0) && firstVisualFailure !== undefined) throw firstVisualFailure
         const pageResults = await Promise.allSettled(fetching.map(async plan => {
           try {
-            return { page: await api.api.photos({ kind: 'visual', visualSearchId: plan.session.visualSearchId! }, plan.session.cursor, state.visualPageSize, this.bounds(config, signal)) }
+            return { page: await retryVisual(() => api.api.photos({ kind: 'visual', visualSearchId: plan.session.visualSearchId! }, plan.session.cursor, state.visualPageSize, this.bounds(config, signal))) }
           } catch (error) {
             if (!(error instanceof MediaError) || !plan.session.fromHistory || (error.code !== 'source-continuation-invalid' && error.code !== 'source-protocol-error')) throw error
             return { restart: error }
           }
         }))
+        let pageSucceeded = 0
         for (const [index, plan] of fetching.entries()) {
           const outcome = pageResults[index]!
-          if (outcome.status === 'rejected') throw outcome.reason
+          if (outcome.status === 'rejected') {
+            if (safeFailure(outcome.reason).code === 'source-access-check') throw outcome.reason
+            firstVisualFailure ??= outcome.reason
+            plan.session.exhausted = true
+            continue
+          }
           const { session, pool } = plan
           let previousCursor = session.cursor, page: Awaited<ReturnType<UnsplashApi['photos']>>
           if ('page' in outcome.value) page = outcome.value.page
@@ -1482,11 +1518,19 @@ export class SourcingTasks {
             signal.throwIfAborted()
             await this.updateHistory(run.skill.id, history => { delete history.visualSessions[session.seedImageId] })
             session.visualSearchId = null; session.cursor = null; session.fromHistory = false; previousCursor = null
-            const seed = await this.loadVisualSeed(session.seedImageId, config, actor, signal)
-            session.visualSearchId = await api.api.createVisualSearch(seed, this.bounds(config, signal))
-            await this.save(runPrefix + run.id, run)
-            page = await api.api.photos({ kind: 'visual', visualSearchId: session.visualSearchId }, null, state.visualPageSize, this.bounds(config, signal))
+            try {
+              const seed = await this.loadVisualSeed(session.seedImageId, config, actor, signal)
+              session.visualSearchId = await retryVisual(() => api.api.createVisualSearch(seed, this.bounds(config, signal)))
+              await this.save(runPrefix + run.id, run)
+              page = await retryVisual(() => api.api.photos({ kind: 'visual', visualSearchId: session.visualSearchId! }, null, state.visualPageSize, this.bounds(config, signal)))
+            } catch (error) {
+              if (safeFailure(error).code === 'source-access-check') throw error
+              firstVisualFailure ??= error
+              session.exhausted = true
+              continue
+            }
           }
+          pageSucceeded++
           session.fromHistory = false
           session.cursor = page.nextCursor
           session.exhausted = page.nextCursor === null || page.nextCursor === previousCursor
@@ -1497,6 +1541,7 @@ export class SourcingTasks {
           })
           pool.push(...eligible(page.items.map(photo => ({ ...photo, seedSampleId: session.seedImageId }))))
         }
+        if (pageSucceeded === 0 && plans.every(plan => plan.pool.length === 0) && firstVisualFailure !== undefined) throw firstVisualFailure
         for (const plan of plans) {
           const ranked = eligible(plan.pool)
           slices.push({ session: plan.session, photos: ranked.slice(0, share) })
@@ -1539,10 +1584,18 @@ export class SourcingTasks {
     let keywordItems = keywordResult.value
     let visualItems: RetrievedPhoto[] = []
     if (visualResult.status === 'rejected') {
+      const visualIssue = safeFailure(visualResult.reason).code
       run.retrievalNotice = 'visual-fallback-keyword'
-      await this.save(`sourcing:retrieval:${run.id}`, { schemaVersion: 1, visualIssue: safeFailure(visualResult.reason).code, at: new Date().toISOString() })
+      run.retrievalIssue = visualIssue
+      await this.save(`sourcing:retrieval:${run.id}`, { schemaVersion: 1, visualIssue, at: new Date().toISOString() })
       if (keywordItems.length < targetCount && (!state.keywordExhausted || !!state.keywordBuffer?.length)) keywordItems = unique([...keywordItems, ...await fetchKeywordPage(Math.max(1, targetCount - keywordItems.length))])
-    } else visualItems = visualResult.value
+    } else {
+      visualItems = visualResult.value
+      if (visualItems.length > 0 && run.retrievalNotice === 'visual-fallback-keyword') {
+        delete run.retrievalNotice
+        delete run.retrievalIssue
+      }
+    }
     keywordItems = unique(keywordItems)
     visualItems = unique(visualItems)
     const keywordIds = new Set(keywordItems.map(photo => photo.id)), visualIds = new Set(visualItems.map(photo => photo.id))

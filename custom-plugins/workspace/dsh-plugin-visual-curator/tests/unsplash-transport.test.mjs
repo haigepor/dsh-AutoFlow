@@ -43,6 +43,7 @@ if(url.pathname==='/.within.website/x/cmd/anubis/api/pass-challenge'){
  status=valid&&!state.rejectProof?200:403;type='text/plain';body='';
  if(status===200)appendFileSync(fields['cookie-jar'],'unsplash.com\\tFALSE\\t/\\tTRUE\\t0\\tanubis_proof\\tfixture-verified\\n','utf8');
 }
+if(state.exitOnce?.[url.pathname]){const marker=logPath+'.'+encodeURIComponent(url.pathname);let seen=false;try{readFileSync(marker);seen=true}catch{}if(!seen){writeFileSync(marker,'1','utf8');process.exit(state.exitOnce[url.pathname])}}
 const response=state.responses?.[url.pathname];
 if(response)({status,type,body}=response);
 if(body===undefined)process.exit(2);
@@ -142,7 +143,7 @@ test('Find images solves the challenge through the default gallery factory witho
     galleryMedia: { async request() { return { status: 200, headers: { 'content-type': 'image/png' }, bytes: f.http.image } } },
   })
   const observation = { decision: 'pass', evidence: 'The synthetic fixture contains no people.' }
-  f.http.request = async () => ({ status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ policy: { R1: observation, R2: observation, R3: observation, R4: observation }, style: observation, adaptation: { potential: 'ready', hint: 'Keep the synthetic fixture frame.' } }) }, finish_reason: 'stop' }] })) })
+  f.http.request = async () => ({ status: 200, headers: { 'content-type': 'application/json' }, bytes: Buffer.from(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ policy: { R1: observation, R2: observation, R3: observation, R4: observation, R5: observation }, style: observation, adaptation: { potential: 'ready', hint: 'Keep the synthetic fixture frame.' } }) }, finish_reason: 'stop' }] })) })
   try {
     await f.service.initialize()
     const { skill } = await f.action('sourcing-skill-save', { criteria: documentarySkill.criteria })
@@ -238,4 +239,18 @@ test('protocol failures report only the method, fixed route, HTTP status and nor
     })
   }
   assert.deepEqual((await reads()).map(request => request.path), ['/', '/a/en-US/main.fixture.js', `/napi${resultsPath}`, '/napi/search/by_image', uploadPath])
+}))
+
+test('presigned S3 visual uploads retry a transient curl timeout and succeed on the next attempt', async () => fixture(async ({ transport, state, save, reads }) => {
+  const uploadPath = '/retry-visual-upload'
+  state.exitOnce = { [uploadPath]: 28 }
+  state.responses = { [uploadPath]: { status: 204, type: 'text/plain', body: '' } }
+  await save()
+  await transport.uploadPresigned(
+    `https://searched-images.s3.us-west-2.amazonaws.com${uploadPath}`,
+    { key: 'upload-key' },
+    { bytes: new Uint8Array([1, 2, 3]), mime: 'image/jpeg', filename: 'seed.jpg' },
+    bounds,
+  )
+  assert.deepEqual((await reads()).filter(request => request.path === uploadPath).map(request => request.method), ['POST', 'POST'])
 }))

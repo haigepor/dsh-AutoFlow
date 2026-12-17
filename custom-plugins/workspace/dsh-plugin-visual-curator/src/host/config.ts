@@ -97,7 +97,7 @@ export const sourceSettingsSchema = z.strictObject({
   provider: z.enum(['generic', 'unsplash']).default('generic'),
   unsplash: z.strictObject({
     accounts: z.array(galleryAccountSchema).default([]), defaultAccountId: galleryAccountIdSchema.nullable().default(null),
-    curlBinary: z.string().min(1).default('curl'), connectTimeoutMs: positive.default(5000), readRetryAttempts: z.number().int().min(0).max(5).default(1), readRetryDelayMs: positive.default(1000),
+    curlBinary: z.string().min(1).default('curl'), connectTimeoutMs: positive.default(12_000), readRetryAttempts: z.number().int().min(0).max(5).default(1), readRetryDelayMs: positive.default(1000),
     mediaDnsResolvers: z.array(z.string().url()).max(8).default(['https://dns.google/resolve', 'https://cloudflare-dns.com/dns-query']),
     mediaConnectAttempts: positive.max(16).default(6), mediaConnectTimeoutMs: positive.default(2000), mediaDnsCacheEntries: positive.max(1000).default(64), mediaDnsCacheTtlMs: positive.default(60_000), mediaDnsFailureTtlMs: positive.default(60_000),
     searchOrderBy: z.enum(['relevant', 'editorial', 'latest']).optional(),
@@ -108,7 +108,7 @@ export const sourceSettingsSchema = z.strictObject({
     cache: z.strictObject({ ttlMs: positive.default(galleryCacheDefaults.ttlMs), maxPages: positive.default(galleryCacheDefaults.maxPages), maxBytes: positive.default(galleryCacheDefaults.maxBytes) }).default(() => ({ ...galleryCacheDefaults })),
     login: galleryLoginSchema.default(() => galleryLoginSchema.parse({})),
     userAgent: z.string().min(1).max(1024).regex(/^[^\r\n\0]+$/).default('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'),
-  }).default(() => ({ accounts: [], defaultAccountId: null, curlBinary: 'curl', connectTimeoutMs: 5000, readRetryAttempts: 1, readRetryDelayMs: 1000, mediaDnsResolvers: ['https://dns.google/resolve', 'https://cloudflare-dns.com/dns-query'], mediaConnectAttempts: 6, mediaConnectTimeoutMs: 2000, mediaDnsCacheEntries: 64, mediaDnsCacheTtlMs: 60_000, mediaDnsFailureTtlMs: 60_000, previewTransport: 'host' as const, previewConcurrency: defaultPreviewConcurrency, previewCache: { ...previewCacheDefaults }, identityCacheTtlMs: 180_000, cache: { ...galleryCacheDefaults }, login: galleryLoginSchema.parse({}), userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' })),
+  }).default(() => ({ accounts: [], defaultAccountId: null, curlBinary: 'curl', connectTimeoutMs: 12_000, readRetryAttempts: 1, readRetryDelayMs: 1000, mediaDnsResolvers: ['https://dns.google/resolve', 'https://cloudflare-dns.com/dns-query'], mediaConnectAttempts: 6, mediaConnectTimeoutMs: 2000, mediaDnsCacheEntries: 64, mediaDnsCacheTtlMs: 60_000, mediaDnsFailureTtlMs: 60_000, previewTransport: 'host' as const, previewConcurrency: defaultPreviewConcurrency, previewCache: { ...previewCacheDefaults }, identityCacheTtlMs: 180_000, cache: { ...galleryCacheDefaults }, login: galleryLoginSchema.parse({}), userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' })),
   id: z.string().min(1).default('images'), endpoint: z.string().default(''), method: z.enum(['GET', 'POST']).default('GET'),
   credentialRef: z.string().regex(/^$|^[A-Za-z_][A-Za-z0-9_]*$/).default('VISUAL_CURATOR_SOURCE_KEY'),
   queryField: z.string().min(1).default('q'), cursorField: z.string().min(1).default('cursor'), pageSizeField: z.string().min(1).default('limit'),

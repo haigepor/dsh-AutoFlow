@@ -303,7 +303,8 @@ export type SourcingActivity = z.infer<typeof sourcingActivitySchema>
 /** Runtime summary also returned when selecting a recent run. */
 export const sourcingRunSchema = z.strictObject({
   id: id.brand<'SourcingRunId'>(), query: label, skill: sourcingSkillSchema, mode: sourcingModeSchema, createdAt: z.iso.datetime(),
-  searchMode: sourcingSearchModeSchema.optional(), seedImageId: z.string().min(1).optional(), retrievalNotice: sourcingRetrievalNoticeSchema.optional(),
+  searchMode: sourcingSearchModeSchema.optional(), seedImageId: z.string().min(1).optional(),
+  retrievalNotice: sourcingRetrievalNoticeSchema.optional(), retrievalIssue: z.string().min(1).optional(),
   status: z.enum(['running', 'complete', 'stopped', 'error']), hasMore: z.boolean(), candidates: z.array(sourcingCandidateSchema),
   targetPassedCount: z.number().int().min(1).max(50).optional(),
   allowDuplicates: z.boolean().optional(), skippedDuplicateCount: z.number().int().nonnegative().optional(),

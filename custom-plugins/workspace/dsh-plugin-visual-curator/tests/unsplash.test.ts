@@ -77,7 +77,7 @@ test('login verification has independent validated retry and timeout settings', 
   const settings = resolveConfig({ limits: { requestTimeoutMs: 180000 } })
   assert.equal(settings.source.unsplash.login.validationTimeoutMs, 20000)
   assert.equal(settings.source.unsplash.login.maxValidationAttempts, 3)
-  assert.equal(settings.source.unsplash.connectTimeoutMs, 5000)
+  assert.equal(settings.source.unsplash.connectTimeoutMs, 12000)
   assert.equal(settings.source.unsplash.readRetryAttempts, 1)
   assert.throws(() => resolveConfig({ source: { unsplash: { connectTimeoutMs: 0 } } }))
   assert.throws(() => resolveConfig({ source: { unsplash: { readRetryAttempts: -1 } } }))

@@ -173,6 +173,7 @@ export class CurlUnsplashTransport implements UnsplashTransport {
         allowedOrigin: visualSearchS3Origin,
         method: 'POST',
         useCookies: false,
+        retryAttempts: Math.max(1, this.options.maxRetryAttempts),
         extraHeaders: ['Origin: https://unsplash.com'],
         formStrings,
         formFiles: [`file=@${uploadPath};type=${file.mime};filename=${file.filename}`],
