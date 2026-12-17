@@ -112,4 +112,13 @@ describe('LayoutController', () => {
     expect(pending.aborted).toBe(true)
     service.dispose()
   })
+
+  it('auto-collapses the left sidebar for AFP and Visual Curator workbenches even without explicit registration', () => {
+    const panels = fakePanels()
+    const service = new LayoutController(panels, () => true, createSnapshotStore({ activePanelId: null }))
+    service.selectPanel('afp-workbench' as MainPanelId)
+    service.selectPanel('visual-curator-page' as MainPanelId)
+    expect(panels.selectPanel).toHaveBeenNthCalledWith(1, 'afp-workbench', false, true)
+    expect(panels.selectPanel).toHaveBeenNthCalledWith(2, 'visual-curator-page', false, true)
+  })
 })

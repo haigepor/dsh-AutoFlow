@@ -60,6 +60,9 @@ export interface ILayout {
   closeRightbar(): void
 }
 
+/** Full-workbench main panels that collapse the left sidebar on entry even when loaded from older plugin bundles. */
+const DEFAULT_COLLAPSE_ON_ENTRY: ReadonlySet<string> = new Set(['afp-workbench', 'visual-curator-page'])
+
 /** Cross-plugin panel-action face (ctx.layout). */
 export class LayoutController implements ILayout {
   private navigation = new AbortController()
@@ -83,8 +86,9 @@ export class LayoutController implements ILayout {
     }
     this.navigation.abort()
     if (options?.fullWindow) this.panels.selectPanel(panelId, true)
-    else if (panelId !== null && this.collapseOnEntry.has(panelId)) this.panels.selectPanel(panelId, false, true)
-    else this.panels.selectPanel(panelId)
+    else if (panelId !== null && (this.collapseOnEntry.has(panelId) || DEFAULT_COLLAPSE_ON_ENTRY.has(panelId))) {
+      this.panels.selectPanel(panelId, false, true)
+    } else this.panels.selectPanel(panelId)
   }
 
   /** Register a panel whose own navigation needs the space taken by the sidebar. */
