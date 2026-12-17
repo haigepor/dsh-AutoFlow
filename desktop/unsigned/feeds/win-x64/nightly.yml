@@ -1,40 +1,27 @@
-version: 0.3.0-rc.1.20261217.2
+version: 0.3.0-rc.1.20261217.3
 files:
-  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261217.2-unsigned/deepseek-harness-0.3.0-rc.1.20261217.2-win-x64-unsigned.exe
-    sha512: 6gXNcf5TcVk5RGDfcn6E7xz7LJGWi2+r3JLGJGVDsOmyaZ6DVPg6/pF2K1BYDqVHZimHv+NIqiJnD4/ZdSZwtw==
-    size: 505798553
-path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261217.2-unsigned/deepseek-harness-0.3.0-rc.1.20261217.2-win-x64-unsigned.exe
-sha512: 6gXNcf5TcVk5RGDfcn6E7xz7LJGWi2+r3JLGJGVDsOmyaZ6DVPg6/pF2K1BYDqVHZimHv+NIqiJnD4/ZdSZwtw==
-releaseDate: '2026-12-17T05:23:59.889Z'
+  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261217.3-unsigned/deepseek-harness-0.3.0-rc.1.20261217.3-win-x64-unsigned.exe
+    sha512: kRIGMF3YGEABBy3a/EWqYJCm4DndaiU04w1Pg+391pPzzHcWUiimEDNM2w18J96xiFDbVEfUzZQHvY3AQkejcA==
+    size: 505788238
+path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261217.3-unsigned/deepseek-harness-0.3.0-rc.1.20261217.3-win-x64-unsigned.exe
+sha512: kRIGMF3YGEABBy3a/EWqYJCm4DndaiU04w1Pg+391pPzzHcWUiimEDNM2w18J96xiFDbVEfUzZQHvY3AQkejcA==
+releaseDate: '2026-12-17T06:43:48.817Z'
 dshReleaseNotes:
   schemaVersion: 1
-  version: 0.3.0-rc.1.20261217.2
+  version: 0.3.0-rc.1.20261217.3
   items:
-    - id: desktop-task-badge-and-notifications-ui
-      category: fixes
-      text:
-        en: Upgraded the Windows taskbar unread badge to crisp HiDPI anti-aliased rendering, fixed unread task badges not clearing when opening Visual Curator or AFP panels, and replaced raw notification sound selects with themed dropdown menus.
-        zh-CN: 升级 Windows 任务栏未读角标为高分抗锯齿渲染，修复进入视觉策展或 AFP 任务面板后未读角标未自动消除的问题，并将设置页场景音效下拉菜单统一为深浅色自适应官方组件。
-    - id: visual-curator-resilience-and-toasts
+    - id: kettu-red-taskbar-badge-and-restart-reset
       category: improvements
       text:
-        en: Visual Curator now tolerates partial seed failures during multi-seed visual search, retries transient upload timeouts, explains specific fallback causes, and displays run notices as dismissible top-right notifications without pushing down the gallery.
-        zh-CN: 视觉策展多样图检索支持局部容错与瞬时超时自动重试，降级提示明确区分超时或网络原因，并将状态提示改为右上角常驻可手动关闭的通知卡片，不再挤压图片网格。
+        en: Enabled desktop notifications by default with taskbar badges off, upgraded Windows taskbar badges to crisp red multi-DPI PNG icons, cleared stale unread badges on desktop restart, suppressed noisy sub-session notifications for Visual Curator and AFP batch runs, refined the Settings notification sound layout, and ensured AFP and Visual Curator always collapse the main sidebar on entry.
+        zh-CN: 默认开启桌面通知并默认关闭任务栏角标，升级 Windows 角标为红底高分多倍图且重启桌面端自动清零残留角标，过滤视觉策展与 AFP 内部批量子会话的重复通知（仅保留所属总任务提醒），优化设置页通知音效布局，并确保进入 AFP 与视觉策展时主侧边栏自动收起。
 releaseNotes: |-
   ## 体验优化
 
-  - 视觉策展多样图检索支持局部容错与瞬时超时自动重试，降级提示明确区分超时或网络原因，并将状态提示改为右上角常驻可手动关闭的通知卡片，不再挤压图片网格。
-
-  ## 问题修复
-
-  - 升级 Windows 任务栏未读角标为高分抗锯齿渲染，修复进入视觉策展或 AFP 任务面板后未读角标未自动消除的问题，并将设置页场景音效下拉菜单统一为深浅色自适应官方组件。
+  - 默认开启桌面通知并默认关闭任务栏角标，升级 Windows 角标为红底高分多倍图且重启桌面端自动清零残留角标，过滤视觉策展与 AFP 内部批量子会话的重复通知（仅保留所属总任务提醒），优化设置页通知音效布局，并确保进入 AFP 与视觉策展时主侧边栏自动收起。
 
   ---
 
   ## Improvements
 
-  - Visual Curator now tolerates partial seed failures during multi-seed visual search, retries transient upload timeouts, explains specific fallback causes, and displays run notices as dismissible top-right notifications without pushing down the gallery.
-
-  ## Bug fixes
-
-  - Upgraded the Windows taskbar unread badge to crisp HiDPI anti-aliased rendering, fixed unread task badges not clearing when opening Visual Curator or AFP panels, and replaced raw notification sound selects with themed dropdown menus.
+  - Enabled desktop notifications by default with taskbar badges off, upgraded Windows taskbar badges to crisp red multi-DPI PNG icons, cleared stale unread badges on desktop restart, suppressed noisy sub-session notifications for Visual Curator and AFP batch runs, refined the Settings notification sound layout, and ensured AFP and Visual Curator always collapse the main sidebar on entry.
