@@ -684,11 +684,11 @@ describe('ReviewList filter menu', () => {
 })
 
 describe('ReviewNav', () => {
-  it('draws the change request glyph at the size the sidebar asks for', () => {
+  it('draws the file diff glyph at the size the sidebar asks for', () => {
     const owner = { size: 20, active: true }
     const view = render(<ReviewNavIcon {...owner as PropsRuntime<'sidebar.panellist'>} />)
     expect(view.container.querySelector('svg')?.getAttribute('width')).toBe('20')
-    expect(view.container.querySelector('[data-forge-glyph]')?.getAttribute('data-tone')).toBe('open')
+    expect(view.container.querySelector('svg')?.getAttribute('data-icon')).toBe('dsw-icon-files-diff-outline-medium')
   })
 
   it('counts the requests that ask for the user\'s review, at most 99 spelled out, and nothing before a count or at zero', () => {

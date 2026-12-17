@@ -1,7 +1,12 @@
 /** Product-window preference IPC and native menu interception during physical-key dispatch/recording. */
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent, type Input, type MenuItemConstructorOptions, type WebContents } from 'electron'
-import { bindingKey, effectiveShortcuts, presentBinding, parseShortcutDefinitions, parseShortcutEdit, normalizeBinding, DESKTOP_ZOOM_SHORTCUTS } from '@deepseek-ai/dsh-client-shortcuts/protocol'
-import type { NormalizedBinding, ShortcutConfigSnapshot, ShortcutDefinition, ShortcutPlatform, ShortcutRevision } from '@deepseek-ai/dsh-client-shortcuts/protocol'
+import {
+  bindingKey, effectiveShortcuts, presentBinding, parseShortcutDefinitions, parseShortcutEdit, normalizeBinding,
+  DESKTOP_ZOOM_MAX, DESKTOP_ZOOM_MIN, DESKTOP_ZOOM_SHORTCUTS, stepDesktopZoomFactor,
+} from '@deepseek-ai/dsh-client-shortcuts/protocol'
+import type {
+  DesktopZoomState, NormalizedBinding, ShortcutConfigSnapshot, ShortcutDefinition, ShortcutPlatform, ShortcutRevision,
+} from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import type { DesktopBrowserLeaseId } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import { desktopKeybindings } from './keybindings.ts'
 import { DESKTOP_IPC, assertDesktopSender } from './ipc.ts'
@@ -109,6 +114,27 @@ export function installDesktopShortcuts(
     recording = active
     window.webContents.setIgnoreMenuShortcuts(active)
   })
+  const readZoomState = (window: BrowserWindow): DesktopZoomState => ({
+    factor: window.webContents.getZoomFactor(),
+    min: DESKTOP_ZOOM_MIN,
+    max: DESKTOP_ZOOM_MAX,
+  })
+  const applyZoom = (window: BrowserWindow, delta: -1 | 0 | 1): DesktopZoomState => {
+    const next = stepDesktopZoomFactor(window.webContents.getZoomFactor(), delta)
+    window.webContents.setZoomFactor(next)
+    const state: DesktopZoomState = { factor: next, min: DESKTOP_ZOOM_MIN, max: DESKTOP_ZOOM_MAX }
+    if (!window.isDestroyed() && window.webContents.mainFrame.url.startsWith('dsh-app://app/')) {
+      window.webContents.send(DESKTOP_IPC.zoomChanged, state)
+    }
+    return state
+  }
+  ipcMain.handle(DESKTOP_IPC.zoomGet, (event): DesktopZoomState => readZoomState(assertSender(event)))
+  ipcMain.handle(DESKTOP_IPC.zoomStep, (event, delta: unknown): DesktopZoomState => {
+    const window = assertSender(event)
+    if (delta !== -1 && delta !== 0 && delta !== 1) throw new Error('desktop zoom: invalid step delta')
+    if (overlayInput(window).blocked || !window.isEnabled()) return readZoomState(window)
+    return applyZoom(window, delta)
+  })
   ipcMain.handle(DESKTOP_IPC.shortcutsCloseWindow, (event, expected: unknown) => {
     const window = assertSender(event)
     if (expected !== revision || revision === undefined || recording || !window.isFocused() || !window.isEnabled()
@@ -180,7 +206,7 @@ export function installDesktopShortcuts(
         event.preventDefault()
         held.clear(); consumed.clear()
         contents.setIgnoreMenuShortcuts(true)
-        if (input.type === 'keyDown') window.webContents.setZoomLevel(zoom === 0 ? 0 : window.webContents.getZoomLevel() + zoom)
+        if (input.type === 'keyDown') applyZoom(window, zoom)
         return
       }
       if (recording || composing || frame === null) { held.clear(); consumed.clear(); return }
@@ -305,7 +331,8 @@ export function installDesktopShortcuts(
       for (const dispose of disposers) dispose()
       persistence.dispose()
       for (const channel of [DESKTOP_IPC.shortcutsGet,
-        DESKTOP_IPC.shortcutsEdit, DESKTOP_IPC.shortcutsRecording, DESKTOP_IPC.shortcutsCloseWindow]) {
+        DESKTOP_IPC.shortcutsEdit, DESKTOP_IPC.shortcutsRecording, DESKTOP_IPC.shortcutsCloseWindow,
+        DESKTOP_IPC.zoomGet, DESKTOP_IPC.zoomStep]) {
         ipcMain.removeHandler(channel)
       }
     },

@@ -28,6 +28,8 @@ type LayoutState = {
 
 type LayoutInfo = {
   sidebar: number
+  /** Transient until the user reopens the sidebar or leaves the panel. */
+  panelSidebarCollapsed: boolean
   /** The active main page temporarily owns the whole frame. */
   fullWindow: boolean
   /** Last positive frame measurement; window width bootstraps the first render. */
@@ -63,7 +65,7 @@ type LayoutInfo = {
  * return type); drift fails assignability at the defineStore call.
  */
 type LayoutActions = {
-  selectPanel: (draft: LayoutState, panelId: MainPanelId | null, fullWindow?: boolean) => void
+  selectPanel: (draft: LayoutState, panelId: MainPanelId | null, fullWindow?: boolean, collapseSidebar?: boolean) => void
   retainMainPanels: (draft: LayoutState, panelIds: readonly string[]) => void
   setSidebar: (draft: LayoutState, px: number) => void
   toggleSidebar: (draft: LayoutState) => void
@@ -115,6 +117,7 @@ export function createLayoutStore(saved?: unknown): EngineStoreHandle<LayoutStat
       panelInfo: { activePanelId: null },
       layoutInfo: {
         sidebar: widths.sidebar,
+        panelSidebarCollapsed: false,
         viewportWidth: window.innerWidth,
         narrowExpanded: false,
         rightbar: widths.rightbar,
@@ -126,7 +129,11 @@ export function createLayoutStore(saved?: unknown): EngineStoreHandle<LayoutStat
       },
     }),
     actions: {
-      selectPanel: (d, panelId: MainPanelId | null, fullWindow: boolean = false) => {
+      selectPanel: (d, panelId: MainPanelId | null, fullWindow: boolean = false, collapseSidebar: boolean = false) => {
+        if (panelId !== d.panelInfo.activePanelId) {
+          d.layoutInfo.panelSidebarCollapsed = collapseSidebar
+          if (collapseSidebar) d.layoutInfo.narrowExpanded = false
+        }
         d.panelInfo.activePanelId = panelId
         d.layoutInfo.fullWindow = panelId !== null && fullWindow
         if (d.layoutInfo.viewportWidth < SIDEBAR_DRAWER_BREAKPOINT) d.layoutInfo.narrowExpanded = false
@@ -134,6 +141,7 @@ export function createLayoutStore(saved?: unknown): EngineStoreHandle<LayoutStat
       retainMainPanels: (d, panelIds: readonly string[]) => {
         if (d.panelInfo.activePanelId !== null && !panelIds.includes(d.panelInfo.activePanelId)) {
           d.panelInfo.activePanelId = null
+          d.layoutInfo.panelSidebarCollapsed = false
           d.layoutInfo.fullWindow = false
         }
       },
@@ -145,8 +153,15 @@ export function createLayoutStore(saved?: unknown): EngineStoreHandle<LayoutStat
       // untouched, so re-widening restores the pre-squeeze layout.
       toggleSidebar: (d) => {
         d.layoutInfo.rightbarInstant = false
-        if (d.layoutInfo.viewportWidth < SIDEBAR_AUTO_COLLAPSE) d.layoutInfo.narrowExpanded = !d.layoutInfo.narrowExpanded
-        else d.layoutInfo.sidebar = d.layoutInfo.sidebar === 0 ? SIDEBAR_DEFAULT : 0
+        const wasCollapsed = d.layoutInfo.panelSidebarCollapsed
+        d.layoutInfo.panelSidebarCollapsed = false
+        if (d.layoutInfo.viewportWidth < SIDEBAR_AUTO_COLLAPSE) {
+          d.layoutInfo.narrowExpanded = !d.layoutInfo.narrowExpanded
+        } else if (d.layoutInfo.sidebar === 0) {
+          d.layoutInfo.sidebar = SIDEBAR_DEFAULT
+        } else if (!wasCollapsed) {
+          d.layoutInfo.sidebar = 0
+        }
       },
       // Crossing the breakpoint in either direction drops the override: the
       // narrow default is auto-collapsed, the wide state is the preference.

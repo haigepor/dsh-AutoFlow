@@ -27,7 +27,6 @@ function mount(rows: readonly SettingsSectionRow[] = [
   { id: 'general', order: 0, label: 'General' },
   { id: 'models', order: 10, label: 'Models' },
   { id: 'plugins', order: 20, label: 'Plugins' },
-  { id: 'plugin-manager', order: 25, label: 'Plugin manager' },
 ], initiallyOpen = true) {
   const shell = createSettingsShellStore().create()
   if (initiallyOpen) shell.actions.open()

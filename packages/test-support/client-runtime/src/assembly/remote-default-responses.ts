@@ -75,6 +75,7 @@ export const remoteDefaultResponses: RemoteTable = {
   stream: {
     // Device Hub keeps each authenticated page present until its transport closes.
     'deviceHub/presence': openStream([{ hostId: '5964e2cf-4718-499e-ba65-ca4bfba61c33', recognition: null }]),
+    'sessionStatus/notifications': openStream([{ type: 'baseline', items: [] }]),
     'sessionStatus/follow': openStream([{ type: 'baseline', items: [] }]),
     // api-session-controller client `apply`: the control stream's opening baseline, then open.
     'session/control': openStream([{ type: 'baseline', value: { projections: {} } }]),

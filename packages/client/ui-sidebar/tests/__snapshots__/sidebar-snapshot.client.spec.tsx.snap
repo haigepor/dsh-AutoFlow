@@ -61,8 +61,8 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
               >
                 <svg
                   aria-hidden="true"
-                  data-content="6e5e38f3"
-                  data-icon="dsw-icon-new-chat-outline-regular"
+                  data-content="532cf99a"
+                  data-icon="dsw-icon-new-chat-outline-medium"
                   height="16"
                   width="16"
                 />
@@ -394,8 +394,8 @@ exports[`sidebar shell snapshots > renders the collapsed rail after the crossfad
               >
                 <svg
                   aria-hidden="true"
-                  data-content="6e5e38f3"
-                  data-icon="dsw-icon-new-chat-outline-regular"
+                  data-content="532cf99a"
+                  data-icon="dsw-icon-new-chat-outline-medium"
                   height="18"
                   width="18"
                 />

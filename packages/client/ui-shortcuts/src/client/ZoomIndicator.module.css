@@ -1,0 +1,116 @@
+/* Browser-style floating zoom HUD pill; inverse scale preserves constant physical size across zoom stops. */
+.pill {
+  position: fixed;
+  top: calc(max(12px, var(--dsh-frame-overlay-top, 12px)) + 44px);
+  right: 16px;
+  z-index: 1200;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  padding: 0 6px 0 14px;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-specific-menu);
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  box-shadow: var(--dsw-elevation-menu);
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  transform: scale(calc(1 / var(--dsh-zoom-factor, 1)));
+  transform-origin: top right;
+  user-select: none;
+  animation: zoom-pill-in 140ms var(--dsw-modal-enter-easing);
+}
+
+@keyframes zoom-pill-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(calc(1 / var(--dsh-zoom-factor, 1)));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(calc(1 / var(--dsh-zoom-factor, 1)));
+  }
+}
+
+.percent {
+  min-width: 40px;
+  margin-inline-end: 4px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-primary);
+  text-align: center;
+}
+
+.step,
+.reset {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  border-radius: 999px;
+  corner-shape: round;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.step {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+
+.reset {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.step:disabled,
+.reset:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
+}
+
+.step:focus-visible,
+.reset:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -1.5px;
+}
+
+.divider {
+  flex: none;
+  width: 0.5px;
+  height: 14px;
+  margin: 0 4px;
+  background: var(--dsw-alias-border-l2);
+}
+
+@media (hover: hover) {
+  .step:hover:not(:disabled),
+  .reset:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pill {
+    animation: none;
+  }
+
+  .step,
+  .reset {
+    transition: none;
+  }
+}

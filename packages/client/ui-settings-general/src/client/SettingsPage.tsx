@@ -4,7 +4,6 @@ import clsx from 'clsx'
 import {
   GlideHighlight,
   IconCloseOutlineRegular,
-  IconRightUpOutlineRegular,
   IconSearchOutlineRegular,
   Modal,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -16,11 +15,6 @@ function sectionGroup(id: string): 'preferences' | 'agent' | 'apps' {
   if (['general', 'appearance-theme', 'account'].includes(id)) return 'preferences'
   if (['models', 'agent-presets', 'mcp', 'skills'].includes(id)) return 'agent'
   return 'apps'
-}
-
-/** Sections that dismiss Settings and navigate to a dedicated full-window surface. */
-function isExternalSection(id: string): boolean {
-  return id === 'plugin-manager'
 }
 
 type SettingsSectionsProps = Pick<SettingsPageComponentProps, 'renderFactorySlot' | 'closeSettings'> & {
@@ -85,7 +79,7 @@ export function SettingsPage({
   useEffect(() => {
     if (!open) return
     const prepare = (): void => {
-      for (const row of rows) if (!isExternalSection(row.id)) preloadSection(row.id)
+      for (const row of rows) preloadSection(row.id)
     }
     if (typeof window.requestIdleCallback === 'function') {
       const idle = window.requestIdleCallback(prepare)
@@ -259,11 +253,6 @@ export function SettingsPage({
                           })}
                         </span>
                         <span className={css.navLabel}>{row.label}</span>
-                        {isExternalSection(row.id) && (
-                          <span className={css.externalIcon} aria-hidden="true">
-                            <IconRightUpOutlineRegular size={12} />
-                          </span>
-                        )}
                       </button>
                     ))}
                   </div>

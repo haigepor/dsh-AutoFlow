@@ -194,7 +194,8 @@ export function AppFrame({
   const windowsTitlebar = document.documentElement.hasAttribute('data-windows-titlebar')
   const drawer = !fullWindow && viewport < SIDEBAR_DRAWER_BREAKPOINT && !windowsTitlebar
   const centeredSidebar = foldedLandscape && viewport >= SIDEBAR_DRAWER_BREAKPOINT
-  const sidebarCollapsed = !sidebarOccupied || (narrow ? !layoutInfo.narrowExpanded : layoutInfo.sidebar === 0)
+  const sidebarCollapsed = !sidebarOccupied || layoutInfo.panelSidebarCollapsed
+    || (narrow ? !layoutInfo.narrowExpanded : layoutInfo.sidebar === 0)
   const drawerOpen = drawer && !sidebarCollapsed
   // Entering drawer mode from a collapsed rail hides the backing immediately.
   const [sidebarTransition, setSidebarTransition] = useState({ drawer, collapsed: sidebarCollapsed, instant: true })

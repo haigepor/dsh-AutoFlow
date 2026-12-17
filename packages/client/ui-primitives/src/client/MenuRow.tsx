@@ -13,11 +13,9 @@ type OptionalProps<T, K extends keyof T> = { [P in K]?: T[P] | undefined }
 
 /** Package-internal row props: the `MenuItemButton` row fields plus data- and child-row presentation. */
 type MenuRowProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>
-  & Pick<MenuItemButtonProps, 'children'>
+  & Pick<MenuItemButtonProps, 'children' | 'selected'>
   & OptionalProps<MenuItemButtonProps, 'icon' | 'shortcut' | 'current' | 'disabledReason' | 'danger' | 'warning' | 'separatorBefore'>
   & {
-    /** Whether this data row is the menu's current selection. */
-    selected?: boolean
     /** Selection marker: a trailing check, or the row fill. */
     selection?: 'check' | 'fill'
     /** Keep an empty icon column so grouped rows stay aligned. */

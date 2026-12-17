@@ -59,6 +59,8 @@ export interface MenuItemButtonProps {
   icon?: ReactNode
   /** Whether this row identifies the currently displayed page or view. */
   current?: boolean
+  /** Mark the selected option with the same trailing check as a data row. */
+  selected?: boolean
   /** Whether the row cannot be activated. */
   disabled?: boolean
   /**
@@ -92,6 +94,7 @@ export interface MenuItemButtonProps {
  * @param props.shortcut - effective key labels and accessible combination.
  * @param props.icon - optional leading icon.
  * @param props.current - whether the row identifies the currently displayed page or view.
+ * @param props.selected - whether this option carries a selection check.
  * @param props.disabled - whether the row cannot be activated.
  * @param props.disabledReason - why a disabled row cannot be activated, shown in a tooltip and read as its description.
  * @param props.danger - whether to use the destructive row colors.
@@ -106,7 +109,7 @@ export function MenuItemButton({ onSelect, ...props }: MenuItemButtonProps) {
 
 /** Buttons reachable by keyboard within a menu row group. */
 function menuButtons(container: HTMLElement | null): HTMLButtonElement[] {
-  return Array.from(container?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])
+  return Array.from(container?.querySelectorAll<HTMLButtonElement>('button:not(:disabled):not([inert] *)') ?? [])
 }
 
 /** One data row, with its pointer, focus, and activation handlers bound to that entry. */
@@ -191,6 +194,7 @@ function MenuEntryRow({ entry, reserveIcon, selected, selection, submenu, onSele
  * @param props.minWidthFromAnchor - in portal mode, keep the menu at least as wide as its anchor, bounded by viewport margins.
  * @param props.footer - rows pinned below the scrolling items area, separated
  * by a hairline; contextual menus reuse an explicit leading separator. These rows stay visible while the items above scroll.
+ * @param props.footerContent - component rows pinned below the scrolling items area beside or instead of `footer`.
  * @param props.search - controlled field above the rows. It focuses on open unless
  * `skipAutoFocusOnTouch` is set and opened by touch. Enter activates the first available
  * result in the scrolling rows. `clearLabel` enables a clear button that restores input focus.
@@ -210,7 +214,7 @@ function MenuEntryRow({ entry, reserveIcon, selected, selection, submenu, onSele
  * document.body outside the owner's DOM subtree.
  * @returns anchor wrapper with the conditional list.
  */
-export function Menu({ open, anchor, items = [], children, submenuBackLabel, selectedId, selectedIds, onSelect, onClose, align = 'start', side = 'bottom', portal = false, closeOnPointerLeave = false, dense = false, compact = false, autoFocus = false, selection = 'check', anchorRef, anchorPoint, minWidthFromAnchor = false, footer, search, maxVisibleRows, className, listClassName, contextual = false, exiting, returnFocus, isExternalTrigger }: {
+export function Menu({ open, anchor, items = [], children, submenuBackLabel, selectedId, selectedIds, onSelect, onClose, align = 'start', side = 'bottom', portal = false, closeOnPointerLeave = false, dense = false, compact = false, autoFocus = false, selection = 'check', anchorRef, anchorPoint, minWidthFromAnchor = false, footer, footerContent, search, maxVisibleRows, className, listClassName, contextual = false, exiting, returnFocus, isExternalTrigger }: {
   open: boolean
   /** Pointer-positioned popup: cursor clearance, grouped icons, and context gestures. */
   contextual?: boolean
@@ -227,6 +231,8 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
   submenuBackLabel?: string | undefined
   children?: ReactNode
   footer?: readonly MenuEntry[]
+  /** Component rows pinned below the scrolling viewport, sharing the footer hairline. */
+  footerContent?: ReactNode
   search?: {
     label: string
     /** Localized label for the optional clear button. */
@@ -574,6 +580,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
   }, [open, cancelClose])
 
   const itemColumns = menuIconColumns(items, contextual)
+  const hasFooter = (footer !== undefined && footer.length > 0) || footerContent != null
   const footerColumns = menuIconColumns(footer ?? [], contextual)
   const renderEntry = (entry: MenuEntry, columns: ReadonlySet<MenuEntry>) => {
     if ('type' in entry) return renderMenuDecoration(entry)
@@ -587,15 +594,16 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
       {items.map(entry => renderEntry(entry, itemColumns))}
       {children}
     </div>
-    {footer !== undefined && footer.length > 0 && (
+    {hasFooter && (
       <div className={css.footer} role="presentation">
-        {footer.map(entry => renderEntry(entry, footerColumns))}
+        {footer?.map(entry => renderEntry(entry, footerColumns))}
+        {footerContent}
       </div>
     )}
   </>
   const visible = exiting === undefined && !submenu.page
   // The search view nests its rows in one scroll box, so that box only carries the menu role when a row exists.
-  const searchRowsRole = visible && (items.length > 0 || children != null || !!footer?.length) ? 'menu' : undefined
+  const searchRowsRole = visible && (items.length > 0 || children != null || hasFooter) ? 'menu' : undefined
   const cardStyle: CSSProperties & { '--dsh-menu-visible-rows'?: number } = {
     positionAnchor: portal ? anchorName : undefined,
     ...(maxVisibleRows === undefined ? {} : { '--dsh-menu-visible-rows': maxVisibleRows }),

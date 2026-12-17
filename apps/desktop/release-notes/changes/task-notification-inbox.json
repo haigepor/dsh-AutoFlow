@@ -1,0 +1,8 @@
+{
+  "id": "task-notification-inbox",
+  "category": "features",
+  "text": {
+    "en": "Review session and image task results in the notification center. Windows shows an unread count on the taskbar by default. Turn on desktop banners in General settings.",
+    "zh-CN": "在任务通知中查看会话和图片任务结果。Windows 任务栏默认显示未读数字，桌面横幅可在通用设置中开启。"
+  }
+}

@@ -352,3 +352,27 @@ it('keeps arbitrary Session ids distinct without filesystem restrictions', async
   for (const id of ids) end(await createLiveSession(ctx, { id }), 1)
   expect((await baseline(service)).map(record => record.sessionId).sort()).toEqual([...ids].sort())
 })
+
+it('reports real completions and settled batches but not user cancellations or older versions', async () => {
+  const { ctx, service } = await harness()
+  const session = await createLiveSession(ctx, { id: SessionId('task-notice') })
+  session.append('turn/start', { turn: 1 })
+  session.append('turn/end', { turn: 1, reason: { kind: 'aborted', reason: { kind: 'user' } } })
+  const abort = new AbortController()
+  const stream = service.notifications(abort.signal)[Symbol.asyncIterator]()
+  try {
+    expect((await stream.next()).value).toEqual({ type: 'baseline', items: [] })
+    end(session, 2)
+    expect((await stream.next()).value).toMatchObject({ type: 'changed', item: {
+      source: 'session', outcome: 'completed', turn: 2, sessionId: session.id,
+    } })
+    service.recordTask({ source: 'afp', operation: 'download', target: 'batch', outcome: 'pending', pending: 1 })
+    expect((await stream.next()).value).toMatchObject({ type: 'changed', item: { outcome: 'pending', pending: 1 } })
+    service.recordTask({ source: 'afp', operation: 'download', target: 'batch', outcome: 'completed' })
+    const reconnect = service.notifications(abort.signal)[Symbol.asyncIterator]()
+    expect((await reconnect.next()).value).toMatchObject({ type: 'baseline', items: [
+      { source: 'session', turn: 2 }, { source: 'afp', outcome: 'completed' },
+    ] })
+    await reconnect.return?.()
+  } finally { abort.abort(); await stream.return?.() }
+})

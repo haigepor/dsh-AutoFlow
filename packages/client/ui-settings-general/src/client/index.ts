@@ -9,6 +9,9 @@
  * Export discipline: packages/client/AGENTS.md.
  */
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
+import { createTaskController } from './task-controller.ts'
+import { TaskCenter, TaskPreferences } from './TaskNotifications.tsx'
+import { zh as taskZh, en as taskEn } from './task-copy.ts'
 import { ModelSettingsLink } from './ModelSettingsLink.tsx'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls the remoteAccess service merge (ctx.remoteAccess).
@@ -176,6 +179,21 @@ export function apply(ctx: ClientContext): void {
   // seat, and the nav label is a thunk the owner resolves per render — no
   // locale/change re-registration wiring.
   const t = ctx.locale.bind(NS)
+  const locale = 'tasks.inbox'
+  ctx.effect(() => ctx.locale.register(locale, { en: taskEn, zh: taskZh }), 'task notifications: dictionary')
+  ctx.inject(['uiSession', 'uiSession.sessionStatus', 'sessions', 'uiWorkspace', 'remote.sessionStatus', 'remote', 'remoteAccess', 'slots', 'locale'], (owner) => {
+    if (!owner.remote.$host.isLoopback) return
+    const controller = createTaskController(owner, owner.locale.bind(locale))
+    const inject = () => controller
+    owner.slots.inject('shell.overlay', () => owner.slots.register({
+      name: 'shell.overlay', id: 'task-inbox', locale, inject,
+    }, TaskCenter))
+    if (controller.hooks.inbox.getSnapshot().native) {
+      owner.slots.inject('settings.general.group.notifications.item', () => owner.slots.register({
+        name: 'settings.general.group.notifications.item', id: 'task-notifications', locale, inject,
+      }, TaskPreferences))
+    }
+  })
   ctx.slots.inject('settings.general.group', () => ctx.slots.register({
     name: 'settings.general.group', id: 'general', order: 10,
     label: () => t('general.group.general'),

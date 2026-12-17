@@ -7,7 +7,6 @@ import {
   IconHubOutlineMedium,
   IconLightOutlineMedium,
   IconPanelLeftOutlineMedium,
-  IconPluginPinwheelOutlineMedium,
   IconRemoteConnectionOutlineMedium,
   IconSettingsOutlineMedium,
   IconSkillOutlineMedium,
@@ -23,7 +22,6 @@ export function SettingsNavIcon({ id }: { id: string }) {
   if (id === 'account') return <IconUserOutlineMedium size={16} />
   if (id === 'agent-presets') return <IconAgentPresetOutlineMedium size={16} />
   if (id === 'plugins') return <IconSlidersTwoOutlineMedium size={16} />
-  if (id === 'plugin-manager') return <IconPluginPinwheelOutlineMedium size={16} />
   if (id === 'remote-connection') return <IconRemoteConnectionOutlineMedium size={16} />
   if (id === 'archived-sessions') return <IconArchiveOutlineMedium size={16} />
   if (id === 'better-sidebar') return <IconPanelLeftOutlineMedium size={16} />

@@ -1,20 +1,20 @@
 /** The review page's navigation row: its glyph, and the number of change requests that ask the user for a review. */
 
 import type { ReactNode } from 'react'
+import { IconFilesDiffOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
-import { ChangeRequestGlyph } from '../glyphs.tsx'
 import type { NS } from '../locales.ts'
 import type { StreamSnapshot } from '../source.ts'
 import css from './ReviewPage.module.css'
 
 /**
- * Draw the change request glyph at the size the sidebar asks for; the sidebar names the row.
+ * Draw the file diff glyph at the size the sidebar asks for; the sidebar names the row.
  * @param props - the sidebar's icon share.
  * @returns the decorative glyph.
  */
 export function ReviewNavIcon({ size }: PropsRuntime<'sidebar.panellist'>): ReactNode {
-  return <ChangeRequestGlyph tone="open" tinted={false} size={size} />
+  return <IconFilesDiffOutlineMedium size={size} />
 }
 
 /** Business face of the navigation count. */

@@ -31,6 +31,8 @@
     "apps/web/tests/rich-text-quotes.e2e.ts",
     "apps/web/tests/hover-input.e2e.ts",
     "apps/web/tests/session-reading.e2e.ts",
+    "apps/web/tests/task-notifications.e2e.ts",
+    "apps/web/tests/curation-sidebar.e2e.ts",
     "apps/web/tests/collapse-timing.e2e.ts",
     "apps/web/tests/notice-wake-tail.e2e.ts",
     "apps/web/tests/fold-blank-matrix.e2e.ts",

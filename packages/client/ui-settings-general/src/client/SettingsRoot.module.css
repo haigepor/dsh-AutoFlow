@@ -34,8 +34,8 @@
   align-items: center;
   gap: var(--dsh-sidebar-label-gap);
   width: auto;
-  margin: 0;
-  padding: 0 calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));
+  margin: 0 2px;
+  padding: 0 calc(var(--dsh-sidebar-content-inset, 22px) - var(--dsh-sidebar-inline-padding, 8px) - var(--dsh-sidebar-paint-inset, 3px));
   box-sizing: border-box;
   border: none;
   background: transparent;
@@ -44,7 +44,7 @@
   cursor: pointer;
   overflow: hidden;
   font-family: inherit;
-  font-size: 14px;
+  font-size: 13px;
   height: 32px;
   border-radius: var(--dsh-radius-pill);
   corner-shape: round;
@@ -54,10 +54,9 @@
   transition: background-color 150ms var(--ds-ease-in-out), color 150ms var(--ds-ease-in-out);
 }
 
-@media (hover: hover) {
-  .trigger:hover {
-    background-color: var(--dsw-alias-interactive-bg-hover);
-  }
+.trigger:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 
 /* Rail trigger shares the navigation's round 36px control. */

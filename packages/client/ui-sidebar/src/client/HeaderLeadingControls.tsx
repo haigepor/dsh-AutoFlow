@@ -1,6 +1,6 @@
 /** Window-chrome controls for the fully hidden sidebar (frame shell.leading seat). */
 import {
-  IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, Tooltip,
+  IconNewChatOutlineMedium, IconPanelLeftOutlineRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: pulls the frame's shell.leading slot declaration.
@@ -55,7 +55,7 @@ export function HeaderLeadingControls({
               startSession()
             }}
           >
-            <IconNewChatOutlineRegular size={16} />
+            <IconNewChatOutlineMedium size={16} />
           </button>
         </Tooltip>
       )}

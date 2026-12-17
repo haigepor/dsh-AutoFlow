@@ -30,6 +30,7 @@
     {
       "path": "../../session/session-persistence"
     },
+    { "path": "../../jobs/jobs" },
     {
       "path": "../../util/deque"
     }

@@ -36,6 +36,12 @@ export interface ILayout {
    */
   selectPanel(panelId: MainPanelId | null, options?: { fullWindow?: boolean }): void
   /**
+   * Start each visit to a main panel with the left sidebar collapsed.
+   * @param panelId - the main key registered by the caller.
+   * @returns a disposer that stops requesting collapse on future visits.
+   */
+  registerSidebarCollapse(panelId: MainPanelId): () => void
+  /**
    * Start an asynchronous navigation, superseding any earlier pending navigation.
    * @returns a signal aborted by the next navigation or layout disposal; check it before committing UI state.
    */
@@ -57,6 +63,7 @@ export interface ILayout {
 /** Cross-plugin panel-action face (ctx.layout). */
 export class LayoutController implements ILayout {
   private navigation = new AbortController()
+  private readonly collapseOnEntry = new Set<MainPanelId>()
 
   /**
    * @param panels - actions of the instance shared with the root entry.
@@ -76,7 +83,14 @@ export class LayoutController implements ILayout {
     }
     this.navigation.abort()
     if (options?.fullWindow) this.panels.selectPanel(panelId, true)
+    else if (panelId !== null && this.collapseOnEntry.has(panelId)) this.panels.selectPanel(panelId, false, true)
     else this.panels.selectPanel(panelId)
+  }
+
+  /** Register a panel whose own navigation needs the space taken by the sidebar. */
+  registerSidebarCollapse(panelId: MainPanelId): () => void {
+    this.collapseOnEntry.add(panelId)
+    return () => { this.collapseOnEntry.delete(panelId) }
   }
 
   /** @returns the new pending navigation's cancellation signal. */

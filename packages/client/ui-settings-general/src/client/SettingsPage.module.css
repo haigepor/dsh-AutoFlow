@@ -284,14 +284,6 @@
   white-space: nowrap;
 }
 
-.externalIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  color: var(--dsw-alias-label-tertiary);
-}
-
 .navFooter {
   flex: none;
   display: flex;
@@ -437,6 +429,14 @@
   padding: 16px 64px 12px var(--dsh-settings-inset-start);
   background: linear-gradient(to bottom, var(--dsh-settings-canvas) 78%, transparent);
   border-bottom: 0;
+}
+
+.page .optionBody :global([data-remote-connection] > [data-settings-page-header]),
+.page .optionBody :global([data-skill-settings] > [data-settings-page-header]),
+.page .optionBody :global([data-mcp-settings] > [data-settings-page-header]) {
+  margin-inline: 0;
+  margin-bottom: 0;
+  padding-inline: 0 32px;
 }
 
 .page .optionBody :global([data-settings-page-header] h1) {
@@ -616,6 +616,12 @@
 
   .page .optionBody :global([data-settings-page-header]) {
     padding-right: var(--dsh-settings-inset-end);
+  }
+
+  .page .optionBody :global([data-remote-connection] > [data-settings-page-header]),
+  .page .optionBody :global([data-skill-settings] > [data-settings-page-header]),
+  .page .optionBody :global([data-mcp-settings] > [data-settings-page-header]) {
+    padding-right: 0;
   }
 }
 

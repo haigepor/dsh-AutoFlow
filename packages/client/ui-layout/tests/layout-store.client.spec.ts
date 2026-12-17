@@ -15,6 +15,7 @@ describe('createLayoutStore', () => {
       panelInfo: { activePanelId: null },
       layoutInfo: {
         sidebar: 280,
+        panelSidebarCollapsed: false,
         viewportWidth: 1920,
         narrowExpanded: false,
         rightbar: null,

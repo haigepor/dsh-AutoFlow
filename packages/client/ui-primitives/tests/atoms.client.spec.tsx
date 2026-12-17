@@ -206,6 +206,7 @@ describe('Menu', () => {
           onSelect={() => {}}
           onClose={() => { setOpen(false) }}
         >
+          <div inert aria-hidden="true"><MenuItemButton onSelect={() => {}}>Collapsing row</MenuItemButton></div>
           <MenuItemButton separatorBefore shortcut={{ keys: ['Ctrl', 'P'], aria: 'Control+P' }} onSelect={() => { onAction(); setOpen(false) }}>Publish</MenuItemButton>
         </Menu>
       )

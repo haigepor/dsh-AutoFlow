@@ -1,7 +1,7 @@
 /** Folded Conversation Views, plugin discovery while reachable, and creation. */
 import { useCallback } from 'react'
 import {
-  Button, IconCheckOutlineRegular, IconPinOutlineRegular, IconPluginPinwheelOutlineRegular, IconPlusOutlineRegular, MenuItemButton, Tooltip,
+  Button, IconCheckOutlineRegular, IconEditOutlineMedium, IconPinOutlineRegular, IconSearchOutlineMedium, MenuItemButton, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
@@ -85,11 +85,11 @@ export function EntryMenuContent({
   return <>
     {moreEntries.map(entry => <EntryMenuRow key={entry.id} entry={entry} region={region} onDismiss={onDismiss}
       onOpen={onOpen} onPinnedChange={onPinnedChange} t={t} renderFactorySlot={renderFactorySlot} />)}
-    {browsable && <MenuItemButton separatorBefore={moreEntries.length > 0} icon={<IconPluginPinwheelOutlineRegular size={16} />}
+    {browsable && <MenuItemButton separatorBefore={moreEntries.length > 0} icon={<IconSearchOutlineMedium size={16} />}
       onSelect={install}>
       {t('install')}
     </MenuItemButton>}
-    <MenuItemButton icon={<IconPlusOutlineRegular size={16} />} separatorBefore={!browsable && moreEntries.length > 0}
+    <MenuItemButton icon={<IconEditOutlineMedium size={16} />} separatorBefore={!browsable && moreEntries.length > 0}
       onSelect={create}>
       {t('create')}
     </MenuItemButton>

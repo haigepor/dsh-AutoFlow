@@ -575,7 +575,7 @@
     mask-image: linear-gradient(to right, black calc(100% - 16px), transparent);
   }
 }
-.newSessionContent { display: flex; width: 100cqw; align-items: center; justify-content: flex-start; gap: 8px; }
+.newSessionContent { display: flex; width: 100cqw; align-items: center; justify-content: flex-start; gap: var(--dsh-sidebar-label-gap); }
 .newSessionContent > svg { flex: none; }
 
 .newSessionShortcut {
@@ -856,6 +856,8 @@
 
 .panelGlyph {
   flex: none;
+  width: 18px;
+  height: 18px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -910,6 +912,7 @@
   flex: none;
   display: flex;
   flex-direction: column;
+  gap: 2px;
 }
 
 .settingsArea,
@@ -921,17 +924,23 @@
 
 .footerActions {
   display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .collapsed .footArea {
   align-items: center;
+  gap: 4px;
 }
 
 .collapsed .settingsArea,
 .collapsed .footerActions {
   display: flex;
+  flex-direction: column;
+  align-items: center;
   justify-content: center;
   width: auto;
+  gap: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1037,7 +1046,6 @@
 }
 }
 .collapsed .newSessionContent { justify-content: center; }
-.root:not(.collapsed) .newSessionContent > svg { width: 18px; height: 18px; }
 
 @media (hover: hover) {
 
@@ -1102,6 +1110,6 @@
 
 .root:not(.collapsed) .footArea {
   margin-top: 8px;
-  padding-top: 10px;
+  padding-top: 8px;
   border-top: 0.5px solid var(--dsw-alias-border-l2);
 }

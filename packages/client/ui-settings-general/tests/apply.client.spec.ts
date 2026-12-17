@@ -5,6 +5,7 @@
  * loopback-only document action over the real settings mirror, and recovery
  * across Loader rebuilds of the declaring chain.
  */
+import { randomUUID } from 'node:crypto'
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { ok, type RemoteMock } from '@deepseek-ai/dsh-remote-mock'
@@ -431,3 +432,19 @@ describe('ui-settings-general apply', () => {
     expect(overlay()).toBeUndefined()
   })
 })
+
+it('keeps desktop banners opt-in while background results update the numeric badge without mounting a sidebar button', async ({ mock, start }) => {
+  const present = vi.fn(async (_state: import('../src/types.ts').TaskAttention) => true)
+  vi.stubGlobal('dshDesktop', { taskAttention: { present, subscribe: () => () => {} } })
+  onTestFinished(() => { vi.unstubAllGlobals(); localStorage.removeItem('dsh.desktop.task-inbox.v1') })
+  const { c } = await client(mock, start)
+  expect(c.ctx.slots.entries('sidebar.footer.action').some(item => item.options.id === 'task-inbox')).toBe(false)
+  expect(c.ctx.slots.entries('shell.overlay').some(item => item.options.id === 'task-inbox')).toBe(true)
+  const row = c.ctx.slots.entries('settings.general.group.notifications.item').find(item => item.options.id === 'task-notifications')
+  expect(row).toBeDefined()
+  const item = { id: randomUUID(), source: 'afp' as const, target: 'a', time: 1, operation: 'download', outcome: 'pending' as const }
+  mock.streams.push('sessionStatus/notifications', { type: 'changed', item })
+  await mock.streams.drained('sessionStatus/notifications')
+  expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'number', count: 1 }))
+  expect(present.mock.calls.every(([state]) => !state.banner)).toBe(true)
+}, COLD_BOOT_TIMEOUT_MS)

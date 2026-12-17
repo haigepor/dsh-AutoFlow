@@ -5,8 +5,8 @@ import type { SessionReadFrame } from './types.ts'
 type ChangedFrame = Extract<SessionReadFrame, { type: 'changed' }>
 
 /** One follower's ordered committed updates. */
-export class SessionReadFollower {
-  private readonly frames = new Deque<ChangedFrame>()
+export class SessionReadFollower<T = ChangedFrame> {
+  private readonly frames = new Deque<T>()
   private wake: (() => void) | undefined
   private readonly lifetime = new AbortController()
   private failure: Error | undefined
@@ -18,7 +18,7 @@ export class SessionReadFollower {
    * Enqueue one update for an active follower.
    * @param frame - committed whole-record replacement.
    */
-  push(frame: ChangedFrame): void {
+  push(frame: T): void {
     if (this.signal.aborted) return
     this.frames.pushBack(frame)
     this.wake?.()
@@ -41,7 +41,7 @@ export class SessionReadFollower {
    * @param signal - Remote generation lifetime.
    * @returns ordered updates; rejects with the first terminal stream failure.
    */
-  async *read(signal: AbortSignal): AsyncIterable<ChangedFrame> {
+  async *read(signal: AbortSignal): AsyncIterable<T> {
     const abort = (): void => { this.close() }
     signal.addEventListener('abort', abort, { once: true })
     try {

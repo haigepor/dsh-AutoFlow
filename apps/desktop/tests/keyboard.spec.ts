@@ -85,9 +85,9 @@ async function fixture(platform: 'macos' | 'windows' | 'linux' = 'macos') {
   const root = await mkdtemp(join(tmpdir(), 'dsh-keyboard-'))
   onTestFinished(async () => { await rm(root, { recursive: true, force: true }) })
   const frame: FrameFixture = { url: 'dsh-app://app/', name: '', parent: null }
-  let zoomLevel = 0
+  let zoomFactor = 1
   const contents = Object.assign(new EventEmitter(), { mainFrame: frame, focusedFrame: frame,
-    getZoomLevel: () => zoomLevel, setZoomLevel: vi.fn((value: number) => { zoomLevel = value }),
+    getZoomFactor: () => zoomFactor, setZoomFactor: vi.fn((value: number) => { zoomFactor = value }),
     isDestroyed: () => false, isFocused: () => true, send: vi.fn(),
     setIgnoreMenuShortcuts: vi.fn(), focus: vi.fn(), sendInputEvent: vi.fn() })
   const window = Object.assign(new EventEmitter(), { webContents: contents, isDestroyed: vi.fn(() => false),
@@ -850,19 +850,28 @@ it.each(['windows', 'macos', 'linux'] as const)('zooms the whole product on %s a
   press('Digit0')
   press('Equal')
   press('Numpad0')
-  expect(f.contents.setZoomLevel.mock.calls.map(([level]) => level)).toMatchInlineSnapshot(`
-    [
-      1,
-      2,
-      1,
-      2,
-      1,
-      0,
-      1,
-      0,
-    ]
-  `)
-  expect(f.contents.send).not.toHaveBeenCalled()
+  expect(f.contents.setZoomFactor.mock.calls.map(([factor]) => factor)).toEqual([
+    1.1, 1.25, 1.1, 1.25, 1.1, 1, 1.1, 1,
+  ])
+  expect(f.contents.send.mock.calls).toEqual([1.1, 1.25, 1.1, 1.25, 1.1, 1, 1.1, 1].map(factor => [
+    DESKTOP_IPC.zoomChanged, { factor, min: 0.5, max: 3 },
+  ]))
+})
+
+it('clamps zoom stops and exposes zoom IPC for the renderer HUD', async () => {
+  const f = await fixture('windows')
+  expect(await f.call(DESKTOP_IPC.zoomGet)).toEqual({ factor: 1, min: 0.5, max: 3 })
+  expect(await f.call(DESKTOP_IPC.zoomStep, 1)).toEqual({ factor: 1.1, min: 0.5, max: 3 })
+  expect(await f.call(DESKTOP_IPC.zoomStep, -1)).toEqual({ factor: 1, min: 0.5, max: 3 })
+  for (let i = 0; i < 20; i += 1) await f.call(DESKTOP_IPC.zoomStep, -1)
+  expect(f.contents.getZoomFactor()).toBe(0.5)
+  for (let i = 0; i < 20; i += 1) await f.call(DESKTOP_IPC.zoomStep, 1)
+  expect(f.contents.getZoomFactor()).toBe(3)
+  expect(await f.call(DESKTOP_IPC.zoomStep, 0)).toEqual({ factor: 1, min: 0.5, max: 3 })
+  await expect(f.call(DESKTOP_IPC.zoomStep, 2)).rejects.toThrow(/invalid step delta/)
+  const overlay = updateOverlayFixture(f)()
+  expect(await f.call(DESKTOP_IPC.zoomStep, 1)).toEqual({ factor: 1, min: 0.5, max: 3 })
+  overlay.destroy()
 })
 
 it('targets the product zoom when an iframe or browser guest has focus', async () => {
@@ -872,16 +881,16 @@ it('targets the product zoom when an iframe or browser guest has focus', async (
   const input: Input = { type: 'keyDown', code: 'Equal', key: '+', location: 0, modifiers: ['control'],
     control: true, meta: false, alt: false, shift: false, isAutoRepeat: false, isComposing: false }
   f.contents.emit('before-input-event', { preventDefault: vi.fn() }, input)
-  expect(f.contents.getZoomLevel()).toBe(1)
+  expect(f.contents.getZoomFactor()).toBe(1.1)
   const frame: FrameFixture = { url: 'https://example.test/', name: '', parent: null }
   const guest = Object.assign(new EventEmitter(), { mainFrame: frame, focusedFrame: frame,
     isDestroyed: () => false, isFocused: () => true, setIgnoreMenuShortcuts: vi.fn(),
-    send: vi.fn(), focus: vi.fn(), sendInputEvent: vi.fn(), setZoomLevel: vi.fn() })
+    send: vi.fn(), focus: vi.fn(), sendInputEvent: vi.fn(), setZoomFactor: vi.fn() })
   const dispose = f.keyboard.attachGuest(f.window, guest, 'zoom-guest' as DesktopBrowserLeaseId)
   onTestFinished(dispose)
   guest.emit('before-input-event', { preventDefault: vi.fn() }, input)
-  expect(f.contents.getZoomLevel()).toBe(2)
-  expect(guest.setZoomLevel).not.toHaveBeenCalled()
+  expect(f.contents.getZoomFactor()).toBe(1.25)
+  expect(guest.setZoomFactor).not.toHaveBeenCalled()
   expect(guest.send).not.toHaveBeenCalled()
 })
 
@@ -905,7 +914,7 @@ it('leaves zoom inactive while recording, composing, blocked or using unrelated 
   const overlay = updateOverlayFixture(f)()
   press()
   overlay.destroy()
-  expect(f.contents.setZoomLevel).not.toHaveBeenCalled()
+  expect(f.contents.setZoomFactor).not.toHaveBeenCalled()
 
 })
 

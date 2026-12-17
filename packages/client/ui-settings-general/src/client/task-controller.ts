@@ -1,0 +1,219 @@
+/** One application-level inbox observes live Host results and confirmed reading positions. */
+import type { Context } from '@deepseek-ai/cordis'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
+import type { TaskNotice } from '@deepseek-ai/dsh-client-ui-session-status/client'
+import type { TaskAttention, TaskAttentionBridge, TaskSoundChoice, TaskSoundPreset } from '../types.ts'
+import { acknowledge, defaults, put, restore, type Entry, type Preferences } from './task-inbox.ts'
+import { describe, type CopyKey } from './task-copy.ts'
+import {
+  pickBatchSoundScenario,
+  playWebTaskSound,
+  resolveTaskSound,
+  resolveTestTaskSound,
+  stopWebTaskSound,
+} from './task-sound.ts'
+
+const storageKey = 'dsh.desktop.task-inbox.v1'
+const focused = (): boolean => document.visibilityState === 'visible' && document.hasFocus()
+
+function mintNoticeId(): string {
+  const bytes = new Uint8Array(16)
+  globalThis.crypto.getRandomValues(bytes)
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+interface State {
+  prefs: Preferences
+  entries: Entry[]
+  open: boolean
+  error?: CopyKey | undefined
+  feedback?: string | undefined
+  native: boolean
+}
+
+/**
+ * @param ctx - owner client with active session and navigation services.
+ * @param t - task dictionary.
+ * @returns a shared observable and commands for settings, the sidebar and the overlay.
+ */
+export function createTaskController(ctx: Context, t: (key: CopyKey) => string) {
+  const bridge = (window as Window & { dshDesktop?: { taskAttention?: TaskAttentionBridge } }).dshDesktop?.taskAttention
+  const status = ctx.uiSession.sessionStatus
+  const initial: State = { prefs: defaults, entries: [], open: false, native: !!bridge }
+  if (bridge) {
+    try { Object.assign(initial, restore(localStorage.getItem(storageKey))) }
+    catch (error) { initial.error = 'storage'; console.warn('Task notifications: unreadable preferences', error) }
+  }
+  const store = createSnapshotStore<State>(initial, { flush: 'sync' })
+  const get = store.getSnapshot
+  const pending = new Set<string>()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let active = true
+  const patch = (changes: Partial<State>): void => { if (active) store.set({ ...get(), ...changes }) }
+  const present = async (banner?: TaskAttention['banner'], sound?: TaskSoundPreset): Promise<void> => {
+    if (!bridge || !active) return
+    const { prefs, entries } = get()
+    const count = entries.filter(item => item.unread).length
+    try {
+      const ok = await bridge.present({ count, badge: prefs.badge, description: count + ' ' + t('unread'),
+        center: t('center'), ...(sound ? { sound } : {}), ...(banner ? { banner } : {}) })
+      if (!ok) patch({ error: 'unavailable' })
+      else if (banner?.test) patch({ feedback: t('sent'), error: undefined })
+    } catch (error) {
+      console.warn('Desktop task attention unavailable', error)
+      patch({ error: 'unavailable' })
+    }
+  }
+  const save = (entries: Entry[], prefs = get().prefs): void => {
+    if (entries === get().entries && prefs === get().prefs) return
+    patch({ entries, prefs })
+    if (bridge) {
+      try { localStorage.setItem(storageKey, JSON.stringify({ prefs, entries })) }
+      catch (error) { patch({ error: 'storage' }); console.warn('Task inbox storage unavailable', error) }
+    }
+    void present()
+  }
+  const read = (ids: ReadonlySet<string>): void => save(acknowledge(get().entries, ids))
+  const flush = (): void => {
+    timer = undefined
+    const { prefs, entries } = get()
+    const batch = entries.filter(item => item.unread && pending.has(item.id) && prefs.enabled[item.source])
+    pending.clear()
+    const first = batch[0]
+    if (!first) return
+    const isFocused = focused()
+    const sound = resolveTaskSound(prefs, pickBatchSoundScenario(batch), isFocused)
+    if (!prefs.banners) {
+      if (!sound) return
+      if (!isFocused && bridge) void present(undefined, sound)
+      else void playWebTaskSound(sound)
+      return
+    }
+    let title = t('update')
+    let body = t('detail')
+    if (!prefs.private) {
+      title = batch.length === 1 ? t(first.source) : batch.length + ' ' + t('many')
+      if (batch.length === 1) body = describe(t, first)
+      else {
+        const check = batch.filter(item => item.outcome !== 'completed').length
+        if (check) body = t('check') + ' ' + check
+      }
+    }
+    if (isFocused) {
+      patch({ feedback: title + ' · ' + body })
+      if (sound) void playWebTaskSound(sound)
+    } else {
+      void present({ title, body, test: false, id: batch.length === 1 ? first.id : 'center', silent: sound !== null || !prefs.sound }, sound ?? undefined)
+    }
+  }
+  const receive = (item: Entry, live: boolean): void => {
+    const { prefs, entries } = get()
+    if (!prefs.enabled[item.source]) return
+    const next = put(entries, item)
+    if (next === entries) return
+    save(next)
+    if (!live || (!prefs.banners && !prefs.sound) || !item.unread) return
+    pending.add(item.id)
+    if (item.source === 'interaction' || item.outcome === 'pending') {
+      clearTimeout(timer)
+      timer = setTimeout(flush, 250)
+    } else timer ??= setTimeout(flush, 2000)
+  }
+
+  const seen = (notice: Pick<TaskNotice, 'turn' | 'sessionId'>): boolean => {
+    if (!notice.sessionId || !notice.turn) return false
+    const record = status.reading.state.getSnapshot().items[notice.sessionId]
+    return !!record && record.readTurn >= notice.turn
+  }
+  const reconcile = (): void => {
+    const { entries } = get()
+    const requests = ctx.uiSession.pendingInteractions.getSnapshot()
+    const remaining = entries.filter(item => item.source !== 'interaction'
+      || (item.sessionId && requests.get(item.sessionId)?.key === item.target))
+    if (remaining.length !== entries.length) save(remaining)
+    const list = ctx.sessions.list.getSnapshot()
+    const viewing = (id: NonNullable<Entry['sessionId']>): boolean =>
+      focused() && !!list.byId[id]?.retainedBy.mainView && ctx.sessions.binding(id)?.session.getSnapshot().openState === 'open'
+    for (const request of requests.values()) {
+      if (!['approval', 'question', 'plan-review'].includes(request.kind)
+        || get().entries.some(item => item.source === 'interaction' && item.target === request.key)) continue
+      receive({ source: 'interaction', sessionId: request.sessionId, target: request.key, operation: request.kind,
+        id: mintNoticeId(), outcome: 'pending', time: Date.now(), unread: !viewing(request.sessionId) }, true)
+    }
+    const ids = new Set<string>()
+    for (const item of get().entries) {
+      if (!item.unread || !item.sessionId) continue
+      if (item.source === 'interaction') {
+        if (viewing(item.sessionId)) ids.add(item.id)
+      } else if (seen(item)) ids.add(item.id)
+    }
+    read(ids)
+  }
+  const open = (id: string): void => {
+    const item = get().entries.find(entry => entry.id === id)
+    if (!item) { patch({ open: true }); return }
+    if (item.source === 'afp' || item.source === 'curator') {
+      const event = new CustomEvent('dsh:open-task-result', { cancelable: true,
+        detail: { source: item.source, operation: item.operation, target: item.target } })
+      if (window.dispatchEvent(event)) { patch({ open: true, error: 'missing' }); return }
+    } else if (item.sessionId && ctx.sessions.list.getSnapshot().byId[item.sessionId]) {
+      ctx.uiWorkspace.openSession(item.sessionId)
+    } else { patch({ open: true, error: 'missing' }); return }
+    patch({ open: false, error: undefined })
+    requestAnimationFrame(() => {
+      if (!active || !focused()) return
+      if (item.sessionId && item.turn && status.reading.state.getSnapshot().items[item.sessionId]) {
+        reconcile()
+        return
+      }
+      read(new Set([item.id]))
+    })
+  }
+  ctx.effect(() => {
+    const stop = bridge?.subscribe(open)
+    const releaseRead = status.reading.state.subscribe(reconcile)
+    const releasePending = ctx.uiSession.pendingInteractions.subscribe(reconcile)
+    const releaseList = ctx.sessions.list.subscribe(reconcile)
+    window.addEventListener('focus', reconcile)
+    void present()
+    reconcile()
+    return () => {
+      active = false
+      clearTimeout(timer)
+      stopWebTaskSound()
+      stop?.()
+      releaseRead()
+      releasePending()
+      releaseList()
+      window.removeEventListener('focus', reconcile)
+    }
+  }, 'task notifications: native and reading lifecycle')
+  status.followTaskNotices(ctx, (frame) => {
+    if (!active) return
+    if (!frame) { save([]); return }
+    const batch = frame.type === 'baseline' ? frame.items : [frame.item]
+    for (const item of batch) receive({ ...item, unread: !seen(item) }, frame.type === 'changed')
+  })
+  return {
+    hooks: { inbox: store },
+    show: () => patch({ open: true }),
+    close: () => patch({ open: false, error: undefined }),
+    dismiss: () => patch({ feedback: undefined }),
+    select: open,
+    mark: (ids: string[]) => read(new Set(ids)),
+    preferences: (prefs: Preferences) => save(get().entries, prefs),
+    previewSound: (choice: TaskSoundChoice) => { void playWebTaskSound(choice) },
+    test: () => {
+      const sound = resolveTestTaskSound(get().prefs)
+      if (bridge) {
+        void present({ title: t('center'), body: t('testBody'), test: true, id: 'center', silent: true }, sound ?? undefined)
+      } else if (sound) {
+        void playWebTaskSound(sound)
+      }
+    },
+  }
+}

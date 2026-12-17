@@ -1,17 +1,52 @@
 .root { flex: 1; min-width: 0; }
 .root[data-inset='true'] { margin-inline: 2px; }
 .anchor { width: 100%; }
-.trigger { user-select: none; display: flex; align-items: center; width: 100%; gap: 8px; border: 0; border-inline: var(--dsh-sidebar-paint-inset) solid transparent; background: transparent; background-clip: padding-box; font: inherit; font-size: 14px; cursor: pointer; height: 32px; padding: 0 10px 0 8px; box-sizing: border-box; border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-secondary); font-weight: 500; line-height: 20px; transition: background-color 150ms var(--ds-ease-in-out), color 150ms var(--ds-ease-in-out); }
-.trigger[data-collapsed='true'] { box-sizing: border-box; width: 36px; height: 36px; justify-content: center; gap: 0; padding: 0; border-inline: 0; background-clip: border-box; border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-primary); }
-@media (hover: hover) {
-  .trigger:hover { background-color: var(--dsw-alias-interactive-bg-hover); }
+.trigger {
+  user-select: none;
+  display: flex;
+  align-items: center;
+  width: calc(100% - 4px);
+  margin: 0 2px;
+  gap: var(--dsh-sidebar-label-gap, 6px);
+  border: 0;
+  border-inline: var(--dsh-sidebar-paint-inset, 3px) solid transparent;
+  background: transparent;
+  background-clip: padding-box;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  height: 32px;
+  padding: 0 calc(var(--dsh-sidebar-content-inset, 22px) - var(--dsh-sidebar-inline-padding, 8px) - var(--dsh-sidebar-paint-inset, 3px));
+  box-sizing: border-box;
+  border-radius: var(--dsh-radius-pill);
+  corner-shape: round;
+  color: var(--dsw-alias-label-secondary);
+  font-weight: 500;
+  line-height: 20px;
+  transition: background-color 150ms var(--ds-ease-in-out), color 150ms var(--ds-ease-in-out);
+}
+.trigger:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+.trigger[data-collapsed='true'] {
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  border-inline: 0;
+  background-clip: border-box;
+  border-radius: var(--dsh-radius-pill);
+  corner-shape: round;
+  color: var(--dsw-alias-label-primary);
 }
 .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Signed-out launcher: a 32px More row carrying the 14px ellipsis. */
-
-/* Signed-out menu card and rows; listClassName reaches the portaled card. */
 @media (hover: hover) {
-.trigger:hover { background: var(--dsw-specific-sidebar-nav-item-hover); color: var(--dsw-alias-label-primary); } }
+  .trigger:hover { background: var(--dsw-specific-sidebar-nav-item-hover); color: var(--dsw-alias-label-primary); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .trigger { transition: none; }

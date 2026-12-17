@@ -6,8 +6,10 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import type { DesktopKeyboardApi } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import { createShortcutsStore } from './store.ts'
 import { ShortcutReference, ShortcutsRow } from './Reference.tsx'
+import { ZoomIndicator } from './ZoomIndicator.tsx'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { fixedCommands } from './fixed.ts'
 
@@ -67,6 +69,15 @@ export function apply(ctx: Context): void {
       name: 'shell.overlay', id: 'shortcuts', locale: 'shortcuts', store,
       inject: injected,
     }, ShortcutReference)
-    return () => { disposeCommand(); disposeSlot() }
+    const desktopZoom = ctx.shortcuts.runtime === 'desktop'
+      ? (window as Window & { dshDesktop?: { keyboard?: DesktopKeyboardApi } }).dshDesktop?.keyboard?.zoom
+      : undefined
+    const disposeZoom = desktopZoom === undefined
+      ? undefined
+      : ctx.slots.register({
+        name: 'shell.overlay', id: 'zoom-indicator', locale: 'shortcuts',
+        inject: () => ({ platform: ctx.shortcuts.platform, zoom: desktopZoom }),
+      }, ZoomIndicator)
+    return () => { disposeCommand(); disposeSlot(); disposeZoom?.() }
   })
 }

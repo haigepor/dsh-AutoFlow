@@ -360,6 +360,12 @@ export const IconCodeOutlineRegular = productIcon('code-outline', 'regular')
 /** Medium IconCodeOutline artwork with a 1.3px stroke. */
 export const IconCodeOutlineMedium = productIcon('code-outline', 'medium')
 
+/** Interlocking puzzle piece for plugins and extensions. */
+export const IconPuzzleOutlineRegular = productIcon('puzzle-outline', 'regular')
+
+/** Medium puzzle piece for plugin navigation. */
+export const IconPuzzleOutlineMedium = productIcon('puzzle-outline', 'medium')
+
 /** Regular one-pixel IconCordisPluginOutline artwork. */
 export const IconCordisPluginOutlineRegular = productIcon('cordis-plugin-outline', 'regular')
 

@@ -11,6 +11,7 @@ import { AppFrame } from '../src/client/AppFrame.tsx'
 import type { AppFrameProps } from '../src/client/AppFrame.tsx'
 import type { MainPanelId, RightbarOwnerProps, SidebarOwnerProps } from '../src/client/index.ts'
 import { createLayoutStore } from '../src/client/stores.ts'
+import { LayoutController } from '../src/client/service.ts'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
@@ -202,6 +203,48 @@ afterEach(() => {
 })
 
 describe('AppFrame', () => {
+  it('collapses on panel entry without losing the drag width or overriding a manual reopen', () => {
+    const f = mountFrame()
+    const { actions } = f.instance
+    const layout = new LayoutController(actions, () => true, {
+      getSnapshot: () => f.instance.getSnapshot().panelInfo,
+      subscribe: listener => f.instance.subscribe(listener),
+    })
+    const first = 'panel-a' as MainPanelId
+    const second = 'panel-b' as MainPanelId
+    const unregister = layout.registerSidebarCollapse(first)
+    const removeSecond = layout.registerSidebarCollapse(second)
+    act(() => { actions.setSidebar(372); layout.selectPanel(first) })
+    expect(f.sidebarOwner().collapsed).toBe(true)
+    expect(f.instance.getSnapshot().layoutInfo.sidebar).toBe(372)
+    act(() => { layout.toggleSidebar(); layout.selectPanel(first) })
+    expect(tracks(f.frame)[0]).toBe(372)
+    act(() => { layout.selectPanel(second) })
+    expect(f.sidebarOwner().collapsed).toBe(true)
+    act(() => { layout.selectPanel(null) })
+    expect(tracks(f.frame)[0]).toBe(372)
+    unregister()
+    act(() => { layout.selectPanel(first) })
+    expect(f.sidebarOwner().collapsed).toBe(false)
+    act(() => { layout.toggleSidebar(); layout.selectPanel(second); layout.selectPanel(null) })
+    expect(f.sidebarOwner().collapsed).toBe(true)
+    removeSecond()
+  })
+
+  it('closes an expanded narrow sidebar on entry and clears the temporary collapse on panel removal', () => {
+    const f = mountFrame()
+    resize(900)
+    const { actions } = f.instance
+    act(() => { actions.toggleSidebar() })
+    expect(f.sidebarOwner().collapsed).toBe(false)
+    act(() => { actions.selectPanel('panel' as MainPanelId, false, true) })
+    expect(f.sidebarOwner().collapsed).toBe(true)
+    resize(1400)
+    expect(f.sidebarOwner().collapsed).toBe(true)
+    act(() => { actions.retainMainPanels([]) })
+    expect(f.sidebarOwner().collapsed).toBe(false)
+  })
+
   it('gives a full-window page one track and restores the previous columns on return', () => {
     const f = mountFrame()
     const columns = f.frame.style.gridTemplateColumns

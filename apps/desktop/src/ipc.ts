@@ -2,7 +2,7 @@ import type { DesktopFileActions } from '@deepseek-ai/dsh-client-ui-file-actions
 /** Typed preload operations exposed only by the Electron shell. */
 
 export type { DesktopChannelState, DesktopChannelChangeResult } from '@deepseek-ai/dsh-client-ui-settings-general/types'
-import type { DesktopChannelBridge, DesktopChannelState } from '@deepseek-ai/dsh-client-ui-settings-general/types'
+import type { TaskAttentionBridge, DesktopChannelBridge, DesktopChannelState } from '@deepseek-ai/dsh-client-ui-settings-general/types'
 import type { DesktopKeyboardApi, DesktopShortcutsApi } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import type { IpcMainInvokeEvent } from 'electron'
 import type { DesktopBrowserBridge } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
@@ -14,6 +14,8 @@ export type { DesktopUpdateState, DesktopUpdatePreparationFailureKind, DesktopDo
 
 /** IPC channel names kept private to the desktop application bundle. */
 export const DESKTOP_IPC = {
+  taskAttention: 'dsh-desktop:task-attention',
+  taskOpen: 'dsh-desktop:task-open',
   fileSave: 'dsh-desktop:file-save',
   clipboardImageRead: 'dsh-desktop:clipboard-image-read',
   shortcutsInput: 'dsh-desktop:shortcuts-input',
@@ -22,6 +24,9 @@ export const DESKTOP_IPC = {
   shortcutsEdit: 'dsh-desktop:shortcuts-edit',
   shortcutsChanged: 'dsh-desktop:shortcuts-changed',
   shortcutsRecording: 'dsh-desktop:shortcuts-recording',
+  zoomGet: 'dsh-desktop:zoom-get',
+  zoomStep: 'dsh-desktop:zoom-step',
+  zoomChanged: 'dsh-desktop:zoom-changed',
   boot: 'dsh-desktop:boot',
   enterWorkspace: 'dsh-desktop:enter-workspace',
   onboardingActive: 'dsh-desktop:onboarding-active',
@@ -84,6 +89,7 @@ export interface DesktopUpdatePresentation {
 
 /** Product documents cannot supply update versions, package URLs, or installation authorization. */
 export interface DshDesktopProductApi {
+  readonly taskAttention: TaskAttentionBridge
   readonly fileActions: DesktopFileActions
   readonly protocolVersion: 1
   /** Apply installed plugin updates with an idle admission check; false defers busy work. */

@@ -2,7 +2,7 @@ import type { FileSaveResult } from '@deepseek-ai/dsh-client-ui-file-actions/typ
 /** Origin-scoped boot, native directory selection, host paths of picked files, and update presentation with native confirmation actions. */
 
 import type { DesktopChannelState, DesktopChannelChangeResult } from '@deepseek-ai/dsh-client-ui-settings-general/types'
-import type { DesktopShortcutInput, ShortcutConfigSnapshot, ShortcutSaveResult } from '@deepseek-ai/dsh-client-shortcuts/protocol'
+import type { DesktopShortcutInput, DesktopZoomState, ShortcutConfigSnapshot, ShortcutSaveResult } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { DESKTOP_IPC, SCHEME, type DshDesktopProductApi, type DesktopUpdatePresentation } from './ipc.ts'
 import { PLATFORM_IPC } from './platform-ipc.ts'
@@ -17,6 +17,14 @@ import { createSharedTextureClientExport } from './shared-texture/preload.ts'
 function createProductApi(): DshDesktopProductApi {
   return {
     protocolVersion: 1,
+    taskAttention: {
+      present: state => ipcRenderer.invoke(DESKTOP_IPC.taskAttention, state) as Promise<boolean>,
+      subscribe(listener) {
+        const handle = (_event: Electron.IpcRendererEvent, id: string): void => { listener(id) }
+        ipcRenderer.on(DESKTOP_IPC.taskOpen, handle)
+        return () => { ipcRenderer.off(DESKTOP_IPC.taskOpen, handle) }
+      },
+    },
     lifecycle: { restartAfterPluginUpdate: () => ipcRenderer.invoke(DESKTOP_IPC.restartAfterPluginUpdate) as Promise<boolean> },
     fileActions: {
       save: request => ipcRenderer.invoke(DESKTOP_IPC.fileSave, request) as Promise<FileSaveResult>,
@@ -38,6 +46,15 @@ function createProductApi(): DshDesktopProductApi {
     deviceInfo: () => ipcRenderer.invoke(DESKTOP_IPC.deviceInfo) as Promise<string>,
     keyboard: {
       closeWindow: revision => ipcRenderer.invoke(DESKTOP_IPC.shortcutsCloseWindow, revision) as Promise<void>,
+      zoom: {
+        get: () => ipcRenderer.invoke(DESKTOP_IPC.zoomGet) as Promise<DesktopZoomState>,
+        step: delta => ipcRenderer.invoke(DESKTOP_IPC.zoomStep, delta) as Promise<DesktopZoomState>,
+        subscribe: (listener) => {
+          const handle = (_event: Electron.IpcRendererEvent, state: DesktopZoomState): void => { listener(state) }
+          ipcRenderer.on(DESKTOP_IPC.zoomChanged, handle)
+          return () => { ipcRenderer.off(DESKTOP_IPC.zoomChanged, handle) }
+        },
+      },
       subscribe: (listener) => {
         const handle = (_event: Electron.IpcRendererEvent, input: DesktopShortcutInput): void => {
           if (input.kind === 'iframe') {

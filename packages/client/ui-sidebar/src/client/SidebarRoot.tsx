@@ -18,12 +18,12 @@
  * scrollbar indirection away while it is elsewhere, so a list the user is not
  * pointing at carries no bar.
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import clsx from 'clsx'
 import {
-  AnimatedCollapse, FishLogo, GlideHighlight, IconAppsAddOutlineRegular,
-  IconChevronDownOutlineRegular, IconNewChatOutlineMedium, IconNewChatOutlineRegular, IconPanelLeftOutlineRegular,
+  AnimatedCollapse, FishLogo, GlideHighlight, IconAppsAddOutlineMedium,
+  IconChevronDownOutlineRegular, IconNewChatOutlineMedium, IconPanelLeftOutlineRegular,
   IconPinFillRegular, focusWithoutRing, isBehindModal, isDarwinDesktop, Menu, ShortcutKeys, Toast, Tooltip, useModalLayer, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsRenderFactories, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -124,10 +124,10 @@ function PanelMoreMenu({ wide, label, entries, onOpen, onPinnedChange, trackEntr
   const panelId = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
-  const onDismiss = (): void => {
+  const onDismiss = useCallback((): void => {
     if (panel.current?.contains(document.activeElement) === true) trigger.current?.focus()
     setOpen(false)
-  }
+  }, [])
   const onPanelKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
     if (event.key === 'Escape') {
@@ -154,7 +154,7 @@ function PanelMoreMenu({ wide, label, entries, onOpen, onPinnedChange, trackEntr
           trackEntryClick({ menu_name: 'more', position: 'sidebar' })
           setOpen(value => !value)
         }}>
-        <span className={css.panelGlyph} aria-hidden="true"><IconAppsAddOutlineRegular size={18} /></span>
+        <span className={css.panelGlyph} aria-hidden="true"><IconAppsAddOutlineMedium size={18} /></span>
         {wide && <>
           <span className={clsx(css.panelTitle, css.wide)}>{label}</span>
           <IconChevronDownOutlineRegular className={css.moreChevron} size={14} />
@@ -313,6 +313,15 @@ export function SidebarRoot({
     </Tooltip>
   )
 
+  const handleOpenMore = useCallback((id: string) => {
+    const entry = officialEntry(id)
+    if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar_more' })
+    const panel = panels.find(candidate => candidate.id === id)
+    if (panel !== undefined) selectPanel(panel.id)
+  }, [panels, selectPanel, trackEntryClick])
+
+  const clearCopiedToast = useCallback(() => { setCopiedToast(null) }, [])
+
   return (
     <div
       ref={column}
@@ -411,9 +420,7 @@ export function SidebarRoot({
                     onClick={openNewSession}
                   >
                     <span className={css.newSessionLabelMask}><span className={css.newSessionContent}>
-                      {wide
-                        ? <IconNewChatOutlineMedium size={18} />
-                        : <IconNewChatOutlineRegular size={windowsTitlebar ? 16 : 18} />}
+                      <IconNewChatOutlineMedium size={!wide && windowsTitlebar ? 16 : 18} />
                       {wide && <span className={clsx(css.newSessionLabel, css.wide)}>{t('session.new')}</span>}
                     </span></span>
                     {wide && newShortcut !== undefined && newShortcut.keys.length > 0 && <span className={css.newSessionShortcut} aria-hidden="true">
@@ -456,12 +463,7 @@ export function SidebarRoot({
                     label={t('panels.more')}
                     entries={panels.filter(({ id }) => id !== FIXED_PANEL_ID)
                       .map(({ id, label }) => ({ id, label, pinned: !unpinned.includes(id), active: id === activePanelId }))}
-                    onOpen={(id) => {
-                      const entry = officialEntry(id)
-                      if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar_more' })
-                      const panel = panels.find(candidate => candidate.id === id)
-                      if (panel !== undefined) selectPanel(panel.id)
-                    }}
+                    onOpen={handleOpenMore}
                     onPinnedChange={setPinned}
                     trackEntryClick={trackEntryClick}
                     renderSlot={renderSlot}
@@ -481,7 +483,7 @@ export function SidebarRoot({
       </div>
 
       {copiedToast !== null && (
-        <Toast key={copiedToast} tone="success" text={t('version.copied')} onDone={() => { setCopiedToast(null) }} />
+        <Toast key={copiedToast} tone="success" text={t('version.copied')} onDone={clearCopiedToast} />
       )}
 
       {/* Footer actions stack above Settings in both sidebar widths. */}

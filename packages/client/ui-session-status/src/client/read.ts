@@ -5,7 +5,7 @@ import { RemoteSnapshotStream, type RemoteStreamCarrierFailure } from '@deepseek
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 // Type-only: declares the `sessions` Controller service.
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
-import type { SessionReadFrame } from '../types.ts'
+import type { SessionReadFrame, TaskFrame } from '../types.ts'
 import { installReadingAcknowledgements } from './acknowledge.ts'
 import type { UiSessionStatus } from './status.ts'
 
@@ -57,6 +57,35 @@ export function installReading(ctx: Context, status: UiSessionStatus): void {
       await control.dispose()
       // A later grant owns readiness once it starts; otherwise reading stays unavailable.
       if (!granted()) reading.disconnected()
+    }
+  })
+}
+
+/**
+ * Subscribe while the client holds owner access; stop the previous generation before reconnecting.
+ * @param ctx - owning client context.
+ * @param receive - consume a baseline, replacement, or access revocation.
+ */
+export function followTaskNotices(ctx: Context, receive: (frame: TaskFrame | null) => void): void {
+  ctx.remoteAccess.whenAccess('sessionStatus/notifications', function* () {
+    let active = true
+    const stream = ctx.remote.$stream<TaskFrame>({
+      name: 'Task results',
+      open: signal => ctx.remote.sessionStatus.notifications(signal),
+      ended: (): RemoteStreamCarrierFailure => Object.assign(new Error('Task stream ended'), { code: CARRIER_LOST }),
+    })
+    const control = new RemoteSnapshotStream<Extract<TaskFrame, { type: 'baseline' }>, Extract<TaskFrame, { type: 'changed' }>>(stream, {
+      name: 'Task results',
+      isSnapshot: (frame): frame is Extract<TaskFrame, { type: 'baseline' }> => frame.type === 'baseline',
+      replace: (frame) => { if (active) receive(frame) },
+      update: (frame) => { if (active) receive(frame) },
+      failed: (error) => { console.error('[session-status] Task notifications unavailable', error) },
+    })
+    control.start()
+    yield async () => {
+      active = false
+      receive(null)
+      await control.dispose()
     }
   })
 }

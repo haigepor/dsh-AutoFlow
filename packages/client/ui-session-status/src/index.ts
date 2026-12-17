@@ -1,12 +1,14 @@
 /** Host-authoritative Session reading records, kept in memory, and their Remote service. */
+import { randomUUID } from 'node:crypto'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import type {} from '@deepseek-ai/dsh-jobs'
 import type {} from '@deepseek-ai/dsh-api-remote-access'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import { SessionReadFollower } from './feed.ts'
 import type { SessionReadRecord } from './spec.ts'
-import type { SessionReadAction, SessionReadFrame, SessionReadState } from './types.ts'
+import type { SessionReadAction, SessionReadFrame, SessionReadState, TaskFrame, TaskNotice, TaskResult } from './types.ts'
 
 export type * from './types.ts'
 
@@ -26,6 +28,9 @@ export class SessionStatusService extends TypertRemoteService {
   static inject = ['remoteAccess', 'sessions', 'sessionPersistence', 'typert']
 
   private readonly records = new Map<SessionId, SessionReadRecord>()
+  private readonly results = new Map<string, TaskNotice>()
+  private readonly listeners = new Set<SessionReadFollower<TaskFrame>>()
+  private readonly triggers = new Map<SessionId, string>()
   private closing = false
   private readonly followers = new Set<SessionReadFollower>()
 
@@ -40,14 +45,87 @@ export class SessionStatusService extends TypertRemoteService {
       for (const follower of this.followers) follower.close()
       this.followers.clear()
       this.records.clear()
+      for (const listener of this.listeners) listener.close()
+      this.listeners.clear()
+      this.results.clear()
+      this.triggers.clear()
     }, 'session-status: close followers and discard records')
     // History recorded before this service started is read: only a turn that
     // ends while it runs can raise a reminder. A `turn/end` replayed from a
     // restored or forked log reaches no listener, so it raises none either.
     this.ctx.on('session/event', (session, event) => {
+      if (event.type === 'user/message') {
+        const source: string = event.data.source.kind
+        if (source === 'user' || !this.triggers.has(session.id)) this.triggers.set(session.id, source)
+      }
       if (event.type !== 'turn/end') return
+      const trigger = this.triggers.get(session.id)
+      this.triggers.delete(session.id)
+      const reason = event.data.reason
+      if (session.header.origin !== 'subagent' && trigger !== 'tool-jobs') {
+        const outcome = reason.kind === 'aborted' && reason.reason.kind === 'hook' ? 'blocked' : reason.kind
+        if (outcome === 'completed' || outcome === 'blocked' || outcome === 'error' || outcome === 'max-tokens') {
+          this.recordTask({ source: trigger === 'schedule' ? 'automation' : 'session', operation: 'reply',
+            target: session.id, sessionId: session.id, turn: event.data.turn, outcome })
+        }
+      }
       this.complete(session.id, event.data.turn, event.data.reason.kind === 'error')
     })
+    this.ctx.inject(['jobs'], (scope) => {
+      scope.jobs.events.subscribe({ owners: 'all' }, (event) => {
+        if (event.type !== 'settled' || event.awaited || event.cause !== 'producer') return
+        const job = event.job
+        if (!job.owner || !['bash', 'pwsh', 'workflow', 'pty-send'].includes(job.kind)) return
+        if (scope.sessions.get(job.owner)?.header.origin === 'subagent') return
+        if (job.status !== 'completed' && job.status !== 'failed') return
+        this.recordTask({ source: 'job', operation: 'job', target: job.id, sessionId: job.owner,
+          outcome: job.status === 'completed' ? 'completed' : 'error' })
+      })
+    })
+  }
+
+  /**
+   * Publish an already committed result to owner clients.
+   * @param result - business outcome and its stable navigation target.
+   */
+  recordTask(result: TaskResult): void {
+    if (this.closing) return
+    const item = { ...result, time: Date.now(), id: randomUUID() }
+    const key = result.turn === undefined ? result.source + ':' + result.target : 'turn:' + result.target
+    this.results.delete(key)
+    this.results.set(key, item)
+    if (this.results.size > 200) {
+      const oldest = this.results.keys().next().value
+      if (oldest !== undefined) this.results.delete(oldest)
+    }
+    for (const listener of this.listeners) listener.push({ type: 'changed', item })
+  }
+
+  /**
+   * Follow recent task results without consuming a job's output.
+   * @param signal - owner connection lifetime.
+   * @returns a bounded baseline and live completions.
+   */
+  @Remote({ mode: 'stream' })
+  async *notifications(signal: AbortSignal): AsyncIterable<TaskFrame> {
+    this.assertOpen()
+    signal.throwIfAborted()
+    const allowed = (item: TaskNotice): boolean => item.sessionId === undefined
+      ? this.ctx.remoteAccess.allows({ kind: 'global' })
+      : this.ctx.remoteAccess.allows({ kind: 'session', id: item.sessionId })
+    const listener = new SessionReadFollower<TaskFrame>()
+    const access = this.followAccess(listener, AbortSignal.any([signal, listener.signal]))
+    this.listeners.add(listener)
+    try {
+      yield { type: 'baseline', items: [...this.results.values()].filter(allowed) }
+      for await (const frame of listener.read(signal)) {
+        if (frame.type === 'changed' && allowed(frame.item)) yield frame
+      }
+    } finally {
+      this.listeners.delete(listener)
+      listener.close()
+      await access
+    }
   }
 
   /**
@@ -106,7 +184,7 @@ export class SessionStatusService extends TypertRemoteService {
     }
   }
 
-  private async followAccess(follower: SessionReadFollower, signal: AbortSignal): Promise<void> {
+  private async followAccess(follower: Pick<SessionReadFollower, 'close'>, signal: AbortSignal): Promise<void> {
     try {
       for await (const frame of this.ctx.remoteAccess.follow(signal)) {
         if (frame.type !== 'baseline') break

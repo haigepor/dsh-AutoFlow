@@ -75,3 +75,39 @@ export interface DesktopChannelBridge {
    */
   subscribe(listener: (state: DesktopChannelState) => void): () => void
 }
+
+/** Synthesized built-in notification sound presets shared between client and Desktop. */
+export type TaskSoundPreset = 'glass' | 'pop' | 'tink' | 'chime' | 'basso'
+
+/** Notification sound choice for one scenario, including muted. */
+export type TaskSoundChoice = 'none' | TaskSoundPreset
+
+/** When notification sounds are allowed to play relative to window focus. */
+export type TaskSoundTiming = 'background' | 'always'
+
+/** Semantic notification categories that each map to a selectable sound preset. */
+export type TaskSoundScenario = 'attention' | 'completed' | 'error' | 'update'
+
+/** Desktop-only outputs. No file paths, rich markup, or executable actions cross this bridge. */
+export interface TaskAttention {
+  readonly count: number
+  readonly badge: 'number' | 'dot' | 'off'
+  readonly description: string
+  readonly center: string
+  readonly sound?: TaskSoundPreset
+  readonly banner?: {
+    readonly id: string
+    readonly title: string
+    readonly body: string
+    readonly test: boolean
+    readonly silent?: boolean
+  }
+}
+
+/** Desktop task attention and activation for the main application frame. */
+export interface TaskAttentionBridge {
+  /** @param state - current unread total and an optional new banner. @returns whether presentation was available. */
+  present(state: TaskAttention): Promise<boolean>
+  /** @param listener - receives a notice id or the center action. @returns unsubscribe. */
+  subscribe(listener: (id: string) => void): () => void
+}
