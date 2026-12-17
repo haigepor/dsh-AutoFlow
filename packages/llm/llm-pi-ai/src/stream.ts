@@ -82,7 +82,14 @@ function classifyPiAiError(message: string, status?: number, rawStopReason?: str
   // Not every protocol leads its text with the status: `openai-responses`
   // renders `<provider> API error (<status>): <body>` and Gemini renders the
   // JSON body alone, so a reported status replaces the scan of quoted bodies.
-  const statusSource = status === undefined ? LEADING_HTTP_STATUS.exec(message)?.[0] ?? message : String(status)
+  const leadingStatus = status === undefined ? LEADING_HTTP_STATUS.exec(message)?.[0] : undefined
+  // Empty-reply wording without an HTTP status (such as OpenRouter's `returned an empty response`
+  // or a gateway's `an empty reply` carrying output token counts) is classified before scanning
+  // bare numbers in the message so token counts like `401` or `500` are not read as HTTP statuses.
+  if (status === undefined && leadingStatus === undefined && /\b(?:returned an empty response|an empty reply)\b/i.test(message)) {
+    return EMPTY_RESPONSE_CODE
+  }
+  const statusSource = status === undefined ? leadingStatus ?? message : String(status)
   if (/\b(?:401|403)\b/.test(statusSource)) return 'AUTH'
   if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE
   if (/\b429\b/.test(statusSource) || /rate.?limit/i.test(message)) return 'RATE_LIMIT'
@@ -96,8 +103,6 @@ function classifyPiAiError(message: string, status?: number, rawStopReason?: str
   // Gemini ends a generation with this stop for a transient failure on its side, which pi-ai
   // retries. `MALFORMED_FUNCTION_CALL` reports invalid model output and keeps `PI_AI_ERROR`.
   if (status === undefined && rawStopReason === 'MALFORMED_RESPONSE') return 'SERVER'
-  // pi-ai gives the same Gemini stop this wording when OpenRouter relays it as a completed turn without visible output.
-  if (status === undefined && /returned an empty response/i.test(message)) return EMPTY_RESPONSE_CODE
   if (status === undefined && /^Throttling error:/i.test(message)) return 'RATE_LIMIT'
   return transportCode(message) ?? 'PI_AI_ERROR'
 }
@@ -163,6 +168,24 @@ function responseFacts(
   }
 }
 
+const LEAKED_TOOL_MARKUP = /(?:<[|｜]\s*DSML\s*[|｜]|<\/[|｜]\s*DSML\s*[|｜]|<(?:function_calls|tool_call)\b[^>]*>)/i
+const CORRUPTED_TOOL_OPENING = new RegExp([
+  '^<\\s*[^\\n>]{1,48}\\r?\\n\\s*',
+  '(?:\\$[A-Za-z_]\\w*\\s*=|&\\s*\\$|\\{\\s*"',
+  '(?:command|cmd|path|file_path|todos|patch|query|pattern|url)"\\s*:)',
+].join(''))
+
+function hasLeakedToolCallText(message: AssistantMessage): boolean {
+  if (message.content.some(block => block.type === 'toolCall')) return false
+  const text = message.content
+    .filter(block => block.type === 'text')
+    .map(block => block.text)
+    .join('\n')
+    .trim()
+  if (text.length === 0 || text.includes('```')) return false
+  return LEAKED_TOOL_MARKUP.test(text) || CORRUPTED_TOOL_OPENING.test(text)
+}
+
 /**
  * Map a terminal pi-ai event to the harness finish reason.
  * @param message - the assistant message carried by the `done` or `error` event.
@@ -173,7 +196,8 @@ function responseFacts(
  * @returns the mapped harness reason. Recognized error text, `stop` usage above
  *   `contextWindow`, and zero-output `length` usage that fills the window map
  *   to `CONTEXT_WINDOW_EXCEEDED`; a `stop` with no content blocks maps to an
- *   `EMPTY_RESPONSE` error, while terminal `pending` and `deferred` states map
+ *   `EMPTY_RESPONSE` error, leaked tool-call syntax in plain text maps to
+ *   `INVALID_TOOL_ARGUMENTS`, while terminal `pending` and `deferred` states map
  *   to non-retryable `PI_AI_ERROR` failures.
  */
 export function mapStopReason(message: AssistantMessage, contextWindow?: number, response?: ProviderResponse): FinishReason {
@@ -202,6 +226,15 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number,
           failure: {
             message: `model "${message.model}" returned a completed response with no content`,
             code: EMPTY_RESPONSE_CODE,
+          },
+        }
+      }
+      if (hasLeakedToolCallText(message)) {
+        return {
+          kind: 'error',
+          failure: {
+            message: `model "${message.model}" leaked malformed tool-call syntax into plain text`,
+            code: 'INVALID_TOOL_ARGUMENTS',
           },
         }
       }

@@ -11,21 +11,23 @@ const CONTINUABLE_FAILURES: ReadonlySet<string> = new Set([
 ])
 
 const endingSchema = z.number().int().nonnegative().transform(brandNumber<SessionSeq>).nullable()
+const modeSchema = z.enum(['retry-step', 'resume-turn']).nullable()
 const stateSchema = z.object({
   admitted: z.boolean(),
   failedAttempt: z.boolean(),
   ending: endingSchema,
+  mode: modeSchema,
 })
 
-/** Recoverable manual-continuation facts over admitted user input and empty retry messages. */
+/** Recoverable manual-continuation facts over admitted user input and retry messages. */
 export type ContinuationState = z.infer<typeof stateSchema>
 
-const EMPTY: ContinuationState = { admitted: false, failedAttempt: false, ending: null }
+const EMPTY: ContinuationState = { admitted: false, failedAttempt: false, ending: null, mode: null }
 
-/** Eligibility requires admitted human work and a failed settlement in the last request step. */
+/** Eligibility requires admitted human/retry work and an ended turn that can retry or resume. */
 export const continuationProjectionDefinition = {
   key: 'conversationContinuation',
-  stateVersion: 4,
+  stateVersion: 5,
   stateSchema,
   init: (): ContinuationState => EMPTY,
   apply: (state, event) => {
@@ -38,14 +40,23 @@ export const continuationProjectionDefinition = {
       case 'user/message':
         return !state.admitted && event.surfaceOp === 'append'
           && ((event.data.source.kind === 'user' && event.data.content.length > 0)
-            || (event.data.source.kind === 'retry' && event.data.content.length === 0))
+            || event.data.source.kind === 'retry')
           ? { ...state, admitted: true } : state
       case 'assistant/attempt':
         return state.failedAttempt ? state : { ...state, failedAttempt: true }
       case 'turn/end': {
-        const ending = event.data.reason.kind === 'error' && CONTINUABLE_FAILURES.has(event.data.reason.error.code)
-          && state.admitted && state.failedAttempt ? event.seq : null
-        return ending === null ? EMPTY : { ...EMPTY, ending }
+        if (!state.admitted) return EMPTY
+        const { reason } = event.data
+        if (reason.kind === 'error') {
+          return CONTINUABLE_FAILURES.has(reason.error.code) && state.failedAttempt
+            ? { ...EMPTY, ending: event.seq, mode: 'retry-step' }
+            : EMPTY
+        }
+        if (reason.kind === 'aborted' || reason.kind === 'interrupted'
+          || reason.kind === 'max-tokens' || reason.kind === 'blocked' || reason.kind === 'completed') {
+          return { ...EMPTY, ending: event.seq, mode: 'resume-turn' }
+        }
+        return EMPTY
       }
       default:
         return state

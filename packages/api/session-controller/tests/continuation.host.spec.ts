@@ -32,9 +32,15 @@ it.each(['AUTH', 'QUOTA', 'ACCOUNT_QUOTA', 'MISSING_CREDENTIAL', 'INVALID_CREDEN
 )
 it.each<TurnEndReason>([
   { kind: 'completed' }, { kind: 'max-tokens' }, { kind: 'blocked' },
-  { kind: 'interrupted' }, { kind: 'forked' }, { kind: 'aborted', reason: { kind: 'user' } },
-])('leaves a $kind turn unchanged', (reason) => {
-  expect(definition.wire.view(fold(events(reason)))).toBeNull()
+  { kind: 'interrupted' }, { kind: 'aborted', reason: { kind: 'user' } },
+])('offers resume-turn continuation after a $kind turn', (reason) => {
+  const folded = fold(events(reason))
+  expect(folded).toMatchObject({ ending: 5, mode: 'resume-turn' })
+  expect(definition.wire.view(folded)).toBe(5)
+})
+
+it('leaves a forked turn unchanged', () => {
+  expect(definition.wire.view(fold(events({ kind: 'forked' })))).toBeNull()
 })
 
 it('requires admitted human input and a failed settlement in the last step', () => {
@@ -117,7 +123,7 @@ it('publishes a complete-log result independently of the visible page and releas
   expect(ctx.sessionProjections.getProjections(session).values.conversationContinuation).toBe(ending)
   expect(changed.mock.calls.map(([, key, value]) => [key, value])).toEqual([['conversationContinuation', null], ['conversationContinuation', ending]])
   expect(checkpointRowsOf(ctx, session).conversationContinuation)
-    .toEqual({ ver: 4, seq: ending, val: { admitted: false, failedAttempt: false, ending } })
+    .toEqual({ ver: 5, seq: ending, val: { admitted: false, failedAttempt: false, ending, mode: 'retry-step' } })
   session.append('turn/start', { turn: 2 })
   expect(ctx.sessionProjections.getProjections(session).values.conversationContinuation).toBeNull()
   expect(changed).toHaveBeenCalledTimes(3)
@@ -134,7 +140,7 @@ it('restores valid, absent and outdated checkpoints through the registry', async
   await ctx.sessionProjections.register(definition)
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('restored') })
   const log = events(failed('SERVER'))
-  const checkpoint = { conversationContinuation: { ver: 4, seq: SessionSeq(2), val: fold(log.slice(0, 3)) } }
+  const checkpoint = { conversationContinuation: { ver: 5, seq: SessionSeq(2), val: fold(log.slice(0, 3)) } }
   const apply = vi.spyOn(definition, 'apply')
   const restore = (rows: typeof checkpoint | Record<string, never>) => restoreCheckpoint(ctx, rows, {
     header: session.header, events: log, inheritedEventCount: session.inheritedEventCount, eventState: 'shared-frozen',
@@ -145,13 +151,13 @@ it('restores valid, absent and outdated checkpoints through the registry', async
   expect(apply.mock.calls.map(([, event]) => event.seq)).toEqual(log.slice(3).map(event => event.seq))
   expect(restore({}).snapshot.values.conversationContinuation).toBe(5)
   // An outdated row is discarded and the key refolds from init over the whole log.
-  const outdated = { conversationContinuation: { ...checkpoint.conversationContinuation, ver: 3 } }
+  const outdated = { conversationContinuation: { ...checkpoint.conversationContinuation, ver: 4 } }
   apply.mockClear()
   expect(restore(outdated).snapshot.values.conversationContinuation).toBe(5)
   expect(apply.mock.calls.map(([, event]) => event.seq)).toEqual(log.map(event => event.seq))
 })
 
-it('admits empty retry messages while ignoring empty ordinary and non-empty retry messages', () => {
+it('admits empty and resume retry messages while ignoring empty ordinary and replacement messages', () => {
   const base = events(failed('SERVER'))
   const input = base.find(event => event.type === 'user/message')!
   const empty: SessionEvent<'user/message'> = { ...input, type: 'user/message', data: createUserMessage({
@@ -161,10 +167,10 @@ it('admits empty retry messages while ignoring empty ordinary and non-empty retr
   const retry: SessionEvent<'user/message'> = { ...empty, data: createUserMessage({
     content: [], source: { kind: 'retry', rpcId: 'retry' as import('../src/types.ts').SessionRequestId },
   }) }
-  const nonEmpty: SessionEvent<'user/message'> = { ...retry, data: { ...retry.data,
-    content: [{ type: 'text', text: 'not an empty retry' }],
+  const resumeWithRpc: SessionEvent<'user/message'> = { ...retry, data: { ...retry.data,
+    content: [{ type: 'text', text: 'continue' }],
   } }
-  expect(fold(base.map(event => event === input ? nonEmpty : event)).ending).toBeNull()
+  expect(fold(base.map(event => event === input ? resumeWithRpc : event)).ending).toBe(5)
   const replacement: SessionEvent<'user/message'> = { ...retry,
     surfaceOp: { op: 'replace', startSeq: SessionSeq(0), endSeq: SessionSeq(1) },
   }

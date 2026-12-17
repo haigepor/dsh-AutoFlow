@@ -102,7 +102,11 @@ export const retryDefinition: ConversationNodeDefinition<RetryState> = {
       inFlight: current.retryState === 'started' && !isClosed(currentLocation),
       failed: finallyFailed(currentLocation, current),
     }
-    return chatNode(context, 'model-retry', attempts[0]?.seq ?? current.seq, data, { groupTree: 'process' })
+    // Only an active, in-flight, or terminally failed retry breaks out onto the process timeline;
+    // recovered transient retries fold into the surrounding process group without resetting cadence.
+    const standalone = current.retryState === 'scheduled' || data.inFlight || data.failed
+    return chatNode(context, 'model-retry', attempts[0]?.seq ?? current.seq, data,
+      standalone ? { groupTree: 'process' } : undefined)
   },
 }
 

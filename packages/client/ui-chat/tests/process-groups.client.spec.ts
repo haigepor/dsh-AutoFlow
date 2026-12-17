@@ -600,8 +600,8 @@ describe('Definition-owned Chat process groups', () => {
     const finish = assistant('', 'done')
     const { store } = harness([
       note(1), tool('a', 3), note(2), tool('b', 5), tool('c', 6), tool('d', 7), tool('e', 8),
-      note(5), tool('f', 11), note(6, 181_000), tool('g', 13), separator(14, true), note(8, 182_000),
-      tool('h', 17), { ...finish, anchorSeq: 18, data: { ...finish.data, status: 'settled', step: 9, time: 183_000 } },
+      note(5), tool('f', 11), note(6, 481_000), tool('g', 13), separator(14, true), note(8, 482_000),
+      tool('h', 17), { ...finish, anchorSeq: 18, data: { ...finish.data, status: 'settled', step: 9, time: 483_000 } },
     ])
     expect(store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
       .toEqual(['note-1', 'note-6', 'note-8', 'assistant'])
@@ -683,13 +683,13 @@ describe('Definition-owned Chat process groups', () => {
 
   it('requires both time and work before promoting routine progress and keeps repeated text in the group', () => {
     const { store } = harness([
-      note(1), tool('a', 3), note(2, 91_000),
-      ...Array.from({ length: 7 }, (_, i) => tool('b' + i, 5 + i)),
-      note(6, 92_000, 'bash', 'working 1'), tool('c', 13), note(7, 93_000),
-      ...Array.from({ length: 8 }, (_, i) => tool('d' + i, 15 + i)), note(12, 95_000),
+      note(1), tool('a', 3), note(2, 301_000),
+      ...Array.from({ length: 19 }, (_, i) => tool('b' + i, 5 + i)),
+      note(13, 302_000, 'bash', 'working 1'), tool('c', 27), note(14, 303_000),
+      ...Array.from({ length: 20 }, (_, i) => tool('d' + i, 29 + i)), note(25, 305_000),
     ])
     expect(store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
-      .toEqual(['note-1', 'note-7'])
+      .toEqual(['note-1', 'note-14'])
   })
 
   it('absorbs a single failed command, shows a change of plan after consecutive failures, and never groups a question', () => {
@@ -703,15 +703,27 @@ describe('Definition-owned Chat process groups', () => {
       .toEqual(['note-1', 'note-4', 'note-5'])
   })
 
-  it('splits long runs at a tool change or twenty-four calls without losing the next phase or any member', () => {
-    const tools = Array.from({ length: 59 }, (_, i) => tool('t' + i, i + 3 + (i >= 16 ? 2 : 0), i < 16 ? 'bash' : 'edit'))
-    const { store } = harness([note(1), ...tools.slice(0, 16), note(10, 5_000, 'edit'), ...tools.slice(16), note(35, 95_000)])
+  it('splits long runs at a tool change or forty-eight calls without losing the next phase or any member', () => {
+    const tools = Array.from({ length: 115 }, (_, i) => tool('t' + i, i + 3 + (i >= 32 ? 2 : 0), i < 32 ? 'bash' : 'edit'))
+    const { store } = harness([note(1), ...tools.slice(0, 32), note(18, 5_000, 'edit'), ...tools.slice(32), note(65, 305_000)])
     const groups = store.entries.flatMap(e => e.kind === 'group' ? [store.groupSource(e.key).getSnapshot()!.members] : [])
     const rows = groups.map(group => group.filter(m => String(m.key).startsWith('t')))
-    expect(rows.map(group => group.length).filter(Boolean)).toEqual([16, 24, 19])
+    expect(rows.map(group => group.length).filter(Boolean)).toEqual([32, 48, 35])
     expect(rows.flat().map(m => m.key)).toEqual(tools.map(t => t.key))
     expect(store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
-      .toEqual(['note-1', 'note-35'])
+      .toEqual(['note-1', 'note-65'])
+  })
+
+  it('clears the group error badge after a single recovered tool failure, but keeps it for trailing or consecutive failures', () => {
+    const failed = (key: string, seq: number): ChatNode<'tool-call'> => ({
+      ...result(key, 'check', 'error'),
+      anchorSeq: seq,
+      data: { root: { ...(result(key, 'check', 'error').data.root as Extract<ChatNode<'tool-call'>['data']['root'], { kind: 'tool-result' }>), isError: true } },
+    })
+    const ok = (key: string, seq: number): ChatNode<'tool-call'> => ({ ...result(key, 'check', 'ok'), anchorSeq: seq })
+    expect(processActivity([failed('f1', 1), ok('ok1', 2)]).hasToolError).toBeUndefined()
+    expect(processActivity([ok('ok1', 1), failed('f1', 2)]).hasToolError).toBe(true)
+    expect(processActivity([failed('f1', 1), failed('f2', 2), ok('ok1', 3)]).hasToolError).toBe(true)
   })
 
   it('splits reasoning from replies and starts later groups after tools and steering in one Step', () => {

@@ -4,8 +4,9 @@ import { hasFailedToolResult, isRunningTool, type ChatNode } from '../contract/c
 import type { ChatFlowSlotProps } from '../contract/slots.ts'
 import { progressRequest } from '../conversation-nodes/progress-request.ts'
 import { activity } from '../conversation-nodes/process-activity.ts'
-import { commandStatus } from '../conversation-nodes/process-recap.ts'
 import css from './ChatView.module.css'
+
+const SILENT_FALLBACK_MS = 540_000
 
 interface ProgressProps extends Pick<ChatFlowSlotProps, 'entries' | 'useChat' | 't'> {
   readonly turn: number
@@ -57,18 +58,17 @@ export function ProgressFallback({ turn, startTime, now, entries, useChat, t }: 
       continue
     }
     results++
-    const status = commandStatus(tool)
-    if (hasFailedToolResult(tool) || (status !== undefined && status.exitCode !== 0)) failures++
+    if (hasFailedToolResult(tool)) failures++
     else if (tool.name === 'apply_patch' || tool.name === 'edit' || tool.name === 'write') changes++
     else lastSuccess ??= t(`message.stepProcess.done.${activity(tool.name)}`)
   }
-  if (!requestedAgain && now - since < 240_000) return null
+  if (!requestedAgain && now - since < SILENT_FALLBACK_MS) return null
   if (!results && !running) return null
   const parts = [t('chat.progress.system')]
   if (results) parts.push(t('chat.progress.results', { count: results }))
   if (changes) parts.push(t('chat.progress.changes', { count: changes }))
   if (failures) parts.push(t('chat.progress.failed', { count: failures }))
   if (!changes && lastSuccess) parts.push(lastSuccess)
-  if (running) parts.push(running)
+  if (!results && running) parts.push(running)
   return <span className={css.progressFallback} data-progress-fallback>{parts.join(' · ')}</span>
 }

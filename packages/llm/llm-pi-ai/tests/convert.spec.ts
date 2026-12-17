@@ -894,6 +894,33 @@ describe('mapStopReason / mapUsage', () => {
       .toEqual({ kind: 'stop' })
   })
 
+  it('classifies leaked tool-call markup or corrupted opening command text as INVALID_TOOL_ARGUMENTS', () => {
+    expect(mapStopReason(assistant({
+      stopReason: 'stop',
+      content: [{ type: 'text', text: '<｜DSML｜function_calls><｜DSML｜invoke name="pwsh"></｜DSML｜function_calls>' }],
+    }))).toMatchObject({ kind: 'error', failure: { code: 'INVALID_TOOL_ARGUMENTS' } })
+    expect(mapStopReason(assistant({
+      stopReason: 'stop',
+      content: [{ type: 'text', text: '< Fitzgerald? no\n$adb=\'adb.exe\'; & $adb shell ls' }],
+    }))).toMatchObject({ kind: 'error', failure: { code: 'INVALID_TOOL_ARGUMENTS' } })
+    expect(mapStopReason(assistant({
+      stopReason: 'stop',
+      content: [{ type: 'text', text: '< broken\n{"command":"ls"}' }],
+    }))).toMatchObject({ kind: 'error', failure: { code: 'INVALID_TOOL_ARGUMENTS' } })
+    // Fenced markdown quoting DSML or commands and replies that carry a real toolCall stay valid stops.
+    expect(mapStopReason(assistant({
+      stopReason: 'stop',
+      content: [{ type: 'text', text: '```powershell\n$adb=\'adb.exe\'\n```' }],
+    }))).toEqual({ kind: 'stop' })
+    expect(mapStopReason(assistant({
+      stopReason: 'stop',
+      content: [
+        { type: 'text', text: '<｜DSML｜function_calls>' },
+        { type: 'toolCall', id: 'c1', name: 'pwsh', arguments: { command: 'ls' } },
+      ],
+    }))).toEqual({ kind: 'stop' })
+  })
+
   it('defaults the error message when pi-ai omits it', () => {
     expect(mapStopReason(assistant({ stopReason: 'error' })))
       .toEqual({ kind: 'error', failure: { message: 'pi-ai stream error', code: 'PI_AI_ERROR' } })
@@ -962,6 +989,10 @@ describe('mapStopReason / mapUsage', () => {
     ['Provider stopped with: MALFORMED_RESPONSE', 'MALFORMED_RESPONSE', 'SERVER'],
     // The same Gemini stop relayed by OpenRouter as a completed turn without visible output.
     ['OpenRouter returned an empty response (native_finish_reason: MALFORMED_RESPONSE)', 'stop.MALFORMED_RESPONSE', EMPTY_RESPONSE_CODE],
+    // Gateway reasoning-only empty completion, including token counts that collide with HTTP status numbers.
+    ['Command Code Plan: an empty reply (the model answered nothing; try again) — the model reasoned for 668 of the 740 output tokens it counted, and its reply carried no text or tool call', undefined, EMPTY_RESPONSE_CODE],
+    ['Command Code Plan: an empty reply (the model answered nothing; try again) — the model reasoned for 401 of the 500 output tokens it counted, and its reply carried no text or tool call', undefined, EMPTY_RESPONSE_CODE],
+    ['400 an empty reply', undefined, 'INVALID_REQUEST'],
     ['Provider stopped with: MALFORMED_FUNCTION_CALL', 'MALFORMED_FUNCTION_CALL', 'PI_AI_ERROR'],
     ['Throttling error: Too many tokens, please wait before trying again.', undefined, 'RATE_LIMIT'],
     // A Responses `response.failed` event, a Responses `error` event, and a Chat Completions SSE error.
@@ -977,9 +1008,10 @@ describe('mapStopReason / mapUsage', () => {
   it.each([
     ['Provider stopped with: MALFORMED_RESPONSE', 'MALFORMED_RESPONSE'],
     ['OpenRouter returned an empty response (native_finish_reason: MALFORMED_RESPONSE)', 'stop.MALFORMED_RESPONSE'],
+    ['Command Code Plan: an empty reply (the model answered nothing; try again) — the model reasoned for 668 of the 740 output tokens it counted, and its reply carried no text or tool call', undefined],
   ])('retries %s under the default policy', (errorMessage, rawStopReason) => {
     const policy = resolveRetryPolicy(undefined, 'llm-pi-ai')
-    const reason = mapStopReason(assistant({ stopReason: 'error', errorMessage, rawStopReason }))
+    const reason = mapStopReason(assistant({ stopReason: 'error', errorMessage, ...rawStopReason === undefined ? {} : { rawStopReason } }))
     expect(policy.mode === 'normal' && reason.kind === 'error' && policy.retryableCodes.includes(reason.failure.code)).toBe(true)
   })
 

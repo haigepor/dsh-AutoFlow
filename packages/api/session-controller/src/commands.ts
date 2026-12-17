@@ -69,6 +69,8 @@ type PromptContentCandidate =
   | SessionPromptRequest['content'][number]
   | Extract<SessionUpdateQueueRequest['action'], { readonly kind: 'edit' }>['content'][number]
 
+const RESUME_CONTINUATION_PROMPT = 'Continue from where the previous turn stopped and complete any remaining work without repeating finished steps.'
+
 /**
  * Whether prompt content carries non-whitespace text or an attachment.
  * @param content - submitted or edited prompt parts.
@@ -497,11 +499,15 @@ export class SessionCommandController {
       try {
         return await agent.runMaintenance(() => {
           const inbox = agent.inbox
-          if (request.mode !== 'queue' || this.continuation.stateOf(agent.session).ending === null
+          const continuation = this.continuation.stateOf(agent.session)
+          if (request.mode !== 'queue' || continuation.ending === null
             || inbox.nextTurn.length > 0 || inbox.nextStep.some(message => message.source.kind === 'user')) {
             throw new RemoteError('session/agent-busy', 'generation continuation is unavailable', { reason: 'NO_CONTINUABLE_FAILURE_OR_PENDING_INPUT' })
           }
-          agent.followup(createUserMessage({ content: [], source }))
+          const content = continuation.mode === 'resume-turn'
+            ? [{ type: 'text' as const, text: RESUME_CONTINUATION_PROMPT }]
+            : []
+          agent.followup(createUserMessage({ content, source }))
           return Promise.resolve({ accepted: true as const })
         })
       } catch (error: unknown) {

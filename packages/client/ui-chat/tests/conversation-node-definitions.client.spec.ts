@@ -629,7 +629,7 @@ describe('built-in conversation node Definitions', () => {
     },
   )
 
-  it.each(['replay', 'live', 'prepend'] as const)('presents empty retry receipts through %s while retaining other input', (mode) => {
+  it.each(['replay', 'live', 'prepend'] as const)('presents empty and rpc retry receipts through %s while retaining other input', (mode) => {
     const retry = { id: 'empty-retry', role: 'user', content: [], source: { kind: 'retry' } }
     const before = [
       at(1, 'agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [retry] }),
@@ -651,14 +651,24 @@ describe('built-in conversation node Definitions', () => {
     value.append(at(6, 'user/message', { ...retry, id: 'retry-with-content',
       content: [{ type: 'text', text: 'retained context' }],
     }, { surfaceOp: 'append' }))
+    const rpcResume = { id: 'rpc-resume', role: 'user', content: [{ type: 'text', text: 'Continue' }], source: { kind: 'retry', rpcId: 'r1' } }
+    value.append(at(6.5, 'agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [rpcResume] }))
+    value.append(at(6.6, 'turn/start', { turn: 2 }))
+    value.append(at(6.7, 'agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [] }))
+    value.append(at(6.8, 'step/start', { turn: 2, step: 1 }))
+    value.append(at(6.9, 'user/message', rpcResume, { surfaceOp: 'append' }))
     value.append(at(7, 'user/message', { ...retry, id: 'ordinary-empty', source: { kind: 'user' } }, { surfaceOp: 'append' }))
     value.append(at(8, 'developer/message', { turn: 1, step: 1,
       message: { ...retry, id: 'developer-empty', role: 'developer' },
     }, { surfaceOp: 'append' }))
     value.flush()
-    expect(node(snapshot(value), 'context')?.data).toMatchObject({ content: [{ type: 'text', text: 'retained context' }] })
-    expect(node(snapshot(value), 'user')?.data).toMatchObject({ content: [], source: { kind: 'user' } })
-    expect(snapshot(value).nodes.values().find(candidate => candidate.anchorSeq === 8)?.data)
+    const afterAll = snapshot(value)
+    const resumeTrigger = [...afterAll.nodes.values()].find(candidate => candidate.anchorSeq === 6.9)
+    expect(resumeTrigger?.kind).toBe('turn-trigger')
+    expect(afterAll.order).toContain(resumeTrigger?.key)
+    expect(node(afterAll, 'context')?.data).toMatchObject({ content: [{ type: 'text', text: 'retained context' }] })
+    expect(node(afterAll, 'user')?.data).toMatchObject({ content: [], source: { kind: 'user' } })
+    expect(afterAll.nodes.values().find(candidate => candidate.anchorSeq === 8)?.data)
       .toMatchObject({ content: [], source: { kind: 'retry' } })
   })
 
@@ -3144,10 +3154,12 @@ describe('built-in conversation node Definitions', () => {
       }),
       at(4, 'llm/retry-started', { retryId: 'retry-flight', turn: 1, step: 1, retry: 1 }),
     ], true)
+    expect(node(snapshot(value), 'model-retry')?.groupTree).toBe('process')
     expect((node(snapshot(value), 'model-retry')?.data as RetryChatData).inFlight).toBe(true)
     value.append(at(5, 'step/end', { turn: 1, step: 1 }))
     value.flush()
     expect((node(snapshot(value), 'model-retry')?.data as RetryChatData).inFlight).toBe(false)
+    expect(node(snapshot(value), 'model-retry')?.groupTree).toBeUndefined()
   })
 
   it('marks the retry chain failed only when its turn ended with an error', () => {
@@ -3176,11 +3188,13 @@ describe('built-in conversation node Definitions', () => {
             : { kind: 'completed' },
         }),
       ], true)
-      return node(snapshot(value), 'model-retry')?.data as RetryChatData
+      return node(snapshot(value), 'model-retry')
     }
 
-    expect(retryChain('error').failed).toBe(true)
-    expect(retryChain('completed').failed).toBe(false)
+    expect((retryChain('error')?.data as RetryChatData).failed).toBe(true)
+    expect(retryChain('error')?.groupTree).toBe('process')
+    expect((retryChain('completed')?.data as RetryChatData).failed).toBe(false)
+    expect(retryChain('completed')?.groupTree).toBeUndefined()
   })
 
   it('marks a retry chain failed by the turn that owns its latest attempt', () => {

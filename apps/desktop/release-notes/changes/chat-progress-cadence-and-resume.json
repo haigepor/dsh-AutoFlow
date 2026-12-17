@@ -1,0 +1,8 @@
+{
+  "id": "chat-progress-cadence-and-resume",
+  "category": "improvements",
+  "text": {
+    "en": "Long tasks now show fewer, visually quieter progress updates, automatically retry malformed tool-call endings, and let you resume paused or interrupted turns with one click on the composer play button.",
+    "zh-CN": "长任务过程旁白更加克制轻量，异常截断的工具调用输出会自动重试；暂停或中断后可直接点击输入框播放键一键续跑，并以居中细线标记续跑记录。"
+  }
+}

@@ -16,7 +16,7 @@ async function setup() {
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(AgentLoop, {})
   const fail = (): never => { throw new LlmError('busy', 'SERVER') }
-  const adapter = new MockAdapter([fail, fail, textResponse('done')])
+  const adapter = new MockAdapter([fail, fail, textResponse('done'), textResponse('resumed')])
   ctx.effect(() => ctx.llm.registerAdapter(['mock'], adapter))
   const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'mock', model: 'mock' }), cwd: '/workspace' })
   const agent = await ctx.agentLoop.create(brandString<SessionId>('empty-prompt'), { provider: 'mock', model: 'mock' })
@@ -58,7 +58,16 @@ it('records empty retry user messages without duplicate requests', async () => {
     .toEqual([[{ type: 'text', text: 'original task' }], [], []])
   expect(events.flatMap(event => event.type === 'turn/end' ? [event.data.reason.kind] : [])).toEqual(['error', 'error', 'completed'])
   expect(events.filter(event => event.type === 'turn/start')).toHaveLength(3)
-  expect((await remote.prompt(request('after-completion'))).ok).toBe(false)
+  expect((await remote.prompt(request('after-completion'))).ok).toBe(true)
+  await agent.whenIdle()
+  expect(adapter.requests).toHaveLength(4)
+  const resumedRetry = agent.session.snapshotEvents()
+    .flatMap(event => event.type === 'user/message' && event.data.source.kind === 'retry' ? [event.data] : [])
+    .at(-1)
+  expect(resumedRetry).toMatchObject({
+    source: { kind: 'retry', rpcId: 'after-completion' },
+    content: [{ type: 'text', text: expect.stringContaining('Continue from where the previous turn stopped') }],
+  })
 })
 
 it('refuses empty fresh sessions, steering, queued human input and maintenance without waking work', async () => {

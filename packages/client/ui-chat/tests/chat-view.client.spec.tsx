@@ -4969,7 +4969,7 @@ describe('ChatView', () => {
     expect(view.container.querySelector('[data-progress-fallback]')).toBeNull()
   }))
 
-  it('shows a single factual status during a slow call and withdraws it after visible prose', withClock(239_000, () => {
+  it('shows a single factual status during a slow call and withdraws it after visible prose', withClock(539_000, () => {
     const nodes = [userInTurn(1, 'go', 1), { ...toolResult(2, 'read', 'read'), turn: 1, step: 1 }]
     const h = makeHarness({
       nodes,
@@ -4980,10 +4980,10 @@ describe('ChatView', () => {
     const status = () => view.container.querySelector('[data-progress-fallback]')
     expect(status()).toBeNull()
     act(() => { vi.advanceTimersByTime(1_000) })
-    expect(status()?.textContent).toBe('系统进度 · 已收到 1 条工具结果 · 已读取文件 · 正在运行命令')
+    expect(status()?.textContent).toBe('系统进度 · 已收到 1 条工具结果 · 已读取文件')
     act(() => { vi.advanceTimersByTime(5_000) })
     expect(view.container.querySelectorAll('[data-progress-fallback]')).toHaveLength(1)
-    act(() => { h.setChat({ nodes: [...nodes, { ...assistant(4, 'A verified finding', 1, 3), time: 245_000 }], runningCalls: [] }) })
+    act(() => { h.setChat({ nodes: [...nodes, { ...assistant(4, 'A verified finding', 1, 3), time: 545_000 }], runningCalls: [] }) })
     expect(status()).toBeNull()
   }))
 

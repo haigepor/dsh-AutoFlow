@@ -22,6 +22,10 @@ export const RETRY_SECTION = 'progress-retry'
 /** Maximum quiet-window reminders sent per quiet phase before relying on UI grouping alone. */
 export const MAX_QUIET_REMINDERS = 2
 
+const DEFAULT_QUIET_RESULTS = 20
+const DEFAULT_QUIET_MS = 300_000
+const DEFAULT_LONG_WAIT_MS = 480_000
+
 const cadenceSchema = z.object({
   /** Turn the recorded step belongs to. */
   turn: z.number(),
@@ -61,7 +65,7 @@ function initial(turn: number, time: number, step: number): CadenceState {
 /** Track confirmed notes separately from reminder delivery. Only the digest of visible text survives a checkpoint. */
 export const cadenceProjection = {
   key: CADENCE_PROJECTION,
-  stateVersion: 4,
+  stateVersion: 5,
   stateSchema: cadenceSchema,
   init: () => initial(0, 0, 0),
   apply: (state, event) => {
@@ -123,8 +127,8 @@ export const cadenceProjection = {
     // while lastProseStep still advances so one follow-up quiet reminder can fire.
     if (current.narratedStep !== null && current.results > 0 && current.consecutiveFailures < 2 && routineMidTurn) {
       const elapsed = event.time - current.narratedAt
-      if (digest === current.noteDigest || (current.requestedAtMs === null && elapsed < 180_000
-        && (elapsed < 90_000 || current.results < 8))) {
+      if (digest === current.noteDigest || (current.requestedAtMs === null && elapsed < DEFAULT_LONG_WAIT_MS
+        && (elapsed < DEFAULT_QUIET_MS || current.results < DEFAULT_QUIET_RESULTS))) {
         return { ...current, lastProseStep: step }
       }
     }

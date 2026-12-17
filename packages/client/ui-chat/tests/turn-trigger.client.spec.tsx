@@ -61,11 +61,12 @@ describe('Turn trigger notices', () => {
     }
   })
   it.each([
-    [en, 'Requested to continue generation'],
-    [zh, '已请求继续生成'],
-  ])('shows an empty retry as a compact continuation receipt', (locale, title) => {
-    const node = trigger({ kind: 'retry' })
-    node.data.content = []
+    [en, 'Continued', [] as const, { kind: 'retry' }],
+    [zh, '已继续', [] as const, { kind: 'retry' }],
+    [zh, '已继续', [{ type: 'text', text: 'Continue from where the previous turn stopped.' }] as const, { kind: 'retry', rpcId: 'resume-1' }],
+  ])('shows a retry continuation as a compact receipt (%s)', (locale, title, content, source) => {
+    const node = trigger(source)
+    node.data.content = [...content]
     expect(turnTriggerDetails(node.data)).toEqual({ title: 'message.continuation.requested', icon: 'continue', compact: true })
     const view = render(<TurnTriggerNodeView node={node} t={makeTranslate(locale)} useSessions={useSessions} />)
     expect(view.getByText(title)).toBeDefined()

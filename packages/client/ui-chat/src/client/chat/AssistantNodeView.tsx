@@ -56,7 +56,9 @@ export const AssistantNodeView = memo(function AssistantNodeView({
     : phase !== 'commentary' && completed && answerStep === data.step)
   const isCommentary = groupPart !== 'reasoning' && (phase === 'commentary'
     ? true
-    : phase !== 'final_answer' && (live || (completed && answerStep != null && data.step < answerStep)))
+    : phase !== 'final_answer' && (live
+      || (completed && answerStep != null && data.step < answerStep)
+      || (!completed && data.blocks.some(block => block.kind === 'tool-call'))))
   return (
     <AssistantMarkdown
       blocks={data.blocks}

@@ -1,5 +1,5 @@
 import { isVisibleChatNode } from '../contract/chat-visibility.ts'
-import { hasFailedToolResult, type ChatNode } from '../contract/chat-nodes.ts'
+import { hasFailedToolResult, isRunningTool, type ChatNode } from '../contract/chat-nodes.ts'
 import type {
   ChatLocationNodeIndex, ChatNodeStore, ChatTurnProcessPresentation,
 } from '../contract/snapshot.ts'
@@ -55,7 +55,9 @@ function derivePresentation(
   let hasExternalProcess = false
   let hasNonReplyProcess = false
   let hasInterleavedInput = false
-  let hasToolError = false
+  let consecutiveErrors = 0
+  let repeatedError = false
+  let lastSettledError = false
   let compact = false
   let hasVisibleWork = false
   let hasExecution = false
@@ -65,7 +67,16 @@ function derivePresentation(
     const node = nodes.get(key) as ChatNode | undefined
     if (node === undefined || !isVisibleChatNode(node) || node.kind === 'turn-process') continue
     compact ||= node.compactTurnProcess === true
-    hasToolError ||= turnClosed && node.kind === 'tool-call' && hasFailedToolResult(node.data.root)
+    if (turnClosed && node.kind === 'tool-call' && !isRunningTool(node.data.root)) {
+      if (hasFailedToolResult(node.data.root)) {
+        consecutiveErrors++
+        if (consecutiveErrors >= 2) repeatedError = true
+        lastSettledError = true
+      } else {
+        consecutiveErrors = 0
+        lastSettledError = false
+      }
+    }
     hasVisibleWork ||= node.kind !== 'turn-tail' || node.data.closing !== null
     hasExecution ||= node.kind !== 'turn-trigger' && node.kind !== 'context' && (node.kind !== 'turn-tail' || node.data.closing !== null)
     hasNotification ||= node.kind === 'turn-trigger' && executionRequestKind(node.data) !== undefined
@@ -86,6 +97,7 @@ function derivePresentation(
       }
     }
   }
+  const hasToolError = lastSettledError || repeatedError
   const quietCompletion = (previousCompact && !hasVisibleWork || hasNotification && !hasExecution) && location.turn.start !== undefined
     && location.turn.end?.data.reason.kind === 'completed'
     && spec.toolCallCount === 0 && spec.messageCount === 0 && spec.subagentCount === 0

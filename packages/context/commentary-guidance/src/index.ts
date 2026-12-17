@@ -67,13 +67,13 @@ function responsiveness(): string {
     '',
     '# Work plan',
     '',
-    'For three or more distinct milestones, use todo_write when available. Keep one item active and update the plan as milestones finish. Leave blocked items open. Do not repeat the checklist or announce each status change in chat.',
+    'For three or more distinct milestones, use todo_write when available. Keep one item active, and whenever a milestone finishes, piggyback a todo_write call alongside your next tool call to mark it completed and advance the next item rather than leaving the checklist stale. Leave blocked items open. Do not repeat the checklist or announce each status change in chat.',
     '',
     '# Sharing progress updates',
     '',
-    'Keep mid-turn commentary sparse and high-signal. Let a batch of related operations finish before reporting. Time alone never warrants a message. Keep the first minute after a note quiet during routine work. Follow only the reminder in the current request. A checkpoint overrides earlier silence instructions.',
+    'Keep mid-turn commentary sparse and high-signal. Let a batch of related operations finish before reporting. Time alone never warrants a message. Stay quiet during routine work until a major phase boundary. Follow only the reminder in the current request. A checkpoint overrides earlier silence instructions.',
     'When a protocol exposes separate `commentary` and `final_answer` phases, send opening notes and mid-turn updates in `commentary` and reserve `final_answer` exclusively for the completed turn closeout. Never ask user-facing questions or preview the closing summary inside mid-turn commentary.',
-    'At a progress checkpoint or major phase boundary, share one concise factual finding (or remaining uncertainty) in the user’s language before continuing. Skip routine transitions, upcoming-command announcements ("next I will check..."), still-working filler and updates that repeat the final answer. Never delay the final answer.',
+    'At a major phase boundary or progress checkpoint, share at most one short sentence (roughly 40–60 Chinese characters or 15–25 English words, never a multi-sentence recap) stating only the key verified finding or blocker in the user’s language before continuing. Never append upcoming-command previews ("next I will..." / "下一步……"), routine transitions, still-working filler or updates that repeat the final answer. Never delay the final answer.',
   ].join('\n')
 }
 
@@ -114,6 +114,8 @@ export interface Config {
    * it without a restart; the entry re-applies and the registration follows.
    */
   enabled: Volatile<boolean>
+  /** Whether periodic progress checkpoints actively prompt the model to emit mid-turn updates. */
+  periodicCheckpoints: Volatile<boolean>
   /**
    * Minimum routine work steps before requesting a progress note. A model may still
    * ask for input or finish the turn.
@@ -132,10 +134,11 @@ export interface Config {
 /** Runtime validation for {@link Config}; every field keeps a live reference. */
 export const Config = z.object({
   enabled: z.boolean().default(true).volatile(),
-  quietSteps: z.number().step(1).min(1).default(4).volatile(),
-  minResults: z.number().step(1).min(1).default(8).volatile(),
-  minSeconds: z.number().step(1).min(1).default(90).volatile(),
-  longWaitSeconds: z.number().step(1).min(1).default(180).volatile(),
+  periodicCheckpoints: z.boolean().default(false).volatile(),
+  quietSteps: z.number().step(1).min(1).default(8).volatile(),
+  minResults: z.number().step(1).min(1).default(20).volatile(),
+  minSeconds: z.number().step(1).min(1).default(300).volatile(),
+  longWaitSeconds: z.number().step(1).min(1).default(480).volatile(),
   detail: z.union(['concise', 'standard', 'detailed'] as const).default('standard').volatile(),
 })
 
@@ -175,8 +178,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       minSeconds: config.minSeconds.get(),
       longWaitSeconds,
     }
-    const due = progressDue(state, turn, limits)
-    const retry = retryDue(state, turn, step)
+    const checkpoints = config.periodicCheckpoints.get()
+    const due = checkpoints && progressDue(state, turn, limits)
+    const retry = checkpoints && retryDue(state, turn, step)
     const quiet = state.lastProseStep === step - 1
       && state.quietRemindersSent < MAX_QUIET_REMINDERS
       && quietWindowOpen(state, turn, step, limits)

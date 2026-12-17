@@ -76,7 +76,7 @@ export function turnTriggerDetails(node: ContextMessageNode): {
   let icon: TurnTriggerIcon = 'request'
   switch (kind) {
     case 'retry':
-      if (node.content.length === 0) return { title: 'message.continuation.requested', icon: 'continue', compact: true }
+      if (node.content.length === 0 || 'rpcId' in source) return { title: 'message.continuation.requested', icon: 'continue', compact: true }
       break
     case 'goal': {
       title = 'message.trigger.goal'

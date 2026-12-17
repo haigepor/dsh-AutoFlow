@@ -23,7 +23,13 @@ afterEach(async () => {
  * @param config - row fields a test overrides; the schema fills the rest.
  */
 async function mount(
-  config: { enabled?: boolean; detail?: 'standard' | 'detailed' | 'concise'; quietSteps?: number } = {},
+  config: {
+    enabled?: boolean
+    periodicCheckpoints?: boolean
+    detail?: 'standard' | 'detailed' | 'concise'
+    quietSteps?: number
+    longWaitSeconds?: number
+  } = {},
 ): Promise<Context> {
   const root = new Context()
   await root.plugin(SessionStore)
@@ -77,7 +83,7 @@ describe('commentary guidance', () => {
     expect(guidance).toContain('Time alone never warrants a message')
     expect(guidance).toContain('Only a real user request starts an opening note')
     expect(guidance).toContain('Interrupt immediately for a blocker')
-    expect(guidance).toContain('At a progress checkpoint')
+    expect(guidance).toContain('At a major phase boundary or progress checkpoint')
     expect(guidance).not.toMatch(/roughly a minute|per completed subgoal|每完成一个子目标/)
   })
 
@@ -105,11 +111,40 @@ describe('commentary guidance', () => {
     expect(await guidanceText(ctx)).toBe('')
   })
 
-  it('caps quiet-window reminders per phase and emits checkpoint and retry reminders via agent/pre-step', async () => {
+  it('suppresses periodic progress checkpoints by default even after a long wait', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(1_000)
     try {
-      ctx = await mount({ quietSteps: 4 })
+      ctx = await mount()
+      const data = await ctx.sessionData.create('session-default-off' as SessionId, { cwd: '/tmp' })
+      const session = ctx.sessions.prepare(data, { mode: 'create' })
+      ctx.sessions.enter(session)
+      ctx.sessions.announce(session)
+      const agent = { session } as never
+      const runPreStep = async (turn: number, step: number): Promise<PreStepDecision> => ctx!.waterfall(
+        'agent/pre-step',
+        { agent, turn, step, signal: new AbortController().signal } as never,
+        async () => ({ kind: 'enter', messages: [] }),
+      )
+
+      session.append('step/start', { turn: 1, step: 1 })
+      vi.advanceTimersByTime(600_000)
+      session.append('tool/result', {
+        turn: 1,
+        step: 1,
+        message: createToolResultMessage({ callId: 'c1' as ToolCallId, content: [{ type: 'text', text: 'slow' }], isError: false }),
+      }, { surfaceOp: 'append' })
+      expect(await runPreStep(1, 2)).toEqual({ kind: 'enter', messages: [] })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('caps quiet-window reminders per phase and emits opt-in checkpoint and retry reminders via agent/pre-step', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_000)
+    try {
+      ctx = await mount({ quietSteps: 4, periodicCheckpoints: true, longWaitSeconds: 180 })
       const data = await ctx.sessionData.create('session-test' as SessionId, { cwd: '/tmp' })
       const session = ctx.sessions.prepare(data, { mode: 'create' })
       ctx.sessions.enter(session)

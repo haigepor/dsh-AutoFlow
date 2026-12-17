@@ -68,11 +68,11 @@ function progressNote(node: ChatNode): boolean {
 }
 
 // A visual group may fill up before a new progress update is warranted.
-const PHASE_CALLS = 8
-const PHASE_MS = 90_000
-const LONG_WAIT_MS = 180_000
-const SPLIT_AT_TOOL_CHANGE = 16
-const GROUP_CALL_LIMIT = 24
+const PHASE_CALLS = 20
+const PHASE_MS = 300_000
+const LONG_WAIT_MS = 480_000
+const SPLIT_AT_TOOL_CHANGE = 32
+const GROUP_CALL_LIMIT = 48
 
 function failedOperation(node: ChatNode | undefined): boolean {
   if (node?.kind !== 'tool-call') return false

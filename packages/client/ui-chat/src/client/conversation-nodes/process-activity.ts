@@ -4,7 +4,7 @@ import { reasoningText } from '../reasoning-text.ts'
 import type { MessageImageSource, ToolArgs } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ProcessActivity, ProcessActivitySummary, RunningProcessActivity } from '../contract/process-groups.ts'
 import type { ChatNode } from '../contract/chat-nodes.ts'
-import { isRunningTool } from '../contract/chat-nodes.ts'
+import { hasFailedToolResult, isRunningTool } from '../contract/chat-nodes.ts'
 import type { ToolCallBlock } from '../contract/snapshot.ts'
 
 /**
@@ -148,12 +148,13 @@ export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySumm
   let runningDetail = ''
   let runningTime = -Infinity
   let preparing: boolean | undefined
-  let hasToolError = false
+  let consecutiveErrors = 0
+  let repeatedError = false
+  let lastSettledError = false
   const visit = (tool: ToolCallBlock): void => {
     if (seen.has(tool.callId)) return
     seen.add(tool.callId)
     const runningTool = isRunningTool(tool)
-    hasToolError ||= !runningTool && tool.isError
     const call = runningTool ? tool : tool.call
     if (call !== null) {
       const server = /^mcp__(.+?)__/.exec(call.name)?.[1]
@@ -178,8 +179,21 @@ export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySumm
     for (const child of tool.subCalls) visit(child)
   }
   for (const node of nodes) {
-    if (node.kind === 'tool-call') visit(node.data.root)
+    if (node.kind !== 'tool-call') continue
+    const root = node.data.root
+    visit(root)
+    if (!isRunningTool(root)) {
+      if (hasFailedToolResult(root)) {
+        consecutiveErrors++
+        if (consecutiveErrors >= 2) repeatedError = true
+        lastSettledError = true
+      } else {
+        consecutiveErrors = 0
+        lastSettledError = false
+      }
+    }
   }
+  const hasToolError = lastSettledError || repeatedError
   if (running === undefined) runningDetail = liveReasoningDetail(nodes)
   if (nodes.length > 0 && nodes.every(node => node.kind === 'context')) counts.set('context', nodes.length)
   return {

@@ -38,7 +38,7 @@ export function TurnTriggerNodeView({ node, t, useSessions, inputNotifications }
   const TriggerIcon = TRIGGER_ICONS[details.icon]
   if (details.compact) return (
     <div className={css.continuation} data-generation-continuation>
-      <span className={css.icon} aria-hidden><TriggerIcon size={14} /></span>
+      <span className={css.icon} aria-hidden><TriggerIcon size={12} /></span>
       <span>{t(details.title)}</span>
     </div>
   )

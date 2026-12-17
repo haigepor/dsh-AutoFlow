@@ -149,14 +149,15 @@ describe('commentary cadence', () => {
   })
 
   it('only confirms a new visible note, keeping routine and duplicate notes out of the clock', () => {
-    const step = { type: 'step/start', data: { turn: 1, step: 6 }, time: 80_000 } as CadenceEvent
-    const state = fold([assistant(1, 1, 'Opening'), ...results(7, 60_000), step, assistant(1, 6, 'Routine', 80_000, true)])
+    const quietLimits = { quietSteps: 8, minResults: 20, minSeconds: 300, longWaitSeconds: 480 }
+    const step = { type: 'step/start', data: { turn: 1, step: 10 }, time: 280_000 } as CadenceEvent
+    const state = fold([assistant(1, 1, 'Opening'), ...results(19, 250_000), step, assistant(1, 10, 'Routine', 280_000, true)])
     expect(state.narratedStep).toBe(1)
-    expect(progressDue(state, 1, limits)).toBe(false)
-    const batch = fold(results(1, 90_000), state)
-    expect(progressDue(batch, 1, limits)).toBe(true)
-    expect(fold([assistant(1, 7, 'Opening', 91_000, true)], batch)).toEqual({ ...batch, lastProseStep: 7 })
-    expect(fold([assistant(1, 7, 'Verified', 91_000, true)], batch)).toMatchObject({ narratedStep: 7, lastProseStep: 7, results: 0 })
+    expect(progressDue(state, 1, quietLimits)).toBe(false)
+    const batch = fold(results(1, 300_000), state)
+    expect(progressDue(batch, 1, quietLimits)).toBe(true)
+    expect(fold([assistant(1, 11, 'Opening', 301_000, true)], batch)).toEqual({ ...batch, lastProseStep: 11 })
+    expect(fold([assistant(1, 11, 'Verified', 301_000, true)], batch)).toMatchObject({ narratedStep: 11, lastProseStep: 11, results: 0 })
   })
 
   it('tracks prose steps, quiet reminder budgets, consecutive failures, and explicit phases', () => {
