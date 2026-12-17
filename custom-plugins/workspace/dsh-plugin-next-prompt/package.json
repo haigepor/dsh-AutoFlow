@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-next-prompt",
   "version": "0.1.0",
-  "description": "Offers the empty composer the message the user is most likely to send next: a suggest_next_prompt tool plus one cheap completion per idle turn, read back from the session log",
+  "description": "Offers a next-message draft from suggest_next_prompt or a prediction prepared while the final reply streams.",
   "icon": "./assets/plugin-logo-v1.webp",
   "license": "MIT",
   "type": "module",

@@ -1,28 +1,16 @@
-/**
- * Next-message guesses, both writers of them.
- *
- * A finished turn can state its own guess: `suggest_next_prompt` lets the model
- * name the message its reader is most likely to send next, inside the
- * conversation it already has. When the model does not call it, an idle turn
- * pays one small completion over the tail of that conversation instead, using
- * the model the session already selected.
- *
- * Either way the answer lands in the session log — the tool call as an ordinary
- * tool call, the completion as an ignorable plugin record — and the composer
- * reads both from the same window. Nothing here draws, drafts, or sends.
- */
-
+/** Offer one user-voice suggestion through the model tool or a turn-scoped auxiliary request. */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { type GenerateOptions, type Message } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, Message, TextBlockPhase } from '@deepseek-ai/dsh-llm'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session'
 import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools'
 
-/** Model-facing tool carrying one turn's guess at the user's next message. */
-export const SUGGEST_TOOL_NAME = 'suggest_next_prompt'
+import { clipHeadTail, composeTail, isSyntheticUserMessage, requestText, SUGGEST_TOOL_NAME, TurnActivity } from './context.ts'
+
+export { SUGGEST_TOOL_NAME, summarizeLatestTurnActivity, tailOf } from './context.ts'
 
 /** Record type this bundle owns; the composer's reader validates its payload itself. */
 export const GUESS_RECORD = 'plugin:next-prompt/guess'
@@ -71,6 +59,8 @@ export interface Config {
   readonly timeoutMs: number
   /** Characters of conversation tail the completion may read. */
   readonly maxInputChars: number
+  /** Minimum visible reply length for speculation; zero waits for idle. */
+  readonly prewarmMinChars: number
 }
 
 export const Config: z<Config> = z.object({
@@ -78,6 +68,7 @@ export const Config: z<Config> = z.object({
   model: z.string().default(''),
   maxOutputTokens: z.number().step(1).min(16).default(512),
   timeoutMs: z.number().step(1).min(1).default(15_000),
+  prewarmMinChars: z.number().step(1).min(0).default(32),
   maxInputChars: z.number().step(1).min(200).default(6_000),
 })
 
@@ -143,158 +134,6 @@ export function guessFromAnswer(text: string): string | undefined {
   return [...guess].slice(0, GUESS_CHARS).join('')
 }
 
-/** Whether a derived message is an internal system/context injection rather than real user input. */
-function isSyntheticUserMessage(message: Message): boolean {
-  if (message.role !== 'user') return false
-  const source = (message as { source?: { kind?: unknown } }).source
-  if (source !== undefined && typeof source.kind === 'string' && source.kind !== 'user') return true
-  const raw = extractTextContent(message.content, { trim: true })
-  return raw.startsWith('<system-reminder>') && raw.endsWith('</system-reminder>')
-}
-
-/** Keep both the opening conclusion and the closing next-steps/questions when a message exceeds its slice budget. */
-function clipHeadTail(text: string, budget: number): string {
-  if (text.length <= budget) return text
-  if (budget <= 40) return text.slice(0, budget)
-  const marker = '\n…\n'
-  const usable = budget - marker.length
-  const headLen = Math.floor(usable * 0.42)
-  const tailLen = usable - headLen
-  return `${text.slice(0, headLen).trimEnd()}${marker}${text.slice(text.length - tailLen).trimStart()}`
-}
-
-function parseJsonObject(raw: string): Record<string, unknown> | undefined {
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-      ? parsed as Record<string, unknown>
-      : undefined
-  } catch {
-    return undefined
-  }
-}
-
-/**
- * Extract compact structured signals from the latest turn's tool activity:
- * edited files, executed commands, failed tool count, and pending todos.
- * @param messages - the session's derived messages, oldest first.
- * @returns concise activity header, or empty string when no tool activity occurred in the latest turn.
- */
-export function summarizeLatestTurnActivity(messages: readonly Message[]): string {
-  let start = 0
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const msg = messages[i]
-    if (msg !== undefined && msg.role === 'user' && !isSyntheticUserMessage(msg)) {
-      start = i + 1
-      break
-    }
-  }
-  const mutatedFiles: string[] = []
-  const commands: string[] = []
-  const pendingTodos: string[] = []
-  let toolCount = 0
-  let failedTools = 0
-
-  for (let i = start; i < messages.length; i -= -1) {
-    const msg = messages[i]
-    if (msg === undefined) continue
-    if (msg.role === 'assistant') {
-      for (const block of msg.content) {
-        if (block.type !== 'tool-call' || block.name === SUGGEST_TOOL_NAME) continue
-        toolCount += 1
-        const args = parseJsonObject(block.arguments)
-        if (args === undefined) continue
-        if (block.name === 'edit' || block.name === 'write' || block.name === 'apply_patch') {
-          const path = typeof args['path'] === 'string'
-            ? args['path']
-            : typeof args['file_path'] === 'string'
-              ? args['file_path']
-              : typeof args['Path'] === 'string'
-                ? args['Path']
-                : undefined
-          if (path !== undefined && path.trim() !== '' && !mutatedFiles.includes(path.trim()) && mutatedFiles.length < 6) {
-            mutatedFiles.push(path.trim())
-          }
-        } else if (block.name === 'bash' || block.name === 'pwsh' || block.name === 'shell') {
-          const cmd = typeof args['command'] === 'string' ? args['command'].replace(/\s+/g, ' ').trim() : undefined
-          if (cmd !== undefined && cmd !== '' && commands.length < 4) {
-            commands.push(cmd.length > 72 ? `${cmd.slice(0, 71)}…` : cmd)
-          }
-        } else if (block.name === 'todo_write' && Array.isArray(args['todos'])) {
-          pendingTodos.length = 0
-          for (const item of args['todos']) {
-            if (typeof item !== 'object' || item === null) continue
-            const rec = item as Record<string, unknown>
-            if (rec['status'] !== 'completed' && typeof rec['content'] === 'string' && rec['content'].trim() !== '') {
-              if (pendingTodos.length < 3) pendingTodos.push(rec['content'].trim())
-            }
-          }
-        }
-      }
-    } else if (msg.role === 'tool' && (msg as { isError?: unknown }).isError === true) {
-      failedTools += 1
-    }
-  }
-
-  if (toolCount === 0 && pendingTodos.length === 0) return ''
-  const lines: string[] = ['[Latest turn activity]']
-  if (mutatedFiles.length > 0) lines.push(`Modified files: ${mutatedFiles.join(', ')}`)
-  if (commands.length > 0) lines.push(`Commands run: ${commands.join(' | ')}`)
-  if (failedTools > 0) lines.push(`Tool errors: ${String(failedTools)}`)
-  if (pendingTodos.length > 0) lines.push(`Unfinished todos: ${pendingTodos.join('; ')}`)
-  if (lines.length === 1) lines.push(`Tools executed: ${String(toolCount)}`)
-  return lines.join('\n')
-}
-
-/**
- * Build the conversation tail one guess may read, filtering synthetic system injections
- * and noisy raw tool payloads while preserving recent real user/assistant turns and
- * a compact summary of the latest turn's tool activity.
- * @param messages - the session's derived messages, oldest first.
- * @param maxChars - character budget for the tail.
- * @returns the joined tail, newest messages last, or an empty string when nothing is readable.
- */
-export function tailOf(messages: readonly Message[], maxChars: number): string {
-  const activity = summarizeLatestTurnActivity(messages)
-  const activityBudget = activity !== '' && maxChars > 400
-    ? Math.min(activity.length, Math.floor(maxChars * 0.25))
-    : 0
-  const activityBlock = activityBudget > 0 ? activity.slice(0, activityBudget) : ''
-  const dialogBudget = activityBlock === '' ? maxChars : maxChars - activityBlock.length - 2
-
-  const parts: string[] = []
-  let used = 0
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index]
-    if (message === undefined) continue
-    if (message.role !== 'user' && message.role !== 'assistant') continue
-    if (isSyntheticUserMessage(message)) continue
-    const text = extractTextContent(message.content, { trim: true })
-    if (text === '') continue
-    const separator = parts.length === 0 ? 0 : 1
-    const perMessageCap = parts.length === 0
-      ? dialogBudget
-      : Math.min(dialogBudget - used - separator, Math.max(400, Math.floor(dialogBudget * 0.45)))
-    if (perMessageCap <= 0) break
-    const prefix = `${message.role}: `
-    let line = `${prefix}${text}`
-    if (used + separator + line.length > dialogBudget) {
-      if (parts.length > 0) {
-        const remaining = dialogBudget - used - separator - prefix.length
-        if (remaining < 80) break
-        line = `${prefix}${clipHeadTail(text, remaining)}`
-      } else {
-        line = `${prefix}${clipHeadTail(text, Math.max(0, dialogBudget - prefix.length))}`
-      }
-    }
-    parts.unshift(line)
-    used += separator + line.length
-    if (parts.length >= 8) break
-  }
-  if (parts.length === 0) return ''
-  return activityBlock === '' ? parts.join('\n') : `${activityBlock}\n\n${parts.join('\n')}`
-}
-
 /**
  * Whether any assistant message in the latest turn already used the in-turn tool route.
  * @param messages - the session's derived messages, oldest first.
@@ -335,74 +174,242 @@ function positive(name: keyof Config, value: number): number {
   return value
 }
 
-/**
- * Register the in-turn tool and the idle-turn completion.
- * @param ctx - plugin context carrying the tool registry and the LLM service.
- * @param config - size, deadline, and read budget of one guess.
- */
-/** Whether the session's latest turn ended abnormally (aborted/error), where suggesting a routine follow-up is unhelpful. */
-function latestTurnFailed(session: Agent['session']): boolean {
-  const events = (session as { snapshotEvents?: () => readonly unknown[] }).snapshotEvents?.()
-  if (events === undefined) return false
-  for (let i = events.length - 1; i >= 0; i -= 1) {
-    const ev = events[i] as { type?: unknown; data?: { reason?: { kind?: unknown } } } | undefined
-    if (ev?.type === 'turn/end') {
-      const kind = ev.data?.reason?.kind
-      return kind === 'aborted' || kind === 'error' || kind === 'interrupted'
-    }
-    if (ev?.type === 'turn/start') return false
-  }
-  return false
+/** One in-memory attempt, never a Session record until the owning turn settles. */
+interface Prediction {
+  readonly prefix: string
+  readonly controller: AbortController
+  readonly result: Promise<string | undefined>
 }
 
+class Turn {
+  readonly activity = new TurnActivity()
+  readonly requests: string[] = []
+  attempt: { id: string; text: string; phase: TextBlockPhase | undefined } | undefined
+  prediction: Prediction | undefined
+  signal: AbortSignal | undefined
+  warmed = false
+  phase: 'running' | 'completed' | 'publishing' = 'running'
+  finalText = ''
+
+  constructor(readonly number: number) {}
+
+  invalidate(): void {
+    this.attempt = undefined
+    this.prediction?.controller.abort()
+    this.prediction = undefined
+  }
+}
+
+/** Unmarked providers can emit progress notes before a tool call. */
+function readyToWarm(text: string, phase: TextBlockPhase | undefined, minimum: number): boolean {
+  if (text.length < minimum) return false
+  if (!phase && /^(?:我(?:先|会|将|正在)|接下来我|让我|I(?:'ll| will| am going to)|Let me)/iu.test(text)) return false
+  return text.length >= 2 * minimum || /[。！？\n]|[.!?](?:\s|$)/u.test(text)
+}
+
+/** A later outcome, correction or question can change what the user should ask next. */
+function consistent(prefix: string, finalText: string): boolean {
+  if (!finalText.startsWith(prefix)) return false
+  if (prefix === finalText) return true
+  const changes = /[?？]|失败|报错|未通过|已通过|通过了|(?:测试|构建|验证|检查|编译|全部|均)通过|阻塞|未完成|未验证|已验证|已修复|待确认|下一步|但是|不过|\b(?:failed|passed|blocked|unverified|instead|however|next steps?)\b/giu
+  for (const match of finalText.matchAll(changes)) {
+    if (match.index + match[0].length > prefix.length) return false
+  }
+  return true
+}
+
+/** @param ctx - plugin owner. @param config - model route and per-request limits. */
 export function apply(ctx: Context, config: Config): void {
   const maxOutputTokens = positive('maxOutputTokens', config.maxOutputTokens)
   const timeoutMs = positive('timeoutMs', config.timeoutMs)
   const maxInputChars = positive('maxInputChars', config.maxInputChars)
-  const inFlight = new Set<SessionId>()
+  const turns = new Map<Session, Turn>()
+  const pending = new Set<Promise<unknown>>()
 
-  const generate = async (agent: Agent): Promise<void> => {
-    const session = agent.session
-    // A subagent turn is not the user's conversation, and a second pass over the
-    // same session would only overwrite the first answer.
-    if (session.header.parentSession !== undefined || inFlight.has(session.id)) return
-    if (latestTurnFailed(session)) return
-    const messages = session.deriveMessages()
-    if (alreadySuggested(messages)) return
-    const tail = tailOf(messages, maxInputChars)
-    if (tail === '') return
-    const route = resolveRoute(config, agent.model.current())
-    if (route === undefined) return
-    inFlight.add(session.id)
-    const controller = new AbortController()
+  function discard(session: Session): void {
+    const turn = turns.get(session)
+    turns.delete(session)
+    turn?.invalidate()
+  }
+
+  async function predict(options: GenerateOptions, controller: AbortController): Promise<string | undefined> {
     const timer = setTimeout(() => { controller.abort() }, timeoutMs)
     try {
-      const options: GenerateOptions = {
-        provider: route.provider,
-        model: route.model,
-        purpose: 'next-prompt',
-        system: SYSTEM_PROMPT,
-        messages: [{ role: 'user', content: [{ type: 'text', text: tail }] }],
-        temperature: 0.2,
-        maxTokens: maxOutputTokens,
-        sessionId: session.id,
-        signal: controller.signal,
-      }
       let text = ''
       let fallbackText = ''
       for await (const chunk of ctx.llm.stream(options)) {
+        if (options.signal?.aborted) return
         if (chunk.type === 'text-delta') text += chunk.text
         else if (chunk.type === 'block-end' && chunk.block.type === 'text') fallbackText += chunk.block.text
+        else if (chunk.type === 'finish' && chunk.reason.kind !== 'stop') return
       }
-      const message = guessFromAnswer(text.trim() !== '' ? text : fallbackText)
-      if (message !== undefined) appendPluginRecord(session, GUESS_RECORD, { message })
-    } catch {
-      // One failed auxiliary call leaves the composer exactly as it was.
+      return guessFromAnswer(text.trim() !== '' ? text : fallbackText)
+    } catch (error) {
+      if (!options.signal?.aborted) ctx.logger.warn('Next-prompt completion failed: %s', error instanceof Error ? error.name : 'unknown')
+      return undefined
     } finally {
       clearTimeout(timer)
-      inFlight.delete(session.id)
     }
   }
+
+  function start(agent: Agent, turn: Turn, prefix: string): Prediction | undefined {
+    const route = resolveRoute(config, agent.model.current())
+    if (!route) return
+    const session = agent.session
+    const tail = composeTail(session.deriveMessages(), maxInputChars, turn.activity.summary(), turn.requests, prefix || turn.finalText)
+    if (!tail) return
+    const controller = new AbortController()
+    const result = predict({
+      ...route,
+      purpose: 'next-prompt',
+      system: prefix ? SYSTEM_PROMPT + '\nThe last reply is still streaming. Suggest only a follow-up supported by the visible outcome; never assume pending work succeeded.' : SYSTEM_PROMPT,
+      messages: [{ role: 'user', content: [{ type: 'text', text: tail }] }],
+      temperature: 0.2,
+      maxTokens: maxOutputTokens,
+      sessionId: session.id,
+      signal: turn.signal ? AbortSignal.any([controller.signal, turn.signal]) : controller.signal,
+    }, controller)
+    pending.add(result)
+    void result.finally(() => { pending.delete(result) })
+    return { prefix, controller, result }
+  }
+
+  async function publish(agent: Agent, turn: Turn): Promise<void> {
+    const session = agent.session
+    try {
+      const job = turn.prediction ?? start(agent, turn, '')
+      if (!job) return
+      turn.prediction = job
+      const message = await job.result
+      if (!message || turn.signal?.aborted || job.controller.signal.aborted || turns.get(session) !== turn || agent.status !== 'idle') return
+      appendPluginRecord(session, GUESS_RECORD, { message })
+    } catch (error) {
+      ctx.logger.warn('Next-prompt publication failed: %s', error instanceof Error ? error.name : 'unknown')
+    } finally {
+      if (turns.get(session) === turn) turns.delete(session)
+    }
+  }
+
+  ctx.effect(() => async () => {
+    for (const session of turns.keys()) discard(session)
+    await Promise.allSettled(pending)
+  }, 'next-prompt: cancel and drain predictions')
+
+  ctx.on('session/event', (session, event) => {
+    if (event.type === 'turn/start') {
+      discard(session)
+      if (session.header.parentSession === undefined) turns.set(session, new Turn(event.data.turn))
+      return
+    }
+    const turn = turns.get(session)
+    if (!turn) return
+    switch (event.type) {
+      case 'user/message': {
+        const text = requestText(event.data, maxInputChars)
+        if (!text) return
+        turn.invalidate()
+        turn.requests.splice(1)
+        turn.requests.push(text)
+        break
+      }
+      case 'tool/call':
+        if (event.data.name === SUGGEST_TOOL_NAME) return discard(session)
+        turn.invalidate()
+        turn.activity.call(event.data.callId, event.data.name, event.data.arguments)
+        break
+      case 'tool/result':
+        turn.invalidate()
+        turn.activity.result(event.data.message.toolCallId, event.data.message.isError === true)
+        break
+      case 'model/selection':
+      case 'assistant/attempt':
+      case 'step/start':
+        turn.finalText = ''
+        turn.invalidate()
+        break
+      case 'assistant/message': {
+        const blocks = event.data.message.content
+        if (blocks.some(block => block.type === 'tool-call' && block.name === SUGGEST_TOOL_NAME)) return discard(session)
+        if (event.data.interrupted || blocks.some(block => block.type === 'tool-call')) {
+          turn.invalidate()
+          return
+        }
+        const text = extractTextContent(blocks.filter(block => block.type === 'text' && block.phase !== 'commentary'), { trim: true })
+        if (turn.prediction && !consistent(turn.prediction.prefix, text)) turn.invalidate()
+        turn.finalText = clipHeadTail(text, maxInputChars)
+        break
+      }
+      case 'turn/end':
+        if (event.data.turn !== turn.number || event.data.reason.kind !== 'completed' || !turn.finalText) return discard(session)
+        turn.phase = 'completed'
+        break
+    }
+  }, { global: true })
+
+  ctx.on('agent/pre-step', ({ agent, signal }, next) => {
+    const turn = turns.get(agent.session)
+    if (turn) turn.signal = signal
+    return next()
+  }, { global: true })
+
+  ctx.on('agent/assistant-stream', ({ agent, frame }) => {
+    const turn = turns.get(agent.session)
+    if (!turn || turn.phase !== 'running' || !config.prewarmMinChars || turn.signal?.aborted) return
+    if (frame.type === 'start') {
+      if (frame.turn !== turn.number) return
+      turn.invalidate()
+      if (!turn.warmed) turn.attempt = { id: frame.attemptId, text: '', phase: undefined }
+      return
+    }
+    const attempt = turn.attempt
+    if (!attempt || attempt.id !== frame.attemptId) return
+    if (frame.type === 'end') {
+      turn.attempt = undefined
+      if (frame.outcome.kind !== 'committed' || frame.outcome.eventType !== 'assistant/message') turn.invalidate()
+      return
+    }
+    const chunk = frame.chunk
+    if (chunk.type === 'tool-call-delta' || (chunk.type === 'block-start' && chunk.blockType === 'tool-call')) {
+      turn.invalidate()
+      return
+    }
+    if (chunk.type === 'block-start' && chunk.blockType === 'text') {
+      attempt.phase = chunk.phase
+      attempt.text = ''
+    }
+    if (chunk.type !== 'text-delta' || attempt.phase === 'commentary' || turn.warmed) return
+    // A single oversized block already contains its conclusion. Let idle keep both ends.
+    if (attempt.text.length + chunk.text.length > maxInputChars) {
+      turn.attempt = undefined
+      return
+    }
+    attempt.text += chunk.text
+    const prefix = attempt.text.trim()
+    if (!readyToWarm(prefix, attempt.phase, config.prewarmMinChars)) return
+    turn.warmed = true
+    try {
+      turn.prediction = start(agent, turn, prefix)
+    } catch (error) {
+      ctx.logger.warn('Next-prompt prewarm failed: %s', error instanceof Error ? error.name : 'unknown')
+    }
+  }, { global: true })
+
+  ctx.on('agent/status', ({ agent, status }) => {
+    const turn = turns.get(agent.session)
+    if (turn?.phase !== 'completed') return
+    if (status !== 'idle') return discard(agent.session)
+    turn.phase = 'publishing'
+    const work = publish(agent, turn)
+    pending.add(work)
+    void work.finally(() => { pending.delete(work) })
+  }, { global: true })
+  ctx.on('agent/inbox/inserted', ({ agent, message }) => {
+    if (isSyntheticUserMessage(message)) return
+    if (agent.status === 'idle') discard(agent.session)
+    else turns.get(agent.session)?.invalidate()
+  }, { global: true })
+  ctx.on('agent/disposed', ({ agent }) => { discard(agent.session) }, { global: true })
+  ctx.on('session/disposed', discard, { global: true })
 
   ctx.tools.register(defineTool({
     name: SUGGEST_TOOL_NAME,
@@ -440,9 +447,4 @@ export function apply(ctx: Context, config: Config): void {
       rawInput: args.message,
     }),
   }))
-
-  ctx.on('agent/status', ({ agent }) => {
-    if (agent.status !== 'idle') return
-    void generate(agent)
-  }, { global: true })
 }

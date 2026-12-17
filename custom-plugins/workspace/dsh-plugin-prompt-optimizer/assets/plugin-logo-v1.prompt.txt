@@ -1,0 +1,5 @@
+Use case: logo-brand
+Asset type: one finished miniature icon for the Optimize Prompt plugin. Must read at 28 px next to hand-painted object icons.
+A small ivory sheet of paper with rounded corners, a folded upper right corner and two thick short horizontal ink-blue strokes suggesting writing. Across the paper's lower right, a short dark indigo magic wand with a gold band rises diagonally to the upper right. Its tip is a single bold, warm golden four-point sparkle, extending just past the edge of the paper. Keep the silhouette compact, bold and friendly, with the star easy to distinguish.
+Hand-painted editorial gouache with a little colored-pencil texture at the edges, restrained shading. Warm ivory, soft periwinkle shadows, rich indigo, golden ochre. Straight-on view, very slight counterclockwise tilt of the sheet. Centered on a square canvas, artwork fills 78% of its width with even transparent margins.
+Genuine transparent alpha. No letters, numbers, words, additional stars, confetti, ornate details, tile, border, surrounding UI, cast shadow, glow, checkerboard, or background.

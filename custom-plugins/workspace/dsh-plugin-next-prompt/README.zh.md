@@ -1,5 +1,5 @@
 ---
-description: "下一句提示 bundle：suggest_next_prompt 工具加上每轮空闲后的一次廉价补全，两者都落进会话日志供输入框的空行展示，按 Tab 把那一行填成草稿。"
+description: "下一句提示会在回复期间准备候选，等本轮正常结束后再显示。按 Tab 即可填入草稿。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-这个 bundle 给空输入框准备用户最可能发来的下一句。两个写入方填这一行：`suggest_next_prompt` 工具让模型在已有的对话里直接说出候选；某一轮结束时模型没有调用，就由一次针对对话尾部的小补全代劳。两者都落进会话日志，输入框内置的候选行从那里读取。按 Tab 把这一行填成普通草稿文本，而不是直接发送。
+本轮回答结束后，空输入框会显示一句建议。按 Tab 可以填入草稿，编辑后再发送。模型可以直接调用 `suggest_next_prompt` 给出建议；否则插件会在最终回答输出时提前生成候选，等本轮正常结束后再显示。
 
 ## Table of Contents
 
@@ -25,25 +25,28 @@ kind: "package-reference"
 <a id="use-this-bundle"></a>
 ## Use this bundle
 
-Web 的 profile 模板已经选中它，新装即有。其它 profile 里加上：
+插件的 `cordis.patch.yml` 使用以下默认配置：
 
 ```yaml
-# profile cordis.patch.yml
-- id: next-prompt
-  name: dsh-plugin-next-prompt
-  config:
-    maxOutputTokens: 96
-    timeoutMs: 15000
-    maxInputChars: 4000
+- insert:
+    - id: next-prompt
+      name: dsh-plugin-next-prompt
+      config:
+        provider: ''
+        model: ''
+        prewarmMinChars: 32
+        maxOutputTokens: 512
+        timeoutMs: 15000
+        maxInputChars: 6000
 ```
 
 ### When to choose it
 
-当「候选行空着」比「每轮一个很小的请求」更糟时选它。按请求计费严格的 profile、要求单一路线的 agent，关掉它。
+如果希望在长回复结束后尽快看到下一句，保留默认预热。若希望辅助请求与主回复串行执行，将 `prewarmMinChars` 设为 `0`。
 
 ### Minimal configuration
 
-每个字段都有默认值，上面那段可以缩成只有 `- id: next-prompt` 和 `name`。补全始终跑在会话已经选中的模型上——没有路线要配。`maxOutputTokens` 限制答复长度，`timeoutMs` 中止过慢的一次调用，`maxInputChars` 限定候选可读的对话尾部。
+`prewarmMinChars` 是开始预热所需的最少可见字符数。短回复会等到会话空闲后再请求。`maxInputChars` 限制对话和工具摘要的总长度，`maxOutputTokens` 限制每次生成的长度，`timeoutMs` 限制每次请求的时间。
 
 ### Choosing a model
 
@@ -53,14 +56,15 @@ Web 的 profile 模板已经选中它，新装即有。其它 profile 里加上�
 
 ### Source map
 
-- `src/host/plugin.ts` —— 工具、空闲触发、请求构造，以及纯函数 `guessFromAnswer`、`tailOf`、`alreadySuggested`、`resolveRoute`、`assertGuess`。
+- `src/host/plugin.ts` —— 注册工具，按会话和轮次管理候选的生成、取消和发布。
+- `src/host/context.ts` —— 提取工具活动，并为用户需求、近期对话和回复首尾分配空间。
 - `src/client/index.ts` —— 通用设置行和插件配置入口的注册：读取已存的选项、读取模型目录、以及写入路径。
 - `src/client/section.tsx` —— 那一行与它的模型菜单。
 - `src/client/copy.ts` —— 可见文案，按浏览器语言取中文或英文。
 - `cordis.patch.yml` —— 唯一插入行 `next-prompt`。
 - `index.js` / `client.js` —— 构建出的 Host 与浏览器入口；`pnpm run build` 两个都生成，`prepack` 在打包前跑它。
 
-已经调用过工具的那一轮会被跳过，两个生产者不会为同一轮各付一次。子代理会话跳过：它们的尾部是父代理的工作。一次失败让输入框保持原样。
+预热跳过子代理和标为过程说明的文本。候选暂存在内存中。模型直接给出建议时优先使用工具结果；用户取消或发起新一轮时丢弃旧候选。
 
 ### Where the guess is stored
 
@@ -82,7 +86,7 @@ Web 的 profile 模板已经选中它，新装即有。其它 profile 里加上�
 
 #### What the model sees
 
-一次请求，由最新的若干条可读消息按 `role: text` 拼成，受 `maxInputChars` 限制；系统指令要求用用户的语言答一行短句，不带引号与标签，没有像样的下一句则答 `NONE`。请求不带工具。
+请求包含本轮最初需求和最近补充、近期对话、工具执行概况，以及正在输出或已完成的答复节选。模型不使用工具，只用用户的语言回答一行，没有合适的建议就回答 `NONE`。
 
 #### Token effect
 
@@ -94,7 +98,7 @@ Web 的 profile 模板已经选中它，新装即有。其它 profile 里加上�
 
 ## Known Limitations and Deferred Work
 
-- **每个空闲轮一次请求。** 没调用工具的那一轮会多一次补全，跨会话不做批量。
-- **没有更便宜的路线。** 候选跑在会话自己的模型上；想换成更便宜的模型，需要本仓库并未内置的逐模型价格数据。
+- **请求次数。** 每轮最多预热一次。如果后续工具调用或结尾的新问题、验证结果使候选失效，插件可在本轮结束后再请求一次。
+- **等待时间。** 预热与回复并行。若回复结束时预测尚未完成，仍需等待剩余时间。
 - **候选行需要读取器包。** profile 里没有 `@deepseek-ai/dsh-client-ui-next-prompt` 时，候选只进日志不会显示。
 - **只在桌面端显示。** 手机输入框隐藏这一行与键帽，因为那里没有 Tab 键。

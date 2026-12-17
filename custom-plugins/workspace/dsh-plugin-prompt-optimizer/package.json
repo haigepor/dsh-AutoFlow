@@ -2,7 +2,7 @@
   "name": "dsh-plugin-prompt-optimizer",
   "version": "0.1.0",
   "description": "Rewrite the current composer draft into a clearer, better-structured prompt with one-click undo",
-  "icon": "./icon.svg",
+  "icon": "./assets/plugin-logo-v1.webp",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -16,7 +16,7 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "icon.svg",
+    "assets/plugin-logo-v1.webp",
     "locale/*.json",
     "index.js",
     "client.js",

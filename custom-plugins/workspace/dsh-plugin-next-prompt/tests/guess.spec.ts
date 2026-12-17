@@ -5,14 +5,19 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import type { Message } from '@deepseek-ai/dsh-llm'
+import { createAssistantMessage, createSystemMessage, createToolResultMessage, createUserMessage, type Message, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import {
   alreadySuggested, assertGuess, GUESS_CHARS, guessFromAnswer, resolveRoute,
   SUGGEST_TOOL_NAME, summarizeLatestTurnActivity, tailOf,
 } from '../src/host/plugin.ts'
 
+const source = { provider: 'test', model: 'sample' }
+
 function message(role: 'system' | 'user' | 'assistant', text: string): Message {
-  return { role, content: [{ type: 'text', text }] }
+  if (role === 'system') return createSystemMessage(text)
+  const content = [{ type: 'text' as const, text }]
+  if (role === 'user') return createUserMessage({ content, source: { kind: 'user' } })
+  return createAssistantMessage({ content, source })
 }
 
 describe('guessFromAnswer', () => {
@@ -59,19 +64,15 @@ describe('tailOf', () => {
   it('filters synthetic context injections and raw tool outputs while summarizing latest turn activity', () => {
     const msgs: Message[] = [
       message('user', '修一下登录超时'),
-      {
-        role: 'user',
-        content: [{ type: 'text', text: '<system-reminder>\nquiet window\n</system-reminder>' }],
-        source: { kind: 'commentary-guidance' },
-      } as Message,
-      {
-        role: 'assistant',
+      message('user', '<system-reminder>\nquiet window\n</system-reminder>'),
+      createAssistantMessage({
+        source,
         content: [
-          { type: 'tool-call', id: 'c1' as never, name: 'edit', arguments: JSON.stringify({ path: 'src/auth.ts' }) },
-          { type: 'tool-call', id: 'c2' as never, name: 'bash', arguments: JSON.stringify({ command: 'pnpm test' }) },
+          { type: 'tool-call', id: 'c1' as ToolCallId, name: 'edit', arguments: JSON.stringify({ path: 'src/auth.ts' }) },
+          { type: 'tool-call', id: 'c2' as ToolCallId, name: 'bash', arguments: JSON.stringify({ command: 'pnpm test' }) },
         ],
-      } as Message,
-      { role: 'tool', toolCallId: 'c2' as never, isError: true, content: [{ type: 'text', text: 'A'.repeat(5000) }] } as Message,
+      }),
+      createToolResultMessage({ callId: 'c2' as ToolCallId, isError: true, content: [{ type: 'text', text: 'A'.repeat(5000) }] }),
       message('assistant', '已调整超时配置，但单测还报 1 个 mock 错误。要我顺手修掉单测吗？'),
     ]
     const summary = summarizeLatestTurnActivity(msgs)
@@ -94,18 +95,51 @@ describe('tailOf', () => {
     expect(tail).toContain('是否现在执行 git commit？')
   })
 
+  it('keeps the latest command outcome, user intent and closing question in the same budget', () => {
+    const calls = ['stale', 'read', 'list', 'build', 'pnpm test'].map(command => createAssistantMessage({
+      source, content: [{ type: 'tool-call', id: command as ToolCallId, name: 'pwsh', arguments: JSON.stringify({ command }) }],
+    }))
+    const tail = tailOf([
+      message('user', '保留原有的快捷键'),
+      ...calls,
+      createToolResultMessage({ callId: 'pnpm test' as ToolCallId, isError: true, content: [] }),
+      message('assistant', '已完成。' + '细节'.repeat(4000) + '要排查最后的失败吗？'),
+    ], 600)
+    expect(tail.length).toBeLessThanOrEqual(600)
+    expect(tail).toContain('pnpm test [error]')
+    expect(tail).not.toContain('stale')
+    expect(tail).toContain('保留原有的快捷键')
+    expect(tail).toContain('已完成。')
+    expect(tail).toContain('要排查最后的失败吗？')
+  })
+
+  it('keeps the previous plan when a short follow-up leads to a long answer', () => {
+    const tail = tailOf([
+      message('user', '优化图标'),
+      message('assistant', '建议使用 WebP。' + '详情'.repeat(2000) + '保留透明度。'),
+      message('user', '按照上面的方案做'),
+      message('assistant', '图标已替换。' + '细节'.repeat(2000) + '要预览吗？'),
+    ], 600)
+    expect(tail.length).toBeLessThanOrEqual(600)
+    expect(tail).toContain('优化图标')
+    expect(tail).toContain('建议使用 WebP')
+    expect(tail).toContain('保留透明度')
+    expect(tail).toContain('按照上面的方案做')
+    expect(tail).toContain('要预览吗？')
+  })
+
   it('skips messages with no readable text', () => {
-    expect(tailOf([{ role: 'user', content: [] }, message('assistant', 'only text')], 100))
+    expect(tailOf([createUserMessage({ content: [], source: { kind: 'user' } }), message('assistant', 'only text')], 100))
       .toBe('assistant: only text')
     expect(tailOf([], 100)).toBe('')
   })
 })
 
 describe('alreadySuggested', () => {
-  const toolCall: Message = {
-    role: 'assistant',
-    content: [{ type: 'tool-call', id: 'call-1' as never, name: SUGGEST_TOOL_NAME, arguments: '{}' }],
-  }
+  const toolCall = createAssistantMessage({
+    source,
+    content: [{ type: 'tool-call', id: 'call-1' as ToolCallId, name: SUGGEST_TOOL_NAME, arguments: '{}' }],
+  })
 
   it('sees the in-turn route in the last assistant message', () => {
     expect(alreadySuggested([message('user', 'go'), toolCall])).toBe(true)
@@ -114,7 +148,7 @@ describe('alreadySuggested', () => {
   it('ignores other tools and turns without an assistant message', () => {
     expect(alreadySuggested([
       message('user', 'go'),
-      { role: 'assistant', content: [{ type: 'tool-call', id: 'call-2' as never, name: 'todo_write', arguments: '{}' }] },
+      createAssistantMessage({ source, content: [{ type: 'tool-call', id: 'call-2' as ToolCallId, name: 'todo_write', arguments: '{}' }] }),
     ])).toBe(false)
     expect(alreadySuggested([message('user', 'go')])).toBe(false)
     expect(alreadySuggested([])).toBe(false)

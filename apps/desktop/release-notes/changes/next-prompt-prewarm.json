@@ -1,0 +1,8 @@
+{
+  "id": "next-prompt-prewarm",
+  "category": "improvements",
+  "text": {
+    "en": "Next-message suggestions can start while the reply streams, keep your request in view during long answers and discard late results from earlier turns.",
+    "zh-CN": "下一句提示会在回复期间提前准备，长回复也会保留本轮需求。上一轮迟到的建议不再出现在新一轮中。"
+  }
+}

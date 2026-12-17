@@ -1,5 +1,5 @@
 ---
-description: "The next-message guess bundle: a suggest_next_prompt tool plus one cheap completion per idle turn, both landing in the session log for the composer's empty-row offer, with Tab taking the line as a draft."
+description: "Prepare a next-message suggestion while the reply streams, then press Tab to use it as a draft after the turn finishes."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This bundle offers the empty composer the message the user is most likely to send next. Two writers fill that row: the `suggest_next_prompt` tool lets the model name the line inside the conversation it already has, and when a turn ends without it, one small completion over the conversation tail names it instead. Both land in the session log, and the composer's built-in row reads them there. Tab types the line as ordinary draft text, never as a send.
+When a reply finishes, press Tab in the empty composer to take the suggestion as a draft. You can edit it before sending. The model can offer a line with `suggest_next_prompt`. Otherwise the bundle can prepare a suggestion while the final reply streams and show it after the turn completes.
 
 ## Table of Contents
 
@@ -25,25 +25,28 @@ This bundle offers the empty composer the message the user is most likely to sen
 <a id="use-this-bundle"></a>
 ## Use this bundle
 
-The Web profile template already selects it, so a fresh installation has it on. On any other profile:
+The bundle ships these defaults in `cordis.patch.yml`:
 
 ```yaml
-# profile cordis.patch.yml
-- id: next-prompt
-  name: dsh-plugin-next-prompt
-  config:
-    maxOutputTokens: 96
-    timeoutMs: 15000
-    maxInputChars: 4000
+- insert:
+    - id: next-prompt
+      name: dsh-plugin-next-prompt
+      config:
+        provider: ''
+        model: ''
+        prewarmMinChars: 32
+        maxOutputTokens: 512
+        timeoutMs: 15000
+        maxInputChars: 6000
 ```
 
 ### When to choose it
 
-Choose it when an unfilled composer row is worse than one small request per turn. Turn it off for profiles that meter every request, and for agents whose turns must stay single-route.
+Keep prewarming on to reduce the wait after long answers. Set `prewarmMinChars` to `0` if the auxiliary request should wait until the conversation is idle.
 
 ### Minimal configuration
 
-Every field has a default, so the row above can be just `- id: next-prompt` and its `name`. The completion always runs on the model the session already selected — there is no route to configure. `maxOutputTokens` caps the answer, `timeoutMs` aborts a slow attempt, and `maxInputChars` bounds the tail the guess may read.
+`prewarmMinChars` sets the minimum length of visible text before prediction. Short answers wait for idle. `maxInputChars` limits the combined dialog and tool summary. `maxOutputTokens` and `timeoutMs` cap each request’s output and duration.
 
 ### Choosing a model
 
@@ -53,14 +56,15 @@ Settings → **General** → **Interaction and shortcuts** → **Next-message su
 
 ### Source map
 
-- `src/host/plugin.ts` — the tool, the idle trigger, the request, and the pure helpers `guessFromAnswer`, `tailOf`, `alreadySuggested`, `resolveRoute`, `assertGuess`.
+- `src/host/plugin.ts` — registers the tool and manages prediction, cancellation and publication per session and turn.
+- `src/host/context.ts` — summarizes tool activity and budgets space for the request, recent dialog and both ends of the reply.
 - `src/client/index.ts` — the General settings row and plugin configuration registration: the stored choice, the catalog read, and the write path.
 - `src/client/section.tsx` — the row and its model menu.
 - `src/client/copy.ts` — the visible copy, Chinese or English by the browser's language.
 - `cordis.patch.yml` — the one inserted row, `next-prompt`.
 - `index.js` / `client.js` — the built Host and browser entries; `pnpm run build` writes both, `prepack` runs that before packing.
 
-A turn that already called the tool is skipped, so the two producers never pay for one turn twice. Subagent sessions are skipped: their tail is the parent's work. One failure leaves the composer exactly as it was.
+Prewarming skips subagents and text marked as commentary. Candidates stay in memory until publication. A direct tool suggestion takes priority. Cancellation or a new turn discards the old candidate.
 
 ### Where the guess is stored
 
@@ -82,7 +86,7 @@ The record lives outside `SessionEventMap` on purpose: a guess is display data a
 
 #### What the model sees
 
-One request built from the newest readable messages, each as `role: text`, capped by `maxInputChars`, with a system instruction to answer one short line in the user's language, without quotes or labels, or `NONE`. The request carries no tools.
+The request includes the original task and latest correction, recent dialog, a tool summary and an excerpt of the streaming or finished answer. The model has no tools and returns one line in the user’s language or `NONE`.
 
 #### Token effect
 
@@ -94,7 +98,7 @@ None for the conversation. The auxiliary request is a separate series, and its a
 
 ## Known Limitations and Deferred Work
 
-- **One request per idle turn.** A turn that never called the tool costs one extra completion; there is no batching across sessions.
-- **No cheaper-model route.** The guess runs on the session's own model; picking a cheaper one needs per-model price data this repository does not ship.
+- **Request count.** At most one prediction starts early per turn. Later tool use, a closing question or a changed verification outcome can invalidate it and cause one more request after the turn.
+- **Latency.** Prediction overlaps the answer. If it is still running when the reply finishes, the composer waits for the remaining time.
 - **The row needs the reader package.** Without `@deepseek-ai/dsh-client-ui-next-prompt` in the profile the guesses are logged but never shown.
 - **Desktop only.** The composer hides the row and its keycap on a phone, which has no Tab key.

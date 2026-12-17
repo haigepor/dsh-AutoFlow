@@ -1,0 +1,194 @@
+/** Bounded input for one speculative or completed next-message request. */
+import type { Message, ToolCallId } from '@deepseek-ai/dsh-llm'
+import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
+
+/** Model-facing tool carrying one turn's guess at the user's next message. */
+export const SUGGEST_TOOL_NAME = 'suggest_next_prompt'
+
+/** @param message - derived message. @returns whether the user-role message is injected context. */
+export function isSyntheticUserMessage(message: Message): boolean {
+  if (message.role !== 'user') return false
+  if (message.source && message.source.kind !== 'user') return true
+  const raw = extractTextContent(message.content, { trim: true })
+  return raw.startsWith('<system-reminder>') && raw.endsWith('</system-reminder>')
+}
+
+/** @param text - message. @param budget - character limit. @returns the opening and closing text. */
+export function clipHeadTail(text: string, budget: number): string {
+  if (text.length <= budget) return text
+  if (budget <= 40) return text.slice(0, budget)
+  const marker = '\n…\n'
+  const usable = budget - marker.length
+  const headLen = Math.floor(usable * 0.42)
+  const tailLen = usable - headLen
+  return `${text.slice(0, headLen).trimEnd()}${marker}${text.slice(text.length - tailLen).trimStart()}`
+}
+
+function parseJsonObject(raw: string): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : undefined
+  } catch (error) {
+    // Incomplete tool arguments provide no reliable path or command.
+    return undefined
+  }
+}
+
+/** Latest relevant tools only. Never retain raw tool results or the full patch. */
+export class TurnActivity {
+  private readonly files = new Set<string>()
+  private readonly commands = new Map<ToolCallId, string>()
+  private readonly todos: string[] = []
+  private count = 0
+  private errors = 0
+
+  private file(path: string): void {
+    const name = clipHeadTail(path.trim(), 140)
+    if (!name) return
+    this.files.delete(name)
+    this.files.add(name)
+    if (this.files.size > 6) this.files.delete(this.files.values().next().value!)
+  }
+
+  /** @param id - tool call id. @param name - registered tool. @param raw - JSON arguments. */
+  call(id: ToolCallId, name: string, raw: string): void {
+    if (name === SUGGEST_TOOL_NAME) return
+    this.count += 1
+    if (!['edit', 'write', 'apply_patch', 'bash', 'pwsh', 'shell', 'todo_write'].includes(name)) return
+    const args = parseJsonObject(raw)
+    if (!args) return
+    if (name === 'edit' || name === 'write' || name === 'apply_patch') {
+      const path = args.path ?? args.file_path ?? args.Path
+      if (typeof path === 'string') this.file(path)
+      if (name === 'apply_patch' && typeof args.input === 'string') {
+        for (const match of args.input.matchAll(/^\*\*\* (?:Update File|Add File|Delete File|Move to): (.+)$/gm)) {
+          this.file(match[1]!)
+        }
+      }
+    } else if (name === 'todo_write' && Array.isArray(args.todos)) {
+      this.todos.length = 0
+      for (const item of args.todos) {
+        if (item?.status !== 'completed' && typeof item?.content === 'string' && item.content.trim()) {
+          this.todos.push(clipHeadTail(item.content.trim(), 120))
+          if (this.todos.length === 3) break
+        }
+      }
+    } else if (typeof args.command === 'string') {
+      const command = args.command.replace(/\s+/g, ' ').trim()
+      if (!command) return
+      this.commands.set(id, clipHeadTail(command, 96))
+      if (this.commands.size > 4) this.commands.delete(this.commands.keys().next().value!)
+    }
+  }
+
+  /** @param id - completed call. @param failed - whether the tool reported an error. */
+  result(id: ToolCallId, failed: boolean): void {
+    if (failed) this.errors += 1
+    const command = this.commands.get(id)
+    if (command) this.commands.set(id, command + (failed ? ' [error]' : ' [completed]'))
+  }
+
+  /** @returns compact activity, with recent outcomes before file lists. */
+  summary(): string {
+    if (!this.count) return ''
+    const lines = ['[Latest turn activity]']
+    if (this.errors) lines.push('Tool errors: ' + this.errors)
+    if (this.commands.size) lines.push('Commands run: ' + [...this.commands.values()].reverse().join(' | '))
+    if (this.todos.length) lines.push('Unfinished todos: ' + this.todos.join('; '))
+    if (this.files.size) lines.push('Modified files: ' + [...this.files].reverse().join(', '))
+    if (lines.length === 1) lines.push('Tools executed: ' + this.count)
+    return lines.join('\n')
+  }
+}
+
+/** @param messages - derived messages. @returns activity since the most recent human request. */
+export function summarizeLatestTurnActivity(messages: readonly Message[]): string {
+  let start = messages.length
+  while (start > 0) {
+    const msg = messages[start - 1]!
+    if (msg.role === 'user' && !isSyntheticUserMessage(msg)) break
+    start--
+  }
+  const activity = new TurnActivity()
+  for (let i = start; i < messages.length; i++) {
+    const msg = messages[i]!
+    if (msg.role === 'assistant') {
+      for (const block of msg.content) {
+        if (block.type === 'tool-call') activity.call(block.id, block.name, block.arguments)
+      }
+    } else if (msg.role === 'tool') activity.result(msg.toolCallId, msg.isError === true)
+  }
+  return activity.summary()
+}
+
+/** @param message - incoming message. @param limit - maximum excerpt length. @returns bounded human input, excluding injected context. */
+export function requestText(message: Message, limit: number): string {
+  if (message.role !== 'user' || isSyntheticUserMessage(message)) return ''
+  return clipHeadTail(extractTextContent(message.content, { trim: true }), limit)
+}
+
+/** @param messages - derived history. @param maxChars - total input budget. @returns a bounded dialog and activity summary. */
+export function tailOf(messages: readonly Message[], maxChars: number): string {
+  return composeTail(messages, maxChars, summarizeLatestTurnActivity(messages))
+}
+
+/**
+ * Reserve space for the task and latest correction before fitting the answer and older dialog.
+ * @param messages - derived history, oldest first.
+ * @param maxChars - total request budget.
+ * @param activity - compact tool evidence.
+ * @param requests - live turn's original and most recent instructions, even after compaction.
+ * @param reply - assistant text still being streamed, if any.
+ * @returns the context to send, or empty when no dialog is available.
+ */
+export function composeTail(messages: readonly Message[], maxChars: number, activity: string, requests: readonly string[] = [], reply = ''): string {
+  const users = [...requests]
+  const earlier: string[] = []
+  let sawUser = false
+  for (let i = messages.length - 1; i >= 0 && earlier.length < 6; i--) {
+    const msg = messages[i]!
+    if (msg.role !== 'user' && msg.role !== 'assistant') continue
+    if (msg.role === 'assistant' && !sawUser && reply) continue
+    if (msg.role === 'user' && isSyntheticUserMessage(msg)) continue
+    const text = extractTextContent(msg.content, { trim: true })
+    if (!text) continue
+    if (!sawUser && msg.role === 'assistant') {
+      if (!reply) reply = text
+      continue
+    }
+    if (msg.role === 'user') {
+      sawUser = true
+      const excerpt = clipHeadTail(text, maxChars)
+      if (!users.length) users.push(excerpt)
+      if (users.includes(excerpt)) continue
+    }
+    earlier.push(msg.role + ': ' + clipHeadTail(text, maxChars))
+  }
+  if (!reply && !users.length) return ''
+  if (maxChars < 2 * 'assistant: '.length) {
+    const newest = reply ? 'assistant: ' + reply : 'user: ' + users.at(-1)
+    return newest.slice(0, maxChars)
+  }
+  const evidence = activity && maxChars > 400 ? activity.slice(0, Math.floor(maxChars / 4)) + '\n\n' : ''
+  const budget = maxChars - evidence.length
+  const requestSpace = reply ? Math.floor(budget * 0.4) : budget
+  const perUser = users.length ? Math.floor(requestSpace / users.length) - 'user: \n'.length : 0
+  const lines = perUser > 0 ? users.map(text => 'user: ' + clipHeadTail(text, perUser)) : []
+  if (reply) {
+    // A short follow-up such as “按上面的方案做” depends on the preceding exchange.
+    const previous = Math.min(Math.floor(budget / 5), earlier.slice(0, 2).join('\n').length)
+    const limit = budget - previous - lines.join('\n').length - (lines.length ? 1 : 0)
+    lines.push('assistant: ' + clipHeadTail(reply, limit - 'assistant: '.length))
+  }
+  let remaining = budget - lines.join('\n').length
+  for (const [index, line] of earlier.entries()) {
+    if (remaining < 40 && line.length + 1 > remaining) break
+    const reserve = index === 0 && earlier[1] ? Math.min(Math.floor(remaining / 2), earlier[1].length + 1) : 0
+    const part = clipHeadTail(line, remaining - reserve - 1)
+    lines.unshift(part)
+    remaining -= part.length + 1
+  }
+  return evidence + lines.join('\n')
+}
