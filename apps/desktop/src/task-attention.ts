@@ -87,7 +87,8 @@ export class TaskAttentionController {
     const label = state.badge === 'dot' ? '' : number
     let image = this.icons.get(label)
     if (!image) {
-      image = nativeImage.createFromBitmap(taskBadge(label), { width: 16, height: 16 })
+      const overlaySize = 32
+      image = nativeImage.createFromBitmap(taskBadge(label, undefined, overlaySize), { width: overlaySize, height: overlaySize })
       this.icons.set(label, image)
     }
     window.setOverlayIcon(image, state.description)

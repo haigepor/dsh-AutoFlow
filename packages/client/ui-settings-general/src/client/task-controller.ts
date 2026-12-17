@@ -2,6 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { TaskNotice } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { TaskAttention, TaskAttentionBridge, TaskSoundChoice, TaskSoundPreset } from '../types.ts'
 import { acknowledge, defaults, put, restore, type Entry, type Preferences } from './task-inbox.ts'
@@ -16,6 +17,10 @@ import {
 
 const storageKey = 'dsh.desktop.task-inbox.v1'
 const focused = (): boolean => document.visibilityState === 'visible' && document.hasFocus()
+const panelToSource: Readonly<Record<string, Entry['source']>> = {
+  'visual-curator-page': 'curator',
+  'afp-workbench': 'afp',
+}
 
 function mintNoticeId(): string {
   const bytes = new Uint8Array(16)
@@ -49,7 +54,7 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
     catch (error) { initial.error = 'storage'; console.warn('Task notifications: unreadable preferences', error) }
   }
   const store = createSnapshotStore<State>(initial, { flush: 'sync' })
-  const get = store.getSnapshot
+  const get = (): State => store.getSnapshot()
   const pending = new Set<string>()
   let timer: ReturnType<typeof setTimeout> | undefined
   let active = true
@@ -59,7 +64,7 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
     const { prefs, entries } = get()
     const count = entries.filter(item => item.unread).length
     try {
-      const ok = await bridge.present({ count, badge: prefs.badge, description: count + ' ' + t('unread'),
+      const ok = await bridge.present({ count, badge: prefs.badge, description: `${count} ${t('unread')}`,
         center: t('center'), ...(sound ? { sound } : {}), ...(banner ? { banner } : {}) })
       if (!ok) patch({ error: 'unavailable' })
       else if (banner?.test) patch({ feedback: t('sent'), error: undefined })
@@ -77,7 +82,7 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
     }
     void present()
   }
-  const read = (ids: ReadonlySet<string>): void => save(acknowledge(get().entries, ids))
+  const read = (ids: ReadonlySet<string>): void => { save(acknowledge(get().entries, ids)) }
   const flush = (): void => {
     timer = undefined
     const { prefs, entries } = get()
@@ -96,11 +101,11 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
     let title = t('update')
     let body = t('detail')
     if (!prefs.private) {
-      title = batch.length === 1 ? t(first.source) : batch.length + ' ' + t('many')
+      title = batch.length === 1 ? t(first.source) : `${batch.length} ${t('many')}`
       if (batch.length === 1) body = describe(t, first)
       else {
         const check = batch.filter(item => item.outcome !== 'completed').length
-        if (check) body = t('check') + ' ' + check
+        if (check) body = `${t('check')} ${check}`
       }
     }
     if (isFocused) {
@@ -129,27 +134,38 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
     const record = status.reading.state.getSnapshot().items[notice.sessionId]
     return !!record && record.readTurn >= notice.turn
   }
+  const activePanelSource = (): Entry['source'] | undefined => {
+    if (!focused()) return undefined
+    const panelId = ctx.layout.panelInfo.getSnapshot().activePanelId
+    return panelId === null ? undefined : panelToSource[panelId]
+  }
+  const viewingSession = (id: NonNullable<Entry['sessionId']>): boolean => {
+    if (!focused() || ctx.layout.panelInfo.getSnapshot().activePanelId !== null) return false
+    const list = ctx.sessions.list.getSnapshot()
+    return !!list.byId[id]?.retainedBy.mainView && ctx.sessions.binding(id)?.session.getSnapshot().openState === 'open'
+  }
+  const isNoticeViewed = (item: Pick<Entry, 'source' | 'sessionId' | 'turn'>): boolean => {
+    if (item.source === 'curator' || item.source === 'afp') return activePanelSource() === item.source
+    if (!item.sessionId) return false
+    if (item.source === 'interaction' || item.source === 'job') return viewingSession(item.sessionId)
+    return seen(item) || viewingSession(item.sessionId)
+  }
   const reconcile = (): void => {
     const { entries } = get()
     const requests = ctx.uiSession.pendingInteractions.getSnapshot()
     const remaining = entries.filter(item => item.source !== 'interaction'
       || (item.sessionId && requests.get(item.sessionId)?.key === item.target))
     if (remaining.length !== entries.length) save(remaining)
-    const list = ctx.sessions.list.getSnapshot()
-    const viewing = (id: NonNullable<Entry['sessionId']>): boolean =>
-      focused() && !!list.byId[id]?.retainedBy.mainView && ctx.sessions.binding(id)?.session.getSnapshot().openState === 'open'
     for (const request of requests.values()) {
       if (!['approval', 'question', 'plan-review'].includes(request.kind)
         || get().entries.some(item => item.source === 'interaction' && item.target === request.key)) continue
       receive({ source: 'interaction', sessionId: request.sessionId, target: request.key, operation: request.kind,
-        id: mintNoticeId(), outcome: 'pending', time: Date.now(), unread: !viewing(request.sessionId) }, true)
+        id: mintNoticeId(), outcome: 'pending', time: Date.now(), unread: !viewingSession(request.sessionId) }, true)
     }
     const ids = new Set<string>()
     for (const item of get().entries) {
-      if (!item.unread || !item.sessionId) continue
-      if (item.source === 'interaction') {
-        if (viewing(item.sessionId)) ids.add(item.id)
-      } else if (seen(item)) ids.add(item.id)
+      if (!item.unread) continue
+      if (isNoticeViewed(item)) ids.add(item.id)
     }
     read(ids)
   }
@@ -164,21 +180,30 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
       ctx.uiWorkspace.openSession(item.sessionId)
     } else { patch({ open: true, error: 'missing' }); return }
     patch({ open: false, error: undefined })
-    requestAnimationFrame(() => {
-      if (!active || !focused()) return
-      if (item.sessionId && item.turn && status.reading.state.getSnapshot().items[item.sessionId]) {
-        reconcile()
-        return
+    read(new Set([item.id]))
+  }
+  const onViewed = (event: Event): void => {
+    if (!(event instanceof CustomEvent) || !event.detail || typeof event.detail !== 'object') return
+    const detail = event.detail as { source?: unknown; target?: unknown }
+    if (detail.source !== 'curator' && detail.source !== 'afp') return
+    const target = typeof detail.target === 'string' ? detail.target : undefined
+    const ids = new Set<string>()
+    for (const item of get().entries) {
+      if (item.unread && item.source === detail.source && (target === undefined || item.target === target)) {
+        ids.add(item.id)
       }
-      read(new Set([item.id]))
-    })
+    }
+    if (ids.size > 0) read(ids)
   }
   ctx.effect(() => {
     const stop = bridge?.subscribe(open)
     const releaseRead = status.reading.state.subscribe(reconcile)
     const releasePending = ctx.uiSession.pendingInteractions.subscribe(reconcile)
     const releaseList = ctx.sessions.list.subscribe(reconcile)
+    const releasePanel = ctx.layout.panelInfo.subscribe(reconcile)
     window.addEventListener('focus', reconcile)
+    document.addEventListener('visibilitychange', reconcile)
+    window.addEventListener('dsh:task-result-viewed', onViewed)
     void present()
     reconcile()
     return () => {
@@ -189,23 +214,26 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
       releaseRead()
       releasePending()
       releaseList()
+      releasePanel()
       window.removeEventListener('focus', reconcile)
+      document.removeEventListener('visibilitychange', reconcile)
+      window.removeEventListener('dsh:task-result-viewed', onViewed)
     }
   }, 'task notifications: native and reading lifecycle')
   status.followTaskNotices(ctx, (frame) => {
     if (!active) return
     if (!frame) { save([]); return }
     const batch = frame.type === 'baseline' ? frame.items : [frame.item]
-    for (const item of batch) receive({ ...item, unread: !seen(item) }, frame.type === 'changed')
+    for (const item of batch) receive({ ...item, unread: !isNoticeViewed(item) }, frame.type === 'changed')
   })
   return {
     hooks: { inbox: store },
-    show: () => patch({ open: true }),
-    close: () => patch({ open: false, error: undefined }),
-    dismiss: () => patch({ feedback: undefined }),
+    show: () => { patch({ open: true }) },
+    close: () => { patch({ open: false, error: undefined }) },
+    dismiss: () => { patch({ feedback: undefined }) },
     select: open,
-    mark: (ids: string[]) => read(new Set(ids)),
-    preferences: (prefs: Preferences) => save(get().entries, prefs),
+    mark: (ids: string[]) => { read(new Set(ids)) },
+    preferences: (prefs: Preferences) => { save(get().entries, prefs) },
     previewSound: (choice: TaskSoundChoice) => { void playWebTaskSound(choice) },
     test: () => {
       const sound = resolveTestTaskSound(get().prefs)

@@ -181,7 +181,7 @@ export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(NS)
   const locale = 'tasks.inbox'
   ctx.effect(() => ctx.locale.register(locale, { en: taskEn, zh: taskZh }), 'task notifications: dictionary')
-  ctx.inject(['uiSession', 'uiSession.sessionStatus', 'sessions', 'uiWorkspace', 'remote.sessionStatus', 'remote', 'remoteAccess', 'slots', 'locale'], (owner) => {
+  ctx.inject(['uiSession', 'uiSession.sessionStatus', 'sessions', 'uiWorkspace', 'layout', 'remote.sessionStatus', 'remote', 'remoteAccess', 'slots', 'locale'], (owner) => {
     if (!owner.remote.$host.isLoopback) return
     const controller = createTaskController(owner, owner.locale.bind(locale))
     const inject = () => controller

@@ -12,6 +12,8 @@ import { ok, type RemoteMock } from '@deepseek-ai/dsh-remote-mock'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
 import { createClientTest, type TestClient, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import { graphFromRoster } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/roster.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { LOCALE_SETTINGS_NAMESPACE, LocaleSettingsSchema } from '@deepseek-ai/dsh-client-locale/src/locale-settings.ts'
 import { inject } from '../src/client/index.ts'
@@ -447,4 +449,58 @@ it('keeps desktop banners opt-in while background results update the numeric bad
   await mock.streams.drained('sessionStatus/notifications')
   expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'number', count: 1 }))
   expect(present.mock.calls.every(([state]) => !state.banner)).toBe(true)
+}, COLD_BOOT_TIMEOUT_MS)
+
+it('auto-clears unread curator and afp badges when opening their owning workbench panel', async ({ mock, start }) => {
+  const present = vi.fn(async (_state: import('../src/types.ts').TaskAttention) => true)
+  vi.stubGlobal('dshDesktop', { taskAttention: { present, subscribe: () => () => {} } })
+  const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+  onTestFinished(() => {
+    hasFocus.mockRestore()
+    vi.unstubAllGlobals()
+    localStorage.removeItem('dsh.desktop.task-inbox.v1')
+  })
+  const { c } = await client(mock, start)
+  const curatorPanel = brandString<MainPanelId>('visual-curator-page')
+  const afpPanel = brandString<MainPanelId>('afp-workbench')
+  const disposeCurator = c.ctx.slots.register({ name: 'main', key: curatorPanel }, () => null)
+  const disposeAfp = c.ctx.slots.register({ name: 'main', key: afpPanel }, () => null)
+  onTestFinished(() => {
+    disposeCurator()
+    disposeAfp()
+  })
+  const curatorItem = {
+    id: randomUUID(),
+    source: 'curator' as const,
+    target: 'run-1',
+    time: 10,
+    operation: 'sourcing',
+    outcome: 'completed' as const,
+  }
+  mock.streams.push('sessionStatus/notifications', { type: 'changed', item: curatorItem })
+  await mock.streams.drained('sessionStatus/notifications')
+  expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'number', count: 1 }))
+
+  c.ctx.layout.selectPanel(curatorPanel)
+  await vi.waitFor(() => {
+    expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'number', count: 0 }))
+  })
+
+  c.ctx.layout.selectPanel(null)
+  const afpItem = {
+    id: randomUUID(),
+    source: 'afp' as const,
+    target: 'batch-1',
+    time: 20,
+    operation: 'download',
+    outcome: 'completed' as const,
+  }
+  mock.streams.push('sessionStatus/notifications', { type: 'changed', item: afpItem })
+  await mock.streams.drained('sessionStatus/notifications')
+  expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'number', count: 1 }))
+
+  c.ctx.layout.selectPanel(afpPanel)
+  await vi.waitFor(() => {
+    expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'number', count: 0 }))
+  })
 }, COLD_BOOT_TIMEOUT_MS)

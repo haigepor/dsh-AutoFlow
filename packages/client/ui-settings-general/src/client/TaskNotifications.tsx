@@ -1,6 +1,14 @@
 /** Task notification modal, result links, and per-device notification and sound controls. */
-import { useCallback } from 'react'
-import { Modal, Switch, Toast, IconChevronDownOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useCallback, useMemo, useState } from 'react'
+import {
+  Button,
+  IconChevronDownOutlineRegular,
+  Menu,
+  Modal,
+  Switch,
+  Toast,
+  type MenuItem,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRuntime, PropsLocale, InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TaskSoundChoice, TaskSoundScenario, TaskSoundTiming } from '../types.ts'
 import type { createTaskController } from './task-controller.ts'
@@ -48,22 +56,26 @@ export function TaskCenter({ useInbox, close, select, mark, dismiss, t, useSessi
   const unread = entries.filter(item => item.unread)
   const items = [...unread.sort((a, b) => Number(a.outcome === 'completed') - Number(b.outcome === 'completed')),
     ...entries.filter(item => !item.unread)]
+  const handleMarkAll = useCallback(() => { mark(unread.map(item => item.id)) }, [mark, unread])
   return <>
     {feedback && <Toast key={feedback} text={feedback} onDone={dismiss} />}
     <Modal open={open} title={t('center')} onClose={close} closeLabel={t('close')} className={css.dialog ?? ''}>
       <div className={css.actions}>
         <span>{unread.length} {t('unread')}</span>
-        <button type="button" disabled={!unread.length} onClick={() => mark(unread.map(item => item.id))}>{t('readAll')}</button>
+        <Button variant="ghost" size="sm" disabled={!unread.length} onClick={handleMarkAll}>{t('readAll')}</Button>
       </div>
       {error && <div role="alert">{t(error)}</div>}
       {!items.length && <div className={css.empty}>{t('empty')}</div>}
-      {items.map(item => <button key={item.id} type="button" className={css.item} onClick={() => select(item.id)}>
-        <span className={css.indicator} data-unread={item.unread} data-warning={item.outcome !== 'completed'} />
-        <span className={css.info}><strong>{describe(t, item)}</strong>
-          <span>{t(item.source)}{item.sessionId && sessions[item.sessionId]?.title && ' · ' + sessions[item.sessionId]?.title}</span>
-        </span>
-        <time>{new Date(item.time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>
-      </button>)}
+      {items.map((item) => {
+        const sessionTitle = item.sessionId ? sessions[item.sessionId]?.title : undefined
+        return <button key={item.id} type="button" className={css.item} onClick={() => { select(item.id) }}>
+          <span className={css.indicator} data-unread={item.unread} data-warning={item.outcome !== 'completed'} />
+          <span className={css.info}><strong>{describe(t, item)}</strong>
+            <span>{t(item.source)}{sessionTitle ? ` · ${sessionTitle}` : ''}</span>
+          </span>
+          <time>{new Date(item.time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>
+        </button>
+      })}
     </Modal>
   </>
 }
@@ -80,6 +92,82 @@ function TaskSourceSwitchRow({ source, label, checked, onToggle }: {
   return <div className={css.row}>{label}<Switch label={label} checked={checked} onChange={handleChange} /></div>
 }
 
+function TaskScenarioSoundRow({
+  scenario,
+  label,
+  choice,
+  choiceLabel,
+  previewLabel,
+  menuItems,
+  onSelectSound,
+  onPreview,
+}: {
+  scenario: TaskSoundScenario
+  label: string
+  choice: TaskSoundChoice
+  choiceLabel: string
+  previewLabel: string
+  menuItems: readonly MenuItem[]
+  onSelectSound: (scenario: TaskSoundScenario, value: string) => void
+  onPreview: (choice: TaskSoundChoice) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const playable = isTaskSoundPreset(choice)
+  const handleToggle = useCallback(() => { setOpen(current => !current) }, [])
+  const handleClose = useCallback(() => { setOpen(false) }, [])
+  const handleSelect = useCallback((id: string) => {
+    setOpen(false)
+    onSelectSound(scenario, id)
+  }, [onSelectSound, scenario])
+  const handlePreview = useCallback(() => { onPreview(choice) }, [choice, onPreview])
+  return (
+    <div className={css.row}>
+      <span>{label}</span>
+      <div className={css.soundControl}>
+        <Menu
+          open={open}
+          portal
+          minWidthFromAnchor
+          align="end"
+          className={css.soundMenuAnchor ?? ''}
+          listClassName={css.soundMenuList ?? ''}
+          items={menuItems}
+          selectedId={choice}
+          onSelect={handleSelect}
+          onClose={handleClose}
+          anchor={(
+            <Button
+              variant="outline"
+              size="sm"
+              className={css.soundTrigger ?? ''}
+              aria-label={label}
+              aria-haspopup="menu"
+              aria-expanded={open}
+              onClick={handleToggle}
+            >
+              <span className={css.soundTriggerLabel}>{choiceLabel}</span>
+              <IconChevronDownOutlineRegular className={css.soundChevron} size={14} aria-hidden="true" />
+            </Button>
+          )}
+        />
+        <Button
+          variant="ghost"
+          size="sm"
+          className={css.previewButton ?? ''}
+          disabled={!playable}
+          aria-label={`${previewLabel} · ${label}`}
+          title={previewLabel}
+          onClick={handlePreview}
+        >
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+            <path d="M3 2.25a.6.6 0 0 1 .9-.52l6 3.75a.6.6 0 0 1 0 1.04l-6 3.75a.6.6 0 0 1-.9-.52v-7.5Z" />
+          </svg>
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 /** @param props - shared notification preferences. @returns optional banners, numeric badges, sound presets, and source switches. */
 export function TaskPreferences({ useInbox, preferences, previewSound, test, t }: PropsRuntime<'settings.general.group.notifications.item'> & Shared) {
   const { prefs, error } = useInbox(value => value)
@@ -89,11 +177,15 @@ export function TaskPreferences({ useInbox, preferences, previewSound, test, t }
   const handleSourceToggle = useCallback((source: TaskSource, value: boolean) => {
     preferences({ ...prefs, enabled: { ...prefs.enabled, [source]: value } })
   }, [preferences, prefs])
-  const updateScenarioSound = (scenario: TaskSoundScenario, value: string): void => {
+  const updateScenarioSound = useCallback((scenario: TaskSoundScenario, value: string): void => {
     if (!isTaskSoundChoice(value)) return
     preferences({ ...prefs, sounds: { ...prefs.sounds, [scenario]: value } })
     if (isTaskSoundPreset(value)) previewSound(value)
-  }
+  }, [preferences, prefs, previewSound])
+  const soundMenuItems = useMemo<MenuItem[]>(
+    () => TASK_SOUND_CHOICES.map(option => ({ id: option, label: t(PRESET_LABEL[option]) })),
+    [t],
+  )
   return <div className={css.settings}>
     <div className={css.row}>
       <div className={css.info}>{t('banners')}<span>{t('description')}</span></div>
@@ -102,7 +194,7 @@ export function TaskPreferences({ useInbox, preferences, previewSound, test, t }
     <div className={css.row}>{t('badge')}
       <div role="group" aria-label={t('badge')} className={css.choices}>
         {(['number', 'dot', 'off'] as const).map(badge => <button type="button" key={badge} aria-pressed={prefs.badge === badge}
-          onClick={() => preferences({ ...prefs, badge })}>{t(badge)}</button>)}
+          onClick={() => { preferences({ ...prefs, badge }) }}>{t(badge)}</button>)}
       </div>
     </div>
     {prefs.banners && <div className={css.row}>{t('private')}
@@ -115,40 +207,24 @@ export function TaskPreferences({ useInbox, preferences, previewSound, test, t }
     {prefs.sound && <div className={css.row}>{t('soundTiming')}
       <div role="group" aria-label={t('soundTiming')} className={css.choices}>
         {TASK_SOUND_TIMINGS.map(timing => <button type="button" key={timing} aria-pressed={prefs.soundTiming === timing}
-          onClick={() => preferences({ ...prefs, soundTiming: timing })}>{t(TIMING_LABEL[timing])}</button>)}
+          onClick={() => { preferences({ ...prefs, soundTiming: timing }) }}>{t(TIMING_LABEL[timing])}</button>)}
       </div>
     </div>}
     {prefs.sound && <div className={css.row}>
       <details className={css.categories}><summary>{t('soundScenarios')}<IconChevronDownOutlineRegular size={14}/></summary>
-        {TASK_SOUND_SCENARIOS.map((scenario) => {
-          const choice = prefs.sounds[scenario]
-          const playable = isTaskSoundPreset(choice)
-          return <div key={scenario} className={css.row}>
-            <span>{t(SCENARIO_LABEL[scenario])}</span>
-            <div className={css.soundControl}>
-              <select
-                className={css.soundSelect}
-                aria-label={t(SCENARIO_LABEL[scenario])}
-                value={choice}
-                onChange={event => updateScenarioSound(scenario, event.target.value)}
-              >
-                {TASK_SOUND_CHOICES.map(option => <option key={option} value={option}>{t(PRESET_LABEL[option])}</option>)}
-              </select>
-              <button
-                type="button"
-                className={css.previewButton}
-                disabled={!playable}
-                aria-label={t('soundPreview') + ' · ' + t(SCENARIO_LABEL[scenario])}
-                title={t('soundPreview')}
-                onClick={() => previewSound(choice)}
-              >
-                <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-                  <path d="M3 2.25a.6.6 0 0 1 .9-.52l6 3.75a.6.6 0 0 1 0 1.04l-6 3.75a.6.6 0 0 1-.9-.52v-7.5Z" />
-                </svg>
-              </button>
-            </div>
-          </div>
-        })}
+        {TASK_SOUND_SCENARIOS.map(scenario => (
+          <TaskScenarioSoundRow
+            key={scenario}
+            scenario={scenario}
+            label={t(SCENARIO_LABEL[scenario])}
+            choice={prefs.sounds[scenario]}
+            choiceLabel={t(PRESET_LABEL[prefs.sounds[scenario]])}
+            previewLabel={t('soundPreview')}
+            menuItems={soundMenuItems}
+            onSelectSound={updateScenarioSound}
+            onPreview={previewSound}
+          />
+        ))}
       </details>
     </div>}
     <div className={css.row}>
@@ -163,7 +239,7 @@ export function TaskPreferences({ useInbox, preferences, previewSound, test, t }
           />
         ))}
       </details>
-      <button type="button" className={css.test} onClick={test}>{t('test')}</button>
+      <Button variant="outline" size="sm" onClick={test}>{t('test')}</Button>
     </div>
     {error && <div role="alert">{t(error)}</div>}
   </div>

@@ -20,6 +20,9 @@ import type { DesktopChannelChangeResult, DesktopChannelState } from '../src/typ
 import { DeveloperToolsRow } from '../src/client/DeveloperToolsRow.tsx'
 import { CommentaryRow } from '../src/client/CommentaryRow.tsx'
 import { CommentaryDetailRow } from '../src/client/CommentaryDetailRow.tsx'
+import { TaskPreferences } from '../src/client/TaskNotifications.tsx'
+import { restore as restoreTaskInbox } from '../src/client/task-inbox.ts'
+import { zh as taskZh } from '../src/client/task-copy.ts'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/client/settings-mirror.ts'
 import { SettingsDocumentStore } from '../src/client/settings-document-store.ts'
@@ -620,4 +623,49 @@ it('offers only stable and develop before nightly is unlocked', () => {
   expect(screen.queryByRole('menuitem', { name: 'Nightly' })).toBeNull()
   fireEvent.click(screen.getByRole('menuitem', { name: 'Development' }))
   expect(select).toHaveBeenCalledExactlyOnceWith('develop')
+})
+
+it('renders TaskPreferences scenario sound pickers with official Menu buttons instead of native selects', () => {
+  const initial = restoreTaskInbox(null)
+  const store = createSnapshotStore<{
+    open: boolean
+    native: boolean
+    entries: typeof initial.entries
+    prefs: typeof initial.prefs
+    error?: undefined
+    feedback?: undefined
+  }>({
+    open: false,
+    native: true,
+    entries: [],
+    prefs: initial.prefs,
+  })
+  const preferences = vi.fn()
+  const previewSound = vi.fn()
+  const testAction = vi.fn()
+  const taskT: Parameters<typeof TaskPreferences>[0]['t'] = key => (taskZh as Record<string, string>)[key] ?? key
+  const view = render(
+    <TaskPreferences
+      {...kit}
+      t={taskT}
+      useInbox={bindSnapshotSelector(store)}
+      show={vi.fn()}
+      close={vi.fn()}
+      select={vi.fn()}
+      mark={vi.fn()}
+      dismiss={vi.fn()}
+      preferences={preferences}
+      previewSound={previewSound}
+      test={testAction}
+    />,
+  )
+  expect(view.container.querySelector('select')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: taskZh.scenarioAttention }))
+  expect(screen.getByRole('menuitem', { name: taskZh.presetChime })).toBeDefined()
+  fireEvent.click(screen.getByRole('menuitem', { name: taskZh.presetChime }))
+  expect(preferences).toHaveBeenCalledOnce()
+  expect(preferences.mock.calls[0]?.[0]).toMatchObject({
+    sounds: { attention: 'chime' },
+  })
+  expect(previewSound).toHaveBeenCalledExactlyOnceWith('chime')
 })
