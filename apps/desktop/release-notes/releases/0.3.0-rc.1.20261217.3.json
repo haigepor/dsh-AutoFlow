@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "version": "0.3.0-rc.1.20261217.3",
+  "items": [
+    {
+      "id": "kettu-red-taskbar-badge-and-restart-reset",
+      "category": "improvements",
+      "text": {
+        "en": "Enabled desktop notifications by default with taskbar badges off, upgraded Windows taskbar badges to crisp red multi-DPI PNG icons, cleared stale unread badges on desktop restart, suppressed noisy sub-session notifications for Visual Curator and AFP batch runs, refined the Settings notification sound layout, and ensured AFP and Visual Curator always collapse the main sidebar on entry.",
+        "zh-CN": "默认开启桌面通知并默认关闭任务栏角标，升级 Windows 角标为红底高分多倍图且重启桌面端自动清零残留角标，过滤视觉策展与 AFP 内部批量子会话的重复通知（仅保留所属总任务提醒），优化设置页通知音效布局，并确保进入 AFP 与视觉策展时主侧边栏自动收起。"
+      }
+    }
+  ]
+}
