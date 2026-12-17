@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "version": "0.3.0-rc.1.20261217.1",
+  "items": [
+    {
+      "id": "chat-progress-cadence-and-resume",
+      "category": "improvements",
+      "text": {
+        "en": "Long tasks now show fewer, visually quieter progress updates, automatically retry malformed tool-call endings, and let you resume paused or interrupted turns with one click on the composer play button.",
+        "zh-CN": "长任务过程旁白更加克制轻量，异常截断的工具调用输出会自动重试；暂停或中断后可直接点击输入框播放键一键续跑，并以居中细线标记续跑记录。"
+      }
+    },
+    {
+      "id": "curation-workbench-sidebar",
+      "category": "improvements",
+      "text": {
+        "en": "Opening AFP image curation or the training image workbench collapses the main sidebar. You can reopen it without leaving the workbench.",
+        "zh-CN": "打开「AFP 图片策展」或「训练图片工作台」时自动收起主侧边栏，仍可手动展开。"
+      }
+    },
+    {
+      "id": "next-prompt-prewarm",
+      "category": "improvements",
+      "text": {
+        "en": "Next-message suggestions can start while the reply streams, keep your request in view during long answers and discard late results from earlier turns.",
+        "zh-CN": "下一句提示会在回复期间提前准备，长回复也会保留本轮需求。上一轮迟到的建议不再出现在新一轮中。"
+      }
+    },
+    {
+      "id": "plugins-and-mcp-settings",
+      "category": "improvements",
+      "text": {
+        "en": "Manage plugins from the sidebar and find new ones in the Add plugin menu. In Settings, search for skills and choose where to install them. Manage MCP connections and discover servers in separate views, with two cards per row when space allows. Click a configured server’s card to view details, or review a preset before adding it.",
+        "zh-CN": "侧边栏的“插件”页集中管理插件，可从“添加插件”菜单发现新插件。在“技能”的“发现”页搜索技能时，可直接选择项目和安装目录。“MCP 服务”的“我的服务”和“发现”页都采用双列卡片，空间不足时自动切换为单列。在“我的服务”中可按连接状态筛选，点击卡片查看详情。在“发现”中可先确认配置再添加服务。"
+      }
+    },
+    {
+      "id": "prompt-optimizer-artwork",
+      "category": "improvements",
+      "text": {
+        "en": "Look for the paper and gold star wand icon to find Optimize prompt in the plugin list and on its detail page.",
+        "zh-CN": "插件列表和详情页中的“优化提示词”换用了纸页和金色星光魔杖图标。"
+      }
+    },
+    {
+      "id": "subscription-account-layout",
+      "category": "improvements",
+      "text": {
+        "en": "ChatGPT subscription settings now show up to two accounts per row. Compare quota windows across accounts and expand individual cards to review reset options and account details.",
+        "zh-CN": "ChatGPT 订阅页每行最多显示两个账号，窄窗口下自动切换为单列，方便对比剩余额度。可单独展开账号，查看重置选项和账号信息。"
+      }
+    },
+    {
+      "id": "task-notification-inbox",
+      "category": "features",
+      "text": {
+        "en": "Review session and image task results in the notification center. Windows shows an unread count on the taskbar by default. Turn on desktop banners in General settings.",
+        "zh-CN": "在任务通知中查看会话和图片任务结果。Windows 任务栏默认显示未读数字，桌面横幅可在通用设置中开启。"
+      }
+    },
+    {
+      "id": "visual-curator-r5-admission-policy",
+      "category": "improvements",
+      "text": {
+        "en": "Visual Curator now enforces admission rule R5 across metadata screening and all three image review stages, blocking same-sex romantic couple depictions while preserving ordinary companionship, sports, and family scenes.",
+        "zh-CN": "视觉策展新增 R5 伴侣关系合规准入规则，在来源标题前置筛查与搜索预览、原图、导出三阶段画面核验中统一拦截同性伴侣亲密题材，同时正常放行普通同伴、运动与亲子画面。"
+      }
+    }
+  ]
+}
