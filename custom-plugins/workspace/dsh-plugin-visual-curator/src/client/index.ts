@@ -60,7 +60,11 @@ interface EntryContext {
     pluginManager: { listBundles(options: { names: string[] }): Promise<Result<Bundle[]>>; listPlugins(): Promise<Result<Row[]>> }
     credentials: { set(ref: string, value: string): Promise<Result<object>> }
   }
-  layout: { panelInfo: { getSnapshot(): { activePanelId: string | null } }; selectPanel(id: string | null, options?: { fullWindow?: boolean }): void }
+  layout: {
+    panelInfo: { getSnapshot(): { activePanelId: string | null } }
+    selectPanel(id: string | null, options?: { fullWindow?: boolean }): void
+    registerSidebarCollapse?(id: string): () => void
+  }
   sessions: Pick<ISessions, 'retain' | 'list'>
   uiWorkspace: { openWorkspace: WorkspaceSelectedHandler }
   uiConversation: Pick<UiConversation, 'binding'> & {
@@ -182,8 +186,25 @@ function createEntry() {
           openModelSettings: () => ctx.layout.selectPanel('settings', { fullWindow: true }),
           async saveCredential(ref, value) { const response = await ctx.remote.credentials.set(ref, value); if (!response.ok) throw response.error },
         }
-        const face = () => ({ t, actions, hooks: { configuration: { getSnapshot: store.getSnapshot, subscribe: store.observe }, visionModels: { getSnapshot: modelDirectory.getSnapshot, subscribe: modelDirectory.subscribe } } })
-        function EntryIcon({ size = 18 }: { size?: number }) { return React.createElement(ui.IconInspectOutlineRegular, { size }) }
+        let focus: { operation: string; target: string } | undefined
+        const listeners = new Set<() => void>()
+        const taskTarget = {
+          getSnapshot: () => focus,
+          subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
+        }
+        ctx.effect(() => {
+          const open = (event: Event) => {
+            if (!(event instanceof CustomEvent) || event.detail?.source !== 'curator' || !registrations.has('panel')) return
+            event.preventDefault()
+            focus = { operation: event.detail.operation, target: event.detail.target }
+            ctx.layout.selectPanel(panel)
+            for (const listener of listeners) listener()
+          }
+          window.addEventListener('dsh:open-task-result', open)
+          return () => window.removeEventListener('dsh:open-task-result', open)
+        }, 'Visual curator: open notification result')
+        const face = () => ({ t, actions, hooks: { taskTarget, configuration: { getSnapshot: store.getSnapshot, subscribe: store.observe }, visionModels: { getSnapshot: modelDirectory.getSnapshot, subscribe: modelDirectory.subscribe } } })
+        function EntryIcon({ size = 18 }: { size?: number }) { return React.createElement(ui.IconLayersOutlineMedium, { size }) }
         const registrations = new Map<Page, () => void>()
         let stopped = false, sequence = 0
         function remove(page: Page) {
@@ -195,6 +216,8 @@ function createEntry() {
             const options = { id: panel, order: 46, label: () => t('title'), locale: namespace, inject: face }
             if (page === 'settings') scope.slots.inject('settings.section', () => scope.slots.register({ ...options, name: 'settings.section' }, PageEntry))
             if (page === 'panel') {
+              const collapse = ctx.layout.registerSidebarCollapse?.bind(ctx.layout)
+              if (collapse) scope.effect(() => collapse(panel), 'Visual Curator main panel sidebar')
               scope.slots.inject('main', () => scope.slots.register({ ...options, name: 'main', key: panel }, PageEntry))
               scope.slots.inject('sidebar.panellist', () => scope.slots.register({ id: panel, order: 46, label: () => t('title'), locale: namespace, name: 'sidebar.panellist' }, EntryIcon))
             }

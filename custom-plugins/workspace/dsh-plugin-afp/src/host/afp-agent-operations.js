@@ -155,7 +155,7 @@ export class AfpAgentOperations {
       const result = await this.service.collectionOperation({ action: plan.args.action === 'add' ? 'copy' : plan.args.action,
         photoIds: plan.args.photoIds, photoSources: plan.args.photoSources, targetCollectionId: plan.args.targetCollectionId }, signal, plan.snapshot)
       return { ...result, status: result.partial || result.pending || result.failed ? 'failed' : 'completed' }
-    }), planId }
+    }, undefined, { operation: 'collection', target: planId }), planId }
   }
 }
 

@@ -397,7 +397,7 @@ export class AfpDownloads {
     this.active.add(record.id)
     const feature = plan.totalCost > 0 ? 'write' : 'read'
     try {
-      const job = this.schedule(feature, 'AFP image download', (taskSignal, handle) => this.execute(record, selected, plan, taskSignal, handle), owner)
+      const job = this.schedule(feature, 'AFP image download', (taskSignal, handle) => this.execute(record, selected, plan, taskSignal, handle), owner, record.id)
       record.jobId = job.jobId
       record.taskId = job.taskId
       record.updatedAt = Date.now()

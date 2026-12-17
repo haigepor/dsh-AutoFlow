@@ -224,7 +224,7 @@ export function registerAgentTools(ctx, service, feature) {
     tool('afp_apply', 'Apply a Session-owned plan after DSH human approval. Rechecks account and membership; no automatic retry or rollback. Inspect job_output and afp_report for partial writes.',
       { planId: idSchema }, ['planId'], 'edit', async (args, exec) => {
         await service.changes.check(args.planId, owner(exec))
-        return { ...service.job('write', owner(exec), 'AFP approved write', signal => service.changes.execute(args.planId, owner(exec), signal)), planId: args.planId }
+        return { ...service.job('write', owner(exec), 'AFP approved write', signal => service.changes.execute(args.planId, owner(exec), signal), undefined, { operation: 'write', target: args.planId }), planId: args.planId }
       })
   }
 }

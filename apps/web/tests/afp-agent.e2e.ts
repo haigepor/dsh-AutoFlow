@@ -82,6 +82,7 @@ it('selects AFP manually or by plugin mention, completes a native tool turn and 
     await page.getByRole('button', { name: '标准模式', exact: true }).click()
     const picker = page.getByRole('menu')
     expect(await picker.getByRole('menuitem', { name: /^标准模式/ }).count()).toBe(1)
+    await page.getByRole('menuitem', { name: '更多模式', exact: true }).click()
     expect(await picker.getByRole('menuitem', { name: /^创造模式/ }).count()).toBe(1)
     await picker.getByRole('menuitem', { name: /^AFP 策展助手/ }).click()
     await page.getByRole('button', { name: 'AFP 策展助手', exact: true }).waitFor()
@@ -140,6 +141,7 @@ it('selects AFP manually or by plugin mention, completes a native tool turn and 
     expect(standardNames).toEqual(expect.arrayContaining(adapter.requests[0]!.tools!.map(tool => tool.name)))
     expect((await scaffold.ctx.agentPresets.resolve()).id).toBe('standard')
     await page.getByRole('button', { name: '标准模式', exact: true }).click()
+    await page.getByRole('menuitem', { name: '更多模式', exact: true }).click()
     await page.getByRole('menuitem', { name: /^AFP 策展助手/ }).click()
     await page.getByRole('button', { name: 'AFP 策展助手', exact: true }).waitFor()
 
@@ -163,6 +165,7 @@ it('selects AFP manually or by plugin mention, completes a native tool turn and 
     expect(await header.isVisible()).toBe(true)
     await header.focus()
     await header.press('Enter')
+    await page.getByRole('menuitem', { name: '更多模式', exact: true }).click()
     await page.getByRole('menuitem', { name: /^AFP 策展助手/ }).waitFor()
     await page.keyboard.press('Escape')
     expect(await header.evaluate(element => element === document.activeElement)).toBe(true)

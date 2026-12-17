@@ -63,7 +63,7 @@ import { officialImageProviderId, openOfficialImageProvider } from './official-i
 import { WallpaperWorkflows, isWallpaperRun } from './wallpaper-workflow.ts'
 import { WallpaperExperienceStore } from './wallpaper-experience.ts'
 import { wallpaperCanCancel, wallpaperSettingsSchema, wallpaperStateSchema } from '../shared/wallpaper.ts'
-import { wallpaperBatch, wallpaperAcceptsWork, wallpaperCanvasState } from './wallpaper-state.ts'
+import { wallpaperBatch, wallpaperAcceptsWork, wallpaperCanvasState, wallpaperRunState } from './wallpaper-state.ts'
 
 const actionSchema = z.strictObject({ operation: z.string().min(1), args: z.record(z.string(), jsonSchema) })
 
@@ -231,19 +231,23 @@ export class CuratorService {
     }, this.config.limits, run => this.workflowCompleted(run), async run => {
       if (!this.stopping && isDirectCropRun(run) && specOf(run).fixed.cropTest === undefined) {
         const continuation = this.wallpaperValue?.settled(run, this.lifetime.signal)
-        if (!continuation) return
-        this.foreground.add(continuation)
-        try { await continuation }
-        catch (error) { await this.engine.addWarning(run.id, { kind: 'human', id: 'profile-owner', profileId: this.profileId, ...(run.owner.kind === 'session' ? { sessionId: run.owner.sessionId } : {}) }, `Image retry requires attention: ${safeFailure(error).code}.`) }
-        finally { this.foreground.delete(continuation) }
+        if (continuation) {
+          this.foreground.add(continuation)
+          try { await continuation }
+          catch (error) { await this.engine.addWarning(run.id, { kind: 'human', id: 'profile-owner', profileId: this.profileId, ...(run.owner.kind === 'session' ? { sessionId: run.owner.sessionId } : {}) }, `Image retry requires attention: ${safeFailure(error).code}.`) }
+          finally { this.foreground.delete(continuation) }
+        }
       }
+      this.notifyRun(run)
     })
     await this.engineValue.recover()
     this.lifetime.signal.throwIfAborted()
     this.experienceValue = new WallpaperExperienceStore(this.domain)
     this.cropTests = new CropTests(this.domain, this.files, () => this.cropTestSessions)
     this.wallpaperValue = new WallpaperWorkflows({ domain: this.domain, files: this.files, engine: this.engine, cropTests: this.cropTests, cropTestSessions: () => this.cropTestSessions, inspectionSessions: () => this.dependencies.inspectionSessions ?? this.wallpaperInspectionSessions, batchAgents: () => this.dependencies.batchAgents ?? this.wallpaperBatchAgents, wallpaperPreparations: new WallpaperPreparations(() => this.wallpaperPreparationSessions, () => this.dependencies.batchAgents ?? this.wallpaperBatchAgents), preparationSessions: () => this.wallpaperPreparationSessions, config: () => this.config, vision: config => this.providers.vision(config), source: config => this.providers.source(config), media: config => this.providers.media(config), ...(this.ctx.llm ? { llm: this.ctx.llm } : {}), ...(this.ctx.attachments ? { attachments: this.ctx.attachments } : {}), skill: () => this.experienceValue!.skill() })
-    this.sourcingValue = new SourcingTasks({ builtinSamples: this.builtinSamples, domain: this.domain, files: this.files, config: () => this.config, scheduler: this.subagentScheduler, vision: config => this.providers.vision(config), unsplash: async config => {
+    this.sourcingValue = new SourcingTasks({
+      settled: (target, outcome, completed, failed) => this.notify({ operation: 'search', target, outcome, completed, failed }),
+      builtinSamples: this.builtinSamples, domain: this.domain, files: this.files, config: () => this.config, scheduler: this.subagentScheduler, vision: config => this.providers.vision(config), unsplash: async config => {
       const accountId = config.source.unsplash.defaultAccountId ?? undefined
       const api = await galleryApi(config, accountId)
       const media = this.dependencies.galleryMedia ?? galleryFactory.unsplashMedia(config)
@@ -262,7 +266,10 @@ export class CuratorService {
     } } : {}) })
     // Recovery closes any streaming intake left open by an interrupted sourcing run, so it needs both task services.
     await this.sourcingValue.reconcile()
-    this.serverQueueValue = new ServerQueue({ domain: this.domain, files: this.files, engine: this.engine, direct: this.directCropValue, config: () => this.config, credentials: this.ctx.credentials, signal: this.lifetime.signal })
+    this.serverQueueValue = new ServerQueue({
+      importFailed: target => this.notify({ target, operation: 'import', outcome: 'error' }),
+      transferUpdated: run => this.notifyRun(run),
+      domain: this.domain, files: this.files, engine: this.engine, direct: this.directCropValue, config: () => this.config, credentials: this.ctx.credentials, signal: this.lifetime.signal })
     await this.serverQueueValue.initialize()
     this.lifetime.signal.throwIfAborted()
     return { recoveringStorage, serverQueue: this.serverQueueValue }
@@ -422,6 +429,48 @@ export class CuratorService {
     if (grant.expiresAt <= Date.now()) throw new CuratorError('owner-denied', 'session-channel', 'The Session channel expired. Open it again from the workbench.')
     return { ...actor, sessionId: grant.sessionId }
   }
+  private notify(result: { operation: string; target: string; outcome: string; completed?: number; failed?: number; pending?: number; sessionId?: string }): void {
+    if (this.stopping) return
+    try {
+      this.ctx.get?.('sessionStatus')?.recordTask?.({ ...result, source: 'curator' })
+    } catch (error) { console.warn('Image task notification unavailable', error) }
+  }
+
+  private notifyRun(run: RunRecord): void {
+    if (this.stopping || !['completed', 'failed'].includes(run.status)) return
+    try {
+      const { kind, fixed, input } = specOf(run)
+      if (fixed.cropTest !== undefined || fixed.expansionTest === true || fixed.previewQualityReview === true) return
+      let outcome: string = run.outcome ?? 'completed'
+      if (outcome === 'target-met') outcome = 'completed'
+      if (outcome === 'partial-failure') outcome = 'partial'
+      if (run.status === 'failed') outcome = 'error'
+      const owner = run.owner.kind === 'session' ? { sessionId: run.owner.sessionId } : {}
+      if (!isDirectCropRun(run)) {
+        this.notify({ ...owner, operation: kind, target: run.id, outcome })
+        return
+      }
+      if (!wallpaperAcceptsWork(this.domain, run)) return
+      const target = String(input.sourceRunId)
+      const transfers = this.serverQueueValue?.transfers(run.id, { kind: 'human', id: 'profile-owner', profileId: this.profileId })
+      if (transfers && run.status === 'completed') {
+        const rows = Object.values(transfers)
+        const completed = rows.filter(row => row.status === 'uploaded' && row.current).length
+        const failed = rows.filter(row => row.status === 'failed').length
+        const pending = rows.filter(row => row.status === 'unknown' || row.status === 'uploading').length
+        if (pending) outcome = 'pending'
+        else if (failed && !completed) outcome = 'error'
+        else if (completed < rows.length && outcome === 'completed') outcome = 'partial'
+        this.notify({ ...owner, target, operation: 'upload', outcome, completed, failed, pending })
+        return
+      }
+      const items = wallpaperRunState(this.domain, run).items
+      const completed = items.filter(item => item.status === 'passed').length
+      if (outcome === 'completed' && completed < items.length) outcome = 'partial'
+      this.notify({ ...owner, target, operation: 'crop', outcome, completed })
+    } catch (error) { console.warn('Image task summary unavailable', error) }
+  }
+
   private async workflowCompleted(run: RunRecord): Promise<void> {
     if (run.status === 'completed' || run.status === 'failed' || run.status === 'cancelled') this.scheduleOrphanPrune()
     if (!isDirectCropRun(run) || hiddenTaskIds(this.domain.repository).has(run.id)) return

@@ -51,6 +51,8 @@ function savedReceipt(value: unknown, token: string, depth = 0): Json {
 
 /** Profile-owned imports and transmissions use the existing strict original-processing workflow. */
 export interface ServerQueueDependencies {
+  importFailed?(runId: string): void
+  transferUpdated?(run: RunRecord): void
   domain: CuratorDomain; files: AssetFiles; engine: RunEngine; direct: DirectCropTasks
   config(): CuratorConfig
   credentials: Pick<CredentialProvider, 'resolve'>
@@ -274,7 +276,10 @@ export class ServerQueue {
           if (environmentOf(this.settings()) !== environment) throw new CuratorError('revision-conflict', 'server-import', 'Restore the original server connection before continuing this import.')
           await this.startNow(input, actor, this.deps.signal)
           await this.save(key, { ...admission, status: 'ready' })
-        } catch (error) { await this.save(key, { ...admission, status: this.deps.signal.aborted ? 'interrupted' : 'failed', errorCode: safeFailure(error).code }) }
+        } catch (error) {
+          await this.save(key, { ...admission, status: this.deps.signal.aborted ? 'interrupted' : 'failed', errorCode: safeFailure(error).code })
+          if (!this.deps.signal.aborted) this.deps.importFailed?.(runId)
+        }
       })
       void background.catch(error => { this.admissionFailures.set(runId, safeFailure(error).code) })
       return { runId }
@@ -454,6 +459,7 @@ export class ServerQueue {
         await this.save(key, { ...confirmed, status: 'uploaded' })
       }
     }
+    this.deps.transferUpdated?.(latest)
     return this.read(actor)
   }
   /** @returns Completion after admitted actions and active uploads have stopped. */

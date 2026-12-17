@@ -52,6 +52,8 @@
     "tests/afp-management.e2e.ts",
     "tests/conversation-tabs.e2e.ts",
     "tests/session-reading.e2e.ts",
+    "tests/task-notifications.e2e.ts",
+    "tests/curation-sidebar.e2e.ts",
     "tests/collapse-timing.e2e.ts",
     "tests/notice-wake-tail.e2e.ts",
     "tests/fold-blank-matrix.e2e.ts",

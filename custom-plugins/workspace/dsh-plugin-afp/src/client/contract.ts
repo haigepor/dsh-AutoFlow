@@ -321,6 +321,7 @@ export interface AfpState {
   downloadResult: unknown
   downloadBrowsing: boolean
   downloadDirectoryListing: unknown
+  focusedDownload?: string
   downloadDockOpen: boolean
   downloadDockHidden: boolean
   downloadNotice: unknown

@@ -17,7 +17,7 @@ export function createAfpDownloadOverlay(React, UI, icons, t, store, openTasks =
     const root = React.useRef(null), trigger = React.useRef(null), card = React.useRef(null), id = React.useId()
     const open = state.downloadDockOpen
     const [menuOpen, setMenuOpen] = React.useState(false)
-    const setOpen = value => store.set({ downloadDockOpen: value, ...(value ? { downloadDockHidden: false } : {}) })
+    const setOpen = value => store.set({ downloadDockOpen: value, focusedDownload: undefined, ...(value ? { downloadDockHidden: false } : {}) })
     useDismissOnOutsidePointer(root, open, setOpen)
     React.useEffect(() => { if (open) card.current?.focus({ preventScroll: true }) }, [open])
     const records = [...(state.status?.downloads ?? [])]
@@ -27,7 +27,7 @@ export function createAfpDownloadOverlay(React, UI, icons, t, store, openTasks =
       id: accepted.downloadId, taskId: accepted.taskId, status: 'queued', total: accepted.total,
       completed: 0, failed: 0, pending: 0, cancelled: 0, updatedAt: Date.now(), items: [],
     })
-    records.sort((a, b) => Number(active(b)) - Number(active(a)) || b.updatedAt - a.updatedAt)
+    records.sort((a, b) => Number(b.id === state.focusedDownload) - Number(a.id === state.focusedDownload) || Number(active(b)) - Number(active(a)) || b.updatedAt - a.updatedAt)
     const notice = state.downloadNotice, running = records.filter(active).length
     if (!records.length && !notice) return null
     const toast = notice ? h(Toast, { key: notice.id,

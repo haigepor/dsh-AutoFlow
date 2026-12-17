@@ -46,7 +46,7 @@ export class AfpService {
     this.pageOwner = `profile:${digest(ctx.profileContext.dir)}`
     this.previewCacheScope = randomUUID()
     this.downloads = dependencies.downloads ?? new AfpDownloads({ ctx, config, connection: this.connection, store: this.store,
-      schedule: (feature, label, operation, owner) => this.job(feature, owner, label, operation), requireFeature: feature => this.require(feature) })
+      schedule: (feature, label, operation, owner, downloadId) => this.job(feature, owner, label, operation, undefined, { operation: 'download', target: downloadId }), requireFeature: feature => this.require(feature) })
     this.agentOperations = new AfpAgentOperations(this)
   }
   get dedupSnapshot() { return this.collectionCache.snapshot }
@@ -103,7 +103,7 @@ export class AfpService {
     this.conversationRecords.dispose()
   }
   /** Admit a Session-owned Agent job or an unowned profile job; outcomes wait for resource release. */
-  job(feature, owner, label, operation, runId) {
+  job(feature, owner, label, operation, runId, notice) {
     this.require(feature)
     const taskId = randomUUID()
     const jobId = this.ctx.jobs.start({ kind: 'afp', ...(owner ? { owner } : {}), label, outputLimitBytes: this.config.outputLimitBytes,
@@ -113,16 +113,40 @@ export class AfpService {
         const tracked = { ...handle, updateProgress: progress => { task.progress = progress; handle.updateProgress(progress) } }
         task.done = Promise.resolve().then(() => feature === 'write'
           ? this.membershipWrite(() => operation(controller.signal, tracked)) : operation(controller.signal, tracked)).then(
-          result => ({ status: controller.signal.aborted ? 'killed' : ['failed', 'cancelled'].includes(result.status) ? 'failed' : 'completed', result: JSON.stringify(result) }),
-          error => ({ status: controller.signal.aborted ? 'killed' : 'failed', detail: feature === 'write'
-            ? 'AFP operation failed. Check setup and the saved report; remote writes may be partial.'
-            : JSON.stringify(readFailure(error, feature)) }),
+          result => {
+            this.notifyResult(notice ?? { operation: feature, target: runId ?? taskId }, result, controller.signal.aborted, owner)
+            return { status: controller.signal.aborted ? 'killed' : ['failed', 'cancelled'].includes(result.status) ? 'failed' : 'completed', result: JSON.stringify(result) }
+          },
+          error => {
+            this.notifyResult(notice ?? { operation: feature, target: runId ?? taskId }, { status: 'failed' }, controller.signal.aborted, owner)
+            return { status: controller.signal.aborted ? 'killed' : 'failed', detail: feature === 'write'
+              ? 'AFP operation failed. Check setup and the saved report; remote writes may be partial.'
+              : JSON.stringify(readFailure(error, feature)) }
+          },
         ).finally(() => this.live.delete(taskId))
         return { cancel: () => controller.abort(), done: task.done }
       },
     })
     return { jobId, taskId }
   }
+  /** A stopped remote write may still need reconciliation. */
+  notifyResult({ operation, target }, result, aborted, owner) {
+    try {
+      const { failed = 0, partial = 0, pending = 0 } = result
+      const uncertain = pending || operation === 'write' && result.status !== 'completed'
+      if (!uncertain && (aborted || result.status === 'cancelled')) return
+      let outcome = 'completed'
+      if (uncertain) outcome = 'pending'
+      else if (result.status === 'paused' || result.status === 'partial' || partial || failed && result.completed) outcome = 'partial'
+      else if (result.status === 'failed' || failed) outcome = 'error'
+      const completed = operation === 'refresh'
+        ? result.categories?.reduce((total, category) => total + category.kept, 0) : result.completed
+      this.ctx.get?.('sessionStatus')?.recordTask?.({ source: 'afp', operation, target, outcome,
+        ...(owner ? { sessionId: owner } : {}), ...(completed === undefined ? {} : { completed }),
+        failed, pending: pending + partial })
+    } catch (error) { this.ctx.logger?.warn('AFP task notification unavailable', error) }
+  }
+
   /** Invalidate preparation reuse around writes, including partial failures and concurrent scans.
    * @param {Function} operation Confirmed membership mutation; its result and failure are preserved.
    * @returns {Promise<unknown>} Mutation outcome after invalidating any overlapping scan.
@@ -476,7 +500,7 @@ export class AfpService {
     // 入队前消费，重复网络提交不会再次执行。
     this.challenges.delete(confirmation)
     await this.changes.check(planId, this.pageOwner)
-    return { ...this.job('write', undefined, 'AFP confirmed profile write', taskSignal => this.changes.execute(planId, this.pageOwner, taskSignal)), planId }
+    return { ...this.job('write', undefined, 'AFP confirmed profile write', taskSignal => this.changes.execute(planId, this.pageOwner, taskSignal), undefined, { operation: 'write', target: planId }), planId }
   }
   async cancel(taskId) {
     const task = this.live.get(taskId)
@@ -665,7 +689,17 @@ export class AfpService {
       case 'browse-download-directory': this.require('read'); return this.downloads.browseDirectory(args, signal)
       case 'download-prepare': this.require('read'); return this.downloads.prepare(args, signal)
       case 'download-confirm': this.require('read'); return this.downloads.confirm(args, signal)
-      case 'collection-operation': return this.collectionOperation(args, signal)
+      case 'collection-operation': {
+        const notice = { operation: 'collection', target: randomUUID() }
+        try {
+          const result = await this.collectionOperation(args, signal)
+          this.notifyResult(notice, result, signal.aborted)
+          return result
+        } catch (error) {
+          this.notifyResult(notice, { status: 'failed' }, signal.aborted)
+          throw error
+        }
+      }
       case 'refresh': return this.startRefresh(args, undefined, signal)
       case 'report': return this.report(args)
       case 'diagnostics': return this.diagnostics.read(args.runId)

@@ -229,7 +229,7 @@ export function createDirectCropPage(React: typeof import('react'), ui: typeof i
           if (controller.signal.aborted || version !== listVersion.current) return
           setBatches(previous => { const merged = loadedPages.current.size ? [...rows, ...previous.filter(item => !rows.some(row => row.runId === item.runId))] : rows; return JSON.stringify(previous) === JSON.stringify(merged) ? previous : merged }); setNextOffset(previous => loadedPages.current.size ? previous : reply.nextOffset); setReadError(''); setLoading(false); setBatchTotal(reply.total)
           if (focusPending) {
-            if (rows.some(item => item.runId === focusRunId)) {
+            if (rows.some(item => item.runId === focusRunId) || reply.imports.some(item => item.runId === focusRunId)) {
               appliedFocusToken.current = focusToken
               setRoute(current => current.runId === focusRunId ? current : { runId: focusRunId })
               setExported(null)

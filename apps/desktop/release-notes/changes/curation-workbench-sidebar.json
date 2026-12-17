@@ -1,0 +1,8 @@
+{
+  "id": "curation-workbench-sidebar",
+  "category": "improvements",
+  "text": {
+    "en": "Opening AFP image curation or the training image workbench collapses the main sidebar. You can reopen it without leaving the workbench.",
+    "zh-CN": "打开「AFP 图片策展」或「训练图片工作台」时自动收起主侧边栏，仍可手动展开。"
+  }
+}

@@ -53,6 +53,7 @@ interface EntryContext {
   layout: {
     panelInfo: { getSnapshot(): { activePanelId: string | null } }
     selectPanel(id: string | null, options?: { fullWindow?: boolean }): void
+    registerSidebarCollapse?(id: string): () => void
   }
   uiConversation: {
     views: { register(view: { target: string; create(): { empty: null; replace(): null; apply(): null } }): () => void }
@@ -158,8 +159,26 @@ export function apply(ctx: EntryContext): void {
   const face = () => ({ ctx, t, store, ConfigurationForm })
   const registrations = new Map<string, () => void>()
 
+  ctx.effect(() => {
+    const open = (event: Event) => {
+      if (!(event instanceof CustomEvent) || event.detail?.source !== 'afp' || !registrations.has('ui-panel')) return
+      const { operation, target } = event.detail
+      event.preventDefault()
+      ctx.layout.selectPanel(panel)
+      if (operation === 'download') {
+        store.set({ downloadDockOpen: true, downloadDockHidden: false, focusedDownload: target })
+        void store.reload()
+      } else if (operation === 'refresh') {
+        store.selectTab('tasks')
+        void store.openRun(target)
+      } else store.selectTab(operation === 'write' ? 'changes' : 'collections')
+    }
+    window.addEventListener('dsh:open-task-result', open)
+    return () => window.removeEventListener('dsh:open-task-result', open)
+  }, 'AFP: open notification result')
+
   function EntryIcon({ size = 18 }: { size?: number }) {
-    return React.createElement(ui.IconSearchOutlineRegular, { size })
+    return React.createElement(ui.IconScreenshotOutlineMedium, { size })
   }
 
   function sync() {
@@ -179,6 +198,8 @@ export function apply(ctx: EntryContext): void {
         apply(scope) {
           if (feature === 'ui-settings') scope.slots.inject('settings.section', () => scope.slots.register({ ...options, name: 'settings.section' }, WorkbenchEntry))
           if (feature === 'ui-panel') {
+            const collapse = ctx.layout.registerSidebarCollapse?.bind(ctx.layout)
+            if (collapse) scope.effect(() => collapse(panel), 'AFP main panel sidebar')
             scope.slots.inject('main', () => scope.slots.register({ ...options, name: 'main', key: panel }, WorkbenchEntry))
             scope.slots.inject('sidebar.panellist', () => scope.slots.register({ id: panel, order: 45, label: () => t('title'), locale: namespace, name: 'sidebar.panellist' }, EntryIcon))
           }

@@ -37,6 +37,7 @@ export interface WorkbenchActions {
 
 /** Workbench shares supplied by the native slot and lazy entry. */
 export interface WorkbenchProps extends PropsRenderFactories {
+  useTaskTarget?<T>(select: (target: { operation: string; target: string } | undefined) => T): T
   useConfiguration<T>(select: (state: ConfigurationState) => T): T
   useVisionModels<T>(select: (state: VisionModelState) => T): T
   t: WorkbenchText
@@ -181,9 +182,11 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
     </div>
   }
 
-  return function Workbench({ useConfiguration, useVisionModels, actions, t, logoImage, renderFactorySlot }: WorkbenchProps) {
+  return function Workbench({ useTaskTarget, useConfiguration, useVisionModels, actions, t, logoImage, renderFactorySlot }: WorkbenchProps) {
     const { configuration, loading, readError, saving, saveError } = useConfiguration(state => state)
     const [view, setView] = React.useState<View>('search')
+    const destination = useTaskTarget?.(value => value)
+    const [searchFocus, setSearchFocus] = React.useState<{ target: string }>()
     const [settingsPanel, setSettingsPanel] = React.useState<SettingsPanel>('vision')
     const [moreOpen, setMoreOpen] = React.useState(false)
     const [storageOpen, setStorageOpen] = React.useState(false)
@@ -204,6 +207,18 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
       setFocusedBatch(previous => ({ ownerScopeId: configuration.ownerScopeId, focus: { runId, token: (previous?.focus.token ?? 0) + 1 } }))
       setView('direct')
     }
+
+    React.useEffect(() => {
+      if (!configuration?.ownerScopeId || !destination) return
+      if (destination.operation === 'search') {
+        setView('search')
+        setSearchFocus(destination)
+      } else if (['crop', 'upload', 'import'].includes(destination.operation)) {
+        setFocusedBatch(previous => ({ ownerScopeId: configuration.ownerScopeId,
+          focus: { runId: destination.target, token: (previous?.focus.token ?? 0) + 1 } }))
+        setView('direct')
+      }
+    }, [destination, configuration?.ownerScopeId])
 
     const visionReady = Boolean(configuration?.visionConfigured)
 
@@ -255,7 +270,7 @@ export function createWorkbench(React: typeof import('react'), ui: typeof import
         <div className="vc-sourcing-content">
           {readError && <div className="vc-notice vc-sourcing-row" role="alert">{t('configurationLoadError')}<Button size="sm" disabled={loading} onClick={refresh}>{t('retry')}</Button></div>}
           {!configuration && loading && view !== 'policy' && <WorkbenchSkeleton activeView={view} label={t('workbenchLoading')} />}
-          {configuration && <SourcingWorkspace key={configuration.ownerScopeId} actions={actions} t={t} refreshKey={revision} renderFactorySlot={renderFactorySlot}
+          {configuration && <SourcingWorkspace key={configuration.ownerScopeId} {...(searchFocus ? { searchFocus } : {})} actions={actions} t={t} refreshKey={revision} renderFactorySlot={renderFactorySlot}
             view={view === 'search' || view === 'skills' ? view : 'hidden'} onEditSkills={() => setView('skills')} onSearch={() => setView('search')} onHandoff={openCropBatch} onOpenStorageSettings={() => openSettings('storage')} />}
           <div className="vc-crop-workbench-body" hidden={view !== 'direct'}>
             {configuration && <DirectCropPage key={configuration.ownerScopeId} configuration={configuration} actions={actions} t={t} refreshKey={revision} visible={view === 'direct'} onManageAccounts={() => openSettings('source')} renderFactorySlot={renderFactorySlot} {...(focusRun ? { focusRun } : {})} />}
