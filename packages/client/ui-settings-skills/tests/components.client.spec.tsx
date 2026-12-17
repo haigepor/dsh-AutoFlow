@@ -4,8 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SkillManagementSnapshot, SkillDirectoryId, ManagedSkillId } from '@deepseek-ai/dsh-skill-manager/types'
-import { SkillMarketTab, SkillSettings } from '../src/client/SkillSettings.tsx'
-import type { SkillMarketTabProps, SkillSettingsProps } from '../src/client/contract.ts'
+import { SkillSettings } from '../src/client/SkillSettings.tsx'
+import type { SkillSettingsProps } from '../src/client/contract.ts'
 import { createSkillSettingsStore } from '../src/client/store.ts'
 import { zh } from '../src/client/locales.ts'
 
@@ -65,7 +65,7 @@ function fixture() {
     restore: vi.fn(async () => true),
     source: vi.fn(async () => true),
     arrange: vi.fn(async () => true),
-    discover: vi.fn(async () => []),
+    discover: vi.fn<SkillSettingsProps['discover']>(async () => []),
     install: vi.fn(async () => true),
     preview: vi.fn(async () => undefined),
     update: vi.fn(async () => true),
@@ -220,14 +220,8 @@ it('caches discovery results across tab unmounts, deduplicates identical descrip
     installs: 4_800_000,
   }
   operations.marketplace.mockResolvedValue([item])
-  const marketProps = {
-    ...props,
-    openPackage: vi.fn(),
-    page: undefined,
-    openPage: vi.fn(),
-    closePage: vi.fn(),
-  } as SkillMarketTabProps
-  const view = render(<SkillMarketTab {...marketProps} />)
+  const view = render(<SkillSettings {...props} />)
+  fireEvent.click(screen.getByRole('tab', { name: '发现' }))
   await screen.findByRole('heading', { name: 'find-skills' })
   expect(operations.marketplace).toHaveBeenCalledTimes(1)
   expect(screen.getAllByText('vercel-labs/skills')).toHaveLength(1)
@@ -239,7 +233,7 @@ it('caches discovery results across tab unmounts, deduplicates identical descrip
   expect(operations.marketplace).toHaveBeenCalledTimes(1)
 
   view.unmount()
-  render(<SkillMarketTab {...marketProps} />)
+  render(<SkillSettings {...props} />)
   expect(screen.getByRole('heading', { name: 'find-skills' })).toBeTruthy()
   expect(operations.marketplace).toHaveBeenCalledTimes(1)
 
@@ -248,4 +242,23 @@ it('caches discovery results across tab unmounts, deduplicates identical descrip
     expect(operations.marketplace).toHaveBeenCalledTimes(2)
   })
   expect(operations.refresh).toHaveBeenCalledOnce()
+})
+
+it('distinguishes same-name skills by directory and clears prior results when the revision changes', async () => {
+  const { props, operations } = fixture()
+  const skill = { repository: 'vercel-labs/skills', commit: 'ab12cd34ef56', name: 'triage', description: 'Review issues' }
+  const copies = [{ ...skill, path: 'examples/triage' }, { ...skill, path: 'skills/triage' }]
+  operations.discover.mockResolvedValue(copies)
+  render(<SkillSettings {...props} />)
+  fireEvent.click(screen.getByRole('tab', { name: '发现' }))
+  fireEvent.click(screen.getByRole('tab', { name: 'GitHub 仓库' }))
+  fireEvent.click(screen.getByRole('button', { name: /^vercel-labs\/skills/ }))
+  await screen.findByText('skills/triage')
+  expect(operations.discover).toHaveBeenCalledWith(skill.repository, 'HEAD')
+  expect(screen.getByText(skill.commit)).toBeTruthy()
+  expect(screen.getByText('examples/triage')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '安装', description: /skills\/triage/ }))
+  expect(operations.install).toHaveBeenCalledWith(copies[1], 'root', false, '')
+  fireEvent.change(screen.getByRole('textbox', { name: '分支、标签或提交' }), { target: { value: 'main' } })
+  expect(screen.queryByText('skills/triage')).toBeNull()
 })

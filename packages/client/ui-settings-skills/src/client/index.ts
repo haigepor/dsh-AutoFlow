@@ -7,7 +7,6 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
@@ -17,7 +16,7 @@ import type { SkillOperationResult } from '@deepseek-ai/dsh-skill-manager/types'
 import { SkillFeedback } from './SkillFeedback.tsx'
 import type { SkillSettingsInjected } from './contract.ts'
 import { createSkillSettingsStore } from './store.ts'
-import { SkillMarketTab, SkillSettings } from './SkillSettings.tsx'
+import { SkillSettings } from './SkillSettings.tsx'
 import { en, zh, ja, es, fr, de, ru, pt } from './locales.ts'
 /** Services supplying settings, resources and generated management RPC. */
 export const inject = [
@@ -257,20 +256,6 @@ export function apply(ctx: Context): void {
         inject: injected,
       },
       SkillSettings,
-    ),
-  )
-  ctx.slots.inject('plugins.tab', () =>
-    ctx.slots.register(
-      {
-        name: 'plugins.tab',
-        id: 'skills',
-        order: 20,
-        locale: 'settings.skills',
-        label: () => ctx.locale.bind('settings.skills')('nav'),
-        store,
-        inject: injected,
-      },
-      SkillMarketTab,
     ),
   )
   ctx.slots.inject('shell.overlay', () =>

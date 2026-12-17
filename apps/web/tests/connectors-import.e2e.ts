@@ -73,7 +73,8 @@ it('lists the servers of the Codex and Claude Code files by name, one tool at a 
   await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
   await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
   const panel = page.locator('[data-plugin-panel]')
-  await panel.getByRole('tab', { name: '连接器', exact: true }).click()
+  await panel.getByRole('button', { name: '选择添加插件方式', exact: true }).click()
+  await page.getByRole('menuitem', { name: '连接器', exact: true }).click()
   const section = panel.locator('[data-custom-servers]')
   await section.getByText('还没有自定义服务器。').waitFor()
 

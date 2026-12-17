@@ -1,4 +1,4 @@
-/** The tabs other plugins contribute to the Plugins page through `plugins.tab`, in the active locale. */
+/** The pages other plugins contribute to the Plugins page through `plugins.tab`, in the active locale. */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { resolveSlotLabel, type HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -8,6 +8,7 @@ import type {} from './slot-contract.ts'
 export interface PluginTab {
   readonly id: string
   readonly label: string
+  readonly module?: string
 }
 
 /**
@@ -29,6 +30,7 @@ export function tabLedgerSource(ctx: ClientContext): HostObservable<readonly Plu
         tabs = ctx.slots.entries('plugins.tab').map(entry => ({
           /* v8 ignore next -- list-slot registration requires id */
           id: entry.options.id ?? '',
+          ...entry.module === undefined ? {} : { module: entry.module },
           label: resolveSlotLabel(entry.options.label) ?? '',
         }))
       }

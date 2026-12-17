@@ -171,14 +171,45 @@ function renderLabel(
   return { load, view, select, dismissRefusal }
 }
 
+function expandModes() {
+  fireEvent.click(screen.getByRole('menuitem', { name: en.moreModes, expanded: false }))
+}
+
 describe('the new-session chip', () => {
+  it('keeps Standard, PTC and Red team first and resets the disclosure without changing the selection', () => {
+    const actions = renderSeat({ current: 'chat', options: [
+      { id: 'standard' }, { id: 'chat' }, { id: 'ptc' }, { id: 'mine' }, { id: 'redteam' },
+    ] }, undefined, undefined, true)
+    const trigger = screen.getByRole('button', { name: en.presetChatName })
+    fireEvent.click(trigger)
+    const rows = screen.getAllByRole('menuitem')
+    expect(rows).toHaveLength(4)
+    expect(rows[0]?.textContent).toContain(en.presetStandardName)
+    expect(rows[1]?.textContent).toContain(en.presetPtcName)
+    expect(rows[2]?.textContent).toContain(en.presetRedteamName)
+    expandModes()
+    const chat = screen.getByRole('menuitem', { name: /^Chat mode/ })
+    expect(chat.querySelector('[data-icon="dsw-icon-check-outline-regular"]')).toBeTruthy()
+    const collapse = screen.getByRole('menuitem', { name: en.collapseModes, expanded: true })
+    expect(document.getElementById(collapse.getAttribute('aria-controls')!)?.contains(chat)).toBe(true)
+    fireEvent.click(collapse)
+    expect(screen.queryByRole('menuitem', { name: /^Chat mode/ })).toBeNull()
+    expect(actions.select).not.toHaveBeenCalled()
+    expandModes()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.click(trigger)
+    expect(screen.queryByRole('menuitem', { name: /^mine/ })).toBeNull()
+    expect(trigger.textContent).toBe(en.presetChatName)
+  })
+
   it.each([false, true])('offers Standard, Chat, Creator and custom presets with Developer tools %s', (enabled) => {
     const actions = renderSeat({ options: [
       { id: 'standard' }, { id: 'chat' }, { id: 'ptc' }, { id: 'minimal' }, { id: 'cordis' }, { id: 'mine' },
     ] }, undefined, undefined, enabled)
 
     fireEvent.click(screen.getByRole('button'))
-    expect(screen.getAllByRole('menuitem')).toHaveLength(enabled ? 6 : 4)
+    expandModes()
+    expect(screen.getAllByRole('menuitem')).toHaveLength(enabled ? 7 : 5)
     expect(screen.getByRole('menuitem', { name: /^Standard mode/ })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: /^Chat mode/ })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: /^mine/ })).toBeTruthy()
@@ -191,6 +222,7 @@ describe('the new-session chip', () => {
   it('keeps a named custom preset that overrides a development preset id', () => {
     renderSeat({ options: [{ id: 'ptc', name: 'My workflow' }] }, undefined, undefined, false)
     fireEvent.click(screen.getByRole('button'))
+    expect(screen.queryByRole('menuitem', { name: en.moreModes })).toBeNull()
     expect(screen.getByRole('menuitem', { name: /^My workflow/ })).toBeTruthy()
   })
 
@@ -216,6 +248,7 @@ describe('the new-session chip', () => {
     const actions = renderSeat({ current: 'minimal', options }, undefined, undefined, false)
     const trigger = screen.getByRole<HTMLButtonElement>('button', { name: en.presetMinimalName })
     fireEvent.click(trigger)
+    expandModes()
     expect(screen.getByRole('menuitem', { name: /^mine/ })).toBeTruthy()
     act(() => { actions.store.set({ ...actions.store.getSnapshot(), options: [{ id: 'ptc' }, { id: 'minimal' }] }) })
     expect(trigger.disabled).toBe(true)
@@ -253,6 +286,7 @@ describe('the new-session chip', () => {
     fireEvent.click(screen.getByRole('button'))
 
     expect(screen.getByRole('menuitem', { name: /^Standard mode/ }).querySelector('[data-preset-art="standard"] svg')?.getAttribute('width')).toBe('34')
+    expandModes()
     expect(screen.getByRole('menuitem', { name: /^mine/ }).querySelector('[data-preset-art="custom"]')).toBeTruthy()
     expect(screen.getByText(en.presetStandardDescription)).toBeTruthy()
     expect(screen.getByText(en.noDescription)).toBeTruthy()
@@ -287,6 +321,7 @@ describe('the new-session chip', () => {
     const actions = renderSeat()
     fireEvent.click(screen.getByRole('button'))
 
+    expandModes()
     fireEvent.click(screen.getByText('mine'))
 
     expect(actions.select).toHaveBeenCalledWith('mine')
@@ -363,6 +398,7 @@ describe('a refused switch', () => {
     const actions = renderSeat()
 
     fireEvent.click(screen.getByRole('button'))
+    expandModes()
     fireEvent.click(screen.getByRole('menuitem', { name: /mine/ }))
 
     await waitFor(() => { expect(actions.select).toHaveBeenCalledWith('mine') })
@@ -462,6 +498,7 @@ describe('the composer chip', () => {
     expect(trigger.getAttribute('title')).toBe(en.composerSeatHint)
     expect(trigger.textContent).toBe(en.presetStandardName)
     fireEvent.click(trigger)
+    expandModes()
     fireEvent.click(screen.getByRole('menuitem', { name: /^mine/ }))
 
     expect(actions.select).toHaveBeenCalledWith('mine')
@@ -604,6 +641,7 @@ describe('the composer chip notice', () => {
     const actions = renderComposerSeat(IMPORTED, WITH_CHAT)
 
     fireEvent.click(screen.getByRole('button', { name: 'Agent preset: Standard mode' }))
+    expandModes()
     fireEvent.click(screen.getByRole('menuitem', { name: new RegExp(`^${en.presetChatName}`) }))
 
     expect(actions.dismissComposerNotice).toHaveBeenCalledTimes(1)
@@ -670,6 +708,7 @@ describe('the session-header label', () => {
     fireEvent.click(button)
     expect(screen.getByRole('menuitem', { name: /^Standard mode/ }).querySelector('[data-preset-art="standard"] svg')?.getAttribute('width')).toBe('34')
     expect(screen.getByText(en.presetStandardDescription)).toBeTruthy()
+    expandModes()
     fireEvent.click(screen.getByRole('menuitem', { name: /^mine/ }))
     expect(select).toHaveBeenCalledWith('mine')
     expect(button.textContent).toBe(en.presetStandardName)

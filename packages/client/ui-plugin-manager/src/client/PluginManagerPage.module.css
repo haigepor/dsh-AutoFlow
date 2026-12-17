@@ -132,15 +132,6 @@
   pointer-events: auto;
 }
 
-.pageBar[data-natural] .pageTabs {
-  z-index: 2;
-  pointer-events: none;
-}
-
-.pageBar[data-natural] .pageTabList {
-  pointer-events: auto;
-}
-
 .pageBar[data-natural]::before {
   content: '';
   position: absolute;
@@ -1965,14 +1956,6 @@ label.registryOption {
   display: none;
 }
 
-/* Installed and contributed tabs under the page header at rest; the scrolled bar
-   pulls them onto the actions' row. */
-.pageTabs {
-  display: flex;
-  order: 3;
-  flex: 1 1 100%;
-}
-
 /* Keep spacing inside the compact bar, above its divider rather than outside the scroll viewport. */
 .pageBar[data-compact]:not([data-natural]) {
   --plugin-page-top-inset: 16px;
@@ -2010,44 +1993,7 @@ label.registryOption {
   display: none;
 }
 
-/* Visually hidden rather than removed, so the page keeps its only heading for assistive technology. */
-.pageBarWithTabs[data-compact]:not([data-natural]) .pageHeading {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-.pageBarWithTabs[data-compact]:not([data-natural]) .pageTabs {
-  order: 1;
-  flex: 0 0 auto;
-}
-
-.pageTabList {
-  width: fit-content;
-  min-width: 240px;
-}
-
 @container plugin-page-bar (width < 600px) {
-  .pageBarWithTabs .pageHead {
-    align-items: center;
-  }
-
-  .pageBarWithTabs .pageHeading {
-    flex-basis: 100%;
-  }
-
-  .pageBarWithTabs .pageTabs {
-    order: 2;
-    flex: 0 0 auto;
-  }
-
-  .pageBarWithTabs .toolbar {
-    order: 3;
-  }
-
   .toolbarLabel {
     display: none;
   }
@@ -2073,13 +2019,6 @@ label.registryOption {
   }
 }
 
-/* Keep the usual tab width until the icon actions and their gaps need its space. */
-@container plugin-page-bar (width < 372px) {
-  .pageTabList {
-    min-width: 0;
-  }
-}
-
 /* The Installed groups keep a balanced gap under the spotlight and control strip. */
 .installedPanel {
   display: flex;
@@ -2087,13 +2026,6 @@ label.registryOption {
   gap: 24px;
 }
 
-.tabPanel {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
-/* A contributed tab's own page: the crumb row, then the tab's content at the distance `.detailHead` keeps from the crumb. */
 .tabPage {
   display: flex;
   flex-direction: column;
@@ -3268,42 +3200,6 @@ button.versionSummary:focus-visible {
   color: var(--dsw-alias-label-secondary);
 }
 
-.scopeSwitch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-2);
-}
-
-.scopeOption {
-  height: 26px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--dsw-radius-sm);
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 20px;
-  cursor: pointer;
-  transition: background-color 150ms var(--ds-ease-in-out), color 150ms var(--ds-ease-in-out);
-}
-
-.scopeOption[data-active='true'] {
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-primary);
-  box-shadow: var(--dsw-elevation-panel);
-}
-
-.scopeOption:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: 1px;
-}
-
 /* Compact spotlight carousel (Style 3): single horizontal strip, edge-blended hover arrows, bottom-centered indicator. */
 .spotlight {
   --spotlight-accent: var(--dsw-alias-state-business-primary);
@@ -3581,11 +3477,18 @@ button.versionSummary:focus-visible {
 
 /* Search + filter + add-plugin control strip. */
 .controlStrip {
+  container: plugin-controls / inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px 12px;
+}
+
+@container plugin-controls (width < 470px) {
+  .controlStrip .searchWrap { flex: 1; min-width: 100px; }
+  .controlStrip .toolbarLabel { display: none; }
+  .controlStrip .addPrimary, .controlStrip .addButton { min-width: 32px; width: 32px; padding-inline: 0; }
 }
 
 .searchWrap {
@@ -3605,6 +3508,7 @@ button.versionSummary:focus-visible {
 }
 
 .searchInput {
+  box-sizing: border-box;
   width: 100%;
 }
 
@@ -3641,6 +3545,7 @@ button.versionSummary:focus-visible {
 
 .controlActions {
   display: inline-flex;
+  margin-inline-start: auto;
   flex: none;
   align-items: center;
   gap: 8px;
@@ -3852,10 +3757,6 @@ button.versionSummary:focus-visible {
 }
 
 @media (hover: hover) {
-  .scopeOption:hover:not([data-active='true']) {
-    color: var(--dsw-alias-label-primary);
-  }
-
   .spotlight:hover .spotlightNav {
     opacity: 1;
     pointer-events: auto;
@@ -3909,15 +3810,5 @@ button.versionSummary:focus-visible {
   .spotlightNavGlyph,
   .spotlightIndicator::after {
     transition: none;
-  }
-}
-
-@media (max-width: 560px) {
-  .searchWrap {
-    flex: 1 1 100%;
-  }
-
-  .controlActions {
-    margin-inline-start: auto;
   }
 }

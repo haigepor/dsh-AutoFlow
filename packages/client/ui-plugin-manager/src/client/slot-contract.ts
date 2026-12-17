@@ -9,8 +9,8 @@
  * `import type` and registers through `ctx.slots`; it never imports this
  * package at runtime.
  *
- * A contributed tab, such as Discover, installs and updates through the page's own dialogs, and opens a page of its
- * own under a crumb the Plugins page draws in place of its header and tabs.
+ * A contributed page, such as Discover, opens from the Add plugin menu and installs and updates through the
+ * Plugins page's own dialogs.
  *
  * Entries accept `page` for the form with its own save control and `summary`
  * for an official card's one-liner or a row's missing-description fallback.
@@ -122,14 +122,14 @@ export interface PluginTabProps {
    */
   readonly update: (target: PluginTabUpdate) => void
   /**
-   * Switch to the Installed tab and open a bundle's page, whose back button returns to the calling tab.
+   * Open a bundle's page, whose back button returns to the calling page.
    * @param packageName - npm package name of the bundle.
    */
   readonly openPackage: (packageName: string) => void
   /** The key of the tab's own page that is open, as the tab passed it to `openPage`; `undefined` on the tab's main content. */
   readonly page: string | undefined
   /**
-   * Open a page the tab draws itself: the Plugins page replaces its header and tabs with a crumb that names the tab,
+   * Open a page the tab draws itself: the Plugins page replaces the title with a crumb that names the entry,
    * keeps rendering the entry, and passes the key back as `page`. The page closes through the crumb or `closePage`,
    * when `openPackage` opens a bundle's page, and when the person leaves the Plugins page.
    * @param page - a key the tab chooses for the page.
@@ -150,8 +150,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     /** Additional MenuItemButton rows after installation: 72px high, with a title and a description capped at two lines. */
     'plugins.add.actions': { kind: 'list'; scope: 'root'; owner: PluginAddActionsProps }
     /**
-     * Tabs after the page's own Installed tab, such as Discover: `label` names the tab and `order` places it. The
-     * page renders the selected entry under its header and tabs; the entry draws its own content and installs and
+     * Pages in the Add plugin menu, such as Discover: `label` names the action and `order` places it. The
+     * page renders the selected entry under a back link; the entry draws its own content and installs and
      * updates through the owner's `install` and `update`. While the entry has a page of its own open through the
      * owner's `openPage`, the page renders the entry under a crumb named by `label` instead.
      */

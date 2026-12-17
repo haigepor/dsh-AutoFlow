@@ -1,6 +1,10 @@
 /** Access address, QR login, and pairing approvals for browser sign-in. */
+import { useCallback, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { Button, IconWarningOutlineMedium, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  Button, IconCopyOutlineRegular, IconEyeOffOutlineRegular, IconEyeOutlineRegular,
+  IconLinkOutlineRegular, IconRemoteConnectionOutlineRegular, IconWarningOutlineMedium, StateDot,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteConnectionContentProps } from './slots.ts'
 import { PairingRequests } from './PairingRequests.tsx'
@@ -19,17 +23,7 @@ export function RemoteConnectionSection(props: RemoteConnectionSectionProps) {
   const pairingAvailable = useApproval(state => state.available)
   const available = useRemoteConnection(state => state.deployment?.availability === 'available')
   const loading = useRemoteConnection(state => state.phase === 'loading' && state.deployment === null)
-  if (loading) return <section className={css.section} aria-label={t('title')}>
-    <header className={css.pageHeader} data-settings-page-header>
-      <h1 className={css.title}>{t('title')}</h1>
-    </header>
-    <div className={css.body}>
-      <AccessAddressCard {...props} />
-      {pairingAvailable && <PairingRequests {...props} />}
-      <div className={css.loading} role="status" aria-label={t('loading')}><StateDot state="ongoing" size={20} /></div>
-    </div>
-  </section>
-  return <section className={css.section} aria-label={t('title')}>
+  return <section className={css.section} aria-label={t('title')} data-remote-connection>
     <header className={css.pageHeader} data-settings-page-header>
       <h1 className={css.title}>{t('title')}</h1>
     </header>
@@ -38,6 +32,7 @@ export function RemoteConnectionSection(props: RemoteConnectionSectionProps) {
       <AccessAddressCard {...props} />
       {available && <QrLoginCard {...props} />}
       {pairingAvailable && <PairingRequests {...props} />}
+      {loading && <div className={css.loading} role="status" aria-label={t('loading')}><StateDot state="ongoing" size={20} /></div>}
     </div>
   </section>
 }
@@ -47,7 +42,7 @@ function ConnectionNotice({ t, useRemoteConnection }: Pick<RemoteConnectionSecti
   if (deployment === null) return null
   if (deployment.availability === 'available') return <p className={css.intro}>{t('addressDescription')}</p>
   const [message, ...steps] = t(deployment.availability).split('\n')
-  return <div className={css.caution} role="status">
+  return <div className={`${css.caution} ${css.connectionNotice}`} role="status">
     <span className={css.cautionIcon} aria-hidden="true"><IconWarningOutlineMedium /></span>
     <div className={css.cautionBody}>
       <p className={css.warning}>{message}</p>
@@ -70,7 +65,9 @@ function QrLoginCard({ t, useRemoteConnection, create, cancel, reload }: Pick<Re
   const showQrBody = phase !== 'ready' && phase !== 'cancelled'
   return <section className={css.card} aria-label={t('qrTitle')} aria-busy={busy || undefined}>
     <header className={css.cardHeader}>
-      <h3 className={css.methodTitle}>{t('qrTitle')}</h3>
+      <h3 className={css.methodTitle}>
+        <IconRemoteConnectionOutlineRegular size={18} aria-hidden="true" />{t('qrTitle')}
+      </h3>
       <div className={css.cardActions}>
         <Button variant="primary" size="sm" disabled={busy} onClick={create}>
           {t(regenerate ? 'regenerate' : 'generate')}
@@ -115,22 +112,38 @@ function AccessAddressCard({ t, useRemoteConnection, useLoginLink, copyLink, rel
   const http = deployment?.url.startsWith('http:') === true
   return <section className={css.card} aria-label={t('addressTitle')}>
     <header className={css.header}>
-      <h3 className={css.methodTitle}>{t('addressTitle')}</h3>
+      <h3 className={css.methodTitle}>
+        <IconLinkOutlineRegular size={18} aria-hidden="true" />{t('addressTitle')}
+      </h3>
     </header>
     {deployment?.availability !== 'available' && error !== null && <>
       <p className={css.error} role="alert">{t(error)}</p>
       <div className={css.actions}><Button variant="outline" size="sm" onClick={reload}>{t('retry')}</Button></div>
     </>}
     <div className={css.linkRow}>
-      <div className={css.linkPreview}>
-        <code className={css.linkUrl}>{confirmed ? credentialUrl ?? deployment.url : link.pageOrigin}</code>
-      </div>
-      <Button variant="outline" size="sm" disabled={!confirmed || link.phase === 'copying'} onClick={copyLink}>
+      {credentialUrl && deployment
+        ? <LoginPreview key={credentialUrl} url={credentialUrl} address={deployment.url} t={t} />
+        : <div className={css.linkPreview}><code className={css.linkUrl}>{confirmed ? deployment.url : link.pageOrigin}</code></div>}
+      <Button variant="primary" size="sm" icon={<IconCopyOutlineRegular size={15} aria-hidden="true" />}
+        disabled={!confirmed || link.phase === 'copying'} onClick={copyLink}>
         {t('copyLink')}
       </Button>
     </div>
     {credentialUrl !== null && link.copied && <CredentialWarning t={t} http={http} method="link" />}
   </section>
+}
+
+function LoginPreview({ url, address, t }: PropsLocale<'remoteConnection'> & { url: string; address: string }) {
+  const [visible, setVisible] = useState(false)
+  const toggleVisible = useCallback(() => { setVisible(current => !current) }, [])
+  const label = t(visible ? 'hideLink' : 'showLink')
+  const Icon = visible ? IconEyeOffOutlineRegular : IconEyeOutlineRegular
+  return <div className={css.linkPreview}>
+    <code className={css.linkUrl}>{visible ? url : `${address}?token=••••••••`}</code>
+    <Button variant="ghost" size="sm" aria-label={label} title={label} onClick={toggleVisible}>
+      <Icon size={16} aria-hidden="true" />
+    </Button>
+  </div>
 }
 
 function CredentialWarning({ t, http, method }: PropsLocale<'remoteConnection'> & { http: boolean; method: 'qr' | 'link' }) {

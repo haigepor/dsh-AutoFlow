@@ -1,7 +1,11 @@
 .section {
+  gap: 6px;
   font-size: 13px;
   line-height: 20px;
 }
+
+.section > p { padding-inline-start: 27px; }
+.section > .request { margin-block-start: 6px; }
 
 .sourceIp,
 .error {

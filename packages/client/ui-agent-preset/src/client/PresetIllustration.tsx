@@ -3,9 +3,15 @@ import type { ReactNode } from 'react'
 import { AgentAvatar, type AgentAvatarRecipe } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './AgentPresetSection.module.css'
 
-type PresetArtKind = 'standard' | 'ptc' | 'minimal' | 'cordis' | 'afp-curator' | 'vc-curator' | 'vc-wallpaper' | 'custom'
+type PresetArtKind = 'chat' | 'standard' | 'ptc' | 'minimal' | 'cordis' | 'afp-curator' | 'vc-curator' | 'vc-wallpaper' | 'custom'
 
 const PRESET_AVATAR_RECIPES: Readonly<Record<PresetArtKind, AgentAvatarRecipe>> = {
+  chat: {
+    selections: { head: 'round-bob', body: 'hoodie', bottom: 'wide-pants', glasses: 'none', item: 'duck' },
+    colors: { hair: '235387', skin: 'FFE1C8', clothes: '458CE8', bottom: '2B4570', stroke: '182943' },
+    background: 'D2EEFF',
+    plate: 'rounded-square',
+  },
   standard: {
     selections: { head: 'side-swept-lob', body: 'shirt', bottom: 'wide-pants', glasses: 'round', item: 'halo' },
     colors: { hair: '2E344E', skin: 'F8E6D0', clothes: '6B74B8', bottom: '3A4166', stroke: '1E1E1C' },
@@ -57,7 +63,7 @@ const PRESET_AVATAR_RECIPES: Readonly<Record<PresetArtKind, AgentAvatarRecipe>> 
 }
 
 function presetArtKind(id: string): PresetArtKind {
-  return id === 'standard' || id === 'ptc' || id === 'minimal' || id === 'cordis' || id === 'afp-curator' || id === 'vc-curator' || id === 'vc-wallpaper' ? id : 'custom'
+  return id === 'chat' || id === 'standard' || id === 'ptc' || id === 'minimal' || id === 'cordis' || id === 'afp-curator' || id === 'vc-curator' || id === 'vc-wallpaper' ? id : 'custom'
 }
 
 /**

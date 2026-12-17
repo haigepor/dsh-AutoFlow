@@ -8,15 +8,15 @@
  * them. A control that spends most of its life disabled belongs on the screen
  * where it still works.
  *
- * The menu opens on the staged choice, which starts as the deployment default.
+ * The chip shows the staged choice, which starts as the deployment default.
  * Picking stages; the choice reaches a session when one becomes current.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
-  IconAgentPresetOutlineRegular, IconChevronDownOutlineRegular, IconWarningOutlineRegular, Menu, Toast,
+  IconAgentPresetOutlineRegular, IconChevronDownOutlineRegular, IconWarningOutlineRegular, Toast,
   type MenuItem,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 // Type-only: pulls the ui-conversation SlotMap merge (the hero seat).
@@ -27,6 +27,7 @@ import type { AgentPresetSeatState } from './seat-store.ts'
 import { presetDisplayText } from './locales.ts'
 import { PresetIllustration } from './PresetIllustration.tsx'
 import { showsPresetInCatalog } from './settings-store.ts'
+import { PresetMenu } from './PresetMenu.tsx'
 import css from './AgentPresetSeat.module.css'
 
 /**
@@ -191,19 +192,25 @@ export function AgentPresetSeat({
     )
     : label
 
+  const handleClose = useCallback(() => { setOpen(false) }, [])
+  const handleSelect = useCallback((id: string) => {
+    setOpen(false)
+    void select(id)
+  }, [select])
+  const handleDismissRefusal = useCallback(() => {
+    if (toast !== null) dismissRefusal(toast.error)
+  }, [dismissRefusal, toast])
+
   return (
     <>
-      {ready && <Menu
+      {ready && <PresetMenu
+        side="top"
+        t={t}
         open={open && options.length > 0}
-        onClose={() => { setOpen(false) }}
+        onClose={handleClose}
         items={presetMenuItems(options, t)}
         selectedId={state.current}
-        onSelect={(id) => {
-          setOpen(false)
-          void select(id)
-        }}
-        align="start"
-        portal
+        onSelect={handleSelect}
         className={css.menuAnchor}
         anchor={(
           <button
@@ -232,7 +239,7 @@ export function AgentPresetSeat({
           // Absent, the banner centers on the window, which is off-center
           // whenever the sidebar is open.
           anchor={document.querySelector<HTMLElement>('[data-composer-card]')}
-          onDone={() => { dismissRefusal(toast.error) }}
+          onDone={handleDismissRefusal}
         />
       )}
     </>

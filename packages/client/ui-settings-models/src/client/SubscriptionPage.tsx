@@ -1,5 +1,5 @@
 /** Subscription accounts use the Models page's controls, theme and owner-bound action callbacks. */
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useState, type ChangeEvent, type ReactNode } from 'react'
 import { AnimatedCollapse, Button, Input, Modal, StateDot, Switch, Tag, Tooltip, IconChevronDownOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SubscriptionController } from './subscription-controller.ts'
@@ -73,7 +73,7 @@ function WorkUsage({ account, t, compact = false }: { account: SubscriptionAccou
       {account.usage.held === true && <Tag tone="warning">{t(account.usage.heldReason === 'workspace-limit' ? 'subscriptionWorkspaceLimit' : account.usage.heldReason === 'spending-limit' ? 'subscriptionSpendingLimit' : 'subscriptionHeld')}</Tag>}
       {account.usage.freshness === 'stale' && <span className={css['usageStale']}>{t('subscriptionStale')}</span>}
     </div>}
-    <div className={css[compact ? 'compactQuotas' : 'quotas']}>{windows.map(([value, label]) => <Quota key={label} value={value}
+    <div className={css['quotas']}>{windows.map(([value, label]) => <Quota key={label} value={value}
       label={value?.windowSeconds === 604800 ? t('subscriptionWeekly') : value?.windowSeconds === undefined ? t(label)
         : t('subscriptionWindow').replace('{hours}', String(value.windowSeconds / 3600))} t={t} compact={compact} />)}</div>
   </section>
@@ -85,6 +85,152 @@ function resetWhyLabel(why: 'hand' | 'week' | 'expiring', t: SubscriptionInjecte
     case 'week': return t('subscriptionResetWhyWeek')
     case 'expiring': return t('subscriptionResetWhyExpiring')
   }
+}
+
+function AccountCard({
+  account, expanded, id, busy, busyAccount, loginOpen, t, update, toggleAccount, add, onReset, onRefresh, onEdit, onRemove,
+}: {
+  account: SubscriptionAccount
+  expanded: boolean
+  id: string
+  busy: boolean
+  busyAccount: boolean
+  loginOpen: boolean
+  t: SubscriptionInjected['t']
+  update: SubscriptionInjected['update']
+  toggleAccount: (accountKey: string) => void
+  add: () => void
+  onReset: (account: SubscriptionAccount) => void
+  onRefresh: () => void
+  onEdit: (account: SubscriptionAccount) => void
+  onRemove: (account: SubscriptionAccount) => void
+}): ReactNode {
+  const detailsId = `${id}-${encodeURIComponent(account.accountKey)}-details`, headingId = `${detailsId}-heading`
+  const resetCount = account.usage?.resetCount ?? 0
+  const earliestExpiry = account.usage?.resetEarliestExpiresAt
+  const canUseReset = resetCount > 0 && account.enabled && account.auth !== 'needs-login' && !busy
+  const balanceLabel = account.usage?.unlimitedCredits === true
+    ? t('subscriptionUnlimitedCredits')
+    : account.usage?.credits
+  const handleEnabledChange = useCallback((enabled: boolean) => { void update(account, { enabled }) }, [account, update])
+  const handleToggle = useCallback(() => { toggleAccount(account.accountKey) }, [account.accountKey, toggleAccount])
+  const handleReset = useCallback(() => { onReset(account) }, [account, onReset])
+  const handleAutoResetWeek = useCallback((autoResetWeek: boolean) => { void update(account, { autoResetWeek }) }, [account, update])
+  const handleAutoResetExpiring = useCallback(
+    (autoResetExpiring: boolean) => { void update(account, { autoResetExpiring }) },
+    [account, update],
+  )
+  const handleAllowCredits = useCallback((allowCredits: boolean) => { void update(account, { allowCredits }) }, [account, update])
+  const handleEdit = useCallback(() => { onEdit(account) }, [account, onEdit])
+  const handleRemove = useCallback(() => { onRemove(account) }, [account, onRemove])
+  return <article className={css['card']} data-enabled={account.enabled} data-expanded={expanded}>
+    <header className={css['cardHeader']}>
+      <div className={css['accountIdentity']}>
+        <div className={css['accountMark']}><ProviderBrandIcon provider="openai" size={20} /></div>
+        <div className={css['identityBody']}>
+          <h3 id={headingId} title={account.label}>{account.label}</h3>
+          <div className={css['identityMeta']}>
+            {account.plan !== undefined && <Tag tone="neutral">{account.plan.toUpperCase()}</Tag>}
+            <Tag tone={!account.enabled ? 'neutral' : account.auth === 'needs-login' ? 'danger' : account.auth === 'ready' ? 'success' : 'warning'}>
+              {t(!account.enabled ? 'subscriptionDisabled' : authCopy[account.auth])}
+            </Tag>
+            {account.email !== undefined && account.email !== account.label && <span className={css['identitySub']} title={account.email}>{account.email}</span>}
+          </div>
+        </div>
+      </div>
+      <div className={css['cardTools']}>
+        <Tooltip label={t(account.enabled ? 'subscriptionEnabled' : 'subscriptionDisabled')}>
+          <Switch checked={account.enabled} disabled={busy} loading={busyAccount} label={t('subscriptionEnabled')}
+            onChange={handleEnabledChange} />
+        </Tooltip>
+        <Tooltip label={t(expanded ? 'subscriptionCollapse' : 'subscriptionExpand')}>
+          <Button variant="ghost" size="sm" className={css['expandButton']} aria-expanded={expanded} aria-controls={detailsId}
+            aria-label={`${t(expanded ? 'subscriptionCollapse' : 'subscriptionExpand')} · ${account.label}`} icon={<IconChevronDownOutlineRegular size={16} />}
+            onClick={handleToggle} />
+        </Tooltip>
+      </div>
+    </header>
+    {account.auth === 'needs-login' && <div className={css['reloginBanner']}>
+      <Button variant="outline" size="sm" disabled={busy || loginOpen} onClick={add}>{t('subscriptionNeedsLogin')}</Button>
+    </div>}
+    <div role={expanded ? 'region' : undefined} aria-labelledby={expanded ? headingId : undefined}>
+      <WorkUsage account={account} t={t} compact={!expanded} />
+      {(resetCount > 0 || expanded) && <div className={css['resetBanner']}>
+        <div className={css['resetBannerCopy']}>
+          <span className={css['resetBannerTitle']}>
+            {resetCount === 0 ? t('subscriptionResetNoCredit')
+              : t(resetCount === 1 ? 'subscriptionResetSummary' : 'subscriptionResetSummaryPlural').replace('{count}', String(resetCount))}
+          </span>
+          {resetCount > 0 && <span className={css['resetBannerExpiry']}>
+            {earliestExpiry === undefined ? t('subscriptionResetNoExpiry')
+              : t('subscriptionResetExpires').replace('{time}', date(earliestExpiry, t('subscriptionUnknown')))}
+          </span>}
+        </div>
+        <Button variant="outline" size="sm" disabled={!canUseReset} icon={<IconRefreshOutlineRegular size={14} />}
+          onClick={handleReset}>{t('subscriptionUseReset')}</Button>
+      </div>}
+      <AnimatedCollapse open={expanded} id={detailsId} keepMounted className={css['detailDisclosure']}>
+        <div className={css['expandedBody']}>
+          {account.usage?.status === 'error' && <div className={css['notice']} role="status"><span>{t(account.usage.errorCode === 'USAGE_TIMEOUT' ? 'subscriptionQuotaTimeout'
+            : account.usage.errorCode === 'USAGE_INVALID_RESPONSE' ? 'subscriptionQuotaInvalid' : account.usage.errorStatus === 401 ? 'subscriptionQuotaAuth'
+              : account.usage.errorStatus === 403 ? 'subscriptionQuotaDenied' : account.usage.errorStatus !== undefined ? 'subscriptionQuotaHttp' : 'subscriptionQuotaFailed')
+            .replace('{status}', String(account.usage.errorStatus ?? ''))}</span><Button variant="ghost" size="sm" disabled={busy} onClick={onRefresh}>{t('retry')}</Button></div>}
+          <div className={css['policyPanel']}>
+            <div className={css['policyRow']}>
+              <div className={css['policyCopy']}>
+                <span>{t('subscriptionAutoResetWeek')}</span>
+                <p>{t('subscriptionAutoResetWeekHint')}</p>
+              </div>
+              <Switch checked={account.autoResetWeek} disabled={busy} loading={busyAccount}
+                label={t('subscriptionAutoResetWeek')} onChange={handleAutoResetWeek} />
+            </div>
+            <div className={css['policyRow']}>
+              <div className={css['policyCopy']}>
+                <span>{t('subscriptionAutoResetExpiring')}</span>
+                <p>{t('subscriptionAutoResetExpiringHint')}</p>
+              </div>
+              <Switch checked={account.autoResetExpiring} disabled={busy} loading={busyAccount}
+                label={t('subscriptionAutoResetExpiring')} onChange={handleAutoResetExpiring} />
+            </div>
+            <div className={css['policyRow']}>
+              <div className={css['policyCopy']}>
+                <div className={css['policyTitleRow']}>
+                  <span>{t('subscriptionCredits')}</span>
+                  {balanceLabel !== undefined && <Tag tone="neutral">{balanceLabel}</Tag>}
+                </div>
+                <p>{t(account.usage?.usableCredits === true ? 'subscriptionCreditAllowance' : 'subscriptionCreditsHint')}</p>
+              </div>
+              <Switch checked={account.allowCredits} disabled={busy} loading={busyAccount}
+                label={t('subscriptionCredits')} onChange={handleAllowCredits} />
+            </div>
+            {account.resetsUsed !== undefined && account.resetsUsed.length > 0 && <div className={css['resetHistory']}>
+              <span className={css['resetHistoryHeading']}>{t('subscriptionResetHistory')}</span>
+              <ul>{account.resetsUsed.map((entry, idx) => <li key={`${entry.at}-${idx}`}>
+                {t('subscriptionResetHistoryItem')
+                  .replace('{why}', resetWhyLabel(entry.why, t))
+                  .replace('{windows}', String(entry.windows))
+                  .replace('{time}', date(entry.at, t('subscriptionUnknown')))}
+              </li>)}</ul>
+            </div>}
+          </div>
+          <div className={css['accountFacts']}>
+            <dl className={css['metaGrid']}>
+              <div><dt>{t('subscriptionTokenExpiry')}</dt><dd>{date(account.tokenExpiresAt, t('subscriptionUnknown'))}</dd></div>
+              {account.subscriptionUntil !== undefined && <div><dt>{t('subscriptionPlanExpiry')}</dt><dd>{date(account.subscriptionUntil, t('subscriptionUnknown'))}</dd></div>}
+              <div className={css['workspaceMeta']}><dt>{t('subscriptionWorkspace')}</dt><dd title={account.workspace ?? account.accountId}><code>{account.workspace ?? account.accountId}</code></dd></div>
+            </dl>
+            <footer className={css['cardFooter']}>
+              <div className={css['priorityBadge']}><span>{t('subscriptionPriority')}</span><strong>{account.priority}</strong></div>
+              <div className={css['footerActions']}>
+                <Tooltip label={t('subscriptionEdit')}><Button variant="ghost" size="sm" disabled={busy} aria-label={t('subscriptionEdit')} icon={<IconEditOutlineRegular size={16} />} onClick={handleEdit} /></Tooltip>
+                <Tooltip label={t('subscriptionRemove')}><Button variant="ghost" size="sm" disabled={busy} aria-label={t('subscriptionRemove')} icon={<IconTrashOutlineRegular size={16} />} onClick={handleRemove} /></Tooltip>
+              </div>
+            </footer>
+          </div>
+        </div>
+      </AnimatedCollapse>
+    </div>
+  </article>
 }
 
 /** Render the subscription tab without reading Remote services or storing credentials.
@@ -106,209 +252,122 @@ export function SubscriptionPage(props: InjectFace<SubscriptionInjected>): React
   const id = useId(), busy = state.busy !== null
   useEffect(() => { void ensure() }, [ensure])
   useEffect(() => { setCallback('') }, [state.login?.loginId])
-  const add = (): void => { void startLogin() }
-  const edit = (account: SubscriptionAccount): void => {
+  const add = useCallback((): void => { void startLogin() }, [startLogin])
+  const edit = useCallback((account: SubscriptionAccount): void => {
     setEditing(account); setName(account.label); setPriority(String(account.priority))
-  }
-  const toggleAccount = (accountKey: string): void => {
+  }, [])
+  const toggleAccount = useCallback((accountKey: string): void => {
     // 首次操作时按稳定账号键保留所有卡片状态，后台刷新不重新折叠用户已展开的账号。
     setAccountExpansion(current => Object.fromEntries(state.accounts.map((account) => {
       const expanded = current[account.accountKey] ?? false
       return [account.accountKey, account.accountKey === accountKey ? !expanded : expanded]
     })))
-  }
+  }, [state.accounts])
+  const handleRefresh = useCallback(() => { void refresh() }, [refresh])
+  const handleOpenModels = useCallback(() => { setModelsOpen(true); void loadCatalog() }, [loadCatalog])
+  const handleCloseModels = useCallback(() => { setModelsOpen(false) }, [])
+  const handleEnsure = useCallback(() => { void ensure() }, [ensure])
+  const handleActivate = useCallback(() => { void activate() }, [activate])
+  const handleCancelLogin = useCallback(() => { void cancelLogin() }, [cancelLogin])
+  const handleCloseLogin = useCallback(() => { if (!busy) void cancelLogin() }, [busy, cancelLogin])
+  const handleCallbackChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setCallback(event.target.value) }, [])
+  const handleCloseEdit = useCallback(() => { if (!busy) setEditing(null) }, [busy])
+  const handleCancelEdit = useCallback(() => { setEditing(null) }, [])
+  const handleNameChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setName(event.target.value) }, [])
+  const handlePriorityChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setPriority(event.target.value) }, [])
+  const handleCloseReset = useCallback(() => { if (!busy) setResetting(null) }, [busy])
+  const handleCancelReset = useCallback(() => { setResetting(null) }, [])
+  const handleConfirmReset = useCallback(() => {
+    if (resetting !== null) void useReset(resetting).then(() => { setResetting(null) })
+  }, [resetting, useReset])
+  const handleCloseRemove = useCallback(() => { if (!busy) setRemoving(null) }, [busy])
+  const handleCancelRemove = useCallback(() => { setRemoving(null) }, [])
+  const handleConfirmRemove = useCallback(() => {
+    if (removing !== null) void remove(removing).then((saved) => { if (saved) setRemoving(null) })
+  }, [removing, remove])
   const available = state.availability === 'active'
   const message = (code: string): string => t(subscriptionFeedback[code] ?? 'subscriptionErrorUnavailable')
   const validPriority = priority.trim() !== '' && Number.isInteger(Number(priority)) && Math.abs(Number(priority)) <= 1000
   return <div className={css['page']} data-chatgpt-subscription>
     <header className={css['intro']}>
-      <div className={css['introCopy']}><h2>{t('subscriptionTitle')}</h2><p>{t('subscriptionDescription')}</p>
-        {available && <div className={css['summary']}><span>{t('subscriptionAccounts').replace('{count}', String(state.accounts.length))}</span>
-          <span>{t('subscriptionModels').replace('{count}', String(state.models.length))}</span></div>}</div>
-      <div className={css['actions']}>{available && <>
-        <Button variant="outline" disabled={busy || state.status === 'loading'} onClick={() => { void refresh() }}>{t('subscriptionRefresh')}</Button>
-        <Button variant="outline" disabled={busy || state.status === 'loading'} icon={<IconPlusOutlineRegular size={16} />} onClick={() => { setModelsOpen(true); void loadCatalog() }}>{t('subscriptionAddModel')}</Button>
+      {available && state.accounts.length > 0
+        ? <div className={css['summary']}>
+          <span>{t('subscriptionAccounts').replace('{count}', String(state.accounts.length))}</span>
+          <span>{t('subscriptionModels').replace('{count}', String(state.models.length))}</span>
+        </div>
+        : <div className={css['introCopy']}><h2>{t('subscriptionTitle')}</h2><p>{t('subscriptionDescription')}</p></div>}
+      {available && <div className={css['actions']}>
+        <Tooltip label={t('subscriptionRefresh')}>
+          <Button variant="ghost" disabled={busy || state.status === 'loading'} aria-label={t('subscriptionRefresh')}
+            icon={<IconRefreshOutlineRegular size={16} />} onClick={handleRefresh} />
+        </Tooltip>
+        <Button variant="outline" disabled={busy || state.status === 'loading'} icon={<IconPlusOutlineRegular size={16} />} onClick={handleOpenModels}>{t('subscriptionAddModel')}</Button>
         <Button variant="primary" disabled={busy || state.login !== null} icon={<IconPlusOutlineRegular size={16} />} onClick={add}>{t('subscriptionAdd')}</Button>
-      </>}</div>
+      </div>}
     </header>
-    {state.error !== null && <div className={css['notice']} role="alert"><span>{message(state.error)}</span><Button size="sm" variant="ghost" onClick={() => { void ensure() }}>{t('retry')}</Button></div>}
+    {state.error !== null && <div className={css['notice']} role="alert"><span>{message(state.error)}</span><Button size="sm" variant="ghost" onClick={handleEnsure}>{t('retry')}</Button></div>}
     {(state.status === 'loading' || state.status === 'idle') && state.accounts.length === 0
       ? <div className={css['loading']} role="status" aria-label={t('loading')}><StateDot state="ongoing" size={24} /></div>
       : !available ? <section className={css['empty']}><div className={css['brand']}><ProviderBrandIcon provider="openai" size={32} /></div>
         <h3>{t('subscriptionEnableTitle')}</h3><p>{t(state.availability === 'restart-required' ? 'subscriptionRestart' : state.availability === 'missing' ? 'subscriptionMissing' : 'subscriptionEnableHint')}</p>
-        {state.availability === 'disabled' && <Button variant="primary" disabled={busy} onClick={() => { void activate() }}>{t('subscriptionEnable')}</Button>}
-        {state.availability !== 'disabled' && <Button variant="outline" disabled={busy} onClick={() => { void ensure() }}>{t('retry')}</Button>}</section>
+        {state.availability === 'disabled' && <Button variant="primary" disabled={busy} onClick={handleActivate}>{t('subscriptionEnable')}</Button>}
+        {state.availability !== 'disabled' && <Button variant="outline" disabled={busy} onClick={handleEnsure}>{t('retry')}</Button>}</section>
         : state.accounts.length === 0 ? <section className={css['empty']}><div className={css['brand']}><ProviderBrandIcon provider="openai" size={32} /></div>
           <h3>{t('subscriptionEmpty')}</h3><p>{t('subscriptionEmptyHint')}</p><small>{t('subscriptionPrivate')}</small></section>
-          : <div className={css['accounts']}>{state.accounts.map((account) => {
-            const expanded = accountExpansion[account.accountKey] ?? false
-            const detailsId = `${id}-${encodeURIComponent(account.accountKey)}-details`, headingId = `${detailsId}-heading`
-            const resetCount = account.usage?.resetCount ?? 0
-            const earliestExpiry = account.usage?.resetEarliestExpiresAt
-            const canUseReset = resetCount > 0 && account.enabled && account.auth !== 'needs-login' && !busy
-            const balanceLabel = account.usage?.unlimitedCredits === true
-              ? t('subscriptionUnlimitedCredits')
-              : account.usage?.credits
-            return <article className={css['card']} key={account.accountKey} data-enabled={account.enabled} data-expanded={expanded}>
-              <header className={css['cardHeader']}>
-                <div className={css['accountIdentity']}>
-                  <div className={css['accountMark']}><ProviderBrandIcon provider="openai" size={20} /></div>
-                  <div className={css['identityBody']}>
-                    <div className={css['identityTitle']}>
-                      <h3 id={headingId} title={account.label}>{account.label}</h3>
-                    </div>
-                    <div className={css['identityMeta']}>
-                      {account.plan !== undefined && <Tag tone="neutral">{account.plan.toUpperCase()}</Tag>}
-                      <Tag tone={!account.enabled ? 'neutral' : account.auth === 'needs-login' ? 'danger' : account.auth === 'ready' ? 'success' : 'warning'}>
-                        {t(!account.enabled ? 'subscriptionDisabled' : authCopy[account.auth])}
-                      </Tag>
-                      {account.email !== undefined && account.email !== account.label && <span className={css['identitySub']}>{account.email}</span>}
-                    </div>
-                  </div>
-                </div>
-                <div className={css['cardTools']}>
-                  <Tooltip label={t(account.enabled ? 'subscriptionEnabled' : 'subscriptionDisabled')}>
-                    <Switch checked={account.enabled} disabled={busy} loading={state.busy === account.accountKey} label={t('subscriptionEnabled')}
-                      onChange={(enabled) => { void update(account, { enabled }) }} />
-                  </Tooltip>
-                  <Tooltip label={t(expanded ? 'subscriptionCollapse' : 'subscriptionExpand')}>
-                    <Button variant="ghost" size="sm" className={css['expandButton']} aria-expanded={expanded} aria-controls={detailsId}
-                      aria-label={`${t(expanded ? 'subscriptionCollapse' : 'subscriptionExpand')} · ${account.label}`} icon={<IconChevronDownOutlineRegular size={16} />}
-                      onClick={() => { toggleAccount(account.accountKey) }} />
-                  </Tooltip>
-                </div>
-              </header>
-              {account.auth === 'needs-login' && <div className={css['reloginBanner']}>
-                <Button variant="outline" size="sm" disabled={busy || state.login !== null} onClick={add}>{t('subscriptionNeedsLogin')}</Button>
-              </div>}
-              <AnimatedCollapse open={!expanded} keepMounted>
-                <div className={css['compactBody']}>
-                  <WorkUsage account={account} t={t} compact />
-                  {resetCount > 0 && <div className={css['resetBanner']}>
-                    <div className={css['resetBannerCopy']}>
-                      <span className={css['resetBannerTitle']}>
-                        {t(resetCount === 1 ? 'subscriptionResetSummary' : 'subscriptionResetSummaryPlural').replace('{count}', String(resetCount))}
-                      </span>
-                      {earliestExpiry !== undefined && <span className={css['resetBannerExpiry']}>
-                        {t('subscriptionResetExpires').replace('{time}', date(earliestExpiry, t('subscriptionUnknown')))}
-                      </span>}
-                    </div>
-                    <Button variant="outline" size="sm" disabled={!canUseReset} icon={<IconRefreshOutlineRegular size={14} />}
-                      onClick={() => { setResetting(account) }}>{t('subscriptionUseReset')}</Button>
-                  </div>}
-                </div>
-              </AnimatedCollapse>
-              <AnimatedCollapse open={expanded} id={detailsId} keepMounted className={css['detailDisclosure']}>
-                <div className={css['expandedBody']} role="region" aria-labelledby={headingId}>
-                  {account.usage?.status === 'error' && <div className={css['notice']} role="status"><span>{t(account.usage.errorCode === 'USAGE_TIMEOUT' ? 'subscriptionQuotaTimeout'
-                    : account.usage.errorCode === 'USAGE_INVALID_RESPONSE' ? 'subscriptionQuotaInvalid' : account.usage.errorStatus === 401 ? 'subscriptionQuotaAuth'
-                      : account.usage.errorStatus === 403 ? 'subscriptionQuotaDenied' : account.usage.errorStatus !== undefined ? 'subscriptionQuotaHttp' : 'subscriptionQuotaFailed')
-                    .replace('{status}', String(account.usage.errorStatus ?? ''))}</span><Button variant="ghost" size="sm" disabled={busy} onClick={() => { void refresh() }}>{t('retry')}</Button></div>}
-                  <WorkUsage account={account} t={t} />
-                  <div className={css['policyPanel']}>
-                    <div className={css['policyRow']}>
-                      <div className={css['policyCopy']}>
-                        <div className={css['policyTitleRow']}>
-                          <span>{t('subscriptionResets')}</span>
-                          <Tag tone={resetCount > 0 ? 'info' : 'neutral'}>{String(resetCount)}</Tag>
-                        </div>
-                        <p>{earliestExpiry !== undefined
-                          ? t('subscriptionResetExpires').replace('{time}', date(earliestExpiry, t('subscriptionUnknown')))
-                          : resetCount > 0 ? t('subscriptionResetNoExpiry') : t('subscriptionResetNoCredit')}</p>
-                      </div>
-                      <Button variant="outline" size="sm" disabled={!canUseReset} icon={<IconRefreshOutlineRegular size={14} />}
-                        onClick={() => { setResetting(account) }}>{t('subscriptionUseReset')}</Button>
-                    </div>
-                    <div className={css['policyRow']}>
-                      <div className={css['policyCopy']}>
-                        <span>{t('subscriptionAutoResetWeek')}</span>
-                        <p>{t('subscriptionAutoResetWeekHint')}</p>
-                      </div>
-                      <Switch checked={account.autoResetWeek} disabled={busy} loading={state.busy === account.accountKey}
-                        label={t('subscriptionAutoResetWeek')} onChange={(autoResetWeek) => { void update(account, { autoResetWeek }) }} />
-                    </div>
-                    <div className={css['policyRow']}>
-                      <div className={css['policyCopy']}>
-                        <span>{t('subscriptionAutoResetExpiring')}</span>
-                        <p>{t('subscriptionAutoResetExpiringHint')}</p>
-                      </div>
-                      <Switch checked={account.autoResetExpiring} disabled={busy} loading={state.busy === account.accountKey}
-                        label={t('subscriptionAutoResetExpiring')} onChange={(autoResetExpiring) => { void update(account, { autoResetExpiring }) }} />
-                    </div>
-                    <div className={css['policyRow']}>
-                      <div className={css['policyCopy']}>
-                        <div className={css['policyTitleRow']}>
-                          <span>{t('subscriptionCredits')}</span>
-                          {balanceLabel !== undefined && <Tag tone="neutral">{balanceLabel}</Tag>}
-                        </div>
-                        <p>{t(account.usage?.usableCredits === true ? 'subscriptionCreditAllowance' : 'subscriptionCreditsHint')}</p>
-                      </div>
-                      <Switch checked={account.allowCredits} disabled={busy} loading={state.busy === account.accountKey}
-                        label={t('subscriptionCredits')} onChange={(allowCredits) => { void update(account, { allowCredits }) }} />
-                    </div>
-                    {account.resetsUsed !== undefined && account.resetsUsed.length > 0 && <div className={css['resetHistory']}>
-                      <span className={css['resetHistoryHeading']}>{t('subscriptionResetHistory')}</span>
-                      <ul>{account.resetsUsed.map((entry, idx) => <li key={`${entry.at}-${idx}`}>
-                        {t('subscriptionResetHistoryItem')
-                          .replace('{why}', resetWhyLabel(entry.why, t))
-                          .replace('{windows}', String(entry.windows))
-                          .replace('{time}', date(entry.at, t('subscriptionUnknown')))}
-                      </li>)}</ul>
-                    </div>}
-                  </div>
-                  <dl className={css['metaGrid']}>
-                    <div><dt>{t('subscriptionTokenExpiry')}</dt><dd>{date(account.tokenExpiresAt, t('subscriptionUnknown'))}</dd></div>
-                    {account.subscriptionUntil !== undefined && <div><dt>{t('subscriptionPlanExpiry')}</dt><dd>{date(account.subscriptionUntil, t('subscriptionUnknown'))}</dd></div>}
-                    <div className={css['workspaceMeta']}><dt>{t('subscriptionWorkspace')}</dt><dd title={account.workspace ?? account.accountId}><code>{account.workspace ?? account.accountId}</code></dd></div>
-                  </dl>
-                  <footer className={css['cardFooter']}>
-                    <div className={css['priorityBadge']}><span>{t('subscriptionPriority')}</span><strong>{account.priority}</strong></div>
-                    <div className={css['footerActions']}>
-                      <Tooltip label={t('subscriptionEdit')}><Button variant="ghost" size="sm" disabled={busy} aria-label={t('subscriptionEdit')} icon={<IconEditOutlineRegular size={16} />} onClick={() => { edit(account) }} /></Tooltip>
-                      <Tooltip label={t('subscriptionRemove')}><Button variant="ghost" size="sm" disabled={busy} aria-label={t('subscriptionRemove')} icon={<IconTrashOutlineRegular size={16} />} onClick={() => { setRemoving(account) }} /></Tooltip>
-                    </div>
-                  </footer>
-                </div>
-              </AnimatedCollapse>
-            </article>
-          })}</div>}
+          : <div className={css['accounts']}>{state.accounts.map(account => (
+            <AccountCard
+              key={account.accountKey}
+              account={account}
+              expanded={accountExpansion[account.accountKey] ?? false}
+              id={id}
+              busy={busy}
+              busyAccount={state.busy === account.accountKey}
+              loginOpen={state.login !== null}
+              t={t}
+              update={update}
+              toggleAccount={toggleAccount}
+              add={add}
+              onReset={setResetting}
+              onRefresh={handleRefresh}
+              onEdit={edit}
+              onRemove={setRemoving}
+            />
+          ))}</div>}
     {modelsOpen && <SubscriptionModels catalog={state.catalog} catalogStatus={state.catalogStatus} catalogError={state.catalogError}
       busy={busy}
-      loadCatalog={loadCatalog} saveCatalog={saveCatalog} onClose={() => { setModelsOpen(false) }} t={t} />}
-    <Modal open={state.login !== null} onClose={() => { if (!busy) void cancelLogin() }} title={t('subscriptionLoginTitle')} closeLabel={t('close')} closeOnBackdropClick={false} className={css['dialog'] as string}>
+      loadCatalog={loadCatalog} saveCatalog={saveCatalog} onClose={handleCloseModels} t={t} />}
+    <Modal open={state.login !== null} onClose={handleCloseLogin} title={t('subscriptionLoginTitle')} closeLabel={t('close')} closeOnBackdropClick={false} className={css['dialog'] as string}>
       <div className={css['loginBrand']}><ProviderBrandIcon provider="openai" size={30} /></div><p className={css['bodyCopy']}>{t('subscriptionLoginHint')}</p>
       <div className={css['loginState']} role="status"><StateDot state="ongoing" size={16} /><span>{t(state.login?.state === 'exchanging' ? 'subscriptionExchanging'
         : state.login?.state === 'failed' || state.login?.state === 'cancelled' ? 'subscriptionLoginFailed' : 'subscriptionWaiting')}</span></div>
       {state.login !== null && <a className={css['external']} href={state.login.authorizationUrl} target="_blank" rel="noopener noreferrer">{t('subscriptionOpenLogin')}</a>}
       <details className={css['manual']}><summary>{t('subscriptionCallback')}</summary><p>{t('subscriptionCallbackHint')}</p>
         <form onSubmit={(event) => { event.preventDefault(); void completeLogin(callback.trim()).then((saved) => { if (saved) setCallback('') }) }}>
-          <Input aria-label={t('subscriptionCallback')} value={callback} placeholder={t('subscriptionCallbackPlaceholder')} autoComplete="off" spellCheck={false} disabled={busy} onChange={(event) => { setCallback(event.target.value) }} />
+          <Input aria-label={t('subscriptionCallback')} value={callback} placeholder={t('subscriptionCallbackPlaceholder')} autoComplete="off" spellCheck={false} disabled={busy} onChange={handleCallbackChange} />
           <Button type="submit" variant="outline" disabled={busy || callback.trim() === ''}>{t('subscriptionComplete')}</Button></form></details>
-      <div className={css['dialogActions']}><Button variant="outline" disabled={busy} onClick={() => { void cancelLogin() }}>{t('subscriptionCancel')}</Button></div>
+      <div className={css['dialogActions']}><Button variant="outline" disabled={busy} onClick={handleCancelLogin}>{t('subscriptionCancel')}</Button></div>
     </Modal>
-    <Modal open={editing !== null} onClose={() => { if (!busy) setEditing(null) }} title={t('subscriptionEdit')} closeLabel={t('close')} className={css['dialog'] as string}>
+    <Modal open={editing !== null} onClose={handleCloseEdit} title={t('subscriptionEdit')} closeLabel={t('close')} className={css['dialog'] as string}>
       <form className={css['editForm']} onSubmit={(event) => { event.preventDefault(); if (editing !== null) void update(editing, { label: name.trim(), priority: Number(priority) }).then((saved) => { if (saved) setEditing(null) }) }}>
-        <label htmlFor={`${id}-name`}>{t('subscriptionName')}</label><Input id={`${id}-name`} value={name} maxLength={200} disabled={busy} onChange={(event) => { setName(event.target.value) }} />
-        <label htmlFor={`${id}-priority`}>{t('subscriptionPriority')}</label><Input id={`${id}-priority`} type="number" min={-1000} max={1000} step={1} value={priority} disabled={busy} onChange={(event) => { setPriority(event.target.value) }} />
-        <p className={css['bodyCopy']}>{t('subscriptionEditHint')}</p><div className={css['dialogActions']}><Button variant="outline" disabled={busy} onClick={() => { setEditing(null) }}>{t('cancel')}</Button>
+        <label htmlFor={`${id}-name`}>{t('subscriptionName')}</label><Input id={`${id}-name`} value={name} maxLength={200} disabled={busy} onChange={handleNameChange} />
+        <label htmlFor={`${id}-priority`}>{t('subscriptionPriority')}</label><Input id={`${id}-priority`} type="number" min={-1000} max={1000} step={1} value={priority} disabled={busy} onChange={handlePriorityChange} />
+        <p className={css['bodyCopy']}>{t('subscriptionEditHint')}</p><div className={css['dialogActions']}><Button variant="outline" disabled={busy} onClick={handleCancelEdit}>{t('cancel')}</Button>
           <Button type="submit" variant="primary" disabled={busy || name.trim() === '' || !validPriority}>{t('subscriptionSave')}</Button></div></form>
     </Modal>
-    <Modal open={resetting !== null} onClose={() => { if (!busy) setResetting(null) }} title={t('subscriptionUseResetTitle')} closeLabel={t('close')} className={css['dialog'] as string}>
+    <Modal open={resetting !== null} onClose={handleCloseReset} title={t('subscriptionUseResetTitle')} closeLabel={t('close')} className={css['dialog'] as string}>
       <p className={css['bodyCopy']}>{t('subscriptionUseResetHint').replace('{account}', resetting?.label ?? '')}</p>
       {resetting?.usage?.resetEarliestExpiresAt !== undefined && <p className={css['resetDialogMeta']}>
         {t('subscriptionUseResetExpiry').replace('{time}', date(resetting.usage.resetEarliestExpiresAt, t('subscriptionUnknown')))}
       </p>}
       <div className={css['dialogActions']}>
-        <Button variant="outline" disabled={busy} onClick={() => { setResetting(null) }}>{t('cancel')}</Button>
-        <Button variant="primary" disabled={busy} onClick={() => {
-          if (resetting !== null) void useReset(resetting).then(() => { setResetting(null) })
-        }}>{t('subscriptionUseResetConfirm')}</Button>
+        <Button variant="outline" disabled={busy} onClick={handleCancelReset}>{t('cancel')}</Button>
+        <Button variant="primary" disabled={busy} onClick={handleConfirmReset}>{t('subscriptionUseResetConfirm')}</Button>
       </div>
     </Modal>
-    <Modal open={removing !== null} onClose={() => { if (!busy) setRemoving(null) }} title={t('subscriptionRemoveTitle')} closeLabel={t('close')} className={css['dialog'] as string}>
+    <Modal open={removing !== null} onClose={handleCloseRemove} title={t('subscriptionRemoveTitle')} closeLabel={t('close')} className={css['dialog'] as string}>
       <p className={css['bodyCopy']}>{t('subscriptionRemoveHint').replace('{account}', removing?.label ?? '')}</p>
-      <div className={css['dialogActions']}><Button variant="outline" disabled={busy} onClick={() => { setRemoving(null) }}>{t('cancel')}</Button>
-        <Button variant="outline" className={css['danger']} disabled={busy} onClick={() => { if (removing !== null) void remove(removing).then((saved) => { if (saved) setRemoving(null) }) }}>{t('subscriptionRemove')}</Button></div>
+      <div className={css['dialogActions']}><Button variant="outline" disabled={busy} onClick={handleCancelRemove}>{t('cancel')}</Button>
+        <Button variant="outline" className={css['danger']} disabled={busy} onClick={handleConfirmRemove}>{t('subscriptionRemove')}</Button></div>
     </Modal>
   </div>
 }

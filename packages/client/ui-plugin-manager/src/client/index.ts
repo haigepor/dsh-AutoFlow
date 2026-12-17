@@ -1,4 +1,3 @@
-import { PluginsSettingsLink, type PluginsSettingsLinkInjected } from './PluginsSettingsLink.tsx'
 /**
  * Plugin manager, browser half: the **Plugins** entry of the sidebar and the
  * management page it opens in the main column. The page installs, enables,
@@ -233,7 +232,9 @@ export function apply(ctx: ClientContext): void {
         },
       }, DeferredPluginManagerPage)
       yield ctx.layout.panelInfo.subscribe(() => {
-        if (ctx.layout.panelInfo.getSnapshot().activePanelId !== PANEL_ID) instance.actions.setView({ kind: 'list' })
+        if (ctx.layout.panelInfo.getSnapshot().activePanelId === PANEL_ID) return
+        instance.actions.setTab('installed')
+        instance.actions.setView({ kind: 'list' })
       })
       const openList = (): void => {
         ctx.layout.selectPanel(PANEL_ID)
@@ -250,14 +251,6 @@ export function apply(ctx: ClientContext): void {
         },
       })
       yield () => { void disposeNavigation() }
-      // Settings lists one entry that leads here.
-      yield ctx.slots.inject('settings.section', () => ctx.slots.register({
-        name: 'settings.section',
-        id: 'plugin-manager',
-        order: 15,
-        label: () => t('settingsEntry'),
-        inject: (): PluginsSettingsLinkInjected => ({ openPlugins: openList }),
-      }, PluginsSettingsLink))
     })
     yield ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
       name: 'sidebar.panellist',

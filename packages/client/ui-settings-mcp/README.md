@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Settings → MCP servers lists configured local programs and remote services with enablement, connection readiness, and discovered tools. The shipped Web composition includes this page; Desktop uses the same composition.
+Open Settings → MCP servers. In My servers, search configured servers or filter by connection status. In Discover, select a preset and review its configuration before saving. The shipped Web composition includes this page; Desktop uses the same composition.
 
 ## Table of Contents
 
@@ -27,14 +27,14 @@ Add MCP opens a stdio or Streamable HTTP editor. Save validates and persists the
 
 The enablement switch controls the configured plugin. Connection readiness is separate: a saved, enabled server can still be connecting or disconnected. Restart server tears down that connection and waits for its replacement. Existing conversations use the caller-visible tool registrations on subsequent model steps, retaining their identity and history.
 
-Restart and apply requests an explicit application restart through its owning launcher. Conversation history remains persisted; running tasks stop and are not replayed automatically. A launcher without restart support refuses the operation visibly.
+When a change requires a restart, Restart and apply requests an explicit application restart through its owning launcher. Conversation history remains persisted; running tasks stop and are not replayed automatically. A launcher without restart support refuses the operation visibly.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
 The Host [MCP manager](../../mcp/mcp-manager/README.md) owns validated `mcpSettings` Remote operations. ConfigEditor owns atomic profile edits and rollback; PluginManager owns persistent enablement and launcher restart. The optional MCP connection registry supplies readiness by Fiber identity. Client resource providers publish redacted list and detail snapshots; one declared store shares operation feedback with the application overlay. Detail revisions reject stale saves.
 
-The MCP section omits the shared configuration-file footer. Its introduction places the existing whale maid identity beside configuration guidance and an accessible help control. The generation prompt is retained beside the transparent WebP asset; the image is decorative and absent from the accessibility tree.
+The MCP section omits the shared configuration-file footer. The help control beside the introduction explains how to configure servers.
 
 Help uses the same click-open speech bubble and menu material as Models. Transport selection uses the shared Menu and advanced fields use AnimatedCollapse. List and editor loading placeholders retain their geometry and match Models with a 7% primary-ink fill, shared small corners, and a subtle 1.8-second sheen; reduced motion keeps the placeholders static.
 

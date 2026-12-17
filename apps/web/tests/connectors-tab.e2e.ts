@@ -64,12 +64,12 @@ it('lists the official connectors, opens and switches an installed one, shows a 
   await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
   await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
   const panel = page.locator('[data-plugin-panel]')
-  const tab = panel.getByRole('tab', { name: '连接器', exact: true })
-  await tab.waitFor()
+  const entry = page.getByRole('menuitem', { name: '连接器', exact: true })
   // An installed connector keeps its card on Installed.
   await panel.locator(`[data-plugin-package="${FEISHU}"]`).waitFor()
 
-  await tab.click()
+  await panel.getByRole('button', { name: '选择添加插件方式', exact: true }).click()
+  await entry.click()
   const feishu = panel.locator('[data-connector="feishu"]')
   await feishu.getByRole('button', { name: '打开 飞书', exact: true }).waitFor()
   const feishuSwitch = (checked: boolean) => feishu.getByRole('switch', { name: '飞书', exact: true, checked })
@@ -115,9 +115,11 @@ it('lists the official connectors, opens and switches an installed one, shows a 
   await wecomRow.getByRole('switch', { name: '企业微信', exact: true, checked: true }).waitFor()
 
   // Switching the bundle off removes only the tab: the connectors stay installed and listed.
-  await panel.getByRole('tab', { name: '已安装', exact: true }).click()
+  await panel.getByRole('button', { name: '返回插件', exact: true }).click()
   await panel.locator(`[data-plugin-package="${BUNDLE}"]`).getByRole('switch').click()
-  await tab.waitFor({ state: 'detached' })
+  await panel.getByRole('button', { name: '选择添加插件方式', exact: true }).click()
+  await entry.waitFor({ state: 'detached' })
+  await page.keyboard.press('Escape')
   expect(await panel.locator(`[data-plugin-package="${FEISHU}"]`).count()).toBe(1)
   expect(await panel.locator(`[data-plugin-package="${WECOM}"]`).count()).toBe(1)
 })

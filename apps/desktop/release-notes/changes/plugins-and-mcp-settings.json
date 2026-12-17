@@ -1,0 +1,8 @@
+{
+  "id": "plugins-and-mcp-settings",
+  "category": "improvements",
+  "text": {
+    "en": "Manage plugins from the sidebar and find new ones in the Add plugin menu. In Settings, search for skills and choose where to install them. Manage MCP connections and discover servers in separate views, with two cards per row when space allows. Click a configured server’s card to view details, or review a preset before adding it.",
+    "zh-CN": "侧边栏的“插件”页集中管理插件，可从“添加插件”菜单发现新插件。在“技能”的“发现”页搜索技能时，可直接选择项目和安装目录。“MCP 服务”的“我的服务”和“发现”页都采用双列卡片，空间不足时自动切换为单列。在“我的服务”中可按连接状态筛选，点击卡片查看详情。在“发现”中可先确认配置再添加服务。"
+  }
+}

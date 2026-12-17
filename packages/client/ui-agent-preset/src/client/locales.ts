@@ -7,6 +7,8 @@ export type AgentPresetSettingsKey =
   | PresetGuideKey
   | 'builtInGroup'
   | 'customGroup'
+  | 'moreModes'
+  | 'collapseModes'
   | 'seatHint'
   | 'composerSeatHint'
   | 'composerSeatLabel'
@@ -67,6 +69,8 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   builtInGroup: 'Built-in', customGroup: 'Custom',
   sectionIntro: 'Choose the agent’s tools and how it works. Use Standard mode for everyday tasks, or Creator mode to add capabilities to DSH.',
 
+  moreModes: 'More modes',
+  collapseModes: 'Show fewer modes',
   seatHint: 'Choose the agent preset for your new task',
   headerHint: 'Switch this conversation’s agent preset after the current turn finishes',
   composerSeatHint: 'Choose the agent preset this task continues with',
@@ -137,6 +141,8 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   builtInGroup: '内置', customGroup: '自定义',
   sectionIntro: '选择 Agent 的工具和工作方式。日常任务用「标准模式」，扩展 DSH 的能力用「创造模式」。',
 
+  moreModes: '更多模式',
+  collapseModes: '收起模式',
   seatHint: '选择新任务使用的 Agent 预设',
   headerHint: '切换当前对话的 Agent 预设；当前轮结束后生效',
   composerSeatHint: '选择继续本任务使用的 Agent 预设',
@@ -212,6 +218,8 @@ export const ja = {
   'builtInGroup': '組み込み',
   'customGroup': 'カスタム',
   'sectionIntro': 'エージェントのツールと動作を選択します。日々のタスクには標準モードを、DSH に機能を追加するにはクリエイターモードを使用してください。',
+  moreModes: 'その他のモード',
+  collapseModes: '折りたたむ',
   'seatHint': '新しいタスクで使用するエージェントプリセットを選択',
   headerHint: 'この会話のエージェントプリセットを切り替えます。実行中の処理の完了を待ちます',
   'composerSeatHint': 'このタスクを続けるエージェントプリセットを選択',
@@ -272,6 +280,8 @@ export const es = {
   builtInGroup: 'Incorporado', customGroup: 'personalizado',
   sectionIntro: 'Elija las herramientas del agente y cómo funciona. Utilice el modo Estándar para las tareas diarias o el modo Creador para agregar capacidades a DSH.',
 
+  moreModes: 'Más modos',
+  collapseModes: 'Mostrar menos modos',
   seatHint: 'Elija el agente preestablecido para su nueva tarea',
   composerSeatHint: 'Elija el agente preestablecido con el que continúa esta tarea',
   composerSeatLabel: 'Agente preestablecido: {name}',
@@ -344,6 +354,8 @@ export const fr = {
   builtInGroup: 'Intégré', customGroup: 'Personnalisé',
   sectionIntro: 'Choisissez les outils de l’agent et son fonctionnement. Utilisez le mode Standard pour les tâches quotidiennes ou le mode Créateur pour ajouter des fonctionnalités à DSH.',
 
+  moreModes: 'Plus de modes',
+  collapseModes: 'Afficher moins de modes',
   seatHint: "Choisissez le préréglage d'agent pour votre nouvelle tâche",
   composerSeatHint: "Choisissez le préréglage d'agent avec lequel cette tâche continue",
   composerSeatLabel: "Préréglage d'agent : {name}",
@@ -416,6 +428,8 @@ export const de = {
   builtInGroup: 'Eingebaut', customGroup: 'Benutzerdefiniert',
   sectionIntro: 'Wählen Sie die Tools des Agenten und deren Funktionsweise aus. Verwenden Sie den Standardmodus für alltägliche Aufgaben oder den Creator-Modus, um DSH Funktionen hinzuzufügen.',
 
+  moreModes: 'Weitere Modi',
+  collapseModes: 'Weniger Modi anzeigen',
   seatHint: 'Wählen Sie die Agentenvoreinstellung für Ihre neue Aufgabe',
   composerSeatHint: 'Wählen Sie die Agentenvoreinstellung, mit der diese Aufgabe fortgesetzt wird',
   composerSeatLabel: 'Agentenvoreinstellung: {name}',
@@ -488,6 +502,8 @@ export const ru = {
   builtInGroup: 'Встроенный', customGroup: 'Пользовательский',
   sectionIntro: 'Выбирайте инструменты агента и то, как они работают. Используйте стандартный режим для повседневных задач или режим Creator, чтобы расширить возможности DSH.',
 
+  moreModes: 'Другие режимы',
+  collapseModes: 'Свернуть список',
   seatHint: 'Выберите предустановку агента для вашей новой задачи',
   composerSeatHint: 'Выберите предустановку агента, с которой продолжится эта задача',
   composerSeatLabel: 'Предустановка агента: {name}',
@@ -560,6 +576,8 @@ export const pt = {
   builtInGroup: 'Integrado', customGroup: 'Personalizado',
   sectionIntro: 'Escolha as ferramentas do agente e como funciona. Use o modo Padrão para tarefas diárias ou o modo Criador para adicionar recursos ao DSH.',
 
+  moreModes: 'Mais modos',
+  collapseModes: 'Mostrar menos modos',
   seatHint: 'Escolha a predefinição de agente para sua nova tarefa',
   composerSeatHint: 'Escolha a predefinição de agente com a qual esta tarefa continua',
   composerSeatLabel: 'Predefinição de agente: {name}',

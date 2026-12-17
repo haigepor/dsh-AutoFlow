@@ -14,6 +14,7 @@
         class="headerActions"
       >
         <button
+          aria-label="Refresh"
           class="button outline sm"
           type="button"
         >
@@ -28,10 +29,8 @@
               width="16"
             />
           </span>
-          Restart and apply
         </button>
         <button
-          aria-label="Import JSON configuration"
           class="button outline sm"
           type="button"
         >
@@ -83,7 +82,7 @@
             aria-haspopup="dialog"
             aria-label="How MCP configuration changes take effect"
             class="helpButton"
-            style="anchor-name: --dsh-field-help-_r_0_;"
+            style="anchor-name: --dsh-field-help-_r_1_;"
             type="button"
           >
             <svg
@@ -99,22 +98,127 @@
         <p
           class="intro"
         >
-          Changes apply to subsequent steps in existing conversations.
+          Manage local programs and remote services, check connections, and review available tools.
         </p>
       </div>
     </div>
     <div
-      class="list"
+      class="tabsWrap"
     >
       <div
-        class="row"
+        aria-label="MCP servers"
+        class="tabs"
+        data-size="sm"
+        role="tablist"
+        style="grid-template-columns: repeat(2, minmax(0, 1fr));"
       >
+        <span
+          aria-hidden="true"
+          class="indicator"
+          style="width: calc((100% - 2 * var(--segmented-tabs-inset)) / 2); transform: translateX(0%);"
+        />
+        <button
+          aria-controls="_r_0_-panel"
+          aria-selected="true"
+          class="pill interactive tab"
+          id="_r_0_-servers"
+          role="tab"
+          tabindex="0"
+          type="button"
+        >
+          My servers
+        </button>
+        <button
+          aria-controls="_r_0_-panel"
+          aria-selected="false"
+          class="pill interactive tab"
+          id="_r_0_-discover"
+          role="tab"
+          tabindex="-1"
+          type="button"
+        >
+          Discover
+        </button>
+      </div>
+    </div>
+    <div
+      aria-labelledby="_r_0_-servers"
+      class="list"
+      id="_r_0_-panel"
+      role="tabpanel"
+    >
+      <div
+        class="toolbar"
+      >
+        <div
+          class="search"
+        >
+          <span
+            class="wrap"
+          >
+            <span
+              class="icon"
+            >
+              <svg
+                aria-hidden="true"
+                data-content="93b02dd0"
+                data-icon="dsw-icon-search-outline-regular"
+                height="14"
+                width="14"
+              />
+            </span>
+            <input
+              aria-label="Search MCP servers…"
+              class="input"
+              placeholder="Search MCP servers…"
+              value=""
+            />
+          </span>
+        </div>
+        <span
+          class="root"
+          style="anchor-name: --dsh-menu-trigger-_r_2_;"
+        >
+          <button
+            aria-expanded="false"
+            aria-haspopup="menu"
+            class="button outline md"
+            type="button"
+          >
+            All statuses
+            <svg
+              aria-hidden="true"
+              data-content="2a7eaef6"
+              data-icon="dsw-icon-chevron-down-outline-regular"
+              height="14"
+              width="14"
+            />
+          </button>
+        </span>
+      </div>
+      <div
+        class="row"
+        data-mcp-server-card="true"
+      >
+        <span
+          aria-hidden="true"
+          class="catalogIcon"
+        >
+          <svg
+            aria-hidden="true"
+            data-content="e4ca6563"
+            fill="none"
+            height="22"
+            viewBox="0 0 24 24"
+            width="22"
+          />
+        </span>
         <button
           aria-label="Configure demo"
           class="rowMain"
           type="button"
         >
-          <div
+          <span
             class="rowTitle"
           >
             <span
@@ -123,14 +227,14 @@
               demo
             </span>
             <span
-              class="tag"
-              data-tone="success"
+              class="phase"
+              data-phase="connected"
             >
               Connected
             </span>
-          </div>
-          <div
-            class="rowMeta"
+          </span>
+          <span
+            class="serverMeta"
           >
             <span>
               Remote service
@@ -138,7 +242,7 @@
             <span>
               1 tools
             </span>
-          </div>
+          </span>
         </button>
         <button
           aria-busy="false"
@@ -158,19 +262,14 @@
             />
           </span>
         </button>
-        <button
-          aria-label="Configure demo"
-          class="button ghost md"
-          type="button"
-        >
-          <svg
-            aria-hidden="true"
-            data-content="a4e8349c"
-            data-icon="dsw-icon-chevron-right-outline-regular"
-            height="14"
-            width="14"
-          />
-        </button>
+        <svg
+          aria-hidden="true"
+          class="serverCue"
+          data-content="a4e8349c"
+          data-icon="dsw-icon-chevron-right-outline-regular"
+          height="16"
+          width="16"
+        />
       </div>
     </div>
   </section>

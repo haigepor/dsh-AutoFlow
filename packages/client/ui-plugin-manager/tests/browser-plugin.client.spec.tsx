@@ -1,4 +1,3 @@
-import type { PluginsSettingsLinkInjected } from '../src/client/PluginsSettingsLink.tsx'
 // @vitest-environment jsdom
 import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import assert from 'node:assert/strict'
@@ -176,13 +175,10 @@ describe('ui-plugin-manager browser plugin', () => {
     const b = await bench()
     declare(b.slots)
     await b.ctx.plugin({ inject: [...inject], apply }).await()
-    const link = b.slots.entries('settings.section')[0]!
-    expect(link.options).toMatchObject({ id: 'plugin-manager', order: 15 })
-    expect(resolveSlotLabel(link.options.label)).toBe('市场与插件')
+    expect(b.slots.entries('settings.section')).toHaveLength(0)
     const navigation = (b.slots.entries('main')[0]!.store as ReturnType<typeof createNavigationStore>).create()
     navigation.actions.setView({ kind: 'more' })
-    const linkInjected: object = link.inject!()
-    ;(linkInjected as PluginsSettingsLinkInjected).openPlugins()
+    b.ctx.pluginNavigation.openList()
     expect(b.panelInfo.getSnapshot().activePanelId).toBe(PANEL_ID)
     expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' } })
     // The page reads this page's client synchronization from the module system and retries through it.
@@ -295,10 +291,12 @@ describe('ui-plugin-manager browser plugin', () => {
       usePanelInfo={unread} useSessions={unread} useSessionStatus={unread} useSessionRetainInfo={unread}
       useWorkspaces={unread} useContextMenu={contextMenuHook()} useResource={unread} {...allowAllAccess} {...responsiveHooks()}
       {...themeHooks()} />)
-    expect(glyph.container.querySelector('svg')?.getAttribute('width')).toBe('18')
+    const svg = glyph.container.querySelector('svg')
+    expect(svg?.getAttribute('width')).toBe('18')
+    expect(svg?.getAttribute('data-icon')).toBe('dsw-icon-puzzle-outline-medium')
     expect(icon.options).toMatchObject({ id: PANEL_ID, order: 0 })
     expect(icon.locale).toBe(NS)
-    expect(resolveSlotLabel(icon.options.label)).toBe('市场')
+    expect(resolveSlotLabel(icon.options.label)).toBe('插件')
     // The page declares the slots a plugin's configuration arrives through, and binds their projection beside its state.
     expect(b.slots.spec('plugins.add.actions')).toMatchObject({ kind: 'list', scope: 'root' })
     expect(b.slots.spec('plugins.item')).toMatchObject({ kind: 'list', scope: 'root' })
@@ -324,7 +322,7 @@ describe('ui-plugin-manager browser plugin', () => {
     b.locale.setLocale('en')
     expect(face.resolveText(text)).toBe('Local tools')
     b.locale.setLocale('zh')
-    expect(face.hooks.configLedger.getSnapshot()).toEqual({ items: [], bundles: new Set(), rows: new Set(), sections: [{ id: 'plugin-manager', label: '市场与插件' }] })
+    expect(face.hooks.configLedger.getSnapshot()).toEqual({ items: [], bundles: new Set(), rows: new Set(), sections: [] })
     // A Host change before the first render is not a reason to read.
     b.remote.emit('plugin-manager/changed', [{ reason: 'install' }])
     b.ctx.emit('connection/reset')

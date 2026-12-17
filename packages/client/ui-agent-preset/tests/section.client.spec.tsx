@@ -192,8 +192,8 @@ it('clears the failed initial load while retrying and leaves a ready empty roste
 })
 
 it('renders distinct fixed Humation avatars for shipped presets and shared custom artwork', () => {
-  view({ rows: ['standard', 'ptc', 'minimal', 'cordis', 'mine'].map(id => ({ id, isDefault: id === 'standard' })) })
-  for (const id of ['standard', 'ptc', 'minimal', 'cordis', 'mine']) {
+  view({ rows: ['standard', 'ptc', 'minimal', 'cordis', 'chat', 'mine'].map(id => ({ id, isDefault: id === 'standard' })) })
+  for (const id of ['standard', 'ptc', 'minimal', 'cordis', 'chat', 'mine']) {
     const art = rowFor(id).querySelector('[data-preset-art]')!
     expect(art.getAttribute('data-preset-art')).toBe(id === 'mine' ? 'custom' : id)
     expect(art.getAttribute('aria-hidden')).toBe('true')

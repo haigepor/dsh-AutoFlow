@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Open Settings → Skills to manage global and project instructions, import files or bundles, subscribe to public GitHub repositories, browse skills.sh and ClawHub, and recover retained backups. The compact introduction shares MCP's dimensions and uses its book-reading companion mascot. Cards and loading placeholders share a responsive three-column grid. Selecting a card opens complete instructions, directories and source information in one tabbed modal. Instructions render as Markdown; editing exposes the full source. Status and category filters retain visible field labels.
+Open Settings → Skills to manage global and project instructions, import files or bundles, subscribe to public GitHub repositories, browse skills.sh and ClawHub, and recover retained backups. In Discover, choose a project and installation directory, then search a public catalog or enter a GitHub repository. The selectors show short names; open either menu to see the full paths. Selecting a skill opens complete instructions, directories and source information in one tabbed modal. Instructions render as Markdown; editing exposes the full source. Status and category filters retain visible field labels.
 
 ## Table of Contents
 

@@ -86,7 +86,12 @@ describe('Remote connection section', () => {
     expect(within(link).queryByRole('button', { name: en.generate })).toBeNull()
     expect(within(qr).queryByText('https://host.example/app/')).toBeNull()
     expect(within(qr).queryByRole('code')).toBeNull()
+    expect(within(link).getByRole('code').textContent).toBe('https://host.example/app/?token=••••••••')
+    expect(document.body.textContent).not.toContain('private-login-token')
+    fireEvent.click(within(link).getByRole('button', { name: en.showLink }))
     expect(within(link).getByText('https://host.example/app/?token=private-login-token')).toBeTruthy()
+    fireEvent.click(within(link).getByRole('button', { name: en.hideLink }))
+    expect(document.body.textContent).not.toContain('private-login-token')
     fireEvent.click(within(qr).getByRole('button', { name: en.generate }))
     fireEvent.click(within(link).getByRole('button', { name: en.copyLink }))
     expect(create).toHaveBeenCalledOnce()
@@ -294,7 +299,8 @@ describe('Remote connection section', () => {
     expect(button).toHaveProperty('disabled', false)
     expect(screen.getByText(copy.linkWarning)).toBeTruthy()
     expect(screen.queryByText(copy.warning)).toBeNull()
-    expect(screen.getByText('https://host.example/app/?token=private-login-token')).toBeTruthy()
+    expect(screen.getByText('https://host.example/app/?token=••••••••')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('private-login-token')
   })
 
   it.each(['en', 'zh'] as const)('shows only the current origin until access is confirmed in %s', (language) => {

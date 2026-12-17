@@ -1,9 +1,10 @@
 - region "远程连接":
-  - heading "远程连接" [level=2]
+  - heading "远程连接" [level=1]
   - paragraph: 通过以下方式，在其他设备上登录并使用 DeepSeek Harness。
   - region "访问地址":
     - heading "访问地址" [level=3]
-    - code: {{access-address}}?token={{login-token}}
+    - code: {{access-address}}?token=••••••••
+    - button "显示登录链接"
     - button "复制链接"
     - paragraph: 请勿公开分享登录链接
     - paragraph: 此链接包含登录凭据，能访问此地址的人可凭链接登录，请仅发送给自己的设备，勿公开分享；重启服务后链接失效

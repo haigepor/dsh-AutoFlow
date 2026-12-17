@@ -3,8 +3,11 @@ import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-sto
 import type { MarketplaceSkill, RepositorySkill, SkillDirectoryId } from '@deepseek-ai/dsh-skill-manager/types'
 import type { SkillsLocaleKey } from './locales.ts'
 
+/** Top-level sections in Skills settings. */
 export type SkillTab = 'global' | 'project' | 'discover' | 'trash'
+/** Status filter for the installed skill list. */
 export type SkillFilter = 'all' | 'enabled' | 'disabled' | 'shadowed' | 'invalid'
+/** Source used to find installable skills. */
 export type SkillDiscoverView = 'market' | 'repository'
 
 /** Persistent discovery selections shared across tab unmounts within one registration. */
@@ -50,7 +53,6 @@ interface State {
   busy: boolean
   seq: number
   notice: { key: SkillsLocaleKey; success: boolean; seq: number } | null
-  embeddedTab: SkillTab
   settingsTab: SkillTab
   workspace: string
   listQuery: string
@@ -66,7 +68,7 @@ type Actions = {
   busy(state: State, value: boolean): void
   announce(state: State, key: SkillsLocaleKey, success: boolean): void
   dismiss(state: State): void
-  setTab(state: State, embedded: boolean, tab: SkillTab): void
+  setTab(state: State, tab: SkillTab): void
   setWorkspace(state: State, workspace: string): void
   setListQuery(state: State, query: string): void
   setListFilter(state: State, filter: SkillFilter): void
@@ -79,7 +81,7 @@ type Actions = {
 
 /** Create registration-owned operation state and cross-tab view cache.
  *
- * @returns root store declaration shared by the page, marketplace tab, and overlay.
+ * @returns root store declaration shared by the page and overlay.
  */
 export function createSkillSettingsStore(): EngineStoreHandle<State, Actions> {
   return defineStore({
@@ -87,7 +89,6 @@ export function createSkillSettingsStore(): EngineStoreHandle<State, Actions> {
       busy: false,
       seq: 0,
       notice: null as { key: SkillsLocaleKey; success: boolean; seq: number } | null,
-      embeddedTab: 'discover' as SkillTab,
       settingsTab: 'global' as SkillTab,
       workspace: '',
       listQuery: '',
@@ -118,9 +119,8 @@ export function createSkillSettingsStore(): EngineStoreHandle<State, Actions> {
       dismiss(state) {
         state.notice = null
       },
-      setTab(state, embedded: boolean, tab: SkillTab) {
-        if (embedded) state.embeddedTab = tab
-        else state.settingsTab = tab
+      setTab(state, tab: SkillTab) {
+        state.settingsTab = tab
       },
       setWorkspace(state, workspace: string) {
         state.workspace = workspace

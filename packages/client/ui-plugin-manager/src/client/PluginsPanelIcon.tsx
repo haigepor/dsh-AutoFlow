@@ -1,7 +1,7 @@
 /** The sidebar's Plugins entry icon; the sidebar owns the button, label, and selected state around it. */
 
 import type { ReactNode } from 'react'
-import { IconPluginPinwheelOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconPuzzleOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 
@@ -11,5 +11,5 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
  * @returns the icon element.
  */
 export function PluginsPanelIcon({ size }: PropsRuntime<'sidebar.panellist'>): ReactNode {
-  return <IconPluginPinwheelOutlineRegular size={size} />
+  return <IconPuzzleOutlineMedium size={size} />
 }

@@ -1,23 +1,25 @@
-/* Session-header preset switcher shares the existing compact title-row treatment. */
+/* Session-header preset switcher shares the compact title-row treatment. */
 
 .label {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  max-width: 180px;
-  padding: 0 2px 0 0;
-  height: 22px;
-  border-radius: var(--dsw-radius-xs);
+  gap: 5px;
+  max-width: 188px;
+  padding: 0 7px 0 6px;
+  height: 26px;
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
   border: 0;
   cursor: pointer;
   font-family: inherit;
   font-size: 12px;
-  line-height: 22px;
-  color: var(--dsw-alias-label-tertiary);
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
 
 .text {
@@ -28,24 +30,59 @@
 
 .label:disabled {
   cursor: default;
+  color: var(--dsw-alias-label-dimmed);
 }
 
 .label[aria-expanded='true'] {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-interactive-bg-active);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l3);
+  color: var(--dsw-alias-label-primary);
+}
+
+.label[aria-expanded='true'] .icon {
+  color: var(--dsw-alias-label-primary);
+}
+
+.label[aria-expanded='true'] .chevron {
+  color: var(--dsw-alias-label-secondary);
+  transform: rotate(180deg);
 }
 
 @media (hover: hover) {
   .label:not(:disabled):hover {
     background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+
+  .label:not(:disabled):hover .icon {
+    color: var(--dsw-alias-label-primary);
+  }
+
+  .label[aria-expanded='true']:not(:disabled):hover {
+    background: var(--dsw-alias-interactive-bg-active);
   }
 }
 
 .icon {
   flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  transition: color 120ms ease;
+}
+
+.chevron {
+  flex: none;
+  color: var(--dsw-alias-label-caption);
+  transition: transform 140ms ease, color 120ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
 }
 
 @container (max-width: 540px) {
   .label {
-    max-width: 110px;
+    max-width: 116px;
   }
 }

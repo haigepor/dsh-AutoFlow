@@ -1,14 +1,14 @@
-/** Curated MCP server directory presets and Official MCP Registry client for the Marketplace MCP tab. */
+/** Curated MCP server directory presets and Official MCP Registry client for the MCP settings page. */
 import type { McpServerDraft } from '../types.ts'
 import type { McpLocaleKey } from './locales.ts'
 
-/** High-level category used to filter curated MCP servers in the Marketplace tab. */
+/** High-level category used to filter curated MCP servers in settings. */
 export type McpCatalogCategory = 'dev' | 'productivity' | 'design' | 'data'
 
 /** Authentication requirement presented as a concise card badge. */
 export type McpAuthMode = 'none' | 'oauth' | 'key'
 
-/** One curated MCP server entry displayed in the Marketplace MCP catalog. */
+/** One curated MCP server entry displayed in MCP discovery. */
 export interface McpCatalogEntry {
   /** Default server name written to MCP configuration when installed. */
   readonly id: string
@@ -26,8 +26,6 @@ export interface McpCatalogEntry {
   readonly authMode: McpAuthMode
   /** Locale key describing what tools this MCP server provides. */
   readonly descriptionKey: McpLocaleKey
-  /** True when the server needs no secret token or manual argument before first launch. */
-  readonly quickInstall: boolean
   /** Transport mode used by the preset. */
   readonly transport: 'stdio' | 'streamable-http'
   /** Command for stdio presets. */
@@ -51,7 +49,6 @@ export const MCP_MARKET_CATALOG: readonly McpCatalogEntry[] = [
     category: 'dev',
     authMode: 'key',
     descriptionKey: 'catalog.github',
-    quickInstall: false,
     transport: 'stdio',
     command: 'npx',
     args: ['-y', '@modelcontextprotocol/server-github'],
@@ -66,7 +63,6 @@ export const MCP_MARKET_CATALOG: readonly McpCatalogEntry[] = [
     category: 'dev',
     authMode: 'none',
     descriptionKey: 'catalog.playwright',
-    quickInstall: true,
     transport: 'stdio',
     command: 'npx',
     args: ['-y', '@playwright/mcp@latest'],
@@ -80,7 +76,6 @@ export const MCP_MARKET_CATALOG: readonly McpCatalogEntry[] = [
     category: 'dev',
     authMode: 'none',
     descriptionKey: 'catalog.context7',
-    quickInstall: true,
     transport: 'stdio',
     command: 'npx',
     args: ['-y', '@upstash/context7-mcp@latest'],
@@ -94,7 +89,6 @@ export const MCP_MARKET_CATALOG: readonly McpCatalogEntry[] = [
     category: 'design',
     authMode: 'oauth',
     descriptionKey: 'catalog.figma',
-    quickInstall: false,
     transport: 'streamable-http',
     url: 'https://mcp.figma.com/mcp',
   },
@@ -107,7 +101,6 @@ export const MCP_MARKET_CATALOG: readonly McpCatalogEntry[] = [
     category: 'productivity',
     authMode: 'oauth',
     descriptionKey: 'catalog.notion',
-    quickInstall: false,
     transport: 'streamable-http',
     url: 'https://mcp.notion.com/mcp',
   },
@@ -120,7 +113,6 @@ export const MCP_MARKET_CATALOG: readonly McpCatalogEntry[] = [
     category: 'productivity',
     authMode: 'oauth',
     descriptionKey: 'catalog.linear',
-    quickInstall: false,
     transport: 'streamable-http',
     url: 'https://mcp.linear.app/mcp',
   },
@@ -133,7 +125,6 @@ export const MCP_MARKET_CATALOG: readonly McpCatalogEntry[] = [
     category: 'dev',
     authMode: 'oauth',
     descriptionKey: 'catalog.sentry',
-    quickInstall: false,
     transport: 'streamable-http',
     url: 'https://mcp.sentry.dev/mcp',
   },
@@ -146,7 +137,6 @@ export const MCP_MARKET_CATALOG: readonly McpCatalogEntry[] = [
     category: 'dev',
     authMode: 'key',
     descriptionKey: 'catalog.stripe',
-    quickInstall: false,
     transport: 'stdio',
     command: 'npx',
     args: ['-y', '@stripe/mcp'],
@@ -161,7 +151,6 @@ export const MCP_MARKET_CATALOG: readonly McpCatalogEntry[] = [
     category: 'data',
     authMode: 'key',
     descriptionKey: 'catalog.supabase',
-    quickInstall: false,
     transport: 'stdio',
     command: 'npx',
     args: ['-y', '@supabase/mcp-server-supabase@latest'],
@@ -176,7 +165,6 @@ export const MCP_MARKET_CATALOG: readonly McpCatalogEntry[] = [
     category: 'data',
     authMode: 'key',
     descriptionKey: 'catalog.postgres',
-    quickInstall: false,
     transport: 'stdio',
     command: 'npx',
     args: ['-y', '@modelcontextprotocol/server-postgres', 'postgresql://localhost/mydb'],
@@ -190,7 +178,6 @@ export const MCP_MARKET_CATALOG: readonly McpCatalogEntry[] = [
     category: 'productivity',
     authMode: 'key',
     descriptionKey: 'catalog.braveSearch',
-    quickInstall: false,
     transport: 'stdio',
     command: 'npx',
     args: ['-y', '@modelcontextprotocol/server-brave-search'],
@@ -205,7 +192,6 @@ export const MCP_MARKET_CATALOG: readonly McpCatalogEntry[] = [
     category: 'data',
     authMode: 'none',
     descriptionKey: 'catalog.memory',
-    quickInstall: true,
     transport: 'stdio',
     command: 'npx',
     args: ['-y', '@modelcontextprotocol/server-memory'],
@@ -219,7 +205,6 @@ export const MCP_MARKET_CATALOG: readonly McpCatalogEntry[] = [
     category: 'productivity',
     authMode: 'none',
     descriptionKey: 'catalog.sequentialThinking',
-    quickInstall: true,
     transport: 'stdio',
     command: 'npx',
     args: ['-y', '@modelcontextprotocol/server-sequential-thinking'],
@@ -233,7 +218,6 @@ export const MCP_MARKET_CATALOG: readonly McpCatalogEntry[] = [
     category: 'dev',
     authMode: 'none',
     descriptionKey: 'catalog.filesystem',
-    quickInstall: false,
     transport: 'stdio',
     command: 'npx',
     args: ['-y', '@modelcontextprotocol/server-filesystem', '.'],
@@ -255,7 +239,7 @@ export function catalogEndpointPreview(entry: McpCatalogEntry): string {
  * Build a complete {@link McpServerDraft} from a curated catalog entry and host defaults.
  * @param entry - curated catalog entry selected by the user.
  * @param defaults - host-provided default timeout and reconnect values.
- * @returns a draft ready for direct creation or pre-filled editing.
+ * @returns a draft ready for review in the editor.
  */
 export function buildCatalogDraft(entry: McpCatalogEntry, defaults: McpServerDraft): McpServerDraft {
   const env: Record<string, string | null> = {}

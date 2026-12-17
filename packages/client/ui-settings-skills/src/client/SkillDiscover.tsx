@@ -2,9 +2,15 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import {
   Button,
+  IconBranchOutlineRegular,
+  IconChevronRightOutlineRegular,
   IconCloseOutlineRegular,
+  IconDownloadOutlineRegular,
   IconFolderOpenOutlineRegular,
   IconGlobeOutlineRegular,
+  IconLinkOutlineRegular,
+  IconPlusOutlineRegular,
+  IconSearchOutlineRegular,
   IconSkillOutlineRegular,
   Input,
   Pill,
@@ -50,7 +56,7 @@ function summarizeRemoteSkill(description: string, source: string): string {
 
 /** Discover remote skills through distinct market and repository views with cross-tab result caching.
  * @param props - registered workspaces, writable roots, persistent store and native discovery operations.
- * @returns one scoped installation surface with flat plugin-style result rows and repository subscriptions.
+ * @returns one scoped installation surface with responsive skill cards and repository subscriptions.
  */
 export function SkillDiscover(
   props: SkillSurfaceProps & {
@@ -72,6 +78,7 @@ export function SkillDiscover(
   const target = props.directories.find(root => root.id === destination) ?? props.directories[0]
   const marketItems = marketCache[activeMarketKey]
   const repoItems = activeRepoKey ? repoCache[activeRepoKey] : undefined
+  const commit = repoItems?.[0]?.commit
   const marketCacheRef = useRef(marketCache)
   marketCacheRef.current = marketCache
   const repoCacheRef = useRef(repoCache)
@@ -138,7 +145,7 @@ export function SkillDiscover(
   }, [actions, directories])
   const changeCatalog = useCallback((value: string) => {
     if (value === 'skills.sh' || value === 'clawhub') {
-      actions.patchDiscover({ catalog: value, activeTopic: value === 'skills.sh' ? 'popular' : null })
+      actions.patchDiscover({ catalog: value, activeTopic: value === 'skills.sh' && !query.trim() ? 'popular' : null })
       runMarketSearch(value, query.trim() || (value === 'skills.sh' ? 'skill' : ''), false)
     }
   }, [actions, query, runMarketSearch])
@@ -153,15 +160,25 @@ export function SkillDiscover(
     actions.patchDiscover({ query: event.target.value })
   }, [actions])
   const changeRepository = useCallback((event: ChangeEvent<HTMLInputElement>) => {
-    actions.patchDiscover({ repository: event.target.value })
+    actions.patchDiscover({ repository: event.target.value, activeRepoKey: '' })
   }, [actions])
   const changeRef = useCallback((event: ChangeEvent<HTMLInputElement>) => {
-    actions.patchDiscover({ ref: event.target.value })
+    actions.patchDiscover({ ref: event.target.value, activeRepoKey: '' })
   }, [actions])
   const subscribedRows = useMemo(() => subscriptions.value?.map(item => ({
     item,
     remove: () => { void subscribe(item.repository, item.ref, true) },
   })), [subscriptions.value, subscribe])
+  const handleSubscribe = useCallback(() => {
+    void subscribe(repository, ref, false)
+  }, [ref, repository, subscribe])
+  const { install, installMarketplace, workspace } = props
+  const handleInstallMarket = useCallback((item: MarketplaceSkill) => {
+    if (target) void installMarketplace(item, target.id, false, workspace)
+  }, [installMarketplace, target, workspace])
+  const handleInstallRepo = useCallback((item: NonNullable<typeof repoItems>[number]) => {
+    if (target) void install(item, target.id, false, workspace)
+  }, [install, target, workspace])
 
   return (
     <div className={css.discover} data-skill-discover>
@@ -170,16 +187,17 @@ export function SkillDiscover(
           value={view}
           onChange={changeView}
           label={t('discoverSources')}
+          className={css.sourceTabs}
           variant="underline"
           items={[
-            { value: 'market', label: t('publicMarket'), id: `${id}-market`, panelId: `${id}-panel` },
-            { value: 'repository', label: t('githubRepositories'), id: `${id}-repository`, panelId: `${id}-panel` },
+            { value: 'market', label: <span className={css.sourceLabel}><IconGlobeOutlineRegular size={15} aria-hidden="true" />{t('publicMarket')}</span>, id: `${id}-market`, panelId: `${id}-panel` },
+            { value: 'repository', label: <span className={css.sourceLabel}><IconBranchOutlineRegular size={15} aria-hidden="true" />{t('githubRepositories')}</span>, id: `${id}-repository`, panelId: `${id}-panel` },
           ]}
         />
         <div className={css.installTargetInline}>
           <SkillChoice
             label={t('workspace')}
-            showLabel
+            pathKind="workspace"
             value={props.workspace}
             items={[{ id: '', label: t('global') }, ...props.workspaces.map(path => ({ id: path, label: path }))]}
             onChange={props.onWorkspaceChange}
@@ -187,7 +205,7 @@ export function SkillDiscover(
           />
           <SkillChoice
             label={t('destination')}
-            showLabel
+            pathKind="directory"
             value={target?.id ?? ''}
             items={props.directories.map(root => ({ id: root.id, label: root.path }))}
             onChange={changeTarget}
@@ -219,6 +237,7 @@ export function SkillDiscover(
                 onChange={changeCatalog}
               />
               <Input
+                icon={<IconSearchOutlineRegular size={16} />}
                 value={query}
                 disabled={searching}
                 aria-label={t('catalogQuery')}
@@ -239,6 +258,7 @@ export function SkillDiscover(
                 {topics.map(topic => (
                   <Pill
                     key={topic.id}
+                    className={css.topic}
                     active={activeTopic === topic.id}
                     aria-pressed={activeTopic === topic.id}
                     disabled={searching}
@@ -270,17 +290,15 @@ export function SkillDiscover(
                 </div>
                 <ul className={css.skillList} aria-busy={searching || undefined}>
                   {marketItems.map(item => (
-                    <InstallRow
+                    <InstallCard
                       key={`${item.catalog}:${item.owner}/${item.slug}`}
+                      item={item}
                       name={item.name}
-                      description={item.description}
-                      source={item.repository || `${item.owner}/${item.slug}`}
-                      {...item.installs === undefined ? {} : { metaTag: t('installCount', { count: formatInstalls(item.installs) }) }}
+                      summary={summarizeRemoteSkill(item.description, item.repository || `${item.owner}/${item.slug}`)}
+                      {...item.installs === undefined ? {} : { installs: t('installCount', { count: formatInstalls(item.installs) }) }}
                       disabled={busy || !target}
                       t={t}
-                      onInstall={() => {
-                        if (target) void props.installMarketplace(item, target.id, false, props.workspace)
-                      }}
+                      onInstall={handleInstallMarket}
                     />
                   ))}
                 </ul>
@@ -301,6 +319,7 @@ export function SkillDiscover(
                   {t('repository')}
                   <Input
                     required
+                    icon={<IconLinkOutlineRegular size={16} aria-hidden="true" />}
                     value={repository}
                     disabled={browsing}
                     placeholder={t('repositoryPlaceholder')}
@@ -311,6 +330,7 @@ export function SkillDiscover(
                   {t('ref')}
                   <Input
                     required
+                    icon={<IconBranchOutlineRegular size={16} aria-hidden="true" />}
                     value={ref}
                     disabled={browsing}
                     onChange={changeRef}
@@ -329,9 +349,7 @@ export function SkillDiscover(
                     variant="outline"
                     size="sm"
                     disabled={busy || browsing || !repository.trim() || !ref.trim()}
-                    onClick={() => {
-                      void props.subscribe(repository, ref, false)
-                    }}
+                    onClick={handleSubscribe}
                   >
                     {t('subscribe')}
                   </Button>
@@ -339,39 +357,41 @@ export function SkillDiscover(
               </form>
               {browsing && repoItems === undefined ? (
                 <SkillSkeleton label={t('loading')} />
-              ) : !repoItems?.length ? (
+              ) : repoItems === undefined ? null : !repoItems.length ? (
                 <div className={css.discoverEmpty}>
-                  <IconFolderOpenOutlineRegular size={28} />
-                  <h3>{t(repoItems === undefined ? 'repositoryEmptyTitle' : 'repositoryNone')}</h3>
-                  <p>{t(repoItems === undefined ? 'repositoryEmpty' : 'marketNoMatches')}</p>
+                  <p>{t('repositoryNone')}</p>
                 </div>
               ) : (
                 <>
                   <div className={css.resultsHeader}>
                     <h3>{t('repositorySkills')}</h3>
                     <span>{t('resultCount', { count: repoItems.length })}</span>
+                    {commit && (
+                      <span className={css.commit} title={commit}>
+                        <IconBranchOutlineRegular size={14} aria-hidden="true" />
+                        {commit.slice(0, 12)}
+                      </span>
+                    )}
                   </div>
                   <ul className={css.skillList} aria-busy={browsing || undefined}>
                     {repoItems.map(item => (
-                      <InstallRow
+                      <InstallCard
                         key={item.path}
+                        item={item}
                         name={item.name}
-                        description={item.description}
-                        source={item.repository}
-                        version={item.commit.slice(0, 12)}
+                        summary={item.description}
+                        path={item.path || '/'}
                         disabled={busy || !target}
                         t={t}
-                        onInstall={() => {
-                          if (target) void props.install(item, target.id, false, props.workspace)
-                        }}
+                        onInstall={handleInstallRepo}
                       />
                     ))}
                   </ul>
                 </>
               )}
             </section>
-            <aside className={css.subscriptionPanel} aria-label={t('subscriptions')}>
-              <header className={css.groupHeader}>
+            <section className={css.repositorySection}>
+              <header className={css.resultsHeader}>
                 <h3>{t('recommendedRepos')}</h3>
               </header>
               <ul className={css.recommendedRepoList}>
@@ -380,19 +400,24 @@ export function SkillDiscover(
                     <button
                       type="button"
                       className={css.recommendedRepoBtn}
+                      aria-current={activeRepoKey === repoCacheKey(item.repo, item.ref) || undefined}
                       disabled={browsing}
                       onClick={() => {
                         actions.patchDiscover({ repository: item.repo, ref: item.ref })
                         void browse(item.repo, item.ref, false)
                       }}
                     >
+                      <span className={css.repoIcon} aria-hidden="true"><IconFolderOpenOutlineRegular size={19} /></span>
                       <span className={css.recommendedRepoName}>{item.repo}</span>
+                      <IconChevronRightOutlineRegular size={15} aria-hidden="true" />
                       <span className={css.recommendedRepoDesc}>{t(item.descKey)}</span>
                     </button>
                   </li>
                 ))}
               </ul>
-              <header className={css.groupHeader}>
+            </section>
+            <section className={css.repositorySection}>
+              <header className={css.resultsHeader}>
                 <h3>{t('subscriptions')}</h3>
                 <span className={css.sourceCount}>{subscriptions.value?.length ?? 0}</span>
               </header>
@@ -404,7 +429,10 @@ export function SkillDiscover(
                   </Button>
                 </p>
               ) : !subscriptions.value?.length ? (
-                <p className={css.groupEmpty}>{t('noSubscriptions')}</p>
+                <p className={css.subscriptionEmpty}>
+                  <IconBranchOutlineRegular size={16} aria-hidden="true" />
+                  {t('noSubscriptions')}
+                </p>
               ) : (
                 <ul className={css.subscriptionList}>
                   {subscribedRows?.map(({ item, remove }) => (
@@ -412,6 +440,7 @@ export function SkillDiscover(
                       <button
                         type="button"
                         className={css.subscriptionMain}
+                        aria-current={activeRepoKey === repoCacheKey(item.repository, item.ref) || undefined}
                         disabled={browsing}
                         onClick={() => {
                           actions.patchDiscover({ repository: item.repository, ref: item.ref })
@@ -434,7 +463,7 @@ export function SkillDiscover(
                   ))}
                 </ul>
               )}
-            </aside>
+            </section>
           </div>
         )}
       </div>
@@ -442,42 +471,54 @@ export function SkillDiscover(
   )
 }
 
-function InstallRow({
+function InstallCard<T>({
+  item,
   name,
-  description,
-  source,
-  version,
-  metaTag,
+  summary,
+  path,
+  installs,
   disabled,
   onInstall,
   t,
 }: {
+  item: T
   name: string
-  description: string
-  source: string
-  version?: string
-  metaTag?: string
+  summary: string
+  path?: string
+  installs?: string
   disabled: boolean
-  onInstall: () => void
+  onInstall: (item: T) => void
   t: SkillSurfaceProps['t']
 }) {
-  const badge = metaTag ?? version
-  const summary = summarizeRemoteSkill(description, source)
+  const labelId = useId()
+  const handleInstall = useCallback(() => { onInstall(item) }, [item, onInstall])
   return (
     <li className={css.skillRow}>
       <div className={css.skillRowHead}>
         <span className={css.skillRowIcon} aria-hidden="true">
           <IconSkillOutlineRegular size={20} />
         </span>
-        <div className={css.skillRowMain}>
-          <div className={css.skillTitleRow}>
-            <h3 className={css.skillName}>{name}</h3>
-            {badge ? <span className={css.skillMetaInline}>{badge}</span> : null}
-          </div>
+        <div className={css.skillRowMain} id={labelId}>
+          <h3 className={css.skillName} title={name}>{name}</h3>
           <span className={css.skillRowDesc} title={summary}>{summary}</span>
+          {path || installs ? (
+            <span className={css.skillMetaInline}>
+              {path
+                ? <IconFolderOpenOutlineRegular size={13} aria-hidden="true" />
+                : <IconDownloadOutlineRegular size={13} aria-hidden="true" />}
+              <span>{path ?? installs}</span>
+            </span>
+          ) : null}
         </div>
         <div className={css.skillRowEnd}>
-          <Button variant="outline" size="sm" disabled={disabled} onClick={onInstall}>
+          <Button
+            variant="outline"
+            size="sm"
+            icon={<IconPlusOutlineRegular size={14} aria-hidden="true" />}
+            aria-describedby={labelId}
+            disabled={disabled}
+            onClick={handleInstall}
+          >
             {t('install')}
           </Button>
         </div>

@@ -252,7 +252,7 @@ describe('web e2e: plugin manager', () => {
     }
   })
 
-  it('uses icon actions before shrinking tabs and wraps only when both still cannot fit', async () => {
+  it('keeps plugin controls accessible without tabs when discovery is enabled', async () => {
     const compactScaffold = await launchWebScaffold({
       profile: { packages: [], bundles: ['@deepseek-ai/dsh-experimental-plugin-market-bundle'] },
     })
@@ -265,46 +265,44 @@ describe('web e2e: plugin manager', () => {
       const bar = panel.locator('[data-plugin-bar]')
       const body = panel.locator('[data-plugin-body]')
       const refresh = bar.getByRole('button', { name: 'Refresh', exact: true })
-      const add = bar.getByRole('button', { name: 'Add plugin', exact: true })
+      const controls = panel.locator('[data-plugin-controls]')
+      const add = controls.getByRole('button', { name: 'Add plugin', exact: true })
       await panel.locator('[data-plugin-package]').first().waitFor()
-      await bar.getByRole('tablist').waitFor()
+      expect(await panel.getByRole('tablist').count()).toBe(0)
       await add.focus()
-      for (const [width, icons, narrowTabs, wraps] of [
-        [1280, false, false, false], [544, true, false, false],
-        [390, true, true, false], [320, true, true, true], [244, true, true, true],
-      ] as const) {
+      for (const width of [1280, 544, 390, 320, 244]) {
         await probe.setViewportSize({ width, height: 480 })
         await body.evaluate((element) => { element.scrollTop = 180 })
         await probe.waitForFunction(() => document.querySelector('[data-plugin-bar]')?.hasAttribute('data-compact'))
-        await expect.poll(() => bar.evaluate((element) => {
-          const tablist = element.querySelector('[role="tablist"]')!
-          const toolbar = element.querySelector('[data-plugin-toolbar]')!
-          const action = toolbar.querySelector('button')!
-          const tabRect = tablist.getBoundingClientRect(), actions = toolbar.getBoundingClientRect()
-          const actionRect = action.getBoundingClientRect()
-          const wrapped = actions.top >= tabRect.bottom
+        await expect.poll(() => controls.evaluate((element) => {
+          const strip = element.getBoundingClientRect()
+          const search = element.querySelector('input')!.getBoundingClientRect()
+          const group = element.querySelector('[role="group"]')!
+          const action = group.getBoundingClientRect()
           return {
-            icons: getComputedStyle(action.lastElementChild!).display === 'none',
-            narrowTabs: tabRect.width < 240,
-            wraps: wrapped,
-            centered: wrapped || Math.abs(tabRect.top + tabRect.height / 2 - actionRect.top - actionRect.height / 2) < 1,
+            contained: element.scrollWidth <= element.clientWidth + 1,
+            separate: search.right <= action.left || search.bottom <= action.top,
+            compact: (getComputedStyle(group.querySelector('button')!.lastElementChild!).display === 'none') === (strip.width < 470),
           }
-        }), { message: `compact toolbar at ${width}px` }).toEqual({ icons, narrowTabs, wraps, centered: true })
+        }), { message: `plugin controls at ${width}px` }).toEqual({ contained: true, separate: true, compact: true })
         expect(await add.evaluate(element => element === document.activeElement)).toBe(true)
-        // The collapsed bar hides the title visually but keeps the page's heading for assistive technology.
         expect(await bar.getByRole('heading', { name: 'Plugins', level: 1, exact: true }).count()).toBe(1)
       }
-      // A short list keeps its range even when the available travel cannot fully compact the tabs.
+      // A short list keeps its range even when the available travel cannot fully compact the header.
       await probe.setViewportSize({ width: 1280, height: 480 })
       await body.evaluate((element) => { element.scrollTop = 0 })
       await expect.poll(() => bar.evaluate(element => element.hasAttribute('data-compact'))).toBe(false)
       const range = await body.evaluate(element => element.scrollHeight - element.clientHeight)
-      await probe.setViewportSize({ width: 1280, height: 480 + range - 30 })
-      await expect.poll(() => body.evaluate(element => element.scrollHeight - element.clientHeight)).toBe(30)
+      const shortRange = await bar.evaluate(element => Math.floor(Number.parseFloat(
+        getComputedStyle(element).getPropertyValue('--plugin-header-travel'),
+      ) / 2))
+      expect(shortRange).toBeGreaterThan(0)
+      await probe.setViewportSize({ width: 1280, height: 480 + range - shortRange })
+      await expect.poll(() => body.evaluate(element => element.scrollHeight - element.clientHeight)).toBe(shortRange)
       await probe.mouse.move(800, 400)
       await probe.mouse.wheel(0, 200)
-      await expect.poll(() => body.evaluate(element => element.scrollTop)).toBe(30)
-      expect(await body.evaluate(element => element.scrollHeight - element.clientHeight)).toBe(30)
+      await expect.poll(() => body.evaluate(element => element.scrollTop)).toBe(shortRange)
+      expect(await body.evaluate(element => element.scrollHeight - element.clientHeight)).toBe(shortRange)
       expect(await bar.evaluate(element => element.hasAttribute('data-compact'))).toBe(false)
       await probe.setViewportSize({ width: 390, height: 480 })
       // Locator hover scrolls its target into view, and scrolling this list moves the header controls away from
@@ -321,12 +319,13 @@ describe('web e2e: plugin manager', () => {
         if (bounds === null) throw new Error('Header control is not visible')
         await probe.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
       }
+      await body.evaluate((element) => { element.scrollTop = 0 })
       await pointAt(refresh)
       await probe.getByRole('tooltip', { name: 'Refresh', exact: true }).waitFor()
       await pointAt(add)
       await probe.getByRole('tooltip', { name: 'Add plugin', exact: true }).waitFor()
-      await bar.getByRole('button', { name: 'Choose how to add a plugin', exact: true }).click()
-      await probe.getByRole('menu').waitFor()
+      await controls.getByRole('button', { name: 'Choose how to add a plugin', exact: true }).click()
+      await probe.getByRole('menuitem', { name: 'Discover', exact: true }).waitFor()
       await probe.keyboard.press('Escape')
       await probe.getByRole('menu').waitFor({ state: 'hidden' })
       await add.click()

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Index de plugins personnalisés",
-    "description": "Ajoute à « Plugins » un onglet « Découvrez » où vous parcourez et installez des plugins provenant des index de plugins que vous ajoutez.",
+    "description": "Dans le menu « Ajouter un plugin », choisissez « Découvrez » pour parcourir vos index et installer des plugins.",
     "detail": "docs/DETAIL.md"
   }
 }

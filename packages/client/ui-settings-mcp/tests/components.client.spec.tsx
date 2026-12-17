@@ -41,12 +41,35 @@ it('renders the MCP list, opens details, and invokes enablement and server resta
   await expect(container).toMatchFileSnapshot('./fixtures/mcp-list.expected.html')
   fireEvent.click(screen.getByRole('switch', { name: 'Enable demo' }))
   expect(operations.setEnabled).toHaveBeenCalledWith(server.id, false)
-  fireEvent.click(screen.getAllByRole('button', { name: 'Configure demo' })[0]!)
+  fireEvent.click(screen.getByRole('button', { name: 'Configure demo' }))
   expect(screen.getByDisplayValue('https://example.test/mcp')).toBeTruthy()
   expect(screen.getByPlaceholderText('Saved; enter a value to replace')).toBeTruthy()
   await expect(container).toMatchFileSnapshot('./fixtures/mcp-detail.expected.html')
   fireEvent.click(screen.getByRole('button', { name: 'Restart server' }))
   expect(operations.restartServer).toHaveBeenCalledWith(server.id)
+})
+
+it('filters my servers and opens a discovery preset for review without creating a server', () => {
+  const { props, operations } = fixture([server])
+  render(<McpSettings {...props} />)
+  expect(screen.queryByRole('button', { name: en.restartApp })).toBeNull()
+  fireEvent.change(screen.getByPlaceholderText(en.catalogSearchPlaceholder), { target: { value: 'other' } })
+  expect(screen.getByText(en.noMatches)).toBeTruthy()
+  fireEvent.click(screen.getByRole('tab', { name: en.discover }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add Playwright' }))
+  expect(screen.getByDisplayValue('playwright')).toBeTruthy()
+  expect(operations.create).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: en.back }))
+  fireEvent.click(screen.getByRole('tab', { name: en.installedTitle }))
+  expect(screen.getByDisplayValue('other')).toBeTruthy()
+})
+
+it('offers the application restart only for pending changes', () => {
+  const { props, store } = fixture()
+  store.actions.requireRestart()
+  render(<McpSettings {...props} />)
+  fireEvent.click(screen.getByRole('button', { name: en.restartApp }))
+  expect(store.getSnapshot().restartConfirm).toBe(true)
 })
 
 it('adds a local server through the existing page and keeps a failed save draft visible', async () => {

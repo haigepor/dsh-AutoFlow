@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Konnektoren",
-    "description": "Fügt den Plugins einen Tab „Konnektoren“ hinzu, um die offiziellen Konnektoren anzuzeigen, zu installieren und zu öffnen.",
+    "description": "Offizielle Konnektoren anzeigen, installieren und öffnen und eigene MCP-Server verwalten.",
     "detail": "docs/DETAIL.md"
   }
 }

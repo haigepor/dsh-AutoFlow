@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Connecteurs",
-    "description": "Ajoute aux Plugins un onglet Connecteurs pour afficher, installer et ouvrir les connecteurs officiels.",
+    "description": "Parcourez, installez et ouvrez les connecteurs officiels et gérez vos serveurs MCP.",
     "detail": "docs/DETAIL.md"
   }
 }

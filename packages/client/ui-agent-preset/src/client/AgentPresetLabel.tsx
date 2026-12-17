@@ -7,13 +7,14 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { IconAgentPresetOutlineRegular, IconChevronDownOutlineRegular, Menu, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconAgentPresetOutlineRegular, IconChevronDownOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 // Type-only: pulls the ui-conversation SlotMap merge (the header actions).
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
 import { presetMenuItems, type AgentPresetSeatInjected } from './AgentPresetSeat.tsx'
 import { showsPresetInCatalog } from './settings-store.ts'
 import { presetDisplayText } from './locales.ts'
+import { PresetMenu } from './PresetMenu.tsx'
 import css from './AgentPresetLabel.module.css'
 import pickerCss from './AgentPresetSeat.module.css'
 
@@ -64,7 +65,7 @@ export function AgentPresetLabel({
   const text = option === undefined ? undefined : presetDisplayText(option, t)
   return (
     <>
-      <Menu open={open} onClose={close} selectedId={preset} align="start" portal
+      <PresetMenu t={t} open={open} onClose={close} selectedId={preset}
         className={pickerCss.menuAnchor}
         items={presetMenuItems(options, t)}
         onSelect={choose}
@@ -73,7 +74,7 @@ export function AgentPresetLabel({
           onClick={() => { setOpen(value => !value) }}>
           <IconAgentPresetOutlineRegular size={14} className={css.icon} />
           <span className={css.text}>{state.busy ? t('switching') : text?.name ?? preset}</span>
-          <IconChevronDownOutlineRegular size={12} className={css.icon} />
+          <IconChevronDownOutlineRegular size={12} className={css.chevron} />
         </button>} />
       {state.error !== null && typeof state.error === 'object' && <Toast
         text={t('switchRefused', { name: presetDisplayText(state.error.preset, t).name, reason: state.error.reason })}

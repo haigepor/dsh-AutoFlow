@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Índices de plug-ins personalizados",
-    "description": "Adiciona a guia “Descubra” a “Plug-ins”, onde você navega e instala plug-ins dos índices de plug-ins que adiciona.",
+    "description": "Use “Descubra” no menu “Adicionar plug-in” para explorar e instalar plug-ins dos seus índices.",
     "detail": "docs/DETAIL.md"
   }
 }

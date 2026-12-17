@@ -259,6 +259,7 @@ describe('web e2e: agent-preset selection', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-agent-preset-hero'))
     expect(await livePreset(scaffold)).toBeUndefined()
     await page.getByRole('button', { name: 'Standard mode', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'More modes', exact: true }).click()
     await page.getByRole('menuitem', { name: /^Minimal mode/ }).click()
     await page.getByRole('button', { name: 'Minimal mode', exact: true }).waitFor()
     await openSettings(page, 'en')
@@ -320,6 +321,8 @@ describe('web e2e: agent-preset selection', () => {
     const menu = page.getByRole('menu')
     await menu.waitFor({ timeout: 10_000 })
 
+    expect(await menu.getByRole('menuitem', { name: /^Minimal mode|^Creator mode|^Chat mode/ }).count()).toBe(0)
+    await page.getByRole('menuitem', { name: 'More modes', exact: true }).click()
     const snapshot = await captureStableAria(page, '[role="menu"]', scaffold.workspaceCwd)
 
     await compareOrRefreshGolden(MENU_EXPECTED, snapshot, MODE)
@@ -333,6 +336,7 @@ describe('web e2e: agent-preset selection', () => {
   it('applies the staged pick to the blank session, and the host honors it', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-agent-preset-stage'))
     await page.getByRole('button', { name: 'Standard mode' }).click()
+    await page.getByRole('menuitem', { name: 'More modes', exact: true }).click()
     await page.getByRole('menuitem', { name: /Minimal mode/ }).click()
 
     // The chip stages; the blank session the workspace connect produced is
@@ -345,6 +349,7 @@ describe('web e2e: agent-preset selection', () => {
   it('omits eagerly failed presets from selection and retains their diagnostics', async () => {
     await page.getByRole('button', { name: 'Minimal mode' }).click()
     await page.getByRole('menu').waitFor()
+    await page.getByRole('menuitem', { name: 'More modes', exact: true }).click()
     expect(await page.getByRole('menuitem', { name: /Refusing mode/ }).count()).toBe(0)
     await page.keyboard.press('Escape')
     expect((await scaffold.ctx.agentPresets.resolve(REFUSING_ID)).broken).toContain('this row refuses to start')
@@ -410,6 +415,7 @@ describe('web e2e: agent-preset selection', () => {
     await expect.poll(() => livePreset(scaffold), { timeout: 15_000 }).toBe('minimal')
     await page.getByRole('button', { name: 'Minimal mode', exact: true }).click()
     await page.getByRole('menu').waitFor()
+    await page.getByRole('menuitem', { name: 'More modes', exact: true }).click()
     expect(await page.getByRole('menuitem', { name: /^PTC mode|^Minimal mode/ }).count()).toBe(0)
     expect(await page.getByRole('menuitem', { name: /^Standard mode|^Creator mode/ }).count()).toBe(2)
     await page.keyboard.press('Escape')
@@ -575,6 +581,7 @@ it('offers a started Session that records no preset its choice in the composer u
     // The menu opens where the notice was.
     await page.getByRole('menu').waitFor({ timeout: 15_000 })
     expect(await notice.count()).toBe(0)
+    await page.getByRole('menuitem', { name: 'More modes', exact: true }).click()
     await page.getByRole('menuitem', { name: /^Minimal mode/ }).click()
     await chip('Minimal mode').waitFor({ timeout: 15_000 })
     // A pick from the chip dismisses the notice for good.

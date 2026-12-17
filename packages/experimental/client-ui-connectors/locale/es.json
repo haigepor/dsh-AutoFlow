@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Conectores",
-    "description": "Agrega a Complementos una pestaña Conectores para ver, instalar y abrir los conectores oficiales.",
+    "description": "Consulta, instala y abre conectores oficiales y gestiona servidores MCP personalizados.",
     "detail": "docs/DETAIL.md"
   }
 }

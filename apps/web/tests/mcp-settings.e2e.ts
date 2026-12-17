@@ -4,7 +4,7 @@ import { existsSync, watch } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { chromium, type Browser, type Page } from 'playwright'
+import { chromium, type Browser, type Locator, type Page } from 'playwright'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { launchWebScaffold, watchConsole, captureStableAria, compareOrRefreshGolden, webSnapshotMode, type WebScaffold } from './scaffold.ts'
 import { startHttpMcpFixture, type HttpMcpFixture } from '../../../packages/mcp/mcp-client/tests/http-fixture.ts'
@@ -58,15 +58,39 @@ async function capture(name: string): Promise<void> {
   await page.screenshot({ path: join(screenshotDirectory, `${name}.png`), animations: 'disabled' })
 }
 
+function columnCount(items: Locator): Promise<number> {
+  return items.evaluateAll(nodes => new Set(nodes.map(node => node.getBoundingClientRect().left)).size)
+}
+
 it('adds, edits, reconnects and disables a server from MCP settings', async () => {
   const section = page.locator('[data-mcp-settings]')
-  expect(await page.getByRole('button', { name: '打开配置文件', exact: true }).count()).toBe(0)
+  expect(await section.getByRole('button', { name: '打开配置文件', exact: true }).count()).toBe(0)
+  expect(await page.getByRole('navigation', { name: '设置' }).getByRole('button', { name: '打开配置文件' }).count()).toBe(1)
   await section.getByRole('button', { name: '了解 MCP 配置生效方式', exact: true }).click()
   await page.getByRole('dialog', { name: '连接外部工具和数据源', exact: true }).waitFor()
-  expect(await page.getByRole('dialog').textContent()).toContain('添加、编辑或启停服务后')
+  expect(await page.getByRole('dialog', { name: '连接外部工具和数据源', exact: true }).textContent()).toContain('添加、编辑或启停服务后')
   await capture('mcp-help-light')
   await page.keyboard.press('Escape')
-  await section.getByRole('button', { name: '添加 MCP', exact: true }).first().click()
+  await section.getByRole('tab', { name: '发现', exact: true }).click()
+  const catalog = section.locator('[data-mcp-catalog-card]')
+  expect(await columnCount(catalog)).toBe(2)
+  const cardWidth = await catalog.first().evaluate(card => card.clientWidth)
+  const search = section.getByRole('textbox')
+  await search.fill('playwright')
+  expect(await catalog.count()).toBe(1)
+  expect(await catalog.first().evaluate(card => card.clientWidth)).toBe(cardWidth)
+  await search.fill('')
+  await capture('mcp-discovery')
+  await page.setViewportSize({ width: 480, height: 900 })
+  expect(await columnCount(catalog)).toBe(1)
+  expect(await section.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+  await capture('mcp-discovery-narrow')
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await section.getByRole('button', { name: '添加 Playwright', exact: true }).getByText('Playwright', { exact: true }).click()
+  expect(await section.getByRole('textbox', { name: /^服务器名称/ }).inputValue()).toBe('playwright')
+  await section.getByRole('button', { name: '返回列表', exact: true }).click()
+  await section.getByRole('tab', { name: '我的服务', exact: true }).click()
+  await section.getByRole('button', { name: '添加服务', exact: true }).click()
   await section.getByRole('textbox', { name: /^服务器名称/ }).fill('web_demo')
   await section.getByRole('button', { name: '连接方式', exact: true }).click()
   await page.getByRole('menu').waitFor()
@@ -78,7 +102,7 @@ it('adds, edits, reconnects and disables a server from MCP settings', async () =
   await section.getByLabel('值', { exact: true }).fill('Bearer fixture-token')
   await section.getByRole('button', { name: '保存并应用', exact: true }).click()
   await section.getByText('已连接', { exact: true }).waitFor()
-  await section.locator('img').evaluate(async (image) => { await (image as HTMLImageElement).decode() })
+  await section.locator('[aria-hidden="true"] svg').first().waitFor()
   await expect.poll(() => server.authorization.includes('Bearer fixture-token')).toBe(true)
   await section.getByRole('button', { name: '导入 JSON 配置', exact: true }).click()
   const jsonDialog = page.getByRole('dialog', { name: 'MCP JSON 配置', exact: true })
@@ -92,7 +116,7 @@ it('adds, edits, reconnects and disables a server from MCP settings', async () =
   configuration.mcpServers.json_added = { url: server.url, disabled: true }
   await jsonSource.fill(JSON.stringify(configuration, null, 2))
   await jsonDialog.getByRole('button', { name: '保存并应用', exact: true }).click()
-  await section.getByRole('button', { name: '配置 json_added', exact: true }).first().waitFor()
+  await section.getByRole('button', { name: '配置 json_added', exact: true }).waitFor()
   await expect.poll(() => server.authorization.at(-1)).toBe('Bearer fixture-token')
   await section.getByRole('button', { name: '导入 JSON 配置', exact: true }).click()
   await jsonSource.waitFor()
@@ -116,23 +140,26 @@ it('adds, edits, reconnects and disables a server from MCP settings', async () =
   }).toBe(32000)
   await jsonDialog.getByRole('button', { name: '取消', exact: true }).click()
   await compareOrRefreshGolden(expected('list'), await captureStableAria(page, '[data-mcp-settings]', scaffold.workspaceCwd), webSnapshotMode())
+  const cards = section.locator('[data-mcp-server-card]')
+  expect(await columnCount(cards)).toBe(2)
   await capture('mcp-list-light')
   await page.emulateMedia({ colorScheme: 'dark' })
   await capture('mcp-list-dark')
   await page.setViewportSize({ width: 480, height: 900 })
+  expect(await columnCount(cards)).toBe(1)
   expect(await section.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
   await capture('mcp-list-narrow')
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.emulateMedia({ colorScheme: 'light' })
 
-  await section.getByRole('button', { name: '配置 web_demo', exact: true }).first().click()
+  await cards.filter({ hasText: 'web_demo' }).click({ position: { x: 12, y: 12 } })
   await section.getByText('mcp__web_demo__ping', { exact: true }).waitFor()
   expect(await section.getByPlaceholder('已保存，输入新值替换').inputValue()).toBe('')
   await section.getByRole('button', { name: '高级设置', exact: true }).click()
   await section.getByLabel('调用超时（毫秒）', { exact: true }).fill('12000')
   await section.getByRole('button', { name: '保存并应用', exact: true }).click()
-  await section.getByRole('button', { name: '配置 web_demo', exact: true }).first().waitFor()
-  await section.getByRole('button', { name: '配置 web_demo', exact: true }).first().click()
+  await section.getByRole('button', { name: '配置 web_demo', exact: true }).waitFor()
+  await section.getByRole('button', { name: '配置 web_demo', exact: true }).click()
   await section.getByRole('button', { name: '重启服务', exact: true }).waitFor()
   const requests = server.authorization.length
   await section.getByRole('button', { name: '重启服务', exact: true }).click()
@@ -147,9 +174,7 @@ it('adds, edits, reconnects and disables a server from MCP settings', async () =
   await page.setViewportSize({ width: 1440, height: 1000 })
   await section.getByRole('button', { name: '返回列表', exact: true }).click()
   await section.getByRole('switch', { name: '启用 web_demo', exact: true }).click()
-  await section.getByRole('button', { name: '配置 web_demo', exact: true }).first().getByText('已停用', { exact: true }).waitFor()
-  await section.getByRole('button', { name: '重启并应用', exact: true }).click()
-  await page.getByRole('dialog', { name: '重启应用并加载配置', exact: true }).waitFor()
-  await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).last().click()
+  await section.getByRole('button', { name: '配置 web_demo', exact: true }).getByText('已停用', { exact: true }).waitFor()
+  expect(await section.getByRole('button', { name: '重启并应用', exact: true }).count()).toBe(0)
   expect(tripwire.pageErrors).toEqual([])
 }, 180000)

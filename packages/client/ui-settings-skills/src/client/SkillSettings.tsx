@@ -1,5 +1,5 @@
 /** Skill management stays in the same settings content column as MCP services. */
-import { useCallback, useMemo, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useCallback, useMemo, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type DragEvent, type RefObject } from 'react'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import {
   Button,
@@ -23,7 +23,7 @@ import type {
   SkillBackup,
   SkillDirectoryId,
 } from '@deepseek-ai/dsh-skill-manager/types'
-import type { SkillMarketTabProps, SkillSettingsProps, SkillSurfaceProps } from './contract.ts'
+import type { SkillSettingsProps, SkillSurfaceProps } from './contract.ts'
 import type { SkillFilter, SkillTab } from './store.ts'
 import css from './SkillSettings.module.css'
 import { SkillDetailsDialog } from './SkillDetailsDialog.tsx'
@@ -34,6 +34,229 @@ import { SkillDiscover } from './SkillDiscover.tsx'
 import { SkillSourcesDialog } from './SkillSourcesDialog.tsx'
 
 type Confirm = { kind: 'trash'; row: ManagedSkill } | { kind: 'restore' | 'permanent'; backup: SkillBackup }
+type SourceLabelKey = 'personalSource' | 'sharedSource' | 'bundledSource' | 'project' | 'externalSource'
+
+interface SkillSourceGroupData {
+  key: string
+  labelKey: SourceLabelKey
+  sourceName: string
+  roots: ManagedDirectory[]
+  items: ManagedSkill[]
+}
+
+function SkillListRow({
+  row,
+  busy,
+  scope,
+  dragged,
+  previewButtons,
+  t,
+  onDraggedChange,
+  onPreview,
+  onArrange,
+  onSetEnabled,
+}: {
+  row: ManagedSkill
+  busy: boolean
+  scope: string
+  dragged: ManagedSkillId | null
+  previewButtons: RefObject<Map<ManagedSkillId, HTMLButtonElement>>
+  t: SkillSettingsProps['t']
+  onDraggedChange: (id: ManagedSkillId | null) => void
+  onPreview: (row: ManagedSkill) => void
+  onArrange: SkillSettingsProps['arrange']
+  onSetEnabled: SkillSettingsProps['setEnabled']
+}) {
+  const handleDragStart = useCallback(() => {
+    onDraggedChange(row.id)
+  }, [onDraggedChange, row.id])
+  const handleDragEnd = useCallback(() => {
+    onDraggedChange(null)
+  }, [onDraggedChange])
+  const handleDragOver = useCallback((event: DragEvent<HTMLLIElement>) => {
+    if (dragged !== null) event.preventDefault()
+  }, [dragged])
+  const handleDrop = useCallback((event: DragEvent<HTMLLIElement>) => {
+    event.preventDefault()
+    if (dragged !== null && dragged !== row.id)
+      void onArrange(dragged, row.category, row.order - 0.5, scope)
+    onDraggedChange(null)
+  }, [dragged, row.id, row.category, row.order, onArrange, scope, onDraggedChange])
+  const setButtonRef = useCallback((button: HTMLButtonElement | null) => {
+    if (button === null) previewButtons.current.delete(row.id)
+    else previewButtons.current.set(row.id, button)
+  }, [previewButtons, row.id])
+  const handleOpen = useCallback(() => {
+    onPreview(row)
+  }, [onPreview, row])
+  const handleToggle = useCallback((enabled: boolean) => {
+    void onSetEnabled(row.id, enabled, scope)
+  }, [onSetEnabled, row.id, scope])
+  return (
+    <li
+      className={`${css.skillRow} ${css.skillRowLink}`}
+      data-skill-card
+      data-skill-disabled={!row.enabled ? 'true' : undefined}
+      draggable={!busy}
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
+    >
+      <div className={css.skillRowHead}>
+        <span className={css.skillRowIcon} aria-hidden="true">
+          <IconSkillOutlineRegular size={20} />
+        </span>
+        <div className={css.skillRowMain}>
+          <div className={css.skillTitleRow}>
+            <button
+              ref={setButtonRef}
+              className={`${css.skillName} ${css.skillOpen}`}
+              type="button"
+              disabled={busy}
+              aria-label={t('open', { name: row.name })}
+              onClick={handleOpen}
+            >
+              {row.name}
+            </button>
+            {row.category ? <Tag className={css.skillTag} tone="neutral">{row.category}</Tag> : null}
+            {!row.writable ? <Tag className={css.skillTag} tone="neutral">{t('readOnly')}</Tag> : null}
+            {!row.valid || (row.enabled && !row.effective) ? (
+              <Tag className={css.skillTag} tone={!row.valid ? 'danger' : 'neutral'}>
+                {t(!row.valid ? 'invalid' : 'shadowed')}
+              </Tag>
+            ) : null}
+          </div>
+          <span className={css.skillRowDesc}>{row.description || row.path}</span>
+        </div>
+        <div className={css.skillRowEnd}>
+          <Switch
+            checked={row.enabled}
+            saving={busy}
+            disabled={!row.valid}
+            label={t('toggle', { name: row.name })}
+            onChange={handleToggle}
+          />
+        </div>
+      </div>
+    </li>
+  )
+}
+
+function SkillSourceGroup({
+  group,
+  busy,
+  scope,
+  dragged,
+  previewButtons,
+  t,
+  onDraggedChange,
+  onPreview,
+  onArrange,
+  onSetEnabled,
+}: {
+  group: SkillSourceGroupData
+  busy: boolean
+  scope: string
+  dragged: ManagedSkillId | null
+  previewButtons: RefObject<Map<ManagedSkillId, HTMLButtonElement>>
+  t: SkillSettingsProps['t']
+  onDraggedChange: (id: ManagedSkillId | null) => void
+  onPreview: (row: ManagedSkill) => void
+  onArrange: SkillSettingsProps['arrange']
+  onSetEnabled: SkillSettingsProps['setEnabled']
+}) {
+  const handleToggleGroup = useCallback((enabled: boolean) => {
+    for (const root of group.roots) void onSetEnabled(root.id, enabled, scope)
+  }, [group.roots, onSetEnabled, scope])
+  return (
+    <div className={css.source} data-skill-source={group.sourceName}>
+      <div className={css.sourceHeader}>
+        <div className={css.sourceHeading}>
+          <details className={css.sourceInfo}>
+            <summary>
+              <IconFolderOpenOutlineRegular size={16} />
+              <h2>{t(group.labelKey)}</h2>
+              <span className={css.sourceCount}>{group.items.length}</span>
+            </summary>
+            {group.roots.map(root => (
+              <p className={css.path} key={root.id}>{root.path}</p>
+            ))}
+          </details>
+        </div>
+        <div className={css.sourceControl}>
+          <span>{t('sourceToggle')}</span>
+          <Switch
+            checked={group.roots.every(root => root.enabled)}
+            saving={busy}
+            label={t('toggle', { name: group.sourceName })}
+            onChange={handleToggleGroup}
+          />
+        </div>
+      </div>
+      <ul className={css.skillList}>
+        {group.items.map(row => (
+          <SkillListRow
+            key={row.id}
+            row={row}
+            busy={busy}
+            scope={scope}
+            dragged={dragged}
+            previewButtons={previewButtons}
+            t={t}
+            onDraggedChange={onDraggedChange}
+            onPreview={onPreview}
+            onArrange={onArrange}
+            onSetEnabled={onSetEnabled}
+          />
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function SkillBackupRow({
+  backup,
+  busy,
+  t,
+  onConfirm,
+}: {
+  backup: SkillBackup
+  busy: boolean
+  t: SkillSettingsProps['t']
+  onConfirm: (next: Confirm) => void
+}) {
+  const handleRestore = useCallback(() => {
+    onConfirm({ kind: 'restore', backup })
+  }, [onConfirm, backup])
+  const handlePermanent = useCallback(() => {
+    onConfirm({ kind: 'permanent', backup })
+  }, [onConfirm, backup])
+  return (
+    <div className={css.row}>
+      <div className={css.rowMain}>
+        <div className={css.rowTitle}>
+          <span className={css.skillName}>{backup.name}</span>
+          <Tag>{t(backup.kind === 'trash' ? 'backupTrash' : 'backupUpdate')}</Tag>
+        </div>
+        <span className={css.path}>{backup.target}</span>
+        <span className={css.path}>{new Date(backup.time).toLocaleString()}</span>
+      </div>
+      <Button
+        disabled={busy}
+        onClick={handleRestore}
+      >
+        {t('restore')}
+      </Button>
+      <Button
+        disabled={busy}
+        onClick={handlePermanent}
+      >
+        {t('permanent')}
+      </Button>
+    </div>
+  )
+}
 
 /** Compose inventory, exact-copy details, imports, public discovery and recoverable history.
  *
@@ -43,22 +266,9 @@ type Confirm = { kind: 'trash'; row: ManagedSkill } | { kind: 'restore' | 'perma
 
  */
 export function SkillSettings(props: SkillSettingsProps) {
-  return <SkillSettingsView {...props} embedded={false} />
-}
-
-/** Embedded marketplace tab variant that omits duplicate settings page header chrome.
- *
- * @param props - registered resources, locale, state and management callbacks.
- * @returns the skills view adapted for the Marketplace tab.
- */
-export function SkillMarketTab(props: SkillMarketTabProps) {
-  return <SkillSettingsView {...props} embedded />
-}
-
-function SkillSettingsView(props: SkillSurfaceProps & { readonly embedded: boolean }) {
-  const { t, useResource, useStore, actions, embedded } = props
+  const { t, useResource, useStore, actions } = props
   const busy = useStore(state => state.busy)
-  const tab = useStore(state => (embedded ? state.embeddedTab : state.settingsTab))
+  const tab = useStore(state => state.settingsTab)
   const workspace = useStore(state => state.workspace)
   const query = useStore(state => state.listQuery)
   const filter = useStore(state => state.listFilter)
@@ -117,29 +327,60 @@ function SkillSettingsView(props: SkillSurfaceProps & { readonly embedded: boole
   const changeQuery = useCallback((event: ChangeEvent<HTMLInputElement>) => { actions.setListQuery(event.target.value) }, [actions])
   const changeFilter = useCallback((value: string) => { actions.setListFilter(value as SkillFilter) }, [actions])
   const selectTab = useCallback((next: SkillTab): void => {
-    actions.setTab(embedded, next)
+    actions.setTab(next)
     back()
     if (next === 'project' && !workspace) actions.setWorkspace(snapshot?.workspaces[0] ?? '')
-  }, [actions, embedded, back, workspace, snapshot])
-  const { refresh } = props
+  }, [actions, back, workspace, snapshot])
+  const { refresh, trash, restore, setCategoryEnabled, setEnabled, arrange } = props
   const handleRefresh = useCallback(() => {
     actions.invalidateDiscoverCache()
     refresh()
   }, [actions, refresh])
-  async function confirmAction(): Promise<void> {
+  const confirmAction = useCallback(async (): Promise<void> => {
     if (confirm === null) return
     const success =
       confirm.kind === 'trash'
-        ? await props.trash(confirm.row.id, scope)
-        : await props.restore(confirm.backup.id, confirm.kind === 'permanent', scope)
+        ? await trash(confirm.row.id, scope)
+        : await restore(confirm.backup.id, confirm.kind === 'permanent', scope)
     if (success) {
       setConfirm(null)
       back()
     }
-  }
+  }, [confirm, trash, restore, scope, back])
+  const closePreview = useCallback(() => {
+    if (previewSkill !== null) returnFocusId.current = previewSkill.id
+    setPreviewSkill(null)
+  }, [previewSkill])
+  const trashPreview = useCallback((row: ManagedSkill) => {
+    setConfirm({ kind: 'trash', row })
+  }, [])
+  const dismissConfirm = useCallback(() => {
+    if (!busy) setConfirm(null)
+  }, [busy])
+  const cancelConfirm = useCallback(() => {
+    setConfirm(null)
+  }, [])
+  const handleConfirm = useCallback(() => {
+    void confirmAction()
+  }, [confirmAction])
+  const enableCategory = useCallback(() => {
+    void setCategoryEnabled(categoryFilter, true, scope)
+  }, [setCategoryEnabled, categoryFilter, scope])
+  const disableCategory = useCallback(() => {
+    void setCategoryEnabled(categoryFilter, false, scope)
+  }, [setCategoryEnabled, categoryFilter, scope])
+  const closeCreate = useCallback(() => {
+    setCreateOpen(false)
+  }, [])
+  const closeSources = useCallback(() => {
+    setSources(false)
+  }, [])
+  const closeImport = useCallback(() => {
+    setImportOpen(false)
+  }, [])
   if (previewSkill !== null) {
     return (
-      <section className={css.section} data-skill-settings data-settings-subpage="true" data-embedded={embedded ? 'true' : undefined}>
+      <section className={css.section} data-skill-settings data-settings-subpage="true">
         <SkillDetailsDialog
           {...props}
           inline
@@ -147,13 +388,8 @@ function SkillSettingsView(props: SkillSurfaceProps & { readonly embedded: boole
           detail={detail.value?.skill.id === previewSkill.id ? detail.value : undefined}
           failed={detail.status === 'failed'}
           workspace={scope}
-          onClose={() => {
-            returnFocusId.current = previewSkill.id
-            setPreviewSkill(null)
-          }}
-          onTrash={(row) => {
-            setConfirm({ kind: 'trash', row })
-          }}
+          onClose={closePreview}
+          onTrash={trashPreview}
         />
         {confirm !== null ? (
           <Modal
@@ -173,27 +409,21 @@ function SkillSettingsView(props: SkillSurfaceProps & { readonly embedded: boole
                   : 'permanentDetail',
             )}
             closeLabel={t('cancel')}
-            onClose={() => {
-              if (!busy) setConfirm(null)
-            }}
+            onClose={dismissConfirm}
             closeOnBackdropClick={!busy}
             footer={
               <>
                 <Button
                   variant="outline"
                   disabled={busy}
-                  onClick={() => {
-                    setConfirm(null)
-                  }}
+                  onClick={cancelConfirm}
                 >
                   {t('cancel')}
                 </Button>
                 <Button
                   variant="primary"
                   disabled={busy}
-                  onClick={() => {
-                    void confirmAction()
-                  }}
+                  onClick={handleConfirm}
                 >
                   {t(
                     confirm.kind === 'trash'
@@ -211,28 +441,11 @@ function SkillSettingsView(props: SkillSurfaceProps & { readonly embedded: boole
     )
   }
   return (
-    <section className={css.section} data-skill-settings data-embedded={embedded ? 'true' : undefined}>
-      {embedded ? (
-        <div className={css.marketBar} data-skill-market-bar>
-          <div className={css.marketBarLead}>
-            <div className={css.tabsWrap}>
-              <SegmentedTabs<SkillTab>
-                value={tab}
-                onChange={selectTab}
-                label={t('tabs')}
-                variant="segmented"
-                size="sm"
-                items={[
-                  { value: 'global', label: t('global'), id: `${id}-global`, panelId: `${id}-panel` },
-                  { value: 'project', label: t('project'), id: `${id}-project`, panelId: `${id}-panel` },
-                  { value: 'discover', label: t('discover'), id: `${id}-discover`, panelId: `${id}-panel` },
-                  { value: 'trash', label: t('trash'), id: `${id}-trash`, panelId: `${id}-panel` },
-                ]}
-              />
-            </div>
-            <FieldHelp title={t('introTitle')} text={t('introHelp')} label={t('help')} closeLabel={t('close')} />
-          </div>
-          <div className={css.headerActions}>
+    <section className={css.section} data-skill-settings>
+      <header className={css.header} data-settings-page-header>
+        <h1>{t('title')}</h1>
+        <div className={css.headerActions}>
+          <>
             <Button
               variant="outline"
               size="sm"
@@ -266,61 +479,18 @@ function SkillSettingsView(props: SkillSurfaceProps & { readonly embedded: boole
             >
               {t('create')}
             </Button>
-          </div>
+          </>
         </div>
-      ) : (
-        <>
-          <header className={css.header} data-settings-page-header>
-            <h1>{t('title')}</h1>
-            <div className={css.headerActions}>
-              <>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  icon={<IconRefreshOutlineRegular />}
-                  aria-label={t('refresh')}
-                  onClick={handleRefresh}
-                />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy || snapshot === undefined}
-                  onClick={openSources}
-                >
-                  {t('sources')}
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy || writable.length === 0}
-                  onClick={openImport}
-                >
-                  {t('import')}
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={busy}
-                  icon={<IconPlusOutlineRegular />}
-                  onClick={openCreate}
-                >
-                  {t('create')}
-                </Button>
-              </>
-            </div>
-          </header>
-          <div className={css.introduction}>
-            <div>
-              <div className={css.introTitle}>
-                <h2>{t('introTitle')}</h2>
-                <FieldHelp title={t('introTitle')} text={t('introHelp')} label={t('help')} closeLabel={t('close')} />
-              </div>
-              <p className={css.intro}>{t('intro')}</p>
-            </div>
+      </header>
+      <div className={css.introduction}>
+        <div>
+          <div className={css.introTitle}>
+            <h2>{t('introTitle')}</h2>
+            <FieldHelp title={t('introTitle')} text={t('introHelp')} label={t('help')} closeLabel={t('close')} />
           </div>
-        </>
-      )}
+          <p className={css.intro}>{t('intro')}</p>
+        </div>
+      </div>
       {inventory.status === 'failed' || detail.status === 'failed' ? (
         <div className={css.notice} role="alert">
           {t('loadFailed')}
@@ -335,23 +505,21 @@ function SkillSettingsView(props: SkillSurfaceProps & { readonly embedded: boole
         </p>
       ) : null}
       <>
-        {!embedded ? (
-          <div className={css.tabsWrap}>
-            <SegmentedTabs<SkillTab>
-              value={tab}
-              onChange={selectTab}
-              label={t('tabs')}
-              variant="segmented"
-              size="sm"
-              items={[
-                { value: 'global', label: t('global'), id: `${id}-global`, panelId: `${id}-panel` },
-                { value: 'project', label: t('project'), id: `${id}-project`, panelId: `${id}-panel` },
-                { value: 'discover', label: t('discover'), id: `${id}-discover`, panelId: `${id}-panel` },
-                { value: 'trash', label: t('trash'), id: `${id}-trash`, panelId: `${id}-panel` },
-              ]}
-            />
-          </div>
-        ) : null}
+        <div className={css.tabsWrap}>
+          <SegmentedTabs<SkillTab>
+            value={tab}
+            onChange={selectTab}
+            label={t('tabs')}
+            variant="segmented"
+            size="sm"
+            items={[
+              { value: 'global', label: t('global'), id: `${id}-global`, panelId: `${id}-panel` },
+              { value: 'project', label: t('project'), id: `${id}-project`, panelId: `${id}-panel` },
+              { value: 'discover', label: t('discover'), id: `${id}-discover`, panelId: `${id}-panel` },
+              { value: 'trash', label: t('trash'), id: `${id}-trash`, panelId: `${id}-panel` },
+            ]}
+          />
+        </div>
         {tab === 'trash' ? (
           <Choice
             label={t('workspace')}
@@ -397,17 +565,13 @@ function SkillSettingsView(props: SkillSurfaceProps & { readonly embedded: boole
                   <>
                     <Button
                       disabled={busy}
-                      onClick={() => {
-                        void props.setCategoryEnabled(categoryFilter, true, scope)
-                      }}
+                      onClick={enableCategory}
                     >
                       {t('categoryEnable')}
                     </Button>
                     <Button
                       disabled={busy}
-                      onClick={() => {
-                        void props.setCategoryEnabled(categoryFilter, false, scope)
-                      }}
+                      onClick={disableCategory}
                     >
                       {t('categoryDisable')}
                     </Button>
@@ -430,7 +594,6 @@ function SkillSettingsView(props: SkillSurfaceProps & { readonly embedded: boole
                 </div>
               ) : null}
               {(() => {
-                type SourceLabelKey = 'personalSource' | 'sharedSource' | 'bundledSource' | 'project' | 'externalSource'
                 const labelKeyOf = (source: string): SourceLabelKey =>
                   source === 'user-dsh'
                     ? 'personalSource'
@@ -442,13 +605,7 @@ function SkillSettingsView(props: SkillSurfaceProps & { readonly embedded: boole
                           ? 'project'
                           : 'externalSource'
                 const activeDirs = (snapshot?.directories ?? []).filter(root => rows.some(row => row.directoryId === root.id))
-                const groups: {
-                  key: string
-                  labelKey: SourceLabelKey
-                  sourceName: string
-                  roots: typeof activeDirs
-                  items: typeof rows
-                }[] = []
+                const groups: SkillSourceGroupData[] = []
                 for (const root of activeDirs) {
                   const labelKey = labelKeyOf(root.source)
                   const rootRows = rows.filter(row => row.directoryId === root.id)
@@ -467,103 +624,19 @@ function SkillSettingsView(props: SkillSurfaceProps & { readonly embedded: boole
                   }
                 }
                 return groups.map(group => (
-                  <div className={css.source} data-skill-source={group.sourceName} key={group.key}>
-                    <div className={css.sourceHeader}>
-                      <div className={css.sourceHeading}>
-                        <details className={css.sourceInfo}>
-                          <summary>
-                            <IconFolderOpenOutlineRegular size={16} />
-                            <h2>{t(group.labelKey)}</h2>
-                            <span className={css.sourceCount}>{group.items.length}</span>
-                          </summary>
-                          {group.roots.map(root => (
-                            <p className={css.path} key={root.id}>{root.path}</p>
-                          ))}
-                        </details>
-                      </div>
-                      <div className={css.sourceControl}>
-                        <span>{t('sourceToggle')}</span>
-                        <Switch
-                          checked={group.roots.every(root => root.enabled)}
-                          saving={busy}
-                          label={t('toggle', { name: group.sourceName })}
-                          onChange={(enabled) => {
-                            for (const root of group.roots) void props.setEnabled(root.id, enabled, scope)
-                          }}
-                        />
-                      </div>
-                    </div>
-                    <ul className={css.skillList}>
-                      {group.items.map(row => (
-                        <li
-                          className={`${css.skillRow} ${css.skillRowLink}`}
-                          data-skill-card
-                          data-skill-disabled={!row.enabled ? 'true' : undefined}
-                          key={row.id}
-                          draggable={!busy}
-                          onDragStart={() => {
-                            setDragged(row.id)
-                          }}
-                          onDragEnd={() => {
-                            setDragged(null)
-                          }}
-                          onDragOver={(event) => {
-                            if (dragged !== null) event.preventDefault()
-                          }}
-                          onDrop={(event) => {
-                            event.preventDefault()
-                            if (dragged !== null && dragged !== row.id)
-                              void props.arrange(dragged, row.category, row.order - 0.5, scope)
-                            setDragged(null)
-                          }}
-                        >
-                          <div className={css.skillRowHead}>
-                            <span className={css.skillRowIcon} aria-hidden="true">
-                              <IconSkillOutlineRegular size={20} />
-                            </span>
-                            <div className={css.skillRowMain}>
-                              <div className={css.skillTitleRow}>
-                                <button
-                                  ref={(button) => {
-                                    if (button === null) previewButtons.current.delete(row.id)
-                                    else previewButtons.current.set(row.id, button)
-                                  }}
-                                  className={`${css.skillName} ${css.skillOpen}`}
-                                  type="button"
-                                  disabled={busy}
-                                  aria-label={t('open', { name: row.name })}
-                                  onClick={() => {
-                                    setPreviewSkill(row)
-                                  }}
-                                >
-                                  {row.name}
-                                </button>
-                                {row.category ? <Tag className={css.skillTag} tone="neutral">{row.category}</Tag> : null}
-                                {!row.writable ? <Tag className={css.skillTag} tone="neutral">{t('readOnly')}</Tag> : null}
-                                {!row.valid || (row.enabled && !row.effective) ? (
-                                  <Tag className={css.skillTag} tone={!row.valid ? 'danger' : 'neutral'}>
-                                    {t(!row.valid ? 'invalid' : 'shadowed')}
-                                  </Tag>
-                                ) : null}
-                              </div>
-                              <span className={css.skillRowDesc}>{row.description || row.path}</span>
-                            </div>
-                            <div className={css.skillRowEnd}>
-                              <Switch
-                                checked={row.enabled}
-                                saving={busy}
-                                disabled={!row.valid}
-                                label={t('toggle', { name: row.name })}
-                                onChange={(enabled) => {
-                                  void props.setEnabled(row.id, enabled, scope)
-                                }}
-                              />
-                            </div>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
+                  <SkillSourceGroup
+                    key={group.key}
+                    group={group}
+                    busy={busy}
+                    scope={scope}
+                    dragged={dragged}
+                    previewButtons={previewButtons}
+                    t={t}
+                    onDraggedChange={setDragged}
+                    onPreview={setPreviewSkill}
+                    onArrange={arrange}
+                    onSetEnabled={setEnabled}
+                  />
                 ))
               })()}
             </>
@@ -593,32 +666,7 @@ function SkillSettingsView(props: SkillSurfaceProps & { readonly embedded: boole
                 </div>
               ) : null}
               {backups.value?.map(backup => (
-                <div className={css.row} key={backup.id}>
-                  <div className={css.rowMain}>
-                    <div className={css.rowTitle}>
-                      <span className={css.skillName}>{backup.name}</span>
-                      <Tag>{t(backup.kind === 'trash' ? 'backupTrash' : 'backupUpdate')}</Tag>
-                    </div>
-                    <span className={css.path}>{backup.target}</span>
-                    <span className={css.path}>{new Date(backup.time).toLocaleString()}</span>
-                  </div>
-                  <Button
-                    disabled={busy}
-                    onClick={() => {
-                      setConfirm({ kind: 'restore', backup })
-                    }}
-                  >
-                    {t('restore')}
-                  </Button>
-                  <Button
-                    disabled={busy}
-                    onClick={() => {
-                      setConfirm({ kind: 'permanent', backup })
-                    }}
-                  >
-                    {t('permanent')}
-                  </Button>
-                </div>
+                <SkillBackupRow key={backup.id} backup={backup} busy={busy} t={t} onConfirm={setConfirm} />
               ))}
             </>
           )}
@@ -627,18 +675,14 @@ function SkillSettingsView(props: SkillSurfaceProps & { readonly embedded: boole
       {createOpen ? (
         <SkillCreateDialog
           {...props}
-          onClose={() => {
-            setCreateOpen(false)
-          }}
+          onClose={closeCreate}
         />
       ) : null}
       {sources ? (
         <SkillSourcesDialog
           {...props}
           directories={snapshot?.directories ?? []}
-          onClose={() => {
-            setSources(false)
-          }}
+          onClose={closeSources}
         />
       ) : null}
       {importOpen ? (
@@ -647,9 +691,7 @@ function SkillSettingsView(props: SkillSurfaceProps & { readonly embedded: boole
           directories={writable}
           limits={snapshot?.limits}
           workspace={scope}
-          onClose={() => {
-            setImportOpen(false)
-          }}
+          onClose={closeImport}
         />
       ) : null}
       {confirm !== null ? (
@@ -666,27 +708,21 @@ function SkillSettingsView(props: SkillSurfaceProps & { readonly embedded: boole
                 : 'permanentDetail',
           )}
           closeLabel={t('cancel')}
-          onClose={() => {
-            if (!busy) setConfirm(null)
-          }}
+          onClose={dismissConfirm}
           closeOnBackdropClick={!busy}
           footer={
             <>
               <Button
                 variant="outline"
                 disabled={busy}
-                onClick={() => {
-                  setConfirm(null)
-                }}
+                onClick={cancelConfirm}
               >
                 {t('cancel')}
               </Button>
               <Button
                 variant="primary"
                 disabled={busy}
-                onClick={() => {
-                  void confirmAction()
-                }}
+                onClick={handleConfirm}
               >
                 {t(confirm.kind === 'trash' ? 'remove' : confirm.kind)}
               </Button>
@@ -709,6 +745,9 @@ function Destination({
   onChange: (id: SkillDirectoryId) => void
   t: SkillSettingsProps['t']
 }) {
+  const handleChange = useCallback((id: string) => {
+    onChange(brandString<SkillDirectoryId>(id))
+  }, [onChange])
   return (
     <label className={css.field}>
       {t('destination')}
@@ -716,9 +755,7 @@ function Destination({
         label={t('destination')}
         value={value ?? ''}
         items={directories.map(root => ({ id: root.id, label: root.path }))}
-        onChange={(id) => {
-          onChange(brandString<SkillDirectoryId>(id))
-        }}
+        onChange={handleChange}
       />
     </label>
   )
@@ -731,7 +768,7 @@ function SkillImport(
     onClose: () => void
   },
 ) {
-  const { t } = props
+  const { t, onClose } = props
   const [destination, setDestination] = useState(props.directories[0]?.id)
   const [files, setFiles] = useState<File[]>([])
   const [overwrite, setOverwrite] = useState(false)
@@ -745,9 +782,9 @@ function SkillImport(
   })), [files])
   const formId = useId()
   const busy = props.useStore(state => state.busy)
-  const close = (): void => {
-    if (!busy) props.onClose()
-  }
+  const close = useCallback((): void => {
+    if (!busy) onClose()
+  }, [busy, onClose])
   return (
     <Modal
       open

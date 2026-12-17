@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Conectores",
-    "description": "Adiciona aos Plug-ins uma aba Conectores para ver, instalar e abrir os conectores oficiais.",
+    "description": "Veja, instale e abra conectores oficiais e gerencie servidores MCP personalizados.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -675,7 +675,7 @@ it('withdraws the login link from an idle settings panel when another browser si
   const address = settings.getByRole('region', { name: '访问地址', exact: true })
   const preview = address.locator('code')
   const copy = address.getByRole('button', { name: '复制链接', exact: true })
-  const hasLoginLink = async () => await preview.textContent() === fixture.authenticatedUrl
+  const hasLoginLink = async () => await preview.textContent() === fixture.url + '?token=••••••••'
   await expect.poll(hasLoginLink).toBe(true)
   expect(await copy.isEnabled()).toBe(true)
   const documentStarted = await target.evaluate(() => performance.timeOrigin)

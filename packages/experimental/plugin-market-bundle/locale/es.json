@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Índices de complementos personalizados",
-    "description": "Añade la pestaña “Descubrir” a “Complementos”, donde puede explorar e instalar complementos de los índices de complementos que agregue.",
+    "description": "Desde “Descubrir” en el menú “Añadir complemento”, puedes explorar e instalar complementos de tus índices.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -429,6 +429,11 @@ function subjectOf(owner: unknown): PluginsSubject | undefined {
 
 const NO_CONFIG: ConfigLedger = { items: [], bundles: new Set(), rows: new Set(), sections: [] }
 
+function openPluginPage(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: en.chooseAddMethod }))
+  fireEvent.click(screen.getByRole('menuitem', { name }))
+}
+
 function renderTab(
   state: Partial<PluginManagerState> = {}, config: Partial<ConfigLedger> = {},
   bodies: SlotBodies = {}, forms: Record<string, ConfigPageForm> = {}, tabs: readonly PluginTab[] = [],
@@ -611,14 +616,12 @@ describe('PluginManagerPage', () => {
     })
     expect(screen.queryByRole('tablist')).toBeNull()
     setTabs([{ id: 'discover', label: 'Discover' }])
-    expect(screen.getByRole('tab', { name: en.installedTab }).getAttribute('aria-selected')).toBe('true')
-    // The tabs stay in the pinned page head with the title; the tab panel scrolls in the page body.
-    expect(screen.getByRole('tablist').closest('header')?.closest('[data-plugin-bar]')).not.toBeNull()
+    expect(screen.queryByRole('tablist')).toBeNull()
     expect(document.querySelector('[data-plugin-group="bundles"]')).not.toBeNull()
-    fireEvent.click(screen.getByRole('tab', { name: 'Discover' }))
+    openPluginPage('Discover')
     expect(navigation.getSnapshot().tab).toBe('discover')
-    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(screen.getByRole('tab', { name: 'Discover' }).id)
-    expect(screen.getByRole('tabpanel').closest('[data-plugin-body]')).not.toBeNull()
+    expect(screen.getByRole('heading', { name: 'Discover' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Discover' }).closest('[data-plugin-body]')).not.toBeNull()
     expect(document.querySelector('[data-plugin-group="bundles"]')).toBeNull()
     expect(screen.queryByRole('button', { name: en.refresh })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Discover install' }))
@@ -632,7 +635,7 @@ describe('PluginManagerPage', () => {
     expect(screen.queryByRole('tablist')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: en.backToList }))
     expect(navigation.getSnapshot()).toEqual({ tab: 'discover', view: { kind: 'list' } })
-    expect(screen.getByRole('tab', { name: 'Discover' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('heading', { name: 'Discover' })).toBeTruthy()
     // A contributed tab that leaves the ledger falls back to Installed.
     act(() => { navigation.actions.setView({ kind: 'list' }); navigation.actions.setTab('discover') })
     setTabs([])
@@ -640,18 +643,18 @@ describe('PluginManagerPage', () => {
     expect(navigation.getSnapshot().tab).toBe('installed')
     // A contributed tab that returns can be selected again.
     setTabs([{ id: 'discover', label: 'Discover' }])
-    fireEvent.click(screen.getByRole('tab', { name: 'Discover' }))
-    expect(screen.getByRole('tabpanel', { name: 'Discover' })).toBeTruthy()
+    openPluginPage('Discover')
+    expect(screen.getByRole('region', { name: 'Discover' })).toBeTruthy()
   })
 
   it('marks the bundle an install enabled without leaving a contributed tab', () => {
     const { navigation, set } = renderTab({ packages: [pkg()] }, {}, {}, {}, [{ id: 'discover', label: 'Discover' }])
-    fireEvent.click(screen.getByRole('tab', { name: 'Discover' }))
-    expect(screen.getByRole('tabpanel', { name: 'Discover' })).toBeTruthy()
+    openPluginPage('Discover')
+    expect(screen.getByRole('region', { name: 'Discover' })).toBeTruthy()
     // Enable now publishes the new bundle's mark; the mark scrolls to a visible card and selects no page.
     set({ highlight: 'dsh-better-sidebar' })
     expect(navigation.getSnapshot().tab).toBe('discover')
-    expect(screen.getByRole('tabpanel', { name: 'Discover' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Discover' })).toBeTruthy()
   })
 
   it('keeps the header controls in the scrolling page without remounting them', () => {
@@ -662,7 +665,8 @@ describe('PluginManagerPage', () => {
     expect(bar?.parentElement).toBe(body)
     expect(props.createHeaderRef).toHaveBeenCalledTimes(1)
     setTabs([{ id: 'discover', label: 'Discover' }])
-    expect(screen.getByRole('tablist').closest('header')?.closest('[data-plugin-bar]')).toBe(bar)
+    expect(screen.queryByRole('tablist')).toBeNull()
+    expect(document.querySelector('[data-plugin-bar]')).toBe(bar)
     act(() => { body.scrollTop = 160; fireEvent.scroll(body) })
     expect(screen.getByRole('button', { name: en.refresh })).toBe(refresh)
     expect(props.createHeaderRef).toHaveBeenCalledTimes(1)
@@ -670,29 +674,29 @@ describe('PluginManagerPage', () => {
     expect(document.querySelector('[data-plugin-bar]')).toBeNull()
   })
 
-  it('keeps the Installed tab panel through loading and the More list out of the tabs, and returns a More plugin opened from Discover to Discover', () => {
+  it('keeps plugin management tab-free while loading and returns a plugin opened from Discover to Discover', () => {
     const inspector = '@deepseek-ai/dsh-experimental-inspector-profile'
     const { navigation, set } = renderTab({ status: 'loading', packages: [] }, {}, {
       'plugins.tab:discover': (_view, owner) => (
         <button type="button" onClick={() => { (owner as PluginTabProps).openPackage(inspector) }}>Discover open</button>
       ),
     }, {}, [{ id: 'discover', label: 'Discover' }])
-    const installed = screen.getByRole('tab', { name: en.installedTab })
-    expect(document.getElementById(installed.getAttribute('aria-controls') as string)?.getAttribute('role')).toBe('tabpanel')
+    expect(screen.queryByRole('tablist')).toBeNull()
+    expect(screen.getByLabelText(en.loading)).toBeTruthy()
     set({ status: 'ready', packages: [] })
-    expect(screen.getByRole('tabpanel', { name: en.installedTab }).textContent).toBe(en.empty)
+    expect(screen.getByText(en.empty).textContent).toBe(en.empty)
     set({ packages: [pkg({ name: inspector, official: true, optional: true, installed: false, enabled: false })] })
     act(() => { navigation.actions.setView({ kind: 'more' }) })
     expect(screen.queryByRole('tablist')).toBeNull()
     expect(screen.queryByRole('tabpanel')).toBeNull()
     act(() => { navigation.actions.setView({ kind: 'list' }) })
-    fireEvent.click(screen.getByRole('tab', { name: 'Discover' }))
+    openPluginPage('Discover')
     fireEvent.click(screen.getByRole('button', { name: 'Discover open' }))
     expect(document.querySelector(`[data-plugin-detail="${inspector}"]`)).not.toBeNull()
     // An official plugin of the More list opened from Discover returns to Discover, not to the More list.
     fireEvent.click(screen.getByRole('button', { name: en.backToList }))
     expect(navigation.getSnapshot()).toEqual({ tab: 'discover', view: { kind: 'list' } })
-    fireEvent.click(screen.getByRole('tab', { name: en.installedTab }))
+    fireEvent.click(screen.getByRole('button', { name: en.backToList }))
     act(() => { navigation.actions.setView({ kind: 'more' }) })
     fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', inspector) }))
     fireEvent.click(screen.getByRole('button', { name: en.backToPackage.replace('{name}', en.moreTitle) }))
@@ -706,7 +710,7 @@ describe('PluginManagerPage', () => {
       ),
       'plugins.row.config:dsh-better-sidebar#sidebar': view => view === 'summary' ? 'Config summary' : <form aria-label="row settings" />,
     }, {}, [{ id: 'discover', label: 'Discover' }])
-    fireEvent.click(screen.getByRole('tab', { name: 'Discover' }))
+    openPluginPage('Discover')
     fireEvent.click(screen.getByRole('button', { name: 'Discover open' }))
     fireEvent.click(screen.getByRole('button', { name: en.configureRow.replace('{name}', 'dsh-better-sidebar') }))
     expect(navigation.getSnapshot().view).toEqual({ kind: 'package', name: 'dsh-better-sidebar', returnTab: 'discover' })
@@ -735,7 +739,7 @@ describe('PluginManagerPage', () => {
       },
       'plugins.tab:discover': () => 'Discover list',
     }, {}, [{ id: 'connectors', label: 'Connectors' }, { id: 'discover', label: 'Discover' }])
-    fireEvent.click(screen.getByRole('tab', { name: 'Connectors' }))
+    openPluginPage('Connectors')
     fireEvent.click(screen.getByRole('button', { name: 'Add server' }))
     expect(navigation.getSnapshot()).toEqual({ tab: 'connectors', view: { kind: 'tabPage', tab: 'connectors', page: 'new' } })
     // The entry stays and receives its key; the page's title, toolbar, and tabs give way to the crumb.
@@ -750,24 +754,23 @@ describe('PluginManagerPage', () => {
     expect(crumb.parentElement?.children).toHaveLength(1)
     fireEvent.click(crumb)
     expect(navigation.getSnapshot()).toEqual({ tab: 'connectors', view: { kind: 'list' } })
-    expect(screen.getByRole('heading', { name: en.title, level: 1 })).toBeTruthy()
-    expect(screen.getByRole('tab', { name: 'Connectors' }).getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByRole('tabpanel', { name: 'Connectors' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Connectors', level: 1 })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Connectors' })).toBeTruthy()
     // The entry closes its page itself, as after a save.
     fireEvent.click(screen.getByRole('button', { name: 'Add server' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save new' }))
     expect(navigation.getSnapshot()).toEqual({ tab: 'connectors', view: { kind: 'list' } })
-    expect(screen.getByRole('tabpanel', { name: 'Connectors' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Connectors' })).toBeTruthy()
     // A page shows only on the tab that opened it.
     act(() => { navigation.actions.setView({ kind: 'tabPage', tab: 'connectors', page: 'new' }); navigation.actions.setTab('discover') })
-    expect(screen.getByRole('tabpanel', { name: 'Discover' }).textContent).toBe('Discover list')
-    expect(screen.getByRole('heading', { name: en.title, level: 1 })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Discover' }).textContent).toContain('Discover list')
+    expect(screen.getByRole('heading', { name: 'Discover', level: 1 })).toBeTruthy()
     // A tab that leaves the ledger while its page is open falls back to Installed and its list.
     act(() => { navigation.actions.setTab('connectors') })
     expect(screen.getByRole('button', { name: 'Save new' })).toBeTruthy()
     setTabs([{ id: 'discover', label: 'Discover' }])
     expect(navigation.getSnapshot().tab).toBe('installed')
-    expect(screen.getByRole('tabpanel', { name: en.installedTab })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: en.title })).toBeTruthy()
     expect(document.querySelector('[data-plugin-group="bundles"]')).not.toBeNull()
   })
 
@@ -780,7 +783,7 @@ describe('PluginManagerPage', () => {
           : <button type="button" onClick={() => { tab.openPackage('dsh-better-sidebar') }}>Open bundle</button>
       },
     }, {}, [{ id: 'connectors', label: 'Connectors' }])
-    fireEvent.click(screen.getByRole('tab', { name: 'Connectors' }))
+    openPluginPage('Connectors')
     fireEvent.click(screen.getByRole('button', { name: 'Add server' }))
     fireEvent.click(screen.getByRole('button', { name: 'Open bundle' }))
     expect(document.querySelector('[data-plugin-detail="dsh-better-sidebar"]')).not.toBeNull()
@@ -3414,9 +3417,9 @@ it('keeps activation guidance with the Installed list when a contributed tab ena
   set({ install: IDLE_INSTALL, packages: [pkg()] })
   expect(screen.getByText('Enable guidance')).toBeTruthy()
   // A contributed tab shows its own content, not guidance for the Installed list.
-  fireEvent.click(screen.getByRole('tab', { name: 'Discover' }))
+  openPluginPage('Discover')
   expect(screen.queryByText('Enable guidance')).toBeNull()
-  fireEvent.click(screen.getByRole('tab', { name: en.installedTab }))
+  fireEvent.click(screen.getByRole('button', { name: en.backToList }))
   expect(screen.getByText('Enable guidance')).toBeTruthy()
 })
 

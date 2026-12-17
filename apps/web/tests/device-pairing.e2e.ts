@@ -123,7 +123,7 @@ it('lets a paired mobile browser approve another device and keeps denied or canc
       .getByRole('button', { name: '远程连接', exact: true })
     await expect.poll(() => navigation.count()).toBe(1)
     await navigation.click()
-    const approvals = owner.getByRole('region', { name: '远程连接', exact: true })
+    const approvals = owner.locator('[data-remote-connection]')
       .getByRole('region', { name: '配对申请', exact: true })
     await approvals.waitFor()
 
@@ -203,7 +203,7 @@ it('lets a paired mobile browser approve another device and keeps denied or canc
     await openSettings(applicant, 'zh')
     await applicant.getByRole('dialog', { name: '设置', exact: true })
       .getByRole('button', { name: '远程连接', exact: true }).click()
-    const mobileSection = applicant.getByRole('region', { name: '远程连接', exact: true })
+    const mobileSection = applicant.locator('[data-remote-connection]')
     const mobileApprovals = mobileSection.getByRole('region', { name: '配对申请', exact: true })
     await mobileApprovals.waitFor()
     expect(await mobileSection.getByRole('img', { name: '一次性登录二维码', exact: true }).count()).toBe(0)
@@ -354,9 +354,9 @@ it('keeps one Remote connection panel, its QR invitation, and login link while a
       .getByRole('button', { name: '远程连接', exact: true })
     await expect.poll(() => navigation.count()).toBe(1)
     await navigation.click()
-    const section = owner.getByRole('region', { name: '远程连接', exact: true })
+    const section = owner.locator('[data-remote-connection]')
     const loginLink = section.getByRole('region', { name: '访问地址', exact: true }).locator('code')
-    await expect.poll(() => loginLink.innerText()).toBe(fixture.authenticatedUrl)
+    await expect.poll(() => loginLink.innerText()).toBe(fixture.url + '?token=••••••••')
     const approvals = section.getByRole('region', { name: '配对申请', exact: true })
     await approvals.waitFor()
     const created = owner.waitForResponse(response => new URL(response.url()).pathname === '/api/remoteConnection/create')
@@ -440,7 +440,7 @@ it('keeps one Remote connection panel, its QR invitation, and login link while a
     await owner.setViewportSize({ width: 1440, height: 1000 })
     await compareOrRefreshGolden(
       fileURLToPath(new URL('./expected/device-pairing/coexistence.expected.md', import.meta.url)),
-      (await captureStableAria(owner, 'section[aria-label="远程连接"]', fixture.root, {
+      (await captureStableAria(owner, '[data-remote-connection]', fixture.root, {
         replacements: [[fixture.authenticatedUrl, '{{access-address}}?token={{login-token}}'], [fixture.url, '{{access-address}}'], [code, '{{pairing-code}}']],
       })).replace(/\d+ 秒后过期/gu, '{{seconds}} 秒后过期'), webSnapshotMode(),
     )
@@ -450,7 +450,7 @@ it('keeps one Remote connection panel, its QR invitation, and login link while a
     expect(applicant.url()).toBe(fixture.url)
     expect((await applicant.context().cookies()).some(cookie => cookie.name.startsWith('dsh-remote-') && cookie.httpOnly)).toBe(true)
     expect(await qr.innerHTML()).toBe(qrMarkup)
-    expect(await loginLink.innerText()).toBe(fixture.authenticatedUrl)
+    expect(await loginLink.innerText()).toBe(fixture.url + '?token=••••••••')
 
     const scanning = await browser.newPage({ locale: ZH_BROWSER_LOCALE, viewport: { width: 390, height: 844 } })
     const exchanged = scanning.waitForResponse(response => new URL(response.url()).pathname === '/' && new URL(response.url()).searchParams.get('login') === 'qr'

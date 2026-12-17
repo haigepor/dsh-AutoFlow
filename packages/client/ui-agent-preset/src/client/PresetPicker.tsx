@@ -8,12 +8,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
-  IconAgentPresetOutlineRegular, IconChevronDownOutlineRegular, IconWarningOutlineRegular, Menu, Toast,
+  IconAgentPresetOutlineRegular, IconChevronDownOutlineRegular, IconWarningOutlineRegular, Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ComposerPresetNotice, type ComposerPresetNoticeProps } from './ComposerPresetNotice.tsx'
 import type { AgentPresetSeatState } from './seat-store.ts'
 import { presetDisplayText } from './locales.ts'
 import { requiresCodingTools } from './settings-store.ts'
+import { PresetMenu } from './PresetMenu.tsx'
 import css from './PresetPicker.module.css'
 
 /** Duration of a selection-refusal banner, including a revision becoming unavailable during a pick. */
@@ -101,7 +102,8 @@ export function PresetPicker({
 
   return (
     <>
-      {ready && <Menu
+      {ready && <PresetMenu
+        t={t}
         open={menuOpen}
         onClose={closeMenu}
         items={options.map((option) => {
@@ -120,9 +122,7 @@ export function PresetPicker({
         })}
         selectedId={state.current}
         onSelect={selectPreset}
-        align="start"
         {...side === undefined ? {} : { side }}
-        portal
         {...classes.anchor === undefined ? {} : { className: classes.anchor }}
         anchor={(
           <>

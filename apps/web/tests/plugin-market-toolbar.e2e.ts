@@ -49,7 +49,7 @@ async function measure(toolbar: Locator) {
 
 /** Every toolbar action remains visible, reachable, and separate without losing the search focus. */
 function validLayout(layout: Awaited<ReturnType<typeof measure>>): boolean {
-  return layout.controls === 5 && layout.contained && layout.reachable && layout.separated
+  return layout.controls === 6 && layout.contained && layout.reachable && layout.separated
     && !layout.overflow && !layout.pageOverflow && layout.focused
 }
 
@@ -122,7 +122,8 @@ it('keeps Discover controls reachable when the toolbar wraps and retains search 
         const consoleWatch = watchConsole(page)
         await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
         await page.getByRole('button', { name: '插件', exact: true }).click()
-        await page.getByRole('tab', { name: '发现', exact: true }).click()
+        await page.getByRole('button', { name: '选择添加插件方式', exact: true }).click()
+        await page.getByRole('menuitem', { name: '发现', exact: true }).click()
         await page.locator('[data-market-entry="dsh-toolbar-layout-fixture"]').waitFor()
         await page.getByRole('button', { name: '收起侧边栏', exact: true }).click()
         await page.evaluate(() => document.fonts.ready)
@@ -136,7 +137,7 @@ it('keeps Discover controls reachable when the toolbar wraps and retains search 
             const layout = await measure(toolbar)
             return validLayout(layout) && layout.singleLine === (width >= 768) ? true : layout
           }, { message: `Discover toolbar at ${width}px` }).toBe(true)
-          facts.push(`- ${width}px: ${width >= 768 ? 'single row' : 'wrapped rows'}; index, search, labels, sort, and refresh are contained, reachable, and separate; no horizontal overflow; search focus retained.`)
+          facts.push(`- ${width}px: ${width >= 768 ? 'single row' : 'wrapped rows'}; index, search, labels, sort, refresh, and sources are contained, reachable, and separate; no horizontal overflow; search focus retained.`)
         }
         await page.setViewportSize({ width: 390, height: 844 })
         await expect.poll(async () => validLayout(await measure(toolbar))).toBe(true)

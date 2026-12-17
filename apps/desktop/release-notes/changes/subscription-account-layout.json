@@ -1,0 +1,8 @@
+{
+  "id": "subscription-account-layout",
+  "category": "improvements",
+  "text": {
+    "en": "ChatGPT subscription settings now show up to two accounts per row. Compare quota windows across accounts and expand individual cards to review reset options and account details.",
+    "zh-CN": "ChatGPT 订阅页每行最多显示两个账号，窄窗口下自动切换为单列，方便对比剩余额度。可单独展开账号，查看重置选项和账号信息。"
+  }
+}

@@ -1,6 +1,6 @@
 /** Approval controls and persistent outcome notices, independent of Cordis contexts. */
 import { useCallback, useId, useState } from 'react'
-import { Button, IconWarningOutlineMedium, StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconRemoteConnectionOutlineRegular, IconWarningOutlineMedium, StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
@@ -69,7 +69,9 @@ export function PairingRequests({ useResource, useApproval, decide, t }: Pick<Re
   const hasRequests = pendingRequests !== undefined && pendingRequests.length > 0
   return <section className={`${card.card} ${css.section}`} aria-labelledby={title}>
     <header className={card.cardHeader}>
-      <h3 className={card.methodTitle} id={title}>{t('pairing.title')}</h3>
+      <h3 className={card.methodTitle} id={title}>
+        <IconRemoteConnectionOutlineRegular size={18} aria-hidden="true" />{t('pairing.title')}
+      </h3>
     </header>
     <p className={card.description}>{t('pairing.description')}</p>
     {hasRequests && <div className={card.caution} role="note">

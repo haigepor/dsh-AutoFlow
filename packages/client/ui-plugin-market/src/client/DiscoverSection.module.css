@@ -1,5 +1,5 @@
-/* Discover tab: toolbar, entry list, entry page, and the source and install dialogs. Card, detail, and fact
-   metrics follow the Installed tab of the Plugins page. */
+/* Discover page: toolbar, entry list, entry page, and the source and install dialogs. Card, detail, and fact
+   metrics follow the Plugins list. */
 
 .section {
   display: flex;
@@ -15,7 +15,7 @@
 }
 
 .marketButton {
-  max-width: 240px;
+  max-width: clamp(144px, 22vw, 240px);
   margin-left: -8px;
   font-weight: 500;
 }

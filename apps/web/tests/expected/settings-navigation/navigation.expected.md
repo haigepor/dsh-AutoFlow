@@ -12,7 +12,6 @@
   - button "Skills技能"
   - heading "插件与应用" [level=2]
   - button "内置插件"
-  - button "市场与插件"
   - button "远程连接"
   - button "归档会话"
   - button "打开配置文件"
