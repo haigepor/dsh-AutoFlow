@@ -50,7 +50,7 @@ export function TaskCenter({ useInbox, close, select, mark, dismiss, t, useSessi
     ...entries.filter(item => !item.unread)]
   return <>
     {feedback && <Toast key={feedback} text={feedback} onDone={dismiss} />}
-    <Modal open={open} title={t('center')} onClose={close} closeLabel={t('close')} className={css.dialog}>
+    <Modal open={open} title={t('center')} onClose={close} closeLabel={t('close')} className={css.dialog ?? ''}>
       <div className={css.actions}>
         <span>{unread.length} {t('unread')}</span>
         <button type="button" disabled={!unread.length} onClick={() => mark(unread.map(item => item.id))}>{t('readAll')}</button>

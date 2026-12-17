@@ -19,7 +19,7 @@ function PresetOtherItem({
 }: {
   item: MenuItem
   selected: boolean
-  onSelect?: (id: string) => void
+  onSelect?: ((id: string) => void) | undefined
 }) {
   const handleSelect = useCallback(() => { onSelect?.(item.id) }, [item.id, onSelect])
   return (
