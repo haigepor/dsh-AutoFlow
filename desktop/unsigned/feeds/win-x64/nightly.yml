@@ -1,27 +1,123 @@
-version: 0.3.0-rc.1.20261217.3
+version: 0.3.0-rc.1.20261222.1
 files:
-  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261217.3-unsigned/deepseek-harness-0.3.0-rc.1.20261217.3-win-x64-unsigned.exe
-    sha512: kRIGMF3YGEABBy3a/EWqYJCm4DndaiU04w1Pg+391pPzzHcWUiimEDNM2w18J96xiFDbVEfUzZQHvY3AQkejcA==
-    size: 505788238
-path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261217.3-unsigned/deepseek-harness-0.3.0-rc.1.20261217.3-win-x64-unsigned.exe
-sha512: kRIGMF3YGEABBy3a/EWqYJCm4DndaiU04w1Pg+391pPzzHcWUiimEDNM2w18J96xiFDbVEfUzZQHvY3AQkejcA==
-releaseDate: '2026-12-17T06:43:48.817Z'
+  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261222.1-unsigned/deepseek-harness-0.3.0-rc.1.20261222.1-win-x64-unsigned.exe
+    sha512: sm5g7T6HC/YdprucwK7DEuI1sR/RTn9iejCF48qr1Nk1Y8e7zVkAEV4lRAK58Qu7S54Q4gcZjL2Mic98Q2gW3A==
+    size: 505973667
+path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261222.1-unsigned/deepseek-harness-0.3.0-rc.1.20261222.1-win-x64-unsigned.exe
+sha512: sm5g7T6HC/YdprucwK7DEuI1sR/RTn9iejCF48qr1Nk1Y8e7zVkAEV4lRAK58Qu7S54Q4gcZjL2Mic98Q2gW3A==
+releaseDate: '2026-12-22T06:51:31.376Z'
 dshReleaseNotes:
   schemaVersion: 1
-  version: 0.3.0-rc.1.20261217.3
+  version: 0.3.0-rc.1.20261222.1
   items:
-    - id: kettu-red-taskbar-badge-and-restart-reset
+    - id: step-title-language
+      category: features
+      text:
+        en: Choose the language for new AI-generated step titles in Settings → General. It defaults to English and is independent of the interface language.
+        zh-CN: 可在「设置 → 通用设置」单独选择 AI 生成步骤标题时使用的语言，默认为英文，不影响界面语言和已有标题。
+    - id: chat-progress-stages
       category: improvements
       text:
-        en: Enabled desktop notifications by default with taskbar badges off, upgraded Windows taskbar badges to crisp red multi-DPI PNG icons, cleared stale unread badges on desktop restart, suppressed noisy sub-session notifications for Visual Curator and AFP batch runs, refined the Settings notification sound layout, and ensured AFP and Visual Curator always collapse the main sidebar on entry.
-        zh-CN: 默认开启桌面通知并默认关闭任务栏角标，升级 Windows 角标为红底高分多倍图且重启桌面端自动清零残留角标，过滤视觉策展与 AFP 内部批量子会话的重复通知（仅保留所属总任务提醒），优化设置页通知音效布局，并确保进入 AFP 与视觉策展时主侧边栏自动收起。
+        en: Long tasks now show several step groups you can expand independently. Routine updates stay inside the groups, while key results and blockers remain visible.
+        zh-CN: 长任务按阶段显示多个短标题，可分别展开查看。常规调整收进组内，减少重复汇报，关键结果和阻塞仍单独显示。
+    - id: chat-step-carousel
+      category: improvements
+      text:
+        en: New steps slide into the current heading from below. When only the status changes, the title stays in place.
+        zh-CN: 同组的新步骤从下方滑入，图标平滑切换。仅状态变化时，主标题保持不动。
+    - id: chat-final-answer
+      category: improvements
+      text:
+        en: AI replies now lead with the result and highlight unresolved issues. Reports use compact tables for key comparisons without expandable sections.
+        zh-CN: AI 最终答复优先说明结果和未解决的问题，关键数据用简短表格对比，正文直接展示，无需展开。
+    - id: chat-inline-image-results
+      category: improvements
+      text:
+        en: Generated images appear below the step title at their original aspect ratio. Open an image directly or expand the title to review screenshots, references and generation details.
+        zh-CN: 生成的图片按原比例直接显示在步骤标题下方。点击图片可放大，展开标题可查看截图、参考图和生图过程。
+    - id: chat-image-set
+      category: improvements
+      text:
+        en: When a response finishes, its generated images share one preview. Select a thumbnail on the right or use the arrow keys to switch images.
+        zh-CN: 回复完成后，本轮生成的多张图片合为一组。点击右侧缩略图或按方向键即可切换左侧主图。
+    - id: context-budget
+      category: improvements
+      text:
+        en: See when automatic compaction starts and how long the model takes to respond after switching. With a 360K window and 65,536 output tokens, the default threshold is now 76.11%.
+        zh-CN: 上下文面板显示实际压缩阈值，切换模型后可查看首次响应耗时和缓存读取量。360K 窗口预留 65,536 个输出 token 时，默认压缩阈值调整为 76.11%。
+    - id: windows-task-cards
+      category: improvements
+      text:
+        en: With desktop notifications enabled, Windows shows a card for requests and failures while the app is in the background. Open the conversation from the card or hide notification details in General settings.
+        zh-CN: 开启桌面通知后，应用在后台时，Windows 会用卡片提醒待处理事项和异常。可从卡片打开对应会话，也可在通用设置中隐藏通知内容。
+    - id: chat-session-performance
+      category: fixes
+      text:
+        en: Switching back to a conversation reuses unchanged replies. Long conversations load collapsed steps on demand and highlight code in the background while replies stream.
+        zh-CN: 切回会话时复用未变化的内容，长会话按需加载折叠步骤，连续输出时在后台为代码着色，减少页面卡顿。
+    - id: chat-turn-fold-layout
+      category: fixes
+      text:
+        en: Completed replies with many step groups now expand and collapse together without a delay between groups.
+        zh-CN: 已完成的回复包含多组步骤时，各组同步展开和收起，减少点击后的停顿。
+    - id: chat-manual-collapse-space
+      category: fixes
+      text:
+        en: Closing step details at the bottom of a chat now removes the extra space immediately, without scrolling up and back down.
+        zh-CN: 修复在会话底部收起步骤详情后仍留有大片空白、需要上下滚动才能消除的问题。
+    - id: live-step-preview
+      category: fixes
+      text:
+        en: The step disclosure arrow stays beside the status while long live previews scroll smoothly.
+        zh-CN: 实时思考预览更新时，展开箭头固定在步骤状态旁，长文本平滑向左滚动。
+    - id: background-job-badge
+      category: fixes
+      text:
+        en: Finished background jobs no longer add to the Windows taskbar badge.
+        zh-CN: 后台任务结束时不再增加 Windows 任务栏角标。
 releaseNotes: |-
+  ## 新增功能
+
+  - 可在「设置 → 通用设置」单独选择 AI 生成步骤标题时使用的语言，默认为英文，不影响界面语言和已有标题。
+
   ## 体验优化
 
-  - 默认开启桌面通知并默认关闭任务栏角标，升级 Windows 角标为红底高分多倍图且重启桌面端自动清零残留角标，过滤视觉策展与 AFP 内部批量子会话的重复通知（仅保留所属总任务提醒），优化设置页通知音效布局，并确保进入 AFP 与视觉策展时主侧边栏自动收起。
+  - 长任务按阶段显示多个短标题，可分别展开查看。常规调整收进组内，减少重复汇报，关键结果和阻塞仍单独显示。
+  - 同组的新步骤从下方滑入，图标平滑切换。仅状态变化时，主标题保持不动。
+  - AI 最终答复优先说明结果和未解决的问题，关键数据用简短表格对比，正文直接展示，无需展开。
+  - 生成的图片按原比例直接显示在步骤标题下方。点击图片可放大，展开标题可查看截图、参考图和生图过程。
+  - 回复完成后，本轮生成的多张图片合为一组。点击右侧缩略图或按方向键即可切换左侧主图。
+  - 上下文面板显示实际压缩阈值，切换模型后可查看首次响应耗时和缓存读取量。360K 窗口预留 65,536 个输出 token 时，默认压缩阈值调整为 76.11%。
+  - 开启桌面通知后，应用在后台时，Windows 会用卡片提醒待处理事项和异常。可从卡片打开对应会话，也可在通用设置中隐藏通知内容。
+
+  ## 问题修复
+
+  - 切回会话时复用未变化的内容，长会话按需加载折叠步骤，连续输出时在后台为代码着色，减少页面卡顿。
+  - 已完成的回复包含多组步骤时，各组同步展开和收起，减少点击后的停顿。
+  - 修复在会话底部收起步骤详情后仍留有大片空白、需要上下滚动才能消除的问题。
+  - 实时思考预览更新时，展开箭头固定在步骤状态旁，长文本平滑向左滚动。
+  - 后台任务结束时不再增加 Windows 任务栏角标。
 
   ---
 
+  ## New features
+
+  - Choose the language for new AI-generated step titles in Settings → General. It defaults to English and is independent of the interface language.
+
   ## Improvements
 
-  - Enabled desktop notifications by default with taskbar badges off, upgraded Windows taskbar badges to crisp red multi-DPI PNG icons, cleared stale unread badges on desktop restart, suppressed noisy sub-session notifications for Visual Curator and AFP batch runs, refined the Settings notification sound layout, and ensured AFP and Visual Curator always collapse the main sidebar on entry.
+  - Long tasks now show several step groups you can expand independently. Routine updates stay inside the groups, while key results and blockers remain visible.
+  - New steps slide into the current heading from below. When only the status changes, the title stays in place.
+  - AI replies now lead with the result and highlight unresolved issues. Reports use compact tables for key comparisons without expandable sections.
+  - Generated images appear below the step title at their original aspect ratio. Open an image directly or expand the title to review screenshots, references and generation details.
+  - When a response finishes, its generated images share one preview. Select a thumbnail on the right or use the arrow keys to switch images.
+  - See when automatic compaction starts and how long the model takes to respond after switching. With a 360K window and 65,536 output tokens, the default threshold is now 76.11%.
+  - With desktop notifications enabled, Windows shows a card for requests and failures while the app is in the background. Open the conversation from the card or hide notification details in General settings.
+
+  ## Bug fixes
+
+  - Switching back to a conversation reuses unchanged replies. Long conversations load collapsed steps on demand and highlight code in the background while replies stream.
+  - Completed replies with many step groups now expand and collapse together without a delay between groups.
+  - Closing step details at the bottom of a chat now removes the extra space immediately, without scrolling up and back down.
+  - The step disclosure arrow stays beside the status while long live previews scroll smoothly.
+  - Finished background jobs no longer add to the Windows taskbar badge.
